@@ -9,13 +9,13 @@ let selection_mode := (
 
 // These components come from validated declarations or inventory names.
 let entry_path :=
-  | (dir : u32, part : u32) : u32 -> cat (dir, literal "/", part)
+  | (dir part : u32) : u32 -> cat dir (literal "/") part
 
 let add_bin :=
-  | (prefix : u32, bin : u32) : u32 -> match true with
+  | (prefix bin : u32) : u32 -> match true with
     | _ when prefix == 0 -> bin
     | _ when length bin == 0 -> prefix
-    | _ -> cat (prefix, literal ":", bin)
+    | _ -> cat prefix (literal ":") bin
 
 // Keep the inherited search path after all selected directories. Re-entry
 // through a pinned lr must not prepend the same directories twice.
@@ -25,13 +25,13 @@ let child_path :=
     let key := literal "PATH";
     let old := read_env key;
     let n := length prefix;
-    let start := clipped (old, n);
+    let start := clipped old n;
     match true with
-      | _ when same (prefix, old) -> 0
-      | _ when same (prefix, start) -> match record_byte (old, n) with
+      | _ when same prefix old -> 0
+      | _ when same prefix start -> match record_byte old n with
         | 58 -> 0
-        | _  -> bind_child (key, add_bin (prefix, old))
-      | _ -> bind_child (key, add_bin (prefix, old))
+        | _  -> bind_child key (add_bin prefix old)
+      | _ -> bind_child key (add_bin prefix old)
   )
 
 let launch :=
@@ -51,32 +51,32 @@ let bind_pins :=
     match get (b, i) with
       | 0 -> (prefix, driver)
       | _ -> (
-        let id := column (b, i);
-        let at := stop (b, i) + 1;
-        let exe := column (b, at);
-        let bin := column (b, stop (b, at) + 1);
+        let id := column b i;
+        let at := stop b i + 1;
+        let exe := column b at;
+        let bin := column b (stop b at + 1);
         let next := match length exe with
           | 0 -> (
-            let _ := bind_child (id, driver_path 0);
+            let _ := bind_child id (driver_path 0);
             (prefix, driver)
           )
           | _ -> (
-            let _ := bind_child (id, exe);
+            let _ := bind_child id exe;
             let chosen := match matches id "lr" with
               | true  -> exe
               | false -> driver;
-            (add_bin (prefix, bin), chosen)
+            (add_bin prefix bin, chosen)
           );
-        bind_pins (b, line_end (b, i) + 1, next)
+        bind_pins (b, line_end b i + 1, next)
       )
 
 let select_pins :=
-  | (mode : selection_mode, rows : u32) : u32 -> (
+  | (mode : selection_mode) (rows : u32) : u32 -> (
     let digit := match mode with
       | show_pins   -> literal "0"
       | verify_only -> literal "1"
       | activate    -> literal "2";
-    call_tools (50, digit, 0, rows)
+    call_tools 50 digit 0 rows
   )
 
 // A manifest's pins depend only on its source and the pins tool. Reuse
@@ -84,34 +84,34 @@ let select_pins :=
 // evaluated workspace passes its rows after its graph: the pin rows up to
 // the next empty line, then its tasks.
 let pin_rows :=
-  | (dir : u32, path : u32, source : u32, pending : bytes) : u32 ->
-    match first_boot_manifest (buffer source, length source) with
-      | false -> slice (source, 1, reply_end (buffer source, 1))
+  | (dir path source : u32) (pending : bytes) : u32 ->
+    match first_boot_manifest (buffer source) (length source) with
+      | false -> slice source 1 (reply_end (buffer source) 1)
       | true  -> (
         let pins := tool "pins";
         let reader := manifest_reader (pins, hash_start pins);
-        let slot := relative_path (dir, pins_slot 0);
+        let slot := relative_path dir (pins_slot 0);
         let (rows, entry) := manifest reader slot path source (alloc 0);
-        let _ := stage (pending, pins_slot 0, entry);
+        let _ := stage pending (pins_slot 0) entry;
         rows
       )
 
 // A standalone package has no root source and pins nothing.
 let workspace_tools :=
-  | (dir : u32, source : u32, mode : selection_mode, pending : bytes) : u32 ->
+  | (dir source : u32) (mode : selection_mode) (pending : bytes) : u32 ->
     match source with
       | 0 -> 0
       | _ -> (
         let path := config_path dir;
-        let rows := pin_rows (dir, path, source, pending);
+        let rows := pin_rows dir path source pending;
         let _ := match mode with
-          | show_pins   -> out (append (path, lf 0))
+          | show_pins   -> out (append path (lf 0))
           | activate    -> 0
           | verify_only -> 0;
         match length rows with
           | 0 -> 0
           | _ -> (
-            let reply := select_pins (mode, rows);
+            let reply := select_pins mode rows;
             match mode with
               | show_pins   -> out reply
               | verify_only -> 0
@@ -121,15 +121,15 @@ let workspace_tools :=
 
 let inspect_workspace :=
   | (mode : selection_mode) : u32 -> (
-    let (dir, source, _) := find_root (current_path 0, false);
+    let (dir, source, _) := find_root (current_path 0) false;
 
     // Inspection reads a cached entry but never publishes one.
-    workspace_tools (dir, source, mode, alloc 12)
+    workspace_tools dir source mode (alloc 12)
   )
 
 let toolchain :=
   | (action : u32) : u32 -> match true with
-    | _ when matches action "list" -> out (call_tools (50, literal "3", 0, 0))
+    | _ when matches action "list" -> out (call_tools 50 (literal "3") 0 0)
     | _ when matches action "show" -> inspect_workspace show_pins
     | _ when matches action "verify" -> inspect_workspace verify_only
     | _ -> fail "Expected lr toolchain show, list or verify."

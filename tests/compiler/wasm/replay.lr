@@ -2,123 +2,123 @@
 // the probe, which leaves a byte mismatch in DIR/reader.out. Only a clean
 // run writes a success line.
 let say :=
-  | (text : bytes) : u32 -> transfer (false, 2, text, 0)
+  | (text : bytes) : u32 -> transfer false 2 text 0
 
-let stop : (bytes, u32) -> u32 =
-  | (message, status) -> (
+let stop :=
+  | (message : bytes) (status : u32) : u32 -> (
     let text = say message;
     let newline = say "\n";
     process_exit status
   )
 
-let require : (bool, bytes) -> u32 =
-  | (ok, message) -> match ok with
+let require :=
+  | (ok : bool) (message : bytes) : u32 -> match ok with
     | true -> 0
-    | false -> stop (message, 1)
+    | false -> stop message 1
 
 let parameter : u32 -> bytes =
   | index -> (
     let (n, value) = argument index;
-    let copied = require (n == size value, "cannot read path");
-    let present = require (0 < n, "empty path");
+    let copied = require (n == size value) "cannot read path";
+    let present = require (0 < n) "empty path";
     value
   )
 
-let unexpected : (bytes, bytes, u32) -> u32 =
-  | (path, reason, n) -> (
+let unexpected :=
+  | (path reason : bytes) (n : u32) : u32 -> (
     let name = say path;
     let label = say reason;
     let value = say (decimal_text n);
-    stop (alloc 0, 1)
+    stop (alloc 0) 1
   )
 
-let check_status : (process_result, u32, bytes) -> u32 =
-  | (result, expected, path) -> match result with
+let check_status :=
+  | (result : process_result) (expected : u32) (path : bytes) : u32 -> match result with
     | exited actual -> match actual == expected with
       | true -> 0
-      | false -> unexpected (path, " exited ", actual)
-    | signaled sig -> unexpected (path, " signal ", sig)
-    | failed errno -> unexpected (path, " errno ", errno)
+      | false -> unexpected path " exited " actual
+    | signaled sig -> unexpected path " signal " sig
+    | failed errno -> unexpected path " errno " errno
 
-let save : (bytes, bytes) -> u32 =
-  | (path, b) -> require (write_file (path, b) == size b, path)
+let save :=
+  | (path b : bytes) : u32 -> require (write_file path b == size b) path
 
-let expect_file : (bytes, bytes) -> u32 =
-  | (path, wanted) -> (
+let expect_file :=
+  | (path wanted : bytes) : u32 -> (
     let n = size wanted;
     let b = alloc n;
-    let length = require (read_file (path, b) == n, path);
-    require (equal_prefix (b, wanted, n), path)
+    let length = require (read_file path b == n) path;
+    require (equal_prefix b wanted n) path
   )
 
 let invoke : (bytes, bytes, bytes, bytes, bool, u32) -> u32 =
   | (dir, exe, input, output, executable, status) -> (
-    let error = append_bytes (dir, "/tool.err");
-    let pid = spawn (arg (exe, no_args), input, output, error, executable);
-    let done = check_status (wait_process pid, status, exe);
-    expect_file (error, alloc 0)
+    let error = append_bytes dir "/tool.err";
+    let pid = spawn (arg (exe, no_args)) input output error executable;
+    let done = check_status (wait_process pid) status exe;
+    expect_file error (alloc 0)
   )
 
 // One shared read buffer for composing C0 units and planner records.
 // read_file rejects truncation, including a byte beyond the arena slice.
-let prefix_copy : (bytes, bytes, u32) -> bytes =
-  | (src, dest, n) -> match n with
+let prefix_copy :=
+  | (src dest : bytes) (n : u32) : bytes -> match n with
     | 0 -> dest
     | _ -> (
       let copied = put (dest, n - 1, get (src, n - 1));
-      prefix_copy (src, dest, n - 1)
+      prefix_copy src dest (n - 1)
     )
 
-let load_file : (bytes, bytes) -> bytes =
-  | (path, buf) -> (
-    let n = read_file (path, buf);
-    let fits = require (n < size buf + 1, path);
-    prefix_copy (buf, alloc n, n)
+let load_file :=
+  | (path buf : bytes) : bytes -> (
+    let n = read_file path buf;
+    let fits = require (n < size buf + 1) path;
+    prefix_copy buf (alloc n) n
   )
 
-let compile_tool : (bytes, bytes, bytes, bytes) -> u32 =
-  | (dir, lower, source, name) -> (
-    let compiler = append_bytes (dir, "/c0");
-    let data = append_bytes (dir, "/tool.b0");
-    let exe = append_bytes (dir, name);
+let compile_tool :=
+  | (dir lower source name : bytes) : u32 -> (
+    let compiler = append_bytes dir "/c0";
+    let data = append_bytes dir "/tool.b0";
+    let exe = append_bytes dir name;
     let compiled = invoke (dir, compiler, source, data, false, 0);
     invoke (dir, lower, data, exe, true, 0)
   )
 
-let compile_unit : (bytes, bytes, bytes, bytes) -> u32 =
-  | (dir, lower, source, name) -> (
-    let path = append_bytes (dir, "/unit.lr");
-    let saved = save (path, source);
-    compile_tool (dir, lower, path, name)
+let compile_unit :=
+  | (dir lower source name : bytes) : u32 -> (
+    let path = append_bytes dir "/unit.lr";
+    let saved = save path source;
+    compile_tool dir lower path name
   )
 
-let build_emitters : (bytes, bytes, bytes) -> u32 =
-  | (dir, lower, buf) -> (
+let build_emitters :=
+  | (dir lower buf : bytes) : u32 -> (
     let base = "lyren/compiler/backends/wasm/";
-    let body = load_file (append_bytes (base, "lower.lr"), buf);
-    let common = append_bytes (body, "\n");
-    let wasm = load_file (append_bytes (base, "wasm1.lr"), buf);
-    let wasi = load_file (append_bytes (base, "wasi1.lr"), buf);
-    let core = compile_unit (dir, lower, append_bytes (common, wasm), "/wasm1");
-    compile_unit (dir, lower, append_bytes (common, wasi), "/wasi1")
+    let body = load_file (append_bytes base "lower.lr") buf;
+    let common = append_bytes body "\n";
+    let wasm = load_file (append_bytes base "wasm1.lr") buf;
+    let wasi = load_file (append_bytes base "wasi1.lr") buf;
+    let core = compile_unit dir lower (append_bytes common wasm) "/wasm1";
+    compile_unit dir lower (append_bytes common wasi) "/wasi1"
   )
 
-let build_cli : (bytes, bytes, bytes) -> u32 =
-  | (dir, lower, buf) -> (
-    let manifest = load_file ("lyren/build/manifest.lr", buf);
-    let config = load_file ("lyren/build/config.lr", buf);
-    let entry = load_file ("lyren/build/config_entry.lr", buf);
-    let unit = append_bytes (manifest, append_bytes (config, entry));
-    let checker = compile_unit (dir, lower, unit, "/config");
-    compile_tool (dir, lower, "lyren/build/plan.lr", "/plan")
+let build_cli :=
+  | (dir lower buf : bytes) : u32 -> (
+    let manifest = load_file "lyren/build/manifest.lr" buf;
+    let config = load_file "lyren/build/config.lr" buf;
+    let entry = load_file "lyren/build/config_entry.lr" buf;
+    let unit = append_bytes manifest (append_bytes config entry);
+    let checker = compile_unit dir lower unit "/config";
+    compile_tool dir lower "lyren/build/plan.lr" "/plan"
   )
 
-let manifest_records : (bytes, bytes, bytes) -> bytes =
-  | (dir, buf, path) -> (
-    let config = append_bytes (dir, "/config");
-    let output = append_bytes (dir, "/records");
+let manifest_records :=
+  | (dir buf path : bytes) : bytes -> (
+    let config = append_bytes dir "/config";
+    let output = append_bytes dir "/records";
     let checked = invoke (dir, config, path, output, false, 0);
-    load_file (output, buf)
+    load_file output buf
   )
 
 let engine_file :=
@@ -151,7 +151,7 @@ let configure_file :=
     let leaf := core_leaf i;
     match size leaf with
       | 0 -> ""
-      | _ -> append_bytes ("lyren/bootstrap/c0/core/", leaf)
+      | _ -> append_bytes "lyren/bootstrap/c0/core/" leaf
   )
 
 // File i of the reference engine, tool 0, of the probe, tool 1, or of the
@@ -165,48 +165,48 @@ let tool_file :=
 // Stream a tool's files into one C0 unit with LF between them, as
 // core_parts does for the compiler.
 let tool_parts :=
-  | (fd : u32, buf : bytes, tool : u32, i : u32) : u32 -> (
+  | (fd : u32) (buf : bytes) (tool i : u32) : u32 -> (
     let path := tool_file tool i;
     match size path with
       | 0 -> core_checked (host_close fd)
       | _ -> (
-        let n := core_checked (read_file (path, buf));
+        let n := core_checked (read_file path buf);
         let _ := match i with
           | 0 -> 0
-          | _ -> core_write (fd, "\n", 0, 1);
-        let _ := core_write (fd, buf, 0, n);
-        tool_parts (fd, buf, tool, i + 1)
+          | _ -> core_write fd "\n" 0 1;
+        let _ := core_write fd buf 0 n;
+        tool_parts fd buf tool (i + 1)
       )
   )
 
 let build_tool :=
   | (dir lower buf : bytes) (tool : u32) (name : bytes) : u32 -> (
-    let source := append_bytes (dir, append_bytes (name, ".lr"));
-    let fd := core_checked (open_file (source, 577, 384));
-    let _ := tool_parts (fd, buf, tool, 0);
-    compile_tool (dir, lower, source, name)
+    let source := append_bytes dir (append_bytes name ".lr");
+    let fd := core_checked (open_file source 577 384);
+    let _ := tool_parts fd buf tool 0;
+    compile_tool dir lower source name
   )
 
 let copy_file :=
-  | (fd : u32, buf : bytes, path : bytes) : u32 -> (
-    let n := core_checked (read_file (path, buf));
-    core_write (fd, buf, 0, n)
+  | (fd : u32) (buf path : bytes) : u32 -> (
+    let n := core_checked (read_file path buf);
+    core_write fd buf 0 n
   )
 
 // Join files into dir/leaf with LF between them. An empty third path is
 // left out.
 let join_files :=
   | (dir buf leaf first second third : bytes) : bytes -> (
-    let joined := append_bytes (dir, leaf);
-    let fd := core_checked (open_file (joined, 577, 384));
-    let _ := copy_file (fd, buf, first);
-    let _ := core_write (fd, "\n", 0, 1);
-    let _ := copy_file (fd, buf, second);
+    let joined := append_bytes dir leaf;
+    let fd := core_checked (open_file joined 577 384);
+    let _ := copy_file fd buf first;
+    let _ := core_write fd "\n" 0 1;
+    let _ := copy_file fd buf second;
     let _ := match size third with
       | 0 -> 0
       | _ -> (
-        let _ := core_write (fd, "\n", 0, 1);
-        copy_file (fd, buf, third)
+        let _ := core_write fd "\n" 0 1;
+        copy_file fd buf third
       );
     let _ := core_checked (host_close fd);
     joined
@@ -223,16 +223,16 @@ let module_records :=
     let workspace_host := "lyren/compiler/build/workspace.lr";
     let hosts := join_files dir buf "/hosts.lr" host workspace_host "";
     let unit := join_files dir buf "/module.lr" library hosts path;
-    let entry := append_bytes (dir, "/entry.lr");
-    let front := append_bytes (dir, "/configure");
+    let entry := append_bytes dir "/entry.lr";
+    let front := append_bytes dir "/configure";
     let _ := invoke (dir, front, unit, entry, false, 0);
     let evaluation := join_files dir buf "/evaluation.lr" unit entry "";
-    let _ := compile_tool (dir, lower, evaluation, "/evaluate");
-    let pinned := append_bytes (dir, "/pinned");
-    let _ := save (pinned, append_bytes (name, "\tx86_64\tx86_64\n"));
-    let output := append_bytes (dir, "/records");
-    let _ := invoke (dir, append_bytes (dir, "/evaluate"), pinned, output, false, 0);
-    load_file (output, buf)
+    let _ := compile_tool dir lower evaluation "/evaluate";
+    let pinned := append_bytes dir "/pinned";
+    let _ := save pinned (append_bytes name "\tx86_64\tx86_64\n");
+    let output := append_bytes dir "/records";
+    let _ := invoke (dir, append_bytes dir "/evaluate", pinned, output, false, 0);
+    load_file output buf
   )
 
 // Mirror the driver: a file that begins with the schema projection is a
@@ -240,94 +240,94 @@ let module_records :=
 let config_records :=
   | (dir lower buf path name : bytes) : bytes -> (
     let projection := "let env.workspace.schema.";
-    let source := load_file (path, buf);
+    let source := load_file path buf;
     let manifest := match size source < size projection with
       | true  -> false
-      | false -> equal_prefix (source, projection, size projection);
+      | false -> equal_prefix source projection (size projection);
     match manifest with
-      | true  -> manifest_records (dir, buf, path)
+      | true  -> manifest_records dir buf path
       | false -> module_records dir lower buf path name
   )
 
 let member_records :=
   | (dir lower buf name : bytes) : bytes -> (
-    let path := append_bytes ("lyren/", append_bytes (name, "/.config.lr"));
+    let path := append_bytes "lyren/" (append_bytes name "/.config.lr");
     config_records dir lower buf path name
   )
 
 // A workspace root publishes its graph rows, an empty line, its tool pins
 // and its tasks. The planner reads the rows before that line.
 let graph_rows :=
-  | (records : bytes, i : u32) : bytes -> match i + 1 < size records with
+  | (records : bytes) (i : u32) : bytes -> match i + 1 < size records with
     | false -> records
     | true  -> match get (records, i) == 10 with
-      | false -> graph_rows (records, i + 1)
+      | false -> graph_rows records (i + 1)
       | true  -> match get (records, i + 1) == 10 with
-        | true  -> prefix_copy (records, alloc (i + 1), i + 1)
-        | false -> graph_rows (records, i + 1)
+        | true  -> prefix_copy records (alloc (i + 1)) (i + 1)
+        | false -> graph_rows records (i + 1)
 
 // Discovery would evaluate a root module for the request package.
 let make_graph :=
   | (dir lower buf : bytes) : u32 -> (
-    let root := graph_rows (config_records dir lower buf ".config.lr" "package", 0);
+    let root := graph_rows (config_records dir lower buf ".config.lr" "package") 0;
     let bootstrap := member_records dir lower buf "bootstrap";
     let compiler := member_records dir lower buf "compiler";
-    let graph := append_bytes (root, append_bytes (bootstrap, compiler));
-    save (append_bytes (dir, "/graph"), graph)
+    let graph := append_bytes root (append_bytes bootstrap compiler);
+    save (append_bytes dir "/graph") graph
   )
 
-let build : (bytes, bytes) -> u32 =
-  | (dir, lower) -> (
+let build :=
+  | (dir lower : bytes) : u32 -> (
     let core = "lyren/bootstrap/c0/core/compiler.b0";
-    let compiler = append_bytes (dir, "/c0");
+    let compiler = append_bytes dir "/c0";
     let ready = invoke (dir, lower, core, compiler, true, 0);
     let buf = alloc 65535;
-    let emitters = build_emitters (dir, lower, buf);
+    let emitters = build_emitters dir lower buf;
     let engine = build_tool dir lower buf 0 "/engine";
     let probe = build_tool dir lower buf 1 "/probe";
     let front = build_tool dir lower buf 2 "/configure";
-    let cli = build_cli (dir, lower, buf);
+    let cli = build_cli dir lower buf;
     make_graph dir lower buf
   )
 
-let check_cli : (bytes, u32) -> u32 =
-  | (dir, id) -> (
+let check_cli :=
+  | (dir : bytes) (id : u32) : u32 -> (
     let (request, status, expected) = cli_case id;
     let (name, input) = match id < 72 with
       | true -> ("/config", request)
       | false -> (
-        let path = append_bytes (dir, "/graph");
-        let graph = load_file (path, alloc 65535);
-        ("/plan", append_bytes (request, graph))
+        let path = append_bytes dir "/graph";
+        let graph = load_file path (alloc 65535);
+        ("/plan", append_bytes request graph)
       );
-    let exe = append_bytes (dir, name);
-    let path = append_bytes (dir, "/request");
-    let output = append_bytes (dir, "/response");
-    let saved = save (path, input);
+    let exe = append_bytes dir name;
+    let path = append_bytes dir "/request";
+    let output = append_bytes dir "/response";
+    let saved = save path input;
     let done = invoke (dir, exe, path, output, false, status);
-    expect_file (output, expected)
+    expect_file output expected
   )
 
-let compile_tree : (bytes, bytes) -> bytes =
-  | (dir, data) -> (
-    let compiler = append_bytes (dir, "/c0");
+let compile_tree :=
+  | (dir data : bytes) : bytes -> (
+    let compiler = append_bytes dir "/c0";
     let compiled = invoke (dir, compiler, tree_source 0, data, false, 0);
-    let b = load_file (data, alloc 327684);
-    let valid = require (accepts b, data);
+    let b = load_file data (alloc 327684);
+    let valid = require (accepts b) data;
     b
   )
 
 // Only valid B0 reaches LOWER0. A load at 1 MiB must trap at execution
 // time, while both loads must successfully lower to both Wasm targets.
-let native_result : (bytes, bytes, bytes, bytes, u32, bytes) -> u32 =
-  | (dir, lower, data, stdin, status, expected) -> (
-    let exe = append_bytes (dir, "/native");
-    let output = append_bytes (dir, "/native.out");
-    let input = append_bytes (dir, "/native.in");
-    let saved = save (input, stdin);
+let native_result :=
+  | (dir lower data stdin : bytes) (status : u32) (expected : bytes) : u32 -> (
+    let exe = append_bytes dir "/native";
+    let output = append_bytes dir "/native.out";
+    let input = append_bytes dir "/native.in";
+    let saved = save input stdin;
     let built = invoke (dir, lower, data, exe, true, 0);
     let ran = invoke (dir, exe, input, output, false, status);
-    expect_file (output, expected)
+    expect_file output expected
   )
 
 let decimal_text :=
@@ -337,18 +337,18 @@ let decimal_text :=
       let _ := put (digit, 0, 48 + n);
       digit
     )
-    | false -> append_bytes (decimal_text (n / 10), decimal_text (n % 10))
+    | false -> append_bytes (decimal_text (n / 10)) (decimal_text (n % 10))
 
 // The engine reads the module size in decimal, LF, the module and the
 // guest's input. Stream the module from the read buffer.
 let engine_request :=
-  | (path : bytes, buf : bytes, n : u32, input : bytes) : u32 -> (
-    let fd := core_checked (open_file (path, 577, 384));
+  | (path buf : bytes) (n : u32) (input : bytes) : u32 -> (
+    let fd := core_checked (open_file path 577 384);
     let length := decimal_text n;
-    let _ := core_write (fd, length, 0, size length);
-    let _ := core_write (fd, "\n", 0, 1);
-    let _ := core_write (fd, buf, 0, n);
-    let _ := core_write (fd, input, 0, size input);
+    let _ := core_write fd length 0 (size length);
+    let _ := core_write fd "\n" 0 1;
+    let _ := core_write fd buf 0 n;
+    let _ := core_write fd input 0 (size input);
     core_checked (host_close fd)
   )
 
@@ -357,10 +357,10 @@ let engine_request :=
 let engine_outcome :=
   | (result expected : bytes) (status : u32) : u32 -> (
     let length := size expected;
-    let framed := require (size result == length + 12, "engine reply length");
+    let framed := require (size result == length + 12) "engine reply length";
     let letter := get (result, length);
-    let outcome := require (letter == outcome_letter status, "engine outcome");
-    require (equal_prefix (result, expected, length), "engine output")
+    let outcome := require (letter == outcome_letter status) "engine outcome";
+    require (equal_prefix result expected length) "engine output"
   )
 
 let fuel_here :=
@@ -372,7 +372,7 @@ let fuel_here :=
 
 let fuel_search :=
   | (buf needle : bytes) (i n : u32) : u32 -> match true with
-    | _ when n < i + 6              -> require (false, "fuel constant")
+    | _ when n < i + 6              -> require false "fuel constant"
     | _ when fuel_here buf needle i 0 -> i + 1
     | _                               -> fuel_search buf needle (i + 1) n
 
@@ -398,41 +398,41 @@ let engine_result :=
     let tool := match wasi with
       | false -> "/wasm1"
       | true  -> "/wasi1";
-    let module := append_bytes (dir, "/run.wasm");
-    let request := append_bytes (dir, "/engine.in");
-    let reply := append_bytes (dir, "/engine.out");
-    let _ := invoke (dir, append_bytes (dir, tool), data, module, false, 0);
+    let module := append_bytes dir "/run.wasm";
+    let request := append_bytes dir "/engine.in";
+    let reply := append_bytes dir "/engine.out";
+    let _ := invoke (dir, append_bytes dir tool, data, module, false, 0);
     let buf := alloc 98304;
-    let n := core_checked (read_file (module, buf));
+    let n := core_checked (read_file module buf);
     let _ := match fuel with
       | 0 -> 0
       | _ -> set_fuel buf (fuel_at buf n) fuel;
-    let _ := engine_request (request, buf, n, input);
-    let _ := invoke (dir, append_bytes (dir, "/engine"), request, reply, false, 0);
-    engine_outcome (load_file (reply, buf)) expected status
+    let _ := engine_request request buf n input;
+    let _ := invoke (dir, append_bytes dir "/engine", request, reply, false, 0);
+    engine_outcome (load_file reply buf) expected status
   )
 
 // Natively and as both Wasm modules, a program must give the same status
 // and output.
 let observe :=
   | (dir lower data input : bytes) (status : u32) (expected : bytes) : u32 -> (
-    let native := native_result (dir, lower, data, input, status, expected);
+    let native := native_result dir lower data input status expected;
     let core := engine_result dir data input expected status 0 false;
     engine_result dir data input expected status 0 true
   )
 
-let check_native : (bytes, bytes, bytes, u32) -> u32 =
-  | (dir, lower, data, id) -> match id with
+let check_native :=
+  | (dir lower data : bytes) (id : u32) : u32 -> match id with
     | 18 -> observe dir lower data "" 1 ""
     | 19 -> observe dir lower data "" 0 ""
     | 21 -> observe dir lower data "" 0 "A"
     | _ -> 0
 
-let repeat_emission : (bytes, bytes, bytes, bytes) -> u32 =
-  | (dir, exe, data, output) -> (
-    let again = append_bytes (dir, "/repeat.wasm");
+let repeat_emission :=
+  | (dir exe data output : bytes) : u32 -> (
+    let again = append_bytes dir "/repeat.wasm";
     let repeated_run = invoke (dir, exe, data, again, false, 0);
-    require (compare_files (output, again) == 0, "tree emission changed")
+    require (compare_files output again == 0) "tree emission changed"
   )
 
 // Copy the rest of a file to an open descriptor through buf, so even the
@@ -443,7 +443,7 @@ let copy_chunks :=
     match n with
       | 0 -> core_checked (host_close input)
       | _ -> (
-        let _ := core_write (fd, buf, 0, n);
+        let _ := core_write fd buf 0 n;
         copy_chunks fd input buf
       )
   )
@@ -452,16 +452,16 @@ let copy_chunks :=
 // the image's length and LF, the image, then the module.
 let reader_request :=
   | (path b module : bytes) (wasi : bool) : u32 -> (
-    let fd := core_checked (open_file (path, 577, 384));
+    let fd := core_checked (open_file path 577 384);
     let letter := match wasi with
       | false -> "w"
       | true  -> "i";
     let length := decimal_text (size b);
-    let _ := core_write (fd, letter, 0, 1);
-    let _ := core_write (fd, length, 0, size length);
-    let _ := core_write (fd, "\n", 0, 1);
-    let _ := core_write (fd, b, 0, size b);
-    let input := core_checked (open_file (module, 0, 0));
+    let _ := core_write fd letter 0 1;
+    let _ := core_write fd length 0 (size length);
+    let _ := core_write fd "\n" 0 1;
+    let _ := core_write fd b 0 (size b);
+    let input := core_checked (open_file module 0 0);
     let _ := copy_chunks fd input (alloc 32768);
     core_checked (host_close fd)
   )
@@ -471,29 +471,29 @@ let reader_request :=
 let emit_checked :=
   | (dir exe data output b : bytes) (wasi : bool) : u32 -> (
     let emitted := invoke (dir, exe, data, output, false, 0);
-    let request := append_bytes (dir, "/reader.in");
-    let reply := append_bytes (dir, "/reader.out");
+    let request := append_bytes dir "/reader.in";
+    let reply := append_bytes dir "/reader.out";
     let _ := reader_request request b output wasi;
-    let _ := invoke (dir, append_bytes (dir, "/probe"), request, reply, false, 0);
-    expect_file (reply, alloc 0)
+    let _ := invoke (dir, append_bytes dir "/probe", request, reply, false, 0);
+    expect_file reply (alloc 0)
   )
 
-let check_target : (bytes, bytes, bytes, u32, bool) -> u32 =
-  | (dir, data, b, id, wasi) -> (
+let check_target :=
+  | (dir data b : bytes) (id : u32) (wasi : bool) : u32 -> (
     let (tool, file) = match wasi with
       | false -> ("/wasm1", "/core.wasm")
       | true -> ("/wasi1", "/command.wasm");
-    let exe = append_bytes (dir, tool);
-    let output = append_bytes (dir, file);
+    let exe = append_bytes dir tool;
+    let output = append_bytes dir file;
     match id < 22 with
       | false -> (
         let rejected = invoke (dir, exe, data, output, false, 1);
-        expect_file (output, alloc 0)
+        expect_file output (alloc 0)
       )
       | true -> (
         let checked = emit_checked dir exe data output b wasi;
         match id with
-          | 21 -> repeat_emission (dir, exe, data, output)
+          | 21 -> repeat_emission dir exe data output
           | _ -> 0
       )
   )
@@ -503,27 +503,27 @@ let check_target : (bytes, bytes, bytes, u32, bool) -> u32 =
 let check_execution :=
   | (dir lower : bytes) (id : u32) : u32 -> (
     let (b0, input, status, expected) := execution_case id;
-    let data := append_bytes (dir, "/data.b0");
-    let _ := save (data, b0);
+    let data := append_bytes dir "/data.b0";
+    let _ := save data b0;
     let observed := observe dir lower data input status expected;
-    let module := append_bytes (dir, "/run.wasm");
-    let core := emit_checked dir (append_bytes (dir, "/wasm1")) data module b0 false;
-    emit_checked dir (append_bytes (dir, "/wasi1")) data module b0 true
+    let module := append_bytes dir "/run.wasm";
+    let core := emit_checked dir (append_bytes dir "/wasm1") data module b0 false;
+    emit_checked dir (append_bytes dir "/wasi1") data module b0 true
   )
 
-let check_image : (bytes, bytes, u32) -> u32 =
-  | (dir, lower, id) -> (
-    let data = append_bytes (dir, "/data.b0");
+let check_image :=
+  | (dir lower : bytes) (id : u32) : u32 -> (
+    let data = append_bytes dir "/data.b0";
     let b = match id with
-      | 21 -> compile_tree (dir, data)
+      | 21 -> compile_tree dir data
       | _ -> (
         let input = fixture id;
-        let saved = save (data, input);
+        let saved = save data input;
         input
       );
-    let native = check_native (dir, lower, data, id);
-    let core = check_target (dir, data, b, id, false);
-    check_target (dir, data, b, id, true)
+    let native = check_native dir lower data id;
+    let core = check_target dir data b id false;
+    check_target dir data b id true
   )
 
 // Fuel runs: an execution case in the engine with a few fuel units in
@@ -561,8 +561,8 @@ let check_fuel :=
   | (dir : bytes) (k : u32) : u32 -> (
     let (id, fuel, status, expected) := fuel_case k;
     let (b0, input, _, _) := execution_case id;
-    let data := append_bytes (dir, "/data.b0");
-    let _ := save (data, b0);
+    let data := append_bytes dir "/data.b0";
+    let _ := save data b0;
     let core := engine_result dir data input expected status fuel false;
     engine_result dir data input expected status fuel true
   )
@@ -574,24 +574,24 @@ let check_fuel :=
 // the static reader also reads.
 let check_calls :=
   | (dir lower : bytes) : u32 -> (
-    let data := append_bytes (dir, "/data.b0");
+    let data := append_bytes dir "/data.b0";
     let source := "tests/compiler/wasm/calls.lr";
-    let compiled := invoke (dir, append_bytes (dir, "/c0"), source, data, false, 0);
-    let b := load_file (data, alloc 327684);
-    let _ := require (accepts b, data);
+    let compiled := invoke (dir, append_bytes dir "/c0", source, data, false, 0);
+    let b := load_file data (alloc 327684);
+    let _ := require (accepts b) data;
     let observed := observe dir lower data "" 0 "ABC{DEF?HIJYN@K(";
-    let module := append_bytes (dir, "/run.wasm");
-    let core := emit_checked dir (append_bytes (dir, "/wasm1")) data module b false;
-    emit_checked dir (append_bytes (dir, "/wasi1")) data module b true
+    let module := append_bytes dir "/run.wasm";
+    let core := emit_checked dir (append_bytes dir "/wasm1") data module b false;
+    emit_checked dir (append_bytes dir "/wasi1") data module b true
   )
 
 // Cases 76 to 124 are the execution cases, 125 to 139 the fuel runs, 140
 // the C0 program and 141 on the later execution cases.
-let run_case : (bytes, bytes, u32) -> u32 =
-  | (dir, lower, id) -> match id with
-    | 0 -> build (dir, lower)
-    | _ when id < 44 -> check_image (dir, lower, id)
-    | _ when id < 76 -> check_cli (dir, id)
+let run_case :=
+  | (dir lower : bytes) (id : u32) : u32 -> match id with
+    | 0 -> build dir lower
+    | _ when id < 44 -> check_image dir lower id
+    | _ when id < 76 -> check_cli dir id
     | _ when id < 125 -> check_execution dir lower (execution_index id)
     | _ when id < 140 -> check_fuel dir (id - 125)
     | 140 -> check_calls dir lower
@@ -603,13 +603,13 @@ let worker_ok : process_result -> bool =
     | signaled _ -> false
     | failed _ -> false
 
-let check_worker : (process_result, u32) -> u32 =
-  | (result, id) -> match worker_ok result with
+let check_worker :=
+  | (result : process_result) (id : u32) : u32 -> match worker_ok result with
     | true -> 0
     | false -> (
       let label = say "case ";
       let index = say (decimal_text id);
-      check_status (result, 0, " worker")
+      check_status result 0 " worker"
     )
 
 // Fork before allocating fixtures. Only the worker changes stdin, and
@@ -619,18 +619,18 @@ let suite : (bytes, bytes, u32) -> u32 =
   | (dir, lower, id) -> match id with
     | _ when id == 92 + execution_cases -> (
       let message = "native Wasm replay passed\n";
-      let sent = transfer (false, 1, message, 0);
-      require (sent == size message, "stdout")
+      let sent = transfer false 1 message 0;
+      require (sent == size message) "stdout"
     )
     | _ -> (
       let pid = host_fork 0;
       match pid with
         | 0 -> (
-          let done = run_case (dir, lower, id);
+          let done = run_case dir lower id;
           process_exit 0
         )
         | _ -> (
-          let done = check_worker (wait_process pid, id);
+          let done = check_worker (wait_process pid) id;
           suite (dir, lower, id + 1)
         )
     )
@@ -638,4 +638,4 @@ let suite : (bytes, bytes, u32) -> u32 =
 let main : u32 -> u32 =
   | _ -> match argc 0 with
     | 3 -> suite (parameter 2, parameter 1, 0)
-    | _ -> stop ("usage: replay LOWER0 DIR", 2)
+    | _ -> stop "usage: replay LOWER0 DIR" 2

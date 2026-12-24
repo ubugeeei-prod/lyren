@@ -35,16 +35,16 @@ let representation := (
 let layout := new (u32, u32, u32, u32, u32, u32)
 
 let plain :=
-  | (extent : u32, align : u32) : layout -> layout (extent, align, 0, 0, 0, 0)
+  | (extent align : u32) : layout -> layout (extent, align, 0, 0, 0, 0)
 
 let without_niche :=
   | (whole : layout) : layout -> (
     let layout (extent, align, _, _, _, _) := whole;
-    plain (extent, align)
+    plain extent align
   )
 
 let round_up :=
-  | (n : u32, align : u32) : u32 -> (n + (align - 1)) / align * align
+  | (n align : u32) : u32 -> (n + (align - 1)) / align * align
 
 // Fin 0 is empty and fin 1 has one value, so neither needs a byte. Larger
 // domains take the fewest whole bytes covering n codes.
@@ -73,7 +73,7 @@ let fin_layout :=
   | (n : u32) : layout -> (
     let k := code_bytes n;
     match k with
-      | 0 -> plain (0, 1)
+      | 0 -> plain 0 1
       | _ -> layout (k, scalar_align k, 0, k, n, code_space k - n)
   )
 
@@ -82,7 +82,7 @@ let fin_layout :=
 let scalar :=
   | (bits : u32) : layout -> (
     let k := bits / 8;
-    plain (k, scalar_align k)
+    plain k (scalar_align k)
   )
 
 let pointer_bytes :=
@@ -96,7 +96,7 @@ let pointer_bytes :=
 let reference_layout :=
   | (t : target) : layout -> match t with
     | sysv64 -> layout (8, 8, 0, 8, 0, 1)
-    | wasm32 -> plain (4, 4)
+    | wasm32 -> plain 4 4
 
 let inhabited :=
   | (r : representation) : bool -> match r with
@@ -118,21 +118,20 @@ let inhabited :=
       | false -> false
 
 let larger :=
-  | (x : u32, y : u32) : u32 -> match x < y with
+  | (x y : u32) : u32 -> match x < y with
     | true  -> y
     | false -> x
 
 // The second field starts at the first offset after the first one that
 // meets its alignment, or directly after it when the product is packed.
 let field_offset :=
-  | (t : target, first : representation, second : representation,
-    tight : bool) : u32 -> (
-    let layout (head, _, _, _, _, _) := layout_of (t, first);
+  | (t : target) (first second : representation) (tight : bool) : u32 -> (
+    let layout (head, _, _, _, _, _) := layout_of t first;
     match tight with
       | true  -> head
       | false -> (
-        let layout (_, tail_align, _, _, _, _) := layout_of (t, second);
-        round_up (head, tail_align)
+        let layout (_, tail_align, _, _, _, _) := layout_of t second;
+        round_up head tail_align
       )
   )
 
@@ -141,17 +140,16 @@ let field_offset :=
 // The product lends the niche of the field with the most spare codes, the
 // first on a tie.
 let product_layout :=
-  | (t : target, first : representation, second : representation,
-    tight : bool) : layout -> (
+  | (t : target) (first second : representation) (tight : bool) : layout -> (
     let layout (_, head_align, head_at, head_width, head_start, head_spare) :=
-      layout_of (t, first);
+      layout_of t first;
     let layout (tail, tail_align, tail_at, tail_width, tail_start, tail_spare) :=
-      layout_of (t, second);
-    let offset := field_offset (t, first, second, tight);
+      layout_of t second;
+    let offset := field_offset t first second tight;
     let align := match tight with
       | true  -> 1
-      | false -> larger (head_align, tail_align);
-    let extent := round_up (offset + tail, align);
+      | false -> larger head_align tail_align;
+    let extent := round_up (offset + tail) align;
     match head_spare < tail_spare with
       | false -> layout (extent, align, head_at, head_width, head_start, head_spare)
       | true  -> (
@@ -165,7 +163,7 @@ let product_layout :=
 // code of the payload, 2 for an explicit tag. The second field is the code
 // of none.
 let codec_of :=
-  | (inhabits : bool, inner : layout) : (u32, u32) -> match inhabits with
+  | (inhabits : bool) (inner : layout) : (u32, u32) -> match inhabits with
     | false -> (0, 0)
     | true  -> (
       let layout (_, _, _, _, start, spare) := inner;
@@ -175,8 +173,8 @@ let codec_of :=
     )
 
 let option_codec :=
-  | (t : target, payload : representation) : (u32, u32) ->
-    codec_of (inhabited payload, layout_of (t, payload))
+  | (t : target) (payload : representation) : (u32, u32) ->
+    codec_of (inhabited payload) (layout_of t payload)
 
 // A tag of one byte puts none at 0 and some at 1. The payload follows at
 // its own alignment, and the other tag codes stay spare for an enclosing
@@ -184,17 +182,17 @@ let option_codec :=
 let tagged :=
   | (payload : layout) : layout -> (
     let layout (extent, align, _, _, _, _) := payload;
-    let offset := round_up (1, align);
-    layout (round_up (offset + extent, align), align, 0, 1, 2, 254)
+    let offset := round_up 1 align;
+    layout (round_up (offset + extent) align, align, 0, 1, 2, 254)
   )
 
 // Compute the payload layout once. Its spare codes decide the codec.
 let option_layout :=
-  | (t : target, payload : representation) : layout -> (
-    let inner := layout_of (t, payload);
-    let (codec, _) := codec_of (inhabited payload, inner);
+  | (t : target) (payload : representation) : layout -> (
+    let inner := layout_of t payload;
+    let (codec, _) := codec_of (inhabited payload) inner;
     match codec with
-      | 0 -> plain (0, 1)
+      | 0 -> plain 0 1
       | 1 -> (
         let layout (extent, align, at, width, start, spare) := inner;
         layout (extent, align, at, width, start + 1, spare - 1)
@@ -205,41 +203,41 @@ let option_layout :=
 // Options and fin come first: nested options over fin are the hot path of
 // every reader.
 let layout_of :=
-  | (t : target, r : representation) : layout -> match r with
-    | option inner         -> option_layout (t, inner)
+  | (t : target) (r : representation) : layout -> match r with
+    | option inner         -> option_layout t inner
     | fin n                -> fin_layout n
     | uint bits            -> scalar bits
     | boolean              -> layout (1, 1, 0, 1, 2, 254)
     | float bits           -> scalar bits
     | reference            -> reference_layout t
-    | pointer              -> plain (pointer_bytes t, pointer_bytes t)
+    | pointer              -> plain (pointer_bytes t) (pointer_bytes t)
     | box _                -> reference_layout t
-    | uninit inner         -> without_niche (layout_of (t, inner))
-    | atomic inner         -> without_niche (layout_of (t, inner))
-    | pair (first, second) -> product_layout (t, first, second, false)
-    | packed (first, second) -> product_layout (t, first, second, true)
+    | uninit inner         -> without_niche (layout_of t inner)
+    | atomic inner         -> without_niche (layout_of t inner)
+    | pair (first, second) -> product_layout t first second false
+    | packed (first, second) -> product_layout t first second true
 
 // The three target-dependent queries that the source `mem.size_of`,
 // `mem.align_of` and `mem.offset_of` built-ins need. `offset_of` takes a
 // pair and a field index, zero for the first field and one for the second;
 // a source field name is resolved to that index by the checker.
 let size_of :=
-  | (t : target, r : representation) : u32 -> (
-    let layout (extent, _, _, _, _, _) := layout_of (t, r);
+  | (t : target) (r : representation) : u32 -> (
+    let layout (extent, _, _, _, _, _) := layout_of t r;
     extent
   )
 
 let align_of :=
-  | (t : target, r : representation) : u32 -> (
-    let layout (_, align, _, _, _, _) := layout_of (t, r);
+  | (t : target) (r : representation) : u32 -> (
+    let layout (_, align, _, _, _, _) := layout_of t r;
     align
   )
 
 let offset_of :=
-  | (t : target, first : representation, second : representation, field : u32) : u32 ->
+  | (t : target) (first second : representation) (field : u32) : u32 ->
     match field with
       | 0 -> 0
-      | _ -> field_offset (t, first, second, false)
+      | _ -> field_offset t first second false
 
 // A declared witness claims that no live value of r holds code in the
 // scalar of width bytes at byte offset at, so that an enclosing sum could
@@ -248,24 +246,24 @@ let offset_of :=
 // bytes lie in an atomic cell, 3 padding or storage inactive in some
 // value, 4 storage that need not be initialized, 5 no whole scalar.
 let spare_verdict :=
-  | (start : u32, spare : u32, code : u32) : u32 -> match true with
+  | (start spare code : u32) : u32 -> match true with
     | _ when code < start           -> 1
     | _ when code - start < spare -> 0
     | _                             -> 1
 
 // A scalar representation is one scalar over all of its bytes.
 let scalar_verdict :=
-  | (whole : layout, at : u32, width : u32, code : u32) : u32 -> (
+  | (whole : layout) (at width code : u32) : u32 -> (
     let layout (extent, _, _, _, start, spare) := whole;
     match at == 0 with
       | false -> 5
       | true  -> match width == extent with
         | false -> 5
-        | true  -> spare_verdict (start, spare, code)
+        | true  -> spare_verdict start spare code
   )
 
 let overlaps :=
-  | (at : u32, width : u32, start : u32, length : u32) : bool ->
+  | (at width start length : u32) : bool ->
     match at < start + length with
       | true  -> start < at + width
       | false -> false
@@ -274,10 +272,9 @@ let overlaps :=
 // none. Part of the carrier is no whole scalar. With a tag, the payload
 // area is inactive in none and the bytes before it are padding.
 let option_verdict :=
-  | (t : target, payload : representation, at : u32, width : u32, code : u32)
-    : u32 -> (
-    let inner := layout_of (t, payload);
-    let (codec, _) := codec_of (inhabited payload, inner);
+  | (t : target) (payload : representation) (at width code : u32) : u32 -> (
+    let inner := layout_of t payload;
+    let (codec, _) := codec_of (inhabited payload) inner;
     let layout (_, _, niche, carrier, start, spare) := inner;
     let exact := match at == niche with
       | true  -> width == carrier
@@ -285,13 +282,13 @@ let option_verdict :=
     match codec with
       | 0 -> 5
       | 1 -> match exact with
-        | true  -> spare_verdict (start + 1, spare - 1, code)
-        | false -> match overlaps (at, width, niche, carrier) with
+        | true  -> spare_verdict (start + 1) (spare - 1) code
+        | false -> match overlaps at width niche carrier with
           | true  -> 5
           | false -> 3
       | _ -> match at with
         | 0 -> match width == 1 with
-          | true  -> spare_verdict (2, 254, code)
+          | true  -> spare_verdict 2 254 code
           | false -> 5
         | _ -> 3
   )
@@ -300,32 +297,30 @@ let option_verdict :=
 // after the fields are padding, and bytes across a field edge are no whole
 // scalar.
 let pair_verdict :=
-  | (t : target, first : representation, second : representation,
-    tight : bool)
+  | (t : target) (first second : representation) (tight : bool)
     (at : u32, width : u32, code : u32) : u32 -> (
-    let layout (head, _, _, _, _, _) := layout_of (t, first);
-    let layout (tail, _, _, _, _, _) := layout_of (t, second);
-    let offset := field_offset (t, first, second, tight);
+    let layout (head, _, _, _, _, _) := layout_of t first;
+    let layout (tail, _, _, _, _, _) := layout_of t second;
+    let offset := field_offset t first second tight;
     let stop := at + width;
     let in_head := stop < head + 1;
     let in_tail := match at < offset with
       | true  -> false
       | false -> stop < offset + tail + 1;
-    let across := match overlaps (at, width, 0, head) with
+    let across := match overlaps at width 0 head with
       | true  -> true
-      | false -> overlaps (at, width, offset, tail);
+      | false -> overlaps at width offset tail;
     match true with
-      | _ when in_head -> witness_verdict (t, first, at, width, code)
-      | _ when in_tail -> witness_verdict (t, second, at - offset, width, code)
+      | _ when in_head -> witness_verdict t first at width code
+      | _ when in_tail -> witness_verdict t second (at - offset) width code
       | _ when across  -> 5
       | _              -> 3
   )
 
 // A scalar representation is checked against its own layout.
 let witness_verdict :=
-  | (t : target, r : representation, at : u32, width : u32, code : u32)
-    : u32 -> (
-    let whole := layout_of (t, r);
+  | (t : target) (r : representation) (at width code : u32) : u32 -> (
+    let whole := layout_of t r;
     let layout (extent, _, _, _, _, _) := whole;
     let outside := match extent < at with
       | true  -> true
@@ -333,20 +328,20 @@ let witness_verdict :=
     match outside with
       | true  -> 5
       | false -> match r with
-        | fin _                -> scalar_verdict (whole, at, width, code)
-        | uint _               -> scalar_verdict (whole, at, width, code)
-        | boolean              -> scalar_verdict (whole, at, width, code)
-        | float _              -> scalar_verdict (whole, at, width, code)
-        | reference            -> scalar_verdict (whole, at, width, code)
-        | pointer              -> scalar_verdict (whole, at, width, code)
-        | box _                -> scalar_verdict (whole, at, width, code)
+        | fin _                -> scalar_verdict whole at width code
+        | uint _               -> scalar_verdict whole at width code
+        | boolean              -> scalar_verdict whole at width code
+        | float _              -> scalar_verdict whole at width code
+        | reference            -> scalar_verdict whole at width code
+        | pointer              -> scalar_verdict whole at width code
+        | box _                -> scalar_verdict whole at width code
         | uninit _             -> 4
         | atomic _             -> 2
-        | option inner         -> option_verdict (t, inner, at, width, code)
+        | option inner         -> option_verdict t inner at width code
         | pair (first, second) ->
-          pair_verdict (t, first, second, false) (at, width, code)
+          pair_verdict t first second false (at, width, code)
         | packed (first, second) ->
-          pair_verdict (t, first, second, true) (at, width, code)
+          pair_verdict t first second true (at, width, code)
   )
 
 // The first native C profile is sysv64. Fixed 8, 16, 32 and 64 bit
@@ -364,7 +359,7 @@ let fixed_width :=
     | _  -> false
 
 let first_refusal :=
-  | (x : u32, y : u32) : u32 -> match x with
+  | (x y : u32) : u32 -> match x with
     | 0 -> y
     | _ -> x
 
@@ -386,9 +381,9 @@ let c_field :=
     | uninit _             -> 2
     | atomic _             -> 2
     | packed _             -> 1
-    | pair (first, second) -> first_refusal (c_field first, c_field second)
+    | pair (first, second) -> first_refusal (c_field first) (c_field second)
 
 let c_verdict :=
-  | (t : target, r : representation) : u32 -> match t with
+  | (t : target) (r : representation) : u32 -> match t with
     | sysv64 -> c_field r
     | wasm32 -> 3

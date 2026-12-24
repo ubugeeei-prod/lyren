@@ -51,47 +51,47 @@ let x64_adapter := (
 )
 
 let x64_byte :=
-  | (out : bytes, at : u32, value : u32) : u32 -> (
+  | (out : bytes) (at value : u32) : u32 -> (
     let _ := put (out, at, value);
     at + 1
   )
 
 let x64_two :=
-  | (out : bytes, at : u32, first : u32, second : u32) : u32 ->
-    x64_byte (out, x64_byte (out, at, first), second)
+  | (out : bytes) (at first second : u32) : u32 ->
+    x64_byte out (x64_byte out at first) second
 
 let x64_three :=
-  | (out : bytes, at : u32, first : u32, second : u32, third : u32) : u32 ->
-    x64_byte (out, x64_two (out, at, first, second), third)
+  | (out : bytes) (at first second third : u32) : u32 ->
+    x64_byte out (x64_two out at first second) third
 
 let x64_word :=
-  | (out : bytes, at : u32, value : u32) : u32 -> (
-    let _ := c_put_word (out, at, value);
+  | (out : bytes) (at value : u32) : u32 -> (
+    let _ := c_put_word out at value;
     at + 4
   )
 
 // jmp r10 unless the flags allow skipping it: a guard of two bytes, jcc +3,
 // then the three bytes of the jump.
 let x64_guard :=
-  | (out : bytes, at : u32, skip : u32) : u32 ->
-    x64_three (out, x64_two (out, at, skip, 3), 65, 255, 226)
+  | (out : bytes) (at skip : u32) : u32 ->
+    x64_three out (x64_two out at skip 3) 65 255 226
 
 // An instruction on a 32-bit absolute address: the opcode, ModRM, the SIB
 // byte 25 for neither base nor index, then the address.
 let x64_absolute :=
-  | (out : bytes, at : u32, opcode : u32, modrm : u32, address : u32) : u32 ->
-    x64_word (out, x64_three (out, at, opcode, modrm, 37), address)
+  | (out : bytes) (at opcode modrm address : u32) : u32 ->
+    x64_word out (x64_three out at opcode modrm 37) address
 
 // Give the arena its first cursor, 65536, unless main or an earlier call
 // did: cmp dword [cursor], 0, then jne over mov dword [cursor], 65536. A
 // foreign entry never runs the C0 entry, and with the cursor at 0 the
 // first allocation would overwrite frame zero.
 let x64_arena :=
-  | (out : bytes, at : u32) : u32 -> (
-    let compared := x64_absolute (out, at, 131, 60, x64_arena_cursor);
-    let skipped := x64_two (out, x64_byte (out, compared, 0), 117, 11);
-    let stored := x64_absolute (out, skipped, 199, 4, x64_arena_cursor);
-    x64_word (out, stored, 65536)
+  | (out : bytes) (at : u32) : u32 -> (
+    let compared := x64_absolute out at 131 60 x64_arena_cursor;
+    let skipped := x64_two out (x64_byte out compared 0) 117 11;
+    let stored := x64_absolute out skipped 199 4 x64_arena_cursor;
+    x64_word out stored 65536
   )
 
 // Save rbx and rbp, which the B0 machine uses and SysV preserves. C code
@@ -101,45 +101,45 @@ let x64_arena :=
 // empty both stacks. Then set the trap, before any check can fail, and the
 // arena.
 let x64_enter :=
-  | (out : bytes, at : u32) : u32 -> (
-    let saved := x64_two (out, at, 83, 85);
-    let resumed := x64_absolute (out, saved, 139, 28, x64_machine_state);
-    let returning := x64_absolute (out, resumed, 139, 44, x64_machine_state + 4);
-    let tested := x64_two (out, x64_two (out, returning, 133, 219), 117, 10);
-    let operands := x64_word (out, x64_byte (out, tested, 187), x64_operand_base);
-    let returns := x64_word (out, x64_byte (out, operands, 189), x64_return_base);
-    x64_arena (out, x64_word (out, x64_two (out, returns, 65, 186), x64_trap_stub))
+  | (out : bytes) (at : u32) : u32 -> (
+    let saved := x64_two out at 83 85;
+    let resumed := x64_absolute out saved 139 28 x64_machine_state;
+    let returning := x64_absolute out resumed 139 44 (x64_machine_state + 4);
+    let tested := x64_two out (x64_two out returning 133 219) 117 10;
+    let operands := x64_word out (x64_byte out tested 187) x64_operand_base;
+    let returns := x64_word out (x64_byte out operands 189) x64_return_base;
+    x64_arena out (x64_word out (x64_two out returns 65 186) x64_trap_stub)
   )
 
 // mov rax, the core register, with REX.R for r8 and above.
 let x64_load_core :=
-  | (out : bytes, at : u32, core : u32) : u32 -> match core < 8 with
-    | true  -> x64_three (out, at, 72, 137, 192 + 8 * core)
-    | false -> x64_three (out, at, 76, 137, 192 + 8 * (core - 8))
+  | (out : bytes) (at core : u32) : u32 -> match core < 8 with
+    | true  -> x64_three out at 72 137 (192 + 8 * core)
+    | false -> x64_three out at 76 137 (192 + 8 * (core - 8))
 
 // eax from bits [shift, shift + 8 * width) of rax, zero above.
 let x64_field :=
-  | (out : bytes, at : u32, shift : u32, width : u32) : u32 -> (
+  | (out : bytes) (at shift width : u32) : u32 -> (
     let shifted := match shift with
       | 0 -> at
-      | _ -> x64_byte (out, x64_three (out, at, 72, 193, 232), shift);
+      | _ -> x64_byte out (x64_three out at 72 193 232) shift;
     match width with
-      | 1 -> x64_three (out, shifted, 15, 182, 192)
-      | 2 -> x64_three (out, shifted, 15, 183, 192)
-      | _ -> x64_two (out, shifted, 137, 192)
+      | 1 -> x64_three out shifted 15 182 192
+      | 2 -> x64_three out shifted 15 183 192
+      | _ -> x64_two out shifted 137 192
   )
 
 // Push eax on the operand stack: mov [rbx], eax, then add ebx, 4.
 let x64_push_word :=
-  | (out : bytes, at : u32) : u32 -> (
-    let stored := x64_two (out, at, 137, 3);
-    x64_three (out, stored, 131, 195, 4)
+  | (out : bytes) (at : u32) : u32 -> (
+    let stored := x64_two out at 137 3;
+    x64_three out stored 131 195 4
   )
 
 // A Boolean word must be 0 or 1: cmp eax, 1, then trap above.
 let x64_truth_check :=
-  | (out : bytes, at : u32, ty : c_type) : u32 -> match ty with
-    | c_boolean    -> x64_guard (out, x64_three (out, at, 131, 248, 1), 118)
+  | (out : bytes) (at : u32) (ty : c_type) : u32 -> match ty with
+    | c_boolean    -> x64_guard out (x64_three out at 131 248 1) 118
     | c_unsigned _ -> at
     | c_signed _   -> at
     | c_float _    -> at
@@ -149,21 +149,21 @@ let x64_truth_check :=
 // covers every member byte, and otherwise the home is xmm16, which no
 // adapter supports.
 let x64_piece :=
-  | (pieces : c_pieces, at : u32) : (u32, c_home) -> match pieces with
+  | (pieces : c_pieces) (at : u32) : (u32, c_home) -> match pieces with
     | c_pieces_end                       -> (0, c_float_register 16)
     | c_piece (from, count, home, later) -> match true with
-      | _ when at < from           -> x64_piece (later, at)
+      | _ when at < from           -> x64_piece later at
       | _ when at - from < count -> (from, home)
-      | _                          -> x64_piece (later, at)
+      | _                          -> x64_piece later at
 
 // The words of members from n on: two for an eight-byte member, low then
 // high, and one for any other.
 let x64_member_words :=
-  | (fields : c_members, n : u32) : u32 -> match fields with
+  | (fields : c_members) (n : u32) : u32 -> match fields with
     | c_members_end           -> n
-    | c_member (_, ty, later) -> match c_type_size (linux_sysv64, ty) with
-      | 8 -> x64_member_words (later, n + 2)
-      | _ -> x64_member_words (later, n + 1)
+    | c_member (_, ty, later) -> match c_type_size linux_sysv64 ty with
+      | 8 -> x64_member_words later (n + 2)
+      | _ -> x64_member_words later (n + 1)
 
 // A callback's pieces hold its code pointer from byte 0 and its context
 // from byte 8, as a record of two addresses would, and Lyren code holds
@@ -190,28 +190,28 @@ let x64_owner :=
 // span or a C string's accessible bytes, ten for an owned span and four for
 // a callback.
 let x64_words :=
-  | (params : c_params, n : u32) : u32 -> match params with
+  | (params : c_params) (n : u32) : u32 -> match params with
     | c_params_end                     -> n
     | c_param (value, rest)            ->
-      x64_words (rest, x64_member_words (c_value_members value, n))
-    | c_bytes_param rest               -> x64_words (rest, n + 2)
-    | c_owned_param rest               -> x64_words (rest, n + 10)
-    | c_callback_param (_, _, _, rest) -> x64_words (rest, n + 4)
-    | c_string_param (_, _, _, rest)   -> x64_words (rest, n + 2)
+      x64_words rest (x64_member_words (c_value_members value) n)
+    | c_bytes_param rest               -> x64_words rest (n + 2)
+    | c_owned_param rest               -> x64_words rest (n + 10)
+    | c_callback_param (_, _, _, rest) -> x64_words rest (n + 4)
+    | c_string_param (_, _, _, rest)   -> x64_words rest (n + 2)
 
 // The words of a function's input and of its result, counting the one word
 // that stands for an empty parameter list or a void result.
 let x64_input_words :=
   | (params : c_params) : u32 -> match params with
     | c_params_end       -> 1
-    | c_param _          -> x64_words (params, 0)
-    | c_bytes_param _    -> x64_words (params, 0)
-    | c_owned_param _    -> x64_words (params, 0)
-    | c_callback_param _ -> x64_words (params, 0)
-    | c_string_param _   -> x64_words (params, 0)
+    | c_param _          -> x64_words params 0
+    | c_bytes_param _    -> x64_words params 0
+    | c_owned_param _    -> x64_words params 0
+    | c_callback_param _ -> x64_words params 0
+    | c_string_param _   -> x64_words params 0
 
 let x64_result_words :=
   | (result : c_result) : u32 -> match result with
     | c_void               -> 1
-    | c_returning value    -> x64_member_words (c_value_members value, 0)
+    | c_returning value    -> x64_member_words (c_value_members value) 0
     | c_returning_string _ -> 2

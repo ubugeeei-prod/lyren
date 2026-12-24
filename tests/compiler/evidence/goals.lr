@@ -6,17 +6,17 @@
 let goals_unit :=
   | (dir buffer : bytes) : bytes -> (
     let core := dependent_core dir buffer;
-    let entry := append_bytes (dir, "goals-entry.lr");
+    let entry := append_bytes dir "goals-entry.lr";
     let report := dependent_file "goals.lr";
-    let _ := join (buffer, entry, report, "", dependent_file "goals_main.lr");
-    let full := append_bytes (dir, "goals-full.lr");
-    let _ := join (buffer, full, dependent_file "dialect.lr", core, entry);
+    let _ := join buffer entry report "" (dependent_file "goals_main.lr");
+    let full := append_bytes dir "goals-full.lr";
+    let _ := join buffer full (dependent_file "dialect.lr") core entry;
     trimmed_unit dir full "goals-unit.lr"
   )
 
 let goals_tool :=
   | (dir : bytes) : bytes ->
-    compile (dir, goals_unit dir (alloc 65536), "goal-reporter")
+    compile dir (goals_unit dir (alloc 65536)) "goal-reporter"
 
 // A request is the cursor as a little-endian u32, then the source.
 let goals_request :=
@@ -26,38 +26,38 @@ let goals_request :=
     let _ := put (request, 1, cursor / 256 % 256);
     let _ := put (request, 2, cursor / 65536 % 256);
     let _ := put (request, 3, cursor / 16777216);
-    append_bytes (request, source)
+    append_bytes request source
   )
 
 // Show the reply before failing, so a log names what changed.
 let goals_reply :=
   | (dir tool id : bytes) (status : u32) (expected : bytes) : u32 -> (
-    let reply := read_text (append_bytes (dir, "stdout"));
-    let _ := expect (tool, append_bytes (dir, "stderr"), "");
-    match same_text (reply, expected) with
-      | true  -> require_row (id, status == 0)
+    let reply := read_text (append_bytes dir "stdout");
+    let _ := expect tool (append_bytes dir "stderr") "";
+    match same_text reply expected with
+      | true  -> require_row id (status == 0)
       | false -> (
         let _ := show reply;
-        require_row (id, false)
+        require_row id false
       )
   )
 
 let goal_source :=
   | (b : bytes) (start end : u32) : bytes ->
-    match key_end (b, start, end, "\"file\":\"") with
-      | 0 -> field (b, start, end, "\"source\":\"")
-      | _ -> read_text (field (b, start, end, "\"file\":\""))
+    match key_end b start end "\"file\":\"" with
+      | 0 -> field b start end "\"source\":\""
+      | _ -> read_text (field b start end "\"file\":\"")
 
 // The expected object runs from the goals key to the brace closing the row.
 let goal_row :=
   | (dir tool b : bytes) (start end : u32) : u32 -> (
-    let id := field (b, start, end, "\"id\":\"");
-    let cursor := decimal_at b (key_end (b, start, end, "\"cursor\":")) 0;
+    let id := field b start end "\"id\":\"";
+    let cursor := decimal_at b (key_end b start end "\"cursor\":") 0;
     let request := goals_request cursor (goal_source b start end);
     let status := cli_status dir tool "" request;
-    let object := key_end (b, start, end, "\"goals\":");
-    let _ := require (0 < object, "missing goals");
-    let expected := append_bytes (slice_of (b, object, end - 1), "\n");
+    let object := key_end b start end "\"goals\":";
+    let _ := require (0 < object) "missing goals";
+    let expected := append_bytes (slice_of b object (end - 1)) "\n";
     goals_reply dir tool id status expected
   )
 
@@ -65,7 +65,7 @@ let goal_rows :=
   | (dir tool b : bytes) (i tally : u32) : u32 -> match i < size b with
     | false -> tally
     | true  -> (
-      let end := row_end (b, i);
+      let end := row_end b i;
       let _ := goal_row dir tool b i end;
       goal_rows dir tool b (end + 1) (tally + 1)
     )
@@ -83,7 +83,7 @@ let fill_spaces :=
 let padded_request :=
   | (n : u32) : bytes -> (
     let request := fill_spaces (alloc (n + 4)) 4;
-    let _ := copy_into (request, 4, "let a := type 0", 0);
+    let _ := copy_into request 4 "let a := type 0" 0;
     request
   )
 
@@ -96,12 +96,12 @@ let goal_limits :=
     let checked_unit := "{\"status\":\"checked\",\"cursor\":0,\"context\":";
     let header := "{\"kind\":\"declaration\",\"start\":4,\"name\":\"a\",";
     let header_type := "\"type\":\"type 1\",\"hypotheses\":[]}}\n";
-    let expected := append_bytes (checked_unit, append_bytes (header, header_type));
+    let expected := append_bytes checked_unit (append_bytes header header_type);
     let _ := goals_reply dir tool "limit" fits expected;
     let over := cli_status dir tool "" (padded_request 65536);
     let rejected := "{\"status\":\"rejected\",\"cursor\":0,";
     let error := "\"error\":{\"code\":39,\"offset\":65535}}\n";
-    goals_reply dir tool "over_limit" over (append_bytes (rejected, error))
+    goals_reply dir tool "over_limit" over (append_bytes rejected error)
   )
 
 // Spaces, `let a : type 0 := 7` on the line after offset at and then
@@ -109,8 +109,8 @@ let goal_limits :=
 let recovery_request :=
   | (n at : u32) : bytes -> (
     let request := fill_spaces (alloc (n + 4)) 4;
-    let _ := copy_into (request, at + 4, "\nlet a : type 0 := 7", 0);
-    let _ := copy_into (request, n - 9, "\nlet b := u32", 0);
+    let _ := copy_into request (at + 4) "\nlet a : type 0 := 7" 0;
+    let _ := copy_into request (n - 9) "\nlet b := u32" 0;
     let cursor := n - 8;
     let _ := put (request, 0, cursor % 256);
     let _ := put (request, 1, cursor / 256 % 256);
@@ -123,15 +123,15 @@ let recovery_request :=
 let skipped_a :=
   | (offset start : bytes) : bytes -> (
     let status := "{\"status\":\"rejected\",\"cursor\":65527,";
-    let error := append_bytes ("\"error\":{\"code\":38,\"offset\":", offset);
-    let skipped := append_bytes ("},\"recovery\":{\"skipped\":[{\"start\":", start);
-    let again := append_bytes (",\"code\":38,\"offset\":", offset);
+    let error := append_bytes "\"error\":{\"code\":38,\"offset\":" offset;
+    let skipped := append_bytes "},\"recovery\":{\"skipped\":[{\"start\":" start;
+    let again := append_bytes ",\"code\":38,\"offset\":" offset;
     let b_name := "}]},\"name\":{\"start\":65527,\"text\":\"b\",\"type\":\"type 0\"}";
     let header := ",\"context\":{\"kind\":\"declaration\",\"start\":65527,";
     let header_type := "\"name\":\"b\",\"type\":\"type 0\",\"hypotheses\":[]}}\n";
-    let first_check := append_bytes (status, append_bytes (error, skipped));
-    let checked_b := append_bytes (b_name, append_bytes (header, header_type));
-    append_bytes (append_bytes (first_check, again), checked_b)
+    let first_check := append_bytes status (append_bytes error skipped);
+    let checked_b := append_bytes b_name (append_bytes header header_type);
+    append_bytes (append_bytes first_check again) checked_b
   )
 
 // At the limit the reporter skips a and checks b again. Past it the unit
@@ -143,7 +143,7 @@ let recovery_limits :=
     let over := cli_status dir tool "" (recovery_request 65600 0);
     let whole := "{\"status\":\"rejected\",\"cursor\":65592,";
     let error := "\"error\":{\"code\":39,\"offset\":65535}}\n";
-    goals_reply dir tool "recovery_over_limit" over (append_bytes (whole, error))
+    goals_reply dir tool "recovery_over_limit" over (append_bytes whole error)
   )
 
 // The checks may read 98,304 bytes. The first stops 19 bytes past at and
@@ -157,8 +157,8 @@ let recovery_budget :=
     let mismatch := "{\"code\":38,\"offset\":32770,\"expected\":\"type 0\",";
     let found := "\"found\":\"u32\"},\"context\":{\"kind\":\"term\",\"start\":32770,";
     let goal := "\"hypotheses\":[],\"goal\":\"type 0\"}}\n";
-    let first_check := append_bytes (rejected, mismatch);
-    let expected := append_bytes (first_check, append_bytes (found, goal));
+    let first_check := append_bytes rejected mismatch;
+    let expected := append_bytes first_check (append_bytes found goal);
     goals_reply dir tool "recovery_over_budget" past expected
   )
 
@@ -166,13 +166,13 @@ let recovery_budget :=
 // checker's arena, now at p606. `let b := u32` follows.
 let identity_lines :=
   | (request : bytes) (at k : u32) : u32 -> match k == 607 with
-    | true  -> copy_into (request, at, "let b := u32\n", 0)
+    | true  -> copy_into request at "let b := u32\n" 0
     | false -> (
-      let named := copy_into (request, at, append_bytes ("let p", digits k), 0);
+      let named := copy_into request at (append_bytes "let p" (digits k)) 0;
       let pi := " : forall (a : type 0) -> (a) -> a := ";
-      let pi_end := copy_into (request, named, pi, 0);
+      let pi_end := copy_into request named pi 0;
       let clause := "| (t : type 0) (x : t) : t -> x\n";
-      identity_lines request (copy_into (request, pi_end, clause, 0)) (k + 1)
+      identity_lines request (copy_into request pi_end clause 0) (k + 1)
     )
 
 // The cursor 47,164 is on b.
@@ -182,7 +182,7 @@ let arena_request :=
     let _ := put (request, 0, 60);
     let _ := put (request, 1, 184);
     let end := identity_lines request 4 1;
-    let _ := require (end == 47177, "the identity lines changed size");
+    let _ := require (end == 47177) "the identity lines changed size";
     request
   )
 
@@ -192,9 +192,9 @@ let arena_request :=
 let recovery_arena :=
   | (dir tool : bytes) : u32 -> (
     let full := cli_status dir tool "" (arena_request 0);
-    let reply := read_text (append_bytes (dir, "stdout"));
-    let capacity := key_end (reply, 0, size reply, "\"error\":{\"code\":39,");
-    let skipped := key_end (reply, 0, size reply, "\"recovery\"");
+    let reply := read_text (append_bytes dir "stdout");
+    let capacity := key_end reply 0 (size reply) "\"error\":{\"code\":39,";
+    let skipped := key_end reply 0 (size reply) "\"recovery\"";
     let kept := match true with
       | _ when 0 < full      -> false
       | _ when capacity == 0 -> false
@@ -202,19 +202,19 @@ let recovery_arena :=
     let _ := match kept with
       | true  -> 0
       | false -> show reply;
-    require_row ("recovery_arena", kept)
+    require_row "recovery_arena" kept
   )
 
 // A short request or a cursor past the source traps before any output.
 let goal_refusals :=
   | (dir tool : bytes) : u32 -> (
-    let output := append_bytes (dir, "stdout");
+    let output := append_bytes dir "stdout";
     let short := cli_status dir tool "" "\x01\x00\x00";
-    let _ := expect (tool, output, "");
-    let _ := require_row ("short_request", short == 1);
+    let _ := expect tool output "";
+    let _ := require_row "short_request" (short == 1);
     let past := cli_status dir tool "" (goals_request 4 "let");
-    let _ := expect (tool, output, "");
-    require_row ("past_source", past == 1)
+    let _ := expect tool output "";
+    require_row "past_source" (past == 1)
   )
 
 // The rows take more than the 8 KiB that read_text allows for a fixture.
@@ -222,22 +222,22 @@ let goal_cases :=
   | (_ : u32) : bytes -> (
     let path := "tests/dependent/goals/cases.jsonl";
     let buffer := alloc 16384;
-    slice_of (buffer, 0, checked (read_file (path, buffer), path))
+    slice_of buffer 0 (checked (read_file path buffer) path)
   )
 
 // Each part runs in a child of its own, since the arena keeps every
 // buffer and the limits need four of 64 KiB.
 let goals_part :=
   | (dir : bytes) (part : u32) : u32 -> (
-    let pid := checked (host_fork 0, "goals fork");
+    let pid := checked (host_fork 0) "goals fork";
     match pid with
       | 0 -> (
-        let tool := append_bytes (dir, "goal-reporter");
+        let tool := append_bytes dir "goal-reporter";
         let _ := match part with
           | 0 -> (
             let built := goals_tool dir;
             let rows := goal_cases 0;
-            require (goal_rows dir built rows 0 0 == 29, "expected 29 goal rows")
+            require (goal_rows dir built rows 0 0 == 29) "expected 29 goal rows"
           )
           | 1 -> goal_limits dir tool
           | 2 -> goal_refusals dir tool
@@ -246,7 +246,7 @@ let goals_part :=
           | _ -> recovery_arena dir tool;
         process_exit 0
       )
-      | _ -> expect_exit (pid, 0, "goal rows")
+      | _ -> expect_exit pid 0 "goal rows"
   )
 
 let verify_goals :=

@@ -1,104 +1,100 @@
 // Reuse fragments to avoid allocating strings inside the large loops.
 let repeat_into :=
-  | (out : bytes, at : u32, fragment : bytes, count : u32) : u32 -> match count with
+  | (out : bytes) (at : u32) (fragment : bytes) (count : u32) : u32 -> match count with
     | 0 -> at
-    | _ -> repeat_into (out, copy_into (out, at, fragment, 0), fragment, count - 1)
+    | _ -> repeat_into out (copy_into out at fragment 0) fragment (count - 1)
 
 let finish :=
-  | (out : bytes, at : u32, suffix : bytes) : bytes ->
-    match copy_into (out, at, suffix, 0) == size out with
+  | (out : bytes) (at : u32) (suffix : bytes) : bytes ->
+    match copy_into out at suffix 0 == size out with
       | true  -> out
       | false -> (let _ := write 256; out)
 
 // Each additional instruction takes twelve bytes, including its comma.
 let many_instructions :=
-  | (n : u32, suffix : bytes) : bytes -> (
+  | (n : u32) (suffix : bytes) : bytes -> (
     let prefix := module_start 0;
     let length := size prefix + 12 * n - 1;
     let out := alloc (length + size suffix);
-    let first := copy_into (out, 0, prefix, 0);
-    let next := copy_into (out, first, "[\"const\",0]", 0);
-    let end := repeat_into (out, next, ",[\"const\",0]", n - 1);
-    finish (out, end, suffix)
+    let first := copy_into out 0 prefix 0;
+    let next := copy_into out first "[\"const\",0]" 0;
+    let end := repeat_into out next ",[\"const\",0]" (n - 1);
+    finish out end suffix
   )
 
 let declarations :=
-  | (
-    out : bytes, at : u32, i : u32, count : u32, start : bytes, end : bytes
-  ) : u32 -> (
-    let name := copy_into (out, at, start, 0);
-    let tail := decimal_into (out, name, i);
-    let next := copy_into (out, tail, end, 0);
+  | (out : bytes) (at i count : u32) (start end : bytes) : u32 -> (
+    let name := copy_into out at start 0;
+    let tail := decimal_into out name i;
+    let next := copy_into out tail end 0;
     match i + 1 == count with
       | true  -> next
       | false -> (
         let _ := put (out, next, 44);
-        declarations (out, next + 1, i + 1, count, start, end)
+        declarations out (next + 1) (i + 1) count start end
       )
   )
 
 // f0 through f9999 need 10 + 180 + 2700 + 36000 decimal digits.
 // The optional f10000 adds five. Each record plus comma costs 40 more.
 let many_functions :=
-  | (n : u32, exported : bytes) : bytes -> (
-    let prefix := wrap (
-      "{\"version\":0,\"exports\":[\"",
-      exported,
-      "\"],\"functions\":["
-    );
+  | (n : u32) (exported : bytes) : bytes -> (
+    let prefix := wrap
+      "{\"version\":0,\"exports\":[\""
+      exported
+      "\"],\"functions\":[";
     let name_digits := 38890 + (n - 10000) * 5;
     let length := size prefix + 40 * n + name_digits;
     let out := alloc (length + 1);
-    let at := copy_into (out, 0, prefix, 0);
+    let at := copy_into out 0 prefix 0;
     let start := "{\"name\":\"f";
     let end := "\",\"args\":1,\"body\":[],\"ret\":0}";
-    let last := declarations (out, at, 0, n, start, end);
-    finish (out, last, "]}")
+    let last := declarations out at 0 n start end;
+    finish out last "]}"
   )
 
 let wide_call :=
   | (count : u32) : bytes -> (
-    let prefix := append_bytes (module_start 0, "[\"call\",\"main\"");
+    let prefix := append_bytes (module_start 0) "[\"call\",\"main\"";
     let suffix := "]],\"name\":\"main\",\"ret\":128,\"args\":128}]}";
     let out := alloc (size prefix + count * 4 + size suffix);
-    let first := copy_into (out, 0, prefix, 0);
-    let end := repeat_into (out, first, ",127", count);
-    finish (out, end, suffix)
+    let first := copy_into out 0 prefix 0;
+    let end := repeat_into out first ",127" count;
+    finish out end suffix
   )
 
 let padded :=
-  | (poly : bytes, n : u32) : bytes -> (
+  | (poly : bytes) (n : u32) : bytes -> (
     let out := alloc n;
-    let end := copy_into (out, 0, poly, 0);
-    fill (out, end, n, 32)
+    let end := copy_into out 0 poly 0;
+    fill out end n 32
   )
 
 let max_frame :=
-  | (ret : bytes) : bytes -> many_instructions (10000, wrap (
-    "],\"name\":\"main\",\"ret\":",
-    ret,
-    ",\"args\":128}]}"
-  ))
+  | (ret : bytes) : bytes -> many_instructions 10000 (wrap
+    "],\"name\":\"main\",\"ret\":"
+    ret
+    ",\"args\":128}]}")
 
 // A second function gets its own instruction budget and value numbering.
 let second_body :=
   | (ret : bytes) : bytes -> (
     let first := "],\"name\":\"main\",\"ret\":1,\"args\":1},";
     let second := "{\"name\":\"other\",\"args\":0,\"body\":[[\"const\",0]],\"ret\":";
-    let end := append_bytes (ret, "}]}");
-    many_instructions (10000, wrap (first, second, end))
+    let end := append_bytes ret "}]}";
+    many_instructions 10000 (wrap first second end)
   )
 
 let limits :=
-  | (id : u32, poly : bytes) : (bytes, bytes) -> match id with
-    | 45 -> accept (many_instructions (10000, module_end 0))
-    | 46 -> (many_instructions (10001, module_end 0), "P9@120054\n")
-    | 47 -> accept (many_functions (10000, "f0"))
-    | 48 -> (many_functions (10001, "f0"), "P9@438933\n")
+  | (id : u32) (poly : bytes) : (bytes, bytes) -> match id with
+    | 45 -> accept (many_instructions 10000 (module_end 0))
+    | 46 -> (many_instructions 10001 (module_end 0), "P9@120054\n")
+    | 47 -> accept (many_functions 10000 "f0")
+    | 48 -> (many_functions 10001 "f0", "P9@438933\n")
     // An extra exported name fills the symbol table before f9999.
-    | 49 -> (many_functions (10000, "orphan"), "P9@438902\n")
-    | 50 -> accept (padded (poly, 819200))
-    | 51 -> (padded (poly, 819201), "P1@819200\n")
+    | 49 -> (many_functions 10000 "orphan", "P9@438902\n")
+    | 50 -> accept (padded poly 819200)
+    | 51 -> (padded poly 819201, "P1@819200\n")
     | 52 -> accept (wide_call 128)
     | 53 -> (wide_call 129, "P6@580\n")
     | 54 -> accept (max_frame "10127")

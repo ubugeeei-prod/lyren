@@ -8,16 +8,16 @@ let number :=
   )
 
 let field :=
-  | (prefix : u32, value : u32) -> (
+  | (prefix value : u32) -> (
     let mark := write prefix;
     number value
   )
 
 let warn :=
-  | (id : u32, line : u32, col : u32) -> (
-    let code := field (76, id);
-    let row := field (64, line);
-    let offset := field (58, col);
+  | (id line col : u32) -> (
+    let code := field 76 id;
+    let row := field 64 line;
+    let offset := field 58 col;
     write 10
   )
 
@@ -29,8 +29,8 @@ let name_part :=
     | _ -> x - 48 < 10
 
 let end_name :=
-  | (b : bytes, i : u32) : u32 -> match name_part (get (b, i)) with
-    | true -> end_name (b, i + 1)
+  | (b : bytes) (i : u32) : u32 -> match name_part (get (b, i)) with
+    | true -> end_name b (i + 1)
     | false -> i
 
 let pair :=
@@ -47,7 +47,7 @@ let keyword := (
 // Compare the name in [i, end) as packed pairs: "le" and "t", or "ma",
 // "tc" and "h".
 let keyword_at :=
-  | (b : bytes, i : u32, end : u32) : keyword -> match end - i with
+  | (b : bytes) (i end : u32) : keyword -> match end - i with
     | 3 when pair (b, i) == 27749 -> match get (b, i + 2) with
       | 116 -> let_keyword
       | _ -> no_keyword
@@ -57,42 +57,42 @@ let keyword_at :=
     | _ -> no_keyword
 
 let space :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
-    | 9 -> space (b, i + 1)
-    | 32 -> space (b, i + 1)
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 9 -> space b (i + 1)
+    | 32 -> space b (i + 1)
     | _ -> i
 
 let newline :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0 -> i
     | 10 -> i
     | 13 -> i
-    | _ -> newline (b, i + 1)
+    | _ -> newline b (i + 1)
 
 let quoted :=
-  | (b : bytes, i : u32, quote : u32, escaped : bool) : u32 ->
+  | (b : bytes) (i quote : u32) (escaped : bool) : u32 ->
     match get (b, i) with
       | 0 -> i
       | 10 -> i
       | 13 -> i
-      | _ when escaped -> quoted (b, i + 1, quote, false)
-      | 92 -> quoted (b, i + 1, quote, true)
+      | _ when escaped -> quoted b (i + 1) quote false
+      | 92 -> quoted b (i + 1) quote true
       | _ when get (b, i) == quote -> i + 1
-      | _ -> quoted (b, i + 1, quote, false)
+      | _ -> quoted b (i + 1) quote false
 
 let next_code :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0 -> i
     | 47 -> match get (b, i + 1) with
-      | 47 -> next_code (b, newline (b, i))
+      | 47 -> next_code b (newline b i)
       | _ -> i
-    | _ when get (b, i) < 33 -> next_code (b, i + 1)
+    | _ when get (b, i) < 33 -> next_code b (i + 1)
     | _ -> i
 
 let block :=
-  | (b : bytes, p : u32) -> (
-    let i := next_code (b, p);
-    match keyword_at (b, i, end_name (b, i)) with
+  | (b : bytes) (p : u32) -> (
+    let i := next_code b p;
+    match keyword_at b i (end_name b i) with
       | let_keyword   -> true
       | match_keyword -> false
       | no_keyword    -> false
@@ -106,13 +106,13 @@ let width_mode := (
 )
 
 let directive :=
-  | (b : bytes, marker : bytes, i : u32) : width_mode -> match true with
+  | (b marker : bytes) (i : u32) : width_mode -> match true with
     | _ when i == size marker -> match get (b, i) with
       | 0 -> checking
       | 10 -> checking
       | 13 -> checking
       | _ -> disabled
-    | _ when get (b, i) == get (marker, i) -> directive (b, marker, i + 1)
+    | _ when get (b, i) == get (marker, i) -> directive b marker (i + 1)
     | _ -> disabled
 
 let next_width :=
@@ -132,7 +132,7 @@ let width :=
       let at := match col < 89 with
         | true -> 89
         | false -> col;
-      let finding := warn (6, line, at);
+      let finding := warn 6 line at;
       reported
     )
 
@@ -145,45 +145,45 @@ let location := new (u32, u32)
 // Each let sequence starts new expressions. Restore the enclosing
 // expression depth at the matching close.
 let open_group :=
-  | (b : bytes, i : u32, raw : u32, depth : u32, loc : location) -> (
+  | (b : bytes) (i raw depth : u32) (loc : location) -> (
     let location (line, col) := loc;
     let saved := put (b, 65536 + raw, depth % 256);
-    match block (b, i + 1) with
+    match block b (i + 1) with
       | true -> 0
       | false -> (
         let warning := match depth with
-          | 3 -> warn (1, line, col)
+          | 3 -> warn 1 line col
           | _ -> 0;
         depth + 1
       )
   )
 
 let pop_matches :=
-  | (b : bytes, active : u32, indent : u32) : u32 -> match active with
+  | (b : bytes) (active indent : u32) : u32 -> match active with
     | 0 -> 0
     | _ when get (b, 131072 + active) < indent -> active
-    | _ -> pop_matches (b, active - 1, indent)
+    | _ -> pop_matches b (active - 1) indent
 
 let enter_match :=
-  | (b : bytes, active : u32, indent : u32, loc : location) -> (
+  | (b : bytes) (active indent : u32) (loc : location) -> (
     let location (line, col) := loc;
     let level := match indent < 255 with
       | true -> indent
       | false -> 255;
     let saved := put (b, 131073 + active, level);
     let diagnostic := match active with
-      | 3 -> warn (2, line, col)
+      | 3 -> warn 2 line col
       | _ -> 0;
     active + 1
   )
 
 let line_start :=
-  | (b : bytes, i : u32, x : u32) -> match x with
+  | (b : bytes) (i x : u32) -> match x with
     | 13 when get (b, i + 1) == 10 -> i + 2
     | _ -> i + 1
 
 let check_bar :=
-  | (b : bytes, i : u32, first : u32, prev : u32, loc : location) -> (
+  | (b : bytes) (i first prev : u32) (loc : location) -> (
     let location (line, col) := loc;
     match prev with
       | 124 -> 0
@@ -191,19 +191,19 @@ let check_bar :=
       | _ when i == first -> 0
       | _ when get (b, i + 1) == 124 -> 0
       | _ when get (b, i + 1) == 62 -> 0
-      | _ -> warn (3, line, col)
+      | _ -> warn 3 line col
   )
 
 let quotes_end :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
-    | 34 -> quotes_end (b, i + 1)
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 34 -> quotes_end b (i + 1)
     | _ -> i
 
 // A run of three or more quotes before a line break opens a multiline
 // string, as lyren/syntax/lexer.lr reads it. Give the run's width, or 0.
 let text_run :=
-  | (b : bytes, i : u32) : u32 -> (
-    let run := quotes_end (b, i);
+  | (b : bytes) (i : u32) : u32 -> (
+    let run := quotes_end b i;
     match run - i < 3 with
       | true -> 0
       | false -> match get (b, run) with
@@ -217,14 +217,14 @@ let text_run :=
 // its number, its start, its run and the offset after the run. Without one
 // the text runs to the end of the source.
 let text_end :=
-  | (b : bytes, s : u32, delimiter : u32, line : u32) : (u32, u32, u32, u32) -> (
-    let indent := space (b, s);
-    let run := quotes_end (b, indent);
-    let stop := newline (b, s);
+  | (b : bytes) (s delimiter line : u32) : (u32, u32, u32, u32) -> (
+    let indent := space b s;
+    let run := quotes_end b indent;
+    let stop := newline b s;
     match true with
       | _ when run - indent == delimiter -> (line, s, indent, run)
       | _ when get (b, stop) == 0 -> (line, s, stop, stop)
-      | _ -> text_end (b, line_start (b, stop, get (b, stop)), delimiter, line + 1)
+      | _ -> text_end b (line_start b stop (get (b, stop))) delimiter (line + 1)
   )
 
 // Enter at the next token or line ending. Skip indentation only once.
@@ -243,57 +243,57 @@ let scan :=
       | 47 when get (b, i + 1) == 47 -> (
         let here := margin (line, base, first, mode);
         let groups := nesting (raw, depth, active);
-        scan (b, newline (b, i), here, groups, gap, prev)
+        scan (b, newline b i, here, groups, gap, prev)
       )
       | _ when x - 10 < 4 -> (
-        let start := line_start (b, i, x);
-        let left := space (b, start);
+        let start := line_start b i x;
+        let left := space b start;
         let next := margin (line + 1, start, left, next_width mode);
         let count := match first == i with
           | true -> 0
           | false -> gap;
         scan (b, left, next, nesting (raw, depth, active), count, prev)
       )
-      | 34 when 0 < text_run (b, i) -> (
-        let delimiter := text_run (b, i);
-        let opening := newline (b, i);
-        let body := line_start (b, opening, get (b, opening));
-        let (closing, start, quotes, after) := text_end (b, body, delimiter, line + 1);
+      | 34 when 0 < text_run b i -> (
+        let delimiter := text_run b i;
+        let opening := newline b i;
+        let body := line_start b opening (get (b, opening));
+        let (closing, start, quotes, after) := text_end b body delimiter (line + 1);
         let here := margin (closing, start, quotes, next_width mode);
-        scan (b, space (b, after), here, nesting (raw, depth, active), 1, x)
+        scan (b, space b after, here, nesting (raw, depth, active), 1, x)
       )
       | _ -> (
         let col := i - base + 1;
         let indent := first - base;
         let parents := match i == first with
-          | true -> pop_matches (b, active, indent)
+          | true -> pop_matches b active indent
           | false -> active;
         let end := match x with
-          | 34 -> quoted (b, i + 1, x, false)
-          | 39 -> quoted (b, i + 1, x, false)
-          | _ when name_part x -> end_name (b, i + 1)
+          | 34 -> quoted b (i + 1) x false
+          | 39 -> quoted b (i + 1) x false
+          | _ when name_part x -> end_name b (i + 1)
           | _ -> i + 1;
         let word := match x with
-          | 108 -> keyword_at (b, i, end)
-          | 109 -> keyword_at (b, i, end)
+          | 108 -> keyword_at b i end
+          | 109 -> keyword_at b i end
           | _ -> no_keyword;
         let spacing := match word with
           | let_keyword   -> match gap with
             | 0 -> 0
-            | _ when raw + indent == 0 -> warn (4, line, col)
+            | _ when raw + indent == 0 -> warn 4 line col
             | _ -> 0
           | match_keyword -> 0
           | no_keyword    -> 0;
         let nested := match word with
-          | match_keyword -> enter_match (b, parents, indent, location (line, col))
+          | match_keyword -> enter_match b parents indent (location (line, col))
           | let_keyword   -> parents
           | no_keyword    -> parents;
         let bar := match x with
-          | 124 -> check_bar (b, i, first, prev, location (line, col))
+          | 124 -> check_bar b i first prev (location (line, col))
           | _ -> 0;
         let next := match x with
           | 40 -> (
-            let level := open_group (b, i, raw, depth, location (line, col));
+            let level := open_group b i raw depth (location (line, col));
             nesting (raw + 1, level, nested)
           )
           | 41 when raw == 0 -> nesting (0, 0, nested)
@@ -306,15 +306,15 @@ let scan :=
             | true -> width (x, line, col)
             | false -> checking;
         let current := margin (line, base, first, checked);
-        scan (b, space (b, end), current, next, 1, x)
+        scan (b, space b end, current, next, 1, x)
       )
   )
 
 let lint :=
   | (b : bytes) -> (
-    let mode := directive (b, bytes "// lint: width=88", 0);
+    let mode := directive b (bytes "// lint: width=88") 0;
 
-    let left := space (b, 0);
+    let left := space b 0;
     let first := margin (1, 0, left, mode);
     scan (b, left, first, nesting (0, 0, 0), 0, 0)
   )
@@ -322,16 +322,16 @@ let lint :=
 // A source over 65535 bytes gets L5 alone. File length is a repository
 // rule, so the linter reads no further.
 let ingest :=
-  | (b : bytes, i : u32) : u32 -> (
+  | (b : bytes) (i : u32) : u32 -> (
     let x := read 0;
     match x with
       | 4294967295 -> lint b
-      | _ when i == 65535 -> warn (5, 1, 1)
+      | _ when i == 65535 -> warn 5 1 1
       | _ -> (
         let stored := put (b, i, x);
-        ingest (b, i + 1)
+        ingest b (i + 1)
       )
   )
 
 let main :=
-  | (_ : u32) -> ingest (alloc 196610, 0)
+  | (_ : u32) -> ingest (alloc 196610) 0

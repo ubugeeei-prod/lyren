@@ -1,5 +1,5 @@
 let config_path :=
-  | (dir : u32) : u32 -> join (dir, literal ".config.lr")
+  | (dir : u32) : u32 -> join dir (literal ".config.lr")
 
 // A manifest for the first-boot reader begins by projecting
 // env.workspace.schema. Any other .config.lr is an ordinary module of
@@ -7,16 +7,16 @@ let config_path :=
 // bytes, so a failed check never falls back to the other reader. The
 // source b holds n bytes.
 let first_boot_manifest :=
-  | (b : bytes, n : u32) : bool -> match n < 25 with
+  | (b : bytes) (n : u32) : bool -> match n < 25 with
     | true  -> false
-    | false -> equal_chunk (b, 0, "let env.workspace.schema.", 0, 25)
+    | false -> equal_chunk b 0 "let env.workspace.schema." 0 25
 
 // The pinned request names the package, the evaluating host and the
 // product target. Until requests carry a target, both are this host.
 let module_request :=
   | (package_name : u32) : u32 -> (
     let arch := request_arch 0;
-    cat (package_name, append (arch, arch), lf 0)
+    cat package_name (append arch arch) (lf 0)
   )
 
 // The tool helper checks an ordinary module and compiles it. Its root then
@@ -26,7 +26,7 @@ let module_request :=
 let evaluated :=
   | (path source request : u32) : u32 -> (
     let program := located (module_program source) path source;
-    let rows := run_image (program, request);
+    let rows := run_image program request;
     match length (rows % 2147483648) with
       | 0 -> io_fail "The configuration stopped without a package.\n"
       | _ -> located rows path source
@@ -36,9 +36,9 @@ let evaluated :=
 // host in the request. Fold them into the key of the module source.
 let module_prefix :=
   | (prefix : (u32, u32)) : (u32, u32) -> (
-    let evaluator := cache_key (tool "configure", tool "c0", request_arch 0);
+    let evaluator := cache_key (tool "configure") (tool "c0") (request_arch 0);
     let prelude := file (sibling_path (literal "configure.lr"));
-    hash_field (prelude, hash_field (evaluator, prefix))
+    hash_field prelude (hash_field evaluator prefix)
   )
 
 // The root uses the config tool and every member the batch reader. Keep
@@ -61,11 +61,11 @@ let root_reader :=
 let manifest :=
   | (reader : manifest_reader) (slot path source : u32) (window : bytes) -> (
     let manifest_reader (image, prefix) := reader;
-    let key := key_bytes (prefix, path, source);
+    let key := key_bytes prefix path source;
     let old := match slot with
       | 0 -> 0
-      | _ -> read_slot (path_bytes (slot, window), 16 + 65535);
-    let rows := cached_rows (old, key, size key, length old);
+      | _ -> read_slot (path_bytes slot window) (16 + 65535);
+    let rows := cached_rows old key (size key) (length old);
     match rows with
       | 0 -> read_manifest reader path source
       | _ -> (rows, 0)
@@ -84,23 +84,23 @@ let read_manifest :=
 
 let stamped :=
   | (prefix : (u32, u32)) (path source rows : u32) : u32 -> (
-    let key := key_bytes (prefix, path, source);
-    let stamp := key_bytes (hash_start key, rows, 0);
-    append (literal stamp, rows)
+    let key := key_bytes prefix path source;
+    let stamp := key_bytes (hash_start key) rows 0;
+    append (literal stamp) rows
   )
 
 // Compare directly at the start of the cached payload. No record for
 // either key or the stored prefix is needed on a hit. A workspace
 // without pins stores only its stamp, so the payload may be empty.
 let cached_rows :=
-  | (old : u32, key : bytes, start : u32, n : u32) : u32 -> match true with
+  | (old : u32) (key : bytes) (start n : u32) : u32 -> match true with
     | _ when n < start -> 0
     | _ when 65535 < n - start -> 0
     | _ -> (
-      let rows := slice (old, start, n);
-      let stamp := key_bytes (hash_start key, rows, 0);
-      let _ := position_fd (data_fd 0, old + 4);
-      match equal_literal (stamp, 0) with
+      let rows := slice old start n;
+      let stamp := key_bytes (hash_start key) rows 0;
+      let _ := position_fd (data_fd 0) (old + 4);
+      match equal_literal stamp 0 with
         | true  -> rows
         | false -> 0
     )
@@ -110,37 +110,37 @@ let cached_rows :=
 // plus twelve bytes also hold the pins pair. Publish only after the
 // command succeeds.
 let stage :=
-  | (pending : bytes, slot : u32, entry : u32) : u32 -> match entry with
+  | (pending : bytes) (slot entry : u32) : u32 -> match entry with
     | 0 -> 0
     | _ -> (
-      let i := load_word (pending, 0);
-      let _ := store_word (pending, i + 4, slot);
-      let _ := store_word (pending, i + 8, entry);
-      store_word (pending, 0, i + 8)
+      let i := load_word pending 0;
+      let _ := store_word pending (i + 4) slot;
+      let _ := store_word pending (i + 8) entry;
+      store_word pending 0 (i + 8)
     )
 
 // A task may have changed the workspace. Check the directory again
 // before creating it once. Validate each cache slot at publication time.
 let publish :=
-  | (dir : u32, pending : bytes, count : u32) -> match count with
+  | (dir : u32) (pending : bytes) (count : u32) -> match count with
     | 0 -> 0
     | _ -> (
-      let cache := relative_path (dir, literal ".work/.config");
+      let cache := relative_path dir (literal ".work/.config");
       match cache_directory cache with
         | false -> 0
-        | true  -> publish_slots (dir, pending, count, alloc 4096)
+        | true  -> publish_slots dir pending count (alloc 4096)
     )
 
 let publish_slots :=
-  | (dir : u32, pending : bytes, i : u32, window : bytes) : u32 -> match i with
+  | (dir : u32) (pending : bytes) (i : u32) (window : bytes) : u32 -> match i with
     | 0 -> 0
     | _ -> (
-      let slot := load_word (pending, i - 4);
-      let path := resolve_path (dir, slot, window);
+      let slot := load_word pending (i - 4);
+      let path := resolve_path dir slot window;
       let _ := match path with
         | 0 -> 0
-        | _ -> save_slot (path_bytes (path, window), load_word (pending, i));
-      publish_slots (dir, pending, i - 8, window)
+        | _ -> save_slot (path_bytes path window) (load_word pending i);
+      publish_slots dir pending (i - 8) window
     )
 
 let root_slot :=
@@ -154,10 +154,10 @@ let pins_slot :=
 // a broken test configuration cannot stop a product request issued from
 // there. Start above the outermost .x component of the directory.
 let find_root :=
-  | (dir : u32, allow_missing : bool) : (u32, u32, u32, u32) -> (
-    let start := slice (dir, 0, product_end (buffer dir, 0));
+  | (dir : u32) (allow_missing : bool) : (u32, u32, u32, u32) -> (
+    let start := slice dir 0 (product_end (buffer dir) 0);
 
-    nearest_root (start, 0, allow_missing)
+    nearest_root start 0 allow_missing
   )
 
 // Without a workspace above it, the nearest ordinary module is a
@@ -169,12 +169,12 @@ let standalone_root :=
     literal "member\tpackage\t.\nprofile\tdev\tnative\nprofile\trelease\tnative\n"
 
 let nearest_root :=
-  | (dir : u32, candidate : u32, allow_missing : bool) : (u32, u32, u32, u32) ->
+  | (dir candidate : u32) (allow_missing : bool) : (u32, u32, u32, u32) ->
     match dir with
       | 0 when 0 < candidate -> (candidate, 0, standalone_root 0, 0)
       | 0 -> (
         let hint := "No workspace found. Run lr init or change directory.\n";
-        let _ := ensure (allow_missing, hint);
+        let _ := ensure allow_missing hint;
         (0, 0, 0, 0)
       )
       | _ -> (
@@ -182,14 +182,14 @@ let nearest_root :=
         let source := optional path;
         let reader := match source with
           | 0 -> false
-          | _ -> first_boot_manifest (buffer source, length source);
+          | _ -> first_boot_manifest (buffer source) (length source);
 
         // An ordinary module is the root only when it returns a workspace.
         // Otherwise the walk passes it like a package manifest.
         let (config, entry) := match source with
           | 0 -> (0, 0)
           | _ -> (
-            let slot := relative_path (dir, root_slot 0);
+            let slot := relative_path dir (root_slot 0);
             manifest (root_reader reader) slot path source (alloc 0)
           );
         let ordinary := match reader with
@@ -198,17 +198,17 @@ let nearest_root :=
         let nearest := match candidate with
           | 0 when ordinary -> dir
           | _ -> candidate;
-        match column_is (buffer config, 0, "workspace") with
-          | true  -> (dir, root_source (reader, source, config), config, entry)
-          | false -> nearest_root (parent_dir dir, nearest, allow_missing)
+        match column_is (buffer config) 0 "workspace" with
+          | true  -> (dir, root_source reader source config, config, entry)
+          | false -> nearest_root (parent_dir dir) nearest allow_missing
       )
 
 // An evaluated root lists its tasks after the empty line that ends its
 // graph rows. The task reader reads that section in place of a manifest.
 let root_source :=
-  | (first_boot : bool, source : u32, config : u32) : u32 -> match first_boot with
+  | (first_boot : bool) (source config : u32) : u32 -> match first_boot with
     | true  -> source
-    | false -> slice (config, reply_end (buffer config, 0), length config)
+    | false -> slice config (reply_end (buffer config) 0) (length config)
 
 // The reader, directory and cache folder records stay constant for the
 // walk. The slot prefix length is zero when the cache folder is rejected,
@@ -243,7 +243,7 @@ let read_into :=
   )
 
 let read_open :=
-  | (fd : u32, b : bytes) : u32 -> (
+  | (fd : u32) (b : bytes) : u32 -> (
     let n := read_into fd b 0;
     let _ := host_close fd;
     n
@@ -253,7 +253,7 @@ let read_open :=
 // The slot open also uses O_NOFOLLOW. Any failure is a miss.
 let slot_entry :=
   | (b : bytes) (first cached : u32) (slot entry : bytes) : u32 -> (
-    let end := stop (b, first);
+    let end := stop b first;
     let k := cached + (end - first);
     let fd := match true with
       | _ when cached == 0           -> 4294967295
@@ -263,7 +263,7 @@ let slot_entry :=
         host_open (133120, 0, slot)
       );
     match fd < 2147483648 with
-      | true  -> read_open (fd, entry)
+      | true  -> read_open fd entry
       | false -> 0
   )
 
@@ -277,23 +277,23 @@ let entry_matches :=
     | _ when en < 17             -> false
     | _ when en == size entry  -> false
     | _ -> (
-      let input := hash_bytes (file_name, 0, n, prefix);
-      let _ := write_key (key, hash_bytes (source, 0, sn, input));
-      let rows := hash_bytes (entry, 16, en, hash_bytes (key, 0, 16, (1, 1)));
+      let input := hash_bytes file_name 0 n prefix;
+      let _ := write_key (key, hash_bytes source 0 sn input);
+      let rows := hash_bytes entry 16 en (hash_bytes key 0 16 (1, 1));
       let _ := write_key (key, hash_length (0, rows));
-      equal_chunk (key, 0, entry, 0, 16)
+      equal_chunk key 0 entry 0 16
     )
 
 // A manifest starts with its package row. Its name must match the binding.
 let package_row :=
   | (rows : bytes) (i : u32) (b : bytes) (first : u32) : u32 -> (
-    let _ := match column_is (rows, i, "package") with
+    let _ := match column_is rows i "package" with
       | true  -> 0
       | false -> fail "Expected a package manifest.\n";
-    let id := stop (rows, i) + 1;
-    let n := stop (rows, id) - id;
-    let same_name := match n == stop (b, first) - first with
-      | true  -> equal_chunk (rows, id, b, first, n)
+    let id := stop rows i + 1;
+    let n := stop rows id - id;
+    let same_name := match n == stop b first - first with
+      | true  -> equal_chunk rows id b first n
       | false -> false;
     match same_name with
       | true  -> 0
@@ -305,35 +305,35 @@ let package_row :=
 // the manifest path and its source.
 let queue_miss :=
   | (queue : bytes) (first input data : u32) : u32 -> (
-    let i := load_word (queue, 0);
+    let i := load_word queue 0;
     let at := 4 + i * 12;
-    let _ := store_word (queue, at, first);
-    let _ := store_word (queue, at + 4, input);
-    let _ := store_word (queue, at + 8, data);
-    store_word (queue, 0, i + 1)
+    let _ := store_word queue at first;
+    let _ := store_word queue (at + 4) input;
+    let _ := store_word queue (at + 8) data;
+    store_word queue 0 (i + 1)
   )
 
 // Frame each queued source from i on.
 let queue_frames :=
-  | (queue : bytes) (fd i : u32) : u32 -> match i == load_word (queue, 0) with
+  | (queue : bytes) (fd i : u32) : u32 -> match i == load_word queue 0 with
     | true  -> 0
     | false -> (
-      let data := load_word (queue, 12 + i * 12);
-      let _ := emit_data (fd, cat (digits (length data), lf 0, data));
+      let data := load_word queue (12 + i * 12);
+      let _ := emit_data fd (cat (digits (length data)) (lf 0) data);
       queue_frames queue fd (i + 1)
     )
 
 // Every row is a nonempty line, so a reply ends at its first empty line.
 // The buffer ends with NUL, which no reply contains.
 let reply_end :=
-  | (text : bytes, i : u32) : u32 -> match get (text, i) with
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
     | 0  -> i
     | 10 -> i
     | _  -> (
-      let end := line_end (text, i);
+      let end := line_end text i;
       match get (text, end) with
         | 0 -> end
-        | _ -> reply_end (text, end + 1)
+        | _ -> reply_end text (end + 1)
     )
 
 // Check, stage and append reply i, then the rest in queue order. Return
@@ -341,21 +341,21 @@ let reply_end :=
 let take_reply :=
   | (prefix : (u32, u32)) (queue b text : bytes)
     (folder output start i graph : u32) (pending : bytes) : u32 ->
-    match i == load_word (queue, 0) with
+    match i == load_word queue 0 with
       | true  -> i
       | false -> (
         let at := 4 + i * 12;
-        let first := load_word (queue, at);
-        let end := reply_end (text, start);
+        let first := load_word queue at;
+        let end := reply_end text start;
         match get (text, end) with
           | 0 -> i
           | _ -> (
-            let rows := slice (output, start, end);
-            let data := load_word (queue, at + 8);
-            let staged := stamped prefix (load_word (queue, at + 4)) data rows;
+            let rows := slice output start end;
+            let data := load_word queue (at + 8);
+            let staged := stamped prefix (load_word queue (at + 4)) data rows;
             let _ := package_row text start b first;
-            let _ := stage (pending, append (folder, column (b, first)), staged);
-            let _ := emit_data (graph, rows);
+            let _ := stage pending (append folder (column b first)) staged;
+            let _ := emit_data graph rows;
             take_reply prefix queue b text folder output (end + 1) (i + 1) graph pending
           )
       )
@@ -368,27 +368,27 @@ let take_reply :=
 let flush_misses :=
   | (inputs : member_inputs) (queue : bytes) (b : bytes) (graph s : u32)
     (pending : bytes) : u32 -> (
-    let count := load_word (queue, 0);
+    let count := load_word queue 0;
     match s == count with
-      | true  -> store_word (queue, 0, 0)
+      | true  -> store_word queue 0 0
       | false -> (
         let member_inputs (reader, dir, folder, cached) := inputs;
         let manifest_reader (image, prefix) := reader;
         let fd := io_result (host_memfd "manifests\x00");
         let _ := queue_frames queue fd s;
-        let _ := position_fd (fd, 0);
-        let result := filter_fd (buffer (image_path (image, image_table)), fd);
+        let _ := position_fd fd 0;
+        let result := filter_fd (buffer (image_path image image_table)) fd;
         let output := result % 2147483648;
         let text := buffer output;
         let next := take_reply prefix queue b text folder output 0 s graph pending;
         match true with
           | _ when next == s -> (
             let at := 4 + s * 12;
-            fatal (load_word (queue, at + 4), load_word (queue, at + 8), output)
+            fatal (load_word queue (at + 4)) (load_word queue (at + 8)) output
           )
           | _ when next < count -> flush_misses inputs queue b graph next pending
           | _ -> (
-            let _ := store_word (queue, 0, 0);
+            let _ := store_word queue 0 0;
             filter_output result
           )
       )
@@ -398,10 +398,10 @@ let flush_misses :=
 // manifest. Any other failure, including an unusable or overlong path or
 // one entering a development scope, is a path error.
 let rejected_member :=
-  | (member : u32, fd : u32, leaf : bytes) : u32 -> match fd with
+  | (member fd : u32) (leaf : bytes) : u32 -> match fd with
     | 4294967294 -> (
-      let input := append (member, literal leaf);
-      fatal (0, 0, append (literal "Missing package manifest: ", input))
+      let input := append member (literal leaf);
+      fatal 0 0 (append (literal "Missing package manifest: ") input)
     )
     | _ -> fail "Expected a relative workspace path outside .x, without symlinks.\n"
 
@@ -417,13 +417,13 @@ let package :=
     let member_inputs (reader, dir, folder, cached) := inputs;
     let member_buffers (leaf, file_name, source, slot, entry, key, queue) := buffers;
     let manifest_reader (image, prefix) := reader;
-    let path := column (b, stop (b, first) + 1);
-    let member := resolve_path (dir, path, file_name);
+    let path := column b (stop b first + 1);
+    let member := resolve_path dir path file_name;
     let n := length member + size leaf;
     let fd := match true with
       | _ when member == 0          -> 4294967295
       | _ when n < size file_name -> (
-        let _ := path_bytes (member, file_name);
+        let _ := path_bytes member file_name;
         let _ := put_bytes file_name (n - size leaf) leaf 0 (size leaf);
         host_open (133120, 0, file_name)
       )
@@ -431,12 +431,12 @@ let package :=
     match fd < 2147483648 with
       | false -> (
         let _ := flush_misses inputs queue b graph 0 pending;
-        rejected_member (member, fd, leaf)
+        rejected_member member fd leaf
       )
       | true  -> (
-        let sn := read_open (fd, source);
+        let sn := read_open fd source;
         let en := slot_entry b first cached slot entry;
-        let first_boot := first_boot_manifest (source, sn);
+        let first_boot := first_boot_manifest source sn;
         let key_prefix := match first_boot with
           | true  -> prefix
           | false -> module_prefix prefix;
@@ -447,10 +447,10 @@ let package :=
             let _ := flush_misses inputs queue b graph 0 pending;
             let _ := put (entry, en, 0);
             let _ := package_row entry 16 b first;
-            write_all (graph, entry, 16, en - 16)
+            write_all graph entry 16 (en - 16)
           )
           | false -> (
-            let input := append (member, literal leaf);
+            let input := append member (literal leaf);
             let data := read_fd (io_result (host_open (133120, 0, file_name)));
             match first_boot with
               | true  -> queue_miss queue first input data
@@ -468,11 +468,11 @@ let package :=
 let evaluated_member :=
   | (member_inputs (_, _, folder, _) : member_inputs) (b : bytes) (first graph : u32)
     (pending : bytes) (path data : u32) (key_prefix : (u32, u32)) : u32 -> (
-    let member_name := column (b, first);
+    let member_name := column b first;
     let rows := evaluated path data (module_request member_name);
     let staged := stamped key_prefix path data rows;
-    let _ := stage (pending, append (folder, member_name), staged);
-    emit_data (graph, rows)
+    let _ := stage pending (append folder member_name) staged;
+    emit_data graph rows
   )
 
 // Append each package once, in declaration order.
@@ -481,10 +481,10 @@ let members :=
     (i graph : u32) (pending : bytes) : u32 -> match get (b, i) with
     | 0 -> 0
     | _ -> (
-      let _ := match column_is (b, i, "member") with
+      let _ := match column_is b i "member" with
         | false -> 0
-        | true  -> package inputs buffers b (stop (b, i) + 1) graph pending;
-      members inputs buffers b (line_end (b, i) + 1) graph pending
+        | true  -> package inputs buffers b (stop b i + 1) graph pending;
+      members inputs buffers b (line_end b i + 1) graph pending
     )
 
 // Every member row and the workspace row are longer than eight bytes, so
@@ -492,13 +492,13 @@ let members :=
 // Read the trailing misses, then read_fd closes the stream and
 // materializes one immutable graph for all plans in this run.
 let workspace_graph :=
-  | (dir : u32, data : u32, pending : bytes) -> (
+  | (dir data : u32) (pending : bytes) -> (
     let graph := io_result (host_memfd "graph\x00");
     let rows := buffer data;
-    let _ := emit_data (graph, slice (data, 0, reply_end (rows, 0)));
+    let _ := emit_data graph (slice data 0 (reply_end rows 0));
     let slot := alloc 4096;
     let folder := literal ".work/.config/";
-    let cached := slot_prefix (dir, slot);
+    let cached := slot_prefix dir slot;
     let inputs := member_inputs (tool_reader "manifests", dir, folder, cached);
     let file_name := alloc 32768;
     let source := alloc 32769;
@@ -515,14 +515,14 @@ let workspace_graph :=
 // Check the cache folder once per walk and keep its path in the slot
 // buffer. Return the prefix length, or zero when the folder is rejected.
 let slot_prefix :=
-  | (dir : u32, slot : bytes) : u32 -> (
-    let folder := resolve_path (dir, literal ".work/.config", slot);
+  | (dir : u32) (slot : bytes) : u32 -> (
+    let folder := resolve_path dir (literal ".work/.config") slot;
     let n := length folder;
     match true with
       | _ when folder == 0           -> 0
       | _ when size slot < n + 2 -> 0
       | _ -> (
-        let _ := path_bytes (folder, slot);
+        let _ := path_bytes folder slot;
         let _ := put (slot, n, 47);
         n + 1
       )

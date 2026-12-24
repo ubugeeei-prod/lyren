@@ -27,7 +27,7 @@ let fill_program :=
     | false -> (
       let op := get (ops, pc * 2);
       let n := get (ops, pc * 2 + 1);
-      fill_program (instruction (b, pc, op, n)) ops (pc + 1)
+      fill_program (instruction b pc op n) ops (pc + 1)
     )
 
 let program :=
@@ -42,7 +42,7 @@ let returned_value :=
 let repeated_call :=
   | (_ : u32) : bytes -> (
     let caller := "\x01\x3f\x0e\x05\x0e\x05\x13\x00\x00\x00";
-    program 8 (append_bytes (caller, "\x01\x01\x05\x00\x0f\x00"))
+    program 8 (append_bytes caller "\x01\x01\x05\x00\x0f\x00")
   )
 
 // 0 Const 3, 1 Call 6, 2 Drop, 3 Const 33, 4 Write, 5 Halt. From 6 the
@@ -54,7 +54,7 @@ let countdown :=
     let caller := "\x01\x03\x0e\x06\x02\x00\x01\x21\x13\x00\x00\x00";
     let digit := "\x03\x00\x0d\x0f\x03\x00\x01\x30\x05\x00\x13\x00";
     let recurse := "\x01\x01\x06\x00\x0e\x06\x0f\x00";
-    program 16 (append_bytes (caller, append_bytes (digit, recurse)))
+    program 16 (append_bytes caller (append_bytes digit recurse))
   )
 
 // 0 Const 65, 1 Write, 2 Jump 4, 3 Return, 4 Call 3. The saved address
@@ -71,7 +71,7 @@ let empty_return :=
 let two_results :=
   | (_ : u32) : bytes -> (
     let caller := "\x0e\x04\x13\x00\x13\x00\x00\x00\x0e\x06\x0f\x00";
-    program 9 (append_bytes (caller, "\x01\x42\x01\x41\x0f\x00"))
+    program 9 (append_bytes caller "\x01\x42\x01\x41\x0f\x00")
   )
 
 // 0 Const 67, 1 Write, 2 Const 1, 3 Const 0, 4 Div
@@ -87,22 +87,22 @@ let read_past_end :=
 let repeated :=
   | (b : bytes) (pc last op : u32) : bytes -> match true with
     | _ when pc == last -> b
-    | _ when op == 14   -> repeated (instruction (b, pc, 14, pc + 1)) (pc + 1) last op
-    | _                 -> repeated (instruction (b, pc, op, 75)) (pc + 1) last op
+    | _ when op == 14   -> repeated (instruction b pc 14 (pc + 1)) (pc + 1) last op
+    | _                 -> repeated (instruction b pc op 75) (pc + 1) last op
 
 // Calls nested to the depth, then Const 75 and Write in the final frame.
 let nested_calls :=
   | (depth : u32) : bytes -> (
     let b := repeated (image (depth + 3)) 0 depth 14;
-    let pushed := instruction (b, depth, 1, 75);
-    instruction (pushed, depth + 1, 19, 0)
+    let pushed := instruction b depth 1 75;
+    instruction pushed (depth + 1) 19 0
   )
 
 // Const 75 to the depth, then a Write of the top operand.
 let pushes :=
   | (depth : u32) : bytes -> (
     let b := repeated (image (depth + 2)) 0 depth 1;
-    instruction (b, depth, 19, 0)
+    instruction b depth 19 0
   )
 
 // C0's slot helpers, as sequences.lr spells them: 1 the word load of 31
@@ -113,7 +113,7 @@ let place_helper :=
     | true  -> b
     | false -> (
       let (op, n) := helper_record which k;
-      place_helper (instruction (b, pc + k, op, n)) pc which (k + 1) length
+      place_helper (instruction b (pc + k) op n) pc which (k + 1) length
     )
 
 let with_load :=
@@ -142,17 +142,17 @@ let load_without_offset :=
 let load_at_depth :=
   | (depth : u32) : bytes -> (
     let b := repeated (image (depth + 35)) 0 depth 1;
-    let offset := instruction (b, depth, 1, 16);
-    let call := instruction (offset, depth + 1, 14, depth + 4);
-    with_load (instruction (call, depth + 2, 19, 0)) (depth + 4)
+    let offset := instruction b depth 1 16;
+    let call := instruction offset (depth + 1) 14 (depth + 4);
+    with_load (instruction call (depth + 2) 19 0) (depth + 4)
   )
 
 // 0 Const offset, 1 Call 4, 2 Write, then the load at 4. Its last byte
 // must lie below 1 MiB.
 let load_from :=
   | (offset : u32) : bytes -> (
-    let call := instruction (instruction (image 35, 0, 1, offset), 1, 14, 4);
-    with_load (instruction (call, 2, 19, 0)) 4
+    let call := instruction (instruction (image 35) 0 1 offset) 1 14 4;
+    with_load (instruction call 2 19 0) 4
   )
 
 // The load with Const 1 in place of Const 65536: an ordinary sequence
@@ -160,8 +160,8 @@ let load_from :=
 let near_load :=
   | (_ : u32) : bytes -> (
     let b := load_by_call 0;
-    let first := instruction (b, 0, 1, 18);
-    instruction (first, 24, 1, 1)
+    let first := instruction b 0 1 18;
+    instruction first 24 1 1
   )
 
 // 0 Const 0x414243, 1 Const 20, 2 Call 16, 3 Const 20, 4 Call 77,
@@ -173,10 +173,10 @@ let store_then_load :=
     let calls := "\x00\x00\x01\x14\x0e\x10\x01\x14\x0e\x4d\x03\x00";
     let parts := "\x00\x00\x09\x00\x13\x00\x00\x00\x08\x00\x13\x00";
     let readback := "\x01\x15\x10\x00\x13\x00";
-    let b := program 108 (append_bytes (calls, append_bytes (parts, readback)));
-    let value := instruction (b, 0, 1, 4276803);
-    let low := instruction (value, 6, 1, 256);
-    let high := instruction (low, 9, 1, 65536);
+    let b := program 108 (append_bytes calls (append_bytes parts readback));
+    let value := instruction b 0 1 4276803;
+    let low := instruction value 6 1 256;
+    let high := instruction low 9 1 65536;
     with_load (with_store high 16) 77
   )
 
@@ -185,10 +185,10 @@ let store_then_load :=
 let store_and_read :=
   | (value offset first second : u32) : bytes -> (
     let b := program 72 "\x00\x00\x00\x00\x0e\x0b\x00\x00\x10\x00\x13\x00";
-    let stored := instruction (instruction (b, 0, 1, value), 1, 1, offset);
-    let read_first := instruction (stored, 3, 1, first);
-    let read_second := instruction (read_first, 6, 1, second);
-    with_store (instruction (instruction (read_second, 7, 16, 0), 8, 19, 0)) 11
+    let stored := instruction (instruction b 0 1 value) 1 1 offset;
+    let read_first := instruction stored 3 1 first;
+    let read_second := instruction read_first 6 1 second;
+    with_store (instruction (instruction read_second 7 16 0) 8 19 0) 11
   )
 
 // 0 Const 68, 1 Write, 2 Const 7, 3 Const 256, 4 Call 6, then the store
@@ -196,7 +196,7 @@ let store_and_read :=
 let store_wide_offset :=
   | (_ : u32) : bytes -> (
     let b := program 67 "\x01\x44\x13\x00\x01\x07\x00\x00\x0e\x06";
-    with_store (instruction (b, 3, 1, 256)) 6
+    with_store (instruction b 3 1 256) 6
   )
 
 // 0 Const 5, 1 Call 3, then the store at 3 with an offset and no value.
@@ -208,10 +208,10 @@ let store_without_value :=
 let store_at_depth :=
   | (depth : u32) : bytes -> (
     let b := repeated (image (depth + 66)) 0 depth 1;
-    let value := instruction (b, depth, 1, 7);
-    let offset := instruction (value, depth + 1, 1, 30);
-    let call := instruction (offset, depth + 2, 14, depth + 5);
-    with_store (instruction (call, depth + 3, 19, 0)) (depth + 5)
+    let value := instruction b depth 1 7;
+    let offset := instruction value (depth + 1) 1 30;
+    let call := instruction offset (depth + 2) 14 (depth + 5);
+    with_store (instruction call (depth + 3) 19 0) (depth + 5)
   )
 
 // C0's frame steps, as sequences.lr spells them: 3 enters with six records,
@@ -225,8 +225,8 @@ let with_leave :=
 // Const address, Load and Write from pc.
 let write_byte :=
   | (b : bytes) (pc address : u32) : bytes -> (
-    let pushed := instruction (b, pc, 1, address);
-    instruction (instruction (pushed, pc + 1, 16, 0), pc + 2, 19, 0)
+    let pushed := instruction b pc 1 address;
+    instruction (instruction pushed (pc + 1) 16 0) (pc + 2) 19 0
   )
 
 // The frame byte.
@@ -240,7 +240,7 @@ let enter_and_leave :=
   | (_ : u32) : bytes -> (
     let b := program 30 "\x01\x00\x01\x40\x11\x00";
     let entered := write_frame (with_enter (with_enter b 3) 9) 15;
-    let call := instruction (entered, 18, 14, 23);
+    let call := instruction entered 18 14 23;
     with_leave (write_frame call 19) 23
   )
 
@@ -248,7 +248,7 @@ let enter_and_leave :=
 // sequence which at 3, the frame byte from 9.
 let one_step :=
   | (first which length : u32) : bytes -> (
-    let b := instruction (program 13 "\x01\x00\x01\x00\x11\x00", 1, 1, first);
+    let b := instruction (program 13 "\x01\x00\x01\x00\x11\x00") 1 1 first;
     write_frame (place_helper b 3 which 0 length) 9
   )
 
@@ -256,7 +256,7 @@ let one_step :=
 // 7 Halt, then the leave at 8.
 let leave_from :=
   | (first : u32) : bytes -> (
-    let b := instruction (program 15 "\x01\x00\x01\x00\x11\x00\x0e\x08", 1, 1, first);
+    let b := instruction (program 15 "\x01\x00\x01\x00\x11\x00\x0e\x08") 1 1 first;
     with_leave (write_frame b 4) 8
   )
 
@@ -273,8 +273,8 @@ let leave_at_depth :=
   | (depth : u32) : bytes -> (
     let start := program (depth + 13) "\x01\x00\x01\x01\x11\x00";
     let b := repeated start 3 (depth + 3) 1;
-    let call := instruction (b, depth + 3, 14, depth + 6);
-    with_leave (instruction (call, depth + 4, 19, 0)) (depth + 6)
+    let call := instruction b (depth + 3) 14 (depth + 6);
+    with_leave (instruction call (depth + 4) 19 0) (depth + 6)
   )
 
 // 0 Const 0, 1 Const 64, 2 Jump 6, then the enter at 3, whose Const 1 at
@@ -288,7 +288,7 @@ let into_step :=
 let step_at_depth :=
   | (depth : u32) : bytes -> (
     let b := repeated (image (depth + 8)) 0 depth 1;
-    instruction (with_enter b depth, depth + 6, 19, 0)
+    instruction (with_enter b depth) (depth + 6) 19 0
   )
 
 // 0 Const 74, 1 Write, then the first length records of the enter as
@@ -302,9 +302,9 @@ let step_at_end :=
 let load_call_at_depth :=
   | (depth : u32) : bytes -> (
     let b := repeated (image (depth + 35)) 0 depth 14;
-    let offset := instruction (b, depth, 1, 16);
-    let call := instruction (offset, depth + 1, 14, depth + 4);
-    with_load (instruction (call, depth + 2, 19, 0)) (depth + 4)
+    let offset := instruction b depth 1 16;
+    let call := instruction offset (depth + 1) 14 (depth + 4);
+    with_load (instruction call (depth + 2) 19 0) (depth + 4)
   )
 
 // Calls nested to the depth, then 7, offset 30, a Call of the store and
@@ -312,9 +312,9 @@ let load_call_at_depth :=
 let store_call_at_depth :=
   | (depth : u32) : bytes -> (
     let b := repeated (image (depth + 68)) 0 depth 14;
-    let value := instruction (b, depth, 1, 7);
-    let offset := instruction (value, depth + 1, 1, 30);
-    let call := instruction (offset, depth + 2, 14, depth + 7);
+    let value := instruction b depth 1 7;
+    let offset := instruction value (depth + 1) 1 30;
+    let call := instruction offset (depth + 2) 14 (depth + 7);
     with_store (write_byte call (depth + 3) 30) (depth + 7)
   )
 
@@ -332,7 +332,7 @@ let call_after_const :=
   | (_ : u32) : bytes -> (
     let stores := "\x01\x10\x01\x41\x11\x00\x01\x07\x01\x42\x11\x00";
     let entry := "\x01\x10\x0c\x09\x01\x07\x0e\x0c\x13\x00\x00\x00";
-    with_load (program 43 (append_bytes (stores, entry))) 12
+    with_load (program 43 (append_bytes stores entry)) 12
   )
 
 // Both sides of each width of the shortest signed LEB: 63 and 64, 8191
@@ -363,13 +363,13 @@ let width_boundary :=
 // Rem, Write, Const 256 and Div for each of the first three, then Write.
 let word_bytes :=
   | (b : bytes) (pc left : u32) : bytes -> match left with
-    | 0 -> instruction (b, pc, 19, 0)
+    | 0 -> instruction b pc 19 0
     | _ -> (
-      let copy := instruction (b, pc, 3, 0);
-      let radix := instruction (copy, pc + 1, 1, 256);
-      let low := instruction (instruction (radix, pc + 2, 9, 0), pc + 3, 19, 0);
-      let divisor := instruction (low, pc + 4, 1, 256);
-      word_bytes (instruction (divisor, pc + 5, 8, 0)) (pc + 6) (left - 1)
+      let copy := instruction b pc 3 0;
+      let radix := instruction copy (pc + 1) 1 256;
+      let low := instruction (instruction radix (pc + 2) 9 0) (pc + 3) 19 0;
+      let divisor := instruction low (pc + 4) 1 256;
+      word_bytes (instruction divisor (pc + 5) 8 0) (pc + 6) (left - 1)
     )
 
 // Twenty records for each boundary from i: its Const and its bytes.
@@ -377,7 +377,7 @@ let boundary_words :=
   | (b : bytes) (i : u32) : bytes -> match i == 18 with
     | true  -> b
     | false -> (
-      let pushed := instruction (b, 20 * i, 1, width_boundary i);
+      let pushed := instruction b (20 * i) 1 (width_boundary i);
       boundary_words (word_bytes pushed (20 * i + 1) 3) (i + 1)
     )
 
@@ -399,11 +399,11 @@ let boundary_bytes :=
 // at a width boundary.
 let branch_widths :=
   | (_ : u32) : bytes -> (
-    let entry := instruction (image 8195, 0, 12, 8192);
-    let call := instruction (instruction (entry, 8192, 14, 63), 63, 15, 0);
-    let zero := instruction (instruction (call, 8193, 1, 0), 8194, 13, 8191);
-    let jump := instruction (instruction (zero, 8191, 12, 64), 64, 1, 75);
-    instruction (jump, 65, 19, 0)
+    let entry := instruction (image 8195) 0 12 8192;
+    let call := instruction (instruction entry 8192 14 63) 63 15 0;
+    let zero := instruction (instruction call 8193 1 0) 8194 13 8191;
+    let jump := instruction (instruction zero 8191 12 64) 64 1 75;
+    instruction jump 65 19 0
   )
 
 // The engine reports H when the export returns after Halt and T for a
@@ -450,7 +450,7 @@ let step_case :=
     | 30 -> (leave_from 1, "", 0, "\x00")
     | 31 -> (leave_from 0, "", 1, "")
     // Const 2 in place of Const 1 is an ordinary sequence.
-    | 32 -> (instruction (one_step 64 3 6, 6, 1, 2), "", 0, "B")
+    | 32 -> (instruction (one_step 64 3 6) 6 1 2, "", 0, "B")
     | 33 -> (into_step 0, "", 0, "A")
     | 34 -> (step_at_depth 4093, "", 0, "K")
     | 35 -> (step_at_depth 4094, "", 1, "")

@@ -17,131 +17,131 @@ let block_end :=
 let block_open :=
   | (style : u32) : u32 -> (
     let fd := io_result (host_memfd "block\x00");
-    let _ := text_part (fd, block_begin style);
+    let _ := text_part fd (block_begin style);
     let comment := match style with
       | 1 -> "#"
       | _ -> ";;";
-    let _ := text_part (fd, comment);
-    let _ := text_part (fd, " Written by lr editor setup, ");
-    let _ := text_line (fd, "which replaces this block on each run.");
+    let _ := text_part fd comment;
+    let _ := text_part fd " Written by lr editor setup, ";
+    let _ := text_line fd "which replaces this block on each run.";
     fd
   )
 
 let block_close :=
-  | (fd : u32, style : u32) : u32 -> (
-    let _ := text_part (fd, block_end style);
+  | (fd style : u32) : u32 -> (
+    let _ := text_part fd (block_end style);
     read_fd fd
   )
 
 // Quote a path as a TOML basic string or an Emacs Lisp string. Setup has
 // already rejected control bytes, so only quote and backslash need escapes.
 let quoted_path :=
-  | (fd : u32, b : bytes, i : u32, n : u32) : u32 -> match i == n with
-    | true  -> text_part (fd, "\"")
+  | (fd : u32) (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> text_part fd "\""
     | false -> (
       let _ := match get (b, i) with
-        | 34 -> text_part (fd, "\\\"")
-        | 92 -> text_part (fd, "\\\\")
-        | _  -> write_all (fd, b, i, 1);
-      quoted_path (fd, b, i + 1, n)
+        | 34 -> text_part fd "\\\""
+        | 92 -> text_part fd "\\\\"
+        | _  -> write_all fd b i 1;
+      quoted_path fd b (i + 1) n
     )
 
 let quote_path :=
-  | (fd : u32, path : u32) : u32 -> (
-    let _ := text_part (fd, "\"");
-    quoted_path (fd, buffer path, 0, length path)
+  | (fd path : u32) : u32 -> (
+    let _ := text_part fd "\"";
+    quoted_path fd (buffer path) 0 (length path)
   )
 
 let next_line :=
-  | (b : bytes, i : u32, n : u32) : u32 -> match true with
+  | (b : bytes) (i n : u32) : u32 -> match true with
     | _ when i == n              -> n
     | _ when get (b, i) == 10 -> i + 1
-    | _ -> next_line (b, i + 1, n)
+    | _ -> next_line b (i + 1) n
 
 // A marker matches a whole line. The last line may lack its LF.
 let marker_at :=
-  | (b : bytes, i : u32, n : u32, text : bytes) : bool -> (
+  | (b : bytes) (i n : u32) (text : bytes) : bool -> (
     let k := size text;
     match true with
-      | _ when k < n - i + 1 -> equal_chunk (b, i, text, 0, k)
-      | _ when k - 1 == n - i -> equal_chunk (b, i, text, 0, k - 1)
+      | _ when k < n - i + 1 -> equal_chunk b i text 0 k
+      | _ when k - 1 == n - i -> equal_chunk b i text 0 (k - 1)
       | _ -> false
   )
 
 // Return the first line at or after line start i that equals text, or n.
 let marker_line :=
-  | (b : bytes, i : u32, n : u32, text : bytes) : u32 -> match true with
+  | (b : bytes) (i n : u32) (text : bytes) : u32 -> match true with
     | _ when i == n                     -> n
-    | _ when marker_at (b, i, n, text) -> i
-    | _ -> marker_line (b, next_line (b, i, n), n, text)
+    | _ when marker_at b i n text -> i
+    | _ -> marker_line b (next_line b i n) n text
 
 let has_text :=
-  | (b : bytes, i : u32, end : u32, text : bytes) : bool -> match true with
+  | (b : bytes) (i end : u32) (text : bytes) : bool -> match true with
     | _ when end - i < size text          -> false
-    | _ when equal_chunk (b, i, text, 0, size text) -> true
-    | _ -> has_text (b, i + 1, end, text)
+    | _ when equal_chunk b i text 0 (size text) -> true
+    | _ -> has_text b (i + 1) end text
 
 let line_starts :=
-  | (b : bytes, i : u32, end : u32, text : bytes) : bool -> match true with
+  | (b : bytes) (i end : u32) (text : bytes) : bool -> match true with
     | _ when end < i + 1                -> false
     | _ when end - i < size text      -> false
-    | _ when equal_chunk (b, i, text, 0, size text) -> true
-    | _ -> line_starts (b, next_line (b, i, end), end, text)
+    | _ when equal_chunk b i text 0 (size text) -> true
+    | _ -> line_starts b (next_line b i end) end text
 
 // Helix rejects a second lyren language or server table, and TOML cannot
 // extend a language array or server table written inline. Look outside
 // the block only. Other styles claim nothing.
 let claimed_between :=
-  | (b : bytes, i : u32, end : u32, style : u32) : bool -> match style with
+  | (b : bytes) (i end style : u32) : bool -> match style with
     | 1 -> match true with
-      | _ when has_text (b, i, end, "\"lyren\"")               -> true
-      | _ when has_text (b, i, end, "language-server.lyren")  -> true
-      | _ when line_starts (b, i, end, "language =")         -> true
-      | _ when line_starts (b, i, end, "language=")          -> true
-      | _ when line_starts (b, i, end, "language-server =")  -> true
-      | _ -> line_starts (b, i, end, "language-server=")
+      | _ when has_text b i end "\"lyren\""               -> true
+      | _ when has_text b i end "language-server.lyren"  -> true
+      | _ when line_starts b i end "language ="         -> true
+      | _ when line_starts b i end "language="          -> true
+      | _ when line_starts b i end "language-server ="  -> true
+      | _ -> line_starts b i end "language-server="
     | _ -> false
 
 // Append after a blank line, completing a last line that lacks its LF.
 let appended :=
-  | (current : u32, b : bytes, n : u32, block : u32) : u32 -> match true with
+  | (current : u32) (b : bytes) (n block : u32) : u32 -> match true with
     | _ when n == 0                   -> block
-    | _ when get (b, n - 1) == 10 -> cat (current, literal "\n", block)
-    | _ -> cat (current, literal "\n\n", block)
+    | _ when get (b, n - 1) == 10 -> cat current (literal "\n") block
+    | _ -> cat current (literal "\n\n") block
 
 // Actions extend those of owned files: 5 marks an incomplete or repeated
 // block, 6 a configuration that already claims Lyren and 7 a file over
 // 256 KiB, which setup does not edit.
 let block_merge :=
-  | (current : u32, block : u32, style : u32) : (u32, u32) -> (
+  | (current block style : u32) : (u32, u32) -> (
     let n := length current;
     match n < 262145 with
       | false -> (7, 0)
-      | true  -> merge_lines (current, buffer current, n, block, style)
+      | true  -> merge_lines current (buffer current) n block style
   )
 
 // The first end marker must follow the first begin marker. Either marker
 // alone leaves the extent unknown, so setup stops instead of guessing.
 let merge_lines :=
-  | (current : u32, b : bytes, n : u32, block : u32, style : u32) : (u32, u32) -> (
-    let begin := marker_line (b, 0, n, block_begin style);
-    let stop := marker_line (b, 0, n, block_end style);
+  | (current : u32) (b : bytes) (n block style : u32) : (u32, u32) -> (
+    let begin := marker_line b 0 n (block_begin style);
+    let stop := marker_line b 0 n (block_end style);
     match stop == n with
       | true  -> match true with
         | _ when begin < n                         -> (5, 0)
-        | _ when claimed_between (b, 0, n, style) -> (6, 0)
-        | _ -> (2, appended (current, b, n, block))
+        | _ when claimed_between b 0 n style -> (6, 0)
+        | _ -> (2, appended current b n block)
       | false -> match begin < stop with
-        | true  -> replaced (current, b) n block begin stop style
+        | true  -> replaced current b n block begin stop style
         | false -> (5, 0)
   )
 
 // Another marker inside or after the block makes it ambiguous too.
 let single_block :=
   | (b : bytes) (n begin stop after style : u32) : bool -> (
-    let inner := marker_line (b, next_line (b, begin, n), stop, block_begin style);
-    let again := marker_line (b, after, n, block_begin style);
-    let late := marker_line (b, after, n, block_end style);
+    let inner := marker_line b (next_line b begin n) stop (block_begin style);
+    let again := marker_line b after n (block_begin style);
+    let late := marker_line b after n (block_end style);
     match inner == stop with
       | false -> false
       | true  -> match again == n with
@@ -151,26 +151,26 @@ let single_block :=
 
 // Replace the only block in place.
 let replaced :=
-  | (current : u32, b : bytes) (n block begin stop style : u32) : (u32, u32) -> (
-    let after := next_line (b, stop, n);
+  | (current : u32) (b : bytes) (n block begin stop style : u32) : (u32, u32) -> (
+    let after := next_line b stop n;
     let single := single_block b n begin stop after style;
-    let claimed := match claimed_between (b, 0, begin, style) with
+    let claimed := match claimed_between b 0 begin style with
       | true  -> true
-      | false -> claimed_between (b, after, n, style);
-    let edited := cat (slice (current, 0, begin), block, slice (current, after, n));
+      | false -> claimed_between b after n style;
+    let edited := cat (slice current 0 begin) block (slice current after n);
     match single with
       | false -> (5, 0)
       | true  -> match true with
         | _ when claimed                -> (6, 0)
-        | _ when same (edited, current) -> (0, current)
+        | _ when same edited current -> (0, current)
         | _ -> (2, edited)
   )
 
 let block_action :=
-  | (state : target_state, block : u32, style : u32) : (u32, u32) -> match state with
+  | (state : target_state) (block style : u32) : (u32, u32) -> match state with
     | absent_target          -> (1, block)
     | blocked_target         -> (4, 0)
-    | present_target current -> block_merge (current, block, style)
+    | present_target current -> block_merge current block style
 
 let blank_byte :=
   | 9  -> true
@@ -180,27 +180,27 @@ let blank_byte :=
   | _  -> false
 
 let first_visible :=
-  | (b : bytes, i : u32, n : u32) : u32 -> match true with
+  | (b : bytes) (i n : u32) : u32 -> match true with
     | _ when i == n                  -> n
-    | _ when blank_byte (get (b, i)) -> first_visible (b, i + 1, n)
+    | _ when blank_byte (get (b, i)) -> first_visible b (i + 1) n
     | _ -> i
 
 // Scan backward from i. Return n when every byte before i is blank.
 let last_visible :=
-  | (b : bytes, i : u32, n : u32) : u32 -> match true with
+  | (b : bytes) (i n : u32) : u32 -> match true with
     | _ when i == 0                      -> n
-    | _ when blank_byte (get (b, i - 1)) -> last_visible (b, i - 1, n)
+    | _ when blank_byte (get (b, i - 1)) -> last_visible b (i - 1) n
     | _ -> i - 1
 
 // Insert the entry before the closing bracket, after a comma unless the
 // array is empty. Every other byte stays in place.
 let registry_insert :=
-  | (current : u32, b : bytes) (open close entry : u32) : u32 -> (
-    let separator := match first_visible (b, open + 1, close) == close with
+  | (current : u32) (b : bytes) (open close entry : u32) : u32 -> (
+    let separator := match first_visible b (open + 1) close == close with
       | true  -> 0
       | false -> literal ",";
-    let head := slice (current, 0, close);
-    cat (head, append (separator, entry), slice (current, close, length current))
+    let head := slice current 0 close;
+    cat head (append separator entry) (slice current close (length current))
   )
 
 // VS Code and its forks list installed extensions in extensions.json, one
@@ -208,9 +208,9 @@ let registry_insert :=
 // rest. Actions: 8 marks a missing registry, 9 another lyren.lyren entry
 // and 10 a file that is not an array.
 let registry_merge :=
-  | (current : u32, b : bytes, n : u32, entry : u32) : (u32, u32) -> (
-    let open := first_visible (b, 0, n);
-    let close := last_visible (b, n, n);
+  | (current : u32) (b : bytes) (n entry : u32) : (u32, u32) -> (
+    let open := first_visible b 0 n;
+    let close := last_visible b n n;
     let array := match close == n with
       | true  -> false
       | false -> match get (b, open) == 91 with
@@ -220,15 +220,15 @@ let registry_merge :=
     match array with
       | false -> (10, 0)
       | true  -> match true with
-        | _ when has_text (b, open, close, ours)            -> (0, current)
-        | _ when has_text (b, open, close, "\"lyren.lyren\"") -> (9, 0)
-        | _ -> (2, registry_insert (current, b) open close entry)
+        | _ when has_text b open close ours            -> (0, current)
+        | _ when has_text b open close "\"lyren.lyren\"" -> (9, 0)
+        | _ -> (2, registry_insert current b open close entry)
   )
 
 let registry_action :=
-  | (state : target_state, entry : u32) : (u32, u32) -> match state with
+  | (state : target_state) (entry : u32) : (u32, u32) -> match state with
     | absent_target          -> (8, 0)
     | blocked_target         -> (4, 0)
     | present_target current -> match length current < 262145 with
       | false -> (7, 0)
-      | true  -> registry_merge (current, buffer current, length current, entry)
+      | true  -> registry_merge current (buffer current) (length current) entry

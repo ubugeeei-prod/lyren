@@ -2,9 +2,9 @@
 // must leave both the last good program and its cache stamp untouched.
 let executable_diagnostic :=
   | (dir cmd : u32) -> (
-    let status := capture_in (cmd, 0, dir);
-    let _ := ensure (status == 1, "Expected rejection.\n");
-    let _ := ensure (length (stream 1) == 0, "Failed command leaked output.\n");
+    let status := capture_in cmd 0 dir;
+    let _ := ensure (status == 1) "Expected rejection.\n";
+    let _ := ensure (length (stream 1) == 0) "Failed command leaked output.\n";
     buffer (stream 2)
   )
 
@@ -16,7 +16,7 @@ let contains_field :=
     | _ -> contains_field b key (i + 1) 0
 
 let require_field :=
-  | (data : bytes, text : bytes) -> match contains_field data text 0 0 with
+  | (data text : bytes) -> match contains_field data text 0 0 with
     | true  -> 0
     | false -> (
       let _ := log (literal data);
@@ -25,38 +25,38 @@ let require_field :=
 
 let executable_clauses :=
   | (root driver : u32) -> (
-    let path := under (root, "clauses.lr");
-    let check := append (driver, literal "\t--ai\tcheck\tclauses.lr");
-    let exec := append (driver, literal "\t--ai\texec\tclauses.lr");
+    let path := under root "clauses.lr";
+    let check := append driver (literal "\t--ai\tcheck\tclauses.lr");
+    let exec := append driver (literal "\t--ai\texec\tclauses.lr");
 
     let f := literal "let f := | (n : u32) -> n | (b : bool) -> 1\n";
     let wildcard := literal "let main := | (_ : u32) -> f 0\n";
-    let _ := save (path, append (f, wildcard));
-    let _ := must_run (check, 0, root);
-    let result := must_run (exec, 0, root);
-    let _ := ensure (length result == 0, "Unexpected wildcard output.\n");
+    let _ := save path (append f wildcard);
+    let _ := must_run check 0 root;
+    let result := must_run exec 0 root;
+    let _ := ensure (length result == 0) "Unexpected wildcard output.\n";
 
     let named := literal "let main := | (_input : u32) -> f\n";
-    let _ := save (path, append (f, named));
+    let _ := save path (append f named);
     let unresolved := executable_diagnostic root exec;
-    let _ := require_field (unresolved, "\"code\":\"E42\"");
-    let _ := require_field (unresolved, "\"offset\":76,");
+    let _ := require_field unresolved "\"code\":\"E42\"";
+    let _ := require_field unresolved "\"offset\":76,";
 
     let write_f := literal "let f := | (n : u32) -> write n | (b : bool) -> write 66\n";
     let entry := literal "let main := | (input : u32) -> f true\n";
-    let _ := save (path, append (write_f, entry));
-    let _ := must_run (check, 0, root);
-    ensure (is (must_run (exec, 0, root), "B"), "Lost S0 write in overload.\n")
+    let _ := save path (append write_f entry);
+    let _ := must_run check 0 root;
+    ensure (is (must_run exec 0 root) "B") "Lost S0 write in overload.\n"
   )
 
 let check_and_run :=
   | (root driver source : u32) -> (
-    let _ := save (under (root, "calls.lr"), source);
-    let check := append (driver, literal "\t--ai\tcheck\tcalls.lr");
-    let _ := must_run (check, 0, root);
-    let exec := append (driver, literal "\t--ai\texec\tcalls.lr");
-    let result := must_run (exec, 0, root);
-    ensure (length result == 0, "Unexpected call output.\n")
+    let _ := save (under root "calls.lr") source;
+    let check := append driver (literal "\t--ai\tcheck\tcalls.lr");
+    let _ := must_run check 0 root;
+    let exec := append driver (literal "\t--ai\texec\tcalls.lr");
+    let result := must_run exec 0 root;
+    ensure (length result == 0) "Unexpected call output.\n"
   )
 
 let clause_calls :=
@@ -64,104 +64,104 @@ let clause_calls :=
     let head := literal "let f :=\n  | (n : u32) -> ";
     let tail := literal "\n  | (b : bool) -> 1\n\nlet main := | (x : u32) -> f 0\n";
     let later := literal "\nlet next := | (n : u32) : u32 -> n\n";
-    let body := cat (head, literal "next n", tail);
-    let _ := check_and_run root driver (append (body, later));
-    let force := append (driver, literal "\t--ai\tcheck\t--dependent\tcalls.lr");
+    let body := cat head (literal "next n") tail;
+    let _ := check_and_run root driver (append body later);
+    let force := append driver (literal "\t--ai\tcheck\t--dependent\tcalls.lr");
     let error := executable_diagnostic root force;
-    let _ := require_field (error, "\"code\":\"E32\"");
-    let _ := require_field (error, "\"offset\":26,");
+    let _ := require_field error "\"code\":\"E32\"";
+    let _ := require_field error "\"offset\":26,";
 
-    let allocation := cat (head, literal "size (alloc n)", tail);
+    let allocation := cat head (literal "size (alloc n)") tail;
     let _ := check_and_run root driver allocation;
-    let _ := require_field (executable_diagnostic root force, "\"code\":\"E32\"");
+    let _ := require_field (executable_diagnostic root force) "\"code\":\"E32\"";
 
     // The parameter is in scope before the later declaration. C0 rejects
     // these spellings, so an accidental grammar switch fails the test.
     let local := literal "let f :=\n  | (next x : u32) -> next";
     let second := literal "\n  | (b : bool) (x : u32) -> 1\n";
     let main_call := literal "\nlet main := | (x : u32) -> f 0 1\n";
-    let scoped := cat (local, second, main_call);
-    let _ := check_and_run root driver (append (scoped, later));
+    let scoped := cat local second main_call;
+    let _ := check_and_run root driver (append scoped later);
     let shadow := literal "let f :=\n  | (alloc : u32) -> alloc";
-    let _ := check_and_run root driver (append (shadow, tail));
+    let _ := check_and_run root driver (append shadow tail);
 
     // next and other52 share a starting slot in the short input table.
     let other := literal "\nlet other52 := | (n : u32) : u32 -> n\n";
-    let _ := save (under (root, "calls.lr"), append (body, other));
-    let exec := append (driver, literal "\t--ai\texec\tcalls.lr");
+    let _ := save (under root "calls.lr") (append body other);
+    let exec := append driver (literal "\t--ai\texec\tcalls.lr");
     let missing := executable_diagnostic root exec;
-    let _ := require_field (missing, "\"code\":\"E32\"");
-    require_field (missing, "\"offset\":26,")
+    let _ := require_field missing "\"code\":\"E32\"";
+    require_field missing "\"offset\":26,"
   )
 
 let scalar_program :=
-  | (name : bytes) -> file (under (literal "tests/dependent/specialize", name))
+  | (name : bytes) -> file (under (literal "tests/dependent/specialize") name)
 
 let equivalent_images :=
   | (root driver : u32) (profile artifact : bytes) -> (
-    let source := under (root, "app/main.lr");
-    let output := under (root, artifact);
+    let source := under root "app/main.lr";
+    let output := under root artifact;
     let args := literal "\t--ai\tbuild\t//app:main\t--profile\t";
-    let build := cat (driver, args, literal profile);
-    let _ := save (source, scalar_program "identity_s0.lr");
-    let _ := build_image (build, root);
+    let build := cat driver args (literal profile);
+    let _ := save source (scalar_program "identity_s0.lr");
+    let _ := build_image build root;
     let expected := file output;
-    let _ := ensure (0 < length expected, "Missing reference image.\n");
+    let _ := ensure (0 < length expected) "Missing reference image.\n";
 
-    let _ := save (source, scalar_program "partial.lr");
-    let _ := build_image (build, root);
-    let _ := ensure (same (file output, expected), "Partial application changed.\n");
-    let _ := save (source, scalar_program "overloaded.lr");
-    let _ := build_image (build, root);
-    ensure (same (file output, expected), "Wrong overload selected.\n")
+    let _ := save source (scalar_program "partial.lr");
+    let _ := build_image build root;
+    let _ := ensure (same (file output) expected) "Partial application changed.\n";
+    let _ := save source (scalar_program "overloaded.lr");
+    let _ := build_image build root;
+    ensure (same (file output) expected) "Wrong overload selected.\n"
   )
 
 let build_image :=
-  | (cmd : u32, root : u32) : u32 -> (
-    let status := capture_in (cmd, 0, root);
-    let _ := ensure (status == 0, "Executable build failed.\n");
-    let _ := ensure (length (stream 1) == 0, "Build leaked output.\n");
-    require_field (buffer (stream 2), "\"build\":\"miss\"")
+  | (cmd root : u32) : u32 -> (
+    let status := capture_in cmd 0 root;
+    let _ := ensure (status == 0) "Executable build failed.\n";
+    let _ := ensure (length (stream 1) == 0) "Build leaked output.\n";
+    require_field (buffer (stream 2)) "\"build\":\"miss\""
   )
 
 let failed_builds :=
   | (root driver : u32) -> (
-    let source := under (root, "app/main.lr");
-    let output := under (root, ".work/b0/app/main.b0");
-    let key := append (output, literal ".key");
+    let source := under root "app/main.lr";
+    let output := under root ".work/b0/app/main.b0";
+    let key := append output (literal ".key");
     let expected := file output;
     let stamp := file key;
-    let build := append (driver, literal "\t--ai\tbuild\t//app:main\t--profile\tb0");
-    let exec := append (driver, literal "\t--ai\texec\tapp/main.lr");
-    let result := must_run (exec, 0, root);
-    let _ := ensure (length result == 0, "Unexpected output.\n");
+    let build := append driver (literal "\t--ai\tbuild\t//app:main\t--profile\tb0");
+    let exec := append driver (literal "\t--ai\texec\tapp/main.lr");
+    let result := must_run exec 0 root;
+    let _ := ensure (length result == 0) "Unexpected output.\n";
 
     let invalid := file (literal "tests/dependent/reject/proof.lr");
-    let _ := save (source, append (invalid, scalar_program "identity_s0.lr"));
+    let _ := save source (append invalid (scalar_program "identity_s0.lr"));
     let error := executable_diagnostic root build;
-    let _ := require_field (error, "\"code\":\"E38\"");
-    let _ := require_field (error, "\"line\":2,\"column\":50,\"offset\":62");
-    let _ := require_field (error, "Expected (p 1), found (p 0).");
+    let _ := require_field error "\"code\":\"E38\"";
+    let _ := require_field error "\"line\":2,\"column\":50,\"offset\":62";
+    let _ := require_field error "Expected (p 1), found (p 0).";
 
-    let _ := save (source, literal "let main := | (t : type 0) -> t\n");
+    let _ := save source (literal "let main := | (t : type 0) -> t\n");
     let bad := executable_diagnostic root build;
-    let _ := require_field (bad, "\"code\":\"E46\"");
-    let _ := require_field (bad, "\"offset\":4,");
-    let _ := save (source, literal "let t := type 0\n");
+    let _ := require_field bad "\"code\":\"E46\"";
+    let _ := require_field bad "\"offset\":4,";
+    let _ := save source (literal "let t := type 0\n");
     let missing := executable_diagnostic root exec;
-    let _ := require_field (missing, "\"code\":\"E45\"");
-    let _ := ensure (same (file output, expected), "Failure changed the image.\n");
-    ensure (same (file key, stamp), "Failure changed the key.\n")
+    let _ := require_field missing "\"code\":\"E45\"";
+    let _ := ensure (same (file output) expected) "Failure changed the image.\n";
+    ensure (same (file key) stamp) "Failure changed the key.\n"
   )
 
 // These finite models exercise S0 execution. They do not establish the
 // layout or atomic behavior of code emitted for a particular target.
 let profile_model :=
-  | (driver : u32, name : bytes, expected : bytes) -> (
-    let prefix := append (driver, literal "\texec\tlyren/.x/tests/");
-    let cmd := append (prefix, literal name);
-    let actual := must_run (cmd, 0, 0);
-    match same (actual, literal expected) with
+  | (driver : u32) (name expected : bytes) -> (
+    let prefix := append driver (literal "\texec\tlyren/.x/tests/");
+    let cmd := append prefix (literal name);
+    let actual := must_run cmd 0 0;
+    match same actual (literal expected) with
       | true  -> 0
       | false -> (
         let _ := log (literal name);
@@ -173,10 +173,10 @@ let profile_model :=
 // with the profile a user ships.
 let release_unit :=
   | (root driver source : u32) : u32 -> (
-    let _ := save (under (root, "app/main.lr"), source);
+    let _ := save (under root "app/main.lr") source;
     let args := literal "\t--ai\tbuild\t//app:main\t--profile\trelease";
-    let _ := build_image (append (driver, args), root);
-    under (root, ".work/release/app/main")
+    let _ := build_image (append driver args) root;
+    under root ".work/release/app/main"
   )
 
 let release_product :=
@@ -187,13 +187,13 @@ let release_product :=
 // diagnostic. A fault would report 255 through capture_in instead.
 let expect_run :=
   | (root program stdin : u32) (code : u32) (expected : bytes) -> (
-    let input := under (root, "stdin");
-    let _ := save (input, stdin);
-    let status := capture_in (program, input, root);
-    let _ := ensure (length (stream 2) == 0, "Scenario wrote stderr.\n");
+    let input := under root "stdin";
+    let _ := save input stdin;
+    let status := capture_in program input root;
+    let _ := ensure (length (stream 2) == 0) "Scenario wrote stderr.\n";
     let output := stream 1;
-    match is (output, expected) with
-      | true  -> ensure (status == code, "Unexpected scenario status.\n")
+    match is output expected with
+      | true  -> ensure (status == code) "Unexpected scenario status.\n"
       | false -> (
         let _ := log output;
         fail " was written by the scenario.\n"
@@ -219,7 +219,7 @@ let shift_failure :=
   | (root driver : u32) -> (
     let library := file (literal "lyren/std/arithmetic.lr");
     let fixture := file (literal "lyren/.x/tests/execution/shift.lr");
-    let program := release_unit root driver (cat (library, lf 0, fixture));
+    let program := release_unit root driver (cat library (lf 0) fixture);
     let _ := expect_run root program (literal "31") 0 "2147483648";
     let _ := expect_run root program (literal "32") 0 "I";
     expect_run root program (literal "4294967295") 0 "I"
@@ -258,7 +258,7 @@ let arena_peaks :=
 // The host's SHA-256 tool reads stdin and prints 64 lowercase digits
 // first. It stands in for the approved provider of 32-toolchain.md.
 let digest_tool :=
-  | (_ : u32) : u32 -> match is (must_run (literal "uname\t-s", 0, 0), "Darwin\n") with
+  | (_ : u32) : u32 -> match is (must_run (literal "uname\t-s") 0 0) "Darwin\n" with
     | true  -> literal "/usr/bin/openssl\tdgst\t-sha256"
     | false -> literal "/usr/bin/sha256sum"
 
@@ -266,27 +266,27 @@ let digest_tool :=
 // key, LF.
 let digest_entry :=
   | (tool key : u32) : u32 -> (
-    let row := run_filter (tool, key);
-    let _ := ensure (64 < length row, "Short SHA-256 row.\n");
-    let _ := ensure (hex_digest (buffer row, 0), "Invalid SHA-256 row.\n");
-    let head := cat (slice (row, 0, 64), literal "\t", digits (length key));
-    cat (head, lf 0, append (key, lf 0))
+    let row := run_filter tool key;
+    let _ := ensure (64 < length row) "Short SHA-256 row.\n";
+    let _ := ensure (hex_digest (buffer row) 0) "Invalid SHA-256 row.\n";
+    let head := cat (slice row 0 64) (literal "\t") (digits (length key));
+    cat head (lf 0) (append key (lf 0))
   )
 
 // Run the product once with the given stdin. Require status 0, an empty
 // stderr and exactly the bytes of the file at expected.
 let expect_file :=
   | (root program stdin expected : u32) -> (
-    let input := under (root, "stdin");
-    let _ := save (input, stdin);
-    let status := capture_in (program, input, root);
-    let _ := ensure (length (stream 2) == 0, "Scenario wrote stderr.\n");
+    let input := under root "stdin";
+    let _ := save input stdin;
+    let status := capture_in program input root;
+    let _ := ensure (length (stream 2) == 0) "Scenario wrote stderr.\n";
     let output := stream 1;
-    match same (output, file expected) with
-      | true  -> ensure (status == 0, "Unexpected scenario status.\n")
+    match same output (file expected) with
+      | true  -> ensure (status == 0) "Unexpected scenario status.\n"
       | false -> (
         let _ := log output;
-        let _ := log (cat (literal " differs from ", expected, lf 0));
+        let _ := log (cat (literal " differs from ") expected (lf 0));
         fail "Unexpected scenario output.\n"
       )
   )
@@ -299,14 +299,15 @@ let container_replay :=
   | (root driver : u32) -> (
     let library := file (literal "lyren/std/container.lr");
     let tests := literal "lyren/.x/tests/containers";
-    let fixture := file (append (tests, literal "/replay.lr"));
-    let program := release_unit root driver (cat (library, lf 0, fixture));
+    let fixture := file (append tests (literal "/replay.lr"));
+    let program := release_unit root driver (cat library (lf 0) fixture);
     let tool := digest_tool 0;
     let descriptor := literal "x86_64-linux-none\nsysv64\nlittle\n64\n\n";
-    let table := append (digest_entry tool descriptor, digest_entry tool (literal "I"));
+    let table :=
+      append (digest_entry tool descriptor) (digest_entry tool (literal "I"));
     let rows := file (literal "lyren/.x/tests/containers.jsonl");
-    let expected := append (tests, literal "/replay.out");
-    expect_file root program (cat (table, lf 0, rows)) expected
+    let expected := append tests (literal "/replay.out");
+    expect_file root program (cat table (lf 0) rows) expected
   )
 
 // A scenario program base.lr joined after the library it exercises. It
@@ -315,15 +316,15 @@ let container_replay :=
 // over C0's 81,919 bytes here with the trim filter beside lr.
 let scenario_program :=
   | (root driver library base stdin : u32) -> (
-    let fixture := file (append (base, literal ".lr"));
-    let unit := c0_source (arg 1, cat (library, lf 0, fixture));
+    let fixture := file (append base (literal ".lr"));
+    let unit := c0_source (arg 1) (cat library (lf 0) fixture);
     let program := release_unit root driver unit;
-    expect_file root program stdin (append (base, literal ".out"))
+    expect_file root program stdin (append base (literal ".out"))
   )
 
 let scenario_base :=
   | (tests name : bytes) : u32 ->
-    cat (literal "lyren/.x/tests/", literal tests, literal name)
+    cat (literal "lyren/.x/tests/") (literal tests) (literal name)
 
 // A scenario program that reads nothing.
 let library_program :=
@@ -334,7 +335,7 @@ let library_program :=
 let input_program :=
   | (root driver library : u32) (tests name : bytes) -> (
     let base := scenario_base tests name;
-    let stdin := file (append (base, literal ".in"));
+    let stdin := file (append base (literal ".in"));
     scenario_program root driver library base stdin
   )
 
@@ -347,9 +348,9 @@ let traversal_library :=
     let stateful := file (literal "lyren/std/traversal/stateful.lr");
     let sinks := file (literal "lyren/std/traversal/sinks.lr");
     let io := file (literal "lyren/.x/tests/services/io.lr");
-    let stages := cat (core, lf 0, stateful);
-    let first := cat (arithmetic, lf 0, stages);
-    cat (first, lf 0, cat (sinks, lf 0, io))
+    let stages := cat core (lf 0) stateful;
+    let first := cat arithmetic (lf 0) stages;
+    cat first (lf 0) (cat sinks (lf 0) io)
   )
 
 // The rows of the traversals themselves over the library alone. C0 reads
@@ -383,43 +384,43 @@ let adapter_programs :=
   | (root driver : u32) -> (
     let library := traversal_library 0;
     let std := literal "lyren/std/traversal/";
-    let zip_library := cat (library, lf 0, file (append (std, literal "zip.lr")));
+    let zip_library := cat library (lf 0) (file (append std (literal "zip.lr")));
     let _ := library_program root driver zip_library "operations/" "zip";
     let _ := library_program root driver zip_library "operations/" "parts";
-    let evidence := file (append (std, literal "exact.lr"));
-    let exact_library := cat (zip_library, lf 0, evidence);
+    let evidence := file (append std (literal "exact.lr"));
+    let exact_library := cat zip_library (lf 0) evidence;
     let _ := library_program root driver exact_library "operations/" "exact";
-    let peeking := cat (library, lf 0, file (append (std, literal "peek.lr")));
+    let peeking := cat library (lf 0) (file (append std (literal "peek.lr")));
     let _ := library_program root driver peeking "operations/" "peek";
-    let numbering := file (append (std, literal "enumerate.lr"));
-    let enumerate_library := cat (library, lf 0, numbering);
+    let numbering := file (append std (literal "enumerate.lr"));
+    let enumerate_library := cat library (lf 0) numbering;
     let _ := library_program root driver enumerate_library "operations/" "enumerate";
-    let reversing := file (append (std, literal "reverse.lr"));
-    let reverse_library := cat (library, lf 0, reversing);
+    let reversing := file (append std (literal "reverse.lr"));
+    let reverse_library := cat library (lf 0) reversing;
     let _ := library_program root driver reverse_library "operations/" "reverse";
     let _ := library_program root driver reverse_library "operations/" "picks";
     let _ := library_program root driver reverse_library "operations/" "compare";
-    let refusals := cat (reversing, lf 0, file (append (std, literal "ends.lr")));
-    let adapters := cat (exact_library, lf 0, refusals);
+    let refusals := cat reversing (lf 0) (file (append std (literal "ends.lr")));
+    let adapters := cat exact_library (lf 0) refusals;
     let _ := library_program root driver adapters "operations/" "skips";
     let _ := library_program root driver adapters "operations/" "scans";
     let _ := library_program root driver adapters "operations/" "flat";
     let _ := library_program root driver adapters "operations/" "partial";
     let _ := library_program root driver adapters "operations/" "cycle";
-    let positions := cat (adapters, lf 0, file (append (std, literal "rposition.lr")));
+    let positions := cat adapters (lf 0) (file (append std (literal "rposition.lr")));
     let _ := library_program root driver positions "operations/" "rposition";
     let utf8 := file (literal "lyren/std/utf8.lr");
-    let checked := cat (utf8, lf 0, file (literal "lyren/std/text.lr"));
-    let scalars := cat (file (append (std, literal "chars.lr")), lf 0, reversing);
-    let text_library := cat (library, lf 0, cat (checked, lf 0, scalars));
+    let checked := cat utf8 (lf 0) (file (literal "lyren/std/text.lr"));
+    let scalars := cat (file (append std (literal "chars.lr"))) (lf 0) reversing;
+    let text_library := cat library (lf 0) (cat checked (lf 0) scalars);
     let _ := library_program root driver text_library "operations/" "chars";
-    let held := cat (file (append (std, literal "peek.lr")), lf 0, numbering);
-    let hinted := cat (held, lf 0, file (append (std, literal "hint.lr")));
-    let hints := cat (evidence, lf 0, hinted);
-    let zips := file (append (std, literal "zip.lr"));
-    let hint_library := cat (text_library, lf 0, cat (zips, lf 0, hints));
+    let held := cat (file (append std (literal "peek.lr"))) (lf 0) numbering;
+    let hinted := cat held (lf 0) (file (append std (literal "hint.lr")));
+    let hints := cat evidence (lf 0) hinted;
+    let zips := file (append std (literal "zip.lr"));
+    let hint_library := cat text_library (lf 0) (cat zips (lf 0) hints);
     let _ := library_program root driver hint_library "operations/" "hint";
-    let both_ends := cat (text_library, lf 0, file (append (std, literal "ends.lr")));
+    let both_ends := cat text_library (lf 0) (file (append std (literal "ends.lr")));
     library_program root driver both_ends "operations/" "ends"
   )
 
@@ -431,28 +432,28 @@ let storage_programs :=
     let library := traversal_library 0;
     let storage := file (literal "lyren/std/storage.lr");
     let helpers := file (literal "lyren/.x/tests/operations/storage_io.lr");
-    let storage_library := cat (library, lf 0, cat (storage, lf 0, helpers));
+    let storage_library := cat library (lf 0) (cat storage (lf 0) helpers);
     let _ := library_program root driver storage_library "operations/" "push";
     let _ := library_program root driver storage_library "operations/" "split";
     let deques := file (literal "lyren/std/deque.lr");
-    let deque_library := cat (library, lf 0, deques);
+    let deque_library := cat library (lf 0) deques;
     let _ := library_program root driver deque_library "operations/" "deque";
     let ordered := file (literal "lyren/std/ordered.lr");
-    let ordered_library := cat (library, lf 0, ordered);
+    let ordered_library := cat library (lf 0) ordered;
     let _ := library_program root driver ordered_library "operations/" "ordered";
     let hashing := file (literal "lyren/std/hashed.lr");
-    let hashed_library := cat (ordered_library, lf 0, hashing);
+    let hashed_library := cat ordered_library (lf 0) hashing;
     let _ := library_program root driver hashed_library "operations/" "hashed";
     let channel := file (literal "lyren/std/sync/channel.lr");
-    let channel_library := cat (library, lf 0, channel);
+    let channel_library := cat library (lf 0) channel;
     let _ := library_program root driver channel_library "operations/" "channel";
-    let counted := cat (library, lf 0, file (literal "lyren/std/rc.lr"));
+    let counted := cat library (lf 0) (file (literal "lyren/std/rc.lr"));
     let _ := library_program root driver counted "operations/" "rc";
     let exact_io := file (literal "lyren/std/io.lr");
     let generators := file (literal "lyren/std/random.lr");
     let scripted := file (literal "lyren/.x/tests/services/transfer_io.lr");
-    let io_and_random := cat (exact_io, lf 0, generators);
-    let io_library := cat (library, lf 0, cat (io_and_random, lf 0, scripted));
+    let io_and_random := cat exact_io (lf 0) generators;
+    let io_library := cat library (lf 0) (cat io_and_random (lf 0) scripted);
     let _ := library_program root driver io_library "services/" "read";
     let _ := library_program root driver io_library "services/" "write";
     let _ := library_program root driver io_library "services/" "bad_count";
@@ -460,24 +461,24 @@ let storage_programs :=
     let _ := input_program root driver io_library "services/" "read_once";
     let _ := library_program root driver io_library "services/" "flush";
     let secure := file (literal "lyren/std/entropy.lr");
-    let entropy_library := cat (io_library, lf 0, secure);
+    let entropy_library := cat io_library (lf 0) secure;
     let _ := library_program root driver entropy_library "services/" "entropy";
-    let random_library := cat (library, lf 0, generators);
+    let random_library := cat library (lf 0) generators;
     let _ := library_program root driver random_library "services/" "counter";
     library_program root driver random_library "services/" "sample"
   )
 
 let ptr_file :=
-  | (leaf : bytes) : u32 -> file (append (literal "lyren/std/ptr/", literal leaf))
+  | (leaf : bytes) : u32 -> file (append (literal "lyren/std/ptr/") (literal leaf))
 
 // operations_region runs on the pointer library of lyren/std/ptr and the
 // helpers of the provenance programs.
 let region_program :=
   | (root driver : u32) -> (
-    let origins := cat (ptr_file "origin.lr", lf 0, ptr_file "loan.lr");
-    let devices := cat (ptr_file "foreign.lr", lf 0, ptr_file "device.lr");
+    let origins := cat (ptr_file "origin.lr") (lf 0) (ptr_file "loan.lr");
+    let devices := cat (ptr_file "foreign.lr") (lf 0) (ptr_file "device.lr");
     let helpers := file (literal "lyren/.x/tests/provenance/io.lr");
-    let library := cat (origins, lf 0, cat (devices, lf 0, helpers));
+    let library := cat origins (lf 0) (cat devices (lf 0) helpers);
     library_program root driver library "operations/" "region"
   )
 
@@ -485,17 +486,17 @@ let region_program :=
 // unit that //compiler:cost builds. It reads one source on stdin.
 let cost_query :=
   | (root driver : u32) : u32 -> (
-    let compiler := system_call ("cat\t", core_inputs 0);
+    let compiler := system_call "cat\t" (core_inputs 0);
     let tool := file (literal "lyren/compiler/cost.lr");
-    release_unit root driver (c0_source (arg 1, cat (compiler, lf 0, tool)))
+    release_unit root driver (c0_source (arg 1) (cat compiler (lf 0) tool))
   )
 
 // Require one row of the query's output, everything after the offset.
 let cost_row :=
   | (root query : u32) (fixture row : bytes) -> (
-    let input := under (root, "stdin");
-    let _ := save (input, file (literal fixture));
-    let rows := must_run (query, input, root);
+    let input := under root "stdin";
+    let _ := save input (file (literal fixture));
+    let rows := must_run query input root;
     match contains_field (buffer rows) row 0 0 with
       | true  -> 0
       | false -> (
@@ -529,20 +530,20 @@ let cost_queries :=
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
-    let driver := under (arg 1, "lr");
+    let driver := under (arg 1) "lr";
     let orders := "110011010111111011111000011000100001100011001";
-    let _ := profile_model (driver, "orders.lr", orders);
-    let _ := profile_model (driver, "niches.lr", "12121");
-    let _ := profile_model (driver, "authority.lr", "100001111");
+    let _ := profile_model driver "orders.lr" orders;
+    let _ := profile_model driver "niches.lr" "12121";
+    let _ := profile_model driver "authority.lr" "100001111";
     let rules := "100000010000000000000000000000000010002";
-    let _ := profile_model (driver, "judgments.lr", rules);
-    let _ := profile_model (driver, "resolution.lr", "0000012103440144");
+    let _ := profile_model driver "judgments.lr" rules;
+    let _ := profile_model driver "resolution.lr" "0000012103440144";
     let compatibility := "1111111100001011012112222012222";
-    let _ := profile_model (driver, "compatibility.lr", compatibility);
+    let _ := profile_model driver "compatibility.lr" compatibility;
     let dir := arg 2;
-    let create := append (driver, literal "\t--ai\tnew\tchecked");
-    let _ := must_run (create, 0, dir);
-    let root := under (dir, "checked");
+    let create := append driver (literal "\t--ai\tnew\tchecked");
+    let _ := must_run create 0 dir;
+    let root := under dir "checked";
     let _ := executable_clauses root driver;
     let _ := clause_calls root driver;
     let _ := equivalent_images root driver "linux_x64" ".work/linux_x64/app/main";

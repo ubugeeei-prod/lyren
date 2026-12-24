@@ -2,12 +2,12 @@
 let image : u32 -> bytes =
   | count -> (
     let b = alloc (4 + 5 * count);
-    let header = copy_into (b, 0, "LB0\x01", 0);
+    let header = copy_into b 0 "LB0\x01" 0;
     b
   )
 
-let instruction : (bytes, u32, u32, u32) -> bytes =
-  | (b, pc, op, n) -> (
+let instruction :=
+  | (b : bytes) (pc op n : u32) : bytes -> (
     let p = 4 + pc * 5;
     let tag = put (b, p, op);
     let a = put (b, p + 1, n % 256);
@@ -28,11 +28,11 @@ let constant : u32 -> u32 =
     | 6 -> 2147483648
     | _ -> 4294967295
 
-let fill_ops : (bytes, u32) -> bytes =
-  | (b, pc) -> match pc with
+let fill_ops :=
+  | (b : bytes) (pc : u32) : bytes -> match pc with
     | 28 -> b
-    | _ when pc < 20 -> fill_ops (instruction (b, pc, pc, 0), pc + 1)
-    | _ -> fill_ops (instruction (b, pc, 1, constant (pc - 20)), pc + 1)
+    | _ when pc < 20 -> fill_ops (instruction b pc pc 0) (pc + 1)
+    | _ -> fill_ops (instruction b pc 1 (constant (pc - 20))) (pc + 1)
 
 let table_size : u32 -> u32 =
   | id -> match id with
@@ -56,20 +56,20 @@ let table_size : u32 -> u32 =
 
 let load_at : u32 -> bytes =
   | address -> (
-    let push = instruction (image 3, 0, 1, address);
-    instruction (push, 1, 16, 0)
+    let push = instruction (image 3) 0 1 address;
+    instruction push 1 16 0
   )
 
 let far_targets : u32 -> bytes =
   | last -> (
-    let jump = instruction (image (last + 1), 0, 12, last);
-    let branch = instruction (jump, 1, 13, last);
-    instruction (branch, 2, 14, last)
+    let jump = instruction (image (last + 1)) 0 12 last;
+    let branch = instruction jump 1 13 last;
+    instruction branch 2 14 last
   )
 
 let valid_case : u32 -> bytes =
   | id -> match id with
-    | _ when id < 16 -> fill_ops (image (table_size id), 0)
+    | _ when id < 16 -> fill_ops (image (table_size id)) 0
     | 16 -> image 1
     | 17 -> image 65536
     | 18 -> load_at 1048576
@@ -78,46 +78,46 @@ let valid_case : u32 -> bytes =
     | _ -> alloc (write 256)
 
 // The first instruction halts. Every bad second record is unreachable.
-let dead : (u32, u32) -> bytes =
-  | (op, n) -> instruction (image 2, 1, op, n)
+let dead :=
+  | (op n : u32) : bytes -> instruction (image 2) 1 op n
 
 let invalid_case : u32 -> bytes =
   | id -> match id with
     | 22 -> alloc 0
     | 23 -> image 0
-    | 24 -> append_bytes ("LB0\x02", alloc 5)
-    | 25 -> append_bytes (image 1, alloc 1)
-    | 26 -> dead (20, 0)
-    | 27 -> dead (255, 0)
-    | 28 -> dead (0, 1)
-    | 29 -> dead (12, 2)
-    | 30 -> dead (13, 4294967295)
-    | 31 -> dead (14, 2)
-    | 32 -> dead (19, 7)
+    | 24 -> append_bytes "LB0\x02" (alloc 5)
+    | 25 -> append_bytes (image 1) (alloc 1)
+    | 26 -> dead 20 0
+    | 27 -> dead 255 0
+    | 28 -> dead 0 1
+    | 29 -> dead 12 2
+    | 30 -> dead 13 4294967295
+    | 31 -> dead 14 2
+    | 32 -> dead 19 7
     | 33 -> image 65537
     | 34 -> "LB0"
-    | 35 -> append_bytes ("XB0\x01", alloc 5)
-    | 36 -> append_bytes (image 0, alloc 4)
-    | 37 -> append_bytes (image 1, alloc 2)
-    | 38 -> append_bytes (image 1, alloc 3)
-    | 39 -> append_bytes (image 1, alloc 4)
-    | 40 -> dead (13, 2)
-    | 41 -> dead (17, 2147483648)
-    | 42 -> instruction (image 65536, 65535, 12, 65536)
-    | 43 -> append_bytes (image 65536, alloc 1)
+    | 35 -> append_bytes "XB0\x01" (alloc 5)
+    | 36 -> append_bytes (image 0) (alloc 4)
+    | 37 -> append_bytes (image 1) (alloc 2)
+    | 38 -> append_bytes (image 1) (alloc 3)
+    | 39 -> append_bytes (image 1) (alloc 4)
+    | 40 -> dead 13 2
+    | 41 -> dead 17 2147483648
+    | 42 -> instruction (image 65536) 65535 12 65536
+    | 43 -> append_bytes (image 65536) (alloc 1)
     | _ -> alloc (write 256)
 
 // Independently classify B0 before asking either emitter to lower it.
 // Reconstruct a word from high byte to low byte, including all target bits.
-let operand : (bytes, u32) -> u32 =
-  | (b, p) -> (
+let operand :=
+  | (b : bytes) (p : u32) : u32 -> (
     let high = get (b, p + 4) * 256 + get (b, p + 3);
     let mid = high * 256 + get (b, p + 2);
     mid * 256 + get (b, p + 1)
   )
 
-let legal : (u32, u32, u32) -> bool =
-  | (op, n, count) -> match op with
+let legal :=
+  | (op n count : u32) : bool -> match op with
     | 1 -> true
     | 12 -> n < count
     | 13 -> n < count
@@ -128,7 +128,7 @@ let legal : (u32, u32, u32) -> bool =
 let decoded : (bytes, u32, u32) -> bool =
   | (b, count, p) -> match p with
     | 4 -> true
-    | _ when legal (get (b, p - 5), operand (b, p - 5), count) ->
+    | _ when legal (get (b, p - 5)) (operand b (p - 5)) count ->
       decoded (b, count, p - 5)
     | _ -> false
 
@@ -138,7 +138,7 @@ let accepts : bytes -> bool =
     match true with
       | _ when n < 9 -> false
       | _ when 327684 < n -> false
-      | _ when n % 5 == 4 -> match equal_prefix (b, "LB0\x01", 4) with
+      | _ when n % 5 == 4 -> match equal_prefix b "LB0\x01" 4 with
         | true -> decoded (b, n / 5, n)
         | false -> false
       | _ -> false

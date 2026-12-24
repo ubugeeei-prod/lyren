@@ -1,30 +1,30 @@
 // Small fixtures use append_bytes. Large ones fill their final buffer once.
 let wrap :=
-  | (prefix : bytes, value : bytes, suffix : bytes) : bytes ->
-    append_bytes (prefix, append_bytes (value, suffix))
+  | (prefix value suffix : bytes) : bytes ->
+    append_bytes prefix (append_bytes value suffix)
 
 let copy_prefix :=
-  | (dest : bytes, source : bytes, n : u32) : u32 -> match n with
+  | (dest source : bytes) (n : u32) : u32 -> match n with
     | 0 -> 0
     | _ -> (
       let _ := put (dest, n - 1, get (source, n - 1));
-      copy_prefix (dest, source, n - 1)
+      copy_prefix dest source (n - 1)
     )
 
 let prefix_of :=
-  | (buf : bytes, n : u32) : bytes -> match n == size buf with
+  | (buf : bytes) (n : u32) : bytes -> match n == size buf with
     | true  -> buf
     | false -> (
       let data := alloc n;
-      let _ := copy_prefix (data, buf, n);
+      let _ := copy_prefix data buf n;
       data
     )
 
 let decimal_into :=
-  | (out : bytes, at : u32, n : u32) : u32 -> (
+  | (out : bytes) (at n : u32) : u32 -> (
     let pos := match n < 10 with
       | true  -> at
-      | false -> decimal_into (out, at, n / 10);
+      | false -> decimal_into out at (n / 10);
     let _ := put (out, pos, 48 + n % 10);
     pos + 1
   )
@@ -32,40 +32,40 @@ let decimal_into :=
 let decimal :=
   | (n : u32) : bytes -> (
     let buf := alloc 10;
-    prefix_of (buf, decimal_into (buf, 0, n))
+    prefix_of buf (decimal_into buf 0 n)
   )
 
 let starts_at :=
-  | (text : bytes, at : u32, key : bytes, i : u32) : bool -> match true with
+  | (text : bytes) (at : u32) (key : bytes) (i : u32) : bool -> match true with
     | _ when i == size key -> true
     | _ when get (text, at + i) == get (key, i) ->
-      starts_at (text, at, key, i + 1)
+      starts_at text at key (i + 1)
     | _ -> false
 
 // An edit must apply. In particular a missing "mul" must not let the
 // edited polynomial pass by replaying the unmodified example.
 let locate :=
-  | (text : bytes, key : bytes, at : u32) : u32 -> match true with
+  | (text key : bytes) (at : u32) : u32 -> match true with
     | _ when size text < at + size key -> write 256
-    | _ when starts_at (text, at, key, 0) -> at
-    | _ -> locate (text, key, at + 1)
+    | _ when starts_at text at key 0 -> at
+    | _ -> locate text key (at + 1)
 
 let edit :=
-  | (text : bytes, old : bytes, replacement : bytes) : bytes -> (
-    let at := locate (text, old, 0);
+  | (text old replacement : bytes) : bytes -> (
+    let at := locate text old 0;
     let out := alloc (size text - size old + size replacement);
-    let _ := copy_prefix (out, text, at);
-    let next := copy_into (out, at, replacement, 0);
-    let _ := copy_into (out, next, text, at + size old);
+    let _ := copy_prefix out text at;
+    let next := copy_into out at replacement 0;
+    let _ := copy_into out next text (at + size old);
     out
   )
 
 let fill :=
-  | (out : bytes, i : u32, end : u32, x : u32) : bytes -> match i == end with
+  | (out : bytes) (i end x : u32) : bytes -> match i == end with
     | true  -> out
     | false -> (
       let _ := put (out, i, x);
-      fill (out, i + 1, end, x)
+      fill out (i + 1) end x
     )
 
 let module_start :=
@@ -75,29 +75,27 @@ let module_end :=
   | (_ : u32) : bytes -> "],\"name\":\"main\",\"ret\":1,\"args\":1}]}"
 
 let single :=
-  | (body : bytes) : bytes -> wrap (module_start 0, body, module_end 0)
+  | (body : bytes) : bytes -> wrap (module_start 0) body (module_end 0)
 
 let constant :=
-  | (n : bytes) : bytes -> single (wrap ("[\"const\",", n, "]"))
+  | (n : bytes) : bytes -> single (wrap "[\"const\"," n "]")
 
 let recursive :=
   | (name : bytes) : bytes -> (
-    let start := wrap ("{\"version\":0,\"exports\":[\"", name, "\"],");
-    let call := wrap (
-      "\"functions\":[{\"body\":[[\"call\",\"",
-      name,
-      "\",0]],"
-    );
-    let end := wrap ("\"name\":\"", name, "\",\"ret\":1,\"args\":1}]}");
-    wrap (start, call, end)
+    let start := wrap "{\"version\":0,\"exports\":[\"" name "\"],";
+    let call := wrap
+      "\"functions\":[{\"body\":[[\"call\",\""
+      name
+      "\",0]],";
+    let end := wrap "\"name\":\"" name "\",\"ret\":1,\"args\":1}]}";
+    wrap start call end
   )
 
 let mutual :=
-  | (_ : u32) : bytes -> wrap (
-    "{\"functions\":[{\"name\":\"a\",\"args\":0,\"ret\":0,\"body\":[[\"call\",\"b\"]]},",
-    "\n        {\"name\":\"b\",\"args\":0,\"ret\":0,\"body\":[[\"call\",\"a\"]]}],",
+  | (_ : u32) : bytes -> wrap
+    "{\"functions\":[{\"name\":\"a\",\"args\":0,\"ret\":0,\"body\":[[\"call\",\"b\"]]},"
+    "\n        {\"name\":\"b\",\"args\":0,\"ret\":0,\"body\":[[\"call\",\"a\"]]}],"
     "\"exports\":[\"\\u0061\"],\"version\":0}"
-  )
 
 let accept :=
   | (text : bytes) : (bytes, bytes) -> (text, "")

@@ -5,11 +5,11 @@ let decimal :=
       | false -> decimal (n / 10);
     let b := alloc 1;
     let _ := put (b, 0, 48 + n % 10);
-    append (high, literal b)
+    append high (literal b)
   )
 
 let child_status :=
-  | (exe : u32, status : u32, delegate : bool) -> (
+  | (exe status : u32) (delegate : bool) -> (
     let code := status / 256;
     let signal := status % 128;
     match true with
@@ -19,18 +19,18 @@ let child_status :=
         | _ -> process_exit (128 + signal)
       | _ -> (
         let reason := match signal with
-          | 0 -> append (literal " failed (exit status: ", decimal code)
-          | _ -> append (literal " failed (signal: ", decimal signal);
-        failure (cat (exe, reason, literal ")"))
+          | 0 -> append (literal " failed (exit status: ") (decimal code)
+          | _ -> append (literal " failed (signal: ") (decimal signal);
+        failure (cat exe reason (literal ")"))
       )
   )
 
 // Fill one NUL-terminated field in the forked child's zeroed buffer.
 // Failed PATH candidates must not accumulate copies of the entire argv.
 let copy_field :=
-  | (b : bytes, at : u32, h : u32) -> (
+  | (b : bytes) (at h : u32) -> (
     let n := length h;
-    let _ := read_all (data_fd 0, b, at, n);
+    let _ := read_all (data_fd 0) b at n;
     at + n + 1
   )
 
@@ -42,8 +42,8 @@ let test_input :=
     let filter := inherited "LR_TEST_CASE=";
     let _ := match filter with
       | 0 -> 0
-      | _ -> emit_data (fd, filter);
-    let _ := position_fd (fd, 0);
+      | _ -> emit_data fd filter;
+    let _ := position_fd fd 0;
     fd
   )
 
@@ -51,7 +51,7 @@ let test_input :=
 // The shim closes it on exec. A program returning 127 is unambiguous.
 // A native suite writes its report straight to the driver's stdout.
 let execute_candidate :=
-  | (prefix : u32, path : u32, args : u32, size_bytes : u32) -> (
+  | (prefix path args size_bytes : u32) -> (
     let err := io_result (host_memfd "errno\x00");
     let input := match arg_is (1, "36") with
       | true  -> test_input 0
@@ -60,9 +60,9 @@ let execute_candidate :=
     match pid with
       | 0 -> (
         let request := alloc size_bytes;
-        let start := copy_field (request, 0, prefix);
-        let tail := copy_field (request, start, path);
-        let _ := copy_field (request, tail, args);
+        let start := copy_field request 0 prefix;
+        let tail := copy_field request start path;
+        let _ := copy_field request tail args;
         let _ := io_result (host_dup (input, 0));
         let _ := io_result (host_dup (err, 3));
         let _ := host_command request;
@@ -73,47 +73,46 @@ let execute_candidate :=
         let data := read_fd err;
         match length data with
           | 0 -> (0, status)
-          | 4 -> (load_word (buffer data, 0), status)
+          | 4 -> (load_word (buffer data) 0, status)
           | _ -> (5, status)
       )
   )
 
 let attempt :=
-  | (prefix : u32, path : u32, args : u32) -> (
+  | (prefix path args : u32) -> (
     let n := length prefix + length path;
     let total := n + length args + 3;
     match total < 32769 with
-      | true  -> execute_candidate (prefix, path, args, total)
+      | true  -> execute_candidate prefix path args total
       | false -> (7, 0)
   )
 
 let direct_exec :=
-  | (prefix : u32, exe : u32, args : u32, delegate : bool) -> (
-    let (errno, status) := attempt (prefix, exe, args);
+  | (prefix exe args : u32) (delegate : bool) -> (
+    let (errno, status) := attempt prefix exe args;
     match errno with
-      | 0 -> child_status (exe, status, delegate)
-      | _ -> invalid (exe, os_message errno)
+      | 0 -> child_status exe status delegate
+      | _ -> invalid exe (os_message errno)
   )
 
 // Only an explicit bare task name searches PATH. The kernel resolves
 // relative candidates after chdir. Always keep the original argv[0].
 let search :=
-  | (prefix : u32, exe : u32, args : u32, path : u32, b : bytes,
-     i : u32, prior : u32) : u32 -> (
+  | (prefix exe args path : u32) (b : bytes) (i prior : u32) : u32 -> (
     let end := path_end (b, i);
     let candidate := match i == end with
       | true  -> exe
-      | false -> cat (slice (path, i, end), literal "/", exe);
-    let (errno, status) := attempt (prefix, candidate, args);
+      | false -> cat (slice path i end) (literal "/") exe;
+    let (errno, status) := attempt prefix candidate args;
     let next := match errno with
       | 0                    -> 0
       | 13                   -> 13
       | _ when missing errno -> prior
-      | _                    -> invalid (exe, os_message errno);
+      | _                    -> invalid exe (os_message errno);
     match next with
-      | 0 -> child_status (exe, status, false)
-      | _ when get (b, end) == 0 -> invalid (exe, os_message next)
-      | _ -> search (prefix, exe, args, path, b, end + 1, next)
+      | 0 -> child_status exe status false
+      | _ when get (b, end) == 0 -> invalid exe (os_message next)
+      | _ -> search prefix exe args path b (end + 1) next
   )
 
 let search_path :=
@@ -132,16 +131,16 @@ let command :=
     let override := arg 3;
     let env := match length override with
       | 0 -> 0
-      | _ -> append (literal "PATH=", override);
-    let prefix := separate (sys_path 0, separate (dir, env));
+      | _ -> append (literal "PATH=") override;
+    let prefix := separate (sys_path 0) (separate dir env);
     let exe := arg 4;
-    let args := original_args (5, exe);
+    let args := original_args 5 exe;
     match op with
-      | 30 -> direct_exec (prefix, exe, args, true)
-      | 36 -> direct_exec (prefix, exe, args, false)
-      | _ when leaf_start (buffer exe, length exe) == 0 -> (
+      | 30 -> direct_exec prefix exe args true
+      | 36 -> direct_exec prefix exe args false
+      | _ when leaf_start (buffer exe) (length exe) == 0 -> (
         let path := search_path override;
-        search (prefix, exe, args, path, buffer path, 0, 2)
+        search prefix exe args path (buffer path) 0 2
       )
-      | _ -> direct_exec (prefix, exe, args, false)
+      | _ -> direct_exec prefix exe args false
   )

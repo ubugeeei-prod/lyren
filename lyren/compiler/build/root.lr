@@ -7,7 +7,7 @@
 // root. C14 points at a function that the root reaches and that reads or
 // writes a stream.
 let refuse :=
-  | (code : u32, offset : u32) : u32 -> (
+  | (code offset : u32) : u32 -> (
     let _ := write 67;
     let _ := print_num code;
     let _ := write 64;
@@ -17,45 +17,45 @@ let refuse :=
   )
 
 let spelled_from :=
-  | (b : bytes, at : u32, text : bytes, i : u32) : bool -> match i == size text with
+  | (b : bytes) (at : u32) (text : bytes) (i : u32) : bool -> match i == size text with
     | true  -> true
     | false -> match get (b, at + i) == get (text, i) with
-      | true  -> spelled_from (b, at, text, i + 1)
+      | true  -> spelled_from b at text (i + 1)
       | false -> false
 
 // A symbol keeps the offset and length of its first spelling.
 let spelled_as :=
-  | (b : bytes, id : u32, text : bytes) : bool ->
-    match word (b, id + 4) == size text with
-      | true  -> spelled_from (b, word (b, id), text, 0)
+  | (b : bytes) (id : u32) (text : bytes) : bool ->
+    match word b (id + 4) == size text with
+      | true  -> spelled_from b (word b id) text 0
       | false -> false
 
 // A representation wrapper adds bit 30 to the symbol that declares it.
 let wrapper_named :=
-  | (b : bytes, t : u32, text : bytes) : bool -> match wrapped t with
-    | true  -> spelled_as (b, t - 1073741824, text)
+  | (b : bytes) (t : u32) (text : bytes) : bool -> match wrapped t with
+    | true  -> spelled_as b (t - 1073741824) text
     | false -> false
 
 // A root maps env.std.build's request to its package (1) or to its
 // workspace (2). Any other type is 0.
 let root_kind :=
-  | (b : bytes, id : u32) : u32 ->
-    match wrapper_named (b, word (b, id + 8), "request") with
+  | (b : bytes) (id : u32) : u32 ->
+    match wrapper_named b (word b (id + 8)) "request" with
       | false -> 0
       | true  -> (
-        let result := word (b, id + 12);
+        let result := word b (id + 12);
         match true with
-          | _ when wrapper_named (b, result, "package")   -> 1
-          | _ when wrapper_named (b, result, "workspace") -> 2
+          | _ when wrapper_named b result "package"   -> 1
+          | _ when wrapper_named b result "workspace" -> 2
           | _ -> 0
       )
 
 // The lexer validated the header. Only the public scope exports a root.
 let exported :=
   | (b : bytes, at : u32) : bool -> (
-    let start := skip (b, at + 3);
+    let start := skip b (at + 3);
     match get (b, start) with
-      | 123 -> match word (b, skip (b, start + 1)) with
+      | 123 -> match word b (skip b (start + 1)) with
         | 1818391920 -> true
         | _          -> false
       | _ -> false
@@ -65,19 +65,19 @@ let exported :=
 // other declaration are immaterial, and a package root competes with a
 // workspace root like with another package root.
 let build_root :=
-  | (b : bytes, p : u32) : bool -> match root_kind (b, word (b, p)) with
+  | (b : bytes) (p : u32) : bool -> match root_kind b (word b p) with
     | 0 -> false
-    | _ -> exported (b, word (b, p - 4))
+    | _ -> exported (b, word b (p - 4))
 
 // Count roots and keep the first one and the offset of the second.
 let candidate :=
-  | (b : bytes, p : u32, found : (u32, u32, u32)) : (u32, u32, u32) -> (
+  | (b : bytes) (p : u32) (found : (u32, u32, u32)) : (u32, u32, u32) -> (
     let (count, first, second) := found;
-    match build_root (b, p) with
+    match build_root b p with
       | false -> found
       | true  -> match count with
-        | 0 -> (1, word (b, p), 0)
-        | 1 -> (2, first, word (b, p + 8))
+        | 0 -> (1, word b p, 0)
+        | 1 -> (2, first, word b (p + 8))
         | _ -> (count + 1, first, second)
   )
 
@@ -85,20 +85,20 @@ let candidate :=
 // or checked type, then source offset. Kind 0 ends the stream. At depth
 // zero a let token starts a declaration and the next token is its name.
 let roots_from :=
-  | (b : bytes, p : u32, depth : u32, found : (u32, u32, u32)) : (u32, u32, u32) ->
-    match word (b, p) with
-      | 0 -> unit_end (b, p, found)
-      | 40 -> roots_from (b, p + 12, depth + 1, found)
-      | 41 -> roots_from (b, p + 12, depth - 1, found)
-      | 128 when depth == 0 -> roots_from (b, p + 12, 0, candidate (b, p + 12, found))
-      | _ -> roots_from (b, p + 12, depth, found)
+  | (b : bytes) (p depth : u32) (found : (u32, u32, u32)) : (u32, u32, u32) ->
+    match word b p with
+      | 0 -> unit_end b p found
+      | 40 -> roots_from b (p + 12) (depth + 1) found
+      | 41 -> roots_from b (p + 12) (depth - 1) found
+      | 128 when depth == 0 -> roots_from b (p + 12) 0 (candidate b (p + 12) found)
+      | _ -> roots_from b (p + 12) depth found
 
 // Without a root, report the end of the unit, where the module ends.
 let unit_end :=
-  | (b : bytes, p : u32, found : (u32, u32, u32)) : (u32, u32, u32) -> (
+  | (b : bytes) (p : u32) (found : (u32, u32, u32)) : (u32, u32, u32) -> (
     let (count, _, _) := found;
     match count with
-      | 0 -> (0, 0, word (b, p + 8))
+      | 0 -> (0, 0, word b (p + 8))
       | _ -> found
   )
 
@@ -106,13 +106,13 @@ let unit_end :=
 // is 18 and write is 19. C0's reachability pass marks a live instruction
 // at live_rows + i, including calls in arms that a run would not take.
 let first_stream :=
-  | (b : bytes, i : u32, end : u32) : u32 -> match true with
+  | (b : bytes) (i end : u32) : u32 -> match true with
     | _ when i == end         -> end
-    | _ when stream_op (b, i) -> i
-    | _ -> first_stream (b, i + 1, end)
+    | _ when stream_op b i -> i
+    | _ -> first_stream b (i + 1) end
 
 let stream_op :=
-  | (b : bytes, i : u32) : bool -> match get (b, live_rows + i) with
+  | (b : bytes) (i : u32) : bool -> match get (b, live_rows + i) with
     | 0 -> false
     | _ -> (
       let opcode := get (b, instruction_rows + i * 5);
@@ -123,51 +123,51 @@ let stream_op :=
 // Functions are symbols whose input is a type, and the owner is the one
 // that starts last at or before instruction i. The table ends at symbol_end.
 let owning_function :=
-  | (b : bytes, slot : u32, i : u32, best : u32) : u32 -> match slot == symbol_end with
+  | (b : bytes) (slot i best : u32) : u32 -> match slot == symbol_end with
     | true  -> best
-    | false -> owning_function (b, slot + 24, i, closer (b, slot, i, best))
+    | false -> owning_function b (slot + 24) i (closer b slot i best)
 
 let closer :=
-  | (b : bytes, slot : u32, i : u32, best : u32) : u32 -> (
-    let kind := word (b, slot + 8);
-    let start := word (b, slot + 16);
+  | (b : bytes) (slot i best : u32) : u32 -> (
+    let kind := word b (slot + 8);
+    let start := word b (slot + 16);
     match true with
       | _ when kind == 0                     -> best
       | _ when 4294967291 < kind             -> best
       | _ when i < start                     -> best
       | _ when best == 0                     -> slot
-      | _ when word (b, best + 16) < start -> slot
+      | _ when word b (best + 16) < start -> slot
       | _                                    -> best
   )
 
 // Shaking reuses part of the token area, so find the root first.
 let stream_free :=
-  | (b : bytes, instructions : u32, root : u32) : u32 -> (
-    let base := word (b, at_runtime_end);
+  | (b : bytes) (instructions root : u32) : u32 -> (
+    let base := word b at_runtime_end;
     let starts := alloc 4;
-    let _ := save (starts, 0, word (b, root + 16));
-    let _ := shake_clear (b, instructions);
-    let queued := shake_roots (b, starts, 1, base, 0);
-    let _ := shake_visit (b, base, queued);
-    let i := first_stream (b, base, instructions);
+    let _ := save starts 0 (word b (root + 16));
+    let _ := shake_clear b instructions;
+    let queued := shake_roots b starts 1 base 0;
+    let _ := shake_visit b base queued;
+    let i := first_stream b base instructions;
     match i == instructions with
       | true  -> 0
-      | false -> refuse (14, word (b, owning_function (b, symbol_rows, i, 0)))
+      | false -> refuse 14 (word b (owning_function b symbol_rows i 0))
   )
 
 // The entry reads the request, evaluates the root and publishes the
 // package or the workspace. It reserves main and the local name
 // pinned_root_request.
 let evaluation_entry :=
-  | (b : bytes, root : u32) : u32 -> (
-    let start := word (b, root);
+  | (b : bytes) (root : u32) : u32 -> (
+    let start := word b root;
     let _ := print_text "let main :=\n  | (_ : u32) -> (\n";
     let _ := print_text "    let pinned_root_request := pinned_request 0;\n";
-    let _ := match root_kind (b, root) with
-      | 1 -> print_text "    publish ("
-      | _ -> print_text "    publish_workspace (";
-    let _ := print_text "pinned_root_request, ";
-    let _ := flush (b, start, start + word (b, root + 4));
+    let _ := match root_kind b root with
+      | 1 -> print_text "    publish "
+      | _ -> print_text "    publish_workspace ";
+    let _ := print_text "pinned_root_request (";
+    let _ := flush (b, start, start + word b (root + 4));
     print_text " pinned_root_request)\n  )\n"
   )
 
@@ -177,13 +177,13 @@ let print_text :=
 let main :=
   | (_ : u32) -> (
     let b := alloc arena_size;
-    let instructions := analyze (b, false);
-    let (count, root, second) := roots_from (b, token_rows, 0, (0, 0, 0));
+    let instructions := analyze b false;
+    let (count, root, second) := roots_from b token_rows 0 (0, 0, 0);
     match count with
-      | 0 -> refuse (12, second)
+      | 0 -> refuse 12 second
       | 1 -> (
-        let _ := stream_free (b, instructions, root);
-        evaluation_entry (b, root)
+        let _ := stream_free b instructions root;
+        evaluation_entry b root
       )
-      | _ -> refuse (13, second)
+      | _ -> refuse 13 second
   )

@@ -6,14 +6,14 @@
 // The lexer decodes strings in place. Keep the original spelling at
 // instruction_rows, C0's unused image space, until checking begins.
 let seek_token :=
-  | (b : bytes, p : u32) -> save (b, at_cursor, p)
+  | (b : bytes) (p : u32) -> save b at_cursor p
 
 let template_name :=
   | (b : bytes) -> (
     let id := peek b;
     match true with
-      | _ when id < symbol_rows -> fail (b, 14)
-      | _ when id == word (b, at_main) -> fail (b, 17)
+      | _ when id < symbol_rows -> fail b 14
+      | _ when id == word b at_main -> fail b 17
       | _                              -> take b
   )
 
@@ -22,50 +22,50 @@ let template_type :=
     | 131 -> take b
     | 132 -> take b
     | 133 -> take b
-    | _   -> fail (b, 13)
+    | _   -> fail b 13
 
 let formals :=
-  | (b : bytes, owner : u32) : u32 -> (
+  | (b : bytes) (owner : u32) : u32 -> (
     let p := position b;
     let id := template_name b;
     let _ := match true with
-      | _ when 0 < word (b, id + 8)       -> at_token (b, p, 17)
-      | _ when owner == word (b, id + 16) -> at_token (b, p, 17)
-      | _                                   -> save (b, id + 16, owner);
-    let _ := save (b, id + 20, p);
-    let _ := expect (b, 58);
+      | _ when 0 < word b (id + 8)       -> at_token b p 17
+      | _ when owner == word b (id + 16) -> at_token b p 17
+      | _                                   -> save b (id + 16) owner;
+    let _ := save b (id + 20) p;
+    let _ := expect b 58;
     let _ := template_type b;
     match peek b with
       | 41 -> take b
       | _  -> (
-        let _ := expect (b, 44);
-        formals (b, owner)
+        let _ := expect b 44;
+        formals b owner
       )
   )
 
 let resolve_piece :=
-  | (b : bytes, owner : u32) -> (
+  | (b : bytes) (owner : u32) -> (
     let id := peek b;
     match id with
       | 146                                 -> take b
-      | _ when id < symbol_rows -> fail (b, 11)
-      | _ when owner == word (b, id + 16) -> (
-        let _ := save (b, position b + 4, word (b, id + 20));
+      | _ when id < symbol_rows -> fail b 11
+      | _ when owner == word b (id + 16) -> (
+        let _ := save b (position b + 4) (word b (id + 20));
         take b
       )
-      | _                                   -> fail (b, 19)
+      | _                                   -> fail b 19
   )
 
 // Cap work per call even for a body consisting entirely of empty literals.
 let pieces :=
   | (b : bytes, owner : u32, count : u32) : u32 -> match count with
-    | 64 -> fail (b, 60)
+    | 64 -> fail b 60
     | _  -> (
-      let _ := resolve_piece (b, owner);
+      let _ := resolve_piece b owner;
       match peek b with
         | 41 -> take b
         | _  -> (
-          let _ := expect (b, 44);
+          let _ := expect b 44;
           pieces (b, owner, count + 1)
         )
     )
@@ -86,9 +86,9 @@ let scalar_piece :=
     let literal := actual_type (peek b);
     let kind := match literal with
       | 0 -> (
-        let _ := resolve_piece (b, owner);
-        let param := word (b, p + 4);
-        word (b, param + 24)
+        let _ := resolve_piece b owner;
+        let param := word b (p + 4);
+        word b (param + 24)
       )
       | _ -> (
         let _ := take b;
@@ -96,115 +96,115 @@ let scalar_piece :=
       );
     match kind == expected with
       | true  -> 0
-      | false -> at_token (b, p, 11)
+      | false -> at_token b p 11
   )
 
 let selection :=
   | (b : bytes) (owner result : u32) -> (
     let _ := match peek b with
       | 129 -> take b
-      | _   -> at_token (b, result, 11);
+      | _   -> at_token b result 11;
     let _ := scalar_piece b owner 133;
-    let _ := expect (b, 130);
-    let _ := expect (b, 124);
+    let _ := expect b 130;
+    let _ := expect b 124;
     let other := match peek b with
       | 134 -> 135
       | 135 -> 134
-      | _   -> fail (b, 18);
+      | _   -> fail b 18;
     let _ := take b;
-    let _ := expect (b, 137);
-    let _ := scalar_piece b owner (word (b, result));
-    let _ := expect (b, 124);
-    let _ := expect (b, other);
-    let _ := expect (b, 137);
-    let _ := scalar_piece b owner (word (b, result));
-    expect (b, 41)
+    let _ := expect b 137;
+    let _ := scalar_piece b owner (word b result);
+    let _ := expect b 124;
+    let _ := expect b other;
+    let _ := expect b 137;
+    let _ := scalar_piece b owner (word b result);
+    expect b 41
   )
 
 // A label has one Boolean parameter as its test. This forces both bytes
 // arms to be literals. Mark the colon and match payloads for the call.
 let label :=
   | (b : bytes) (owner result : u32) -> (
-    let param := word (b, owner + 8);
+    let param := word b (owner + 8);
     let body := position b;
-    let _ := match word (b, param + 36) == 41 with
+    let _ := match word b (param + 36) == 41 with
       | true  -> 0
-      | false -> at_token (b, param + 36, 11);
+      | false -> at_token b (param + 36) 11;
     let _ := selection b owner result;
-    match word (b, body + 16) == param with
+    match word b (body + 16) == param with
       | true -> (
-        let _ := save (b, param + 16, 1);
-        save (b, body + 4, param)
+        let _ := save b (param + 16) 1;
+        save b (body + 4) param
       )
-      | false -> at_token (b, body + 12, 11)
+      | false -> at_token b (body + 12) 11
   )
 
 // let name! := | (parameters) : result -> (body)
 let template :=
   | (b : bytes) -> (
-    let _ := expect (b, 128);
+    let _ := expect b 128;
     let name := position b;
     let id := template_name b;
-    let _ := expect (b, 33);
-    let _ := expect (b, 139);
-    let _ := expect (b, 124);
-    let _ := expect (b, 40);
+    let _ := expect b 33;
+    let _ := expect b 139;
+    let _ := expect b 124;
+    let _ := expect b 40;
     let _ := match true with
-      | _ when 0 < word (b, id + 8)  -> at_token (b, name, 15)
-      | _ when 0 < word (b, id + 16) -> at_token (b, name, 17)
-      | _                              -> save (b, id + 8, position b);
-    let _ := formals (b, id);
-    let _ := expect (b, 58);
+      | _ when 0 < word b (id + 8)  -> at_token b name 15
+      | _ when 0 < word b (id + 16) -> at_token b name 17
+      | _                              -> save b (id + 8) (position b);
+    let _ := formals b id;
+    let _ := expect b 58;
     let result := position b;
     let kind := template_type b;
-    let _ := expect (b, 137);
-    let _ := expect (b, 40);
-    let _ := save (b, id + 12, position b);
+    let _ := expect b 137;
+    let _ := expect b 40;
+    let _ := save b (id + 12) (position b);
     let _ := match kind with
       | 132 when peek b == 129 -> label b id result
       | 132 -> pieces (b, id, 0)
       | _   -> selection b id result;
     let close := position b - 12;
-    word (b, close + 8) + 1
+    word b (close + 8) + 1
   )
 
 // Only a leading run of unqualified declarations can disappear.
 let templates :=
-  | (b : bytes, start : u32) : u32 -> (
+  | (b : bytes) (start : u32) : u32 -> (
     let p := position b;
     match peek b with
-      | 128 when word (b, p + 24) == 33 -> (
-        let at := skip (b, start);
-        let _ := match get (b, skip (b, at + 3)) == 123 with
+      | 128 when word b (p + 24) == 33 -> (
+        let at := skip b start;
+        let _ := match get (b, skip b (at + 3)) == 123 with
           | false -> 0
-          | true  -> reject (61, at);
+          | true  -> reject 61 at;
         let end := template b;
-        templates (b, end)
+        templates b end
       )
       | 128                               -> start
-      | _ when 0 < start                  -> fail (b, 10)
+      | _ when 0 < start                  -> fail b 10
       | _                                 -> start
   )
 
 // A template parameter cannot hide an ordinary global, even one declared
 // later. Local scopes in the residual program remain independent.
 let check_global :=
-  | (b : bytes, p : u32) -> (
-    let id := word (b, p);
+  | (b : bytes) (p : u32) -> (
+    let id := word b p;
     match true with
       | _ when id < symbol_rows -> 0
-      | _ when 0 < word (b, id + 16) -> at_token (b, p, 17)
+      | _ when 0 < word b (id + 16) -> at_token b p 17
       | _                              -> 0
   )
 
 let check_constructors :=
-  | (b : bytes, p : u32, end : u32) : u32 -> match p == end with
+  | (b : bytes) (p end : u32) : u32 -> match p == end with
     | true  -> 0
     | false -> (
-      let _ := match word (b, p) with
-        | 124 -> check_global (b, p + 12)
+      let _ := match word b p with
+        | 124 -> check_global b (p + 12)
         | _   -> 0;
-      check_constructors (b, p + 12, end)
+      check_constructors b (p + 12) end
     )
 
 let check_globals :=
@@ -212,12 +212,12 @@ let check_globals :=
     | 0 -> 0
     | _ -> (
       let sum := is_sum_decl b;
-      let _ := expect (b, 128);
+      let _ := expect b 128;
       let p := position b;
-      let _ := check_global (b, p);
-      let _ := skip_body (b, 0);
+      let _ := check_global b p;
+      let _ := skip_body b 0;
       let _ := match sum with
-        | true  -> check_constructors (b, p, position b)
+        | true  -> check_constructors b p (position b)
         | false -> 0;
       check_globals b
     )

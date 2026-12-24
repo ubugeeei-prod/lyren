@@ -42,7 +42,7 @@ let type_detail :=
       let end := detail_end b (start + 1);
       match end == start + 1 with
         | true  -> broken 0
-        | false -> slice (row, start, end)
+        | false -> slice row start end
     )
     | _ -> broken 0
 
@@ -57,26 +57,26 @@ let rejection :=
       | 64 -> 0
       | _  -> broken 0;
     let end := digits_end b (at + 1) (at + 1);
-    let number := magnitude (b, 1, at, 0);
+    let number := magnitude b 1 at 0;
     let detail := type_detail row number b end;
-    let query := append (slice (row, at + 1, end), lf 0);
-    (number, slice (row, 0, at + 1), query, detail)
+    let query := append (slice row (at + 1) end) (lf 0);
+    (number, slice row 0 (at + 1), query, detail)
   )
 
 let origin_detail :=
   | (row : u32) -> (
-    let _ := io_ensure (length row < 13, "Invalid origin length.\n");
+    let _ := io_ensure (length row < 13) "Invalid origin length.\n";
     let b := buffer row;
     let end := digits_end b 0 0;
     let start := end + 1;
     match get (b, end) with
       | 9 -> (
         let last := line_feed b (digits_end b start start);
-        let definition := slice (row, start, last);
-        let note := cat (literal " (template at byte ", definition, literal ")");
-        (append (slice (row, 0, end), note), true)
+        let definition := slice row start last;
+        let note := cat (literal " (template at byte ") definition (literal ")");
+        (append (slice row 0 end) note, true)
       )
-      | _ -> (slice (row, 0, line_feed b end), false)
+      | _ -> (slice row 0 (line_feed b end), false)
   )
 
 let template_advice :=
@@ -101,31 +101,31 @@ let checked_advice :=
 let explain :=
   | (location : u32) (message : (bytes, bytes)) (detail : u32) -> (
     let (title, hint) := message;
-    let start := cat (location, literal " ", literal title);
+    let start := cat location (literal " ") (literal title);
     let (heading, gap) := match detail with
       | 0 -> match get (title, size title - 1) with
         | 46 -> (start, " ")
         | _  -> (start, ". ")
-      | _ -> (append (start, detail), " ");
-    let finish := cat (literal gap, literal hint, lf 0);
-    append (heading, finish)
+      | _ -> (append start detail, " ");
+    let finish := cat (literal gap) (literal hint) (lf 0);
+    append heading finish
   )
 
 let residual_error :=
   | (command : template_mode) (error : u32) : u32 -> (
     let (number, _, _, _) := rejection error;
-    let location := slice (error, 0, length error - 1);
+    let location := slice error 0 (length error - 1);
     let message := match number with
       | 19 when function_mode command ->
         ("Unresolved operation", "Use a function without external calls.")
       | _ -> compiler number;
     let detail := explain location message 0;
-    append (literal "Specialized S0 ", detail)
+    append (literal "Specialized S0 ") detail
   )
 
 let original_error :=
   | (number error : u32) -> (
-    let location := slice (error, 0, length error - 1);
+    let location := slice error 0 (length error - 1);
     explain location (template_advice number) 0
   )
 
@@ -133,21 +133,21 @@ let original_error :=
 // for a long name and never echo arguments, comments or quoted bytes.
 let missing_call :=
   | (source error query : u32) -> (
-    let start := magnitude (buffer query, 0, length query - 1, 0);
+    let start := magnitude (buffer query) 0 (length query - 1) 0;
     let n := length source;
     let _ := match start < n with
       | true  -> 0
       | false -> broken 0;
-    let (end, _) := dialect_word (buffer source, start, n, 1);
+    let (end, _) := dialect_word (buffer source) start n 1;
     let width := end - start;
     let name := match width with
       | 0 -> broken 0
       | _ when 64 < width -> literal ""
-      | _ -> cat (literal " '", slice (source, start, end), literal "!'");
-    let location := slice (error, 0, length error - 1);
-    let title := cat (location, literal " Unknown template", name);
+      | _ -> cat (literal " '") (slice source start end) (literal "!'");
+    let location := slice error 0 (length error - 1);
+    let title := cat location (literal " Unknown template") name;
     let hint := ". Declare it before the first ordinary binding in this unit.\n";
-    append (title, literal hint)
+    append title (literal hint)
   )
 
 // The lookup replays expansion but skips residual checking. A matching
@@ -157,20 +157,20 @@ let translate :=
   | (command : template_mode) (dir source error : u32) : u32 -> (
     let (number, code, query, detail) := rejection error;
     match true with
-      | _ when is (error, "E1@32768\n") ->
+      | _ when is error "E1@32768\n" ->
         literal "E1@0 Reduce the expansion to 32768 bytes.\n"
-      | _ when is (error, "E1@81919\n") -> original_error number error
-      | _ when is (error, "E6@0\n") -> original_error number error
+      | _ when is error "E1@81919\n" -> original_error number error
+      | _ when is error "E6@0\n" -> original_error number error
       | _ -> (
-        let request := append (query, source);
+        let request := append query source;
         let (ok, row) := run_stage dir "macro-origin" request;
         match true with
           | _ when ok -> (
             let (origin, generated) := origin_detail row;
-            let location := append (code, origin);
+            let location := append code origin;
             explain location (checked_advice command number generated) detail
           )
-          | _ when same (row, error) -> match number with
+          | _ when same row error -> match number with
             | 63 -> missing_call source error query
             | _  -> original_error number error
           | _ -> broken 0

@@ -1,19 +1,19 @@
 // Build private native tools for Linux CLI tests and resource measurements.
 // The only inputs outside the checkout are c0, bind and link from this run.
-let under : (u32, bytes) -> u32 =
-  | (dir, leaf) -> join (dir, literal leaf)
+let under :=
+  | (dir : u32) (leaf : bytes) : u32 -> join dir (literal leaf)
 
 let checked_output :=
-  | (argv : u32, code : u32) -> (
+  | (argv code : u32) -> (
     let err = stream 2;
     let data = stream 1;
     match code with
       | 0 -> (
-        let _ = ensure (length err == 0, "Unexpected command stderr.\n");
+        let _ = ensure (length err == 0) "Unexpected command stderr.\n";
         data
       )
       | _ -> (
-        let _ = log (append (argv, lf 0));
+        let _ = log (append argv (lf 0));
         let _ = log err;
         let _ = log data;
         fail "Native workspace command failed.\n"
@@ -21,21 +21,21 @@ let checked_output :=
   )
 
 let must_run :=
-  | (argv : u32, input : u32, dir : u32) ->
-    checked_output (argv, capture_in (argv, input, dir))
+  | (argv input dir : u32) ->
+    checked_output argv (capture_in argv input dir)
 
 // Keep intermediate sources and images out of the installed directory.
 // capture_fd closes the parent copy as soon as the child has its input.
 let run_filter :=
-  | (exe : u32, input : u32) -> (
+  | (exe input : u32) -> (
     let fd := io_result (host_memfd "input\x00");
-    let _ := emit_data (fd, input);
-    let _ := position_fd (fd, 0);
-    checked_output (exe, capture_fd (exe, fd, 0))
+    let _ := emit_data fd input;
+    let _ := position_fd fd 0;
+    checked_output exe (capture_fd exe fd 0)
   )
 
-let system_call : (bytes, u32) -> u32 =
-  | (prefix, path) -> must_run (append (literal prefix, path), 0, 0)
+let system_call :=
+  | (prefix : bytes) (path : u32) : u32 -> must_run (append (literal prefix) path) 0 0
 
 let seed_file : u32 -> u32 =
   | _ -> literal "lyren/bootstrap/b0/mlir/linux0.static"
@@ -43,13 +43,13 @@ let seed_file : u32 -> u32 =
 // Cache identity covers the actual executable, including lowering changes.
 // Hash stdin so the installation path never enters a cache key.
 let install_image :=
-  | (dir : u32, id : bytes, image : u32, lower : u32) -> (
-    let path := under (dir, id);
-    let elf := run_filter (lower, image);
-    let _ := save_mode (path, elf, 448);
-    let row := must_run (literal "/usr/bin/sha256sum", path, 0);
-    let _ := ensure (length row == 68, "Invalid tool identity.\n");
-    save (append (path, literal ".id"), slice (row, 0, 64))
+  | (dir : u32) (id : bytes) (image lower : u32) -> (
+    let path := under dir id;
+    let elf := run_filter lower image;
+    let _ := save_mode path elf 448;
+    let row := must_run (literal "/usr/bin/sha256sum") path 0;
+    let _ := ensure (length row == 68) "Invalid tool identity.\n";
+    save (append path (literal ".id")) (slice row 0 64)
   )
 
 // Spell the input filter once. Oversized filters and processes share it.
@@ -59,85 +59,85 @@ let trim_source :=
 // C0 reads at most 81919 bytes. As on Darwin, drop indentation and
 // whole-line comments from a larger tool unit. The image is unchanged.
 let c0_source :=
-  | (dir : u32, source : u32) -> match 81919 < length source with
+  | (dir source : u32) -> match 81919 < length source with
     | false -> source
-    | true  -> run_filter (under (dir, "trim"), source)
+    | true  -> run_filter (under dir "trim") source
 
 let compile_sources :=
-  | (dir : u32, paths : u32) -> (
-    let source := system_call ("cat\t", paths);
-    run_filter (under (dir, "c0"), c0_source (dir, source))
+  | (dir paths : u32) -> (
+    let source := system_call "cat\t" paths;
+    run_filter (under dir "c0") (c0_source dir source)
   )
 
-let assemble : (u32, bytes, u32) -> u32 =
-  | (dir, id, paths) -> (
-    let image = compile_sources (dir, paths);
-    install_image (dir, id, image, under (dir, "filter"))
+let assemble :=
+  | (dir : u32) (id : bytes) (paths : u32) : u32 -> (
+    let image = compile_sources dir paths;
+    install_image dir id image (under dir "filter")
   )
 
 // C0 with the limits of layout_wide.lr, for the next dialect's filters.
 // They check much and emit little, so C0 would run out of tokens first.
 let wide_compiler :=
   | (dir : u32) -> (
-    let core := append (core_laid "layout_wide.lr\t", literal "\t");
-    assemble (dir, "c0_wide", append (core, core_file "b0_entry.lr"))
+    let core := append (core_laid "layout_wide.lr\t") (literal "\t");
+    assemble dir "c0_wide" (append core (core_file "b0_entry.lr"))
   )
 
 let assemble_wide :=
-  | (dir : u32, id : bytes, paths : u32) -> (
-    let source := run_filter (under (dir, "trim"), system_call ("cat\t", paths));
-    let image := run_filter (under (dir, "c0_wide"), source);
-    install_image (dir, id, image, under (dir, "filter"))
+  | (dir : u32) (id : bytes) (paths : u32) -> (
+    let source := run_filter (under dir "trim") (system_call "cat\t" paths);
+    let image := run_filter (under dir "c0_wide") source;
+    install_image dir id image (under dir "filter")
   )
 
 // Spell the build directory once. Each byte of a literal costs instructions
 // in every program that links this builder.
 let src_path :=
-  | (leaf : bytes) -> append (literal "lyren/build/", literal leaf)
+  | (leaf : bytes) -> append (literal "lyren/build/") (literal leaf)
 
-let driver_unit : (u32, bytes, bytes) -> u32 =
-  | (dir, id, path) -> assemble (dir, id, src_path path)
+let driver_unit :=
+  | (dir : u32) (id path : bytes) : u32 -> assemble dir id (src_path path)
 
 let compiler_unit :=
-  | (entry : bytes) -> cat (core_inputs 0, literal "\t", literal entry)
+  | (entry : bytes) -> cat (core_inputs 0) (literal "\t") (literal entry)
 
 // The configuration service: its front end and its comptime host.
 let build_path :=
-  | (leaf : bytes) -> append (literal "lyren/compiler/build/", literal leaf)
+  | (leaf : bytes) -> append (literal "lyren/compiler/build/") (literal leaf)
 
 let wasm_unit :=
   | (entry : bytes) -> (
     let base := literal "lyren/compiler/backends/wasm/";
-    let inputs := cat (base, literal "lower.lr\t", base);
-    append (inputs, literal entry)
+    let inputs := cat base (literal "lower.lr\t") base;
+    append inputs (literal entry)
   )
 
 let manifest_unit :=
   | (entry : bytes) -> (
-    let reader := append (src_path "manifest.lr\t", src_path "config.lr\t");
-    append (reader, src_path entry)
+    let reader := append (src_path "manifest.lr\t") (src_path "config.lr\t");
+    append reader (src_path entry)
   )
 
 // Spell the editor directory once. Each byte of a literal costs
 // instructions in every program that links this builder.
 let lsp_path :=
-  | (leaf : bytes) -> append (literal "lyren/lsp/", literal leaf)
+  | (leaf : bytes) -> append (literal "lyren/lsp/") (literal leaf)
 
 // The CLI diagnostics filter starts with the editor's common file too.
 let lsp_common :=
   | (_ : u32) -> lsp_path "common.lr\t"
 
 let reply_inputs :=
-  | (dialect : u32) -> cat (lsp_common 0, dialect, lsp_path "response.lr\t")
+  | (dialect : u32) -> cat (lsp_common 0) dialect (lsp_path "response.lr\t")
 
 // Only the editor renderer and the CLI filter display checked types.
 let display_inputs :=
-  | (_ : u32) -> append (literal "\t", dependent_path "display.lr\t")
+  | (_ : u32) -> append (literal "\t") (dependent_path "display.lr\t")
 
 let render_unit :=
   | (_ : u32) -> (
-    let render := append (display_inputs 0, lsp_path "render.lr");
-    cat (reply_inputs 0, dependent_inputs 0, render)
+    let render := append (display_inputs 0) (lsp_path "render.lr");
+    cat (reply_inputs 0) (dependent_inputs 0) render
   )
 
 // Keep the build order and archive coverage in one place. Each row names
@@ -149,20 +149,20 @@ let executable_unit :=
     let scan := dependent_path "dialect.lr\t";
     let pass := dependent_path "specialize.lr\t";
     let entry := dependent_path "executable.lr";
-    let checker := cat (scan, dependent_inputs 0, display_inputs 0);
-    cat (checker, pass, entry)
+    let checker := cat scan (dependent_inputs 0) (display_inputs 0);
+    cat checker pass entry
   )
 
 // Spell the native backend directory once. Each byte of a literal costs
 // instructions in every program that links this builder.
 let backend_path :=
-  | (leaf : bytes) -> append (literal "lyren/compiler/backends/native/", literal leaf)
+  | (leaf : bytes) -> append (literal "lyren/compiler/backends/native/") (literal leaf)
 
 let filter_spec :=
   | 0  -> (
-    let backend := append (literal "\t", backend_path "linux_x64.lr\t");
-    let entry := append (backend, src_path "build_entry.lr");
-    ("build", append (core_inputs 0, entry))
+    let backend := append (literal "\t") (backend_path "linux_x64.lr\t");
+    let entry := append backend (src_path "build_entry.lr");
+    ("build", append (core_inputs 0) entry)
   )
   | 1  -> ("check", compiler_unit "lyren/compiler/check_entry.lr")
   | 2  -> ("library", compiler_unit "lyren/compiler/library_entry.lr")
@@ -177,142 +177,139 @@ let filter_spec :=
   | 11 -> ("pins", manifest_unit "pins.lr")
   | 12 -> ("tasks", manifest_unit "tasks.lr")
   | 13 -> (
-    let inputs := append (src_path "interfaces/input.lr\t", src_path "interfaces.lr");
+    let inputs := append (src_path "interfaces/input.lr\t") (src_path "interfaces.lr");
     ("interfaces", inputs)
   )
   | 14 -> ("plan", src_path "plan.lr")
   | 15 -> ("scaffold", src_path "scaffold.lr")
   | 16 -> ("help", src_path "help.lr")
   | 17 -> (
-    let renderer := append (src_path "messages.lr\t", src_path "diagnostics.lr");
-    ("diagnostics", append (lsp_common 0, renderer))
+    let renderer := append (src_path "messages.lr\t") (src_path "diagnostics.lr");
+    ("diagnostics", append (lsp_common 0) renderer)
   )
   | 18 -> (
-    let reader := append (lsp_path "json.lr\t", lsp_path "docs.lr\t");
-    let replies := append (lsp_path "tool_reply.lr\t", lsp_path "hints.lr\t");
-    let router := cat (reader, replies, lsp_path "next.lr\t");
+    let reader := append (lsp_path "json.lr\t") (lsp_path "docs.lr\t");
+    let replies := append (lsp_path "tool_reply.lr\t") (lsp_path "hints.lr\t");
+    let router := cat reader replies (lsp_path "next.lr\t");
     let prefix := reply_inputs (dependent_path "dialect.lr\t");
-    ("lsp_server", cat (prefix, router, lsp_path "server.lr"))
+    ("lsp_server", cat prefix router (lsp_path "server.lr"))
   )
   | 19 -> ("lsp_render", render_unit 0)
   | 20 -> ("specialize", executable_unit 0)
   | 21 -> ("manifests", manifest_unit "manifests_entry.lr")
   | 22 -> ("docs", literal "lyren/docs/docs.lr")
-  | 23 -> ("configure", cat (core_inputs 0, literal "\t", build_path "root.lr"))
+  | 23 -> ("configure", cat (core_inputs 0) (literal "\t") (build_path "root.lr"))
   | _  -> ("", fail "Unknown workspace filter.\n")
 
 let install_filters :=
-  | (dir : u32, i : u32) : u32 -> match i == filter_count with
+  | (dir i : u32) : u32 -> match i == filter_count with
     | true  -> 0
     | false -> (
       let (name, sources) := filter_spec i;
-      let _ := assemble (dir, name, sources);
-      install_filters (dir, i + 1)
+      let _ := assemble dir name sources;
+      install_filters dir (i + 1)
     )
 
 let process_sources :=
   | (_ : u32) -> (
     let base := literal "lyren/compiler/backends/native/";
-    let api := cat (base, literal "process.lr\t", base);
-    let host_src := cat (api, literal "host_process.lr\t", base);
-    let imports := append (host_src, literal "report_process.lr\t");
-    append (imports, literal "lyren/build/native/records.lr\t")
+    let api := cat base (literal "process.lr\t") base;
+    let host_src := cat api (literal "host_process.lr\t") base;
+    let imports := append host_src (literal "report_process.lr\t");
+    append imports (literal "lyren/build/native/records.lr\t")
   )
 
 let tool_module :=
-  | (name : bytes) -> append (literal "lyren/build/native/tools/", literal name)
+  | (name : bytes) -> append (literal "lyren/build/native/tools/") (literal name)
 
 let tool_bridge :=
   | (_ : u32) -> (
     let argv := tool_module "argv.lr\t";
-    cat (argv, tool_module "fields.lr\t", tool_module "bridge.lr\t")
+    cat argv (tool_module "fields.lr\t") (tool_module "bridge.lr\t")
   )
 
 // The platform names its host module below lyren/build.
 let driver_inputs :=
-  | (trace : bool, platform : bytes) -> (
+  | (trace : bool) (platform : bytes) -> (
     let paths := src_path "native/paths.lr\t";
     let effects := src_path "native/workspace_host.lr\t";
-    let host := cat (paths, tool_bridge 0, append (src_path platform, effects));
+    let host := cat paths (tool_bridge 0) (append (src_path platform) effects);
     let observer := match trace with
       | true  -> src_path "tests/trace.lr\t"
       | false -> src_path "native/quiet.lr\t";
     let graph := src_path "workspace_graph.lr\t";
-    let entry := cat (observer, src_path "component.lr\t", graph);
-    let modules := append (src_path "workspace.lr\t", src_path "packages.lr\t");
+    let entry := cat observer (src_path "component.lr\t") graph;
+    let modules := append (src_path "workspace.lr\t") (src_path "packages.lr\t");
     let formats := literal "lyren/fmt/command.lr\tlyren/docs/command.lr\t";
-    let filters := append (formats, literal "lyren/fuzz/command.lr\t");
+    let filters := append formats (literal "lyren/fuzz/command.lr\t");
     let base := literal "lyren/lr/runtime.lr\tlyren/lint/command.lr\t";
-    let actions := append (src_path "new.lr\t", src_path "commands.lr\t");
-    let commands := cat (base, filters, actions);
-    let body := cat (src_path "toolchain.lr\t", commands, literal "lyren/lr/main.lr");
-    cat (host, entry, append (modules, body))
+    let actions := append (src_path "new.lr\t") (src_path "commands.lr\t");
+    let commands := cat base filters actions;
+    let body := cat (src_path "toolchain.lr\t") commands (literal "lyren/lr/main.lr");
+    cat host entry (append modules body)
   )
 
 let driver_sources :=
-  | (trace : bool) -> driver_inputs (trace, "native/linux.lr\t")
+  | (trace : bool) -> driver_inputs trace "native/linux.lr\t"
 
 let lsp_native :=
-  | (leaf : bytes) -> append (lsp_path "native/", literal leaf)
+  | (leaf : bytes) -> append (lsp_path "native/") (literal leaf)
 
 let lsp_sources :=
   | (_ : u32) -> (
-    let input := append (lsp_native "framing.lr\t", lsp_native "documents.lr\t");
-    let tools := append (lsp_native "filters.lr\t", lsp_native "render.lr\t");
-    cat (input, tools, lsp_native "session.lr")
+    let input := append (lsp_native "framing.lr\t") (lsp_native "documents.lr\t");
+    let tools := append (lsp_native "filters.lr\t") (lsp_native "render.lr\t");
+    cat input tools (lsp_native "session.lr")
   )
 
 let next_syntax_path :=
-  | (leaf : bytes) -> append (literal "lyren/syntax/", literal leaf)
+  | (leaf : bytes) -> append (literal "lyren/syntax/") (literal leaf)
 
 // The next-dialect parser after its arena, in the documented order, each
 // path followed by TAB. Its registers and token table come first.
 let next_parser :=
   | (arena : u32) -> (
-    let tokens := append (arena, next_syntax_path "tokens.lr\t");
-    let lexed := append (tokens, next_syntax_path "lexer.lr\t");
-    let operands := append (lexed, next_syntax_path "expressions.lr\t");
-    let grouping := append (operands, next_syntax_path "groups.lr\t");
-    append (grouping, next_syntax_path "clauses.lr\t")
+    let tokens := append arena (next_syntax_path "tokens.lr\t");
+    let lexed := append tokens (next_syntax_path "lexer.lr\t");
+    let operands := append lexed (next_syntax_path "expressions.lr\t");
+    let grouping := append operands (next_syntax_path "groups.lr\t");
+    append grouping (next_syntax_path "clauses.lr\t")
   )
 
 let elaborate_path :=
-  | (leaf : bytes) -> append (literal "lyren/elaborate/", literal leaf)
+  | (leaf : bytes) -> append (literal "lyren/elaborate/") (literal leaf)
 
 // Two sources of the checker by name, each path followed by TAB. The
 // suffix is spelled once, since each byte of a literal costs instructions.
 let checker_pair :=
   | (first second : bytes) : u32 -> (
     let suffix := literal ".lr\t";
-    cat (elaborate_path first, suffix, append (elaborate_path second, suffix))
+    cat (elaborate_path first) suffix (append (elaborate_path second) suffix)
   )
 
 // The parse filter after its arena: the parser, then what counts the bits
 // of its numerals.
 let next_parse_filter :=
   | (arena : u32) -> (
-    let sized := append (next_parser arena, next_syntax_path "integers.lr\t");
-    append (sized, elaborate_path "parse.lr")
+    let sized := append (next_parser arena) (next_syntax_path "integers.lr\t");
+    append sized (elaborate_path "parse.lr")
   )
 
 // The checker of lyren/elaborate after the tree loader, in the order of
 // its README, so the editor reports the same verdicts as its tests.
 let next_checker :=
   | (loader : u32) : u32 -> (
-    let terms := cat (
-      loader, checker_pair "arena" "words",
-      checker_pair "types" "literals"
-    );
-    let places := append (
-      checker_pair "scope" "ownership",
-      checker_pair "effects" "expressions"
-    );
-    let units := append (
-      checker_pair "guards" "forms",
-      checker_pair "declarations" "print"
-    );
-    let output := append (checker_pair "report" "records", elaborate_path "main.lr");
-    cat (terms, places, append (units, output))
+    let terms := cat
+      loader (checker_pair "arena" "words")
+      (checker_pair "types" "literals");
+    let places := append
+      (checker_pair "scope" "ownership")
+      (checker_pair "effects" "expressions");
+    let units := append
+      (checker_pair "guards" "forms")
+      (checker_pair "declarations" "print");
+    let output := append (checker_pair "report" "records") (elaborate_path "main.lr");
+    cat terms places (append units output)
   )
 
 // The editor's next-dialect filters stay out of the tool archive, like
@@ -323,54 +320,54 @@ let next_editor_count := 5
 let next_editor_spec :=
   | (i : u32) -> (
     let arena := next_syntax_path "arena.lr\t";
-    let loader := append (arena, elaborate_path "tree.lr\t");
-    let queries := append (loader, lsp_path "query.lr\t");
+    let loader := append arena (elaborate_path "tree.lr\t");
+    let queries := append loader (lsp_path "query.lr\t");
     match i with
       | 0 -> ("lsp_parse", next_parse_filter arena)
       // lr fuzz draws its sources with this tool and runs the others.
       | 4 -> ("fuzz_source", literal "lyren/fuzz/generate.lr")
       | 1 -> (
-        let items := append (lsp_path "syntax.lr\t", lsp_path "verdicts.lr\t");
-        let views := append (lsp_path "outline.lr\t", lsp_path "fixes.lr");
-        ("lsp_syntax", cat (queries, items, views))
+        let items := append (lsp_path "syntax.lr\t") (lsp_path "verdicts.lr\t");
+        let views := append (lsp_path "outline.lr\t") (lsp_path "fixes.lr");
+        ("lsp_syntax", cat queries items views)
       )
       | 2 -> ("lsp_check", next_checker loader)
       | _ -> (
         let text := next_syntax_path "text.lr\t";
-        let integers := append (text, next_syntax_path "integers.lr\t");
-        let numerals := append (integers, next_syntax_path "numerals.lr\t");
-        let decimals := append (numerals, next_syntax_path "decimal.lr\t");
-        ("lsp_hover", cat (queries, decimals, lsp_path "literals.lr"))
+        let integers := append text (next_syntax_path "integers.lr\t");
+        let numerals := append integers (next_syntax_path "numerals.lr\t");
+        let decimals := append numerals (next_syntax_path "decimal.lr\t");
+        ("lsp_hover", cat queries decimals (lsp_path "literals.lr"))
       )
   )
 
 let next_editor :=
-  | (dir : u32, i : u32) : u32 -> match i == next_editor_count with
+  | (dir i : u32) : u32 -> match i == next_editor_count with
     | true  -> 0
     | false -> (
       let (name, sources) := next_editor_spec i;
-      let _ := assemble_wide (dir, name, sources);
-      next_editor (dir, i + 1)
+      let _ := assemble_wide dir name sources;
+      next_editor dir (i + 1)
     )
 
 // The parser and its output buffer, which every syntax unit starts with.
 let next_buffered :=
   | (_ : u32) -> (
     let parser := next_parser (next_syntax_path "arena.lr\t");
-    append (parser, next_syntax_path "output.lr\t")
+    append parser (next_syntax_path "output.lr\t")
   )
 
 // The layout, then the declarations of a unit that it lays out or keeps.
 let next_layout :=
   | (_ : u32) ->
-    append (next_syntax_path "layout.lr\t", next_syntax_path "declarations.lr\t")
+    append (next_syntax_path "layout.lr\t") (next_syntax_path "declarations.lr\t")
 
 // The whole syntax library: the parser, its output buffer, its
 // observation and its layout. The syntax tests start with it.
 let next_syntax_inputs :=
   | (_ : u32) -> (
-    let observer := append (next_buffered 0, next_syntax_path "observe.lr\t");
-    append (observer, next_layout 0)
+    let observer := append (next_buffered 0) (next_syntax_path "observe.lr\t");
+    append observer (next_layout 0)
   )
 
 // lr fmt --next runs the fmt_next filter: the library without the tree
@@ -378,74 +375,75 @@ let next_syntax_inputs :=
 // Like the editor's next-dialect filters, it stays out of the tool archive.
 let next_formatter :=
   | (_ : u32) -> (
-    let laid := append (next_buffered 0, next_layout 0);
-    append (laid, literal "lyren/fmt/width.lr\tlyren/fmt/next.lr")
+    let laid := append (next_buffered 0) (next_layout 0);
+    append laid (literal "lyren/fmt/width.lr\tlyren/fmt/next.lr")
   )
 
 let editor_module :=
-  | (leaf : bytes) -> append (literal "lyren/editors/", literal leaf)
+  | (leaf : bytes) -> append (literal "lyren/editors/") (literal leaf)
 
 // lr editor delegates to this process. It reads the inherited environment
 // and writes editor files, so it never runs as a filter.
 let editor_sources :=
   | (_ : u32) -> (
-    let vim_files := append (editor_module "vim.lr\t", editor_module "targets.lr\t");
-    let block_files := append (editor_module "blocks.lr\t", editor_module "helix.lr\t");
-    let emacs := append (editor_module "emacs.lr\t", editor_module "vscode.lr\t");
-    let sublime := append (editor_module "sublime.lr\t", editor_module "setup.lr\t");
-    cat (vim_files, block_files, cat (emacs, sublime, editor_module "remove.lr"))
+    let vim_files := append (editor_module "vim.lr\t") (editor_module "targets.lr\t");
+    let block_files :=
+      append (editor_module "blocks.lr\t") (editor_module "helix.lr\t");
+    let emacs := append (editor_module "emacs.lr\t") (editor_module "vscode.lr\t");
+    let sublime := append (editor_module "sublime.lr\t") (editor_module "setup.lr\t");
+    cat vim_files block_files (cat emacs sublime (editor_module "remove.lr"))
   )
 
 // Build-time generators share a scratch executable outside the package.
 let run_generator :=
-  | (work : u32, dir : u32, paths : u32, input : u32) -> (
-    let image := compile_sources (dir, paths);
-    let lower := under (dir, "filter");
-    let _ := install_image (work, "generator", image, lower);
-    must_run (under (work, "generator"), input, 0)
+  | (work dir paths input : u32) -> (
+    let image := compile_sources dir paths;
+    let lower := under dir "filter";
+    let _ := install_image work "generator" image lower;
+    must_run (under work "generator") input 0
   )
 
 let bind_unit :=
-  | (work : u32, dir : u32, source : u32) -> (
-    let unit := under (work, "unit.lr");
-    let _ := save (unit, source);
+  | (work dir source : u32) -> (
+    let unit := under work "unit.lr";
+    let _ := save unit source;
     let _ := match 81919 < length source with
       | false -> 0
       | true -> (
-        let input := run_generator (work, dir, trim_source 0, unit);
-        save (unit, input)
+        let input := run_generator work dir (trim_source 0) unit;
+        save unit input
       );
-    let table := must_run (under (work, "bind"), unit, 0);
-    let tag := slice (table, 0, 4);
-    let _ := ensure (is (tag, "LRP4"), "Expected a current LRP4 binder.\n");
+    let table := must_run (under work "bind") unit 0;
+    let tag := slice table 0 4;
+    let _ := ensure (is tag "LRP4") "Expected a current LRP4 binder.\n";
     table
   )
 
 let stage_process :=
-  | (work : u32, dir : u32, id : bytes, sources : u32) -> (
-    let paths := append (process_sources 0, sources);
-    let source := system_call ("cat\t", paths);
-    link_process (work, dir, id, source)
+  | (work dir : u32) (id : bytes) (sources : u32) -> (
+    let paths := append (process_sources 0) sources;
+    let source := system_call "cat\t" paths;
+    link_process work dir id source
   )
 
 let link_process :=
-  | (work : u32, dir : u32, id : bytes, source : u32) : u32 -> (
-    let table := under (work, "unit.lrp");
-    let _ := save (table, bind_unit (work, dir, source));
-    let exe := must_run (under (work, "link"), table, 0);
-    let path := under (dir, id);
-    let _ := save_mode (path, exe, 448);
+  | (work dir : u32) (id : bytes) (source : u32) : u32 -> (
+    let table := under work "unit.lrp";
+    let _ := save table (bind_unit work dir source);
+    let exe := must_run (under work "link") table 0;
+    let path := under dir id;
+    let _ := save_mode path exe 448;
     path
   )
 
 let hex_digest :=
-  | (b : bytes, i : u32) : bool -> match i with
+  | (b : bytes) (i : u32) : bool -> match i with
     | 64 -> true
     | _  -> (
       let x := get (b, i);
       match true with
-        | _ when x - 48 < 10 -> hex_digest (b, i + 1)
-        | _ when x - 97 < 6  -> hex_digest (b, i + 1)
+        | _ when x - 48 < 10 -> hex_digest b (i + 1)
+        | _ when x - 97 < 6  -> hex_digest b (i + 1)
         | _                    -> false
     )
 
@@ -453,55 +451,55 @@ let hex_digest :=
 // Only validated lowercase hexadecimal digits may enter the source unit.
 let checker_binding :=
   | (dir : u32) -> (
-    let paths := cat (under (dir, "check"), literal "\t", under (dir, "lyren-check"));
-    let _ := system_call ("/bin/ln\t", paths);
-    let fingerprint := file (under (dir, "check.id"));
-    let _ := ensure (length fingerprint == 64, "Missing checker digest.\n");
-    let _ := ensure (hex_digest (buffer fingerprint, 0), "Invalid checker digest.\n");
+    let paths := cat (under dir "check") (literal "\t") (under dir "lyren-check");
+    let _ := system_call "/bin/ln\t" paths;
+    let fingerprint := file (under dir "check.id");
+    let _ := ensure (length fingerprint == 64) "Missing checker digest.\n";
+    let _ := ensure (hex_digest (buffer fingerprint) 0) "Invalid checker digest.\n";
     let pin := literal "let expected_checker :=\n  | (_ : u32) ->\n    literal \"";
-    cat (pin, fingerprint, literal "\"\n\n")
+    cat pin fingerprint (literal "\"\n\n")
   )
 
 let tool_source :=
-  | (dir : u32, query : bytes) -> (
+  | (dir : u32) (query : bytes) -> (
     let binding := checker_binding dir;
-    let core := append (tool_module "argv.lr\t", tool_module "policy.lr\t");
-    let host := cat (core, tool_module query, tool_module "output.lr\t");
-    let tools := cat (host, tool_module "command.lr\t", tool_module "checker.lr\t");
-    let listing := cat (tools, tool_module "store.lr\t", tool_module "module.lr\t");
-    let paths := append (src_path "native/paths.lr\t", tool_module "select.lr\t");
-    let projects := cat (paths, tool_module "project.lr\t", tool_module "lock.lr\t");
-    let helpers := cat (listing, projects, tool_module "main.lr");
-    let body := system_call ("cat\t", helpers);
-    let prefix := append (process_sources 0, literal "lyren/std/utf8.lr");
-    let imports := system_call ("cat\t", prefix);
-    cat (imports, binding, body)
+    let core := append (tool_module "argv.lr\t") (tool_module "policy.lr\t");
+    let host := cat core (tool_module query) (tool_module "output.lr\t");
+    let tools := cat host (tool_module "command.lr\t") (tool_module "checker.lr\t");
+    let listing := cat tools (tool_module "store.lr\t") (tool_module "module.lr\t");
+    let paths := append (src_path "native/paths.lr\t") (tool_module "select.lr\t");
+    let projects := cat paths (tool_module "project.lr\t") (tool_module "lock.lr\t");
+    let helpers := cat listing projects (tool_module "main.lr");
+    let body := system_call "cat\t" helpers;
+    let prefix := append (process_sources 0) (literal "lyren/std/utf8.lr");
+    let imports := system_call "cat\t" prefix;
+    cat imports binding body
   )
 
 let install_tool_host :=
-  | (work : u32, dir : u32) -> (
-    let source := append (backend_path "linux_x64.lr\t", tool_module "sys.lr");
-    let sys := run_generator (work, dir, source, 0);
-    let _ := ensure (length sys == 771, "Unexpected lr-sys size.\n");
-    let _ := save_mode (under (dir, "lr-sys"), sys, 448);
-    link_process (work, dir, "lr-tools", tool_source (dir, "query.lr\t"))
+  | (work dir : u32) -> (
+    let source := append (backend_path "linux_x64.lr\t") (tool_module "sys.lr");
+    let sys := run_generator work dir source 0;
+    let _ := ensure (length sys == 771) "Unexpected lr-sys size.\n";
+    let _ := save_mode (under dir "lr-sys") sys 448;
+    link_process work dir "lr-tools" (tool_source dir "query.lr\t")
   )
 
 // Bootstrap the buffered emitter once. Each invocation consumes an entire
 // file. Wait for the child to exit before replacing its executable.
 let bootstrap_filters :=
-  | (work : u32, dir : u32) -> (
+  | (work dir : u32) -> (
     let backend := backend_path "linux_x64.lr\t";
     let entry := backend_path "filter_entry.lr";
-    let image := compile_sources (work, append (backend, entry));
-    let _ := install_image (dir, "filter", image, seed_file 0);
-    let filter := under (dir, "filter");
-    let _ := install_image (dir, "filter", image, filter);
+    let image := compile_sources work (append backend entry);
+    let _ := install_image dir "filter" image (seed_file 0);
+    let filter := under dir "filter";
+    let _ := install_image dir "filter" image filter;
     let compiler := file (core_file "compiler.b0");
-    let _ := install_image (dir, "c0", compiler, filter);
-    let _ := assemble (dir, "trim", trim_source 0);
+    let _ := install_image dir "c0" compiler filter;
+    let _ := assemble dir "trim" (trim_source 0);
     // Generated user programs retain ordinary, unbuffered stream semantics.
-    assemble (dir, "lower", append (backend, backend_path "lower_entry.lr"))
+    assemble dir "lower" (append backend (backend_path "lower_entry.lr"))
   )
 
 // Install the source texts that lr joins with user code: the runtime of
@@ -511,26 +509,26 @@ let bootstrap_filters :=
 let install_texts :=
   | (dir : u32) : u32 -> (
     let runtime := file (literal "lyren/test/test_runtime.lr");
-    let _ := save (under (dir, "test_runtime"), runtime);
+    let _ := save (under dir "test_runtime") runtime;
     let library := literal "lyren/std/build/build.lr\t";
-    let hosts := append (build_path "host.lr\t", build_path "workspace.lr");
-    let prelude := system_call ("cat\t", append (library, hosts));
-    save (under (dir, "configure.lr"), prelude)
+    let hosts := append (build_path "host.lr\t") (build_path "workspace.lr");
+    let prelude := system_call "cat\t" (append library hosts);
+    save (under dir "configure.lr") prelude
   )
 
 let build_tools :=
-  | (work : u32, trace : bool) -> (
-    let dir = under (work, "workspace-tools");
-    let _ = system_call ("mkdir\t", dir);
-    let _ = bootstrap_filters (work, dir);
-    let _ := install_filters (dir, 0);
+  | (work : u32) (trace : bool) -> (
+    let dir = under work "workspace-tools";
+    let _ = system_call "mkdir\t" dir;
+    let _ = bootstrap_filters work dir;
+    let _ := install_filters dir 0;
     let _ := install_texts dir;
-    let _ = install_tool_host (work, dir);
-    let _ = stage_process (work, dir, "lsp", lsp_sources 0);
+    let _ = install_tool_host work dir;
+    let _ = stage_process work dir "lsp" (lsp_sources 0);
     let _ := wide_compiler dir;
-    let _ := next_editor (dir, 0);
-    let _ := assemble_wide (dir, "fmt_next", next_formatter 0);
-    let _ := stage_process (work, dir, "editor", editor_sources 0);
-    let driver = stage_process (work, dir, "lr", driver_sources trace);
+    let _ := next_editor dir 0;
+    let _ := assemble_wide dir "fmt_next" (next_formatter 0);
+    let _ := stage_process work dir "editor" (editor_sources 0);
+    let driver = stage_process work dir "lr" (driver_sources trace);
     (dir, driver)
   )

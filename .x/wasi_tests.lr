@@ -1,129 +1,129 @@
 // Native Linux CI driver. Invoke by absolute path beside workspace-tools/.
 // Supply an absolute lr path and a fresh temporary directory on PATH.
-let move_path : (u32, u32) -> u32 =
-  | (src, dest) -> command (0, cat (literal "mv\t--\t", src, append (literal "\t",
-    dest)))
+let move_path :=
+  | (src dest : u32) : u32 ->
+    command 0 (cat (literal "mv\t--\t") src (append (literal "\t") dest))
 
-let require_executable : (u32, bytes) -> u32 =
-  | (path, message) -> (
-    let test = append (literal "test\t-f\t", path);
-    let mode = append (literal "test\t-x\t", path);
-    let _ = ensure (capture_in (test, 0, 0) == 0, message);
-    ensure (capture_in (mode, 0, 0) == 0, message)
+let require_executable :=
+  | (path : u32) (message : bytes) : u32 -> (
+    let test = append (literal "test\t-f\t") path;
+    let mode = append (literal "test\t-x\t") path;
+    let _ = ensure (capture_in test 0 0 == 0) message;
+    ensure (capture_in mode 0 0 == 0) message
   )
 
 let darwin : u32 -> bool =
-  | _ -> is (command (0, literal "uname\t-s"), "Darwin\n")
+  | _ -> is (command 0 (literal "uname\t-s")) "Darwin\n"
 
 let lr : bytes -> u32 =
-  | args -> cat (arg 1, literal (bytes "\t"), literal args)
+  | args -> cat (arg 1) (literal (bytes "\t")) (literal args)
 
-let fetch : (u32, bytes, bytes, bytes) -> u32 =
-  | (dir, url, dest, pinned) -> (
+let fetch :=
+  | (dir : u32) (url dest pinned : bytes) : u32 -> (
     let filename = literal dest;
     let base = literal (bytes "curl\t--retry\t3\t-fsSL\t-o\t");
-    let args = cat (base, filename, literal (bytes "\t"));
-    let download = command (dir, append (args, literal url));
-    let hash = command (dir, append (literal (bytes "sha256sum\t"), filename));
-    let row = cat (literal pinned, literal (bytes "  "), filename);
-    let expected = append (row, lf 0);
-    ensure (same (hash, expected), bytes "WASI dependency checksum mismatch.")
+    let args = cat base filename (literal (bytes "\t"));
+    let download = command dir (append args (literal url));
+    let hash = command dir (append (literal (bytes "sha256sum\t")) filename);
+    let row = cat (literal pinned) (literal (bytes "  ")) filename;
+    let expected = append row (lf 0);
+    ensure (same hash expected) (bytes "WASI dependency checksum mismatch.")
   )
 
 let install_tools : u32 -> u32 =
   | dir -> (
-    let tools = fetch (dir,
-      bytes
+    let tools = fetch dir
+      (bytes
         "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz"
-      ,
-      bytes "tools.tar.gz",
-      bytes "cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1");
-    let runtime = fetch (dir,
-      bytes
+      )
+      (bytes "tools.tar.gz")
+      (bytes "cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1");
+    let runtime = fetch dir
+      (bytes
         "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.0/wasmtime-v52.0.0-x86_64-linux.tar.xz"
-      ,
-      bytes "runtime.tar.xz",
-      bytes "40b9eea23f28010d0de957433dd90bb55e00f985a130b96eb4c4255c8328dab7");
-    let adapter = fetch (dir,
-      bytes
+      )
+      (bytes "runtime.tar.xz")
+      (bytes "40b9eea23f28010d0de957433dd90bb55e00f985a130b96eb4c4255c8328dab7");
+    let adapter = fetch dir
+      (bytes
         "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.0/wasi_snapshot_preview1.command.wasm"
-      ,
-      bytes "wasi_snapshot_preview1.command.wasm",
-      bytes "9ad5c014dc205f806f3102866d44836bd3547f704b257f850089c63fa9c9e646");
-    let unpack = command (dir, literal (
+      )
+      (bytes "wasi_snapshot_preview1.command.wasm")
+      (bytes "9ad5c014dc205f806f3102866d44836bd3547f704b257f850089c63fa9c9e646");
+    let unpack = command dir (literal (
       bytes "tar\t-xzf\ttools.tar.gz\t--strip-components=1\twasm-tools-1.264.0-x86_64-linux/wasm-tools"
     ));
-    command (dir, literal (
+    command dir (literal (
       bytes "tar\t-xJf\truntime.tar.xz\t--strip-components=1\twasmtime-v52.0.0-x86_64-linux/wasmtime"
     ))
   )
 
-let reject : (u32, bytes, bytes, bytes) -> u32 =
-  | (dir, args, error, output) -> (
-    let status = capture_in (lr args, 0, dir);
-    let failed = ensure (0 < status, bytes "Unexpected build success.");
+let reject :=
+  | (dir : u32) (args error output : bytes) : u32 -> (
+    let status = capture_in (lr args) 0 dir;
+    let failed = ensure (0 < status) (bytes "Unexpected build success.");
     let detail = stream 2;
-    let verified = match contains (buffer detail, 0, error) with
+    let verified = match contains (buffer detail) 0 error with
       | true -> 0
       | false -> (let shown = log detail; fail (bytes "Unexpected build diagnostic."));
-    let artifact = join (dir, literal output);
-    ensure (optional artifact == 0, bytes "Rejected build wrote an artifact.")
+    let artifact = join dir (literal output);
+    ensure (optional artifact == 0) (bytes "Rejected build wrote an artifact.")
   )
 
 let scaffold : u32 -> u32 =
   | dir -> (
-    let created = command (dir, lr (bytes "new\tsample"));
-    let sample = join (dir, literal (bytes "sample"));
-    let built = command (sample, lr (bytes "build\t//app:main\t--profile\twasip1"));
-    let missing = reject (sample, bytes "build\t//app:main\t--profile\twasip2",
-      bytes "adapt_wasip2", bytes ".work/wasip2/app/main.wasm");
-    reject (sample, bytes "build\t//app:main\t--profile\twasip3", bytes
-      "adapt_wasip3", bytes ".work/wasip3/app/main.wasm")
+    let created = command dir (lr (bytes "new\tsample"));
+    let sample = join dir (literal (bytes "sample"));
+    let built = command sample (lr (bytes "build\t//app:main\t--profile\twasip1"));
+    let missing = reject sample (bytes "build\t//app:main\t--profile\twasip2")
+      (bytes "adapt_wasip2") (bytes ".work/wasip2/app/main.wasm");
+    reject sample (bytes "build\t//app:main\t--profile\twasip3") (bytes
+      "adapt_wasip3") (bytes ".work/wasip3/app/main.wasm")
   )
 
 // The offset of text in b, which must contain it.
 let text_offset :=
-  | (b : bytes, text : bytes, i : u32) : u32 -> match true with
+  | (b text : bytes) (i : u32) : u32 -> match true with
     | _ when size b < i + size text -> fail "Missing workspace root.\n"
-    | _ when starts (b, i, text, 0) -> i
-    | _ -> text_offset (b, text, i + 1)
+    | _ when starts b i text 0 -> i
+    | _ -> text_offset b text (i + 1)
 
 // The copy's root module keeps the repository's root as a private helper,
 // and .x/wasi_tasks.lr exports a root that adds the component tasks.
 let workspace :=
   | (dir : u32) : u32 -> (
-    let inputs := append (literal "cp\t-R\tlyren\tcoda\t.x\ttests\t", dir);
-    let _ := command (0, inputs);
+    let inputs := append (literal "cp\t-R\tlyren\tcoda\t.x\ttests\t") dir;
+    let _ := command 0 inputs;
     let config := literal ".config.lr";
     let root := file config;
     let exported := "let {public} lyren";
-    let at := text_offset (buffer root, exported, 0);
-    let rest := slice (root, at + size exported, length root);
-    let helper := cat (slice (root, 0, at), literal "let lyren", rest);
+    let at := text_offset (buffer root) exported 0;
+    let rest := slice root (at + size exported) (length root);
+    let helper := cat (slice root 0 at) (literal "let lyren") rest;
     let tasks := file (literal ".x/wasi_tasks.lr");
-    save (join (dir, config), cat (helper, lf 0, tasks))
+    save (join dir config) (cat helper (lf 0) tasks)
   )
 
-let build : (u32, bytes, bool) -> u32 =
-  | (dir, profile, core) -> (
+let build :=
+  | (dir : u32) (profile : bytes) (core : bool) : u32 -> (
     let id = literal profile;
     let cmd = lr (bytes "build\t//compiler:example\t--profile\t");
-    let built = command (dir, append (cmd, id));
-    let path = cat (literal (bytes ".work/"), id, literal (bytes
+    let built = command dir (append cmd id);
+    let path = cat (literal (bytes ".work/")) id (literal (bytes
       "/compiler/example.wasm"));
     let check = match core with
       | true -> bytes "wasm-tools\tvalidate\t--features=-simd,-relaxed-simd,-threads\t"
       | false -> bytes "wasm-tools\tvalidate\t";
-    let valid = command (dir, append (literal check, path));
+    let valid = command dir (append (literal check) path);
     path
   )
 
 let example : (u32, bytes, bool) -> u32 =
   | (dir, profile, core) -> (
-    let path = build (dir, profile, core);
-    let run = append (literal (bytes "wasmtime\trun\t"), path);
-    let output = command (dir, run);
-    let expected = ensure (is (output, bytes "A\n"), bytes
+    let path = build dir profile core;
+    let run = append (literal (bytes "wasmtime\trun\t")) path;
+    let output = command dir run;
+    let expected = ensure (is output (bytes "A\n")) (bytes
       "Expected the example to print A and LF.");
     output
   )
@@ -131,53 +131,53 @@ let example : (u32, bytes, bool) -> u32 =
 // Execute both front ends against an independently encoded Wasm caller.
 // Each checks every signed 16-bit input. The incorrect program must trap.
 let polynomial_filter :=
-  | (dir : u32, name : bytes, input : bytes, output : bytes) -> (
-    let path := join (dir, literal input);
-    let exe := append (literal ".work/release/coda/", literal name);
-    let status := capture_in (exe, path, dir);
+  | (dir : u32) (name input output : bytes) -> (
+    let path := join dir (literal input);
+    let exe := append (literal ".work/release/coda/") (literal name);
+    let status := capture_in exe path dir;
     let _ := log (stream 2);
-    let _ := ensure (status == 0, "Coda compilation failed.\n");
-    save (join (dir, literal output), stream 1)
+    let _ := ensure (status == 0) "Coda compilation failed.\n";
+    save (join dir (literal output)) (stream 1)
   )
 
 let polynomial_run :=
-  | (dir : u32, module : bytes, valid : bool) -> (
+  | (dir : u32) (module : bytes) (valid : bool) -> (
     let prefix := literal "wasmtime\trun\t-C\tcache=n\t--preload\tsubject=";
     let args := literal "\t--invoke\tcheck\tpolynomial.wasm";
-    let cmd := cat (prefix, literal module, args);
-    let _ := command (dir, append (literal "wasm-tools\tvalidate\t", literal module));
-    let status := capture_in (cmd, 0, dir);
+    let cmd := cat prefix (literal module) args;
+    let _ := command dir (append (literal "wasm-tools\tvalidate\t") (literal module));
+    let status := capture_in cmd 0 dir;
     let err := stream 2;
     match valid with
       | true -> (
         let _ := log err;
-        ensure (status == 0, "Polynomial replay failed.\n")
+        ensure (status == 0) "Polynomial replay failed.\n"
       )
       | false -> (
-        let _ := ensure (0 < status, "Wrong polynomial accepted.\n");
-        ensure (contains (buffer err, 0, "unreachable"), "Expected a Wasm trap.\n")
+        let _ := ensure (0 < status) "Wrong polynomial accepted.\n";
+        ensure (contains (buffer err) 0 "unreachable") "Expected a Wasm trap.\n"
       )
   )
 
 let postfix_polynomial :=
-  | (dir : u32, expr : bytes, valid : bool) -> (
-    let _ := save (join (dir, literal "formula.rpn"), literal expr);
-    let _ := polynomial_filter (dir, "rpn", "formula.rpn", "formula.json");
-    let _ := polynomial_filter (dir, "compile", "formula.json", "postfix.wasm");
-    polynomial_run (dir, "postfix.wasm", valid)
+  | (dir : u32) (expr : bytes) (valid : bool) -> (
+    let _ := save (join dir (literal "formula.rpn")) (literal expr);
+    let _ := polynomial_filter dir "rpn" "formula.rpn" "formula.json";
+    let _ := polynomial_filter dir "compile" "formula.json" "postfix.wasm";
+    polynomial_run dir "postfix.wasm" valid
   )
 
 let polynomial_suite :=
   | (dir : u32) -> (
-    let _ := command (dir, lr "build\t//coda:compile\t--profile\trelease");
-    let _ := command (dir, lr "build\t//coda:rpn\t--profile\trelease");
-    let caller := command (dir, lr "exec\ttests/compiler/coda-native/polynomial.lr");
-    let _ := save (join (dir, literal "polynomial.wasm"), caller);
+    let _ := command dir (lr "build\t//coda:compile\t--profile\trelease");
+    let _ := command dir (lr "build\t//coda:rpn\t--profile\trelease");
+    let caller := command dir (lr "exec\ttests/compiler/coda-native/polynomial.lr");
+    let _ := save (join dir (literal "polynomial.wasm")) caller;
     let sample := "coda/examples/poly.json";
-    let _ := polynomial_filter (dir, "compile", sample, "poly.wasm");
-    let _ := polynomial_run (dir, "poly.wasm", true);
-    let _ := postfix_polynomial (dir, "x x * 2 +", true);
-    postfix_polynomial (dir, "x x + 2 +", false)
+    let _ := polynomial_filter dir "compile" sample "poly.wasm";
+    let _ := polynomial_run dir "poly.wasm" true;
+    let _ := postfix_polynomial dir "x x * 2 +" true;
+    postfix_polynomial dir "x x + 2 +" false
   )
 
 let main : u32 -> u32 =
@@ -188,18 +188,18 @@ let main : u32 -> u32 =
 
 let driver_mode : u32 -> u32 =
   | _ -> match true with
-    | _ when is (arg 1, bytes "--link-probe") -> link_probe 0
+    | _ when is (arg 1) (bytes "--link-probe") -> link_probe 0
     | _ when 0 < arg 4 -> fail (bytes "Unexpected extra driver argument.")
-    | _ when is (arg 3, bytes "--linker-only") -> linker_tests (arg 2)
-    | _ when is (arg 3, bytes "--native-only") -> native_tests (arg 2)
-    | _ when is (arg 3, bytes "--manifest-only") -> manifest_tests (arg 2)
+    | _ when is (arg 3) (bytes "--linker-only") -> linker_tests (arg 2)
+    | _ when is (arg 3) (bytes "--native-only") -> native_tests (arg 2)
+    | _ when is (arg 3) (bytes "--manifest-only") -> manifest_tests (arg 2)
     | _ when 0 < arg 3 -> fail (bytes "Unknown driver mode.")
     | _ -> replay 0
 
 let replay : u32 -> u32 =
   | _ -> (
     let dir = arg 2;
-    let ready = ensure (0 < dir, bytes "Expected lr and a scratch directory.");
+    let ready = ensure (0 < dir) (bytes "Expected lr and a scratch directory.");
     let manifests = manifest_tests dir;
     let native = native_tests dir;
     let linked = linker_tests dir;
@@ -207,19 +207,19 @@ let replay : u32 -> u32 =
     let tools = install_tools dir;
     let setup = workspace dir;
     let _ := polynomial_suite dir;
-    let core = build (dir, bytes "wasm1", true);
+    let core = build dir (bytes "wasm1") true;
     let first = example (dir, bytes "wasip1", true);
     let second = example (dir, bytes "wasip2", false);
-    let equal = ensure (same (first, second), bytes "WASI previews disagree.");
-    let mismatch = reject (dir, bytes
-      "build\t//compiler:example\t--profile\twasip3", bytes
-        "Wrong or missing wasi:cli/run export", bytes
+    let equal = ensure (same first second) (bytes "WASI previews disagree.");
+    let mismatch = reject dir (bytes
+      "build\t//compiler:example\t--profile\twasip3") (bytes
+        "Wrong or missing wasi:cli/run export") (bytes
           ".work/wasip3/compiler/example.wasm");
-    let checked = command (dir, lr (bytes "run\tcheck"));
-    let compiler = file (join (dir, literal ".work/dev/bootstrap/compiler.b0"));
+    let checked = command dir (lr (bytes "run\tcheck"));
+    let compiler = file (join dir (literal ".work/dev/bootstrap/compiler.b0"));
     let expected = file (literal "lyren/bootstrap/c0/core/compiler.b0");
-    let _ = ensure (same (compiler, expected), "Packed compiler differs.\n");
-    let _ = command (dir, lr "build\t//compiler:example\t--profile\tllvm_ir");
-    let status = capture_in (lr (bytes "init\tsample"), 0, dir);
-    ensure (0 < status, bytes "Initialization replaced an existing workspace.")
+    let _ = ensure (same compiler expected) "Packed compiler differs.\n";
+    let _ = command dir (lr "build\t//compiler:example\t--profile\tllvm_ir");
+    let status = capture_in (lr (bytes "init\tsample")) 0 dir;
+    ensure (0 < status) (bytes "Initialization replaced an existing workspace.")
   )

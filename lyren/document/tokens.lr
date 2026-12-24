@@ -19,22 +19,22 @@ let comparison := 8
 let other_token := 9
 
 let continuation :=
-  | (text : bytes, i : u32, prefix : u32) -> prefix * 64 + (get (text, i) - 128)
+  | (text : bytes) (i prefix : u32) -> prefix * 64 + (get (text, i) - 128)
 
 let codepoint :=
-  | (text : bytes, i : u32) -> (
+  | (text : bytes) (i : u32) -> (
     let x := get (text, i);
     match true with
       | _ when x < 128 -> x
-      | _ when x < 224 -> continuation (text, i + 1, x - 192)
+      | _ when x < 224 -> continuation text (i + 1) (x - 192)
       | _ when x < 240 -> (
-        let prefix := continuation (text, i + 1, x - 224);
-        continuation (text, i + 2, prefix)
+        let prefix := continuation text (i + 1) (x - 224);
+        continuation text (i + 2) prefix
       )
       | _ -> (
-        let high := continuation (text, i + 1, x - 240);
-        let prefix := continuation (text, i + 2, high);
-        continuation (text, i + 3, prefix)
+        let high := continuation text (i + 1) (x - 240);
+        let prefix := continuation text (i + 2) high;
+        continuation text (i + 3) prefix
       )
   )
 
@@ -84,7 +84,7 @@ let name_start :=
     | _ -> x - 131072 < 42720
 
 let continues :=
-  | (kind : u32, x : u32) -> match true with
+  | (kind x : u32) -> match true with
     | _ when kind == whitespace -> blank x
     | _ when ascii_digit x -> true
     | _ when kind == decimal_token -> false
@@ -92,22 +92,22 @@ let continues :=
     | _ -> name_start x
 
 let run_end :=
-  | (text : bytes, i : u32, end : u32, kind : u32) : u32 -> match true with
+  | (text : bytes) (i end kind : u32) : u32 -> match true with
     | _ when i == end -> end
-    | _ when continues (kind, codepoint (text, i)) ->
-      run_end (text, next_scalar (text, i), end, kind)
+    | _ when continues kind (codepoint text i) ->
+      run_end text (next_scalar text i) end kind
     | _ -> i
 
 let comment_end :=
-  | (text : bytes, i : u32, end : u32) : u32 -> match true with
+  | (text : bytes) (i end : u32) : u32 -> match true with
     | _ when i == end -> i
     | _ when line_break (get (text, i)) -> i
-    | _ -> comment_end (text, i + 1, end)
+    | _ -> comment_end text (i + 1) end
 
 // An orphan backslash stays outside the string. The prototype checks
 // the final token byte for a closing quote, including an escaped one.
 let quote_end :=
-  | (text : bytes, i : u32, end : u32, delimiter : u32) : u32 ->
+  | (text : bytes) (i end delimiter : u32) : u32 ->
     match true with
       | _ when i == end -> end
       | _ when line_break (get (text, i)) -> i
@@ -117,14 +117,14 @@ let quote_end :=
         match true with
           | _ when next == end -> i
           | _ when line_break (get (text, next)) -> i
-          | _ when codepoint (text, next) - 8232 < 2 -> i
-          | _ -> quote_end (text, next_scalar (text, next), end, delimiter)
+          | _ when codepoint text next - 8232 < 2 -> i
+          | _ -> quote_end text (next_scalar text next) end delimiter
       )
-      | _ -> quote_end (text, i + 1, end, delimiter)
+      | _ -> quote_end text (i + 1) end delimiter
 
 let quote_token :=
-  | (text : bytes, i : u32, end : u32, delimiter : u32) -> (
-    let stop := quote_end (text, i + 1, end, delimiter);
+  | (text : bytes) (i end delimiter : u32) -> (
+    let stop := quote_end text (i + 1) end delimiter;
     match true with
       | _ when stop == i + 1 -> (open_quote, stop)
       | _ when get (text, stop - 1) == delimiter -> (quoted, stop)
@@ -132,7 +132,7 @@ let quote_token :=
   )
 
 let operator_pair :=
-  | (x : u32, y : u32) -> match x with
+  | (x y : u32) -> match x with
     | 45 when y == 62 -> arrow
     | 61 when y == 62 -> comparison
     | 61 when y == 61 -> comparison
@@ -143,61 +143,61 @@ let operator_pair :=
     | _               -> 0
 
 let punctuation :=
-  | (text : bytes, i : u32, end : u32, x : u32) -> (
+  | (text : bytes) (i end x : u32) -> (
     let next := i + 1;
     let pair := match next == end with
       | true  -> 0
-      | false -> operator_pair (x, get (text, next));
+      | false -> operator_pair x (get (text, next));
     match true with
-      | _ when pair == comment -> (comment, comment_end (text, i + 2, end))
+      | _ when pair == comment -> (comment, comment_end text (i + 2) end)
       | _ when 0 < pair -> (pair, i + 2)
       | _ when x < 32 -> (other_token, next)
       | _ when x < 128 -> (x, next)
-      | _ -> (other_token, next_scalar (text, i))
+      | _ -> (other_token, next_scalar text i)
   )
 
 let scan_token :=
-  | (text : bytes, i : u32, end : u32) -> (
-    let x := codepoint (text, i);
+  | (text : bytes) (i end : u32) -> (
+    let x := codepoint text i;
     match x with
-      | 34 -> quote_token (text, i, end, x)
-      | 39 -> quote_token (text, i, end, x)
-      | _ when blank x -> (whitespace, run_end (text, i, end, whitespace))
-      | _ when name_start x -> (identifier, run_end (text, i, end, identifier))
-      | _ when ascii_digit x -> (decimal_token, run_end (text, i, end, decimal_token))
-      | _ -> punctuation (text, i, end, x)
+      | 34 -> quote_token text i end x
+      | 39 -> quote_token text i end x
+      | _ when blank x -> (whitespace, run_end text i end whitespace)
+      | _ when name_start x -> (identifier, run_end text i end identifier)
+      | _ when ascii_digit x -> (decimal_token, run_end text i end decimal_token)
+      | _ -> punctuation text i end x
   )
 
 let clear_bytes :=
-  | (b : bytes, i : u32, end : u32) : u32 -> match i == end with
+  | (b : bytes) (i end : u32) : u32 -> match i == end with
     | true  -> 0
     | false -> (
       let _ := put (b, i, 0);
-      clear_bytes (b, i + 1, end)
+      clear_bytes b (i + 1) end
     )
 
 // Mark each token's first byte in tokens with its kind and clear the rest.
 let tokenize :=
-  | (text : bytes, tokens : bytes, i : u32, end : u32) : u32 -> match i == end with
+  | (text tokens : bytes) (i end : u32) : u32 -> match i == end with
     | true  -> 0
     | false -> (
-      let (kind, next) := scan_token (text, i, end);
+      let (kind, next) := scan_token text i end;
       let _ := put (tokens, i, kind);
-      let _ := clear_bytes (tokens, i + 1, next);
-      tokenize (text, tokens, next, end)
+      let _ := clear_bytes tokens (i + 1) next;
+      tokenize text tokens next end
     )
 
 let next_mark :=
-  | (tokens : bytes, i : u32, end : u32) : u32 -> match true with
+  | (tokens : bytes) (i end : u32) : u32 -> match true with
     | _ when i == end -> end
-    | _ when get (tokens, i) == 0 -> next_mark (tokens, i + 1, end)
+    | _ when get (tokens, i) == 0 -> next_mark tokens (i + 1) end
     | _ -> i
 
 let {public} token_end :=
-  | (doc : revision, i : u32, end : u32) -> next_mark (marks doc, i + 1, end)
+  | (doc : revision) (i end : u32) -> next_mark (marks doc) (i + 1) end
 
 let keyword_let :=
-  | (text : bytes, i : u32, end : u32) -> match end - i with
+  | (text : bytes) (i end : u32) -> match end - i with
     | 3 when get (text, i) == 108 -> match get (text, i + 1) with
       | 101 -> get (text, i + 2) == 116
       | _   -> false

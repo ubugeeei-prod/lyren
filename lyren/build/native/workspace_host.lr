@@ -4,13 +4,13 @@ let image_table := 32788
 
 // Byte i of a stored record, or 256 past its end.
 let record_byte :=
-  | (h : u32, i : u32) : u32 -> match i < length h with
+  | (h i : u32) : u32 -> match i < length h with
     | false -> 256
     | true  -> (
       let fd := data_fd 0;
       let b := scratch 0;
-      let _ := position_fd (fd, h + 4 + i);
-      let _ := read_all (fd, b, 12, 1);
+      let _ := position_fd fd (h + 4 + i);
+      let _ := read_all fd b 12 1;
       get (b, 12)
     )
 
@@ -21,53 +21,53 @@ let parent_dir :=
     | 0 -> 0
     | 1 -> 0
     | _ -> (
-      let i := leaf_start (buffer path, length path);
+      let i := leaf_start (buffer path) (length path);
       match i with
         | 0 -> 0
-        | 1 -> slice (path, 0, 1)
-        | _ -> slice (path, 0, i - 1)
+        | 1 -> slice path 0 1
+        | _ -> slice path 0 (i - 1)
     )
 
 let sibling_path :=
-  | (id : u32) : u32 -> cat (driver_directory 0, literal "/", id)
+  | (id : u32) : u32 -> cat (driver_directory 0) (literal "/") id
 
 // Each tool's identity is read from the .id file beside lr once, then
 // served from the triple cached at image_table.
 let named_image :=
-  | (id : u32, i : u32) : u32 -> (
+  | (id i : u32) : u32 -> (
     let b := scratch 0;
     let prev := match i + 11 < size b with
-      | true  -> load_word (b, i)
+      | true  -> load_word b i
       | false -> io_fail "Too many workspace tools.\n";
     match true with
       | _ when prev == 0 -> (
         let path := sibling_path id;
-        let h := file (append (path, literal ".id"));
-        let _ := io_ensure (length h == 64, "Invalid tool identity.\n");
-        let _ := store_word (b, i, id);
-        let _ := store_word (b, i + 4, h);
-        let _ := store_word (b, i + 8, path);
+        let h := file (append path (literal ".id"));
+        let _ := io_ensure (length h == 64) "Invalid tool identity.\n";
+        let _ := store_word b i id;
+        let _ := store_word b (i + 4) h;
+        let _ := store_word b (i + 8) path;
         h
       )
-      | _ when same (prev, id) -> load_word (b, i + 4)
-      | _ -> named_image (id, i + 12)
+      | _ when same prev id -> load_word b (i + 4)
+      | _ -> named_image id (i + 12)
   )
 
 // The executable of a cached identity, or nothing for a generated image.
 let image_path :=
-  | (h : u32, i : u32) : u32 -> (
+  | (h i : u32) : u32 -> (
     let b := scratch 0;
     match true with
       | _ when i == size b -> 0
-      | _ when load_word (b, i) == 0 -> 0
-      | _ when load_word (b, i + 4) == h -> load_word (b, i + 8)
-      | _ -> image_path (h, i + 12)
+      | _ when load_word b i == 0 -> 0
+      | _ when load_word b (i + 4) == h -> load_word b (i + 8)
+      | _ -> image_path h (i + 12)
   )
 
 // A filter receives exactly the supplied input. The child inherits no
 // environment and has no live store fd after exec. Stderr stays separate.
 let exec_filter :=
-  | (args : bytes, src : u32, dst : u32) : u32 -> (
+  | (args : bytes) (src dst : u32) : u32 -> (
     let _ := io_result (host_dup (src, 0));
     let _ := io_result (host_dup (dst, 1));
     let _ := host_exec args;
@@ -77,22 +77,22 @@ let exec_filter :=
 let input_fd :=
   | (h : u32) : u32 -> (
     let fd := io_result (host_memfd "input\x00");
-    let _ := emit_data (fd, h);
-    let _ := position_fd (fd, 0);
+    let _ := emit_data fd h;
+    let _ := position_fd fd 0;
     fd
   )
 
 let filter_result :=
-  | (args : bytes, h : u32) : u32 -> filter_fd (args, input_fd h)
+  | (args : bytes) (h : u32) : u32 -> filter_fd args (input_fd h)
 
 // Takes ownership of src. Only its duplicate on stdin survives exec. A
 // failed filter's output comes back with the top bit set.
 let filter_fd :=
-  | (args : bytes, src : u32) : u32 -> (
+  | (args : bytes) (src : u32) : u32 -> (
     let dst := io_result (host_memfd "output\x00");
     let pid := io_result (host_fork 0);
     match pid with
-      | 0 -> exec_filter (args, src, dst)
+      | 0 -> exec_filter args src dst
       | _ -> (
         let _ := io_result (host_close src);
         let status := io_result (host_wait pid);
@@ -104,7 +104,7 @@ let filter_fd :=
   )
 
 let require_filter :=
-  | (args : bytes, h : u32) : u32 -> filter_output (filter_result (args, h))
+  | (args : bytes) (h : u32) : u32 -> filter_output (filter_result args h)
 
 let filter_output :=
   | (result : u32) : u32 -> match result < 2147483648 with
@@ -115,25 +115,25 @@ let filter_output :=
     )
 
 let run_image :=
-  | (image : u32, input : u32) : u32 -> (
-    let path := image_path (image, image_table);
+  | (image input : u32) : u32 -> (
+    let path := image_path image image_table;
     match path with
-      | 0 -> run_generated (image, input)
+      | 0 -> run_generated image input
       | _ -> (
         let _ := trace_tool path;
-        filter_result (buffer path, input)
+        filter_result (buffer path) input
       )
   )
 
 let ingest_pipe :=
-  | (fd : u32, n : u32) : u32 -> (
+  | (fd n : u32) : u32 -> (
     let b := scratch 0;
     let k := io_result (host_read (0, 16, 32768, b));
     match k with
       | 0 -> read_fd fd
       | _ -> (
-        let _ := write_all (fd, b, 16, k);
-        ingest_pipe (fd, io_result (n + k))
+        let _ := write_all fd b 16 k;
+        ingest_pipe fd (io_result (n + k))
       )
   )
 
@@ -141,73 +141,73 @@ let ensure_directory :=
   | (0 : u32) -> 0
   | (dir : u32) -> (
     let cmd := literal "/bin/mkdir\x00-p\x00--\x00";
-    require_filter (buffer (append (cmd, dir)), 0)
+    require_filter (buffer (append cmd dir)) 0
   )
 
 let ensure_parent :=
   | (path : u32) : u32 -> ensure_directory (parent_dir path)
 
 let publish_file :=
-  | (path : u32, h : u32, mode : u32) : u32 -> (
+  | (path h mode : u32) : u32 -> (
     let _ := ensure_parent path;
-    save_mode (path, h, mode)
+    save_mode path h mode
   )
 
 // An ordinary file is published with mode 0600.
 let save :=
-  | (path : u32, h : u32) : u32 -> publish_file (path, h, 384)
+  | (path h : u32) : u32 -> publish_file path h 384
 
 // pwd ends its line with LF, which the path drops.
 let current_path :=
   | (_ : u32) : u32 -> (
-    let path := require_filter ("/bin/pwd\x00-P\x00", 0);
-    slice (path, 0, length path - 1)
+    let path := require_filter "/bin/pwd\x00-P\x00" 0;
+    slice path 0 (length path - 1)
   )
 
 // Use the package-lock polynomials of the tool helper over successive
 // 32 KiB windows. Cache records additionally include all three field
 // lengths.
 let stamp_chunk :=
-  | (buf : bytes, i : u32, end : u32, a : u32, b : u32) : (u32, u32) ->
+  | (buf : bytes) (i end a b : u32) : (u32, u32) ->
     match i == end with
       | true  -> (a, b)
       | false -> (
         let x := get (buf, i);
-        stamp_chunk (buf, i + 1, end, a * 257 + x, b * 65599 + x)
+        stamp_chunk buf (i + 1) end (a * 257 + x) (b * 65599 + x)
       )
 
 let stamp_window :=
-  | (n : u32, a : u32, b : u32) : (u32, u32) -> match n with
+  | (n a b : u32) : (u32, u32) -> match n with
     | 0 -> (a, b)
     | _ -> (
       let buf := scratch 0;
       let k := chunk (n, 32768);
-      let _ := read_all (data_fd 0, buf, 16, k);
-      let (x, y) := stamp_chunk (buf, 16, 16 + k, a, b);
-      stamp_window (n - k, x, y)
+      let _ := read_all (data_fd 0) buf 16 k;
+      let (x, y) := stamp_chunk buf 16 (16 + k) a b;
+      stamp_window (n - k) x y
     )
 
 let hash_length :=
   | (n : u32, (a, b) : (u32, u32)) -> (a * 257 + n, b * 65599 + n)
 
 let hash_field :=
-  | (h : u32, state : (u32, u32)) -> (
+  | (h : u32) (state : (u32, u32)) -> (
     let n := length h;
     let (a, b) := hash_length (n, state);
-    stamp_window (n, a, b)
+    stamp_window n a b
   )
 
 let hash_start :=
-  | (h : u32) -> hash_field (h, (1, 1))
+  | (h : u32) -> hash_field h (1, 1)
   | (key : bytes) -> (
     let n := size key;
     let (a, b) := hash_length (n, (1, 1));
-    stamp_chunk (key, 0, n, a, b)
+    stamp_chunk key 0 n a b
   )
 
 // Write n as lowercase hex into b[end, i), last digit first.
 let hex_word :=
-  | (b : bytes, i : u32, end : u32, n : u32) : u32 -> match i == end with
+  | (b : bytes) (i end n : u32) : u32 -> match i == end with
     | true  -> 0
     | false -> (
       let x := n % 16;
@@ -215,31 +215,31 @@ let hex_word :=
         | true  -> x + 48
         | false -> x + 87;
       let _ := put (b, i - 1, digit);
-      hex_word (b, i - 1, end, n / 16)
+      hex_word b (i - 1) end (n / 16)
     )
 
 // Hash a field already in memory exactly as hash_field hashes a record.
 let hash_bytes :=
-  | (b : bytes, i : u32, end : u32, state : (u32, u32)) -> (
+  | (b : bytes) (i end : u32) (state : (u32, u32)) -> (
     let (x, y) := hash_length (end - i, state);
-    stamp_chunk (b, i, end, x, y)
+    stamp_chunk b i end x y
   )
 
 let write_key :=
   | (buf : bytes, (a, b) : (u32, u32)) -> (
-    let _ := hex_word (buf, 8, 0, a);
-    hex_word (buf, 16, 8, b)
+    let _ := hex_word buf 8 0 a;
+    hex_word buf 16 8 b
   )
 
 let key_bytes :=
-  | (first : (u32, u32), y : u32, z : u32) -> (
+  | (first : (u32, u32)) (y z : u32) -> (
     let buf := alloc 16;
-    let _ := write_key (buf, hash_field (z, hash_field (y, first)));
+    let _ := write_key (buf, hash_field z (hash_field y first));
     buf
   )
 
 let cache_key :=
-  | (x : u32, y : u32, z : u32) -> literal (key_bytes (hash_start x, y, z))
+  | (x y z : u32) -> literal (key_bytes (hash_start x) y z)
 
 // A missing or inaccessible cache cannot invalidate a successful task.
 // Run mkdir only for an absent directory. Keep diagnostics for required
@@ -247,7 +247,7 @@ let cache_key :=
 let create_cache :=
   | (dir : u32) -> (
     let cmd := literal "/bin/mkdir\x00-p\x00--\x00";
-    let argv := buffer (append (cmd, dir));
+    let argv := buffer (append cmd dir);
     let pid := host_fork 0;
     match pid with
       | 0 -> (
@@ -279,14 +279,14 @@ let read_entry :=
     let k := host_read (fd, 16, request, b);
     match k with
       | 0 -> (
-        let _ := store_word (b, 12, n);
-        let _ := position_fd (data_fd 0, h);
-        let _ := write_all (data_fd 0, b, 12, 4);
+        let _ := store_word b 12 n;
+        let _ := position_fd (data_fd 0) h;
+        let _ := write_all (data_fd 0) b 12 4;
         h
       )
       | _ when limit - n < k -> 0
       | _ -> (
-        let _ := write_all (data_fd 0, b, 16, k);
+        let _ := write_all (data_fd 0) b 16 k;
         read_entry fd limit h (n + k)
       )
   )
@@ -297,14 +297,14 @@ let write_chunks :=
     | _ -> (
       let b := scratch 0;
       let k := chunk (n, 32768);
-      let _ := read_all (data_fd 0, b, 16, k);
+      let _ := read_all (data_fd 0) b 16 k;
       match host_write (fd, 16, k, b) == k with
         | false -> 0
         | true  -> write_chunks fd (n - k)
     )
 
 let read_slot :=
-  | (path : bytes, limit : u32) -> (
+  | (path : bytes) (limit : u32) -> (
     let fd := host_open (133120, 0, path);
     match fd < 2147483648 with
       | false -> 0
@@ -316,7 +316,7 @@ let read_slot :=
   )
 
 let save_slot :=
-  | (path : bytes, data : u32) -> (
+  | (path : bytes) (data : u32) -> (
     let fd := host_open (133697, 384, path);
     match fd < 2147483648 with
       | false -> 0
@@ -327,18 +327,18 @@ let save_slot :=
   )
 
 let cache_file :=
-  | (dir : u32, rel : u32, h : u32) -> (
-    let path := relative_path (dir, rel);
+  | (dir rel h : u32) -> (
+    let path := relative_path dir rel;
     match true with
       | _ when path == 0 -> 0
       // Every input has a nonempty graph row and a 16-byte key.
-      | _ when h == 0 -> read_slot (buffer path, 16 * 1048576)
-      | _ when cache_directory (parent_dir path) -> save_slot (buffer path, h)
+      | _ when h == 0 -> read_slot (buffer path) (16 * 1048576)
+      | _ when cache_directory (parent_dir path) -> save_slot (buffer path) h
       | _ -> 0
   )
 
 let driver_directory :=
-  | (_ : u32) : u32 -> load_word (scratch 0, 4)
+  | (_ : u32) : u32 -> load_word (scratch 0) 4
 
 let serve_editor :=
   | (_ : u32) -> (
@@ -348,17 +348,17 @@ let serve_editor :=
   )
 
 let read_stdin :=
-  | (_ : u32) -> ingest_pipe (io_result (host_memfd "stdin\x00"), 0)
+  | (_ : u32) -> ingest_pipe (io_result (host_memfd "stdin\x00")) 0
 
 let driver_path :=
-  | (_ : u32) : u32 -> load_word (scratch 0, 8)
+  | (_ : u32) : u32 -> load_word (scratch 0) 8
 
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 388;
     let path := executable_path 0;
-    let _ := io_ensure (record_byte (path, 0) == 47, "Missing driver path.\n");
-    let _ := store_word (scratch 0, 4, parent_dir path);
-    let _ := store_word (scratch 0, 8, path);
+    let _ := io_ensure (record_byte path 0 == 47) "Missing driver path.\n";
+    let _ := store_word (scratch 0) 4 (parent_dir path);
+    let _ := store_word (scratch 0) 8 path;
     cli_main 0
   )

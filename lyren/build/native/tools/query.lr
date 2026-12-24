@@ -2,37 +2,37 @@ let checker_hash :=
   | (_ : u32) -> ("/usr/bin/sha256sum\x00", 68)
 
 let read_value :=
-  | (fd : u32, b : bytes, i : u32, n : u32, dst : u32) : u32 -> (
-    let end := scan_value (b, i, n);
-    let _ := write_all (dst, b, i, end - i);
+  | (fd : u32) (b : bytes) (i n dst : u32) : u32 -> (
+    let end := scan_value b i n;
+    let _ := write_all dst b i (end - i);
     match end < n with
       | true -> read_fd dst
       | false -> (
         let count := io_result (host_read (fd, 0, size b, b));
-        let _ := io_ensure (0 < count, "Incomplete environment.\n");
-        read_value (fd, b, 0, count, dst)
+        let _ := io_ensure (0 < count) "Incomplete environment.\n";
+        read_value fd b 0 count dst
       )
   )
 
 // Only the requested value enters the record store. Absent is handle 0,
 // distinct from a present empty value. Never log the environment.
 let find_key :=
-  | (fd : u32, key : bytes, b : bytes, j : u32) : u32 -> (
+  | (fd : u32) (key b : bytes) (j : u32) : u32 -> (
     let n := io_result (host_read (fd, 0, size b, b));
     match n with
       | 0 -> 0
       | _ -> (
-        let (i, matched) := scan_key (key, b, 0, n, j);
+        let (i, matched) := scan_key key b 0 n j;
         match matched == size key with
-          | false -> find_key (fd, key, b, matched)
-          | true  -> read_value (fd, b, i, n, io_result (host_memfd "value\x00"))
+          | false -> find_key fd key b matched
+          | true  -> read_value fd b i n (io_result (host_memfd "value\x00"))
       )
   )
 
 let inherited :=
   | (key : bytes) -> (
     let fd := io_result (host_open (0, 0, "/proc/self/environ\x00"));
-    let h := find_key (fd, key, alloc 8192, 0);
+    let h := find_key fd key (alloc 8192) 0;
     let _ := io_result (host_close fd);
     h
   )
@@ -57,87 +57,87 @@ let capture :=
 
 let classify :=
   | (data : u32) -> (
-    let _ := io_ensure (length data == 148, "Incomplete tool metadata.\n");
+    let _ := io_ensure (length data == 148) "Incomplete tool metadata.\n";
     let b := buffer data;
-    let mode := load_word (b, 24);
-    let owner := load_word (b, 28);
-    let user := load_word (b, 144);
-    let empty := match load_word (b, 52) with
-      | 0 -> load_word (b, 48) == 0
+    let mode := load_word b 24;
+    let owner := load_word b 28;
+    let user := load_word b 144;
+    let empty := match load_word b 52 with
+      | 0 -> load_word b 48 == 0
       | _ -> false;
-    file_kind (owner, user, mode, empty)
+    file_kind owner user mode empty
   )
 
 let without_slash :=
-  | (b : bytes, i : u32) : u32 -> match true with
+  | (b : bytes) (i : u32) : u32 -> match true with
     | _ when i < 2 -> i
-    | _ when get (b, i - 1) == 47 -> without_slash (b, i - 1)
+    | _ when get (b, i - 1) == 47 -> without_slash b (i - 1)
     | _ -> i
 
 let metadata_kind :=
-  | (path : u32, status : u32, data : u32) -> match status % 128 with
+  | (path status data : u32) -> match status % 128 with
     | 0 -> match status / 256 with
       | 0  -> classify data
       | 2  -> 0
-      | 13 -> invalid (path, "Permission denied (os error 13)")
-      | _  -> invalid (path, os_message (status / 256))
-    | _ -> invalid (path, "Tool metadata reader terminated.")
+      | 13 -> invalid path "Permission denied (os error 13)"
+      | _  -> invalid path (os_message (status / 256))
+    | _ -> invalid path "Tool metadata reader terminated."
 
 let path_kind :=
   | (path : u32) : u32 -> (
-    let end := without_slash (buffer path, length path);
-    let request := separate (sys_path 0, slice (path, 0, end));
+    let end := without_slash (buffer path) (length path);
+    let request := separate (sys_path 0) (slice path 0 end);
     let (status, data) := capture (buffer request);
-    metadata_kind (path, status, data)
+    metadata_kind path status data
   )
 
 let query_kind :=
   | (path : u32) -> (
     let b := alloc 1;
     let _ := put (b, 0, path_kind path);
-    write_all (1, b, 0, 1)
+    write_all 1 b 0 1
   )
 
 // ls --zero in the C locale sorts names by byte. Skip the entire
 // entry if it contains a newline, even when the suffix is a valid pin.
 let inventory_rows :=
-  | (b : bytes, i : u32, start : u32, clean : bool, fd : u32) : u32 ->
+  | (b : bytes) (i start : u32) (clean : bool) (fd : u32) : u32 ->
     match i == size b with
       | true -> 0
       | false -> match get (b, i) with
-        | 10 -> inventory_rows (b, i + 1, start, false, fd)
+        | 10 -> inventory_rows b (i + 1) start false fd
         | 0 -> (
           let _ := put (b, i, 10);
           let _ := match clean with
             | false -> 0
-            | true  -> write_all (fd, b, start, i + 1 - start);
-          inventory_rows (b, i + 1, i + 1, true, fd)
+            | true  -> write_all fd b start (i + 1 - start);
+          inventory_rows b (i + 1) (i + 1) true fd
         )
-        | _ -> inventory_rows (b, i + 1, start, clean, fd)
+        | _ -> inventory_rows b (i + 1) start clean fd
 
 // Return one LF-terminated row per entry name.
 let entry_names :=
   | (path : u32) : u32 -> (
     let cmd := literal "/bin/ls\x00-1A\x00--zero\x00--\x00";
-    let (status, data) := capture (buffer (append (cmd, path)));
+    let (status, data) := capture (buffer (append cmd path));
     match status with
       | 0 -> (
         let b := alloc (length data);
-        let _ := read_all (data_fd 0, b, 0, size b);
+        let _ := read_all (data_fd 0) b 0 (size b);
         let rows := io_result (host_memfd "names\x00");
-        let _ := inventory_rows (b, 0, 0, true, rows);
+        let _ := inventory_rows b 0 0 true rows;
         read_fd rows
       )
-      | _ -> invalid (path, "Cannot list tool directory.")
+      | _ -> invalid path "Cannot list tool directory."
   )
 
 let query_realpath :=
   | (path : u32) -> (
     let cmd := literal "/usr/bin/readlink\x00-en\x00--\x00";
-    let (status, data) := capture (buffer (append (cmd, path)));
+    let (status, data) := capture (buffer (append cmd path));
     match status with
       | 0 -> out data
-      | _ -> invalid (path, "Cannot resolve tool path.")
+      | _ -> invalid path "Cannot resolve tool path."
   )
 
 // Operations 45 to 47 link Mach-O programs, which only Darwin packages

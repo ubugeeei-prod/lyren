@@ -15,13 +15,13 @@ let fuzz_target :=
 
 // At most nine digits, so every seed and count fits u32 with room.
 let fuzz_decimal :=
-  | (h : u32, i : u32, n : u32) : u32 -> (
-    let x := record_byte (h, i);
+  | (h i n : u32) : u32 -> (
+    let x := record_byte h i;
     match true with
       | _ when x == 256 -> n
       | _ when 9 < x - 48 -> fail (fuzz_usage 0)
       | _ when 8 < i -> fail (fuzz_usage 0)
-      | _ -> fuzz_decimal (h, i + 1, n * 10 + (x - 48))
+      | _ -> fuzz_decimal h (i + 1) (n * 10 + (x - 48))
   )
 
 // A flag without a value leaves its slot empty.
@@ -29,13 +29,13 @@ let fuzz_value :=
   | (h : u32) : u32 -> match h with
     | 0 -> fail (fuzz_usage 0)
     | _ -> (
-      let _ := ensure (0 < length h, fuzz_usage 0);
-      fuzz_decimal (h, 0, 0)
+      let _ := ensure (0 < length h) (fuzz_usage 0);
+      fuzz_decimal h 0 0
     )
 
 // The value after flag among the two option pairs after TARGET.
 let fuzz_option :=
-  | (flag : bytes, fallback : u32) : u32 -> match true with
+  | (flag : bytes) (fallback : u32) : u32 -> match true with
     | _ when matches (option 3) flag -> fuzz_value (option 4)
     | _ when matches (option 5) flag -> fuzz_value (option 6)
     | _ -> fallback
@@ -49,26 +49,26 @@ let fuzz_flag :=
 
 // Exactly one line: nonempty, with its only LF at the end.
 let fuzz_line :=
-  | (h : u32, i : u32) : bool -> (
-    let x := record_byte (h, i);
+  | (h i : u32) : bool -> (
+    let x := record_byte h i;
     match true with
       | _ when x == 10 -> i + 1 == length h
       | _ when x == 256 -> false
-      | _ -> fuzz_line (h, i + 1)
+      | _ -> fuzz_line h (i + 1)
   )
 
 let fuzz_starts :=
-  | (h : u32, text : bytes) : bool -> match length h < size text with
+  | (h : u32) (text : bytes) : bool -> match length h < size text with
     | true  -> false
-    | false -> is (slice (h, 0, size text), text)
+    | false -> is (slice h 0 (size text)) text
 
 // A failed filter stopped at a documented limit, 1, when it wrote one
 // line that starts with the limit's prefix. Otherwise the run failed, 2.
 let fuzz_limit :=
-  | (result : u32, prefix : bytes) : u32 -> (
+  | (result : u32) (prefix : bytes) : u32 -> (
     let text := result - 2147483648;
-    let named := match fuzz_starts (text, prefix) with
-      | true  -> fuzz_line (text, 0)
+    let named := match fuzz_starts text prefix with
+      | true  -> fuzz_line text 0
       | false -> false;
     match named with
       | true  -> 1
@@ -79,13 +79,13 @@ let fuzz_limit :=
 // writes a tree image or one L<reason>@<offset> line before it traps.
 let fuzz_parsed :=
   | (result : u32) : u32 -> match 2147483647 < result with
-    | false -> match fuzz_starts (result, "LTI4") with
+    | false -> match fuzz_starts result "LTI4" with
       | true  -> 0
       | false -> 2
-    | true  -> fuzz_limit (result, "L")
+    | true  -> fuzz_limit result "L"
 
 let fuzz_parse :=
-  | (source : u32) : u32 -> run_image (tool "lsp_parse", append (literal "I", source))
+  | (source : u32) : u32 -> run_image (tool "lsp_parse") (append (literal "I") source)
 
 // The checker prints one verdict line for every image the parser writes.
 let fuzz_check :=
@@ -94,10 +94,10 @@ let fuzz_check :=
     let parsed := fuzz_parsed image;
     match parsed with
       | 0 -> (
-        let verdict := run_image (tool "lsp_check", append (literal "C", image));
+        let verdict := run_image (tool "lsp_check") (append (literal "C") image);
         match 2147483647 < verdict with
           | true  -> 2
-          | false -> match fuzz_line (verdict, 0) with
+          | false -> match fuzz_line verdict 0 with
             | true  -> 0
             | false -> 2
       )
@@ -107,21 +107,21 @@ let fuzz_check :=
 // A layout lays out to itself. A limit writes one line that names it.
 let fuzz_layout :=
   | (source : u32) : u32 -> (
-    let laid := run_image (tool "fmt_next", source);
+    let laid := run_image (tool "fmt_next") source;
     match 2147483647 < laid with
       | false -> (
-        let again := run_image (tool "fmt_next", laid);
+        let again := run_image (tool "fmt_next") laid;
         match 2147483647 < again with
           | true  -> 2
-          | false -> match same (laid, again) with
+          | false -> match same laid again with
             | true  -> 0
             | false -> 2
       )
-      | true  -> fuzz_limit (laid, "Next-dialect ")
+      | true  -> fuzz_limit laid "Next-dialect "
   )
 
 let fuzz_run :=
-  | (kind : u32, source : u32) : u32 -> match kind with
+  | (kind source : u32) : u32 -> match kind with
     | 1 -> fuzz_parsed (fuzz_parse source)
     | 2 -> fuzz_check source
     | _ -> fuzz_layout source
@@ -129,17 +129,17 @@ let fuzz_run :=
 // The drawn expression becomes the body of one declaration.
 let fuzz_source :=
   | (seed : u32) : u32 ->
-    append (literal "let x :=\n  ", execute ("fuzz_source", digits seed))
+    append (literal "let x :=\n  ") (execute ("fuzz_source", digits seed))
 
 let fuzz_stop :=
   | (target seed source : u32) : u32 -> (
     let number := digits seed;
-    let leaf := cat (literal "/", number, literal ".lr");
-    let path := cat (literal ".work/fuzz/", target, leaf);
-    let _ := save (path, source);
-    let head := cat (literal "fuzz ", target, literal ": seed ");
-    let tail := cat (literal " failed, saved ", path, literal "\n");
-    let _ := log (cat (head, number, tail));
+    let leaf := cat (literal "/") number (literal ".lr");
+    let path := cat (literal ".work/fuzz/") target leaf;
+    let _ := save path source;
+    let head := cat (literal "fuzz ") target (literal ": seed ");
+    let tail := cat (literal " failed, saved ") path (literal "\n");
+    let _ := log (cat head number tail);
     process_exit 255
   )
 
@@ -149,7 +149,7 @@ let fuzz_stop :=
 let fuzz_once :=
   | (kind target seed : u32) : u32 -> (
     let source := fuzz_source seed;
-    let verdict := fuzz_run (kind, source);
+    let verdict := fuzz_run kind source;
     let _ := match verdict with
       | 2 -> fuzz_stop target seed source
       | _ -> 0;
@@ -182,15 +182,15 @@ let fuzz_command :=
     let known := match fuzz_flag (option 3) with
       | true  -> fuzz_flag (option 5)
       | false -> false;
-    let _ := ensure (known, fuzz_usage 0);
-    let _ := ensure (option 7 == 0, fuzz_usage 0);
-    let seed := fuzz_option ("--seed", 0);
-    let runs := fuzz_option ("--runs", 100);
+    let _ := ensure known (fuzz_usage 0);
+    let _ := ensure (option 7 == 0) (fuzz_usage 0);
+    let seed := fuzz_option "--seed" 0;
+    let runs := fuzz_option "--runs" 100;
     let passed := fuzz_loop kind target seed runs 0;
-    let head := cat (literal "fuzz ", target, literal ": ");
-    let count := append (digits runs, literal " runs from seed ");
-    let from := append (digits seed, literal ", ");
-    let pass := append (digits passed, literal " passed, ");
-    let limited := append (digits (runs - passed), literal " stopped at a limit\n");
-    out (cat (head, count, cat (from, pass, limited)))
+    let head := cat (literal "fuzz ") target (literal ": ");
+    let count := append (digits runs) (literal " runs from seed ");
+    let from := append (digits seed) (literal ", ");
+    let pass := append (digits passed) (literal " passed, ");
+    let limited := append (digits (runs - passed)) (literal " stopped at a limit\n");
+    out (cat head count (cat from pass limited))
   )

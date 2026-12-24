@@ -4,48 +4,48 @@
 // copy without .work: no manifest cache, artifact or stamp was written.
 // The last cases run lint tasks whose rule lives in the root's .x scope.
 let fixture_copy :=
-  | (work : u32, name : bytes) : u32 -> (
-    let dir := under (work, name);
-    let _ := system_call ("/bin/cp\t-R\tlyren/build/tests/packages\t", dir);
+  | (work : u32) (name : bytes) : u32 -> (
+    let dir := under work name;
+    let _ := system_call "/bin/cp\t-R\tlyren/build/tests/packages\t" dir;
     dir
   )
 
 // Return the first offset of s in b from i on, or size b when absent.
 let offset :=
-  | (b : bytes, s : bytes, i : u32) : u32 -> match true with
+  | (b s : bytes) (i : u32) : u32 -> match true with
     | _ when size b < i + size s        -> size b
-    | _ when equal_chunk (b, i, s, 0, size s) -> i
-    | _ -> offset (b, s, i + 1)
+    | _ when equal_chunk b i s 0 (size s) -> i
+    | _ -> offset b s (i + 1)
 
 let contains :=
-  | (h : u32, s : bytes) : bool -> (
+  | (h : u32) (s : bytes) : bool -> (
     let b := buffer h;
-    offset (b, s, 0) < size b
+    offset b s 0 < size b
   )
 
 let expect_text :=
-  | (h : u32, s : bytes) -> match contains (h, s) with
+  | (h : u32) (s : bytes) -> match contains h s with
     | true  -> 0
     | false -> (
       let _ := log h;
-      let _ := log (cat (literal "Expected: ", literal s, lf 0));
+      let _ := log (cat (literal "Expected: ") (literal s) (lf 0));
       fail "Unexpected lr diagnostics.\n"
     )
 
 // Replace one unique field value in a fixture file.
 let replace :=
-  | (h : u32, old : bytes, new : bytes) : u32 -> (
-    let at := offset (buffer h, old, 0);
-    let _ := ensure (at < length h, "Missing fixture text.\n");
-    let rest := slice (h, at + size old, length h);
-    cat (slice (h, 0, at), literal new, rest)
+  | (h : u32) (old new : bytes) : u32 -> (
+    let at := offset (buffer h) old 0;
+    let _ := ensure (at < length h) "Missing fixture text.\n";
+    let rest := slice h (at + size old) (length h);
+    cat (slice h 0 at) (literal new) rest
   )
 
 // Point the app binary at source, starting from the original manifest.
 let app_source :=
-  | (dir : u32, source : bytes) -> (
+  | (dir : u32) (source : bytes) -> (
     let original := file (literal "lyren/build/tests/packages/app/.config.lr");
-    save (under (dir, "app/.config.lr"), replace (original, "\"main.lr\"", source))
+    save (under dir "app/.config.lr") (replace original "\"main.lr\"" source)
   )
 
 // Run lr with the tab-led arguments in dir and return the exit status and
@@ -53,10 +53,10 @@ let app_source :=
 // must stay empty.
 let lr_request :=
   | (driver dir : u32) (args : bytes) : (u32, u32) -> (
-    let argv := append (driver, literal args);
-    let status := capture_in (argv, 0, dir);
+    let argv := append driver (literal args);
+    let status := capture_in argv 0 dir;
     let err := stream 2;
-    let _ := ensure (length (stream 1) == 0, "Unexpected lr stdout.\n");
+    let _ := ensure (length (stream 1) == 0) "Unexpected lr stdout.\n";
     (status, err)
   )
 
@@ -69,7 +69,7 @@ let checked_status :=
     match status == expected with
       | true  -> err
       | false -> (
-        let _ := log (append (dir, lf 0));
+        let _ := log (append dir (lf 0));
         let _ := log err;
         fail "Unexpected lr status.\n"
       )
@@ -81,23 +81,23 @@ let build_app :=
 
 let untouched :=
   | (dir : u32) -> (
-    let fd := host_open (0, 0, buffer (under (dir, ".work")));
-    ensure (fd == 4294967294, "A rejected request created .work.\n")
+    let fd := host_open (0, 0, buffer (under dir ".work"));
+    ensure (fd == 4294967294) "A rejected request created .work.\n"
   )
 
 // Put a copy of the app entry point at app/.x/tests/helper.lr.
 let development_source :=
   | (dir : u32) -> (
-    let tests := under (dir, "app/.x/tests");
-    let _ := system_call ("/bin/mkdir\t-p\t", tests);
-    save (under (tests, "helper.lr"), file (under (dir, "app/main.lr")))
+    let tests := under dir "app/.x/tests";
+    let _ := system_call "/bin/mkdir\t-p\t" tests;
+    save (under tests "helper.lr") (file (under dir "app/main.lr"))
   )
 
 let invalid_config :=
-  | (dir : u32, scope : bytes) -> (
-    let path := under (dir, scope);
-    let _ := system_call ("/bin/mkdir\t-p\t", path);
-    save (under (path, ".config.lr"), literal "let broken = (\n")
+  | (dir : u32) (scope : bytes) -> (
+    let path := under dir scope;
+    let _ := system_call "/bin/mkdir\t-p\t" path;
+    save (under path ".config.lr") (literal "let broken = (\n")
   )
 
 // A declared source in .x is an explicit edge into a development scope.
@@ -105,35 +105,35 @@ let invalid_config :=
 // Names that merely start or end like .x remain ordinary directories.
 let explicit_edge :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "explicit edge");
+    let dir := fixture_copy work "explicit edge";
     let _ := development_source dir;
-    let _ := app_source (dir, "\".x/tests/helper.lr\"");
-    let _ := expect_text (build_app driver dir 1, "E7");
+    let _ := app_source dir "\".x/tests/helper.lr\"";
+    let _ := expect_text (build_app driver dir 1) "E7";
     let _ := untouched dir;
-    let _ := app_source (dir, "\".X/tests/helper.lr\"");
-    let _ := expect_text (build_app driver dir 1, "E7");
+    let _ := app_source dir "\".X/tests/helper.lr\"";
+    let _ := expect_text (build_app driver dir 1) "E7";
     let _ := untouched dir;
-    let near := under (dir, "app/.xy/a.x");
-    let _ := system_call ("/bin/mkdir\t-p\t", near);
-    let _ := save (under (near, ".x.lr"), file (under (dir, "app/main.lr")));
-    let _ := app_source (dir, "\".xy/a.x/.x.lr\"");
-    expect_text (build_app driver dir 0, "Built")
+    let near := under dir "app/.xy/a.x";
+    let _ := system_call "/bin/mkdir\t-p\t" near;
+    let _ := save (under near ".x.lr") (file (under dir "app/main.lr"));
+    let _ := app_source dir "\".xy/a.x/.x.lr\"";
+    expect_text (build_app driver dir 0) "Built"
   )
 
 // Symlinks in the product tree can alias a development file or directory.
 // Reading the planned sources refuses both before any product action.
 let symlink_alias :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "symlink alias");
+    let dir := fixture_copy work "symlink alias";
     let _ := development_source dir;
-    let file_link := under (dir, "app/alias.lr");
-    let _ := system_call ("/bin/ln\t-s\t.x/tests/helper.lr\t", file_link);
-    let _ := app_source (dir, "\"alias.lr\"");
-    let _ := expect_text (build_app driver dir 1, "without symlinks");
+    let file_link := under dir "app/alias.lr";
+    let _ := system_call "/bin/ln\t-s\t.x/tests/helper.lr\t" file_link;
+    let _ := app_source dir "\"alias.lr\"";
+    let _ := expect_text (build_app driver dir 1) "without symlinks";
     let _ := untouched dir;
-    let _ := system_call ("/bin/ln\t-s\t.x/tests\t", under (dir, "app/lib"));
-    let _ := app_source (dir, "\"lib/helper.lr\"");
-    let _ := expect_text (build_app driver dir 1, "without symlinks");
+    let _ := system_call "/bin/ln\t-s\t.x/tests\t" (under dir "app/lib");
+    let _ := app_source dir "\"lib/helper.lr\"";
+    let _ := expect_text (build_app driver dir 1) "without symlinks";
     untouched dir
   )
 
@@ -142,14 +142,14 @@ let symlink_alias :=
 // so the invalid manifest is never named in a diagnostic.
 let development_member :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "development member");
-    let _ := invalid_config (dir, "app/.x");
-    let root := under (dir, ".config.lr");
+    let dir := fixture_copy work "development member";
+    let _ := invalid_config dir "app/.x";
+    let root := under dir ".config.lr";
     let member := literal "\nlet tests : member = (\n  path = \"app/.x\",\n)\n";
-    let _ := save (root, append (file root, member));
+    let _ := save root (append (file root) member);
     let err := build_app driver dir 1;
-    let _ := expect_text (err, "outside .x");
-    let _ := match contains (err, ".x/.config.lr") with
+    let _ := expect_text err "outside .x";
+    let _ := match contains err ".x/.config.lr" with
       | true  -> fail "Read a development manifest.\n"
       | false -> 0;
     untouched dir
@@ -158,19 +158,19 @@ let development_member :=
 // The artifact and its stamp are written only when the action runs.
 let action_record :=
   | (dir : u32) -> (
-    let artifact := file (under (dir, ".work/dev/app/run.b0"));
-    append (artifact, file (under (dir, ".work/dev/app/run.b0.key")))
+    let artifact := file (under dir ".work/dev/app/run.b0");
+    append artifact (file (under dir ".work/dev/app/run.b0.key"))
   )
 
 let build_record :=
   | (dir : u32) -> (
-    let root := file (under (dir, ".work/.config/root.key"));
-    let app := file (under (dir, ".work/.config/app"));
-    cat (action_record dir, root, app)
+    let root := file (under dir ".work/.config/root.key");
+    let app := file (under dir ".work/.config/app");
+    cat (action_record dir) root app
   )
 
 let set_mode :=
-  | (mode : bytes, dir : u32, scope : bytes) -> system_call (mode, under (dir, scope))
+  | (mode : bytes) (dir : u32) (scope : bytes) -> system_call mode (under dir scope)
 
 // Date every file under .work back to 2000 and leave a sentinel from 2001
 // in dir. A cache entry, plan or product written later is newer.
@@ -178,25 +178,25 @@ let backdate :=
   | (dir : u32) -> (
     let files := literal "/usr/bin/find\t.work\t-type\tf\t-exec\t";
     let old := literal "/usr/bin/touch\t-t\t200001010000\t{}\t+";
-    let _ := must_run (append (files, old), 0, dir);
-    must_run (literal "/usr/bin/touch\t-t\t200101010000\tsentinel", 0, dir)
+    let _ := must_run (append files old) 0 dir;
+    must_run (literal "/usr/bin/touch\t-t\t200101010000\tsentinel") 0 dir
   )
 
 let rewritten :=
   | (dir : u32) -> (
     let newer := literal "/usr/bin/find\t.work\t-type\tf\t-newer\tsentinel";
-    must_run (newer, 0, dir)
+    must_run newer 0 dir
   )
 
 // The trace driver logs every planner run. The quiet package logs none,
 // so the files under .work are its only observation there.
 let planned :=
   | (first second : u32) (expected : bool) -> (
-    let seen := contains (second, "#plan");
-    match contains (first, "#plan") with
+    let seen := contains second "#plan";
+    match contains first "#plan" with
       | false -> 0
       | true  -> match expected with
-        | true  -> ensure (seen, "The second build did not plan.\n")
+        | true  -> ensure seen "The second build did not plan.\n"
         | false -> match seen with
           | true  -> fail "The second build ran the planner.\n"
           | false -> 0
@@ -209,25 +209,25 @@ let planned :=
 // access before checking the result.
 let development :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "development");
+    let dir := fixture_copy work "development";
     let first := build_app driver dir 0;
-    let _ := expect_text (first, "Built");
+    let _ := expect_text first "Built";
     let before := build_record dir;
     let _ := backdate dir;
-    let _ := invalid_config (dir, ".x");
-    let _ := invalid_config (dir, "app/.x");
-    let _ := set_mode ("/bin/chmod\t0\t", dir, ".x");
-    let _ := set_mode ("/bin/chmod\t0\t", dir, "app/.x");
+    let _ := invalid_config dir ".x";
+    let _ := invalid_config dir "app/.x";
+    let _ := set_mode "/bin/chmod\t0\t" dir ".x";
+    let _ := set_mode "/bin/chmod\t0\t" dir "app/.x";
     let second := lr_build driver dir;
-    let _ := set_mode ("/bin/chmod\t700\t", dir, ".x");
-    let _ := set_mode ("/bin/chmod\t700\t", dir, "app/.x");
+    let _ := set_mode "/bin/chmod\t700\t" dir ".x";
+    let _ := set_mode "/bin/chmod\t700\t" dir "app/.x";
     let reused := checked_status (dir, second, 0);
-    let _ := expect_text (reused, "Reused");
+    let _ := expect_text reused "Reused";
     let _ := planned first reused false;
     let changed := rewritten dir;
-    let _ := ensure (length changed == 0, "The second build replanned or wrote.\n");
-    let kept := same (before, build_record dir);
-    ensure (kept, "A development scope changed the product build.\n")
+    let _ := ensure (length changed == 0) "The second build replanned or wrote.\n";
+    let kept := same before (build_record dir);
+    ensure kept "A development scope changed the product build.\n"
   )
 
 // Run lr --ai test .x in dir and return its stderr after the expected status.
@@ -243,24 +243,24 @@ let scope_test :=
 // one that declares a target fails as unsupported instead of passing.
 let explicit_test :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "explicit test");
-    let _ := invalid_config (dir, ".x");
-    let config := under (dir, ".x/.config.lr");
+    let dir := fixture_copy work "explicit test";
+    let _ := invalid_config dir ".x";
+    let config := under dir ".x/.config.lr";
     // The unclosed group ends at the end of the module itself.
     let rejected := scope_test driver dir 1;
-    let _ := expect_text (rejected, "\"code\":\"E10\",\"path\":\".x/.config.lr\"");
-    let at := cat (literal "\"offset\":", digits (length (file config)), literal ",");
-    let _ := expect_text (rejected, record_text at);
+    let _ := expect_text rejected "\"code\":\"E10\",\"path\":\".x/.config.lr\"";
+    let at := cat (literal "\"offset\":") (digits (length (file config))) (literal ",");
+    let _ := expect_text rejected (record_text at);
     let _ := untouched dir;
-    let _ := save (config, literal "let env.workspace.schema.(nope)");
-    let _ := expect_text (scope_test driver dir 1, "\"code\":\"C9\"");
+    let _ := save config (literal "let env.workspace.schema.(nope)");
+    let _ := expect_text (scope_test driver dir 1) "\"code\":\"C9\"";
     let head := literal "let env.workspace.schema.(package, edition, suite)\n\n";
     let declared := literal "let tests : package = (\n  edition = edition.s0_7,\n)\n";
-    let _ := save (config, append (head, declared));
+    let _ := save config (append head declared);
     let _ := scope_test driver dir 0;
     let spec := literal "\nlet spec : suite = (\n  source = \"spec.lr\",\n)\n";
-    let _ := save (config, cat (head, declared, spec));
-    let _ := expect_text (scope_test driver dir 1, "cannot run yet");
+    let _ := save config (cat head declared spec);
+    let _ := expect_text (scope_test driver dir 1) "cannot run yet";
     explicit_module driver dir config
   )
 
@@ -271,18 +271,18 @@ let explicit_test :=
 let explicit_module :=
   | (driver dir config : u32) : u32 -> (
     let root := literal "development :=\n  | (_ : request) ->\n    package (s0_7, ";
-    let empty := append (root, literal "no_targets)\n");
-    let _ := save (config, append (literal "let ", empty));
-    let _ := expect_text (scope_test driver dir 1, "\"code\":\"C12\"");
+    let empty := append root (literal "no_targets)\n");
+    let _ := save config (append (literal "let ") empty);
+    let _ := expect_text (scope_test driver dir 1) "\"code\":\"C12\"";
     let public := literal "let {public} ";
-    let _ := save (config, append (public, empty));
+    let _ := save config (append public empty);
     let _ := scope_test driver dir 0;
     let _ := scope_test driver dir 0;
     let _ := untouched dir;
     let suite := literal "more (suite (\"spec\", \"spec.lr\", no_targets),";
-    let spec := append (suite, literal " no_targets))\n");
-    let _ := save (config, cat (public, root, spec));
-    expect_text (scope_test driver dir 1, "cannot run yet")
+    let spec := append suite (literal " no_targets))\n");
+    let _ := save config (cat public root spec);
+    expect_text (scope_test driver dir 1) "cannot run yet"
   )
 
 // A product request issued from inside development scopes still finds the
@@ -290,12 +290,12 @@ let explicit_module :=
 // never parses the broken configurations on the way up.
 let scoped_discovery :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "scoped discovery");
-    let _ := invalid_config (dir, "app/.x");
-    let _ := invalid_config (dir, "app/.x/tests/.x");
-    let inner := under (dir, "app/.x/tests/.x");
-    let _ := expect_text (build_app driver inner 0, "Built");
-    expect_text (build_app driver (under (dir, "app/.x")) 0, "Reused")
+    let dir := fixture_copy work "scoped discovery";
+    let _ := invalid_config dir "app/.x";
+    let _ := invalid_config dir "app/.x/tests/.x";
+    let inner := under dir "app/.x/tests/.x";
+    let _ := expect_text (build_app driver inner 0) "Built";
+    expect_text (build_app driver (under dir "app/.x") 0) "Reused"
   )
 
 // A cycle through a binary is a cycle before it is a non-library edge, so
@@ -303,17 +303,17 @@ let scoped_discovery :=
 // is E4 as well. The reader rejects a local edge to a binary earlier (C8).
 let cycles :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "cycle");
-    let manifest := under (dir, "shared/.config.lr");
+    let dir := fixture_copy work "cycle";
+    let manifest := under dir "shared/.config.lr";
     let original := file manifest;
     let edge := "deps = [constant, \"//app:run\"],";
-    let _ := save (manifest, replace (original, "deps = [constant],", edge));
-    let _ := expect_text (build_app driver dir 1, "E4");
+    let _ := save manifest (replace original "deps = [constant]," edge);
+    let _ := expect_text (build_app driver dir 1) "E4";
     let _ := untouched dir;
     let exports := "exports = [value = answer],";
     let back := "deps = [facade],\n  exports = [value = answer],";
-    let _ := save (manifest, replace (original, exports, back));
-    let _ := expect_text (build_app driver dir 1, "E4");
+    let _ := save manifest (replace original exports back);
+    let _ := expect_text (build_app driver dir 1) "E4";
     untouched dir
   )
 
@@ -322,17 +322,17 @@ let cycles :=
 // and no manifest cache is published.
 let escape :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "escape");
-    let outside := under (work, "escape target");
-    let _ := system_call ("/bin/mkdir\t-p\t", outside);
-    let _ := system_call ("/bin/mkdir\t", under (dir, ".work"));
-    let link := cat (outside, literal "\t", under (dir, ".work/dev"));
-    let _ := system_call ("/bin/ln\t-s\t", link);
-    let _ := expect_text (build_app driver dir 1, "without symlinks");
-    let output := host_open (0, 0, buffer (under (outside, "app")));
-    let _ := ensure (output == 4294967294, "Wrote outside .work.\n");
-    let cache := host_open (0, 0, buffer (under (dir, ".work/.config")));
-    ensure (cache == 4294967294, "Published a manifest cache.\n")
+    let dir := fixture_copy work "escape";
+    let outside := under work "escape target";
+    let _ := system_call "/bin/mkdir\t-p\t" outside;
+    let _ := system_call "/bin/mkdir\t" (under dir ".work");
+    let link := cat outside (literal "\t") (under dir ".work/dev");
+    let _ := system_call "/bin/ln\t-s\t" link;
+    let _ := expect_text (build_app driver dir 1) "without symlinks";
+    let output := host_open (0, 0, buffer (under outside "app"));
+    let _ := ensure (output == 4294967294) "Wrote outside .work.\n";
+    let cache := host_open (0, 0, buffer (under dir ".work/.config"));
+    ensure (cache == 4294967294) "Published a manifest cache.\n"
   )
 
 // Reorder the fields of a tracked manifest. The reader runs again and the
@@ -340,23 +340,23 @@ let escape :=
 // the plan and the action are unchanged, so nothing under .work/dev is.
 let reuse :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "reuse");
+    let dir := fixture_copy work "reuse";
     let first := build_app driver dir 0;
-    let _ := expect_text (first, "Built");
+    let _ := expect_text first "Built";
     let action := action_record dir;
     let _ := backdate dir;
-    let manifest := under (dir, "app/.config.lr");
+    let manifest := under dir "app/.config.lr";
     let fields := "  source = \"main.lr\",\n  deps = [\"//shared:facade\"],\n";
     let swapped := "  deps = [\"//shared:facade\"],\n  source = \"main.lr\",\n";
-    let _ := save (manifest, replace (file manifest, fields, swapped));
+    let _ := save manifest (replace (file manifest) fields swapped);
     let second := build_app driver dir 0;
-    let _ := expect_text (second, "Reused");
+    let _ := expect_text second "Reused";
     let _ := planned first second true;
-    let _ := ensure (same (action, action_record dir), "Reran the action.\n");
+    let _ := ensure (same action (action_record dir)) "Reran the action.\n";
     let changed := rewritten dir;
-    let _ := ensure (contains (changed, ".work/.config/app"), "Kept the manifest.\n");
-    let _ := ensure (contains (changed, ".work/.config/plan."), "Did not replan.\n");
-    match contains (changed, ".work/dev") with
+    let _ := ensure (contains changed ".work/.config/app") "Kept the manifest.\n";
+    let _ := ensure (contains changed ".work/.config/plan.") "Did not replan.\n";
+    match contains changed ".work/dev" with
       | true  -> fail "Rewrote a product.\n"
       | false -> 0
   )
@@ -367,13 +367,13 @@ let ordinary_app :=
   | (_ : u32) : u32 -> file (literal "tests/compiler/build/modules/app.lr")
 
 let app_module :=
-  | (dir : u32, source : u32) -> save (under (dir, "app/.config.lr"), source)
+  | (dir source : u32) -> save (under dir "app/.config.lr") source
 
 // The exact bytes of a record, without the NUL that buffer adds.
 let record_text :=
   | (h : u32) : bytes -> (
     let b := alloc (length h);
-    let _ := read_all (data_fd 0, b, 0, size b);
+    let _ := read_all (data_fd 0) b 0 (size b);
     b
   )
 
@@ -383,44 +383,44 @@ let record_text :=
 // warm build takes the module's rows and the plan from their caches.
 let ordinary_member :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "ordinary member");
+    let dir := fixture_copy work "ordinary member";
     let first := build_app driver dir 0;
-    let _ := expect_text (first, "Built");
+    let _ := expect_text first "Built";
     let action := action_record dir;
-    let _ := app_module (dir, ordinary_app 0);
+    let _ := app_module dir (ordinary_app 0);
     let check := lr_request driver dir "\tcheck\tapp/.config.lr";
     let silent := checked_status (dir, check, 0);
-    let _ := ensure (length silent == 0, "The module check was not silent.\n");
+    let _ := ensure (length silent == 0) "The module check was not silent.\n";
     let _ := backdate dir;
     let second := build_app driver dir 0;
-    let _ := expect_text (second, "Reused");
+    let _ := expect_text second "Reused";
     let _ := planned first second true;
-    let kept := same (action, action_record dir);
-    let _ := ensure (kept, "The module changed the action.\n");
-    let restaged := contains (rewritten dir, ".work/.config/app");
-    let _ := ensure (restaged, "Kept the manifest rows.\n");
-    let ran := capture_in (append (driver, literal "\ttest\t//app:run"), 0, dir);
-    let _ := ensure (ran == 0, "The module's product failed.\n");
-    let _ := ensure (is (stream 1, "A"), "The module's product did not print A.\n");
+    let kept := same action (action_record dir);
+    let _ := ensure kept "The module changed the action.\n";
+    let restaged := contains (rewritten dir) ".work/.config/app";
+    let _ := ensure restaged "Kept the manifest rows.\n";
+    let ran := capture_in (append driver (literal "\ttest\t//app:run")) 0 dir;
+    let _ := ensure (ran == 0) "The module's product failed.\n";
+    let _ := ensure (is (stream 1) "A") "The module's product did not print A.\n";
     let _ := backdate dir;
     let warm := build_app driver dir 0;
-    let _ := expect_text (warm, "Reused");
+    let _ := expect_text warm "Reused";
     let _ := planned second warm false;
     let quiet := length (rewritten dir) == 0;
-    let _ := ensure (quiet, "A warm module build rewrote .work.\n");
+    let _ := ensure quiet "A warm module build rewrote .work.\n";
     // Discovery passes the module on its way up to the workspace root.
-    expect_text (build_app driver (under (dir, "app")) 0, "Reused")
+    expect_text (build_app driver (under dir "app") 0) "Reused"
   )
 
 // A rejected module stops before any action and never reaches the
 // first-boot reader. Return the --ai diagnostics.
 let module_rejection :=
   | (driver work : u32) (copy_name : bytes) (source : u32) (code : bytes) : u32 -> (
-    let dir := fixture_copy (work, copy_name);
-    let _ := app_module (dir, source);
+    let dir := fixture_copy work copy_name;
+    let _ := app_module dir source;
     let request := lr_request driver dir "\t--ai\tbuild\t//app:run";
     let err := checked_status (dir, request, 1);
-    let _ := expect_text (err, code);
+    let _ := expect_text err code;
     let _ := untouched dir;
     err
   )
@@ -428,10 +428,10 @@ let module_rejection :=
 // The diagnostic points at the first spelling of name in the module itself,
 // not at the joined unit.
 let located_at :=
-  | (err : u32, source : u32, name : bytes) -> (
-    let at := offset (buffer source, name, 0);
-    let expected := cat (literal "\"offset\":", digits at, literal ",");
-    expect_text (err, record_text expected)
+  | (err source : u32) (name : bytes) -> (
+    let at := offset (buffer source) name 0;
+    let expected := cat (literal "\"offset\":") (digits at) (literal ",");
+    expect_text err (record_text expected)
   )
 
 // No exported root (C12), a second root (C13), a helper that writes (C14)
@@ -439,20 +439,20 @@ let located_at :=
 let module_rejections :=
   | (driver work : u32) -> (
     let app := ordinary_app 0;
-    let hidden := replace (app, "let {public} project", "let project");
+    let hidden := replace app "let {public} project" "let project";
     let _ := module_rejection driver work "no root" hidden "\"code\":\"C12\"";
     let other := literal "let {public} other_project :=\n  | (_ : request) -> ";
-    let empty_root := append (other, literal "package (s0_5, no_targets)\n");
-    let both := cat (app, literal "\n", empty_root);
+    let empty_root := append other (literal "package (s0_5, no_targets)\n");
+    let both := cat app (literal "\n") empty_root;
     let two := module_rejection driver work "two roots" both "\"code\":\"C13\"";
-    let _ := located_at (two, both, "other_project");
+    let _ := located_at two both "other_project";
     let helper := "let loud_name :=\n  | (_ : u32) : bytes -> (\n";
     let body := literal "    let _ := write 65;\n    \"run\"\n  )\n\n";
-    let named := cat (literal helper, body, app);
-    let loud := replace (named, "binary (\"run\",", "binary (loud_name 0,");
+    let named := cat (literal helper) body app;
+    let loud := replace named "binary (\"run\"," "binary (loud_name 0,";
     let reached := module_rejection driver work "stream write" loud "\"code\":\"C14\"";
-    let _ := located_at (reached, loud, "loud_name");
-    let spaced := replace (app, "\"main.lr\"", "\"main lib.lr\"");
+    let _ := located_at reached loud "loud_name";
+    let spaced := replace app "\"main.lr\"" "\"main lib.lr\"";
     module_rejection driver work "refused path" spaced "\"code\":\"C5\""
   )
 
@@ -461,14 +461,14 @@ let module_rejections :=
 // published either.
 let module_trap :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "endless module");
+    let dir := fixture_copy work "endless module";
     let spin := literal "let spin :=\n  | (n : u32) : bytes -> spin (n + 1)\n\n";
-    let endless := replace (ordinary_app 0, "\"main.lr\"", "spin 0");
-    let _ := app_module (dir, append (spin, endless));
+    let endless := replace (ordinary_app 0) "\"main.lr\"" "spin 0";
+    let _ := app_module dir (append spin endless);
     let request := lr_request driver dir "\t--ai\tbuild\t//app:run";
     let err := checked_status (dir, request, 1);
-    let _ := expect_text (err, "without a package");
-    let _ := match contains (err, "\"code\"") with
+    let _ := expect_text err "without a package";
+    let _ := match contains err "\"code\"" with
       | true  -> fail "A trap carried an error code.\n"
       | false -> 0;
     untouched dir
@@ -476,16 +476,16 @@ let module_trap :=
 
 // Declare the lint task tabs with this rule field in the root manifest.
 let declare_rule :=
-  | (dir : u32, rule : bytes) -> (
-    let root := under (dir, ".config.lr");
+  | (dir : u32) (rule : bytes) -> (
+    let root := under dir ".config.lr";
     let task := literal "\nlet tabs : task = (\n  action = action.lint,\n  rule = \"";
-    save (root, cat (file root, task, append (literal rule, literal "\",\n)\n")))
+    save root (cat (file root) task (append (literal rule) (literal "\",\n)\n")))
   )
 
 let install_rule :=
-  | (dir : u32, source : u32) -> (
-    let _ := system_call ("/bin/mkdir\t-p\t", under (dir, ".x/lint"));
-    save (under (dir, ".x/lint/tabs.lr"), source)
+  | (dir source : u32) -> (
+    let _ := system_call "/bin/mkdir\t-p\t" (under dir ".x/lint");
+    save (under dir ".x/lint/tabs.lr") source
   )
 
 let tab_rule :=
@@ -500,33 +500,33 @@ let run_tabs :=
 // hint. A dry run prints the plan without building or running the rule.
 let lint_rule :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "lint rule");
-    let _ := install_rule (dir, tab_rule 0);
-    let _ := declare_rule (dir, ".x/lint/tabs.lr");
-    let entry := under (dir, "app/main.lr");
-    let _ := save (entry, replace (file entry, "  | _ -> match", "\t| _ -> match"));
-    let dry := append (driver, literal "\trun\ttabs\t--dry-run");
-    let plan := must_run (dry, 0, dir);
-    let _ := ensure (is (plan, "tabs\tlint\t.x/lint/tabs.lr\n"), "Wrong rule plan.\n");
-    let why := append (driver, literal "\trun\ttabs\t--explain");
-    let details := must_run (why, 0, dir);
-    let _ := expect_text (details, "tabs  ->  lint workspace with .x/lint/tabs.lr");
+    let dir := fixture_copy work "lint rule";
+    let _ := install_rule dir (tab_rule 0);
+    let _ := declare_rule dir ".x/lint/tabs.lr";
+    let entry := under dir "app/main.lr";
+    let _ := save entry (replace (file entry) "  | _ -> match" "\t| _ -> match");
+    let dry := append driver (literal "\trun\ttabs\t--dry-run");
+    let plan := must_run dry 0 dir;
+    let _ := ensure (is plan "tabs\tlint\t.x/lint/tabs.lr\n") "Wrong rule plan.\n";
+    let why := append driver (literal "\trun\ttabs\t--explain");
+    let details := must_run why 0 dir;
+    let _ := expect_text details "tabs  ->  lint workspace with .x/lint/tabs.lr";
     let _ := untouched dir;
     let found := run_tabs driver dir 1;
-    let _ := expect_text (found, "app/main.lr:2:1  warning[L20] Tab character");
-    let _ := expect_text (found, "= help: Indent with spaces.");
+    let _ := expect_text found "app/main.lr:2:1  warning[L20] Tab character";
+    let _ := expect_text found "= help: Indent with spaces.";
     let json := checked_status (dir, lr_request driver dir "\t--ai\trun\ttabs", 1);
-    let _ := expect_text (json, "\"code\":\"L20\",\"path\":");
+    let _ := expect_text json "\"code\":\"L20\",\"path\":";
     checked_status (dir, lr_request driver dir "\tlint", 0)
   )
 
 // The rule's stamp is named after its path. Find the only one on disk.
 let rule_stamp :=
   | (dir : u32) -> (
-    let rows := must_run (literal "/usr/bin/find\t.work\t-name\tlint.*.key", 0, dir);
+    let rows := must_run (literal "/usr/bin/find\t.work\t-name\tlint.*.key") 0 dir;
     let found := length rows;
-    let _ := ensure (0 < found, "Missing rule stamp.\n");
-    file (join (dir, slice (rows, 0, found - 1)))
+    let _ := ensure (0 < found) "Missing rule stamp.\n";
+    file (join dir (slice rows 0 (found - 1)))
   )
 
 // Keys cover the rule program, so an edited rule checks every unchanged
@@ -534,22 +534,22 @@ let rule_stamp :=
 // restores the same keys. The built-in lint task keeps its own stamp.
 let rule_cache :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "rule cache");
+    let dir := fixture_copy work "rule cache";
     let rule := tab_rule 0;
-    let _ := install_rule (dir, rule);
-    let _ := declare_rule (dir, ".x/lint/tabs.lr");
+    let _ := install_rule dir rule;
+    let _ := declare_rule dir ".x/lint/tabs.lr";
     let _ := run_tabs driver dir 0;
     let keys := rule_stamp dir;
-    let _ := ensure (length keys == 96, "Expected one key per input.\n");
-    let _ := install_rule (dir, replace (rule, "| 9  ->", "| 32 ->"));
-    let _ := expect_text (run_tabs driver dir 1, "warning[L20]");
-    let _ := ensure (same (rule_stamp dir, keys), "A failed rule changed its keys.\n");
-    let _ := install_rule (dir, rule);
+    let _ := ensure (length keys == 96) "Expected one key per input.\n";
+    let _ := install_rule dir (replace rule "| 9  ->" "| 32 ->");
+    let _ := expect_text (run_tabs driver dir 1) "warning[L20]";
+    let _ := ensure (same (rule_stamp dir) keys) "A failed rule changed its keys.\n";
+    let _ := install_rule dir rule;
     let _ := run_tabs driver dir 0;
-    let _ := ensure (same (rule_stamp dir, keys), "Restoring the rule changed keys.\n");
+    let _ := ensure (same (rule_stamp dir) keys) "Restoring the rule changed keys.\n";
     let _ := checked_status (dir, lr_request driver dir "\tlint", 0);
-    let builtin := host_open (0, 0, buffer (under (dir, ".work/lint.key")));
-    ensure (builtin == 4294967294, "A direct lint wrote a stamp.\n")
+    let builtin := host_open (0, 0, buffer (under dir ".work/lint.key"));
+    ensure (builtin == 4294967294) "A direct lint wrote a stamp.\n"
   )
 
 // A rule must be declared inside .x, exist, compile and write a valid
@@ -557,48 +557,48 @@ let rule_cache :=
 // task with its own diagnostic. A product build never reads the rule.
 let broken_rules :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "broken rules");
-    let root := under (dir, ".config.lr");
+    let dir := fixture_copy work "broken rules";
+    let root := under dir ".config.lr";
     let original := file root;
-    let _ := declare_rule (dir, "lint/tabs.lr");
-    let _ := expect_text (run_tabs driver dir 1, "C5");
+    let _ := declare_rule dir "lint/tabs.lr";
+    let _ := expect_text (run_tabs driver dir 1) "C5";
     let _ := untouched dir;
-    let _ := save (root, original);
-    let _ := declare_rule (dir, ".x/lint/tabs.lr");
-    let _ := expect_text (run_tabs driver dir 1, "Missing lint rule .x/lint/tabs.lr");
-    let _ := install_rule (dir, literal "let main := | (_ : u32) -> absent 0\n");
+    let _ := save root original;
+    let _ := declare_rule dir ".x/lint/tabs.lr";
+    let _ := expect_text (run_tabs driver dir 1) "Missing lint rule .x/lint/tabs.lr";
+    let _ := install_rule dir (literal "let main := | (_ : u32) -> absent 0\n");
     let compiled := run_tabs driver dir 1;
-    let _ := expect_text (compiled, ".x/lint/tabs.lr:1:28  error[E19]");
-    let _ := expect_text (build_app driver dir 0, "Built");
-    let _ := install_rule (dir, literal "let main := | (_ : u32) -> write 256\n");
-    let _ := expect_text (run_tabs driver dir 1, "Lint failed on ");
-    let _ := install_rule (dir, literal "let main := | (_ : u32) -> write 69\n");
-    let _ := expect_text (run_tabs driver dir 1, "Invalid lint report for ");
-    let moved := cat (under (dir, ".x"), literal "\t", under (dir, "scope"));
-    let _ := system_call ("/bin/mv\t", moved);
-    let _ := system_call ("/bin/ln\t-s\tscope\t", under (dir, ".x"));
-    expect_text (run_tabs driver dir 1, "lint rule inside .x, without symlinks")
+    let _ := expect_text compiled ".x/lint/tabs.lr:1:28  error[E19]";
+    let _ := expect_text (build_app driver dir 0) "Built";
+    let _ := install_rule dir (literal "let main := | (_ : u32) -> write 256\n");
+    let _ := expect_text (run_tabs driver dir 1) "Lint failed on ";
+    let _ := install_rule dir (literal "let main := | (_ : u32) -> write 69\n");
+    let _ := expect_text (run_tabs driver dir 1) "Invalid lint report for ";
+    let moved := cat (under dir ".x") (literal "\t") (under dir "scope");
+    let _ := system_call "/bin/mv\t" moved;
+    let _ := system_call "/bin/ln\t-s\tscope\t" (under dir ".x");
+    expect_text (run_tabs driver dir 1) "lint rule inside .x, without symlinks"
   )
 
 // The suite reader's error starts with LF. Only the driver's SOH byte marks
 // a lint report, so lr test still locates T1 in both output modes.
 let suite_error :=
   | (driver work : u32) -> (
-    let dir := fixture_copy (work, "suite error");
-    let _ := save (under (dir, "suite.lr"), literal "env.test (\n");
+    let dir := fixture_copy work "suite error";
+    let _ := save (under dir "suite.lr") (literal "env.test (\n");
     let human := checked_status (dir, lr_request driver dir "\ttest\tsuite.lr", 1);
-    let _ := expect_text (human, "suite.lr:2:1  error[T1] Invalid test suite");
+    let _ := expect_text human "suite.lr:2:1  error[T1] Invalid test suite";
     let json := checked_status (dir, lr_request driver dir "\t--ai\ttest\tsuite.lr", 1);
-    expect_text (json, "\"code\":\"T1\",\"path\":\"suite.lr\",\"line\":2,\"column\":1")
+    expect_text json "\"code\":\"T1\",\"path\":\"suite.lr\",\"line\":2,\"column\":1"
   )
 
 let line_feeds :=
-  | (b : bytes, i : u32) : bytes -> match i == size b with
+  | (b : bytes) (i : u32) : bytes -> match i == size b with
     | true  -> b
     | false -> (
       let _ := put (b, i, 10);
 
-      line_feeds (b, i + 1)
+      line_feeds b (i + 1)
     )
 
 // lr itself sets no line limit. A new project's 667-line source passes
@@ -606,30 +606,30 @@ let line_feeds :=
 // lint task, reports the first excess line with its own title and hint.
 let line_rule :=
   | (driver work : u32) -> (
-    let _ := must_run (append (driver, literal "\tnew\tdemo"), 0, work);
-    let dir := under (work, "demo");
-    let entry := under (dir, "app/main.lr");
-    let blank := literal (line_feeds (alloc 666, 0));
-    let _ := save (entry, append (file entry, blank));
+    let _ := must_run (append driver (literal "\tnew\tdemo")) 0 work;
+    let dir := under work "demo";
+    let entry := under dir "app/main.lr";
+    let blank := literal (line_feeds (alloc 666) 0);
+    let _ := save entry (append (file entry) blank);
     let _ := checked_status (dir, lr_request driver dir "\trun\tlint", 0);
-    let _ := system_call ("/bin/mkdir\t-p\t", under (dir, ".x/lint"));
+    let _ := system_call "/bin/mkdir\t-p\t" (under dir ".x/lint");
     let rule := file (literal ".x/lint/lines.lr");
-    let _ := save (under (dir, ".x/lint/lines.lr"), rule);
-    let root := under (dir, ".config.lr");
+    let _ := save (under dir ".x/lint/lines.lr") rule;
+    let root := under dir ".config.lr";
     let task := literal "\nlet lines : task = (\n  action = action.lint,\n";
     let field := literal "  rule = \".x/lint/lines.lr\",\n)\n";
-    let _ := save (root, cat (file root, task, field));
+    let _ := save root (cat (file root) task field);
     let found := checked_status (dir, lr_request driver dir "\trun\tlines", 1);
     let title := "app/main.lr:667:1  warning[L7] File exceeds 666 physical lines";
-    let _ := expect_text (found, title);
-    let _ := expect_text (found, "= help: Split the file by responsibility.");
+    let _ := expect_text found title;
+    let _ := expect_text found "= help: Split the file by responsibility.";
     checked_status (dir, lr_request driver dir "\tlint", 0)
   )
 
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
-    let driver := under (arg 1, "lr");
+    let driver := under (arg 1) "lr";
     let work := arg 2;
     let _ := explicit_edge driver work;
     let _ := symlink_alias driver work;

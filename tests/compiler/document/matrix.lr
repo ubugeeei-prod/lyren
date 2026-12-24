@@ -18,7 +18,7 @@ let insertion :=
   | _ -> (" ", 1)
 
 let boundary :=
-  | (sample : u32, i : u32) -> match sample with
+  | (sample i : u32) -> match sample with
     | 1 when i == 10 -> (split_scalar, 0)
     | 1 when i == 13 -> (split_crlf, 0)
     | 1 when 10 < i  -> (accepted, i + 3)
@@ -27,7 +27,7 @@ let boundary :=
     | _              -> (accepted, i)
 
 let fail_edit :=
-  | (sample : u32, i : u32, choice : u32, stage : bytes) -> (
+  | (sample i choice : u32) (stage : bytes) -> (
     let _ := report "fixture ";
     let _ := report sample;
     let _ := report ", UTF-16 offset ";
@@ -41,37 +41,37 @@ let fail_edit :=
   )
 
 let join_tokens :=
-  | (doc : revision, text : bytes, i : u32, end : u32) : bool -> match true with
+  | (doc : revision) (text : bytes) (i end : u32) : bool -> match true with
     | _ when i == end -> true
     | _ when get (marks doc, i) == 0 -> false
     | _ -> (
-      let next := token_end (doc, i, end);
-      let _ := copy_span (source doc, text, i, next, i);
-      join_tokens (doc, text, next, end)
+      let next := token_end doc i end;
+      let _ := copy_span (source doc) text i next i;
+      join_tokens doc text next end
     )
 
 let round_trip :=
-  | (doc : revision, text : bytes, at : u32, added : bytes) -> (
+  | (doc : revision) (text : bytes) (at : u32) (added : bytes) -> (
     let n := byte_count doc;
     let joined := alloc n;
     let width := size added;
     match true with
       | _ when n == size text + width -> (
-        let complete := join_tokens (doc, joined, 0, n);
-        let prefix := equal_span (text, joined, 0, at, 0);
-        let middle := equal_span (added, joined, 0, width, at);
-        let suffix := equal_span (text, joined, at, size text, at + width);
-        both (both (complete, prefix), both (middle, suffix))
+        let complete := join_tokens doc joined 0 n;
+        let prefix := equal_span text joined 0 at 0;
+        let middle := equal_span added joined 0 width at;
+        let suffix := equal_span text joined at (size text) (at + width);
+        both (both complete prefix) (both middle suffix)
       )
       | _ -> false
   )
 
 let cold_parse :=
-  | (inc : revision, cold : revision) -> (
+  | (inc cold : revision) -> (
     let status := document (cold, text_copy inc, 1);
     match true with
       | _ when 0 < status -> false
-      | _ when version inc == version cold -> same_tree (inc, cold)
+      | _ when version inc == version cold -> same_tree inc cold
       | _ -> false
   )
 
@@ -80,53 +80,51 @@ let cold_parse :=
 // already shown that a fresh parse of that text has the same tree, so its
 // format is the same text. Only a changed text needs a second pass.
 let fixed_point :=
-  | (inc : revision, cold : revision) -> (
+  | (inc cold : revision) -> (
     let formatted := format inc;
     let n := byte_count inc;
     let unchanged := match size formatted == n with
-      | true  -> equal_span (formatted, source inc, 0, n, 0)
+      | true  -> equal_span formatted (source inc) 0 n 0
       | false -> false;
     match unchanged with
       | true  -> true
       | false -> match document (cold, formatted, 0) with
-        | 0 -> equal_bytes (formatted, format cold)
+        | 0 -> equal_bytes formatted (format cold)
         | _ -> false
   )
 
 let undo :=
-  | (base : revision, inc : revision, fixed : revision, i : u32, width : u32) ->
-    match edit (inc, fixed, 1, i, i + width, "") with
-      | 0 when version fixed == 2 -> same_tree (base, fixed)
+  | (base inc fixed : revision) (i width : u32) ->
+    match edit inc fixed 1 i (i + width) "" with
+      | 0 when version fixed == 2 -> same_tree base fixed
       | _ -> false
 
 let exercise :=
-  | (
-    base : revision, inc : revision, scratch : revision,
-    text : bytes, sample : u32, i : u32, at : u32, choice : u32
-  ) : u32 -> match choice with
+  | (base inc scratch : revision) (text : bytes) (sample i at choice : u32) : u32 ->
+    match choice with
     | 8 -> 8
     | _ -> (
       let (added, width) := insertion choice;
-      let result := edit (base, inc, 0, i, i, added);
+      let result := edit base inc 0 i i added;
       let _ := match result with
         | 0 -> 0
-        | _ -> fail_edit (sample, i, choice, "edit");
-      let _ := match round_trip (inc, text, at, added) with
+        | _ -> fail_edit sample i choice "edit";
+      let _ := match round_trip inc text at added with
         | true  -> 0
-        | false -> fail_edit (sample, i, choice, "token reconstruction");
-      let _ := match check_identity (base, inc, at, at, size added, 0) with
+        | false -> fail_edit sample i choice "token reconstruction";
+      let _ := match check_identity base inc at at (size added) 0 with
         | true  -> 0
-        | false -> fail_edit (sample, i, choice, "line identity");
-      let _ := match cold_parse (inc, scratch) with
+        | false -> fail_edit sample i choice "line identity";
+      let _ := match cold_parse inc scratch with
         | true  -> 0
-        | false -> fail_edit (sample, i, choice, "fresh parse");
-      let _ := match fixed_point (inc, scratch) with
+        | false -> fail_edit sample i choice "fresh parse";
+      let _ := match fixed_point inc scratch with
         | true  -> 0
-        | false -> fail_edit (sample, i, choice, "formatter fixed point");
-      let _ := match undo (base, inc, scratch, i, width) with
+        | false -> fail_edit sample i choice "formatter fixed point";
+      let _ := match undo base inc scratch i width with
         | true  -> 0
-        | false -> fail_edit (sample, i, choice, "inverse edit");
-      exercise (base, inc, scratch, text, sample, i, at, choice + 1)
+        | false -> fail_edit sample i choice "inverse edit";
+      exercise base inc scratch text sample i at (choice + 1)
     )
 
 let offsets :=
@@ -136,40 +134,40 @@ let offsets :=
   ) : u32 -> match end < i with
     | true  -> count
     | false -> (
-      let (want, at) := boundary (sample, i);
+      let (want, at) := boundary sample i;
       let (status, _, _, actual) := position (base, i);
-      let _ := suite_eq ("position status", i, status, want);
+      let _ := suite_eq "position status" i status want;
       let edits := match status with
         | 0 -> (
-          let _ := suite_eq ("position byte", i, actual, at);
-          exercise (base, inc, scratch, text, sample, i, at, 0)
+          let _ := suite_eq "position byte" i actual at;
+          exercise base inc scratch text sample i at 0
         )
         | _ -> 0;
       offsets (base, inc, scratch, text, sample, i + 1, end, count + edits)
     )
 
 let matrix :=
-  | (sample : u32, total : u32) : u32 -> match sample with
-    | 5 -> suite_eq ("total edits", 0, total, 936)
+  | (sample total : u32) : u32 -> match sample with
+    | 5 -> suite_eq "total edits" 0 total 936
     | _ -> (
       let (text, end, wanted) := fixture sample;
-      let base := new_snapshot (64, 8);
-      let inc := new_snapshot (64, 8);
-      let scratch := new_snapshot (64, 8);
-      let _ := suite_eq ("open", sample, document (base, text, 0), accepted);
-      let _ := suite_eq ("UTF-16 length", sample, unit_count base, end);
+      let base := new_snapshot 64 8;
+      let inc := new_snapshot 64 8;
+      let scratch := new_snapshot 64 8;
+      let _ := suite_eq "open" sample (document (base, text, 0)) accepted;
+      let _ := suite_eq "UTF-16 length" sample (unit_count base) end;
       let count := offsets (base, inc, scratch, text, sample, 0, end, 0);
-      let _ := suite_eq ("fixture edits", sample, count, wanted);
+      let _ := suite_eq "fixture edits" sample count wanted;
       let _ := report "fixture ";
       let _ := report sample;
       let _ := report " edits ";
       let _ := report count;
       let _ := write 10;
-      matrix (sample + 1, total + count)
+      matrix (sample + 1) (total + count)
     )
 
 let main :=
   | (_ : u32) -> (
-    let _ := matrix (0, 0);
+    let _ := matrix 0 0;
     suite_ok "936 edits, fresh parses, token joins, fixed points and inverses"
   )

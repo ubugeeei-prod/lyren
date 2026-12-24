@@ -1,28 +1,28 @@
 // Linux x86-64 LRP2 entry. The parent builds the tools once. Run one
 // fixture per child to give each its own C0 arena and instruction budget.
 let say :=
-  | (fd : u32, text : bytes) : u32 ->
-    match transfer (false, fd, text, 0) == size text with
+  | (fd : u32) (text : bytes) : u32 ->
+    match transfer false fd text 0 == size text with
       | true  -> 0
       | false -> process_exit 1
 
 let fail :=
-  | (message : bytes, code : u32) : u32 -> (
-    let _ := say (2, message);
+  | (message : bytes) (code : u32) : u32 -> (
+    let _ := say 2 message;
     let _ := write 10;
     process_exit code
   )
 
 let require :=
-  | (ok : bool, message : bytes) : u32 -> match ok with
+  | (ok : bool) (message : bytes) : u32 -> match ok with
     | true  -> 0
-    | false -> fail (message, 1)
+    | false -> fail message 1
 
 let parameter :=
   | (i : u32) : bytes -> (
     let (n, value) := argument i;
-    let _ := require (n == size value, "cannot read argv");
-    let _ := require (0 < n, "empty path or selector");
+    let _ := require (n == size value) "cannot read argv";
+    let _ := require (0 < n) "empty path or selector";
     value
   )
 
@@ -35,31 +35,31 @@ let decimal :=
   )
 
 let unexpected :=
-  | (step : bytes, reason : bytes, n : u32) : u32 -> (
-    let _ := say (2, step);
-    let _ := say (2, reason);
+  | (step reason : bytes) (n : u32) : u32 -> (
+    let _ := say 2 step;
+    let _ := say 2 reason;
     let _ := decimal n;
-    fail (alloc 0, 1)
+    fail (alloc 0) 1
   )
 
 let check_exit :=
-  | (result : process_result, expected : u32, step : bytes) : u32 -> match result with
+  | (result : process_result) (expected : u32) (step : bytes) : u32 -> match result with
     | exited code -> match code == expected with
       | true  -> 0
-      | false -> unexpected (step, " exited ", code)
-    | signaled sig -> unexpected (step, " signal ", sig)
-    | failed errno -> unexpected (step, " errno ", errno)
+      | false -> unexpected step " exited " code
+    | signaled sig -> unexpected step " signal " sig
+    | failed errno -> unexpected step " errno " errno
 
 let save :=
-  | (path : bytes, data : bytes) : u32 ->
-    require (write_file (path, data) == size data, path)
+  | (path data : bytes) : u32 ->
+    require (write_file path data == size data) path
 
 let expect_file :=
-  | (path : bytes, expected : bytes) : u32 -> (
+  | (path expected : bytes) : u32 -> (
     let n := size expected;
     let buf := alloc n;
-    let _ := require (read_file (path, buf) == n, path);
-    require (equal_prefix (buf, expected, n), path)
+    let _ := require (read_file path buf == n) path;
+    require (equal_prefix buf expected n) path
   )
 
 // Every compiler and program invocation has separate files for its
@@ -74,153 +74,106 @@ let invoke :=
     code : u32
   ) : u32 -> (
     let args := arg (exe, no_args);
-    let pid := spawn (args, input, output, error, executable);
-    let _ := check_exit (wait_process pid, code, exe);
-    expect_file (error, alloc 0)
+    let pid := spawn args input output error executable;
+    let _ := check_exit (wait_process pid) code exe;
+    expect_file error (alloc 0)
   )
 
 let observe :=
-  | (
-    exe : bytes,
-    input : bytes,
-    output : bytes,
-    error : bytes,
-    code : u32,
-    expected : bytes
-  ) : u32 -> (
+  | (exe input output error : bytes) (code : u32) (expected : bytes) : u32 -> (
     let _ := invoke (exe, input, output, error, false, code);
-    expect_file (output, expected)
+    expect_file output expected
   )
 
 let consume :=
-  | (
-    dir : bytes,
-    ir : bytes,
-    input : bytes,
-    error : bytes,
-    code : u32,
-    expected : bytes
-  ) : u32 -> (
+  | (dir ir input error : bytes) (code : u32) (expected : bytes) : u32 -> (
     let cc := parameter 6;
-    let exe := append_bytes (dir, "/consumer");
-    let log := append_bytes (dir, "/clang.out");
-    let out := append_bytes (dir, "/consumer.out");
+    let exe := append_bytes dir "/consumer";
+    let log := append_bytes dir "/clang.out";
+    let out := append_bytes dir "/consumer.out";
     let dest := arg ("-o", arg (exe, no_args));
     let flags := arg ("-Wno-override-module", arg (ir, dest));
     let args := arg (cc, arg ("-O1", flags));
-    let pid := spawn (args, input, log, error, false);
-    let _ := check_exit (wait_process pid, 0, cc);
-    observe (exe, input, out, error, code, expected)
+    let pid := spawn args input log error false;
+    let _ := check_exit (wait_process pid) 0 cc;
+    observe exe input out error code expected
   )
 
 let case_number :=
   | (_ : u32) : u32 -> (
     let key := parameter 2;
     let id := get (key, 0) - 48;
-    let _ := require (id - 1 < case_count 0, "bad case number");
+    let _ := require (id - 1 < case_count 0) "bad case number";
     id
   )
 
 let replay :=
-  | (
-    dir : bytes,
-    data : bytes,
-    error : bytes,
-    count : u32,
-    input : bytes,
-    ir : bytes,
-    code : u32,
-    expected : bytes
-  ) : u32 -> (
+  | (dir data error : bytes) (count : u32) (input ir : bytes) (code : u32)
+    (expected : bytes) : u32 -> (
     let lower := parameter 3;
-    let exe := append_bytes (dir, "/native");
-    let out := append_bytes (dir, "/native.out");
-    let emitter := append_bytes (dir, "/llvm");
+    let exe := append_bytes dir "/native";
+    let out := append_bytes dir "/native.out";
+    let emitter := append_bytes dir "/llvm";
     let _ := invoke (lower, data, exe, error, true, 0);
-    let _ := observe (exe, input, out, error, code, expected);
+    let _ := observe exe input out error code expected;
     let _ := invoke (emitter, data, ir, error, false, 0);
-    let _ := require (open_arg 5 == 0, ir);
-    let _ := require (inspect_ir (case_number 0, count), "invalid LLVM text");
+    let _ := require (open_arg 5 == 0) ir;
+    let _ := require (inspect_ir (case_number 0) count) "invalid LLVM text";
     match argc 0 with
-      | 7 -> consume (dir, ir, input, error, code, expected)
+      | 7 -> consume dir ir input error code expected
       | _ -> 0
   )
 
 let check_program :=
-  | (
-    dir : bytes,
-    data : bytes,
-    error : bytes,
-    length : u32,
-    stdin : bytes,
-    ir : bytes,
-    code : u32,
-    expected : bytes
-  ) : u32 -> (
-    let input := append_bytes (dir, "/input");
-    let _ := save (input, stdin);
-    let _ := require (8 < length, "short B0");
-    let _ := require (length < 327685, "oversize B0");
-    let _ := require ((length - 4) % 5 == 0, "partial B0");
+  | (dir data error : bytes) (length : u32) (stdin ir : bytes) (code : u32)
+    (expected : bytes) : u32 -> (
+    let input := append_bytes dir "/input";
+    let _ := save input stdin;
+    let _ := require (8 < length) "short B0";
+    let _ := require (length < 327685) "oversize B0";
+    let _ := require ((length - 4) % 5 == 0) "partial B0";
     let n := (length - 4) / 5;
-    replay (dir, data, error, n, input, ir, code, expected)
+    replay dir data error n input ir code expected
   )
 
 let check_source :=
-  | (
-    dir : bytes,
-    data : bytes,
-    error : bytes,
-    path : bytes,
-    stdin : bytes,
-    ir : bytes,
-    code : u32,
-    expected : bytes
-  ) : u32 -> (
-    let c0 := append_bytes (dir, "/c0");
+  | (dir data error path stdin ir : bytes) (code : u32) (expected : bytes) : u32 -> (
+    let c0 := append_bytes dir "/c0";
     let _ := invoke (c0, path, data, error, false, 0);
-    let n := read_file (data, alloc 327684);
-    let _ := check_program (dir, data, error, n, stdin, ir, code, expected);
-    let again := append_bytes (dir, "/repeat.ll");
-    let emitter := append_bytes (dir, "/llvm");
+    let n := read_file data (alloc 327684);
+    let _ := check_program dir data error n stdin ir code expected;
+    let again := append_bytes dir "/repeat.ll";
+    let emitter := append_bytes dir "/llvm";
     let _ := invoke (emitter, data, again, error, false, 0);
-    require (compare_files (ir, again) == 0, "IR changed on repeat")
+    require (compare_files ir again == 0) "IR changed on repeat"
   )
 
 let check_invalid :=
-  | (dir : bytes, data : bytes, error : bytes, ir : bytes) : u32 -> (
-    let validator := append_bytes (dir, "/validate");
-    let emitter := append_bytes (dir, "/llvm");
-    let rejected := append_bytes (dir, "/rejected");
-    let _ := observe (validator, data, rejected, error, 1, alloc 0);
-    observe (emitter, data, ir, error, 1, alloc 0)
+  | (dir data error ir : bytes) : u32 -> (
+    let validator := append_bytes dir "/validate";
+    let emitter := append_bytes dir "/llvm";
+    let rejected := append_bytes dir "/rejected";
+    let _ := observe validator data rejected error 1 (alloc 0);
+    observe emitter data ir error 1 (alloc 0)
   )
 
 let check_slot :=
-  | (
-    dir : bytes,
-    data : bytes,
-    error : bytes,
-    ir : bytes,
-    key : bytes,
-    code : u32,
-    expected : bytes
-  ) : u32 -> (
-    let generator := append_bytes (dir, "/slots");
-    let selector := append_bytes (dir, "/mode");
-    let _ := save (selector, key);
+  | (dir data error ir key : bytes) (code : u32) (expected : bytes) : u32 -> (
+    let generator := append_bytes dir "/slots";
+    let selector := append_bytes dir "/mode";
+    let _ := save selector key;
     let _ := invoke (generator, selector, data, error, false, 0);
-    let n := read_file (data, alloc 327684);
-    check_program (dir, data, error, n, alloc 0, ir, code, expected)
+    let n := read_file data (alloc 327684);
+    check_program dir data error n (alloc 0) ir code expected
   )
 
 let check_profile :=
-  | (dir : bytes, error : bytes, stdin : bytes, code : u32, expected : bytes) : u32 -> (
-    let checker := append_bytes (dir, "/config");
-    let input := append_bytes (dir, "/config.lr");
-    let output := append_bytes (dir, "/config.out");
-    let _ := save (input, stdin);
-    observe (checker, input, output, error, code, expected)
+  | (dir error stdin : bytes) (code : u32) (expected : bytes) : u32 -> (
+    let checker := append_bytes dir "/config";
+    let input := append_bytes dir "/config.lr";
+    let output := append_bytes dir "/config.out";
+    let _ := save input stdin;
+    observe checker input output error code expected
   )
 
 let run_case :=
@@ -229,137 +182,123 @@ let run_case :=
     let dir := parameter 4;
     let ir := parameter 5;
     let (name, test) := fixture id;
-    let _ := say (2, name);
+    let _ := say 2 name;
     let _ := write 10;
-    let data := append_bytes (dir, "/data.b0");
-    let error := append_bytes (dir, "/tool.err");
+    let data := append_bytes dir "/data.b0";
+    let error := append_bytes dir "/tool.err";
     match test with
       | malformed b -> (
-        let _ := save (data, b);
-        check_invalid (dir, data, error, ir)
+        let _ := save data b;
+        check_invalid dir data error ir
       )
       | program (b, stdin, code, expected) -> (
-        let _ := save (data, b);
-        check_program (dir, data, error, size b, stdin, ir, code, expected)
+        let _ := save data b;
+        check_program dir data error (size b) stdin ir code expected
       )
       | source (path, stdin, code, expected) ->
-        check_source (dir, data, error, path, stdin, ir, code, expected)
+        check_source dir data error path stdin ir code expected
       | profile (stdin, code, expected) ->
-        check_profile (dir, error, stdin, code, expected)
+        check_profile dir error stdin code expected
       | slot (selector, code, expected) ->
-        check_slot (dir, data, error, ir, selector, code, expected)
+        check_slot dir data error ir selector code expected
   )
 
 // Forward a bounded child log (the case name and any failure, or the
 // compiler version). Keep the original files available for diagnosis.
 let show_log :=
-  | (path : bytes, fd : u32) : u32 -> (
+  | (path : bytes) (fd : u32) : u32 -> (
     let buf := alloc 4096;
-    let n := read_file (path, buf);
-    let _ := require (n < 4097, path);
-    let _ := require (0 < n, path);
-    require (host_write (fd, 0, n, buf) == n, path)
+    let n := read_file path buf;
+    let _ := require (n < 4097) path;
+    let _ := require (0 < n) path;
+    require (host_write (fd, 0, n, buf) == n) path
   )
 
 let worker_result :=
-  | (result : process_result, id : u32, log : bytes) : u32 -> match result with
+  | (result : process_result) (id : u32) (log : bytes) : u32 -> match result with
     | exited code -> match code with
       | 0 -> 0
       | _ -> (
-        let _ := say (2, "failed case ");
+        let _ := say 2 "failed case ";
         let _ := decimal id;
         let _ := write 10;
-        let _ := show_log (log, 2);
+        let _ := show_log log 2;
         process_exit 1
       )
-    | signaled sig -> unexpected (log, " signal ", sig)
-    | failed errno -> unexpected (log, " errno ", errno)
+    | signaled sig -> unexpected log " signal " sig
+    | failed errno -> unexpected log " errno " errno
 
 let run_all :=
-  | (
-    id : u32,
-    count : u32,
-    self : bytes,
-    tail : argv,
-    input : bytes,
-    output : bytes,
-    log : bytes
-  ) : u32 -> match count < id with
-    | true  -> say (1, "native LLVM replay passed\n")
+  | (id count : u32) (self : bytes) (tail : argv) (input output log : bytes) : u32 ->
+    match count < id with
+    | true  -> say 1 "native LLVM replay passed\n"
     | false -> (
       let key := alloc 1;
       let _ := put (key, 0, 48 + id);
       let args := arg (self, arg ("--case", arg (key, tail)));
-      let pid := spawn (args, input, output, log, false);
-      let _ := worker_result (wait_process pid, id, log);
-      run_all (id + 1, count, self, tail, input, output, log)
+      let pid := spawn args input output log false;
+      let _ := worker_result (wait_process pid) id log;
+      run_all (id + 1) count self tail input output log
     )
 
 let consumer_args :=
-  | (input : bytes, output : bytes, error : bytes) : argv -> match argc 0 with
+  | (input output error : bytes) : argv -> match argc 0 with
     | 4 -> (
       let cc := parameter 3;
       let args := arg (cc, arg ("--version", no_args));
-      let pid := spawn (args, input, output, error, false);
-      let _ := check_exit (wait_process pid, 0, cc);
-      let _ := show_log (output, 1);
+      let pid := spawn args input output error false;
+      let _ := check_exit (wait_process pid) 0 cc;
+      let _ := show_log output 1;
       arg (cc, no_args)
     )
     | _ -> (
-      let _ := say (1, "SKIP external IR execution (no clang argument)\n");
+      let _ := say 1 "SKIP external IR execution (no clang argument)\n";
       no_args
     )
 
 // C0 takes one translation unit. Concatenate existing Lyren modules in
 // declaration order, reusing the buffer and handling short writes.
 let copy_part :=
-  | (fd : u32, buf : bytes, i : u32, n : u32) : u32 -> match i == n with
+  | (fd : u32) (buf : bytes) (i n : u32) : u32 -> match i == n with
     | true  -> 0
     | false -> (
       let sent := host_write (fd, i, n - i, buf);
       match true with
-        | _ when host_error sent -> fail ("source write", 1)
-        | _ when sent == 0 -> fail ("short source write", 1)
-        | _ -> copy_part (fd, buf, i + sent, n)
+        | _ when host_error sent -> fail "source write" 1
+        | _ when sent == 0 -> fail "short source write" 1
+        | _ -> copy_part fd buf (i + sent) n
     )
 
 let join_parts :=
-  | (fd : u32, buf : bytes, paths : argv) : u32 -> match paths with
-    | no_args -> require (host_close fd == 0, "source close")
+  | (fd : u32) (buf : bytes) (paths : argv) : u32 -> match paths with
+    | no_args -> require (host_close fd == 0) "source close"
     | arg (path, rest) -> (
-      let n := read_file (path, buf);
-      let _ := require (n < 81920, path);
-      let _ := copy_part (fd, buf, 0, n);
-      let _ := say (fd, "\n");
-      join_parts (fd, buf, rest)
+      let n := read_file path buf;
+      let _ := require (n < 81920) path;
+      let _ := copy_part fd buf 0 n;
+      let _ := say fd "\n";
+      join_parts fd buf rest
     )
 
 let build_parts :=
-  | (
-    dir : bytes,
-    c0 : bytes,
-    lower : bytes,
-    error : bytes,
-    exe : bytes,
-    parts : argv
-  ) : u32 -> (
-    let unit := append_bytes (dir, "/unit.lr");
-    let data := append_bytes (dir, "/unit.b0");
-    let fd := open_file (unit, 577, 384);
+  | (dir c0 lower error exe : bytes) (parts : argv) : u32 -> (
+    let unit := append_bytes dir "/unit.lr";
+    let data := append_bytes dir "/unit.b0";
+    let fd := open_file unit 577 384;
     let _ := match host_error fd with
-      | true  -> fail (unit, 1)
+      | true  -> fail unit 1
       | false -> 0;
-    let _ := join_parts (fd, alloc 81920, parts);
+    let _ := join_parts fd (alloc 81920) parts;
     let _ := invoke (c0, unit, data, error, false, 0);
     invoke (lower, data, exe, error, true, 0)
   )
 
 let build :=
-  | (lower : bytes, dir : bytes, error : bytes) : u32 -> (
-    let c0 := append_bytes (dir, "/c0");
-    let validator := append_bytes (dir, "/validate");
-    let emitter := append_bytes (dir, "/llvm");
-    let data := append_bytes (dir, "/llvm.b0");
+  | (lower dir error : bytes) : u32 -> (
+    let c0 := append_bytes dir "/c0";
+    let validator := append_bytes dir "/validate";
+    let emitter := append_bytes dir "/llvm";
+    let data := append_bytes dir "/llvm.b0";
     let core := "lyren/bootstrap/c0/core/compiler.b0";
     let backend := "lyren/compiler/backends/llvm/lower.lr";
     let _ := invoke (lower, core, c0, error, true, 0);
@@ -371,17 +310,17 @@ let build :=
     let native := "lyren/compiler/backends/native/linux_x64.lr";
     let entry := "lyren/compiler/backends/native/lower_entry.lr";
     let parts := arg (native, arg (entry, no_args));
-    let _ := build_parts (dir, c0, lower, error, validator, parts);
-    let slots := append_bytes (dir, "/slots");
+    let _ := build_parts dir c0 lower error validator parts;
+    let slots := append_bytes dir "/slots";
     let compiler := core_path dir;
     let probes := "lyren/compiler/backends/native/slot_cases.lr";
     let files := arg (compiler, arg (probes, no_args));
-    let _ := build_parts (dir, c0, lower, error, slots, files);
-    let checker := append_bytes (dir, "/config");
+    let _ := build_parts dir c0 lower error slots files;
+    let checker := append_bytes dir "/config";
     let config := arg ("lyren/build/config_entry.lr", no_args);
     let body := arg ("lyren/build/config.lr", config);
     let modules := arg ("lyren/build/manifest.lr", body);
-    build_parts (dir, c0, lower, error, checker, modules)
+    build_parts dir c0 lower error checker modules
   )
 
 let suite :=
@@ -389,16 +328,16 @@ let suite :=
     let self := parameter 0;
     let lower := parameter 1;
     let dir := parameter 2;
-    let input := append_bytes (dir, "/empty");
-    let output := append_bytes (dir, "/worker.out");
-    let log := append_bytes (dir, "/worker.err");
-    let error := append_bytes (dir, "/tool.err");
-    let ir := append_bytes (dir, "/sample.ll");
-    let _ := save (input, alloc 0);
-    let _ := build (lower, dir, error);
-    let cc := consumer_args (input, output, error);
+    let input := append_bytes dir "/empty";
+    let output := append_bytes dir "/worker.out";
+    let log := append_bytes dir "/worker.err";
+    let error := append_bytes dir "/tool.err";
+    let ir := append_bytes dir "/sample.ll";
+    let _ := save input (alloc 0);
+    let _ := build lower dir error;
+    let cc := consumer_args input output error;
     let tail := arg (lower, arg (dir, arg (ir, cc)));
-    run_all (1, case_count 0, self, tail, input, output, log)
+    run_all 1 (case_count 0) self tail input output log
   )
 
 let main :=
@@ -409,5 +348,5 @@ let main :=
       | 4 -> suite 0
       | 6 when arg_is (1, "--case") -> run_case 0
       | 7 when arg_is (1, "--case") -> run_case 0
-      | _ -> fail ("usage: replay LOWER0 DIR [CLANG]", 2)
+      | _ -> fail "usage: replay LOWER0 DIR [CLANG]" 2
   )
