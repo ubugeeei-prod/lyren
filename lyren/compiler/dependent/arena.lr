@@ -1,0 +1,179 @@
+// The arena that every file of the checker shares: words, registers, the
+// first error, the source region and the records.
+let load32 :=
+  | (b : bytes) (p : u32) -> (
+    let lo := get (b, p) + get (b, p + 1) * 256;
+    let hi := get (b, p + 2) + get (b, p + 3) * 256;
+    lo + hi * 65536
+  )
+
+let store32 :=
+  | (b : bytes) (p n : u32) -> (
+    let a := put (b, p, n % 256);
+    let c := put (b, p + 1, n / 256   % 256);
+    let d := put (b, p + 2, n / 65536 % 256);
+    let e := put (b, p + 3, n / 16777216);
+    n
+  )
+
+// A recorded error prints as E<code>@<offset> in decimal.
+let print_num :=
+  | (n : u32) : u32 -> (
+    let prefix := match n < 10 with
+      | true  -> 0
+      | false -> print_num (n / 10);
+    write (48 + n % 10)
+  )
+
+let error_position :=
+  | (reason pos : u32) -> (
+    let _ := write 69;
+    let _ := print_num reason;
+    let _ := write 64;
+    print_num pos
+  )
+
+// Tokens, depth and diagnostic codes fit in one byte. Keep their word
+// offsets so the editor and standalone filters can read the same header.
+let failed :=
+  | (b : bytes) : bool -> 0 < get (b, 28)
+
+// Preserve the first error and clear lookahead. Failed projections
+// unwind through the null record, whose fields must stay zero.
+let reject :=
+  | (b : bytes) (reason pos : u32) -> match failed b with
+    | true  -> 0
+    | false -> (
+      let _ := put (b, 28, reason);
+      let _ := store32 b 32 pos;
+      let _ := put (b, 4, 0);
+      0
+    )
+
+// One invocation arena. Word zero is the null tag. Registers hold the
+// lookahead kind, start, end, decimal value, allocation cursor and depth.
+// Source starts at 64, with a zero sentinel. The word at 65600 holds a
+// signature's inserted levels, an editor probe holds 65604 through 65619
+// and records start at 65620. All positions are byte offsets.
+let source :=
+  | (b : bytes) (i : u32) -> get (b, 64 + i)
+
+// The token of a mathematical symbol that starts at byte i, else zero.
+// Each has the token of its ASCII spelling: forall (21) and -> (23).
+let symbol_at :=
+  | (b : bytes) (i : u32) -> match load32 b (64 + i) % 16777216 with
+    | 8423650 -> 21
+    | 9602786 -> 23
+    | _       -> 0
+
+// Inspect the same bounded prefix as the editor before imposing the
+// smaller parser limit. An invalid byte cannot hide a later marker. A
+// symbol has three bytes, so it can end past either limit.
+let validate_source :=
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when 65535 < i -> reject b 39 65535
+    | _ when i == n    -> put (b, 64 + i, 0)
+    | 65535            -> reject b 39 i
+    | _ when source b i - 1 < 127 -> validate_source b (i + 1) n
+    | _ when n < i + 3            -> reject b 30 i
+    | _ when 0 < symbol_at b i    -> validate_source b (i + 3) n
+    | _                           -> reject b 30 i
+
+let token :=
+  | (b : bytes) -> get (b, 4)
+
+let here :=
+  | (b : bytes) -> load32 b 8
+
+let enter :=
+  | (b : bytes) -> (
+    let depth := get (b, 24);
+    match depth < 40 with
+      | true  -> (
+        let next := depth + 1;
+        let _    := put (b, 24, next);
+        next
+      )
+      | false -> reject b 39 (here b)
+  )
+
+let leave :=
+  | (b : bytes) (result : u32) -> (
+    match failed b with
+      | true  -> 0
+      | false -> (
+        let _ := put (b, 24, get (b, 24) - 1);
+        result
+      )
+  )
+
+// Keep the kernel obligation separate from the term tag. Byte two marks
+// braces on a binder. Reset both on every allocation because the editor
+// can reuse a previous arena.
+let obligation :=
+  | 31 -> 31
+  | 32 -> 32
+  | 49 -> 49
+  | _  -> 0
+
+// Fixed-size records end before the 1024 top-level name buckets.
+let node :=
+  | (b : bytes) (kind pos x y z : u32) -> (
+    let p := load32 b 20;
+    match true with
+      | _ when failed b        -> 0
+      | _ when 960000 < p + 20 -> reject b 39 (here b)
+      | _ -> (
+        let _ := store32 b 20 (p + 20);
+        let _ := put (b, p, kind);
+        let _ := put (b, p + 1, obligation kind);
+        let _ := put (b, p + 2, 0);
+        let _ := store32 b (p + 4)  pos;
+        let _ := store32 b (p + 8)  x;
+        let _ := store32 b (p + 12) y;
+        let _ := store32 b (p + 16) z;
+        p
+      )
+  )
+
+// The tag that a record starts with. The null record's tag is zero.
+let tag_of :=
+  | (b : bytes) (record : u32) -> get (b, record)
+
+// Bit 0 of byte two marks braces on a binder or its key. Bit 1 records
+// that an unannotated input was inferred to need no runtime value. The
+// null record left by a failed allocation keeps all of its bytes zero.
+let mark_braces :=
+  | (b : bytes) (record implicit : u32) -> match record with
+    | 0 -> 0
+    | _ -> put (b, record + 2, implicit)
+
+let braces :=
+  | (b : bytes) (record : u32) -> get (b, record + 2) % 2
+
+let zero_inferred :=
+  | (b : bytes) (record : u32) : bool -> 1 < get (b, record + 2)
+
+let at_pos :=
+  | (b : bytes) (p : u32) -> match p with
+    | 0 -> 0
+    | _ -> load32 b (p + 4)
+
+// Most checking errors point at the start of the node that failed.
+let reject_at :=
+  | (b : bytes) (reason p : u32) -> reject b reason (at_pos b p)
+
+let first :=
+  | (b : bytes) (p : u32) -> match p with
+    | 0 -> 0
+    | _ -> load32 b (p + 8)
+
+let second :=
+  | (b : bytes) (p : u32) -> match p with
+    | 0 -> 0
+    | _ -> load32 b (p + 12)
+
+let third :=
+  | (b : bytes) (p : u32) -> match p with
+    | 0 -> 0
+    | _ -> load32 b (p + 16)

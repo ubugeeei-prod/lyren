@@ -471,7 +471,7 @@ cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report,emit}.lr 
   "$g"/{expressions,applications,handlers,functions,regions,boxes,matches,comparisons,bits,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
-cat "$d"/{dialect,syntax,terms,substitution,kernel,kernel_sums}.lr \
+cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lr \
   "$d"/{paths,pairs,sums,check,facts,display}.lr \
   "$d"/{specialize,executable}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"

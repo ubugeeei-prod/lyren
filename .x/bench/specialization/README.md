@@ -50,7 +50,7 @@ sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 b=.x/bench/specialization
 d=lyren/compiler/dependent
 cat "$b"/{case,generate}.lr > "$w/generate.lr"
-cat "$d"/{syntax,terms,substitution,kernel,kernel_sums}.lr \
+cat "$d"/{arena,syntax,terms,substitution,kernel,kernel_sums}.lr \
   "$d"/{paths,pairs,sums,check,facts,specialize}.lr \
     tests/dependent/specialize/function_entry.lr > "$w/pass.lr"
 ```
