@@ -1,7 +1,8 @@
 # Operators
 
 How the [reference evaluator](README.md) runs the operators on integers and
-truth values.
+truth values. [Floats](floats.md#operators) says how the ones on floating
+numbers run.
 
 `+`, `-` and `*` on two integers of one type run their left operand, then
 their right one, and wrap at the width of that type, by the rules that
