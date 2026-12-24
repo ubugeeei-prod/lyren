@@ -57,6 +57,8 @@ observations in the proposal refer to its base revision `de6a74e2`.
 ## Optimization references
 
 Use the [pass interface](16-passes.md) for proposed transformation obligations.
+Chapters [37](37-plan.md) to [42](42-order.md) are informative. They compare the
+upstream plan at `a12ed0e2` with those obligations and list what is missing.
 The upstream plan groups related techniques by the information they need.
 
 | Question | Upstream design at 4ba80455 |

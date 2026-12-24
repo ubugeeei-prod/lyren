@@ -86,6 +86,19 @@ Preserve decision IDs and wire literals when editing the surrounding prose.
 - [35 · Coda Wire v1 Architecture Decision Records](35-decisions.md)
 - [36 · Coda Wire alpha registry](36-registry.md)
 
+## Optimization plan
+
+- [37 · Optimization plan and its rule](37-plan.md)
+- [38 · Facts from checked types](38-facts.md)
+- [39 · Values, control flow and checks](39-scalars.md)
+- [40 · Memory, loops and vectors](40-loops.md)
+- [41 · Whole program, machine code and JIT techniques](41-functions.md)
+- [42 · Order of work, measurements and open decisions](42-order.md)
+
+These chapters compare the upstream plan with the eleven passes of the proposal.
+They change no rule. [Chapter 42](42-order.md#5-decisions-that-are-needed) lists
+what the plan needs before it fits.
+
 ## Direct references
 
 | Task | Start here | Cross-check |
@@ -95,6 +108,7 @@ Preserve decision IDs and wire literals when editing the surrounding prose.
 | Diagnose a refusal | [Error codes](36-registry-03.md#10-verifier-error-codes) | [Counterexamples](33-refusals.md) |
 | Review a rewrite | [Passes](16-passes.md) | [Validation](15-validation.md) |
 | Lower Lyren terms | [Adapter](26-lyren-03.md#311-lowering-contracts) | [Examples](32-programs.md) |
+| Plan an optimization | [Plan](37-plan.md) | [Open decisions](42-order.md#5-decisions-that-are-needed) |
 | Trace a decision | [ADR index](36-registry-04.md#16-adr-index) | [Decision records](35-decisions.md) |
 
 For a registry change, update its owning chapter and the linked examples.
