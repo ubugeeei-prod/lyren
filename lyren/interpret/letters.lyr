@@ -1,0 +1,261 @@
+// What a type letter stands for at run time. The checker solves a letter from
+// the arguments before an input. So in apply size h, where apply has the type
+// (a -> b) -> a -> b and size takes a ref, the letter a is a loan, and h stays
+// with its owner. The image does not carry what a letter stands for, but the
+// arguments show it: a function that lends where its type names the letter, or
+// a loan for an input that the letter types itself.
+
+// How the argument for the input at pattern goes into a call whose inputs
+// begin at first and whose arguments so far are bound from base on. Nothing
+// shows a letter to the first argument.
+let argument_mode :=
+  | (b v : bytes) (first base pattern : u32) : u32 -> match true with
+    | _ when input_mode b pattern = take_loan -> take_loan
+    | _ when run_binding_count v = base       -> take_consume
+    | _ -> (
+      let letter := letter_written b (input_type b pattern);
+      match letter_lent b v letter first base with
+        | true  -> take_loan
+        | false -> take_consume
+    )
+
+// Whether an argument bound from index on, for the inputs from input on,
+// shows that the letter stands for a loan. The search takes a step for each
+// argument that it reads, and one for each input that it passes in a function
+// type.
+let letter_lent :=
+  | (b v : bytes) (letter input index : u32) : bool -> match true with
+    | _ when letter = 0 -> false
+    | _ when index = run_binding_count v -> false
+    | _ when braced b input -> letter_lent b v letter (next_sibling b input) index
+    | _ -> (
+      let _ := take_steps v 1;
+      match shows_loan b v letter (input_type b input) index with
+        | true  -> true
+        | false -> letter_lent b v letter (next_sibling b input) (index + 1)
+    )
+
+// Whether the argument bound at index, for an input of type ty, shows that.
+let shows_loan :=
+  | (b v : bytes) (letter ty index : u32) : bool -> match spells_letter b letter ty with
+    | true  -> opposite (run_binding_state v index = held_owner)
+    | false -> (
+      let k := letter_place b v letter ty 0;
+      match k with
+        | 0 -> false
+        | _ -> lends_at b v (run_binding_value v index) (k - 1)
+    )
+
+// The place of the first input that the letter types in the function type
+// ty, counted from one, or zero. ty is what follows k arrows of that type.
+let letter_place :=
+  | (b v : bytes) (letter ty k : u32) : u32 -> (
+    let taken := arrow_input b ty;
+    match true with
+      | _ when taken = 0 -> 0
+      | _ when spells_letter b letter taken -> k + 1
+      | _ -> (
+        let _ := take_steps v 1;
+        letter_place b v letter (next_sibling b taken) (k + 1)
+      )
+  )
+
+// Whether a function value lends its argument at position k. A partial
+// application keeps that for the inputs it has left, see left_loans. A
+// constructor and a function of the prelude take theirs.
+let lends_at :=
+  | (b v : bytes) (value k : u32) : bool -> match value_kind v value with
+    | 8  -> clause_lends b (callee_clause b v value) k
+    | 11 -> clause_lends b (callee_clause b v value) k
+    | 17 -> digit_at (value_third v value) k = 1
+    | _  -> false
+
+let clause_lends :=
+  | (b : bytes) (clause k : u32) : bool ->
+    use_of b (input_at b (first_input b clause) k) = 1
+
+// The binary digit of digits at position k, the lowest at zero.
+let digit_at :=
+  | (digits k : u32) : u32 -> match k with
+    | 0 -> digits % 2
+    | _ -> digit_at (digits / 2) (k - 1)
+
+// The inputs from pattern on that lend, a binary digit each, as a partial
+// application keeps them when its arguments are bound from base on. weight
+// is the digit of the input at pattern. It is zero from the 33rd input left
+// on, so such an input counts as one that takes.
+let left_loans :=
+  | (b v : bytes) (first base pattern weight digits : u32) : u32 -> (
+    let next := next_sibling b pattern;
+    match true with
+      | _ when pattern = 0      -> digits
+      | _ when braced b pattern -> left_loans b v first base next weight digits
+      | _ when argument_mode b v first base pattern = take_loan ->
+        left_loans b v first base next (weight * 2) (digits + weight)
+      | _ -> left_loans b v first base next (weight * 2) digits
+  )
+
+// The lending walk of values.lyr asks the same in the body at node, which did
+// not run yet, so the arguments show only what is written. The functions from
+// here on count as the walk does: 1 lends, 2 takes and 0 cannot be told.
+
+// How an input that the letter types takes its argument. The arguments from
+// argument on, for the inputs from input up to last, may show it as a loan.
+let letter_use :=
+  | (b v : bytes) (letter input last argument node : u32) : u32 -> (
+    let next := next_sibling b input;
+    match true with
+      | _ when input = last   -> 2
+      | _ when braced b input -> letter_use b v letter next last argument node
+      | _ -> (
+        let given := inside_parentheses b argument;
+        match shown_use b v letter (input_type b input) given node with
+          | 0 -> 0
+          | 1 -> 1
+          | _ -> letter_use b v letter next last (next_sibling b argument) node
+      )
+  )
+
+let shown_use :=
+  | (b v : bytes) (letter ty argument node : u32) : u32 -> (
+    let k := letter_place b v letter ty 0;
+    match true with
+      | _ when 0 < k -> function_use b v argument (k - 1) node
+      | _ when spells_letter b letter ty -> loan_use b v argument node
+      | _                                -> 2
+  )
+
+// How the function that an argument gives takes its own argument at position
+// k. The argument may apply a declared function to some arguments, as weigh 4
+// does, unless a letter types the input that is then at k.
+let function_use :=
+  | (b v : bytes) (argument k node : u32) : u32 -> match node_kind b argument with
+    | 1 -> named_use b v argument k node
+    | 7 -> (
+      let head  := first_child b argument;
+      let given := siblings_from b (next_sibling b head) 0;
+      let input := named_input b v head (k + given) node;
+      let use   := use_of b input;
+      match use with
+        | 2 when 0 < letter_written b (input_type b input) -> 0
+        | _                                                -> use
+    )
+    | _ -> 0
+
+let siblings_from :=
+  | (b : bytes) (at count : u32) : u32 -> match at with
+    | 0 -> count
+    | _ -> siblings_from b (next_sibling b at) (count + 1)
+
+// The same for a name: a declared function, a constructor, or a function that
+// the maker of the body holds in a local or a capture.
+let named_use :=
+  | (b v : bytes) (name k node : u32) : u32 -> (
+    let input := named_input b v name k node;
+    let held  := held_value b v name;
+    match true with
+      | _ when bound_in_body b v name node -> 0
+      | _ when 0 < input           -> use_of b input
+      | _ when constructs b v name -> 2
+      | _ when held = 0            -> 0
+      | _ when lends_at b v held k -> 1
+      | _                          -> 2
+  )
+
+// Whether an argument for an input that the letter types itself is a loan.
+// What a constructor makes is none.
+let loan_use :=
+  | (b v : bytes) (argument node : u32) : u32 -> match node_kind b argument with
+    | 1 when bound_in_body b v argument node -> 0
+    | 1 -> held_use b v argument
+    | 7 -> (
+      let head := first_child b argument;
+      match true with
+        | _ when bound_in_body b v head node -> 0
+        | _ when constructs b v head         -> 2
+        | _                                  -> 0
+    )
+    | _ -> 0
+
+// The same for a name that the maker of the body holds. A capture that owns
+// nothing and holds no resource may be either.
+let held_use :=
+  | (b v : bytes) (name : u32) : u32 -> (
+    let found   := lookup_binding b v name (run_binding_count v);
+    let capture := lookup_capture b v name (load_word v 64);
+    match true with
+      | _ when 0 < found   -> match run_binding_state v (found - 1) with
+        | 2 -> 1
+        | 4 -> 1
+        | _ -> 2
+      | _ when capture = 0 -> 2
+      | _ when value_kind v capture = value_owned        -> 2
+      | _ when bears_resource v (value_second v capture) -> 1
+      | _                                                -> 0
+  )
+
+// What a local or a capture of the running frame holds, or zero for a name
+// of neither.
+let held_value :=
+  | (b v : bytes) (name : u32) : u32 -> (
+    let found   := lookup_binding b v name (run_binding_count v);
+    let capture := lookup_capture b v name (load_word v 64);
+    match true with
+      | _ when 0 < found   -> run_binding_value v (found - 1)
+      | _ when 0 < capture -> value_second v capture
+      | _                  -> 0
+  )
+
+// Whether a pattern of the body binds the name before a use of it. None does
+// when the body spells it there first, which spares the scan of the patterns.
+let bound_in_body :=
+  | (b v : bytes) (name node : u32) : bool ->
+    match first_use b v node name = node_start b name with
+      | true  -> false
+      | false -> pattern_spells b v node name syntax_node_base
+
+// Whether a name that no local takes makes a value from what it is given, as
+// a declared constructor and the words of the prelude do.
+let constructs :=
+  | (b v : bytes) (name : u32) : bool -> (
+    let found := lookup_declaration b v name;
+    let value := match found with
+      | 0 -> 0
+      | _ -> run_declaration_value v (found - 1);
+    match true with
+      | _ when local_place b v name -> false
+      | _ when found = 0            -> true
+      | _ when node_kind b value = tree_alternative -> true
+      | _                                           -> declares_nominal b value
+  )
+
+// The name that is all of a written type, in parentheses too, when chapter
+// 10 lets it be a type parameter, or zero.
+let letter_written :=
+  | (b : bytes) (ty : u32) : u32 -> (
+    let name := match ty with
+      | 0 -> 0
+      | _ -> inside_parentheses b ty;
+    match true with
+      | _ when name = 0 -> 0
+      | _ when opposite (node_kind b name = tree_name) -> 0
+      | _ when parameter_letter b name                 -> name
+      | _                                              -> 0
+  )
+
+let spells_letter :=
+  | (b : bytes) (letter ty : u32) : bool -> match letter_written b ty with
+    | 0 -> false
+    | _ -> same_name b letter (letter_written b ty)
+
+// The input of a written function type, in parentheses too, or zero for any
+// other type.
+let arrow_input :=
+  | (b : bytes) (ty : u32) : u32 -> match ty with
+    | 0 -> 0
+    | _ -> (
+      let arrow := inside_parentheses b ty;
+      match node_kind b arrow with
+        | 6 when node_detail b arrow = 10 -> first_child b arrow
+        | _                               -> 0
+    )

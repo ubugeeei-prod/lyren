@@ -351,27 +351,31 @@ let braced :=
     | false -> false
 
 // Bind each argument, left to right, as a hidden binding in the caller's
-// scope, so no argument sees an input of the callee. Give the first input
-// left without an argument and the first argument left without an input,
-// or zero for either. An argument that halts stops the rest.
+// scope, so no argument sees an input of the callee. The inputs begin at
+// first and their arguments at base. Give the first input left without an
+// argument and the first argument left without an input, or zero for
+// either. An argument that halts stops the rest.
 let pass_arguments :=
-  | (b v : bytes) (pattern argument : u32) : (u32, u32) -> match true with
-    | _ when pattern = 0      -> (0, argument)
-    | _ when braced b pattern -> pass_arguments b v (next_sibling b pattern) argument
-    | _ when argument = 0     -> (pattern, 0)
-    | _ -> (
-      let mode   := input_mode b pattern;
-      let state  := argument_state b v argument mode;
-      let before := load_word v 76;
-      let value  := evaluate b v argument mode;
-      match run_halted v with
-        | true  -> (0, 0)
-        | false -> (
-          let _ := bind_argument v value state (node_start b argument);
-          let _ := keep_arenas v before;
-          pass_arguments b v (next_sibling b pattern) (next_sibling b argument)
-        )
-    )
+  | (b v : bytes) (first base pattern argument : u32) : (u32, u32) ->
+    match true with
+      | _ when pattern = 0 -> (0, argument)
+      | _ when braced b pattern ->
+        pass_arguments b v first base (next_sibling b pattern) argument
+      | _ when argument = 0     -> (pattern, 0)
+      | _ -> (
+        let mode   := argument_mode b v first base pattern;
+        let state  := argument_state b v argument mode;
+        let before := load_word v 76;
+        let value  := evaluate b v argument mode;
+        let next   := next_sibling b pattern;
+        match run_halted v with
+          | true  -> (0, 0)
+          | false -> (
+            let _ := bind_argument v value state (node_start b argument);
+            let _ := keep_arenas v before;
+            pass_arguments b v first base next (next_sibling b argument)
+          )
+      )
 
 // Bind the arguments that a partial application supplied, in order, to
 // the first inputs, as owners or views as they were bound when supplied,
@@ -484,13 +488,16 @@ let supplied_from :=
 // far. It owns what an owner or a lent temporary supplied, as the call's
 // frame would have, and moves like a resource while it does. A place lent
 // to the call stays lent to every later call. A callee that owns what it
-// captured cannot be shared with its owner.
+// captured cannot be shared with its owner. The inputs from missing on are
+// left, and the value keeps which of them lend, see left_loans.
 let apply_partially :=
-  | (b v : bytes) (callee base at : u32) : u32 -> (
+  | (b v : bytes) (callee missing base at : u32) : u32 -> (
     let core := match value_kind v callee with
       | 17 -> value_first v callee
       | _  -> callee;
-    let _ := settle_loans v base;
+    let first := first_input b (callee_clause b v callee);
+    let _     := settle_loans v base;
+    let loans := left_loans b v first base missing 1 0;
     let (supplied, held) := supplied_from v (run_binding_count v) base 0 at false;
     match true with
       | _ when held -> (
@@ -503,7 +510,7 @@ let apply_partially :=
       )
       | _ -> (
         let _ := store_word v 16 base;
-        leveled v (new_value v value_partial core supplied 0 at) at
+        leveled v (new_value v value_partial core supplied loans at) at
       )
   )
 
@@ -548,7 +555,7 @@ let call_chosen :=
     let inputs := first_input b clause;
     let base   := run_binding_count v;
     let rest   := bind_supplied b v inputs (callee_supplied v callee) at;
-    let (missing, left) := pass_arguments b v rest argument;
+    let (missing, left) := pass_arguments b v inputs base rest argument;
     let index     := callee_index    v callee;
     let captures  := callee_captures v callee;
     let saturated := match run_halted v with
@@ -569,7 +576,7 @@ let call_chosen :=
       | false -> 0;
     match true with
       | _ when run_halted v -> release v base at
-      | _ when 0 < missing  -> apply_partially b v callee base at
+      | _ when 0 < missing  -> apply_partially b v callee missing base at
       | _ when passing = 0  -> (
         let _ := lacking v lacking_call at;
         release v base at

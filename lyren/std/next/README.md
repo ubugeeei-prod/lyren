@@ -99,7 +99,8 @@ value 7
   `curry` goes the other way.
 - `compose` runs its last function first, so `measure |> compose weigh` measures
   and then weighs.
-- `on age older` compares two people by their age.
+- `on age older` compares two people by their age. An `age` that takes a
+  `ref user` leaves both with their owner.
 - `same` and `constant` fill a place that asks for a function.
   `result.map_err (constant "not found")` gives every failure one cause, and
   `result.fold same recover` leaves a value as it is.
@@ -253,12 +254,10 @@ evaluator.
   of them write `some`.
 - **Finding the file.** `--next` does not look for the file of an import, so
   the command line names it.
-- **Loans for a type letter.** With an `age` that takes a `ref user`, the
-  checker lets `on age older ada bob` compare two people through loans. The
-  evaluator still moves both into the call. A run that uses one of them again
-  ends with `N37`, which says that checker and evaluator disagree. The same
-  holds for `compose`, `flip` and any other letter. A function whose signature
-  writes the loans, with the clause `| x y -> on age older x y`, works.
+- **A loan in an option.** With an `age` that takes a `ref user`, the checker
+  lends `ada` in `some ada |> option.map age`. The evaluator still moves it into
+  the option. A run that uses `ada` again ends with `N37`, which says that
+  checker and evaluator disagree.
 - **Functions that run once.** `constant file` gives the file away in its first
   call. The checker does not count the calls yet, so a second one ends the run
   with `N37`.

@@ -203,6 +203,21 @@ Each case changes one thing next to a row or another case.
 | [add_signature](cases/add_signature.lyr) | add_input | A declared value whose signature is `u8` adds as an octet. |
 | [partial_owned_twice](cases/partial_owned_twice.lyr) | partial_resource | A second call of an owning partial application finds its handle moved: `invalid 1`. The checker accepts it. |
 | [partial_unapplied](cases/partial_unapplied.lyr) | partial_resource | A never-applied owning partial application drops its handle when it is dropped. |
+| [letter_lend](cases/letter_lend.lyr) | loan_return | The letter `a` of `(a -> b) -> a -> b` stands for a loan when the function takes a `ref`, and that of `a -> a -> a` when the first argument is one. So the call lends the place: `value 15`. Before: `invalid 1`. |
+| [letter_apart](cases/letter_apart.lyr) | letter_lend | Of two letters only one stands for a loan, so the call lends one handle and takes the other: `value 11`. Before: `invalid 1`. |
+| [letter_partial](cases/letter_partial.lyr) | letter_lend | A partial application keeps which of its inputs lend, also as an argument of `compose` or `flip`: `value 16`. Before: `invalid 1`. |
+| [letter_dangling](cases/letter_dangling.lyr) | loan_temporary | A returned loan for a letter outlives its handle: `invalid 5` at its next use. The checker accepts it. |
+| [letter_clause](cases/letter_clause.lyr) | capture_lend | Two clause values lend `h` to a letter, so they keep a view: `value 15`. Before: `invalid 1`. |
+| [letter_held](cases/letter_held.lyr) | letter_clause | They lend it too when their maker holds the function and the loan in captures, lends a temporary, or gives the function some arguments: `value 34`. Before: `invalid 1`. |
+| [letter_made](cases/letter_made.lyr) | letter_clause | A constructor takes what it is given, and neither what one makes nor an owner is a loan, so the clause values own their handles: `value 3`. |
+| [letter_untold](cases/letter_untold.lyr) | letter_clause | The walk cannot tell how `compose more probe` takes the handle: `unsupported 5`. |
+| [letter_call](cases/letter_call.lyr) | letter_untold | Nor how `left` does beside what a call gives: `unsupported 5`. |
+| [letter_empty](cases/letter_empty.lyr) | letter_untold | Nor how `right` does beside a `none` in a capture, which may be lent or owned: `unsupported 5`. |
+| [letter_shadow](cases/letter_shadow.lyr) | lend_shadow | Nor how `f` does, since an input of the clause value hides the `f` of `own`: `unsupported 5`. |
+| [letter_local](cases/letter_local.lyr) | letter_shadow | Nor when a local of its body does. |
+| [letter_frames](cases/letter_frames.lyr) | lend_frames | The walk to such a letter fits in the frames at the depth limit, and the call then ends with `limit 7`. |
+| [letter_types](cases/letter_types.lyr) | call_budget | Calls that search long function types for a letter end with `limit 6` while native fuel is left. |
+| [letter_inputs](cases/letter_inputs.lyr) | call_budget | So do calls that search the arguments of 24 inputs for one. |
 | [set_order](cases/set_order.lyr) | argument_order | An overload set's argument runs first, then its value, a seconds handle, selects the seconds candidate, which runs and gives 2. |
 | [set_failure](cases/set_failure.lyr) | argument_failure | A failing argument of a set ends the call before any candidate is selected. |
 | [set_widths](cases/set_widths.lyr) | set_order | `u8 7` carries its width, so of a u8 and a u32 candidate only the u8 one takes it, as the checker chose by the type: 1. |
@@ -462,6 +477,34 @@ Each of these changes made the replay fail when its cases were added.
   then leaks the handle: `invalid 3`.
 - Binding an owned supplied argument without leaving it empty. Case
   partial_owned_twice then drops the handle twice: `invalid 2`.
+- Before the evaluator read what a letter stands for, cases letter_lend,
+  letter_apart, letter_partial, letter_dangling, letter_clause, letter_held,
+  letter_call and letter_empty ended `invalid 1`, since the call took the
+  handle. letter_untold and letter_shadow completed, but dropped it in the
+  wrong frame.
+- Taking all letters for one, or any input of a function type for the letter.
+  Case letter_apart then drops both handles in own's frame.
+- Searching the first argument only, or the first input of a function type
+  only. Case letter_partial then ends `invalid 1`.
+- Forgetting which inputs of a partial application lend, or reading them in
+  the other order. Case letter_partial then ends `invalid 1` too.
+- Charging no step for an argument that the search reads. Case letter_inputs
+  then runs out of B0's fuel, and the evaluator's filter exits 1 with no line.
+  So does letter_types without a step for each input of a function type.
+- Reading only declared functions in the walk. Case letter_clause then ends
+  `unsupported 5`. Reading no loan that is given for the letter ends it
+  `invalid 1`, and letter_lend too.
+- Reading no loan of a temporary, none in a capture, or a function with some
+  arguments as one without them. Case letter_held then ends `invalid 1`.
+- Reading an owner beside the handle as a loan. Case letter_made then drops a
+  handle in own's frame. It ends `unsupported 5` when a constructor counts as
+  a function that the walk does not know.
+- Not asking whether a pattern of the body binds the function's name. Cases
+  letter_shadow and letter_local then complete, and in letter_local own's
+  frame drops the handle that `close` takes.
+- Taking the handle where the walk cannot tell. Cases letter_untold,
+  letter_call and letter_empty then complete with it dropped in the wrong
+  frame, or end `invalid 1`.
 - Before overload sets ran, every set case stopped as `unsupported 2`,
   set_failure before its argument failed, and so did set_constructor,
   since no input took an option.
