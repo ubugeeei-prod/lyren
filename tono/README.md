@@ -542,7 +542,7 @@ and a certificate 16 variables of its own. Rational and polynomial
 theories are not implemented. The [kernel adapter](#what-the-kernel-lacks)
 rebuilds fewer certificates than replay accepts.
 
-The library with the wire checks is about 164 KB of source. Like the
-adapter it passes through the workspace's input filter, which leaves
-about 102 KB and 27,600 of the 33,097 C0 tokens that a unit may have. A
-further theory will need a unit of its own behind the same wire format.
+The solver is about 146 KB of source. Like the adapter it passes through
+the workspace's input filter, which leaves about 88 KB and 26,300 of the
+33,097 C0 tokens that a unit may have. A further theory will need a unit of
+its own behind the same wire format.

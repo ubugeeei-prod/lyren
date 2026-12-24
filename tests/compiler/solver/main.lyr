@@ -120,7 +120,8 @@ let client_leaf :=
   | (5 : u32) -> "tests/solver/phases.lyr"
   | (6 : u32) -> "tests/solver/forged.lyr"
   | (7 : u32) -> "tests/solver/judge.lyr"
-  | (8 : u32) -> "tests/solver/main.lyr"
+  | (8 : u32) -> "tests/solver/wire.lyr"
+  | (9 : u32) -> "tests/solver/main.lyr"
   | (_ : u32) -> ""
 
 // The kernel adapter joins the dependent checker core, whose recheck is
@@ -144,22 +145,29 @@ let adapter_leaf :=
   | (15 : u32) -> "solver_main.lyr"
   | (_  : u32) -> ""
 
-// Units: 0 the solver process, 1 the client, 2 the wire checks, 3 the
-// kernel adapter, 4 the input filter. The process and the wire checks
-// append one entry file to the library.
+// The first files of the library with the checks that no session can make.
+let parts_leaf :=
+  | (0 : u32) -> library_leaf 0
+  | (1 : u32) -> library_leaf 1
+  | (2 : u32) -> "tests/solver/parts.lyr"
+  | (_ : u32) -> ""
+
+// Units: 0 the solver process, 1 the client, 2 the checks of library parts,
+// 3 the kernel adapter, 4 the input filter.
 let unit_leaf :=
-  | (unit i : u32) : bytes -> match true with
-    | _ when unit = 1 -> client_leaf i
-    | _ when unit = 3 -> match size (adapter_leaf i) with
+  | (unit i : u32) : bytes -> match unit with
+    | 0 -> match true with
+      | _ when i < library_size -> library_leaf i
+      | _ when i = library_size -> "tono/main.lyr"
+      | _                       -> ""
+    | 1 -> client_leaf i
+    | 2 -> parts_leaf i
+    | 3 -> match size (adapter_leaf i) with
       | 0 -> ""
       | _ -> append_bytes "lyren/compiler/dependent/" (adapter_leaf i)
-    | _ when unit = 4 -> match i with
+    | _ -> match i with
       | 0 -> "lyren/build/native/bind_input.lyr"
       | _ -> ""
-    | _ when i < library_size -> library_leaf i
-    | _ when library_size < i -> ""
-    | _ when unit = 0         -> "tono/main.lyr"
-    | _                       -> "tests/solver/wire.lyr"
 
 let write_all :=
   | (path : bytes) (fd : u32) (buffer : bytes) (i end : u32) : u32 -> match i = end with
@@ -231,10 +239,10 @@ let build :=
   | (dir seed compiler : bytes) (unit : u32) (name : bytes) ->
     lower_unit dir seed compiler (unit_source dir unit name) name
 
-// The solver library with the wire checks and the adapter with the whole
-// checker core reach C0's former 81,919 source bytes. The workspace's input
-// filter, built first as DIR/trim, drops indentation and whole-line
-// comments; every token and line break stays.
+// The solver and the adapter with the whole checker core exceed C0's former
+// 81,919 source bytes. The workspace's input filter, built first as DIR/trim,
+// drops indentation and whole-line comments; every token and line break
+// stays.
 let build_trimmed :=
   | (dir seed compiler : bytes) (unit : u32) (name : bytes) -> (
     let joined := unit_source dir unit (append_bytes name "-joined");
@@ -290,6 +298,15 @@ let run_phase :=
     let result := append_bytes dir (output_leaf earlier);
     let _      := run dir client (phase_input dir name earlier) frames false 0;
     run dir solver frames result false 0
+  )
+
+// The solver answers the sessions of wire.lyr, and the client compares the
+// answers with the words that it expects.
+let check_wire :=
+  | (dir : bytes) -> (
+    let client := append_bytes dir "client";
+    let _      := run_phase dir "W" 0;
+    run dir client (phase_input dir "C" 1) (append_bytes dir "wire-cases") false 0
   )
 
 let check_report :=
@@ -383,14 +400,15 @@ let stage :=
       )
       | 2 -> size (build dir seed compiler 1 "client")
       | 3 -> (
-        let wire := build_trimmed dir seed compiler 2 "wire";
-        run dir wire "/dev/null" (append_bytes dir "wire-cases") false 0
+        let parts := build dir seed compiler 2 "parts";
+        run dir parts "/dev/null" (append_bytes dir "parts-output") false 0
       )
-      | 4 -> run_phase dir "A" 0
-      | 5 -> run_phase dir "B" 1
-      | 6 -> check_report dir
-      | 7 -> size (build_trimmed dir seed compiler 3 "adapter")
-      | 8 -> check_kernel dir
+      | 4 -> check_wire dir
+      | 5 -> run_phase dir "A" 0
+      | 6 -> run_phase dir "B" 1
+      | 7 -> check_report dir
+      | 8 -> size (build_trimmed dir seed compiler 3 "adapter")
+      | 9 -> check_kernel dir
       | _ -> check_forged dir
   )
 
@@ -398,18 +416,19 @@ let stage_name :=
   | (0 : u32) -> "lowering c0"
   | (1 : u32) -> "building the solver process"
   | (2 : u32) -> "building the client"
-  | (3 : u32) -> "wire checks"
-  | (4 : u32) -> "phase A"
-  | (5 : u32) -> "phase B"
-  | (6 : u32) -> "the scenario report"
-  | (7 : u32) -> "building the kernel adapter"
-  | (8 : u32) -> "the kernel report"
+  | (3 : u32) -> "the library parts"
+  | (4 : u32) -> "the wire checks"
+  | (5 : u32) -> "phase A"
+  | (6 : u32) -> "phase B"
+  | (7 : u32) -> "the scenario report"
+  | (8 : u32) -> "building the kernel adapter"
+  | (9 : u32) -> "the kernel report"
   | (_ : u32) -> "the forged frames"
 
 // Each stage runs in its own process so its allocations end with it.
 let stages :=
   | (seed dir : bytes) (step : u32) : u32 -> match step with
-    | 10 -> 0
+    | 11 -> 0
     | _  -> (
       let pid := checked "fork" (host_fork 0);
       match pid with

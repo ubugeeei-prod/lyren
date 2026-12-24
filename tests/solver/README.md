@@ -24,8 +24,10 @@ solver outputs of earlier phases on stdin.
    its first phase A frame, unchanged unless the operation mutates it.
 3. `R` prints one line per row and a summary. Any FAIL exits nonzero.
 
-Phase `F` reads no row. It writes the [forged frames](#kernel-checks) for
-the kernel adapter.
+The other phases read no row. `F` writes the
+[forged frames](#kernel-checks) for the kernel adapter. `W` writes the
+sessions of the [wire checks](#wire-checks), and `C` compares what the
+solver wrote for them.
 
 From the repository root, with the client and solver built in `.work`:
 
@@ -40,8 +42,8 @@ From the repository root, with the client and solver built in `.work`:
 ```
 
 Build the client from `json`, `formula`, `logic`, `paths`, `problem`,
-`phases`, `forged`, `judge` and `main` in that order, as described for the
-solver.
+`phases`, `forged`, `judge`, `wire` and `main` in that order, as described
+for the solver.
 
 ## Observations
 
@@ -140,18 +142,30 @@ constructor that takes a function on its own carrier (U1).
 
 ## Wire checks
 
-[wire.lyr](wire.lyr) links the solver library directly, without the process
-entry. Each case keeps its command words beside the exact output words:
-an ill-typed sum, an unknown opcode, a certificate with the right and the
-wrong multiplier, a header without nodes, a pop without a push, a repeated
-stable identity, `not (not p)` refuted for p by a two-world chain, p
-entailing `not (not p)` without any countermodel, connectives under
-version 1, a conversion goal refused beside a path fact, the model that
-keeps two proofs of one path apart, a session of 241 commands and an
-arena below the minimum. For congruence they replay one good certificate
-and refuse forged ones: exchanged premises, a missing path between the
-inputs, one premise too few, a conclusion that is no application, an
-application at another sort and a form of 65 levels. For induction they
-replay one proof over zero and suc and refuse its forgeries, among them a
-goal that follows from itself and a node behind the proof whose words look
-like a variable. A mismatch traps after printing the name of the case.
+[wire.lyr](wire.lyr) keeps the command words of single sessions beside the
+exact words that answer them. The solver process runs the sessions, so
+the checks need no source of the solver:
+
+```sh
+printf W | .work/client > .work/wire.frames
+.work/solver < .work/wire.frames > .work/wire.out
+(printf 'C\0'; cat .work/wire.out) | .work/client
+```
+
+The cases are an ill-typed sum, an unknown opcode, a certificate with the
+right and the wrong multiplier, a header without nodes, a pop without a
+push, a repeated stable identity, `not (not p)` refuted for p by a
+two-world chain, p entailing `not (not p)` without any countermodel,
+connectives under version 1, a conversion goal refused beside a path fact,
+the model that keeps two proofs of one path apart and a session of 241
+commands. For congruence they replay one good certificate and refuse
+forged ones: exchanged premises, a missing path between the inputs, one
+premise too few, a conclusion that is no application, an application at
+another sort and a form of 65 levels. For induction they replay one proof
+over zero and suc and refuse its forgeries, among them a goal that follows
+from itself and a node behind the proof whose words look like a variable.
+A mismatch traps after the name of the case and the words that came.
+
+[parts.lyr](parts.lyr) follows the first files of the library in a unit of
+its own. It checks what no session can show, such as the refusal of an
+arena below the minimum.

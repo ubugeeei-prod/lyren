@@ -7,23 +7,25 @@ process and exits zero with empty stderr.
 1. Lower C0 with the seed.
 2. Build the input filter
    [bind_input.lyr](../../../lyren/build/native/bind_input.lyr) as
-   `DIR/trim`. The solver library with the wire checks and the kernel
-   adapter exceed C0's former 81,919 source bytes, so their joined sources pass
-   through it, which drops indentation and whole-line comments.
+   `DIR/trim`. The solver and the kernel adapter exceed C0's former 81,919
+   source bytes, so their joined sources pass through it, which drops
+   indentation and whole-line comments.
 3. Build the [solver process](../../../tono/) and the
    [second client](../../solver/) as separate executables. The client
    includes no solver or compiler source.
-4. Build the library with [wire.lyr](../../solver/wire.lyr) and run its
-   bounded-failure cases.
-5. Pass client phases A and B through the solver process.
-6. Feed solver.jsonl followed by
+4. Build the first files of the library with
+   [parts.lyr](../../solver/parts.lyr) and run its checks.
+5. Pass the sessions of [wire.lyr](../../solver/wire.lyr), client phase W,
+   through the solver process and let client phase C check the outputs.
+6. Pass client phases A and B through the solver process.
+7. Feed solver.jsonl followed by
    [adjacent.jsonl](../../solver/adjacent.jsonl) to every phase and
    require the phase R report to equal
    [report.txt](../../solver/report.txt) byte for byte.
-7. Build the [kernel adapter](../../../lyren/compiler/dependent/solver.lyr)
+8. Build the [kernel adapter](../../../lyren/compiler/dependent/solver.lyr)
    from the dependent checker core and run it once per phase B frame.
    The joined lines must equal [kernel.txt](../../solver/kernel.txt).
-8. Run the adapter on the frames of client phase F, which no solver sees.
+9. Run the adapter on the frames of client phase F, which no solver sees.
    The joined lines must equal [forged.txt](../../solver/forged.txt).
 
 The harness streams the frames and outputs of the phases through one
