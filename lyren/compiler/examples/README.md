@@ -33,6 +33,8 @@ lyren check --dependent lyren/compiler/examples/dependent/reject/levels.lyr
 | [pairs](dependent/pairs.lyr) | A packet whose header gives the type of its body | [A body that is too short](dependent/reject/pairs.lyr) |
 | [sums](dependent/sums.lyr) | A law for every number, by induction | [A law that is false for zero](dependent/reject/sums.lyr) |
 | [paths](dependent/paths.lyr) | Symmetry, transitivity, congruence and transport as functions | [A value that does not go along its path](dependent/reject/paths.lyr) |
+| [append](dependent/append.lyr) | A list append and the law of its length | [An append that drops words](dependent/reject/append.lyr) |
+| [insert](dependent/insert.lyr) | An insert into an ordered list, for every order | [The two cases of the comparison swapped](dependent/reject/insert.lyr) |
 
 A line such as `let same : twice swap grid = grid := refl` is a test. The
 checker computes both sides and accepts `refl` only when they agree.
