@@ -28,6 +28,11 @@ has an older one. Each object can be rebuilt from the sources of one revision.
 | This directory | `4a46f545` | `5f3208e3fee7d5924ba417ddc2b5c66357c2ea7a5fbfcaba110ccf48a719f763` |
 | Release | `70b2abd6` | `9493802fee0a0f72a621b903dd17b321980a71bee50b2836e5b9a25db9037646` |
 
+A new object in this directory changes the first row and `darwin.sha256`.
+The release stays as it is, and so do its row and
+[its checksums](bootstrap-v1.sha256). The [replay](../../../../.x/replay.lyr)
+of each pull request compares both rows with the two manifests.
+
 For an independent build path, use the source at `4a46f545` and follow the
 [MLIR 17 recipe](../mlir/#apple-silicon) through creation of `lower.o`.
 Compare it to this directory's `darwin-arm64.o` with `cmp`.
