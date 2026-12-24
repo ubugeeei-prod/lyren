@@ -73,25 +73,23 @@ let {public} payload_read := (
 )
 
 let {public} rc_table_in :=
-  | (region : bytes) (owner_limit : u32) : rc_table_made ->
-    match size region < 4 with
-      | true  -> rc_table_refused
-      | false -> match owner_limit = 0 with
-        | true  -> rc_table_refused
-        | false -> (
-          let _ := rc_store region 0 owner_limit;
-          let _ := rc_clear region 0;
-          rc_table_ready (rc_table region)
-        )
+  | (region : bytes) (owner_limit : u32) : rc_table_made -> match owner_limit with
+    | 0 -> rc_table_refused
+    | _ when size region < 4 -> rc_table_refused
+    | _ -> (
+      let _ := rc_store region 0 owner_limit;
+      let _ := rc_clear region 0;
+      rc_table_ready (rc_table region)
+    )
 
 // rc.new: the payload with one strong owner, in the first free record.
 // Without one nothing changes.
 let {public} rc_new :=
   | (rc_table region : rc_table) (payload : u32) : rc_made -> (
     let record := rc_free_record region 0;
-    match record = rc_records region with
-      | true  -> no_free_record
-      | false -> (
+    match record with
+      | _ when record = rc_records region -> no_free_record
+      | _ -> (
         let generation := rc_field region record 2 + 1;
         let _          := rc_set_field region record 0 1;
         let _          := rc_set_field region record 2 generation;
@@ -111,36 +109,36 @@ let {public} weak_upgrade :=
 
 let {public} rc_downgrade :=
   | (rc (region, record, generation) : rc) : weak_result ->
-    match rc_owned region record generation with
-      | true  -> rc_add_weak region record generation
-      | false -> weak_of_expired
+    match rc_ownership region record generation with
+      | owned   -> rc_add_weak region record generation
+      | expired -> weak_of_expired
 
 let {public} rc_release :=
   | (rc (region, record, generation) : rc) : release_result ->
-    match rc_owned region record generation with
-      | true  -> rc_drop_owner region record
-      | false -> not_an_owner
+    match rc_ownership region record generation with
+      | owned   -> rc_drop_owner region record
+      | expired -> not_an_owner
 
 let {public} weak_release :=
   | (weak (region, record, generation) : weak) : weak_release_result ->
-    match rc_weakly_counted region record generation with
-      | true  -> rc_drop_weak region record
-      | false -> not_a_weak_handle
+    match record with
+      | _ when rc_weakly_counted region record generation -> rc_drop_weak region record
+      | _                                                 -> not_a_weak_handle
 
 // Shared access to the payload through a strong owner.
 let {public} rc_payload :=
   | (rc (region, record, generation) : rc) : payload_read ->
-    match rc_owned region record generation with
-      | true  -> payload_of (rc_field region record 3)
-      | false -> payload_gone
+    match rc_ownership region record generation with
+      | owned   -> payload_of (rc_field region record 3)
+      | expired -> payload_gone
 
 // The strong and the weak count of the payload that an owner names, or
 // zeros once it has gone.
 let {public} rc_counts :=
   | (rc (region, record, generation) : rc) : (u32, u32) ->
-    match rc_owned region record generation with
-      | true  -> (rc_field region record 0, rc_field region record 1)
-      | false -> (0, 0)
+    match rc_ownership region record generation with
+      | owned   -> (rc_field region record 0, rc_field region record 1)
+      | expired -> (0, 0)
 
 let {public} rc_free_records :=
   | (rc_table region : rc_table) : u32 -> rc_count_free region 0
@@ -157,15 +155,14 @@ let rc_store :=
 // Laying out a table keeps each record's generation, so a handle of an
 // earlier table in the same region names no payload of the new one.
 let rc_clear :=
-  | (region : bytes) (record : u32) : u32 ->
-    match record = rc_records region with
-      | true  -> 0
-      | false -> (
-        let _ := rc_set_field region record 0 0;
-        let _ := rc_set_field region record 1 0;
-        let _ := rc_set_field region record 3 0;
-        rc_clear region (record + 1)
-      )
+  | (region : bytes) (record : u32) : u32 -> match record with
+    | _ when record = rc_records region -> 0
+    | _ -> (
+      let _ := rc_set_field region record 0 0;
+      let _ := rc_set_field region record 1 0;
+      let _ := rc_set_field region record 3 0;
+      rc_clear region (record + 1)
+    )
 
 // The first free record from record on, or the number of records.
 let rc_free_record :=
@@ -196,32 +193,38 @@ let rc_set_field :=
 // Count one more strong owner of a payload that still has one.
 let rc_add_owner :=
   | (region : bytes) (record generation : u32) : owner_result ->
-    match rc_owned region record generation with
-      | false -> owner_expired
-      | true  -> (
+    match rc_ownership region record generation with
+      | expired -> owner_expired
+      | owned   -> (
         let owners := rc_field region record 0;
-        match owners = rc_limit region with
-          | true  -> owners_full
-          | false -> (
+        match owners with
+          | _ when owners = rc_limit region -> owners_full
+          | _ -> (
             let _ := rc_set_field region record 0 (owners + 1);
             new_owner (rc (region, record, generation))
           )
       )
 
-// Whether a handle names the payload of its record: the record is in the
-// handle's generation and a strong owner remains.
-let rc_owned :=
-  | (region : bytes) (record generation : u32) : bool ->
-    match rc_current region record generation with
-      | true  -> 0 < rc_field region record 0
-      | false -> false
+// Whether the payload that a handle names still has a strong owner. It has
+// expired once the last one is released, also when its record serves a later
+// generation.
+let payload_state := (
+  | owned
+  | expired
+)
+
+let rc_ownership :=
+  | (region : bytes) (record generation : u32) : payload_state -> match record with
+    | _ when rc_current region record generation -> match rc_field region record 0 with
+      | 0 -> expired
+      | _ -> owned
+    | _                                          -> expired
 
 // A handle names a record of the table in that record's generation.
 let rc_current :=
-  | (region : bytes) (record generation : u32) : bool ->
-    match record < rc_records region with
-      | true  -> rc_field region record 2 = generation
-      | false -> false
+  | (region : bytes) (record generation : u32) : bool -> match record with
+    | _ when record < rc_records region -> rc_field region record 2 = generation
+    | _                                 -> false
 
 let rc_limit :=
   | (region : bytes) : u32 -> rc_word region 0
@@ -229,9 +232,9 @@ let rc_limit :=
 let rc_add_weak :=
   | (region : bytes) (record generation : u32) : weak_result -> (
     let handles := rc_field region record 1;
-    match handles = rc_limit region with
-      | true  -> weak_handles_full
-      | false -> (
+    match handles with
+      | _ when handles = rc_limit region -> weak_handles_full
+      | _ -> (
         let _ := rc_set_field region record 1 (handles + 1);
         new_weak (weak (region, record, generation))
       )
@@ -243,22 +246,21 @@ let rc_drop_owner :=
   | (region : bytes) (record : u32) : release_result -> (
     let left := rc_field region record 0 - 1;
     let _    := rc_set_field region record 0 left;
-    match left = 0 with
-      | false -> owners_left left
-      | true  -> (
+    match left with
+      | 0 -> (
         let payload := rc_field region record 3;
         let _       := rc_set_field region record 3 0;
         payload_released (payload, rc_field region record 1)
       )
+      | _ -> owners_left left
   )
 
 // A weak handle counts in its record's generation, with or without
 // strong owners.
 let rc_weakly_counted :=
-  | (region : bytes) (record generation : u32) : bool ->
-    match rc_current region record generation with
-      | true  -> 0 < rc_field region record 1
-      | false -> false
+  | (region : bytes) (record generation : u32) : bool -> match record with
+    | _ when rc_current region record generation -> 0 < rc_field region record 1
+    | _                                          -> false
 
 let rc_drop_weak :=
   | (region : bytes) (record : u32) : weak_release_result -> (
