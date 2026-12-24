@@ -1,0 +1,321 @@
+// A browser without a window that answers the DevTools protocol. Started with
+// --remote-debugging-pipe, it reads commands from descriptor 3 and writes to
+// descriptor 4. A message is a JSON object with a NUL behind it: an event or
+// the answer to a command. Each command waits for its answer before the next
+// one, so all of them have the number 1.
+
+// The process, this side's ends of the pipes and the last message. The events
+// are two bytes: 1 once a page has loaded, then how many exceptions no script
+// caught.
+let browser := new (
+  process  : u32,
+  commands : u32,
+  answers  : u32,
+  message  : bytes,
+  events   : bytes
+)
+
+// A page in a tab of its own, and the part of a command that names it.
+let page := new (browser, bytes)
+
+let key  := (
+  | tab
+  | enter
+  | select_all
+)
+
+// The environment of a new process is empty.
+let start_browser :=
+  | (dir program : bytes) : browser -> (
+    hold_numbers ();
+    let (reader, commands) := host_pipe 0;
+    let (answers, writer)  := host_pipe 0;
+    pass reader 3;
+    pass writer 4;
+    let args := joined [
+      "/usr/bin/timeout 60 /usr/bin/env PATH=/usr/bin:/bin HOME=", dir, " ", program,
+      " --headless --remote-debugging-pipe --no-first-run",
+      " --disable-background-networking --user-data-dir=", dir, "profile"
+    ];
+    let output  := append_bytes dir "browser.out";
+    let error   := append_bytes dir "browser.err";
+    let started := spawn (path_args args 0) "/dev/null" output error false;
+    let process := checked started program;
+    drop 3;
+    drop 4;
+    browser (
+      process  := process,
+      commands := commands,
+      answers  := answers,
+      message  := alloc 8192,
+      events   := alloc 2
+    )
+  )
+
+// Keep the pipes from getting the numbers 3 and 4.
+let hold_numbers :=
+  | () : () -> (
+    let fd := checked (open_file "/dev/null" 0 0) "/dev/null";
+    match fd with
+      | _ when fd < 5 -> hold_numbers ()
+      | _             -> drop fd
+  )
+
+// The next process inherits this descriptor under another number.
+let pass :=
+  | (fd wanted : u32) : () -> (
+    let _ := checked (host_dup (fd, wanted)) "browser pipe";
+    drop fd
+  )
+
+let drop :=
+  | (fd : u32) : () -> (
+    let _ := checked (host_close fd) "browser pipe";
+    ()
+  )
+
+let stop_browser :=
+  | (b : browser) : () -> (
+    ask (page (b, "")) "Browser.close" [];
+    let browser (process := process, commands := commands, answers := answers, ..) := b;
+    let _ := expect_exit process 0 "browser";
+    drop commands;
+    drop answers
+  )
+
+// The name and the version of the browser.
+let product_of :=
+  | (b : browser) : bytes -> (
+    ask (page (b, "")) "Browser.getVersion" [];
+    quoted b "\"product\":\""
+  )
+
+// Open a file in a new tab and wait until it has loaded with its scripts.
+let open_page :=
+  | (b : browser) (path : bytes) : page -> (
+    let p := new_tab b;
+    load p path;
+    p
+  )
+
+let open_without_scripts :=
+  | (b : browser) (path : bytes) : page -> (
+    let p := new_tab b;
+    ask p "Emulation.setScriptExecutionDisabled" ["\"value\":true"];
+    load p path;
+    p
+  )
+
+let new_tab :=
+  | (b : browser) : page -> (
+    let whole := page (b, "");
+    ask whole "Target.createTarget" ["\"url\":\"about:blank\""];
+    let target := quoted b "\"targetId\":\"";
+    ask whole "Target.attachToTarget"
+      ["\"flatten\":true,\"targetId\":\"", target, "\""];
+    let session := quoted b "\"sessionId\":\"";
+    let p       := page (b, joined [",\"sessionId\":\"", session, "\""]);
+    ask p "Page.enable" [];
+    ask p "DOM.enable" [];
+    ask p "Runtime.enable" [];
+    ask p "Performance.enable" [];
+    p
+  )
+
+let load :=
+  | (p : page) (path : bytes) : () -> (
+    let page (b, _) := p;
+    let browser (events := events, ..) := b;
+    let _ := put (events, 0, 0);
+    let _ := put (events, 1, 0);
+    ask p "Page.navigate" ["\"url\":\"file://", path, "\""];
+    await_load b
+  )
+
+let await_load :=
+  | (b : browser) : () -> (
+    let browser (events := events, ..) := b;
+    match get (events, 0) with
+      | 1 -> ()
+      | _ -> (
+        hear b 0;
+        note b;
+        await_load b
+      )
+  )
+
+// Require the number of nodes that an XPath or a CSS selector finds. The
+// browser also finds the query itself where a text contains it.
+let finds :=
+  | (p : page) (wanted : u32) (query : bytes) : () -> (
+    ask p "DOM.performSearch" ["\"query\":\"", query, "\""];
+    let found := number p "\"resultCount\":";
+    match found with
+      | _ when found = wanted -> ()
+      | _ -> fail_with [digits wanted, " expected, ", digits found, " found: ", query]
+  )
+
+// Require what the accessibility tree says of the nodes with a role.
+let tells :=
+  | (p : page) (role wanted : bytes) : () -> (
+    ask p "DOM.getDocument" ["\"depth\":0"];
+    let root := digits (number p "\"nodeId\":");
+    ask p "Accessibility.queryAXTree"
+      ["\"nodeId\":", root, ",\"role\":\"", role, "\""];
+    let page (browser (message := said, ..), _) := p;
+    let _ := behind said wanted 0;
+    ()
+  )
+
+// Require the number of exceptions since the page was opened that no script
+// has caught.
+let throws :=
+  | (p : page) (wanted : u32) : () -> (
+    let page (browser (events := events, ..), _) := p;
+    let found := get (events, 1);
+    match found with
+      | _ when found = wanted -> ()
+      | _ -> fail_with [digits wanted, " exceptions expected, ", digits found, " found"]
+  )
+
+let press :=
+  | (p : page) (k : key) : () -> (
+    let what := match k with
+      | tab        -> "\"key\":\"Tab\",\"windowsVirtualKeyCode\":9"
+      | enter      -> "\"key\":\"Enter\",\"windowsVirtualKeyCode\":13,\"text\":\"\\r\""
+      | select_all -> "\"commands\":[\"selectAll\"]";
+    ask p "Input.dispatchKeyEvent" ["\"type\":\"keyDown\",", what];
+    ask p "Input.dispatchKeyEvent" ["\"type\":\"keyUp\",", what]
+  )
+
+let insert :=
+  | (p : page) (words : bytes) : () ->
+    ask p "Input.insertText" ["\"text\":\"", words, "\""]
+
+// Begin a word with an input method, which insert then ends.
+let compose :=
+  | (p : page) (words : bytes) : () -> (
+    let place := "\"selectionStart\":0,\"selectionEnd\":0,\"text\":\"";
+    ask p "Input.imeSetComposition" [place, words, "\""]
+  )
+
+// The time on the clock of the browser in microseconds. It wraps, so only the
+// difference of two times has a meaning.
+let clock :=
+  | (p : page) : u32 -> (
+    ask p "Performance.getMetrics" [];
+    micros p "Timestamp"
+  )
+
+// A time in the last answer to Performance.getMetrics, which has seconds with
+// a fraction.
+let micros :=
+  | (p : page) (metric : bytes) : u32 -> (
+    let page (browser (message := said, ..), _) := p;
+    let (seconds, i) := digits_at said (metric_place said metric) 0;
+    match get (said, i) with
+      | 46 -> 1000000 * seconds + fraction said (i + 1) 6 0
+      | _  -> 1000000 * seconds
+  )
+
+let metric_place :=
+  | (said metric : bytes) : u32 ->
+    behind said (joined ["\"name\":\"", metric, "\",\"value\":"]) 0
+
+let fraction :=
+  | (said : bytes) (i places n : u32) : u32 -> match places with
+    | 0 -> n
+    | _ when get (said, i) - 48 < 10 ->
+      fraction said (i + 1) (places - 1) (10 * n + get (said, i) - 48)
+    | _                              -> fraction said i (places - 1) (10 * n)
+
+// Send a command and wait for its answer, which is the last message then.
+let ask :=
+  | (page (b, session) : page) (method : bytes) (params : [bytes]) : () -> (
+    let browser (commands := fd, ..) := b;
+    send fd ["{\"id\":1", session, ",\"method\":\"", method, "\",\"params\":{"];
+    send fd params;
+    send fd ["}}\x00"];
+    await_answer b
+  )
+
+let send :=
+  | (fd : u32) (parts : [bytes]) : () -> match parts with
+    | [] -> ()
+    | [part, ..later] -> (
+      let _ := checked (transfer false fd part 0) "browser command";
+      send fd later
+    )
+
+let await_answer :=
+  | (b : browser) : () -> (
+    let browser (message := said, ..) := b;
+    hear b 0;
+    match true with
+      | _ when prefix_at said "{\"id\":1,\"result\":" 0 0 -> ()
+      | _ when prefix_at said "{\"method\":" 0 0 -> (
+        note b;
+        await_answer b
+      )
+      | _ -> fail_with ["the browser says: ", quoted b "\"message\":\""]
+  )
+
+// Read a message up to its NUL. Only the end of a long one gets lost.
+let hear :=
+  | (b : browser) (i : u32) : () -> (
+    let browser (answers := fd, message := said, ..) := b;
+    match checked (host_read (fd, i, 1, said)) "browser answer" with
+      | 0 -> fail_with ["the browser has ended"]
+      | _ when get (said, i) = 0 -> ()
+      | _ when i + 2 < size said -> hear b (i + 1)
+      | _                        -> hear b i
+  )
+
+let note :=
+  | (browser (message := said, events := events, ..) : browser) : () -> (
+    let _ := match true with
+      | _ when prefix_at said "{\"method\":\"Page.loadEventFired\"" 0 0     ->
+        put (events, 0, 1)
+      | _ when prefix_at said "{\"method\":\"Runtime.exceptionThrown\"" 0 0 ->
+        put (events, 1, get (events, 1) + 1)
+      | _                                                                   -> 0;
+    ()
+  )
+
+// The number behind a token of the last message.
+let number :=
+  | (page (browser (message := said, ..), _) : page) (token : bytes) : u32 -> (
+    let (n, _) := digits_at said (behind said token 0) 0;
+    n
+  )
+
+// The number that starts at i and the place behind it.
+let digits_at :=
+  | (said : bytes) (i n : u32) : (u32, u32) -> match true with
+    | _ when get (said, i) - 48 < 10 ->
+      digits_at said (i + 1) (10 * n + get (said, i) - 48)
+    | _                              -> (n, i)
+
+// The text behind a token, up to the next quote.
+let quoted :=
+  | (browser (message := said, ..) : browser) (token : bytes) : bytes -> (
+    let from := behind said token 0;
+    slice said from (behind said "\"" from - 1)
+  )
+
+// The place behind the next copy of a token in a message.
+let behind :=
+  | (said token : bytes) (i : u32) : u32 -> match get (said, i) with
+    | 0 -> fail (append_bytes "nothing is behind " token)
+    | _ when prefix_at said token i 0 -> i + size token
+    | _                               -> behind said token (i + 1)
+
+let fail_with :=
+  | (words : [bytes]) : () -> (
+    let _ := fail (joined words);
+    ()
+  )
+
+let joined :=
+  | ([] : [bytes]) : bytes -> ""
+  | [first, ..rest]        -> append_bytes first (joined rest)

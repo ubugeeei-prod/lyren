@@ -139,8 +139,9 @@ premise or example. The field also matches code and outcomes. Clear
 the field to hide all the result links.
 The section index and full text stay available even if Wasm cannot
 start. The native tests exercise the event bytes, the whole chapter
-and link destinations. Keyboard navigation and announcements need a
-browser check.
+and link destinations. A [browser](../../tests/compiler/browser/) takes
+these steps with 衛生 and reads the accessibility tree. Nobody has heard
+yet how a screen reader announces the count.
 
 ## Offline lab downloads
 
