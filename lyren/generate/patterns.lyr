@@ -1,0 +1,660 @@
+// Patterns of a match on a bool, an option or a sum, to any depth. An arm
+// has a pattern: a binder, true, false, none, some with a pattern
+// for the word, or a constructor with a pattern for each of its fields. A
+// field's pattern is a numeral where a word is and one of these where a
+// sum is. Parentheses change nothing.
+//
+// An arm of a sum has no guard yet. Any other guard ran before the match,
+// and the decision tests its word once the arm's pattern matches.
+//
+// The arms are tried in order, but nothing moves while they are. A decision
+// reads the subject in place and gives the number of the first arm that
+// matches, and only then does S0 enter that arm and bind its names. So an
+// arm that fails deep inside its pattern has taken and dropped nothing.
+//
+// The decision is a tree of S0 matches. Each branch tests one place that
+// the first arm still open looks at, and each of its cases adds a fact:
+// the head found there, or none of those that the open arms name. An arm
+// that a fact excludes is closed below it. A place is a path: 1 is the
+// subject, and the first and the second field of the value at p are 2 p
+// and 2 p + 1. The registers lie at generate_decision_base:
+//
+//   0    the number of facts
+//   4    the type and 8 the operand of the subject
+//   12   the source offset of the match
+//   16   the heads that the open branches name, and 20 up to 256 of them
+//   1044 one byte for each arm, 1 once a decision selects it
+//   1300 the facts, 12 bytes each: the path, 1 for a head and 2 for none
+//        of the heads named there, and the head
+let decision_word :=
+  | (g : bytes) (at : u32) : u32 -> load_word g (generate_decision_base + at)
+
+let set_decision :=
+  | (g : bytes) (at n : u32) : u32 -> store_word g (generate_decision_base + at) n
+
+let arm_mark :=
+  | (index : u32) : u32 -> generate_decision_base + 1044 + index
+
+let fact_record :=
+  | (fact : u32) : u32 -> 1300 + fact * 12
+
+// The head of a pattern and the pattern of its payload, or zero. An arm's
+// list of patterns, as leaf x, and a payload's pattern leaf x, which reads
+// like an application, are alike.
+let pattern_parts :=
+  | (b : bytes) (pattern : u32) : (u32, u32) -> (
+    let inner   := unwrapped b pattern;
+    let head    := child_of b inner;
+    let payload := sibling_of b head;
+    let kind    := node_kind b inner;
+    match true with
+      | _ when pattern = 0       -> (0, 0)
+      | _ when kind = tree_apply -> (head, payload)
+      | _ when opposite (kind = tree_patterns) -> (inner, 0)
+      | _ when payload = 0 -> pattern_parts b head
+      | _                  -> (head, payload)
+  )
+
+// The patterns of the fields: a parenthesized pair gives two, and any
+// other payload is the first.
+let pattern_fields :=
+  | (b : bytes) (payload : u32) : (u32, u32) -> (
+    let inner := unwrapped b payload;
+    let first := child_of b inner;
+    match true with
+      | _ when payload = 0 -> (0, 0)
+      | _ when node_kind b inner = tree_tuple -> (first, sibling_of b first)
+      | _                                     -> (payload, 0)
+  )
+
+// The constructor of the unit that a pattern's head names, as a
+// declaration plus one, or zero. A local of that name hides it, so the
+// head is a binder then, as in the checker.
+let pattern_constructor :=
+  | (g b : bytes) (head : u32) : u32 -> (
+    let declared := match node_kind b head = tree_name with
+      | true  -> find_declared g b head
+      | false -> 0;
+    match true with
+      | _ when declared = 0 -> 0
+      | _ when opposite (declared_kind g (declared - 1) = kind_constructor) -> 0
+      | _ when 0 < find_local g b head -> 0
+      | _                              -> declared
+  )
+
+// The type of the values that a prelude word matches and its head there, or
+// zeros. A declaration of the same name hides the word.
+let pattern_word :=
+  | (g b : bytes) (head : u32) : (u32, u32) -> match true with
+    | _ when true_word b head  -> visible_word g b head type_bool 1
+    | _ when false_word b head -> visible_word g b head type_bool 0
+    | _ when some_word b head  -> visible_word g b head type_option option_some
+    | _ when none_word b head  -> visible_word g b head type_option option_none
+    | _                        -> (0, 0)
+
+let visible_word :=
+  | (g b : bytes) (head ty value : u32) : (u32, u32) ->
+    match find_declared g b head with
+      | 0 -> (ty, value)
+      | _ -> (0, 0)
+
+// The type of the values that a pattern matches, or zero for a binder and
+// _, which match every value, and the head that the value must have: a
+// number, a constructor as its declaration, or a prelude word's value.
+let pattern_head :=
+  | (g b : bytes) (pattern : u32) : (u32, u32) -> match pattern with
+    | 0 -> (0, 0)
+    | _ -> (
+      let (head, _) := pattern_parts b pattern;
+      head_value g b head
+    )
+
+let head_value :=
+  | (g b : bytes) (head : u32) : (u32, u32) -> (
+    let constructor := pattern_constructor g b head;
+    match true with
+      | _ when node_kind b head = tree_number -> (
+        let (_, value) := literal_value b (node_start b head) (node_end b head) 0;
+        (type_word, value)
+      )
+      | _ when 0 < constructor -> (
+        let index := constructor - 1;
+        (sum_type (constructor_sum (declared_meaning g index)), index)
+      )
+      | _                      -> pattern_word g b head
+  )
+
+// Whether a pattern matches only the values with its head, a number, a
+// constructor or a truth value, rather than every value.
+let names_value :=
+  | (g b : bytes) (pattern : u32) : bool -> (
+    let (ty, _) := pattern_head g b pattern;
+    0 < ty
+  )
+
+// Check a pattern against the type of the value it meets. A pattern of
+// another type is a type error, and one this generator does not read, as a
+// payload that does not fit its constructor, is unsupported.
+let check_pattern :=
+  | (g b : bytes) (ty pattern root : u32) : u32 -> (
+    let (head, payload) := pattern_parts b pattern;
+    let (own, index) := pattern_head g b pattern;
+    let at     := node_start b head;
+    let number := node_kind b head = tree_number;
+    let word   := match ty = type_parameter with
+      | true  -> true
+      | false -> ty = type_word;
+    let (fit, _) := match number with
+      | true  -> literal_value b at (node_end b head) 0
+      | false -> (literal_fits, 0);
+    let named  := node_kind b head = tree_name;
+    let hidden := match own = type_option with
+      | true  -> 0 < find_local g b head
+      | false -> false;
+    match true with
+      | _ when generation_failed g      -> 0
+      | _ when 0 < sibling_of b payload -> lacking g lacking_expression at
+      | _ when number -> match true with
+        | _ when 0 < payload        -> lacking g lacking_expression at
+        | _ when opposite word      -> refuse g violated_type at
+        | _ when fit = literal_fits -> 0
+        | _ when fit = literal_wide -> refuse g violated_type at
+        | _                         -> lacking g lacking_expression at
+      | _ when opposite named      -> lacking g lacking_expression at
+      | _ when own = 0             -> check_binder g b head payload root
+      | _ when hidden              -> lacking g lacking_expression at
+      | _ when opposite (own = ty) -> refuse g violated_type at
+      | _ when sum_kind own        -> check_fields g b index payload root at
+      | _ when index = option_some -> match payload with
+        | 0 -> lacking g lacking_expression at
+        | _ -> check_pattern g b type_word payload root
+      | _ when payload = 0 -> 0
+      | _                  -> lacking g lacking_expression at
+  )
+
+// A constructor takes a pattern for each of its fields and no more, or one
+// _ for all of them.
+let check_fields :=
+  | (g b : bytes) (index payload root at : u32) : u32 -> (
+    let first  := declared_field g index 1;
+    let second := declared_field g index 2;
+    let (left, right) := match second with
+      | 0 -> (payload, 0)
+      | _ -> pattern_fields b payload;
+    let fits := match true with
+      | _ when first = 0  -> payload = 0
+      | _ when left = 0   -> false
+      | _ when second = 0 -> true
+      | _ when right = 0  -> wildcard_name b left
+      | _                 -> sibling_of b right = 0;
+    match true with
+      | _ when opposite fits -> lacking g lacking_expression at
+      | _ when first = 0     -> 0
+      | _ -> (
+        let _ := check_pattern g b first left root;
+        match right with
+          | 0 -> 0
+          | _ -> check_pattern g b second right root
+      )
+  )
+
+// A binder takes no payload, and no other binder of its arm has its name.
+let check_binder :=
+  | (g b : bytes) (head payload root : u32) : u32 -> (
+    let again := match wildcard_name b head with
+      | true  -> false
+      | false -> named_before b (child_of b root) head;
+    match true with
+      | _ when again       -> lacking g lacking_expression (node_start b head)
+      | _ when payload = 0 -> 0
+      | _                  -> lacking g lacking_expression (node_start b head)
+  )
+
+// Whether node, a node after it or one inside them is the name of head and
+// stands before it.
+let named_before :=
+  | (b : bytes) (node head : u32) : bool -> (
+    let same := match node_kind b node = tree_name with
+      | false -> false
+      | true  -> same_spelling b node head;
+    match true with
+      | _ when node = 0 -> false
+      | _ when opposite (node_start b node < node_start b head) -> false
+      | _ when same -> true
+      | _ when named_before b (written_child b node) head -> true
+      | _ -> named_before b (sibling_of b node) head
+  )
+
+// Check every arm's pattern, then that the arms cover the subject and that
+// each of them can be selected. Whether some arm looks inside a payload,
+// so that the subject's own head does not select it.
+let check_shapes :=
+  | (g b : bytes) (ty operand first at : u32) : bool -> (
+    let nested := check_arm_patterns g b ty first 0 false;
+    let quiet  := load_word g 44;
+    let _      := set_decision g 4  ty;
+    let _      := set_decision g 8  operand;
+    let _      := set_decision g 12 at;
+    let _      := store_word g 44 1;
+    let _      := decide g b first 0;
+    let _      := store_word g 44 quiet;
+    let _      := every_arm g b first 0;
+    nested
+  )
+
+let check_arm_patterns :=
+  | (g b : bytes) (ty clause index : u32) (nested : bool) : bool -> (
+    let patterns := child_of b clause;
+    let at       := node_start b patterns;
+    let (_, payload) := pattern_parts b patterns;
+    let (left, right) := pattern_fields b payload;
+    let deeper := match true with
+      | _ when nested               -> true
+      | _ when names_value g b left -> true
+      | _                           -> names_value g b right;
+    let guarded := match arm_guard b clause with
+      | 0 -> false
+      | _ -> sum_kind ty;
+    match true with
+      | _ when clause = 0 -> nested
+      | _ when opposite (generation_step g at) -> false
+      | _ when index = generate_arm_limit -> (
+        let _ := exceeded g exceeded_arms at;
+        false
+      )
+      | _ -> (
+        let _ := put (g, arm_mark index, 0);
+        let _ := match guarded with
+          | true  -> lacking g lacking_expression at
+          | false -> check_pattern g b ty patterns patterns;
+        check_arm_patterns g b ty (sibling_of b clause) (index + 1) deeper
+      )
+  )
+
+// An arm that no value selects is unsupported, as in the checker, which
+// lets only a final unguarded binder or _ follow the arms that cover a bool
+// or an option.
+let every_arm :=
+  | (g b : bytes) (clause index : u32) : u32 -> (
+    let patterns := child_of b clause;
+    let next     := sibling_of b clause;
+    let (own, _) := pattern_head g b patterns;
+    let spare := match true with
+      | _ when 0 < next               -> false
+      | _ when 0 < arm_guard b clause -> false
+      | _ when sum_kind (decision_word g 4) -> false
+      | _                                   -> own = 0;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when clause = 0          -> 0
+      | _ when spare               -> 0
+      | _ when get (g, arm_mark index) = 1 -> every_arm g b next (index + 1)
+      | _ -> lacking g lacking_expression (node_start b patterns)
+  )
+
+// The pattern that an arm has at a path, or zero where a binder or _ stands
+// above it.
+let pattern_at :=
+  | (g b : bytes) (clause path : u32) : u32 -> match path with
+    | 1 -> child_of b clause
+    | _ -> (
+      let above := pattern_at g b clause (path / 2);
+      let (_, payload) := pattern_parts b above;
+      let (left, right) := pattern_fields b payload;
+      match above with
+        | 0 -> 0
+        | _ -> match path % 2 with
+          | 0 -> left
+          | _ -> right
+    )
+
+// Whether a fact from fact on excludes the arm. The facts above a place
+// come before its own, so an arm is asked for its pattern at a place only
+// once it has the constructor above.
+let excluded :=
+  | (g b : bytes) (clause fact : u32) : bool -> match fact < decision_word g 0 with
+    | false -> false
+    | true  -> (
+      let record := fact_record fact;
+      let place  := pattern_at g b clause (decision_word g record);
+      let (ty, head) := pattern_head g b place;
+      let found := match decision_word g (record + 4) with
+        | 1 -> head = decision_word g (record + 8)
+        | _ -> false;
+      match true with
+        | _ when ty = 0 -> excluded g b clause (fact + 1)
+        | _ when found  -> excluded g b clause (fact + 1)
+        | _             -> true
+    )
+
+// The first arm from clause on that no fact excludes, and its number.
+let open_arm :=
+  | (g b : bytes) (clause index : u32) : (u32, u32) -> match true with
+    | _ when clause = 0 -> (0, 0)
+    | _ when opposite (generation_step g (node_start b clause)) -> (0, 0)
+    | _ when excluded g b clause 0 -> open_arm g b (sibling_of b clause) (index + 1)
+    | _                            -> (clause, index)
+
+let settled :=
+  | (g : bytes) (path fact : u32) : bool -> match fact < decision_word g 0 with
+    | false -> false
+    | true  -> match decision_word g (fact_record fact) = path with
+      | true  -> true
+      | false -> settled g path (fact + 1)
+
+// The first place at or below path, left to right, whose head the pattern
+// names and no fact settles, or zero when the arm matches.
+let open_place :=
+  | (g b : bytes) (pattern path : u32) : u32 -> (
+    let (ty, _) := pattern_head g b pattern;
+    let (_, payload) := pattern_parts b pattern;
+    let (left, right) := pattern_fields b payload;
+    match true with
+      | _ when pattern = 0 -> 0
+      | _ when ty = 0      -> 0
+      | _ when opposite (settled g path 0) -> path
+      | _ -> (
+        let place := open_place g b left (path * 2);
+        match place with
+          | 0 -> open_place g b right (path * 2 + 1)
+          | _ -> place
+      )
+  )
+
+// Write the number of the arm that the facts select, or a match on the next
+// place that tells the open arms apart. The facts exclude every arm before
+// clause, whose number is index. No arm left means that the arms miss a
+// value.
+let decide :=
+  | (g b : bytes) (clause index : u32) : u32 -> (
+    let (open, number) := open_arm g b clause index;
+    let path := open_place g b (child_of b open) 1;
+    let at   := decision_word g 12;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when open = 0            -> refuse g violated_coverage at
+      | _ when path = 0 -> (
+        let _ := put (g, arm_mark number, 1);
+        match arm_guard b open with
+          | 0 -> emit_decimal g number
+          | _ -> guarded_arm g b open number (node_start b (arm_guard b open))
+      )
+      | _ when generation_descend g at -> (
+        let _ := branch g b open number path;
+        generation_ascend g 0
+      )
+      | _                              -> 0
+  )
+
+// The arm that the facts select has a guard, so the word of the guard, named
+// after its offset at, sends the values that fail it to the arms after it.
+let guarded_arm :=
+  | (g b : bytes) (clause number at : u32) : u32 -> (
+    let _ := emit_text    g "(match g";
+    let _ := emit_decimal g at;
+    let _ := emit_text g " with | 1 -> ";
+    let _ := emit_decimal g number;
+    let _ := emit_text    g " | _ -> ";
+    let _ := match generation_descend g at with
+      | false -> 0
+      | true  -> (
+        let _ := decide g b (sibling_of b clause) (number + 1);
+        generation_ascend g 0
+      );
+    emit_byte g 41
+  )
+
+// A match on the head at a path, in parentheses inside another one.
+let branch :=
+  | (g b : bytes) (clause index path : u32) : u32 -> (
+    let inner := 0 < decision_word g 0;
+    let floor := decision_word g 16;
+    let (ty, _) := pattern_head g b (pattern_at g b clause path);
+    let _ := match inner with
+      | true  -> emit_byte g 40
+      | false -> 0;
+    let _ := emit_text g "match ";
+    let _ := match sum_kind ty with
+      | true  -> emit_text g "slot_tag m "
+      | false -> 0;
+    let _ := emit_place g path (opposite (sum_kind ty));
+    let _ := emit_text g " with";
+    let _ := branch_cases g b clause index path (heads_of g ty) floor 0 0;
+    let _ := set_decision g 16 floor;
+    match inner with
+      | true  -> emit_byte g 41
+      | false -> 0
+  )
+
+// The number of heads that values of the type have, or zero for a word,
+// whose numerals an arm never names all.
+let heads_of :=
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when ty = type_word -> 0
+    | _ when sum_kind ty    -> variants g (ty - type_sum_base) 0 0
+    | _                     -> 2
+
+// Every head that an open arm names at the path gets a case of its own, and
+// the values with none of them share the last one. When the cases name
+// every head, S0 needs _ for the last of them. The heads so far lie from
+// floor on, and rest is the first open arm that names none there, with its
+// number, where a case's own search starts.
+let branch_cases :=
+  | (g b : bytes) (clause index path all floor rest number : u32) : u32 -> (
+    let (ty, head) := pattern_head g b (pattern_at g b clause path);
+    let next  := sibling_of b clause;
+    let top   := decision_word g 16;
+    let whole := match all with
+      | 0 -> false
+      | _ -> top - floor = all;
+    let last := top + 1 - floor = all;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when whole               -> 0
+      | _ when clause = 0          -> branch_case g b path 2 0 0 rest number true
+      | _ when excluded g b clause 0 ->
+        branch_cases g b next (index + 1) path all floor rest number
+      | _ when 0 < ty   -> (
+        let _ := match named_head g head floor top with
+          | true  -> 0
+          | false -> (
+            let _ := push_head g head (node_start b clause);
+            match rest with
+              | 0 -> branch_case g b path 1 ty head clause index  last
+              | _ -> branch_case g b path 1 ty head rest   number last
+          );
+        branch_cases g b next (index + 1) path all floor rest number
+      )
+      | _ when rest = 0 ->
+        branch_cases g b next (index + 1) path all floor clause index
+      | _ ->
+        branch_cases g b next (index + 1) path all floor rest number
+  )
+
+let head_record :=
+  | (index : u32) : u32 -> generate_decision_base + 20 + index * 4
+
+let named_head :=
+  | (g : bytes) (head i top : u32) : bool -> match i = top with
+    | true  -> false
+    | false -> match load_word g (head_record i) = head with
+      | true  -> true
+      | false -> named_head g head (i + 1) top
+
+let push_head :=
+  | (g : bytes) (head at : u32) : u32 -> (
+    let top := decision_word g 16;
+    match top < generate_head_limit with
+      | false -> exceeded g exceeded_arms at
+      | true  -> (
+        let _ := store_word g (head_record top) head;
+        set_decision g 16 (top + 1)
+      )
+  )
+
+// One case, with its fact while the rest of the decision is written, from
+// the arm clause on, whose number is index.
+let branch_case :=
+  | (g b : bytes) (path state ty head clause index : u32) (last : bool) : u32 -> (
+    let count  := decision_word g 0;
+    let record := fact_record count;
+    let _      := emit_text g " | ";
+    let _      := match true with
+      | _ when last -> emit_byte g 95
+      | _ when sum_kind ty ->
+        emit_decimal g (constructor_tag (declared_meaning g head))
+      | _                  -> emit_decimal g head;
+    let _ := emit_text g " -> ";
+    let _ := set_decision g record path;
+    let _ := set_decision g (record + 4) state;
+    let _ := set_decision g (record + 8) head;
+    let _ := set_decision g 0 (count + 1);
+    let _ := decide g b clause index;
+    set_decision g 0 count
+  )
+
+// The value at a path of the subject. An option's payload is the variable
+// after its tag, and everything else lies in slots.
+let emit_place :=
+  | (g : bytes) (path : u32) (alone : bool) : u32 -> (
+    let operand := decision_word g 8;
+    let payload := match decision_word g 4 = type_option with
+      | true  -> path = 2
+      | false -> false;
+    match payload with
+      | true  -> emit_variable g (operand + 1)
+      | false -> emit_access g operand path alone
+  )
+
+// The word at a path of the value that a variable holds, in parentheses
+// unless it stands alone.
+let emit_access :=
+  | (g : bytes) (base path : u32) (alone : bool) : u32 -> match path with
+    | 1 -> emit_variable g base
+    | _ -> (
+      let _ := match alone with
+        | true  -> 0
+        | false -> emit_byte g 40;
+      let _ := emit_text g "slot_word m ";
+      let _ := emit_access g base (path / 2) false;
+      let _ := emit_byte g 32;
+      let _ := emit_decimal g (path % 2);
+      match alone with
+        | true  -> 0
+        | false -> emit_byte g 41
+    )
+
+// A match consumes its subject when an arm names a handle, a field as in
+// node (l, r) -> e or the whole sum: that arm takes what it names.
+let consumes :=
+  | (g b : bytes) (ty clause : u32) : bool -> match clause with
+    | 0 -> false
+    | _ -> match names_handle g b ty (child_of b clause) with
+      | true  -> true
+      | false -> consumes g b ty (sibling_of b clause)
+
+// Whether a pattern for a value of type ty has a binder for a handle.
+let names_handle :=
+  | (g b : bytes) (ty pattern : u32) : bool -> (
+    let (own, index) := pattern_head g b pattern;
+    let (head, payload) := pattern_parts b pattern;
+    let (left, right) := pattern_fields b payload;
+    match true with
+      | _ when pattern = 0            -> false
+      | _ when opposite (sum_kind ty) -> false
+      | _ when own = 0                -> opposite (wildcard_name b head)
+      | _ when names_handle g b (declared_field g index 1) left -> true
+      | _ -> names_handle g b (declared_field g index 2) right
+  )
+
+// The names of an arm bind once the arm is selected. An option's payload
+// and a whole bool or option copy. In a match that consumes its subject, an
+// arm that takes a handle owns the value from here on, and any other arm
+// holds it whole.
+let bind_arm :=
+  | (g b : bytes) (pattern ty operand : u32) (consuming : bool) : u32 -> (
+    let (head, payload) := pattern_parts b pattern;
+    let (own, _) := pattern_head g b pattern;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when consuming           -> bind_owned g b pattern ty operand
+      | _ when sum_kind ty         -> bind_place g b pattern ty operand 1
+      | _ when own = 0             -> bind_copy g b head ty operand
+      | _ when payload = 0         -> 0
+      | _ -> (
+        let (inner, _) := pattern_parts b payload;
+        match node_kind b inner = tree_name with
+          | true  -> bind_copy g b inner type_word (operand + 1)
+          | false -> 0
+      )
+  )
+
+let bind_copy :=
+  | (g b : bytes) (name ty operand : u32) : u32 -> match wildcard_name b name with
+    | true  -> 0
+    | false -> push_local g name ty operand 0 (node_start b name)
+
+// The arm owns the value that variable handle holds. A binder names it. A
+// constructor pattern with a handle's binder inside reads each handle field
+// into a value of its own and frees the shell, which holds nothing more.
+// Any other pattern leaves the value whole, and the arm's end drops it.
+let bind_owned :=
+  | (g b : bytes) (pattern ty handle : u32) : u32 -> (
+    let (own, index) := pattern_head g b pattern;
+    let (head, payload) := pattern_parts b pattern;
+    let (left, right) := pattern_fields b payload;
+    let at    := node_start b head;
+    let takes := names_handle g b ty pattern;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when opposite takes -> (
+        let _ := push_unwind g unwind_drop handle at;
+        bind_place g b pattern ty handle 1
+      )
+      | _ when own = 0 ->
+        push_local g head ty handle (push_unwind g unwind_drop handle at) at
+      | _ -> (
+        let _ := take_field g b left  (declared_field g index 1) handle 2;
+        let _ := take_field g b right (declared_field g index 2) handle 3;
+        emit_statement g unwind_free handle at
+      )
+  )
+
+// A taken handle field reaches what the subject reached.
+let take_field :=
+  | (g b : bytes) (pattern ty handle path : u32) : u32 -> match sum_kind ty with
+    | false -> bind_place g b pattern ty handle path
+    | true  -> (
+      let value := read_field g handle path (node_start b pattern);
+      let _     := set_region g value (region_of g handle);
+      bind_owned g b pattern ty value
+    )
+
+// Bind copies of the words that a pattern names in the value at a path of
+// the one in handle, which stays where it is.
+let bind_place :=
+  | (g b : bytes) (pattern ty handle path : u32) : u32 -> (
+    let (own, index) := pattern_head g b pattern;
+    let (head, payload) := pattern_parts b pattern;
+    let (left, right) := pattern_fields b payload;
+    let at := node_start b head;
+    match true with
+      | _ when pattern = 0  -> 0
+      | _ when sum_kind own -> (
+        let _ := bind_place g b left (declared_field g index 1) handle (path * 2);
+        bind_place g b right (declared_field g index 2) handle (path * 2 + 1)
+      )
+      | _ when 0 < own              -> 0
+      | _ when wildcard_name b head -> 0
+      | _ -> push_local g head type_word (read_field g handle path at) 0 at
+  )
+
+// The word at a path of the value in handle, in a variable of its own.
+let read_field :=
+  | (g : bytes) (handle path at : u32) : u32 -> (
+    let value := fresh_variable g at;
+    let _     := emit_binding g value;
+    let _     := emit_access g handle path true;
+    let _     := emit_byte g 59;
+    value
+  )

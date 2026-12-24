@@ -227,8 +227,8 @@ gap passes as one of these rejections.
 | logical_held | held | A local of the right operand is dropped at its end, before the match: `heap+5 heap-5 heap+6`. |
 | logical_moves | arm_moves | A right operand that moves an owned value from outside is not read yet. |
 | logical_left | logical_moves | The left operand always runs, so it may move one: `heap+1 heap-1 heap+2`. |
-| logical_wide | nine_scopes | Twelve operands joined by `&&` fit one generated function beside a match and two leaves. |
-| logical_wider | logical_wide | A thirteenth reaches limit 6. |
+| logical_wide | nine_scopes | Thirteen operands joined by `&&` fit one generated function beside a match and two leaves. |
+| logical_wider | logical_wide | A fourteenth reaches limit 6. |
 | typed_local | scope_end | A local of a written type drops at its scope's end as any other: `s+7 r+1 s-7`. |
 | typed_moved | twice | It moves as any other too: rejected ownership at its second use. |
 
@@ -255,7 +255,7 @@ generator refuses is listed with its verdict, as a case is.
 | option_wrap | main gives `some 3`. | `value some 3` |
 | option_empty | main gives `none`, whose tag 0 is a success too. | `value none` |
 | option_cover | No arm for `none`. | rejected coverage at `match` |
-| option_twice | A second arm for `some`. | unsupported expression at `some` |
+| option_twice | A second arm for `some` and none for `none`. | rejected coverage at `match` |
 | option_nested | `some (some 3)`. | unsupported instance at `some` |
 | option_word | A word is no option: `payload 3`. | rejected type at `3` |
 | prelude_log | `(log "hi"; u32 5)`: a log entry is an event. | `log hi`, then `value 5` |
@@ -392,17 +392,29 @@ generator refuses is listed with its verdict, as a case is.
 | wide_inputs | A `u64` as the fourteenth input after 13 words. | `value 4294967296` |
 | wide_beyond | A `u64` as the fifteenth. | unsupported input at `x` |
 | wide_piped | An `i64` as the input of each stage of a pipeline. | `value -18000000000` |
+| pattern_numeral | `leaf 0`, `leaf r` and `empty` in order. | `heap+0 heap-0 heap+3 heap-3`, then `value 935` |
+| pattern_last | `cons (x, nil)` before `cons (_, rest)`, in a function that calls itself. | three requests, one drop, then `value 7` |
+| pattern_fall | Arms that fail deep in their patterns fall to later ones, which take or drop each field once. | `heap-2 heap-5 heap-3` for the first subject, `heap-6 heap-N heap-3 heap-2` for the second, then `value 622` |
+| pattern_failure | A request fails after an arm took one field apart. | `r!9 heap-2 heap-1`, then `fail oom` |
+| pattern_option | `some 3`, `some n` and `none`. | `value 2081` |
+| pattern_whole | A final name takes the whole sum. | `heap+4 heap-4`, then `value 4` |
+| pattern_hidden | An input named `nil` hides the constructor, so `nil` is a binder. | `value 1` |
+| pattern_order | `cons (_, nil)` before `cons (3, _)`, and `cons _` for both fields. | `value 32` |
+| pattern_cover | `cons (x, nil)` and `nil` leave longer lists over. | rejected coverage at `match` |
+| pattern_foreign | `nil` where a word is. | rejected type at `nil` |
+| pattern_wide | A numeral that no `u32` holds. | rejected type at the numeral |
+| pattern_spare | An arm that an earlier one covers. | unsupported expression at `cons` |
+| pattern_binders | `cons (x, x)`. | unsupported expression at the second `x` |
+| pattern_payload | `cons` without a payload inside a payload. | unsupported expression at `cons` |
 
 The checker rejects unit_word, word_unit and option_word for type,
-option_cover for coverage and unknown_call for scope at the same
-offsets, and so are text_log_str and text_input rejected for type. It
+option_cover and option_twice for coverage and unknown_call for scope at
+the same offsets, and so are text_log_str and text_input rejected for type. It
 accepts prelude_log and log_call, whose runs log `hi` and `start,note` as
 the programs do, prelude_bool and bool_word, whose runs give `value true`
 and `value 5` as the programs do,
 option_nested, whose run gives `value some (some 3)`, and word_entry,
 which the evaluator does not run either: its `main` takes no unit. It
-rejects option_twice for coverage at its `match`, since no arm takes
-`none`, where the generator stops earlier, at the repeated arm. It
 accepts text_value, text_log, text_lent, text_first, text_table,
 log_escape, log_hole, the four decoded texts and the four programs with
 holes, whose runs give the same values and logs, byte for byte, and
@@ -445,6 +457,16 @@ equal_mixed, equal_number, equal_ready and equal_cover_bool at the same
 offsets, equal_cover for coverage at its `match`, equal_effect for effect
 at `noisy` and equal_truth for type at `true`. equal_plain and equal_moves
 are unsupported at the same offsets there.
+
+It accepts pattern_numeral, pattern_last, pattern_fall, pattern_option,
+pattern_whole, pattern_hidden and pattern_order, whose runs give the same values, and
+pattern_failure, whose arena the evaluator does not read. The events come
+from the rules, worked out by hand. It rejects pattern_cover,
+pattern_foreign and pattern_wide at the same offsets, and leaves
+pattern_binders and pattern_payload unsupported. It accepts pattern_spare,
+although it leaves an arm on a sum that earlier arms cover unsupported
+elsewhere: it misses some, here one whose numeral an earlier binder
+covers. The run gives `value 1`.
 
 ## Controls
 
@@ -546,6 +568,11 @@ Each of these changes made the replay fail when it was tried.
 - The right operand of `&&` keeps the enclosing floor of the unwind stack:
   case logical_failure drops `x` inside the operand and again after it,
   and the runtime stops it with `fault: drop of a slot that is not live`.
+- A decision looks for a constructor's arm from the first arm that names it,
+  past an earlier `_`: value program pattern_order prints `value 33`.
+- An arm that takes no field of a value never holds the value: value
+  program pattern_last frees nothing, and the runtime stops it with
+  `fault: a live slot has no owner`.
 - `<=` and `>=` are not negated: value program bool_order prints
   `value false`.
 - `&&` is decided by true and `||`'s word stays: value program bool_demand
