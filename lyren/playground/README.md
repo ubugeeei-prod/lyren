@@ -265,7 +265,7 @@ Linux in the native job.
   example template match their file and input after unescaping, with no
   raw angle bracket. Every control and the stated limits precede the
   modules.
-* The code list has one row for each of the 34 C0 codes, from E1 to E57,
+* The code list has one row for each of the 37 C0 codes, from E1 to E57,
   then L1 to L6, with the message table's titles and hints escaped as
   text.
 * A page built around one small module decodes, block by block, to that

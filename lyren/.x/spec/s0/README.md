@@ -10,7 +10,7 @@ Read ASCII bytes. Space, tab, LF and CR separate tokens. A double slash
 starts a comment ending before LF or at EOF. Names use lowercase letters
 or underscore followed by lowercase letters, digits or underscores. A lone
 underscore is a wildcard. Reserved words are let, match, with, u32, bytes,
-bool, true and false. Use maximal tokens, including :=, ->, |> and ==.
+bool, true and false. Use maximal tokens, including :=, -> and |>.
 Decimal numerals have one or more digits and no sign.
 
 ```text
@@ -21,7 +21,7 @@ decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":=" "new" type
         | "let" name ":=" "|" group+ [":" type] "->" body
         | "let" name ":=" ("|" head [":" type] "->" body)+
-        | "let" name ":" type "->" type bind ("|" pat "->" body | arm+)
+        | "let" name ":" type "->" type ":=" ("|" pat "->" body | arm+)
 head    = "(" shape ":" type ")" | shape
 shape   = decimal | "true" | "false" | name [pat] | "_"
         | "[" "]" | "[" pat "," ".." pat "]"
@@ -37,7 +37,7 @@ body    = expr | "match" expr "with" arm+
 expr    = infix ("|>" name atom*)*
 infix   = operand (op operand)*
 operand = atom | name atom+
-        | "(" ("let" pat [":" type] bind body ";")+ body ")"
+        | "(" ("let" pat [":" type] ":=" body ";")+ body ")"
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr ("," expr)+ ")"
@@ -46,14 +46,13 @@ atom    = "bytes" quoted | decimal | "true" | "false" | name
 arm     = "|" (decimal | "_") ["when" expr] "->" body
         | "|" (name [pat] | "true" | "false") "->" body
         | "|" ("[" "]" | "[" pat "," ".." pat "]") "->" body
-op      = "+" | "-" | "*" | "/" | "%" | "<" | "=" | "=="
-bind    = ":=" | "="
+op      = "+" | "-" | "*" | "/" | "%" | "<" | "="
 ```
 
 Write `:=` to bind and `=` to compare two numbers, as the
-[next dialect](../10-elaboration.md#binding-update-and-equality) does. The
-sign `==` for the comparison and `=` right after a name, its type or a pattern
-of `let` are earlier spellings with the same meaning.
+[next dialect](../10-elaboration.md#binding-update-and-equality) does. Earlier
+sources wrote `==` and `=` instead. `==` is E8, and a `=` right after a name,
+its type or a pattern of `let` is E9. Both errors are at the sign.
 
 Each application supplies one argument. A product is one argument.
 [Precedence](#pipelines-and-operator-precedence) orders the operators. Resolve explicit signatures first, allowing recursion.
