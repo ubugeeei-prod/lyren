@@ -61,24 +61,8 @@ let fragments_failing_case :=
     )
     | _  -> ("", "", "", 0, 0)
 
-// The rendering after out's header equals the first length bytes of want.
-let fragments_match :=
-  | (out want : bytes) (i length : u32) : bool -> match i < length with
-    | false -> output_length out = length
-    | true  -> match get (out, output_start + i) = get (want, i) with
-      | true  -> fragments_match out want (i + 1) length
-      | false -> false
-
 let fragments_hold :=
-  | (out text : bytes) : bool -> fragments_match out text 0 (size text)
-
-// The rendering starts with text.
-let fragments_starts :=
-  | (out text : bytes) (i : u32) : bool -> match i < size text with
-    | false -> true
-    | true  -> match get (out, output_start + i) = get (text, i) with
-      | true  -> fragments_starts out text (i + 1)
-      | false -> false
+  | (out text : bytes) : bool -> check_holds out text (size text)
 
 let fragments_hole :=
   | (b out : bytes) (hole : u32) : u32 -> (
@@ -130,12 +114,11 @@ let fragments_show :=
 // A case agrees when it fails for the reason and at the offset it names,
 // or renders as it names, and out holds what it wants either way.
 let fragments_agree :=
-  | (out want : bytes) (reason at failure place : u32) : bool -> match true with
+  | (out want : bytes) (reason at failure place : u32) : bool -> match reason with
     | _ when opposite (reason = failure) -> false
-    | _ when 0 < reason -> match at = place with
-      | true  -> fragments_hold out want
-      | false -> false
-    | _                 -> fragments_hold out want
+    | 0                 -> fragments_hold out want
+    | _ when at = place -> fragments_hold out want
+    | _                 -> false
 
 let fragments_cases :=
   | (b out : bytes) (i : u32) : u32 -> (
@@ -200,18 +183,6 @@ let fragments_full :=
     check_require "full" (fragments_hold small "ab[x]") "out changed"
   )
 
-// Copy text to target from base + at. Return the offset after it.
-let fragments_put :=
-  | (target text : bytes) (base at : u32) : u32 -> fragments_copy target text base at 0
-
-let fragments_copy :=
-  | (target text : bytes) (base at i : u32) : u32 -> match i < size text with
-    | false -> at
-    | true  -> (
-      let _ := put (target, base + at, get (text, i));
-      fragments_copy target text base (at + 1) (i + 1)
-    )
-
 let fragments_spaces :=
   | (target : bytes) (base at count : u32) : u32 -> match count with
     | 0 -> at
@@ -220,28 +191,44 @@ let fragments_spaces :=
       fragments_spaces target base (at + 1) (count - 1)
     )
 
+// What a piece of a drawn literal is. A hole renders as its source between
+// brackets, and text rejects some escapes.
+let piece_kind := (
+  | text_piece
+  | hole_piece
+  | rejected_escape
+)
+
 // A piece of a drawn literal: its spelling, what it renders as and its
-// kind, 0 for text, 1 for a hole, which renders as its source between
-// brackets, and 2 for an escape that text rejects. A raw string renders
-// every spelling as written.
+// kind.
 let fragments_piece :=
-  | (i : u32) : (bytes, bytes, u32) -> match i with
-    | 0  -> ("a",         "a",         0)
-    | 1  -> ("Z9",        "Z9",        0)
-    | 2  -> (" ",         " ",         0)
-    | 3  -> ("\\n",       "\n",        0)
-    | 4  -> ("\\t",       "\t",        0)
-    | 5  -> ("\\\\",      "\\",        0)
-    | 6  -> ("\\\"",      "\"",        0)
-    | 7  -> ("\\$",       "$",         0)
-    | 8  -> ("\\u{e9}",   "\xc3\xa9",  0)
-    | 9  -> ("\xc3\xa9",  "\xc3\xa9",  0)
-    | 10 -> ("e\xcc\x81", "e\xcc\x81", 0)
-    | 11 -> ("$",         "$",         0)
-    | 12 -> ("${x}",     "[x]",     1)
-    | 13 -> ("${f {a}}", "[f {a}]", 1)
-    | 14 -> ("\\q",   "", 2)
-    | _  -> ("\\x41", "", 2)
+  | (i : u32) : (bytes, bytes, piece_kind) -> match i with
+    | 0  -> ("a",         "a",         text_piece)
+    | 1  -> ("Z9",        "Z9",        text_piece)
+    | 2  -> (" ",         " ",         text_piece)
+    | 3  -> ("\\n",       "\n",        text_piece)
+    | 4  -> ("\\t",       "\t",        text_piece)
+    | 5  -> ("\\\\",      "\\",        text_piece)
+    | 6  -> ("\\\"",      "\"",        text_piece)
+    | 7  -> ("\\$",       "$",         text_piece)
+    | 8  -> ("\\u{e9}",   "\xc3\xa9",  text_piece)
+    | 9  -> ("\xc3\xa9",  "\xc3\xa9",  text_piece)
+    | 10 -> ("e\xcc\x81", "e\xcc\x81", text_piece)
+    | 11 -> ("$",         "$",         text_piece)
+    | 12 -> ("${x}",     "[x]",     hole_piece)
+    | 13 -> ("${f {a}}", "[f {a}]", hole_piece)
+    | 14 -> ("\\q",   "", rejected_escape)
+    | _  -> ("\\x41", "", rejected_escape)
+
+// How a piece reads in a mode: a raw string renders every spelling as
+// written.
+let fragments_piece_in :=
+  | (piece mode : u32) : (bytes, bytes, piece_kind) -> (
+    let (spelling, shown, kind) := fragments_piece piece;
+    match mode with
+      | 1 -> (spelling, spelling, text_piece)
+      | _ -> (spelling, shown,    kind)
+  )
 
 // One piece in eight is a rejected escape, one in eight a hole. A raw
 // string, which an escaped quote would close, takes a instead of one.
@@ -259,42 +246,30 @@ let fragments_draw_piece :=
 // Write count drawn pieces into the source from at and their rendering into
 // want from wanted. Return the ends, the rendering up to the end of the last
 // hole before the first rejected escape, the offset of that escape or zero,
-// the holes, whether every piece was a space and the generator state.
+// the holes, how many pieces are not a space and the generator state.
 let fragments_draw :=
-  | (b want : bytes) (mode count at wanted held failed holes : u32) (blank : bool)
-    (state : u32) : (u32, u32, u32, u32, u32, bool, u32) -> match count with
-    | 0 -> (at, wanted, held, failed, holes, blank, state)
+  | (b want : bytes) (mode count at wanted held failed holes solid state : u32)
+    : (u32, u32, u32, u32, u32, u32, u32) -> match count with
+    | 0 -> (at, wanted, held, failed, holes, solid, state)
     | _ -> (
       let piece := fragments_draw_piece state mode;
-      let (spelling, shown, kind) := fragments_piece piece;
-      let rendered := match mode with
-        | 1 -> spelling
-        | _ -> shown;
-      let ahead   := fragments_put b spelling syntax_source_base at;
-      let written := fragments_put want rendered 0 wanted;
-      let hole    := match mode with
-        | 1 -> false
-        | _ -> kind = 1;
-      let rejected := match mode with
-        | 1 -> false
-        | _ -> kind = 2;
-      let first := match true with
-        | _ when 0 < failed -> failed
-        | _ when rejected   -> at
-        | _                 -> 0;
-      let kept := match true with
-        | _ when 0 < first -> held
-        | _ when hole      -> written
-        | _                -> held;
-      let counted := match hole with
-        | true  -> holes + 1
-        | false -> holes;
-      let spaced := match blank with
-        | true  -> piece = 2
-        | false -> false;
+      let (spelling, shown, kind) := fragments_piece_in piece mode;
+      let ahead   := place_text b spelling at;
+      let written := copy_into want shown wanted 0;
+      let (kept, first, counted) := match kind with
+        | text_piece -> (held, failed, holes)
+        | hole_piece -> match failed with
+          | 0 -> (written, 0, holes + 1)
+          | _ -> (held, failed, holes + 1)
+        | rejected_escape -> match failed with
+          | 0 -> (held, at, holes)
+          | _ -> (held, failed, holes);
+      let more := match piece with
+        | 2 -> solid
+        | _ -> solid + 1;
       let next := (state * 75 + 74) % 65537;
       let left := count - 1;
-      fragments_draw b want mode left ahead written kept first counted spaced next
+      fragments_draw b want mode left ahead written kept first counted more next
     )
 
 // Draw count lines of a multiline string under a closing line of two
@@ -309,21 +284,20 @@ let fragments_lines :=
     | 0 -> (at, wanted, held, failed, holes, ending, state)
     | _ -> (
       let extra  := state % 3;
-      let crlf   := state / 4 % 4 = 0;
       let pieces := state / 16 % 4;
       let lead   := fragments_spaces b syntax_source_base at (2 + extra);
       let spaced := fragments_spaces want 0 wanted extra;
       let next   := (state * 75 + 74) % 65537;
-      let (ahead, written, kept, first, counted, blank, after) :=
-        fragments_draw b want 2 pieces lead spaced held failed holes true next;
-      let line := match blank with
-        | true  -> wanted
-        | false -> written;
-      let eol := match crlf with
-        | true  -> "\r\n"
-        | false -> "\n";
-      let ended  := fragments_put b eol syntax_source_base ahead;
-      let closed := fragments_put want eol 0 line;
+      let (ahead, written, kept, first, counted, solid, after) :=
+        fragments_draw b want 2 pieces lead spaced held failed holes 0 next;
+      let line := match solid with
+        | 0 -> wanted
+        | _ -> written;
+      let eol := match state / 4 % 4 with
+        | 0 -> "\r\n"
+        | _ -> "\n";
+      let ended  := place_text b eol ahead;
+      let closed := copy_into want eol line 0;
       let left   := count - 1;
       fragments_lines b want left ended closed kept first counted (size eol) after
     )
@@ -337,47 +311,35 @@ let fragments_literal :=
     let next := (state * 75 + 74) % 65537;
     match mode with
       | 2 -> (
-        let opened := fragments_put b "\"\"\"\n" syntax_source_base 0;
+        let opened := place_text b "\"\"\"\n" 0;
         let count  := 1 + state / 3 % 3;
         let (at, wanted, held, failed, holes, ending, after) :=
           fragments_lines b want count opened 0 0 0 0 0 next;
-        let closing := fragments_put b "  \"\"\"" syntax_source_base at;
+        let closing := place_text b "  \"\"\"" at;
         (closing, wanted - ending, held, failed, holes, after)
       )
       | _ -> (
         let opening := match mode with
           | 1 -> "raw \""
           | _ -> "\"";
-        let opened := fragments_put b opening syntax_source_base 0;
+        let opened := place_text b opening 0;
         let count  := state / 3 % 10;
         let (at, wanted, held, failed, holes, _, after) :=
-          fragments_draw b want mode count opened 0 0 0 0 false next;
-        let closing := fragments_put b "\"" syntax_source_base at;
+          fragments_draw b want mode count opened 0 0 0 0 0 next;
+        let closing := place_text b "\"" at;
         (closing, wanted, held, failed, holes, after)
       )
   )
-
-// out and other hold the same text.
-let fragments_twin :=
-  | (out other : bytes) (i : u32) : bool -> match i < output_length out with
-    | false -> output_length out = output_length other
-    | true  -> (
-      let at := output_start + i;
-      match get (out, at) = get (other, at) with
-        | true  -> fragments_twin out other (i + 1)
-        | false -> false
-    )
 
 // A literal without holes is one fragment, which must read as text.lyr reads
 // the whole literal: both decode the same bytes, or neither decodes.
 let fragments_contents :=
   | (b out other : bytes) (literal reason : u32) : bool -> (
     let found := syntax_contents b other (node_start b literal) (node_end b literal);
-    match found with
-      | true  -> match reason = 0 with
-        | true  -> fragments_twin out other 0
-        | false -> false
-      | false -> 0 < reason
+    match reason with
+      | 0 when found -> check_twin out other
+      | 0            -> false
+      | _            -> opposite found
   )
 
 let fragments_drawn_fail :=
@@ -401,44 +363,37 @@ let fragments_drawn :=
       let (length, wanted, held, failed, holes, after) :=
         fragments_literal b want mode state;
       let literal := first_child b (syntax_parse b length);
-      let parsed  := match syntax_complete b with
-        | true  -> node_kind b literal = tree_string
-        | false -> false;
-      let (reason, at) := match parsed with
-        | true  -> fragments_render b out literal
-        | false -> (fragment_bounds, 0);
+      let (reason, at) := match literal with
+        | _ when opposite (syntax_complete b)      -> (fragment_bounds, 0)
+        | _ when node_kind b literal = tree_string -> fragments_render b out literal
+        | _                                        -> (fragment_bounds, 0);
       let agreed := match failed with
-        | 0 -> match reason = 0 with
-          | true  -> fragments_match out want 0 wanted
-          | false -> false
-        | _ -> fragments_agree_at out want reason at failed held;
-      let plain := match holes with
-        | 0 -> true
-        | _ -> false;
-      let same := match plain with
-        | true  -> fragments_contents b out other literal reason
-        | false -> true;
-      let _ := match agreed with
-        | false -> fragments_drawn_fail b length
-        | true  -> match same with
-          | true  -> 0
-          | false -> fragments_drawn_fail b length;
+        | _ when 0 < failed -> fragments_agree_at out want reason at failed held
+        | _ when reason = 0 -> check_holds out want wanted
+        | _                 -> false;
+      let same := match holes with
+        | 0 -> fragments_contents b out other literal reason
+        | _ -> true;
+      let _ := match literal with
+        | _ when opposite agreed -> fragments_drawn_fail b length
+        | _ when opposite same   -> fragments_drawn_fail b length
+        | _                      -> 0;
       let (shown, refused) := match reason with
         | 0 -> (rendered + 1, rejected)
         | _ -> (rendered, rejected + 1);
-      let compared := match plain with
-        | true  -> whole + 1
-        | false -> whole;
+      let compared := match holes with
+        | 0 -> whole + 1
+        | _ -> whole;
       fragments_drawn b out other want (rounds - 1) after shown refused compared
     )
 
 // A drawn literal fails at its first rejected escape and keeps what
 // rendered before the fragment that holds it.
 let fragments_agree_at :=
-  | (out want : bytes) (reason at failed held : u32) : bool -> match true with
+  | (out want : bytes) (reason at failed held : u32) : bool -> match reason with
     | _ when opposite (reason = fragment_escape) -> false
-    | _ when opposite (at = failed)              -> false
-    | _                                          -> fragments_match out want 0 held
+    | _ when at = failed -> check_holds out want held
+    | _                  -> false
 
 // Long literals, each an opening, count copies of a piece and a closing,
 // and their rendering, a head, then the piece's rendering count times, up
@@ -459,20 +414,17 @@ let fragments_repeat :=
   | (b text : bytes) (at count : u32) : u32 -> match count with
     | 0 -> at
     | _ -> (
-      let next := fragments_put b text syntax_source_base at;
+      let next := place_text b text at;
       fragments_repeat b text next (count - 1)
     )
 
 // The rendering from p to end repeats text from offset head on.
 let fragments_cycle :=
-  | (out text : bytes) (head p end : u32) : bool -> match p < end with
-    | false -> true
-    | true  -> (
-      let expected := get (text, (p - head) % size text);
-      match get (out, output_start + p) = expected with
-        | true  -> fragments_cycle out text head (p + 1) end
-        | false -> false
-    )
+  | (out text : bytes) (head p end : u32) : bool -> match p with
+    | _ when p = end -> true
+    | _ when get (out, output_start + p) = get (text, (p - head) % size text) ->
+      fragments_cycle out text head (p + 1) end
+    | _                                                                       -> false
 
 let fragments_long :=
   | (b out : bytes) (i : u32) : u32 -> (
@@ -481,26 +433,20 @@ let fragments_long :=
     match count with
       | 0 -> i
       | _ -> (
-        let opened   := fragments_put b opening syntax_source_base 0;
+        let opened   := place_text b opening 0;
         let repeated := fragments_repeat b piece opened count;
-        let end      := fragments_put b closing syntax_source_base repeated;
+        let end      := place_text b closing repeated;
         let literal  := first_child b (syntax_parse b end);
         let _        := check_require id (syntax_complete b) "recovered";
         let (reason, _) := fragments_render b out literal;
         let _    := check_require id (reason = 0) "failed";
         let _    := check_require id (output_length out = length) "length";
-        let _    := check_require id (fragments_starts out head 0) "head differs";
+        let led  := check_bytes head out 0 output_start (size head);
+        let _    := check_require id led "head differs";
         let held := fragments_cycle out shown (size head) (size head) length;
         let _    := check_require id held "fragments differ from the pieces";
         fragments_long b out (i + 1)
       )
-  )
-
-let fragments_count :=
-  | (out : bytes) (n : u32) : u32 -> (
-    let _ := reset_output out;
-    let _ := emit_decimal out n;
-    check_span out output_start (load_word out 0)
   )
 
 let main :=
@@ -518,11 +464,11 @@ let main :=
     let long := fragments_long b out 0;
     let _    := check_require "fragments" (long = 3) "expected 3 long literals";
     let _    := check_put "fragments: 23 cases, 5 alone, 1 full, 1000 drawn, ";
-    let _    := fragments_count out rendered;
+    let _    := check_count rendered;
     let _    := check_put " rendered and ";
-    let _    := fragments_count out rejected;
+    let _    := check_count rejected;
     let _    := check_put " rejected, ";
-    let _    := fragments_count out whole;
+    let _    := check_count whole;
     let _    := check_put " without holes as text.lyr reads them, ";
     check_put "2000 holes, 10000 scalars and 3000 lines\n"
   )
