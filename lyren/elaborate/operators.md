@@ -24,3 +24,10 @@ a value.
 
 `(_ = _)`, `(_ → _)` and `(_ |> _)` name nothing, since these keep their own
 judgments, and neither does `(_ - 1)`: a lone `_` is an unknown name there.
+
+## Faulty operands
+
+An operator reports a mismatch at the operand, past its parentheses, so
+`u8 1 + (u16 2)` is a type error at `u16 2` and `true ∧ (u8 1)` one at `u8 1`.
+So does one with a name, as `checked.add` and `bits.equal`. The call of a
+function and the conditions of a guard report theirs at the parenthesis.
