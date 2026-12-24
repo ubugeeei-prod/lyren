@@ -276,7 +276,9 @@ skips a variant whose path, text and layout would exceed its 80 KiB
 input. A tab is whitespace between tokens like a space, and by the
 layout rules a line break between two tokens never changes a layout, so
 a `t` or `b` variant must also get the verdict of its source and, once
-laid out, exactly the source's layout.
+laid out, exactly the source's layout. The `b` variant of
+[imports.lyr](imports.lyr) is the exception: a line break between its two
+imports on one line makes them a [group](../../../lyren/fmt/README.md#imports-in-a-group).
 
 A recovered variant keeps its own spaces in the broken declarations, so
 only its verdict must match.
