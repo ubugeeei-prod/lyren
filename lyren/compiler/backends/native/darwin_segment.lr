@@ -55,7 +55,7 @@ let segment_charge :=
 // Segment headers follow at most 32 import slots in offsets, one word
 // per PC. Both entries allocate 4 * (2n + 32) bytes.
 let heads_at :=
-  | (n : u32, pc : u32) : u32 -> 4 * ((n + 32) + pc)
+  | (n : u32, pc : u32) : u32 -> 4 * (n + 32 + pc)
 
 // Templates through 27, the word patterns, the operand cache, the
 // segment state and the leaf state.
@@ -71,9 +71,9 @@ let close_segment :=
     | 0 -> 0
     | _ -> (
       let _ := put (t, 3232, 0);
-      let records := (get (t, 3233)) + ((get (t, 3234)) * 256);
-      let sizes := ((get (t, 3235)) * 2048) + ((get (t, 3236)) * 2097152);
-      let head := (records + sizes) + ((get (t, 3238)) * 2147483648);
+      let records := get (t, 3233) + get (t, 3234) * 256;
+      let sizes := get (t, 3235) * 2048 + get (t, 3236) * 2097152;
+      let head := records + sizes + get (t, 3238) * 2147483648;
       save_word (offsets, load_word (t, 3240), head)
     )
 
@@ -102,16 +102,16 @@ let larger :=
 let extend :=
   | (t : bytes, id : u32) -> (
     let (inputs, peak, up, down) := effect id;
-    let high := (get (t, 3234)) * 256;
-    let records := ((get (t, 3233)) + high) + (segment_charge id);
+    let high := get (t, 3234) * 256;
+    let records := get (t, 3233) + high + segment_charge id;
     let depth := get (t, 3237);
-    let need := match depth < (inputs + 64) with
-      | true  -> larger (get (t, 3235), (inputs + 64) - depth)
+    let need := match depth < inputs + 64 with
+      | true  -> larger (get (t, 3235), inputs + 64 - depth)
       | false -> get (t, 3235);
-    let free := match 64 < (depth + peak) with
-      | true  -> larger (get (t, 3236), (depth + peak) - 64)
+    let free := match 64 < depth + peak with
+      | true  -> larger (get (t, 3236), depth + peak - 64)
       | false -> get (t, 3236);
-    let after := (depth + up) - down;
+    let after := depth + up - down;
     let small := match need < 32 with
       | true  -> match free < 32 with
         | true  -> match 32 < after with
@@ -119,7 +119,7 @@ let extend :=
           | false -> false
         | false -> false
       | false -> false;
-    let ok := match records < (segment_limit + 1) with
+    let ok := match records < segment_limit + 1 with
       | true  -> small
       | false -> false;
     match ok with
@@ -141,10 +141,10 @@ let extend :=
 // Place op at pc and return the extra header bytes, 36 or 0.
 let join_segment :=
   | (t : bytes, offsets : bytes, codes : bytes, pc : u32, id : u32) : u32 -> (
-    let target := (load_word (offsets, pc * 4)) == 1;
+    let target := load_word (offsets, pc * 4) == 1;
     let current := match target with
       | true  -> false
-      | false -> 0 < (get (t, 3232));
+      | false -> 0 < get (t, 3232);
     let joined := match current with
       | true  -> extend (t, id)
       | false -> false;
@@ -191,12 +191,12 @@ let segment_head :=
     | 0 -> 0
     | _ -> (
       let records := h % 2048;
-      let need := (h / 2048) % 1024;
-      let free := (h / 2097152) % 1024;
-      let _ := word (4043309782 + (records * 1024));
-      let _ := word (3506438795 + (need * 4096));
+      let need := h / 2048 % 1024;
+      let free := h / 2097152 % 1024;
+      let _ := word (4043309782 + records * 1024);
+      let _ := word (3506438795 + need * 4096);
       let _ := word 4200014176;
-      let _ := word (2432696972 + (free * 4096));
+      let _ := word (2432696972 + free * 4096);
       let _ := word 4199293696;
       let _ := word 2432705197;
       let _ := match h < 2147483648 with
@@ -232,30 +232,30 @@ let cache_start :=
   )
 
 let constant_at :=
-  | (t : bytes, p : u32) : u32 -> load_word (t, 2704 + (4 * p))
+  | (t : bytes, p : u32) : u32 -> load_word (t, 2704 + 4 * p)
 
 let set_entry :=
   | (t : bytes, p : u32, kind : u32, value : u32) -> (
     let _ := put (t, 2576 + p, kind);
     match kind with
-      | 2 -> save_word (t, 2704 + (4 * p), value)
+      | 2 -> save_word (t, 2704 + 4 * p, value)
       | _ -> 0
   )
 
 // The signed 9-bit byte offset of position p from x20, shifted to 12.
 let slot_offset :=
-  | (p : u32) : u32 -> (((4 * p) + 256) % 512) * 4096
+  | (p : u32) : u32 -> (4 * p + 256) % 512 * 4096
 
 // movz and, for a high half, movk into register r.
 let gen_const :=
   | (t : bytes, r : u32, k : u32) : u32 -> (
-    let half := (k % 65536) * 32;
-    let low := gen (t, (1384120320 + half) + r);
+    let half := k % 65536 * 32;
+    let low := gen (t, 1384120320 + half + r);
     match k < 65536 with
       | true  -> low
       | false -> (
-        let movk := (1923088384 + ((k / 65536) * 32)) + r;
-        low + (gen (t, movk))
+        let movk := 1923088384 + k / 65536 * 32 + r;
+        low + gen (t, movk)
       )
   )
 
@@ -268,14 +268,14 @@ let into_reg :=
 // stur of position p from its register, wzr or w9.
 let store_entry :=
   | (t : bytes, p : u32) : u32 -> (
-    let base := 3087007744 + (slot_offset p);
+    let base := 3087007744 + slot_offset p;
     match get (t, 2576 + p) with
-      | 1 -> gen (t, (base + 640) + (p % 9))
+      | 1 -> gen (t, base + 640 + p % 9)
       | _ -> (
         let k := constant_at (t, p);
         match k with
           | 0 -> gen (t, base + 671)
-          | _ -> (gen_const (t, 9, k)) + (gen (t, base + 649))
+          | _ -> gen_const (t, 9, k) + gen (t, base + 649)
       )
   )
 
@@ -283,7 +283,7 @@ let store_entry :=
 let reserve :=
   | (t : bytes) : u32 -> (
     let low := get (t, 2561);
-    match (get (t, 2562)) - low with
+    match get (t, 2562) - low with
       | 9 -> (
         let _ := put (t, 2561, low + 1);
         store_entry (t, low)
@@ -302,22 +302,22 @@ let push_entry :=
 let ensure :=
   | (t : bytes, k : u32) : u32 -> (
     let low := get (t, 2561);
-    let held := (get (t, 2562)) - low;
-    match k < (held + 1) with
+    let held := get (t, 2562) - low;
+    match k < held + 1 with
       | true  -> 0
       | false -> (
         let p := low - 1;
-        let n := gen (t, (3091202048 + (slot_offset p)) + (640 + (p % 9)));
+        let n := gen (t, 3091202048 + slot_offset p + (640 + p % 9));
         let _ := put (t, 2576 + p, 1);
         let _ := put (t, 2561, p);
-        n + (ensure (t, k))
+        n + ensure (t, k)
       )
   )
 
 let flush_entries :=
   | (t : bytes, p : u32, top : u32) : u32 -> match p == top with
     | true  -> 0
-    | false -> (store_entry (t, p)) + (flush_entries (t, p + 1, top))
+    | false -> store_entry (t, p) + flush_entries (t, p + 1, top)
 
 // Store every cached slot, move x20 to the virtual top and clear. An
 // empty cache at the base needs no code.
@@ -328,10 +328,10 @@ let cache_flush :=
     let stores := flush_entries (t, low, top);
     let _ := cache_clear t;
     let shift := match top < 64 with
-      | true  -> gen (t, 3506438804 + ((64 - top) * 4096))
+      | true  -> gen (t, 3506438804 + (64 - top) * 4096)
       | false -> match top with
         | 64 -> 0
-        | _  -> gen (t, 2432696980 + ((top - 64) * 4096));
+        | _  -> gen (t, 2432696980 + (top - 64) * 4096);
     stores + shift
   )
 
@@ -364,42 +364,42 @@ let gen_cset :=
 // Add, Sub, Eq and Lt take a 12-bit constant directly.
 let with_immediate :=
   | (t : bytes, id : u32, ra : u32, k : u32) : u32 -> (
-    let field := (k * 1024) + (ra * 32);
+    let field := k * 1024 + ra * 32;
     match id with
-      | 45 -> gen (t, (285212672 + field) + ra)
-      | 46 -> gen (t, (1358954496 + field) + ra)
-      | _  -> (gen (t, 1895825439 + field)) + (gen_cset (t, id, ra))
+      | 45 -> gen (t, 285212672 + field + ra)
+      | 46 -> gen (t, 1358954496 + field + ra)
+      | _  -> gen (t, 1895825439 + field) + gen_cset (t, id, ra)
   )
 
 // cbnz and br x26 reject a zero divisor, as the checked template does.
 let divisor :=
   | (t : bytes, id : u32, rb : u32, known : bool) : u32 -> match known with
     | true  -> 0
-    | false -> match (id - 48) < 2 with
-      | true  -> (gen (t, 889192512 + rb)) + (gen (t, 3592356672))
+    | false -> match id - 48 < 2 with
+      | true  -> gen (t, 889192512 + rb) + gen (t, 3592356672)
       | false -> 0
 
 let with_register :=
   | (t : bytes, id : u32, ra : u32, rb : u32) : u32 -> (
-    let field := (rb * 65536) + (ra * 32);
+    let field := rb * 65536 + ra * 32;
     match id with
-      | 45 -> gen (t, (184549376 + field) + ra)
-      | 46 -> gen (t, (1258291200 + field) + ra)
-      | 47 -> gen (t, (453016576 + field) + ra)
-      | 48 -> gen (t, (448792576 + field) + ra)
+      | 45 -> gen (t, 184549376 + field + ra)
+      | 46 -> gen (t, 1258291200 + field + ra)
+      | 47 -> gen (t, 453016576 + field + ra)
+      | 48 -> gen (t, 448792576 + field + ra)
       | 49 -> (
-        let quotient := gen (t, (448792576 + field) + 9);
-        let rest := ((453017600 + (rb * 65536)) + (ra * 1024)) + (288 + ra);
-        quotient + (gen (t, rest))
+        let quotient := gen (t, 448792576 + field + 9);
+        let rest := 453017600 + rb * 65536 + ra * 1024 + (288 + ra);
+        quotient + gen (t, rest)
       )
-      | _ -> (gen (t, 1795162143 + field)) + (gen_cset (t, id, ra))
+      | _ -> gen (t, 1795162143 + field) + gen_cset (t, id, ra)
   )
 
 // Positions q and q + 1 hold a and b. The result replaces a in w(q % 9).
 let cache_binary :=
   | (t : bytes, id : u32) : u32 -> (
     let loads := ensure (t, 2);
-    let q := (get (t, 2562)) - 2;
+    let q := get (t, 2562) - 2;
     let _ := put (t, 2562, q + 1);
     let ak := get (t, 2576 + q);
     let bk := get (t, 2577 + q);
@@ -407,7 +407,7 @@ let cache_binary :=
       | 2 -> constant_at (t, q + 1)
       | _ -> 0;
     let folded := match ak + bk with
-      | 4 -> match (id - 48) < 2 with
+      | 4 -> match id - 48 < 2 with
         | true  -> false
         | false -> true
       | _ -> false;
@@ -429,7 +429,7 @@ let cache_binary :=
       | _ when immediate -> (
         let a := into_reg (t, q);
         let _ := put (t, 2576 + q, 1);
-        (loads + a) + (with_immediate (t, id, q % 9, bv))
+        loads + a + with_immediate (t, id, q % 9, bv)
       )
       | _ -> (
         let known := match bk with
@@ -439,53 +439,53 @@ let cache_binary :=
         let a := into_reg (t, q);
         let _ := put (t, 2576 + q, 1);
         let check := divisor (t, id, (q + 1) % 9, known);
-        ((loads + b) + (a + check)) + (with_register (t, id, q % 9, (q + 1) % 9))
+        loads + b + (a + check) + with_register (t, id, q % 9, (q + 1) % 9)
       )
   )
 
 // cmp w,#256,lsl #12 / b.lo +8 / br x26 keeps addresses below 1 MiB.
 let gen_address :=
   | (t : bytes, r : u32) : u32 -> (
-    let compare := gen (t, 1900281887 + (r * 32));
-    (compare + (gen (t, 1409286211))) + (gen (t, 3592356672))
+    let compare := gen (t, 1900281887 + r * 32);
+    compare + gen (t, 1409286211) + gen (t, 3592356672)
   )
 
 let cache_load :=
   | (t : bytes) : u32 -> (
     let loads := ensure (t, 1);
-    let q := (get (t, 2562)) - 1;
+    let q := get (t, 2562) - 1;
     let a := into_reg (t, q);
     let _ := put (t, 2576 + q, 1);
     let r := q % 9;
     let check := gen_address (t, r);
-    let load := ((945842176 + (r * 65536)) + 608) + r;
-    (loads + a) + (check + (gen (t, load)))
+    let load := 945842176 + r * 65536 + 608 + r;
+    loads + a + (check + gen (t, load))
   )
 
 // cmp w,#256 / b.lo +8 / br x26 for the value, then the address.
 let cache_store :=
   | (t : bytes) : u32 -> (
     let loads := ensure (t, 2);
-    let q := (get (t, 2562)) - 2;
+    let q := get (t, 2562) - 2;
     let _ := put (t, 2562, q);
     let v := into_reg (t, q + 1);
     let a := into_reg (t, q);
     let ra := q % 9;
     let rv := (q + 1) % 9;
-    let value := gen (t, 1896087583 + (rv * 32));
-    let reject := (gen (t, 1409286211)) + (gen (t, 3592356672));
+    let value := gen (t, 1896087583 + rv * 32);
+    let reject := gen (t, 1409286211) + gen (t, 3592356672);
     let address := gen_address (t, ra);
-    let strb := ((941647872 + (ra * 65536)) + 608) + rv;
+    let strb := 941647872 + ra * 65536 + 608 + rv;
     let store := gen (t, strb);
-    ((loads + (v + a)) + (value + reject)) + (address + store)
+    loads + (v + a) + (value + reject) + (address + store)
   )
 
 // Dropping an uncached slot only moves the virtual top.
 let cache_drop :=
   | (t : bytes) : u32 -> (
-    let top := (get (t, 2562)) - 1;
+    let top := get (t, 2562) - 1;
     let _ := put (t, 2562, top);
-    let _ := match (get (t, 2561)) < (top + 1) with
+    let _ := match get (t, 2561) < top + 1 with
       | true  -> 0
       | false -> put (t, 2561, top);
     0
@@ -493,7 +493,7 @@ let cache_drop :=
 
 // mov wd,ws with ORR from wzr.
 let gen_move :=
-  | (t : bytes, d : u32, s : u32) : u32 -> gen (t, (704644064 + (s * 65536)) + d)
+  | (t : bytes, d : u32, s : u32) : u32 -> gen (t, 704644064 + s * 65536 + d)
 
 let cache_dup :=
   | (t : bytes) : u32 -> (
@@ -511,14 +511,14 @@ let cache_dup :=
         gen_move (t, top % 9, q % 9)
       );
     let _ := put (t, 2562, top + 1);
-    (loads + spare) + copied
+    loads + spare + copied
   )
 
 // Registers follow positions, so a swap moves values between them.
 let cache_swap :=
   | (t : bytes) : u32 -> (
     let loads := ensure (t, 2);
-    let q := (get (t, 2562)) - 2;
+    let q := get (t, 2562) - 2;
     let ak := get (t, 2576 + q);
     let bk := get (t, 2577 + q);
     let av := constant_at (t, q);
@@ -527,7 +527,7 @@ let cache_swap :=
     let rb := (q + 1) % 9;
     let moves := match ak with
       | 1 -> match bk with
-        | 1 -> ((gen_move (t, 9, ra)) + (gen_move (t, ra, rb))) + (gen_move (t, rb, 9))
+        | 1 -> gen_move (t, 9, ra) + gen_move (t, ra, rb) + gen_move (t, rb, 9)
         | _ -> gen_move (t, rb, ra)
       | _ -> match bk with
         | 1 -> gen_move (t, ra, rb)
@@ -545,10 +545,10 @@ let cache_reader :=
     let r := top % 9;
     let _ := push_entry (t, 1, 0);
     let index := gen_const (t, r, k);
-    let scale := (185147392 + (r * 32)) + r;
-    let base := (gen (t, 960496233)) + (gen (t, scale));
-    let ldr := ((3093325824 + (r * 65536)) + 608) + r;
-    (spare + index) + (base + (gen (t, ldr)))
+    let scale := 185147392 + r * 32 + r;
+    let base := gen (t, 960496233) + gen (t, scale);
+    let ldr := 3093325824 + r * 65536 + 608 + r;
+    spare + index + (base + gen (t, ldr))
   )
 
 // Publish k at byte 1 and store one word. Addresses 0 and 1 call the
@@ -556,20 +556,20 @@ let cache_reader :=
 let cache_writer :=
   | (t : bytes, k : u32, at : u32) : u32 -> (
     let loads := ensure (t, 1);
-    let q := (get (t, 2562)) - 1;
+    let q := get (t, 2562) - 1;
     let _ := put (t, 2562, q);
     let v := into_reg (t, q);
     let rv := q % 9;
     let index := gen_const (t, 9, k);
-    let publish := (gen (t, 956302953)) + (gen (t, 960496234));
-    let address := (gen (t, 185213225)) + (gen (t, 1895827775));
-    let low := (gen (t, 1409286274)) + (gen (t, 704644074 + (rv * 65536)));
-    let before := ((loads + v) + (index + publish)) + (address + low);
-    let alias := (load_word (t, leaf_address (t, 27))) + ((get (t, 1944)) - 40);
-    let offset := ((alias - (at + before)) / 4) % 67108864;
+    let publish := gen (t, 956302953) + gen (t, 960496234);
+    let address := gen (t, 185213225) + gen (t, 1895827775);
+    let low := gen (t, 1409286274) + gen (t, 704644074 + rv * 65536);
+    let before := loads + v + (index + publish) + (address + low);
+    let alias := load_word (t, leaf_address (t, 27)) + (get (t, 1944) - 40);
+    let offset := (alias - (at + before)) / 4 % 67108864;
     let call := gen (t, 2483027968 + offset);
-    let tail := (gen (t, 335544322)) + (gen (t, 3089721952 + rv));
-    (before + call) + tail
+    let tail := gen (t, 335544322) + gen (t, 3089721952 + rv);
+    before + call + tail
   )
 
 // Generate one cached op and return its bytes.
