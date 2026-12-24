@@ -157,7 +157,7 @@ the checker never rejects one.
 
 | Code | Severity | Verdict |
 | --- | --- | --- |
-| N30 | Error | A rule rejects the unit, as in `Rejected by the type check`, with a hint for `==` as in `Rejected by the operator check: write x = y, or !(x = y) for !=`, or no candidate is chosen, as in `Rejected as ambiguous` |
+| N30 | Error | A rule rejects the unit, as in `Rejected by the type check`, with a hint for `==` as in `Rejected by the operator check: write x = y, or !(x = y) for !=` and for `/` and `%` between integers as in `Rejected by the operator check: write div x y or quot x y`, or no candidate is chosen, as in `Rejected as ambiguous` |
 | N31 | Hint | The checker does not support a form yet, as in `Not checked yet: unsupported binder` for `\| x -> x` |
 | N32 | Warning | A [checker limit](../elaborate/README.md#limits-and-cost) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap |
