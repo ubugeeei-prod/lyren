@@ -90,10 +90,13 @@ let bridge_kernel :=
       | false -> write 75
   )
 
-// Input frames follow the plan from arena byte 44,544 to the end of the
-// source region, so a batch holds at most 20,992 bytes.
+// The words of the selected frame follow the plan from arena byte 44,544 to
+// the end of the source region, so a frame holds at most 5,248 words.
 let bridge_frame :=
   | (b : bytes) (at : u32) : u32 -> load32 b ((11136 + at) * 4)
+
+let bridge_keep :=
+  | (b : bytes) (at n : u32) : u32 -> store32 b ((11136 + at) * 4) n
 
 let bridge_copy :=
   | (b : bytes) (from at count : u32) : u32 -> match count with
@@ -215,6 +218,8 @@ let bridge_width :=
     | 14 -> 2
     | 15 -> 3
     | 16 -> 3
+    | 17 -> 3
+    | 18 -> 2
     | _  -> 0
 
 // Of the connectives only a path has a reconstruction. Any other one
@@ -223,6 +228,14 @@ let bridge_connective :=
   | (b : bytes) (kind x y : u32) : u32 -> match kind with
     | 14 -> bridge_operand_term b 14 3 x y
     | _  -> bridge_add_term     b 0  0 0 0
+
+// Laws and constructors serve rules 8 to 10, which have no reconstruction
+// yet. Every replay of the frame then gets reason 3.
+let bridge_law :=
+  | (b : bytes) : u32 -> (
+    let _ := bridge_refuse b 3;
+    bridge_add_term b 0 0 0 0
+  )
 
 let bridge_apply :=
   | (b : bytes) (frame opcode at x y z : u32) : u32 -> match opcode with
@@ -240,6 +253,8 @@ let bridge_apply :=
     | 14 -> bridge_proof_variable b x
     | 15 -> bridge_application  b x y
     | 16 -> bridge_declare_sort b x y
+    | 17 -> bridge_law b
+    | 18 -> bridge_refuse b 3
     | _  -> 0
 
 // Apply one command and return the position of the next one.
@@ -260,43 +275,67 @@ let bridge_commands :=
     | false -> 0
     | true  -> bridge_commands b frame (bridge_command b frame at end) end
 
-// Checking the prelude and one proof takes a large share of the B0 fuel
-// of a process, so each run checks the replays of one selected frame.
-let bridge_frames :=
-  | (b : bytes) (at total frame selected : u32) : u32 -> match at < total with
-    | false -> frame
-    | true  -> (
-      let count := bridge_frame b at;
-      let _     := bridge_set b 0 0;
-      let _     := bridge_set b 1 0;
-      let _     := bridge_set b 2 0;
-      let _     := bridge_set b 3 0;
-      let _     := bridge_set b 5 0;
-      let _     := bridge_set b 7 0;
-      let _     := match frame == selected with
-        | true  -> bridge_commands b frame (at + 1) (at + 1 + count)
-        | false -> 0;
-      bridge_frames b (at + 1 + count) total (frame + 1) selected
+// One little-endian word of the input. A truncated word traps.
+let bridge_input :=
+  | (_ : u32) : u32 -> bridge_input_after (read 0)
+
+let bridge_input_after :=
+  | (low : u32) : u32 -> (
+    let b := read 0;
+    let c := read 0;
+    let d := read 0;
+    match d with
+      | 4294967295 -> write 256
+      | _          -> low + b * 256 + c * 65536 + d * 16777216
+  )
+
+let bridge_drop :=
+  | (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := bridge_input 0;
+      bridge_drop (count - 1)
     )
 
 let bridge_read :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let c := read 0;
-    match true with
-      | _ when c == 4294967295    -> i
-      | _ when 44544 + i == 65536 -> write 256
+  | (b : bytes) (i count : u32) : u32 -> match true with
+    | _ when i == count -> count
+    | _ when i == 5248  -> write 256
+    | _ -> (
+      let _ := bridge_keep b i (bridge_input 0);
+      bridge_read b (i + 1) count
+    )
+
+// Checking the prelude and one proof takes a large share of the B0 fuel
+// of a process, so each run checks the replays of one selected frame. The
+// frames before it are read and dropped, the ones after it stay unread.
+let bridge_frames :=
+  | (b : bytes) (frame selected : u32) : u32 -> (
+    let low := read 0;
+    match low with
+      | 4294967295 -> frame
       | _ -> (
-        let _ := put (b, 44544 + i, c);
-        bridge_read b (i + 1)
+        let count := bridge_input_after low;
+        match frame == selected with
+          | true  -> bridge_session b frame (bridge_read b 0 count)
+          | false -> (
+            let _ := bridge_drop count;
+            bridge_frames b (frame + 1) selected
+          )
       )
   )
 
-// Stdin holds the selected frame index as one word, then the frames. The
-// arena is allocated first: B0 leaves too little room for a second copy
-// of the input beside it.
-let main :=
-  | (_ : u32) -> (
-    let b     := alloc 964096;
-    let total := bridge_read b 0;
-    bridge_frames b 1 (total / 4) 0 (bridge_frame b 0)
+let bridge_session :=
+  | (b : bytes) (frame count : u32) : u32 -> (
+    let _ := bridge_set b 0 0;
+    let _ := bridge_set b 1 0;
+    let _ := bridge_set b 2 0;
+    let _ := bridge_set b 3 0;
+    let _ := bridge_set b 5 0;
+    let _ := bridge_set b 7 0;
+    bridge_commands b frame 0 count
   )
+
+// Stdin holds the selected frame index as one word, then the frames.
+let main :=
+  | (_ : u32) -> bridge_frames (alloc 964096) 0 (bridge_input 0)
