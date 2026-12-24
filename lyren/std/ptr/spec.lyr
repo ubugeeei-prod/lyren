@@ -1,3 +1,41 @@
+// The time of a use: while a loan or a registration lasts, or after its end.
+let moment :=
+  (
+  | during
+  | after
+)
+
+// Reserve eight bytes, store 7 in the first word and load a word from so
+// many bytes after the start.
+let load_after :=
+  | (distance : u32) : u32 -> (
+    let heap  := small_pool 0;
+    let owner := reserved_in heap 8;
+    let _     := store_u32 heap owner 7;
+    match offset owner distance 1 with
+      | derived p           -> load_u32 heap p |> loaded_as
+      | derive_refused rule -> broken rule
+  )
+
+// Two slots of 16 bytes, the first at the address 4096.
+let small_pool :=
+  | (_ : u32) : pool -> create_pool 1 4096 2 16
+
+let reserved_in :=
+  | (heap : pool) (length : u32) : pointer -> match reserve heap length with
+    | reserved owner -> owner
+    | oversized      -> nowhere 0
+    | exhausted      -> nowhere 0
+
+// A pointer into no pool, which every access refuses.
+let nowhere :=
+  | (_ : u32) : pointer -> pointer (origin (0, 0, 0, 0, 0, shared, 0, 0), 0)
+
+let loaded_as :=
+  | (answer : load) : u32 -> match answer with
+    | loaded word       -> word
+    | load_refused rule -> broken rule
+
 // The number of a broken rule, above every word that these cases use.
 let broken :=
   | (rule : refusal) : u32 -> match rule with
@@ -18,57 +56,6 @@ let broken :=
     | loans_exhausted    -> 1015
     | suspended          -> 1016
     | frozen             -> 1017
-
-// Two slots of 16 bytes, the first at the address 4096.
-let small_pool :=
-  | (_ : u32) : pool -> create_pool 1 4096 2 16
-
-// A pointer into no pool, which every access refuses.
-let nowhere :=
-  | (_ : u32) : pointer -> pointer (origin (0, 0, 0, 0, 0, shared, 0, 0), 0)
-
-let reserved_in :=
-  | (heap : pool) (length : u32) : pointer -> match reserve heap length with
-    | reserved owner -> owner
-    | oversized      -> nowhere 0
-    | exhausted      -> nowhere 0
-
-let given :=
-  | (answer : derivation) : pointer -> match answer with
-    | derived p        -> p
-    | derive_refused _ -> nowhere 0
-
-let derived_as :=
-  | (answer : derivation) : u32 -> match answer with
-    | derived p           -> address p
-    | derive_refused rule -> broken rule
-
-let loaded_as :=
-  | (answer : load) : u32 -> match answer with
-    | loaded word       -> word
-    | load_refused rule -> broken rule
-
-let stored_as :=
-  | (answer : store) : u32 -> match answer with
-    | stored             -> 0
-    | store_refused rule -> broken rule
-
-let released_as :=
-  | (answer : release_result) : u32 -> match answer with
-    | released             -> 0
-    | release_refused rule -> broken rule
-
-// Reserve eight bytes, store 7 in the first word and load a word from so
-// many bytes after the start.
-let load_after :=
-  | (distance : u32) : u32 -> (
-    let heap  := small_pool 0;
-    let owner := reserved_in heap 8;
-    let _     := store_u32 heap owner 7;
-    match offset owner distance 1 with
-      | derived p           -> load_u32 heap p |> loaded_as
-      | derive_refused rule -> broken rule
-  )
 
 // Load through the owner of a slot that was released and given out again.
 let load_stale :=
@@ -93,12 +80,10 @@ let release_twice :=
     once + released_as (release heap owner)
   )
 
-// The time of a use: while a loan or a registration lasts, or after its end.
-let moment :=
-  (
-  | during
-  | after
-)
+let released_as :=
+  | (answer : release_result) : u32 -> match answer with
+    | released             -> 0
+    | release_refused rule -> broken rule
 
 // Lend the reservation for reading, then store or load through the owner.
 let with_share :=
@@ -111,16 +96,10 @@ let with_share :=
     access_by heap owner purpose
   )
 
-// The same for an exclusive view of the first word.
-let with_view :=
-  | (purpose : access_purpose) (time : moment) : u32 -> (
-    let heap  := small_pool 0;
-    let owner := reserved_in heap 8;
-    let _     := store_u32 heap owner 7;
-    let loan  := view heap owner 1 4 |> given;
-    let _     := loan_until heap loan time;
-    access_by heap owner purpose
-  )
+let given :=
+  | (answer : derivation) : pointer -> match answer with
+    | derived p        -> p
+    | derive_refused _ -> nowhere 0
 
 let loan_until :=
   | (heap : pool) (loan : pointer) (time : moment) : u32 -> match time with
@@ -133,16 +112,20 @@ let access_by :=
       | to_read  -> load_u32 heap p |> loaded_as
       | to_write -> store_u32 heap p 8 |> stored_as
 
-// Load through a view that was made from another view, which has ended.
-let load_orphan :=
-  | (_ : u32) : u32 -> (
+let stored_as :=
+  | (answer : store) : u32 -> match answer with
+    | stored             -> 0
+    | store_refused rule -> broken rule
+
+// Like with_share, for an exclusive view of the first word.
+let with_view :=
+  | (purpose : access_purpose) (time : moment) : u32 -> (
     let heap  := small_pool 0;
     let owner := reserved_in heap 8;
     let _     := store_u32 heap owner 7;
-    let outer := view heap owner 2 4 |> given;
-    let inner := view heap outer 1 4 |> given;
-    let _     := end_loan heap outer;
-    load_u32 heap inner |> loaded_as
+    let loan  := view heap owner 1 4 |> given;
+    let _     := loan_until heap loan time;
+    access_by heap owner purpose
   )
 
 let store_shared :=
@@ -160,6 +143,18 @@ let release_loan :=
     release heap loan |> released_as
   )
 
+// Load through a view that was made from another view, which has ended.
+let load_orphan :=
+  | (_ : u32) : u32 -> (
+    let heap  := small_pool 0;
+    let owner := reserved_in heap 8;
+    let _     := store_u32 heap owner 7;
+    let outer := view heap owner 2 4 |> given;
+    let inner := view heap outer 1 4 |> given;
+    let _     := end_loan heap outer;
+    load_u32 heap inner |> loaded_as
+  )
+
 // A foreign function answers with a number, so many bytes after the start of
 // the loan of 8 bytes that it was called with.
 let foreign_answer :=
@@ -168,6 +163,11 @@ let foreign_answer :=
     let loan := reserved_in heap 8 |> share heap |> given;
     foreign_view heap loan (address loan + distance) 1 4 |> derived_as
   )
+
+let derived_as :=
+  | (answer : derivation) : u32 -> match answer with
+    | derived p           -> address p
+    | derive_refused rule -> broken rule
 
 // Register the owner for callbacks and read the word through the handle that
 // came back.
@@ -190,6 +190,15 @@ let callback_load :=
       )
   )
 
+let device_load :=
+  | (pos : u32) : u32 -> (
+    let device := small_device 0;
+    let _      := device_answer device 0 7;
+    match register_at device pos with
+      | register_derived p    -> volatile_load_u32 device p |> loaded_as
+      | register_refused rule -> broken rule
+  )
+
 // A device with a status register to read at 0 and a command register to
 // write at 4, both four bytes wide.
 let small_device :=
@@ -201,26 +210,17 @@ let small_device :=
       | contract_refused -> mapping (alloc 0, alloc 0, alloc 12, 0, 0, 0)
   )
 
-let register_of :=
-  | (device : mapping) (pos : u32) : register_pointer ->
-    match register_at device pos with
-      | register_derived p -> p
-      | register_refused _ -> register_pointer (0, 0, 0)
-
-let device_load :=
-  | (pos : u32) : u32 -> (
-    let device := small_device 0;
-    let _      := device_answer device 0 7;
-    match register_at device pos with
-      | register_derived p    -> volatile_load_u32 device p |> loaded_as
-      | register_refused rule -> broken rule
-  )
-
 let device_store :=
   | (pos : u32) : u32 -> (
     let device := small_device 0;
     volatile_store_u32 device (register_of device pos) 1 |> stored_as
   )
+
+let register_of :=
+  | (device : mapping) (pos : u32) : register_pointer ->
+    match register_at device pos with
+      | register_derived p -> p
+      | register_refused _ -> register_pointer (0, 0, 0)
 
 // Load through a pointer from before the device was mapped again.
 let device_stale :=

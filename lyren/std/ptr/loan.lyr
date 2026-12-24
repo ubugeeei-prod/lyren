@@ -4,16 +4,6 @@
 // it are. Ending a loan therefore ends everything made from it, while its
 // parent keeps the rights it still has, and no operation revives it.
 
-// A loan table record has nine words: its generation, its state, the
-// parent loan (0 for the owner, otherwise its index + 1) and the parent's
-// generation, the reservation's slot and generation, the lowest address,
-// the end of the range and the kind, 1 shared or 2 exclusive.
-let {package} loan_record :=
-  | (index : u32) : u32 -> index * 36
-
-let {package} loan_total :=
-  | (loans : bytes) : u32 -> size loans / 36
-
 // A loan keeps the permission it was made from, except that ownership
 // stays with the owner.
 let {package} lent :=
@@ -22,25 +12,12 @@ let {package} lent :=
     | exclusive -> exclusive
     | owned     -> exclusive
 
-let loan_kind :=
-  | (right : permission) : u32 -> match right with
-    | shared    -> 1
-    | exclusive -> 2
-    | owned     -> 2
-
-// Whether the record is live at the generation an origin recorded, for
-// the reservation in slot at generation.
-let loan_matches :=
-  | (loans : bytes) (record lent_at slot generation : u32) : bool -> (
-    let recorded    := pool_word loans record;
-    let loan_slot   := pool_word loans (record + 16);
-    let reserved_at := pool_word loans (record + 20);
-    match true with
-      | _ when opposite (record_live loans record) -> false
-      | _ when differs recorded lent_at            -> false
-      | _ when differs loan_slot slot              -> false
-      | _                                          -> reserved_at = generation
-  )
+// Whether a loan, at the generation an origin recorded, and every loan
+// above it are live for the reservation in slot at generation. The owner
+// is loan 0 and always passes here.
+let {package} loan_chain_live :=
+  | (loans : bytes) (loan lent_at slot generation : u32) : bool ->
+    chain_from loans loan lent_at slot generation (loan_total loans)
 
 // Walk from a loan up to the owner. Each step moves to the parent, and
 // the walk gives up after one step per record, so even a forged chain
@@ -61,29 +38,39 @@ let chain_from :=
           | _                                                        -> false
       )
 
-// Whether a loan, at the generation an origin recorded, and every loan
-// above it are live for the reservation in slot at generation. The owner
-// is loan 0 and always passes here.
-let {package} loan_chain_live :=
-  | (loans : bytes) (loan lent_at slot generation : u32) : bool ->
-    chain_from loans loan lent_at slot generation (loan_total loans)
+let {package} loan_total :=
+  | (loans : bytes) : u32 -> size loans / 36
 
-// Whether a record's parent is the owner or a record still live at the
-// generation the record names.
-let parent_live :=
-  | (loans : bytes) (record : u32) : bool -> (
-    let parent    := pool_word loans (record + 8);
-    let parent_at := pool_word loans (record + 12);
+// A loan table record has nine words: its generation, its state, the
+// parent loan (0 for the owner, otherwise its index + 1) and the parent's
+// generation, the reservation's slot and generation, the lowest address,
+// the end of the range and the kind, 1 shared or 2 exclusive.
+let {package} loan_record :=
+  | (index : u32) : u32 -> index * 36
+
+// Whether the record is live at the generation an origin recorded, for
+// the reservation in slot at generation.
+let loan_matches :=
+  | (loans : bytes) (record lent_at slot generation : u32) : bool -> (
+    let recorded    := pool_word loans record;
+    let loan_slot   := pool_word loans (record + 16);
+    let reserved_at := pool_word loans (record + 20);
     match true with
-      | _ when parent = 0 -> true
-      | _ when opposite (parent - 1 < loan_total loans) -> false
-      | _ -> (
-        let above := loan_record (parent - 1);
-        match parent with
-          | _ when record_live loans above -> pool_word loans above = parent_at
-          | _                              -> false
-      )
+      | _ when opposite (record_live loans record) -> false
+      | _ when differs recorded lent_at            -> false
+      | _ when differs loan_slot slot              -> false
+      | _                                          -> reserved_at = generation
   )
+
+// Repeat passes until one ends nothing, so every descendant of an ended
+// loan ends too and frees its record. A pass that continues has ended at
+// least one record, so at most one pass per record runs.
+let {package} sweep_orphans :=
+  | (loans : bytes) (passes : u32) : u32 -> match passes with
+    | 0 -> 0
+    | _ -> match sweep_pass loans 0 0 with
+      | 0 -> 0
+      | _ -> sweep_orphans loans (passes - 1)
 
 // One pass over the table that ends each live loan whose parent has ended.
 // Returns how many loans it ended.
@@ -105,15 +92,22 @@ let orphaned :=
     | _ when record_live loans record -> opposite (parent_live loans record)
     | _                               -> false
 
-// Repeat passes until one ends nothing, so every descendant of an ended
-// loan ends too and frees its record. A pass that continues has ended at
-// least one record, so at most one pass per record runs.
-let {package} sweep_orphans :=
-  | (loans : bytes) (passes : u32) : u32 -> match passes with
-    | 0 -> 0
-    | _ -> match sweep_pass loans 0 0 with
-      | 0 -> 0
-      | _ -> sweep_orphans loans (passes - 1)
+// Whether a record's parent is the owner or a record still live at the
+// generation the record names.
+let parent_live :=
+  | (loans : bytes) (record : u32) : bool -> (
+    let parent    := pool_word loans (record + 8);
+    let parent_at := pool_word loans (record + 12);
+    match true with
+      | _ when parent = 0 -> true
+      | _ when opposite (parent - 1 < loan_total loans) -> false
+      | _ -> (
+        let above := loan_record (parent - 1);
+        match parent with
+          | _ when record_live loans above -> pool_word loans above = parent_at
+          | _                              -> false
+      )
+  )
 
 // End every live loan of the reservation in slot, when the reservation
 // itself ends, so the table never fills with loans of dead reservations.
@@ -129,22 +123,6 @@ let {package} end_slot_loans :=
         end_slot_loans loans slot (index + 1)
       )
       | _                               -> end_slot_loans loans slot (index + 1)
-  )
-
-// Fill a free record with a loan of the range from low to high, made from
-// the origin from.
-let record_loan :=
-  | (loans : bytes) (record : u32)
-    (origin (_, slot, generation, _, _, _, parent, parent_at) : origin)
-    (low high kind : u32) : u32 -> (
-    let _ := pool_store_word loans (record + 4)  slot_live;
-    let _ := pool_store_word loans (record + 8)  parent;
-    let _ := pool_store_word loans (record + 12) parent_at;
-    let _ := pool_store_word loans (record + 16) slot;
-    let _ := pool_store_word loans (record + 20) generation;
-    let _ := pool_store_word loans (record + 24) low;
-    let _ := pool_store_word loans (record + 28) high;
-    pool_store_word loans (record + 32) kind
   )
 
 // Record a loan of the range from low to high with a permission, as a
@@ -168,17 +146,47 @@ let {package} lend :=
       )
   )
 
-// Whether a loan is the origin's own or one above it. The chain is live,
-// as origin_check found, and the walk stops after one step per record.
-let on_chain :=
-  | (loans : bytes) (target loan steps : u32) : bool -> match true with
-    | _ when loan = 0      -> false
-    | _ when loan = target -> true
-    | _ when steps = 0     -> false
-    | _ -> (
-      let parent := pool_word loans (loan_record (loan - 1) + 8);
-      on_chain loans target parent (steps - 1)
-    )
+// Fill a free record with a loan of the range from low to high, made from
+// the origin from.
+let record_loan :=
+  | (loans : bytes) (record : u32)
+    (origin (_, slot, generation, _, _, _, parent, parent_at) : origin)
+    (low high kind : u32) : u32 -> (
+    let _ := pool_store_word loans (record + 4)  slot_live;
+    let _ := pool_store_word loans (record + 8)  parent;
+    let _ := pool_store_word loans (record + 12) parent_at;
+    let _ := pool_store_word loans (record + 16) slot;
+    let _ := pool_store_word loans (record + 20) generation;
+    let _ := pool_store_word loans (record + 24) low;
+    let _ := pool_store_word loans (record + 28) high;
+    pool_store_word loans (record + 32) kind
+  )
+
+let loan_kind :=
+  | (right : permission) : u32 -> match right with
+    | shared    -> 1
+    | exclusive -> 2
+    | owned     -> 2
+
+// The raw access model's conflicts for an access of the range from low to
+// high through the origin from. An active exclusive loan suspends every
+// overlapping access through its ancestors and siblings, and an active
+// shared loan freezes their overlapping writes. Loans on the origin's own
+// chain never conflict with it, and ending a loan lifts its conflicts.
+let {package} loan_conflict :=
+  | (loans : bytes) (origin (_, slot, _, _, _, _, loan, _) : origin)
+    (low high : u32) (purpose : access_purpose) : access ->
+    conflict_from loans 0 slot loan low high purpose
+
+let conflict_from :=
+  | (loans : bytes) (index slot loan low high : u32) (purpose : access_purpose)
+    : access -> match index with
+    | _ when index = loan_total loans -> permitted
+    | _ when loan_record index |> record_live loans ->
+      match loan_check loans index slot loan low high purpose with
+        | permitted     -> conflict_from loans (index + 1) slot loan low high purpose
+        | denied reason -> denied reason
+    | _ -> conflict_from loans (index + 1) slot loan low high purpose
 
 // What the live loan at index says to an access of the range from low to
 // high through a loan of slot. An exclusive loan off the accessor's chain
@@ -200,22 +208,14 @@ let loan_check :=
           | to_write -> denied frozen
   )
 
-let conflict_from :=
-  | (loans : bytes) (index slot loan low high : u32) (purpose : access_purpose)
-    : access -> match index with
-    | _ when index = loan_total loans -> permitted
-    | _ when loan_record index |> record_live loans ->
-      match loan_check loans index slot loan low high purpose with
-        | permitted     -> conflict_from loans (index + 1) slot loan low high purpose
-        | denied reason -> denied reason
-    | _ -> conflict_from loans (index + 1) slot loan low high purpose
-
-// The raw access model's conflicts for an access of the range from low to
-// high through the origin from. An active exclusive loan suspends every
-// overlapping access through its ancestors and siblings, and an active
-// shared loan freezes their overlapping writes. Loans on the origin's own
-// chain never conflict with it, and ending a loan lifts its conflicts.
-let {package} loan_conflict :=
-  | (loans : bytes) (origin (_, slot, _, _, _, _, loan, _) : origin)
-    (low high : u32) (purpose : access_purpose) : access ->
-    conflict_from loans 0 slot loan low high purpose
+// Whether a loan is the origin's own or one above it. The chain is live,
+// as origin_check found, and the walk stops after one step per record.
+let on_chain :=
+  | (loans : bytes) (target loan steps : u32) : bool -> match true with
+    | _ when loan = 0      -> false
+    | _ when loan = target -> true
+    | _ when steps = 0     -> false
+    | _ -> (
+      let parent := pool_word loans (loan_record (loan - 1) + 8);
+      on_chain loans target parent (steps - 1)
+    )
