@@ -39,12 +39,19 @@ let {public} curried : u32 -> bool =
 let {public} partial : u32 -> bool =
   | t -> t - token_rows < token_room
 
+// A labeled field interns as the pair of its label, which is the row of a
+// name, and its type. So the labels of a product are part of its identity,
+// and they take no words.
+let {public} is_label :=
+  | (t : u32) : bool -> t - symbol_rows < symbol_end - symbol_rows
+
 let width : (bytes, u32) -> u32 =
   | (b, t) -> match true with
     | _ when nominal t -> 2
     | _ when wrapped t -> word b (t - 1073741824 + 20)
     | _ when t == 2 -> 2
     | _ when t < 4 -> 1
+    | _ when is_label t -> 0
     | _ when partial t -> (
       let id = word b (t + 4);
       let full = word b (id + 8);
@@ -83,19 +90,72 @@ let find_pair :=
 let pair : (bytes, u32, u32) -> u32 =
   | (b, a, c) -> find_pair b a c 0
 
-let type_items :=
-  | (b : bytes) (n : u32) : u32 -> (
+let is_field :=
+  | (b : bytes) (t : u32) : bool -> match simple_type t with
+    | true -> false
+    | false -> is_label (word b t)
+
+// Whether a label and its mark come next: a colon in a type, := in a value
+// or a pattern.
+let label_waits :=
+  | (b : bytes) (mark : u32) : bool -> match is_label (peek b) with
+    | true -> word b (position b + 12) == mark
+    | false -> false
+
+// Take a label with its mark. Zero is a positional component.
+let field_label :=
+  | (b : bytes) (mark : u32) : u32 -> match label_waits b mark with
+    | true -> (
+      let name = take b;
+      let assign = take b;
+      name
+    )
+    | false -> 0
+
+let has_label :=
+  | (b : bytes) (name t : u32) : bool -> match simple_type t with
+    | true -> false
+    | false -> (
+      let head = word b t;
+      match true with
+        | _ when head == name -> true
+        | _ when is_label head -> false
+        | _ when simple_type head -> has_label b name (word b (t + 4))
+        | _ when word b head == name -> true
+        | _ -> has_label b name (word b (t + 4))
+    )
+
+// Read the components of a type, or of a value when mark is :=, each with
+// an optional label. A label alone still needs its comma, and a comma may
+// follow the last labeled field. A repeated label is E15 at the first.
+let components :=
+  | (b : bytes) (mark depth n : u32) : u32 -> (
     let bound = match n < 62 with
       | true -> 0
       | false -> fail b 16;
-    let item = ty b;
-    match peek b == 44 with
-      | true -> (
+    let place = position b;
+    let name = field_label b mark;
+    let t = match mark with
+      | 58 -> ty b
+      | _ -> expr b depth false;
+    let item = match name with
+      | 0 -> t
+      | _ -> pair (b, name, t);
+    match peek b with
+      | 44 -> (
         let comma = take b;
-        let rest = type_items b (n + 1);
-        pair (b, item, rest)
+        match peek b with
+          | 41 when 0 < name -> item
+          | _ -> (
+            let rest = components b mark depth (n + 1);
+            match name with
+              | 0 -> pair (b, item, rest)
+              | _ when has_label b name rest -> at_token b place 15
+              | _ -> pair (b, item, rest)
+          )
       )
-      | false -> item
+      | _ when n == 0 -> expect b 44
+      | _ -> item
   )
 
 let ty : bytes -> u32 =
@@ -104,11 +164,9 @@ let ty : bytes -> u32 =
     match k == 40 with
       | true -> (
         let open = take b;
-        let left = ty b;
-        let comma = expect b 44;
-        let right = type_items b 1;
+        let items = components b 58 0 0;
         let close = expect b 41;
-        pair (b, left, right)
+        items
       )
       | false -> match k - 131 < 3 with
         | true -> take b - 130
@@ -253,17 +311,38 @@ let pattern_more :=
     | 44 -> true
     | _ -> word b (p + 12) == 44
 
+// A field's pattern names its label, in the order of the type.
+let component :=
+  | (b : bytes) (t : u32) : u32 -> match is_field b t with
+    | false -> pattern (b, t)
+    | true -> (
+      let place = position b;
+      match field_label b 139 == word b t with
+        | true -> pattern (b, word b (t + 4))
+        | false -> at_token b place 11
+    )
+
 let pattern_items :=
   | (b : bytes) (t : u32) : u32 -> (
     let valid = match simple_type t with
       | true -> fail b 11
       | false -> 0;
-    let head = pattern (b, word b t);
-    let comma = expect b 44;
-    let right = word b (t + 4);
-    match pattern_more b (position b) 0 with
-      | true -> pattern_items b right
-      | false -> pattern (b, right)
+    match is_field b t with
+      | true -> (
+        let last = component b t;
+        match peek b with
+          | 44 -> take b
+          | _ -> 0
+      )
+      | false -> (
+        let head = component b (word b t);
+        let comma = expect b 44;
+        let right = word b (t + 4);
+        match true with
+          | _ when label_waits b 139 -> pattern_items b right
+          | _ when pattern_more b (position b) 0 -> pattern_items b right
+          | _ -> pattern (b, right)
+      )
   )
 
 let pattern : (bytes, u32) -> u32 =
@@ -282,7 +361,9 @@ let pattern : (bytes, u32) -> u32 =
     )
     | true -> (
       let open = take b;
-      let items = pattern_items b t;
+      let items = match is_field b t with
+        | true -> (let only = component b t; expect b 44)
+        | false -> pattern_items b t;
       expect b 41
     )
 
@@ -309,16 +390,23 @@ let restore :=
     save b at_slot slot
   )
 
-// Defer binding until the initializer is checked in the outer scope.
-let binding_end : bytes -> u32 =
-  | b -> match peek b with
+// Defer binding until the initializer is checked in the outer scope. A :=
+// inside parentheses belongs to a labeled field.
+let binding_end :=
+  | (b : bytes) (depth : u32) : u32 -> match peek b with
     | 0 -> fail b 10
     | 58 -> position b
     | 61 -> position b
-    | 139 -> position b
+    | 139 when depth == 0 -> position b
     | 137 -> fail b 10
     | 59 -> fail b 10
-    | _ -> (let token = take b; binding_end b)
+    | _ -> (
+      let level = match take b with
+        | 40 -> depth + 1
+        | 41 when 0 < depth -> depth - 1
+        | _ -> depth;
+      binding_end b level
+    )
 
 let more_names :=
   | (b : bytes) (end t : u32) : u32 -> match position b == end with
@@ -347,7 +435,7 @@ let bind_pattern :=
 let parameters :=
   | (b : bytes) (first : bool) : (u32, u32) -> (
     let names = position b;
-    let end = binding_end b;
+    let end = binding_end b 0;
     let colon = expect b 58;
     let t = ty b;
     let single = match first with
