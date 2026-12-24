@@ -1,31 +1,31 @@
 # Helpers that the tools repeat
 
 Until a tool could import a module, each one carried its own copy of the same
-small helpers. About 940 functions of this repository still do what one of the
+small helpers. About 930 functions of this repository still do what one of the
 modules below does once. This page says which module takes over which helper
 and [how to move a tool](#move-a-tool-to-the-modules). A row leaves the page
 when its last copy is gone.
 
 | What the helper does | Copies | Files | Usual names | Module |
 | --- | --- | --- | --- | --- |
-| Find the end of a word, a line or a run of bytes | 158 | 92 | `word_end`, `line_end`, `name_stop`, `skip` | `text.scan` |
+| Find the end of a word, a line or a run of bytes | 157 | 91 | `word_end`, `line_end`, `name_stop`, `skip` | `text.scan` |
 | Load or store a word as bytes | 118 | 75 | `word`, `half`, `load`, `store`, `save` | `encoding.little`, `encoding.big` |
 | Copy a text or a part of it, join two texts | 118 | 89 | `copy`, `copy_into`, `copy_text`, `copy_name` | `text.copy` |
-| Write a text or a part of it to the output | 95 | 87 | `emit`, `send`, `write_bytes`, `emit_text` | `io.print` |
-| Compare two texts, or a text with the start of another | 92 | 77 | `same`, `starts`, `same_bytes`, `matches_at` | `cmp`, `text.find` |
+| Write a text or a part of it to the output | 94 | 86 | `emit`, `send`, `write_bytes`, `emit_text` | `io.print` |
+| Compare two texts, or a text with the start of another | 91 | 76 | `same`, `starts`, `same_bytes`, `matches_at` | `cmp`, `text.find` |
 | Read a decimal number | 72 | 69 | `number`, `digits`, `decimal_at` | `num.digits` |
-| Read the input into a region | 57 | 55 | `ingest`, `read_input`, `collect` | `io.input` |
+| Read the input into a region | 56 | 55 | `ingest`, `read_input`, `collect` | `io.input` |
 | Fill a region with one byte | 55 | 52 | `fill`, `spaces`, `clear_range` | `text.copy` |
 | Tell letters, digits and names apart | 52 | 41 | `name_byte`, `letter`, `lowercase` | `text.ascii` |
-| Write a decimal number to the output | 54 | 52 | `decimal`, `emit_decimal`, `print_num` | `io.print` |
+| Write a decimal number to the output | 53 | 51 | `decimal`, `emit_decimal`, `print_num` | `io.print` |
 | Spell a decimal number in a region | 22 | 22 | `decimal`, `put_decimal`, `digits` | `num.digits` |
 | Spell or read a hexadecimal digit | 20 | 20 | `hex_digit`, `hex`, `print_hex` | `num.digits` |
-| Take the larger or the smaller of two words | 15 | 13 | `larger`, `smaller`, `min` | `cmp` |
-| Double a word, or halve it, some number of times | 13 | 11 | `two_to`, `bit_at`, `bits_of` | `num.bits` |
+| Take the larger or the smaller of two words | 13 | 12 | `larger`, `smaller`, `min` | `cmp` |
+| Double a word, or halve it, some number of times | 12 | 10 | `two_to`, `editor_bit`, `bits_of` | `num.bits` |
 
 The [formatter](../fmt/), the [linter](../lint/), the
-[documentation tool](../docs/) and the [suite expander](../test/suite.lyr) use
-the modules, and about 40 of their helpers are gone. Those that stay do more
+[documentation tool](../docs/), the [suite expander](../test/suite.lyr) and the
+[solver](../../tono/) use the modules, and about 55 of their helpers are gone. Those that stay do more
 than the library function, or stop a scan at a place that only the tool knows.
 
 A few helpers have one definition that many programs join, and become

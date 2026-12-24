@@ -34,6 +34,11 @@ too.
 | `bit index` | The word whose only 1 is that bit, zero from index 32 on |
 | `reverse`, `reverse_bytes` | The bits or the bytes in the other order |
 | `and a`, `or a`, `xor a`, `not` | Two words, or one, bit by bit |
+| `has index`, `set index`, `clear index` | Whether that bit is 1, and the word where it is 1 or 0 |
+| `within outer` | Whether the outer word has every bit of this one |
+
+The last two rows make a word a set of numbers below 32. Then `or a` joins two
+sets, `and a` keeps what both have and `count` gives the size.
 
 No function fails. `checked_shl` of `arithmetic` is the shift that refuses
 a count of 32 or more.

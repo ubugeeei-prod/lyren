@@ -3,17 +3,19 @@
 **Pre-alpha.** A standalone, proof-producing solver for the
 [solver contract](../lyren/.x/spec/13-solver.md). It imports no Lyren syntax,
 compiler, kernel or backend and needs no external solver, process,
-network, libc or global allocator. Every word of state lives in regions
-the caller owns: an arena of at least 127,456 bytes, the command stream
-and the output region. Exhaustion is reported as a failure code. The
-library itself never allocates.
+network, libc or global allocator. Two small modules of the standard library,
+[cmp](../lyren/std/cmp/README.md) and
+[num.bits](../lyren/std/num/README.md#bits-of-a-word), are all that it takes
+from outside. Every word of state lives in regions the caller owns: an arena of
+at least 127,456 bytes, the command stream and the output region. Exhaustion is
+reported as a failure code. The library itself never allocates.
 
 | File | Responsibility |
 | --- | --- |
 | [words.lyr](words.lyr) | Little-endian words, exact signed arithmetic, arena layout |
 | [terms.lyr](terms.lyr) | Signature, sorts, typed term graph, facts, scopes |
 | [forms.lyr](forms.lyr) | Prefix forms, laws and constructors |
-| [linear.lyr](linear.lyr) | Natural rows, evaluation and variable masks |
+| [linear.lyr](linear.lyr) | Natural rows, evaluation and the variables of a term |
 | [numbers.lyr](numbers.lyr) | Exact integers below 2^176 and exact division |
 | [bounds.lyr](bounds.lyr) | Comparisons as rows of such numbers, replay of rules 2 and 11 |
 | [replay_rules.lyr](replay_rules.lyr) | Certificate rules with variables: laws, hypotheses, induction |
@@ -69,10 +71,11 @@ itself.
 
 [.config.lyr](.config.lyr) declares each file of the table as a library
 and main.lyr as the binary `solver`. A library lists only the libraries
-it reads that none of its other dependencies reach, so certificates lists
-replay alone. Those dependencies and theirs hold every file that the
-library reads, so each library compiles with them alone. In a
-workspace with the member `tono`, `lyren build //tono:solver` writes the
+of Tono it reads that none of its other dependencies reach, so certificates
+lists replay alone. Those dependencies and theirs hold every file that the
+library reads, so each library compiles with them alone. A library of std stands
+in the list of each one that imports it. In a workspace with the members `tono`
+and `std`, `lyren build //tono:solver` writes the
 image that the recipe above lowers. `lyren build //tono:session` writes a B0
 library whose header names `run_session`. The repository root does not list the
 member yet, so build Tono here with the recipe.
