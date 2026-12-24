@@ -610,7 +610,7 @@ other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are
-`float 128`, division of [floating numbers](floats.md), numbers beyond
+`float 128`, numbers beyond
 64 bits, a number at a wider integer type, as
 `u65` or `u128`, a comparison chain, an integer written with a point or an
 exponent, a
