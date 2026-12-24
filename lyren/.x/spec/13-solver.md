@@ -76,40 +76,64 @@ This section fixes how the solver reaches a goal that needs more than two
 facts, rounding, contradictory facts, cases, signed integers or products.
 **It is a design that no solver implements in full.** [Tono](../../../tono/README.md#search)
 runs the first [step](#steps-of-linear-arithmetic), which chains any number of
-facts about naturals. Each [acceptance case](../../../tests/elaboration/arithmetic.jsonl)
+facts about naturals. Its replay also accepts a [node of bounds](#rows-and-their-combination),
+which no search finds yet. Each [acceptance case](../../../tests/elaboration/arithmetic.jsonl)
 names the later step that it waits for.
 
 ### Rows and their combination
 
-A comparison of two linear terms is a row: a constant and one coefficient
-for each variable. It states that its value is not negative. `x <= y` is
-the row y - x, `x < y` is y - x - 1 and falsity is the row -1.
+A comparison of two terms is a row: a constant and one coefficient for each
+variable and for each product of two variables. It states that its value is not
+negative. `x <= y` is the row y - x, `x < y` is y - x - 1 and falsity is the
+row -1.
 
-A combination node concludes a row E from the rows P1 to Pn. It names a
-natural weight for each premise and a divisor k of at least one. The checker
-computes
+A node of bounds concludes a row E from the rows of its premises. It lists
+terms, each a natural weight w and two factors f and g. A factor is one of
+these:
+
+- the constant one
+- a natural variable
+- the row of a premise
+- the row -E - 1, which negates the conclusion
+
+The checker multiplies all terms out and computes
 
 ```text
-R := k E + (k - 1) - (w1 P1 + ... + wn Pn)
+R := -1 - (w1 f1 g1 + ... + wn fn gn)
 ```
 
 and accepts the node only under these conditions:
 
 - The constant of R is not negative.
-- The coefficient of each natural variable is not negative.
+- The coefficient of each natural variable and of each product of such variables
+  is not negative.
 - The coefficient of each integer variable is zero.
 
-This is sound. R is not negative for any values of the variables, and
-neither is a premise. So k E is at least -(k - 1). E is an integer, so E is
-not negative.
+This is sound. Assume that every premise holds and the conclusion does not.
+Then no factor is negative, so the sum of the terms is at least zero. But R is
+not negative for any values of the variables, so the sum is at most minus one.
+A comparison of numbers holds or fails, so the conclusion holds. That needs no
+classical step, because such a comparison can be decided.
 
-With k = 1 this is the rule that Tono has. A larger divisor divides and
-rounds down: from `4 * i < 4 * n` weight one and divisor four give `i < n`.
-Divisor five is refused there.
+With the constant one as the second factor this is the usual linear rule. If
+the negation has the weight k and the premises P1 to Pn have the weights w1 to
+wn, then
 
-A second rule concludes any goal from falsity. Both rules are constructive,
-and neither mentions the negated goal. Compute rows exactly. Refuse a result
-outside the supported range and never wrap it.
+```text
+R = k E + (k - 1) - (w1 P1 + ... + wn Pn)
+```
+
+- With k = 1 this adds bounds up.
+- A larger k divides and rounds down: from `4 * i < 4 * n` weight one and k = 4
+  give `i < n`. k = 5 is refused there.
+- With k = 0 the premises contradict each other, so they prove any conclusion.
+
+With a variable or a row as the second factor the node multiplies bounds. For
+natural w, `i < h` gives (h - i - 1) * w. With `j < w` this proves
+`i * w + j < h * w`, the bound of an index into a flattened grid.
+
+Compute rows exactly. Refuse a result outside the supported range and never wrap
+it.
 
 ### Search
 
@@ -171,9 +195,9 @@ of every row that it came from.
 - Stop with unknown when the table of rows is full.
 
 Elimination is complete for rationals, not for integers. No integers satisfy
-both `2 * x <= 2 * y + 1` and `2 * y + 1 <= 2 * x`, but no single node shows
-it. Two nodes do, the first of which concludes `x <= y`. Search can leave such
-a goal open. The host can then ask for `x <= y` first.
+both `2 * x <= 2 * y + 1` and `2 * y + 1 <= 2 * x`, but no sum of these rows
+shows it. Two nodes do, the first of which concludes `x <= y`. Search can leave
+such a goal open. The host can then ask for `x <= y` first.
 
 ### Contradictory facts
 
@@ -224,10 +248,8 @@ reads a u32 addition `n + 1` as the natural one.
 ### Products
 
 A product of variables counts as a variable of its own in a row, and it is
-natural when all its factors are. One rule concludes the product of two rows,
-because neither factor is negative. The checker multiplies them out. For
-natural m, `a < n` gives (n - a - 1) * m. With `b < m` this proves
-`a * m + b < n * m`, the bound of an index into a flattened grid.
+natural when all its factors are. A node of bounds multiplies two rows, as the
+index into a grid [above](#rows-and-their-combination) shows.
 
 Search multiplies a fact only by a natural variable that occurs in a product
 of the goal or of a fact. It takes the facts in scope order and then the
@@ -361,6 +383,10 @@ its costs gets a new version of the signature.
 | 5 | Integers and wide bounds | Reads constants below zero and of more than one word, requires zero for integer variables and computes in a wider range |
 | 6 | Products | Multiplies two rows |
 
+The replay of Tono already has one check for the steps 2, 3 and 6, the
+[node of bounds](#rows-and-their-combination), and computes in the range of step
+5. That is version 7 of the signature. The search is what these steps still add.
+
 Three limits stay open next to these steps:
 
 - **Kernel.** Accepted replay is no kernel proof. A chain needs nodes of two
@@ -370,5 +396,6 @@ Three limits stay open next to these steps:
   Longer proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker does not call the solver yet.
 - **Size.** Tono is close to the [limit of one unit](../../../tono/README.md#limits).
-  Step 1 took about 2,400 tokens and about 4,900 are left, so expect a second
-  unit from step 3 on at the latest.
+  About 1,100 tokens are left, so the search for a node of bounds needs the
+  [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) or a
+  unit of its own.
