@@ -513,9 +513,8 @@ Located records carry severity, code, path, line, column, offset and message.
 Dependent diagnostics also carry a hint. E37 and E38 include the expected
 and inferred types in the message. The byte offset is zero-based. Excerpts
 show up to 144 bytes and use a question mark for non-ASCII input.
-For E19 the caret points at the unresolved identifier, even when the
-compiler reports the next token. Lint displays up to 200 findings per file
-and reports truncation. Workspace build positions refer to the concatenated
+For E19 the caret points at the unresolved identifier. Lint displays up to 200
+findings per file and reports truncation. Workspace build positions refer to the concatenated
 target source. Type errors in generated test code refer to the expanded
 suite. Host failures without a source location carry the CLI code. Their
 message names a source that lyren cannot read or that a tool stopped on. A tool

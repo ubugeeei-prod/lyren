@@ -24,10 +24,11 @@ let f := | (_ : u32) -> box!("x") box!("y")
 
 The diagnostic starts with `E10@85 (template at byte 4)`. Check the
 delimiter between the calls. Locations count from byte zero. The checker
-often reports the next token or EOF. A location inside generated code
-points to its call and includes the definition offset. A copied location
-points directly to its original byte. An expansion size error and the C0
-instruction limit use byte zero because neither identifies a source token.
+often reports the next token or EOF, but an unknown name at the name. A
+location inside generated code points to its call and includes the
+definition offset. A copied location points directly to its original byte.
+An expansion size error and the C0 instruction limit use byte zero because
+neither identifies a source token.
 
 In the label example, change `status!(ready)` to `status!(enabled)`.
 The caller's `enabled` is an integer. The generated Boolean patterns
