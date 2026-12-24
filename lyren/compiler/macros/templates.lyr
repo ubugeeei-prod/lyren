@@ -63,7 +63,7 @@ let pieces :=
     | _  -> (
       let _ := resolve_piece b owner;
       match peek b with
-        | 41 -> take b
+        | 41 -> 0
         | _  -> (
           let _ := expect b 44;
           pieces (b, owner, count + 1)
@@ -117,8 +117,7 @@ let selection :=
     let _ := expect b 124;
     let _ := expect b other;
     let _ := expect b 137;
-    let _ := scalar_piece b owner (word b result);
-    expect b 41
+    scalar_piece b owner (word b result)
   )
 
 // A label has one Boolean parameter as its test. This forces both bytes
@@ -139,7 +138,7 @@ let label :=
       | _ -> at_token b (body + 12) 11
   )
 
-// let name! := | (parameters) : result -> (body)
+// let name! := | (parameters) : result -> body
 let template :=
   | (b : bytes) -> (
     let _    := expect b 128;
@@ -156,17 +155,57 @@ let template :=
     let _      := formals b id;
     let _      := expect b 58;
     let result := position b;
-    let kind   := template_type b;
+    let _      := template_type b;
     let _      := expect b 137;
-    let _      := expect b 40;
-    let _      := save b (id + 12) (position b);
-    let _      := match kind with
-      | 132 when peek b = 129 -> label b id result
-      | 132 -> pieces (b, id, 0)
-      | _   -> selection b id result;
-    let close := position b - 12;
-    word b (close + 8) + 1
+    let _      := template_body b id result;
+    piece_end b (position b - 12)
   )
+
+// As in S0, one piece or a match needs no parentheses. So it can be the step
+// of a block. A list of pieces needs them.
+let template_body :=
+  | (b : bytes) (owner result : u32) : u32 -> (
+    let open := match peek b with
+      | 40  -> take b
+      | 128 -> fail b 10
+      | 0   -> fail b 10
+      | _   -> 0;
+    let _ := save b (owner + 12) (position b);
+    let _ := match word b result with
+      | 132 when peek b = 129 -> label b owner result
+      | 132 when open = 40    -> pieces (b, owner, 0)
+      | 132 -> resolve_piece b owner
+      | _   -> selection b owner result;
+    match open with
+      | 40 -> expect b 41
+      | _  -> 0
+  )
+
+// Where a piece or the parenthesis behind it ends in the source. The lexer
+// has decoded strings in place, so read their original spelling.
+let piece_end :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let at  := instruction_rows + word b (p + 8);
+    let end := match word b p with
+      | 1   -> digits_end b at
+      | 41  -> at + 1
+      | 134 -> at + 4
+      | 135 -> at + 5
+      | 146 -> quote_end b (at + 1)
+      | _   -> at + word b (word b p + 4);
+    end - instruction_rows
+  )
+
+let digits_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) - 48 < 10 with
+    | true  -> digits_end b (i + 1)
+    | false -> i
+
+let quote_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 34 -> i + 1
+    | 92 -> quote_end b (i + 2)
+    | _  -> quote_end b (i + 1)
 
 // Only a leading run of unqualified declarations can disappear.
 let templates :=
