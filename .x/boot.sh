@@ -22,6 +22,9 @@ cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,c
 cat "$n"/{process,host_process,report_process}.lyr lyren/build/native/records.lyr \
     .x/native_host.lyr > "$w/api.lyr"
 
+# C0 reads at most 122,879 source bytes. Comment lines do not count.
+code() { sed '/^[[:space:]]*\/\//d'; }
+
 mach() {
     "$linker" -arch arm64 -platform_version macos 13.0 13.0 \
         -syslibroot "$sdk" -lSystem -o "$w/$1" "$w/$1.o"
@@ -56,26 +59,33 @@ darwin_cache() {
     fi
 }
 
+# The first programs have no buffers and make one system call for each byte.
+# That costs little on a pipe and much on a file, so cat writes their files.
 darwin_tools() {
     echo 'Compiling c0' >&2
     cp "$seed" "$w/seed.o"
     mach seed
-    "$w/seed" < "$c/compiler.b0" > "$w/c0.o"
+    "$w/seed" < "$c/compiler.b0" | cat > "$w/c0.o"
     mach c0
     echo 'Compiling lower' >&2
     cat "$n"/{darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lyr \
         > "$w/lower.lyr"
-    "$w/c0" < "$w/lower.lyr" | "$w/seed" > "$w/lower.o"
+    "$w/c0" < "$w/lower.lyr" | "$w/seed" | cat > "$w/lower.o"
     mach lower
     cat "$n"/{darwin_macho,darwin_word,darwin_segment}.lyr > "$w/arm64.lyr"
     sed '/^let main :/,$d' "$n/darwin_arm64.lyr" >> "$w/arm64.lyr"
     cat "$n/darwin_host.lyr" >> "$w/arm64.lyr"
-    # C0 reads at most 122,879 source bytes. Comment lines do not count.
-    cat "$w/arm64.lyr" "$n"/{darwin_threads,darwin_process}.lyr |
-        sed '/^[[:space:]]*\/\//d' > "$w/link.lyr"
+    cat "$w/arm64.lyr" "$n"/{darwin_threads,darwin_process}.lyr | code \
+        > "$w/link.lyr"
+    for tool in bind link; do
+        "$w/c0" < "$w/$tool.lyr" | "$w/lower" | cat > "$w/plain_$tool.o"
+        mach "plain_$tool"
+    done
+    # A process has buffers. The packer runs these three for every tool.
     for tool in bind bind_wide link; do
         printf 'Building %s\n' "$tool" >&2
-        "$w/c0" < "$w/$tool.lyr" | "$w/lower" > "$w/$tool.o"
+        cat "$n/process.lyr" "$w/$tool.lyr" | code |
+            "$w/plain_bind" | "$w/plain_link" | cat > "$w/$tool.o"
         mach "$tool"
     done
     echo 'Building workspace packer' >&2
