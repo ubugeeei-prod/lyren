@@ -50,6 +50,7 @@ integers of `strtoul` and Go's `strconv`. Each function exists for
 | `put_decimal text word at` | Writes the digits from an index on and returns the index after them. There is no binary form. |
 | `read_decimal text at` | The longest numeral that starts at an index |
 | `parse_decimal text` | The numeral that the whole text is |
+| `decimal_at text at` | What the digits from an index on spell, modulo 2^32, and 0 for no digit. There is no other base. |
 
 Reading answers with one of three variants.
 
@@ -58,6 +59,10 @@ Reading answers with one of three variants.
 - `no_digit 5`: the index that needs a digit. For `parse_decimal` this is the
   first character that is none, also behind some digits.
 - `too_large 12`: no word holds the number. The index is after its last digit.
+
+`decimal_at` is for rows that a program wrote itself, whose numerals are known
+to fit. It takes no storage, while each `spells` keeps its two words until the
+program ends. `scan.past_digits text at` has the index after the digits.
 
 `symbol` gives the character of a digit below 16, and `value` the digit
 of a character, as `digit 10` for `a` and `A` or `other`.

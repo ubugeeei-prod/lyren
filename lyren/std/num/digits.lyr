@@ -1,6 +1,7 @@
 // Numerals of words: the digits that spell a word, and the word that the
 // digits of a text spell. The digits above 9 are the letters a to f, which
 // are small when written and of either case when read.
+let env.package.text.scan
 
 // Spell a word without zeros in front.
 let {public} binary      := spelled 2
@@ -32,15 +33,22 @@ let fixed :=
 // Spell a word into a text from an index on. The answer is the index after
 // the last digit, so a pipe can carry the index to the next part. As put
 // does, it stops the program where the text ends.
-let {public} put_decimal     := put_digits 10
+let {public} put_decimal :=
+  | (text : bytes) (word at : u32) : u32 -> (
+    let last := match word < 10 with
+      | true  -> at
+      | false -> put_decimal text (word / 10) at;
+    let _ := put (text, last, 48 + word % 10);
+    last + 1
+  )
 
-let {public} put_hexadecimal := put_digits 16
-
-let put_digits :=
-  | (base : u32) (text : bytes) (word at : u32) : u32 -> (
-    let stop := at + places 1 base word;
-    let _    := fill base text at stop word;
-    stop
+let {public} put_hexadecimal :=
+  | (text : bytes) (word at : u32) : u32 -> (
+    let last := match word < 16 with
+      | true  -> at
+      | false -> put_hexadecimal text (word / 16) at;
+    let _ := put (text, last, symbol (word % 16));
+    last + 1
   )
 
 // The last digits of a word go into text[start..stop]. A division leaves the
@@ -84,9 +92,25 @@ let {public} numeral := (
 )
 
 // Read the longest numeral that starts at an index.
-let {public} read_binary      := numeral_at 2
+let {public} read_decimal :=
+  | (text : bytes) (at : u32) : numeral -> (
+    let stop := scan.past_digits text at;
+    match at with
+      | _ when at = stop -> no_digit at
+      | _                -> decimal_until text stop at 0
+  )
 
-let {public} read_decimal     := numeral_at 10
+let decimal_until :=
+  | (text : bytes) (stop at word : u32) : numeral -> match at with
+    | _ when at = stop -> spells (word := word, stop := stop)
+    | _ -> (
+      let next := get (text, at) - 48;
+      match (4294967295 - next) / 10 < word with
+        | true  -> too_large stop
+        | false -> decimal_until text stop (at + 1) (word * 10 + next)
+    )
+
+let {public} read_binary      := numeral_at 2
 
 let {public} read_hexadecimal := numeral_at 16
 
@@ -118,6 +142,19 @@ let digit_at :=
       | digit number -> match number < base with
         | true  -> digit number
         | false -> other
+
+// What the digits from an index on spell, modulo 2^32. No digit spells 0. It
+// is for a text whose numerals are known to fit, such as the output of
+// another tool, and scan.past_digits has the index after them.
+let {public} decimal_at :=
+  | (text : bytes) (at : u32) : u32 -> decimal_from text at 0
+
+let decimal_from :=
+  | (text : bytes) (at word : u32) : u32 -> match at < size text with
+    | false -> word
+    | true  -> match get (text, at) - 48 < 10 with
+      | true  -> decimal_from text (at + 1) (word * 10 + get (text, at) - 48)
+      | false -> word
 
 // Read a text that is one numeral from end to end.
 let {public} parse_binary      := parse 2
