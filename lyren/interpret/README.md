@@ -198,8 +198,8 @@ the caller's scope, then runs the clause in a frame of its own. As
   argument's static type has, which the image does not carry. So the
   argument runs first, as any argument does, and its value selects the
   group whose input may take it, by a class that every type of one head
-  shares: unit, a Boolean, a number of any integer type, text, an option,
-  a function, a cell, or a nominal value of one declaration, read through
+  shares: unit, a Boolean, a number of any integer type or a `fin`,
+  text, an option, a function, a cell, or a nominal value of one declaration, read through
   aliases and through `ref` and `mut`. A number that a constructor such
   as `u8 n` or `i8 n` made, or an addition, carries its scalar, see
   [Addition](#addition), and takes only an input of that scalar. So does

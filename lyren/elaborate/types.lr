@@ -84,6 +84,9 @@ let type_ptr := 34
 
 let type_ptr_mut := 35
 
+// fin n, the naturals below the number in the record's first word.
+let type_fin := 36
+
 // The record of a scalar from str on.
 let later_scalar :=
   | (kind : u32) : u32 -> prim (kind - 12)
@@ -225,7 +228,8 @@ let holds_kind :=
 // Two types of the same kind agree when their parts agree. A nominal type,
 // kind 6, agrees only with its own declaration and an effect variable, 13,
 // only with itself. Arrows, 10, and futures, 14, also need their effects
-// to fit, and the contents of cells, 15, agree both ways.
+// to fit, and the contents of cells, 15, agree both ways. A fin agrees
+// with the same bound.
 let unify_same :=
   | (e : bytes) (left right : u32) : bool -> (
     let kind := type_kind e left;
@@ -234,6 +238,7 @@ let unify_same :=
       | _ when opposite (kind == (type_kind e right)) -> false
       | 6  -> same_first
       | 13 -> same_first
+      | 36 -> same_first
       | 10 -> unify_arrows e left right
       | 14 -> unify_futures e left right
       | 15 -> unify_contents e left right
@@ -502,6 +507,12 @@ let limit_row :=
 let integer_type :=
   | (e : bytes) (t : u32) : bool -> (limit_row (type_kind e t)) < 10
 
+// A numeral may be checked against an integer type or a fin bound.
+let numeral_type :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 36 -> true
+    | _  -> integer_type e t
+
 // A numeral is a number or a minus right before one. Full Lyren reads the
 // sign as part of the literal, so -128 is an i8 although 128 is not. A
 // minus a space apart is an operator, as the editor's hover reads it too.
@@ -558,7 +569,48 @@ let numeral_fits :=
       | _ -> false
   )
 
-// The candidates whose input is an integer type, which a numeral may
+// The value of the decimal digits from i on, which fit a word.
+let digits_value :=
+  | (b : bytes) (i end value : u32) : u32 -> match i == end with
+    | true  -> value
+    | false -> (
+      let digit := (source_byte b i) - 48;
+      digits_value b (i + 1) end ((value * 10) + digit)
+    )
+
+let digits_of :=
+  | (b : bytes) (number : u32) : u32 ->
+    digits_value b (node_start b number) (node_end b number) 0
+
+// Whether a number is spelled with decimal digits alone and fits a word,
+// so digits_of reads its value.
+let plain_word :=
+  | (b : bytes) (number : u32) : bool -> match (number_size b number) < 33 with
+    | true  -> decimal_spelling b (node_start b number) (node_end b number)
+    | false -> false
+
+// Whether fin n, whose bound is given, holds a numeral. A tree image keeps
+// the bits of a number but not its value, so a hex, separated or
+// exponent spelling that fits a word is unsupported unless it is zero.
+let fin_fits :=
+  | (b e : bytes) (node bound : u32) : bool -> (
+    let negative := (node_kind b node) == tree_prefix;
+    let number := match negative with
+      | true  -> first_child b node
+      | false -> node;
+    let bits := number_size b number;
+    match true with
+      | _ when bits == 0 -> 0 < bound
+      | _ when negative -> false
+      | _ when plain_word b number -> (digits_of b number) < bound
+      | _ when bits < 33 ->
+        0 < (unsupported e missing_expression (node_start b number))
+      | _ when bits == 65534 ->
+        0 < (unsupported e missing_expression (node_start b number))
+      | _ -> false
+  )
+
+// The candidates whose input is an integer or fin type, which a numeral may
 // stand for: the last such one and how many there are.
 let numeric_candidates :=
   | (e : bytes) (candidate chosen count : u32) : (u32, u32) -> match candidate with
@@ -566,7 +618,7 @@ let numeric_candidates :=
     | _ -> (
       let input := resolve e (type_first e (type_first e candidate));
       let next := type_second e candidate;
-      match integer_type e input with
+      match numeral_type e input with
         | true  -> numeric_candidates e next candidate (count + 1)
         | false -> numeric_candidates e next chosen count
     )
