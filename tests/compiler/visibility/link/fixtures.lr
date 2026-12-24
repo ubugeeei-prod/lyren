@@ -1,6 +1,7 @@
-// I followed by a case letter produces a framed interfaces request.
-// O and the same letter produce the exact expected stdout. Uppercase
-// cases succeed. Lowercase cases must exit 1 before emitting any source.
+// I followed by the byte of a case produces a framed interfaces request.
+// O and the same byte produce the exact expected stdout. Uppercase cases
+// succeed. Digits and lowercase cases must exit 1 before emitting any
+// source.
 let send :=
   | (text : bytes, i : u32) : u32 -> match i == size text with
     | true  -> 0
@@ -128,6 +129,35 @@ let value_client :=
     unit input "2\t8\t@1\t%main.lr" "" reader
   )
 
+// A sum that its dependency binds with mark, and a client that builds and
+// matches it.
+let sum_client :=
+  | (input : bool) (mark row : bytes) -> (
+    let body   := "let {public} other :=\n  | (n : u32) -> n\n";
+    let sum    := "state := (\n  | idle\n  | busy u32\n)\n\n";
+    let _      := unit input "B1\t7\t%a/lib.lr" mark (concat sum body);
+    let head   := "let main :=\n  | (_ : u32) -> match busy 65 with\n";
+    let reader := concat head "    | idle   -> 0\n    | busy n -> write n\n";
+    unit input row "" reader
+  )
+
+let concat :=
+  | (first second : bytes) : bytes -> (
+    let joined := alloc (size first + size second);
+    let _      := copy joined 0 first 0;
+    let _      := copy joined (size first) second 0;
+    joined
+  )
+
+let copy :=
+  | (to : bytes) (at : u32) (from : bytes) (i : u32) : u32 ->
+    match i == size from with
+      | true  -> at
+      | false -> (
+        let _ := put (to, at + i, get (from, i));
+        copy to at from (i + 1)
+      )
+
 let positives :=
   | (input : bool) (id : u32) -> match id with
     | 65 -> public_library input
@@ -142,7 +172,10 @@ let positives :=
     | 74 -> client (input, "let ", "2\t7\t@1\t%main.lr", "let ")
     | 75 -> facade input false
     | 76 -> alias_use input
-    | 77 -> library (input, "1\t7\tvalue=answer", "value\n\nanswer\n\n", "let ", answer 0)
+    | 77 -> (
+      let header := "value\n\nanswer\n\n";
+      library (input, "1\t7\tvalue=answer", header, "let ", answer 0)
+    )
     | 78 -> facade input true
     | 79 -> quoted_mark input
     | 80 -> library (input, "1\t7\t%a.lr", "\n\n", "let {package} ", answer 0)
@@ -150,6 +183,8 @@ let positives :=
     | 82 -> client (input, "  let\t{package}\r\n", "2\t7\t@1\t%a.lr", "let ")
     | 83 -> client (input, "let {public} ", "2\t7\t@1\t%other/main.lr", "let ")
     | 84 -> value_client input "let {public} "
+    | 85 -> sum_client input "let {public} " "2\t8\t@1\t%main.lr"
+    | 86 -> sum_client input "let {super} "  "2\t7\t@1\t%b/main.lr"
     | _  -> write 256
 
 let indirect :=
@@ -181,7 +216,33 @@ let bad_mark :=
   | 119 -> "let {super.other} "
   | _   -> ""
 
+// The first name that a client cannot see, and where it stands.
+let hidden :=
+  | (path place name : bytes) : u32 -> (
+    let _ := print "E26 ";
+    let _ := print path;
+    let _ := print place;
+    let _ := print name;
+    print " is not visible here\n"
+  )
+
+let refusals :=
+  | 48  -> hidden "main.lr"         ":2:24 " "busy"
+  | 49  -> hidden "c/main.lr"       ":2:24 " "busy"
+  | 97  -> hidden "a/b/main.lr"     ":2:25 " "answer"
+  | 98  -> hidden "a/b/c/d/main.lr" ":2:25 " "answer"
+  | 99  -> hidden "a/bb/main.lr"    ":2:25 " "answer"
+  | 100 -> hidden "b/main.lr"       ":2:25 " "answer"
+  | 101 -> hidden "a/main.lr"       ":2:25 " "answer"
+  | 102 -> hidden "a/b/c/main.lr"   ":2:25 " "answer"
+  | 103 -> hidden "main.lr"         ":2:25 " "answer"
+  | 104 -> hidden "main.lr"         ":2:25 " "answer"
+  | 121 -> hidden "main.lr"         ":2:24 " "value"
+  | _   -> print "E26\n"
+
 let negatives :=
+  | 48  -> sum_client true "let " "2\t8\t@1\t%main.lr"
+  | 49  -> sum_client true "let {env.package.a} " "2\t7\t@1\t%c/main.lr"
   | 97  -> client (true, "let ", "2\t7\t@1\t%a/b/main.lr",     "let {public} ")
   | 98  -> client (true, "let ", "2\t7\t@1\t%a/b/c/d/main.lr", "let {public} ")
   | 99  -> client (true, "let {super}\n", "2\t7\t@1\t%a/bb/main.lr", "let ")
@@ -206,10 +267,10 @@ let main :=
   | (_ : u32) -> (
     let mode := read 0;
     let id   := read 0;
-    match id - 97 < 26 with
-      | true  -> match mode with
+    match id - 65 < 26 with
+      | true  -> positives (mode == 73) id
+      | false -> match mode with
         | 73 -> negatives id
-        | 79 -> print "E26\n"
+        | 79 -> refusals id
         | _  -> write 256
-      | false -> positives (mode == 73) id
   )

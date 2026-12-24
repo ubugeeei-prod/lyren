@@ -32,6 +32,28 @@ let execute_image :=
     observe dir exe "" 0 expected
   )
 
+// The entry stub of a B0 image, which drops its input and halts.
+let entry_stub :=
+  | (b : bytes) : u32 -> (
+    let _    := require (get (b, 4) == 12) "library jump";
+    let stub := word b 5 + 4;
+    let _    := require (get (b, 4 + 5 * stub) == 2) "entry drop";
+    stub
+  )
+
+// The rows of one type are one exported function. The stub calls it with
+// 7, which no row names.
+let exported_rows :=
+  | (dir one : bytes) : u32 -> (
+    let (rows, end) := export_pc one 0 0;
+    let size_b0 := size one - (end + 1);
+    let b       := field (alloc size_b0) one (end + 1) 0;
+    let stub    := entry_stub b;
+    let _       := record (b, stub, 14, rows);
+    let _       := record (b, stub + 1, 2, 0);
+    execute_image dir b "\x03"
+  )
+
 // Patch the library's entry stub to call each export in turn. right
 // writes 2 and left writes 1.
 let exported_calls :=
@@ -42,10 +64,7 @@ let exported_calls :=
     let size_b0 := size both - (end + 1);
     let b       := field (alloc size_b0) both (end + 1) 0;
     let _       := execute_image dir b "";
-    let _       := require (get (b, 4) == 12) "library jump";
-    let stub    := word b 5 + 4;
-    let at      := 4 + 5 * stub;
-    let _       := require (get (b, at) == 2) "entry drop";
+    let stub    := entry_stub b;
     let _       := record (b, stub, 14, right);
     let _       := record (b, stub + 1, 2, 0);
     let _       := execute_image dir b "\x02";
@@ -71,6 +90,8 @@ let library_contract :=
     let empty  := field (alloc (size blank - 1)) blank 1 0;
     let _      := execute_image dir empty "";
     let _      := exported_calls dir both;
+    let _      := exported_rows dir (library_data dir driver src "rows\n");
+    let _      := observe dir driver (append_bytes "either\n"     src) 1 "E26@0\n";
     let _      := observe dir driver (append_bytes "absent\n"     src) 1 "E26@0\n";
     let _      := observe dir driver (append_bytes "123\n"        src) 1 "E26@0\n";
     let _      := observe dir driver (append_bytes "left right\n" src) 1 "E26@4\n";

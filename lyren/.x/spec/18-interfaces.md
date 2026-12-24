@@ -49,9 +49,10 @@ reachable uses from entry points and explicit output obligations,
 including requested library exports.
 
 The [C0 workspace](../../build/packages.md#library-exports-and-aliases)
-enforces scoped functions, values and `new` types and manifest
-re-exports. A sum takes no scope there yet. It retains legacy sharing in
-packages with no explicit scope. The general binding rules above
+enforces scoped functions, values, sums and `new` types and manifest
+re-exports. The constructors of a sum have its scope there. A
+package with no explicit scope keeps its legacy sharing. The general
+binding rules above
 describe the language target. See the [semantic cases](../tests/interfaces.jsonl)
 and [executable fixtures](../../../tests/compiler/visibility/README.md).
 
