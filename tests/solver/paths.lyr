@@ -10,6 +10,13 @@
 // followed by an element command for the proof. Emission returns the
 // proposition. Evaluation reads the classes that the solver returned, which
 // the client accepts only when they form a model.
+let env.package.solver.formula
+let env.package.solver.formula.(
+  differs, skip_spaces, store_word, supported, token_kind, unsupported,
+)
+let env.package.solver.json.(array_item, string_span)
+let env.package.solver.logic.(keyword, truth, whole_form)
+
 let next_word :=
   | (text : bytes) (p stop : u32) : (u32, u32, u32) -> (
     let start := skip_spaces text p stop;
@@ -31,19 +38,19 @@ let expect_word :=
 // carrier's name, or 1 with the domain and codomain of an arrow. Word 10
 // counts them. The solver numbers them from 16 in this order.
 let sort_field :=
-  | (ctx : bytes) (i field : u32) -> load_word ctx (96 + i * 3 + field)
+  | (ctx : bytes) (i field : u32) -> formula.load_word ctx (96 + i * 3 + field)
 
 let same_sort :=
   | (text ctx : bytes) (i kind a b : u32) : bool -> match true with
     | _ when differs (sort_field ctx i 0) kind -> false
     | _ when differs (sort_field ctx i 2) b    -> false
-    | _ when kind = 0 -> same_span text (sort_field ctx i 1) a b
+    | _ when kind = 0 -> formula.same_span text (sort_field ctx i 1) a b
     | _               -> sort_field ctx i 1 = a
 
 let sort_number :=
   | (text ctx commands : bytes) (i kind a b : u32) : u32 -> match true with
     | _ when i = 16 -> unsupported ctx
-    | _ when i = load_word ctx 10 ->
+    | _ when i = formula.load_word ctx 10  ->
       declare_sort ctx commands i kind a b
     | _ when same_sort text ctx i kind a b -> 16 + i
     | _ -> sort_number text ctx commands (i + 1) kind a b
@@ -56,9 +63,9 @@ let declare_sort :=
     let _  := store_word ctx (at + 1) a;
     let _  := store_word ctx (at + 2) b;
     let _  := store_word ctx 10 (i + 1);
-    let _  := emit ctx commands 16;
-    let _  := emit ctx commands (kind * a);
-    let _  := emit ctx commands (kind * b);
+    let _  := formula.emit ctx commands 16;
+    let _  := formula.emit ctx commands (kind * a);
+    let _  := formula.emit ctx commands (kind * b);
     16 + i
   )
 
@@ -93,7 +100,7 @@ let declare_symbols :=
       | 1 -> declare_symbols text ctx commands after stop colon
       | _ -> (
         let (next, sort_id) := parse_sort text ctx commands after stop;
-        let row := row_sort ctx;
+        let row := formula.row_sort ctx;
         let _   := store_word ctx 5 sort_id;
         let _   := declare_names text ctx commands colon after;
         let _   := store_word ctx 5 row;
@@ -107,13 +114,13 @@ let declare_names :=
     let (kind, after) := token_kind text start colon;
     match kind with
       | 1 -> (
-        let _ := name_value text ctx commands start after;
+        let _ := formula.name_value text ctx commands start after;
         declare_names text ctx commands after colon
       )
       | _ -> 0
   )
 
-let declare_symbol_items :=
+let {super} declare_symbol_items :=
   | (text ctx commands : bytes) (symbols end i : u32) : u32 -> match symbols with
     | 0 -> 0
     | _ -> match array_item text symbols end i with
@@ -125,19 +132,19 @@ let declare_symbol_items :=
       )
 
 // Each item names a symbol that is a constructor of its result.
-let declare_constructors :=
+let {super} declare_constructors :=
   | (text ctx commands : bytes) (names end i : u32) : u32 -> match names with
     | 0 -> 0
     | _ -> match array_item text names end i with
       | 0 -> i
       | _ -> (
         let (start, stop) := string_span text (array_item text names end i) end;
-        let _ := match find_name text ctx start (stop - start) 0 with
-          | declared known -> (
-            let _ := emit ctx commands 18;
-            emit ctx commands (name_word ctx known 2)
+        let _ := match formula.find_name text ctx start (stop - start) 0 with
+          | formula.declared known -> (
+            let _ := formula.emit ctx commands 18;
+            formula.emit ctx commands (formula.name_word ctx known 2)
           )
-          | undeclared     -> unsupported ctx;
+          | formula.undeclared     -> unsupported ctx;
         declare_constructors text ctx commands names end (i + 1)
       )
 
@@ -153,11 +160,11 @@ let parse_groups :=
     match kind with
       | 5  -> (
         let close := close_of text after stop;
-        let _     := match mode ctx with
+        let _     := match formula.mode ctx with
           | 0 -> declare_symbols text ctx commands after close after
           | _ -> 0;
         let rest := parse_groups text ctx commands (close + 1) stop;
-        match mode ctx with
+        match formula.mode ctx with
           | 0 -> 0
           | 1 -> list_names text ctx commands after close rest
           | _ -> unsupported ctx
@@ -183,8 +190,8 @@ let list_names :=
     match kind with
       | 1 -> (
         let inner := list_names text ctx commands after stop value;
-        let name  := name_value text ctx commands start after;
-        emit_term ctx commands 17 name inner 0 2
+        let name  := formula.name_value text ctx commands start after;
+        formula.emit_term ctx commands 17 name inner 0 2
       )
       | _ -> value
   )
@@ -194,21 +201,21 @@ let list_names :=
 // of a name is the class of its slot. The value of an application is the
 // class of any application whose parts have the same values.
 let model_word :=
-  | (model : bytes) (n field : u32) -> load_word model (1 + n * 4 + field)
+  | (model : bytes) (n field : u32) -> formula.load_word model (1 + n * 4 + field)
 
 let part_class :=
   | (model : bytes) (n field : u32) -> model_word model (model_word model n field) 3
 
 let slot_class :=
   | (ctx model : bytes) (slot n : u32) : u32 -> match true with
-    | _ when n = load_word model 0            -> store_word ctx 6 1
+    | _ when n = formula.load_word model 0    -> store_word ctx 6 1
     | _ when differs (model_word model n 0) 1 -> slot_class ctx model slot (n + 1)
     | _ when model_word model n 1 = slot      -> model_word model n 3
     | _                                       -> slot_class ctx model slot (n + 1)
 
 let applied_class :=
   | (ctx model : bytes) (f x n : u32) : u32 -> match true with
-    | _ when n = load_word model 0            -> store_word ctx 6 1
+    | _ when n = formula.load_word model 0    -> store_word ctx 6 1
     | _ when differs (model_word model n 0) 5 -> applied_class ctx model f x (n + 1)
     | _ when differs (part_class model n 1) f -> applied_class ctx model f x (n + 1)
     | _ when part_class model n 2 = x         -> model_word model n 3
@@ -216,9 +223,9 @@ let applied_class :=
 
 // The classes form a model when every application has the value that the
 // first application of equal parts has.
-let functional :=
+let {super} functional :=
   | (ctx model : bytes) (n : u32) : bool -> match n with
-    | _ when n = load_word model 0            -> true
+    | _ when n = formula.load_word model 0    -> true
     | _ when differs (model_word model n 0) 5 -> functional ctx model (n + 1)
     | _ -> (
       let first := applied_class
@@ -228,11 +235,11 @@ let functional :=
         | _ -> false
     )
 
-let load_classes :=
+let {super} load_classes :=
   | (results model : bytes) (at i count : u32) : u32 -> match i with
     | _ when i = count -> count
     | _ -> (
-      let _ := store_word model i (load_word results (at + i));
+      let _ := store_word model i (formula.load_word results (at + i));
       load_classes results model at (i + 1) count
     )
 
@@ -251,11 +258,11 @@ let parse_side :=
   )
 
 let side_name :=
-  | (text ctx commands : bytes) (start after : u32) : u32 -> match mode ctx with
-    | 2 -> match find_name text ctx start (after - start) 0 with
-      | declared i -> slot_class ctx commands i 0
-      | undeclared -> undefined ctx
-    | _ -> name_value text ctx commands start after
+  | (text ctx commands : bytes) (start after : u32) : u32 -> match formula.mode ctx with
+    | 2 -> match formula.find_name text ctx start (after - start) 0 with
+      | formula.declared i -> slot_class ctx commands i 0
+      | formula.undeclared -> formula.undefined ctx
+    | _ -> formula.name_value text ctx commands start after
 
 let side_inputs :=
   | (text ctx commands : bytes) (p stop head : u32) : (u32, u32) -> (
@@ -264,9 +271,9 @@ let side_inputs :=
       | 6 -> (after, head)
       | _ -> (
         let (next, input) := parse_side text ctx commands p stop;
-        let value := match mode ctx with
+        let value := match formula.mode ctx with
           | 0 -> 0
-          | 1 -> emit_term ctx commands 15 head input 0 2
+          | 1 -> formula.emit_term ctx commands 15 head input 0 2
           | _ -> applied_class ctx commands head input 0;
         match next with
           | _ when supported ctx -> side_inputs text ctx commands next stop value
@@ -275,11 +282,11 @@ let side_inputs :=
   )
 
 let path_relation :=
-  | (ctx commands : bytes) (kind x y : u32) : u32 -> match mode ctx with
+  | (ctx commands : bytes) (kind x y : u32) : u32 -> match formula.mode ctx with
     | 0 -> 0
     | 1 -> (
-      let _ := emit ctx commands 13;
-      emit_term ctx commands kind x y 0 2
+      let _ := formula.emit ctx commands 13;
+      formula.emit_term ctx commands kind x y 0 2
     )
     | _ -> truth (x = y)
 
@@ -298,10 +305,10 @@ let typed_fact :=
   | (text ctx commands : bytes) (name name_end p stop : u32) : u32 -> (
     let length := name_end - name;
     let (_, value) := parse_path text ctx commands p stop;
-    match mode ctx with
-      | 0 -> match find_name text ctx name length 0 with
-        | declared _ -> unsupported ctx
-        | undeclared -> (
+    match formula.mode ctx with
+      | 0 -> match formula.find_name text ctx name length 0 with
+        | formula.declared _ -> unsupported ctx
+        | formula.undeclared -> (
           let _ := store_word ctx 4 1;
           let (_, inhabited) := parse_path text ctx commands p stop;
           let _ := store_word ctx 4 0;
@@ -312,12 +319,12 @@ let typed_fact :=
 
 let declare_proof :=
   | (ctx commands : bytes) (start length inhabited : u32) : u32 -> (
-    let i  := load_word ctx 3;
+    let i  := formula.load_word ctx 3;
     let at := 16 + (i * 4);
     match i with
       | 16 -> unsupported ctx
       | _  -> (
-        let t := emit_term ctx commands 14 inhabited 0 0 1;
+        let t := formula.emit_term ctx commands 14 inhabited 0 0 1;
         let _ := store_word ctx at start;
         let _ := store_word ctx (at + 1) length;
         let _ := store_word ctx (at + 2) t;
@@ -337,7 +344,7 @@ let conversion :=
     whole_form text ctx finish stop (path_relation ctx commands 15 x y)
   )
 
-let parse_abstract :=
+let {super} parse_abstract :=
   | (text ctx commands : bytes) (p stop : u32) : u32 -> (
     let (name, name_end, _) := next_word text p stop;
     let (_, colon_end) := token_kind text (skip_spaces text name_end stop) stop;

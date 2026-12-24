@@ -43,7 +43,8 @@ From the repository root, with the client and solver built in `.work`:
 
 Build the client from `json`, `formula`, `logic`, `paths`, `problem`,
 `phases`, `forged`, `judge`, `wire_checks`, `wire_bounds`, `wire_split`, `wire`
-and `main` in that order, as described for the solver.
+and `main` in that order, as described for the solver. Each of them is a module
+that imports what it takes from the others.
 
 ## Observations
 
@@ -224,22 +225,24 @@ leave a hypothesis open or state version 7. A search whose mask lacks the rules
 9 and 12 finds no proof. In wire.lyr a case node keeps the assumption of its
 proofs that a carrier has an element.
 
-[parts.lyr](parts.lyr) follows three files of the library in a unit of its own.
-It checks what no session can show. An arena below the minimum is refused, and
-the [numbers](../../tono/README.md#numbers) keep the laws of arithmetic: sums and
-products of ten samples, exact quotients, the words of 3^100 and the refusal of
-2^176. A failure prints the name of the check to `DIR/parts-output`.
+[parts.lyr](../../tono/tests/parts.lyr) takes three files of the library in a
+unit of its own. It checks what no session can show. An arena below the minimum
+is refused, and the [numbers](../../tono/README.md#numbers) keep the laws of
+arithmetic: sums and products of ten samples, exact quotients, the words of
+3^100 and the refusal of 2^176. A failure prints the name of the check to
+`DIR/parts-output`.
 
 ## Changed certificates
 
-[mutants.lyr](mutants.lyr) follows the whole library of Tono in one unit, so it
-calls the replay itself. It reads the scenarios, a NUL byte and the frames of
-client phase B. For each row with a proof of its own it replays the certificate
-and then changes every node of it in twelve ways, always in the same session. Six
-copies stand behind all earlier nodes of the certificate. They get other premises
-and parameters, or one or two other words. The other six have no node before them
-and no premise. A row with two variables of eight bits has no copies, because each
-replay would try 65,536 cases.
+[mutants.lyr](../../tono/tests/mutants.lyr) takes the whole library of Tono in
+one unit, so it calls the replay itself. Like parts.lyr it stands in the package
+of the library, whose own names it uses. It reads the scenarios, a NUL byte and
+the frames of client phase B. For each row with a proof of its own it replays
+the certificate and then changes every node of it in twelve ways, always in the
+same session. Six copies stand behind all earlier nodes of the certificate. They
+get other premises and parameters, or one or two other words. The other six have
+no node before them and no premise. A row with two variables of eight bits has
+no copies, because each replay would try 65,536 cases.
 
 Each copy is replayed twice, once with the table of nodes as the valid replay has
 left it and once with zeros there. Both verdicts must be the same, or the program

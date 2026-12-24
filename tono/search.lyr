@@ -8,34 +8,45 @@
 // with reason 1 budget, 2 unsupported, 3 no derivation within the bounded
 // search, 4 capacity, 5 a certificate that failed its own replay or 6 no
 // countermodel in a theory that proves nothing yet.
-let facts_of_sort :=
+let env.package.certificates
+let env.package.certificates.(goal_finish, goal_start, permits, room_for)
+let env.package.forms.(compared_sort, operand_start)
+let env.package.linear
+let env.package.linear.(row_entry)
+let env.package.words
+let env.package.words.(
+  assumption_count, certificate_base, exact_limit, magnitude, negative, row_width,
+  set_word, smaller, table_base,
+)
+
+let {package} facts_of_sort :=
   | (arena : bytes) (sort_id j : u32) : bool -> match true with
     | _ when j = assumption_count arena -> true
-    | _ when compared_sort arena (fact_form arena j) = sort_id ->
+    | _ when compared_sort arena (certificates.fact_form arena j) = sort_id ->
       facts_of_sort arena sort_id (j + 1)
-    | _                                                        -> false
+    | _                                                                     -> false
 
 let fact_mask :=
   | (arena : bytes) (i at mask : u32) : u32 -> match i = assumption_count arena with
     | true  -> mask
     | false -> (
-      let (_, wider) := slot_mask arena (at + 2) mask;
-      fact_mask arena (i + 1) (next_fact arena at) wider
+      let (_, wider) := linear.slot_mask arena (at + 2) mask;
+      fact_mask arena (i + 1) (certificates.next_fact arena at) wider
     )
 
-let key_mask :=
+let {package} key_mask :=
   | (arena : bytes) : u32 -> (
-    let (_, own) := slot_mask arena goal_start 0;
-    fact_mask arena 0 (facts_start arena) own
+    let (_, own) := linear.slot_mask arena goal_start 0;
+    fact_mask arena 0 (certificates.facts_start arena) own
   )
 
 // The largest constant of a comparison or of a numeric term.
 let constant_bound :=
   | (arena : bytes) (at best : u32) : (u32, u32) -> (
-    let kind := word_at arena at;
+    let kind := words.word_at arena at;
     match kind with
       | 1 -> (at + 3, best)
-      | 2 -> (at + 3, larger best (word_at arena (at + 2)))
+      | 2 -> (at + 3, words.larger best (words.word_at arena (at + 2)))
       | _ -> (
         let (middle, left) := constant_bound arena (operand_start kind at) best;
         constant_bound arena middle left
@@ -47,20 +58,20 @@ let fact_bound :=
     | true  -> best
     | false -> (
       let (_, wider) := constant_bound arena (at + 2) best;
-      fact_bound arena (i + 1) (next_fact arena at) wider
+      fact_bound arena (i + 1) (certificates.next_fact arena at) wider
     )
 
 // Whether the facts from fact j on hold under the current assignment.
 let facts_hold :=
   | (arena : bytes) (j count : u32) : bool -> match j = count with
     | true  -> true
-    | false -> match holds arena (fact_form arena j) with
+    | false -> match linear.holds arena (certificates.fact_form arena j) with
       | 1 -> facts_hold arena (j + 1) count
       | _ -> false
 
 // Whether the assignment refutes the goal and keeps every fact.
-let refutes_goal :=
-  | (arena : bytes) : bool -> match holds arena goal_start with
+let {package} refutes_goal :=
+  | (arena : bytes) : bool -> match linear.holds arena goal_start with
     | 0 -> facts_hold arena 0 (assumption_count arena)
     | _ -> false
 
@@ -91,7 +102,7 @@ let linear_weight :=
           | _ when negative e -> match deficit with
             | true  -> (
               let need := (magnitude g + magnitude e - 1) / magnitude e;
-              linear_weight arena goal premise next (larger lo need) hi
+              linear_weight arena goal premise next (words.larger lo need) hi
             )
             | false -> linear_weight arena goal premise next lo hi
           | _ -> match deficit with
@@ -105,25 +116,25 @@ let any_weight :=
 
 // The row of fact j is row kept_rows + j. These rows lie in the region of the
 // wide rows, which is free until a replay.
-let kept_rows := (table_base - row_base + row_width - 1) / row_width
+let {package} kept_rows := (table_base - words.row_base + row_width - 1) / row_width
 
 // Read the present form of fact j once, so that no pair has to. A fact of another
 // sort or with a number out of range becomes 0 <= 2^28, which is true and proves
 // nothing. So does a disjunction.
-let keep_row :=
+let {package} keep_row :=
   | (arena : bytes) (j : u32) : u32 -> (
-    let form    := fact_form arena j;
+    let form    := certificates.fact_form arena j;
     let natural := compared_sort arena form = 1;
     let stop    := match natural with
-      | true  -> proposition_row arena form 0
+      | true  -> linear.proposition_row arena form 0
       | false -> 0;
     let _ := match stop with
-      | 0 -> set_word arena (row_at (clear_row arena 0 0)) exact_limit
+      | 0 -> set_word arena (linear.row_at (linear.clear_row arena 0 0)) exact_limit
       | _ -> 0;
-    copy_row arena (kept_rows + j) 0
+    linear.copy_row arena (kept_rows + j) 0
   )
 
-let keep_rows :=
+let {package} keep_rows :=
   | (arena : bytes) (j : u32) : u32 -> match j = assumption_count arena with
     | true  -> j
     | false -> (
@@ -162,9 +173,9 @@ let pair_weights :=
   | (arena : bytes) (p q w : u32) : (u32, u32) -> match 8 < w with
     | true  -> (0, 0)
     | false -> (
-      let scaled   := scale_row arena 45 p (0 - w) 0;
+      let scaled   := linear.scale_row arena 45 p (0 - w) 0;
       let residual := match scaled with
-        | true  -> add_row arena 45 44 0
+        | true  -> linear.add_row arena 45 44 0
         | false -> false;
       let second := match residual with
         | true  -> any_weight arena 45 q
@@ -211,7 +222,7 @@ let attempt_linear :=
   )
 
 // Forward completion stops at the first success in stable order.
-let forward_success :=
+let {package} forward_success :=
   | (arena : bytes) (c limit count side : u32) : (u32, u32, u32) ->
     match c = limit with
       | true  -> (limit, 0, 0)
@@ -224,7 +235,7 @@ let forward_success :=
 
 // Reverse completion sees every allowed attempt, last first, and keeps
 // the earliest success. Cost is still charged in stable order.
-let reverse_success :=
+let {package} reverse_success :=
   | (arena : bytes) (c count side : u32) (best : (u32, u32, u32)) : (u32, u32, u32) ->
     match c with
       | 0 -> best
@@ -236,31 +247,31 @@ let reverse_success :=
       )
 
 // The node of a candidate that succeeded.
-let emit_linear :=
+let {package} emit_linear :=
   | (arena : bytes) (chosen count side first second : u32) : u32 -> (
     let (facts, j, k) := candidate_facts chosen count side;
     let p := match facts with
       | 0 -> 0
-      | _ -> cite_form arena j;
+      | _ -> certificates.cite_form arena j;
     let q := match facts with
-      | 2 -> cite_form arena k
+      | 2 -> certificates.cite_form arena k
       | _ -> 0;
-    linear_node arena facts p q first second goal_start
+    certificates.linear_node arena facts p q first second goal_start
   )
 
-let model_slots :=
+let {package} model_slots :=
   | (arena : bytes) (mask slot at : u32) : u32 -> match mask with
     | 0 -> at
     | _ -> match mask % 2 with
       | 1 -> (
         let _ := set_word arena at slot;
-        let _ := set_word arena (at + 1) (slot_value arena slot);
+        let _ := set_word arena (at + 1) (linear.slot_value arena slot);
         model_slots arena (mask / 2) (slot + 1) (at + 2)
       )
       | _ -> model_slots arena (mask / 2) (slot + 1) at
 
 // The payload is the number of slots followed by slot and value pairs.
-let emit_countermodel :=
+let {package} emit_countermodel :=
   | (arena : bytes) (mask cost : u32) : (u32, u32, u32) -> (
     let at   := certificate_base;
     let stop := model_slots arena mask 0 (at + 1);
@@ -272,10 +283,10 @@ let emit_countermodel :=
 // the goal and of the facts with its two neighbours. They stand behind their
 // number in the certificate region, which search writes only at its end.
 let corner_count :=
-  | (arena : bytes) : u32 -> word_at arena certificate_base
+  | (arena : bytes) : u32 -> words.word_at arena certificate_base
 
 let corner :=
-  | (arena : bytes) (i : u32) : u32 -> word_at arena (certificate_base + 1 + i)
+  | (arena : bytes) (i : u32) : u32 -> words.word_at arena (certificate_base + 1 + i)
 
 let corner_place :=
   | (arena : bytes) (x i : u32) : u32 -> match true with
@@ -300,11 +311,11 @@ let add_corner :=
 // Add the constants of a comparison or a numeric term. Return its end.
 let add_constants :=
   | (arena : bytes) (radix at : u32) : u32 -> (
-    let kind := word_at arena at;
+    let kind := words.word_at arena at;
     match kind with
       | 1 -> at + 3
       | 2 -> (
-        let c := word_at arena (at + 2);
+        let c := words.word_at arena (at + 2);
         let _ := add_corner arena radix c;
         let _ := add_corner arena radix (c + 1);
         let _ := add_corner arena radix (c - 1);
@@ -321,7 +332,7 @@ let add_fact_constants :=
     | 0 -> at
     | _ -> (
       let _ := add_constants arena radix (at + 2);
-      add_fact_constants arena radix (left - 1) (next_fact arena at)
+      add_fact_constants arena radix (left - 1) (certificates.next_fact arena at)
     )
 
 let find_corners :=
@@ -332,7 +343,7 @@ let find_corners :=
     let _     := add_corner arena radix (radix - 1);
     let _     := add_constants arena radix goal_start;
     let count := assumption_count arena;
-    let _     := add_fact_constants arena radix count (facts_start arena);
+    let _     := add_fact_constants arena radix count (certificates.facts_start arena);
     corner_count arena
   )
 
@@ -353,7 +364,7 @@ let assign_corners :=
     | 0 -> k
     | _ -> match mask % 2 with
       | 1 -> (
-        let _ := set_word arena (value_base + slot) (corner arena (k % width));
+        let _ := set_word arena (words.value_base + slot) (corner arena (k % width));
         assign_corners arena (mask / 2) (k / width) width (slot + 1)
       )
       | _ -> assign_corners arena (mask / 2) k width (slot + 1)
@@ -365,7 +376,7 @@ let assign_corners :=
 // are, nothing is gained and the pass is left out.
 let try_corners :=
   | (arena : bytes) (budget mask radix : u32) : (u32, u32) -> (
-    let slots := bit_count mask;
+    let slots := linear.bit_count mask;
     let width := corner_width (find_corners arena radix) slots;
     match true with
       | _ when slots = 0     -> (2, 0)
@@ -387,7 +398,7 @@ let corner_assignments :=
 // exhausted natural range never proves the goal.
 let natural_assignments :=
   | (arena : bytes) (budget spent mask radix k : u32) : (u32, u32, u32) ->
-    match assign_slots arena mask k radix 0 with
+    match linear.assign_slots arena mask k radix 0 with
       | 0 -> match true with
         | _ when k = budget         -> (3, 1, spent + budget)
         | _ when refutes_goal arena -> emit_countermodel arena mask (spent + k + 1)
@@ -395,13 +406,13 @@ let natural_assignments :=
       | _ -> (3, 3, spent + k)
 
 // Bounds are read only after every fact is known to compare naturals.
-let natural_countermodel :=
+let {package} natural_countermodel :=
   | (arena : bytes) (budget spent : u32) : (u32, u32, u32) ->
     match facts_of_sort arena 1 0 with
       | false -> (3, 2, spent)
       | true  -> (
         let (_, own) := constant_bound arena goal_start 0;
-        let radix := 2 + fact_bound arena 0 (facts_start arena) own;
+        let radix := 2 + fact_bound arena 0 (certificates.facts_start arena) own;
         let mask  := key_mask arena;
         let (outcome, tried) := try_corners arena budget mask radix;
         let after := spent + tried;
@@ -416,19 +427,19 @@ let emit_cases :=
     | false -> (3, 3, cost)
     | true  -> (
       let count := assumption_count arena;
-      let _     := open_proof arena;
-      let _     := cite_facts arena 0 count;
+      let _     := certificates.open_proof arena;
+      let _     := certificates.cite_facts arena 0 count;
       let at    := room_for arena (4 + count + goal_finish arena - goal_start);
       let stop  := match at with
         | 0 -> 0
         | _ -> (
-          let _     := write_four arena at 3 count 0 0;
-          let after := count_up arena (at + 2) 0 count;
+          let _     := certificates.write_four arena at 3 count 0 0;
+          let after := certificates.count_up arena (at + 2) 0 count;
           let _     := set_word arena after 0;
-          append_goal arena (after + 1)
+          certificates.append_goal arena (after + 1)
         );
-      let _ := finish_node arena 0 0 stop;
-      close_proof arena cost
+      let _ := certificates.finish_node arena 0 0 stop;
+      certificates.close_proof arena cost
     )
 
 let wrapping_assignments :=
@@ -436,24 +447,24 @@ let wrapping_assignments :=
     match true with
       | _ when k = budget         -> (3, 1, spent + k)
       | _ when refutes_goal arena -> emit_countermodel arena mask (spent + k + 1)
-      | _ when next_bytes arena mask 0 ->
+      | _ when linear.next_bytes arena mask 0 ->
         wrapping_assignments arena budget spent mask (k + 1)
-      | _                              -> (3, 3, spent + k + 1)
+      | _                                     -> (3, 3, spent + k + 1)
 
-let solve_wrapping :=
+let {package} solve_wrapping :=
   | (arena : bytes) (budget : u32) : (u32, u32, u32) -> (
     let mask := key_mask arena;
     match true with
-      | _ when 2 < bit_count mask -> (3, 2, 0)
-      | _ when facts_of_sort arena 2 0 ->
+      | _ when 2 < linear.bit_count mask -> (3, 2, 0)
+      | _ when facts_of_sort arena 2 0   ->
         solve_bytes arena budget mask
-      | _                              -> (3, 2, 0)
+      | _                                -> (3, 2, 0)
   )
 
 let solve_bytes :=
   | (arena : bytes) (budget mask : u32) : (u32, u32, u32) -> (
     let (outcome, tried) := try_corners arena budget mask 256;
-    let cost := tried + byte_assignments (bit_count mask);
+    let cost := tried + byte_assignments (linear.bit_count mask);
     match true with
       | _ when outcome = 0   -> emit_countermodel arena mask tried
       | _ when outcome = 1   -> (3, 1, tried)
@@ -478,6 +489,6 @@ let prove_bytes :=
 
 let enumerate_bytes :=
   | (arena : bytes) (budget mask tried : u32) : (u32, u32, u32) -> (
-    let _ := first_bytes arena;
+    let _ := linear.first_bytes arena;
     wrapping_assignments arena (budget - tried) tried mask 0
   )

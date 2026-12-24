@@ -25,6 +25,15 @@
 // status, detail, cost and any payload. Each replay appends 12 and its
 // verdict. A rejected command appends 13, its failure code and its index,
 // then stops. A complete stream ends with 14 and the command count.
+let env.package.certificates.(goal_start, key_limit)
+let env.package.forms.(declare_constructor, declare_law, serialize)
+let env.package.paths.(declare_element)
+let env.package.replay
+let env.package.solve.(solve)
+let env.package.terms
+let env.package.words
+let env.package.words.(set_word)
+
 let command_arity :=
   | (opcode : u32) : u32 -> match opcode with
     | 1  -> 2
@@ -50,7 +59,7 @@ let command_arity :=
 // Read word k of the command at a position, or zero past the input.
 let operand_word :=
   | (input : bytes) (at k : u32) : u32 -> match at + k < size input / 4 with
-    | true  -> word_at input (at + k)
+    | true  -> words.word_at input (at + k)
     | false -> 0
 
 let output_room :=
@@ -72,11 +81,11 @@ let record :=
         out + count
       )
 
-let copy_input :=
+let {package} copy_input :=
   | (arena input : bytes) (dest from n : u32) : u32 -> match n with
     | 0 -> dest
     | _ -> (
-      let _ := set_word arena dest (word_at input from);
+      let _ := set_word arena dest (words.word_at input from);
       copy_input arena input (dest + 1) (from + 1) (n - 1)
     )
 
@@ -84,7 +93,7 @@ let copy_output :=
   | (output arena : bytes) (dest from n : u32) : u32 -> match n with
     | 0 -> dest
     | _ -> (
-      let _ := set_word output dest (word_at arena from);
+      let _ := set_word output dest (words.word_at arena from);
       copy_output output arena (dest + 1) (from + 1) (n - 1)
     )
 
@@ -100,15 +109,15 @@ let solve_record :=
         let _ := set_word output (out + 1) status;
         let _ := set_word output (out + 2) detail;
         let _ := set_word output (out + 3) cost;
-        copy_output output arena (out + 4) certificate_base payload
+        copy_output output arena (out + 4) words.certificate_base payload
       )
   )
 
 let solve_command :=
   | (arena input output : bytes) (at out : u32) : u32 -> (
     let goal := operand_word input at 1;
-    match sort_of_known arena goal = 3 with
-      | false -> fail_arena arena 2
+    match terms.sort_of_known arena goal = 3 with
+      | false -> words.fail arena 2
       | true  -> (
         let rules  := operand_word input at 2;
         let budget := operand_word input at 3;
@@ -120,14 +129,14 @@ let solve_command :=
 
 let replay_input :=
   | (arena input output : bytes) (at out goal length : u32) : u32 -> (
-    let base     := certificate_base;
+    let base     := words.certificate_base;
     let goal_end := serialize arena goal goal_start key_limit;
     match goal_end with
-      | 0 -> fail_arena arena failure_capacity
+      | 0 -> words.fail arena terms.failure_capacity
       | _ -> (
-        let _       := set_word arena (work_base + 1) (goal_end - goal_start);
+        let _       := set_word arena (words.work_base + 1) (goal_end - goal_start);
         let stop    := copy_input arena input base (at + 3) length;
-        let verdict := replay_certificate arena goal_start goal_end base stop;
+        let verdict := replay.certificate arena goal_start goal_end base stop;
         record output out 12 verdict 0 2
       )
   )
@@ -136,11 +145,11 @@ let replay_command :=
   | (arena input output : bytes) (at out : u32) : u32 -> (
     let goal   := operand_word input at 1;
     let length := operand_word input at 2;
-    match sort_of_known arena goal = 3 with
-      | false -> fail_arena arena 2
-      | true  -> match length < certificate_limit + 1 with
+    match terms.sort_of_known arena goal = 3 with
+      | false -> words.fail arena 2
+      | true  -> match length < words.certificate_limit + 1 with
         | true  -> replay_input arena input output at out goal length
-        | false -> fail_arena arena 1
+        | false -> words.fail arena 1
   )
 
 // Apply one state command. Failures are recorded in the arena header.
@@ -150,23 +159,23 @@ let state_command :=
     let y := operand_word input at 2;
     let z := operand_word input at 3;
     match opcode with
-      | 1  -> declare_signature arena x y
-      | 2  -> declare_variable arena x
-      | 3  -> declare_constant arena x y
-      | 4  -> declare_operation arena 3 x y z
-      | 5  -> declare_operation arena 4 x y z
-      | 6  -> declare_relation arena 6 x y
-      | 7  -> declare_relation arena 7 x y
-      | 8  -> assume arena x y
-      | 9  -> push_scope arena
-      | 10 -> pop_scope arena
-      | 13 -> declare_connective arena x y z
+      | 1  -> terms.declare_signature arena x y
+      | 2  -> terms.declare_variable arena x
+      | 3  -> terms.declare_constant arena x y
+      | 4  -> terms.declare_operation arena 3 x y z
+      | 5  -> terms.declare_operation arena 4 x y z
+      | 6  -> terms.declare_relation arena 6 x y
+      | 7  -> terms.declare_relation arena 7 x y
+      | 8  -> terms.assume arena x y
+      | 9  -> terms.push_scope arena
+      | 10 -> terms.pop_scope  arena
+      | 13 -> terms.declare_connective arena x y z
       | 14 -> declare_element arena x
-      | 15 -> declare_application arena x y
-      | 16 -> declare_sort        arena x y
-      | 17 -> declare_law         arena x y
+      | 15 -> terms.declare_application arena x y
+      | 16 -> terms.declare_sort arena x y
+      | 17 -> declare_law arena x y
       | 18 -> declare_constructor arena x
-      | _  -> fail_arena arena 1
+      | _  -> words.fail arena 1
   )
 
 // Apply one command. Return the output position after its record, or zero
@@ -183,7 +192,7 @@ let run_command :=
 // The words of the command at a position, or zero when its opcode is
 // unknown or it runs past the end. A replay length that wraps the position
 // is as malformed as a short stream.
-let command_width :=
+let {package} command_width :=
   | (input : bytes) (at opcode : u32) : u32 -> (
     let left  := size input / 4 - at;
     let arity := command_arity opcode;
@@ -208,11 +217,11 @@ let run_commands :=
       | _ when width = 0           -> record output out 13 1     index 3
       | _ -> (
         let written := run_command arena input output at out opcode;
-        match arena_failure arena with
+        match words.failure arena with
           | 0 -> match written with
             | 0 -> 0
             | _ -> run_commands arena input output (at + width) written (index + 1)
-          | _ -> record output out 13 (arena_failure arena) index 3
+          | _ -> record output out 13 (words.failure arena) index 3
       )
   )
 
@@ -224,6 +233,6 @@ let finish_output :=
 // Return the number of output words, or zero when the output region is
 // too small. An arena below the minimum size rejects the first command.
 let {public} run_session :=
-  | (arena input output : bytes) : u32 -> match open_arena arena with
+  | (arena input output : bytes) : u32 -> match terms.open_arena arena with
     | 0 -> finish_output output (run_commands arena input output 0 1 0)
-    | _ -> finish_output output (record output 1 13 failure_capacity 0 3)
+    | _ -> finish_output output (record output 1 13 terms.failure_capacity 0 3)
