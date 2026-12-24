@@ -1,7 +1,7 @@
 # Syntax test units
 
 Each program of the [syntax tests](README.md) is one C0 unit. The
-[document runner](../document/runner.lyr) concatenates the ten library
+[document runner](../document/runner.lyr) concatenates the eleven library
 sources of [lyren/syntax](../../../lyren/syntax/README.md) in their
 documented order, leaving out the layout or the observation where a row
 below says so, then [checks.lyr](checks.lyr), the sources listed here and

@@ -36,6 +36,10 @@ let set_layout :=
     put (b, row + 2, indent)
   )
 
+// A line or a blank line, the two modes from layout_line on.
+let starts_line :=
+  | (mode : u32) : bool -> mode - layout_line < 2
+
 let token_layout :=
   | (b : bytes) (token : u32) : u32 -> get (b, token_row token + 1)
 
@@ -433,192 +437,6 @@ let layout_glued :=
     layout_children b operand line
   )
 
-let layout_break :=
-  | (b out : bytes) : u32 -> (
-    let _ := match load_word b layout_crlf with
-      | 1 -> emit out 13
-      | _ -> 0;
-    emit out 10
-  )
-
-let layout_spaces :=
-  | (out : bytes) (count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let _ := emit out 32;
-      layout_spaces out (count - 1)
-    )
-
-// Start a line in mode layout_line, or after a blank line in layout_blank.
-let layout_newline :=
-  | (b out : bytes) (mode indent : u32) : u32 -> (
-    let _ := layout_break b out;
-    let _ := match mode with
-      | _ when mode = layout_blank -> layout_break b out
-      | _                          -> 0;
-    layout_spaces out (indent * 2)
-  )
-
-// A line or a blank line, the two modes from layout_line on.
-let starts_line :=
-  | (mode : u32) : bool -> mode - layout_line < 2
-
-// Align comments with the next line, one step inside a closing delimiter.
-let layout_target :=
-  | (b : bytes) (token : u32) : u32 -> match token_kind b token with
-    | _ when opposite (starts_line (token_layout b token)) ->
-      load_word b layout_indent + 1
-    | 41  -> token_indent b token + 1
-    | 93  -> token_indent b token + 1
-    | 125 -> token_indent b token + 1
-    | _   -> token_indent b token
-
-// The mode in which the line of a token starts: the blank line due before
-// the token, or else the given mode. A doc block takes the blank line due
-// before its declaration, so the two stay together.
-let due_line :=
-  | (b : bytes) (token mode : u32) : u32 -> match token_layout b token with
-    | 3 when load_word b layout_blank_written = 0 -> layout_blank
-    | _                                           -> mode
-
-// Nothing but a leading byte order mark is written yet. The layout keeps
-// the mark, which is trivia to the lexer, as the first bytes of its text.
-let layout_fresh :=
-  | (b out : bytes) : bool -> output_length out = lex_bom_end b 0
-
-// A comment that starts a line does so at the target of the token after it
-// and takes the blank line due before that token. In mode layout_space it
-// follows the previous token after one space.
-let layout_comment_start :=
-  | (b out : bytes) (token mode : u32) : u32 -> match mode with
-    | _ when layout_fresh b out  -> 0
-    | _ when mode = layout_space -> emit out 32
-    | _ -> (
-      let line := due_line b token mode;
-      let _    := match line with
-        | _ when line = layout_blank -> store_word b layout_blank_written 1
-        | _                          -> 0;
-      layout_newline b out line (layout_target b token)
-    )
-
-// What the trivia before a token leaves: no comment, a comment, or a
-// comment followed by a blank line in the source.
-let trivia_left := (
-  | trivia_bare
-  | trivia_comment
-  | trivia_blank
-)
-
-// What trivia leaves with this many line breaks after what it left before.
-let layout_trivia :=
-  | (left : trivia_left) (breaks : u32) : trivia_left -> match left with
-    | trivia_bare    -> trivia_bare
-    | trivia_comment -> match breaks with
-      | _ when 1 < breaks -> trivia_blank
-      | _                 -> trivia_comment
-    | trivia_blank   -> trivia_blank
-
-// The mode of a line after trivia. A blank line after a comment stays.
-let trivia_line :=
-  | (left : trivia_left) : u32 -> match left with
-    | trivia_bare    -> layout_line
-    | trivia_comment -> layout_line
-    | trivia_blank   -> layout_blank
-
-// Trivia holds only whitespace and line comments. A comment after a line
-// break keeps starting its own line. Count the line breaks since the last
-// comment or token, so a blank line after a comment stays, and return what
-// the trivia leaves. After a comment the next token starts a fresh line.
-// A comment drops the CR a CRLF source leaves in it: a break brings its own.
-let layout_comments :=
-  | (b out : bytes) (i end token breaks : u32) (left : trivia_left) : trivia_left ->
-    match i with
-      | _ when i < end -> match source_byte b i with
-        | 10 -> layout_comments b out (i + 1) end token (breaks + 1) left
-        | 47 -> (
-          let stop := lex_line_end b i end;
-          let text := match source_byte b (stop - 1) with
-            | 13 -> stop - 1
-            | _  -> stop;
-          let mode := match breaks with
-            | 0 -> layout_space
-            | _ -> trivia_line (layout_trivia left breaks);
-          let _ := layout_comment_start b out token mode;
-          let _ := emit_span out b i text;
-          layout_comments b out stop end token 0 trivia_comment
-        )
-        | _  -> layout_comments b out (i + 1) end token breaks left
-      | _              -> layout_trivia left breaks
-
-// A token that starts a line goes to its own indentation. A string after
-// the name raw, like a token after a comment, continues one level past the
-// current line. Any other token takes its space or none.
-let layout_separator :=
-  | (b out : bytes) (token : u32) (trivia : trivia_left) : u32 -> (
-    let mode := token_layout b token;
-    let line := trivia_line trivia;
-    match mode with
-      | _ when starts_line mode -> (
-        let indent := store_word b layout_indent (token_indent b token);
-        layout_newline b out (due_line b token line) indent
-      )
-      | _ when continues_below b token trivia ->
-        layout_newline b out line (layout_target b token)
-      | _ when mode = layout_space -> layout_spaces out (1 + token_pad b token)
-      | _                          -> 0
-  )
-
-// Whether a token that starts no line of its own goes on a new one.
-let continues_below :=
-  | (b : bytes) (token : u32) (trivia : trivia_left) : bool -> match trivia with
-    | trivia_bare    -> after_raw b token
-    | trivia_comment -> true
-    | trivia_blank   -> true
-
-// Write the comments in the trivia before a token, its separator and its
-// bytes. The end token only flushes the comments before it and ends the
-// text with a line break.
-let layout_token :=
-  | (b out : bytes) (i previous : u32) : u32 -> (
-    let start  := token_start b i;
-    let _      := layout_apart b out i previous;
-    let trivia := layout_comments b out previous start i 0 trivia_bare;
-    match token_kind b i with
-      | 0 when layout_fresh b out -> 0
-      | 0 -> layout_break b out
-      | _ -> (
-        let _ := match i with
-          | _ when layout_fresh b out -> 0
-          | _                         -> layout_separator b out i trivia;
-        let _ := store_word b layout_blank_written 0;
-        emit_token out b i
-      )
-  )
-
-// A kept token takes the trivia before it as it is.
-let layout_tokens :=
-  | (b out : bytes) (i previous : u32) : u32 -> (
-    let end  := token_end    b i;
-    let mode := token_layout b i;
-    let _    := match mode with
-      | _ when mode = layout_kept -> emit_span out b previous end
-      | _                         -> layout_token b out i previous;
-    match token_kind b i with
-      | 0 -> 0
-      | _ -> layout_tokens b out (i + 1) end
-  )
-
-// Only CRLF in trivia sets the output mode. Ignore literal contents.
-let layout_note_crlf :=
-  | (b : bytes) (i at : u32) : u32 -> match true with
-    | _ when token_start b i < at + 2 -> match token_kind b i with
-      | 0 -> store_word b layout_crlf 0
-      | _ -> layout_note_crlf b (i + 1) (token_end b i)
-    | _ when source_byte b at = 13    -> match source_byte b (at + 1) with
-      | 10 -> store_word b layout_crlf 1
-      | _  -> layout_note_crlf b i (at + 1)
-    | _                               -> layout_note_crlf b i (at + 1)
-
 // Decide the separator, indentation and arrow padding of every token of a
 // tree that syntax_lays_out accepts. The rows can be adjusted before
 // syntax_write uses them.
@@ -637,20 +455,6 @@ let syntax_lay_out :=
       | _ when node_kind b first = tree_clauses ->
         layout_list b (first_child b first) 0
       | _                                       -> layout_walk b first 0
-  )
-
-// Write the decided layout into out. Return false for text that outgrows
-// the buffer.
-let syntax_write :=
-  | (b out : bytes) : bool -> (
-    let _    := layout_note_crlf b 0 0;
-    let _    := reset_output out;
-    let mark := lex_bom_end b 0;
-    let _    := emit_span out b 0 mark;
-    let _    := store_word b layout_indent 0;
-    let _    := store_word b layout_blank_written 0;
-    let _    := layout_tokens b out 0 mark;
-    opposite (output_overflowed out)
   )
 
 // Return false for a recovered expression, which the caller keeps as it is,

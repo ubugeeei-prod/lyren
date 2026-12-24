@@ -195,7 +195,7 @@ bytes alone and every byte outside printable ASCII shows as `\xHH`:
 4,096 bytes shows its first 4,096 and an ellipsis, without counts.
 
 Hover over a numeral shows its IEEE bits as the syntax library's
-[numeral reading](../syntax/README.md#numeral-bits) gives them, rounded
+[numeral reading](../syntax/numerals.md#ieee-bits) gives them, rounded
 once to nearest, ties to even, from the exact decimal value: one line for
 each of binary16, binary32, binary64 and binary128, with the bits in hex
 and `exact` or `inexact` and any underflow or overflow. So `0.1` shows
@@ -205,7 +205,7 @@ reads at no width, as one of more than 380 digits, answers `null`.
 
 A last line names the fixed integers of 8, 16, 32 and 64 bits that hold
 the value, unsigned and then signed, as the syntax library's
-[integer check](../syntax/README.md#numeral-bits) decides it: the sign
+[integer check](../syntax/numerals.md#fixed-integers) decides it: the sign
 counts before the range and nothing is truncated. So `128` shows
 `Fixed integers: u8 u16 u32 u64 i16 i32 i64`, `65520` leaves out `i16`,
 `2.0` fits all eight and `18446744073709551616` reads `none up to 64
