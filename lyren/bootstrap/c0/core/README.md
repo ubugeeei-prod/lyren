@@ -60,7 +60,9 @@ remaining slots are scratch storage. Region bounds are checked before access.
 A sum can have up to 128 variants. Each sum value occupies two words
 for the tag and either an inline scalar or a pointer to its arena payload.
 Forward and mutual recursion are supported. [Tree traversal](../../../compiler/examples/tree.lr)
-demonstrates a shared subtree. Products are interned by their ordered
+demonstrates a shared subtree. [Labels](../../../.x/spec/s0/#labeled-products)
+are part of a product's type and take no space: `components` reads types and
+values alike and interns each labeled field as its label and type. Products are interned by their ordered
 fields (2,048 distinct shapes) and flattened into at most 62 words.
 Primitive names are reserved. Program input is limited to 81,919 source bytes,
 21,998 nonterminal tokens, 8,192 interned names, bounded expression depth

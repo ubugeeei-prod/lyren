@@ -266,6 +266,31 @@ A fully applied call needs no intermediate closure. Returning a prefix,
 storing it in a data structure or passing it as an argument is outside
 this executable subset.
 
+### Labeled products
+
+~~~lr
+let point := new (x : u32, y : u32)
+
+let across :=
+  | (point (x := left, y := right) : point) : u32 -> left + right
+
+let main :=
+  | (_ : u32) -> write (across (point (x := 60, y := 6)))
+~~~
+
+The program writes B. In a type `x : u32` labels a component, and `x := 60`
+gives it a value or, in a pattern, matches it. Labels belong to the type:
+`(x : u32, y : u32)`, `(y : u32, x : u32)` and `(u32, u32)` are three types,
+and none converts to another. Write every field in the order of the type. A
+missing, unknown or misplaced field is E11, or E10 where a pattern ends
+before the last field. A repeated label is E15 at its first place.
+
+A single field needs its comma, as in `(x := 1,)`, and a comma may follow the
+last labeled field of any product. A label shares no scope with other
+names, so `(x := x,)` reads the local `x` and a field can have the name of its
+own type. Constructors take labeled products too. The labels leave no trace
+in the image, which is the one that the positional product gives.
+
 ### Pipelines and operator precedence
 
 ~~~lr

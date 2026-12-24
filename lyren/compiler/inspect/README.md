@@ -328,22 +328,22 @@ as many functions would count the same way.
 ### Profile C0
 
 [Suite 50](../../../tests/compiler/profile/) profiles C0 while it
-compiles `scale.lr`. C0 has 156 functions, so its last 29 enter with long
+compiles `scale.lr`. C0 has 166 functions, so its last 39 enter with long
 codes, and its output is a B0 image full of bytes from 128 up. Request
 `o` gives back exactly the 1,344 bytes the plain C0 writes, and the
-profile counts 6,373 entries:
+profile counts 6,388 entries:
 
 ```text
-hot 2117 of 6373 word
-hot 1428 of 6373 save
-hot 542 of 6373 position
-hot 303 of 6373 pc
-hot 287 of 6373 emit
-hot 274 of 6373 peek
-hot 270 of 6373 patch
-hot 198 of 6373 take
-hot 165 of 6373 ins
-hot 164 of 6373 letter
+hot 2123 of 6388 word
+hot 1428 of 6388 save
+hot 545 of 6388 position
+hot 303 of 6388 pc
+hot 287 of 6388 emit
+hot 276 of 6388 peek
+hot 270 of 6388 patch
+hot 198 of 6388 take
+hot 165 of 6388 ins
+hot 164 of 6388 letter
 ```
 
 Instrumentation costs fuel and output. Each entry spends 2 more records,

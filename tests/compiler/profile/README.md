@@ -20,7 +20,7 @@ suite shares the helpers of [replay.lr](../inspection/replay.lr) and
   `fib` 177 times, `2 * fib 11 - 1`, and a self tail-recursive loop
   enters once for its five steps.
 - **A real workload.** C0 instrumented while it compiles `scale.lr`. It
-  has 156 functions, so the last 29 enter with long codes, and it writes
+  has 166 functions, so the last 39 enter with long codes, and it writes
   an image full of bytes from 128 up. Request `o` must give back exactly
   the plain C0's image, and the report's total must equal the entries the
   suite splits from the run itself. The listing keeps the totals and the

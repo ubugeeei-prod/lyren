@@ -260,7 +260,8 @@ them back without evaluating. Any edit evaluates and plans again.
 
 ## Limits
 
-- Modules use the C0 dialect. Named arguments, list literals and the
+- Modules use the C0 dialect. It has [labeled products](../../.x/spec/s0/#labeled-products),
+  as in `workspace (members := ..., ...)`, but list literals and the
   `let env.std.build.(...)` projection of the target syntax are not
   available. The unit is joined in a fixed order instead.
 - A function cannot be passed as an argument in C0. A map over targets is

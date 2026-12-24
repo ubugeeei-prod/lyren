@@ -99,7 +99,7 @@ declaration type registers anything by itself.
 | `task` | `(bytes, action, tasks) -> task`: name, action, tasks first |
 | `no_tasks`, `more_tasks` | Empty list, `(task, tasks) -> tasks` |
 | `no_tools`, `more_tools` | Empty list, `(tool, tools) -> tools`, the pins |
-| `workspace` | `(members, tools, profiles, tasks) -> workspace` |
+| `workspace` | `(members : members, tools : tools, profiles : profiles, tasks : tasks,) -> workspace` |
 
 `lr tasks` lists exactly the tasks of the workspace, in its order. `lr
 run NAME` first runs the tasks that NAME waits for, from left to right
@@ -117,10 +117,10 @@ let {public} demo :=
       |> add_step "build" (build_target ("//app:main", dev))
       |> add_group "check";
     workspace (
-      no_members |> add_package "app" "app",
-      no_tools |> add_tool (tool ("lr", "s0_7")),
-      no_profiles |> add_profile dev,
-      steps
+      members := no_members |> add_package "app" "app",
+      tools := no_tools |> add_tool (tool ("lr", "s0_7")),
+      profiles := no_profiles |> add_profile dev,
+      tasks := steps,
     )
   )
 ```
@@ -175,10 +175,10 @@ let {public} demo :=
     let test := task ("test", test_target "//app:main", more_tasks (build, no_tasks));
     let app := member ("app", "app", more_tasks (build, more_tasks (test, no_tasks)));
     workspace (
-      more_members (app, no_members),
-      no_tools,
-      more_profiles (dev, no_profiles),
-      no_tasks
+      members := more_members (app, no_members),
+      tools := no_tools,
+      profiles := more_profiles (dev, no_profiles),
+      tasks := no_tasks,
     )
   )
 ```
