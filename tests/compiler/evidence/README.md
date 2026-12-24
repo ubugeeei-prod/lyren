@@ -463,6 +463,7 @@ occurrences and every run must restore the original arena cursor.
 | 186 | Give the method one about the whole element instead | 1, E38@56 and LF |
 | 187 | A call that computes an induction at a sequence | 0, K |
 | 188 | Take its result at the first element for all of them | 1, E38@156 and LF |
+| 189 | Three sums in a ring next to a type that needs most of the arena | 0, K |
 
 Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
 of the call `path x y` shares the original one. Without the kernel's check
@@ -490,6 +491,9 @@ sum of the group counts as older, 168 without the check of its parameters,
 that of the constructor's group and 173 without the search in the family's
 type. Case 178 does without the check of the number of methods. Case 180 does
 if a motive may be about any sum, and would then prove what case 179 assumes.
+Case 189 changes nothing. Its last type leaves little of the arena, and only if
+substitution can leave old terms alone. The walk over the records must not turn
+that off for the steps (62) in which the elaborator found the ring.
 
 [functions.lyr](../../../lyren/compiler/dependent/tests/functions.lyr) holds the changes 181 to 188. Without the check
 of a function's input cases 182 to 184 give K, and without that of its result
