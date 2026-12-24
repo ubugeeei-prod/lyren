@@ -95,73 +95,89 @@ let direction_code :=
     | export -> 1
     | import -> 2
 
-// The convention each named target uses.
-let uses :=
-  | (target : abi.target) (convention : call_convention) : bool -> match convention with
-    | sysv64       -> target_code target == target_code abi.linux
-    | aapcs32_base -> target_code target == target_code abi.board
+// Each named target uses one convention.
+let check_convention :=
+  | (target : abi.target) (convention : call_convention) : own_check -> (
+    let used := match convention with
+      | sysv64       -> abi.linux
+      | aapcs32_base -> abi.board;
+    match target_code target - target_code used with
+      | 0 -> keeps_rules
+      | _ -> breaks_rule not_its_convention
+  )
 
-// Whether the C signature that a binding's protocol gives lowers: a status
+// The C signature that a binding's protocol gives must lower: a status
 // result with its payload's output pointer counts toward the limit.
-let lowers :=
+let check_lowering :=
   | (target : abi.target) (protocol : error_protocol) (result : calls.result)
-    (params : calls.params) : bool -> (
+    (params : calls.params) : own_check -> (
     let call := match protocol with
       | plain_result  -> calls.lower target result params
       | status_result -> calls.lower_status target result params;
     match call with
-      | calls.lowered _       -> true
-      | calls.too_many_params -> false
-      | calls.unlowered _     -> false
+      | calls.lowered _       -> keeps_rules
+      | calls.too_many_params -> breaks_rule not_lowered
+      | calls.unlowered _     -> breaks_rule not_lowered
   )
 
-// An underscore or an ASCII letter, or after the first byte also a digit.
-let identifier_byte :=
-  | (byte : u32) (first : bool) : bool -> match true with
-    | _ when byte == 95     -> true
-    | _ when byte - 65 < 26 -> true
-    | _ when byte - 97 < 26 -> true
-    | _ when first          -> false
-    | _                     -> byte - 48 < 10
+// What a byte can be in an identifier. An underscore counts as a letter.
+let byte_kind := (
+  | letter
+  | digit
+  | foreign
+)
 
-let identifier_from :=
-  | (symbol : bytes) (k : u32) : bool -> match k == size symbol with
-    | true  -> true
-    | false -> match identifier_byte (get (symbol, k)) (k == 0) with
-      | true  -> identifier_from symbol (k + 1)
-      | false -> false
+let kind_of :=
+  | (byte : u32) : byte_kind -> match byte with
+    | 95 -> letter
+    | _ when byte - 65 < 26 -> letter
+    | _ when byte - 97 < 26 -> letter
+    | _ when byte - 48 < 10 -> digit
+    | _                     -> foreign
 
-let identifier :=
-  | (symbol : bytes) : bool -> match size symbol with
-    | 0 -> false
-    | _ -> identifier_from symbol 0
+// The bytes of a symbol from k on. A digit cannot come first.
+let check_bytes :=
+  | (symbol : bytes) (k : u32) : own_check -> match size symbol - k with
+    | 0 -> keeps_rules
+    | _ -> match kind_of (get (symbol, k)) with
+      | letter  -> check_bytes symbol (k + 1)
+      | digit   -> match k with
+        | 0 -> breaks_rule not_an_identifier
+        | _ -> check_bytes symbol (k + 1)
+      | foreign -> breaks_rule not_an_identifier
+
+let check_symbol :=
+  | (symbol : bytes) : own_check -> match size symbol with
+    | 0 -> breaks_rule not_an_identifier
+    | _ -> check_bytes symbol 0
+
+// The first broken rule of two checks.
+let and_then :=
+  | (second first : own_check) : own_check -> match first with
+    | keeps_rules     -> second
+    | breaks_rule why -> breaks_rule why
 
 // Its target's convention, a signature that lowers there, then a C
 // identifier as its symbol.
 let own_rules :=
   | (binding (_, _, symbol, target, convention, protocol, result, params)
-     : binding) : own_check -> match uses target convention with
-    | false -> breaks_rule not_its_convention
-    | true  -> match lowers target protocol result params with
-      | false -> breaks_rule not_lowered
-      | true  -> match identifier symbol with
-        | false -> breaks_rule not_an_identifier
-        | true  -> keeps_rules
+     : binding) : own_check ->
+    check_convention target convention
+      |> and_then (check_lowering target protocol result params)
+      |> and_then (check_symbol symbol)
 
-// Whether two bindings share their target, direction and symbol.
-let same_key :=
-  | (binding (_, way, symbol, target, _, _, _, _) : binding,
-     binding (_, other_direction, other_symbol, other_target, _, _, _, _)
-     : binding) : bool -> (
-    let same_target    := target_code target == target_code other_target;
-    let code           := direction_code way;
-    let same_direction := code == direction_code other_direction;
-    match same_target with
-      | false -> false
-      | true  -> match same_direction with
-        | false -> false
-        | true  -> abi.same_name symbol other_symbol
-  )
+// A target and a direction as one word.
+let place_code :=
+  | (target : abi.target) (way : direction) : u32 ->
+    2 * target_code target + direction_code way
+
+// Whether a binding has the direction, the symbol and the target.
+let binds :=
+  | (way : direction) (symbol : bytes) (target : abi.target)
+    (binding (_, own_way, own_symbol, own_target, ..) : binding) : bool ->
+    match place_code own_target own_way - place_code target way with
+      | 0 -> abi.same_name own_symbol symbol
+      | _ -> false
 
 // A scalar's kind and width as one word, which keeps signedness.
 let scalar_code :=
@@ -171,28 +187,6 @@ let scalar_code :=
     | abi.float    width -> 768 + width
     | abi.boolean        -> 1024
     | abi.address        -> 1280
-
-let same_members :=
-  | (a b : abi.members) : bool -> match a with
-    | abi.no_members -> match b with
-      | abi.no_members -> true
-      | abi.member _   -> false
-    | abi.member (_, ty, later) -> match b with
-      | abi.no_members -> false
-      | abi.member (_, other, rest) -> match scalar_code ty == scalar_code other with
-        | true  -> same_members later rest
-        | false -> false
-
-// A scalar and a record of one member lower alike but declare different
-// types, so they differ.
-let same_shape :=
-  | (a b : calls.shape) : bool -> match a with
-    | calls.scalar ty -> match b with
-      | calls.scalar other -> scalar_code ty == scalar_code other
-      | calls.record _     -> false
-    | calls.record members -> match b with
-      | calls.scalar _      -> false
-      | calls.record others -> same_members members others
 
 let encoding_code :=
   | (encoding : abi.encoding) : u32 -> match encoding with
@@ -204,230 +198,151 @@ let null_code :=
     | calls.never_null -> 1
     | calls.nullable   -> 2
 
-// C strings of the same null policy, encoding and accessible length. Each
-// crosses as one address, so only the declarations differ.
-let same_string :=
-  | (encoding : abi.encoding) (length : u32) (policy : calls.null_policy)
-    (others : abi.encoding) (their_length : u32) (their_policy : calls.null_policy)
-    : bool -> (
-    let same_policy   := null_code policy == null_code their_policy;
-    let same_encoding := match same_policy with
-      | true  -> encoding_code encoding == encoding_code others
-      | false -> false;
-    match same_encoding with
-      | true  -> length == their_length
-      | false -> false
-  )
-
-// A C string result like same_string's.
-let same_returned :=
-  | (encoding : abi.encoding) (length : u32) (policy : calls.null_policy)
-    (b : calls.result) : bool -> match b with
-    | calls.returning_string (others, their_length, their_policy) ->
-      same_string encoding length policy others their_length their_policy
-    | calls.void        -> false
-    | calls.returning _ -> false
-
-let same_result :=
-  | (a b : calls.result) : bool -> match a with
-    | calls.void -> match b with
-      | calls.void               -> true
-      | calls.returning _        -> false
-      | calls.returning_string _ -> false
-    | calls.returning value -> match b with
-      | calls.void               -> false
-      | calls.returning other    -> same_shape value other
-      | calls.returning_string _ -> false
-    | calls.returning_string (encoding, length, policy) ->
-      same_returned encoding length policy b
-
-// Whether two parameter lists agree kind by kind: a value of the same type,
-// a borrowed span, an owned span, a callback of the same lifetime and
-// signature or a C string of the same null policy, encoding and accessible
-// length.
-let same_params :=
-  | (a b : calls.params) : bool -> match a with
-    | calls.no_params            -> ends b
-    | calls.param (value, later) -> value_then value later b
-    | calls.bytes_param later    -> span_then later b
-    | calls.owned_param later    -> owned_then later b
-    | calls.callback_param (lifetime, result, own, later) ->
-      callback_then lifetime result own later b
-    | calls.string_param (encoding, accessible, policy, later) ->
-      string_then encoding accessible policy later b
-
-let ends :=
-  | (b : calls.params) : bool -> match b with
-    | calls.no_params        -> true
-    | calls.param       _    -> false
-    | calls.bytes_param _    -> false
-    | calls.owned_param _    -> false
-    | calls.callback_param _ -> false
-    | calls.string_param   _ -> false
-
-let value_then :=
-  | (value : calls.shape) (later b : calls.params) : bool -> match b with
-    | calls.param (other, rest) -> match same_shape value other with
-      | true  -> same_params later rest
-      | false -> false
-    | calls.no_params        -> false
-    | calls.bytes_param    _ -> false
-    | calls.owned_param    _ -> false
-    | calls.callback_param _ -> false
-    | calls.string_param   _ -> false
-
-let span_then :=
-  | (later b : calls.params) : bool -> match b with
-    | calls.bytes_param rest -> same_params later rest
-    | calls.no_params        -> false
-    | calls.param _          -> false
-    | calls.owned_param _    -> false
-    | calls.callback_param _ -> false
-    | calls.string_param   _ -> false
-
-let owned_then :=
-  | (later b : calls.params) : bool -> match b with
-    | calls.owned_param rest -> same_params later rest
-    | calls.no_params        -> false
-    | calls.param _          -> false
-    | calls.bytes_param _    -> false
-    | calls.callback_param _ -> false
-    | calls.string_param   _ -> false
-
 let lifetime_code :=
   | (lifetime : calls.callback_lifetime) : u32 -> match lifetime with
     | calls.borrowed   -> 1
     | calls.registered -> 2
-
-// A callback of the same lifetime, result and own parameters, then the
-// same rest.
-let callback_then :=
-  | (lifetime : calls.callback_lifetime) (result : calls.result)
-    (own later b : calls.params) : bool -> match b with
-    | calls.callback_param (their_lifetime, theirs, their_own, rest) -> (
-      let mine          := lifetime_code lifetime;
-      let same_lifetime := mine == lifetime_code their_lifetime;
-      let same_output   := match same_lifetime with
-        | true  -> same_result result theirs
-        | false -> false;
-      let same_own := match same_output with
-        | true  -> same_params own their_own
-        | false -> false;
-      match same_own with
-        | true  -> same_params later rest
-        | false -> false
-    )
-    | calls.no_params      -> false
-    | calls.param        _ -> false
-    | calls.bytes_param  _ -> false
-    | calls.owned_param  _ -> false
-    | calls.string_param _ -> false
-
-// A C string like same_string's, then the same rest.
-let string_then :=
-  | (encoding : abi.encoding) (accessible : u32) (policy : calls.null_policy)
-    (later b : calls.params) : bool -> match b with
-    | calls.string_param (others, their_accessible, their_policy, rest) -> (
-      let same := same_string encoding accessible policy others their_accessible
-                                 their_policy;
-      match same with
-        | true  -> same_params later rest
-        | false -> false
-    )
-    | calls.no_params        -> false
-    | calls.param       _    -> false
-    | calls.bytes_param _    -> false
-    | calls.owned_param _    -> false
-    | calls.callback_param _ -> false
 
 let protocol_code :=
   | (protocol : error_protocol) : u32 -> match protocol with
     | plain_result  -> 1
     | status_result -> 2
 
-// Whether two bindings cross with the same fingerprint: the same error
-// protocol, then the same result and parameters. A status whose payload is
-// a u32 comes back in eax as a u32 result does, and a status without a
-// payload takes the parameters of a void result, yet only the status
-// reports failure.
-let same_signature :=
-  | (binding (_, _, _, _, _, protocol, result, params) : binding,
-     binding (_, _, _, _, _, other_protocol, other_result, other_params)
-     : binding) : bool -> (
-    let code          := protocol_code protocol;
-    let same_protocol := code == protocol_code other_protocol;
-    let same_output   := match same_protocol with
-      | true  -> same_result result other_result
-      | false -> false;
-    match same_output with
-      | true  -> same_params params other_params
-      | false -> false
-  )
+// A fingerprint is a list of words, the last one first. Each form adds its
+// own number before what it holds, and members and parameters add a zero
+// after the last one, so two signatures give the same words only when they
+// agree form by form.
+let add_members :=
+  | (fields : abi.members) (seen : [u32]) : [u32] -> match fields with
+    | abi.no_members            -> [0, ..seen]
+    | abi.member (_, ty, later) -> add_members later [scalar_code ty, ..seen]
 
-// Whether a binding of all before position i shares binding's key. j is
-// the position of all's first binding.
+// A scalar and a record of one member lower alike but declare different
+// types, so they differ.
+let add_shape :=
+  | (value : calls.shape) (seen : [u32]) : [u32] -> match value with
+    | calls.scalar ty     -> [scalar_code ty, 1, ..seen]
+    | calls.record fields -> add_members fields [2, ..seen]
+
+// C strings cross as one address, so only their declarations differ.
+let add_string :=
+  | (encoding : abi.encoding) (length : u32) (policy : calls.null_policy)
+    (seen : [u32]) : [u32] ->
+    [length, encoding_code encoding, null_code policy, ..seen]
+
+let add_result :=
+  | (result : calls.result) (seen : [u32]) : [u32] -> match result with
+    | calls.void            -> [1, ..seen]
+    | calls.returning value -> add_shape value [2, ..seen]
+    | calls.returning_string (encoding, length, policy) ->
+      add_string encoding length policy [3, ..seen]
+
+let add_params :=
+  | (params : calls.params) (seen : [u32]) : [u32] -> match params with
+    | calls.no_params            -> [0, ..seen]
+    | calls.param (value, later) -> add_params later (add_shape value [1, ..seen])
+    | calls.bytes_param later    -> add_params later [2, ..seen]
+    | calls.owned_param later    -> add_params later [3, ..seen]
+    | calls.callback_param (lifetime, result, own, later)  ->
+      [lifetime_code lifetime, 4, ..seen]
+        |> add_result result
+        |> add_params own
+        |> add_params later
+    | calls.string_param (encoding, length, policy, later) ->
+      add_params later (add_string encoding length policy [5, ..seen])
+
+// The error protocol, then the result and the parameters. A status whose
+// payload is a u32 comes back in eax as a u32 result does, and a status
+// without a payload takes the parameters of a void result, yet only the
+// status reports failure.
+let fingerprint :=
+  | (binding (_, _, _, _, _, protocol, result, params) : binding) : [u32] ->
+    [protocol_code protocol] |> add_result result |> add_params params
+
+let same_words :=
+  | (mine theirs : [u32]) : bool -> match mine with
+    | [] -> match theirs with
+      | []       -> true
+      | [_, .._] -> false
+    | [x, ..rest] -> match theirs with
+      | [] -> false
+      | [y, ..later] -> match x - y with
+        | 0 -> same_words rest later
+        | _ -> false
+
+// Whether a binding of all before position i shares binding's target,
+// direction and symbol. j is the position of all's first binding.
 let bound_before :=
   | (all : bindings) (current : binding) (j i : u32) : bool ->
-    match j == i with
-    | true  -> false
-    | false -> match all with
-      | no_bindings -> false
-      | binding_then (other, later) -> match same_key (current, other) with
-        | true  -> true
-        | false -> bound_before later current (j + 1) i
+    match all with
+    | no_bindings -> false
+    | binding_then (other, later) -> (
+      let binding (_, way, symbol, target, ..) := current;
+      match true with
+        | _ when j == i -> false
+        | _ when binds way symbol target other -> true
+        | _                                    -> bound_before later current (j + 1) i
+    )
 
-// Whether other exports the symbol that imported imports, on its target.
-let exports_same :=
-  | (binding (_, way, symbol, target, _, _, _, _) : binding,
-     binding (_, _, imported_symbol, imported_target, _, _, _, _) : binding)
-    : bool -> (
-    let exported    := direction_code way == direction_code export;
-    let same_target := target_code target == target_code imported_target;
-    match exported with
-      | false -> false
-      | true  -> match same_target with
-        | false -> false
-        | true  -> abi.same_name symbol imported_symbol
+// The definition behind an import: the first export of its symbol on its
+// target, or a foreign one.
+let definition := (
+  | exported binding
+  | outside
+)
+
+let definition_of :=
+  | (symbol : bytes) (target : abi.target) (all : bindings) : definition ->
+    match all with
+      | no_bindings -> outside
+      | binding_then (other, later) -> match binds export symbol target other with
+        | true  -> exported other
+        | false -> definition_of symbol target later
+
+// Whether a binding serves the selected target.
+let service := (
+  | selected
+  | excluded
+)
+
+let service_of :=
+  | (target : abi.target) (binding (_, _, _, own_target, ..) : binding) : service ->
+    match target_code own_target - target_code target with
+      | 0 -> selected
+      | _ -> excluded
+
+// An import of the selected target must cross with the fingerprint of its
+// symbol's export there.
+let check_import :=
+  | (all : bindings) (imported : binding) (i : u32) : finding -> (
+    let binding (_, _, symbol, target, ..) := imported;
+    match definition_of symbol target all with
+      | outside -> no_fault
+      | exported other ->
+        match same_words (fingerprint imported) (fingerprint other) with
+          | true  -> no_fault
+          | false -> fault_at (i, fingerprints_differ)
   )
 
-// Whether the first export of all with an import's symbol and target, if
-// there is one, crosses with the import's fingerprint. Without one, the
-// import resolves to a foreign definition.
-let agrees_with_export :=
-  | (all : bindings) (imported : binding) : bool -> match all with
-    | no_bindings -> true
-    | binding_then (other, later) -> match exports_same (other, imported) with
-      | true  -> same_signature (imported, other)
-      | false -> agrees_with_export later imported
-
-// Whether binding imports for the selected target what its export there
-// crosses with differently.
-let disagrees :=
-  | (all : bindings) (current : binding) (target : abi.target) : bool -> (
-    let binding (_, way, _, own_target, _, _, _, _) := current;
-    let imported := direction_code way == direction_code import;
-    let selected := target_code own_target == target_code target;
-    match imported with
-      | false -> false
-      | true  -> match selected with
-        | false -> false
-        | true  -> match agrees_with_export all current with
-          | true  -> false
-          | false -> true
+let check_definition :=
+  | (all : bindings) (current : binding) (i : u32) (target : abi.target) : finding -> (
+    let binding (_, way, ..) := current;
+    match way with
+      | export -> no_fault
+      | import -> match service_of target current with
+        | selected -> check_import all current i
+        | excluded -> no_fault
   )
 
 // The fault of the binding at position i: its own rules, a binding of its
-// key before it, then, for an import of the selected target, the export of
-// its symbol there.
+// key before it, then the definition behind an import.
 let fault_of :=
   | (all : bindings) (current : binding) (i : u32) (target : abi.target) : finding ->
     match own_rules current with
       | breaks_rule why -> fault_at (i, why)
       | keeps_rules     -> match bound_before all current 1 i with
         | true  -> fault_at (i, bound_twice)
-        | false -> match disagrees all current target with
-          | true  -> fault_at (i, fingerprints_differ)
-          | false -> no_fault
+        | false -> check_definition all current i target
 
 let first_fault :=
   | (all rest : bindings) (i : u32) (target : abi.target) : finding ->
@@ -440,42 +355,36 @@ let first_fault :=
           | fault_at why -> fault_at why
       )
 
-let serves :=
-  | (binding (_, _, _, own_target, _, _, _, _) : binding, target : abi.target)
-    : bool ->
-    target_code own_target == target_code target
-
 // The bindings of the target, in order.
 let select :=
   | (target : abi.target) (given : bindings) : bindings -> match given with
     | no_bindings -> no_bindings
-    | binding_then (current, later) -> match serves (current, target) with
-      | true  -> binding_then (current, select target later)
-      | false -> select target later
+    | binding_then (current, later) -> match service_of target current with
+      | selected -> binding_then (current, select target later)
+      | excluded -> select target later
 
 let count_excluded :=
   | (target : abi.target) (given : bindings) (n : u32) : u32 -> match given with
     | no_bindings -> n
-    | binding_then (current, later) -> match serves (current, target) with
-      | true  -> count_excluded target later n
-      | false -> count_excluded target later (n + 1)
+    | binding_then (current, later) -> match service_of target current with
+      | selected -> count_excluded target later n
+      | excluded -> count_excluded target later (n + 1)
 
 // Count bindings, stopping one past the limit.
 let count_bindings :=
   | (given : bindings) (n : u32) : u32 -> match given with
     | no_bindings -> n
-    | binding_then (_, later) -> match n == binding_limit with
-      | true  -> n + 1
-      | false -> count_bindings later (n + 1)
+    | binding_then (_, later) -> match binding_limit - n with
+      | 0 -> n + 1
+      | _ -> count_bindings later (n + 1)
 
 // Check every binding in order, then keep those of the target.
 let {public} resolve :=
   | (target : abi.target) (given : bindings) : resolution ->
-    match binding_limit < count_bindings given 0 with
-      | true  -> unresolved (binding_limit + 1, too_many_bindings)
-      | false -> match first_fault given given 1 target with
-        | fault_at (position, why) -> unresolved (position, why)
-        | no_fault -> (
-          let selected := select target given;
-          resolved (selected, count_excluded target given 0)
-        )
+    match true with
+      | _ when binding_limit < count_bindings given 0 ->
+        unresolved (binding_limit + 1, too_many_bindings)
+      | _ -> match first_fault given given 1 target with
+        | fault_at found -> unresolved found
+        | no_fault ->
+          resolved (select target given, count_excluded target given 0)
