@@ -1,4 +1,19 @@
 // Plan the pass completely, then write the image or its sidecar.
+let env.compiler.inspect.words
+
+let env.compiler.inspect.say
+
+let env.compiler.inspect.meta
+
+let env.compiler.inspect.sidecar
+
+let env.compiler.inspect.functions
+
+let env.compiler.inspect.emit
+
+let env.compiler.inspect.inline
+
+let env.compiler.inspect.inline.(planned)
 
 // The first site whose Call is at or after record t, by bisection.
 let first_site_from :=
@@ -6,7 +21,7 @@ let first_site_from :=
     | false -> low
     | true  -> (
       let middle := (low + high) / 2;
-      match site_word sites middle 0 < t with
+      match inline.site sites middle 0 < t with
         | true  -> first_site_from sites (middle + 1) high t
         | false -> first_site_from sites low middle t
     )
@@ -14,23 +29,23 @@ let first_site_from :=
 // The records that sites strictly before t added.
 let added_before :=
   | (sites plan : bytes) (t : u32) : u32 -> (
-    let count := plan_word plan plan_sites;
+    let count := planned plan inline.site_count;
     let j     := first_site_from sites 0 count t;
     match j == count with
-      | true  -> plan_word plan plan_added
-      | false -> site_word sites j 2
+      | true  -> planned plan inline.added_records
+      | false -> inline.site sites j 2
   )
 
 // Where record t lands. The runtime stays. A record of a kept function
 // moves back by the dropped records before it and forward by the records
 // earlier sites added. At a site, that is where the copy starts.
 let new_position :=
-  | (functions sites plan : bytes) (t : u32) : u32 ->
-    match t < plan_word plan plan_runtime with
+  | (entries sites plan : bytes) (t : u32) : u32 ->
+    match t < planned plan inline.runtime_end with
       | true  -> t
       | false -> (
-        let k := function_at functions 0 (plan_word plan plan_functions) t;
-        t - function_word functions k 6 + added_before sites plan t
+        let k := functions.holding entries 0 (planned plan inline.function_count) t;
+        t - functions.load entries k 6 + added_before sites plan t
       )
 
 // The callee's records from c up to its Return, for the copy that starts
@@ -40,227 +55,227 @@ let emit_copy :=
   | (image plan : bytes) (c start stop place : u32) : u32 -> match c + 1 == stop with
     | true  -> 0
     | false -> (
-      let op      := opcode_at image c;
-      let target  := operand_at image c;
+      let op      := functions.opcode  image c;
+      let target  := functions.operand image c;
       let operand := match op - 12 < 2 with
         | true  -> place + (target - start)
         | false -> target;
-      let _ := emit_record plan op operand;
+      let _ := emit.record plan op operand;
       emit_copy image plan (c + 1) start stop place
     )
 
 // One record whose branch target, if any, moves to its new place.
 let emit_moved :=
-  | (image functions sites plan : bytes) (i : u32) : u32 -> (
-    let op      := opcode_at image i;
-    let target  := operand_at image i;
+  | (image entries sites plan : bytes) (i : u32) : u32 -> (
+    let op      := functions.opcode  image i;
+    let target  := functions.operand image i;
     let operand := match op - 12 < 3 with
-      | true  -> new_position functions sites plan target
+      | true  -> new_position entries sites plan target
       | false -> target;
-    emit_record plan op operand
+    emit.record plan op operand
   )
 
 // Records from i up to stop, each site replaced by a copy of its callee.
 // Returns the next site.
 let emit_span :=
-  | (image functions sites plan : bytes) (i stop j : u32) : u32 -> match i == stop with
+  | (image entries sites plan : bytes) (i stop j : u32) : u32 -> match i == stop with
     | true  -> j
     | false -> (
-      let site := match j < plan_word plan plan_sites with
-        | true  -> site_word sites j 0 == i
+      let site := match j < planned plan inline.site_count with
+        | true  -> inline.site sites j 0 == i
         | false -> false;
       match site with
         | false -> (
-          let _ := emit_moved image functions sites plan i;
-          emit_span image functions sites plan (i + 1) stop j
+          let _ := emit_moved image entries sites plan i;
+          emit_span image entries sites plan (i + 1) stop j
         )
         | true  -> (
-          let k     := site_word sites j 1;
-          let start := function_word functions k 0;
-          let place := new_position functions sites plan i;
-          let _ := emit_copy image plan start start (function_word functions k 1) place;
-          emit_span image functions sites plan (i + 1) stop (j + 1)
+          let k     := inline.site sites j 1;
+          let start := functions.load entries k 0;
+          let place := new_position entries sites plan i;
+          let _ := emit_copy image plan start start (functions.load entries k 1) place;
+          emit_span image entries sites plan (i + 1) stop (j + 1)
         )
     )
 
 // Every function that keeps its records, in order.
 let emit_functions :=
-  | (image functions sites plan : bytes) (k j : u32) : u32 ->
-    match k == plan_word plan plan_functions with
+  | (image entries sites plan : bytes) (k j : u32) : u32 ->
+    match k == planned plan inline.function_count with
       | true  -> 0
       | false -> (
-        let start := function_word functions k 0;
-        let stop  := function_word functions k 1;
-        let next  := match dropped_function functions k with
+        let start := functions.load entries k 0;
+        let stop  := functions.load entries k 1;
+        let next  := match inline.dropped_function entries k with
           | true  -> j
-          | false -> emit_span image functions sites plan start stop j;
-        emit_functions image functions sites plan (k + 1) next
+          | false -> emit_span image entries sites plan start stop j;
+        emit_functions image entries sites plan (k + 1) next
       )
 
 // The header, the runtime and the functions. No site lies in the runtime.
 let emit_image :=
-  | (image functions sites plan : bytes) : u32 -> (
-    let _       := emit_header plan;
-    let runtime := plan_word plan plan_runtime;
-    let j       := emit_span image functions sites plan 0 runtime 0;
-    emit_functions image functions sites plan 0 j
+  | (image entries sites plan : bytes) : u32 -> (
+    let _       := emit.header plan;
+    let runtime := planned plan inline.runtime_end;
+    let j       := emit_span image entries sites plan 0 runtime 0;
+    emit_functions image entries sites plan 0 j
   )
 
 // The next kept function from f before last, or last.
 let next_kept :=
-  | (functions : bytes) (f last : u32) : u32 -> match f == last with
+  | (entries : bytes) (f last : u32) : u32 -> match f == last with
     | true  -> last
-    | false -> match dropped_function functions f with
-      | true  -> next_kept functions (f + 1) last
+    | false -> match inline.dropped_function entries f with
+      | true  -> next_kept entries (f + 1) last
       | false -> f
 
 // The next site from j whose callee belongs to subject k, or the count.
 let next_copy :=
-  | (functions sites plan : bytes) (k j : u32) : u32 ->
-    match j == plan_word plan plan_sites with
+  | (entries sites plan : bytes) (k j : u32) : u32 ->
+    match j == planned plan inline.site_count with
       | true  -> j
-      | false -> match function_word functions (site_word sites j 1) 2 == k with
+      | false -> match functions.load entries (inline.site sites j 1) 2 == k with
         | true  -> j
-        | false -> next_copy functions sites plan k (j + 1)
+        | false -> next_copy entries sites plan k (j + 1)
 
 let say_body :=
-  | (functions sites plan : bytes) (f : u32) : u32 -> (
-    let start := new_position functions sites plan (function_word functions f 0);
-    let last  := function_word functions f 1 - 1;
-    let _     := say "body ";
-    say_pair start (new_position functions sites plan last + 1)
+  | (entries sites plan : bytes) (f : u32) : u32 -> (
+    let start := new_position entries sites plan (functions.load entries f 0);
+    let last  := functions.load entries f 1 - 1;
+    let _     := say.text "body ";
+    say.pair start (new_position entries sites plan last + 1)
   )
 
 // A copy and the name offset of the subject whose function holds it.
 let say_copy :=
-  | (sidecar functions sites plan : bytes) (j : u32) : u32 -> (
-    let i      := site_word sites j 0;
-    let start  := new_position functions sites plan i;
-    let stop   := start + copy_length functions (site_word sites j 1);
-    let holder := function_at functions 0 (plan_word plan plan_functions) i;
-    let _      := say "inlined ";
-    let _      := say_number start;
+  | (table entries sites plan : bytes) (j : u32) : u32 -> (
+    let i      := inline.site sites j 0;
+    let start  := new_position entries sites plan i;
+    let stop   := start + inline.copy_length entries (inline.site sites j 1);
+    let holder := functions.holding entries 0 (planned plan inline.function_count) i;
+    let _      := say.text   "inlined ";
+    let _      := say.number start;
     let _      := write 32;
-    say_pair stop (subject_word sidecar (function_word functions holder 2) 0)
+    say.pair stop (sidecar.subject table (functions.load entries holder 2) 0)
   )
 
-// Where a body or a copy starts, or end_of_input past the last one.
+// Where a body or a copy starts, or sidecar.end_of_input past the last.
 let body_start :=
-  | (functions sites plan : bytes) (body last : u32) : u32 -> match body < last with
-    | false -> end_of_input
-    | true  -> new_position functions sites plan (function_word functions body 0)
+  | (entries sites plan : bytes) (body last : u32) : u32 -> match body < last with
+    | false -> sidecar.end_of_input
+    | true  -> new_position entries sites plan (functions.load entries body 0)
 
 let copy_start :=
-  | (functions sites plan : bytes) (copy : u32) : u32 ->
-    match copy < plan_word plan plan_sites with
-      | false -> end_of_input
-      | true  -> new_position functions sites plan (site_word sites copy 0)
+  | (entries sites plan : bytes) (copy : u32) : u32 ->
+    match copy < planned plan inline.site_count with
+      | false -> sidecar.end_of_input
+      | true  -> new_position entries sites plan (inline.site sites copy 0)
 
 // Subject k's ranges by start: its kept bodies from function f before
 // last and the copies of its dropped functions from site j. A body and a
 // copy never start at the same record.
 let say_ranges :=
-  | (sidecar functions sites plan : bytes) (k f last j : u32) : u32 -> (
-    let body    := next_kept functions f last;
-    let copy    := next_copy functions sites plan k j;
-    let body_at := body_start functions sites plan body last;
-    let copy_at := copy_start functions sites plan copy;
+  | (table entries sites plan : bytes) (k f last j : u32) : u32 -> (
+    let body    := next_kept entries f last;
+    let copy    := next_copy entries sites plan k j;
+    let body_at := body_start entries sites plan body last;
+    let copy_at := copy_start entries sites plan copy;
     match true with
       | _ when body_at < copy_at -> (
-        let _ := say_body functions sites plan body;
-        say_ranges sidecar functions sites plan k (body + 1) last copy
+        let _ := say_body entries sites plan body;
+        say_ranges table entries sites plan k (body + 1) last copy
       )
       | _ when copy_at < body_at -> (
-        let _ := say_copy sidecar functions sites plan copy;
-        say_ranges sidecar functions sites plan k body last (copy + 1)
+        let _ := say_copy table entries sites plan copy;
+        say_ranges table entries sites plan k body last (copy + 1)
       )
       | _                        -> 0
   )
 
 let removed_rows :=
-  | (sidecar : bytes) (r stop count : u32) : u32 -> match r == stop with
+  | (table : bytes) (r stop count : u32) : u32 -> match r == stop with
     | true  -> count
-    | false -> match row_word sidecar r 0 == removed_row with
-      | true  -> removed_rows sidecar (r + 1) stop (count + 1)
-      | false -> removed_rows sidecar (r + 1) stop count
+    | false -> match sidecar.row table r 0 == sidecar.removed_row with
+      | true  -> removed_rows table (r + 1) stop (count + 1)
+      | false -> removed_rows table (r + 1) stop count
 
 let dropped_rows :=
-  | (functions : bytes) (f last count : u32) : u32 -> match f == last with
+  | (entries : bytes) (f last count : u32) : u32 -> match f == last with
     | true  -> count
-    | false -> match dropped_function functions f with
-      | true  -> dropped_rows functions (f + 1) last (count + 1)
-      | false -> dropped_rows functions (f + 1) last count
+    | false -> match inline.dropped_function entries f with
+      | true  -> dropped_rows entries (f + 1) last (count + 1)
+      | false -> dropped_rows entries (f + 1) last count
 
 let say_removed :=
   | (n : u32) : u32 -> match n with
     | 0 -> 0
     | _ -> (
-      let _ := say "removed\n";
+      let _ := say.text "removed\n";
       say_removed (n - 1)
     )
 
 // Each subject keeps its place. Its removed rows are the groups C0
 // removed and the functions this pass dropped.
 let say_subjects :=
-  | (sidecar functions sites firsts plan : bytes) (k : u32) : u32 ->
-    match k == meta_word sidecar meta_subjects with
+  | (table entries sites firsts plan : bytes) (k : u32) : u32 ->
+    match k == meta.load table meta.subjects with
       | true  -> 0
       | false -> (
-        let f         := table_word firsts (k * 4);
-        let last      := table_word firsts ((k + 1) * 4);
-        let first_row := subject_word sidecar k 3;
-        let earlier   := removed_rows sidecar first_row (rows_stop sidecar k) 0;
-        let _         := say_subject sidecar k;
-        let _         := say_ranges sidecar functions sites plan k f last 0;
-        let _         := say_removed (earlier + dropped_rows functions f last 0);
-        say_subjects sidecar functions sites firsts plan (k + 1)
+        let f         := words.load firsts (k * 4);
+        let last      := words.load firsts ((k + 1) * 4);
+        let first_row := sidecar.subject table k 3;
+        let earlier   := removed_rows table first_row (sidecar.rows_stop table k) 0;
+        let _         := sidecar.say_subject table k;
+        let _         := say_ranges table entries sites plan k f last 0;
+        let _         := say_removed (earlier + dropped_rows entries f last 0);
+        say_subjects table entries sites firsts plan (k + 1)
       )
 
 // Run the image through the sums first, so the identity is the one of
 // the image that request i writes.
 let say_sidecar :=
-  | (sidecar image functions sites firsts plan : bytes) : u32 -> (
-    let _       := emit_image image functions sites plan;
-    let kept    := plan_word plan plan_records - plan_word plan plan_dropped;
-    let records := kept + plan_word plan plan_added;
-    let runtime := plan_word plan plan_runtime;
-    let _       := say_sidecar_head records (output_checksum plan) runtime;
-    let _       := say_subjects sidecar functions sites firsts plan 0;
-    say "end\n"
+  | (table image entries sites firsts plan : bytes) : u32 -> (
+    let _    := emit_image image entries sites plan;
+    let kept := planned plan inline.record_count - planned plan inline.dropped_records;
+    let records := kept + planned plan inline.added_records;
+    let runtime := planned plan inline.runtime_end;
+    let _       := emit.sidecar_head records (emit.checksum plan) runtime;
+    let _       := say_subjects table entries sites firsts plan 0;
+    say.text "end\n"
   )
 
 // Check the pair and decide every site before the first output byte.
 let make_plan :=
-  | (sidecar image functions sites firsts plan : bytes) (n : u32) : u32 -> (
+  | (table image entries sites firsts plan : bytes) (n : u32) : u32 -> (
     let records := (n - 4) / 5;
-    let runtime := meta_word sidecar meta_runtime;
-    let _       := match image_framed image n with
+    let runtime := meta.load table meta.runtime;
+    let _       := match sidecar.image_framed image n with
       | true  -> 0
-      | false -> refuse "malformed image";
-    let _ := match identity_matches sidecar image n with
+      | false -> say.refuse "malformed image";
+    let _ := match sidecar.identity_matches table image n with
       | true  -> 0
-      | false -> refuse "rejected identity";
-    let _ := match records_valid image 0 records with
+      | false -> say.refuse "rejected identity";
+    let _ := match functions.records_valid image 0 records with
       | true  -> 0
-      | false -> refuse "malformed image";
-    let _ := match inlined_rows sidecar 0 with
-      | true  -> refuse "unsupported sidecar"
+      | false -> say.refuse "malformed image";
+    let _ := match functions.inlined_rows table 0 with
+      | true  -> say.refuse "unsupported sidecar"
       | false -> 0;
-    let count := collect_functions sidecar functions firsts 0 0;
-    let _     := match layout_fits image functions 0 count runtime records with
+    let count := functions.collect table entries firsts 0 0;
+    let _     := match functions.layout_fits image entries 0 count runtime records with
       | true  -> 0
-      | false -> refuse "unexpected function layout";
-    let _    := set_plan_word plan plan_functions count;
-    let _    := set_plan_word plan plan_runtime   runtime;
-    let _    := set_plan_word plan plan_records   records;
-    let _    := mark_qualified image functions 0 count runtime;
-    let _    := mark_blocked image functions 0 records count runtime;
-    let _    := collect_sites image functions sites plan runtime records;
-    let _    := mark_dropped functions plan 0 count 0;
-    let kept := records - plan_word plan plan_dropped;
-    match kept + plan_word plan plan_added < record_limit + 1 with
+      | false -> say.refuse "unexpected function layout";
+    let _    := inline.set_planned plan inline.function_count count;
+    let _    := inline.set_planned plan inline.runtime_end    runtime;
+    let _    := inline.set_planned plan inline.record_count   records;
+    let _    := inline.mark_qualified image entries 0 count runtime;
+    let _    := inline.mark_blocked  image entries 0     records count   runtime;
+    let _    := inline.collect_sites image entries sites plan    runtime records;
+    let _    := inline.mark_dropped entries plan 0 count 0;
+    let kept := records - planned plan inline.dropped_records;
+    match kept + planned plan inline.added_records < sidecar.record_limit + 1 with
       | true  -> 0
-      | false -> refuse "inline limit"
+      | false -> say.refuse "inline limit"
   )
 
 let main :=
@@ -269,20 +284,20 @@ let main :=
     let _       := match true with
       | _ when request == 105 -> 0
       | _ when request == 115 -> 0
-      | _                     -> refuse_at "malformed request@" 0;
-    let cell      := alloc 4;
-    let _         := set_table_word cell 0 1;
-    let line      := alloc line_capacity;
-    let sidecar   := read_sidecar line cell 0;
-    let image     := alloc image_capacity;
-    let n         := read_image image 0;
-    let functions := alloc (function_capacity * 32);
-    let sites     := alloc (site_capacity     * 12);
-    let firsts    := alloc ((subject_capacity + 1) * 4);
-    let plan      := alloc 36;
-    let _         := make_plan sidecar image functions sites firsts plan n;
-    let _         := start_output plan request;
+      | _                     -> say.refuse_at "malformed request@" 0;
+    let cell    := alloc 4;
+    let _       := words.store cell 0 1;
+    let line    := alloc sidecar.line_capacity;
+    let table   := sidecar.load line cell 0;
+    let image   := alloc sidecar.image_capacity;
+    let n       := sidecar.read_image image 0;
+    let entries := alloc (functions.capacity   * 32);
+    let sites   := alloc (inline.site_capacity * 12);
+    let firsts  := alloc ((sidecar.subject_capacity + 1) * 4);
+    let plan    := alloc 36;
+    let _       := make_plan table image entries sites firsts plan n;
+    let _       := emit.start plan request;
     match request == 105 with
-      | true  -> emit_image image functions sites plan
-      | false -> say_sidecar sidecar image functions sites firsts plan
+      | true  -> emit_image image entries sites plan
+      | false -> say_sidecar table image entries sites firsts plan
   )

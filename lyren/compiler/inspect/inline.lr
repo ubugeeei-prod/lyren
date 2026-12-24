@@ -10,45 +10,49 @@
 // then falls through to the record after the Call. Each inlined call
 // skips the Call, the Return and one return stack entry and nothing else,
 // so a program that halts within its fuel writes the same bytes.
+let env.compiler.inspect.words
+
+let env.compiler.inspect.say
+
+let env.compiler.inspect.functions
 
 // A callee is inlined at every call when it has at most 48 records,
 // calls only the runtime, branches only within itself and is entered only
 // by calls to its first record from other functions.
-let inline_limit := 48
+let leaf_limit             := 48
 
-let site_capacity := 4096
+let {public} site_capacity := 4096
 
 // A function entry adds four words after the three in functions.lr:
 // qualifies, blocked, sites and the records of dropped functions before
 // it. A site entry holds three: the Call's record, the callee and the
 // records that earlier sites added.
-let site_word :=
-  | (sites : bytes) (j i : u32) : u32 -> table_word sites (j * 12 + i * 4)
+let {public} site :=
+  | (sites : bytes) (j i : u32) : u32 -> words.load sites (j * 12 + i * 4)
 
-let set_site_word :=
+let set_site :=
   | (sites : bytes) (j i value : u32) : u32 ->
-    set_table_word sites (j * 12 + i * 4) value
+    words.store sites (j * 12 + i * 4) value
 
 // Plan words: counts, the runtime's end, added and dropped records, then
 // in words 6 to 8 the output state of emit.lr.
-let plan_functions := 0
+let {public} function_count  := 0
 
-let plan_sites := 1
+let {public} site_count      := 1
 
-let plan_runtime := 2
+let {public} runtime_end     := 2
 
-let plan_records := 3
+let {public} record_count    := 3
 
-let plan_added := 4
+let {public} added_records   := 4
 
-let plan_dropped := 5
+let {public} dropped_records := 5
 
-let plan_word :=
-  | (plan : bytes) (i : u32) : u32 -> table_word plan (i * 4)
+let {public} planned :=
+  | (plan : bytes) (i : u32) : u32 -> words.load plan (i * 4)
 
-let set_plan_word :=
-  | (plan : bytes) (i value : u32) : u32 -> set_table_word plan (i * 4) value
-
+let {public} set_planned :=
+  | (plan : bytes) (i value : u32) : u32 -> words.store plan (i * 4) value
 
 // The records from i up to stop call only the runtime and branch only
 // within the function that ends at stop.
@@ -56,46 +60,45 @@ let leaf_records :=
   | (image : bytes) (i start stop runtime : u32) : bool -> match i == stop with
     | true  -> true
     | false -> (
-      let op := opcode_at image i;
-      let target := operand_at image i;
+      let op     := functions.opcode  image i;
+      let target := functions.operand image i;
       let inside := match target < start with
         | true  -> false
         | false -> target < stop;
       let fine := match true with
-        | _ when op == 14      -> target < runtime
+        | _ when op == 14    -> target < runtime
         | _ when op - 12 < 2 -> inside
-        | _                    -> true;
+        | _                  -> true;
       match fine with
         | true  -> leaf_records image (i + 1) start stop runtime
         | false -> false
     )
 
-let mark_qualified :=
-  | (image functions : bytes) (k count runtime : u32) : u32 -> match k == count with
+let {public} mark_qualified :=
+  | (image entries : bytes) (k count runtime : u32) : u32 -> match k == count with
     | true  -> 0
     | false -> (
-      let start := function_word functions k 0;
-      let stop := function_word functions k 1;
-      let small := stop - start < inline_limit + 1;
+      let start     := functions.load entries k 0;
+      let stop      := functions.load entries k 1;
+      let small     := stop - start < leaf_limit + 1;
       let qualifies := match small with
         | true  -> leaf_records image start start stop runtime
         | false -> false;
       let _ := match qualifies with
-        | true  -> set_function_word functions k 3 1
+        | true  -> functions.store entries k 3 1
         | false -> 0;
-      mark_qualified image functions (k + 1) count runtime
+      mark_qualified image entries (k + 1) count runtime
     )
-
 
 // A branch, or a call from the runtime or into the middle, enters
 // function k some other way than a call that a copy can replace.
 let block_entry :=
-  | (functions : bytes) (i op target count runtime : u32) : u32 -> (
-    let k := function_at functions 0 count target;
-    let start := function_word functions k 0;
+  | (entries : bytes) (i op target count runtime : u32) : u32 -> (
+    let k      := functions.holding entries 0 count target;
+    let start  := functions.load entries k 0;
     let inside := match i < start with
       | true  -> false
-      | false -> i < function_word functions k 1;
+      | false -> i < functions.load entries k 1;
     let entry := match op == 14 with
       | true  -> target == start
       | false -> false;
@@ -105,89 +108,89 @@ let block_entry :=
     match true with
       | _ when inside      -> 0
       | _ when replaceable -> 0
-      | _                  -> set_function_word functions k 4 1
+      | _                  -> functions.store entries k 4 1
   )
 
-let mark_blocked :=
-  | (image functions : bytes) (i n count runtime : u32) : u32 -> match i == n with
+let {public} mark_blocked :=
+  | (image entries : bytes) (i n count runtime : u32) : u32 -> match i == n with
     | true  -> 0
     | false -> (
-      let op := opcode_at image i;
-      let target := operand_at image i;
+      let op     := functions.opcode  image i;
+      let target := functions.operand image i;
       let branch := match op - 12 < 3 with
         | true  -> runtime < target + 1
         | false -> false;
       let _ := match branch with
-        | true  -> block_entry functions i op target count runtime
+        | true  -> block_entry entries i op target count runtime
         | false -> 0;
-      mark_blocked image functions (i + 1) n count runtime
+      mark_blocked image entries (i + 1) n count runtime
     )
 
 let inlinable :=
-  | (functions : bytes) (k : u32) : bool ->
-    match function_word functions k 3 == 1 with
-      | true  -> function_word functions k 4 == 0
+  | (entries : bytes) (k : u32) : bool ->
+    match functions.load entries k 3 == 1 with
+      | true  -> functions.load entries k 4 == 0
       | false -> false
 
-let copy_length :=
-  | (functions : bytes) (k : u32) : u32 ->
-    function_word functions k 1 - function_word functions k 0 - 1
+let {public} copy_length :=
+  | (entries : bytes) (k : u32) : u32 ->
+    functions.load entries k 1 - functions.load entries k 0 - 1
 
 let add_site :=
-  | (functions sites plan : bytes) (i k : u32) : u32 -> (
-    let j := plan_word plan plan_sites;
-    let added := plan_word plan plan_added;
-    let _ := match j == site_capacity with
-      | true  -> refuse "inline limit"
+  | (entries sites plan : bytes) (i k : u32) : u32 -> (
+    let j     := planned plan site_count;
+    let added := planned plan added_records;
+    let _     := match j == site_capacity with
+      | true  -> say.refuse "inline limit"
       | false -> 0;
-    let _ := set_site_word sites j 0 i;
-    let _ := set_site_word sites j 1 k;
-    let _ := set_site_word sites j 2 added;
-    let _ := set_function_word functions k 5 (function_word functions k 5 + 1);
-    let _ := set_plan_word plan plan_added (added + copy_length functions k - 1);
-    set_plan_word plan plan_sites (j + 1)
+    let _ := set_site sites j 0 i;
+    let _ := set_site sites j 1 k;
+    let _ := set_site sites j 2 added;
+    let _ := functions.store entries k 5 (functions.load entries k 5 + 1);
+    let _ := set_planned plan added_records (added + copy_length entries k - 1);
+    set_planned plan site_count (j + 1)
   )
 
 // Every call to the first record of an inlinable function, in record
 // order. Inlinable functions call only the runtime, so no site lies
 // inside one.
-let collect_sites :=
-  | (image functions sites plan : bytes) (i n : u32) : u32 -> match i == n with
+let {public} collect_sites :=
+  | (image entries sites plan : bytes) (i n : u32) : u32 -> match i == n with
     | true  -> 0
     | false -> (
-      let runtime := plan_word plan plan_runtime;
-      let target := operand_at image i;
-      let call := match opcode_at image i == 14 with
+      let runtime := planned plan runtime_end;
+      let target  := functions.operand image i;
+      let call    := match functions.opcode image i == 14 with
         | true  -> runtime < target + 1
         | false -> false;
       let k := match call with
-        | true  -> function_at functions 0 (plan_word plan plan_functions) target
+        | true  -> functions.holding entries 0 (planned plan function_count) target
         | false -> 0;
       let entry := match call with
-        | true  -> target == function_word functions k 0
+        | true  -> target == functions.load entries k 0
         | false -> false;
       let _ := match entry with
-        | true  -> match inlinable functions k with
-          | true  -> add_site functions sites plan i k
+        | true  -> match inlinable entries k with
+          | true  -> add_site entries sites plan i k
           | false -> 0
         | false -> 0;
-      collect_sites image functions sites plan (i + 1) n
+      collect_sites image entries sites plan (i + 1) n
     )
 
 // An inlinable function with a site loses its own records.
-let dropped_function :=
-  | (functions : bytes) (k : u32) : bool -> match inlinable functions k with
-    | true  -> 0 < function_word functions k 5
+let {public} dropped_function :=
+  | (entries : bytes) (k : u32) : bool -> match inlinable entries k with
+    | true  -> 0 < functions.load entries k 5
     | false -> false
 
 // Each entry keeps the records of dropped functions before it.
-let mark_dropped :=
-  | (functions plan : bytes) (k count dropped : u32) : u32 -> match k == count with
-    | true  -> set_plan_word plan plan_dropped dropped
+let {public} mark_dropped :=
+  | (entries plan : bytes) (k count dropped : u32) : u32 -> match k == count with
+    | true  -> set_planned plan dropped_records dropped
     | false -> (
-      let _ := set_function_word functions k 6 dropped;
-      let next := match dropped_function functions k with
-        | true  -> dropped + copy_length functions k + 1
+      let _    := functions.store entries k 6 dropped;
+      let next := match dropped_function entries k with
+        | true  -> dropped + copy_length entries k + 1
         | false -> dropped;
-      mark_dropped functions plan (k + 1) count next
+      mark_dropped entries plan (k + 1) count next
     )

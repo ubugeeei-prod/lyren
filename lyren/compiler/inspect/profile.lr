@@ -12,138 +12,151 @@
 // splits into them and the entries whatever the program writes. The
 // instrumented image is another artifact with an identity of its own, so
 // a sidecar of the uninstrumented image refuses it.
+let env.compiler.inspect.words
+
+let env.compiler.inspect.say
+
+let env.compiler.inspect.meta
+
+let env.compiler.inspect.sidecar
+
+let env.compiler.inspect.functions
+
+let env.compiler.inspect.emit
+
+let env.compiler.inspect.codes
 
 // Plan words: functions, the runtime's end and records, then in words 6
 // to 8 the output state of emit.lr.
-let traced_functions := 0
+let function_count := 0
 
-let traced_runtime   := 1
+let runtime_end    := 1
 
-let traced_records   := 2
+let record_count   := 2
 
-let traced_word :=
-  | (plan : bytes) (i : u32) : u32 -> table_word plan (i * 4)
+let planned :=
+  | (plan : bytes) (i : u32) : u32 -> words.load plan (i * 4)
 
-let set_traced_word :=
-  | (plan : bytes) (i value : u32) : u32 -> set_table_word plan (i * 4) value
+let set_planned :=
+  | (plan : bytes) (i value : u32) : u32 -> words.store plan (i * 4) value
 
 // Records added in front of function k: the escape routine and the entry
 // codes of the functions before it.
-let traced_offset :=
-  | (k : u32) : u32 -> escape_records + entries_before k
+let added_before :=
+  | (k : u32) : u32 -> codes.escape_records + codes.entries_before k
 
 // Where record t lands. The runtime stays. Function k moves by the records
 // added in front of it, except that its first record's callers now reach
 // its entry code.
 let landing :=
-  | (functions plan : bytes) (t : u32) : u32 ->
-    match t < traced_word plan traced_runtime with
+  | (entries plan : bytes) (t : u32) : u32 ->
+    match t < planned plan runtime_end with
       | true  -> t
       | false -> (
-        let k     := function_at functions 0 (traced_word plan traced_functions) t;
-        let moved := t + traced_offset k;
-        match t == function_word functions k 0 with
+        let k     := functions.holding entries 0 (planned plan function_count) t;
+        let moved := t + added_before k;
+        match t == functions.load entries k 0 with
           | true  -> moved
-          | false -> moved + entry_records k
+          | false -> moved + codes.entry_records k
       )
 
 // Records from i up to stop, branch targets moved and every Write turned
 // into a Call of the escape routine at the runtime's end.
 let emit_traced :=
-  | (image functions plan : bytes) (i stop : u32) : u32 -> match i == stop with
+  | (image entries plan : bytes) (i stop : u32) : u32 -> match i == stop with
     | true  -> 0
     | false -> (
-      let op      := opcode_at image i;
-      let operand := operand_at image i;
-      let escape  := traced_word plan traced_runtime;
+      let op      := functions.opcode  image i;
+      let operand := functions.operand image i;
+      let escape  := planned plan runtime_end;
       let _       := match true with
-        | _ when op == 19    -> emit_record plan 14 escape
-        | _ when op - 12 < 3 -> emit_record plan op (landing functions plan operand)
-        | _                  -> emit_record plan op operand;
-      emit_traced image functions plan (i + 1) stop
+        | _ when op == 19    -> emit.record plan 14 escape
+        | _ when op - 12 < 3 -> emit.record plan op (landing entries plan operand)
+        | _                  -> emit.record plan op operand;
+      emit_traced image entries plan (i + 1) stop
     )
 
 let emit_escape :=
-  | (plan : bytes) (base i : u32) : u32 -> match i == escape_records with
+  | (plan : bytes) (base i : u32) : u32 -> match i == codes.escape_records with
     | true  -> 0
     | false -> (
-      let (op, operand) := escape_record base i;
-      let _ := emit_record plan op operand;
+      let (op, operand) := codes.escape_record base i;
+      let _ := emit.record plan op operand;
       emit_escape plan base (i + 1)
     )
 
 let emit_entry :=
-  | (plan : bytes) (k i : u32) : u32 -> match i == entry_records k with
+  | (plan : bytes) (k i : u32) : u32 -> match i == codes.entry_records k with
     | true  -> 0
     | false -> (
-      let (op, operand) := entry_record k i;
-      let _ := emit_record plan op operand;
+      let (op, operand) := codes.entry_record k i;
+      let _ := emit.record plan op operand;
       emit_entry plan k (i + 1)
     )
 
 // Each function behind its entry code.
 let emit_entries :=
-  | (image functions plan : bytes) (k : u32) : u32 ->
-    match k == traced_word plan traced_functions with
+  | (image entries plan : bytes) (k : u32) : u32 ->
+    match k == planned plan function_count with
       | true  -> 0
       | false -> (
         let _     := emit_entry plan k 0;
-        let start := function_word functions k 0;
-        let _ := emit_traced image functions plan start (function_word functions k 1);
-        emit_entries image functions plan (k + 1)
+        let start := functions.load entries k 0;
+        let _     := emit_traced image entries plan start (functions.load entries k 1);
+        emit_entries image entries plan (k + 1)
       )
 
 let emit_instrumented :=
-  | (image functions plan : bytes) : u32 -> (
-    let runtime := traced_word plan traced_runtime;
-    let _       := emit_header plan;
-    let _       := emit_traced image functions plan 0 runtime;
+  | (image entries plan : bytes) : u32 -> (
+    let runtime := planned plan runtime_end;
+    let _       := emit.header plan;
+    let _       := emit_traced image entries plan 0 runtime;
     let _       := emit_escape plan runtime 0;
-    emit_entries image functions plan 0
+    emit_entries image entries plan 0
   )
 
 // The rows of one subject from row r. Body rows are functions in order,
 // from function f on, so body f starts behind the records added in front
 // of it and grows by its own entry code.
 let say_traced_rows :=
-  | (sidecar : bytes) (r stop f : u32) : u32 -> match r == stop with
+  | (table : bytes) (r stop f : u32) : u32 -> match r == stop with
     | true  -> f
-    | false -> match row_word sidecar r 0 == body_row with
+    | false -> match sidecar.row table r 0 == sidecar.body_row with
       | true  -> (
-        let start   := row_word sidecar r 1 + traced_offset f;
-        let stop_at := row_word sidecar r 2 + traced_offset (f + 1);
-        let _       := say "body ";
-        let _       := say_pair start stop_at;
-        say_traced_rows sidecar (r + 1) stop (f + 1)
+        let start   := sidecar.row table r 1 + added_before f;
+        let stop_at := sidecar.row table r 2 + added_before (f + 1);
+        let _       := say.text "body ";
+        let _       := say.pair start stop_at;
+        say_traced_rows table (r + 1) stop (f + 1)
       )
       | false -> (
-        let _ := say "removed\n";
-        say_traced_rows sidecar (r + 1) stop f
+        let _ := say.text "removed\n";
+        say_traced_rows table (r + 1) stop f
       )
 
 let say_traced_subjects :=
-  | (sidecar : bytes) (k f : u32) : u32 ->
-    match k == meta_word sidecar meta_subjects with
+  | (table : bytes) (k f : u32) : u32 ->
+    match k == meta.load table meta.subjects with
       | true  -> 0
       | false -> (
-        let _     := say_subject sidecar k;
-        let first := subject_word sidecar k 3;
-        let next  := say_traced_rows sidecar first (rows_stop sidecar k) f;
-        say_traced_subjects sidecar (k + 1) next
+        let _     := sidecar.say_subject table k;
+        let first := sidecar.subject table k 3;
+        let next  := say_traced_rows table first (sidecar.rows_stop table k) f;
+        say_traced_subjects table (k + 1) next
       )
 
 // Run the image through the sums first, so the identity is the one of
 // the image that request i writes. The escape routine belongs to the
 // runtime, which no declaration owns.
 let say_traced_sidecar :=
-  | (sidecar image functions plan : bytes) : u32 -> (
-    let _       := emit_instrumented image functions plan;
-    let added   := traced_offset (traced_word plan traced_functions);
-    let records := traced_word plan traced_records + added;
-    let runtime := traced_word plan traced_runtime + escape_records;
-    let _       := say_sidecar_head records (output_checksum plan) runtime;
-    let _       := say_traced_subjects sidecar 0 0;
-    say "end\n"
+  | (table image entries plan : bytes) : u32 -> (
+    let _       := emit_instrumented image entries plan;
+    let added   := added_before (planned plan function_count);
+    let records := planned plan record_count + added;
+    let runtime := planned plan runtime_end + codes.escape_records;
+    let _       := emit.sidecar_head records (emit.checksum plan) runtime;
+    let _       := say_traced_subjects table 0 0;
+    say.text "end\n"
   )
 
 // Halt, Jump or Return: control never falls through to the next record.
@@ -157,34 +170,34 @@ let closes :=
 // The checks of the inlining pass, then room for the added records. The
 // runtime must not fall through into the escape routine.
 let plan_trace :=
-  | (sidecar image functions firsts plan : bytes) (n : u32) : u32 -> (
+  | (table image entries firsts plan : bytes) (n : u32) : u32 -> (
     let records := (n - 4) / 5;
-    let runtime := meta_word sidecar meta_runtime;
-    let _       := match image_framed image n with
+    let runtime := meta.load table meta.runtime;
+    let _       := match sidecar.image_framed image n with
       | true  -> 0
-      | false -> refuse "malformed image";
-    let _ := match identity_matches sidecar image n with
+      | false -> say.refuse "malformed image";
+    let _ := match sidecar.identity_matches table image n with
       | true  -> 0
-      | false -> refuse "rejected identity";
-    let _ := match records_valid image 0 records with
+      | false -> say.refuse "rejected identity";
+    let _ := match functions.records_valid image 0 records with
       | true  -> 0
-      | false -> refuse "malformed image";
-    let _ := match inlined_rows sidecar 0 with
-      | true  -> refuse "unsupported sidecar"
+      | false -> say.refuse "malformed image";
+    let _ := match functions.inlined_rows table 0 with
+      | true  -> say.refuse "unsupported sidecar"
       | false -> 0;
-    let count := collect_functions sidecar functions firsts 0 0;
-    let fits  := match layout_fits image functions 0 count runtime records with
-      | true  -> closes (opcode_at image (runtime - 1))
+    let count := functions.collect table entries firsts 0 0;
+    let fits  := match functions.layout_fits image entries 0 count runtime records with
+      | true  -> closes (functions.opcode image (runtime - 1))
       | false -> false;
     let _ := match fits with
       | true  -> 0
-      | false -> refuse "unexpected function layout";
-    let _ := set_traced_word plan traced_functions count;
-    let _ := set_traced_word plan traced_runtime   runtime;
-    let _ := set_traced_word plan traced_records   records;
-    match records + traced_offset count < record_limit + 1 with
+      | false -> say.refuse "unexpected function layout";
+    let _ := set_planned plan function_count count;
+    let _ := set_planned plan runtime_end    runtime;
+    let _ := set_planned plan record_count   records;
+    match records + added_before count < sidecar.record_limit + 1 with
       | true  -> 0
-      | false -> refuse "trace limit"
+      | false -> say.refuse "trace limit"
   )
 
 let main :=
@@ -193,19 +206,19 @@ let main :=
     let _       := match true with
       | _ when request == 105 -> 0
       | _ when request == 115 -> 0
-      | _                     -> refuse_at "malformed request@" 0;
-    let cell      := alloc 4;
-    let _         := set_table_word cell 0 1;
-    let line      := alloc line_capacity;
-    let sidecar   := read_sidecar line cell 0;
-    let image     := alloc image_capacity;
-    let n         := read_image image 0;
-    let functions := alloc (function_capacity * 32);
-    let firsts    := alloc ((subject_capacity + 1) * 4);
-    let plan      := alloc 36;
-    let _         := plan_trace sidecar image functions firsts plan n;
-    let _         := start_output plan request;
+      | _                     -> say.refuse_at "malformed request@" 0;
+    let cell    := alloc 4;
+    let _       := words.store cell 0 1;
+    let line    := alloc sidecar.line_capacity;
+    let table   := sidecar.load line cell 0;
+    let image   := alloc sidecar.image_capacity;
+    let n       := sidecar.read_image image 0;
+    let entries := alloc (functions.capacity * 32);
+    let firsts  := alloc ((sidecar.subject_capacity + 1) * 4);
+    let plan    := alloc 36;
+    let _       := plan_trace table image entries firsts plan n;
+    let _       := emit.start plan request;
     match request == 105 with
-      | true  -> emit_instrumented image functions plan
-      | false -> say_traced_sidecar sidecar image functions plan
+      | true  -> emit_instrumented image entries plan
+      | false -> say_traced_sidecar table image entries plan
   )

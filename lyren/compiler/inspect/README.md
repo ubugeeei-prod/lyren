@@ -469,19 +469,24 @@ at a time. The sidecar's identity matched the checked-in
 
 ## Build
 
-Join files with one LF between them and compile the result with C0, then
-lower it as an ordinary program.
+Join the modules that a tool uses, then its main file. After each module
+goes the header that closes it, such as
+`let env.module := env.compiler.inspect.words`. Compile the result with C0
+and lower it as an ordinary program. In this table the reader stands for
+the modules `words identity say meta sidecar`. The files of the
+[C0 core](../../bootstrap/c0/core/) import nothing, so `origins` puts them
+last.
 
-| Tool | Files |
-| --- | --- |
-| `origins` | the [nine C0 core files](../../bootstrap/c0/core/), `identity.lr`, `origins.lr` |
-| a traced program | `trace.lr`, closed as the module `env.compiler.inspect.trace`, then the program that imports it |
-| `inline` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `inline.lr`, `inline_main.lr` |
-| `lookup` | `identity.lr`, `sidecar.lr`, `lookup.lr` |
-| `size` | `identity.lr`, `sidecar.lr`, `functions.lr`, `size.lr` |
-| `profile` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `codes.lr`, `profile.lr` |
-| `report` | `identity.lr`, `sidecar.lr`, `functions.lr`, `codes.lr`, `report.lr` |
-| `session` | `process.lr`, `host_process.lr`, `lyren/build/native/host.lr`, `session.lr`, bound and linked |
+| Tool | Modules | Files after them |
+| --- | --- | --- |
+| `origins` | `identity` | `origins.lr`, the C0 core |
+| a traced program | `trace` | the program |
+| `inline` | the reader, `functions emit inline` | `inline_main.lr` |
+| `lookup` | the reader | `lookup.lr` |
+| `size` | the reader, `functions` | `size.lr` |
+| `profile` | the reader, `functions emit codes` | `profile.lr` |
+| `report` | the reader, `functions codes` | `report.lr` |
+| `session` | | `process.lr`, `host_process.lr`, `lyren/build/native/host.lr`, `session.lr`, bound and linked |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all of them and
 replays the [inspection scenarios](../../.x/tests/inspection.jsonl).

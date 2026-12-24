@@ -9,6 +9,13 @@
 // All checks run before the first byte of the answer: the query, the
 // framing and bounds of the sidecar and the image, the image identity and
 // the subject. A refusal is one line and a trap.
+let env.compiler.inspect.words
+
+let env.compiler.inspect.say
+
+let env.compiler.inspect.meta
+
+let env.compiler.inspect.sidecar
 
 // A digit after a leading zero would pad the offset.
 let padded_query :=
@@ -23,74 +30,74 @@ let read_query :=
     let digit := x - 48;
     match true with
       | _ when x == 10    -> match count with
-        | 0 -> refuse_at "malformed query@" count
+        | 0 -> say.refuse_at "malformed query@" count
         | _ -> (
-          let _ := set_table_word cell 0 (count + 1);
+          let _ := words.store cell 0 (count + 1);
           value
         )
-      | _ when 9 < digit  -> refuse_at "malformed query@" count
-      | _ when count == 5 -> refuse_at "malformed query@" count
-      | _ when padded_query value count -> refuse_at "malformed query@" count
+      | _ when 9 < digit  -> say.refuse_at "malformed query@" count
+      | _ when count == 5 -> say.refuse_at "malformed query@" count
+      | _ when padded_query value count -> say.refuse_at "malformed query@" count
       | _ -> read_query cell (value * 10 + digit) (count + 1)
   )
 
 let say_row :=
-  | (sidecar : bytes) (r : u32) : u32 -> (
-    let kind  := row_word sidecar r 0;
-    let start := row_word sidecar r 1;
+  | (table : bytes) (r : u32) : u32 -> (
+    let kind  := sidecar.row table r 0;
+    let start := sidecar.row table r 1;
     match true with
-      | _ when kind == removed_row -> say "removed\n"
-      | _ when kind == body_row    -> (
-        let _ := say "body ";
-        say_pair start (row_word sidecar r 2)
+      | _ when kind == sidecar.removed_row -> say.text "removed\n"
+      | _ when kind == sidecar.body_row    -> (
+        let _ := say.text "body ";
+        say.pair start (sidecar.row table r 2)
       )
       | _ -> (
-        let _ := say "inlined ";
-        let _ := say_number start;
+        let _ := say.text   "inlined ";
+        let _ := say.number start;
         let _ := write 32;
-        say_pair (row_word sidecar r 2) (row_word sidecar r 3)
+        say.pair (sidecar.row table r 2) (sidecar.row table r 3)
       )
   )
 
 let say_rows :=
-  | (sidecar : bytes) (r stop : u32) : u32 -> match r == stop with
+  | (table : bytes) (r stop : u32) : u32 -> match r == stop with
     | true  -> 0
     | false -> (
-      let _ := say_row sidecar r;
-      say_rows sidecar (r + 1) stop
+      let _ := say_row table r;
+      say_rows table (r + 1) stop
     )
 
 // The verified identity, the subject and its rows in sidecar order.
 let answer :=
-  | (sidecar : bytes) (k : u32) : u32 -> (
-    let _     := say "image ";
-    let total := meta_word sidecar meta_image_bytes;
-    let _     := say_pair total (meta_word sidecar meta_checksum);
-    let _     := say_subject sidecar k;
-    say_rows sidecar (subject_word sidecar k 3) (rows_stop sidecar k)
+  | (table : bytes) (k : u32) : u32 -> (
+    let _     := say.text "image ";
+    let total := meta.load table meta.image_bytes;
+    let _     := say.pair total (meta.load table meta.checksum);
+    let _     := sidecar.say_subject table k;
+    say_rows table (sidecar.subject table k 3) (sidecar.rows_stop table k)
   )
 
 // A position before, after or between declarations names no code, and
 // the lookup refuses it instead of moving to a neighbour.
 let answer_checked :=
-  | (sidecar image : bytes) (n position : u32) : u32 -> (
-    let k := subject_at sidecar position;
-    match image_framed image n with
-      | false -> refuse "malformed image"
-      | true  -> match identity_matches sidecar image n with
-        | false -> refuse "rejected identity"
-        | true  -> match k < meta_word sidecar meta_subjects with
-          | true  -> answer sidecar k
-          | false -> refuse_at "no declaration at " position
+  | (table image : bytes) (n position : u32) : u32 -> (
+    let k := sidecar.subject_at table position;
+    match sidecar.image_framed image n with
+      | false -> say.refuse "malformed image"
+      | true  -> match sidecar.identity_matches table image n with
+        | false -> say.refuse "rejected identity"
+        | true  -> match k < meta.load table meta.subjects with
+          | true  -> answer table k
+          | false -> say.refuse_at "no declaration at " position
   )
 
 // An image without a sidecar runs, but nothing can be said about it.
 let answer_stripped :=
   | (image : bytes) : u32 -> (
-    let n := read_image image 1;
-    match image_framed image n with
-      | true  -> say "unavailable\n"
-      | false -> refuse "malformed image"
+    let n := sidecar.read_image image 1;
+    match sidecar.image_framed image n with
+      | true  -> say.text   "unavailable\n"
+      | false -> say.refuse "malformed image"
   )
 
 let main :=
@@ -98,17 +105,17 @@ let main :=
     let cell   := alloc 4;
     let offset := read_query cell 0 0;
     let first  := read 0;
-    let line   := alloc line_capacity;
-    let image  := alloc image_capacity;
+    let line   := alloc sidecar.line_capacity;
+    let image  := alloc sidecar.image_capacity;
     match true with
-      | _ when first == end_of_input -> refuse "missing image"
+      | _ when first == sidecar.end_of_input -> say.refuse "missing image"
       | _ when first == 76 -> (
         let _ := put (image, 0, first);
         answer_stripped image
       )
       | _ -> (
-        let _       := put (line, 0, first);
-        let sidecar := read_sidecar line cell 1;
-        answer_checked sidecar image (read_image image 0) offset
+        let _     := put (line, 0, first);
+        let table := sidecar.load line cell 1;
+        answer_checked table image (sidecar.read_image image 0) offset
       )
   )
