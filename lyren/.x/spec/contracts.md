@@ -46,8 +46,8 @@ import contract. No stable compiler release exists.
 - Both dialects bind with `:=` and write equality as `=`. In S0 it compares
   two u32 values and gives a bool. In the next dialect it forms a
   [path type](10-elaboration.md#binding-update-and-equality), which a guard
-  can decide. S0 still reads its earlier spellings, `==` for the comparison
-  and `=` for a binding. The next dialect rejects both.
+  can decide. Both dialects reject the earlier spellings, `==` for the
+  comparison and `=` for a binding.
 - The S0 examples place compile-time rejection and runtime traps in one
   column. Record these outcomes separately when connecting a compiler.
   A trap, a compiler crash and rejection are distinct observations.
