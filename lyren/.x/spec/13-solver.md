@@ -124,6 +124,12 @@ The variables of a case are never variables of the problem. No fact can
 mention them, so replay compares them only with the claim and with the
 hypotheses that stay open.
 
+The kernel checks such a proof for every carrier that has the listed
+constructors and their induction principle. The principle is a parameter of
+the statement and no axiom. A host that uses the proof for a type of its own
+supplies the principle by induction over that type. An incomplete list of
+constructors fails there.
+
 Search for such proofs can be shallow and bounded. A search that stops
 without a proof is inconclusive. The classes of a path search are no model
 once a law or a constructor is in scope, because neither has been checked

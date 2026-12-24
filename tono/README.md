@@ -416,7 +416,8 @@ obligation. A path is the checker's own `x = y`. Every carrier is a
 between elements of such a carrier lives in `type 0` too, so proofs of
 proofs at any depth need nothing more. `same`, `symm`, `trans` and `ap`
 are ordinary terms built from path induction, and nothing identifies two
-proofs of one path.
+proofs of one path. [Laws and induction](#induction-in-the-kernel) need no
+declared type.
 
 It prints `K` only after kernel acceptance, the checker diagnostic on a
 rejection, or `U` and a reason before the kernel runs: 1 malformed,
@@ -437,9 +438,58 @@ premise that several nodes share is written once per use. The kernel's
 depth guard of 40 limits numerals to 24 and nested path rules to about as
 many. A chain of ten facts passes, since it nests four rules deep. Each
 run checks one selected frame, so one obligation never uses the fuel of
-another. A frame takes at most 0.07 s on Apple silicon. Propositions have
-no reconstruction: their connectives become terms every printer refuses,
-so a replay that states one is refused with reason 6.
+another. A frame takes at most 2.8 of the 5 billion fuel units, which is
+less than 0.2 s on Apple silicon. Propositions have no reconstruction:
+their connectives become terms every printer refuses, so a replay that
+states one is refused with reason 6.
+
+### Induction in the kernel
+
+A goal with laws or constructors is stated for every type that has them.
+The constructors of a carrier come with its induction principle, one more
+binder with a case for each of them. For `0 + n = n` the statement is
+
+```lyren
+∀ (c0 : type 0) (v0 : c0) (v1 : c0 -> c0) (v2 : c0 -> c0 -> c0) (v3 : c0)
+  (i16 :
+    ∀ (x : c0) (p : c0 -> type 0) (m0 : p v0)
+      (m1 : ∀ (a0 : c0) (r0 : p a0) -> p (v1 a0)) -> p x)
+  (h1 : ∀ (v6 : c0) -> v2 v6 v0 = v6)
+  (h2 : ∀ (v6 v7 : c0) -> v2 v6 (v1 v7) = v1 (v2 v6 v7)) ->
+  v2 v0 v3 = v3
+```
+
+Rule 8 applies a law to its elements. Rule 9 names the claim about an input
+of a case, as `r0` does above. Rule 10 applies the principle to the
+variable, the claim as a function of it and one proof per constructor. The
+principle is no axiom. The host supplies it with `elim` when it uses the
+proof for its own type, so it cannot use a proof that leaves out one of its
+constructors:
+
+```lyren
+let num : type 0 := (
+  | zero
+  | succ num
+)
+
+let plus :=
+  | (m n : num) : num ->
+    elim (| (x : num) -> num) m (| (x r : num) -> succ r) n
+
+let by_cases :=
+  | (x : num) (p : num -> type 0) (m0 : p zero)
+    (m1 : ∀ (a0 : num) (r0 : p a0) -> p (succ a0)) : p x ->
+    elim p m0 m1 x
+
+let zero_plus :=
+  | (n : num) : plus zero n = n ->
+    goal_proof num zero (| (x : num) -> succ x) plus n by_cases
+      (| (m : num) : plus m zero = m -> refl)
+      (| (m k : num) : plus m (succ k) = succ (plus m k) -> refl)
+```
+
+The statement binds a variable only when the constructors, the goal or a
+fact use it, because every binder counts towards the depth of 40.
 
 ### What the kernel lacks
 
@@ -469,7 +519,10 @@ billion units. The adapter does not use that form, because it would
 change what the goal says.
 
 The depth guard counts binders as well as nested applications, so the
-number of names and facts also bounds what the kernel can check.
+number of names and facts also bounds what the kernel can check. The
+induction rows of the [scenarios](../tests/solver/README.md) reach a depth
+of 29 to 39. A longer proof by induction, or one with more laws, stops at
+the guard or at the end of the arena with E39.
 
 ## Limits
 
@@ -485,8 +538,7 @@ path and a comparison share no term. A term has at most 64 levels, and a
 certificate form with more is malformed. A session has 16 constructors
 and a certificate 16 variables of its own. Rational and polynomial
 theories are not implemented. The [kernel adapter](#what-the-kernel-lacks)
-rebuilds fewer certificates than replay accepts, and none with rules 8
-to 10.
+rebuilds fewer certificates than replay accepts.
 
 The library with the wire checks is about 164 KB of source. Like the
 adapter it passes through the workspace's input filter, which leaves
