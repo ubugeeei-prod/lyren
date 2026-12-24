@@ -54,9 +54,9 @@ and exactly the indicated diagnostic with LF. Never lower these outputs.
 
 | Fixture | Diagnostic |
 | --- | --- |
-| [misplaced_heading.lyr](types/misplaced_heading.lyr) | E11@990 |
-| [raw_language.lyr](types/raw_language.lyr) | E11@933 |
-| [raw_link.lyr](types/raw_link.lyr) | E11@927 |
+| [misplaced_heading.lyr](types/misplaced_heading.lyr) | E11@1061 |
+| [raw_language.lyr](types/raw_language.lyr) | E11@1001 |
+| [raw_link.lyr](types/raw_link.lyr) | E11@995 |
 
 ## Source filter boundaries
 

@@ -4,6 +4,19 @@
 document. Open its [expected HTML](../../../tests/compiler/doc/intro.html)
 offline. The page has no script, network request or runtime dependency.
 
+This package is `//std/doc`.
+
+| Library | Holds |
+| --- | --- |
+| `document`, `check` | The types of a document and its rules |
+| `html` | The page of a document |
+| `samples` | The code blocks of a document by their position |
+| `buffer` | Bytes, texts and numbers behind each other in a region |
+| `find` | A query in a label, in any case of its ASCII letters |
+
+`//std/doc:source` is the [source filter](#compile-with-c0). Run
+`lyren test //std/doc:spec` to check the libraries.
+
 ## Author a page
 
 Give the document a language (`english` or `japanese`), a title and at
@@ -22,8 +35,8 @@ tabs and line feeds. Other ASCII controls are rejected.
 
 ## Compile with C0
 
-Build a separate source filter from `lyren/std/text/utf8.lyr` followed by
-`lyren/std/doc/source.lyr`. It has its own `main`.
+Run `lyren build //std/doc:source` for the source filter. It is
+`lyren/std/text/utf8.lyr` followed by `lyren/std/doc/source.lyr`.
 
 Concatenate the following files in order, keeping their final newlines.
 
