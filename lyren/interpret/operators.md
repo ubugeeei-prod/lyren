@@ -79,7 +79,8 @@ and find the width the same way. The magnitudes divide, by S0's `/` when
 both fit a word and otherwise one bit at a time, and the signs then decide
 as [chapter 16](../.x/spec/16-division.md#arithmetic) asks: for 7 and -3
 the four give -3, -2, -2 and 1. The least number by -1 gives itself and
-remainder 0. The [RUN.NUM quotients](../.x/tests/evaluation/numbers/quotients.lyr)
+remainder 0. A divisor of 0 raises `zero_divisor` once both operands ran,
+and it unwinds as `fail` does. The [RUN.NUM quotients](../.x/tests/evaluation/numbers/quotients.lyr)
 pin these runs, and
 [division_widths](../../tests/compiler/execution/cases/division_widths.lyr)
 compares each width with Python's integers.
