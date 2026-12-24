@@ -165,11 +165,14 @@ let trap :=
 let running :=
   | (vm : bytes) : bool -> get (vm, r_stop) = 0
 
+let stopped :=
+  | (vm : bytes) : bool -> 0 < get (vm, r_stop)
+
 // Module bytes at or past the limit read as a fault, never as data.
 let code_byte :=
-  | (vm : bytes) (at limit : u32) : u32 -> match at < limit with
-    | true  -> get (vm, at)
-    | false -> invalid vm
+  | (vm : bytes) (at limit : u32) : u32 -> match at with
+    | _ when at < limit -> get (vm, at)
+    | _                 -> invalid vm
 
 // Unsigned LEB128 of at most five bytes. The last one has only four bits
 // of the value. Return the value and the position after it.
@@ -177,12 +180,11 @@ let uleb :=
   | (vm : bytes) (at limit value scale : u32) : (u32, u32) -> (
     let x    := code_byte vm at limit;
     let next := value + x % 128 * scale;
-    match true with
-      | _ when scale = 268435456 -> match x < 16 with
-        | true  -> (next, at + 1)
-        | false -> (invalid vm, at + 1)
-      | _ when x < 128 -> (next, at + 1)
-      | _              -> uleb vm (at + 1) limit next (scale * 128)
+    match scale with
+      | 268435456 when x < 16 -> (next, at + 1)
+      | 268435456             -> (invalid vm, at + 1)
+      | _ when x < 128        -> (next, at + 1)
+      | _                     -> uleb vm (at + 1) limit next (scale * 128)
   )
 
 // Signed LEB128 for i32. A sign bit in the last byte extends the value
@@ -192,11 +194,10 @@ let sleb :=
   | (vm : bytes) (at limit value scale : u32) : (u32, u32) -> (
     let x    := code_byte vm at limit;
     let next := value + x % 128 * scale;
-    match true with
-      | _ when scale = 268435456 -> match true with
-        | _ when 127 < x     -> (invalid vm, at + 1)
-        | _ when x - 8 < 112 -> (invalid vm, at + 1)
-        | _                  -> (next, at + 1)
+    match scale with
+      | 268435456 when 127 < x     -> (invalid vm, at + 1)
+      | 268435456 when x - 8 < 112 -> (invalid vm, at + 1)
+      | 268435456      -> (next, at + 1)
       | _ when x < 64  -> (next, at + 1)
       | _ when x < 128 -> (next - scale * 128, at + 1)
       | _              -> sleb vm (at + 1) limit next (scale * 128)
@@ -215,12 +216,12 @@ let sleb64 :=
   | (vm : bytes) (at limit low high shift : u32) : (u32, u32, u32) -> (
     let x        := code_byte vm at limit;
     let bits     := x % 128;
-    let low_next := match shift < 32 with
-      | true  -> low + bits * power2 shift
-      | false -> low;
-    let high_next := match true with
+    let low_next := match shift with
+      | _ when shift < 32 -> low + bits * power2 shift
+      | _                 -> low;
+    let high_next := match shift with
       | _ when shift < 28 -> high
-      | _ when shift = 28 -> high + bits / 16
+      | 28                -> high + bits / 16
       | _                 -> high + bits * power2 (shift - 32)
     ;
     match true with
@@ -239,9 +240,9 @@ let immediate :=
   | (vm : bytes) (at value scale : u32) : (u32, u32) -> (
     let x    := get (vm, at);
     let next := value + x % 128 * scale;
-    match x < 128 with
-      | true  -> (next, at + 1)
-      | false -> immediate vm (at + 1) next (scale * 128)
+    match x / 128 with
+      | 0 -> (next, at + 1)
+      | _ -> immediate vm (at + 1) next (scale * 128)
   )
 
 let signed_immediate :=
@@ -262,9 +263,9 @@ let value_at :=
 let push32 :=
   | (vm : bytes) (value : u32) : u32 -> (
     let count := half_at vm r_values;
-    match count < 4096 with
-      | false -> stop vm outcome_limit
-      | true  -> (
+    match count with
+      | 4096 -> stop vm outcome_limit
+      | _    -> (
         let at := value_at count;
         let _  := put (vm, at, 127);
         let _  := set_word vm (at + 1) value;
@@ -275,9 +276,9 @@ let push32 :=
 let push64 :=
   | (vm : bytes) (low high : u32) : u32 -> (
     let count := half_at vm r_values;
-    match count < 4096 with
-      | false -> stop vm outcome_limit
-      | true  -> (
+    match count with
+      | 4096 -> stop vm outcome_limit
+      | _    -> (
         let at := value_at count;
         let _  := put (vm, at, 126);
         let _  := set_word vm (at + 1) low;
@@ -291,9 +292,9 @@ let push64 :=
 let pop_slot :=
   | (vm : bytes) : u32 -> (
     let count := half_at vm r_values;
-    match half_at vm r_operands < count with
-      | false -> (let _ := invalid vm; value_at count)
-      | true  -> (
+    match count - half_at vm r_operands with
+      | 0 -> (let _ := invalid vm; value_at count)
+      | _ -> (
         let _ := set_half vm r_values (count - 1);
         value_at (count - 1)
       )
@@ -302,43 +303,49 @@ let pop_slot :=
 let pop32 :=
   | (vm : bytes) : u32 -> (
     let at := pop_slot vm;
-    match get (vm, at) = 127 with
-      | true  -> word_at vm (at + 1)
-      | false -> invalid vm
+    match get (vm, at) with
+      | 127 -> word_at vm (at + 1)
+      | _   -> invalid vm
   )
 
 let pop64 :=
   | (vm : bytes) : (u32, u32) -> (
     let at := pop_slot vm;
-    match get (vm, at) = 126 with
-      | true  -> (word_at vm (at + 1), word_at vm (at + 5))
-      | false -> (invalid vm, 0)
+    match get (vm, at) with
+      | 126 -> (word_at vm (at + 1), word_at vm (at + 5))
+      | _   -> (invalid vm, 0)
   )
 
-// The lower slot of the top two values of the current call when both
-// have the tag, for an operation that leaves its result there.
+// What an instruction finds on top of the current call's values: the slot
+// that also takes its result, or no operands of the type it needs.
+let operands := (
+  | no_operands
+  | operands_at u32
+)
+
+// The lower slot of the top two values when both have the tag.
 let top_pair :=
-  | (vm : bytes) (tag : u32) : (bool, u32) -> (
+  | (vm : bytes) (tag : u32) : operands -> (
     let count := half_at vm r_values;
     let lower := value_at (count - 2);
-    match true with
-      | _ when count < half_at vm r_operands + 2 -> (false, invalid vm)
+    match count with
+      | _ when count < half_at vm r_operands + 2 -> no_operands
       | _ when get (vm, lower) + get (vm, lower + 9) = tag + tag -> (
         let _ := set_half vm r_values (count - 1);
-        (true, lower)
+        operands_at lower
       )
-      | _                                                        -> (false, invalid vm)
+      | _                                                        -> no_operands
   )
 
-// The top slot of the current call when it has the tag.
+// The top slot when it has the tag.
 let top_slot :=
-  | (vm : bytes) (tag : u32) : (bool, u32) -> (
+  | (vm : bytes) (tag : u32) : operands -> (
     let count := half_at vm r_values;
     let at    := value_at (count - 1);
-    match true with
-      | _ when negate (half_at vm r_operands < count) -> (false, invalid vm)
-      | _ when get (vm, at) = tag -> (true, at)
-      | _                         -> (false, invalid vm)
+    match count - half_at vm r_operands with
+      | 0 -> no_operands
+      | _ when get (vm, at) = tag -> operands_at at
+      | _                         -> no_operands
   )
 
 // Copy a value's tag and low word, and the high word of an i64.
@@ -355,9 +362,9 @@ let copy_value :=
 let push_copy :=
   | (vm : bytes) (source : u32) : u32 -> (
     let count := half_at vm r_values;
-    match count < 4096 with
-      | false -> stop vm outcome_limit
-      | true  -> (
+    match count with
+      | 4096 -> stop vm outcome_limit
+      | _    -> (
         let _ := copy_value vm source (value_at count);
         set_half vm r_values (count + 1)
       )
@@ -366,9 +373,9 @@ let push_copy :=
 // Assignments keep the type of their destination.
 let assign :=
   | (vm : bytes) (target source : u32) : u32 ->
-    match get (vm, target) = get (vm, source) with
-      | true  -> copy_value vm source target
-      | false -> invalid vm
+    match get (vm, target) - get (vm, source) with
+      | 0 -> copy_value vm source target
+      | _ -> invalid vm
 
 // Guest memory: 4 KiB chunks from the pool, assigned by the first store
 // to each chunk. Bytes that were never stored read as zero.
@@ -390,9 +397,9 @@ let memory_byte :=
 let new_chunk :=
   | (vm : bytes) (address : u32) : u32 -> (
     let used := word_at vm r_chunks;
-    match used < word_at vm r_pool_chunks with
-      | false -> stop vm outcome_limit
-      | true  -> (
+    match word_at vm r_pool_chunks - used with
+      | 0 -> stop vm outcome_limit
+      | _ -> (
         let _ := set_word vm r_chunks (used + 1);
         set_half vm (chunk_entry address) (used + 1)
       )
@@ -423,15 +430,21 @@ let store_bytes :=
       store_bytes vm (address + 1) (value / 256) (width - 1)
     )
 
-// Whether all width bytes from base plus offset lie in the memory. Check
-// the sum before it can wrap.
-let inside :=
-  | (vm : bytes) (base offset width : u32) : (bool, u32) -> (
+// Where bytes lie that the guest asks for: past the end of the memory, or
+// inside it from an address on.
+let span := (
+  | outside
+  | inside u32
+)
+
+// The width bytes from base plus offset. Check the sum before it can wrap.
+let memory_span :=
+  | (vm : bytes) (base offset width : u32) : span -> (
     let limit   := word_at vm r_pages * 65536;
     let address := base + offset;
-    match true with
-      | _ when address < base          -> (false, 0)
-      | _ when limit < width           -> (false, 0)
-      | _ when limit - width < address -> (false, 0)
-      | _                              -> (true, address)
+    match address with
+      | _ when address < base          -> outside
+      | _ when limit < width           -> outside
+      | _ when limit - width < address -> outside
+      | _                              -> inside address
   )

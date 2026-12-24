@@ -1,27 +1,16 @@
 // An instruction's memory access traps when any byte lies outside.
-let effective :=
-  | (vm : bytes) (base offset width : u32) : (bool, u32) -> (
-    let (ok, address) := inside vm base offset width;
-    match ok with
-      | true  -> (true, address)
-      | false -> (false, trap vm)
-  )
-
 let load_op :=
-  | (vm : bytes) (offset width : u32) : u32 -> (
-    let (ok, address) := effective vm (pop32 vm) offset width;
-    match ok with
-      | true  -> push32 vm (load_bytes vm address width)
-      | false -> 0
-  )
+  | (vm : bytes) (offset width : u32) : u32 ->
+    match memory_span vm (pop32 vm) offset width with
+      | outside        -> trap vm
+      | inside address -> push32 vm (load_bytes vm address width)
 
 let store_op :=
   | (vm : bytes) (offset width : u32) : u32 -> (
     let value := pop32 vm;
-    let (ok, address) := effective vm (pop32 vm) offset width;
-    match ok with
-      | true  -> store_bytes vm address value width
-      | false -> 0
+    match memory_span vm (pop32 vm) offset width with
+      | outside        -> trap vm
+      | inside address -> store_bytes vm address value width
   )
 
 // i32 loads and stores of one, two and four bytes. The alignment hint
@@ -48,9 +37,9 @@ let local_slot :=
 let tee_local :=
   | (vm : bytes) (target : u32) : u32 -> (
     let count := half_at vm r_values;
-    match half_at vm r_operands < count with
-      | true  -> assign vm target (value_at (count - 1))
-      | false -> invalid vm
+    match count - half_at vm r_operands with
+      | 0 -> invalid vm
+      | _ -> assign vm target (value_at (count - 1))
   )
 
 // A global is a mutability byte followed by a value slot.
@@ -81,9 +70,9 @@ let control_at :=
 let push_control :=
   | (vm : bytes) (kind start : u32) : u32 -> (
     let count := half_at vm r_controls;
-    match count < 1024 with
-      | false -> stop vm outcome_limit
-      | true  -> (
+    match count with
+      | 1024 -> stop vm outcome_limit
+      | _    -> (
         let at := control_at count;
         let _  := put (vm, at, kind);
         let _  := set_word vm (at + 4) start;
@@ -183,18 +172,18 @@ let enter_if :=
 // Leaving a block requires the value count it was entered with.
 let close_control :=
   | (vm : bytes) (index : u32) : u32 -> (
-    let _ := match half_at vm (control_at index + 8) = half_at vm r_values with
-      | true  -> 0
-      | false -> invalid vm;
+    let _ := match half_at vm (control_at index + 8) - half_at vm r_values with
+      | 0 -> 0
+      | _ -> invalid vm;
     set_half vm r_controls index
   )
 
 let leave_block :=
   | (vm : bytes) (at : u32) : u32 -> (
     let open := half_at vm r_controls;
-    match half_at vm r_control_base < open with
-      | true  -> (let _ := close_control vm (open - 1); at)
-      | false -> return_call vm
+    match open - half_at vm r_control_base with
+      | 0 -> return_call vm
+      | _ -> (let _ := close_control vm (open - 1); at)
   )
 
 // A branch drops the values above its label. A loop label stays open and
@@ -224,16 +213,15 @@ let branch :=
       | _                   -> jump_to_label vm (half_at vm r_controls - (depth + 1))
   )
 
+// br has a condition that always holds. A condition of zero goes on with
+// the next instruction.
 let branch_by_index :=
-  | (vm : bytes) (at : u32) (conditional : bool) : u32 -> (
+  | (vm : bytes) (at condition : u32) : u32 -> (
     let (depth, next) := immediate vm at 0 1;
-    let taken := match conditional with
-      | true  -> 0 < pop32 vm
-      | false -> true;
-    match true with
-      | _ when negate (running vm) -> 0
-      | _ when taken               -> branch vm depth
-      | _                          -> next
+    match condition with
+      | _ when stopped vm -> 0
+      | 0                 -> next
+      | _                 -> branch vm depth
   )
 
 let control :=
@@ -244,8 +232,8 @@ let control :=
     | 3  -> enter_block vm 1 at
     | 4  -> enter_if vm at
     | 11 -> leave_block vm at
-    | 12 -> branch_by_index vm at false
-    | 13 -> branch_by_index vm at true
+    | 12 -> branch_by_index vm at 1
+    | 13 -> branch_by_index vm at (pop32 vm)
     | 15 -> return_call vm
     | 16 -> call_direct vm at
     | 18 -> call_tail   vm at
@@ -286,39 +274,34 @@ let combine32 :=
 
 // Binary i32 operations replace the lower operand with the result.
 let binary32 :=
-  | (vm : bytes) (op : u32) : u32 -> (
-    let (ok, lower) := top_pair vm 127;
-    match ok with
-      | false -> 0
-      | true  -> (
-        let left  := word_at vm (lower + 1);
-        let right := word_at vm (lower + 10);
-        set_word vm (lower + 1) (combine32 vm op left right)
-      )
-  )
+  | (vm : bytes) (op : u32) : u32 -> match top_pair vm 127 with
+    | no_operands -> invalid vm
+    | operands_at lower -> (
+      let left  := word_at vm (lower + 1);
+      let right := word_at vm (lower + 10);
+      set_word vm (lower + 1) (combine32 vm op left right)
+    )
 
 // i32.eqz and i64.eqz rewrite the top value in place as an i32.
 let test_zero :=
-  | (vm : bytes) (tag : u32) : u32 -> (
-    let (ok, at) := top_slot vm tag;
-    let zero := match true with
-      | _ when negate ok               -> false
-      | _ when 0 < word_at vm (at + 1) -> false
-      | _ when tag = 127               -> true
-      | _                              -> word_at vm (at + 5) = 0;
-    match ok with
-      | true  -> (
-        let _ := put (vm, at, 127);
-        set_word vm (at + 1) (flag zero)
-      )
-      | false -> 0
-  )
+  | (vm : bytes) (tag : u32) : u32 -> match top_slot vm tag with
+    | no_operands    -> invalid vm
+    | operands_at at -> (
+      let high := match tag with
+        | 127 -> 0
+        | _   -> word_at vm (at + 5);
+      let zero := match word_at vm (at + 1) with
+        | 0 when high = 0 -> 1
+        | _               -> 0;
+      let _ := put (vm, at, 127);
+      set_word vm (at + 1) zero
+    )
 
 let less64 :=
   | (left_low left_high right_low right_high : u32) : bool ->
-    match left_high = right_high with
-      | true  -> left_low < right_low
-      | false -> left_high < right_high
+    match left_high - right_high with
+      | 0 -> left_low < right_low
+      | _ -> left_high < right_high
 
 // i64 comparisons in opcode order from eq. Adding 2^63 to both sides turns
 // the signed order into the unsigned one.
@@ -326,9 +309,9 @@ let compare64 :=
   | (vm : bytes) (op : u32) : u32 -> (
     let (right_low, right_high) := pop64 vm;
     let (left_low, left_high) := pop64 vm;
-    let equal := match left_high = right_high with
-      | true  -> left_low = right_low
-      | false -> false;
+    let equal := match left_high - right_high with
+      | 0 -> left_low = right_low
+      | _ -> false;
     let shift := match op % 2 with
       | 0 -> 0
       | _ -> 2147483648;
@@ -348,20 +331,17 @@ let compare64 :=
 
 // Binary i64 operations replace the lower operand with the result.
 let binary64 :=
-  | (vm : bytes) (op : u32) : u32 -> (
-    let (ok, lower) := top_pair vm 126;
-    match ok with
-      | false -> 0
-      | true  -> (
-        let al := word_at vm (lower + 1);
-        let ah := word_at vm (lower + 5);
-        let bl := word_at vm (lower + 10);
-        let bh := word_at vm (lower + 14);
-        let (low, high) := combine64 vm op al ah bl bh;
-        let _ := set_word vm (lower + 1) low;
-        set_word vm (lower + 5) high
-      )
-  )
+  | (vm : bytes) (op : u32) : u32 -> match top_pair vm 126 with
+    | no_operands -> invalid vm
+    | operands_at lower -> (
+      let al := word_at vm (lower + 1);
+      let ah := word_at vm (lower + 5);
+      let bl := word_at vm (lower + 10);
+      let bh := word_at vm (lower + 14);
+      let (low, high) := combine64 vm op al ah bl bh;
+      let _ := set_word vm (lower + 1) low;
+      set_word vm (lower + 5) high
+    )
 
 // i32.wrap_i64, i64.extend_i32_s and i64.extend_i32_u.
 let conversion :=
@@ -384,9 +364,9 @@ let parametric :=
       let condition := pop32 vm;
       let second    := pop_slot vm;
       let first     := pop_slot vm;
-      let _         := match get (vm, first) = get (vm, second) with
-        | true  -> 0
-        | false -> invalid vm;
+      let _         := match get (vm, first) - get (vm, second) with
+        | 0 -> 0
+        | _ -> invalid vm;
       let _ := match condition with
         | 0 -> copy_value vm second first
         | _ -> 0;
