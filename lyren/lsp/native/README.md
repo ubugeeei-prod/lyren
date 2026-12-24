@@ -22,7 +22,7 @@ in the order of its README. The builders compile these filters with the
 
 | Executable | Concatenation order |
 | --- | --- |
-| `lsp_server` | router prefix, `lsp/json.lyr`, `lsp/docs.lyr`, `lsp/tool_reply.lyr`, `lsp/hints.lyr`, `lsp/next.lyr`, `lsp/server.lyr` |
+| `lsp_server` | router prefix, `lsp/json.lyr`, `lsp/docs.lyr`, `lsp/tool_reply.lyr`, `lsp/hints.lyr`, `lsp/next.lyr`, `lsp/snapshots.lyr`, `lsp/server.lyr` |
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lyr` |
 | `lsp_parse` | `syntax/arena.lyr`, `syntax/tokens.lyr`, `syntax/lexer.lyr`, `syntax/expressions.lyr`, `syntax/groups.lyr`, `syntax/clauses.lyr`, `syntax/integers.lyr`, `elaborate/modules.lyr`, `elaborate/link.lyr`, `elaborate/parse.lyr` |
 | `lsp_syntax` | `syntax/arena.lyr`, `elaborate/tree.lyr`, `lsp/query.lyr`, `lsp/syntax.lyr`, `lsp/error_tokens.lyr`, `lsp/verdicts.lyr`, `lsp/outline.lyr`, `lsp/fixes.lyr` |
