@@ -150,9 +150,12 @@ changes once the evaluator can run it.
 | [bits_truth](cases/bits_truth.lyr) | less_truths | No chapter gives a strict operator on truth values. |
 | [flip_truth](cases/flip_truth.lyr) | bits_truth | Nor does one give `~`: `¬true` is the other truth value. |
 | [bits_sum](cases/bits_sum.lyr) | bits_truth | A bar after a name that nothing binds may join constructors, which [chapter 05](../../../lyren/.x/spec/05-bars.md) gives the tree of an or, so the name is not out of scope. |
+| [bits_float](cases/bits_float.lyr) | bits_truth | Nor on floating numbers, so `f64 3 & 1` is unsupported. |
+| [bounded_float](cases/bounded_float.lyr) | bits_float | `checked.add` at `f64` is unsupported, since [chapter 15](../../../lyren/.x/spec/15-numeric.md#floating-semantics) asks it for reports of its own. Before: the checker accepted it, and the evaluator ended without an answer. |
 | [operator_numeral](cases/operator_numeral.lyr) | minus_numerals | `(_ - _) 7` saves a numeral whose type only the next input could give. |
 | [operator_untyped](cases/operator_untyped.lyr) | minus_numerals | `(_ + _)` without a signature or an operand leaves its numeric type open. |
 | [operator_equality](cases/operator_equality.lyr) | less_equal | `(_ = _) m 3` in a guard: equality keeps its own judgment, so it is no condition there. |
+| [operator_bits](cases/operator_bits.lyr) | bits_truth | `(_ & _) true` is unsupported like `true & false`. |
 | [truth](cases/truth.lyr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lyr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
 | [chosen_value](cases/chosen_value.lyr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |
