@@ -1,0 +1,119 @@
+# Operators
+
+How the [reference evaluator](README.md) runs the operators on integers and
+truth values.
+
+`+`, `-` and `*` on two integers of one type run their left operand, then
+their right one, and wrap at the width of that type, by the rules that
+[Addition](#addition) gives for `+`: `u32 3 - 7` is 4294967292,
+`i8 (-128) * (-1)` is -128 and `u64 4294967297 * 4294967299` keeps
+17179869187, the product modulo 2^64. `<`, `>`, `<=` and `>=` run their
+operands in the same order and compare them as signed or unsigned numbers
+of that type, so `i8 (-1) < 1` is true and `u8 255 < 1` false.
+
+`a && b` runs `b` only after `a` gave true, and `a || b` only after
+false, as [chapter 21](../.x/spec/21-resources.md#effects-and-handlers)
+lets the other value ignore the delayed right side. A skipped operand
+logs nothing, fails nothing and moves nothing: in `now && close h` with
+`now` false, `h` stays with its owner, whose frame drops it. The
+[RUN.EVAL cases](../.x/tests/evaluation/terms/connectives.lr) and the
+[RUN.NUM comparisons](../.x/tests/evaluation/numbers/comparisons.lr) pin
+these runs.
+
+## Addition
+
+An addition of two integers of one type runs its left operand, then its
+right one, and wraps the sum at the width of that type, as
+[fixed-width addition](../.x/spec/14-data.md#arithmetic) does:
+`u8 255 + 1` is 0, `u32 4294967295 + 1` is 0 and `i8 127 + 1` is -128.
+A number keeps its low word first, the prelude word of its scalar second
+and its high word third. The two words hold its two's complement, which
+a signed scalar extends past its width with copies of its sign bit and
+an unsigned one with zeros, as
+[numeric profile 1](../.x/spec/15-numeric.md) reads signed values. So
+`u64 4000000000 + u64 1000000000` carries into the high word and is
+5000000000, and `i64 (-5) + 3` is -2, which the observer prints with
+its minus. A minus right before a number belongs to the numeral, as the
+checker reads it, so `i8 (-128)` holds -128. The evaluator keeps 64
+bits, so a `u128` or an `i128`, as a constructor, an addition or a
+written type, is unsupported 1, never truncated. The
+[RUN.NUM cases](../.x/tests/evaluation/numbers/fixed.lr) pin each width's
+wrap. The checker types the addition by
+its left operand, while the evaluator keeps one kind for every integer
+value, so it reads the width first from what the source
+writes for the left operand: an application of a scalar's constructor,
+as `u8` or `i64`, another
+addition, or a local or capture
+whose binder is written with an integer type, as the input of
+`| (x : u8) -> x + 1`, or a transparent alias of one, such as
+`let meters := u32`, which it unfolds as the checker does. A declared value gives its
+signature's type, and a call that supplies every input of a declared
+function gives the width that the result annotation of every clause
+writes, past any effects. The candidate of a set, or the clause of a
+group, that the call runs has that width too, so
+`describe (seconds 3) + 1` adds as an octet when every candidate of
+`describe` writes `u8`. When one candidate writes `u32` instead, the
+checker still knows the width from the candidate it chose, which the
+evaluator does not keep. A call of a local or a capture whose binder is
+written with a function type gives the width of the type that its arrows
+give once the call's arguments are applied, past any effects, so
+`f (u8 255) + 1` is an octet addition for `(f : u8 -> u8 / log)` and a
+`u32` one for `(f : u8 -> u32)`.
+
+Where nothing written shows the width, the left operand's value may
+carry it. A constructor, as `u8 n` or `i16 n`, gives a number that
+carries its width, since the checker typed `n` with the constructor's
+scalar and a value is used at one type only, and an addition's sum
+carries the width it wrapped at.
+So `describe (hours 3) + 1` is a `u32` addition when the hours candidate
+gives `u32 255`, `g (u8 255) + 1` is an octet one when `g` is an arm's
+binder, and so is a match or a sequence whose value is `u8 255`, as in
+`(log "first"; u8 255) + 1`. A call's value takes the width that the
+result type of the clause it ran writes, which the checker held the body
+to, so `g 255 + 1` is an octet addition when that clause is
+`| (x : u8) : u8 -> x`, and so is `x + (u8 100)` for the arm's binder of
+`match small () with | x -> ...` when small writes `u8`, or a future's
+awaited call of it. Of an overload set, the candidate that ran decides,
+not the first one. The width goes into the record, as `u8 n` writes it,
+so a call takes no new record, and the 5,555 calls of call_values still
+fit the 4,096 records. An input that writes its scalar gives the
+numeral it binds that width the same way, so `g 255 + 1` is an octet
+addition for `| (x : u8) -> x` too, which writes no result type. A
+numeral carries no width of its own, as the checker types it by its
+context. When the left value is a numeral that no written type reached,
+as in `0 < n`, the right operand shows the width in the same ways, since
+the checker gave both one type. An operation where neither shows it stays
+unsupported 1 rather than guess the width. Its operands run before that
+is known.
+
+```lr
+let bump :=
+  | (f : u8 -> u8) : u8 -> f (u8 255) + 1
+
+let same :=
+  | (x : u8) : u8 -> x
+
+let main :=
+  | () -> bump same
+```
+
+```text
+$ printf I | cat - tests/compiler/execution/cases/add_local_call.lr | parse > add_local_call.image
+$ printf C | cat - add_local_call.image | elaborate
+accepted
+$ printf L | cat - add_local_call.image | interpret | observe
+entries 0 body - drops - value 0
+```
+
+The arrow written for `f` gives the call its octet, so 255 plus 1 is 0.
+An overload set reads the same way when its candidates agree:
+
+```text
+$ printf L | cat - add_set_result.image | interpret | observe
+entries 0 body - drops describe logs seconds value 0
+```
+
+Here [add_set_result](../../tests/compiler/execution/cases/add_set_result.lr)
+called `describe (seconds 3) + 1`, whose candidates both write
+`u8 / log`: the seconds candidate logged and gave 255, `describe`'s frame
+dropped the seconds handle, and the sum is 0.

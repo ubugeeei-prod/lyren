@@ -120,7 +120,7 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   `true`, as row judgments_bad_add of
   [judgments.jsonl](../.x/tests/judgments.jsonl) says. An operand of any
   other type is unsupported. The
-  [reference evaluator](../interpret/README.md#operators) runs these at up
+  [reference evaluator](../interpret/operators.md) runs these at up
   to 64 bits, so `u8 255 + u8 1` returns 0, as row judgments_wrap says,
   and [RUN.NUM.645](../.x/tests/evaluation/numbers/operators.lr) wraps
   `i8 (-128) - 1` to 127.
