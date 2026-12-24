@@ -160,6 +160,13 @@ changes once the evaluator can run it.
 | [left](cases/left.lr) | judgments_select | On `true` the run logs only `left`, so the selection follows the flag. |
 | [untaken](cases/untaken.lr) | judgments_select | On `false` a left branch that would raise a failure never runs: the run returns 2. |
 | [taken](cases/taken.lr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
+| [sum_unreached](cases/sum_unreached.lr) | judgments_sort | An arm on a sum that earlier arms cover is unsupported: no chapter says whether it is an error. |
+| [sum_loan](cases/sum_loan.lr) | judgments_sort | A constructor pattern against a loan of a sum is unsupported, as for an option. |
+| [sum_pair_name](cases/sum_pair_name.lr) | judgments_sort | One name for a whole pair payload is unsupported, since a pair is no type here. |
+| [sum_name_twice](cases/sum_name_twice.lr) | judgments_sort | One name bound twice in a pattern is unsupported. |
+| [sum_copy](cases/sum_copy.lr) | judgments_sort | A second use of a sum that owns nothing is unsupported: whether it copies is open. |
+| [sum_failed](cases/sum_failed.lr) | judgments_select | The second part of a pair fails, so the run drops the first and ends with the failure. |
+| [sum_numeral_twice](cases/sum_numeral_twice.lr) | judgments_sort | `leaf 0x10` after `leaf 16` names the same value, so no value reaches it: unsupported. |
 
 ## Numeral matrix
 
@@ -421,11 +428,11 @@ on one program.
 cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
 cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.lr
-cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
-  lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
+cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr \
+  lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,operators,locals,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{handlers,operators,locals,sums,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then:

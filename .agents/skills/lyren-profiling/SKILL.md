@@ -103,11 +103,15 @@ seed=lyren/bootstrap/b0/mlir/linux0.static s=lyren/syntax e=lyren/elaborate
 n=lyren/compiler/backends/native in="$PROFILE_DIR/inputs"
 mkdir -p "$in"
 "$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
-chmod 700 "$work/trim"
-cat "$s/arena.lr" "$e"/{tree,arena,words,types,scope,ownership,effects}.lr \
-  "$e"/{expressions,guards,declarations,print,report,records,main}.lr > "$in/check.lr"
+c=lyren/bootstrap/c0/core
+cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
+  "$c/b0_entry.lr" | "$work/c0" > "$in/c0_wide.b0"
+"$seed" < "$in/c0_wide.b0" > "$work/c0_wide"
+chmod 700 "$work/trim" "$work/c0_wide"
+cat "$s/arena.lr" "$e"/{tree,arena,words,types,literals,scope,ownership,effects}.lr \
+  "$e"/{expressions,guards,forms,declarations,print,report,records,sums,variants,main}.lr > "$in/check.lr"
 "$work/trim" < "$in/check.lr" > "$in/check-trimmed.lr"
-"$work/c0" < "$in/check-trimmed.lr" > "$in/check.b0"
+"$work/c0_wide" < "$in/check-trimmed.lr" > "$in/check.b0"
 "$seed" < "$in/check.b0" > "$work/check"
 cat "$s"/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr "$e/parse.lr" |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
@@ -126,7 +130,7 @@ for the profile below.
 ```bash
 printf 'label\tbytes\texit\tdigest\tIr\tpeak_KiB\trss_KiB\twall_ms\n'
 profile trim "$work/trim" "$in/check.lr"
-profile c0 "$work/c0" "$in/check-trimmed.lr"
+profile c0_wide "$work/c0_wide" "$in/check-trimmed.lr"
 profile seed "$seed" "$in/check.b0"
 profile parse "$work/parse" "$in/parse-request"
 profile check "$work/check" "$in/check-request"
@@ -140,7 +144,7 @@ the digests of unchanged inputs must match between revisions.
 ## Attribute a seed-lowered tool
 
 Run callgrind with `--dump-instr=yes` and pass the B0 image the tool was
-lowered from, such as `lyren/bootstrap/c0/core/compiler.b0` for c0. This
+lowered from, such as `$in/c0_wide.b0` for c0_wide. This
 needs GNU od and prints self Ir per B0 function, named by the record of
 its first instruction. Function starts are the entry jump and the Call
 targets.
@@ -170,8 +174,8 @@ attribute() {
     sort -t "$(printf '\t')" -k2,2nr
 }
 valgrind --tool=callgrind --dump-instr=yes --callgrind-out-file="$PROFILE_DIR/c0.cl" \
-  "$work/c0" < "$in/check-trimmed.lr" > /dev/null
-attribute lyren/bootstrap/c0/core/compiler.b0 "$PROFILE_DIR/c0.cl" | head
+  "$work/c0_wide" < "$in/check-trimmed.lr" > /dev/null
+attribute "$in/c0_wide.b0" "$PROFILE_DIR/c0.cl" | head
 ```
 
 The rows add up to the cachegrind total except a few prologue
@@ -179,7 +183,7 @@ instructions. To read a hot function, list its records. C0 does not emit
 functions in declaration order, so identify them by their bodies.
 
 ```bash
-od -An -v -tu1 -w5 -j4 lyren/bootstrap/c0/core/compiler.b0 |
+od -An -v -tu1 -w5 -j4 "$in/c0_wide.b0" |
   awk -v from=4 -v to=65 'NR - 1 >= from && NR - 1 < to {
     print NR - 1, $1, $2 + 256 * $3 + 65536 * $4 + 16777216 * $5}'
 ```

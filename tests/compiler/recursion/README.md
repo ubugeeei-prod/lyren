@@ -34,11 +34,12 @@ TYP.REC.003 recursion_negative: rejected positivity@142: names another rule
 
 It also requires each serial from TYP.REC.001 to the count once, each
 legacy id once, and each neighbor to be a scenario. A pending case has
-no source, so nothing runs for it. The checker does not read sums yet,
-so a case whose groups pass stops there as unsupported, and six rows
-stay pending until it reads them, recursion_prefix until it has paths
-and conversion. The adjacent cases record where each accepted group
-stops today, and the comment above each pending row names one of them.
+no source, so nothing runs for it. The checker reads declared sums of at
+most one parameter and payloads of at most two unlabeled parts. Two rows
+stay pending until it reads `lazy` fields, and recursion_prefix until it
+has paths and conversion. The adjacent cases record where each accepted
+group stops today, and the comment above each pending row names one of
+them.
 
 ## Controls
 
@@ -147,7 +148,7 @@ Each of these changes made the replay fail.
 
 ## Run on Apple silicon
 
-Build each unit like any C0 unit after trimming it, then run the filters
+Build each unit with the wide compiler after trimming it, then run the filters
 on one case. Its source is the content of `source := raw """`, without
 the four spaces of indentation that the shard adds to each line.
 
@@ -158,11 +159,11 @@ cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.l
 cat loader.lr lyren/elaborate/{arena,scope,report,groups,references}.lr \
   lyren/elaborate/{components,positivity,termination,recursion}.lr \
   | trim > groups.lr
-cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
-  lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
+cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr \
+  lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,operators,locals,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{handlers,operators,locals,sums,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then, for a case's source in runtime.lr:
@@ -172,12 +173,12 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator | ./observer
 ```
 
-The trimmed group filter takes 74,537 of the wide compiler's 122,879 input
-bytes and 20,516 of its 35,998 tokens. A change to any of its files, the
+The trimmed group filter takes 74,574 of the wide compiler's 135,167 input
+bytes and 20,069 of its 35,998 tokens. A change to any of its files, the
 shared ones included, must stay within them, or the suite stops at
 `recursion tools exit 1`.
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about 12 s,
-including five compilations and 211 sources, against 12 to 15 s for the
+including five compilations and 211 sources at that revision, against 12 to 15 s for the
 comparator that it replaced.

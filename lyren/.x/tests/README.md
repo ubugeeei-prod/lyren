@@ -78,7 +78,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | TYP.PROOF | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [checked transport](../spec/27-transport.md) | Legacy [proofs](types/proofs/proofs.lr) |
 | TYP.SPEC | [Higher kinds and dictionaries](../spec/09-types.md#higher-kinds-and-dictionaries) | Legacy [specialization](types/specialization/specialization.lr), [dictionaries](types/specialization/dictionaries.lr) |
 | TYP.PROD | [Labels, spread and assignment](../spec/02-language.md#labels-spread-and-assignment), [products](../spec/07-defaults.md#products) | Legacy [labels](types/products/labels.lr), [defaults](types/products/defaults.lr), [spreads](types/products/spreads.lr), [assignment](types/products/assignment.lr) |
-| TYP.MATCH | [Grouping and evaluation](../spec/02-language.md#grouping-and-evaluation), [labels](../spec/02-language.md#labels-spread-and-assignment) | [Options](types/matches/options.lr), [records](types/matches/records.lr), [Booleans](types/matches/booleans.lr), [integers](types/matches/integers.lr) |
+| TYP.MATCH | [Grouping and evaluation](../spec/02-language.md#grouping-and-evaluation), [labels](../spec/02-language.md#labels-spread-and-assignment) | [Options](types/matches/options.lr), [records](types/matches/records.lr), [Booleans](types/matches/booleans.lr), [integers](types/matches/integers.lr), [declared sums](types/matches/sums.lr), [their payloads](types/matches/payloads.lr) |
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
 | TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lr) |
@@ -428,7 +428,10 @@ seed=lyren/bootstrap/b0/mlir/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
-chmod 700 "$work/trim"
+c=lyren/bootstrap/c0/core
+cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
+  "$c/b0_entry.lr" | "$work/c0" | "$seed" > "$work/c0_wide"
+chmod 700 "$work/trim" "$work/c0_wide"
 lexer=(lyren/syntax/{arena,tokens,lexer}.lr)
 common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lr)
 helpers=(tests/compiler/syntax/{checks,trees}.lr)
@@ -445,11 +448,11 @@ cat "${common[@]::6}" lyren/syntax/integers.lr "$e/parse.lr" | "$work/trim" | "$
 cat lyren/syntax/arena.lr "$e"/{tree,words,print,arena,scope,report,groups}.lr \
   "$e"/{references,components,positivity,termination,recursion}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/groups"
-cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.lr \
-  "$e"/{expressions,guards,declarations,print,report,records,main}.lr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/check"
+cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,literals,scope,ownership,effects}.lr \
+  "$e"/{expressions,guards,forms,declarations,print,report,records,sums,variants,main}.lr |
+  "$work/trim" | "$work/c0_wide" | "$seed" > "$work/check"
 cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
-  lyren/interpret/{arena,values,evaluate,guards,numerals,records,handlers,operators,locals,run,main}.lr |
+  lyren/interpret/{arena,values,evaluate,guards,numerals,records,handlers,operators,locals,sums,run,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/evaluate"
 cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr lyren/interpret/arena.lr \
   lyren/syntax/{text,fragments}.lr lyren/interpret/{observe,report}.lr |

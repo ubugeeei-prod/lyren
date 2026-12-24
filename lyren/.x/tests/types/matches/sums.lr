@@ -1,0 +1,487 @@
+// TYP.MATCH - 02, Grouping and evaluation: a match on a declared sum tries
+// its arms in source order, and the unguarded ones must cover every value
+// that the constructors can build. A constructor's payload is one field or
+// a pair, whose patterns are covered in turn. Each value below follows
+// from the arms by hand.
+
+// leaf 3 holds the radius 3, and area gives it back.
+let payload_and_none := (
+  id := "TYP.MATCH.101",
+  source := raw """
+    let shape :=
+      | a -> (
+        | leaf a
+        | empty
+      )
+
+    let area :=
+      | (s : shape u32) : u32 -> match s with
+        | leaf r -> r
+        | empty  -> 0
+
+    let main :=
+      | () -> area (leaf 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3", native := pass),
+)
+
+let missing_constructor := (
+  id := "TYP.MATCH.102",
+  source := raw """
+    let shape :=
+      | a -> (
+        | leaf a
+        | empty
+      )
+
+    let area :=
+      | (s : shape u32) : u32 -> match s with
+        | leaf r -> r
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 8, text := "match"),
+    message := "empty matches no arm.",
+  ),
+)
+
+// Each arm fixes one side, so a node of two nodes is left over.
+let missing_inside_pair := (
+  id := "TYP.MATCH.103",
+  source := raw """
+    let tree := (
+      | leaf
+      | node (tree, tree)
+    )
+
+    let shape :=
+      | (t : tree) : u8 -> match t with
+        | leaf           -> 0
+        | node (leaf, _) -> 1
+        | node (_, leaf) -> 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 7, text := "match"),
+    message := "node (node _, node _) matches no arm.",
+  ),
+)
+
+// The left side is a node and the right one a leaf: the third arm.
+let covered_inside_pair := (
+  id := "TYP.MATCH.104",
+  source := raw """
+    let tree := (
+      | leaf
+      | node (tree, tree)
+    )
+
+    let shape :=
+      | (t : tree) : u8 -> match t with
+        | leaf                   -> 0
+        | node (leaf, _)         -> 1
+        | node (_, leaf)         -> 2
+        | node (node (_, _), node (_, _)) -> 3
+
+    let main :=
+      | () -> shape (node (node (leaf, leaf), leaf))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2"),
+)
+
+// The arms split light under some, so three of them cover the option.
+let sum_under_option := (
+  id := "TYP.MATCH.105",
+  source := raw """
+    let light := (
+      | red
+      | green
+    )
+
+    let go :=
+      | (seen : option light) : u8 -> match seen with
+        | some green -> 1
+        | some red   -> 2
+        | none       -> 3
+
+    let main :=
+      | () -> go (some red)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2"),
+)
+
+// red belongs to light.
+let foreign_constructor := (
+  id := "TYP.MATCH.106",
+  source := raw """
+    let shape := (
+      | leaf u32
+      | empty
+    )
+
+    let light := (
+      | red
+      | green
+    )
+
+    let area :=
+      | (s : shape) : u32 -> match s with
+        | leaf r -> r
+        | red    -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 14, text := "red"),
+    message := "red is no constructor of shape.",
+  ),
+)
+
+// area fixes the parameter to u32 before leaf checks its field.
+let foreign_payload := (
+  id := "TYP.MATCH.107",
+  source := raw """
+    let shape :=
+      | a -> (
+        | leaf a
+        | empty
+      )
+
+    let area :=
+      | (s : shape u32) : u32 -> 0
+
+    let main :=
+      | () -> area (leaf true)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 11, text := "true"),
+    message := "leaf takes a u32 here.",
+  ),
+)
+
+// A declaration wins over the prelude, so these are no option of the
+// prelude: this some takes a u32.
+let declared_option := (
+  id := "TYP.MATCH.108",
+  source := raw """
+    let option := (
+      | none
+      | some u32
+    )
+
+    let read :=
+      | (o : option) : u32 -> match o with
+        | none   -> 0
+        | some n -> n
+
+    let main :=
+      | () -> read (some 5)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// A guarded arm covers nothing.
+let guarded_constructor := (
+  id := "TYP.MATCH.109",
+  source := raw """
+    let shape := (
+      | leaf u8
+      | empty
+    )
+
+    let small :=
+      | (n : u8) : bool -> true
+
+    let area :=
+      | (s : shape) : u8 -> match s with
+        | leaf n when small n -> 1
+        | empty               -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 10, text := "match"),
+    message := "leaf matches no unguarded arm.",
+  ),
+)
+
+// wrap false is leaf false at shape bool, which the second arm takes.
+let generic_constructor := (
+  id := "TYP.MATCH.110",
+  source := raw """
+    let shape :=
+      | a -> (
+        | leaf a
+        | empty
+      )
+
+    let wrap :=
+      | (x : a) : shape a -> leaf x
+
+    let read :=
+      | (s : shape bool) : u8 -> match s with
+        | leaf true  -> 1
+        | leaf false -> 2
+        | empty      -> 3
+
+    let main :=
+      | () -> read (wrap false)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2"),
+)
+
+// x is 2 and y is 5.
+let pair_payload := (
+  id := "TYP.MATCH.111",
+  source := raw """
+    let pair := (
+      | both (u32, u32)
+    )
+
+    let sum :=
+      | (p : pair) : u32 -> match p with
+        | both (x, y) -> x + y
+
+    let main :=
+      | () -> sum (both (2, 5))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pass),
+)
+
+// Pending until the checker reads more than one type parameter.
+let two_parameters := (
+  id := "TYP.MATCH.112",
+  source := raw """
+    let either :=
+      | a b -> (
+        | left a
+        | right b
+      )
+
+    let read :=
+      | (x : either u32 bool) : u32 -> match x with
+        | left n  -> n
+        | right b -> 0
+
+    let main :=
+      | () -> read (left 3)
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// Pending until the checker reads a payload of more than two parts.
+let three_fields := (
+  id := "TYP.MATCH.113",
+  source := raw """
+    let point := (
+      | at (u32, u32, u32)
+    )
+
+    let last :=
+      | (p : point) : u32 -> match p with
+        | at (x, y, z) -> z
+
+    let main :=
+      | () -> last (at (1, 2, 3))
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// rank (leaf 0) is 1 and rank (leaf 7) binds 7, 8 together.
+let numeral_payload := (
+  id := "TYP.MATCH.114",
+  source := raw """
+    let shape := (
+      | leaf u8
+      | empty
+    )
+
+    let rank :=
+      | (s : shape) : u8 -> match s with
+        | leaf 0 -> 1
+        | leaf n -> n
+        | empty  -> 2
+
+    let main :=
+      | () -> rank (leaf 0) + rank (leaf 7)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "8"),
+)
+
+// leaf 2 and the values above it match no arm.
+let numerals_leave_rest := (
+  id := "TYP.MATCH.115",
+  source := raw """
+    let shape := (
+      | leaf u8
+      | empty
+    )
+
+    let rank :=
+      | (s : shape) : u8 -> match s with
+        | leaf 0 -> 1
+        | leaf 1 -> 2
+        | empty  -> 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 7, text := "match"),
+    message := "leaf 2 matches no arm.",
+  ),
+)
+
+// (5, 0) fails the first two arms at 5 and takes the third.
+let numerals_in_pair := (
+  id := "TYP.MATCH.116",
+  source := raw """
+    let pair := (
+      | both (u32, u32)
+    )
+
+    let zeros :=
+      | (p : pair) : u32 -> match p with
+        | both (0, 0) -> 2
+        | both (0, _) -> 1
+        | both (_, 0) -> 4
+        | both (_, _) -> 0
+
+    let main :=
+      | () -> zeros (both (5, 0))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4"),
+)
+
+// 0 and 1 are every u1, so no other bit is left.
+let numerals_fill_width := (
+  id := "TYP.MATCH.117",
+  source := raw """
+    let flag := (
+      | bit u1
+      | empty
+    )
+
+    let rank :=
+      | (f : flag) : u8 -> match f with
+        | bit 0 -> 1
+        | bit 1 -> 2
+        | empty -> 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+let negative_payload := (
+  id := "TYP.MATCH.118",
+  source := raw """
+    let step := (
+      | by i8
+      | stay
+    )
+
+    let rank :=
+      | (s : step) : u8 -> match s with
+        | by (-1) -> 1
+        | by _    -> 2
+        | stay    -> 3
+
+    let main :=
+      | () -> rank (by (-1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1"),
+)
+
+// No u8 is 256.
+let numeral_beyond_payload := (
+  id := "TYP.MATCH.119",
+  source := raw """
+    let shape := (
+      | leaf u8
+      | empty
+    )
+
+    let rank :=
+      | (s : shape) : u8 -> match s with
+        | leaf 256 -> 1
+        | leaf _   -> 2
+        | empty    -> 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 8, text := "256"),
+    message := "256 does not fit u8.",
+  ),
+)

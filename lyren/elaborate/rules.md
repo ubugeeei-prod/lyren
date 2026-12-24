@@ -187,13 +187,47 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   effects is an effect error. Function types compare their domains the
   other way round: where a caller of a logging test is expected, a
   function that needs a pure test does not fit.
-- **Recursion.** A recursive use sees the written signature. Nothing in
-  this fragment shrinks structurally, since it reads no sums, so the
-  checker certifies no termination and the signature must admit
-  `diverge` on the arrow its clause saturates. The
-  [group filter](README.md#recursive-groups) certifies structural descent over
-  sums before the checker runs. A recursion without a signature is
+- **Recursion.** A recursive use sees the written signature. The checker
+  certifies no termination itself. In a unit that declares no sum nothing
+  shrinks structurally, so the signature must admit `diverge` on the
+  arrow its clause saturates. In a unit that declares one, the
+  [group filter](README.md#recursive-groups), which runs first, has
+  already certified each group that asks to be total. A recursion without a signature is
   unsupported, since it would need monomorphic inference of the group.
+- **Sums.** `let shape := | a -> ( | leaf a | empty )` declares a sum of
+  at most one type parameter and its constructors, which are names of the
+  unit like any other declaration, so a second `leaf` is a scope error. A
+  constructor has no payload, one field or a parenthesized pair. Of a
+  second parameter, a third field, a labeled field, a stated result, a
+  `lazy` field and a payload that holds a loan or a cell, none is read.
+  Each use of a constructor instantiates the parameter afresh, and its
+  arguments, the expected type and a match subject unify with it, so
+  `leaf true` is no `shape u32`. No chapter gives the variance of a
+  parameter, so two instances must agree both ways: where only one
+  direction holds, as with a pure and a logging function, the unit is
+  unsupported `effects`.
+
+  A pattern `leaf p` matches the payload against `p`, and `node (l, r)`
+  binds both parts. A constructor of another sum is a type error. A name
+  for a whole pair, a payload that the pattern leaves out or adds, one
+  name bound twice in a pair, and a constructor matched through a loan
+  have no meaning in a chapter yet, so they are unsupported `pattern`.
+
+  A sum that names itself directly in a payload holds a unique handle, as
+  [chapter 25](../.x/spec/25-placement.md) says, so constructing a payload
+  requests storage and may fail. The checker infers `alloc` and `fail` for
+  it. Chapter 08 builds such values under pure signatures, so where only
+  this storage breaks a signature, a bound, a guard or a top-level value,
+  the unit is unsupported `effects`, not rejected. Mutually recursive sums
+  and a sum that recurs only behind a function or another type may be
+  declared and matched. Which member holds the handle is open, so
+  constructing a payload of one is unsupported `recursion`.
+
+  A sum that is recursive or holds an owner moves when it is used, so a
+  second use is an ownership error. Whether another sum copies is open, so
+  its second use is unsupported `generic`. A match moves the payloads that
+  its arm binds out of the subject, and what the arm does not bind is
+  dropped there.
 - **Generalization.** Full Lyren generalizes a pure binding whose type
   keeps an unknown, as `let v := none`, and each use instantiates it.
   Apart from the type parameters of a function, below, this checker has
@@ -550,7 +584,16 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   `some none` and `none` cover `option (option u8)`, while `some none`
   and `none` alone leave `some (some _)` uncovered, a coverage error at
   the match, as [TYP.MATCH](../.x/tests/types/matches/options.lr)
-  shows. `none` under `some` is the constructor, never a binder. A
+  shows. `none` under `some` is the constructor, never a binder, and
+  while a local has the name `none` or `some`, a pattern that spells it is
+  unsupported. On a sum, or an option of one, the check splits the subject
+  by constructor wherever an arm looks at it, so `node (leaf, _)` and
+  `node (_, leaf)` leave `node (node _, node _)` uncovered. An arm on a sum
+  that earlier arms already cover is unsupported, since no chapter says
+  whether it is an error. Numerals in a payload split
+  its integer by value, so `leaf 0` and `leaf 1` cover a `u1` and leave
+  most of a `u8`. Each distinct one takes a level of depth, so more than 45 or so
+  of them end with `limit depth`, and one past 256 bits is unsupported. A
   record pattern binds a name or `_` to each field, so it covers every
   record, also under `some`. The check walks the payloads in a loop, one
   step a level, and scans the arms at each level. An unguarded clause

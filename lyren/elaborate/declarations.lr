@@ -111,7 +111,7 @@ let check_result :=
       let word := effect_of_tree b e bound;
       match within_bound e word with
         | true  -> word
-        | false -> reject_rule e rule_effect (node_start b body)
+        | false -> effect_error e (body_effects e) word (node_start b body)
     )
 
 // Word 80 holds the nominal type whose constructor clause is being
@@ -215,7 +215,7 @@ let check_value :=
         | false -> 0;
     let at := node_start b value;
     match true with
-      | _ when 0 < body_effects e        -> reject_rule e rule_effect at
+      | _ when 0 < body_effects e        -> effect_error e (body_effects e) 0 at
       | _ when holds_kind e ty type_cell -> unsupported e missing_sync at
       | _ when opposite (type_kind e (resolve e ty) == type_candidate) -> ty
       | _ when 0 < written -> ty
@@ -294,8 +294,9 @@ let elaborate_declaration :=
     let value   := declaration_value e index;
     let aliased := nominal_named b e value;
     match true with
-      | _ when nominal_value b value -> (kind_nominal, nominal_type b e index value)
-      | _ when 0 < aliased           -> (kind_nominal, aliased)
+      | _ when nominal_value b value    -> (kind_nominal, nominal_type b e index value)
+      | _ when 0 < aliased              -> (kind_nominal, aliased)
+      | _ when 0 < declared_sum b value -> (kind_sum, sum_type b e index value)
       | _ when node_kind b value == tree_clauses -> checked_function b e value written
       | _ when imported b e index                -> (kind_library, 0)
       | _ when record_value b value -> (kind_nominal, record_type b e index value)
@@ -346,9 +347,10 @@ let saturated_arrow :=
       | _                 -> saturated_arrow b e later (type_second e arrow)
   )
 
-// Termination of a recursive group is never certified here, since no
-// input shrinks structurally in this fragment, so its written signature
-// must admit diverge.
+// Termination of a recursive group is never certified here. Without a sum
+// in the unit no input shrinks structurally, so the group's written
+// signature must admit diverge. With one, the group filter, which runs
+// first, has certified the group or rejected it.
 let admits_diverge :=
   | (b e : bytes) (index written : u32) : bool -> (
     let value := declaration_value e index;
@@ -371,17 +373,18 @@ let check_signature :=
     let fits      := match written with
       | 0 -> true
       | _ -> unify e written found;
-    let total := match recursive with
-      | true  -> opposite (admits_diverge b e index written)
-      | false -> false;
+    let total := match true with
+      | _ when opposite recursive -> false
+      | _ when declares_sums e    -> false
+      | _                         -> opposite (admits_diverge b e index written);
     match true with
       | _ when written == 0       -> found
       | _ when elaborate_failed e -> 0
       | _ when fits -> match total with
         | true  -> reject_rule e rule_effect at
         | false -> written
-      | _ when same_shape e written found -> reject_rule e rule_effect at
-      | _                                 -> reject_rule e rule_type   at
+      | _ when same_shape e written found -> signature_error e written found at
+      | _                                 -> reject_rule e rule_type at
   )
 
 // A declaration's own computation starts with no effects, no guard and a
@@ -446,6 +449,8 @@ let check_declaration :=
     let nested := load_word e 48;
     match declaration_state e index with
       | 2 -> declaration_type e index
+      | _ when declaration_kind e index == kind_constructor ->
+        check_constructor b e index
       | 1 -> recursive_use e index at
       | 3 -> declaration_type e index
       | _ when nested == elaborate_nesting_limit -> exhausted e limit_nesting at
@@ -467,13 +472,15 @@ let check_declaration :=
 // is generalized in full Lyren, and each use instantiates it, which this
 // checker lacks: taking the first use's type for every use could reject
 // a valid program. Such a use is unsupported generic, and so is a use of
-// a name imported from the standard library, kind 4, which has no type.
+// a name imported from the standard library, kind 4, which has no type. A
+// sum, kind 6, is no value.
 let declaration_value_type :=
   | (b e : bytes) (index at : u32) : u32 -> (
     let ty := check_declaration b e index;
     match declaration_kind e index with
-      | 4 -> unsupported e missing_generic at
-      | _ when holds_kind e ty type_meta -> unsupported e missing_generic at
+      | 4 -> unsupported e missing_generic   at
+      | 6 -> unsupported e missing_type_form at
+      | _ when holds_kind e ty type_meta -> unsupported e missing_generic   at
       | 5 -> instantiate e ty (load_word e 12) at
       | 1 -> match constructors_of e ty with
         | 0 -> new_type e type_arrow (type_second e ty) ty 0 0
@@ -504,6 +511,7 @@ let elaborate_unit :=
       | _ when node_detail b root == 0      -> unsupported e missing_expression    0
       | _ -> (
         let _ := collect_declarations b e (first_child b root);
+        let _ := collect_constructors b e 0 (declaration_count e);
         check_all b e 0
       );
     verdict e

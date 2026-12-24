@@ -4,11 +4,12 @@
 
 // The candidate payload is bound before the guard, so the guard floor
 // makes it external to the guard. Only the body can move it. A name that
-// the prelude gives a meaning, as none or true, binds nothing: it is a
-// pattern of its own, which check_pattern reads.
+// the prelude gives a meaning, as none or true, or a constructor of the
+// unit binds nothing: it is a pattern of its own, which check_pattern
+// reads.
 let bind_payload :=
   | (b e : bytes) (binder ty : u32) : u32 -> match true with
-    | _ when 0 < word_code b binder ->
+    | _ when 0 < word_code b binder + constructor_named b e binder ->
       unsupported e missing_pattern (node_start b binder)
     | _ when node_kind b binder == tree_name -> match wildcard b binder with
       | true  -> 0
@@ -56,6 +57,8 @@ let pattern_parts :=
 // A name binds a loan of a ref or mut subject as it is. No chapter says
 // yet how a constructor matches through a loan, as chapter 26 says how a
 // projection reads through one, so that is unsupported, not a type error.
+// So is some or none while a local has its name, since a local wins but no
+// option pattern says so yet.
 let check_pattern :=
   | (b e : bytes) (node subject : u32) : u32 -> (
     let (head, argument) := pattern_parts b node;
@@ -66,12 +69,18 @@ let check_pattern :=
       | _ -> match next_sibling b argument with
         | 0 -> argument
         | _ -> 0;
-    let lent := type_kind e (resolve e subject) - 8 < 2;
+    let lent   := type_kind e (resolve e subject) - 8 < 2;
+    let hidden := match code < 3 with
+      | true  -> find_local b e head
+      | false -> 0;
     match true with
       | _ when node_kind b head == tree_tuple -> check_fields  b e head subject at
       | _ when numeral_node b head            -> check_numeral b e head subject argument
-      | _ when code + argument == 0           -> bind_payload b e head subject
-      | _ when lent -> unsupported e missing_pattern at
+      | _ when 0 < constructor_named b e head ->
+        sum_pattern b e head argument subject at
+      | _ when code + argument == 0 -> bind_payload b e head subject
+      | _ when lent                 -> unsupported e missing_pattern at
+      | _ when 0 < hidden           -> unsupported e missing_pattern at
       | _ when code == 1    -> match true with
         | _ when payload == 0 -> unsupported e missing_pattern at
         | _ when elaborate_step e at ->
@@ -122,7 +131,7 @@ let check_guard :=
       | _ when elaborate_failed e -> 0
       | _ when opposite (unify e ty (prim type_bool)) -> reject_rule e rule_type at
       | _ when 0 < effects e + effect_variable_of e   ->
-        reject_rule e rule_effect at
+        effect_error e (body_effects e) 0 at
       | _                                             -> 0;
     let _ := restore_effects e saved_effects;
     let _ := store_word e 24 saved_floor;
@@ -325,10 +334,14 @@ let check_match :=
         let union := snapshot + width;
         let _     := copy_states e union from from (from + width) states_restore;
         let _     := close_snapshot e snapshot;
-        let count := distinct_numerals b e first (binding_count e) false;
-        let _     := match covered b e first 0 subject count with
-          | true  -> 0
-          | false -> reject_rule e rule_coverage at;
+        let _     := match 0 < sum_within e subject with
+          | true  -> cover_sum b e first subject at
+          | false -> (
+            let count := distinct_numerals b e first (binding_count e) false;
+            match covered b e first 0 subject count with
+              | true  -> 0
+              | false -> reject_rule e rule_coverage at
+          );
         result
       )
   )

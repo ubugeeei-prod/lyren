@@ -183,10 +183,10 @@ accepted one with its run, and compare those lines with pins.txt.
 cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr \
   lyren/elaborate/parse.lr > parse.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print,arena}.lr \
-  lyren/elaborate/{types,scope,ownership,effects,expressions}.lr \
-  lyren/elaborate/{guards,declarations,report,records,main}.lr > filter.lr
+  lyren/elaborate/{types,literals,scope,ownership,effects,expressions}.lr \
+  lyren/elaborate/{guards,forms,declarations,report,records,sums,variants,main}.lr > filter.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
-  lyren/interpret/{arena,values,evaluate,guards,numerals,records,handlers,operators,locals,run,main}.lr \
+  lyren/interpret/{arena,values,evaluate,guards,numerals,records,handlers,operators,locals,sums,run,main}.lr \
   > evaluator.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
   lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
