@@ -23,6 +23,8 @@ process and exits zero with empty stderr.
 7. Build the [kernel adapter](../../../lyren/compiler/dependent/solver.lyr)
    from the dependent checker core and run it once per phase B frame.
    The joined lines must equal [kernel.txt](../../solver/kernel.txt).
+8. Run the adapter on the frames of client phase F, which no solver sees.
+   The joined lines must equal [forged.txt](../../solver/forged.txt).
 
 The harness streams the frames and outputs of the phases through one
 buffer, so their size does not depend on its arena. These limits remain:
@@ -37,5 +39,5 @@ A larger file fails the suite with a line that names the file and the
 limit, such as `DIR/outputs holds more than 131072 bytes`.
 
 On failure inspect `DIR/phase`, `DIR/frames`, `DIR/outputs`,
-`DIR/second`, `DIR/wire-cases`, `DIR/report`, `DIR/kernel-input` and
-`DIR/kernel`.
+`DIR/second`, `DIR/wire-cases`, `DIR/report`, `DIR/kernel-input`,
+`DIR/kernel` and `DIR/forged`.
