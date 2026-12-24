@@ -3,78 +3,13 @@
 // Input [1,262145), records [270000,510000), snapshots [520000,782144).
 let env.package.common.(equal, magnitude, require, save, word)
 
-let member : (bytes, u32, u32, u32, u32) -> u32 :=
-  | (b, group, item, p, depth) -> (
-    let quote_mark := require (get (b, p) = 34);
-    let key        := register b item p;
-    let end        := decode_string b item p;
-    let once       := unique b (group + 12) item;
-    let colon      := spaces b end;
-    let colon_ok   := require (get (b, colon) = 58);
-    parse b (item + 12) (spaces b (colon + 1)) depth
-  )
-
-let register :=
-  | (b : bytes) (item p : u32) : u32 -> (
-    let room := require (item < 510000);
-    save b item p
-  )
-
-let decode_string :=
-  | (b : bytes) (item p : u32) : u32 ->
-    finish_string (b, item, p, string_bytes (b, p + 1, p + 1))
-
-let finish_string : (bytes, u32, u32, u32, u32) -> u32 :=
-  | (b, item, p, end, dst) -> finish b item (item + 12) end (dst - (p + 1))
-
-let finish :=
-  | (b : bytes) (item next end n : u32) : u32 -> (
-    let link   := save b (item + 8) next;
-    let stored := save b (item + 4) n;
-    end
-  )
-
-let string_bytes : (bytes, u32, u32) -> (u32, u32) :=
-  | (b, p, dst) -> (
-    let x := get (b, p);
-    match x with
-      | 34 -> (p + 1, dst)
-      | 92 -> match get (b, p + 1) with
-        | 117 -> string_bytes (b, unicode b (p + 2) dst)
-        | _   -> (
-          let code  := escape_byte (get (b, p + 1));
-          let saved := put (b, dst, code);
-          string_bytes (b, p + 2, dst + 1)
-        )
-      | _  -> (
-        let valid := require (31 < x);
-        let saved := put (b, dst, x);
-        string_bytes (b, p + 1, dst + 1)
-      )
-  )
-
-let unicode :=
-  | (b : bytes) (p dst : u32) : (u32, u32) -> (
-    let hi := hex_word b p;
-    match hi with
-      | _ when hi - 55296 < 2048 -> (
-        let leader     := require (hi < 56320);
-        let slash      := require (get (b, p + 4) = 92);
-        let u          := require (get (b, p + 5) = 117);
-        let lo         := hex_word b (p + 6);
-        let valid      := require (lo - 56320 < 1024);
-        let code_point := 65536 + (hi - 55296) * 1024 + (lo - 56320);
-        (p + 10, encode b dst code_point)
-      )
-      | _                        -> (p + 4, encode b dst hi)
-  )
-
-let hex_word :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let hi := hex b p * 16 + hex b (p + 1);
-    let lo := hex b (p + 2) * 16 + hex b (p + 3);
-    hi * 256 + lo
-  )
+let spaces :=
+  | (b : bytes) (p : u32) : u32 -> match get (b, p) with
+    | 9  -> spaces b (p + 1)
+    | 10 -> spaces b (p + 1)
+    | 13 -> spaces b (p + 1)
+    | 32 -> spaces b (p + 1)
+    | _  -> p
 
 let hex :=
   | (b : bytes) (p : u32) : u32 -> (
@@ -85,6 +20,16 @@ let hex :=
       | _ when x - 97 < 6  -> x - 87
       | _                  -> write 256
   )
+
+let hex_word :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let hi := hex b p * 16 + hex b (p + 1);
+    let lo := hex b (p + 2) * 16 + hex b (p + 3);
+    hi * 256 + lo
+  )
+
+let continuation :=
+  | (b : bytes) (p x : u32) : u32 -> put (b, p, 128 + x % 64)
 
 let encode :=
   | (b : bytes) (p x : u32) : u32 -> match x with
@@ -108,9 +53,6 @@ let encode :=
       p + 4
     )
 
-let continuation :=
-  | (b : bytes) (p x : u32) : u32 -> put (b, p, 128 + x % 64)
-
 let escape_byte : u32 -> u32 :=
   | x -> match x with
     | 34  -> x
@@ -123,19 +65,80 @@ let escape_byte : u32 -> u32 :=
     | 116 -> 9
     | _   -> write 256
 
-let unique :=
-  | (b : bytes) (first key : u32) : u32 -> match first with
-    | _ when first = key          -> 0
-    | _ when same_key b first key -> write 256
-    | _                           -> unique b (following b (first + 12)) key
+let unicode :=
+  | (b : bytes) (p dst : u32) : (u32, u32) -> (
+    let hi := hex_word b p;
+    match hi with
+      | _ when hi - 55296 < 2048 -> (
+        let leader     := require (hi < 56320);
+        let slash      := require (get (b, p + 4) = 92);
+        let u          := require (get (b, p + 5) = 117);
+        let lo         := hex_word b (p + 6);
+        let valid      := require (lo - 56320 < 1024);
+        let code_point := 65536 + (hi - 55296) * 1024 + (lo - 56320);
+        (p + 10, encode b dst code_point)
+      )
+      | _                        -> (p + 4, encode b dst hi)
+  )
 
-let same_key :=
-  | (b : bytes) (left right : u32) : bool -> (
-    let n := length b left;
-    match n with
-      | _ when n = length b right ->
-        equal b (start_at b left + 1) b (start_at b right + 1) n
-      | _                         -> false
+let string_bytes : (bytes, u32, u32) -> (u32, u32) :=
+  | (b, p, dst) -> (
+    let x := get (b, p);
+    match x with
+      | 34 -> (p + 1, dst)
+      | 92 -> match get (b, p + 1) with
+        | 117 -> string_bytes (b, unicode b (p + 2) dst)
+        | _   -> (
+          let code  := escape_byte (get (b, p + 1));
+          let saved := put (b, dst, code);
+          string_bytes (b, p + 2, dst + 1)
+        )
+      | _  -> (
+        let valid := require (31 < x);
+        let saved := put (b, dst, x);
+        string_bytes (b, p + 1, dst + 1)
+      )
+  )
+
+let end_digits :=
+  | (b : bytes) (p : u32) : u32 -> match p with
+    | _ when get (b, p) - 48 < 10 -> end_digits b (p + 1)
+    | _                           -> p
+
+let digits :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let end     := end_digits b p;
+    let present := require (p < end);
+    end
+  )
+
+let exponent :=
+  | (b : bytes) (p : u32) : u32 -> match get (b, p) with
+    | 43 -> digits b (p + 1)
+    | 45 -> digits b (p + 1)
+    | _  -> digits b p
+
+let number :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let start := match get (b, p) with
+      | 45 -> p + 1
+      | _  -> p;
+    let whole := match get (b, start) with
+      | 48 -> start + 1
+      | _  -> digits b start;
+    let part := match get (b, whole) with
+      | 46 -> digits b (whole + 1)
+      | _  -> whole;
+    match get (b, part) with
+      | 101 -> exponent b (part + 1)
+      | 69  -> exponent b (part + 1)
+      | _   -> part
+  )
+
+let literal :=
+  | (b : bytes) (p : u32) (s : bytes) : u32 -> (
+    let valid := require (equal b p s 0 (size s));
+    p + size s
   )
 
 let {package} start_at :=
@@ -147,31 +150,55 @@ let {package} length :=
 let {package} following :=
   | (b : bytes) (item : u32) : u32 -> word b (item + 8)
 
-let spaces :=
-  | (b : bytes) (p : u32) : u32 -> match get (b, p) with
-    | 9  -> spaces b (p + 1)
-    | 10 -> spaces b (p + 1)
-    | 13 -> spaces b (p + 1)
-    | 32 -> spaces b (p + 1)
-    | _  -> p
+let {package} kind : (bytes, u32) -> u32 :=
+  | (b, item) -> match item with
+    | 0 -> 0
+    | _ -> get (b, start_at b item)
 
-let parse :=
-  | (b : bytes) (item p depth : u32) : u32 -> (
-    let limit := require (depth < 65);
-    let saved := register b item p;
-    let x     := get (b, p);
-    match x with
-      | 34  -> decode_string b item p
-      | 123 -> children b item (item + 12) (spaces b (p + 1)) (depth + 1) 125
-      | 91  -> children b item (item + 12) (spaces b (p + 1)) (depth + 1) 93
-      | _   -> (
-        let end := match x with
-          | 116 -> literal b p (bytes "true")
-          | 102 -> literal b p (bytes "false")
-          | 110 -> literal b p (bytes "null")
-          | _   -> number b p;
-        finish b item (item + 12) end (end - p)
-      )
+let register :=
+  | (b : bytes) (item p : u32) : u32 -> (
+    let room := require (item < 510000);
+    save b item p
+  )
+
+let finish :=
+  | (b : bytes) (item next end n : u32) : u32 -> (
+    let link   := save b (item + 8) next;
+    let stored := save b (item + 4) n;
+    end
+  )
+
+let finish_string : (bytes, u32, u32, u32, u32) -> u32 :=
+  | (b, item, p, end, dst) -> finish b item (item + 12) end (dst - (p + 1))
+
+let decode_string :=
+  | (b : bytes) (item p : u32) : u32 ->
+    finish_string (b, item, p, string_bytes (b, p + 1, p + 1))
+
+let same_key :=
+  | (b : bytes) (left right : u32) : bool -> (
+    let n := length b left;
+    match n with
+      | _ when n = length b right ->
+        equal b (start_at b left + 1) b (start_at b right + 1) n
+      | _                         -> false
+  )
+
+let unique :=
+  | (b : bytes) (first key : u32) : u32 -> match first with
+    | _ when first = key          -> 0
+    | _ when same_key b first key -> write 256
+    | _                           -> unique b (following b (first + 12)) key
+
+let member : (bytes, u32, u32, u32, u32) -> u32 :=
+  | (b, group, item, p, depth) -> (
+    let quote_mark := require (get (b, p) = 34);
+    let key        := register b item p;
+    let end        := decode_string b item p;
+    let once       := unique b (group + 12) item;
+    let colon      := spaces b end;
+    let colon_ok   := require (get (b, colon) = 58);
+    parse b (item + 12) (spaces b (colon + 1)) depth
   )
 
 let children :=
@@ -198,46 +225,24 @@ let children :=
         )
     )
 
-let literal :=
-  | (b : bytes) (p : u32) (s : bytes) : u32 -> (
-    let valid := require (equal b p s 0 (size s));
-    p + size s
+let parse :=
+  | (b : bytes) (item p depth : u32) : u32 -> (
+    let limit := require (depth < 65);
+    let saved := register b item p;
+    let x     := get (b, p);
+    match x with
+      | 34  -> decode_string b item p
+      | 123 -> children b item (item + 12) (spaces b (p + 1)) (depth + 1) 125
+      | 91  -> children b item (item + 12) (spaces b (p + 1)) (depth + 1) 93
+      | _   -> (
+        let end := match x with
+          | 116 -> literal b p (bytes "true")
+          | 102 -> literal b p (bytes "false")
+          | 110 -> literal b p (bytes "null")
+          | _   -> number b p;
+        finish b item (item + 12) end (end - p)
+      )
   )
-
-let number :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let start := match get (b, p) with
-      | 45 -> p + 1
-      | _  -> p;
-    let whole := match get (b, start) with
-      | 48 -> start + 1
-      | _  -> digits b start;
-    let part := match get (b, whole) with
-      | 46 -> digits b (whole + 1)
-      | _  -> whole;
-    match get (b, part) with
-      | 101 -> exponent b (part + 1)
-      | 69  -> exponent b (part + 1)
-      | _   -> part
-  )
-
-let digits :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let end     := end_digits b p;
-    let present := require (p < end);
-    end
-  )
-
-let end_digits :=
-  | (b : bytes) (p : u32) : u32 -> match p with
-    | _ when get (b, p) - 48 < 10 -> end_digits b (p + 1)
-    | _                           -> p
-
-let exponent :=
-  | (b : bytes) (p : u32) : u32 -> match get (b, p) with
-    | 43 -> digits b (p + 1)
-    | 45 -> digits b (p + 1)
-    | _  -> digits b p
 
 let {package} json :=
   | (b : bytes) (n : u32) : u32 -> (
@@ -246,15 +251,10 @@ let {package} json :=
     270000
   )
 
-let {package} field :=
-  | (b : bytes) (item : u32) (s : bytes) : u32 -> match kind (b, item) with
-    | 123 -> lookup b (item + 12) (following b item) s
-    | _   -> 0
-
-let {package} kind : (bytes, u32) -> u32 :=
-  | (b, item) -> match item with
-    | 0 -> 0
-    | _ -> get (b, start_at b item)
+let {package} matches :=
+  | (b : bytes) (item : u32) (s : bytes) : bool -> match kind (b, item) with
+    | 34 when length b item = size s -> equal b (start_at b item + 1) s 0 (size s)
+    | _                              -> false
 
 let lookup :=
   | (b : bytes) (i end : u32) (s : bytes) : u32 -> match i with
@@ -262,10 +262,18 @@ let lookup :=
     | _ when matches b i s -> i + 12
     | _                    -> lookup b (following b (i + 12)) end s
 
-let {package} matches :=
-  | (b : bytes) (item : u32) (s : bytes) : bool -> match kind (b, item) with
-    | 34 when length b item = size s -> equal b (start_at b item + 1) s 0 (size s)
-    | _                              -> false
+let {package} field :=
+  | (b : bytes) (item : u32) (s : bytes) : u32 -> match kind (b, item) with
+    | 123 -> lookup b (item + 12) (following b item) s
+    | _   -> 0
+
+let {package} unsigned :=
+  | (b : bytes) (item : u32) : u32 -> match item with
+    | _ when kind (b, item) - 48 < 10 -> (
+      let p := start_at b item;
+      magnitude b p (p + length b item) 0
+    )
+    | _                               -> 4294967295
 
 let {package} integer :=
   | (b : bytes) (item : u32) : u32 -> match kind (b, item) with
@@ -280,11 +288,3 @@ let {package} integer :=
       let valid := require (n < 2147483648);
       n
     )
-
-let {package} unsigned :=
-  | (b : bytes) (item : u32) : u32 -> match item with
-    | _ when kind (b, item) - 48 < 10 -> (
-      let p := start_at b item;
-      magnitude b p (p + length b item) 0
-    )
-    | _                               -> 4294967295

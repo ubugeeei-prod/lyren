@@ -45,7 +45,7 @@ alike](interfaces/scan.lyr), on [its input
 reader](interfaces/input.lyr). The reader uses `{super}` for functions used
 by the parent module. Its unmarked helpers stay private to the child module.
 A dependency orders the sources, and [binding
-scopes](packages.md#library-exports-and-aliases) control which names the
+scopes](packages.md#scopes) control which names the
 consumer can use.
 
 Run `./x build //driver:interfaces` from the repository root to check the
@@ -294,8 +294,8 @@ For an executable, the workspace driver selects the same grammar after
 linking the sources. On a cache miss it checks every dependent declaration,
 then [specializes main](../compiler/dependent/specialize.md) to S0 before
 invoking the selected backend. The executable cache key covers the scanner
-and specializer together. Library exports and test suites retain their
-own input formats.
+and specializer together. Libraries and test suites retain their own input
+formats.
 
 Try `lyren exec tests/dependent/specialize/partial.lyr` for a silent identity
 program. The [examples](../compiler/dependent/polymorphism.md) run the same
@@ -550,10 +550,10 @@ goes to stdout and names each failed expectation by file, line and column. A
 failed case makes lyren exit with status 1. Set `LYREN_TEST_CASE` to run
 only the cases whose titles contain its text.
 
-## Library exports and aliases
+## Public names of a library
 
-[Declare a public interface](packages.md#library-exports-and-aliases)
-and [inspect the resulting library](packages.md#inspect-a-standalone-artifact).
+[Declare the names](packages.md#public-names-of-a-library) in the source of the
+library and [inspect the result](packages.md#inspect-a-standalone-artifact).
 
 ## Embedded tool archive
 

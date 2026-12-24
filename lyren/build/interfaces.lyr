@@ -1,9 +1,8 @@
 let env.memory := 2
 
 // The planner supplies dependency order and direct edges. A unit whose files
-// import by name goes through interfaces/modules.lyr. In the older form,
-// this pass links public spellings to implementation names before the
-// ordinary C0 checks.
+// import by name goes through interfaces/modules.lyr. In the older form, this
+// pass checks before C0 that each file may use the names of the others.
 let package_flags := 1314688
 
 let package_flag :=
@@ -71,8 +70,7 @@ let visibility_scope :=
     | _ when starts b i "env.package" 0 -> ancestor_scope b p (i + 11) 0
     | _                                 -> relative_scope b p i (load b (p + 15))
 
-// Return the visible name offset. Both passes skip the exact same scope
-// so an alias such as package cannot rewrite any part of the header.
+// Return the scope and the place of the name behind it.
 let scoped_name :=
   | (b : bytes) (p brace : u32) -> (
     let start := skip b (brace + 1);
@@ -82,12 +80,12 @@ let scoped_name :=
     (scope, skip b (close + 1))
   )
 
-// Each symbol stores spelling, defining record, function flag, visibility,
-// next bare export and a flag for names that the export rows list.
+// Each symbol stores its spelling, the defining record, a function flag, the
+// visibility and the next public function of the same file.
 let probe :=
   | (b : bytes, i : u32, h : u32, n : u32) : u32 -> (
     let room     := require (n < 8192);
-    let p        := at_names + h % 8192 * 14;
+    let p        := at_names + h % 8192 * 13;
     let spelling := load b p;
     match spelling with
       | 0 -> p
@@ -207,181 +205,53 @@ let declarations :=
       declarations b (load b p)
     )
 
-let bare_export :=
-  | (b : bytes) (p name : u32) -> (
-    let slot := symbol b name;
-
-    match load b (slot + 7) with
-      | 1 when load b (slot + 3) = p -> slot
-      | _                            -> 0
-  )
-
-// Resolve an imported spelling through direct edges only. Re-exports
-// follow the exporting module's own scope. The planner rejected cycles.
-let exported :=
-  | (b : bytes, p : u32, i : u32, name : u32) : u32 -> match get (b, i) with
-    | 10 -> (
-      let slot := bare_export b p name;
-
-      match slot with
-        | 0 -> 0
-        | _ -> load b slot
-    )
-    | _ when equal b (i + 1) name -> (
-      let impl := finish b (i + 1) + 1;
-      export_ref b p impl
-    )
-    | _                           -> exported (b, p, stop b (i + 1), name)
-
-// Fields name dependencies as @id. Two edges may export a name only if
-// they resolve it to the same implementation.
-let imported :=
-  | (b : bytes, i : u32, name : u32, found : u32) : u32 -> match get (b, i) with
-    | 10 -> found
-    | _  -> (
-      let candidate := match get (b, i + 1) with
-        | 64 -> (
-          let id := number b (i + 2) 0;
-          let p  := dependency b id;
-          exported (b, p, load b (p + 6), name)
-        )
-        | _  -> 0;
-      let next := match candidate with
-        | 0                -> found
-        | _ when found = 0 -> candidate
-        | _                -> (let unique := require (found = candidate); found);
-      imported (b, stop b (i + 1), name, next)
-    )
-
-let resolve :=
-  | (b : bytes) (p name : u32) -> (
-    let slot    := symbol b name;
-    let owner   := load b (slot + 3);
-    let belongs := match owner with
-      | 0 -> false
-      | _ -> load b (owner + 3) = load b (p + 3);
-
-    // Without aliases, only a foreign definition needs an edge lookup.
-    let direct := match get (b, at_aliases) with
-      | 0 when belongs   -> 0
-      | 0 when owner = 0 -> 0
-      | _                -> imported (b, load b (p + 6), name, 0);
-    match direct with
-      | _ when owner + direct = 0 -> 0
-      | 0 -> match belongs with
-        | false -> hidden b p name
-        | true  -> match visible b owner p (load b (slot + 7)) with
-          | true  -> load b slot
-          | false -> hidden b p name
-      | _ when belongs -> (
-        let _ := accept b p name (load b slot = direct);
-        direct
-      )
-      | _              -> direct
-  )
-
-// The configuration names what a library exports. No source spells it there,
-// so the place of a wrong name is the start of the library's file.
-let accept_export :=
-  | (b : bytes) (p : u32) (valid : bool) : u32 ->
-    accept b p (load b (p + 9)) valid
-
-// Check collisions before emitting either list. A listed export of the same
-// name keeps its position and suppresses the discovered copy.
-let listed_name :=
-  | (b : bytes) (p public mode : u32) -> (
-    let end   := finish b public;
-    let _     := require (get (b, end) = 61);
-    let impl  := export_ref b p (end + 1);
-    let _     := accept_export b p (0 < impl);
-    let slot  := symbol b impl;
-    let _     := accept_export b p (get (b, slot + 6) = 1);
-    let entry := match mode with
-      | 0 -> bare_export b p public
-      | _ -> 0;
-    let _ := match entry with
-      | 0 -> 0
-      | _ -> (
-        let _ := accept_export b p (entry = slot);
-        let _ := accept_export b p (get (b, entry + 13) = 0);
-        put (b, entry + 13, 1)
-      );
-    render_name b public impl mode
-  )
-
-let discovered :=
-  | (b : bytes) (slot : u32) : u32 -> match slot with
-    | 0 -> write 10
-    | _ -> (
-      let _ := match get (b, slot + 13) with
-        | 0 -> (
-          let _ := emit_name b (load b slot);
-          write 10
-        )
-        | _ -> 0;
-      discovered b (load b (slot + 10))
-    )
-
-// Mode 0 only checks the names and records whether any alias differs.
-// Mode 1 prints each public name and mode 2 each implementation, and both
-// end with the bare exports that no row lists.
-let names :=
-  | (b : bytes) (p i mode : u32) : u32 -> match get (b, i) with
-    | 10 -> match mode with
-      | 0 -> 0
-      | _ -> discovered b (load b (p + 18))
-    | _  -> (
-      let _ := match get (b, i + 1) with
-        | 64 -> 0
-        | _  -> listed_name b p (i + 1) mode;
-      names b p (stop b (i + 1)) mode
-    )
-
-let render_name :=
-  | (b : bytes) (public impl mode : u32) : u32 -> match mode with
-    | 0 -> match equal b public impl with
+// The scope of a name decides within its package. Another package needs a
+// {public} name and a direct dependency on its file. A name that no file
+// declares is a local or a built-in one.
+let verify_name :=
+  | (b : bytes) (p name : u32) : u32 -> (
+    let slot  := symbol b name;
+    let owner := load b (slot + 3);
+    let scope := load b (slot + 7);
+    let seen  := match true with
+      | _ when owner = 0 -> true
+      | _ when load b (owner + 3) = load b (p + 3) -> visible b owner p scope
+      | _ when scope = 1 -> depends b p owner
+      | _                -> false;
+    match seen with
       | true  -> 0
-      | false -> put (b, at_aliases, 1)
-    | _ -> (
-      let _ := match mode with
-        | 1 -> emit_name b public
-        | _ -> emit_name b impl;
-      write 10
-    )
+      | false -> hidden b p name
+  )
 
-// Copy a unit from previous, replacing each resolved name by its
-// implementation. With previous 0 it only resolves and prints nothing.
-let rewrite :=
-  | (b : bytes) (p start previous : u32) : u32 -> (
+let verify_names :=
+  | (b : bytes) (p start : u32) : u32 -> (
     let i := skip b start;
     let x := get (b, i);
     match x with
-      | 0   -> match previous with
-        | 0 -> 0
-        | _ -> emit b previous i
-      | 34  -> rewrite b p (quoted b (i + 1)) previous
+      | 0   -> 0
+      | 34  -> verify_names b p (quoted b (i + 1))
       | 123 -> (
         let (_, name) := scoped_name b p i;
-        rewrite b p name previous
+        verify_names b p name
       )
       | _ when initial x -> (
-        let end  := finish b i;
-        let impl := resolve b p i;
-        let next := match impl with
-          | _ when previous = 0 -> 0
-          | 0 -> previous
-          | _ -> (
-            let _ := emit b previous i;
-            let _ := emit_name b impl;
-            end
-          );
-        rewrite b p end next
+        let _ := verify_name b p i;
+        verify_names b p (finish b i)
       )
-      | _                -> rewrite b p (i + 1) previous
+      | _                -> verify_names b p (i + 1)
   )
 
+let public_functions :=
+  | (b : bytes) (slot : u32) : u32 -> match slot with
+    | 0 -> write 10
+    | _ -> (
+      let _ := emit_name b (load b slot);
+      let _ := write 10;
+      public_functions b (load b (slot + 10))
+    )
+
 // The LFs printed before root's source: one before each unit and those
-// inside every earlier unit. Rewriting a name never adds or removes one.
+// inside every earlier unit.
 let lines_before :=
   | (b : bytes) (p root n : u32) : u32 -> match p = root with
     | true  -> n
@@ -390,21 +260,18 @@ let lines_before :=
       lines_before b (load b p) root (n + unit_lines)
     )
 
-// Print each unit after an LF, unchanged when no alias needs rewriting.
+// Print each unit after an LF.
 let units :=
-  | (b : bytes) (p : u32) (plain : bool) : u32 -> match p with
+  | (b : bytes) (p : u32) : u32 -> match p with
     | 0 -> 0
     | _ -> (
-      let start := load b (p + 9);
-      let _     := write 10;
-      let _     := match plain with
-        | true  -> verbatim b start
-        | false -> rewrite b p start start;
-      units b (load b p) plain
+      let _ := write 10;
+      let _ := verbatim b (load b (p + 9));
+      units b (load b p)
     )
 
 // The places of the arena stand in interfaces/input.lyr. This form keeps 8192
-// fourteen-byte symbols in the table of names and a byte for each package from
+// thirteen-byte symbols in the table of names and a byte for each package from
 // package_flags. The first byte is the mode of the plan, and 76 links a library.
 // Four requests concern one file, see interfaces/single.lyr and places.lyr.
 let main :=
@@ -428,45 +295,19 @@ let main :=
 let link_names :=
   | (b : bytes) (mode root : u32) : u32 -> (
     let _ := declarations b 12;
-    let _ := match check_exports b 12 with
+    let _ := match shared b 12 with
       | true  -> 0
       | false -> verify_units b 12;
     let _ := match mode with
       | 84 -> 0
-      | 76 -> 0
+      | 76 -> public_functions b (load b (root + 18))
       | _ when load b at_entry = root -> 0
       | _                             -> refuse b root "E22" (load b (root + 9));
-    let _ := match mode with
-      | 76 -> (
-        let fields := load b (root + 6);
-        let _      := names b root fields 1;
-        names b root fields 2
-      )
-      | _  -> 0;
     let _ := print_memory b;
-    let _ := units b 12 (get (b, at_aliases) = 0);
+    let _ := units b 12;
     match mode with
       | 84 -> mark_suite b root (2 + lines_before b 12 root 0) 1
       | _  -> 0
-  )
-
-// Local aliases must name this target's own functions. Re-exports must
-// refer to the public spelling supplied by a direct dependency.
-let export_ref :=
-  | (b : bytes) (p name : u32) : u32 -> (
-    let slot := symbol b name;
-    match load b (slot + 3) = p with
-      | true  -> (
-        let allowed := match load b (slot + 7) with
-          | 0 -> get (b, package_flag b p) = 0
-          | 1 -> true
-          | _ -> false;
-
-        let _ := accept_export b p allowed;
-
-        load b slot
-      )
-      | false -> imported (b, load b (p + 6), name, 0)
   )
 
 // Byte 109 and the three bytes after it spell main, whose record
@@ -478,30 +319,23 @@ let mark_entry :=
       | false -> 0
     | _                       -> 0
 
-// Only a single legacy package with identity exports can skip resolution.
-// The word at_count counts definitions. Aliases need both validation and
-// rewriting. Boundaries require validation only.
-let check_exports :=
+// A single package without a scope shares all names, so nothing needs a check.
+// The word at_count counts the definitions.
+let shared :=
   | (b : bytes) (p : u32) : bool -> match p with
-    | 0 -> match get (b, at_aliases) + get (b, at_boundaries) with
-      | 0 -> load b at_count < 8192
+    | 0 -> load b at_count < 8192
+    | _ when load b (p + 3) = load b 15 -> match get (b, package_flag b p) with
+      | 0 -> shared b (load b p)
       | _ -> false
-    | _ -> (
-      let valid    := names b p (load b (p + 6)) 0;
-      let same     := load b (p + 3) = load b 15;
-      let boundary := match get (b, package_flag b p) with
-        | 0 when same -> 0
-        | _           -> put (b, at_boundaries, 1);
-      check_exports b (load b p)
-    )
+    | _                                 -> false
 
-// Resolve everything before the first output byte so diagnostics cannot
-// include partial source. A zero previous offset suppresses emission.
+// Check everything before the first output byte, so a report never follows
+// partial source.
 let verify_units :=
   | (b : bytes) (p : u32) : u32 -> match p with
     | 0 -> 0
     | _ -> (
-      let checked := rewrite b p (load b (p + 9)) 0;
+      let _ := verify_names b p (load b (p + 9));
       verify_units b (load b p)
     )
 
@@ -517,7 +351,7 @@ let function_binding :=
       | _  -> function_binding b p name (i + 1)
   )
 
-// A clause is exportable. A sum introduces constructors. A local value
+// A clause makes a function. A sum introduces constructors. A local value
 // must never enter the package symbol table, even inside a match arm.
 let inferred_binding :=
   | (b : bytes) (p name i : u32) : u32 -> match get (b, i) with

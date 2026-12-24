@@ -1,4 +1,22 @@
 // Byte protocol shared by the two LSP stages. Lengths are little-endian.
+let {package} require : bool -> u32 :=
+  | ok -> match ok with
+    | true  -> 0
+    | false -> write 256
+
+let {package} byte : u32 -> u32 :=
+  | _ -> (
+    let x       := read 0;
+    let present := require (x < 256);
+    x
+  )
+
+let {package} read_word : u32 -> u32 :=
+  | _ -> (
+    let lo := byte 0 + byte 0 * 256;
+    let hi := byte 0 + byte 0 * 256;
+    lo + hi * 65536
+  )
 
 let {package} write_word : u32 -> u32 :=
   | n -> (
@@ -23,6 +41,11 @@ let {package} save :=
     put (b, p + 3, n / 16777216)
   )
 
+let {package} receive :=
+  | (b : bytes) (p n : u32) : u32 -> match n with
+    | 0 -> p
+    | _ -> (let x := put (b, p, byte 0); receive b (p + 1) (n - 1))
+
 let {package} packet :=
   | (b : bytes) (p limit : u32) : u32 -> (
     let n       := read_word 0;
@@ -31,37 +54,13 @@ let {package} packet :=
     n
   )
 
-let {package} read_word : u32 -> u32 :=
-  | _ -> (
-    let lo := byte 0 + byte 0 * 256;
-    let hi := byte 0 + byte 0 * 256;
-    lo + hi * 65536
-  )
-
-let {package} byte : u32 -> u32 :=
-  | _ -> (
-    let x       := read 0;
-    let present := require (x < 256);
-    x
-  )
-
-let {package} require : bool -> u32 :=
-  | ok -> match ok with
-    | true  -> 0
-    | false -> write 256
-
-let {package} receive :=
-  | (b : bytes) (p n : u32) : u32 -> match n with
-    | 0 -> p
-    | _ -> (let x := put (b, p, byte 0); receive b (p + 1) (n - 1))
-
-let {package} emit : bytes -> u32 :=
-  | s -> send (s, 0, size s)
-
 let {package} send : (bytes, u32, u32) -> u32 :=
   | (b, p, n) -> match n with
     | 0 -> 0
     | _ -> (let x := write (get (b, p)); send (b, p + 1, n - 1))
+
+let {package} emit : bytes -> u32 :=
+  | s -> send (s, 0, size s)
 
 let {package} decimal : u32 -> u32 :=
   | n -> (
@@ -87,17 +86,13 @@ let {package} magnitude :=
         | _                        -> magnitude b (p + 1) end next
     )
 
-let {package} quote :=
-  | (b : bytes) (p n : u32) : u32 -> (
-    let open := write 34;
-    let text := escaped b p n;
-    write 34
-  )
+let hex_out : u32 -> u32 :=
+  | n -> match n with
+    | _ when n < 10 -> write (48 + n)
+    | _             -> write (87 + n)
 
-let {package} escaped :=
-  | (b : bytes) (p n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (let x := escape (get (b, p)); escaped b (p + 1) (n - 1))
+let escape_short : u32 -> u32 :=
+  | suffix -> (let slash := write 92; write suffix)
 
 let {package} escape : u32 -> u32 :=
   | x -> match x with
@@ -118,13 +113,17 @@ let {package} escape : u32 -> u32 :=
     )
     | _             -> write x
 
-let escape_short : u32 -> u32 :=
-  | suffix -> (let slash := write 92; write suffix)
+let {package} escaped :=
+  | (b : bytes) (p n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (let x := escape (get (b, p)); escaped b (p + 1) (n - 1))
 
-let hex_out : u32 -> u32 :=
-  | n -> match n with
-    | _ when n < 10 -> write (48 + n)
-    | _             -> write (87 + n)
+let {package} quote :=
+  | (b : bytes) (p n : u32) : u32 -> (
+    let open := write 34;
+    let text := escaped b p n;
+    write 34
+  )
 
 let {package} equal :=
   | (a : bytes) (i : u32) (b : bytes) (j n : u32) : bool -> match n with
@@ -162,6 +161,23 @@ let {package} units : u32 -> u32 :=
   | x -> match x with
     | _ when x < 240 -> 1
     | _              -> 2
+
+let hint_part :=
+  | (dst src : bytes) (start i : u32) : u32 ->
+    match i with
+      | _ when i = size src -> start + i
+      | _ -> (
+        let _ := put (dst, start + i, get (src, i));
+        hint_part dst src start (i + 1)
+      )
+
+let join_hint :=
+  | (a b : bytes) -> (
+    let text := alloc (size a + size b);
+    let next := hint_part text a 0    0;
+    let _    := hint_part text b next 0;
+    text
+  )
 
 let {package} dependent_advice :=
   | 30 -> (
@@ -248,20 +264,3 @@ let {package} dependent_advice :=
     "Dependent check failed",
     "Check this declaration."
   )
-
-let join_hint :=
-  | (a b : bytes) : bytes -> (
-    let text := alloc (size a + size b);
-    let next := hint_part text a 0    0;
-    let _    := hint_part text b next 0;
-    text
-  )
-
-let hint_part :=
-  | (dst src : bytes) (start i : u32) : u32 ->
-    match i with
-      | _ when i = size src -> start + i
-      | _ -> (
-        let _ := put (dst, start + i, get (src, i));
-        hint_part dst src start (i + 1)
-      )

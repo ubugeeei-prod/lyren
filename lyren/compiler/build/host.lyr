@@ -5,8 +5,7 @@
 // the unit is compiled.
 
 let env.std.build.(
-  alias, arch, arm64, binary, external, generated, lib, package, suite, target, tool,
-  x86_64,
+  arch, arm64, binary, external, generated, lib, package, suite, target, tool, x86_64,
 )
 
 // A diagnostic is C, a code, @ and an offset. Values computed during
@@ -295,46 +294,12 @@ let target_name :=
     name
   )
 
-// No library exports these words. Each is a keyword, a type or a primitive
-// that a consumer could no longer call by its name.
-let reserved := [
-  "_", "let", "match", "when", "with", "bool", "u32", "bytes", "true", "false", "get",
-  "put", "read", "write", "alloc", "size", "slack",
-]
-
 let once_among :=
   | (texts : [bytes]) (code : u32) (text : bytes) : u32 -> match texts with
     | [] -> 0
     | [word, ..rest] -> match compare_text word text with
       | same      -> host_refuse code
       | different -> once_among rest code text
-
-let alias_names :=
-  | (items : [alias]) : [bytes] -> match items with
-    | [] -> []
-    | [alias (name := shown, ..), ..rest] -> [shown, ..alias_names rest]
-
-// An invalid or reserved public name or an invalid function name stops with
-// C5 and a public name listed twice in one library with C6. The build
-// checks that each function exists and is visible to the library.
-let checked_public :=
-  | (names : [bytes]) : u32 -> match names with
-    | [] -> 0
-    | [shown, ..rest] -> (
-      let _ := checked_name shown;
-      let _ := shown |> once_among reserved 5;
-      let _ := shown |> once_among rest     6;
-      checked_public rest
-    )
-
-let checked_aliases :=
-  | (names : [bytes]) (items : [alias]) : u32 -> match items with
-    | [] -> 0
-    | [alias (name := shown, function := hidden), ..rest] -> (
-      let _ := checked_name hidden;
-      let _ := shown |> once_among names 6;
-      checked_aliases names rest
-    )
 
 // A generated target also pins its tool. An external target belongs to
 // another package, so a package cannot list it as its own.
@@ -344,11 +309,7 @@ let checked_target :=
     let _ := checked_name name;
     let _ := checked_path path;
     match item with
-      | lib (exports := exports, aliases := aliases, ..) -> (
-        let _ := checked_public exports;
-        let _ := checked_public (alias_names aliases);
-        checked_aliases exports aliases
-      )
+      | lib (..)      -> 0
       | binary (..)   -> 0
       | suite (..)    -> 0
       | external (..) -> host_refuse 5
@@ -372,27 +333,6 @@ let checked_targets :=
       checked_targets rest
     )
 
-// The public names of a library, each followed by its function.
-let public_functions :=
-  | (item : target) : [bytes] -> match item with
-    | lib (exports := exports, aliases := aliases, ..) ->
-      alias_functions aliases (own_functions exports)
-    | binary (..)    -> []
-    | suite (..)     -> []
-    | generated (..) -> []
-    | external (..)  -> []
-
-let alias_functions :=
-  | (items : [alias]) (after : [bytes]) : [bytes] -> match items with
-    | [] -> after
-    | [alias (name := shown, function := hidden), ..rest] ->
-      [shown, hidden, ..alias_functions rest after]
-
-let own_functions :=
-  | (names : [bytes]) : [bytes] -> match names with
-    | []              -> []
-    | [shown, ..rest] -> [shown, shown, ..own_functions rest]
-
 let {public} compare_texts :=
   | (items compared_items : [bytes]) : comparison -> match items with
     | [] -> match compared_items with
@@ -404,9 +344,9 @@ let {public} compare_texts :=
         | same      -> compare_texts rest after
         | different -> different
 
-// Two targets are the same value when their kind, name, path, dependencies
-// and exports agree. A generated target also carries a tool, but no
-// dependency can resolve to one.
+// Two targets are the same value when their kind, name, path and dependencies
+// agree. A generated target also carries a tool, but no dependency can resolve
+// to one.
 let compare_target :=
   | (item compared : target) : comparison -> (
     let parts (row_kind, name, path, deps) := target_parts item;
@@ -416,8 +356,7 @@ let compare_target :=
     let named := both kinds (compare_text name compared_name);
     match both named (compare_text path compared_path) with
       | different -> different
-      | same -> compare_texts (public_functions item) (public_functions compared)
-        |> both (compare_targets deps compared_deps)
+      | same      -> compare_targets deps compared_deps
   )
 
 let compare_targets :=
@@ -552,17 +491,6 @@ let dependency_rows :=
       dependency_rows owner label rest
     )
 
-let export_rows :=
-  | (owner : bytes) (names : [bytes]) : u32 -> match names with
-    | [] -> 0
-    | [shown, ..more] -> match more with
-      | [] -> 0
-      | [hidden, ..rest] -> (
-        let _ := row "export" [owner, shown, hidden];
-        export_rows owner rest
-      )
-
-// A library's export rows stand between its own row and its depends rows.
 let target_rows :=
   | (label : bytes) (items : [target]) : u32 -> match items with
     | [] -> 0
@@ -571,7 +499,6 @@ let target_rows :=
       let _ := fields (kind_text row_kind) [name, path];
       let _ := invocation_fields item;
       let _ := write 10;
-      let _ := export_rows name (public_functions item);
       let _ := dependency_rows name label deps;
       target_rows label rest
     )

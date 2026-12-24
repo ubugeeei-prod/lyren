@@ -15,8 +15,9 @@ older revision. `./x boot` does not need it.
 
 The [bootstrap package](.config.lyr), a module of
 [env.std.build](../std/build/), exposes `//bootstrap:core` and
-`//bootstrap:compiler`. core lists the C0 functions that other packages
-call as its exports. The [compiler package](../compiler/) owns the
+`//bootstrap:compiler`. core brings all units of C0 in the order of the
+compiler. A tool of another package depends on it and on each unit whose names
+the tool uses. The [compiler package](../compiler/) owns the
 other entry points and backends. The [workspace adapter](../build/#run-lyren)
 is separate from the native bootstrap.
 The [early hand translations](../../tests/bootstrap/c0/) are fixtures.
