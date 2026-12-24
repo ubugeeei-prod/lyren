@@ -159,6 +159,10 @@ changes once the evaluator can run it.
 | [operator_equality](cases/operator_equality.lyr) | less_equal | `(_ = _) m 3` in a guard: equality keeps its own judgment, so it is no condition there. |
 | [operator_bits](cases/operator_bits.lyr) | bits_truth | `(_ & _) true` is unsupported like `true & false`. |
 | [operator_divided](cases/operator_divided.lyr) | divided | `(_ / _) n` of an octet is unsupported like `n / 2`. |
+| [convert_dynamic](cases/convert_dynamic.lyr) | difference | A narrowing that nothing proves needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
+| [convert_sign](cases/convert_sign.lyr) | convert_dynamic | A wider unsigned type holds no negative number, so the conversion is undecided. |
+| [convert_shadow](cases/convert_shadow.lyr) | convert_dynamic | A guard proves nothing about a newer binding of the same name. |
+| [convert_either](cases/convert_either.lyr) | convert_dynamic | A disjunction bounds neither side. |
 | [truth](cases/truth.lyr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lyr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
 | [chosen_value](cases/chosen_value.lyr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |

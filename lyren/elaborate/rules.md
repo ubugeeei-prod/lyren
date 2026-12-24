@@ -190,6 +190,19 @@ inputs, type parameters, sums, records and overload sets.
   that on integers and rationals only and
   [chapter 14](../.x/spec/14-data.md#arithmetic) leaves IEEE division to
   the floating rules.
+- **Conversions.** The name of an integer type applied to a number of
+  another one converts it, as `u32 x` for a `u8`.
+  [Chapter 30](../.x/spec/30-execution.md#operation-preconditions) asks
+  that the destination hold the value. The types prove it when it holds
+  every value of the source. By law R133 a guard may too, on a local that
+  it compares with a numeral, perhaps under `&&`: `u8 n` after
+  `when n <= 255`. So may a mask or a shift: `u8 (x & 255)`. Any other
+  conversion needs a check that requests `fail out_of_range`, a name that
+  this fragment lacks, so it is unsupported, as is one of a `fin` or a
+  floating number. A numeral that comes first in a match, a sequence or a
+  call takes the type that the conversion names, and later values must
+  agree with it. By law R126 no conversion is implicit. `widen x` of the
+  [design example](../.x/spec/00-design.md) is no prelude name yet.
 - **Other operators.** `/` on integers, `%` and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take two integers by the rule of `+`.
