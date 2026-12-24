@@ -1,0 +1,23 @@
+# Memory of a program
+
+Suite 54 runs programs with 1, 4 and 15 MiB of
+[memory](../../../lyren/bootstrap/b0/README.md#memory). Touching the last byte
+passes. One byte more, or an address or a length that wraps, has to end with
+exit 1 and leave nothing on the standard output.
+
+| Checks | Inputs |
+| --- | --- |
+| Loads and stores | [Raw images](images.lyr) whose fourth byte names the memory |
+| Arrays | [reach.lyr](reach.lyr) allocates all that the frames leave, then one byte more |
+| Words that a backend reads at once | [words.lyr](words.lyr) at the end of 4 MiB and across the first one. The same image also runs with 1, 2 and 3 MiB, where C0's own check of the array lets the word pass |
+| Slices of a process | Each import of LRP4 that takes one, with 1 and 4 MiB. [slices.lyr](slices.lyr) reads, writes and opens a file above the first MiB |
+
+The suite writes the header `let env.memory` in front of the programs, so one
+file serves every size. The [semantics suite](../semantics/) holds the headers
+that C0 rejects.
+
+Run the suite alone as the [native replay](../native/README.md) describes, with
+the parts of row 54 of [suites.lyr](../suites.lyr). It expects the binder and
+the process linker of the checkout as `bind` and `link` in the root. Nothing in
+it needs Linux: with the [Darwin linker](../../../lyren/build/native_darwin.md)
+under that name, it checks the Mach-O backend.

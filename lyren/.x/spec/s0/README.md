@@ -14,7 +14,7 @@ bool, true and false. Use maximal tokens, including :=, -> and |>.
 Decimal numerals have one or more digits and no sign.
 
 ```text
-unit    = decl+
+unit    = ["let" "env.memory" ":=" decimal] decl+
 decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":=" ("true" | "false" | decimal | name | "u32" | "bytes" | "bool")
         | "let" name [":" type] ":=" body
@@ -115,6 +115,30 @@ let sum :=
 The last arm could also add `get (data, at)` to the result of `sum`. Then each
 byte keeps a frame, and a text of 254 bytes already stops the program. Calls
 between two functions, also in tail position, hold a frame each.
+
+### Memory
+
+A program runs with one MiB of memory. Its frames take 64 KiB, and all
+allocations share the rest. A unit that needs more says so in a header at its
+top, before its imports and declarations.
+
+~~~lyren
+let env.memory := 4
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let table := alloc 2000000;
+    write (put (table, 1999999, 65))
+  )
+~~~
+
+The program writes A. The number counts MiB and is a decimal from 1 to 15. It
+goes into the [image](../../../bootstrap/b0/README.md#memory), so each backend
+reserves that much and checks every access against it. The header is not a
+declaration, and a program cannot read the number.
+
+Another number is E4. A value that is not one decimal is E10, and so is a
+second header or one that is not at the top. Only comments may precede it.
 
 ## Examples for the complete S0 compiler
 
@@ -520,12 +544,12 @@ Then the module passes the names on, and others import them from its own
 path as if it had declared them.
 
 Imports stand at the top of their module, before every declaration. Only
-comments may precede them. No name of a closed module is in scope without an
-import, so a module can reuse any name that it does not import. Importing a
-type does not bring its variants. Labels belong to their type and need no
-import. The last module needs no header, because no other one can then
-import from it. Its names are those of the unit, and the entry is what
-`main` means there, declared or imported.
+comments and the header for the [memory](#memory) may precede them. No name
+of a closed module is in scope without an import, so a module can reuse any
+name that it does not import. Importing a type does not bring its variants.
+Labels belong to their type and need no import. The last module needs no
+header, because no other one can then import from it. Its names are those of
+the unit, and the entry is what `main` means there, declared or imported.
 
 An import after a declaration is E10, and so is a malformed header. An
 unknown path is E19 at its last name, or at the first name of the list. An

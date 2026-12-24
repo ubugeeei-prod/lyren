@@ -55,7 +55,9 @@ receives the same offset on the operand stack. It computes one address
 and reads two little-endian halfwords. The two B0 stacks have independent
 4096-word limits.
 
-The arena grows from 65536 to 1048576. Before increasing the cursor, compare
+The arena grows from 65536 to the end of the
+[memory](../../b0/README.md#memory), which is 1048576 for a unit that does not
+ask for more. Before increasing the cursor, compare
 the requested count with the remaining capacity. Empty regions are legal.
 Every byte access checks the exclusive region bound. Copies share storage
 and remain usable after return. No region is freed during an invocation.

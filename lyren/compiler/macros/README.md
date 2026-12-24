@@ -94,9 +94,10 @@ to the ordinary C0 path. The dependent checker does not accept bytes.
   escaping. No generated binding, dispatch or concatenation survives.
   A byte literal has the usual C0 allocation and stores.
 * The filter discards the declaration prefix including comments before
-  templates and whitespace after the final template. It preserves the rest
-  of the source outside calls. C0 tokens distinguish comments and strings
-  from calls. With no template declarations or bang tokens the filter
+  templates and whitespace after the final template. So a header for the
+  [memory](../../.x/spec/s0/#memory) stands right after the templates, where
+  the output starts. The filter preserves the rest of the source outside
+  calls. C0 tokens distinguish comments and strings from calls. With no template declarations or bang tokens the filter
   returns the lexically valid input byte for byte, leaving ordinary semantic
   checks to the downstream compiler.
 

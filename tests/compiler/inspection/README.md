@@ -19,6 +19,7 @@ suite 50.
 | [scale.lyr](scale.lyr) | `double` called twice, `unused` never; prints `@` |
 | [scale_edit.lyr](scale_edit.lyr) | One constant changed: the same image length, other bytes |
 | [kept.lyr](kept.lyr) | `main` calls `unused`, which therefore stays |
+| [high.lyr](high.lyr) | A program with 4 MiB, which its inlined image keeps |
 | [overload.lyr](overload.lyr) | Two clause groups of `width`; C0 drops the first |
 | [clamp.lyr](clamp.lyr) | A branching function called twice; prints `94` |
 | [trace_fill.lyr](trace_fill.lyr) | Fills bounded traces past, exactly to and without capacity |
