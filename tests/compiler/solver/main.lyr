@@ -1,6 +1,7 @@
 // Linux LRP2 replay of the solver scenarios. Build the solver process and
-// the independent client from source with the seed, pass phases A and B
-// through the solver, then require the exact report with empty stderr.
+// the independent client from source, pass phases A and B through the solver,
+// then require the exact report with empty stderr. DIR holds the compiler
+// c0-wide and the lowerer lower3 of suite 0.
 let fail :=
   | (message : bytes) -> (
     let _ := transfer false 2 message 0;
@@ -158,7 +159,7 @@ let parts_leaf :=
   | (_ : u32) -> ""
 
 // Units: 0 the solver process, 1 the client, 2 the checks of library parts,
-// 3 the kernel adapter, 4 the input filter.
+// 3 the kernel adapter.
 let unit_leaf :=
   | (unit i : u32) : bytes -> match unit with
     | 0 -> match true with
@@ -167,12 +168,9 @@ let unit_leaf :=
       | _                       -> ""
     | 1 -> client_leaf i
     | 2 -> parts_leaf i
-    | 3 -> match size (adapter_leaf i) with
+    | _ -> match size (adapter_leaf i) with
       | 0 -> ""
       | _ -> append_bytes "lyren/compiler/dependent/" (adapter_leaf i)
-    | _ -> match i with
-      | 0 -> "lyren/build/native/bind_input.lyr"
-      | _ -> ""
 
 let write_all :=
   | (path : bytes) (fd : u32) (buffer : bytes) (i end : u32) : u32 -> match i = end with
@@ -230,30 +228,17 @@ let unit_source :=
     source
   )
 
-// Compile a unit source with C0, then lower its image to an executable.
-let lower_unit :=
-  | (dir seed compiler source name : bytes) -> (
-    let image := append_bytes dir (append_bytes name ".b0");
-    let exe   := append_bytes dir name;
-    let _     := run dir compiler source image false 0;
-    let _     := run dir seed     image  exe   true  0;
-    exe
-  )
-
+// Compile a unit with the wide C0, because the solver and the adapter with the
+// whole checker core are close to what the plain one reads. Then lower its image
+// to an executable.
 let build :=
-  | (dir seed compiler : bytes) (unit : u32) (name : bytes) ->
-    lower_unit dir seed compiler (unit_source dir unit name) name
-
-// The solver and the adapter with the whole checker core exceed C0's former
-// 81,919 source bytes. The workspace's input filter, built first as DIR/trim,
-// drops indentation and whole-line comments; every token and line break
-// stays.
-let build_trimmed :=
-  | (dir seed compiler : bytes) (unit : u32) (name : bytes) -> (
-    let joined := unit_source dir unit (append_bytes name "-joined");
-    let source := append_bytes dir (append_bytes name ".lyr");
-    let _      := run dir (append_bytes dir "trim") joined source false 0;
-    lower_unit dir seed compiler source name
+  | (dir : bytes) (unit : u32) (name : bytes) -> (
+    let source := unit_source dir unit name;
+    let image  := append_bytes dir (append_bytes name ".b0");
+    let exe    := append_bytes dir name;
+    let _      := run dir (append_bytes dir "c0-wide") source image false 0;
+    let _      := run dir (append_bytes dir "lower3")  image  exe   true  0;
+    exe
   )
 
 // The acceptance rows, then the adjacent rows that only this suite owns.
@@ -395,55 +380,47 @@ let check_forged :=
   )
 
 let stage :=
-  | (seed dir : bytes) (step : u32) : u32 -> (
-    let compiler := append_bytes dir "c0";
-    match step with
-      | 0 -> run dir seed "lyren/bootstrap/c0/core/compiler.b0" compiler true 0
-      | 1 -> (
-        let _ := build dir seed compiler 4 "trim";
-        size (build_trimmed dir seed compiler 0 "solver")
-      )
-      | 2 -> size (build dir seed compiler 1 "client")
-      | 3 -> (
-        let parts := build dir seed compiler 2 "parts";
-        run dir parts "/dev/null" (append_bytes dir "parts-output") false 0
-      )
-      | 4 -> check_wire dir
-      | 5 -> run_phase dir "A" 0
-      | 6 -> run_phase dir "B" 1
-      | 7 -> check_report dir
-      | 8 -> size (build_trimmed dir seed compiler 3 "adapter")
-      | 9 -> check_kernel dir
-      | _ -> check_forged dir
-  )
+  | (dir : bytes) (step : u32) : u32 -> match step with
+    | 0 -> size (build dir 0 "solver")
+    | 1 -> size (build dir 1 "client")
+    | 2 -> (
+      let parts := build dir 2 "parts";
+      run dir parts "/dev/null" (append_bytes dir "parts-output") false 0
+    )
+    | 3 -> check_wire dir
+    | 4 -> run_phase dir "A" 0
+    | 5 -> run_phase dir "B" 1
+    | 6 -> check_report dir
+    | 7 -> size (build dir 3 "adapter")
+    | 8 -> check_kernel dir
+    | _ -> check_forged dir
 
 let stage_name :=
-  | (0 : u32) -> "lowering c0"
-  | (1 : u32) -> "building the solver process"
-  | (2 : u32) -> "building the client"
-  | (3 : u32) -> "the library parts"
-  | (4 : u32) -> "the wire checks"
-  | (5 : u32) -> "phase A"
-  | (6 : u32) -> "phase B"
-  | (7 : u32) -> "the scenario report"
-  | (8 : u32) -> "building the kernel adapter"
-  | (9 : u32) -> "the kernel report"
+  | (0 : u32) -> "building the solver process"
+  | (1 : u32) -> "building the client"
+  | (2 : u32) -> "the library parts"
+  | (3 : u32) -> "the wire checks"
+  | (4 : u32) -> "phase A"
+  | (5 : u32) -> "phase B"
+  | (6 : u32) -> "the scenario report"
+  | (7 : u32) -> "building the kernel adapter"
+  | (8 : u32) -> "the kernel report"
   | (_ : u32) -> "the forged frames"
 
 // Each stage runs in its own process so its allocations end with it.
 let stages :=
-  | (seed dir : bytes) (step : u32) : u32 -> match step with
-    | 11 -> 0
+  | (dir : bytes) (step : u32) : u32 -> match step with
+    | 10 -> 0
     | _  -> (
       let pid := checked "fork" (host_fork 0);
       match pid with
         | 0 -> (
-          let _ := stage seed dir step;
+          let _ := stage dir step;
           process_exit 0
         )
         | _ -> (
           let _ := finished (stage_name step) 0 (wait_process pid);
-          stages seed dir (step + 1)
+          stages dir (step + 1)
         )
     )
 
@@ -452,7 +429,7 @@ let main :=
     let _ := select_output 2;
     match argc 0 with
       | 3 -> (
-        let _       := stages (path_arg 1) (append_bytes (path_arg 2) "/") 0;
+        let _       := stages (append_bytes (path_arg 2) "/") 0;
         let message := "solver replay passed\n";
         match transfer false 1 message 0 = size message with
           | true  -> 0
