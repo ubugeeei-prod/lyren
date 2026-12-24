@@ -58,17 +58,17 @@ program can import, and the tools of this repository [move to them](helpers.md).
 ### Missing language features
 
 A verdict such as `unsupported type` in the third column is the answer to a
-small program on 2026-12-24. It comes from the checker, or from the
+small program on 2026-12-25. It comes from the checker, or from the
 evaluator where it says *eval* and the code generator where it says *gen*.
 
 | Name | What is missing | Observed | Issue |
 | --- | --- | --- | --- |
-| `base` | Options and sums of anything but a `u32` in generated code. The checker and the evaluator read them. | gen `unsupported instance` | [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
+| `base` | Generic functions of several clauses. In generated code also options and sums of anything but a `u32`, and a type parameter that no input shows. | `unsupported generic`, gen `unsupported instance` | [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
 | `parameters` | Declared types with two or more parameters, as `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
 | `closures` | Functions that hold an owner or a loan, and a place that two functions reach, in generated code | checker and eval run them, gen `unsupported input` and `unsupported expression` | [#232](https://github.com/ubugeeei-prod/lyren/issues/232) |
 | `dictionaries` | Generic records whose fields are operations, as an order or an equality for `a` | `unsupported binder` | [#72](https://github.com/ubugeeei-prod/lyren/issues/72) |
 | `failure` | Failures of several types in one computation, as `fail oom, fail closed`. Results, `fail` and `?` in generated code. | `unsupported effects`, gen `unsupported name` | [#11](https://github.com/ubugeeei-prod/lyren/issues/11) |
-| `integers` | Division, shifts, bit operators and an equality test. Widths other than `u32` in generated code. | `div` is `rejected scope`, `&` and `==` are `unsupported expression`, gen `unsupported name` | [#64](https://github.com/ubugeeei-prod/lyren/issues/64), [#16](https://github.com/ubugeeei-prod/lyren/issues/16) |
+| `integers` | A division by a computed number or by one that only a guard keeps from zero, and shifts by a count that is no numeral. In generated code `div` and `&` beside `u32`, and conversions between widths. Integers above 64 bits in eval and gen. | `div a (b + 1)` and `a << n` are `unsupported expression`, gen the same for `div` and `&` of a `u8` and for `u32 x` of a `u8`, and `unsupported name` for `u128` | [#64](https://github.com/ubugeeei-prod/lyren/issues/64), [#16](https://github.com/ubugeeei-prod/lyren/issues/16) |
 | `storage` | Arrays, byte literals, indexing, and any way to make a slice or a vector | `unsupported type`, `unsupported expression` | [#70](https://github.com/ubugeeei-prod/lyren/issues/70) |
 | `views` | A result that keeps the loan of its input, as a slice of a text does | [22 cases](../.x/tests/inference/views/) pending | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
 | `destructors` | Values that release or close something, and values that must be closed | listed as [not yet](../elaborate/README.md#not-yet) | [#70](https://github.com/ubugeeei-prod/lyren/issues/70) |
@@ -76,8 +76,8 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `exact` | `nat`, `int` and `rational` values in a running program | `unsupported type` | [#71](https://github.com/ubugeeei-prod/lyren/issues/71) |
 | `services` | Effects for the host, as `fs.read`, and providers that a target supplies | the effect names are `log`, `state`, `async`, `fail`, `diverge`, `random`, `alloc` and `unsafe` | [#74](https://github.com/ubugeeei-prod/lyren/issues/74) |
 | `foreign` | Calls to system libraries from the next dialect | S0 only, [C boundary](../../tests/compiler/abi/README.md) | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
-| `tasks` | Scopes, `fork`, `join`, `race`, and the `send` and `sync` obligations | `future` and `.await` run in eval, gen `unsupported expression` | [#73](https://github.com/ubugeeei-prod/lyren/issues/73) |
-| `pointers` | Raw pointers in eval and gen, and atomic cells | gen `unsupported input` | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
+| `tasks` | Scopes, `fork`, written future types, and the `send` and `sync` obligations | `future`, `.await`, `join` and `race` run in eval, gen `unsupported expression` | [#73](https://github.com/ubugeeei-prod/lyren/issues/73) |
+| `pointers` | Raw pointers in eval and gen, and atomic cells | gen `unsupported name` | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
 | `comptime` | Code made from the [description of a type](../.x/spec/40-reflection.md) | nothing runs it | [#336](https://github.com/ubugeeei-prod/lyren/issues/336) |
 | `lanes` | SIMD lane types | nothing runs them | none |
 
@@ -149,7 +149,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `mem` | `malloc` family of `stdlib.h`, `memcpy` family of `string.h`, `stddef.h`, `stdalign.h`, Go `structs` | Prelude: [`box`, `arena`, `alloc`](../elaborate/README.md#fragment) | `storage`, `destructors`, `failure` | alloc, fail oom | large |
+| `mem` | `malloc` family of `stdlib.h`, `memcpy` family of `string.h`, `stddef.h`, `stdalign.h`, Go `structs` | Prelude: [`box`, `arena`, `alloc`](../elaborate/README.md#fragment), [sizes, alignments and offsets](../elaborate/README.md#layout-queries), [explicit layouts](../elaborate/README.md#explicit-layouts) | `storage`, `destructors`, `failure` | alloc, fail oom | large |
 | `mem.map` | `sys/mman.h` | None | `services`, `pointers`, `destructors` | fs, unsafe | medium |
 | `ptr` | Go `unsafe` | Library: [addresses and origins](ptr/README.md). The prelude has `ptr`, `ptr_mut`. | `pointers` | unsafe to access | medium |
 | `rc` | Go `weak` | Library: [counted words](mem/README.md#counted-sharing) | `storage`, `destructors`, `tasks` for `arc` | alloc | medium |
