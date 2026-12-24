@@ -281,8 +281,9 @@ function again, and the verifier checks the new code. If it refuses that
 code, the function stays as it was. The report names the refusal, as in
 `dead main refused G1@main.0.0`. So a mistake in a pass can never make a
 module invalid. It can still make a valid module that computes something
-else, and only the [comparison of runs](../../tests/compiler/coda-graph/README.md#passes)
-finds that.
+else. Only a
+[comparison of runs](../../tests/compiler/coda-graph/README.md#passes) finds
+that.
 
 - A division stays unless its divisor is a literal other than zero, since it
   may trap. `x / x` is not 1.
@@ -310,12 +311,41 @@ switches it changed. The last line has the cells before and after.
 | `unknown pass` | 1 | A word names no pass |
 | `unsupported size` | 1 | The cells times 45 + 20 for each pass are more than 4,500,000. This keeps the work inside the budget of a native tool. So two passes take a module of 52,941 cells |
 
+### Passes on calls
+
+The passes that look at more than one function are in a second tool, since
+C0 cannot compile a unit with all of them. It takes the same requests and
+gives the same answers.
+
+```sh
+{ echo 'write inline inline loop uncalled'; cat "$module"; } | "$work/calls"
+```
+
+| Pass | What it does | Rows of the plan |
+| --- | --- | --- |
+| `inline` | Writes a function in the place of each call to it, if it has one block, at most 32 instructions, no call and a `return` | [I1](../optimizations/program.md) |
+| `loop` | Makes a tail call of a function to itself a jump. The function gets a new first block, since no edge may lead to that one | [C9](../optimizations/values.md) |
+| `uncalled` | Leaves out the functions that no export reaches through calls | [I7](../optimizations/program.md) |
+
+`inline` takes the bodies as they were before the pass, so another round is
+needed for a function that became a leaf by it. A leaf calls nothing, so
+the calls never form a cycle and no run needs more frames than before. The
+instructions keep their order, and a division still traps where the call
+was.
+
+In the report `inline` and `loop` count calls. `uncalled` has a line with the
+number 1 for each function that goes.
+
 ## Files
 
 Each file is a module `env.coda.graph.NAME`, but for the four that end in
-`_main`. A tool joins the ones it needs in this order. Its unit can have at
-most 121 lines that import or close a module. C0 traps without a message
-for more of them.
+`_main` and for `calls`, which is `env.coda.graph.passes` in its tool. A tool
+joins the ones it needs in this order.
+
+A unit can have at most 121 lines that import or close a module. C0 traps
+without a message for more of them. `optimize` has almost as many tokens as C0
+takes, so compile it with the
+[wide layout](../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
 
 | Tool | Files |
 | --- | --- |
@@ -323,6 +353,7 @@ for more of them.
 | `run` | `places` to `run`, then `run_main` |
 | `compile` | `places` to `check`, `shape`, `binary`, `wasm`, `compile_main` |
 | `optimize` | `places` to `number`, `stand`, `rewrite`, `fold`, `dead`, `share`, `inputs`, `line`, `print`, `passes`, `optimize_main` |
+| `calls` | `places` to `check`, `stand`, `rewrite`, `inline`, `loop`, `uncalled`, `print`, `calls`, `optimize_main` |
 
 | File | Contents |
 | --- | --- |
@@ -348,7 +379,9 @@ for more of them.
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
 | [fold.lyr](fold.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes |
 | [print.lyr](print.lyr) | Cells as the text of a module |
-| [passes.lyr](passes.lyr) | The words of the passes |
+| [passes.lyr](passes.lyr) | The words of these passes |
+| [inline.lyr](inline.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
+| [calls.lyr](calls.lyr) | The words of the passes on calls |
 | [optimize_main.lyr](optimize_main.lyr) | The program that runs passes and checks each new function |
 
 The [graph suite](../../tests/compiler/coda-graph/) has a case for each
