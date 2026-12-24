@@ -51,22 +51,42 @@ let {public} onward := (
   | onward_refused refusal
 )
 
-// The state word of a record: offered until the receiver decides.
-let span_offered    := 0
+// Where a transfer stands: offered until the receiver decides, passing on
+// from offered or from taken until the callee returns, and moved on once
+// the callee took the span.
+let state := (
+  | is_offered
+  | is_taken
+  | is_given_back
+  | is_released
+  | is_passing
+  | is_passing_taken
+  | is_moved_on
+)
 
-let span_taken      := 1
+// The state word of a record, zero for a new one.
+let state_of :=
+  | (span record : span) : state -> match abi.word record 32 with
+    | 0 -> is_offered
+    | 1 -> is_taken
+    | 2 -> is_given_back
+    | 3 -> is_released
+    | 4 -> is_passing
+    | 5 -> is_passing_taken
+    | _ -> is_moved_on
 
-let span_given_back := 2
-
-let span_released   := 3
-
-// Passing on from offered or from taken, until the callee returns.
-let span_passing       := 4
-
-let span_passing_taken := 5
-
-// The callee took the span.
-let span_moved_on := 6
+let become :=
+  | (span record : span) (next : state) : u32 -> (
+    let code := match next with
+      | is_offered       -> 0
+      | is_taken         -> 1
+      | is_given_back    -> 2
+      | is_released      -> 3
+      | is_passing       -> 4
+      | is_passing_taken -> 5
+      | is_moved_on      -> 6;
+    abi.put_word record 32 code
+  )
 
 // Record an owned span as the export adapter passes it, offered.
 let {public} offer :=
@@ -87,107 +107,98 @@ let {public} offer :=
     span record
   )
 
-// Whether a state is one of the two of a pass whose callee has not returned.
-let pass_pending :=
-  | (state : u32) : bool -> state - span_passing < 2
-
-// Move an offered span to state, which gives decision: the receiver
-// decides once, and not while the span is passing on.
+// Move an offered span to next, which gives decision: the receiver decides
+// once, and not while the span is passing on.
 let decide :=
-  | (span record : span, state : u32, given : decision)
-    : decision -> (
-    let before := abi.word record 32;
-    match true with
-      | _ when before == span_offered -> (
-        let _ := abi.put_word record 32 state;
+  | (owned : span) (next : state) (given : decision) : decision ->
+    match state_of owned with
+      | is_offered -> (
+        let _ := become owned next;
         given
       )
-      | _ when pass_pending before    -> refused passing_on
-      | _                             -> refused decided
-  )
+      | is_passing -> refused passing_on
+      | is_passing_taken -> refused passing_on
+      | is_taken         -> refused decided
+      | is_given_back    -> refused decided
+      | is_released      -> refused decided
+      | is_moved_on      -> refused decided
 
 // The receiver succeeded: the transfer happens, and the span is its own.
 let {public} take :=
-  | (owned : span) : decision -> decide (owned, span_taken, transferred)
+  | (owned : span) : decision -> decide owned is_taken transferred
 
 // The receiver failed: no transfer, and the caller keeps the span.
 let {public} give_back :=
-  | (owned : span) : decision ->
-    decide (owned, span_given_back, kept_by_caller)
+  | (owned : span) : decision -> decide owned is_given_back kept_by_caller
+
+// Two words of a record from at on.
+let pair :=
+  | (record : bytes) (at : u32) : (u32, u32) ->
+    (abi.word record at, abi.word record (at + 4))
 
 // The release function and its arguments, after which the span is released.
 let release_now :=
-  | (span record : span) : admission -> (
-    let _       := abi.put_word record 32 span_released;
-    let address := (abi.word record 0,  abi.word record 4);
-    let length  := (abi.word record 8,  abi.word record 12);
-    let context := (abi.word record 16, abi.word record 20);
-    let release := (abi.word record 24, abi.word record 28);
-    release_with (release, context, address, length)
+  | (owned : span) : admission -> (
+    let _ := become owned is_released;
+    let span record := owned;
+    release_with (pair record 24, pair record 16, pair record 0, pair record 8)
   )
 
 // Admit the release of a span the receiver took, once: later requests are
 // refused, so only one release reaches C. A span never taken, or given
 // back, is the caller's to release, and one that moved on the callee's.
 let {public} admit_release :=
-  | (owned : span) : admission -> (
-    let span record := owned;
-    let state := abi.word record 32;
-    match true with
-      | _ when state == span_taken      -> release_now owned
-      | _ when state == span_offered    -> release_refused not_taken
-      | _ when state == span_given_back -> release_refused given_back
-      | _ when state == span_released   -> release_refused released
-      | _ when state == span_moved_on   -> release_refused moved_on
-      | _                               -> release_refused passing_on
-  )
+  | (owned : span) : admission -> match state_of owned with
+    | is_taken         -> release_now owned
+    | is_offered       -> release_refused not_taken
+    | is_given_back    -> release_refused given_back
+    | is_released      -> release_refused released
+    | is_moved_on      -> release_refused moved_on
+    | is_passing       -> release_refused passing_on
+    | is_passing_taken -> release_refused passing_on
 
-// The parts to pass on, after which the span is passing in state.
+// The parts to pass on, after which the span is passing in state next.
 let pass_now :=
-  | (span record : span, state : u32) : onward -> (
-    let _       := abi.put_word record 32 state;
-    let address := (abi.word record 0,  abi.word record 4);
-    let length  := (abi.word record 8,  abi.word record 12);
-    let context := (abi.word record 16, abi.word record 20);
-    let release := (abi.word record 24, abi.word record 28);
-    onward_with (address, length, context, release)
+  | (owned : span) (next : state) : onward -> (
+    let _ := become owned next;
+    let span record := owned;
+    onward_with (pair record 0, pair record 8, pair record 16, pair record 24)
   )
 
 // Pass an offered or taken span on to a callee, one pass at a time: until
 // pass_returned reports how the callee returned, every other request is
 // refused.
 let {public} pass_on :=
-  | (owned : span) : onward -> (
-    let span record := owned;
-    let state := abi.word record 32;
-    match true with
-      | _ when state == span_offered    -> pass_now (owned, span_passing)
-      | _ when state == span_taken      -> pass_now (owned, span_passing_taken)
-      | _ when state == span_given_back -> onward_refused given_back
-      | _ when state == span_released   -> onward_refused released
-      | _ when state == span_moved_on   -> onward_refused moved_on
-      | _                               -> onward_refused passing_on
-  )
+  | (owned : span) : onward -> match state_of owned with
+    | is_offered       -> pass_now owned is_passing
+    | is_taken         -> pass_now owned is_passing_taken
+    | is_given_back    -> onward_refused given_back
+    | is_released      -> onward_refused released
+    | is_moved_on      -> onward_refused moved_on
+    | is_passing       -> onward_refused passing_on
+    | is_passing_taken -> onward_refused passing_on
 
-// The callee returned. When it succeeded the transfer happened and the
-// span is the callee's: no decision, release or pass remains. Otherwise the
-// caller keeps the span as it was before the pass, offered or taken.
+// The callee returned its status, zero for success. When it succeeded the
+// transfer happened and the span is the callee's: no decision, release or
+// pass remains. Otherwise the caller keeps the span as it was before the
+// pass, offered or taken.
 let {public} pass_returned :=
-  | (owned : span) (succeeded : bool) : decision -> (
-    let span record := owned;
-    let state  := abi.word record 32;
-    let before := match state == span_passing with
-      | true  -> span_offered
-      | false -> span_taken;
-    let after := match succeeded with
-      | true  -> span_moved_on
-      | false -> before;
-    match pass_pending state with
-      | false -> refused nothing_passed
-      | true  -> (
-        let _ := abi.put_word record 32 after;
-        match succeeded with
-          | true  -> transferred
-          | false -> kept_by_caller
-      )
-  )
+  | (owned : span) (status : u32) : decision -> match state_of owned with
+    | is_passing       -> end_pass owned status is_offered
+    | is_passing_taken -> end_pass owned status is_taken
+    | is_offered       -> refused nothing_passed
+    | is_taken         -> refused nothing_passed
+    | is_given_back    -> refused nothing_passed
+    | is_released      -> refused nothing_passed
+    | is_moved_on      -> refused nothing_passed
+
+let end_pass :=
+  | (owned : span) (status : u32) (before : state) : decision -> match status with
+    | 0 -> (
+      let _ := become owned is_moved_on;
+      transferred
+    )
+    | _ -> (
+      let _ := become owned before;
+      kept_by_caller
+    )

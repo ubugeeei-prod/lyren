@@ -128,31 +128,15 @@ let narrower :=
 // C parameters, counting a C string as one, a span or a callback as two
 // and an owned span as four, up to the first count above the limit.
 let {public} count_params :=
-  | (inputs : params) (n : u32) : u32 -> match inputs with
-    | no_params -> n
-    | param (_, later) -> match n == param_limit with
-      | true  -> n + 1
-      | false -> count_params later (n + 1)
-    | string_param (_, _, _, later) -> match n == param_limit with
-      | true  -> n + 1
-      | false -> count_params later (n + 1)
-    | bytes_param later -> match param_limit < n + 2 with
-      | true  -> n + 2
-      | false -> count_params later (n + 2)
-    | owned_param later -> match param_limit < n + 4 with
-      | true  -> n + 4
-      | false -> count_params later (n + 4)
-    | callback_param (_, _, _, later) -> match param_limit < n + 2 with
-      | true  -> n + 2
-      | false -> count_params later (n + 2)
-
-let floating :=
-  | (ty : abi.scalar) : bool -> match ty with
-    | abi.float    _ -> true
-    | abi.unsigned _ -> false
-    | abi.signed   _ -> false
-    | abi.address    -> false
-    | abi.boolean    -> false
+  | (inputs : params) (n : u32) : u32 -> match true with
+    | _ when param_limit < n -> n
+    | _ -> match inputs with
+      | no_params        -> n
+      | param (_, later) -> count_params later (n + 1)
+      | string_param (_, _, _, later)   -> count_params later (n + 1)
+      | bytes_param later               -> count_params later (n + 2)
+      | callback_param (_, _, _, later) -> count_params later (n + 2)
+      | owned_param later               -> count_params later (n + 4)
 
 let prepend :=
   | (parts : pieces) (later : attempt) : attempt -> match later with
@@ -224,21 +208,27 @@ let owned_joined :=
     joined (joined (paired passing t) (2 * width)) (3 * width)
   )
 
-// The class of eightbyte e, merged over its members: INTEGER 1 and SSE 2,
-// ordered so that merging keeps the smaller, and 3 before any member.
-// Natural alignment keeps every member inside one eightbyte.
+// The class of an eightbyte.
+let class := (
+  | integer
+  | floating
+)
+
+// The class of eightbyte e from the members from i on: floating when each
+// member inside it is. Natural alignment keeps every member inside one
+// eightbyte and leaves none empty.
 let sysv_class :=
-  | (fields : abi.members) (laid : abi.layout) (e i merged : u32) : u32 ->
+  | (fields : abi.members) (laid : abi.layout) (e i : u32) : class ->
     match fields with
-      | abi.no_members -> merged
-      | abi.member (_, ty, later) -> (
-        let own := match abi.offset laid i / 8 == e with
-          | false -> 3
-          | true  -> match floating ty with
-            | true  -> 2
-            | false -> 1;
-        sysv_class later laid e (i + 1) (narrower merged own)
-      )
+      | abi.no_members -> floating
+      | abi.member (_, ty, later) -> match abi.offset laid i / 8 - e with
+        | 0 -> match ty with
+          | abi.float    _ -> sysv_class later laid e (i + 1)
+          | abi.unsigned _ -> integer
+          | abi.signed   _ -> integer
+          | abi.address    -> integer
+          | abi.boolean    -> integer
+        | _ -> sysv_class later laid e (i + 1)
 
 // Integer and floating registers taken so far, and the next free byte of
 // the stack argument area.
@@ -248,21 +238,27 @@ let sysv_used := new (u32, u32, u32)
 let sysv_needs :=
   | (fields : abi.members) (laid : abi.layout) (e ints floats : u32) : (u32, u32) -> (
     let abi.layout (extent, _, _) := laid;
-    match 8 * e < extent with
-      | false -> (ints, floats)
-      | true  -> match sysv_class fields laid e 0 3 with
-        | 2 -> sysv_needs fields laid (e + 1) ints (floats + 1)
-        | _ -> sysv_needs fields laid (e + 1) (ints + 1) floats
+    match true with
+      | _ when 8 * e < extent -> match sysv_class fields laid e 0 with
+        | floating -> sysv_needs fields laid (e + 1) ints (floats + 1)
+        | integer  -> sysv_needs fields laid (e + 1) (ints + 1) floats
+      | _                     -> (ints, floats)
   )
+
+// Which registers hold a value's pieces.
+let role := (
+  | as_argument
+  | as_result
+)
 
 // Integer argument registers in order: rdi, rsi, rdx, rcx, r8, r9. Integer
 // result registers: rax, rdx.
 let sysv_core :=
-  | (for_result : bool) (k : u32) : u32 -> match for_result with
-    | true  -> match k with
+  | (use : role) (k : u32) : u32 -> match use with
+    | as_result   -> match k with
       | 0 -> 0
       | _ -> 2
-    | false -> match k with
+    | as_argument -> match k with
       | 0 -> 7
       | 1 -> 6
       | 2 -> 2
@@ -273,27 +269,33 @@ let sysv_core :=
 // One piece per eightbyte from e, each in the next register of its class.
 let sysv_pieces :=
   | (fields : abi.members) (laid : abi.layout) (e : u32) (used : sysv_used)
-    (for_result : bool) : pieces -> (
+    (use : role) : pieces -> (
     let abi.layout (extent, _, _) := laid;
     let sysv_used (ints, floats, stack) := used;
     let from := 8 * e;
-    match from < extent with
-      | false -> no_pieces
-      | true  -> (
+    match true with
+      | _ when from < extent -> (
         let count := narrower 8 (extent - from);
-        match sysv_class fields laid e 0 3 with
-          | 2 -> (
+        match sysv_class fields laid e 0 with
+          | floating -> (
             let next  := sysv_used (ints, floats + 1, stack);
-            let later := sysv_pieces fields laid (e + 1) next for_result;
+            let later := sysv_pieces fields laid (e + 1) next use;
             piece (from, count, float_register floats, later)
           )
-          | _ -> (
+          | integer  -> (
             let next  := sysv_used (ints + 1, floats, stack);
-            let later := sysv_pieces fields laid (e + 1) next for_result;
-            piece (from, count, core (sysv_core for_result ints), later)
+            let later := sysv_pieces fields laid (e + 1) next use;
+            piece (from, count, core (sysv_core use ints), later)
           )
       )
+      | _                    -> no_pieces
   )
+
+// Where a whole argument goes.
+let residence := (
+  | in_registers
+  | on_stack
+)
 
 // An argument larger than 16 bytes, or one whose eightbytes do not all fit
 // in the remaining registers, is copied whole to the next eightbyte of the
@@ -324,17 +326,18 @@ let sysv_params :=
             let abi.layout (extent, _, _) := laid;
             let sysv_used (ints_taken, floats_taken, stack) := used;
             let (ints, floats) := sysv_needs fields laid 0 0 0;
-            let fits := match true with
-              | _ when 16 < extent           -> false
-              | _ when 6 < ints_taken + ints -> false
-              | _                            -> floats_taken + floats < 9;
-            match fits with
-              | true  -> (
-                let parts := sysv_pieces fields laid 0 used false;
+            let where := match true with
+              | _ when 16 < extent               -> on_stack
+              | _ when 6 < ints_taken + ints     -> on_stack
+              | _ when 8 < floats_taken + floats -> on_stack
+              | _                                -> in_registers;
+            match where with
+              | in_registers -> (
+                let parts := sysv_pieces fields laid 0 used as_argument;
                 let next := sysv_used (ints_taken + ints, floats_taken + floats, stack);
                 prepend parts (sysv_params later (position + 1) next)
               )
-              | false -> (
+              | on_stack     -> (
                 let at        := abi.round_up stack 8;
                 let parts     := piece (0, extent, stack_at at, no_pieces);
                 let stack_end := at + abi.round_up extent 8;
@@ -361,14 +364,14 @@ let sysv_lower :=
           | abi.refused (reason, member) -> unlowered (0, reason, member)
           | abi.laid_out laid -> (
             let abi.layout (extent, _, _) := laid;
-            match 16 < extent with
-              | true  -> (
+            match true with
+              | _ when 16 < extent -> (
                 let again   := piece (0, 8, core 0, no_pieces);
                 let passing := sysv_params inputs 1 (sysv_used (1, 0, 0));
                 finish (returns_through (core 7, again)) passing
               )
-              | false -> (
-                let parts := sysv_pieces fields laid 0 unused true;
+              | _ -> (
+                let parts := sysv_pieces fields laid 0 unused as_result;
                 finish (returns_in parts) (sysv_params inputs 1 unused)
               )
           )
@@ -452,12 +455,12 @@ let arm_lower :=
         | abi.refused (reason, member) -> unlowered (0, reason, member)
         | abi.laid_out laid -> (
           let abi.layout (extent, _, _) := laid;
-          match extent < 5 with
-            | true  -> (
+          match true with
+            | _ when extent < 5 -> (
               let parts := piece (0, extent, core 0, no_pieces);
               finish (returns_in parts) (arm_params inputs 1 0 0)
             )
-            | false -> (
+            | _ -> (
               let through := returns_through (core 0, no_pieces);
               finish through (arm_params inputs 1 1 0)
             )
@@ -468,9 +471,9 @@ let arm_lower :=
 // Lower a C signature of at most param_limit parameters on a target.
 let {public} lower :=
   | (t : abi.target) (output : result) (inputs : params) : lowering ->
-    match param_limit < count_params inputs 0 with
-      | true  -> too_many_params
-      | false -> match t with
+    match true with
+      | _ when param_limit < count_params inputs 0 -> too_many_params
+      | _ -> match t with
         | abi.linux -> sysv_lower output inputs
         | abi.board -> arm_lower output inputs
 
@@ -509,8 +512,8 @@ let {public} lower_status :=
     let slotted := count_params inputs 0 + 1;
     match payload with
       | void -> lower t status inputs
-      | returning _ -> match param_limit < slotted with
-        | true  -> too_many_params
-        | false -> lower t status (with_slot inputs)
+      | returning _ -> match true with
+        | _ when param_limit < slotted -> too_many_params
+        | _                            -> lower t status (with_slot inputs)
       | returning_string _ -> unlowered (0, abi.outside_profile, 0)
   )

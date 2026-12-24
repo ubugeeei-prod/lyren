@@ -282,7 +282,7 @@ with the same origin, which retains the release function and its context
 through the release. `transfers.pass_on` admits one pass of an offered
 or taken span at a time and gives `transfers.onward_with (address,
 length, context, release)`, the parts in the order of the C parameters.
-Until `transfers.pass_returned (owned, succeeded)` reports how the
+Until `transfers.pass_returned owned status` reports how the
 callee returned, every other request is refused with
 `transfers.passing_on`:
 
