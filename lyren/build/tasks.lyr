@@ -11,9 +11,7 @@ let request :=
         let _ := request (b, i + 1);
         4
       )
-      | 35                 -> (let _ := put (b, i, x); request (b, i + 1))
-      | _ when initial x   -> (let _ := put (b, i, x); request (b, i + 1))
-      | _ when x - 48 < 10 -> (let _ := put (b, i, x); request (b, i + 1))
+      | _ when task_byte x -> (let _ := put (b, i, x); request (b, i + 1))
       | _                  -> error 9 1
   )
 
@@ -174,9 +172,11 @@ let schedule :=
       )
   )
 
-// A task name may name a member before #.
+// A task name may name a member before #. The flat name of a nested package
+// has + between its parts.
 let task_byte :=
   | (35 : u32) : bool -> true
+  | (43 : u32) : bool -> true
   | (x  : u32) : bool -> name_byte x
 
 let task_name_end :=
@@ -419,16 +419,147 @@ let member_visits :=
         member_visits b (row_end b i) name pass count
       )
 
+// The letter of a task name at i, or 0 after its end.
+let letter :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := get (b, i);
+    match task_byte x with
+      | true  -> x
+      | false -> 0
+  )
+
+let after_letter :=
+  | (i x : u32) : u32 -> match x with
+    | 0 -> i
+    | _ -> i + 1
+
+let least :=
+  | (x y : u32) : u32 -> match x < y with
+    | true  -> x
+    | false -> y
+
+// How many letters to drop, insert, change or swap with their neighbor so
+// that the name at i becomes the name at j. When that takes more than left,
+// the result is above left.
+let edits :=
+  | (b : bytes) (i j left : u32) : u32 -> (
+    let x := letter b i;
+    let y := letter b j;
+    match left with
+      | _ when x + y = 0 -> 0
+      | _ when x = y     -> edits b (i + 1) (j + 1) left
+      | 0                -> 1
+      | _ -> (
+        let next     := after_letter i x;
+        let onward   := after_letter j y;
+        let dropped  := edits b next j      (left - 1);
+        let inserted := edits b i    onward (left - 1);
+        let changed  := edits b next onward (left - 1);
+        let turned   := letter b next * 256 + letter b onward;
+        let swapped  := match turned - (y * 256 + x) with
+          | 0 -> edits b (next + 1) (onward + 1) (left - 1)
+          | _ -> left;
+        1 + least (least dropped inserted) (least changed swapped)
+      )
+  )
+
+// The task name nearest to the requested one and the edits between them.
+let suggestion := (
+  | no_task
+  | near_task (u32, u32)
+)
+
+let nearer :=
+  | (found : suggestion) (b : bytes) (name own limit : u32) : suggestion -> (
+    let bound := match found with
+      | no_task            -> limit
+      | near_task (_, old) -> old - 1;
+    let count := edits b name own bound;
+    match count with
+      | _ when bound < count -> found
+      | _                    -> near_task (own, count)
+  )
+
+// The name that a task row can be asked by: with -r the one that a member
+// gives its task, or 0 for a task of the root.
+let own_name :=
+  | (b : bytes) (start row : u32) : u32 -> match get (b, start) with
+    | 35 -> scope_end b (row + 5)
+    | _  -> row + 5
+
+let nearest_task :=
+  | (b : bytes) (i start limit : u32) (found : suggestion) : suggestion ->
+    match get (b, i) with
+      | 0 -> found
+      | _ when is b i "task" -> (
+        let name := request_name b start;
+        let own  := own_name b start i;
+        let next := match own with
+          | 0 -> found
+          | _ -> nearer found b name own limit;
+        nearest_task b (row_end b i) start limit next
+      )
+      | _                    -> nearest_task b (row_end b i) start limit found
+
+let request_name :=
+  | (b : bytes) (start : u32) : u32 -> match get (b, start) with
+    | 35 -> start + 1
+    | _  -> start
+
+let command_named :=
+  | (names : [bytes]) (b : bytes) (i end : u32) : bytes -> match names with
+    | [] -> ""
+    | [word, ..rest] -> match end - i - size word with
+      | 0 when is b i word -> word
+      | _                  -> command_named rest b i end
+
+let asked :=
+  | (command : bytes) (b : bytes) (i end : u32) : u32 -> (
+    let _ := say " Did you mean `lyren ";
+    let _ := say command;
+    let _ := copy b i end;
+    say "`?"
+  )
+
+let suggested_task :=
+  | (b : bytes) (start limit : u32) : u32 -> (
+    let run := match get (b, start) with
+      | 35 -> "run -r "
+      | _  -> "run ";
+    match nearest_task b 1 start limit no_task with
+      | no_task            -> 0
+      | near_task (row, _) -> asked run b row (task_name_end b row)
+  )
+
+// The command line asks for a task that nothing lists. That is no error of
+// the configuration, so the reply has neither a code nor a place. Commands
+// such as lyren plan read like tasks, so such a name is explained first.
+let unlisted :=
+  | (b : bytes) (start : u32) : u32 -> (
+    let name := request_name b start;
+    let end  := task_name_end b name;
+    let _    := match get (b, start) with
+      | 35 -> say "No member has a task named "
+      | _  -> say "No task is named ";
+    let _       := copy b name end;
+    let _       := say ". `lyren tasks` lists them.";
+    let command := command_named command_names b name end;
+    let _       := match size command with
+      | 0 -> suggested_task b start (1 + (end - name) / 6)
+      | _ -> asked command b end end;
+    write 256
+  )
+
 // lyren run -r NAME plans NAME of every member that lists it as one plan.
 // Every selected task is checked for cycles before any is emitted, and a
 // task that several of them wait for runs once.
 let every_member :=
   | (b : bytes) (pass start : u32) : u32 -> (
-    let name  := start + 1;
-    let named := check (0 < get (b, name)) 9 1;
-    let found := member_visits b 1 name 2 0;
-    let known := check (0 < found) 8 1;
-    let _     := match pass with
+    let name := start + 1;
+    let _    := match member_visits b 1 name 2 0 with
+      | 0 -> unlisted b start
+      | _ -> 0;
+    let _ := match pass with
       | 4 -> plan_header b start
       | _ -> 0;
     member_visits b 1 name pass 0
@@ -441,16 +572,19 @@ let section_tasks :=
       | 0 when pass = 4 -> error 9 1
       | 0               -> row_names b 1
       | 35              -> every_member b pass start
-      | _ -> (
-        let row   := task_row b 1 start;
-        let known := check (0 < row) 8 1;
-        let valid := row_schedule b row 2;
-        let _     := match pass with
-          | 4 -> plan_header b start
-          | _ -> 0;
-        row_schedule b row pass
-      )
+      | _               -> named_task b pass start (task_row b 1 start)
   )
+
+let named_task :=
+  | (b : bytes) (pass start row : u32) : u32 -> match row with
+    | 0 -> unlisted b start
+    | _ -> (
+      let valid := row_schedule b row 2;
+      let _     := match pass with
+        | 4 -> plan_header b start
+        | _ -> 0;
+      row_schedule b row pass
+    )
 
 // A first-boot manifest begins with its schema projection. The task
 // section of an evaluated root begins with the empty line that ends its

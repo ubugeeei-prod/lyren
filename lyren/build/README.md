@@ -189,11 +189,11 @@ names a program. Each subsequent quoted string is a single argument,
 including embedded spaces. There is no interpolation or implicit shell.
 A lint task can name a [repository rule](../lint/README.md) from `.x` in `rule`.
 
-For an execution plan compile manifest.lyr, config.lyr and tasks.lyr in
-that order. Supply the task name, LF and the root manifest. An empty
-name lists tasks. A first pass detects cycles (C10) in the selected
-dependencies. A second pass emits each task once, dependencies first,
-as tab-separated name, action and arguments. Empty arguments are significant.
+For an execution plan compile command_names.lyr, manifest.lyr, config.lyr
+and tasks.lyr in that order. Supply the task name, or nothing for a list,
+LF and the root manifest. A first pass detects cycles (C10). A second one
+emits each task once, dependencies first, as tab-separated name, action
+and arguments. Empty arguments are significant.
 
 A typed root lists its tasks in its [workspace](../std/build/#workspaces)
 value instead. Only the listed tasks are commands, and each task names
@@ -211,8 +211,10 @@ in member order, as one plan in which a shared step runs once. The plan
 of every step is checked before the first runs, so an unknown task or
 an invalid target fails the command before any action. A task can wait
 for a task of another list, such as a root `ci` for `app#check`, when
-exactly one list holds that value. Every task runs in the workspace
-root.
+exactly one list holds that value. Every task runs in the workspace root.
+A name that no list holds is a mistake on the command line, so its reply
+gives no place in the configuration. It suggests the closest task, or
+`lyren plan` for `lyren run plan`.
 
 ## Run lyren
 
