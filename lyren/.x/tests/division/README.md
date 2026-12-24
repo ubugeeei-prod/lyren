@@ -144,8 +144,9 @@ one. It compares
 * 256 drawn numbers of every width up to 32 bits, in the release product.
 
 The drawn sequence is fixed, so a failure names the same input on every
-host. The suite also spells the image for 42, so a mistake that both forms
-share cannot pass.
+host. The suite also spells the images for 42 and 4275878552. The second word
+is 0xfedcba98, whose four bytes differ. So the place of each byte does not
+rest on the old emitter alone.
 
 ## Remaining rows
 
