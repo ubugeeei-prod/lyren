@@ -134,8 +134,8 @@ value. Status 1 means it failed and already dropped what it held.
   needs the check of
   [chapter 30](../.x/spec/30-execution.md#operation-preconditions), whose
   failure this generator does not raise yet.
-- **Equality and guards.** `decide_bool (a = b)` of two integers of one
-  type or two bools compares them as an order does, both halves of a 64-bit
+- **Equality and guards.** `decide_bool (a = b)` of two integers of one type
+  or two bools compares them as an order does, both halves of a 64-bit
   integer, and `&&`, `||` and `!` join such equalities. A guard is such a
   proposition or a bool. Guards run before the match, in the order of their
   arms, each into a word `g` named after its offset. Beside a numeral that
@@ -144,10 +144,10 @@ value. Status 1 means it failed and already dropped what it held.
   the number of the one that holds, and the match selects by that number. So
   no guard stands beside a name that S0 would read as a declaration. Running
   a guard whose arm is not reached changes nothing, since a guard, like an
-  operand of `decide_bool`, may not log, request memory, build a text or
-  call a function that does or that calls itself: those are unsupported
-  `expression`, as is a guard that moves an owned value, inside `attempt`
-  too. A guarded arm covers nothing.
+  operand of `decide_bool`, may not log, request memory, make or write a
+  cell, build a text or call a function that does or that calls itself: those
+  are unsupported `expression`, as is a guard that moves an owned value,
+  inside `attempt` too. A guarded arm covers nothing.
 - **Results that may overflow.** A sum of two words leaves the range just
   when the second one is more than `4294967295 - a`, which borrows
   nothing. `checked.add a b` is an option, whose tag and payload are
@@ -224,14 +224,14 @@ value. Status 1 means it failed and already dropped what it held.
   arm `3`, with neither.
 - **Tail calls.** A call that is a match arm's or a function's whole body,
   when the arm or the function holds nothing else, gives the callee's status
-  and value as its own, unchecked. A match that is a function's body, when the function holds
-  nothing, gives the selected arm's status and value as the function's.
-  So a function whose body is a match and whose arm calls the function
-  makes an S0 tail call, which runs in constant depth as
+  and value as its own, unchecked. A match that is a function's body, when
+  the function holds nothing, gives the selected arm's status and value as
+  the function's. So a function whose body is a match and whose arm calls the
+  function makes an S0 tail call, which runs in constant depth as
   [rule R044](../.x/spec/index.json#L264) asks of tail calls:
   `| (n : u32) : u32 -> match n with | 100000 -> n | _ -> count (n + 1)`
-  returns. A call that an arm outlives, as when the arm still holds an
-  owned local or adds to the call's value, stays a step.
+  returns. A call that an arm outlives, as when the arm still holds an owned
+  local, lent a cell that it made or adds to the call's value, stays a step.
 - **Groups.** S0 keeps a frame for a tail call of another function, while
   R044's own case, `even` and `odd` calling each other, needs constant
   depth too. So functions that call each other, directly or through others,
@@ -283,11 +283,13 @@ value. Status 1 means it failed and already dropped what it held.
   so every loan sees a write. A local cell stays with its scope and may not
   move while the later arguments run: `f c (use c)` is an ownership error at
   the lent `c`. The caller keeps a cell made for the call on its unwind stack
-  and drops it after the callee returned or failed. The evaluator drops it
-  with the callee's inputs, the last first, which is the same order unless an
-  owned argument stands before a cell that holds a handle, so that is
-  unsupported. Regions have no meaning at run time, so `{r}` and the effect
-  `state r` leave nothing in the program.
+  and drops it after the callee returned or failed, so such a call is no tail
+  call. The evaluator drops it with the callee's inputs, the last first,
+  which is the same order unless an owned argument stands before a cell that
+  holds a handle, so that is unsupported. The input of a pipeline, as in
+  `c |> f 9`, is lent before the other arguments run. Regions have no meaning
+  at run time, so `{r}` and the effect `state r` leave nothing in the
+  program.
 - **Regions of a cell.** A cell reaches what its first contents reach, and
   a write whose contents reach another local provider, input or caller's
   provider is unsupported, since they might outlive it in the cell. A

@@ -390,6 +390,17 @@ Each of these changes made the replay fail when it was tried.
 - A write takes any contents: cell_region_escape prints `r+1 a+2 r-1`, then
   the runtime stops it with `fault: a closed provider still holds a live
   slot`.
+- A call that lent a cell made for it gives its callee's result on as it is:
+  C0 refuses the program of cell_tail.
+- Only a unit that makes a cell gets the helpers of cells: C0 refuses the
+  program of cell_unmade.
+- The input of a pipeline is moved where a loan is asked for: cell_piped is
+  rejected for ownership at `d`.
+- A cell that waits as the input of a pipeline goes as a slot does:
+  cell_piped_fails drops `k`'s slot instead of leaf 2 and stops with `fault:
+  drop of a slot that is not live`.
+- A write lowers its target first in a pipeline too: cell_piped_write logs
+  `made` before `given`.
 
 ## Run on Apple silicon
 
