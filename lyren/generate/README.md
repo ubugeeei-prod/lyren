@@ -433,8 +433,9 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lyr) that this generator does not read yet,
-as `u128` or `await`, is unsupported `name` instead, never out of scope, and
-so is an integer type of another width, as `u24`.
+as `u128`, `await` or the `arena` of `alloc (arena 3)`, is unsupported `name`
+instead, never out of scope, and so is an integer type of another width, as
+`u24`.
 A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 `instance`: the generator makes no instance of a function yet.
 
