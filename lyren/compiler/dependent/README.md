@@ -72,11 +72,11 @@ the image unchanged. `lr build` filters any larger unit the same way, so
 targets. The standalone checker and the specializer still fit as plain
 sources.
 
-C0 also stops at 21,999 tokens per unit, and trimming removes none. The
+C0 also stops at 27,097 tokens per unit, and trimming removes none. The
 tightest units are the solver's kernel adapter, which joins `syntax.lr`
 through `check.lr` with the `solver*.lr` files, and the goal reporter.
 The [resource report](../../../.x/resources.lr) also fails a packaged
-tool above 21,486 tokens, which bounds the editor's `lsp_render` and the
+tool above 26,585 tokens, which bounds the editor's `lsp_render` and the
 CLI's `specialize` filter. Count all of them before growing the core. A
 curried call such as `level b 0 0` costs fewer tokens than the product
 call `level (b, 0, 0)` and compiles to the same image, so the term,
@@ -298,13 +298,16 @@ A positional argument fills the first explicit input. The checker infers
 that argument once, at that input's multiplier, and reads each implicit
 input before it off the argument's type. If the explicit domain is the
 implicit `a`, then `a` is that type. If the domain is `type u`, then `u`
-is the level of that type. A level `u` in the domain of an implicit
-`{a : type u}` is the sort of `a`'s value: one above the level of a
-universe, zero for a primitive type, the level of the domain of a type
-variable in scope, as `v` for `t : type v`, and for a function type the
-maximum of both sides, its input bound to its domain. So `small` fixes `a` as
-`type 0` and `u` as 1, and `larger` fixes `a` as `type 1` and `u` as 2.
-Each use instantiates the schema afresh.
+is the level of that type. A function type is read through its domain,
+then through a codomain that is the same at every input, so `(f : a -> b)`
+fixes both. A domain `path x y` fixes its carrier and both endpoints. A
+level `u` in the domain of an implicit `{a : type u}` is the sort of `a`'s
+value: one above the level of a universe, zero for a primitive type, the
+level that a type variable or an applied family has, as `v` for
+`t : type v`, and for a function type the maximum of both sides, its input
+bound to its domain. So `small` fixes `a` as `type 0` and `u` as 1, and
+`larger` fixes `a` as `type 1` and `u` as 2. Each use instantiates the
+schema afresh.
 
 A filled type must inhabit its domain (E37). The argument is then checked
 against the filled domain (E37). An implicit input that no rule

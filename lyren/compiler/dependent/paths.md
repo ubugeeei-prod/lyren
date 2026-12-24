@@ -28,6 +28,9 @@ let id_path :=
 - **Conversion.** Paths compare carrier and endpoints. A path between `x`
   and `y` makes neither convertible to the other, and two proofs of one
   path stay apart.
+- **Implicit inputs.** An argument of type `path x y` fixes the implicit
+  inputs that its domain names as carrier or endpoints, as in
+  `| {u : level} {a : type u} {x y : a} (h : path x y) : path x y -> h`.
 - **Usage.** Endpoints index a type, so neither former demands a runtime
   value, even of an `@ 0` input. A proof is an ordinary value: an `@ 0`
   proof cannot be returned.
@@ -40,8 +43,6 @@ There is no elimination yet: no transport, path induction or symmetry, and
 no `=` spelling. Without them an assumed path can only be passed on. These
 programs are also rejected, although their paths are well formed:
 
-- A carrier whose sort the checker does not read, such as an applied family
-  `p n`, leaves the level open (E36), as for an implicit `{a : type u}`.
 - A numeral on the left is a `u32`, so `path 3 n` rejects a nat `n` while
   `path n 3` checks.
 - A clause that binds the level of its signature,
