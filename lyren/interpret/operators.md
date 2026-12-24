@@ -107,6 +107,7 @@ number too large for the run ends it with a limit, never with wrong bits:
 | Keeping a number | one record per four words | seven numbers of 65,535 bits, then `limit 5` |
 | `+`, `-`, `&`, `\|`, `^`, `~`, a shift, an order | one step per four words | about 78 at 65,535 bits, then `limit 6` |
 | `*` | one step per eight products of two words | one of two numbers of 18,000 bits, then `limit 6` |
+| Reading a numeral | one step per eight digits, and for a decimal one per eight products of a word | about 2,000 hex numerals of 160 digits, then `limit 6` |
 | Printing in decimal | n² / 12 steps of the observer for n words | 22,000 bits, then `value other` |
 
 The checker counts a decimal numeral of at most 380 digits past 256 bits,
