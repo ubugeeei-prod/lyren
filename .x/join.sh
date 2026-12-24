@@ -9,7 +9,8 @@
 # from the root of the repository.
 #
 # The path of a module follows from the member of .config.lyr that holds the
-# file, or else from the path of the file below the root. See
+# file, or else from the path of the file below the root. NAME.VARIANT.lyr is
+# the module NAME, and a unit holds one file for each module. See
 # lyren/build/packages.md#modules for the rules.
 #
 # A list names the files of one tool. The modules of lyren/std that a file
@@ -30,7 +31,7 @@ function locate(path, dir, best, last) {
         if (index(path, dir "/") == 1 && length(dir) > length(best)) best = dir
     if (best != "") path = member[best] substr(path, length(best) + 1)
     sub(/^\./, "", path)
-    sub(/\.lyr$/, "", path)
+    sub(/([.][^.\/]*)?[.]lyr$/, "", path)
     gsub("/", ".", path)
     package = best == "" ? substr(path, 1, index(path, ".") - 1) : member[best]
     last = path
@@ -88,13 +89,14 @@ BEGIN {
 # The first file is the configuration of the workspace.
 NR == FNR {
     dir = field("path")
-    name = field("name")
-    if ($1 == "member" && dir != "") member[dir] = name == "std" ? name : "deps." name
+    owner = field("name")
+    if ($1 == "member" && dir != "") member[dir] = owner == "std" ? owner : "deps." owner
     next
 }
 
 FNR == 1 {
     first[++files] = NR
+    name[files] = FILENAME
     module[files] = locate(FILENAME)
     top = 1
 }
@@ -115,9 +117,22 @@ top && /^let / {
 
 { line[NR] = $0 }
 
+# A unit has one file for each module, so it holds one variant of a module.
+function check_paths(i) {
+    for (i = 1; i < open; i++) {
+        if (module[i] in holder) {
+            print ".x/join.sh: " holder[module[i]] " and " name[i] \
+                " are one module" > "/dev/stderr"
+            exit 1
+        }
+        holder[module[i]] = name[i]
+    }
+}
+
 END {
     if (header != "") print header
     if (!open) open = files + 1
+    if (modular) check_paths()
     first[files + 1] = NR + 1
     for (i = 1; i <= files; i++) {
         for (j = first[i]; j < first[i + 1]; j++) print line[j]
