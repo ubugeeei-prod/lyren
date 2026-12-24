@@ -59,6 +59,7 @@ let {package} flush :=
             let values  := table.new_columns 0;
             let _    := table.find (text, rows, headers, count, 0, table.header_table);
             let _    := align_lines (text, rows, count, 0);
+            let _    := align_types (text, rows, count, 0);
             let _    := table.find (text, rows, values, count, 0, table.value_table);
             let fits := match gain with
               | unlimited     -> true
@@ -87,14 +88,13 @@ let read_lines :=
         let _ := set_cell rows row table.depth  depth;
         let _ := set_cell rows row table.lowest depth;
         let _ := set_cell rows row 1 first;
-        let (kind, header, sign) := match rest with
-          | true  -> (literal_row, 0, 0)
+        let (kind, sign) := match rest with
+          | true  -> (literal_row, 0)
           | false -> line_header text first (depth + (first - p));
         let _   := set_cell rows row table.row_kind kind;
-        let _   := set_cell rows row 2 header;
         let _   := set_cell rows row 3 sign;
         let end := read_line (text, rows, first, row, depth);
-        read_lines (text, rows, end, row + 1, cell rows row table.depth_after)
+        read_lines (text, rows, end, row + 1, table.depth_after rows row)
       )
   )
 
@@ -118,37 +118,40 @@ let value_row         := 6
 
 let type_row          := 7
 
-// The kind of the line whose code starts at i, the end of its header and
-// its operator. read_line finds the arrow of an arm. A binding is a
-// declaration if it stands at the margin outside parentheses, where inside is
-// zero.
+let typed_let_row     := 8
+
+// The kind of the line whose code starts at i and its operator. read_line finds
+// the arrow of an arm. A binding is a declaration if it stands at the margin
+// outside parentheses, where inside is zero.
 let line_header :=
-  | (text : bytes) (i inside : u32) : (u32, u32, u32) -> (
+  | (text : bytes) (i inside : u32) : (u32, u32) -> (
     let pair  := get (text, i) * 256 + get (text, i + 1);
     let end   := after_name text i;
     let named := scan.past 32 text end;
     match true with
-      | _ when get (text, i) = 10 -> (empty_line, 0, 0)
-      | _ when get (text, i) = 13 -> (empty_line, 0, 0)
-      | _ when pair = 12079       -> (empty_line, 0, 0)
-      | _ when pair = 31806       -> (other_line, 0, 0)
-      | _ when pair / 256 = 124   -> (arm_row,    0, 0)
-      | _ when end = i            -> (other_line, 0, 0)
+      | _ when get (text, i) = 10 -> (empty_line, 0)
+      | _ when get (text, i) = 13 -> (empty_line, 0)
+      | _ when pair = 12079       -> (empty_line, 0)
+      | _ when pair = 31806       -> (other_line, 0)
+      | _ when pair / 256 = 124   -> (arm_row,    0)
+      | _ when end = i            -> (other_line, 0)
       | _ when is_let text i end -> (
         let last := after_scope text named |> after_name text;
         let sign := scan.past 32 text last;
         match true with
-          | _ when last = named -> (other_line, 0, 0)
-          | _ when declares_block text sign inside -> (other_line, 0, 0)
+          | _ when last = named -> (other_line, 0)
+          | _ when declares_block text sign inside -> (other_line, 0)
           | _ when get (text, sign) * 256 + get (text, sign + 1) = 14909 ->
-            (let_row, last, sign)
-          | _ when get (text, sign) = 61 -> (old_let_row, last, sign)
-          | _                            -> (other_line, 0, 0)
+            (let_row, sign)
+          | _ when get (text, sign) = 61 -> (old_let_row, sign)
+          | _ when inside = 0            -> (other_line, 0)
+          | _ when get (text, sign) = 58 -> (typed_let_row, sign)
+          | _                            -> (other_line, 0)
       )
       | _ when get (text, named) = 58 -> match get (text, named + 1) with
-        | 61 -> (value_row, end, named)
-        | _  -> (type_row,  end, named)
-      | _                             -> (other_line, 0, 0)
+        | 61 -> (value_row, named)
+        | _  -> (type_row,  named)
+      | _                             -> (other_line, 0)
   )
 
 // Whether the letters of let stand at i, as little.load packs them. A
@@ -242,35 +245,35 @@ let literal_stop :=
     | 13 when get (text, i + 1) = 10 -> i
     | _                              -> literal_stop text (i + 1)
 
-// The first arrow outside parentheses, -> or U+2192, ends the header of an
-// arm. Code after a comma or a semicolon there is a second item on the line.
+// The signs outside parentheses that a line is read for. The first arrow, ->
+// or U+2192, ends the header of an arm, and the := behind a written type ends
+// that type. Code after a comma or a semicolon is a second item on the line.
 let read_sign :=
   | (text rows : bytes) (i row : u32) : u32 -> (
-    let kind  := cell rows row table.row_kind;
-    let x     := get (text, i);
-    let arrow := match x * 256 + get (text, i + 1) with
-      | 11582 -> true
-      | 57990 -> true
-      | _     -> false;
-    let separator := match x with
-      | 44 -> true
-      | 59 -> true
-      | _  -> false;
-    match true with
-      | _ when kind = arm_row -> match cell rows row 3 with
-        | 0 -> match arrow with
-          | false -> 0
-          | true  -> (
-            let _ := set_cell rows row 2 (cell rows row 1);
-            set_cell rows row 3 i
-          )
+    let kind := cell rows row table.row_kind;
+    let x    := get (text, i);
+    match x * 256 + get (text, i + 1) with
+      | _ when kind < arm_row     -> 0
+      | 11582 when kind = arm_row -> read_arrow rows i row
+      | 57990 when kind = arm_row -> read_arrow rows i row
+      | _ when kind = arm_row     -> 0
+      | 14909 when type_row - 1 < kind -> match cell rows row table.type_sign with
+        | 0 -> set_cell rows row table.type_sign i
         | _ -> 0
-      | _ when kind < arm_row -> 0
-      | _ when separator -> match line_ends text (i + 1) with
-        | true  -> 0
-        | false -> set_cell rows row table.row_kind other_line
-      | _                -> 0
+      | _ when x = 44 -> read_separator text rows i row
+      | _ when x = 59 -> read_separator text rows i row
+      | _             -> 0
   )
+
+let read_arrow :=
+  | (rows : bytes) (i row : u32) : u32 -> match cell rows row 3 with
+    | 0 -> set_cell rows row 3 i
+    | _ -> 0
+
+let read_separator :=
+  | (text rows : bytes) (i row : u32) : u32 -> match line_ends text (i + 1) with
+    | true  -> 0
+    | false -> set_cell rows row table.row_kind other_line
 
 let line_ends :=
   | (text : bytes) (i : u32) : bool -> (
@@ -285,7 +288,7 @@ let line_ends :=
 
 let end_line :=
   | (rows : bytes, next : u32, row : u32, depth : u32) : u32 -> (
-    let _    := set_cell rows row table.depth_after depth;
+    let _    := set_cell rows (row + 1) table.depth depth;
     let kind := cell rows row table.row_kind;
     let _    := match cell rows row table.lowest < cell rows row table.depth with
       | false -> 0
@@ -308,7 +311,7 @@ let header_width :=
     | 0 -> (
       let start := cell rows row 0;
       let first := scan.past 32 text start;
-      table.spaced_width text first (cell rows row 2) (first - start)
+      table.spaced_width text first (table.header_end text rows row) (first - start)
     )
     | _ -> cell rows row table.header_width
 
@@ -362,7 +365,7 @@ let row_shape :=
 
 let falls_through :=
   | (text rows : bytes) (row : u32) : bool -> (
-    let end := cell rows row 2;
+    let end := table.header_end text rows row;
     match end - scan.past 32 text (cell rows row 0) with
       | 3 -> get (text, end - 1) = 95
       | _ -> false
@@ -377,7 +380,7 @@ let declares_more :=
   | (text rows : bytes) (row : u32) : bool -> match true with
     | _ when is_local text rows row   -> false
     | _ when literal_follows rows row -> true
-    | _                               -> 0 < cell rows row table.depth_after
+    | _                               -> 0 < table.depth_after rows row
 
 // Whether a line is no declaration. It stands in parentheses, or it stands
 // further in than the margin, as the bindings of a block do, which the next
@@ -437,6 +440,74 @@ let run_from :=
         )
   )
 
+// Each line with a value behind a written type starts a run in the same way,
+// whose header is the line up to the end of the type.
+let align_types :=
+  | (text : bytes, rows : bytes, count : u32, row : u32) : u32 ->
+    match row < count with
+      | false -> 0
+      | true  -> match cell rows row table.type_sign with
+        | 0 -> align_types (text, rows, count, row + 1)
+        | _ -> (
+          let (next, wide) :=
+            types_from (text, rows, count, row, row + 1) (type_shape text rows row);
+          let _ := set_types rows row next wide;
+          align_types (text, rows, count, next)
+        )
+
+let type_shape :=
+  | (text rows : bytes) (row : u32) : run_shape -> (
+    let width := type_width text rows row;
+    let rest  :=
+      table.spaced_width text (cell rows row table.type_sign) (cell rows row 1) 0;
+    run_shape (width, width, rest, table_room)
+  )
+
+// The width of a line up to the end of its type, behind its aligned header.
+let type_width :=
+  | (text rows : bytes) (row : u32) : u32 -> (
+    let width := cell rows row table.padded + 1;
+    table.spaced_width text (cell rows row 3) (type_end text rows row) width
+  )
+
+let type_end :=
+  | (text rows : bytes) (row : u32) : u32 ->
+    table.before_gap text (cell rows row table.type_sign)
+
+// The line after a run of types, and the widest line up to its type. Lines of
+// one run have their headers in one column too.
+let types_from :=
+  | (text : bytes, rows : bytes, count : u32, first : u32, row : u32)
+    (shape : run_shape) : (u32, u32) -> (
+    let run_shape (_, widest, _, _) := shape;
+    match continues_types (text, rows, count, first, row) with
+      | false -> (row, widest)
+      | true  -> (
+        let wider := joined shape (type_shape text rows row);
+        match run_fits wider with
+          | true  -> types_from (text, rows, count, first, row + 1) wider
+          | false -> (row, widest)
+      )
+  )
+
+let continues_types :=
+  | (
+    text : bytes, rows : bytes, count : u32, first : u32, row : u32
+  ) : bool -> match member (text, rows, count, first, row) with
+    | list_over -> false
+    | list_gap  -> false
+    | list_item -> match cell rows row table.type_sign with
+      | 0 -> false
+      | _ -> cell rows row table.padded = cell rows first table.padded
+
+let set_types :=
+  | (rows : bytes) (row next widest : u32) : u32 -> match row = next with
+    | true  -> 0
+    | false -> (
+      let _ := set_cell rows row table.type_padded widest;
+      set_types rows (row + 1) next widest
+    )
+
 let set_widths :=
   | (
     text : bytes, rows : bytes, count : u32, first : u32,
@@ -472,7 +543,7 @@ let member :=
 // declarations without ending their list, and a comment ends any list.
 let line_member :=
   | (text rows : bytes) (first row : u32) : membership -> (
-    let depth  := cell rows (row - 1) table.depth_after;
+    let depth  := table.depth_after rows (row - 1);
     let closed := depth = cell rows first table.depth;
     let kind   := cell rows row table.row_kind;
     let margin := line_indent text rows first;
@@ -531,8 +602,13 @@ let added_spaces :=
           let _      := table.load_columns text rows values count row table.value_table;
           let indent := line_indent text rows row;
           let first  := cell rows row 0 + indent;
-          let header := table.spaced_width text first (cell rows row 2) indent;
-          width - header + table.part_spaces text rows values row table.value_table
+          let end    := table.header_end text rows row;
+          let header := table.spaced_width text first end indent;
+          let types  := match cell rows row table.type_sign with
+            | 0 -> 0
+            | _ -> cell rows row table.type_padded - type_width text rows row;
+          let words := table.part_spaces text rows values row table.value_table;
+          width - header + types + words
         );
       added_spaces (text, rows, values, count, row + 1, n + added)
     )
@@ -557,8 +633,19 @@ let write_lines :=
           let _ := write_text text start (scan.past 32 text start);
           let _ := table.write_part text rows headers row table.header_table;
           let _ := print.repeated 32 (width + 1 - header_width text rows row);
+          let _ := write_type text rows row;
           let _ := table.write_part text rows values row table.value_table;
           write_text text (cell rows row 1) end
         );
       write_lines (text, rows, headers, values, count, row + 1)
+    )
+
+// The type that a line writes and the spaces up to the := behind it.
+let write_type :=
+  | (text rows : bytes) (row : u32) : u32 -> match cell rows row table.type_sign with
+    | 0 -> 0
+    | _ -> (
+      let _     := table.write_spaced text (cell rows row 3) (type_end text rows row);
+      let width := cell rows row table.type_padded + 1;
+      print.repeated 32 (width - type_width text rows row)
     )

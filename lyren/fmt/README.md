@@ -77,14 +77,28 @@ workspace (
 ```
 
 - **Labels** on consecutive lines align their `:=`, or their `:` in a type.
-- **Local bindings** of one name each align their `:=`, `let _` included. A
-  blank line, a comment, a pattern or a written type ends the list. The steps
-  of a [block](../syntax/README.md#blocks) align like those in parentheses.
+- **Local bindings** of one name each align their `:=`, `let _` included, or the
+  `:` of the types that they write. A blank line, a comment or a pattern ends the
+  list, and so does a line with a type below one without. The steps of a
+  [block](../syntax/README.md#blocks) align like those in parentheses.
+- **Written types** of such labels and bindings also align the `:=` behind them. A
+  line without a value ends that list, but not the one of the `:`.
 - **Declarations** whose values start on their own lines align their `:=`.
   Blank lines may separate them, and a comment or any other declaration ends
   the list.
 - **Arms** of one match, and the clauses of one function, align their `->`.
 - A value that goes on over more lines ends its list after that line.
+
+A type and a value then stand in columns like the fields of a struct in Go:
+
+```
+let {public} setup := new (
+  plan     : plan,
+  children : u32        := 2,
+  deadline : limit      := unlimited,
+  data     : lock.state := lock.whole,
+)
+```
 
 Only lines that read as a table align. A new column starts at a line that
 

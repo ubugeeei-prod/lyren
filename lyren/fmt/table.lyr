@@ -7,23 +7,26 @@ let env.package.align.(arm_row, blank_between, body_follows, line_indent, rest_w
 let env.std.cmp.(larger, same_run, smaller)
 let env.std.encoding.little
 let env.std.io.print
+let env.std.text.ascii.(layout)
 let env.std.text.scan
 
 let {package} max_width := 88
 
 let {package} max_lines := 8192
 
-// A row describes a line in words: its start, the end of its code, the end
-// of the header before the operator, the operator, the parenthesis depth at
-// its start, the lowest depth it reaches, the depth after it, its kind and
-// the width that its header is padded to.
+// A row describes a line in words: its start, the end of its code, the := behind
+// a type that the line writes or zero, the operator, the parenthesis depth at its
+// start, the lowest depth it reaches, the width that the line is padded to in
+// front of that :=, its kind and the width that its header is padded to.
 let {package} row_size    := 48
+
+let {package} type_sign   := 2
 
 let {package} depth       := 4
 
 let {package} lowest      := 5
 
-let {package} depth_after := 6
+let {package} type_padded := 6
 
 let {package} row_kind    := 7
 
@@ -44,6 +47,19 @@ let {package} cell :=
 let {package} set_cell :=
   | (rows : bytes) (row index value : u32) : u32 ->
     little.store rows value (row * row_size + index * 4)
+
+// The depth after a line is the one at the start of the next line.
+let {package} depth_after :=
+  | (rows : bytes) (row : u32) : u32 -> cell rows (row + 1) depth
+
+// The end of the header, in front of the gap before the operator.
+let {package} header_end :=
+  | (text rows : bytes) (row : u32) : u32 -> before_gap text (cell rows row 3)
+
+let {package} before_gap :=
+  | (text : bytes) (i : u32) : u32 -> match layout (get (text, i - 1)) with
+    | true  -> before_gap text (i - 1)
+    | false -> i
 
 // A column takes two bytes, the widths of its narrowest and widest word.
 let max_words   := 32
@@ -311,7 +327,7 @@ let {package} spaced_width :=
       | false -> spaced_width text (scan.past 32 text stop) end (after + 1)
   )
 
-let write_spaced :=
+let {package} write_spaced :=
   | (text : bytes) (i end : u32) : u32 -> (
     let stop := word_end text i end;
     let _    := write_text text i stop;
@@ -361,11 +377,18 @@ let {package} write_text :=
     )
 
 // The part of a line that a table arranges, from its first word to its end.
+// A value starts behind the type that the line writes.
 let part_of :=
   | (text rows : bytes) (row kind : u32) : (u32, u32) ->
     match kind = header_table with
-      | true  -> (scan.past 32 text (cell rows row 0), cell rows row 2)
-      | false -> (cell rows row 3, cell rows row 1)
+      | true  -> (scan.past 32 text (cell rows row 0), header_end text rows row)
+      | false -> (
+        let sign  := cell rows row type_sign;
+        let start := match sign with
+          | 0 -> cell rows row 3
+          | _ -> sign;
+        (start, cell rows row 1)
+      )
 
 // Arms relate their headers, and any lines of a run their values. A value
 // that goes on over more lines is no row.
@@ -375,7 +398,7 @@ let is_row :=
     | _ when kind = header_table ->
       cell rows row row_kind = arm_row
     | _ when body_follows text rows count row -> false
-    | _ -> cell rows row depth_after = cell rows row depth
+    | _ -> depth_after rows row = cell rows row depth
 
 let same_place :=
   | (text rows : bytes) (first row : u32) : bool -> match true with
@@ -392,7 +415,7 @@ let room_for :=
     | _ -> (
       let before := match kind = header_table with
         | true  -> line_indent text rows row + rest_width text rows row
-        | false -> cell rows row padded;
+        | false -> larger (cell rows row padded) (cell rows row type_padded);
       max_width - smaller before max_width
     )
 
