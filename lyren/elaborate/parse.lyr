@@ -390,6 +390,97 @@ let give_result :=
       )
   )
 
+// comptime e asks for e at build time, and (x : comptime t) for an argument
+// that is known there, see chapter 09. The parser reads both as an
+// application of the name comptime. Each becomes parentheses around e or t
+// with a fact, see stage_mark in arena.lyr, so a reader that needs no stage
+// reads what they hold. A numeral is known as it stands, so comptime 3 is (3).
+//
+// A unit that uses the name in any other way, as one that declares it, keeps
+// every use as it is. There a comptime that nothing binds has the code of a
+// word that this fragment lacks, 32, so it is unsupported and in scope.
+let mark_stages :=
+  | (b : bytes) (parsed : u32) : u32 -> (
+    let (names, uses) := count_stages b syntax_node_base parsed 0 0;
+    match names with
+      | 0 -> 0
+      | _ when names = uses -> (
+        let _ := stage_expressions b syntax_node_base parsed;
+        stage_types b syntax_node_base parsed
+      )
+      | _                   -> 0
+  )
+
+let comptime_name :=
+  | (b : bytes) (node : u32) : bool ->
+    spells b node (packed 99 111 109 112) (packed 116 105 109 101)
+
+// An application of comptime to one argument.
+let comptime_use :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 7 when comptime_name b (first_child b node) -> (
+      let argument := next_sibling b (first_child b node);
+      next_sibling b argument = 0
+    )
+    | _                                           -> false
+
+let count_stages :=
+  | (b : bytes) (node last names uses : u32) : (u32, u32) -> match node < last with
+    | false -> (names, uses)
+    | true  -> match true with
+      | _ when comptime_name b node -> (
+        let _ := put (b, node + 3, 32);
+        count_stages b (node + 20) last (names + 1) uses
+      )
+      | _ when comptime_use b node  ->
+        count_stages b (node + 20) last names (uses + 1)
+      | _                           -> count_stages b (node + 20) last names uses
+
+let stage_expressions :=
+  | (b : bytes) (node last : u32) : u32 -> match node < last with
+    | false -> 0
+    | true  -> (
+      let _ := match comptime_use b node with
+        | false -> 0
+        | true  -> (
+          let held := next_sibling b (first_child b node);
+          let mark := match numeral_inside b held with
+            | true  -> 0
+            | false -> stage_value;
+          let _ := put (b, node, tree_group);
+          let _ := put (b, node + 1, 40);
+          let _ := put (b, node + 3, mark);
+          store_word b (node + 12) held
+        );
+      stage_expressions b (node + 20) last
+    )
+
+// Whether parentheses, if any, hold a number, or a minus right before one.
+let numeral_inside :=
+  | (b : bytes) (node : u32) : bool -> (
+    let held := first_child b node;
+    match node_kind b node with
+      | 2  -> true
+      | 8  -> match sole_part b node = node with
+        | true  -> false
+        | false -> numeral_inside b held
+      | 27 -> match node_start b held = node_start b node + 1 with
+        | true  -> node_kind b held = tree_number
+        | false -> false
+      | _  -> false
+  )
+
+let stage_types :=
+  | (b : bytes) (node last : u32) : u32 -> match node < last with
+    | false -> 0
+    | true  -> (
+      let ty := next_sibling b (first_child b node);
+      let _  := match node_kind b node with
+        | 11 when stage_mark b ty = stage_value -> put (b, ty + 3, stage_input)
+        | _                                     -> 0;
+      stage_types b (node + 20) last
+    )
+
 let write_image :=
   | (b : bytes) (root : u32) : u32 -> (
     let length := source_length b;
@@ -400,6 +491,7 @@ let write_image :=
     let _      := link_unit b root;
     let _      := match repairs b with
       | 0 -> (
+        let _ := mark_stages b parsed;
         let _ := split_groups b syntax_node_base parsed;
         let _ := call_stages b syntax_node_base parsed;
         type_signatures b syntax_node_base parsed

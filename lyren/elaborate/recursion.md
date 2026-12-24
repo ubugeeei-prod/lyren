@@ -15,8 +15,8 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lyr](recursion.lyr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 78,900 bytes and
-21,300 tokens of the 163,838 that the wide compiler reads.
+so this unit does not carry them. Trimmed, it takes 83,300 bytes and
+22,500 tokens of the 163,838 that the wide compiler reads.
 
 1. [groups.lyr](groups.lyr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -43,9 +43,14 @@ so this unit does not carry them. Trimmed, it takes 78,900 bytes and
    functions as size-change graphs, has them closed and decides from
    their loops.
 
+The walk over the names also checks the phases of
+[values at build time](README.md#values-at-build-time), where a violation
+is `rejected stage`.
+
 Request `G` prints `accepted` followed by each decided group, as in
 `accepted inductive nat total even,odd` or `accepted coinductive stream
-productive ones`, or the verdict with its detail and source offset. With
+productive ones`, and ` comptime` at the end for a unit with a `comptime`
+expression or input, or the verdict with its detail and source offset. With
 the source of TYP.REC.003 in
 [fields.lyr](../.x/tests/types/recursion/fields.lyr) saved as negative.lyr:
 

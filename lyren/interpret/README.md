@@ -47,10 +47,12 @@ between files. For the run filter, then join these files in this order.
     pipeline waits for it as a hidden local.
 13. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
     payloads in patterns and takes fields out of what a match consumes.
-14. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+14. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+    `main` and writes their values into a tree.
+15. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-15. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-16. [main.lyr](main.lyr) is the run filter.
+16. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+17. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -89,6 +91,34 @@ entries 1 body recover drops recover value 2
 
 The guard ran once and failed, the fallback arm took the payload, and
 `recover` dropped it when its call ended. main gave 2.
+
+## Values at build time
+
+Every request that runs a unit first evaluates its `comptime` expressions,
+in the order of the tree, an inner one before the one around it, also in
+code that `main` never reaches. Each is evaluated once, and every use reads
+that value from the table of resolutions, which holds 256 records. Past
+them a use evaluates its expression again, to the same value.
+
+Request `S` stops there and prints `accepted`, for a check that runs no
+program. Request `K` writes the tree image again with each value as a
+literal in the place of its expression, for the
+[generator](../generate/), which knows nothing of `comptime`. It writes a
+`u32`, `true` and `false`. A number of another scalar, or of none that a
+type shows, and any other value are unsupported there. A value that owns a
+resource, a loan or a future is unsupported for every request, since the
+program may use it many times.
+
+An expression without a value stops the build and `main` does not run:
+[chapter 16](../.x/spec/16-division.md) and
+[chapter 30](../.x/spec/30-execution.md) say that an unhandled failure
+at comptime gives no value. The line names the phase, as in
+`comptime failed "zero"@174` or `comptime limit 6@252`.
+
+All of a unit's values together may take 20,000 of the 40,000 steps. No
+chapter gives a number. This one leaves `main` as many again and keeps the
+whole run within the native fuel. The other limits are shared with `main`,
+so a build that fills the value records leaves `main` fewer.
 
 ## Ownership at run time
 
@@ -532,7 +562,9 @@ source offset, as in `invalid 2@318`.
 
 An invalid outcome means the checker accepted a unit it should have
 rejected. A missing feature and an exhausted limit never count as a
-completed run or a failure. Once a run raised a failure or ended, a
+completed run or a failure. An outcome or a failure of a
+[value at build time](#values-at-build-time) has the word `comptime` before
+it. Once a run raised a failure or ended, a
 missing feature that only reflects the value it did not give is no new
 outcome.
 
@@ -547,7 +579,7 @@ goes to the CLI diagnostics.
 
 | Code | Severity | Run |
 | --- | --- | --- |
-| N34 | Error | a failure reached main's caller, at the `fail` that raised it |
+| N34 | Error | a failure reached main's caller, at the `fail` that raised it, or left a `comptime` expression, as in `comptime failed with "zero"` |
 | N35 | Warning | unsupported, as in `Not evaluated yet: unsupported call` |
 | N36 | Warning | limit, as in `the evaluator's limit on steps was reached` |
 | N37 | Error | invalid, as in `The checker accepted a run that used a moved value` |
@@ -593,10 +625,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 113,632 of the
-655,359 bytes and about 30,200 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 119,032 of the
+655,359 bytes and about 31,700 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 38,949 bytes and about 11,100 tokens. A written byte
+the lexer's text decoder, 39,449 bytes and about 11,200 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
