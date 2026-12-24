@@ -1,7 +1,34 @@
 // Parse complete native diagnostic and origin rows before publishing any
 // part of them. A failed child can also mean a trap or a broken tool.
-let broken :=
-  | (_ : u32) : u32 -> io_fail "Invalid template tool reply.\n"
+
+let residual_error :=
+  | (command : template_mode) (error : u32) : u32 -> (
+    let (number, _, _, _) := rejection error;
+    let location := slice error 0 (length error - 1);
+    let message  := match number with
+      | 19 when function_mode command ->
+        ("Unresolved operation", "Use a function without external calls.")
+      | _                             -> compiler number;
+    let detail := explain location message 0;
+    append (literal "Specialized S0 ") detail
+  )
+
+let rejection :=
+  | (row : u32) : (u32, u32, u32, u32) -> (
+    let b  := buffer row;
+    let at := digits_end b 1 1;
+    let _  := match get (b, 0) with
+      | 69 -> 0
+      | _  -> broken 0;
+    let _ := match get (b, at) with
+      | 64 -> 0
+      | _  -> broken 0;
+    let end    := digits_end b (at + 1) (at + 1);
+    let number := magnitude b 1 at 0;
+    let detail := type_detail row number b end;
+    let query  := append (slice row (at + 1) end) (lf 0);
+    (number, slice row 0 (at + 1), query, detail)
+  )
 
 let digits_end :=
   | (b : bytes) (start i : u32) : u32 -> match true with
@@ -10,8 +37,29 @@ let digits_end :=
     | _ when start = i            -> broken 0
     | _                           -> i
 
+let broken :=
+  | (_ : u32) : u32 -> io_fail "Invalid template tool reply.\n"
+
+let type_detail :=
+  | (row number : u32) (b : bytes) (start : u32) : u32 -> match get (b, start) with
+    | 10 -> (
+      let _ := line_feed b start;
+      0
+    )
+    | 32 -> (
+      let _ := match true with
+        | _ when number - 37 < 2 -> 0
+        | _ when number - 42 < 2 -> 0
+        | _                      -> broken 0;
+      let end := detail_end b (start + 1);
+      match end = start + 1 with
+        | true  -> broken 0
+        | false -> slice row start end
+    )
+    | _  -> broken 0
+
 let line_feed :=
-  | (b : bytes) (i : u32) -> match i + 2 = size b with
+  | (b : bytes) (i : u32) : u32 -> match i + 2 = size b with
     | false -> broken 0
     | true  -> match get (b, i) with
       | 10 -> i
@@ -37,78 +85,8 @@ let forall :=
     | 136 -> get (b, i + 2) = 128
     | _   -> false
 
-let type_detail :=
-  | (row number : u32) (b : bytes) (start : u32) -> match get (b, start) with
-    | 10 -> (
-      let _ := line_feed b start;
-      0
-    )
-    | 32 -> (
-      let _ := match true with
-        | _ when number - 37 < 2 -> 0
-        | _ when number - 42 < 2 -> 0
-        | _                      -> broken 0;
-      let end := detail_end b (start + 1);
-      match end = start + 1 with
-        | true  -> broken 0
-        | false -> slice row start end
-    )
-    | _  -> broken 0
-
-let rejection :=
-  | (row : u32) -> (
-    let b  := buffer row;
-    let at := digits_end b 1 1;
-    let _  := match get (b, 0) with
-      | 69 -> 0
-      | _  -> broken 0;
-    let _ := match get (b, at) with
-      | 64 -> 0
-      | _  -> broken 0;
-    let end    := digits_end b (at + 1) (at + 1);
-    let number := magnitude b 1 at 0;
-    let detail := type_detail row number b end;
-    let query  := append (slice row (at + 1) end) (lf 0);
-    (number, slice row 0 (at + 1), query, detail)
-  )
-
-let origin_detail :=
-  | (row : u32) -> (
-    let _     := io_ensure (length row < 15) "Invalid origin length.\n";
-    let b     := buffer row;
-    let end   := digits_end b 0 0;
-    let start := end + 1;
-    match get (b, end) with
-      | 9 -> (
-        let last       := line_feed b (digits_end b start start);
-        let definition := slice row start last;
-        let note       := cat (literal " (template at byte ") definition (literal ")");
-        (append (slice row 0 end) note, true)
-      )
-      | _ -> (slice row 0 (line_feed b end), false)
-  )
-
-let template_advice :=
-  | 11 -> ("Template type mismatch", "Check literal arguments and parameter types.")
-  | 17 -> ("Name conflict", "Choose a distinct template or parameter name.")
-  | 19 -> ("Unknown name", "Declare the template or check its parameters.")
-  | 60 -> ("Template too long", "Limit the body to 64 pieces.")
-  | 61 -> ("Template visibility", "Keep the template private.")
-  | n  -> compiler n
-
-let checked_advice :=
-  | (command : template_mode) (n : u32) (generated : bool) -> match n with
-    | 18 when generated ->
-      ("Invalid generated pattern", "For a label, pass a Boolean name or literal.")
-    | 45 -> ("Missing main", "Declare main in the dependent unit.")
-    | 46 when function_mode command ->
-      ("Unsupported main", "Use scalar inputs and a scalar result.")
-    | 46 -> ("Unsupported main", "Give main the type u32 -> u32.")
-    | 47 -> ("Unsupported residual term", "Check the specialized body of main.")
-    | _  -> compiler n
-
 let explain :=
-  | (location : u32) (message : (bytes, bytes)) (detail : u32) -> (
+  | (location : u32) (message : (bytes, bytes)) (detail : u32) : u32 -> (
     let (title, hint) := message;
     let start := cat location (literal " ") (literal title);
     let (heading, gap) := match detail with
@@ -118,45 +96,6 @@ let explain :=
       | _ -> (append start detail, " ");
     let finish := cat (literal gap) (literal hint) (lf 0);
     append heading finish
-  )
-
-let residual_error :=
-  | (command : template_mode) (error : u32) : u32 -> (
-    let (number, _, _, _) := rejection error;
-    let location := slice error 0 (length error - 1);
-    let message  := match number with
-      | 19 when function_mode command ->
-        ("Unresolved operation", "Use a function without external calls.")
-      | _                             -> compiler number;
-    let detail := explain location message 0;
-    append (literal "Specialized S0 ") detail
-  )
-
-let original_error :=
-  | (number error : u32) -> (
-    let location := slice error 0 (length error - 1);
-    explain location (template_advice number) 0
-  )
-
-// E63 points to the original identifier. Bound the diagnostic even
-// for a long name and never echo arguments, comments or quoted bytes.
-let missing_call :=
-  | (source error query : u32) -> (
-    let start := magnitude (buffer query) 0 (length query - 1) 0;
-    let n     := length source;
-    let _     := match start < n with
-      | true  -> 0
-      | false -> broken 0;
-    let (end, _) := dialect_word (buffer source) start n 1;
-    let width := end - start;
-    let name  := match width with
-      | 0                 -> broken 0
-      | _ when 64 < width -> literal ""
-      | _                 -> cat (literal " '") (slice source start end) (literal "!'");
-    let location := slice error 0 (length error - 1);
-    let title    := cat location (literal " Unknown template") name;
-    let hint     := ". Declare it before the first ordinary binding in this unit.\n";
-    append title (literal hint)
   )
 
 // The lookup replays expansion but skips residual checking. A matching
@@ -184,4 +123,68 @@ let translate :=
             | _  -> original_error number error
           | _                     -> broken 0
       )
+  )
+
+let original_error :=
+  | (number error : u32) : u32 -> (
+    let location := slice error 0 (length error - 1);
+    explain location (template_advice number) 0
+  )
+
+let template_advice :=
+  | (number : u32) : (bytes, bytes) -> match number with
+    | 11 -> ("Template type mismatch", "Check literal arguments and parameter types.")
+    | 17 -> ("Name conflict", "Choose a distinct template or parameter name.")
+    | 19 -> ("Unknown name", "Declare the template or check its parameters.")
+    | 60 -> ("Template too long", "Limit the body to 64 pieces.")
+    | 61 -> ("Template visibility", "Keep the template private.")
+    | _  -> compiler number
+
+let origin_detail :=
+  | (row : u32) : (u32, bool) -> (
+    let _     := io_ensure (length row < 15) "Invalid origin length.\n";
+    let b     := buffer row;
+    let end   := digits_end b 0 0;
+    let start := end + 1;
+    match get (b, end) with
+      | 9 -> (
+        let last       := line_feed b (digits_end b start start);
+        let definition := slice row start last;
+        let note       := cat (literal " (template at byte ") definition (literal ")");
+        (append (slice row 0 end) note, true)
+      )
+      | _ -> (slice row 0 (line_feed b end), false)
+  )
+
+let checked_advice :=
+  | (command : template_mode) (n : u32) (generated : bool) : (bytes, bytes) ->
+    match n with
+      | 18 when generated ->
+        ("Invalid generated pattern", "For a label, pass a Boolean name or literal.")
+      | 45 -> ("Missing main", "Declare main in the dependent unit.")
+      | 46 when function_mode command ->
+        ("Unsupported main", "Use scalar inputs and a scalar result.")
+      | 46 -> ("Unsupported main", "Give main the type u32 -> u32.")
+      | 47 -> ("Unsupported residual term", "Check the specialized body of main.")
+      | _  -> compiler n
+
+// E63 points to the original identifier. Bound the diagnostic even
+// for a long name and never echo arguments, comments or quoted bytes.
+let missing_call :=
+  | (source error query : u32) : u32 -> (
+    let start := magnitude (buffer query) 0 (length query - 1) 0;
+    let n     := length source;
+    let _     := match start < n with
+      | true  -> 0
+      | false -> broken 0;
+    let (end, _) := dialect_word (buffer source) start n 1;
+    let width := end - start;
+    let name  := match width with
+      | 0                 -> broken 0
+      | _ when 64 < width -> literal ""
+      | _                 -> cat (literal " '") (slice source start end) (literal "!'");
+    let location := slice error 0 (length error - 1);
+    let title    := cat location (literal " Unknown template") name;
+    let hint     := ". Declare it before the first ordinary binding in this unit.\n";
+    append title (literal hint)
   )
