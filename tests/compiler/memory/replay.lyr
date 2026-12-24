@@ -3,8 +3,8 @@
 // wraps, ends with exit 1 and without output. This holds for the loads and
 // stores of an image, for the arrays of C0, for a word that is read at once
 // and for the slices that a process gives to its imports. A worker gets a copy
-// of all of it and has two stacks of its own. The memory also sets how many
-// instructions a program may run.
+// of all of it and has two stacks of its own. An import returns within the return
+// stack. The memory also sets how many instructions a program may run.
 // One check builds the longest images that the tools take.
 
 // What a child checks, and for how many MiB.
@@ -16,6 +16,7 @@ let subject := (
   | words
   | process
   | workers u32
+  | entries
   | slices (u32, u32)
 )
 
@@ -28,6 +29,7 @@ let main :=
     let _   := in_child dir lengths;
     let _   := in_child dir words;
     let _   := in_child dir process;
+    let _   := in_child dir entries;
     let _   := each_import dir 1 0;
     let _   := each_import dir 4 0;
     show "programs with 1, 4 and 15 MiB stayed inside their memory\n"
@@ -58,6 +60,7 @@ let in_child :=
           | words             -> check_words   dir
           | process           -> check_process dir
           | workers mib       -> check_workers dir mib
+          | entries           -> check_entries dir
           | slices (mib, row) -> check_slices dir mib row;
         process_exit 0
       )
@@ -70,7 +73,8 @@ let in_child :=
           | words             -> "words"
           | process           -> "process"
           | workers mib       -> append_bytes "workers in MiB " (digits mib)
-          | slices (mib, row) -> append_bytes "slices of row "  (digits row);
+          | entries           -> "entries"
+          | slices (mib, row) -> append_bytes "slices of row " (digits row);
         expect_exit pid 0 name
       )
   )
@@ -232,6 +236,25 @@ let run_worker :=
     let table := append_bytes dir "worker.lrp";
     let _     := save table (worker_image mib how);
     observe dir (linked dir table "worker") "" code ""
+  )
+
+// An import ends with a return. If a branch entered it and no call is left, that
+// return is a trap after the work of the import, and it ends a worker with status
+// 1. A worker may only use the first of these three imports.
+let check_entries :=
+  | (dir : bytes) : u32 -> (
+    let _ := run_entered dir 21;
+    let _ := run_entered dir 25;
+    let _ := run_worker dir 1 (enters 1)  1;
+    let _ := run_worker dir 1 (enters 11) 1;
+    run_worker dir 1 (enters 12) 1
+  )
+
+let run_entered :=
+  | (dir : bytes) (imports : u32) : u32 -> (
+    let table := append_bytes dir "entered.lrp";
+    let _     := save table (entered_image imports);
+    observe_ending dir (linked dir table "entered") "" (stops "")
   )
 
 // A slice ends at the last byte or before it. Its length must not wrap.
