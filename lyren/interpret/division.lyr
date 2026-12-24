@@ -1,0 +1,114 @@
+// Run div, mod, quot and rem of chapter 16.
+
+// Which of them a call's head names, as division_word counts them, or zero:
+// a local or a declaration takes the name.
+let division_named :=
+  | (b v : bytes) (head : u32) : u32 -> (
+    let word := division_word b head;
+    match true with
+      | _ when word = 0             -> 0
+      | _ when local_place b v head -> 0
+      | _ when 0 < lookup_declaration b v head -> 0
+      | _                                      -> word
+  )
+
+// The two operands run as those of + do. The checker admits no divisor that
+// may be zero.
+let evaluate_division :=
+  | (b v : bytes) (word left at : u32) : u32 -> (
+    let (first, second, width) := operands b v left at;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when no_number (value_first v second) (value_third v second) ->
+        lacking v lacking_expression at
+      | _ -> (
+        let (low, high) := divided_words v word first second width;
+        fixed v width low high at
+      )
+  )
+
+let no_number :=
+  | (low high : u32) : bool -> match low with
+    | 0 -> high = 0
+    | _ -> false
+
+// What the division gives, exactly, as the two words of its two's
+// complement. The magnitudes divide as unsigned numbers. quot and rem round
+// toward zero, so the quotient is negative when the signs differ and the
+// remainder has the sign of x. div and mod round down: a quotient below zero
+// that is not exact is one further from zero, and its remainder, of the sign
+// of y, is what the other one lacks to the divisor. The least number by -1
+// passes the range, and fixed wraps it to itself.
+let divided_words :=
+  | (v : bytes) (word first second width : u32) : (u32, u32) -> (
+    let below_x := below_zero v first  width;
+    let below_y := below_zero v second width;
+    let (x_low, x_high) := magnitude_words v first  below_x;
+    let (y_low, y_high) := magnitude_words v second below_y;
+    let (low, high, rest, over) := divide_words x_low x_high y_low y_high;
+    let differ := match below_x with
+      | true  -> opposite below_y
+      | false -> below_y;
+    let adjusts := match no_number rest over with
+      | true  -> false
+      | false -> differ;
+    let (more, more_high) := words_less low high 4294967295 4294967295;
+    let (lacks, lacks_high) := words_less y_low y_high rest over;
+    match word with
+      | 1 when adjusts -> signed_words more  more_high  true
+      | 2 when adjusts -> signed_words lacks lacks_high below_y
+      | 2              -> signed_words rest  over       below_y
+      | 4              -> signed_words rest  over       below_x
+      | _              -> signed_words low   high       differ
+  )
+
+let magnitude_words :=
+  | (v : bytes) (value : u32) (negative : bool) : (u32, u32) ->
+    signed_words (value_first v value) (value_third v value) negative
+
+// Two words as they are, or the number of the other sign.
+let signed_words :=
+  | (low high : u32) (negative : bool) : (u32, u32) -> match negative with
+    | true  -> words_less 0 0 low high
+    | false -> (low, high)
+
+let words_less :=
+  | (low high taken taken_high : u32) : (u32, u32) -> (
+    let borrow := match low < taken with
+      | true  -> 1
+      | false -> 0;
+    (low - taken, high - taken_high - borrow)
+  )
+
+// The quotient and the remainder of two unsigned numbers of two words each.
+let divide_words :=
+  | (low high by by_high : u32) : (u32, u32, u32, u32) ->
+    match no_number high by_high with
+      | true  -> (low / by, 0, low % by, 0)
+      | false -> divide_bits low high 0 0 by by_high 64
+
+// Long division, one bit a step. The bits of the dividend leave at the top
+// into the remainder, and those of the quotient enter below. The remainder
+// stays under the divisor, so its double and a bit may pass 64 bits by one,
+// and that one means that the divisor fits.
+let divide_bits :=
+  | (low high rest over by by_high count : u32) : (u32, u32, u32, u32) ->
+    match count with
+      | 0 -> (low, high, rest, over)
+      | _ -> (
+        let passed := 2147483647 < over;
+        let next   := rest * 2 + high / 2147483648;
+        let upper  := over * 2 + rest / 2147483648;
+        let fits   := match true with
+          | _ when passed          -> true
+          | _ when upper = by_high -> opposite (next < by)
+          | _                      -> by_high < upper;
+        let (kept, kept_high) := match fits with
+          | true  -> words_less next upper by by_high
+          | false -> (next, upper);
+        let bit := match fits with
+          | true  -> 1
+          | false -> 0;
+        let shifted := high * 2 + low / 2147483648;
+        divide_bits (low * 2 + bit) shifted kept kept_high by by_high (count - 1)
+      )

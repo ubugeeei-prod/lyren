@@ -487,7 +487,7 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,letters,report
 cat lyren/syntax/arena.lyr "$e/tree.lyr" \
   "$g"/{arena,declarations,letters,report,emit}.lyr \
   "$g"/{expressions,applications,handlers,functions,recursion,instances}.lyr \
-  "$g"/{regions,boxes,matches,patterns,decisions,comparisons,bits}.lyr \
+  "$g"/{regions,boxes,matches,patterns,decisions,comparisons,bits,division}.lyr \
   "$g"/{integers,wide,overflow,cells,queries}.lyr \
   lyren/compiler/layout/extents.lyr "$e/layouts.lyr" "$g/main.lyr" |
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"

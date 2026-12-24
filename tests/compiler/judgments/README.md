@@ -120,7 +120,13 @@ changes once the evaluator can run it.
 | [both_number](cases/both_number.lyr) | both | After a truth value the right operand of `∧` must be one too. |
 | [not_number](cases/not_number.lyr) | both | `¬` takes no octet. |
 | [minus_numerals](cases/minus_numerals.lyr) | plus_numerals | `1 - 2` is unsupported like `4294967295 + 1`: the exact difference is no `u32`. |
-| [divided](cases/divided.lyr) | difference | `/` on integers, which [chapter 16](../../../lyren/.x/spec/16-division.md#failure-and-evidence) rejects, is unsupported. |
+| [divided](cases/divided.lyr) | difference | `/` is not for integers, as law R127 of [chapter 16](../../../lyren/.x/spec/16-division.md#failure-and-evidence) says: an operator error at it. |
+| [remainder_sign](cases/remainder_sign.lyr) | divided | So is `%`, also when only the right operand has a type. |
+| [divided_numerals](cases/divided_numerals.lyr) | divided | `1 / 2` may be an exact fraction, which this fragment lacks. |
+| [division_numerals](cases/division_numerals.lyr) | minus_numerals | Two numerals, as for a difference. |
+| [division_dynamic](cases/division_dynamic.lyr) | difference | A divisor that may be zero needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure the checker does not infer yet. |
+| [division_value](cases/division_value.lyr) | difference | `div` as a function value is unsupported. |
+| [division_partial](cases/division_partial.lyr) | division_value | So is a division of one operand. |
 | [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
 | [unequal](cases/unequal.lyr) | less_equal | `!=` is an operator error like `==`. |
 | [decided](cases/decided.lyr) | less_equal | `decide_bool (u8 2 = 2)` is a truth value and runs to `true`. |
