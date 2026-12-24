@@ -10,8 +10,28 @@ let env.package.snapshot.(
 let env.package.tests.checks
 let env.package.tests.checks.(check_facts, check_point, open_text, verify)
 
+let main :=
+  | (_ : u32) -> (
+    let a := snapshot.slot 256 12;
+    let b := snapshot.slot 256 12;
+    let _ := repair a b;
+    let _ := unicode_points a b;
+    let _ := editor_range a b;
+    let _ := editor_lines a b;
+    let _ := rejections a b;
+    let _ := failure_order a b;
+    let _ := line_identity a b;
+    let _ := replaced_lines a b;
+    let _ := adoption_order a b;
+    let _ := crlf_reloads a b;
+    let _ := reload_cases a b;
+    let _ := normalized a;
+    let _ := recovery_order a;
+    guarded_format a
+  )
+
 let repair :=
-  | (a b : revision) -> (
+  | (a b : revision) : u32 -> (
     let input := "let x=(1+\r\nlet y=2 // kept\r\n";
     let _     := checks.check_format a input "let x=(1+\r\nlet y = 2 // kept\r\n";
     let _     := check_facts a 0 "x" "\x04)";
@@ -33,7 +53,7 @@ let repair :=
   )
 
 let unicode_points :=
-  | (doc dst : revision) -> (
+  | (doc dst : revision) : u32 -> (
     let text := "\xf0\x9f\x98\x80e\xcc\x81\r\nlet \xc3\xa9=2";
     let _    := open_text doc text 7;
     let _    := check_point doc 0  0 0 0;
@@ -55,7 +75,7 @@ let unicode_points :=
 // The hover fixture in tests/compiler/lsp/facts.lyr expects "item" at
 // byte 11, line 1, columns 4 through 8, after an emoji and a Han scalar.
 let editor_range :=
-  | (doc dst : revision) -> (
+  | (doc dst : revision) : u32 -> (
     let text := "a\r\n\xf0\x9f\x98\x83\xe5\xad\x97 item";
     let _    := open_text doc text 3;
     let _    := check_point doc 7  1 4 11;
@@ -69,17 +89,10 @@ let editor_range :=
     suite_ok "UTF-16 range agrees with the native hover fixture"
   )
 
-let check_offset :=
-  | (doc : revision) (line character status offset : u32) -> (
-    let (actual, at) := snapshot.offset_at doc line character;
-    let _ := suite_eq "offset status" line actual status;
-    suite_eq "offset" character at offset
-  )
-
 // Lines are 0 "ab\r\n", 1 an emoji and a lone CR, 2 "c\n" and the empty
 // EOF line 3. Each line's content excludes its terminator.
 let editor_lines :=
-  | (doc dst : revision) -> (
+  | (doc dst : revision) : u32 -> (
     let text := "ab\r\n\xf0\x9f\x98\x80\rc\n";
     let _    := open_text doc text 5;
     let _    := check_offset doc 0 2 accepted     2;
@@ -105,43 +118,15 @@ let editor_lines :=
     suite_ok "editor lines exclude terminators and reject surrogate interiors"
   )
 
-let bad_endpoint :=
-  | (doc dst : revision) (i reason : u32) -> (
-    let (status, _, _, _) := snapshot.position (doc, i);
-    let _    := suite_eq "invalid position" i status reason;
-    let stop := match i < 13 with
-      | true  -> 13
-      | false -> i;
-    let left  := edit doc dst 9 i stop "x";
-    let _     := suite_eq "invalid start" i left reason;
-    let right := edit doc dst 9 0 i "x";
-    suite_eq "invalid end" i right reason
+let check_offset :=
+  | (doc : revision) (line character status offset : u32) : u32 -> (
+    let (actual, at) := snapshot.offset_at doc line character;
+    let _ := suite_eq "offset status" line actual status;
+    suite_eq "offset" character at offset
   )
 
-let invalid_sequences :=
-  | 0 -> "\x80"
-  | 1 -> "\xc0\x80"
-  | 2 -> "\xe0\x9f\xbf"
-  | 3 -> "abc\xed\xa0\x80"
-  | 4 -> "\xf0\x8f\xbf\xbf"
-  | 5 -> "a\xe2\x82"
-  | 6 -> "\xf4\x90\x80\x80"
-  | 7 -> "\xf5\x80\x80\x80"
-  | _ -> "\xc2a"
-
-let malformed_inputs :=
-  | (doc dst : revision) (i : u32) : u32 -> match i with
-    | 9 -> 0
-    | _ -> (
-      let input := invalid_sequences i;
-      let _ := suite_eq "malformed open" i (document.open (dst, input, 0)) invalid_utf8;
-      let status := edit doc dst 9 0 2 input;
-      let _      := suite_eq "malformed replacement" i status invalid_utf8;
-      malformed_inputs doc dst (i + 1)
-    )
-
 let rejections :=
-  | (doc dst : revision) -> (
+  | (doc dst : revision) : u32 -> (
     let input := "\xf0\x9f\x98\x80e\xcc\x81\r\nlet y=2";
     let _     := open_text doc input 9;
     let id    := line_id doc 1;
@@ -163,16 +148,40 @@ let rejections :=
     suite_ok "invalid endpoints, versions and nine malformed UTF-8 sequences"
   )
 
-let rejects :=
-  | (title : bytes) (status reason : u32) -> suite_eq title 0 status reason
-
-// 300 bytes ending in 0xff: malformed, and too large for a 256-byte slot.
-let oversized :=
-  | (_ : u32) -> (
-    let text := alloc 300;
-    let _    := put (text, 299, 255);
-    text
+let bad_endpoint :=
+  | (doc dst : revision) (i reason : u32) : u32 -> (
+    let (status, _, _, _) := snapshot.position (doc, i);
+    let _    := suite_eq "invalid position" i status reason;
+    let stop := match i < 13 with
+      | true  -> 13
+      | false -> i;
+    let left  := edit doc dst 9 i stop "x";
+    let _     := suite_eq "invalid start" i left reason;
+    let right := edit doc dst 9 0 i "x";
+    suite_eq "invalid end" i right reason
   )
+
+let malformed_inputs :=
+  | (doc dst : revision) (i : u32) : u32 -> match i with
+    | 9 -> 0
+    | _ -> (
+      let input := invalid_sequences i;
+      let _ := suite_eq "malformed open" i (document.open (dst, input, 0)) invalid_utf8;
+      let status := edit doc dst 9 0 2 input;
+      let _      := suite_eq "malformed replacement" i status invalid_utf8;
+      malformed_inputs doc dst (i + 1)
+    )
+
+let invalid_sequences : u32 -> bytes :=
+  | 0 -> "\x80"
+  | 1 -> "\xc0\x80"
+  | 2 -> "\xe0\x9f\xbf"
+  | 3 -> "abc\xed\xa0\x80"
+  | 4 -> "\xf0\x8f\xbf\xbf"
+  | 5 -> "a\xe2\x82"
+  | 6 -> "\xf4\x90\x80\x80"
+  | 7 -> "\xf5\x80\x80\x80"
+  | _ -> "\xc2a"
 
 // When several checks fail, edit reports the first of the version, a
 // reversed range, an aliased slot, the start, the end, the byte capacity
@@ -180,7 +189,7 @@ let oversized :=
 // then UTF-8, so every entry checks the size before it reads new bytes.
 // Offset 3 lies inside the CRLF. No rejection touches the live slot.
 let failure_order :=
-  | (a b : revision) -> (
+  | (a b : revision) : u32 -> (
     let text := "ab\r\ncd";
     let _    := open_text a text 5;
     let _    := rejects "stale first"   (edit a b 4 3 1  "x") snapshot.stale_version;
@@ -203,9 +212,20 @@ let failure_order :=
     suite_ok "failures report in a fixed order and leave the live revision"
   )
 
+let rejects :=
+  | (title : bytes) (status reason : u32) : u32 -> suite_eq title 0 status reason
+
+// 300 bytes ending in 0xff: malformed, and too large for a 256-byte slot.
+let oversized :=
+  | (_ : u32) : bytes -> (
+    let text := alloc 300;
+    let _    := put (text, 299, 255);
+    text
+  )
+
 // An inserted copy must not take the ID of an equal line outside the edit.
 let line_identity :=
-  | (a b : revision) -> (
+  | (a b : revision) : u32 -> (
     let _       := open_text a "x\nx\ny\n" 12;
     let first_x := line_id a 0;
     let last_x  := line_id a 1;
@@ -230,7 +250,7 @@ let line_identity :=
 
 // Replaced lines adopt equal replaced lines in order, each only once.
 let replaced_lines :=
-  | (a b : revision) -> (
+  | (a b : revision) : u32 -> (
     let _ := open_text a "k\nx\nx\nk\n" 20;
     let _ := suite_eq "no-op" 0 (edit a b 20 4 4 "") 0;
     let _ := verify "no-op keeps IDs" (checks.same_ids a b 0);
@@ -253,7 +273,7 @@ let replaced_lines :=
 // The hash multiplier is 11 modulo 12, so in these 12-line slots "x\n" and
 // "l\n" share a bucket and each walk passes lines of the other kind.
 let adoption_order :=
-  | (a b : revision) -> (
+  | (a b : revision) : u32 -> (
     let _ := open_text a "a\n\nb\n\nc\n" 30;
     let _ := suite_eq "reload" 0 (reload a b "A\n\nb\n\nC\n" 31) 0;
     let _ := verify "first changed" (snapshot.last_id a < line_id b 0);
@@ -276,7 +296,7 @@ let adoption_order :=
 // A reload can replace just the CR or the LF of a line break, which no edit
 // can address. Only the lines whose breaks changed get fresh IDs.
 let crlf_reloads :=
-  | (a b : revision) -> (
+  | (a b : revision) : u32 -> (
     let _ := open_text a "a\r\nb\n" 40;
     let _ := suite_eq "drop CR" 0 (reload a b "a\nb\n" 41) 0;
     let _ := verify "changed break" (snapshot.last_id a < line_id b 0);
@@ -296,7 +316,7 @@ let crlf_reloads :=
   )
 
 let reload_cases :=
-  | (a b : revision) -> (
+  | (a b : revision) : u32 -> (
     let input  := "let a=([+\nlet b=2\n";
     let _      := open_text a input 1;
     let _      := put (input, 4, 120);
@@ -314,7 +334,7 @@ let reload_cases :=
   )
 
 let normalized :=
-  | (doc : revision) -> (
+  | (doc : revision) : u32 -> (
     let text := "let e\xcc\x81=9\nlet \xcf\x80=3\nlet \xe5\x8d\x8a\xe5\xbe\x84=2";
     let _    := checks.check_format doc text text;
     let _    := check_facts doc 0 "\xc3\xa9" "";
@@ -327,7 +347,7 @@ let normalized :=
   )
 
 let recovery_order :=
-  | (doc : revision) -> (
+  | (doc : revision) : u32 -> (
     let text       := "let a=([{+\rlet b=(]\r\nlet c='unclosed\nlet d=\nlet e=1 ->";
     let _          := open_text doc text 2;
     let _          := check_facts doc 0 "a" "\x04}])";
@@ -345,7 +365,7 @@ let recovery_order :=
   )
 
 let guarded_format :=
-  | (doc : revision) -> (
+  | (doc : revision) : u32 -> (
     let mixed     := "let\txA_2\t=\ty1 // c\rlet _=000\r\nlet y=3\n";
     let want      := "let\txA_2 = y1 // c\rlet _ = 000\r\nlet y = 3\n";
     let _         := checks.check_format doc mixed want;
@@ -358,24 +378,4 @@ let guarded_format :=
     let nul       := "let x=3\x00\rlet y=4";
     let _         := checks.check_format doc nul "let x=3\x00\rlet y = 4";
     suite_ok "formatter guards, trivia, mixed endings and embedded NUL"
-  )
-
-let main :=
-  | (_ : u32) -> (
-    let a := snapshot.slot 256 12;
-    let b := snapshot.slot 256 12;
-    let _ := repair a b;
-    let _ := unicode_points a b;
-    let _ := editor_range a b;
-    let _ := editor_lines a b;
-    let _ := rejections a b;
-    let _ := failure_order a b;
-    let _ := line_identity a b;
-    let _ := replaced_lines a b;
-    let _ := adoption_order a b;
-    let _ := crlf_reloads a b;
-    let _ := reload_cases a b;
-    let _ := normalized a;
-    let _ := recovery_order a;
-    guarded_format a
   )

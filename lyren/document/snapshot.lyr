@@ -24,39 +24,6 @@ let {public} exhausted_identity := 9
 
 let {public} aliased            := 10
 
-let {package} half :=
-  | (b : bytes) (p : u32) -> get (b, p) + 256 * get (b, p + 1)
-
-let {package} set_half :=
-  | (b : bytes) (p n : u32) -> (
-    let _ := put (b, p, n % 256);
-    put (b, p + 1, n / 256)
-  )
-
-let {package} wide :=
-  | (b : bytes) (p : u32) -> half b p + 65536 * half b (p + 2)
-
-let {package} set_wide :=
-  | (b : bytes) (p n : u32) -> (
-    let _ := set_half b p (n % 65536);
-    set_half b (p + 2) (n / 65536)
-  )
-
-let {package} copy_span :=
-  | (src dst : bytes) (i end at : u32) : u32 -> match i with
-    | _ when i = end -> at
-    | _ -> (
-      let _ := put (dst, at, get (src, i));
-      copy_span src dst (i + 1) end (at + 1)
-    )
-
-let {package} equal_span :=
-  | (a b : bytes) (i end j : u32) : bool ->
-    match true with
-      | _ when i = end                 -> true
-      | _ when get (a, i) = get (b, j) -> equal_span a b (i + 1) end (j + 1)
-      | _                              -> false
-
 // The header holds version, last allocated ID, line count, a private alias
 // probe and the adoption cost of the build that produced the revision.
 // Each row holds byte and UTF-16 offsets, the line ID, links to the previous
@@ -67,8 +34,17 @@ let {package} alias_probe := 10
 
 let {package} cost_field  := 11
 
-let {package} line_record :=
-  | (line : u32) -> 15 + 18 * line
+// Each row starts with its byte offset, followed by its UTF-16 offset.
+let {package} byte_field := 0
+
+let unit_field           := 2
+
+// Where a UTF-16 offset leads: to a byte of the text, or into a CRLF or a
+// surrogate pair, with the status that rejects it.
+let {package} resolved := (
+  | at_byte u32
+  | rejected u32
+)
 
 let {public} slot :=
   | (capacity lines : u32) -> (
@@ -81,14 +57,11 @@ let {public} slot :=
     revision (text, index, buckets, tokens, missing, names)
   )
 
+let {package} line_record :=
+  | (line : u32) : u32 -> 15 + 18 * line
+
 let {public} source :=
   | (revision (text, _, _, _, _, _) : revision) -> text
-
-let {package} rows :=
-  | (revision (_, index, _, _, _, _) : revision) -> index
-
-let {package} heads :=
-  | (revision (_, _, buckets, _, _, _) : revision) -> buckets
 
 let {public} marks :=
   | (revision (_, _, _, tokens, _, _) : revision) -> tokens
@@ -102,14 +75,20 @@ let {public} bindings :=
 let {public} version :=
   | (doc : revision) -> wide (rows doc) 0
 
+let {package} wide :=
+  | (b : bytes) (p : u32) : u32 -> half b p + 65536 * half b (p + 2)
+
+let {package} half :=
+  | (b : bytes) (p : u32) : u32 -> get (b, p) + 256 * get (b, p + 1)
+
+let {package} rows :=
+  | (revision (_, index, _, _, _, _) : revision) : bytes -> index
+
 let {public} line_count :=
   | (doc : revision) -> half (rows doc) 8
 
 let {public} byte_start :=
   | (doc : revision) (line : u32) -> half (rows doc) (line_record line)
-
-let {package} unit_start :=
-  | (doc : revision) (line : u32) -> half (rows doc) (line_record line + 2)
 
 let {public} byte_count :=
   | (doc : revision) -> byte_start doc (line_count doc)
@@ -117,11 +96,11 @@ let {public} byte_count :=
 let {public} unit_count :=
   | (doc : revision) -> unit_start doc (line_count doc)
 
+let {package} unit_start :=
+  | (doc : revision) (line : u32) : u32 -> half (rows doc) (line_record line + 2)
+
 let {public} line_id :=
   | (doc : revision) (line : u32) -> wide (rows doc) (line_record line + 4)
-
-let {package} last_id :=
-  | (doc : revision) -> wide (rows doc) 4
 
 // One unit per old or new line visited and per byte compared while
 // replaced lines looked for equal old lines. A fresh open spends none.
@@ -145,40 +124,25 @@ let {public} text_copy :=
     out
   )
 
-// Call only after UTF-8 validation. Continuations contribute no units.
-let {package} unit_width :=
-  | (lead : u32) -> match true with
-    | _ when lead < 128 -> 1
-    | _ when lead < 192 -> 0
-    | _ when lead < 240 -> 1
-    | _                 -> 2
+let {package} copy_span :=
+  | (src dst : bytes) (i end at : u32) : u32 -> match i with
+    | _ when i = end -> at
+    | _ -> (
+      let _ := put (dst, at, get (src, i));
+      copy_span src dst (i + 1) end (at + 1)
+    )
 
-let {package} next_scalar :=
-  | (text : bytes) (i : u32) -> (
-    let lead := get (text, i);
-    match true with
-      | _ when lead < 128 -> i + 1
-      | _ when lead < 224 -> i + 2
-      | _ when lead < 240 -> i + 3
-      | _                 -> i + 4
-  )
-
-let {package} line_break :=
-  | 10 -> true
-  | 13 -> true
-  | _  -> false
-
-let {package} between_crlf :=
-  | (text : bytes) (i end : u32) -> match true with
-    | _ when i = 0   -> false
-    | _ when i = end -> false
-    | _ when get (text, i - 1) = 13 -> get (text, i) = 10
-    | _                             -> false
-
-// Each row starts with its byte offset, followed by its UTF-16 offset.
-let {package} byte_field := 0
-
-let unit_field           := 2
+let {public} position :=
+  | (doc : revision, offset : u32) -> match offset with
+    | _ when unit_count doc < offset -> (outside_text, 0, 0, 0)
+    | _ -> (
+      let end       := byte_count doc;
+      let line      := containing_line doc unit_field offset 0 (last_line doc end);
+      let character := offset - unit_start doc line;
+      match locate (source doc) (byte_start doc line) end character with
+        | at_byte at      -> (accepted, line, character, at)
+        | rejected status -> (status,   line, character, 0)
+    )
 
 // Find the last row in [lo, hi] that starts at or before offset, counting
 // in the selected field. Row lo must qualify.
@@ -193,12 +157,18 @@ let {package} containing_line :=
       | _ -> containing_line doc row_field offset (mid + 1) hi
   )
 
-// Where a UTF-16 offset leads: to a byte of the text, or into a CRLF or a
-// surrogate pair, with the status that rejects it.
-let {package} resolved := (
-  | at_byte u32
-  | rejected u32
-)
+// Only a terminating newline puts EOF on a new, empty editor line. Pass
+// byte_count doc as end.
+let last_line :=
+  | (doc : revision) (end : u32) : u32 -> match true with
+    | _ when end = 0 -> 0
+    | _ when line_break (get (source doc, end - 1)) -> line_count doc
+    | _                                             -> line_count doc - 1
+
+let {package} line_break : u32 -> bool :=
+  | 10 -> true
+  | 13 -> true
+  | _  -> false
 
 let locate :=
   | (text : bytes) (i end remaining : u32) : resolved -> match remaining with
@@ -211,55 +181,30 @@ let locate :=
         | _ -> locate text (next_scalar text i) end (remaining - width)
     )
 
-// Only a terminating newline puts EOF on a new, empty editor line. Pass
-// byte_count doc as end.
-let last_line :=
-  | (doc : revision) (end : u32) -> match true with
-    | _ when end = 0 -> 0
-    | _ when line_break (get (source doc, end - 1)) -> line_count doc
-    | _                                             -> line_count doc - 1
+let {package} between_crlf :=
+  | (text : bytes) (i end : u32) : bool -> match true with
+    | _ when i = 0   -> false
+    | _ when i = end -> false
+    | _ when get (text, i - 1) = 13 -> get (text, i) = 10
+    | _                             -> false
 
-let {public} position :=
-  | (doc : revision, offset : u32) -> match offset with
-    | _ when unit_count doc < offset -> (outside_text, 0, 0, 0)
-    | _ -> (
-      let end       := byte_count doc;
-      let line      := containing_line doc unit_field offset 0 (last_line doc end);
-      let character := offset - unit_start doc line;
-      match locate (source doc) (byte_start doc line) end character with
-        | at_byte at      -> (accepted, line, character, at)
-        | rejected status -> (status,   line, character, 0)
-    )
+// Call only after UTF-8 validation. Continuations contribute no units.
+let {package} unit_width :=
+  | (lead : u32) : u32 -> match true with
+    | _ when lead < 128 -> 1
+    | _ when lead < 192 -> 0
+    | _ when lead < 240 -> 1
+    | _                 -> 2
 
-// The byte of an absolute offset, for an edit that needs no line.
-let {package} resolve_offset :=
-  | (doc : revision) (offset : u32) -> (
-    let (status, _, _, at) := position (doc, offset);
-    match status with
-      | _ when status = accepted -> at_byte at
-      | _                        -> rejected status
+let {package} next_scalar :=
+  | (text : bytes) (i : u32) : u32 -> (
+    let lead := get (text, i);
+    match true with
+      | _ when lead < 128 -> i + 1
+      | _ when lead < 224 -> i + 2
+      | _ when lead < 240 -> i + 3
+      | _                 -> i + 4
   )
-
-// UTF-16 units of the terminator at the end of [start, stop).
-let terminator_units :=
-  | (text : bytes) (start stop : u32) -> match get (text, stop - 1) with
-    | 10 when start + 1 < stop -> match get (text, stop - 2) with
-      | 13 -> 2
-      | _  -> 1
-    | 10 -> 1
-    | 13 -> 1
-    | _  -> 0
-
-// An editor line's content excludes its terminator. The EOF line is empty.
-let content_units :=
-  | (doc : revision) (line : u32) -> match line with
-    | _ when line = line_count doc -> 0
-    | _ -> (
-      let start := byte_start doc line;
-      let stop  := byte_start doc (line + 1);
-      let units := unit_start doc (line + 1) - unit_start doc line;
-      units - terminator_units (source doc) start stop
-    )
 
 // Map a zero-based editor line and UTF-16 character to the absolute offset
 // that edit takes. The character may reach the end of the line's content
@@ -273,4 +218,59 @@ let {public} offset_at :=
       | _ -> match locate (source doc) (byte_start doc line) end character with
         | at_byte _       -> (accepted, unit_start doc line + character)
         | rejected status -> (status, 0)
+  )
+
+// An editor line's content excludes its terminator. The EOF line is empty.
+let content_units :=
+  | (doc : revision) (line : u32) : u32 -> match line with
+    | _ when line = line_count doc -> 0
+    | _ -> (
+      let start := byte_start doc line;
+      let stop  := byte_start doc (line + 1);
+      let units := unit_start doc (line + 1) - unit_start doc line;
+      units - terminator_units (source doc) start stop
+    )
+
+// UTF-16 units of the terminator at the end of [start, stop).
+let terminator_units :=
+  | (text : bytes) (start stop : u32) : u32 -> match get (text, stop - 1) with
+    | 10 when start + 1 < stop -> match get (text, stop - 2) with
+      | 13 -> 2
+      | _  -> 1
+    | 10 -> 1
+    | 13 -> 1
+    | _  -> 0
+
+let {package} set_wide :=
+  | (b : bytes) (p n : u32) -> (
+    let _ := set_half b p (n % 65536);
+    set_half b (p + 2) (n / 65536)
+  )
+
+let {package} set_half :=
+  | (b : bytes) (p n : u32) : u32 -> (
+    let _ := put (b, p, n % 256);
+    put (b, p + 1, n / 256)
+  )
+
+let {package} equal_span :=
+  | (a b : bytes) (i end j : u32) : bool ->
+    match true with
+      | _ when i = end                 -> true
+      | _ when get (a, i) = get (b, j) -> equal_span a b (i + 1) end (j + 1)
+      | _                              -> false
+
+let {package} heads :=
+  | (revision (_, _, buckets, _, _, _) : revision) -> buckets
+
+let {package} last_id :=
+  | (doc : revision) -> wide (rows doc) 4
+
+// The byte of an absolute offset, for an edit that needs no line.
+let {package} resolve_offset :=
+  | (doc : revision) (offset : u32) -> (
+    let (status, _, _, at) := position (doc, offset);
+    match status with
+      | _ when status = accepted -> at_byte at
+      | _                        -> rejected status
   )

@@ -6,254 +6,66 @@ let env.std.text.utf8.(utf8_valid_prefix)
 
 // A program that opens, edits and reads documents imports this file alone.
 let {public} env.package.recovery.(hole_label)
+
 let {public} env.package.snapshot.(
   accepted, aliased, exhausted_identity, exhausted_version, full, invalid_utf8,
   outside_text, reversed_range, split_crlf, split_scalar, stale_version,
 )
+
 let {public} env.package.snapshot.(
   adoption_cost, bindings, byte_count, byte_start, facts, holes, line_count, line_id,
   marks, offset_at, position, revision, slot, source, text_copy, unit_count, version,
 )
+
 let {public} env.package.tokens.(token_end)
 
-// Fold the terminator into both the line hash and its UTF-16 length.
-// There is no synthetic line node after a trailing newline.
-let scan_line :=
-  | (text : bytes) (i end units hash : u32) : (u32, u32, u32) -> match i with
-    | _ when i = end -> (i, units, hash)
-    | _ -> (
-      let x     := get (text, i);
-      let next  := i + 1;
-      let value := hash * 16777619 + x;
-      let width := units + snapshot.unit_width x;
-      match x with
-        | 10 -> (next, width, value)
-        | 13 when snapshot.between_crlf text next end ->
-          (i + 2, width + 1, value * 16777619 + 10)
-        | 13 -> (next, width, value)
-        | _  -> scan_line text next end width value
-    )
-
-// The byte offset of the hash's bucket in a table of two-byte heads.
-let slot_of :=
-  | (chain : bytes) (hash : u32) -> 2 * (hash % (size chain / 2))
-
-let bucket :=
-  | (doc : revision) (hash : u32) -> slot_of (heads doc) hash
-
-// Links are one-based and zero ends a walk. A bucket holds its latest line.
-// Each line links to the previous and the next line in its bucket.
-let earlier :=
-  | (doc : revision) (line : u32) -> half (rows doc) (line_record line + 8)
-
-let later :=
-  | (doc : revision) (line : u32) -> half (rows doc) (line_record line + 10)
-
-// The old line whose node a line reuses, or zero for a fresh line.
-let origin :=
-  | (doc : revision, line : u32) -> half (rows doc) (line_record line + 12)
-
-// A line starts at p after an LF, or after a CR that is not part of a CRLF.
-let line_starts :=
-  | (text : bytes) (p end : u32) -> match p with
-    | 0 -> true
-    | _ when snapshot.between_crlf text p end -> false
-    | _                                       -> snapshot.line_break (get (text, p - 1))
-
-// The new text replaced old bytes [start, end) with added bytes. Old lines
-// before kept end ahead of the change and old lines from resume begin after
-// it. Both keep their bytes and terminators, so they keep their place. The
-// line at resume reappears at byte from of the new text.
-let edit_window :=
-  | (old doc : revision) (start end added length : u32) -> (
-    let count   := line_count old;
-    let text    := source doc;
-    let landing := start + added;
-    let before  := snapshot.containing_line old snapshot.byte_field start 0 count;
-    let kept    := match true with
-      | _ when byte_start old before < start -> before
-      | _ when line_starts text start length -> before
-      | _                                    -> before - 1;
-    let last   := snapshot.containing_line old snapshot.byte_field end 0 count;
-    let resume := match true with
-      | _ when byte_start old last < end -> last + 1
-      | _ when last = count              -> count
-      | _ when line_starts text landing length -> last
-      | _                                      -> last + 1;
-    let from := byte_start old resume - end + landing;
-    (kept, resume, from)
+// A fresh lineage keeps no old lines, compares none and never resumes.
+let {public} open :=
+  | (doc : revision, text : bytes, number : u32) -> (
+    let status := load_text doc text;
+    let end    := size text;
+    match status with
+      | _ when status = accepted -> build_index doc doc number 0 end (0, 0, end + 1) 0
+      | _                        -> status
   )
 
-let common_prefix :=
-  | (a b : bytes) (i end : u32) : u32 -> match true with
-    | _ when i = end                 -> i
-    | _ when get (a, i) = get (b, i) -> common_prefix a b (i + 1) end
-    | _                              -> i
-
-// Walk back from both ends without entering the shared prefix. Return the
-// old offset where the unchanged suffix begins.
-let common_suffix :=
-  | (a : bytes) (i : u32) (b : bytes) (j floor : u32) : u32 -> match true with
-    | _ when i = floor -> i
-    | _ when j = floor -> i
-    | _ when get (a, i - 1) = get (b, j - 1) ->
-      common_suffix a (i - 1) b (j - 1) floor
-    | _                                      -> i
-
-// Treat a reload as the smallest edit that explains the new text.
-let reload_window :=
-  | (old doc : revision) (length : u32) -> (
-    let n      := byte_count old;
-    let shared := match n with
-      | _ when n < length -> n
-      | _                 -> length;
-    let start := common_prefix (source old) (source doc) 0 shared;
-    let end   := common_suffix (source old) n (source doc) length start;
-    let added := length - (n - end) - start;
-    edit_window old doc start end added length
+let load_text :=
+  | (doc : revision) (text : bytes) : u32 -> (
+    let end := size text;
+    match end with
+      | _ when exceeds_slot doc end         -> full
+      | _ when utf8_valid_prefix text < end -> invalid_utf8
+      | _ -> (
+        let _ := snapshot.copy_span text (source doc) 0 end 0;
+        accepted
+      )
   )
 
-// What a comparison found, each with the units that it cost.
-let compared := (
-  | same_line u32
-  | other_line u32
-)
+// Offsets take two bytes, and the text has to fit the slot.
+let exceeds_slot :=
+  | (doc : revision) (n : u32) : bool -> match n with
+    | _ when 65535 < n -> true
+    | _                -> size (source doc) < n
 
-// Compare a line of a revision with text[start, stop). A hash narrows each
-// search and this full comparison protects against collisions. Visiting the
-// line costs one unit, and comparing its bytes one more per byte. Hot paths
-// such as this one, reuse_line and save_line unpack a revision once in their
-// pattern, because every accessor call copies all six of its buffers.
-let compare_line :=
-  | (
-    revision (own, index, _, _, _, _) : revision,
-    line : u32, text : bytes, start : u32, stop : u32
-  ) : compared -> (
-    let at     := half index (line_record line);
-    let length := half index (line_record (line + 1)) - at;
-    match length - (stop - start) with
-      | 0 when snapshot.equal_span text own start stop at -> same_line (length + 1)
-      | 0 -> other_line (length + 1)
-      | _ -> other_line 1
-  )
-
-// The latest replaced line before this one with the same bytes. Every new
-// line from kept up to the current one replaced old bytes. Each walk gives
-// up, finding nothing, once its cost exceeds the limit. The cost only grows,
-// so no later walk of the same build can adopt a line either.
-let previous_equal :=
-  | (doc : revision) (link kept start stop cost limit : u32) : (u32, u32) ->
-    match true with
-    | _ when link < kept + 1 -> (0, cost)
-    | _ when limit < cost    -> (0, cost)
-    | _ -> (
-      let line := link - 1;
-      match compare_line (doc, line, source doc, start, stop) with
-        | same_line units  -> (link, cost + units)
-        | other_line units -> (
-          let next := earlier doc line;
-          previous_equal doc next kept start stop (cost + units) limit
-        )
-    )
-
-// Walk down a bucket to its earliest line at or after kept.
-let lowest :=
-  | (old : revision) (link kept found cost limit : u32) : (u32, u32) -> match true with
-    | _ when limit < cost    -> (0,     cost)
-    | _ when link < kept + 1 -> (found, cost)
-    | _ -> lowest old (earlier old (link - 1)) kept link (cost + 1) limit
-
-// Walk up a bucket from link to the first old line before resume with the
-// same bytes.
-let next_equal :=
-  | (old : revision) (text : bytes) (link resume start stop cost limit : u32)
-    : (u32, u32) -> match link with
-    | 0 -> (0, cost)
-    | _ when resume < link -> (0, cost)
-    | _ when limit < cost  -> (0, cost)
-    | _ -> (
-      let line := link - 1;
-      match compare_line (old, line, text, start, stop) with
-        | same_line units  -> (link, cost + units)
-        | other_line units -> (
-          let next := later old line;
-          next_equal old text next resume start stop (cost + units) limit
-        )
-    )
-
-// Old lines in [kept, resume) were replaced. The k-th replaced line with
-// some bytes adopts the k-th replaced old line with the same bytes, so equal
-// lines keep their order and no old line is adopted twice. The first line
-// of its kind walks its old bucket from the earliest replaced line. Each
-// later one continues after the old line that the previous equal line
-// adopted, and adopts none once that one found none.
-let adopt :=
-  | (old doc : revision) (kept resume start stop hash cost limit : u32)
-    : (u32, u32) -> (
-    let head := half (heads doc) (bucket doc hash);
-    let (twin, spent) := previous_equal doc head kept start stop cost limit;
-    let prior := match twin with
-      | 0 -> 0
-      | _ -> origin (doc, twin - 1);
-    let top := half (heads old) (bucket old hash);
-    let (link, steps) := match true with
-      | _ when twin = 0  -> lowest old top kept 0 spent limit
-      | _ when prior = 0 -> (0, spent)
-      | _                -> (later old (prior - 1), spent);
-    next_equal old (source doc) link resume start stop steps limit
-  )
-
-// Copy an old line's marks, binding bytes and holes to byte start of doc.
-// The row offsets are those save_line writes: the ID at 4, the name length
-// at 14 and the hole count at 16.
-let reuse_line :=
-  | (
-    revision (_, rows_old, _, marks_old, holes_old, names_old) : revision,
-    revision (_, _, _, marks_new, holes_new, names_new) : revision,
-    line : u32, start : u32
-  ) -> (
-    let p      := line_record line;
-    let at     := half rows_old p;
-    let end    := half rows_old (line_record (line + 1));
-    let length := half rows_old (p + 14);
-    let count  := half rows_old (p + 16);
-    let _      := snapshot.copy_span marks_old marks_new at end start;
-    let _      := snapshot.copy_span names_old names_new at (at + length) start;
-    let _      := snapshot.copy_span holes_old holes_new at (at + count)  start;
-    (snapshot.wide rows_old (p + 4), length, count)
-  )
-
-let fresh_line :=
-  | (doc : revision) (start end : u32) -> (
-    let index := rows doc;
-    let id    := snapshot.wide index 4 + 1;
-    let _     := snapshot.set_wide index 4 id;
-    let (length, count) := parse_line (doc, start, end);
-    (id, length, count)
-  )
-
-// Push the line onto its bucket and link the previous latest line forward
-// to it. Its origin is link, the one-based old line it reuses.
-let save_line :=
-  | (
-    revision (_, index, chain, _, _, _) : revision,
-    line : u32, hash : u32, link : u32, node : (u32, u32, u32)
-  ) -> (
-    let (id, length, count) := node;
-    let p        := line_record line;
-    let place    := slot_of chain hash;
-    let previous := half chain place;
-
-    let _ := match previous with
-      | 0 -> 0
-      | _ -> set_half index (line_record (previous - 1) + 10) (line + 1);
-    let _ := snapshot.set_wide index (p + 4) id;
-    let _ := set_half index (p + 8)  previous;
-    let _ := set_half index (p + 10) 0;
-    let _ := set_half index (p + 12) link;
-    let _ := set_half index (p + 14) length;
-    let _ := set_half index (p + 16) count;
-    set_half chain place (line + 1)
+// Until the build succeeds, the destination reads as an empty revision at
+// the last version, with no adoption cost, from which every edit fails. A
+// build that stops on the line capacity or the ID space leaves it that way,
+// not half rewritten.
+let build_index :=
+  | (old doc : revision) (number last end : u32) (window : (u32, u32, u32))
+    (limit : u32) : u32 -> (
+    let (kept, resume, from) := window;
+    let index  := rows doc;
+    let _      := clear_bytes (heads doc) 0 (size (heads doc));
+    let _      := snapshot.set_wide index 0 4294967295;
+    let _      := snapshot.set_wide index 4 last;
+    let _      := set_half index 8 0;
+    let _      := snapshot.set_wide index snapshot.cost_field 0;
+    let status := index_lines old doc kept resume from limit 0 0 end 0 0;
+    let _      := match status with
+      | _ when status = accepted -> snapshot.set_wide index 0 number
+      | _                        -> 0;
+    status
   )
 
 // Kept lines and lines from byte from on reuse their old line by position,
@@ -299,72 +111,184 @@ let index_lines :=
       )
   )
 
-// Until the build succeeds, the destination reads as an empty revision at
-// the last version, with no adoption cost, from which every edit fails. A
-// build that stops on the line capacity or the ID space leaves it that way,
-// not half rewritten.
-let build_index :=
-  | (old doc : revision) (number last end : u32) (window : (u32, u32, u32))
-    (limit : u32) -> (
-    let (kept, resume, from) := window;
-    let index  := rows doc;
-    let _      := clear_bytes (heads doc) 0 (size (heads doc));
-    let _      := snapshot.set_wide index 0 4294967295;
-    let _      := snapshot.set_wide index 4 last;
-    let _      := set_half index 8 0;
-    let _      := snapshot.set_wide index snapshot.cost_field 0;
-    let status := index_lines old doc kept resume from limit 0 0 end 0 0;
-    let _      := match status with
-      | _ when status = accepted -> snapshot.set_wide index 0 number
-      | _                        -> 0;
-    status
+// Fold the terminator into both the line hash and its UTF-16 length.
+// There is no synthetic line node after a trailing newline.
+let scan_line :=
+  | (text : bytes) (i end units hash : u32) : (u32, u32, u32) -> match i with
+    | _ when i = end -> (i, units, hash)
+    | _ -> (
+      let x     := get (text, i);
+      let next  := i + 1;
+      let value := hash * 16777619 + x;
+      let width := units + snapshot.unit_width x;
+      match x with
+        | 10 -> (next, width, value)
+        | 13 when snapshot.between_crlf text next end ->
+          (i + 2, width + 1, value * 16777619 + 10)
+        | 13 -> (next, width, value)
+        | _  -> scan_line text next end width value
+    )
+
+// Old lines in [kept, resume) were replaced. The k-th replaced line with
+// some bytes adopts the k-th replaced old line with the same bytes, so equal
+// lines keep their order and no old line is adopted twice. The first line
+// of its kind walks its old bucket from the earliest replaced line. Each
+// later one continues after the old line that the previous equal line
+// adopted, and adopts none once that one found none.
+let adopt :=
+  | (old doc : revision) (kept resume start stop hash cost limit : u32)
+    : (u32, u32) -> (
+    let head := half (heads doc) (bucket doc hash);
+    let (twin, spent) := previous_equal doc head kept start stop cost limit;
+    let prior := match twin with
+      | 0 -> 0
+      | _ -> origin (doc, twin - 1);
+    let top := half (heads old) (bucket old hash);
+    let (link, steps) := match true with
+      | _ when twin = 0  -> lowest old top kept 0 spent limit
+      | _ when prior = 0 -> (0, spent)
+      | _                -> (later old (prior - 1), spent);
+    next_equal old (source doc) link resume start stop steps limit
   )
 
-// A build may spend four units per byte of the old and the new text on
-// adoption. Replacing m blank lines with themselves, where each unit buys
-// the least text, costs 5 * m - 2 of the 8 * m allowed. Many distinct lines
-// in one bucket would need quadratically many units, so later replaced
-// lines are parsed afresh instead. The whole edit stays linear.
-let adoption_limit :=
-  | (old : revision) (length : u32) -> 4 * (byte_count old + length)
+let bucket :=
+  | (doc : revision) (hash : u32) : u32 -> slot_of (heads doc) hash
 
-// Offsets take two bytes, and the text has to fit the slot.
-let exceeds_slot :=
-  | (doc : revision) (n : u32) -> match n with
-    | _ when 65535 < n -> true
-    | _                -> size (source doc) < n
+// The byte offset of the hash's bucket in a table of two-byte heads.
+let slot_of :=
+  | (chain : bytes) (hash : u32) : u32 -> 2 * (hash % (size chain / 2))
 
-// S0 has no pointer equality. Probe one reserved byte, then restore it
-// before either slot can be observed. No snapshot content is touched.
-let same_slot :=
-  | (old doc : revision) -> (
-    let index  := rows doc;
-    let _      := put (index, snapshot.alias_probe, 1);
-    let shared := get (rows old, snapshot.alias_probe);
-    let _      := put (index, snapshot.alias_probe, 0);
-    shared = 1
+// What a comparison found, each with the units that it cost.
+let compared := (
+  | same_line u32
+  | other_line u32
+)
+
+// The latest replaced line before this one with the same bytes. Every new
+// line from kept up to the current one replaced old bytes. Each walk gives
+// up, finding nothing, once its cost exceeds the limit. The cost only grows,
+// so no later walk of the same build can adopt a line either.
+let previous_equal :=
+  | (doc : revision) (link kept start stop cost limit : u32) : (u32, u32) ->
+    match true with
+    | _ when link < kept + 1 -> (0, cost)
+    | _ when limit < cost    -> (0, cost)
+    | _ -> (
+      let line := link - 1;
+      match compare_line (doc, line, source doc, start, stop) with
+        | same_line units  -> (link, cost + units)
+        | other_line units -> (
+          let next := earlier doc line;
+          previous_equal doc next kept start stop (cost + units) limit
+        )
+    )
+
+// Compare a line of a revision with text[start, stop). A hash narrows each
+// search and this full comparison protects against collisions. Visiting the
+// line costs one unit, and comparing its bytes one more per byte. Hot paths
+// such as this one, reuse_line and save_line unpack a revision once in their
+// pattern, because every accessor call copies all six of its buffers.
+let compare_line :=
+  | (
+    revision (own, index, _, _, _, _) : revision,
+    line : u32, text : bytes, start : u32, stop : u32
+  ) : compared -> (
+    let at     := half index (line_record line);
+    let length := half index (line_record (line + 1)) - at;
+    match length - (stop - start) with
+      | 0 when snapshot.equal_span text own start stop at -> same_line (length + 1)
+      | 0 -> other_line (length + 1)
+      | _ -> other_line 1
   )
 
-let load_text :=
-  | (doc : revision) (text : bytes) -> (
-    let end := size text;
-    match end with
-      | _ when exceeds_slot doc end         -> full
-      | _ when utf8_valid_prefix text < end -> invalid_utf8
-      | _ -> (
-        let _ := snapshot.copy_span text (source doc) 0 end 0;
-        accepted
-      )
+// Links are one-based and zero ends a walk. A bucket holds its latest line.
+// Each line links to the previous and the next line in its bucket.
+let earlier :=
+  | (doc : revision) (line : u32) : u32 -> half (rows doc) (line_record line + 8)
+
+// The old line whose node a line reuses, or zero for a fresh line.
+let origin :=
+  | (doc : revision, line : u32) : u32 -> half (rows doc) (line_record line + 12)
+
+// Walk down a bucket to its earliest line at or after kept.
+let lowest :=
+  | (old : revision) (link kept found cost limit : u32) : (u32, u32) -> match true with
+    | _ when limit < cost    -> (0,     cost)
+    | _ when link < kept + 1 -> (found, cost)
+    | _ -> lowest old (earlier old (link - 1)) kept link (cost + 1) limit
+
+let later :=
+  | (doc : revision) (line : u32) : u32 -> half (rows doc) (line_record line + 10)
+
+// Walk up a bucket from link to the first old line before resume with the
+// same bytes.
+let next_equal :=
+  | (old : revision) (text : bytes) (link resume start stop cost limit : u32)
+    : (u32, u32) -> match link with
+    | 0 -> (0, cost)
+    | _ when resume < link -> (0, cost)
+    | _ when limit < cost  -> (0, cost)
+    | _ -> (
+      let line := link - 1;
+      match compare_line (old, line, text, start, stop) with
+        | same_line units  -> (link, cost + units)
+        | other_line units -> (
+          let next := later old line;
+          next_equal old text next resume start stop (cost + units) limit
+        )
+    )
+
+let fresh_line :=
+  | (doc : revision) (start end : u32) : (u32, u32, u32) -> (
+    let index := rows doc;
+    let id    := snapshot.wide index 4 + 1;
+    let _     := snapshot.set_wide index 4 id;
+    let (length, count) := parse_line (doc, start, end);
+    (id, length, count)
   )
 
-// A fresh lineage keeps no old lines, compares none and never resumes.
-let {public} open :=
-  | (doc : revision, text : bytes, number : u32) -> (
-    let status := load_text doc text;
-    let end    := size text;
-    match status with
-      | _ when status = accepted -> build_index doc doc number 0 end (0, 0, end + 1) 0
-      | _                        -> status
+// Copy an old line's marks, binding bytes and holes to byte start of doc.
+// The row offsets are those save_line writes: the ID at 4, the name length
+// at 14 and the hole count at 16.
+let reuse_line :=
+  | (
+    revision (_, rows_old, _, marks_old, holes_old, names_old) : revision,
+    revision (_, _, _, marks_new, holes_new, names_new) : revision,
+    line : u32, start : u32
+  ) : (u32, u32, u32) -> (
+    let p      := line_record line;
+    let at     := half rows_old p;
+    let end    := half rows_old (line_record (line + 1));
+    let length := half rows_old (p + 14);
+    let count  := half rows_old (p + 16);
+    let _      := snapshot.copy_span marks_old marks_new at end start;
+    let _      := snapshot.copy_span names_old names_new at (at + length) start;
+    let _      := snapshot.copy_span holes_old holes_new at (at + count)  start;
+    (snapshot.wide rows_old (p + 4), length, count)
+  )
+
+// Push the line onto its bucket and link the previous latest line forward
+// to it. Its origin is link, the one-based old line it reuses.
+let save_line :=
+  | (
+    revision (_, index, chain, _, _, _) : revision,
+    line : u32, hash : u32, link : u32, node : (u32, u32, u32)
+  ) : u32 -> (
+    let (id, length, count) := node;
+    let p        := line_record line;
+    let place    := slot_of chain hash;
+    let previous := half chain place;
+
+    let _ := match previous with
+      | 0 -> 0
+      | _ -> set_half index (line_record (previous - 1) + 10) (line + 1);
+    let _ := snapshot.set_wide index (p + 4) id;
+    let _ := set_half index (p + 8)  previous;
+    let _ := set_half index (p + 10) 0;
+    let _ := set_half index (p + 12) link;
+    let _ := set_half index (p + 14) length;
+    let _ := set_half index (p + 16) count;
+    set_half chain place (line + 1)
   )
 
 let {public} reload :=
@@ -382,11 +306,111 @@ let {public} reload :=
         | _                        -> status
     )
 
+// S0 has no pointer equality. Probe one reserved byte, then restore it
+// before either slot can be observed. No snapshot content is touched.
+let same_slot :=
+  | (old doc : revision) : bool -> (
+    let index  := rows doc;
+    let _      := put (index, snapshot.alias_probe, 1);
+    let shared := get (rows old, snapshot.alias_probe);
+    let _      := put (index, snapshot.alias_probe, 0);
+    shared = 1
+  )
+
+// Treat a reload as the smallest edit that explains the new text.
+let reload_window :=
+  | (old doc : revision) (length : u32) : (u32, u32, u32) -> (
+    let n      := byte_count old;
+    let shared := match n with
+      | _ when n < length -> n
+      | _                 -> length;
+    let start := common_prefix (source old) (source doc) 0 shared;
+    let end   := common_suffix (source old) n (source doc) length start;
+    let added := length - (n - end) - start;
+    edit_window old doc start end added length
+  )
+
+let common_prefix :=
+  | (a b : bytes) (i end : u32) : u32 -> match true with
+    | _ when i = end                 -> i
+    | _ when get (a, i) = get (b, i) -> common_prefix a b (i + 1) end
+    | _                              -> i
+
+// Walk back from both ends without entering the shared prefix. Return the
+// old offset where the unchanged suffix begins.
+let common_suffix :=
+  | (a : bytes) (i : u32) (b : bytes) (j floor : u32) : u32 -> match true with
+    | _ when i = floor -> i
+    | _ when j = floor -> i
+    | _ when get (a, i - 1) = get (b, j - 1) ->
+      common_suffix a (i - 1) b (j - 1) floor
+    | _                                      -> i
+
+// The new text replaced old bytes [start, end) with added bytes. Old lines
+// before kept end ahead of the change and old lines from resume begin after
+// it. Both keep their bytes and terminators, so they keep their place. The
+// line at resume reappears at byte from of the new text.
+let edit_window :=
+  | (old doc : revision) (start end added length : u32) : (u32, u32, u32) -> (
+    let count   := line_count old;
+    let text    := source doc;
+    let landing := start + added;
+    let before  := snapshot.containing_line old snapshot.byte_field start 0 count;
+    let kept    := match true with
+      | _ when byte_start old before < start -> before
+      | _ when line_starts text start length -> before
+      | _                                    -> before - 1;
+    let last   := snapshot.containing_line old snapshot.byte_field end 0 count;
+    let resume := match true with
+      | _ when byte_start old last < end -> last + 1
+      | _ when last = count              -> count
+      | _ when line_starts text landing length -> last
+      | _                                      -> last + 1;
+    let from := byte_start old resume - end + landing;
+    (kept, resume, from)
+  )
+
+// A line starts at p after an LF, or after a CR that is not part of a CRLF.
+let line_starts :=
+  | (text : bytes) (p end : u32) : bool -> match p with
+    | 0 -> true
+    | _ when snapshot.between_crlf text p end -> false
+    | _                                       -> snapshot.line_break (get (text, p - 1))
+
+// A build may spend four units per byte of the old and the new text on
+// adoption. Replacing m blank lines with themselves, where each unit buys
+// the least text, costs 5 * m - 2 of the 8 * m allowed. Many distinct lines
+// in one bucket would need quadratically many units, so later replaced
+// lines are parsed afresh instead. The whole edit stays linear.
+let adoption_limit :=
+  | (old : revision) (length : u32) : u32 -> 4 * (byte_count old + length)
+
+let {public} edit :=
+  | (old doc : revision) (number start end : u32)
+    (replacement : bytes) -> match number with
+    | _ when number = version old -> match number with
+      | 4294967295               -> exhausted_version
+      | _ when end < start       -> reversed_range
+      | _ when same_slot old doc -> aliased
+      | _                        -> edit_range old doc start end replacement
+    | _                           -> stale_version
+
+// Report the start's status before the end's. An empty range has only one.
+let edit_range :=
+  | (old doc : revision) (start end : u32) (replacement : bytes) : u32 ->
+    match snapshot.resolve_offset old start with
+      | snapshot.rejected status     -> status
+      | snapshot.at_byte  start_byte -> match end with
+        | _ when start = end -> splice old doc start_byte start_byte replacement
+        | _ -> match snapshot.resolve_offset old end with
+          | snapshot.rejected status   -> status
+          | snapshot.at_byte  end_byte -> splice old doc start_byte end_byte replacement
+
 // The destination is scratch until accepted. The caller keeps old live
 // throughout the edit and must supply a distinct slot for the result. The
 // size check reads no bytes, so it runs before the replacement is scanned.
 let splice :=
-  | (old doc : revision) (start end : u32) (replacement : bytes) -> (
+  | (old doc : revision) (start end : u32) (replacement : bytes) : u32 -> (
     let n      := byte_count old;
     let added  := size replacement;
     let length := n - (end - start) + added;
@@ -405,24 +429,3 @@ let splice :=
         build_index old doc number (snapshot.last_id old) length window limit
       )
   )
-
-// Report the start's status before the end's. An empty range has only one.
-let edit_range :=
-  | (old doc : revision) (start end : u32) (replacement : bytes) ->
-    match snapshot.resolve_offset old start with
-      | snapshot.rejected status     -> status
-      | snapshot.at_byte  start_byte -> match end with
-        | _ when start = end -> splice old doc start_byte start_byte replacement
-        | _ -> match snapshot.resolve_offset old end with
-          | snapshot.rejected status   -> status
-          | snapshot.at_byte  end_byte -> splice old doc start_byte end_byte replacement
-
-let {public} edit :=
-  | (old doc : revision) (number start end : u32)
-    (replacement : bytes) -> match number with
-    | _ when number = version old -> match number with
-      | 4294967295               -> exhausted_version
-      | _ when end < start       -> reversed_range
-      | _ when same_slot old doc -> aliased
-      | _                        -> edit_range old doc start end replacement
-    | _                           -> stale_version

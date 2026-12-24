@@ -10,315 +10,18 @@ let env.package.snapshot.(accepted, outside_text, revision)
 let env.package.tests.compare
 let env.package.tests.compare.(both, missed, report)
 
-let range_fixture :=
-  | 0 -> ("a\r\nb\rc\n", 7, 168, true)
-  | 1 -> ("\xf0\x9f\x98\x80\r\n\xe5\xad\x97", 5, 60, true)
-  | 2 -> ("\r\r\n\n", 4, 60, true)
-  | _ -> ("let x=(\r\nlet x=(", 16, 816, false)
+// Mode e edits every UTF-16 range and mode r reloads every byte range.
+let main :=
+  | (_ : u32) -> match read 0 with
+    | 101 -> edit_mode 0
+    | 114 -> reload_mode 0
+    | _   -> write 256
 
-// Each replacement can start or end a line, or join a neighboring CR or LF.
-let range_text :=
-  | 0 -> ""
-  | 1 -> "\n"
-  | 2 -> "\r"
-  | 3 -> "\r\n"
-  | 4 -> "\xf0\x9f\x98\x83"
-  | _ -> "x"
-
-let fail_range :=
-  | (sample start end choice : u32) (stage : bytes) -> (
-    let _ := report "fixture ";
-    let _ := report sample;
-    let _ := report ", UTF-16 range ";
-    let _ := report start;
-    let _ := report "..";
-    let _ := report end;
-    let _ := report ", replacement ";
-    let _ := report choice;
-    let _ := report " failed at ";
-    let _ := report stage;
-    let _ := write 10;
-    write 256
+let edit_mode :=
+  | (_ : u32) : u32 -> (
+    let _ := fixtures 0 0;
+    suite_ok "1104 range replacements, positions, fresh parses, identities and inverses"
   )
-
-// The oracle below walks the text from its first byte. It never reads a
-// line index, so it predicts statuses and offsets independently.
-let crlf_gap :=
-  | (text : bytes) (i : u32) -> match true with
-    | _ when i = 0         -> false
-    | _ when i = size text -> false
-    | _ when get (text, i - 1) = 13 -> get (text, i) = 10
-    | _                             -> false
-
-// Byte and UTF-16 widths of a scalar, given its valid UTF-8 lead byte.
-let scalar_width :=
-  | (lead : u32) -> match true with
-    | _ when lead < 128 -> (1, 1)
-    | _ when lead < 224 -> (2, 1)
-    | _ when lead < 240 -> (3, 1)
-    | _                 -> (4, 2)
-
-// An LF or a lone CR ends a line. The CR of a CRLF does not.
-let ends_line :=
-  | (text : bytes) (i : u32) -> match get (text, i) with
-    | 10 -> true
-    | 13 -> missed (crlf_gap text (i + 1))
-    | _  -> false
-
-let units_at :=
-  | (text : bytes, i : u32) -> (
-    let (_, width) := scalar_width (get (text, i));
-    width
-  )
-
-// Step over the scalar at byte i, returning the next byte, unit, line and
-// character.
-let advance :=
-  | (text : bytes) (i unit line col : u32) -> (
-    let (step, width) := scalar_width (get (text, i));
-    match ends_line text i with
-      | true  -> (i + 1, unit + 1, line + 1, 0)
-      | false -> (i + step, unit + width, line, col + width)
-  )
-
-let walk :=
-  | (text : bytes) (i unit line col target : u32) : (u32, u32, u32, u32) ->
-    match true with
-    | _ when unit = target -> match crlf_gap text i with
-      | true  -> (snapshot.split_crlf, 0, 0, 0)
-      | false -> (accepted, line, col, i)
-    | _ when i = size text -> (outside_text, 0, 0, 0)
-    | _ -> (
-      let (next_i, next_unit, next_line, next_col) :=
-        advance text i unit line col;
-      match target < next_unit with
-        | true  -> (snapshot.split_scalar, 0, 0, 0)
-        | false -> walk text next_i next_unit next_line next_col target
-    )
-
-// Return (status, line, character, byte) for one UTF-16 offset.
-let oracle :=
-  | (text : bytes) (unit : u32) -> walk text 0 0 0 0 unit
-
-let count_units :=
-  | (text : bytes) (i total : u32) : u32 -> match i = size text with
-    | true  -> total
-    | false -> (
-      let (step, width) := scalar_width (get (text, i));
-      count_units text (i + step) (total + width)
-    )
-
-let unit_length :=
-  | (text : bytes) -> count_units text 0 0
-
-// The offset before byte i is a point unless it splits a CRLF.
-let point_agrees :=
-  | (doc : revision) (text : bytes) (i unit line col : u32) -> (
-    let (status, actual_line, character, byte) := snapshot.position (doc, unit);
-    let place := both (actual_line = line) (character = col);
-    match crlf_gap text i with
-      | true  -> status = snapshot.split_crlf
-      | false -> both (both (status = accepted) (byte = i)) place
-  )
-
-// A scalar that needs two UTF-16 units leaves one offset inside it.
-let inside_agrees :=
-  | (doc : revision) (unit width : u32) -> match width with
-    | 2 -> (
-      let (status, _, _, _) := snapshot.position (doc, unit + 1);
-      status = snapshot.split_scalar
-    )
-    | _ -> true
-
-// Walk the text once and compare position with the walk at every offset
-// through one past EOF.
-let check_positions :=
-  | (doc : revision) (text : bytes) (i unit line col : u32) : bool -> match true with
-    | _ when missed (point_agrees doc text i unit line col) -> false
-    | _ when i = size text -> (
-      let (status, _, _, _) := snapshot.position (doc, unit + 1);
-      status = outside_text
-    )
-    | _ when missed (inside_agrees doc unit (units_at (text, i))) -> false
-    | _ -> (
-      let (next_i, next_unit, next_line, next_col) :=
-        advance text i unit line col;
-      check_positions doc text next_i next_unit next_line next_col
-    )
-
-let positions_agree :=
-  | (doc : revision) (text : bytes) -> check_positions doc text 0 0 0 0
-
-let rejected_at :=
-  | (doc : revision) (line character reason : u32) -> (
-    let (status, _) := snapshot.offset_at doc line character;
-    status = reason
-  )
-
-// A point maps back through offset_at. One character past it is inside a
-// two-unit scalar that starts there.
-let point_maps :=
-  | (doc : revision) (text : bytes) (i unit line col : u32) -> (
-    let (status, offset) := snapshot.offset_at doc line col;
-    let mapped := both (status = accepted) (offset = unit);
-    let paired := match i = size text with
-      | true  -> false
-      | false -> units_at (text, i) = 2;
-    match paired with
-      | true  -> both mapped (rejected_at doc line (col + 1) snapshot.split_scalar)
-      | false -> mapped
-  )
-
-// After the final point, neither a later character nor a later line exists.
-let past_end :=
-  | (doc : revision) (line col : u32) -> (
-    let after_content := rejected_at doc line (col + 1) outside_text;
-    both after_content (rejected_at doc (line + 1) 0 outside_text)
-  )
-
-// Walk the text once and map every point back to its offset. When a point
-// begins a later line, one character past the previous point (pl, pc) is
-// outside the text, even where a CRLF gap separates them.
-let check_lines :=
-  | (doc : revision) (text : bytes) (i unit line col pl pc : u32) : bool -> (
-    let gap   := crlf_gap text i;
-    let ended := match both (missed gap) (pl < line) with
-      | true  -> rejected_at doc pl (pc + 1) outside_text
-      | false -> true;
-    let mapped := match gap with
-      | true  -> true
-      | false -> point_maps doc text i unit line col;
-    let (l, c) := match gap with
-      | true  -> (pl, pc)
-      | false -> (line, col);
-    match true with
-      | _ when missed (both ended mapped) -> false
-      | _ when i = size text              -> past_end doc l c
-      | _ -> (
-        let (next_i, next_unit, next_line, next_col) :=
-          advance text i unit line col;
-        check_lines doc text next_i next_unit next_line next_col l c
-      )
-  )
-
-let lines_agree :=
-  | (doc : revision) (text : bytes) -> check_lines doc text 0 0 0 0 0 0
-
-let spliced :=
-  | (text : bytes) (left right : u32) (added : bytes) -> (
-    let n     := size text;
-    let out   := alloc (n - (right - left) + size added);
-    let at    := snapshot.copy_span text out 0 left 0;
-    let after := snapshot.copy_span added out 0 (size added) at;
-    let _     := snapshot.copy_span text out right n after;
-    out
-  )
-
-let cut_span :=
-  | (text : bytes) (left right : u32) -> (
-    let out := alloc (right - left);
-    let _   := snapshot.copy_span text out left right 0;
-    out
-  )
-
-// A replacement can pair a CR and an LF at either end. Undoing it would
-// then need an offset inside that new CRLF, which every edit rejects.
-let joins_crlf :=
-  | (text : bytes) (left right : u32) -> match crlf_gap text left with
-    | true  -> true
-    | false -> crlf_gap text right
-
-// cold still holds the fresh parse of the edited text that inc matched. A
-// rejected inverse must leave both as they were, and inc at version 1.
-let left_intact :=
-  | (inc cold : revision) ->
-    both (snapshot.version inc = 1) (compare.same_tree inc cold)
-
-// Put the removed bytes back over the inserted units. The edited text
-// decides whether that range is valid.
-let reverse :=
-  | (base inc cold : revision) (edited removed : bytes) (left : u32) (added : bytes)
-    (start : u32) -> (
-    let back   := start + unit_length added;
-    let status := document.edit inc cold 1 start back removed;
-    let undone := match joins_crlf edited left (left + size added) with
-      | true  -> both (status = snapshot.split_crlf) (left_intact inc cold)
-      | false -> both (status = accepted) (compare.same_tree base cold);
-    match undone with
-      | true  -> ""
-      | false -> "inverse edit"
-  )
-
-// Return the first failing stage after an accepted edit, or an empty label.
-let accepted_range :=
-  | (base inc cold : revision) (sample left right : u32) (added : bytes)
-    (start : u32) -> (
-    let (text, _, _, mapped) := range_fixture sample;
-    let edited := spliced text left right added;
-    let width  := size added;
-    let lines  := match mapped with
-      | true  -> lines_agree inc edited
-      | false -> true;
-    match true with
-      | _ when missed (compare.equal_bytes (snapshot.text_copy inc) edited) -> "text"
-      | _ when missed (snapshot.version inc = 1)   -> "version"
-      | _ when missed (positions_agree inc edited) -> "positions"
-      | _ when missed lines -> "editor lines"
-      | _ when 0 < document.open (cold, edited, 1) -> "fresh open"
-      | _ when missed (compare.same_tree inc cold) -> "fresh parse"
-      | _ when missed (compare.check_identity base inc left right width 0) ->
-        "line identity"
-      | _ when missed (compare.check_order base inc left right width 0)    ->
-        "adoption order"
-      | _ -> (
-        let removed := cut_span text left right;
-        reverse base inc cold edited removed left added start
-      )
-  )
-
-// The edit checks the order first, then the start, then the end.
-let expected_status :=
-  | (text : bytes) (start end : u32) -> (
-    let (left, _, _, left_byte) := oracle text start;
-    let (right, _, _, right_byte) := oracle text end;
-    let status := match true with
-      | _ when end < start -> snapshot.reversed_range
-      | _ when 0 < left    -> left
-      | _                  -> right;
-    (status, left_byte, right_byte)
-  )
-
-let attempt :=
-  | (base inc cold : revision) (sample start end choice : u32) -> (
-    let (text, _, _, _) := range_fixture sample;
-    let added := range_text choice;
-    let (want, left, right) := expected_status text start end;
-    let status := document.edit base inc 0 start end added;
-    let stage  := match true with
-      | _ when missed (status = want) -> "status"
-      | _ when 0 < status             -> ""
-      | _ -> accepted_range base inc cold sample left right added start;
-    let _ := match size stage with
-      | 0 -> 0
-      | _ -> fail_range sample start end choice stage;
-    match status with
-      | 0 -> 1
-      | _ -> 0
-  )
-
-// Visit each start, end and replacement once. Offsets run through one past
-// EOF, so side is the UTF-16 length plus two.
-let ranges :=
-  | (base inc cold : revision) (sample side k count : u32) : u32 ->
-    match k = side * side * 6 with
-    | true  -> count
-    | false -> (
-      let pair  := k / 6;
-      let start := pair / side;
-      let end   := pair % side;
-      let n     := attempt base inc cold sample start end (k % 6);
-      ranges base inc cold sample side (k + 1) (count + n)
-    )
 
 // A slot has one bucket per line of capacity. The edited slot has 13 and
 // the others 8, so each edit and its inverse look old lines up in a bucket
@@ -349,102 +52,321 @@ let fixtures :=
       fixtures (sample + 1) (total + count)
     )
 
-// Reload mode replaces byte ranges between scalar boundaries. These include
-// the gap inside a CRLF, which every edit rejects, so a reload can split a
-// line break. Fixture offsets fit in a byte.
-let scalar_edges :=
-  | (text : bytes) (i : u32) (out : bytes) (count : u32) : u32 -> (
-    let _ := put (out, count, i);
-    match i = size text with
-      | true  -> count + 1
-      | false -> (
-        let (step, _) := scalar_width (get (text, i));
-        scalar_edges text (i + step) out (count + 1)
-      )
-  )
+let range_fixture : u32 -> (bytes, u32, u32, bool) :=
+  | 0 -> ("a\r\nb\rc\n", 7, 168, true)
+  | 1 -> ("\xf0\x9f\x98\x80\r\n\xe5\xad\x97", 5, 60, true)
+  | 2 -> ("\r\r\n\n", 4, 60, true)
+  | _ -> ("let x=(\r\nlet x=(", 16, 816, false)
 
-// Reloads also use a fifth text whose equal lines end in both breaks.
-let reload_fixture :=
-  | (sample : u32) : bytes -> match sample with
-    | 4 -> "x\r\nx\nx\r\nx\n\n"
+let positions_agree :=
+  | (doc : revision) (text : bytes) : bool -> check_positions doc text 0 0 0 0
+
+// Walk the text once and compare position with the walk at every offset
+// through one past EOF.
+let check_positions :=
+  | (doc : revision) (text : bytes) (i unit line col : u32) : bool -> match true with
+    | _ when missed (point_agrees doc text i unit line col) -> false
+    | _ when i = size text -> (
+      let (status, _, _, _) := snapshot.position (doc, unit + 1);
+      status = outside_text
+    )
+    | _ when missed (inside_agrees doc unit (units_at (text, i))) -> false
     | _ -> (
-      let (text, _, _, _) := range_fixture sample;
-      text
+      let (next_i, next_unit, next_line, next_col) :=
+        advance text i unit line col;
+      check_positions doc text next_i next_unit next_line next_col
     )
 
-// Boundary pairs with left at most right, times six replacements: 8, 5, 5,
-// 17 and 12 boundaries give 36, 15, 15, 153 and 78 pairs.
-let reload_count :=
-  | 0 -> 216
-  | 1 -> 90
-  | 2 -> 90
-  | 3 -> 918
-  | _ -> 468
+// The offset before byte i is a point unless it splits a CRLF.
+let point_agrees :=
+  | (doc : revision) (text : bytes) (i unit line col : u32) : bool -> (
+    let (status, actual_line, character, byte) := snapshot.position (doc, unit);
+    let place := both (actual_line = line) (character = col);
+    match crlf_gap text i with
+      | true  -> status = snapshot.split_crlf
+      | false -> both (both (status = accepted) (byte = i)) place
+  )
 
-let fail_reload :=
-  | (sample left right choice : u32) (stage : bytes) -> (
+let crlf_gap :=
+  | (text : bytes) (i : u32) : bool -> match true with
+    | _ when i = 0         -> false
+    | _ when i = size text -> false
+    | _ when get (text, i - 1) = 13 -> get (text, i) = 10
+    | _                             -> false
+
+// A scalar that needs two UTF-16 units leaves one offset inside it.
+let inside_agrees :=
+  | (doc : revision) (unit width : u32) : bool -> match width with
+    | 2 -> (
+      let (status, _, _, _) := snapshot.position (doc, unit + 1);
+      status = snapshot.split_scalar
+    )
+    | _ -> true
+
+let units_at :=
+  | (text : bytes, i : u32) : u32 -> (
+    let (_, width) := scalar_width (get (text, i));
+    width
+  )
+
+// Byte and UTF-16 widths of a scalar, given its valid UTF-8 lead byte.
+let scalar_width :=
+  | (lead : u32) : (u32, u32) -> match true with
+    | _ when lead < 128 -> (1, 1)
+    | _ when lead < 224 -> (2, 1)
+    | _ when lead < 240 -> (3, 1)
+    | _                 -> (4, 2)
+
+// Step over the scalar at byte i, returning the next byte, unit, line and
+// character.
+let advance :=
+  | (text : bytes) (i unit line col : u32) : (u32, u32, u32, u32) -> (
+    let (step, width) := scalar_width (get (text, i));
+    match ends_line text i with
+      | true  -> (i + 1, unit + 1, line + 1, 0)
+      | false -> (i + step, unit + width, line, col + width)
+  )
+
+// An LF or a lone CR ends a line. The CR of a CRLF does not.
+let ends_line :=
+  | (text : bytes) (i : u32) : bool -> match get (text, i) with
+    | 10 -> true
+    | 13 -> missed (crlf_gap text (i + 1))
+    | _  -> false
+
+let fail_range :=
+  | (sample start end choice : u32) (stage : bytes) : u32 -> (
     let _ := report "fixture ";
     let _ := report sample;
-    let _ := report ", byte range ";
-    let _ := report left;
+    let _ := report ", UTF-16 range ";
+    let _ := report start;
     let _ := report "..";
-    let _ := report right;
+    let _ := report end;
     let _ := report ", replacement ";
     let _ := report choice;
-    let _ := report " failed at reload ";
+    let _ := report " failed at ";
     let _ := report stage;
     let _ := write 10;
     write 256
   )
 
-// A reload replaces the bytes between the longest shared prefix and the
-// longest shared suffix that leaves the prefix alone. The oracle finds both
-// from the two texts, then checks the result as an edit of that range.
-let reloaded :=
-  | (base warm cold : revision) (text edited : bytes) -> (
-    let n       := size text;
-    let m       := size edited;
-    let shorter := match n < m with
-      | true  -> n
-      | false -> m;
-    let front := compare.common_front text 0 edited 0 shorter 0;
-    let back  := compare.common_back text n edited m (shorter - front) 0;
-    let right := n - back;
-    let width := m - back - front;
+let lines_agree :=
+  | (doc : revision) (text : bytes) : bool -> check_lines doc text 0 0 0 0 0 0
+
+// Walk the text once and map every point back to its offset. When a point
+// begins a later line, one character past the previous point (pl, pc) is
+// outside the text, even where a CRLF gap separates them.
+let check_lines :=
+  | (doc : revision) (text : bytes) (i unit line col pl pc : u32) : bool -> (
+    let gap   := crlf_gap text i;
+    let ended := match both (missed gap) (pl < line) with
+      | true  -> rejected_at doc pl (pc + 1) outside_text
+      | false -> true;
+    let mapped := match gap with
+      | true  -> true
+      | false -> point_maps doc text i unit line col;
+    let (l, c) := match gap with
+      | true  -> (pl, pc)
+      | false -> (line, col);
     match true with
-      | _ when 0 < document.reload base warm edited 7 -> "status"
-      | _ when missed (compare.equal_bytes (snapshot.text_copy warm) edited) -> "text"
-      | _ when missed (snapshot.version warm = 7)   -> "version"
-      | _ when 0 < document.open (cold, edited, 7)  -> "fresh open"
-      | _ when missed (compare.same_tree warm cold) -> "fresh parse"
-      | _ when missed (compare.check_identity base warm front right width 0) ->
-        "line identity"
-      | _ when missed (compare.check_order base warm front right width 0)    ->
-        "adoption order"
-      | _                                                                    -> ""
+      | _ when missed (both ended mapped) -> false
+      | _ when i = size text              -> past_end doc l c
+      | _ -> (
+        let (next_i, next_unit, next_line, next_col) :=
+          advance text i unit line col;
+        check_lines doc text next_i next_unit next_line next_col l c
+      )
   )
 
-let reload_ranges :=
-  | (base warm cold : revision) (sample : u32) (edges : bytes) (count k tried : u32)
-    : u32 -> match k = count * count * 6 with
-    | true  -> tried
+let rejected_at :=
+  | (doc : revision) (line character reason : u32) : bool -> (
+    let (status, _) := snapshot.offset_at doc line character;
+    status = reason
+  )
+
+// A point maps back through offset_at. One character past it is inside a
+// two-unit scalar that starts there.
+let point_maps :=
+  | (doc : revision) (text : bytes) (i unit line col : u32) : bool -> (
+    let (status, offset) := snapshot.offset_at doc line col;
+    let mapped := both (status = accepted) (offset = unit);
+    let paired := match i = size text with
+      | true  -> false
+      | false -> units_at (text, i) = 2;
+    match paired with
+      | true  -> both mapped (rejected_at doc line (col + 1) snapshot.split_scalar)
+      | false -> mapped
+  )
+
+// After the final point, neither a later character nor a later line exists.
+let past_end :=
+  | (doc : revision) (line col : u32) : bool -> (
+    let after_content := rejected_at doc line (col + 1) outside_text;
+    both after_content (rejected_at doc (line + 1) 0 outside_text)
+  )
+
+// Visit each start, end and replacement once. Offsets run through one past
+// EOF, so side is the UTF-16 length plus two.
+let ranges :=
+  | (base inc cold : revision) (sample side k count : u32) : u32 ->
+    match k = side * side * 6 with
+    | true  -> count
     | false -> (
-      let pair   := k / 6;
-      let left   := get (edges, pair / count);
-      let right  := get (edges, pair % count);
-      let choice := k % 6;
-      match right < left with
-        | true  -> reload_ranges base warm cold sample edges count (k + 1) tried
-        | false -> (
-          let text   := reload_fixture sample;
-          let edited := spliced text left right (range_text choice);
-          let stage  := reloaded base warm cold text edited;
-          let _      := match size stage with
-            | 0 -> 0
-            | _ -> fail_reload sample left right choice stage;
-          reload_ranges base warm cold sample edges count (k + 1) (tried + 1)
-        )
+      let pair  := k / 6;
+      let start := pair / side;
+      let end   := pair % side;
+      let n     := attempt base inc cold sample start end (k % 6);
+      ranges base inc cold sample side (k + 1) (count + n)
     )
+
+let attempt :=
+  | (base inc cold : revision) (sample start end choice : u32) : u32 -> (
+    let (text, _, _, _) := range_fixture sample;
+    let added := range_text choice;
+    let (want, left, right) := expected_status text start end;
+    let status := document.edit base inc 0 start end added;
+    let stage  := match true with
+      | _ when missed (status = want) -> "status"
+      | _ when 0 < status             -> ""
+      | _ -> accepted_range base inc cold sample left right added start;
+    let _ := match size stage with
+      | 0 -> 0
+      | _ -> fail_range sample start end choice stage;
+    match status with
+      | 0 -> 1
+      | _ -> 0
+  )
+
+// Each replacement can start or end a line, or join a neighboring CR or LF.
+let range_text : u32 -> bytes :=
+  | 0 -> ""
+  | 1 -> "\n"
+  | 2 -> "\r"
+  | 3 -> "\r\n"
+  | 4 -> "\xf0\x9f\x98\x83"
+  | _ -> "x"
+
+// The edit checks the order first, then the start, then the end.
+let expected_status :=
+  | (text : bytes) (start end : u32) : (u32, u32, u32) -> (
+    let (left, _, _, left_byte) := oracle text start;
+    let (right, _, _, right_byte) := oracle text end;
+    let status := match true with
+      | _ when end < start -> snapshot.reversed_range
+      | _ when 0 < left    -> left
+      | _                  -> right;
+    (status, left_byte, right_byte)
+  )
+
+// Return (status, line, character, byte) for one UTF-16 offset. The oracle
+// walks the text from its first byte. It never reads a line index, so it
+// predicts statuses and offsets independently.
+let oracle :=
+  | (text : bytes) (unit : u32) : (u32, u32, u32, u32) -> walk text 0 0 0 0 unit
+
+let walk :=
+  | (text : bytes) (i unit line col target : u32) : (u32, u32, u32, u32) ->
+    match true with
+    | _ when unit = target -> match crlf_gap text i with
+      | true  -> (snapshot.split_crlf, 0, 0, 0)
+      | false -> (accepted, line, col, i)
+    | _ when i = size text -> (outside_text, 0, 0, 0)
+    | _ -> (
+      let (next_i, next_unit, next_line, next_col) :=
+        advance text i unit line col;
+      match target < next_unit with
+        | true  -> (snapshot.split_scalar, 0, 0, 0)
+        | false -> walk text next_i next_unit next_line next_col target
+    )
+
+// Return the first failing stage after an accepted edit, or an empty label.
+let accepted_range :=
+  | (base inc cold : revision) (sample left right : u32) (added : bytes)
+    (start : u32) : bytes -> (
+    let (text, _, _, mapped) := range_fixture sample;
+    let edited := spliced text left right added;
+    let width  := size added;
+    let lines  := match mapped with
+      | true  -> lines_agree inc edited
+      | false -> true;
+    match true with
+      | _ when missed (compare.equal_bytes (snapshot.text_copy inc) edited) -> "text"
+      | _ when missed (snapshot.version inc = 1)   -> "version"
+      | _ when missed (positions_agree inc edited) -> "positions"
+      | _ when missed lines -> "editor lines"
+      | _ when 0 < document.open (cold, edited, 1) -> "fresh open"
+      | _ when missed (compare.same_tree inc cold) -> "fresh parse"
+      | _ when missed (compare.check_identity base inc left right width 0) ->
+        "line identity"
+      | _ when missed (compare.check_order base inc left right width 0)    ->
+        "adoption order"
+      | _ -> (
+        let removed := cut_span text left right;
+        reverse base inc cold edited removed left added start
+      )
+  )
+
+let spliced :=
+  | (text : bytes) (left right : u32) (added : bytes) : bytes -> (
+    let n     := size text;
+    let out   := alloc (n - (right - left) + size added);
+    let at    := snapshot.copy_span text out 0 left 0;
+    let after := snapshot.copy_span added out 0 (size added) at;
+    let _     := snapshot.copy_span text out right n after;
+    out
+  )
+
+let cut_span :=
+  | (text : bytes) (left right : u32) : bytes -> (
+    let out := alloc (right - left);
+    let _   := snapshot.copy_span text out left right 0;
+    out
+  )
+
+// Put the removed bytes back over the inserted units. The edited text
+// decides whether that range is valid.
+let reverse :=
+  | (base inc cold : revision) (edited removed : bytes) (left : u32) (added : bytes)
+    (start : u32) : bytes -> (
+    let back   := start + unit_length added;
+    let status := document.edit inc cold 1 start back removed;
+    let undone := match joins_crlf edited left (left + size added) with
+      | true  -> both (status = snapshot.split_crlf) (left_intact inc cold)
+      | false -> both (status = accepted) (compare.same_tree base cold);
+    match undone with
+      | true  -> ""
+      | false -> "inverse edit"
+  )
+
+let unit_length :=
+  | (text : bytes) : u32 -> count_units text 0 0
+
+let count_units :=
+  | (text : bytes) (i total : u32) : u32 -> match i = size text with
+    | true  -> total
+    | false -> (
+      let (step, width) := scalar_width (get (text, i));
+      count_units text (i + step) (total + width)
+    )
+
+// A replacement can pair a CR and an LF at either end. Undoing it would
+// then need an offset inside that new CRLF, which every edit rejects.
+let joins_crlf :=
+  | (text : bytes) (left right : u32) : bool -> match crlf_gap text left with
+    | true  -> true
+    | false -> crlf_gap text right
+
+// cold still holds the fresh parse of the edited text that inc matched. A
+// rejected inverse must leave both as they were, and inc at version 1.
+let left_intact :=
+  | (inc cold : revision) : bool ->
+    both (snapshot.version inc = 1) (compare.same_tree inc cold)
+
+let reload_mode :=
+  | (_ : u32) : u32 -> (
+    let _ := reload_fixtures 0 0;
+    suite_ok "1782 byte-range reloads, CRLF splits, fresh parses and ordered identities"
+  )
 
 // As for edits, the reloaded slot has 13 buckets and the base slot 8.
 let reload_fixtures :=
@@ -473,21 +395,99 @@ let reload_fixtures :=
       reload_fixtures (sample + 1) (total + tried)
     )
 
-let edit_mode :=
-  | (_ : u32) -> (
-    let _ := fixtures 0 0;
-    suite_ok "1104 range replacements, positions, fresh parses, identities and inverses"
+// Reloads also use a fifth text whose equal lines end in both breaks.
+let reload_fixture :=
+  | (sample : u32) : bytes -> match sample with
+    | 4 -> "x\r\nx\nx\r\nx\n\n"
+    | _ -> (
+      let (text, _, _, _) := range_fixture sample;
+      text
+    )
+
+// Reload mode replaces byte ranges between scalar boundaries. These include
+// the gap inside a CRLF, which every edit rejects, so a reload can split a
+// line break. Fixture offsets fit in a byte.
+let scalar_edges :=
+  | (text : bytes) (i : u32) (out : bytes) (count : u32) : u32 -> (
+    let _ := put (out, count, i);
+    match i = size text with
+      | true  -> count + 1
+      | false -> (
+        let (step, _) := scalar_width (get (text, i));
+        scalar_edges text (i + step) out (count + 1)
+      )
   )
 
-let reload_mode :=
-  | (_ : u32) -> (
-    let _ := reload_fixtures 0 0;
-    suite_ok "1782 byte-range reloads, CRLF splits, fresh parses and ordered identities"
+let reload_ranges :=
+  | (base warm cold : revision) (sample : u32) (edges : bytes) (count k tried : u32)
+    : u32 -> match k = count * count * 6 with
+    | true  -> tried
+    | false -> (
+      let pair   := k / 6;
+      let left   := get (edges, pair / count);
+      let right  := get (edges, pair % count);
+      let choice := k % 6;
+      match right < left with
+        | true  -> reload_ranges base warm cold sample edges count (k + 1) tried
+        | false -> (
+          let text   := reload_fixture sample;
+          let edited := spliced text left right (range_text choice);
+          let stage  := reloaded base warm cold text edited;
+          let _      := match size stage with
+            | 0 -> 0
+            | _ -> fail_reload sample left right choice stage;
+          reload_ranges base warm cold sample edges count (k + 1) (tried + 1)
+        )
+    )
+
+// A reload replaces the bytes between the longest shared prefix and the
+// longest shared suffix that leaves the prefix alone. The oracle finds both
+// from the two texts, then checks the result as an edit of that range.
+let reloaded :=
+  | (base warm cold : revision) (text edited : bytes) : bytes -> (
+    let n       := size text;
+    let m       := size edited;
+    let shorter := match n < m with
+      | true  -> n
+      | false -> m;
+    let front := compare.common_front text 0 edited 0 shorter 0;
+    let back  := compare.common_back text n edited m (shorter - front) 0;
+    let right := n - back;
+    let width := m - back - front;
+    match true with
+      | _ when 0 < document.reload base warm edited 7 -> "status"
+      | _ when missed (compare.equal_bytes (snapshot.text_copy warm) edited) -> "text"
+      | _ when missed (snapshot.version warm = 7)   -> "version"
+      | _ when 0 < document.open (cold, edited, 7)  -> "fresh open"
+      | _ when missed (compare.same_tree warm cold) -> "fresh parse"
+      | _ when missed (compare.check_identity base warm front right width 0) ->
+        "line identity"
+      | _ when missed (compare.check_order base warm front right width 0)    ->
+        "adoption order"
+      | _                                                                    -> ""
   )
 
-// Mode e edits every UTF-16 range and mode r reloads every byte range.
-let main :=
-  | (_ : u32) -> match read 0 with
-    | 101 -> edit_mode 0
-    | 114 -> reload_mode 0
-    | _   -> write 256
+let fail_reload :=
+  | (sample left right choice : u32) (stage : bytes) : u32 -> (
+    let _ := report "fixture ";
+    let _ := report sample;
+    let _ := report ", byte range ";
+    let _ := report left;
+    let _ := report "..";
+    let _ := report right;
+    let _ := report ", replacement ";
+    let _ := report choice;
+    let _ := report " failed at reload ";
+    let _ := report stage;
+    let _ := write 10;
+    write 256
+  )
+
+// Boundary pairs with left at most right, times six replacements: 8, 5, 5,
+// 17 and 12 boundaries give 36, 15, 15, 153 and 78 pairs.
+let reload_count : u32 -> u32 :=
+  | 0 -> 216
+  | 1 -> 90
+  | 2 -> 90
+  | 3 -> 918
+  | _ -> 468
