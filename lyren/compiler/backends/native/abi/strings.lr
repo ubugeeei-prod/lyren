@@ -30,63 +30,66 @@ let {public} view := (
 
 // The offset of the first zero byte of image from k before limit, or limit.
 let terminator :=
-  | (image : bytes) (k limit : u32) : u32 -> match k == limit with
-    | true  -> limit
-    | false -> match get (image, k) with
+  | (image : bytes) (k limit : u32) : u32 -> match limit - k with
+    | 0 -> limit
+    | _ -> match get (image, k) with
       | 0 -> k
       | _ -> terminator image (k + 1) limit
 
-// The length of a UTF-8 sequence that lead begins, and the range of its
-// second byte, as RFC 3629 allows them: no overlong forms, surrogates or
-// values above U+10FFFF. A length of 0 begins no sequence.
-let utf8_lead :=
-  | (lead : u32) : (u32, u32, u32) -> match true with
-    | _ when lead < 128  -> (1, 0, 0)
-    | _ when lead < 194  -> (0, 0, 0)
-    | _ when lead < 224  -> (2, 128, 191)
-    | _ when lead == 224 -> (3, 160, 191)
-    | _ when lead == 237 -> (3, 128, 159)
-    | _ when lead < 240  -> (3, 128, 191)
-    | _ when lead == 240 -> (4, 144, 191)
-    | _ when lead < 244  -> (4, 128, 191)
-    | _ when lead == 244 -> (4, 128, 143)
-    | _                  -> (0, 0, 0)
+// What a byte begins in UTF-8, as RFC 3629 allows it: one ASCII character,
+// a longer sequence with its length and the range of its second byte, or
+// nothing. No overlong form, surrogate or value above U+10FFFF begins.
+let lead := (
+  | single
+  | several (u32, u32, u32)
+  | nothing
+)
+
+let lead_of :=
+  | (byte : u32) : lead -> match byte with
+    | _ when byte < 128 -> single
+    | _ when byte < 194 -> nothing
+    | _ when byte < 224 -> several (2, 128, 191)
+    | 224               -> several (3, 160, 191)
+    | 237               -> several (3, 128, 159)
+    | _ when byte < 240 -> several (3, 128, 191)
+    | 240               -> several (4, 144, 191)
+    | _ when byte < 244 -> several (4, 128, 191)
+    | 244               -> several (4, 128, 143)
+    | _                 -> nothing
 
 // Whether bytes [from, to) of image are continuation bytes, 128 to 191.
 let continued :=
-  | (image : bytes) (from to : u32) : bool -> match from == to with
-    | true  -> true
-    | false -> match get (image, from) - 128 < 64 with
-      | true  -> continued image (from + 1) to
-      | false -> false
+  | (image : bytes) (from to : u32) : bool -> match to - from with
+    | 0 -> true
+    | _ when get (image, from) - 128 < 64 -> continued image (from + 1) to
+    | _                                   -> false
 
-// Whether a sequence of count bytes from k is well formed and ends by end,
-// with its second byte in [low, high]. No byte at or after end is read.
-let utf8_whole :=
-  | (image : bytes) (k end : u32) (lead : (u32, u32, u32)) : bool -> (
-    let (count, low, high) := lead;
-    match count with
-      | 0 -> false
-      | 1 -> true
-      | _ -> match count < end - k + 1 with
-        | false -> false
-        | true  -> match get (image, k + 1) - low < high - low + 1 with
-          | false -> false
-          | true  -> continued image (k + 2) (k + count)
-  )
+// A well-formed sequence with its length, or none.
+let sequence := (
+  | whole u32
+  | broken
+)
+
+// The sequence from k that ends by end. No byte at or after end is read.
+let sequence_at :=
+  | (image : bytes) (k end : u32) : sequence -> match lead_of (get (image, k)) with
+    | nothing -> broken
+    | single  -> whole 1
+    | several (count, low, high) -> match true with
+      | _ when end - k < count -> broken
+      | _ when high - low < get (image, k + 1) - low -> broken
+      | _ when continued image (k + 2) (k + count)   -> whole count
+      | _                                            -> broken
 
 // The offset of the first byte from k that does not begin a well-formed
 // UTF-8 sequence ending by end, or end when every one is well formed.
 let utf8_from :=
-  | (image : bytes) (k end : u32) : u32 -> match k == end with
-    | true  -> end
-    | false -> (
-      let lead := utf8_lead (get (image, k));
-      let (count, _, _) := lead;
-      match utf8_whole image k end lead with
-        | true  -> utf8_from image (k + count) end
-        | false -> k
-    )
+  | (image : bytes) (k end : u32) : u32 -> match end - k with
+    | 0 -> end
+    | _ -> match sequence_at image k end with
+      | whole count -> utf8_from image (k + count) end
+      | broken      -> k
 
 // A string from C: the bytes before the first zero byte of image, the
 // bytes accessible at its address, which must hold the terminator. UTF-8
@@ -107,9 +110,9 @@ let {public} lift :=
 
 // Copy bytes [k, n) of text to out.
 let copy_text :=
-  | (text out : bytes) (k n : u32) : u32 -> match k == n with
-    | true  -> n
-    | false -> (
+  | (text out : bytes) (k n : u32) : u32 -> match n - k with
+    | 0 -> n
+    | _ -> (
       let _ := put (out, k, get (text, k));
       copy_text text out (k + 1) n
     )

@@ -51,35 +51,38 @@ let {public} view := (
 let is_zero :=
   | (x : wide) : bool -> (
     let wide (high, low) := x;
-    match high == 0 with
-      | true  -> low == 0
-      | false -> false
+    match high with
+      | 0 -> low == 0
+      | _ -> false
   )
 
 let less_than :=
   | (x y : wide) : bool -> (
     let wide (x_high, x_low) := x;
     let wide (y_high, y_low) := y;
-    match x_high == y_high with
-      | true  -> x_low < y_low
-      | false -> x_high < y_high
+    match x_high - y_high with
+      | 0 -> x_low < y_low
+      | _ -> x_high < y_high
   )
 
-// The sum modulo 2^64 and whether it wrapped.
+// A result of 64-bit arithmetic, or one that needs more bits.
+let result := (
+  | exact wide
+  | overflow
+)
+
 let add :=
-  | (x y : wide) : (bool, wide) -> (
+  | (x y : wide) : result -> (
     let wide (x_high, x_low) := x;
     let wide (y_high, y_low) := y;
-    let low   := x_low + y_low;
-    let carry := match low < x_low with
-      | true  -> 1
-      | false -> 0;
+    let low     := x_low + y_low;
     let partial := x_high + y_high;
-    let high    := partial + carry;
-    let wrapped := match partial < x_high with
-      | true  -> true
-      | false -> high < partial;
-    (wrapped, wide (high, low))
+    match true with
+      | _ when partial < x_high -> overflow
+      | _ when low < x_low -> match partial with
+        | 4294967295 -> overflow
+        | _          -> exact (wide (partial + 1, low))
+      | _                  -> exact (wide (partial, low))
   )
 
 // One less than a nonzero value.
@@ -91,11 +94,10 @@ let one_less :=
       | _ -> wide (high, low - 1)
   )
 
-// The product with a factor below 2^16 modulo 2^64 and whether it
-// overflowed, by 16-bit digits from the lowest. No digit product with its
-// carry reaches 2^32.
+// The product with a factor below 2^16, by 16-bit digits from the lowest.
+// No digit product with its carry reaches 2^32.
 let times :=
-  | (x : wide) (factor : u32) : (bool, wide) -> (
+  | (x : wide) (factor : u32) : result -> (
     let wide (high, low) := x;
     let d0           := low % 65536 * factor;
     let d1           := low / 65536 * factor + d0 / 65536;
@@ -103,7 +105,9 @@ let times :=
     let d3           := high / 65536 * factor + d2 / 65536;
     let product_low  := d1 % 65536 * 65536 + d0 % 65536;
     let product_high := d3 % 65536 * 65536 + d2 % 65536;
-    (0 < d3 / 65536, wide (product_high, product_low))
+    match d3 / 65536 with
+      | 0 -> exact (wide (product_high, product_low))
+      | _ -> overflow
   )
 
 // Whether a value fits the target's width: the board has 32-bit addresses
@@ -116,33 +120,37 @@ let fits_width :=
       | abi.board -> high == 0
   )
 
-// Read-only spans accept RAM. Device bytes serve device spans only.
-let permits :=
-  | (have wanted : permission) : bool -> match wanted with
-    | ram -> match have with
-      | ram       -> true
-      | read_only -> false
-      | device    -> false
-    | read_only -> match have with
-      | ram       -> true
-      | read_only -> true
-      | device    -> false
-    | device    -> match have with
-      | ram       -> false
-      | read_only -> false
-      | device    -> true
+// Whether a region's permission serves a span's. Read-only spans accept
+// RAM. Device bytes serve device spans only.
+let service := (
+  | serves
+  | denies
+)
+
+let service_of :=
+  | (granted wanted : permission) : service -> match wanted with
+    | ram -> match granted with
+      | ram       -> serves
+      | read_only -> denies
+      | device    -> denies
+    | read_only -> match granted with
+      | ram       -> serves
+      | read_only -> serves
+      | device    -> denies
+    | device    -> match granted with
+      | ram       -> denies
+      | read_only -> denies
+      | device    -> serves
 
 // Whether the region holds every byte from first to last. A region that
 // wraps or holds no byte holds nothing.
 let inside :=
-  | (base extent first last : wide) : bool -> (
-    let (wraps, after) := add base extent;
-    match true with
-      | _ when wraps                -> false
+  | (base extent first last : wide) : bool -> match add base extent with
+    | overflow    -> false
+    | exact after -> match true with
       | _ when is_zero extent       -> false
       | _ when less_than first base -> false
       | _                           -> less_than last after
-  )
 
 // The view of byte_count bytes from first when one region holds them all
 // with a permission serving the span.
@@ -150,12 +158,27 @@ let holding :=
   | (memory : regions) (wanted : permission) (first last byte_count : wide)
     : view -> match memory with
     | no_regions -> refused outside_regions
-    | region (base, extent, granted, later) ->
-      match inside base extent first last with
-        | false -> holding later wanted first last byte_count
-        | true  -> match permits granted wanted with
-          | true  -> bytes_at (first, byte_count)
-          | false -> refused wrong_permission
+    | region (base, extent, granted, later) -> match true with
+      | _ when inside base extent first last -> match service_of granted wanted with
+        | serves -> bytes_at (first, byte_count)
+        | denies -> refused wrong_permission
+      | _ -> holding later wanted first last byte_count
+
+// The value within the target's width, or beyond it.
+let within :=
+  | (t : abi.target) (found : result) : result -> match found with
+    | overflow -> overflow
+    | exact x  -> match true with
+      | _ when fits_width t x -> exact x
+      | _                     -> overflow
+
+// The last byte of byte_count bytes at address, then their region.
+let locate_bytes :=
+  | (t : abi.target) (memory : regions) (wanted : permission)
+    (address byte_count : wide) : view ->
+    match within t (add address (one_less byte_count)) with
+      | overflow   -> refused end_overflow
+      | exact last -> holding memory wanted address last byte_count
 
 // A nonempty span at a nonzero address, with its element laid out: align,
 // scale to bytes, find the last byte, then the region.
@@ -164,30 +187,12 @@ let locate :=
     (address length : wide) (laid : abi.layout) : view -> (
     let abi.layout (extent, align, _) := laid;
     let wide (_, address_low) := address;
-    let (scaled_wraps, byte_count) := times length extent;
-    let (end_wraps, last) := add address (one_less byte_count);
-    let scaled_fits := match scaled_wraps with
-      | true  -> false
-      | false -> fits_width t byte_count;
-    let end_fits := match end_wraps with
-      | true  -> false
-      | false -> fits_width t last;
-    match true with
-      | _ when 0 < address_low % align -> refused misaligned
-      | _ when scaled_fits -> match end_fits with
-        | true  -> holding memory wanted address last byte_count
-        | false -> refused end_overflow
-      | _                  -> refused scaled_overflow
+    match address_low % align with
+      | 0 -> match within t (times length extent) with
+        | overflow         -> refused scaled_overflow
+        | exact byte_count -> locate_bytes t memory wanted address byte_count
+      | _ -> refused misaligned
   )
-
-// Whether either word is beyond the target's width.
-let too_wide :=
-  | (t : abi.target) (address length : wide) : bool ->
-    match fits_width t address with
-      | true  -> match fits_width t length with
-        | true  -> false
-        | false -> true
-      | false -> true
 
 // Lift a span of element values, wanted from regions with a permission. An
 // empty descriptor, null or not, is the canonical empty view: it reads no
@@ -195,10 +200,13 @@ let too_wide :=
 let {public} lift :=
   | (t : abi.target) (element : abi.members) (memory : regions) (wanted : permission)
     (address length : wide) : view ->
-    match true with
-      | _ when too_wide t address length -> refused beyond_width
-      | _ when is_zero length            -> empty_view
-      | _ when is_zero address           -> refused null_with_length
-      | _ -> match abi.lay_out t element with
-        | abi.refused  _    -> refused element_refused
-        | abi.laid_out laid -> locate t memory wanted address length laid
+    match within t (exact address) with
+      | overflow -> refused beyond_width
+      | exact _  -> match within t (exact length) with
+        | overflow -> refused beyond_width
+        | exact _  -> match true with
+          | _ when is_zero length  -> empty_view
+          | _ when is_zero address -> refused null_with_length
+          | _ -> match abi.lay_out t element with
+            | abi.refused  _    -> refused element_refused
+            | abi.laid_out laid -> locate t memory wanted address length laid
