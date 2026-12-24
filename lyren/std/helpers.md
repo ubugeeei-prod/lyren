@@ -1,39 +1,64 @@
 # Helpers that the tools repeat
 
-A tool is built from a few joined sources, so each one carries its own copy
-of the same small helpers. About 980 functions of this repository do what
-one of the modules below will do once. This page says which module takes
-over which helper. A row leaves the page when its last copy is gone.
+Until a tool could import a module, each one carried its own copy of the same
+small helpers. About 940 functions of this repository still do what one of the
+modules below does once. This page says which module takes over which helper
+and [how to move a tool](#move-a-tool-to-the-modules). A row leaves the page
+when its last copy is gone.
 
 | What the helper does | Copies | Files | Usual names | Module |
 | --- | --- | --- | --- | --- |
-| Find the end of a word, a line or a run of bytes | 176 | 92 | `word_end`, `line_end`, `name_stop`, `skip` | `text.scan` |
-| Load or store a word as bytes | 123 | 78 | `word`, `half`, `load`, `store`, `save` | `encoding.little`, `encoding.big` |
+| Find the end of a word, a line or a run of bytes | 158 | 92 | `word_end`, `line_end`, `name_stop`, `skip` | `text.scan` |
+| Load or store a word as bytes | 118 | 75 | `word`, `half`, `load`, `store`, `save` | `encoding.little`, `encoding.big` |
 | Copy a text or a part of it, join two texts | 118 | 89 | `copy`, `copy_into`, `copy_text`, `copy_name` | `text.copy` |
-| Write a text or a part of it to the output | 98 | 90 | `emit`, `send`, `write_bytes`, `emit_text` | `io.print` |
-| Compare two texts, or a text with the start of another | 95 | 79 | `same`, `starts`, `same_bytes`, `matches_at` | `cmp`, `text.find` |
-| Read a decimal number | 73 | 70 | `number`, `digits`, `decimal_at` | `num.digits` |
-| Read the input into a region | 58 | 56 | `ingest`, `read_input`, `collect` | `io.input` |
-| Fill a region with one byte | 56 | 53 | `fill`, `spaces`, `clear_range` | `text.copy` |
-| Tell letters, digits and names apart | 56 | 44 | `name_byte`, `letter`, `lowercase` | `text.ascii` |
-| Write a decimal number to the output | 56 | 54 | `decimal`, `emit_decimal`, `print_num` | `io.print` |
+| Write a text or a part of it to the output | 95 | 87 | `emit`, `send`, `write_bytes`, `emit_text` | `io.print` |
+| Compare two texts, or a text with the start of another | 92 | 77 | `same`, `starts`, `same_bytes`, `matches_at` | `cmp`, `text.find` |
+| Read a decimal number | 72 | 69 | `number`, `digits`, `decimal_at` | `num.digits` |
+| Read the input into a region | 57 | 55 | `ingest`, `read_input`, `collect` | `io.input` |
+| Fill a region with one byte | 55 | 52 | `fill`, `spaces`, `clear_range` | `text.copy` |
+| Tell letters, digits and names apart | 52 | 41 | `name_byte`, `letter`, `lowercase` | `text.ascii` |
+| Write a decimal number to the output | 54 | 52 | `decimal`, `emit_decimal`, `print_num` | `io.print` |
 | Spell a decimal number in a region | 22 | 22 | `decimal`, `put_decimal`, `digits` | `num.digits` |
-| Spell or read a hexadecimal digit | 21 | 21 | `hex_digit`, `hex`, `print_hex` | `num.digits` |
-| Take the larger or the smaller of two words | 17 | 14 | `larger`, `smaller`, `min` | `cmp` |
+| Spell or read a hexadecimal digit | 20 | 20 | `hex_digit`, `hex`, `print_hex` | `num.digits` |
+| Take the larger or the smaller of two words | 15 | 13 | `larger`, `smaller`, `min` | `cmp` |
 | Double a word, or halve it, some number of times | 13 | 11 | `two_to`, `bit_at`, `bits_of` | `num.bits` |
 
-The modules exist. The copies go once `lyren build` closes a source as a module,
-the ones with the most copies first.
+The [formatter](../fmt/), the [linter](../lint/), the
+[documentation tool](../docs/) and the [suite expander](../test/suite.lyr) use
+the modules, and about 40 of their helpers are gone. Those that stay do more
+than the library function, or stop a scan at a place that only the tool knows.
 
 A few helpers have one definition that many programs join, and become
 modules without a second copy to remove: `append_bytes` and `equal_prefix`
 of `lyren/build/native/host.lyr`, and `under`, `append`, `cat` and `slice` of
 `.x/native_host.lyr`, which work on text records of the build driver.
 
+## Move a tool to the modules
+
+1. Import by name at the top of each file, as `let env.std.text.scan`. In
+   the `.config.lyr` of the tool, name each module with `external` and list it
+   in the `deps` of the target, in the order of the imports. Both `lyren build`
+   and [join.sh](../../.x/join.sh) then join the unit in the same order, and a
+   [replay](../.x/tests/build/README.md#observations) checks that their images
+   are equal.
+2. A suite that compiles the tool by its path needs the modules too. Use
+   `compile_program` of the
+   [native harness](../../tests/compiler/native/bootstrap.lyr) for a tool of
+   one file, and `join_unit` for a list of files.
+3. Do not compare with a literal in a loop over the input. A literal takes
+   space in the arena each time it is evaluated, so
+   `find.is_at "with" text at` for each byte of a large input uses the arena
+   up. Compare the byte, or four bytes with `little.load`.
+4. Run the old and the new tool on every source of the tree and on random
+   text, and compare what they print. The library checks the end of a text
+   and most copies did not. That costs about 5% more bytes in the image of a
+   small tool.
+
 ## How this was counted
 
 On 2026-12-24 at `dd272b09`, over every tracked source except fixtures,
-example programs and the pinned archives. A script sorted the functions of
+example programs and the pinned archives. The table is that count without the
+copies that have gone since. A script sorted the functions of
 at most 170 tokens by the shape of their body, such as a loop that puts what
 it gets. So the numbers are close, not exact: of 40 functions picked at
 random and read, 5 did something else or more than their row says. The 176
