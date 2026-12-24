@@ -28,8 +28,8 @@ tests](../../tests/compiler/fmt/) run both through `lr`.
 
 ## S0
 
-[table.lr](table.lr), [align.lr](align.lr) and [fmt.lr](fmt.lr) in this order
-are a standalone Lyren program. Follow the
+[utf8.lr](../std/text/utf8.lr), [table.lr](table.lr), [align.lr](align.lr) and
+[fmt.lr](fmt.lr) in this order are a standalone Lyren program. Follow the
 [native build instructions](../../.x/checks.md) through
 `probes pack`. The resulting `workspace-tools/fmt` filter takes a source
 file on stdin and writes the formatted bytes to stdout.
@@ -49,9 +49,9 @@ leading comment block stays with its declaration. Each inline match arm
 starts on a fresh line.
 Operators of related lines [line up](#alignment). Local bindings keep
 their layout otherwise. The pass preserves LF and CRLF inputs and skips
-unterminated quotes and non-ASCII input, unbalanced parentheses and sources
-larger than 65,535 bytes. It only checks lexical boundaries. Other invalid
-S0 programs may still receive whitespace edits.
+unterminated quotes, unbalanced parentheses, input that is not UTF-8 and
+sources larger than 65,535 bytes. It only checks lexical boundaries. Other
+invalid S0 programs may still receive whitespace edits.
 
 ### Alignment
 
@@ -82,6 +82,10 @@ Only lines that read as a table align. A new column starts at a line that
   declarations follows on more lines,
 - would push a line of its column past 88 columns, or
 - is an arm without `->` on the line of its bar.
+
+A character takes one column, and two from U+3000 on, where Japanese,
+Chinese and Korean text starts. The [width rule](../../.x/lint/code_width.lr)
+counts in the same way.
 
 A last arm `| _` with its body on the same line joins the guards above it
 however long they are. An operator alone in its column follows one space.

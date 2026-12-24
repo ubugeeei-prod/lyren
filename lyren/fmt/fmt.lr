@@ -172,6 +172,13 @@ let join_import :=
       | false -> 0
   )
 
+// Every byte of a character that text shows: ASCII from the space to the
+// tilde, and all bytes of the other characters.
+let printed :=
+  | (x : u32) : bool -> match x < 128 with
+    | true  -> x - 32 < 95
+    | false -> true
+
 let quoted_end :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := get (b, i);
@@ -180,8 +187,8 @@ let quoted_end :=
       | 92 -> match get (b, i + 1) - 32 < 95 with
         | true  -> quoted_end b (i + 2)
         | false -> 0
-      | _ when x - 32 < 95 -> quoted_end b (i + 1)
-      | _                  -> 0
+      | _ when printed x -> quoted_end b (i + 1)
+      | _                -> 0
   )
 
 let line_start :=
@@ -315,7 +322,7 @@ let unshift :=
 // or a block of comments on lines of their own from the byte it holds.
 // A declaration takes a blank line before it, ahead of such a block,
 // except at the start of the file.
-let lead := (
+let leader := (
   | file_start
   | after_code
   | comments_from u32
@@ -333,7 +340,7 @@ let declaration_gap :=
 let mark :=
   | (
     b     : bytes, edits : bytes, end : u32,
-    depth : u32, sum : bool, leading : lead
+    depth : u32, sum : bool, leading : leader
   ) : bool -> (
     let i        := skip b end;
     let _        := follow b edits end i depth;
@@ -507,15 +514,20 @@ let unchanged :=
     unchanged (read 0)
   )
 
+// Lay out only text that is UTF-8 throughout. In another encoding, the byte
+// of a quote or a bar can be a part of some character.
+let laid_out :=
+  | (b edits : bytes) (ok : bool) : bool -> match true with
+    | _ when utf8_valid_prefix b < size b -> false
+    | _ when ok -> mark (b, edits, 0, 0, false, file_start)
+    | _         -> false
+
 let ingest :=
   | (b edits : bytes) (i : u32) (ok crlf : bool) : u32 -> (
     let x := read 0;
     match x == 4294967295 with
       | true  -> (
-        let valid := match ok with
-          | true  -> mark (b, edits, 0, 0, false, file_start)
-          | false -> false;
-        match valid with
+        match laid_out b edits ok with
           | true  -> (
             let text := align_buffer 0;
             let _    := render text b edits 0 crlf;
@@ -530,7 +542,7 @@ let ingest :=
           let allowed := match x with
             | 0              -> false
             | _ when space x -> true
-            | _              -> x - 32 < 95;
+            | _              -> printed x;
           let safe := match ok with
             | true  -> allowed
             | false -> false;
