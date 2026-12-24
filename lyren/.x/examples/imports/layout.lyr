@@ -1,25 +1,12 @@
-// A single child can share its parent's dotted path, except that a
-// renamed leaf needs parentheses around the local assignment.
-let dotted_child :=
-  | (tree : bytes) (child : u32) -> match node_at tree child with
-    | 0 -> (alias_size tree child) = 0
-    | _ -> false
-
-let leaf_width :=
-  | (0 : u32) -> 0
-  | (n : u32) -> n + 4
-
-// The fields of a group share the line of the group, or take one line each
-// when the group would pass column 68.
-let group_form := (
-  | one_line
-  | wrapped
-)
-
-let form_until :=
-  | (end : u32) -> match end with
-    | _ when 68 < end -> wrapped
-    | _               -> one_line
+let fields_end :=
+  | (tree : bytes) (node col : u32) : u32 -> (
+    let end  := flat_end tree node col;
+    let next := node_at tree node;
+    match next with
+      | 0               -> end
+      | _ when 68 < end -> end
+      | _               -> fields_end tree next (end + 2)
+  )
 
 // Measure only until the group cannot fit. A nested expression adds
 // ".(" and ")" around its children and ", " between adjacent fields.
@@ -34,37 +21,50 @@ let flat_end :=
       | _                              -> (fields_end tree child (end + 2)) + 1
   )
 
-let fields_end :=
-  | (tree : bytes) (node col : u32) : u32 -> (
-    let end  := flat_end tree node col;
+let leaf_width :=
+  | (0 : u32) : u32 -> 0
+  | (n : u32) : u32 -> n + 4
+
+// A single child can share its parent's dotted path, except that a
+// renamed leaf needs parentheses around the local assignment.
+let dotted_child :=
+  | (tree : bytes) (child : u32) : bool -> match node_at tree child with
+    | 0 -> (alias_size tree child) = 0
+    | _ -> false
+
+// The fields of a group share the line of the group, or take one line each
+// when the group would pass column 68.
+let group_form := (
+  | one_line
+  | wrapped
+)
+
+let write_fields :=
+  | (tree out : bytes) (node i col : u32) (form : group_form) : u32 -> (
+    let start := match form with
+      | one_line -> i
+      | wrapped  -> line_start out i col;
+    let end  := write_path tree out node start col start;
     let next := node_at tree node;
-    match next with
-      | 0               -> end
-      | _ when 68 < end -> end
-      | _               -> fields_end tree next (end + 2)
+    match form with
+      | one_line -> match next with
+        | 0 -> end
+        | _ -> write_fields tree out next (add_text out end ", ") col form
+      | wrapped  -> (
+        let comma := add_byte out end 44;
+        match next with
+          | 0 -> comma
+          | _ -> write_fields tree out next comma col form
+      )
   )
+
+let line_start :=
+  | (out : bytes) (i col : u32) : u32 -> indent out (add_byte out i 10) col
 
 let indent :=
   | (out : bytes) (i n : u32) : u32 -> match n with
     | 0 -> i
     | _ -> indent out (add_byte out i 32) (n - 1)
-
-let line_start :=
-  | (out : bytes) (i col : u32) -> indent out (add_byte out i 10) col
-
-let write_segment :=
-  | (tree out : bytes) (node i : u32) -> (
-    let start := node + 6;
-    let end   := start + (segment_size tree node);
-    let width := alias_size tree node;
-    let at    := match width with
-      | 0 -> i
-      | _ -> (
-        let pos := add_range out i tree end (end + width);
-        add_text out pos " := "
-      );
-    add_range out at tree start end
-  )
 
 // Keep the indentation column fixed while collapsing a chain.
 let write_path :=
@@ -86,24 +86,51 @@ let write_path :=
       )
   )
 
-let write_fields :=
-  | (tree out : bytes) (node i col : u32) (form : group_form) : u32 -> (
-    let start := match form with
-      | one_line -> i
-      | wrapped  -> line_start out i col;
-    let end  := write_path tree out node start col start;
-    let next := node_at tree node;
-    match form with
-      | one_line -> match next with
-        | 0 -> end
-        | _ -> write_fields tree out next (add_text out end ", ") col form
-      | wrapped  -> (
-        let comma := add_byte out end 44;
-        match next with
-          | 0 -> comma
-          | _ -> write_fields tree out next comma col form
+let write_segment :=
+  | (tree out : bytes) (node i : u32) : u32 -> (
+    let start := node + 6;
+    let end   := start + (segment_size tree node);
+    let width := alias_size tree node;
+    let at    := match width with
+      | 0 -> i
+      | _ -> (
+        let pos := add_range out i tree end (end + width);
+        add_text out pos " := "
+      );
+    add_range out at tree start end
+  )
+
+let form_until :=
+  | (end : u32) : group_form -> match end with
+    | _ when 68 < end -> wrapped
+    | _               -> one_line
+
+let grouped_import :=
+  | (import_tree (tree, _, _) : import_tree) (out : bytes) -> (
+    let root := node_at tree 0;
+    match root with
+      | 0 -> 0
+      | _ when 0 < (node_at tree root) -> write 256
+      | _ -> (
+        let start := add_text out 0 "let ";
+        let end   := write_path tree out root start 0 start;
+        fit_statement out end
       )
   )
+
+let fit_statement :=
+  | (out : bytes) (end : u32) : u32 -> match end with
+    | _ when end < 69 -> end
+    | _ when 72 < end -> end
+    | _ -> (
+      let at := final_group out 0 end 0;
+      match at with
+        | 0 -> end
+        | _ -> (
+          let tail := copy_range out at (end - 1);
+          split_fields out tail (line_start out at 2) 0
+        )
+    )
 
 // The original picker adds "let " after measuring the expression. If
 // just those four columns overflow, split after the last opening ".(".
@@ -121,30 +148,3 @@ let split_fields :=
     | _ -> match get (tail, j) with
       | 44 -> split_fields out tail (add_text out i ",\n  ") (j + 2)
       | _  -> split_fields out tail (add_byte out i (get (tail, j))) (j + 1)
-
-let fit_statement :=
-  | (out : bytes) (end : u32) -> match end with
-    | _ when end < 69 -> end
-    | _ when 72 < end -> end
-    | _ -> (
-      let at := final_group out 0 end 0;
-      match at with
-        | 0 -> end
-        | _ -> (
-          let tail := copy_range out at (end - 1);
-          split_fields out tail (line_start out at 2) 0
-        )
-    )
-
-let grouped_import :=
-  | (import_tree (tree, _, _) : import_tree) (out : bytes) -> (
-    let root := node_at tree 0;
-    match root with
-      | 0 -> 0
-      | _ when 0 < (node_at tree root) -> write 256
-      | _ -> (
-        let start := add_text out 0 "let ";
-        let end   := write_path tree out root start 0 start;
-        fit_statement out end
-      )
-  )

@@ -1,5 +1,6 @@
 // Lab H models three textarea fields. No socket, listener or HTTP parser
 // participates in the exercise.
+
 let lab_response := (
   | healthy
   | counted u32
@@ -12,21 +13,54 @@ let lab_response := (
   | bad_json (u32, bytes)
 )
 
-let next_line :=
-  | (source : bytes) (i : u32) : u32 -> match json_byte source i with
-    | 256 -> i
-    | 10  -> i + 1
-    | _   -> next_line source (i + 1)
+// A media type matches in either case. A method and a path match only as
+// they are written.
+let letter_case := (
+  | any_case
+  | exact_case
+)
 
-let three_bytes :=
-  | (actual expected : u32) -> match actual with
-    | _ when actual = expected -> 3
-    | _                        -> 0
+let route_request :=
+  | (source : bytes) -> (
+    let method := skip_gap source 0;
+    let end    := field_end source method 256;
+    let path   := skip_gap source end;
+    let query  := field_end source path 63;
+    match path with
+      | _ when field_is source path query "/health" -> match method with
+        | _ when field_is source method end "GET" -> healthy
+        | _                                       -> allow_get
+      | _ when field_is source path query "/count"  -> match method with
+        | _ when field_is source method end "POST" ->
+          count_body source (next_line source query)
+        | _                                        -> allow_post
+      | _                                           -> missing_route
+  )
+
+let skip_gap :=
+  | (source : bytes) (i : u32) : u32 -> (
+    let width := gap_width source i;
+    match width with
+      | 0 -> i
+      | _ -> skip_gap source (i + width)
+  )
+
+let gap_width :=
+  | (source : bytes) (i : u32) : u32 -> (
+    let byte := json_byte source i;
+    match byte with
+      | 9   -> 1
+      | 32  -> 1
+      | 256 -> 0
+      | _ when (byte - 11) < 3 -> 1
+      | _ when 127 < byte      -> wide_gap source i
+      | _                      -> 0
+  )
 
 // Match the whitespace accepted by the draft's input fields. LF is a
 // field boundary. Include the ideographic space and leading U+FEFF.
 let wide_gap :=
-  | (source : bytes) (i : u32) -> (
+  | (source : bytes) (i : u32) : u32 -> (
     let first  := get (source, i);
     let second := json_byte source (i + 1);
     let third  := json_byte source (i + 2);
@@ -45,25 +79,10 @@ let wide_gap :=
       | _                     -> 0
   )
 
-let gap_width :=
-  | (source : bytes) (i : u32) -> (
-    let byte := json_byte source i;
-    match byte with
-      | 9   -> 1
-      | 32  -> 1
-      | 256 -> 0
-      | _ when (byte - 11) < 3 -> 1
-      | _ when 127 < byte      -> wide_gap source i
-      | _                      -> 0
-  )
-
-let skip_gap :=
-  | (source : bytes) (i : u32) : u32 -> (
-    let width := gap_width source i;
-    match width with
-      | 0 -> i
-      | _ -> skip_gap source (i + width)
-  )
+let three_bytes :=
+  | (actual expected : u32) : u32 -> match actual with
+    | _ when actual = expected -> 3
+    | _                        -> 0
 
 let field_end :=
   | (source : bytes) (i delimiter : u32) : u32 -> (
@@ -76,19 +95,9 @@ let field_end :=
       | _                               -> field_end source (i + 1) delimiter
   )
 
-// A media type matches in either case. A method and a path match only as
-// they are written.
-let letter_case := (
-  | any_case
-  | exact_case
-)
-
-let field_byte :=
-  | (letters : letter_case) (byte : u32) -> match letters with
-    | exact_case -> byte
-    | any_case   -> match byte with
-      | _ when byte - 65 < 26 -> byte + 32
-      | _                     -> byte
+let field_is :=
+  | (source : bytes) (i end : u32) (word : bytes) : bool ->
+    field_matches source word i end 0 exact_case
 
 let field_matches :=
   | (source expected : bytes) (i end j : u32) (letters : letter_case) : bool ->
@@ -99,27 +108,17 @@ let field_matches :=
         field_matches source expected (i + 1) end (j + 1) letters
       | _                                                               -> false
 
-// Only a parameter or the end of the field may follow the media type.
-let ends_media :=
-  | (10  : u32) -> true
-  | (59  : u32) -> true
-  | (256 : u32) -> true
-  | (_   : u32) -> false
-
-let json_media :=
-  | (source : bytes) (i : u32) -> (
-    let start := skip_gap source i;
-    let end   := field_end source start 59;
-    match end with
-      | _ when field_matches source "application/json" start end 0 any_case ->
-        ends_media (json_byte source (skip_gap source end))
-      | _                                                                   -> false
-  )
+let field_byte :=
+  | (letters : letter_case) (byte : u32) : u32 -> match letters with
+    | exact_case -> byte
+    | any_case   -> match byte with
+      | _ when byte - 65 < 26 -> byte + 32
+      | _                     -> byte
 
 // Size has priority over media type. Copy only the accepted body so all
 // parser offsets start at the first byte of line three, including spaces.
 let count_body :=
-  | (source : bytes) (media : u32) -> (
+  | (source : bytes) (media : u32) : lab_response -> (
     let body := next_line source media;
     let end  := size source;
     match end - body with
@@ -132,23 +131,25 @@ let count_body :=
       | _                              -> expected_json
   )
 
-let field_is :=
-  | (source : bytes) (i end : u32) (word : bytes) ->
-    field_matches source word i end 0 exact_case
+let next_line :=
+  | (source : bytes) (i : u32) : u32 -> match json_byte source i with
+    | 256 -> i
+    | 10  -> i + 1
+    | _   -> next_line source (i + 1)
 
-let route_request :=
-  | (source : bytes) -> (
-    let method := skip_gap source 0;
-    let end    := field_end source method 256;
-    let path   := skip_gap source end;
-    let query  := field_end source path 63;
-    match path with
-      | _ when field_is source path query "/health" -> match method with
-        | _ when field_is source method end "GET" -> healthy
-        | _                                       -> allow_get
-      | _ when field_is source path query "/count"  -> match method with
-        | _ when field_is source method end "POST" ->
-          count_body source (next_line source query)
-        | _                                        -> allow_post
-      | _                                           -> missing_route
+let json_media :=
+  | (source : bytes) (i : u32) : bool -> (
+    let start := skip_gap source i;
+    let end   := field_end source start 59;
+    match end with
+      | _ when field_matches source "application/json" start end 0 any_case ->
+        ends_media (json_byte source (skip_gap source end))
+      | _                                                                   -> false
   )
+
+// Only a parameter or the end of the field may follow the media type.
+let ends_media : u32 -> bool :=
+  | 10  -> true
+  | 59  -> true
+  | 256 -> true
+  | _   -> false
