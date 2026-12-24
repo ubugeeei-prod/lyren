@@ -47,8 +47,10 @@ between files. For the run filter, then join these files in this order.
     pipeline waits for it as a hidden local.
 13. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
     payloads in patterns and takes fields out of what a match consumes.
-14. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-15. [main.lyr](main.lyr) is the run filter.
+14. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+    the types that `result t e` writes.
+15. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+16. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -162,6 +164,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   value nested in more than 16 levels of sums and pairs is `limit 7`.
   Dropping or matching one takes native frames for each level, so once a
   value of n levels exists, the run nests n / 2 levels less, rounded up.
+- A value of a result, `ok v` or `err x`, owns its payload as a value of a
+  declared sum does, moves, drops and counts levels like one, and prints as
+  its constructor applies, as in `value err 7`. A type written as
+  `result u8 u32` gives the numbers in either payload their width.
 - A match evaluates its subject once and a hidden binding owns it, or
   views it when the subject is a loan. An arm's binder is a view of what
   its pattern matches, the payload under `some`, also nested, or the
@@ -583,10 +589,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 111,501 of the
-655,359 bytes and about 29,700 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 113,234 of the
+655,359 bytes and about 30,100 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 38,555 bytes and about 10,900 tokens. A written byte
+the lexer's text decoder, 38,975 bytes and about 11,100 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
