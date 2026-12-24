@@ -11,9 +11,9 @@ let owned_removal :=
   | (state : target_state) (wanted : u32) : (u32, u32) -> match state with
     | absent_target  -> (0,  0)
     | blocked_target -> (13, 0)
-    | present_target current -> match same_owner current wanted with
-      | true  -> (11, 0)
-      | false -> (13, 0)
+    | present_target current -> match current with
+      | _ when same_owner current wanted -> (11, 0)
+      | _                                -> (13, 0)
 
 // A block that ends the file also takes the blank line setup put before it.
 let block_start :=
@@ -25,37 +25,28 @@ let block_start :=
 
 // A file that held only the block was setup's, so it goes too.
 let unblocked :=
-  | (current : u32) (b : bytes) (n begin stop style : u32) : (u32, u32) -> (
-    let after := next_line b stop n;
+  | (current : u32) (b : bytes) (n begin after : u32) : (u32, u32) -> (
     let start := block_start b begin after n;
     let rest  := append (slice current 0 start) (slice current after n);
-    match single_block b n begin stop after style with
-      | false -> (5, 0)
-      | true  -> match length rest with
-        | 0 -> (11, 0)
-        | _ -> (12, rest)
+    match length rest with
+      | 0 -> (11, 0)
+      | _ -> (12, rest)
   )
 
 let block_unmerge :=
-  | (current : u32) (b : bytes) (n style : u32) : (u32, u32) -> (
-    let begin := marker_line b 0 n (block_begin style);
-    let stop  := marker_line b 0 n (block_end   style);
-    match stop = n with
-      | true  -> match begin = n with
-        | true  -> (0, 0)
-        | false -> (5, 0)
-      | false -> match begin < stop with
-        | true  -> unblocked current b n begin stop style
-        | false -> (5, 0)
-  )
+  | (current : u32) (b : bytes) (n : u32) (style : block_style) : (u32, u32) ->
+    match find_block b n style with
+      | no_block                 -> (0, 0)
+      | broken_block             -> (5, 0)
+      | one_block (begin, after) -> unblocked current b n begin after
 
 let block_removal :=
-  | (state : target_state) (style : u32) : (u32, u32) -> match state with
+  | (state : target_state) (style : block_style) : (u32, u32) -> match state with
     | absent_target  -> (0,  0)
     | blocked_target -> (13, 0)
-    | present_target current -> match length current < 262145 with
-      | false -> (7, 0)
-      | true  -> block_unmerge current (buffer current) (length current) style
+    | present_target current -> match length current with
+      | _ when 262144 < length current -> (7, 0)
+      | _ -> block_unmerge current (buffer current) (length current) style
 
 let find_bytes :=
   | (b : bytes) (i n : u32) (text : bytes) (k : u32) : u32 -> match true with
@@ -76,22 +67,22 @@ let without_entry :=
 // editor rewrote or another lyren.lyren stops the run.
 let registry_unlist :=
   | (current : u32) (b : bytes) (n entry : u32) : (u32, u32) -> (
-    let k  := length entry;
-    let at := find_bytes b 0 n (buffer entry) k;
-    match has_text b 0 n "\"lyren.lyren\"" with
-      | false -> (0, 0)
-      | true  -> match at = n with
-        | true  -> (9, 0)
-        | false -> (12, without_entry current b n at k)
+    let k     := length entry;
+    let at    := find_bytes b 0 n (buffer entry) k;
+    let named := find_bytes b 0 n "\"lyren.lyren\"" 13;
+    match n with
+      | _ when named = n -> (0, 0)
+      | _ when at = n    -> (9, 0)
+      | _                -> (12, without_entry current b n at k)
   )
 
 let registry_removal :=
   | (state : target_state) (entry : u32) : (u32, u32) -> match state with
     | absent_target  -> (0,  0)
     | blocked_target -> (13, 0)
-    | present_target current -> match length current < 262145 with
-      | false -> (7, 0)
-      | true  -> registry_unlist current (buffer current) (length current) entry
+    | present_target current -> match length current with
+      | _ when 262144 < length current -> (7, 0)
+      | _ -> registry_unlist current (buffer current) (length current) entry
 
 let store_row :=
   | (rows : bytes) (count editor action path contents : u32) : u32 -> (
@@ -108,11 +99,11 @@ let removal_files :=
     u32 -> match index = file_count editor with
       | true  -> count
       | false -> (
-        let (path, wanted, style) := editor_target editor index places driver;
-        let (action, contents) := match style with
-          | 0 -> owned_removal (observed path) wanted
-          | 3 -> registry_removal (observed path) wanted
-          | _ -> block_removal (observed path) style;
+        let (path, wanted, place) := editor_target editor index places driver;
+        let (action, contents) := match place with
+          | own_file         -> owned_removal (observed path) wanted
+          | user_block style -> block_removal (observed path) style
+          | registry_entry   -> registry_removal (observed path) wanted;
         let next := match action with
           | 0 -> count
           | _ -> store_row rows count editor action path contents;

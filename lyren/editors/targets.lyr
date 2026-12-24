@@ -110,9 +110,9 @@ let below :=
 let xdg_directory :=
   | (name : bytes) (home : u32) (fallback : bytes) : u32 -> (
     let value := inherited_value name;
-    match usable_directory value with
-      | true  -> without_slashes value
-      | false -> below home fallback
+    match value with
+      | _ when usable_directory value -> without_slashes value
+      | _                             -> below home fallback
   )
 
 let editor_places := new (u32, u32, u32)
@@ -129,19 +129,18 @@ let located :=
 // linked into place still counts. macOS has no /usr/bin/test.
 let path_exists :=
   | (path : u32) : bool -> (
-    let status   := system_status (append (literal "/bin/test\x00-e\x00") path);
-    let answered := match status with
-      | 0   -> true
-      | 256 -> true
-      | _   -> false;
-    let _ := editor_ensure answered "Cannot run /bin/test to find editors.";
+    let status := system_status (append (literal "/bin/test\x00-e\x00") path);
+    let _      := match status with
+      | 0   -> 0
+      | 256 -> 0
+      | _   -> editor_fail "Cannot run /bin/test to find editors.";
     status = 0
   )
 
 let either_exists :=
-  | (primary secondary : u32) : bool -> match path_exists primary with
-    | true  -> true
-    | false -> path_exists secondary
+  | (primary secondary : u32) : bool -> match true with
+    | _ when path_exists primary -> true
+    | _                          -> path_exists secondary
 
 let editor_count := 10
 
@@ -172,9 +171,9 @@ let application_dir :=
   | (places : editor_places) (mac other : bytes) : u32 -> (
     let editor_places (home, config, _) := places;
     let support := below home "Library/Application Support";
-    match path_exists support with
-      | true  -> below support mac
-      | false -> below config  other
+    match support with
+      | _ when path_exists support -> below support mac
+      | _                          -> below config  other
   )
 
 // VS Code and its forks keep user extensions below one dot directory.
@@ -191,11 +190,10 @@ let vim_root :=
     let editor_places (home, config, _) := places;
     let classic := below home   ".vim";
     let xdg     := below config "vim";
-    match either_exists (below home ".vimrc") (below classic "vimrc") with
-      | true  -> classic
-      | false -> match path_exists (below xdg "vimrc") with
-        | true  -> xdg
-        | false -> classic
+    match true with
+      | _ when either_exists (below home ".vimrc") (below classic "vimrc") -> classic
+      | _ when path_exists (below xdg "vimrc") -> xdg
+      | _                                      -> classic
   )
 
 // Emacs keeps ~/.emacs.d when it, ~/.emacs or ~/.emacs.el exists, and
@@ -203,16 +201,13 @@ let vim_root :=
 let emacs_root :=
   | (places : editor_places) : u32 -> (
     let editor_places (home, config, _) := places;
-    let dot     := below home   ".emacs.d";
-    let xdg     := below config "emacs";
-    let classic := match path_exists dot with
-      | true  -> true
-      | false -> either_exists (below home ".emacs") (below home ".emacs.el");
-    match classic with
-      | true  -> dot
-      | false -> match path_exists xdg with
-        | true  -> xdg
-        | false -> dot
+    let dot := below home   ".emacs.d";
+    let xdg := below config "emacs";
+    match true with
+      | _ when path_exists dot -> dot
+      | _ when either_exists (below home ".emacs") (below home ".emacs.el") -> dot
+      | _ when path_exists xdg -> xdg
+      | _                      -> dot
   )
 
 // ~/.emacs.el, then ~/.emacs, take precedence over init.el.
@@ -228,10 +223,9 @@ let emacs_init :=
   )
 
 let emacs_found :=
-  | (home config : u32) : bool ->
-    match either_exists (below home ".emacs.d") (below config "emacs") with
-      | true  -> true
-      | false -> either_exists (below home ".emacs") (below home ".emacs.el")
+  | (home config : u32) : bool -> match true with
+    | _ when either_exists (below home ".emacs.d") (below config "emacs") -> true
+    | _ -> either_exists (below home ".emacs") (below home ".emacs.el")
 
 // An editor's own directories or init files show that someone uses it.
 let editor_found :=
@@ -239,9 +233,9 @@ let editor_found :=
     let editor_places (home, config, data) := places;
     match editor with
       | 0 -> either_exists (below config "nvim") (below data "nvim")
-      | 1 -> match either_exists (below home ".vim") (below home ".vimrc") with
-        | true  -> true
-        | false -> path_exists (below config "vim/vimrc")
+      | 1 -> match true with
+        | _ when either_exists (below home ".vim") (below home ".vimrc") -> true
+        | _ -> path_exists (below config "vim/vimrc")
       | 2 -> path_exists (below config "helix")
       | 3 -> emacs_found home config
       | 8 -> path_exists (application_dir places "Sublime Text" "sublime-text")
@@ -277,65 +271,78 @@ let editor_file :=
     | 3 -> ("lsp/lyren.lua", neovim_server driver)
     | _ -> ("plugin/lyren.lua", neovim_start 0)
 
+// The comments that mark a block in a file that belongs to the user.
+let block_style := (
+  | toml_block
+  | lisp_block
+)
+
+// How setup writes a target: as a file of its own, as a block in a file of
+// the user or as an entry in an editor's extension registry.
+let placement := (
+  | own_file
+  | user_block block_style
+  | registry_entry
+)
+
 // The extension files come before the registry entry, so an editor that
 // watches the registry finds a complete folder.
 let vscode_target :=
-  | (editor index : u32) (places : editor_places) : (u32, u32, u32) -> (
+  | (editor index : u32) (places : editor_places) : (u32, u32, placement) -> (
     let editor_places (home, _, _) := places;
     let extensions := below home (vscode_home editor);
     let folder     := below extensions (vscode_folder 0);
     match index with
-      | 0 -> (below folder "package.json", vscode_manifest 0, 0)
-      | 1 -> (below folder "language-configuration.json",    vscode_language 0, 0)
-      | 2 -> (below folder "syntaxes/lyren.tmLanguage.json", vscode_grammar  0, 0)
-      | _ -> (below extensions "extensions.json", vscode_entry folder, 3)
+      | 0 -> (below folder "package.json", vscode_manifest 0, own_file)
+      | 1 -> (below folder "language-configuration.json", vscode_language 0, own_file)
+      | 2 -> (below folder "syntaxes/lyren.tmLanguage.json", vscode_grammar 0, own_file)
+      | _ -> (below extensions "extensions.json", vscode_entry folder, registry_entry)
   )
 
 let sublime_target :=
-  | (index : u32) (places : editor_places) : (u32, u32, u32) -> (
+  | (index : u32) (places : editor_places) : (u32, u32, placement) -> (
     let root   := application_dir places "Sublime Text" "sublime-text";
     let folder := below root "Packages/Lyren";
     match index with
-      | 0 -> (below folder "Lyren.tmLanguage",       sublime_grammar  0, 0)
-      | 1 -> (below folder "Comments.tmPreferences", sublime_comments 0, 0)
-      | _ -> (below folder "Lyren.sublime-settings", sublime_settings 0, 0)
+      | 0 -> (below folder "Lyren.tmLanguage",       sublime_grammar  0, own_file)
+      | 1 -> (below folder "Comments.tmPreferences", sublime_comments 0, own_file)
+      | _ -> (below folder "Lyren.sublime-settings", sublime_settings 0, own_file)
   )
 
 // JetBrains IDEs read TextMate bundles in the VS Code extension format but
 // register them only in Settings. The bundle stays in Lyren's own data
 // directory, so a later setup updates it in place.
 let jetbrains_target :=
-  | (index : u32) (places : editor_places) : (u32, u32, u32) -> (
+  | (index : u32) (places : editor_places) : (u32, u32, placement) -> (
     let editor_places (_, _, data) := places;
     let bundle := below data "lyren/textmate/lyren.lyren-0.1.0";
     match index with
-      | 0 -> (below bundle "package.json", vscode_manifest 0, 0)
-      | 1 -> (below bundle "language-configuration.json",    vscode_language 0, 0)
-      | _ -> (below bundle "syntaxes/lyren.tmLanguage.json", vscode_grammar  0, 0)
+      | 0 -> (below bundle "package.json", vscode_manifest 0, own_file)
+      | 1 -> (below bundle "language-configuration.json", vscode_language 0, own_file)
+      | _ -> (below bundle "syntaxes/lyren.tmLanguage.json", vscode_grammar 0, own_file)
   )
 
-// A target is a path, the text setup writes and a style: 0 for a file that
-// setup owns, 1 or 2 for a block in a file the user owns and 3 for an
-// entry in an editor's extension registry.
+// A target is a path, the text setup writes and how it is placed there.
 let editor_target :=
-  | (editor index : u32) (places : editor_places) (driver : u32) : (u32, u32, u32) ->
-    match editor with
+  | (editor index : u32) (places : editor_places) (driver : u32) :
+    (u32, u32, placement) -> match editor with
       | 2 -> (
         let editor_places (_, config, _) := places;
-        (below config "helix/languages.toml", helix_block driver, 1)
+        let languages := below config "helix/languages.toml";
+        (languages, helix_block driver, user_block toml_block)
       )
       | 3 -> (
         let mode := below (emacs_root places) "lyren/lyren-mode.el";
         match index with
-          | 0 -> (mode, emacs_mode driver, 0)
-          | _ -> (emacs_init places, emacs_block mode, 2)
+          | 0 -> (mode, emacs_mode driver, own_file)
+          | _ -> (emacs_init places, emacs_block mode, user_block lisp_block)
       )
       | 8 -> sublime_target index places
       | 9 -> jetbrains_target index places
       | _ when 3 < editor -> vscode_target editor index places
       | _ -> (
         let (leaf, wanted) := editor_file index driver;
-        (below (package_dir editor places) leaf, wanted, 0)
+        (below (package_dir editor places) leaf, wanted, own_file)
       )
 
 let target_state := (
@@ -371,9 +378,9 @@ let observed :=
         let dst   := io_result (host_memfd "target\x00");
         let total := copy_bounded fd dst (alloc 4096) 0;
         let _     := host_close fd;
-        match total < 1048577 with
-          | true  -> present_target (read_fd dst)
-          | false -> (
+        match total with
+          | _ when total < 1048577 -> present_target (read_fd dst)
+          | _ -> (
             let _ := host_close dst;
             blocked_target
           )
@@ -384,9 +391,9 @@ let observed :=
 let same_owner :=
   | (current wanted : u32) : bool -> (
     let n := line_end (buffer wanted) 0 + 1;
-    match n < length current + 1 with
-      | true  -> same (slice current 0 n) (slice wanted 0 n)
-      | false -> false
+    match n with
+      | _ when length current < n -> false
+      | _                         -> same (slice current 0 n) (slice wanted 0 n)
   )
 
 // Actions: 0 keeps, 1 creates and 2 updates a file. 3 marks someone
