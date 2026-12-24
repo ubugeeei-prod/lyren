@@ -20,6 +20,10 @@ check the codomain. Double negation does not repair a negative occurrence.
 Reject recursive occurrences in opaque or unknown type constructors unless
 the parameter has a checked strict-positivity summary. Ordinary covariance
 does not establish that summary. Verify summaries at the defining origin.
+The prelude gives one to the parameter of `option`, `box` and `vec`, to both
+parameters of `result` and to the element type of `array`, whose values own
+what they hold of it, and to that of `future` and `lazy`, whose values
+compute it. `ref`, `mut`, `cell` and the pointer types have none.
 
 ## Inductive computation
 
