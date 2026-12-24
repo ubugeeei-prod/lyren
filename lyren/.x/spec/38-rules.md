@@ -15,7 +15,7 @@ Each ID opens the exact source fixture. The observation opens its expected recor
 | [R003](../tests/types/specialization/specialization.lyr#L8) | [Erasure](index.json#L18) | 322 | [ir](../tests/types/specialization/specialization.lyr#L18) |
 | [R004](../tests/ownership/owners/closures.lyr#L10) | [Capture](index.json#L24) | 322 | [check](../tests/ownership/owners/closures.lyr#L20) |
 | [R005](../tests/ownership/owners/closures.lyr#L24) | [Invocation](index.json#L30) | 323 | [check](../tests/ownership/owners/closures.lyr#L34) |
-| [R006](../tests/ownership/owners/closures.lyr#L39) | [Iteration](index.json#L36) | 323 | [check](../tests/ownership/owners/closures.lyr#L49) |
+| [R006](../tests/ownership/owners/closures.lyr#L39) | [Iteration](index.json#L36) | 323 | [check](../tests/ownership/owners/closures.lyr#L51) |
 | [R007](../tests/ownership/owners/moves.lyr#L37) | [Paths](index.json#L42) | 323 | [check](../tests/ownership/owners/moves.lyr#L49) |
 | [R008](../tests/ownership/owners/moves.lyr#L54) | [Guards](index.json#L48) | 323 | [check](../tests/ownership/owners/moves.lyr#L67) |
 | [R009](../tests/ownership/owners/cleanup.lyr#L10) | [Partial moves](index.json#L54) | 324 | [check](../tests/ownership/owners/cleanup.lyr#L20) |
@@ -203,7 +203,7 @@ Each ID opens the exact source fixture. The observation opens its expected recor
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R139](../tests/evaluation/numbers/approximation.lyr#L83) | [Scale](index.json#L834) | 359 | [text](../tests/evaluation/numbers/approximation.lyr#L92) |
+| [R139](../tests/evaluation/numbers/approximation.lyr#L83) | [Scale](index.json#L834) | 359 | [text](../tests/evaluation/numbers/approximation.lyr#L94) |
 | [R140](../tests/evaluation/numbers/widths.lyr#L107) | [Range](index.json#L840) | 359 | [value](../tests/evaluation/numbers/widths.lyr#L116) |
 | [R141](../tests/evaluation/numbers/exact.lyr#L109) | [Generalization](index.json#L846) | 359 | [check](../tests/evaluation/numbers/exact.lyr#L120) |
 | [R142](../tests/evaluation/terms/sharing.lyr#L9) | [Sharing](index.json#L852) | 359 | [value](../tests/evaluation/terms/sharing.lyr#L19) |
