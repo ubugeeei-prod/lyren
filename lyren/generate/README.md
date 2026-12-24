@@ -5,7 +5,7 @@ This library translates a complete next-dialect unit from the
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
 sums, constructors, functions of typed inputs that may call
-themselves, local bindings, integers of at most 32 bits, `bool`, unit,
+themselves, local bindings, integers of at most 64 bits, `bool`, unit,
 providers as values,
 preallocated providers and the
 [first-class handlers](../.x/spec/28-computation.md#handler-values)
@@ -43,12 +43,15 @@ files follow in this order, one LF between files.
 | | [applications.lyr](applications.lyr) lowers constructors, options, calls, integer types and `alloc.in`, and installs and restores providers. |
 | | [handlers.lyr](handlers.lyr) lowers handler values, scopes and bindings with a handler, and discards their results. |
 | | [functions.lyr](functions.lyr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
+| | [recursion.lyr](recursion.lyr) finds the functions that call each other and writes each such group as one S0 function. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option or a sum, read in place or consumed, one group per arm. |
+| | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option or a sum, decides between arms that look inside a payload and binds an arm's names. |
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
+| | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of words. |
 | | [main.lyr](main.lyr) is the filter. |
 
@@ -139,7 +142,8 @@ The program prints `r+1`, `r+2`, `r+N`, `heap 0` and `success`. With
 two slots it prints `r+1`, `r+2`, `r!N`, `r-2`, `r-1`, `heap 0` and
 `fail oom`.
 
-A function that writes its result type may call itself:
+A function that writes its result type may call itself, and functions may
+call each other:
 
 ```lyren
 let build :=
@@ -227,19 +231,21 @@ describes for options.
 | `let f := \| -> body` | A nullary function. |
 | `let f := \| () -> body` | A function of the unit input, which binds nothing. |
 | `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
-| `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so it may call itself. |
-| `let f : u32 -> string := \| n -> body` | A function whose signature types its one clause, so it may call itself too. |
+| `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so a call may lead back to it. |
+| `let f : u32 -> string := \| n -> body` | A function whose signature types its one clause, so a call may lead back to it too. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
 Any of these may have a [module](../elaborate/README.md#modules) of its
 own and write its binding scope, as `let {public} f := ...` does.
 
-An input's type is `u8`, `u16`, `u32`, `i8`, `i16`, `i32`, `bool`, `str`,
-`string`, `option u32`, `provider` or a declared sum, applied or not, or
-the input is `()`, which matches unit. The prelude's types other than
-`option` take no argument, so `str u32` is unsupported, as the checker
-reads it. A function takes at most 14 inputs besides unit ones.
+An input's type is `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`,
+`bool`, `str`, `string`, `option u32`, `provider` or a declared sum,
+applied or not, or the input is `()`, which matches unit. The prelude's
+types other than `option` take no argument, so `str u32` is unsupported, as
+the checker reads it. An option, a `u64` and an `i64` take two words, unit
+none and any other input one, and each input starts within the first 14
+words of a function.
 
 A signature is an arrow from each input's type, `()` for a unit input, to
 the result, as `string -> string` for `| (t : string) -> body`. An input
@@ -284,14 +290,18 @@ written result, so `let b : bool := 3;` is rejected for type at `3` and
 `let _ := with h;` protects the rest of the sequence with the handler
 `h`, as `let _ := with (alloc r);` and `let _ := with attempt;` do, and
 `let a := arena 3;` opens a local provider for the rest. A match takes an
-integer subject and arms, guarded or not: numerals of its type that no earlier
-arm names, then a final `_` or name, which binds the value for its arm, as
+integer subject and arms, guarded or not: numerals of its type that no
+earlier arm without a guard names, then a final `_` or name, which binds
+the value for its arm, as
 in `match k with | 0 -> leaf 7 | n -> leaf n`. A match on a local of a
 declared sum reads it through a shared loan, as in
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
 names a constructor of the sum with a pattern for each field, or is a
-final `_`. A word field's name binds a copy. A handle field's name takes
-the field, so the match consumes its subject, as `mirror` does:
+final `_` or name. A word field's pattern is a `u32` numeral, a name or
+`_`, and a handle field's one a pattern of its sum, a name or `_`, to any
+depth, in parentheses or not. A word field's name binds a copy. A handle's
+name takes the field, or the whole sum for a final name, so the match
+consumes its subject, as `mirror` does:
 
 ```lyren
 let mirror :=
@@ -302,12 +312,29 @@ let mirror :=
 
 A sum that no local holds, such as `find 3` in
 `match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the
-same way. A match on an option of a word takes `some` with a name or `_`
-for the payload, `none` and a final `_` or name, and without the final
-arm needs both constructors. A match on a bool takes `true`,
-`false` and a final `_` or name the same way. A constructor of another
-type is a type error in either and in a match on a word. The prelude gives `option`,
-`some` and `none`, unless the unit declares its own, as the cases of the
+same way. A match on an option of a word takes `some` with a numeral, a
+name or `_` for the payload, `none` and a final `_` or name. A match on a
+bool takes `true`, `false` and a final `_` or name. Any arm of either may
+have a guard. A constructor of another type is a type error in any of them
+and in a match on a word. Arms are tried in order, so several may name one
+constructor:
+
+```lyren
+let last :=
+  | (l : list u32) : u32 -> match l with
+    | cons (x, nil)  -> x
+    | cons (_, rest) -> last rest
+    | nil            -> 0
+```
+
+The arms of a bool, an option and a sum must cover every value, or the
+match is rejected for coverage where the checker rejects it: `leaf 0`
+leaves `leaf 1` over, and `cons (x, nil)` a list of two. A guarded arm
+covers nothing. A local that has a constructor's name hides the constructor
+in a pattern, as in the checker.
+A function, a provider or a sum of that name does not. The prelude gives
+`option`, `some` and `none`, unless the unit declares constructors of these
+names, as the cases of the
 [placement replay](../../tests/compiler/placement/README.md) do.
 
 ## Lowering
@@ -388,7 +415,7 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lyr) that this generator does not read yet,
-as `u64` or `await`, is unsupported `name` instead, never out of scope, and
+as `u128` or `await`, is unsupported `name` instead, never out of scope, and
 so is an integer type of another width, as `u24`.
 A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 `instance`: the generator makes no instance of a function yet.
@@ -409,12 +436,13 @@ A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 | 4 | 200,000 steps |
 | 5 | depth 28: nested expressions and bindings |
 | 6 | 56 frame words per generated function, counting every binding |
-| 7 | 24 open groups per generated function |
+| 7 | 24 open groups per generated function, with the places that a decision tests |
 | 8 | 49,152 bytes of output |
 | 9 | 15 providers |
-| 10 | 4 functions typed within one another |
+| 10 | 4 functions typed within one another, those of a cycle included |
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
+| 13 | 256 arms of a match on a bool, an option or a sum |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
@@ -430,6 +458,8 @@ a ninth reaches limit 6 before any output. A local provider takes two
 frame words, its binding and the wildcard of its close, so thirteen fit
 one function and a fourteenth reaches limit 6 at the first one, whose
 close comes last. Limit 11 is a bound that limit 6 keeps out of reach.
+The arms of a match share their frame words, since only one of them runs,
+so its widest arm counts.
 A comparison or `!` takes one variable and `&&` or `||` two and a group,
 so a function that only joins names with `&&` fits thirteen of them, or
 nine comparisons. A guard takes its own word beside its comparison's: a
@@ -452,14 +482,22 @@ the tree that decodes, run or not, before any program is written, so
 limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
-Each numeral arm of a match is compared with every earlier one, so 110 of
-them generate and 120 run out of the native fuel of B0 code, without a
-verdict.
+A decision takes a level of depth for each place that it tests one inside
+another, and one variable however deep it is. Limit 7 counts those places
+and the depth of the next one with the open groups, since C0 reads them on
+the same stack: a pattern of seven list cells with their numerals fits the
+body of a function, and an eighth cell reaches the limit.
 
-The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 106,434 of the 655,359 input bytes and
-about 28,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,733 bytes and about 12,000 tokens with the
+Work without output takes steps too. Each walk from an arm down to a place
+that a decision asks about counts as four steps for every pattern on the way,
+so eight arms that each test other places of three levels reach limit 4. Each
+numeral arm of a match is compared with every earlier one, which counts as
+eight steps, so 158 of them generate and one more reaches limit 4.
+
+The arena takes 74,244 bytes beside the syntax arena in each filter.
+The generator's trimmed unit has 125,700 of the 655,359 input bytes and
+about 33,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 44,000 bytes and about 12,100 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -480,23 +518,25 @@ Other handlers, naming a handler's input as in `let x := with h;`,
 a written type of a local provider, as in `let p : provider := arena 3;`,
 inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, guarded
-arms of a sum, `decide`, an equality of anything but words and bools or as
+arms of a sum, `decide`, an equality of anything but integers and bools or as
 a value, an arm that moves an owned value from outside the match, reading a
-handle field through a loan without consuming the value,
+handle field through a loan without consuming the value, division of
+integers beside `u32`,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but integers and the other operators,
 explicit region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
-`some (u8 3)`, which the checker accepts, a report of
-a value other than an integer, a bool, unit, text or an option of a word,
-the other prelude words that the checker reads, as `u64`, a numeral in hex
+`some (u8 3)`, which the checker accepts, a report of a value other than an
+integer, a bool, unit, text or an option of a word,
+the other prelude words that the checker reads, as `u128`, a numeral in hex
 or with a point or an exponent, a field of `bool`, `str`, `string` or an
 integer type beside `u32`, a box of one, a match or a sequence checked
 against `str`, a hole of another type than an integer or a text, as a
 bool, and freeing a built text.
-Functions that call each other and a function that calls itself
-without a written result type are unsupported, termination is not
-checked, and no generated program bounds its own call depth. See the
+Recursion through a function without a written result type is
+unsupported, as is an effect that a signature writes, `u32 -> u32 / diverge`,
+which the checker asks of recursion that nothing certifies. Termination is
+not checked, and no generated program bounds its own call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).

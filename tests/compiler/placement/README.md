@@ -107,7 +107,7 @@ gap passes as one of these rejections.
 | heap | direct | Without a scope the heap serves the request and counts it. |
 | restored | nested | The heap serves again once the scope restored it. |
 | widest | direct | The largest `u32` payload. |
-| range | widest | One past it is a type error. |
+| range | widest | One past it is no `u32`: full Lyren reads it at a wider type, which the sum's parameter allows, so it is unsupported. |
 | twice | children | A moved local cannot move again. |
 | unknown | direct | An undeclared provider is out of scope. |
 | payload | call | A word cannot fill a tree field. |
@@ -191,7 +191,8 @@ gap passes as one of these rejections.
 | recursion_regions | lifetime_local | A function that passes its providers on rotated may return a slot of any of them, which the typing finds in its third pass: rejected region at `a`. |
 | recursion_dropped | recursion_regions | The same result dropped before the local arena closes: `a+0 a-0 heap+5`. |
 | recursion_unstated | recursion | A function that calls itself without a written result type is unsupported. |
-| recursion_mutual | recursion | Two functions that call each other are unsupported. |
+| recursion_mutual | recursion | Two functions that call each other: `r+4`. |
+| mutual_no_heap | recursion_mutual | A request that a function reaches only through one still being typed: rejected effect at `start`. |
 | tail_deep | recursion_word | A call from an arm of a function's body match is a tail call: 100,000 levels give `r+100000`. |
 | tail_failure | recursion_failure | A failed request 1,000 tail calls deep returns its failure through each: `r!1000`, fail oom. |
 | tail_held | recursion | An arm that still holds a local makes no tail call and drops it after the call: `heap+0 heap+1 heap+2 heap-2 heap-1 heap-0`. |
@@ -227,8 +228,8 @@ gap passes as one of these rejections.
 | logical_held | held | A local of the right operand is dropped at its end, before the match: `heap+5 heap-5 heap+6`. |
 | logical_moves | arm_moves | A right operand that moves an owned value from outside is not read yet. |
 | logical_left | logical_moves | The left operand always runs, so it may move one: `heap+1 heap-1 heap+2`. |
-| logical_wide | nine_scopes | Twelve operands joined by `&&` fit one generated function beside a match and two leaves. |
-| logical_wider | logical_wide | A thirteenth reaches limit 6. |
+| logical_wide | nine_scopes | Thirteen operands joined by `∧` fit one generated function beside a match and two leaves. |
+| logical_wider | logical_wide | A fourteenth reaches limit 6. |
 | typed_local | scope_end | A local of a written type drops at its scope's end as any other: `s+7 r+1 s-7`. |
 | typed_moved | twice | It moves as any other too: rejected ownership at its second use. |
 
@@ -239,185 +240,9 @@ Each name in [values.txt](values.txt) is a whole unit in
 reference evaluator's programs do. The replay generates it for request
 `V`, so its program prints main's value after the outcome, and the
 program's output must be its `.out` file exactly. A program that the
-generator refuses is listed with its verdict, as a case is.
-
-| Program | Shows | Observed |
-| --- | --- | --- |
-| add_call | A call of two words, `add 2 3`. | `value 5` |
-| unit_main | `main` gives unit back. | `value ()` |
-| unit_input | `five ()` passes nothing for the unit input. | `value 6` |
-| unit_word | A word is no unit: `five 3`. | rejected type at `3` |
-| word_unit | Unit is no word: `next ()`. | rejected type at `()` |
-| word_entry | `main` of a word input is no entry. | unsupported entry at `x` |
-| tree_value | A leaf has no report yet. | unsupported entry at `main` |
-| option_some | `some x` binds the payload of `some 7`. | `value 7` |
-| option_pass | A call's option goes on to a call, and `none`'s arm comes first. | `value 42` |
-| option_wrap | main gives `some 3`. | `value some 3` |
-| option_empty | main gives `none`, whose tag 0 is a success too. | `value none` |
-| option_cover | No arm for `none`. | rejected coverage at `match` |
-| option_twice | A second arm for `some`. | unsupported expression at `some` |
-| option_nested | `some (some 3)`. | unsupported instance at `some` |
-| option_word | A word is no option: `payload 3`. | rejected type at `3` |
-| prelude_log | `(log "hi"; u32 5)`: a log entry is an event. | `log hi`, then `value 5` |
-| prelude_bool | A bool input and result. | `value true` |
-| unknown_call | `missing 3`, a name nothing gives a meaning. | rejected scope at `missing` |
-| log_call | Logs keep their order across a call. | `log start`, `log note`, then `value 5` |
-| log_hole | A hole in a log's text renders its word. | `log n=4`, then `value 5` |
-| log_escape | An escape in a log's text decodes to a tab, which the entry spells. | `log a\tb`, then `value 5` |
-| nullary_call | `five ()` runs a nullary `five`. | `value 5` |
-| nullary_extra | `five () 3` would apply the word `five ()` gives. | unsupported input at `five` |
-| text_value | A literal lends its text to a `str` input, and main gives a string, as RUN.UNIT.002. | `value "hello Lyren"` |
-| text_log | `log t` of a string input, which the call gives back. | `log hey`, then `value "hey"` |
-| text_lent | Under `: str` the arm `"b"` is checked against str and lends its text. | `value "b"` |
-| text_first | A first arm of str fixes the match's type, so `"b"` lends its text. | `value "b"` |
-| text_mixed | After an arm of string, an arm of str. | unsupported expression at `name` |
-| text_log_str | `log t` of a str input. | rejected type at `t` |
-| text_input | A string input passed to a str input. | rejected type at `s` |
-| text_applied | `str u32`, which takes an argument that str does not. | unsupported input at `str` |
-| text_table | 64 texts of 64 bytes, as many as the runtime holds, each logged once. | 64 logs, then `value 5` |
-| text_count | A 65th text. | limit 12 |
-| text_bytes | 64 texts of 4,097 bytes. | limit 12 |
-| text_unicode | `"hello \u{4c}yren"`, as RUN.UNIT.006. | `value "hello Lyren"` |
-| text_spelled | Escapes of a tab, a line break, `$`, a quote, a backslash, UTF-8 and a control. | the value spelled as the evaluator spells it |
-| text_raw | `raw "a\nb"` keeps its backslash, as RUN.UNIT.023. | `value "a\\nb"` |
-| text_lines | A multiline literal without its framing and closing indentation. | `value "line one\n  line two"` |
-| text_hole | `"hello ${name}"` of a str input, as RUN.UNIT.003. | `value "hello Lyren"` |
-| text_hole_word | `"count=${count ()}"`, a word in decimal, as RUN.UNIT.019. | `value "count=3"` |
-| text_hole_lines | A multiline rule title with a str and a word, as RUN.UNIT.018. | `value "rule width\n  at line 88"` |
-| text_hole_nested | Holes of a call that builds a text, of a literal, and in a log. | `log n=4`, then `value "ab7cd"` |
-| text_hole_str | A literal with holes for a str input. | unsupported expression |
-| text_built | 128 turns that build the 256 texts the runtime holds. | 128 logs, then `value 0` |
-| signed_texts | Functions whose signatures type their clauses, as RUN.UNIT.024. | `value "(((((((((((((((x)))))))))))))))"` |
-| signed_word | Signatures of a word and of the unit input. | `value 4` |
-| signed_input | A signature whose input type is not the clause's. | unsupported declaration |
-| signed_effects | A signature with effects. | unsupported declaration |
-| signed_result | A body of another type than its signature's result. | rejected type at `x` |
-| bool_order | `<`, `>`, `<=` and `>=` of lower, equal and higher words on both sides of 2^31. | `value true` |
-| bool_less | `u32 7 < 3`. | `value false` |
-| bool_demand | `&&` and `\|\|` run the right operand only when the left leaves the result open. | logs `a c d e g h i k`, then `value true` |
-| bool_flow | A bool as an input, a result, a local, a subject and a final name. | `value false` |
-| bool_word | A match on a bool gives a word. | `value 5` |
-| bool_tail | 100,001 tail calls that pass a bool. | `value false` |
-| bool_cover | No arm for `false`. | rejected coverage at `match` |
-| bool_foreign | `none` in a match on a bool. | rejected type at `none` |
-| bool_pattern | `true` in a match on a word. | rejected type at `true` |
-| bool_left | `3 && true`. | rejected type at `3` |
-| bool_right | `true \|\| 3`: the skipped operand is still checked. | rejected type at `3` |
-| bool_not | `!3`. | rejected type at `3` |
-| bool_mixed | `1 < true`. | rejected type at `true` |
-| bool_order_bool | `true < false`, an order that no chapter gives. | unsupported expression at `true` |
-| bool_equal | `==`, which chapter 10 does not give this dialect. | unsupported expression at `u32` |
-| bool_unequal | `!=`, likewise. | unsupported expression at `u32` |
-| bool_chain | `1 < 2 < 3`, a chain. | unsupported expression at `u32` |
-| bool_option | `some true`. | unsupported instance at `true` |
-| bool_field | A constructor's field of type `bool`. | unsupported field at `bool` |
-| typed_word | `let b : u32 := a - 1;`, a bool and a discarded value of written types. | `value 28` |
-| typed_text | Locals of `str`, `string`, unit and `option u32`. The literal lends its text to the `str`. | `log hi Lyren`, then `value 4` |
-| typed_mismatch | `let b : bool := 3;`. | rejected type at `3` |
-| typed_string | A string input as a local of type `str`. | rejected type at `t` |
-| typed_match | A match of literals as a local of type `str`. | unsupported expression at `match` |
-| typed_provider | `let p : provider := arena 3;`. | unsupported expression at `arena` |
-| typed_instance | A local of a sum of `bool`. | unsupported instance at `box_of` |
-| bit_model | `&`, `\|`, `^`, `~`, a shift each way and a mask of low bits, on 0, 2^31 and 2^32 - 1 and on eleven random pairs. | the lines that Python's integers give |
-| bit_dynamic | A count that is no numeral, which needs a check that may fail. | unsupported expression at `n` |
-| bit_width | `u32 1 << 32`. | rejected type at `32` |
-| bit_truth | `true & false`, which no chapter gives. | unsupported expression at `true` |
-| bit_right | `u32 1 & true`. | rejected type at `true` |
-| int_wrap | `+`, `-` and `*` at each width, through inputs and results. | eight logs from `log 44` to `log 2147483647`, then `value -128` |
-| int_order | Signed and unsigned orders of the same bits, with a numeral on either side. | `value true` |
-| int_match | Negative numeral patterns and a final name of an `i8`. | `log 127`, `log 0`, `log -100`, then `value 97` |
-| int_numerals | A numeral typed through parentheses, a sequence, a match and a written local. | five logs, then `value 65535` |
-| int_tail | 256 tail calls that count a `u8` round to zero. | `value 256` |
-| int_wide | `i8 128`. | rejected type at `128` |
-| int_negative | `u16 (-1)`. | rejected type at the numeral |
-| int_mixed | `i8 1 * u8 2`. | rejected type at `u8` |
-| int_word | `u8 (u32 3)`. | rejected type at `u32` |
-| int_two | `u8 (1 + 2)`. | unsupported expression at `1` |
-| int_guessed | `u8 1 + n` after `let n := 3;`. | unsupported expression at `n` |
-| int_arm | The pattern `(-129)` of an `i8`. | rejected type at the pattern |
-| int_twice | The patterns `0` and `(-0)`. | unsupported expression at the second |
-| int_cover | One arm of an `i8`. | rejected coverage at `3` |
-| int_option | `some (u8 3)`. | unsupported instance at `u8` |
-| int_hex | `u8 0xff`. | unsupported expression at `0xff` |
-| int_field | A constructor's field of type `u8`. | unsupported field at `u8` |
-| int_bits | `u8 5 & 1`: bits are read at `u32` alone. | unsupported expression at `u8` |
-| int_not | `~(i16 5)`. | unsupported expression at `i16` |
-| int_shift | `u8 5 << 1`. | unsupported expression at `u8` |
-| int_outside | `n + (-1)` after `let n := 3;`. | unsupported expression at the numeral |
-| int_below | The pattern `(-1)` of such an `n`. | unsupported expression at the pattern |
-| int_masked | `n & u8 1` of such an `n`. | unsupported expression at `u8` |
-| int_count | `n << 40` of such an `n`. | unsupported expression at `40` |
-| int_width | `u24 3`. | unsupported name at `u24` |
-| int_parameter | An input of a sum at `u24`, whose field wraps to 0. | unsupported instance at `held` |
-| int_piped | Numerals as the inputs of pipelines, typed by the last input of the stage. | one log, then `value -1500` |
-| equal_words | `decide_bool` of words and of bools, true and false, with a wrapped sum, a call and a comparison as operands. | `value true` |
-| equal_guards | Guards on a `u32` match: an equality, a guarded numeral before the same unguarded one, and a call. Then arms of `u8` under guards. | `value 1345` |
-| equal_options | A guard on the payload of `some`, and guards on a bool. | `value 1432` |
-| equal_loop | 100,000 tail calls out of a match with a guard. | `value 100000` |
-| equal_mixed | `true = u32 1`. | rejected type at `u32` |
-| equal_number | A word as a guard. | rejected type at `n` |
-| equal_cover | A guarded name alone covers nothing. | rejected coverage at `n` |
-| equal_cover_bool | So does a guarded `false`. | rejected coverage at `match` |
-| equal_plain | `u32 1 = 1` as a value: a proposition, which no conversion makes a bool. | unsupported expression at `u32` |
-| equal_joined | `&&`, `\|\|` and `!` of equalities, in guards and in `decide_bool`. | `value 1231` |
-| equal_ready | `&&` of an equality and a bool in a guard. | rejected type at `ready` |
-| equal_truth | `decide_bool` of a bool. | unsupported expression at `true` |
-| equal_effect | A guard that logs through a call, which the checker rejects for effect. | unsupported expression at `noisy` |
-| equal_repeats | An operand calls a function that calls itself, whose termination the generator does not check. | unsupported expression at `spin` |
-| equal_moves | An operand that moves an owned local. | unsupported expression at `empty` |
-| equal_sum | A guarded arm of a sum. | unsupported expression at `leaf` |
-| divide_model | `div`, `mod`, `quot` and `rem` by five numerals, on 0, 1, 2^31, 2^32 - 1 and four random words. | the lines that Python's integers give |
-| divide_dynamic | The four by an input, on 0, 1, 2, 7, 2^31 and 2^32 - 1 and on six random pairs. | the lines that Python's integers give |
-| divide_failure | `div x y` by an input that is 0, while a box is held. | `heap+7 heap-7`, heap 1, fail zero_divisor |
-| divide_zero | `rem (u32 7) (u32 0)`. | rejected type at `u32` |
-| divide_value | `div` alone, which no call completes. | unsupported name at `div` |
-| divide_truth | `div (u32 7) true`. | rejected type at `true` |
-
-The checker rejects unit_word, word_unit and option_word for type,
-option_cover for coverage and unknown_call for scope at the same
-offsets, and so are text_log_str and text_input rejected for type. It
-accepts prelude_log and log_call, whose runs log `hi` and `start,note` as
-the programs do, prelude_bool and bool_word, whose runs give `value true`
-and `value 5` as the programs do,
-option_nested, whose run gives `value some (some 3)`, and word_entry,
-which the evaluator does not run either: its `main` takes no unit. It
-rejects option_twice for coverage at its `match`, since no arm takes
-`none`, where the generator stops earlier, at the repeated arm. It
-accepts text_value, text_log, text_lent, text_first, text_table,
-log_escape, log_hole, the four decoded texts and the four programs with
-holes, whose runs give the same values and logs, byte for byte, and
-text_count and text_bytes, whose runs log every text, so limit 12 is the
-generator's own. It rejects text_mixed for type at the generator's
-offset: without a written result the first arm's string fixes the
-match's type. text_applied and text_hole_str are unsupported there too,
-at the same offsets. It accepts typed_word, typed_text, typed_match and
-typed_provider, and the runs of the first two give the same values and
-log, and it rejects typed_mismatch and typed_string at the generator's
-offsets. It accepts the first four int programs, int_option, int_hex and
-int_field, whose runs give the same values and logs, does not read the
-recursion of int_tail, and rejects
-int_wide, int_negative, int_mixed, int_word and int_arm at the
-generator's offsets, or at the parenthesis before one, and int_cover at
-its `match`. int_two and int_twice are unsupported there too, and so are
-int_guessed, int_outside, int_below, int_masked and int_count, already at
-their `let`. It accepts int_bits, int_not, int_shift, int_width and
-int_parameter, whose runs give 1, -6, 10, 3 and `true`.
-text_built matches its numerals, which the checker
-does not read yet. It accepts signed_texts and signed_word, whose runs
-give the same values, and signed_effects, whose effects the generator
-does not read, and rejects signed_input and signed_result for type at
-the signature, where the generator leaves the first unsupported and
-rejects the second at its body. It rejects bool_cover, bool_foreign and
-bool_pattern at the same offsets, and accepts bool_option, whose run gives
-`value some true`. It does not read comparisons, `&&`, `||`, `!` and
-constructors yet, so the `.out` files of the other bool programs come from
-the rules, worked out by hand.
-The checker accepts equal_words, equal_guards, equal_options and
-equal_joined, whose runs give the same values, and equal_sum. It rejects
-equal_mixed, equal_number, equal_ready and equal_cover_bool at the same
-offsets, equal_cover for coverage at its `match`, equal_effect for effect
-at `noisy` and equal_truth for type at `true`. equal_plain and equal_moves
-are unsupported at the same offsets there.
+generator refuses is listed with its verdict, as a case is. [values.md](values.md)
+lists what each program shows, and what the checker and the reference evaluator
+say of the same unit.
 
 ## Controls
 
@@ -447,6 +272,13 @@ Each of these changes made the replay fail when it was tried.
   int_below are rejected for type.
 - A sum's argument of another width counts as a word: int_parameter prints
   `value false`.
+- `wide_sum` drops its carry: wide_wrap logs `0` first.
+- The high halves of an `i64` compare as they are: wide_order prints
+  `value false`.
+- `wide_same` compares the low halves alone: wide_match logs `10 20 10`.
+- `wide_keep` keeps no high half: wide_flow logs `5` first.
+- A numeral that nothing types is rejected where a `u32` does not hold it:
+  wide_word is rejected for type.
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
   requests leaf 2 from s.
@@ -494,10 +326,13 @@ Each of these changes made the replay fail when it was tried.
   calls: case tail_deep traps in B0's 255 native frames, and its program
   exits with status 1 before it prints anything.
 - Every word operation is emitted as `+`: case sub_wraps prints `r+1`.
-- An arm drops its guard: C0 refuses the programs of equal_guards and
-  equal_options, whose arms repeat or follow a name.
+- No guard ever holds: equal_guards gives 5355 and equal_options 3434.
 - A guard may have an effect: equal_effect logs `a` and gives 1, and
   equal_repeats yields a program instead of its verdict.
+- An operand of a condition takes no level of depth: the generator ends
+  equal_deep with exit status 1 and no verdict.
+- A guard counts only the entries that its own scope holds: equal_held gives
+  3, and equal_arm stops with `fault: a live slot has no owner`.
 - A match never drops a sum that no local holds: case match_value prints
   `heap+9`, then the runtime stops it with `fault: a live slot has no
   owner`.
@@ -509,12 +344,33 @@ Each of these changes made the replay fail when it was tried.
   owner`.
 - An arm that took the fields never frees the node: case mirror prints
   its eight events, then the runtime stops it with the same fault.
-- The right operand of `&&` keeps the enclosing floor of the unwind stack:
+- The right operand of `∧` keeps the enclosing floor of the unwind stack:
   case logical_failure drops `x` inside the operand and again after it,
   and the runtime stops it with `fault: drop of a slot that is not live`.
-- `<=` and `>=` are not negated: value program bool_order prints
+- A decision looks for a constructor's arm from the first arm that names it,
+  past an earlier `_`: value program pattern_order prints `value 33`.
+- An arm that takes no field of a value never holds the value: value
+  program pattern_last frees nothing, and the runtime stops it with
+  `fault: a live slot has no owner`.
+- The places of a decision do not count as open groups: value program
+  pattern_deeper gives a program, and with a ninth cell C0 cannot read it.
+- The walks of a decision count no steps: the generator stops at value
+  program pattern_steps with status 1 and no verdict.
+- A declaration of any kind hides a constructor of its name in a pattern:
+  value program pattern_missed says unsupported expression at `none`.
+- Functions that call each other stay separate S0 functions: value program
+  cycle_deep traps in B0's 255 native frames before it prints anything.
+- The unit is typed once although a function called another one still
+  being typed: value program cycle_region runs, and the runtime stops it
+  with `fault: a closed provider still holds a live slot`. Case
+  mutual_no_heap yields a program too.
+- A call passes no zeros for the inputs that its callee lacks: C0 refuses
+  value program cycle_inputs.
+- A function's body that is a call checks the callee's status: value program
+  cycle_forward traps in the native frames.
+- `≤` and `≥` are not negated: value program bool_order prints
   `value false`.
-- `&&` is decided by true and `||`'s word stays: value program bool_demand
+- `∧` is decided by true and `∨`'s word stays: value program bool_demand
   logs `a`, `b`, `c` and never `d`.
 
 ## Run on Apple silicon

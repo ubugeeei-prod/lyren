@@ -82,6 +82,30 @@ value. Status 1 means it failed and already dropped what it held.
   back. An `i32` fills the word. Adding 2147483648 to both operands of a
   signed comparison puts the negative numbers below the others for S0's
   unsigned `<`: `match v1 + 2147483648 < v2 + 2147483648 with`.
+- **Wide integers.** S0 has no word of 64 bits and gets none, so a `u64` or
+  an `i64` is two words, the low and the high half of its bits, in two
+  consecutive variables as an option is. It takes two parameters where it is
+  an input and two words of a call. An option uses the status and the value
+  of a group for its two words, but a wide value has no word that is free to
+  mean a failure, and C0 functions here return a pair. So a group gives
+  `(0, wide_keep m v1 v2)`, the status and the low half, and `wide_keep`
+  leaves the high half in a word of the machine. The code after the step
+  reads it first: `let (v3, v4) := lr_f m v1 v2;`, the failure arm, then
+  `let v5 := wide_high m;`. Drops at the end of a group come before
+  `wide_keep` and nothing runs between it and `wide_high`, so one word is
+  enough, a failure stays `(1, 0)`, and a tail call passes its callee's pair
+  on untouched. The value of a match whose arms made variables is copied, so
+  that its halves are neighbors: `let v9 := v4;`.
+  `wide_sum` and `wide_difference` carry and borrow between the halves, and
+  `wide_product` multiplies the low halves in parts of 16 bits and adds the
+  low words of both mixed products to the high half. `wide_below` compares
+  the high halves and then the low ones, and `signed_below` moves the high
+  ones by 2147483648 first. S0 matches one word, so a wide subject first
+  becomes the word that names its arm, 0 for the last one:
+  `let v3 := match true with | _ when wide_same v1 v2 7 0 -> 262388 | _ -> 0;`,
+  where 262388 is the address of the arm's numeral. Places of one word hold
+  no wide value: the payload of an option, a field and a box stay
+  unsupported.
 - **Numerals.** A numeral has the type it is checked against, and its sign
   counts before the range, as chapter 14 asks: `i8 (-128)` is a value,
   while `i8 128`, `u8 256` and `u8 (-1)` are type errors. A written result,
@@ -110,23 +134,27 @@ value. Status 1 means it failed and already dropped what it held.
   needs the check of
   [chapter 30](../.x/spec/30-execution.md#operation-preconditions), whose
   failure this generator does not raise yet.
-- **Equality and guards.** `decide_bool (a = b)` of two words or two
-  bools compares them as an order does, and `&&`, `||` and `!` join such
-  equalities. A guard is such a proposition or a bool. Guards run before
-  the match, in the order of their arms, each into a word `g` named after
-  its offset, and the arm becomes `| x when g53 = 1`. Running a guard
-  whose arm is not reached changes nothing, since a guard, like an operand
-  of `decide_bool`, may not log, request memory, build a text or call a
-  function that does or that calls itself: those are unsupported
-  `expression`, as is a guard that moves an owned value. A guarded arm
-  covers nothing.
+- **Equality and guards.** `decide_bool (a = b)` of two integers of one
+  type or two bools compares them as an order does, both halves of a 64-bit
+  integer, and `&&`, `||` and `!` join such equalities. A guard is such a
+  proposition or a bool. Guards run before the match, in the order of their
+  arms, each into a word `g` named after its offset. Beside a numeral that
+  word also says whether the subject is the numeral. Then the arms are tried
+  in order in a match of their own, as `| _ when g53 = 1 -> 0`, which gives
+  the number of the one that holds, and the match selects by that number. So
+  no guard stands beside a name that S0 would read as a declaration. Running
+  a guard whose arm is not reached changes nothing, since a guard, like an
+  operand of `decide_bool`, may not log, request memory, build a text or
+  call a function that does or that calls itself: those are unsupported
+  `expression`, as is a guard that moves an owned value, inside `attempt`
+  too. A guarded arm covers nothing.
 - **Division.** `div a 3` and `quot a 3` are `a / 3`, and `mod a 3` and
   `rem a 3` are `a % 3`, which for words are the same pair. A zero numeral
   is a type error, as in the checker, so no test stands before the
   division. Any other divisor `y` gets the check of
   [chapter 16](../.x/spec/16-division.md#failure-and-evidence): the step
   `match y with | 0 -> zero_failed m | _ -> (0, x / y)` fails as a refused
-  request does, and word 36 of the machine keeps the two apart. The checker
+  request does, and word 40 of the machine keeps the two apart. The checker
   decides which divisors may fail.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
@@ -150,8 +178,8 @@ value. Status 1 means it failed and already dropped what it held.
 - **Holes.** A literal with holes makes a new `string` each time it runs,
   each hole's value rendered between its fragments, as chapter 14 asks.
   The values come first, left to right: an integer in decimal,
-  which `text_word` or `text_signed` renders into a text of its own, and a
-  text as it is. Then
+  which `text_word`, `text_signed`, `text_wide` or `text_wide_signed`
+  renders into a text of its own, and a text as it is. Then
   `text_open` starts the string, `text_put` copies each fragment and each
   value in source order and `text_close` ends it, so nothing else builds
   in between and the string lies in one piece. A fragment is a text under
@@ -173,31 +201,53 @@ value. Status 1 means it failed and already dropped what it held.
   body checks each arm against it, as the checker does, so under `: str`
   the arm `"b"` lends its text. Any other mismatch rejects the function
   for type.
-- **Recursion.** Only a function that writes its result type may call
-  itself. Such a call has the written type and reads what the previous
+- **Recursion.** A call of a function whose typing is still running, its
+  own or that of a function it calls, needs the callee's result type
+  written, in its clause or its signature. Without one the call is
+  unsupported recursion. A function's call of itself reads what the previous
   pass found: the first requests and the regions that the result may
   reach. Typing repeats until those stop changing. A first request
   changes once and regions only grow, so a few passes settle them, and
   limit 4 stops a function that has not settled in 40. A function `turn`
   with providers `p`, `q` and `t` that calls `turn q t p 0` settles in
-  four passes, and its result may reach all three. A call of another
-  function whose typing is still running, as when two functions call
-  each other, is unsupported recursion. Termination is not checked:
+  four passes, and its result may reach all three. When a function calls
+  another one that is still being typed, the whole unit is typed again
+  until no function's requests and regions change, since each may have read
+  too little of the other. Termination is not checked:
   [chapter 08](../.x/spec/08-recursion.md) certifies total recursion by
   a descending argument, or lets a runtime definition carry `diverge`,
   while the generator accepts `build`, whose argument grows toward its
   arm `3`, with neither.
-- **Tail calls.** A call that is a match arm's whole body, when the arm
-  holds nothing else, gives the callee's status and value as the arm's,
-  unchecked. A match that is a function's body, when the function holds
+- **Tail calls.** A call that is a match arm's or a function's whole body,
+  when the arm or the function holds nothing else, gives the callee's status
+  and value as its own, unchecked. A match that is a function's body, when the function holds
   nothing, gives the selected arm's status and value as the function's.
   So a function whose body is a match and whose arm calls the function
   makes an S0 tail call, which runs in constant depth as
   [rule R044](../.x/spec/index.json#L264) asks of tail calls:
   `| (n : u32) : u32 -> match n with | 100000 -> n | _ -> count (n + 1)`
   returns. A call that an arm outlives, as when the arm still holds an
-  owned local or adds to the call's value, stays a step. R044's own
-  case, `even` and `odd` calling each other, waits on mutual recursion.
+  owned local or adds to the call's value, stays a step.
+- **Groups.** S0 keeps a frame for a tail call of another function, while
+  R044's own case, `even` and `odd` calling each other, needs constant
+  depth too. So functions that call each other, directly or through others,
+  become one S0 function that calls itself. It takes the first member's
+  name, and its first input selects the member by its place in the unit:
+
+  ```lyren
+  let lr_even :=
+    | (m : bytes) (v0 v1 : u32) : (u32, u32) -> match v0 with
+      // even
+      | 0 -> ...
+      // odd
+      | _ -> ...
+  ```
+
+  `odd (n - 1)` in tail position becomes `lr_even m 1 v3`, and
+  `even 100001` returns. The group takes the inputs of its widest member,
+  and a call passes zeros for those its callee lacks. Each member keeps the
+  frame words of a function of its own beside those inputs, since S0 takes
+  an arm's back at its end.
 - **Restrictions.** `no_heap` and `no_alloc` are build conditions on the
   work main reaches, not declaration attributes. Each function records
   its first slot request and its first one that no provider it installed
@@ -237,9 +287,10 @@ value. Status 1 means it failed and already dropped what it held.
   accepts it where a `str` is expected around the match, which the
   generator does not see, and rejects it anywhere else. The value
   reaches what any arm's value reaches. A
-  match without a final `_` or name is rejected for coverage, and C0
-  would refuse a repeated or an unreachable arm, so those are
-  unsupported.
+  match on a word without a final `_` or name is rejected for coverage. An
+  arm that no value selects is unsupported, since no chapter says whether
+  it is an error, except a final `_` or name after every constructor of a
+  bool or an option, which the checker accepts.
 - **Matches on a sum.** A local subject must still hold its value. The
   match reads it where it is: `slot_tag` selects the arm by the
   constructor's tag, and an arm copies its word fields with `slot_word`
@@ -248,9 +299,26 @@ value. Status 1 means it failed and already dropped what it held.
   sum that no local holds belongs to the match, which drops it once the
   selected arm has its value, or with the rest when the match fails:
   `match sample () with | leaf x -> leaf x | _ -> leaf 9` prints
-  `heap+9` before `heap-N heap-2 heap-1`. Without a final `_` every
-  constructor needs its arm, and a constructor of another sum is a type
-  error.
+  `heap+9` before `heap-N heap-2 heap-1`.
+- **Decisions.** An arm that looks inside a payload, as `cons (x, nil)`
+  does, can fail after its constructor matched, and a later arm may still
+  match. So when some arm of a match does, the match first reads the
+  subject in place and decides which arm matches, as one S0 expression that
+  gives the arm's number, and then selects the arm by that number. For
+  `last`, line breaks added:
+
+  ```lyren
+  let v2 := match slot_tag m v1 with
+    | 1 -> (match slot_tag m (slot_word m v1 1) with | 0 -> 0 | _ -> 1)
+    | _ -> 2;
+  ```
+
+  A decision requests, moves and drops nothing, so an arm that fails, at
+  any depth, leaves the subject as it was, and each arm's body stands once
+  in the program. It tests one place at a time, left to right, and reads
+  only fields that the constructors found so far have. The same walk, run
+  without output, finds a value that no arm takes and an arm that no value
+  selects.
 - **Consuming matches.** Reading a handle field in place would make it a
   loan into the value. So when an arm names a handle field, the match
   consumes its subject instead, as
@@ -258,7 +326,10 @@ value. Status 1 means it failed and already dropped what it held.
   custom destructor: a local subject moves into the match, and the local
   is then moved. An arm that names a handle field reads every handle
   field of its constructor into a value it owns, under its name or none,
-  then frees the node with `slot_free`, which prints nothing. Any other
+  then frees the node with `slot_free`, which prints nothing. A field whose
+  own pattern names a handle is taken apart the same way, and any other
+  field stays whole, so `node (node (c, _), leaf 5)` takes `c`, frees two
+  nodes and holds the inner node's right field and the leaf. Any other
   arm holds the whole value. Each arm drops what it still holds at its
   end, after its value, so `mirror` of `sample ()` prints
   `r+2 r-2 r+1 r-1` between the input's `r+N` and the new node's.

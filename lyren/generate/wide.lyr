@@ -1,0 +1,171 @@
+// u64 and i64. S0 has no word of 64 bits, so a value of either type is two
+// words, the low and the high half of its bits, a signed one in two's
+// complement. Like an option it lands in two consecutive variables and its
+// operand names the first. A numeral's operand is its node, and the node
+// address plus one stands for its high half: nodes are 20 bytes apart, so
+// no address is another node's.
+//
+// A generated function gives two words, its status and its value, and an
+// option uses both. A wide value has no room for a status beside its two
+// halves, so its group gives the status and the low half, and leaves the
+// high half in a word of the machine. wide_keep writes it as the last thing
+// a group does, and wide_high reads it as the first thing after the step
+// that ran the group, so no other wide value comes between. A failure gives
+// (1, 0) as always, and a pair that passes through a tail call keeps its
+// high half where it is.
+
+// The numeral that a high half's operand names, or zero for any other
+// operand.
+let high_numeral :=
+  | (operand : u32) : u32 -> match (operand - syntax_node_base) % 20 with
+    | 1 -> operand - 1
+    | _ -> 0
+
+// The bits of a decimal numeral as two halves, its minus applied. The
+// status is literal_value's, for a word of 64 bits.
+let wide_numeral :=
+  | (b : bytes) (numeral : u32) : (u32, (u32, u32)) -> (
+    let number := unsigned_number b numeral;
+    let start  := node_start b number;
+    let (status, (low, high)) := wide_literal b start (node_end b number) 0 0;
+    let borrow := match low with
+      | 0 -> 0
+      | _ -> 1;
+    match number = numeral with
+      | true  -> (status, (low, high))
+      | false -> (status, (0 - low, 0 - high - borrow))
+  )
+
+// Ten times the number so far plus a digit goes through the low half's two
+// parts of 16 bits, whose carry joins the high half.
+let wide_literal :=
+  | (b : bytes) (i stop low high : u32) : (u32, (u32, u32)) -> match i < stop with
+    | false -> (literal_fits, (low, high))
+    | true  -> (
+      let digit  := source_byte b i - 48;
+      let first  := low % 65536 * 10 + digit;
+      let second := low / 65536 * 10 + first / 65536;
+      let carry  := second / 65536;
+      let joined := second * 65536 + first % 65536;
+      match true with
+        | _ when 9 < digit -> (2, (0, 0))
+        | _ when (4294967295 - carry) / 10 < high -> (literal_wide, (0, 0))
+        | _ -> wide_literal b (i + 1) stop joined (high * 10 + carry)
+    )
+
+// numeral_fit for a u64 or an i64. Zero fits with either sign, another
+// number below zero fits no u64, and a number fits an i64 when its bits
+// have the sign that it is written with: -9223372036854775808 has, and the
+// same number without its minus has not.
+let wide_fit :=
+  | (b : bytes) (ty numeral : u32) : u32 -> (
+    let (status, (low, high)) := wide_numeral b numeral;
+    let negative := opposite (unsigned_number b numeral = numeral);
+    let below    := match ty = type_i64 with
+      | true  -> 2147483647 < high
+      | false -> false;
+    let agrees := match negative with
+      | true  -> below
+      | false -> opposite below;
+    let zero := match low with
+      | 0 -> high = 0
+      | _ -> false;
+    match true with
+      | _ when 0 < status -> status
+      | _ when zero       -> literal_fits
+      | _ when agrees     -> literal_fits
+      | _                 -> literal_wide
+  )
+
+let same_wide :=
+  | (b : bytes) (left right : u32) : bool -> (
+    let (_, (low, high))        := wide_numeral b left;
+    let (_, (other, other_high)) := wide_numeral b right;
+    match low = other with
+      | true  -> high = other_high
+      | false -> false
+  )
+
+// The half of a wide numeral that an operand stands for.
+let emit_half :=
+  | (g b : bytes) (operand : u32) : u32 -> (
+    let numeral := high_numeral operand;
+    let (_, (low, high)) := match numeral with
+      | 0 -> wide_numeral b operand
+      | _ -> wide_numeral b numeral;
+    match numeral with
+      | 0 -> emit_decimal g low
+      | _ -> emit_decimal g high
+  )
+
+// Both halves of a value after a space each, as a call of the runtime takes
+// them.
+let emit_halves :=
+  | (g b : bytes) (operand : u32) : u32 -> (
+    let _ := emit_byte g 32;
+    let _ := emit_operand g b operand;
+    let _ := emit_byte g 32;
+    emit_operand g b (operand + 1)
+  )
+
+// a + b, a - b and a * b keep the low 64 bits, which are the same for a u64
+// and an i64.
+let wide_operation :=
+  | (g b : bytes) (ty operator first second at : u32) : (u32, u32) -> (
+    let (low, _) := begin_step g at;
+    let _ := match operator with
+      | 43 -> emit_text g "wide_sum"
+      | 45 -> emit_text g "wide_difference"
+      | _  -> emit_text g "wide_product";
+    let _ := emit_halves g b first;
+    let _ := emit_halves g b second;
+    let _ := emit_byte g 59;
+    (ty, low)
+  )
+
+// Whether low is below high, as a bool of S0.
+let emit_below :=
+  | (g b : bytes) (ty low high : u32) : u32 -> (
+    let _ := match signed_integer ty with
+      | true  -> emit_text g "signed_below"
+      | false -> emit_text g "wide_below";
+    let _ := emit_halves g b low;
+    emit_halves g b high
+  )
+
+// The value of a step that ran a group: status and value are its variables.
+// The high half lands right after the low one, which is copied when other
+// variables were made since, as by the arms of a match. A step that gives
+// its pair on as it is binds nothing.
+let landed_value :=
+  | (g : bytes) (ty status value : u32) (direct : bool) (at : u32) : (u32, u32) -> (
+    let lands := match direct with
+      | true  -> false
+      | false -> wide_type ty;
+    match lands with
+      | false -> stepped_value ty status value
+      | true  -> (
+        let low := match load_word g 36 = value with
+          | true  -> value
+          | false -> (
+            let copy := fresh_variable g at;
+            let _    := emit_binding  g copy;
+            let _    := emit_variable g value;
+            let _    := emit_byte     g 59;
+            copy
+          );
+        let high := fresh_variable g at;
+        let _    := emit_binding g high;
+        let _    := emit_text g "wide_high m;";
+        (ty, low)
+      )
+  )
+
+// The value that a group gives after its status.
+let emit_result :=
+  | (g b : bytes) (ty operand : u32) : u32 -> match wide_type ty with
+    | false -> emit_operand g b operand
+    | true  -> (
+      let _ := emit_text g "wide_keep m";
+      emit_halves g b operand
+    )
