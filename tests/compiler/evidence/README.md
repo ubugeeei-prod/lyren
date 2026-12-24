@@ -127,7 +127,7 @@ Then [goals.lyr](goals.lyr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
-must exit 0 with empty stderr. All 31 rows must pass. With the acceptance
+must exit 0 with empty stderr. All 32 rows must pass. With the acceptance
 rows these checks would pass the 81,919 bytes that C0 once bound, so
 [reports.lyr](reports.lyr) runs them in a unit of their own, with the row
 helpers of [binders.lyr](binders.lyr).
@@ -275,8 +275,8 @@ The other 21 rows stay pending.
 
 [The kernel probe](mutations.lyr) takes a single raw byte. Compile the core
 followed by the probe and its cases: `pairs.lyr` and [kernel.lyr](kernel.lyr)
-for the bytes below 122, `sums.lyr`, `groups.lyr` and `families.lyr` for the
-others. One unit cannot hold them all. First the source must elaborate and pass
+for the bytes below 122, `sums.lyr`, `groups.lyr`, `functions.lyr` and
+`families.lyr` for the others. One unit cannot hold them all. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -387,7 +387,8 @@ occurrences and every run must restore the original arena cursor.
 | 129 | Give it a constant motive with a method and result for that | 0, K |
 | 130 | Let that motive take a number instead of the sum | 1, E38@49 and LF |
 | 131 | A sum whose second constructor holds the sum and a number | 0, K |
-| 132–133 | Change that payload to `main -> nat` or `nat -> main` | 1, E38@4 and LF |
+| 132 | Change that payload to `main -> nat` | 1, E38@4 and LF |
+| 133 | Change it to `nat -> main` | 0, K |
 | 134–135 | Change it to `type 0` or to the number 3 | 1, E38@4 and LF |
 | 136–137 | Drop all constructors or the universe of the sum | 1, E38@4 and LF |
 | 138 | Clear the sum's obligation byte | 1, E38@0 and LF |
@@ -399,7 +400,8 @@ occurrences and every run must restore the original arena cursor.
 | 144–145 | Let `nil` build `main num zero` or `num` | 1, E38@46 and LF |
 | 146 | Count no parameters, so the element type is an index | 1, E38@46 and LF |
 | 147 | Let `cons` hold a vector with another parameter | 1, E38@46 and LF |
-| 148–149 | Let it hold `main a n -> num` or `num -> main a n` | 1, E38@46 and LF |
+| 148 | Let it hold `main a n -> num` | 1, E38@46 and LF |
+| 149 | Let it hold `num -> main a n` | 0, K |
 | 150 | Let it hold `type 0` | 1, E38@46 and LF |
 | 151 | A family in `type 1` whose index is a type of `type 0` | 0, K |
 | 152 | Lower that family to `type 0` | 1, E38@4 and LF |
@@ -430,6 +432,14 @@ occurrences and every run must restore the original arena cursor.
 | 178 | Give it a method for a constructor of the other sum | 1, E38@131 and LF |
 | 179 | A method that needs a proof about an older sum, as an input | 0, K |
 | 180 | Use it in an induction with a motive for the older sum | 1, E38@131 and LF |
+| 181 | A sum that holds a sequence of its own elements | 0, K |
+| 182 | Let it hold `main -> main` | 1, E38@4 and LF |
+| 183 | Let it hold `(nat -> main) -> main` | 1, E38@4 and LF |
+| 184 | Let it hold `nat -> main -> nat` | 1, E38@4 and LF |
+| 185 | Induction with a hypothesis for each element of the sequence | 0, K |
+| 186 | Give the method one about the whole element instead | 1, E38@56 and LF |
+| 187 | A call that computes an induction at a sequence | 0, K |
+| 188 | Take its result at the first element for all of them | 1, E38@156 and LF |
 
 Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
 of the call `path x y` shares the original one. Without the kernel's check
@@ -448,9 +458,8 @@ Without labels in conversion case 116 does.
 the check of the motive's type, case 123 without that of a method and case
 125 without that of their number. Case 141 does if the mark of a listed
 constructor is not required. Without the check of the payload's universe, of
-strict
-positivity, of a constructor's sum or of an empty list, cases 134, 132 and
-133, 139 and 136 fail only at a later declaration.
+strict positivity, of a constructor's sum or of an empty list, cases 134,
+132, 139 and 136 fail only at a later declaration.
 
 [groups.lyr](groups.lyr) holds the changes 166 to 180. Case 167 gives K if a
 sum of the group counts as older, 168 without the check of its parameters,
@@ -459,8 +468,13 @@ that of the constructor's group and 173 without the search in the family's
 type. Case 178 does without the check of the number of methods. Case 180 does
 if a motive may be about any sum, and would then prove what case 179 assumes.
 
+[functions.lyr](functions.lyr) holds the changes 181 to 188. Without the check
+of a function's input cases 182 to 184 give K, and without that of its result
+case 184. Case 186 does without the check of a method's type and case 188
+without the comparison of a call with its result, whose type is right.
+
 [families.lyr](families.lyr) holds the changes 142 to 165. Each case that fails
-gives K without one check: 144, 145 and 147 to 149 without that of the
+gives K without one check: 144, 145, 147 and 148 without that of the
 places of the sum, 150 and 152 without those of the universe of an input and
 of an index, 153 without the search for the sum in its own family, 155
 without that in an index, 157 without that of the motive, 159 without that
