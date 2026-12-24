@@ -46,27 +46,17 @@ let group_sources :=
     full
   )
 
-// Drop indentation and whole-line comments as the workspace builder does,
-// then compile the tool with the wide compiler, which has room for all of
-// them. The compiled image is the same.
-let trimmed_tool :=
-  | (dir trim full name : bytes) : u32 -> (
-    let unit := append_bytes dir (append_bytes name ".lr");
-    let _    := run dir trim full unit false 0;
-    let _    := compile_wide dir unit name;
-    0
-  )
-
 // Build every tool in a child so its buffers stay out of this arena.
 let build_tools :=
-  | (dir parse groups checker evaluator observer : bytes) : u32 -> (
+  | (dir parse groups : bytes) (checkers : (bytes, bytes))
+    (evaluator observer : bytes) : u32 -> (
     let pid := checked (host_fork 0) "tools fork";
     match pid with
       | 0 -> (
         let trim := compile dir "lyren/build/native/bind_input.lr" "recursion-trim";
-        let _    := trimmed_tool dir trim parse     "recursion-parse";
-        let _    := trimmed_tool dir trim groups    "recursion-groups";
-        let _    := trimmed_tool dir trim checker   "recursion-check";
+        let _    := trimmed_tool dir trim parse  "recursion-parse";
+        let _    := trimmed_tool dir trim groups "recursion-groups";
+        let _    := checker_tools dir trim "recursion" checkers;
         let _    := trimmed_tool dir trim evaluator "recursion-evaluate";
         let _    := trimmed_tool dir trim observer  "recursion-observe";
         process_exit 0
@@ -237,7 +227,9 @@ let checked_line :=
         let same := same_bytes (accepted_groups grouping) groups;
         let _    :=
           case_require label grouping same "the group filter decides other groups";
-        stage dir buffer said "recursion-check" "C" image
+        let reply := append_bytes dir "recursion-said";
+        let _     := check_image dir buffer "recursion" image reply;
+        reply_line said reply
       )
   )
 
@@ -404,10 +396,10 @@ let main :=
     let loader    := next_loader dir buffer;
     let parse     := next_parse_unit dir buffer parser;
     let groups    := group_sources dir buffer loader;
-    let checker   := next_checker_unit   dir buffer loader;
+    let checkers  := next_checkers       dir buffer loader;
     let evaluator := next_evaluator_unit dir buffer loader;
     let observer  := next_observer_unit  dir buffer loader;
-    let _         := build_tools dir parse groups checker evaluator observer;
+    let _         := build_tools dir parse groups checkers evaluator observer;
     let t         := new_tally 0;
     let said      := alloc 1024;
     let _ := replay_shards dir buffer said (alloc 65536) (recursion_shards 0) t 0;

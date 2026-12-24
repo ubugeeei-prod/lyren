@@ -8,18 +8,31 @@ let next_parse_sources :=
     "syntax/arena.lr syntax/tokens.lr syntax/lexer.lr syntax/expressions.lr "
     "syntax/groups.lr syntax/clauses.lr syntax/integers.lr elaborate/parse.lr "
 
-let next_check_sources :=
+// What both filters of the checker start with.
+let next_types :=
   | (_ : u32) : bytes -> (
     let loader := "syntax/arena.lr elaborate/tree.lr elaborate/arena.lr ";
-    let types  := "elaborate/words.lr elaborate/types.lr elaborate/literals.lr ";
+    let types  := "elaborate/words.lr elaborate/print.lr elaborate/types.lr ";
+    append_bytes loader (append_bytes types "elaborate/nodes.lr elaborate/masks.lr ")
+  )
+
+let next_check_sources :=
+  | (_ : u32) : bytes -> (
+    let rules  := "elaborate/unify.lr elaborate/candidates.lr elaborate/literals.lr ";
     let uses   := "elaborate/scope.lr elaborate/ownership.lr elaborate/effects.lr ";
     let terms  := "elaborate/expressions.lr elaborate/guards.lr elaborate/forms.lr ";
-    let checks := "elaborate/declarations.lr elaborate/print.lr elaborate/report.lr ";
-    let rest   := append_bytes checks "elaborate/records.lr elaborate/operators.lr ";
-    let sums   := "elaborate/sums.lr elaborate/variants.lr ";
-    let named  := append_bytes loader types;
-    let whole  := append_bytes (append_bytes rest sums) "elaborate/main.lr ";
+    let checks := "elaborate/declarations.lr elaborate/records.lr ";
+    let rest   := append_bytes checks "elaborate/operators.lr elaborate/sums.lr ";
+    let whole  := append_bytes rest   "elaborate/variants.lr elaborate/main.lr ";
+    let named  := append_bytes (next_types 0) rules;
     append_bytes (append_bytes named (append_bytes uses terms)) whole
+  )
+
+let next_settle_sources :=
+  | (_ : u32) : bytes -> (
+    let values := "elaborate/report.lr elaborate/residues.lr elaborate/escapes.lr ";
+    let last   := "elaborate/coverage.lr elaborate/external.lr elaborate/settle.lr ";
+    append_bytes (next_types 0) (append_bytes values last)
   )
 
 // The loader of the run filter and the observer, which read the same
@@ -178,28 +191,36 @@ let expected_run :=
     next
   )
 
+// The request, then the files at first and second, the latter of which may
+// be empty.
 let request_file :=
-  | (dir buf : bytes) (request image name : bytes) : bytes -> (
+  | (dir buf : bytes) (request first second name : bytes) : bytes -> (
     let path := append_bytes dir name;
     let fd   := checked (open_file path 577 384) path;
     let _    := write_text fd request;
-    let _    := source_part fd buf image;
-    let _    := checked (host_close fd) path;
+    let _    := source_part fd buf first;
+    let _    := match size second with
+      | 0 -> 0
+      | _ -> source_part fd buf second;
+    let _ := checked (host_close fd) path;
     path
   )
 
-let next_tools := new (bytes, bytes, bytes, bytes)
+let next_tools := new (bytes, bytes, bytes, bytes, bytes)
 
 // Parse, check, run and observe the unit that rule_unit wrote, and
 // compare the run with the line that expected_run wrote.
 let run_rule_unit :=
-  | (dir buf : bytes) (next_tools (parse, check, eval, look) : next_tools) -> (
+  | (dir buf : bytes) (next_tools (parse, check, settle, eval, look) : next_tools) -> (
     let image   := append_bytes dir "rule-items.image";
     let _       := run dir parse (append_bytes dir "rule-items.in") image false 0;
-    let verdict := request_file dir buf "C" image "rule-items.check";
-    let _       := observe_file dir check verdict 0 "accepted\n";
+    let known   := append_bytes dir "rule-items.known";
+    let asked   := request_file dir buf "C" image "" "rule-items.check";
+    let _       := run dir check asked known false 0;
+    let verdict := request_file dir buf "C" known image "rule-items.settle";
+    let _       := observe_file dir settle verdict 0 "accepted\n";
     let trace   := append_bytes dir "rule-items.trace";
-    let logged  := request_file dir buf "L" image "rule-items.run";
+    let logged  := request_file dir buf "L" image "" "rule-items.run";
     let _       := run dir eval logged trace false 0;
     let seen    := append_bytes dir "rule-items.out";
     let _       := run dir look trace seen false 0;
@@ -214,9 +235,10 @@ let check_rule_items :=
     let trim  := compile dir "lyren/build/native/bind_input.lr" "rule-items-trim";
     let parse := next_tool dir buf trim "rule-items-parse"   (next_parse_sources   0);
     let check := next_tool dir buf trim "rule-items-check"   (next_check_sources   0);
+    let known := next_tool dir buf trim "rule-items-settle"  (next_settle_sources  0);
     let eval  := next_tool dir buf trim "rule-items-run"     (next_run_sources     0);
     let look  := next_tool dir buf trim "rule-items-observe" (next_observe_sources 0);
-    let tools := next_tools (parse, check, eval, look);
+    let tools := next_tools (parse, check, known, eval, look);
     let index := whole_file "lyren/.x/spec/index.json";
     let html  := whole_file (append_bytes dir "rules.html");
     let ids   := occurrences index "\"id\": \"" 0 (size index) 0;

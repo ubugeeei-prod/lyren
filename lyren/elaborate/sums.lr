@@ -2,39 +2,8 @@
 // and construction. The fragment has at most one type parameter, and a
 // constructor has no payload, one field or a parenthesized pair. The group
 // filter, which runs first, checks positivity, termination and stated
-// results. variants.lr reads the patterns. See rules.md, Sums.
-//
-// A sum type holds its argument, or zero without a parameter, and the
-// index of its declaration. The declaration's own type is the sum applied
-// to its parameter. Its third word holds the first constructor, counted
-// from one, times four, plus one of the shapes below.
-let type_sum := 43
-
-// The payload (a, b) of a constructor, which is no type of its own here.
-let type_pair := 44
-
-// Declaration kinds beside the five in declarations.lr. Until its sum is
-// checked, a constructor's type is the index of that sum.
-let kind_sum         := 6
-
-let kind_constructor := 7
-
-// Chapter 25 makes a directly recursive sum a unique owning handle, and
-// each of its payloads requests one slot. It does not say which member of
-// a mutual group holds the handle, nor whether a function field that gives
-// the sum needs one, so those sums stay open: they can be named and
-// matched, and constructing a payload is unsupported.
-let sum_inline := 0
-
-let sum_handle := 1
-
-let sum_open   := 2
-
-let sum_record :=
-  | (e : bytes) (index : u32) : u32 -> type_effects e (declaration_type e index)
-
-let sum_shape :=
-  | (e : bytes) (index : u32) : u32 -> sum_record e index % 4
+// results. types.lr holds the type of a sum and variants.lr reads the
+// patterns. See rules.md, Sums.
 
 let raise_shape :=
   | (e : bytes) (index shape : u32) : u32 -> match sum_shape e index < shape with
@@ -43,29 +12,6 @@ let raise_shape :=
       let first := sum_record e index / 4 * 4;
       store_word e (declaration_type e index + 12) (first + shape)
     )
-
-let first_constructor :=
-  | (e : bytes) (index : u32) : u32 -> sum_record e index / 4 - 1
-
-// The sum of a checked constructor: its arrow's result, or its type.
-let constructor_sum :=
-  | (e : bytes) (constructor : u32) : u32 -> (
-    let ty := declaration_type e constructor;
-    match type_kind e ty with
-      | 10 -> type_second e (type_second e ty)
-      | _  -> type_second e ty
-  )
-
-// Constructors follow every plain name, those of one sum in order, so the
-// next one is the next declaration when it has the same sum, or zero.
-let constructor_after :=
-  | (e : bytes) (index constructor : u32) : u32 -> (
-    let next := constructor + 1;
-    match true with
-      | _ when opposite (next < declaration_count e) -> 0
-      | _ when constructor_sum e next == index       -> next
-      | _                                            -> 0
-  )
 
 let constructor_name :=
   | (b : bytes) (alternative : u32) : u32 -> first_child b (first_child b alternative)
@@ -243,20 +189,6 @@ let field_of_sum :=
     ty
   )
 
-// The two parts of (a, b), or zero for any other node.
-let pair_parts :=
-  | (b : bytes) (node : u32) : (u32, u32) -> (
-    let tuple := unwrapped b node;
-    let left  := first_child b tuple;
-    let right := next_sibling b left;
-    match true with
-      | _ when opposite (node_kind b tuple == tree_tuple) -> (0, 0)
-      | _ when left == 0                -> (0, 0)
-      | _ when right == 0               -> (0, 0)
-      | _ when 0 < next_sibling b right -> (0, 0)
-      | _                               -> (left, right)
-  )
-
 let payload_of_tree :=
   | (b e : bytes) (index node : u32) : u32 -> (
     let (left, right) := pair_parts b node;
@@ -421,94 +353,11 @@ let unify_sums :=
       )
   )
 
-// A type with every type parameter in it replaced by argument. Unlike
-// instantiate it makes no unknown, so its records can be given back.
-let with_argument :=
-  | (e : bytes) (ty argument at : u32) : u32 -> (
-    let t    := resolve e ty;
-    let kind := type_kind e t;
-    match true with
-      | _ when kind == type_parameter     -> argument
-      | _ when opposite (holds_part kind) -> t
-      | _ when type_first e t == 0        -> t
-      | _ when opposite (descend e at)    -> 0
-      | _ -> (
-        let first  := with_argument e (type_first e t) argument at;
-        let second := match kind with
-          | 10 -> with_argument e (type_second e t) argument at
-          | 44 -> with_argument e (type_second e t) argument at
-          | _  -> type_second e t;
-        ascend e (new_type e kind first second (type_effects e t) at)
-      )
-  )
-
-// The payload of a constructor of the sum type t, or zero without one.
-let payload_type :=
-  | (e : bytes) (constructor t at : u32) : u32 -> (
-    let ty := declaration_type e constructor;
-    match type_kind e ty with
-      | 10 -> with_argument e (type_first e ty) (type_first e t) at
-      | _  -> 0
-  )
-
-// The sum that a type holds, itself or under options, or zero.
-let sum_within :=
-  | (e : bytes) (ty : u32) : u32 -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | 43 -> t
-      | 7 when elaborate_step e 0 -> sum_within e (type_first e t)
-      | _                         -> 0
-  )
-
-// Whether only the sums in a type may keep it from copying. No chapter
-// says whether a sum copies when each payload does. A recursive sum is a
-// unique handle and never copies.
-let may_copy :=
-  | (e : bytes) (ty : u32) : bool -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | _ when elaborate_failed e -> false
-      | _ when copyable e t       -> true
-      | 11 -> true
-      | 7  -> may_copy e (type_first  e t)
-      | 27 -> may_copy e (type_first  e t)
-      | 44 when may_copy e (type_first e t) -> may_copy e (type_second e t)
-      | 43 when descend e 0 -> (
-        let index := type_second e t;
-        let open  := match sum_shape e index with
-          | 0 -> payloads_copy e t (first_constructor e index)
-          | 1 -> false
-          | _ -> true;
-        let _ := ascend e 0;
-        open
-      )
-      | _                   -> false
-  )
-
-let payloads_copy :=
-  | (e : bytes) (t constructor : u32) : bool -> (
-    let payload := payload_type e constructor t 0;
-    let copies  := match payload with
-      | 0 -> true
-      | _ -> may_copy e payload;
-    let next := constructor_after e (type_second e t) constructor;
-    match true with
-      | _ when opposite copies -> false
-      | _ when next == 0       -> true
-      | _                      -> payloads_copy e t next
-  )
-
-// A use that needs a copy of a value that does not copy.
+// A use that needs a copy of a value that does not copy. Which verdict that
+// is depends on the payloads of every sum in its type, which the settling
+// filter walks, see settle.lr.
 let uncopied :=
-  | (e : bytes) (ty at : u32) : u32 -> (
-    let open := match sum_within e ty with
-      | 0 -> false
-      | _ -> may_copy e ty;
-    match open with
-      | true  -> unsupported e missing_generic at
-      | false -> reject_rule e rule_ownership at
-  )
+  | (e : bytes) (ty at : u32) : u32 -> elaborate_fail e verdict_uncopied ty at
 
 // Check (x, y) against a pair payload, its parts from left to right.
 let check_pair :=

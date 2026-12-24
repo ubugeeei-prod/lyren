@@ -4,7 +4,7 @@ Suite 48 checks the
 [destruction scenarios](../../../lyren/.x/tests/destruction.jsonl) of
 [partial moves and destruction](../../../lyren/.x/spec/26-destruction.md)
 as a user would. [replay.lr](replay.lr) builds the parse filter, the
-[next-dialect checker](../../../lyren/elaborate/README.md)'s filter, the
+[next-dialect checker](../../../lyren/elaborate/README.md)'s two filters, the
 [reference evaluator](../../../lyren/interpret/)'s filter and a
 comparator made of the parser, the shared row reading of
 [rows.lr](../guards/rows.lr) and [check.lr](check.lr). Each unit goes

@@ -1,12 +1,12 @@
 // lr check --next FILE and lr exec --next FILE send a next-dialect source
 // through the packaged filters. lsp_parse writes its tree image,
 // next_groups checks scopes and recursion, and lsp_check types, effects
-// and ownership. An accepted unit runs in the reference evaluator, whose
+// and ownership, whose verdict lsp_settle completes. An accepted unit runs in the reference evaluator, whose
 // two filters are next_run and next_observe.
 //
 // A finding is a row, N<code>@<offset>, a space and its message, which the
 // diagnostics filter places in the source. lsp_syntax writes the rows of
-// the first three filters, with the words and codes that the editor shows,
+// the filters before a run, with the words and codes that the editor shows,
 // and next_observe those of a run.
 let check_next :=
   | (path : u32) : u32 -> (
@@ -18,8 +18,8 @@ let check_next :=
 // did. The checker resolves the default calls that the evaluator runs.
 let exec_next :=
   | (path : u32) : u32 -> (
-    let (source, image) := accepted_source path;
-    let resolved := execute ("lsp_check", append (literal "E") image);
+    let (source, image, known) := accepted_source path;
+    let resolved := execute ("lsp_settle", cat (literal "E") known image);
     match ask "next_run" "P" (append image resolved) with
       | stopped _ -> fail "The evaluator stopped without a result."
       | finished trace -> (
@@ -32,19 +32,22 @@ let exec_next :=
       )
   )
 
-// The source and its tree image, once both checks accept it. A finding
-// ends lr.
+// The source, its tree image and what lsp_check found of it, once every
+// check accepts it. A finding ends lr.
 let accepted_source :=
-  | (path : u32) : (u32, u32) -> (
+  | (path : u32) : (u32, u32, u32) -> (
     let _      := ensure (0 < path) "Expected a source file after --next.";
     let _      := ensure (option 4 == 0) "Expected one source file after --next.";
     let source := source_file path;
     let image  := match ask "lsp_parse" "I" source with
       | finished tree -> tree
       | stopped line  -> explain path source (framed "f" line source);
-    let _ := accept path source image (ask "next_groups" "G" image);
-    let _ := accept path source image (ask "lsp_check"   "C" image);
-    (source, image)
+    let _     := accept path source image (ask "next_groups" "G" image);
+    let known := match ask "lsp_check" "C" image with
+      | finished types -> types
+      | stopped _      -> explain path source (framed "v" 0 image);
+    let _ := accept path source image (ask "lsp_settle" "C" (append known image));
+    (source, image, known)
   )
 
 let ask :=

@@ -4,7 +4,7 @@ Suite 38 checks and runs the
 [guard scenarios](../../../lyren/.x/tests/guards.jsonl) as a user would,
 with the [next-dialect checker](../../../lyren/elaborate/) and the
 [reference evaluator](../../../lyren/interpret/). [replay.lr](replay.lr)
-builds four programs: the parse filter, the checker's filter, the
+builds five programs: the parse filter, the checker's two filters, the
 evaluator's filter and a comparator made of the parser,
 [rows.lr](rows.lr) and [check.lr](check.lr). Only the parse filter and
 the comparator carry the parser. Each unit goes through `bind_input.lr`,
@@ -12,7 +12,7 @@ which drops indentation and whole-line comments.
 
 For every [scenario program](../../../lyren/.x/tests/guards/) and
 [adjacent program](cases/), the suite writes its tree image with request
-`I` of the parse filter. It then runs the checker's filter on the image
+`I` of the parse filter. It then runs the checker's filters on the image
 with request `C` and writes `<id> <verdict>`. After an `accepted` verdict,
 and only then, it runs the evaluator's filter on the same image with
 request `R` and appends its observation to the same line:

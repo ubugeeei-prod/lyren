@@ -9,7 +9,7 @@ Suite 49 checks the [inference scenarios](../../../lyren/.x/tests/inference.json
 of [deterministic inference and exported overloads](../../../lyren/.x/spec/42-inference.md)
 as a user would. [replay.lr](replay.lr) builds the parse filter, the
 [group filter](../../../lyren/elaborate/README.md#recursive-groups), the
-next-dialect checker's filter and a comparator made of the parser, the
+next-dialect checker's two filters and a comparator made of the parser, the
 shared row reading of [rows.lr](../guards/rows.lr) and
 [check.lr](check.lr). Each unit goes through `bind_input.lr`, which drops
 indentation and whole-line comments.

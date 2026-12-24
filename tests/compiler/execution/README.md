@@ -26,7 +26,7 @@ in the [reference evaluator](../../../lyren/interpret/), the interpreter
 that [checked execution](../../../lyren/.x/spec/30-execution.md#integrated-mode)
 describes, for the fragment of the
 [next-dialect checker](../../../lyren/elaborate/). [replay.lr](replay.lr)
-builds four programs: the parse filter, the checker's filter, the
+builds five programs: the parse filter, the checker's two filters, the
 evaluator's filter and a comparator made of the parser, the guard
 replay's [rows.lr](../guards/rows.lr) and [check.lr](check.lr). Each unit
 goes through `bind_input.lr`, which drops indentation and whole-line

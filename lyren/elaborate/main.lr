@@ -1,14 +1,8 @@
-// Read one request byte, then a tree image from the parse filter, from
-// standard input. C checks the unit without running it and prints one
-// line: accepted, or the verdict with its detail and source offset. A
-// malformed image is an unsupported tree.
-//
-// E writes, for a unit that C accepts, what the reference evaluator reads
-// after the same image: the bytes "LTR1", the number of default calls,
-// then for each one its node and the name node of the nominal declaration
-// whose unit entry it runs, as little-endian words. Any other unit writes
-// nothing and traps. The checks of default calls come first, next to the
-// table of resolutions that they fill.
+// Read request C, then a tree image from the parse filter, from standard
+// input. Check the unit without running it and write the checked image that
+// the settling filter reads, see settle.lr, which prints the verdict. A
+// malformed tree image is an unsupported tree. The checks of default calls
+// come first, next to the table of resolutions that they fill.
 
 // Resolutions are 12-byte records, one per default call: the call node,
 // the type it constructs and the nominal declaration whose unit entry runs
@@ -99,18 +93,20 @@ let default_call :=
       )
   )
 
-let write_word :=
-  | (n : u32) : u32 -> (
-    let _ := write (n % 256);
-    let _ := write (n / 256   % 256);
-    let _ := write (n / 65536 % 256);
-    write (n / 16777216)
-  )
+let write_table :=
+  | (table : bytes) (i stop : u32) : u32 -> match stop - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (table, i));
+      write_table table (i + 1) stop
+    )
 
+// Each default call gives its node and the name of the declaration that
+// its row counts.
 let write_resolutions :=
-  | (e : bytes) (i : u32) : u32 -> match i < resolution_count e with
-    | false -> 0
-    | true  -> (
+  | (e : bytes) (i : u32) : u32 -> match resolution_count e - i with
+    | 0 -> 0
+    | _ -> (
       let row      := resolution_row i;
       let declared := load_word e (row + 8) - 1;
       let _        := write_word (load_word e row);
@@ -118,10 +114,24 @@ let write_resolutions :=
       write_resolutions e (i + 1)
     )
 
-let resolutions :=
-  | (e : bytes) : u32 -> (
-    let _ := print_text "LTR1" 0;
+// After a verdict no default call runs, and some may lack a declaration.
+let checked_image :=
+  | (b e : bytes) : u32 -> (
+    let last := load_word e 12;
+    let rows := load_word e elaborate_checks;
+    let _    := match verdict e with
+      | 0 -> 0
+      | _ -> store_word e 68 0;
+    let _ := print_text "LTC1" 0;
+    let _ := write_table e 0 12;
+    let _ := write_word last;
+    let _ := write_word (declaration_count e);
+    let _ := write_word rows;
     let _ := write_word (resolution_count e);
+    let _ := write_table e elaborate_type_base last;
+    let _ := write_table e elaborate_declaration_base
+      (declaration_row (declaration_count e));
+    let _ := write_table b unsettled_base (unsettled_base + rows * 12);
     write_resolutions e 0
   )
 
@@ -133,10 +143,7 @@ let main :=
     match request with
       | 67 -> (
         let _ := elaborate_unit b e (load_tree b);
-        print_verdict e
+        checked_image b e
       )
-      | 69 -> match elaborate_unit b e (load_tree b) with
-        | 0 -> resolutions e
-        | _ -> write 256
       | _  -> write 256
   )
