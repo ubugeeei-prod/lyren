@@ -484,9 +484,9 @@ A decision takes a level of depth for each place that it tests one inside
 another and for each guard between them, and one variable however deep it is.
 
 The arena takes 74,244 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 124,149 of the 655,359 input bytes and
-about 33,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,245 bytes and about 11,900 tokens with the
+The generator's trimmed unit has 124,571 of the 655,359 input bytes and
+about 33,500 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 43,662 bytes and about 12,000 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,

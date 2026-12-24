@@ -109,9 +109,10 @@ cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,c
 "$seed" < "$in/c0_wide.b0" > "$work/c0_wide"
 chmod 700 "$work/trim" "$work/c0_wide"
 cat "$s/arena.lyr" \
-  "$e"/{tree,arena,words,print,types,nodes,masks,unify,candidates}.lyr \
-  "$e"/{literals,scope,ownership,effects,expressions,operators,bits,guards,forms}.lyr \
-  "$e"/{declarations,records,sums,variants,main}.lyr > "$in/check.lyr"
+  "$e"/{tree,arena,words,print,types,nodes,masks,trail,scope,unify,candidates}.lyr \
+  "$e"/{literals,effects,expressions,operators,bits,division,conversions}.lyr \
+  "$e"/{arrays,guards,forms,declarations,records,sums,variants}.lyr \
+  "$e"/{results,main}.lyr > "$in/check.lyr"
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
 "$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
 "$seed" < "$in/check.b0" > "$work/check"

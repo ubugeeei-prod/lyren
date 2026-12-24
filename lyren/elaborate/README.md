@@ -81,24 +81,27 @@ The settling filter goes on after scope.lyr with these files.
 
 1. [imports.lyr](imports.lyr) finds what is wrong with an import. The group
    filter shares it.
-2. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
+2. [loans.lyr](loans.lyr) keeps the loans that values hold past the call
+   that took them and marks a name whose loan a later use of the owner
+   ended.
+3. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
    places to calls and keeps the moved states that match arms start from.
-3. [findings.lyr](findings.lyr) holds the checks that only give a verdict,
+4. [findings.lyr](findings.lyr) holds the checks that only give a verdict,
    as that of a shift count or an unknown name.
-4. [replay.lyr](replay.lyr) replays the trail.
-5. [evidence.lyr](evidence.lyr) keeps the guards that hold and decides
+5. [replay.lyr](replay.lyr) replays the trail.
+6. [evidence.lyr](evidence.lyr) keeps the guards that hold and decides
    whether they or the types prove that a conversion fits.
-6. [report.lyr](report.lyr) prints a verdict.
-7. [residues.lyr](residues.lyr) decides whether two numerals have one value.
-8. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
+7. [report.lyr](report.lyr) prints a verdict.
+8. [residues.lyr](residues.lyr) decides whether two numerals have one value.
+9. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
    is quoted, spells.
-9. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
-   subject and that each is reachable.
-10. [external.lyr](external.lyr) checks an external binding's metadata
+10. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
+    subject and that each is reachable.
+11. [external.lyr](external.lyr) checks an external binding's metadata
     record.
-11. [bounds.lyr](bounds.lyr) checks that elements copy and that an index
+12. [bounds.lyr](bounds.lyr) checks that elements copy and that an index
     is below the length.
-12. [settle.lyr](settle.lyr) is the filter. It loads both images, has the
+13. [settle.lyr](settle.lyr) is the filter. It loads both images, has the
     trail replayed and makes the checks on finished types.
 
 ### Where a rule belongs
@@ -130,8 +133,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-134,900 bytes and 34,700 tokens, the settling filter 83,500 bytes
-and 22,800 tokens, and the parse filter 77,800 bytes and 21,700 tokens.
+136,000 bytes and 34,900 tokens, the settling filter 102,400 bytes
+and 28,000 tokens, and the parse filter 80,200 bytes and 22,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -332,7 +335,7 @@ or an exhausted limit is never a rejection.
 | --- | --- |
 | `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision` or `operator` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic`, `visibility` or `region` |
-| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates` or `checks` |
+| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates`, `checks` or `loans` |
 
 ## Limits and cost
 
@@ -351,6 +354,7 @@ or an exhausted limit is never a rejection.
 | `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |
 | `candidates` | 32 clauses of a function, an overload set or a nominal type's constructors |
 | `checks` | 24,576 rows of the trail left to the settling filter, which only a crafted image exceeds |
+| `loans` | 1,024 loans held at once by the values and names in use |
 
 A clause compares its input's head with every earlier candidate, and
 each selection scans the candidates, uncounted by `steps`. Without this
@@ -399,7 +403,7 @@ may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
 The arena takes 102,528 bytes beside the syntax arena, and that of the
-settling filter 214,532. On Apple silicon
+settling filter 226,820. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
 process. Parsing alone took 0.30 s. Before declaration names were
@@ -558,12 +562,12 @@ missing, although the parser reads several of them. A numeral without an expecte
 `u32` at once, where full Lyren solves its constraints before it
 defaults the literal. Nor do arms join their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
-type that may log. A loan ends when its call returns even if the result
-keeps it, as a `ref` result, an option of a loan or a partial
-application can, and a clause value or a future that uses a place keeps
-no loan of it: both need regions. Only a raise reads the loan that a
-call's result keeps, see failure payloads, so a clause that returns
-`same h` for an owned input `h` is still accepted. The checker never
+type that may log. The loans that values keep are followed inside one
+clause and by place, not by field, and a call's result keeps them by its
+type alone, see [kept loans](loans.md). A use of a function that a call
+gave after its possible owner changed, and one of a loan whose temporary
+owner a call dropped, are unsupported. A clause value that owns a future
+and never runs still ends that future's loan unchecked. The checker never
 runs a program. No unit can construct a slice or a vec yet, and the
 evaluator cannot run `box`, `box.init`, `arena`, `alloc` or a pointer
 operation. The

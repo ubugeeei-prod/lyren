@@ -8,22 +8,28 @@
 // they mean in the checker, see arena.lyr. These are the replay's own:
 //
 //   28  snapshot bytes in use
-//   52  the newest binding, counted from one, whose loan the value being
-//       computed may keep, see ownership.lyr
+//   48  the first loan of the value being computed, see loans.lyr
+//   52  the rows in use of the loans that values keep
+//   56  the first loan of the argument being computed
 //   60  the end of the saved registers
 //   64  the loans that the call being replayed took first, see lend_argument
 //   72  the snapshot of the match or the decision being replayed, how many
-//       bindings each of its rows holds and, at 80, the loans that its subject keeps
+//       bindings each of its rows holds, at 80 the first loan of its subject,
+//       at 84 the type of its result and at 96 the arm being replayed
+//   88  capture floor: a clause value or future being replayed captures the
+//       bindings below it. A declaration's own is its scope floor
 //   92  attempt floor: a failure raised here drops the bindings from it on
 //       before its handler runs
+//   100 1 once the argument just computed for a loan input is an owner
+//   104 how many values are being computed
 //   108 deferral floor: the value of a local being replayed runs only where
 //       the local is used, and captures the bindings below it
 //   112 the newest binding, counted from one, whose loan a run of that
 //       value may raise
 
 // Registers that a construct sets anew wait here for its end, where the
-// checker kept its name buckets. A level of depth saves at most nine of them
-// and a nested declaration three, so 1,024 words are more than enough.
+// checker kept its name buckets. A level of depth saves at most fourteen of
+// them and a nested declaration six, so 1,024 words are more than enough.
 let saved_base := elaborate_bucket_base
 
 let save_word :=
@@ -40,37 +46,95 @@ let restore_word :=
     store_word e register (load_word e top)
   )
 
-// A value computed apart starts without loans, and so does a call. Give the
-// newest loan that it kept.
+// A value computed apart starts without loans, and so does a call.
 let open_value :=
   | (e : bytes) : u32 -> (
-    let _ := save_word e 52 0;
-    save_word e 64 0
+    let _ := save_word e 48 (loan_count e);
+    let _ := save_word e 56 (loan_count e);
+    let _ := save_word e 64 0;
+    save_word e 104 (load_word e 104 + 1)
   )
 
+// Its loans, from the row that this gives on, go to the value around it.
 let close_value :=
   | (e : bytes) : u32 -> (
-    let newest := load_word e 52;
-    let _      := restore_word e 64;
-    let _      := restore_word e 52;
-    newest
+    let base := load_word e 48;
+    let _    := restore_word e 104;
+    let _    := restore_word e 64;
+    let _    := restore_word e 56;
+    let _    := restore_word e 48;
+    base
   )
 
-// A call or a projection gives a value of type ty.
-let end_value :=
+let drop_value :=
+  | (e : bytes) : u32 -> end_value e (close_value e) held_by_value false
+
+// The parts of a value of type ty have been read. An element read by value
+// needs no temporary that it lay in any more.
+let end_parts :=
   | (e : bytes) (ty : u32) : u32 -> (
-    let _      := end_loans e (load_word e 64) ty;
-    let newest := close_value e;
-    let kept   := load_word e 52;
-    let _      := keep_loan e newest;
-    settle_loans e kept ty
+    let _    := end_loans e (load_word e 64) ty;
+    let base := close_value e;
+    let free := loan_free e ty;
+    let _    := match shared_loan e ty with
+      | true  -> 0
+      | false -> drop_temporaries e base place_unused;
+    end_value e base held_by_value (opposite free)
   )
 
-// The value of a local is computed. Its name may keep the loans of it and,
-// if the value runs later, those that a run raises.
+let end_apply :=
+  | (b e : bytes) (head result : u32) : u32 -> (
+    let _ := end_loans e (load_word e 64) result;
+    end_call b e head (close_value e) result
+  )
+
+// An argument has been checked against a callee of type about, or an operand
+// against the loan that this is. A loan input lends it.
+let pass_argument :=
+  | (b e : bytes) (argument about : u32) : u32 -> (
+    let callee := resolve e about;
+    let arrow  := type_kind e callee = type_arrow;
+    let domain := match arrow with
+      | true  -> resolve e (type_first e callee)
+      | false -> callee;
+    let next  := next_sibling b argument;
+    let apart := match arrow with
+      | true  ->
+        regions_apart e domain (last_result b e (type_second e callee) next)
+      | false -> 0;
+    let owner := load_word e 100;
+    let _     := store_word e 100 0;
+    let _     := match owner with
+      | 0 -> 0
+      | _ -> lend_temporary b e argument (resolve e (type_first e domain));
+    let _ := match type_kind e domain with
+      | 8 -> lend_argument b e argument type_ref apart
+      | 9 -> lend_argument b e argument type_mut apart
+      | _ -> 0;
+    let base := load_word e 56;
+    let _    := use_value e base (node_start b argument);
+    let _    := match apart with
+      | 0 -> 0
+      | _ -> flag_loans e base loan_distant true;
+    store_word e 56 (loan_count e)
+  )
+
+// A field is read in place. A temporary that is read from is lent, unless
+// the field is a loan of its own.
+let read_field :=
+  | (b e : bytes) (node found : u32) : u32 -> (
+    let ty    := resolve e found;
+    let field := field_type e (selected_field b e node ty);
+    match type_kind e (resolve e field) with
+      | 8 -> 0
+      | _ -> lend_temporary b e (first_child b node) ty
+  )
+
+// The value of a local is computed. Its name keeps the loans of it and, if
+// the value runs later, those that a run raises.
 let bind_value :=
-  | (b e : bytes) (name about : u32) : u32 -> (
-    let ty     := about / 2;
+  | (b e : bytes) (patterns about : u32) : u32 -> (
+    let name   := first_child b patterns;
     let raised := match about % 2 with
       | 0 -> 0
       | _ -> (
@@ -79,25 +143,79 @@ let bind_value :=
         let _     := restore_word e 108;
         found
       );
-    let _      := settle_loans e 0 ty;
-    let newest := close_value e;
     match wildcard b name with
-      | true  -> 0
+      | true  -> drop_value e
       | false -> (
-        let row := binding_row (push_binding b e name ty);
-        let _   := store_half e (row + 10) newest;
-        store_half e (row + 14) raised
+        let index := push_binding b e name (about / 2);
+        let base  := close_value e;
+        let value := declaration_body b patterns;
+        let _     := hold_value e index base (node_start b value);
+        store_half e (binding_row index + 14) raised
       )
+  )
+
+// The names from mark on end. The first of them tells where the loans of
+// their scope start.
+let end_names :=
+  | (e : bytes) (mark : u32) : u32 -> match mark < binding_count e with
+    | false -> 0
+    | true  -> (
+      let start := load_half e (binding_row mark + 10);
+      let _     := drop_stale e mark (binding_count e);
+      let _     := pop_bindings e mark;
+      match start with
+        | 0 -> 0
+        | _ -> end_value e (start - 1) held_by_value false
+    )
+
+// A clause value or a future begins, and what it captured becomes its loans.
+let begin_capture :=
+  | (e : bytes) : u32 -> (
+    let _ := save_word e 48 (loan_count e);
+    save_word e 88 (binding_count e)
+  )
+
+let close_capture :=
+  | (e : bytes) (flag : u32) : u32 -> (
+    let base := load_word e 48;
+    let _    := restore_word e 88;
+    let _    := restore_word e 48;
+    end_capture e base flag
+  )
+
+// A clause gives its body, of type ty, which may keep no loan of its names.
+let return_value :=
+  | (b e : bytes) (body ty : u32) : u32 -> (
+    let base := load_word e 48;
+    let at   := node_start b body;
+    let _    := use_value e base at;
+    let _    := leave_scope e base (capture_floor e) ty at;
+    end_value e base held_by_value false
   )
 
 // The subject of a match is read, and its arms begin.
 let open_match :=
-  | (b e : bytes) (node : u32) : u32 -> (
-    let lent  := close_value e;
+  | (b e : bytes) (node result : u32) : u32 -> (
+    let held  := close_value e;
+    let _     := end_value e held held_by_subject true;
     let start := open_snapshot b e (node_start b node);
+    let first := first_child b (next_sibling b (first_child b node));
     let _     := save_word e 72 start;
     let _     := save_word e 76 (binding_count e - scope_floor e);
-    save_word e 80 lent
+    let _     := save_word e 80 held;
+    let _     := save_word e 84 result;
+    save_word e 96 first
+  )
+
+let arm_floor :=
+  | (e : bytes) : u32 -> scope_floor e + load_word e 76
+
+// The names of the arm's pattern share the loans of the subject.
+let begin_arm :=
+  | (b e : bytes) : u32 -> (
+    let at := node_start b (first_child b (load_word e 96));
+    let _  := save_word e 48 (loan_count e);
+    share_subject e (arm_floor e) (binding_count e) (load_word e 80) at
   )
 
 let copy_matched :=
@@ -106,21 +224,35 @@ let copy_matched :=
     copy_states e row from from (from + load_word e 76) how
   )
 
-// After each arm, add its moves to the union row and restore the states
-// from before the match for the next arm.
+// After each arm, whose value the match keeps, add its moves to the union row
+// and restore the states from before the match for the next arm.
 let end_arm :=
-  | (e : bytes) : u32 -> (
-    let start := load_word e 72;
-    let _     := pop_bindings e (scope_floor e + load_word e 76);
-    let _     := copy_matched e (start + load_word e 76) states_merge;
-    copy_matched e start states_restore
+  | (b e : bytes) : u32 -> (
+    let start  := load_word e 72;
+    let clause := load_word e 96;
+    let result := load_word e 84;
+    let base   := load_word e 48;
+    let mark   := arm_floor e;
+    let _      := leave_scope e base mark result (node_start b (clause_body b clause));
+    let _      := drop_stale e mark (binding_count e);
+    let _      := pop_bindings e mark;
+    let _      := end_value e base held_by_arm (opposite (loan_free e result));
+    let _      := restore_word e 48;
+    let _      := copy_matched e (start + load_word e 76) states_merge;
+    let _      := copy_matched e start states_restore;
+    store_word e 96 (next_sibling b clause)
   )
 
 let close_match :=
   | (e : bytes) : u32 -> (
     let start := load_word e 72;
+    let held  := load_word e 80;
+    let kept  := opposite (loan_free e (load_word e 84));
     let _     := copy_matched e (start + load_word e 76) states_restore;
     let _     := close_snapshot e start;
+    let _     := end_value e held held_by_value kept;
+    let _     := restore_word e 96;
+    let _     := restore_word e 84;
     let _     := restore_word e 80;
     let _     := restore_word e 76;
     restore_word e 72
@@ -132,9 +264,10 @@ let propagate_error :=
   | (b e : bytes) (node about : u32) : u32 -> (
     let found := resolve e about;
     let _     := match holds_loan e (type_second e found) with
-      | true  -> raise_loans e (load_word e 52) (node_start b node)
-      | false -> 0;
-    end_value e (type_first e found)
+      | false -> 0
+      | true  ->
+        raise_loans e (newest_owner e (load_word e 48) 0) (node_start b node);
+    end_parts e (type_first e found)
   )
 
 let close_decision :=
@@ -155,13 +288,13 @@ let replay_row :=
   | (b e : bytes) (kind node about : u32) : u32 -> match kind with
     | 4  -> close_match e
     | 6  -> push_binding b e node about
-    | 7  -> pop_bindings e about
+    | 7  -> end_names e about
     | 8  -> use_local e (about / 4) (about % 4) (node_start b node)
-    | 9  -> lend_argument b e node (about - step_lends)
-    | 10 -> end_value e about
+    | 9  -> pass_argument b e node about
+    | 10 -> end_parts e about
     | 11 -> raise_payload b e node about
     | 12 -> bind_value b e node about
-    | 13 -> open_match b e node
+    | 13 -> open_match b e node about
     | 14 -> count_fits b e node about
     | 15 -> foreign_operator b e node
     | 16 -> admits_recursion b e node about
@@ -182,12 +315,13 @@ let replay_row :=
     | _  -> 0
 
 let replay_step :=
-  | (b e : bytes) (step node : u32) : u32 -> match step with
+  | (b e : bytes) (step node about : u32) : u32 -> match step with
     | 0  -> 0
     | 1  -> open_value e
-    | 2  -> close_value e
+    | 2  -> drop_value e
     | 3  -> (
-      let _ := save_word e 52 0;
+      let _ := save_word e 52 (loan_count e);
+      let _ := begin_capture e;
       let _ := save_word e 20 (binding_count e);
       save_word e 24 outside_guard
     )
@@ -195,6 +329,8 @@ let replay_step :=
       let _ := pop_bindings e (scope_floor e);
       let _ := restore_word e 24;
       let _ := restore_word e 20;
+      let _ := restore_word e 88;
+      let _ := restore_word e 48;
       restore_word e 52
     )
     | 5  -> save_word e 24 (binding_count e)
@@ -205,14 +341,26 @@ let replay_step :=
       let _ := save_word e 108 (binding_count e);
       save_word e 112 0
     )
-    | 10 -> (
-      let count := binding_count e;
-      carry_loans e (scope_floor e + load_word e 76) count (load_word e 80)
-    )
-    | 11 -> end_arm e
+    | 10 -> begin_arm b e
+    | 11 -> end_arm b e
     | 12 -> fields_kept b e (scope_floor e)
     | 13 -> restore_word e evidence_base
-    | _  -> lend_argument b e node (step - step_lends)
+    | 14 -> begin_capture e
+    | 15 -> close_capture e 0
+    | 16 -> store_word e 100 1
+    | 17 -> (
+      let _ := use_value e (load_word e 48) (node_start b node);
+      let _ := close_capture e loan_owing;
+      close_value e
+    )
+    | 18 -> return_value b e node about
+    | 19 -> (
+      let _ := flag_loans e (load_word e 48) loan_owing false;
+      end_parts e about
+    )
+    | 20 -> end_apply b e node about
+    | 21 -> read_field b e node about
+    | _  -> 0
 
 // Replay the rows from i up to count or to the first that fails. Register 44
 // then holds how many of them came before the verdict.
@@ -221,15 +369,16 @@ let replay_rows :=
     | _ when elaborate_failed e -> 0
     | _ when i = count          -> 0
     | _ -> (
-      let word := load_word b (trail_row i);
-      let kind := word / trail_node % 32;
-      let node := word % trail_node;
-      let _    := replay_row b e kind node (load_word b (trail_row i + 4));
+      let word  := load_word b (trail_row i);
+      let kind  := word / trail_node % 32;
+      let node  := word % trail_node;
+      let about := load_word b (trail_row i + 4);
+      let _     := replay_row b e kind node about;
       match elaborate_failed e with
         | true  -> 0
         | false -> (
           let _ := store_word e 44 (i + 1);
-          let _ := replay_step b e (word / trail_step) node;
+          let _ := replay_step b e (word / trail_step) node about;
           replay_rows b e (i + 1) count
         )
     )

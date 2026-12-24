@@ -588,10 +588,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 112,231 of the
-655,359 bytes and about 29,600 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 112,326 of the
+655,359 bytes and about 29,900 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 38,341 bytes and about 10,900 tokens. A written byte
+the lexer's text decoder, 38,841 bytes and about 10,900 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
@@ -619,8 +619,9 @@ choice between heads by any other integer type, and the loan that a
 clause value bound in the caller's frame keeps while a later call takes
 the same place exclusively, which needs the liveness of that binding,
 since a clause value that no later use reaches keeps no live loan. The
-checker accepts the kept readers that the evaluator ends with invalid 6,
+checker rejects the kept readers that the evaluator ends with invalid 6,
 a call's own input and a pending future of its caller or of a moved
 place's frame. Nor does the evaluator see that a local which views `x`
 is read after `bump x` took `x` exclusively, as in `let v := view x;
-bump x; size v`, which the checker accepts too, so that run completes.
+bump x; size v`, so that run completes, although the checker
+[rejects it](../elaborate/loans.md) at `x`.

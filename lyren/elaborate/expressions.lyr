@@ -92,7 +92,9 @@ let synth_closure :=
   | (b e : bytes) (node : u32) (goal : clause_goal) : u32 -> (
     let saved_effects := own_effects e;
     let floor         := enter_capture e;
+    let _             := note b e step_captures;
     let ty            := check_function b e node goal;
+    let _             := note b e step_captured;
     let _             := store_word e 88 floor;
     let _             := restore_effects e saved_effects;
     ty
@@ -168,7 +170,7 @@ let bind_local :=
       | _ when opposite plain -> unsupported e missing_expression (node_start b binding)
       | _ when signature = 0  -> synth b e value use_consume
       | _ -> checked_as b e value (type_of_tree b e (first_child b signature));
-    let _ := leave b e row_local name (ty * 2 + later);
+    let _ := leave b e row_local patterns (ty * 2 + later);
     match wildcard b name with
       | true  -> ty
       | false -> push_binding b e name ty
@@ -366,9 +368,12 @@ let lend_input :=
     let inner := type_first e loan;
     match true with
       | _ when kind = type_kind e loan -> unify_loans e loan lent
-      | _ when unify e inner lent      -> true
-      | _ when kind = type_mut         -> unify e inner (type_first e lent)
-      | _                              -> false
+      | _ when unify e inner lent -> (
+        let _ := note b e step_owner;
+        true
+      )
+      | _ when kind = type_mut    -> unify e inner (type_first e lent)
+      | _                         -> false
   )
 
 // The domain decides how the argument is used: a shared loan for ref,
@@ -392,26 +397,10 @@ let apply_argument :=
       | _ when elaborate_failed e -> 0
       | 12 -> apply_candidate b e f argument
       | 10 when pass_argument b e (type_first e f) argument -> (
-        let _ := lend_place b e (type_first e f) argument;
         let _ := add_effect_word e (call_effects e (type_effects e f));
         type_second e f
       )
       | _ -> reject_rule e rule_type (node_start b argument)
-  )
-
-// Leave the loan of an argument to the trail if the input takes a ref or a
-// mut, also one that the argument itself told. It lasts to the end of the
-// call. The step tells the kind of the loan and the depth of the call. One of
-// a bare local shares the row of its use.
-let lend_place :=
-  | (b e : bytes) (domain argument : u32) : u32 -> (
-    let loan := type_kind e (resolve e domain) - type_ref;
-    let step := step_lends + load_word e 40 * 2 + loan;
-    let used := load_word b (trail_row (load_word e 44 - 1));
-    match true with
-      | _ when 1 < loan -> 0
-      | _ when used = row_uses * trail_node + argument -> note b e step
-      | _ -> leave b e row_lends argument step
   )
 
 // The walk is a tail call, so a long list of arguments nests no frames. It
@@ -421,23 +410,23 @@ let apply_arguments :=
   | (b e : bytes) (callee argument : u32) : u32 -> match argument with
     | 0 -> callee
     | _ when elaborate_failed e -> 0
-    | _ -> apply_arguments b e (apply_argument b e callee argument)
-      (next_sibling b argument)
+    | _ -> (
+      let result := apply_argument b e callee argument;
+      let _      := leave b e row_lends argument callee;
+      apply_arguments b e result (next_sibling b argument)
+    )
 
 // The code of the prelude word fail, which words.lyr spells. The evaluator
 // names the same code in lyren/interpret/arena.lyr.
 let word_fail := 15
 
-// Apply a callee to its arguments, whose loans end with the call. fail x
-// raises x, see raise_payload.
+// Apply a callee to its arguments. fail x raises x, see raise_payload.
 let apply_call :=
   | (b e : bytes) (head callee payload : u32) : u32 -> (
-    let _      := note b e step_opens;
     let result := apply_arguments b e callee payload;
     let _      := match prelude_head b e head word_fail with
       | true  -> leave b e row_raises payload callee
       | false -> 0;
-    let _ := leave b e row_ends payload result;
     result
   )
 
@@ -513,10 +502,12 @@ let retain :=
     let at            := node_start b body;
     let saved_effects := own_effects e;
     let floor         := enter_capture e;
+    let _             := note b e step_captures;
     let ty            := match next_sibling b body with
       | 0 -> synth b e body use_consume
       | _ -> unsupported e missing_expression at;
     let latent := body_effects e;
+    let _      := leave b e row_retained body 0;
     let _      := store_word e 88 floor;
     let _      := restore_effects e saved_effects;
     new_type e type_future ty 0 latent at
@@ -594,7 +585,9 @@ let slice_get :=
 // suspend. What an unknown, kind 11, stands for is not known yet.
 let await_future :=
   | (b e : bytes) (atom at : u32) : u32 -> (
+    let _     := note b e step_opens;
     let found := resolve e (synth b e atom use_consume);
+    let _     := leave b e row_awaits 0 (type_first e found);
     match type_kind e found with
       | _ when elaborate_failed e -> 0
       | 11 -> unsupported e missing_expression at
@@ -616,6 +609,7 @@ let synth_apply :=
   | (b e : bytes) (node expected : u32) : u32 -> (
     let head     := first_child b node;
     let argument := next_sibling b head;
+    let _        := note b e step_opens;
     let base     := load_word e 64;
     let top      := load_word e 60;
     let generic  := names_default b e head;
@@ -651,6 +645,9 @@ let synth_apply :=
         let value := construct b e nominal argument;
         apply_arguments b e value (next_sibling b argument)
       );
+    let _ := match retained with
+      | true  -> 0
+      | false -> leave b e row_calls head result;
     let _ := store_word e 60 top;
     let _ := store_word e 64 base;
     result
