@@ -247,7 +247,9 @@ not a type error.
 
 ## Rules
 
-[rules.md](rules.md) states what the checker asks of a unit, rule by rule.
+[rules.md](rules.md) states what the checker asks of a unit, rule by rule,
+and [declarations.md](declarations.md) what it asks of signatures, clauses,
+type parameters, sums, records and overload sets.
 
 ## Verdicts
 
