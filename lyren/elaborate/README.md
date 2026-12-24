@@ -57,50 +57,51 @@ files. The second starts with the first six of them.
 13. [loans.lyr](loans.lyr) keeps the loans that values hold past the call
     that took them and marks a name whose loan a later use of the owner
     ended.
-14. [ownership.lyr](ownership.lyr) decides how a use treats a place, walks the
+14. [borrows.lyr](borrows.lyr) keeps the loans of the elements that a
+    [slice](arrays.md#slices) borrows, also past the call or name that took them.
+15. [ownership.lyr](ownership.lyr) decides how a use treats a place, walks the
     arguments of a call, whose places it lends to the call, and orders those
     of a pipeline.
-12. [borrows.lyr](borrows.lyr) keeps the loans of the elements that a
-    [slice](arrays.md#slices) borrows, also past the call or name that took them.
-15. [effects.lyr](effects.lyr) solves effect variables per call, unifies
+16. [effects.lyr](effects.lyr) solves effect variables per call, unifies
     effects and checks handler scopes.
 17. [expressions.lyr](expressions.lyr) checks names, applications, groups,
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
 18. [operators.lyr](operators.lyr) checks the infix operators on integers
     and truth values and `¬`.
-18. [exact.lyr](exact.lyr) checks what `nat` and `int` do beyond the rule of
-    a fixed width, and arithmetic on numerals alone.
 19. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-21. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
-    element `xs[i]`.
-18. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
+20. [exact.lyr](exact.lyr) checks what `nat` and `int` do beyond the rule of
+    a fixed width, and arithmetic on numerals alone.
 21. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
 22. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-25. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-26. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-27. [declarations.lyr](declarations.lyr) checks clauses and declarations
+23. [arrays.lyr](arrays.lyr) checks the type of an array, its literal, the
+    element `xs[i]` and the write `xs[i] := e`.
+24. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
+25. [vectors.lyr](vectors.lyr) checks the operations of `vector t` and what
+    keeps its elements lent.
+26. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+27. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+28. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-28. [records.lyr](records.lyr) checks record declarations with field
+29. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-29. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+30. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-28. [variants.lyr](variants.lyr) checks the patterns on a sum.
-29. [regions.lyr](regions.lyr) rejects a box that outlives its arena.
-30. [arenas.lyr](arenas.lyr) tells which arena a function, a record or
-    another value may hold.
-31. [owners.lyr](owners.lyr) checks calls with such values.
-32. [raises.lyr](raises.lyr) checks failures that carry storage.
-33. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+31. [variants.lyr](variants.lyr) checks the patterns on a sum.
+32. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-34. [vectors.lyr](vectors.lyr) checks the operations of `vector t` and what
-    keeps its elements lent.
-35. [products.lyr](products.lyr) checks products, their types and the
+33. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-36. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+34. [regions.lyr](regions.lyr) rejects a box or a vector that outlives its
+    arena.
+35. [arenas.lyr](arenas.lyr) tells which arena a function, a record or
+    another value may hold.
+36. [owners.lyr](owners.lyr) checks calls with such values.
+37. [raises.lyr](raises.lyr) checks failures that carry storage.
+38. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -135,8 +136,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-251,500 bytes and 65,500 tokens, the settling filter 72,300 bytes
-and 19,800 tokens, and the parse filter 91,700 bytes and 25,700 tokens.
+285,900 bytes and 74,500 tokens, the settling filter 88,700 bytes
+and 24,300 tokens, and the parse filter 96,100 bytes and 26,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -426,7 +427,7 @@ exponent, and one that does not ends as `unsupported tree`. Many numerals
 may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
-The arena takes 124,004 bytes beside the syntax arena, and that of the
+The arena takes 123,996 bytes beside the syntax arena, and that of the
 settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
