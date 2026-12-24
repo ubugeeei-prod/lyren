@@ -19,9 +19,9 @@ let next_line :=
     | _   -> next_line source (i + 1)
 
 let three_bytes :=
-  | (actual expected : u32) -> match actual = expected with
-    | true  -> 3
-    | false -> 0
+  | (actual expected : u32) -> match actual with
+    | _ when actual = expected -> 3
+    | _                        -> 0
 
 // Match the whitespace accepted by the draft's input fields. LF is a
 // field boundary. Include the ideographic space and leading U+FEFF.
@@ -76,36 +76,44 @@ let field_end :=
       | _                               -> field_end source (i + 1) delimiter
   )
 
+// A media type matches in either case. A method and a path match only as
+// they are written.
+let letter_case := (
+  | any_case
+  | exact_case
+)
+
 let field_byte :=
-  | (fold_case : bool) (byte : u32) -> match (byte - 65) < 26 with
-    | true  -> match fold_case with
-      | true  -> byte + 32
-      | false -> byte
-    | false -> byte
+  | (letters : letter_case) (byte : u32) -> match letters with
+    | exact_case -> byte
+    | any_case   -> match byte with
+      | _ when byte - 65 < 26 -> byte + 32
+      | _                     -> byte
 
 let field_matches :=
-  | (source expected : bytes) (i end j : u32) (fold_case : bool) : bool ->
-    match true with
-      | _ when j = (size expected) -> i = end
-      | _ when i = end             -> false
-      | _ -> (
-        let actual := field_byte fold_case (get (source, i));
-        match actual = (get (expected, j)) with
-          | true  -> field_matches source expected (i + 1) end (j + 1) fold_case
-          | false -> false
-      )
+  | (source expected : bytes) (i end j : u32) (letters : letter_case) : bool ->
+    match j with
+      | _ when j = size expected -> i = end
+      | _ when i = end           -> false
+      | _ when field_byte letters (get (source, i)) = get (expected, j) ->
+        field_matches source expected (i + 1) end (j + 1) letters
+      | _                                                               -> false
+
+// Only a parameter or the end of the field may follow the media type.
+let ends_media :=
+  | (10  : u32) -> true
+  | (59  : u32) -> true
+  | (256 : u32) -> true
+  | (_   : u32) -> false
 
 let json_media :=
   | (source : bytes) (i : u32) -> (
     let start := skip_gap source i;
     let end   := field_end source start 59;
-    match field_matches source "application/json" start end 0 true with
-      | false -> false
-      | true  -> match json_byte source (skip_gap source end) with
-        | 10  -> true
-        | 59  -> true
-        | 256 -> true
-        | _   -> false
+    match end with
+      | _ when field_matches source "application/json" start end 0 any_case ->
+        ends_media (json_byte source (skip_gap source end))
+      | _                                                                   -> false
   )
 
 // Size has priority over media type. Copy only the accepted body so all
@@ -124,20 +132,23 @@ let count_body :=
       | _                              -> expected_json
   )
 
+let field_is :=
+  | (source : bytes) (i end : u32) (word : bytes) ->
+    field_matches source word i end 0 exact_case
+
 let route_request :=
   | (source : bytes) -> (
     let method := skip_gap source 0;
     let end    := field_end source method 256;
     let path   := skip_gap source end;
     let query  := field_end source path 63;
-    match true with
-      | _ when field_matches source "/health" path query 0 false ->
-        match field_matches source "GET" method end 0 false with
-          | true  -> healthy
-          | false -> allow_get
-      | _ when field_matches source "/count" path query 0 false  ->
-        match field_matches source "POST" method end 0 false with
-          | true  -> count_body source (next_line source query)
-          | false -> allow_post
-      | _                                                        -> missing_route
+    match path with
+      | _ when field_is source path query "/health" -> match method with
+        | _ when field_is source method end "GET" -> healthy
+        | _                                       -> allow_get
+      | _ when field_is source path query "/count"  -> match method with
+        | _ when field_is source method end "POST" ->
+          count_body source (next_line source query)
+        | _                                        -> allow_post
+      | _                                           -> missing_route
   )

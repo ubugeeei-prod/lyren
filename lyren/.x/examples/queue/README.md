@@ -31,8 +31,9 @@ let main :=
 Expect one byte, `K`. The model accepts 0 to 64 printable ASCII bytes
 and a delay of 0 to 50 rounds. A successful simulation returns the output,
 idle count, final round number and a trace. Each row holds the numbers
-of received and sent bytes and whether both tasks were blocked. The
-final round has no row. Empty input stops on round one.
+of received and sent bytes and the step of the round, which is `moved`, or
+`waited` when both tasks were blocked. The final round has no row. Empty
+input stops on round one.
 
 The [native tests](../../../../tests/compiler/queue/schedules.lyr) derive
 per-round counts from elapsed time and available space. They cover every
