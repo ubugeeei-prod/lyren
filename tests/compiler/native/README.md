@@ -79,6 +79,31 @@ and link it with the platform linker. The resulting Mac bind and link can
 perform the last two translations unchanged, producing the Linux test
 ELF. Executing that ELF and testing LRP2 process behavior requires Linux.
 
+## Run chosen suites
+
+[suites.lyr](../suites.lyr) lists every native suite and
+[schedule.lyr](../schedule.lyr) the suites whose files each one reads. The
+runner builds a suite, starts it once those have passed and prints its output
+whole. CI gives it `--all LANES`. With `--only` it runs the suites that you
+name and those that they need, here the search page and the playground.
+
+```sh
+cat "$N"/{process,host_process}.lyr "$H/host.lyr" tests/compiler/core.lyr \
+    > "$DIR/host.lyr"
+cat "$DIR/host.lyr" "$T"/{run,elf,bootstrap}.lyr \
+    tests/compiler/{lanes,suites,schedule,runner}.lyr > "$BUILD/replay.lyr"
+"$BUILD/bind" < "$BUILD/replay.lyr" > "$BUILD/replay.lrp"
+"$BUILD/link" < "$BUILD/replay.lrp" > "$BUILD/replay"
+chmod 700 "$BUILD/replay"
+ln -s "$BUILD/bind" "$BUILD/link" .
+"$BUILD/replay" "$LOWER0" "$DIR" --only "15 34" 4
+```
+
+The number at the end says how many suites may run at once, from 1 to 64. The
+path of clang can follow it, which suite 2 then uses. Take a fresh DIR for this
+runner. It leaves the files of suite 15 in `DIR/suite-15`, and suites with a
+name in the list use a directory of that name.
+
 ## Coverage and failure diagnosis
 
 The parent forks and waits for one phase at a time. Each child starts
