@@ -32,6 +32,8 @@ Keep these results across optimization levels and `comptime`. For both integer d
 
 Boolean operations use `∧`, `∨`, `^^` and `¬`. Express NAND and NOR by negating conjunction or disjunction. Fixed-width addition wraps. Use `checked.add` for a result, `overflowing.add` for an overflow flag or `saturating.add` to clamp.
 
+The same three words before `.sub` and `.mul` bound `-` and `*`. On two operands of a fixed-width type `t` each form asks whether the exact result fits `t`. `checked` gives an `option t`, which is `none` when it does not. `overflowing` gives the flag alone, a `bool` that is `true` then. `saturating` gives a `t`, which is then the end of the range that the result passed: `saturating.sub (u8 3) 4` is 0 and `saturating.mul (i8 64) (-3)` is −128.
+
 Use `&`, `|`, `^` and `~` for strict bit operations and `**` for power. Keep logical demand separate from bit selection. Vectorization must preserve the scalar contract, including overflow, evaluation of active lanes, strict floating order and tail bounds. See [resources](21-resources.md) for memory access.
 
 ## Approximation and mathematical evidence

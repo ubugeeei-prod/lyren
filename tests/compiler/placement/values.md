@@ -97,6 +97,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | difference_model | The same three forms of `sub`, on eight pairs of edge words and eight random ones. | the lines that Python's integers give |
 | difference_left | `checked.sub true (u32 1)`. | rejected type at `true` |
 | product_model | The same three forms of `mul`, with zero on either side and 65536 squared among the edge words. | the lines that Python's integers give |
+| product_width | `saturating.mul (u8 200) 2`: products are bounded at `u32` alone. | unsupported expression at `saturating.mul` |
+| bounded_piped | The input of a pipeline logs before the stage that subtracts it or multiplies by it. | eight logs in the order of the text, then `value 215` |
 | int_wrap | `+`, `-` and `*` at each width, through inputs and results. | eight logs from `log 44` to `log 2147483647`, then `value -128` |
 | int_order | Signed and unsigned orders of the same bits, with a numeral on either side. | `value true` |
 | int_match | Negative numeral patterns and a final name of an `i8`. | `log 127`, `log 0`, `log -100`, then `value 97` |
@@ -247,9 +249,10 @@ int_parameter, whose runs give 1, -6, 10, 3 and `true`.
 It accepts sum_model, sum_order and sum_piped, whose runs give the same
 values and logs, and sum_width, whose run gives `none`. It rejects sum_right
 at the same offset and sum_hidden for type at `add`, since a `u32` has no
-such field, and leaves sum_partial unsupported. It accepts difference_model
-and product_model, whose runs give the same values and logs, and rejects
-difference_left at the same offset.
+such field, and leaves sum_partial unsupported. It accepts difference_model,
+product_model and bounded_piped, whose runs give the same values and logs, and
+product_width, whose run gives 255, and rejects difference_left at the same
+offset.
 It accepts wide_wrap, wide_order and
 wide_match, whose runs give the same values, and wide_option, wide_box,
 wide_more, wide_field, wide_bits, wide_inputs and wide_beyond, does not read
