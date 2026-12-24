@@ -203,12 +203,45 @@ This prints `0 5050`. The answers of the tool are those for the
 `unsupported number of inputs` means that a function has more than 15 inputs or
 results. The file is written last, so a refused module leaves no part of one.
 
-## The rest of the path
+## Measurement
 
-This is the design for the steps that follow. Each is its own change with its
-own tests.
+C0 stores a number as four bytes with a function `save`. When it compiles the
+checker of the next dialect, 128,603 bytes of source, a profile counts 418,813
+calls and a third of all instructions there.
 
-### x86-64
+[save.json](../examples/save.json) is this function in Wire v1, written by hand
+with every check of the source. Coda has no memory yet, so it returns the four
+places and the four bytes. The lowerer makes 34 instructions of it, and the
+[passes](../graph/README.md#optimize-a-module) change none of them.
+
+In a copy of C0 for macOS an adapter took the place of `save`. It moved the
+inputs from the stack of B0 into registers, called this code, stored the bytes
+and charged the 1,540 records that B0 runs for a call. The table has the medians
+of 40 runs of each program in turn, on an Apple M5 Pro with a load of 88, on
+25 December 2026. Input and output went through a buffer.
+
+| C0 | Instructions | Cycles | User time |
+| --- | ---: | ---: | ---: |
+| As it is | 704.1 M | 161.5 M | 64.3 ms |
+| The same program again | 704.2 M | 161.5 M | 64.7 ms |
+| `save` from Coda | 506.6 M, 28 % less | 114.8 M, 29 % less | 45.9 ms, 29 % less |
+| `save` from Apple clang 17 at `-O2` | 502.0 M | 114.5 M | 45.6 ms |
+
+All of them wrote the same bytes and left the same fuel. For 40 other sources
+the first and the third did so as well.
+
+C0 as a plain program makes a system call for each byte, and those take most of
+its time. There the gain is 8 % of the instructions (2,499.6 M to 2,301.3 M) and
+17 % of the user time (112.8 ms to 94.1 ms).
+
+This is one function without calls or loops, and it says nothing about a whole
+program. No tool of Lyren has changed. The next functions in the profile have
+8 % and 6 % of the instructions. They read or write memory in between, so Coda
+needs [memory](../optimizations/order.md) before it can take them.
+
+## x86-64
+
+This is the design for x86-64, which comes as a change with tests of its own.
 
 Needs, wishes, witness and moves stay the same. What changes is the table of
 registers, the literals that an instruction holds and the encoder.
@@ -226,19 +259,11 @@ registers, the literals that an instruction holds and the encoder.
 - A call pushes the return address, so a frame has 8 bytes more than a multiple
   of 16.
 
-### Measurement
-
-The path stays outside of the shipped tools until it shows a gain. The first
-candidate is `save` in C0, which stores a number in four bytes. In a profile it
-was a third of the instructions that C0 ran. The measure is the whole compiler
-with that one function replaced, in alternating runs with equal output.
-
 ## Files
 
 Each file but `memory`, `spots_main` and `lower_main` is a module
-`env.coda.machine.NAME`.
-They follow the files of the verifier in this order. The encoder only needs
-`places`, `cells`, `words` and `text` of these.
+`env.coda.machine.NAME`. They follow the files of the verifier in this order.
+The encoder only needs `places`, `cells`, `words` and `text` of these.
 
 | File | Contents |
 | --- | --- |
