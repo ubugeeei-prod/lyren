@@ -2,12 +2,12 @@
 // is backdated. A product newer than the sentinel after the second run was
 // written again by a product action.
 let sentinel :=
-  | (dir : u32) : u32 -> append (dir, literal ".sentinel")
+  | (dir : u32) : u32 -> append dir (literal ".sentinel")
 
 let rewrote :=
   | (again : u32) : u32 -> (
-    let count := line_count (buffer again, 0, 0);
-    cat (literal "rewrote ", digits count, literal " products")
+    let count := line_count (buffer again) 0 0;
+    cat (literal "rewrote ") (digits count) (literal " products")
   )
 
 // The trace driver logs each planner run. A cold build without a #plan
@@ -24,12 +24,12 @@ let development :=
     let dir := fresh root "development";
     let first := request tools dir "build";
     let mark := sentinel dir;
-    let _ := backdate (dir, mark);
+    let _ := backdate dir mark;
     let _ := overlay dir "development.second";
-    let _ := must_run (literal "chmod\t000\t.x", 0, dir);
+    let _ := must_run (literal "chmod\t000\t.x") 0 dir;
     let second := request tools dir "build";
-    let _ := must_run (literal "chmod\t700\t.x", 0, dir);
-    let again := rewritten (dir, mark);
+    let _ := must_run (literal "chmod\t700\t.x") 0 dir;
+    let again := rewritten dir mark;
     let invalidated := literal "plan invalidation needs trace rows";
     match true with
       | _ when 0 < gate              -> undecided gate second
@@ -52,11 +52,11 @@ let absence :=
     let first := request tools dir "--ai\tbuild";
     let before := request tools dir "--ai\tplan";
     let mark := sentinel dir;
-    let _ := backdate (dir, mark);
+    let _ := backdate dir mark;
     let _ := overlay dir "absence.second";
     let second := request tools dir "--ai\tbuild";
     let after := request tools dir "--ai\tplan";
-    let again := rewritten (dir, mark);
+    let again := rewritten dir mark;
     match true with
       | _ when 0 < gate            -> undecided gate second
       | _ when 0 < check           -> undecided check second
@@ -67,9 +67,9 @@ let absence :=
 
 // A plan chose wanted when it names that source and not the other.
 let chosen :=
-  | (plan : u32) (wanted unwanted : bytes) : bool -> match mentions (plan, wanted) with
+  | (plan : u32) (wanted unwanted : bytes) : bool -> match mentions plan wanted with
     | 0 -> false
-    | _ -> (mentions (plan, unwanted)) == 0
+    | _ -> (mentions plan unwanted) == 0
 
 let replaced_edge :=
   | (before after : run) (again : u32) : verdict -> (
@@ -91,11 +91,11 @@ let reuse :=
     let dir := fresh root "reuse";
     let first := request tools dir "build";
     let mark := sentinel dir;
-    let _ := backdate (dir, mark);
+    let _ := backdate dir mark;
     let _ := overlay dir "reuse.second";
     let second := request tools dir "build";
-    let again := rewritten (dir, mark);
-    let replanned := 0 < (plan_rows second);
+    let again := rewritten dir mark;
+    let replanned := 0 < plan_rows second;
     let replanning := literal "replanning needs trace rows";
     match true with
       | _ when 0 < gate            -> undecided gate second
@@ -112,12 +112,12 @@ let same_products :=
   | (dir kept listing : u32) (b : bytes) (i : u32) : bool -> match get (b, i) with
     | 0 -> true
     | _ -> (
-      let end := line_end (b, i);
-      let now := join (dir, slice (listing, i, end));
-      let before := append (kept, slice (listing, i + 5, end));
+      let end := line_end b i;
+      let now := join dir (slice listing i end);
+      let before := append kept (slice listing (i + 5) end);
       match files_equal now before with
         | false -> false
-        | true  -> same_products dir kept listing b (next_line (b, end))
+        | true  -> same_products dir kept listing b (next_line b end)
     )
 
 // Build with one worker, evict every product and build with four. The
@@ -129,13 +129,13 @@ let workers :=
     let first := request tools dir "--ai\tbuild\t--workers\t1";
     let before := request tools dir "--ai\tplan";
     let listing := products dir;
-    let kept := append (dir, literal ".first");
+    let kept := append dir (literal ".first");
     let _ := match listing with
       | 0 -> 0
-      | _ -> must_run (append (literal "cp\t-R\t.work\t", kept), 0, dir);
+      | _ -> must_run (append (literal "cp\t-R\t.work\t") kept) 0 dir;
     let _ := match listing with
       | 0 -> 0
-      | _ -> must_run (product_find (literal "-delete"), 0, dir);
+      | _ -> must_run (product_find (literal "-delete")) 0 dir;
     let second := request tools dir "--ai\tbuild\t--workers\t4";
     let after := request tools dir "--ai\tplan";
     match true with
@@ -147,18 +147,18 @@ let workers :=
 
 let same_work :=
   | (dir kept listing : u32) (before after : run) : verdict -> (
-    let plans := same (run_output before, run_output after);
-    let files := same (listing, products dir);
+    let plans := same (run_output before) (run_output after);
+    let files := same listing (products dir);
     let count := match listing with
       | 0 -> 0
-      | _ -> line_count (buffer listing, 0, 0);
-    let observed := append (digits count, literal " products");
+      | _ -> line_count (buffer listing) 0 0;
+    let observed := append (digits count) (literal " products");
     match true with
       | _ when not plans -> failed (literal "normalized plans differ")
       | _ when not files -> failed (literal "product paths differ")
       | _ when count == 0 -> failed (literal "no products")
       | _ when same_products dir kept listing (buffer listing) 0 -> passed observed
-      | _ -> failed (append (observed, literal ", bytes differ"))
+      | _ -> failed (append observed (literal ", bytes differ"))
   )
 
 // Build the package as a workspace member, then move it outside the
@@ -167,20 +167,20 @@ let standalone :=
   | (state : replay) : verdict -> (
     let replay (tools, root, _, _) := state;
     let gate := baseline_gate state true;
-    let outer := under (root, "standalone");
-    let _ := system_call ("mkdir\t", outer);
+    let outer := under root "standalone";
+    let _ := system_call "mkdir\t" outer;
     let _ := overlay outer "standalone";
     let member := fresh outer "project";
     let check := checked tools outer;
     let inside := request tools member "--ai\tbuild";
     let inside_plan := request tools member "--ai\tplan";
-    let away := under (root, "standalone.moved");
-    let _ := system_call ("mkdir\t", away);
-    let _ := system_call ("mv\t", cat (member, literal "\t", away));
-    let alone := under (away, "project");
+    let away := under root "standalone.moved";
+    let _ := system_call "mkdir\t" away;
+    let _ := system_call "mv\t" (cat member (literal "\t") away);
+    let alone := under away "project";
     let outside := request tools alone "--ai\tbuild";
     let outside_plan := request tools alone "--ai\tplan";
-    let identities := same (run_output inside_plan, run_output outside_plan);
+    let identities := same (run_output inside_plan) (run_output outside_plan);
     match true with
       | _ when 0 < gate                 -> undecided gate outside
       | _ when 0 < check                -> undecided check inside
