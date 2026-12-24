@@ -20,6 +20,11 @@ lists the log entries in the order they ran:
 judgments_select accepted entries 0 body - drops - logs right value 2
 ```
 
+[names.lyr](names.lyr) lists the programs. The adjacent ones have their
+expectations in [cases.jsonl](cases.jsonl), and those about sums, equality,
+arrays and exact integers in [types.jsonl](types.jsonl). The comparator
+reads 64 KiB, so it compares the two tables one after the other.
+
 The comparator's output must match [rows.txt](rows.txt). It never
 chooses a program or an answer by id. It names the source at a
 rejection's offset, as in `rejected type at true`, so rows.txt pins where
