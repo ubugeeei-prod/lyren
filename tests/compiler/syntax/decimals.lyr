@@ -160,29 +160,37 @@ let decimals_ten :=
     | _ -> 10 * decimals_ten (k - 1)
 
 let decimals_oracle :=
-  | (m f s mode : u32) (negative : bool) : (u32, bool) -> match f < s + 1 with
-    | true  -> (m * decimals_ten (s - f), false)
-    | false -> (
+  | (m f s mode : u32) (sign : numeral_sign) : (u32, u32) -> match f with
+    | _ when f < s + 1 -> (m * decimals_ten (s - f), 0)
+    | _ -> (
       let divisor := decimals_ten (f - s);
       let q       := m / divisor;
       let rest    := m % divisor;
-      let half    := divisor / 2;
-      let outward := match negative with
-        | true  -> mode = numeral_toward_negative
-        | false -> mode = numeral_toward_positive;
-      let up := match true with
-        | _ when rest = 0 -> 0
-        | _ when mode = numeral_nearest_even -> match true with
-          | _ when half < rest -> 1
-          | _ when rest = half -> q % 2
-          | _                  -> 0
-        | _ when mode = numeral_nearest_away -> match rest < half with
-          | true  -> 0
-          | false -> 1
-        | _ when outward -> 1
-        | _              -> 0;
-      (q + up, 0 < rest)
+      match rest with
+        | 0 -> (q, 0)
+        | _ -> (q + decimals_up q rest (divisor / 2) mode sign, numeral_inexact)
     )
+
+// What rounding adds to the magnitude q before a rest that is not zero.
+let decimals_up :=
+  | (q rest half mode : u32) (sign : numeral_sign) : u32 -> match rest with
+    | _ when decimals_outward mode sign  -> 1
+    | _ when numeral_nearest_away < mode -> 0
+    | _ when half < rest                 -> 1
+    | _ when rest < half                 -> 0
+    | _ when mode = numeral_nearest_even -> q % 2
+    | _                                  -> 1
+
+let decimals_outward :=
+  | (mode : u32) (sign : numeral_sign) : bool -> match sign with
+    | positive -> mode = numeral_toward_positive
+    | negative -> mode = numeral_toward_negative
+
+// The sign that a drawn number gives.
+let decimals_sign :=
+  | (drawn : u32) : numeral_sign -> match drawn % 2 with
+    | 0 -> positive
+    | _ -> negative
 
 let decimals_width :=
   | (m count : u32) : u32 -> match m < 10 with
@@ -199,30 +207,36 @@ let decimals_fill :=
       decimals_fill b (m / 10) first (count - 1)
     )
 
+// Write the minus of a negative numeral. Return where its digits start.
+let decimals_minus :=
+  | (b : bytes) (sign : numeral_sign) : u32 -> match sign with
+    | positive -> 0
+    | negative -> (
+      let _ := put (b, syntax_source_base, 45);
+      1
+    )
+
 // Spell m with f digits after a point, and a minus first when negative,
 // as the source. Return its length.
 let decimals_spell :=
-  | (b : bytes) (m f : u32) (negative : bool) : u32 -> (
+  | (b : bytes) (m f : u32) (sign : numeral_sign) : u32 -> (
+    let first  := decimals_minus b sign;
     let digits := decimals_width m 1;
-    let shown  := match digits < f + 1 with
-      | true  -> f + 1
-      | false -> digits;
-    let sign := match negative with
-      | true  -> 1
-      | false -> 0;
-    let point := match f with
-      | 0 -> 0
-      | _ -> 1;
-    let whole := shown - f;
-    let rest  := decimals_fill b m (sign + whole + point) f;
-    let _     := decimals_fill b rest sign whole;
-    let _     := match negative with
-      | true  -> put (b, syntax_source_base, 45)
-      | false -> 0;
-    let _ := match f with
-      | 0 -> 0
-      | _ -> put (b, syntax_source_base + sign + whole, 46);
-    sign + shown + point
+    let whole  := match digits with
+      | _ when f < digits -> digits - f
+      | _                 -> 1;
+    let point := first + whole;
+    match f with
+      | 0 -> (
+        let _ := decimals_fill b m first whole;
+        point
+      )
+      | _ -> (
+        let rest := decimals_fill b m (point + 1) f;
+        let _    := decimals_fill b rest first whole;
+        let _    := put (b, syntax_source_base + point, 46);
+        point + 1 + f
+      )
   )
 
 // The decimal of n, the highest digit first, after the header of x.
@@ -237,13 +251,13 @@ let decimals_number :=
 // The text the oracle expects in expect: a minus before a nonzero negative
 // coefficient, then its digits.
 let decimals_expect :=
-  | (expect : bytes) (c : u32) (negative : bool) : u32 -> (
+  | (expect : bytes) (c : u32) (sign : numeral_sign) : u32 -> (
     let _ := store_word expect 0 8;
-    let _ := match negative with
-      | true  -> match c with
+    let _ := match sign with
+      | positive -> 0
+      | negative -> match c with
         | 0 -> 0
-        | _ -> numeral_put expect 45
-      | false -> 0;
+        | _ -> numeral_put expect 45;
     decimals_number expect c
   )
 
@@ -275,17 +289,16 @@ let decimals_rounds :=
       let scale     := match precision < drawn with
         | true  -> precision
         | false -> drawn;
-      let negative := shape / 96 % 2 = 1;
-      let mode     := high / 1000 % 5;
-      let end      := decimals_spell b m f negative;
+      let sign := decimals_sign (shape / 96);
+      let mode := high / 1000 % 5;
+      let end  := decimals_spell b m f sign;
       let (converted, raised) := numeral_decimal b out work 0 end precision scale mode;
-      let (c, inexact) := decimals_oracle m f scale mode negative;
+      let (c, inexact) := decimals_oracle m f scale mode sign;
       let overflows := decimals_ten precision < c + 1;
-      let _         := decimals_expect expect c negative;
-      let flags     := match true with
-        | _ when overflows -> numeral_overflow
-        | _ when inexact   -> numeral_inexact
-        | _                -> 0;
+      let _         := decimals_expect expect c sign;
+      let flags     := match overflows with
+        | true  -> numeral_overflow
+        | false -> inexact;
       let written := match converted with
         | true  -> match overflows with
           | true  -> false
@@ -410,17 +423,16 @@ let decimals_two :=
 // width below 2^(width - 1), or at it when negative, and an unsigned one
 // when it is not negative and below 2^width.
 let decimals_fits_width :=
-  | (v width : u32) (negative signed : bool) : bool -> match true with
-    | _ when v = 0    -> true
-    | _ when signed   -> (
-      let limit := decimals_two (width - 1);
-      match negative with
-        | true  -> v < limit + 1
-        | false -> v < limit
-    )
-    | _ when negative -> false
-    | _ when width = 32 -> true
-    | _                 -> v < decimals_two width
+  | (v width : u32) (sign : numeral_sign) (signed : bool) : bool -> match v with
+    | 0 -> true
+    | _ when signed -> match sign with
+      | positive -> v < decimals_two (width - 1)
+      | negative -> v < decimals_two (width - 1) + 1
+    | _ -> match sign with
+      | negative -> false
+      | positive -> match width with
+        | 32 -> true
+        | _  -> v < decimals_two width
 
 // Draw count integers with a sign, a width of 1 to 32 and a signedness, a
 // magnitude below 2^(width + 1) so that many sit near a bound, and check
@@ -430,19 +442,19 @@ let decimals_integers :=
   | (b x : bytes) (count state held : u32) : u32 -> match count with
     | 0 -> held
     | _ -> (
-      let high     := (state * 75 + 74) % 65537;
-      let low      := (high  * 75 + 74) % 65537;
-      let shape    := (low   * 75 + 74) % 65537;
-      let width    := 1 + shape % 32;
-      let signed   := shape / 32 % 2 = 1;
-      let negative := shape / 64 % 2 = 1;
-      let drawn    := high % 65536 * 65536 + low % 65536;
-      let v        := match width < 31 with
+      let high   := (state * 75 + 74) % 65537;
+      let low    := (high  * 75 + 74) % 65537;
+      let shape  := (low   * 75 + 74) % 65537;
+      let width  := 1 + shape % 32;
+      let signed := shape / 32 % 2 = 1;
+      let sign   := decimals_sign (shape / 64);
+      let drawn  := high % 65536 * 65536 + low % 65536;
+      let v      := match width < 31 with
         | true  -> drawn % decimals_two (width + 1)
         | false -> drawn;
-      let end   := decimals_spell b v 0 negative;
+      let end   := decimals_spell b v 0 sign;
       let found := numeral_integer b x 0 end width signed;
-      let want  := match decimals_fits_width v width negative signed with
+      let want  := match decimals_fits_width v width sign signed with
         | true  -> numeral_in_range
         | false -> numeral_out_of_range;
       let _ := match found = want with

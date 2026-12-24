@@ -54,9 +54,9 @@ let numeral_nearest :=
 // Whether mode rounds a magnitude of this sign away from zero, as toward
 // positive infinity does for a positive value.
 let numeral_outward :=
-  | (sign : bool) (mode : u32) : bool -> match sign with
-    | true  -> mode = numeral_toward_negative
-    | false -> mode = numeral_toward_positive
+  | (sign : numeral_sign) (mode : u32) : bool -> match sign with
+    | positive -> mode = numeral_toward_positive
+    | negative -> mode = numeral_toward_negative
 
 // The bytes that hold any integer below 10^k, as 10^k < 2^(4k), and
 // never more than numeral_bytes.
@@ -266,11 +266,12 @@ let numeral_field :=
 // Encode a sign, a biased exponent and a fraction below 2^(p - 1), and
 // pass on the flags of the conversion.
 let numeral_encode :=
-  | (out q : bytes) (sign : bool) (biased w p width flags : u32) : (bool, u32) -> (
+  | (out q : bytes) (sign : numeral_sign) (biased w p width flags : u32)
+    : (bool, u32) -> (
     let _ := numeral_field q biased (p - 1) w;
     let _ := match sign with
-      | true  -> numeral_flip q (width - 1) true
-      | false -> 0;
+      | positive -> 0
+      | negative -> numeral_flip q (width - 1) true;
     let _ := numeral_hex out q (width / 4);
     (true, flags)
   )
@@ -279,7 +280,7 @@ let numeral_encode :=
 // magnitudes, so a direction moves q up only on its own side of zero, and
 // an exact quotient stays.
 let numeral_round :=
-  | (r d t q : bytes) (sign exact : bool) (mode top : u32) : u32 -> (
+  | (r d t q : bytes) (sign : numeral_sign) (exact : bool) (mode top : u32) : u32 -> (
     let _    := numeral_shift t r 1 top;
     let half := numeral_compare t d top;
     let up   := match true with
@@ -305,7 +306,7 @@ let numeral_room :=
 // significand bits, where n and d fit spans of tn and td bytes, rounded in
 // mode. o offsets every binary exponent so it stays unsigned.
 let numeral_finish :=
-  | (out n d t r dd q : bytes) (sign : bool) (tn td w p width mode : u32)
+  | (out n d t r dd q : bytes) (sign : numeral_sign) (tn td w p width mode : u32)
     : (bool, u32) -> (
     let o     := 65536;
     let ln    := numeral_length n tn;
@@ -361,7 +362,7 @@ let numeral_finish :=
 // or when the mode rounds the magnitude up, else the largest finite value.
 // Either way it overflows inexactly.
 let numeral_overflowed :=
-  | (out x : bytes) (sign : bool) (w p width mode : u32) : (bool, u32) -> (
+  | (out x : bytes) (sign : numeral_sign) (w p width mode : u32) : (bool, u32) -> (
     let _        := numeral_clear x 0 16;
     let flags    := numeral_overflow + numeral_inexact;
     let infinite := match numeral_nearest mode with
@@ -389,7 +390,7 @@ let numeral_ones :=
 // normal one; ec is then the exponent of that normal value, so q counts
 // subnormal steps.
 let numeral_place :=
-  | (out r d t q : bytes) (sign small : bool)
+  | (out r d t q : bytes) (sign : numeral_sign) (small : bool)
     (ec emin emax w p width span mode : u32) : (bool, u32) -> (
     let _       := numeral_divide r d t q (p + 1) span;
     let exact   := numeral_length r span = 0;
@@ -472,17 +473,14 @@ let numeral_bits :=
 // bounds, its sign and the byte spans of n and d.
 let numeral_read :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (start end shift : u32) : (bool, bool, u32, u32) -> (
+    (start end shift : u32) : (bool, numeral_sign, u32, u32) -> (
     let (n, d, _, _, _, q) := work;
-    let _     := store_word out 0 8;
-    let _     := store_word out 4 0;
-    let _     := numeral_clear n 0 numeral_bytes;
-    let _     := numeral_clear d 0 numeral_bytes;
-    let _     := numeral_clear q 0 numeral_bytes;
-    let sign  := source_byte b start = 45;
-    let first := match sign with
-      | true  -> start + 1
-      | false -> start;
+    let _ := store_word out 0 8;
+    let _ := store_word out 4 0;
+    let _ := numeral_clear n 0 numeral_bytes;
+    let _ := numeral_clear d 0 numeral_bytes;
+    let _ := numeral_clear q 0 numeral_bytes;
+    let (sign, first) := numeral_sign_at b start;
     let hex := match source_byte b first with
       | 48 when first + 2 < end -> source_byte b (first + 1) = 120
       | _                       -> false;
@@ -490,10 +488,7 @@ let numeral_read :=
       | true  -> (16, first + 2)
       | false -> (10, first);
     let (stop, digits, fraction) := numeral_mantissa b n digit end 0 0 radix false;
-    let (last, power, negative) := numeral_exponent b stop end hex;
-    let (up, down) := match negative with
-      | true  -> (0, power)
-      | false -> (power, 0);
+    let (last, up, down) := numeral_exponent b stop end hex;
     let formed := match digits = 0 with
       | true  -> false
       | false -> last = end;
