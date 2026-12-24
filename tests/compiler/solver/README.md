@@ -32,13 +32,13 @@ buffer, so their size does not depend on its arena. These limits remain:
 
 | File | Bytes | Reason |
 | --- | --- | --- |
-| `DIR/outputs` and `DIR/second` together | 131,072 | The client keeps them in one region |
+| `DIR/outputs` and `DIR/second` together | 196,608 | The client keeps them in one region |
 | A scenario file | 65,535 | The buffer that holds one file |
 | `DIR/frames` in `DIR/mutate-input` | 131,072 | The region for the frames in mutants.lyr |
 | `DIR/kernel-output` | 1,024 | The buffer for one line of the adapter |
 
 A larger file fails the suite with a line that names the file and the
-limit, such as `DIR/outputs holds more than 131072 bytes`.
+limit, such as `DIR/outputs holds more than 196608 bytes`.
 
 On failure inspect `DIR/parts-output`, `DIR/phase`, `DIR/frames`,
 `DIR/outputs`, `DIR/second`, `DIR/wire-cases`, `DIR/report`, `DIR/mutants`,

@@ -1,5 +1,5 @@
 // Checks of single files of the solver library, for what no session can show.
-// The process always gives the library an arena of 131,072 bytes, and a replay
+// The process always gives the library an arena of 163,840 bytes, and a replay
 // answers with a verdict and never with a number.
 let env.package.numbers
 let env.package.numbers.(put_number)
@@ -16,8 +16,11 @@ let main :=
     let _     := check_constants arena;
     let _     := fill_samples arena 0;
     let _     := check_samples arena 0 0 0;
+    let _     := check_quotients arena 0 0;
+    let _     := check_zero arena;
     let _     := require "every sum has a cell" (word_at arena number_base) 0;
-    let _     := check_powers arena;
+    let _     := check_powers   arena;
+    let _     := check_divisors arena;
     check_overflow arena
   )
 
@@ -42,8 +45,9 @@ let check_constants :=
     require "version 6 keeps its range" (word_at arena 1) 2
   )
 
+// Behind the three cells that the library keeps for itself.
 let cell :=
-  | (i : u32) -> 4 * words.factor_base + 24 * i
+  | (i : u32) -> 4 * words.factor_base + numbers.cell * (i + 3)
 
 // Cells 0 to 9 hold samples, 10 zero and 11 one. The rest are results.
 let sample_count := 10
@@ -58,6 +62,7 @@ let one          := 11
 let fill_samples :=
   | (arena : bytes) (_ : u32) : u32 -> (
     let _ := words.clear arena number_base 4;
+    let _ := numbers.open arena;
     let _ := put_number arena (cell zero) 0 0;
     let _ := put_number arena (cell one)  0 1;
     let _ := put_number arena (cell 0)    0 0;
@@ -121,50 +126,113 @@ let require_same :=
 
 let require_words :=
   | (arena name : bytes) (x y i : u32) : u32 -> match i with
-    | 6 -> 0
+    | 8 -> 0
     | _ -> (
       let _ := require name (numbers.word arena (cell x) i)
         (numbers.word arena (cell y) i);
       require_words arena name x y (i + 1)
     )
 
-// 3^100 has ten limbs. Its words are known, and 3^51 divides it.
+// The magnitude of each sample x is q * z + r with r below z, for each positive z.
+let check_quotients :=
+  | (arena : bytes) (x z : u32) : u32 -> match true with
+    | _ when x = sample_count -> 0
+    | _ when z = sample_count -> check_quotients arena (x + 1) 0
+    | _ when positive arena z -> (
+      let _ := combine arena 12 x one zero zero one;
+      let _ := put (arena, cell 12, 0);
+      let _ := combine arena 13 12 one zero zero one;
+      let _ := numbers.clear arena (cell 14);
+      let _ := numbers.divide arena (cell 13) (cell z) (cell 14);
+      let _ := match numbers.below arena (cell 13) (cell z) with
+        | true  -> 0
+        | false -> require "a rest is below its divisor" 1 0;
+      let _ := combine arena 15 14 z 13 one one;
+      let _ := require_same arena "a quotient with its rest" 15 12;
+      check_quotients arena x (z + 1)
+    )
+    | _                       -> check_quotients arena x (z + 1)
+
+// The divisor 65536 has a limb of zero, so nothing is left of a sum of one limb. The
+// number before leaves its two limbs in the totals.
+let check_zero :=
+  | (arena : bytes) : u32 -> (
+    let _ := combine arena 12 6 one zero zero one;
+    let _ := put_number arena (cell 13) 0 65536;
+    let _ := combine arena 14 zero zero zero zero 13;
+    require_same arena "zero divided by 65536" 14 zero
+  )
+
+// 3^150 has fifteen limbs. Its words are known, and 3^71 divides it.
 let check_powers :=
   | (arena : bytes) : u32 -> (
     let _ := put_number arena (cell 18) 0 3;
-    let _ := raise arena 12 51;
-    let _ := raise arena 13 100;
-    let _ := raise arena 15 49;
-    let _ := require "3^100, word 0" (numbers.word arena (cell 13) 0) 3476558801;
-    let _ := require "3^100, word 1" (numbers.word arena (cell 13) 1) 3600055637;
-    let _ := require "3^100, word 2" (numbers.word arena (cell 13) 2) 1531049845;
-    let _ := require "3^100, word 3" (numbers.word arena (cell 13) 3) 1731684438;
-    let _ := require "3^100, word 4" (numbers.word arena (cell 13) 4) 1514558410;
-    let _ := require "3^100, word 5" (numbers.word arena (cell 13) 5) 0;
+    let _ := raise arena 12 71;
+    let _ := raise arena 13 150;
+    let _ := raise arena 15 79;
+    let _ := require "3^150, word 0" (numbers.word arena (cell 13) 0) 1673978393;
+    let _ := require "3^150, word 1" (numbers.word arena (cell 13) 1) 384209659;
+    let _ := require "3^150, word 2" (numbers.word arena (cell 13) 2) 3184484556;
+    let _ := require "3^150, word 3" (numbers.word arena (cell 13) 3) 290193919;
+    let _ := require "3^150, word 4" (numbers.word arena (cell 13) 4) 833903335;
+    let _ := require "3^150, word 5" (numbers.word arena (cell 13) 5) 493380771;
+    let _ := require "3^150, word 6" (numbers.word arena (cell 13) 6) 2730069153;
+    let _ := require "3^150, word 7" (numbers.word arena (cell 13) 7) 13723;
     let _ := combine arena 14 13 one zero zero 12;
-    require_same arena "a long quotient" 14 15
+    let _ := require_same arena "a long quotient" 14 15;
+    let _ := numbers.clear arena (cell 14);
+    let _ := numbers.divide arena (cell 13) (cell 12) (cell 14);
+    let _ := require_same arena "a long division" 14 15;
+    require_same arena "a division without a rest" 13 zero
+  )
+
+// Both numbers have the factor 3^71 in common, 10 * 3^71 and 3^79. One divides every
+// number, and two powers of 3 and 2 have nothing else in common.
+let check_divisors :=
+  | (arena : bytes) : u32 -> (
+    let _ := put_number arena (cell 13) 0 10;
+    let _ := multiply arena 13 13 12;
+    let _ := shared_by arena "3^71 divides both"         13 15 12;
+    let _ := shared_by arena "3^71 divides both, turned" 15 13 12;
+    let _ := shared_by arena "a number divides itself"   12 12 12;
+    let _ := put_number arena (cell 18) 0 2;
+    let _ := raise arena 13 90;
+    let _ := shared_by arena "2^90 and 3^79 share one" 13 15 one;
+    let _ := numbers.put_words arena (cell 16) 1 4294967295 7;
+    let _ := require "two words, low"  (numbers.word arena (cell 16) 0) 4294967295;
+    let _ := require "two words, high" (numbers.word arena (cell 16) 1) 7;
+    require "two words, sign" (get (arena, cell 16)) 1
+  )
+
+let shared_by :=
+  | (arena name : bytes) (x y expected : u32) : u32 -> (
+    let _     := combine arena 16 x one zero zero one;
+    let _     := combine arena 17 y one zero zero one;
+    let place := numbers.common_divisor arena (cell 16) (cell 17) (cell 14);
+    let _     := words.copy arena (cell 16 / 4) (place / 4) 8;
+    require_same arena name 16 expected
   )
 
 // Write the n-th power of cell 18.
 let raise :=
   | (arena : bytes) (out n : u32) : u32 -> match n with
-    | 0 -> words.copy arena (cell out / 4) (cell one / 4) 6
+    | 0 -> words.copy arena (cell out / 4) (cell one / 4) 8
     | _ -> (
       let _ := raise arena out (n - 1);
       multiply arena out out 18
     )
 
-// 2^88 times one less than itself fits, but 2^176 does not. The flag stays set.
+// 2^120 times one less than itself fits, but 2^240 does not. The flag stays set.
 let check_overflow :=
   | (arena : bytes) : u32 -> (
     let _ := put_number arena (cell 18) 0 2;
-    let _ := raise arena 12 88;
+    let _ := raise arena 12 120;
     let _ := put_number arena (cell 13) 1 1;
     let _ := combine arena 14 12 one 13 one one;
     let _ := multiply arena 15 12 14;
-    let _ := require "a number below 2^176" (word_at arena number_base) 0;
+    let _ := require "a number below 2^240" (word_at arena number_base) 0;
     let _ := multiply arena 15 12 12;
-    let _ := require "2^176 has no cell" (word_at arena number_base) 1;
+    let _ := require "2^240 has no cell" (word_at arena number_base) 1;
     let _ := multiply arena 15 one one;
     require "the flag stays set" (word_at arena number_base) 1
   )

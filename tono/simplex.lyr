@@ -12,7 +12,7 @@ let env.package.certificates.(goal_finish, goal_start)
 let env.package.differences.(no_proof)
 let env.package.forms
 let env.package.numbers
-let env.package.numbers.(limb_count)
+let env.package.numbers.(limb_count, one_cell)
 let env.package.pivots
 let env.package.pivots.(row_count)
 let env.package.search
@@ -29,6 +29,13 @@ let reach := (
   | new_monomials
 )
 
+// What the search knows of the goal. It holds if a row has refuted the others, even
+// if the proof had no room.
+let standing := (
+  | undecided
+  | proved
+)
+
 // Whether this search takes part, which needs the rules 1 and 11, mask 2,050.
 let {package} serves :=
   | (arena : bytes) : bool -> match terms.seeks_bounds arena with
@@ -39,11 +46,12 @@ let {package} serves :=
 // lists.
 let {package} prove :=
   | (arena : bytes) (budget spent : u32) : (u32, u32, u32) ->
-    round arena known_monomials budget spent
+    round arena known_monomials undecided budget spent
 
 // Opening a round costs one step, and another for each fact.
 let round :=
-  | (arena : bytes) (kind : reach) (budget spent : u32) : (u32, u32, u32) -> (
+  | (arena : bytes) (kind : reach) (goal : standing) (budget spent : u32)
+    : (u32, u32, u32) -> (
     let opened := spent + 1 + assumption_count arena;
     match budget < opened with
       | true  -> (3, 1, budget)
@@ -51,23 +59,42 @@ let round :=
         let slots := open_rows arena;
         let after := offer_passes arena kind slots (row_count arena) budget opened;
         let _     := pivots.open arena;
-        let (how, cost) := pivots.run arena budget after;
-        match how with
-          | pivots.impossible i -> emit arena i cost
-          | pivots.out_of_steps -> (3, 1, cost)
-          | pivots.satisfied    -> settle arena kind slots budget cost
+        refute_rows arena kind goal slots budget after
+      )
+  )
+
+// Pivot until a row refutes the others. If a weight of that proof has no room, the
+// row gives way, because the rows that stay may have another proof.
+let refute_rows :=
+  | (arena : bytes) (kind : reach) (goal : standing) (slots budget spent : u32)
+    : (u32, u32, u32) -> (
+    let (how, cost) := pivots.run arena budget spent;
+    match how with
+      | pivots.out_of_steps -> (3, 1, cost)
+      | pivots.satisfied    -> settle arena kind goal slots budget cost
+      | pivots.impossible i -> (
+        let (status, detail, after) := emit arena i cost;
+        match status with
+          | 0 -> (status, detail, after)
+          | _ -> (
+            let _ := bounds.clear_numbers arena i 0;
+            refute_rows arena kind proved slots budget after
+          )
       )
   )
 
 // Rows that can be satisfied may give a countermodel. If they do not and the
-// problem has products, a second round takes more of them.
+// problem has products, a second round takes more of them. A goal that holds has no
+// countermodel to look for, only no proof with room.
 let settle :=
-  | (arena : bytes) (kind : reach) (slots budget spent : u32) : (u32, u32, u32) ->
-    match true with
-      | _ when values_refute arena   ->
-        search.emit_countermodel arena (search.key_mask arena) spent
-      | _ when last_round kind slots -> (no_proof, 0, spent)
-      | _                            -> round arena new_monomials budget spent
+  | (arena : bytes) (kind : reach) (goal : standing) (slots budget spent : u32)
+    : (u32, u32, u32) -> match true with
+    | _ when values_refute arena   ->
+      search.emit_countermodel arena (search.key_mask arena) spent
+    | _ when last_round kind slots -> match goal with
+      | undecided -> (no_proof, 0, spent)
+      | proved    -> (3, 4, spent)
+    | _                            -> round arena new_monomials goal budget spent
 
 let last_round :=
   | (kind : reach) (slots : u32) : bool -> match kind with
@@ -83,7 +110,7 @@ let factors_at :=
 // variables that occur in products.
 let open_rows :=
   | (arena : bytes) : u32 -> (
-    let _ := bounds.open_numbers arena;
+    let _ := bounds.open_numbers arena (search.goal_sort arena);
     let _ := offer_factor arena 17 goal_start;
     let _ := offer_facts arena 0;
     product_slots arena 1 0
@@ -102,9 +129,9 @@ let offer_facts :=
     | true  -> j
     | false -> (
       let form := certificates.fact_form arena j;
-      let _    := match forms.compared_sort arena form with
-        | 1 -> offer_factor arena (18 + j) form
-        | _ -> 0;
+      let _    := match forms.compared_sort arena form = search.goal_sort arena with
+        | true  -> offer_factor arena (18 + j) form
+        | false -> 0;
       offer_facts arena (j + 1)
     )
 
@@ -187,9 +214,9 @@ let offer_passes :=
   )
 
 // Offer the products of each marked row, from t on, with the variables in the mask
-// and with the marked rows from its own on. Only the first rows count, and the
-// negated goal is not squared. Each product costs one step. Return the steps, at
-// most the budget.
+// and with the marked rows from its own on. A variable that takes signs is no factor.
+// Only the first rows count, and the negated goal is not squared. Each product costs
+// one step. Return the steps, at most the budget.
 let offer_products :=
   | (arena : bytes) (kind : reach) (slots first t budget spent : u32) : u32 ->
     match true with
@@ -197,8 +224,10 @@ let offer_products :=
       | _ when pivots.label_at arena t = 0 ->
         offer_products arena kind slots first (t + 1) budget spent
       | _ -> (
-        let middle := offer_multiples arena kind t slots 1 budget spent;
-        let after  := offer_pairs arena kind t first (cmp.larger t 1) budget middle;
+        let middle := match bounds.of_naturals arena with
+          | true  -> offer_multiples arena kind t slots 1 budget spent
+          | false -> spent;
+        let after := offer_pairs arena kind t first (cmp.larger t 1) budget middle;
         offer_products arena kind slots first (t + 1) budget after
       )
 
@@ -225,7 +254,7 @@ let offer_multiples :=
             | true  -> 0
             | false -> (
               let _ := bounds.clear_numbers arena r 0;
-              let _ := bounds.add_multiple arena r bounds.one_cell code t 0;
+              let _ := bounds.add_multiple arena r one_cell code t 0;
               keep_row arena factors known
             );
         offer_multiples arena kind t (slots / 2) (code + 1) budget (spent + 1)
@@ -322,11 +351,21 @@ let cited_base := words.node_base + node_limit
 
 let place_base := cited_base + node_limit
 
+// Cells that hold factors only while a form is read. The pivots can go on after them.
+let first_divisor  := one_cell + 2 * numbers.cell
+
+let second_divisor := first_divisor + numbers.cell
+
+let spare_divisor  := second_divisor + numbers.cell
+
 // Write the refutation by row i as a node of rule 11 behind the nodes of the facts
-// that it takes. A weight has room for two words.
+// that it takes.
 let emit :=
   | (arena : bytes) (i cost : u32) : (u32, u32, u32) -> (
     let _      := words.clear arena (place_base + 17) 65;
+    let _      := pivots.copy arena first_divisor (weight_cell i 0);
+    let shared := shared_divisor arena i 0 first_divisor;
+    let _      := divide_weights arena i 0 shared;
     let count  := cite_terms arena i 0 0;
     let cited  := word_at arena (place_base + 17);
     let need   := 5 + cited + 4 * count + goal_finish arena - goal_start;
@@ -364,6 +403,31 @@ let row_of_term :=
       | _ -> cmp.smaller label table_rows
   )
 
+// The cell of the greatest number that divides the one at p and the weights of the
+// terms from term k on. It is one of two cells, and the other takes each weight.
+let shared_divisor :=
+  | (arena : bytes) (i k p : u32) : u32 -> match true with
+    | _ when k = column_count arena             -> p
+    | _ when row_of_term arena i k = table_rows -> shared_divisor arena i (k + 1) p
+    | _ -> (
+      let q := first_divisor + second_divisor - p;
+      let _ := pivots.copy arena q (weight_cell i k);
+      let _ := put (arena, q, 0);
+      let r := numbers.common_divisor arena p q spare_divisor;
+      shared_divisor arena i (k + 1) r
+    )
+
+let divide_weights :=
+  | (arena : bytes) (i k p : u32) : u32 -> match true with
+    | _ when k = column_count arena             -> p
+    | _ when row_of_term arena i k = table_rows -> divide_weights arena i (k + 1) p
+    | _ -> (
+      let w    := weight_cell i k;
+      let zero := numbers.zero_cell;
+      let _    := numbers.fuse arena w w one_cell zero zero p;
+      divide_weights arena i (k + 1) p
+    )
+
 // Cite the facts of the terms from term k on. Return the number of the terms, or
 // more than table_rows if a weight has no room.
 let cite_terms :=
@@ -373,14 +437,24 @@ let cite_terms :=
       let r := row_of_term arena i k;
       match true with
         | _ when r = table_rows -> cite_terms arena i (k + 1) count
-        | _ when 4 < limb_count arena (weight_cell i k) -> table_rows + 1
+        | _ when 5 < limb_count arena (weight_cell i k) -> table_rows + 1
         | _ -> (
           let factors := factors_at arena r;
           let _       := cite_factor arena (factors % 256);
           let _       := cite_factor arena (factors / 256);
-          cite_terms arena i (k + 1) (count + 1)
+          let (halves, rest) := parts_of arena (weight_cell i k);
+          cite_terms arena i (k + 1) (count + halves + rest)
         )
     )
+
+// The weight of a term has two words. How many terms of the weight 2^63 a larger one
+// takes, and whether one more is left for its two lowest words.
+let parts_of :=
+  | (arena : bytes) (weight : u32) : (u32, u32) -> (
+    let low  := cmp.smaller 1 (numbers.word arena weight 0);
+    let high := cmp.smaller 1 (numbers.word arena weight 1);
+    (2 * numbers.word arena weight 2, cmp.smaller 1 (low + high))
+  )
 
 let cite_factor :=
   | (arena : bytes) (code : u32) : u32 -> match true with
@@ -408,9 +482,19 @@ let write_terms :=
           let high    := numbers.word arena weight 1;
           let first   := cited_code arena (factors % 256);
           let second  := cited_code arena (factors / 256);
-          let after   := certificates.write_four arena at low high first second;
+          let (halves, rest) := parts_of arena weight;
+          let middle := repeat_term arena at 0 2147483648 first second halves;
+          let after  := repeat_term arena middle low high first second rest;
           write_terms arena i (k + 1) after
         )
+    )
+
+let repeat_term :=
+  | (arena : bytes) (at low high first second count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> (
+      let next := certificates.write_four arena at low high first second;
+      repeat_term arena next low high first second (count - 1)
     )
 
 let cited_code :=
@@ -421,22 +505,23 @@ let cited_code :=
 // Whether the values that satisfy the rows are a countermodel, rounded down or up.
 // Only a test of the goal and of each fact can tell.
 let values_refute :=
-  | (arena : bytes) : bool -> match true with
-    | _ when search.facts_natural arena 0 -> match rounded_refute arena 0 with
-      | true  -> true
-      | false -> rounded_refute arena 1
-    | _                                   -> false
+  | (arena : bytes) : bool ->
+    match search.facts_join arena (search.goal_sort arena) 0 with
+      | false -> false
+      | true  -> match rounded_refute arena 0 with
+        | true  -> true
+        | false -> rounded_refute arena 1
 
 let rounded_refute :=
   | (arena : bytes) (up : u32) : bool -> (
-    let _ := words.clear arena words.value_base words.slot_limit;
+    let _ := search.clear_values arena;
     let _ := assign_values arena up 0;
     search.refutes_goal arena
   )
 
 // Give each variable its value where the constants of the rows are the only numbers
-// left, rounded down or, if up is 1, up. A constant beyond two words or a scale
-// beyond one gives some other value, which the test above then refuses.
+// left, rounded down or, if up is 1, up. A value beyond two words loses the others,
+// which the test above then finds.
 let assign_values :=
   | (arena : bytes) (up r : u32) : u32 -> match r = row_count arena with
     | true  -> r
@@ -445,29 +530,43 @@ let assign_values :=
       let code  := match label < table_rows with
         | true  -> 0
         | false -> monomial arena (label - table_rows);
-      let _ := match code - 1 < words.slot_limit with
-        | true  -> (
-          let high  := numbers.word arena (cell_at r 0) 1;
-          let low   := numbers.word arena (cell_at r 0) 0;
-          let scale := numbers.word arena (pivots.scale_at r) 0;
-          let value := quotient high low scale up 64 0 0;
-          set_word arena (words.value_base + code - 1) value
-        )
-        | false -> 0;
+      let _ := match true with
+        | _ when words.slot_limit < code -> 0
+        | _ when code = 0                -> 0
+        | _ when limb_count arena (cell_at r 0) = 0 -> 0
+        | _ -> assign_quotient arena up r (words.value_base + code - 1);
       assign_values arena up (r + 1)
     )
 
-// Two words divided by a scale, bit by bit from the highest one. What remains
-// counts as one more if up is 1.
-let quotient :=
-  | (high low scale up left rest found : u32) : u32 -> match left with
-    | 0 -> found + cmp.smaller up rest
-    | _ -> (
-      let part := 2 * rest + high / 2147483648;
-      let bit  := match true with
-        | _ when 2147483647 < rest -> 1
-        | _ when part < scale      -> 0
-        | _                        -> 1;
-      let next := 2 * high + low / 2147483648;
-      quotient next (2 * low) scale up (left - 1) (part - bit * scale) (2 * found + bit)
-    )
+// Divide the constant of row r by the scale and store the quotient at a word
+// position. What the division leaves counts as one more if the value goes away from
+// zero.
+let assign_quotient :=
+  | (arena : bytes) (up r at : u32) : u32 -> (
+    let rest  := pivots.own_factor;
+    let whole := pivots.other_factor;
+    let sign  := get (arena, cell_at r 0);
+    let _     := pivots.copy arena rest (cell_at r 0);
+    let _     := put (arena, rest, 0);
+    let _     := numbers.clear arena whole;
+    let _     := numbers.divide arena rest (pivots.scale_at r) whole;
+    let more  := cmp.smaller (limb_count arena rest) ((up + sign) % 2);
+    let _     := numbers.put_number arena rest 0 more;
+    let _     := numbers.fuse arena whole whole one_cell rest one_cell one_cell;
+    let low   := numbers.word arena whole 0;
+    let high  := numbers.word arena whole 1;
+    let (first, second) := match sign with
+      | 0 -> (low, high)
+      | _ -> (0 - low, 0 - high - cmp.smaller 1 low);
+    store_value arena at first second
+  )
+
+// Store the two words of a value as words.lyr describes them.
+let store_value :=
+  | (arena : bytes) (at low high : u32) : u32 -> (
+    let carry := match bounds.of_naturals arena with
+      | true  -> 0
+      | false -> low / 2147483648;
+    let _ := set_word arena at low;
+    set_word arena (at + words.slot_limit) (high + carry)
+  )

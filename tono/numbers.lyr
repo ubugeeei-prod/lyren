@@ -1,17 +1,26 @@
-// Wide integers for bounds. A number is a cell of 24 bytes: its sign, 1 for
-// negative, the count of its limbs, then up to eleven limbs of two bytes, the
-// lowest first. A number below 32,768 has at most one limb and takes a short
-// path through words. Every other one has at least two. All of them stay
-// below 2^176. A larger result sets the spoiled flag. It stays set until the
-// caller clears it, and nothing computed under it counts.
+// Wide integers for bounds. A number is a cell of 32 bytes: its sign, 1 for
+// negative, the count of its limbs, then up to 15 limbs of two bytes, the lowest
+// first. A number below 32,768 has at most one limb and takes a short path through
+// words. Every other one has at least two. All of them stay below 2^240. A larger
+// result sets the spoiled flag. It stays set until the caller clears it, and nothing
+// computed under it counts.
 let env.package.words
 let env.package.words.(magnitude)
 let env.std.cmp
 
+let {package} cell := 32
+
+// The cells of zero and one, then a free one for a number of times.
+let {package} zero_cell := 4 * words.factor_base
+
+let {package} one_cell  := zero_cell + cell
+
+let times_cell          := one_cell + cell
+
 let limb :=
   | (arena : bytes) (p : u32) : u32 -> get (arena, p) + 256 * get (arena, p + 1)
 
-let {package} put_limb :=
+let put_limb :=
   | (arena : bytes) (p n : u32) : u32 -> (
     let _ := put (arena, p, n % 256);
     put (arena, p + 1, n / 256)
@@ -31,6 +40,14 @@ let {package} spoiled :=
 let {package} spoil :=
   | (arena : bytes) : u32 -> words.set_word arena words.number_base 1 - 1
 
+// Write zero and one, and forget that a number had no room.
+let {package} open :=
+  | (arena : bytes) : u32 -> (
+    let _ := words.set_word arena words.number_base 0;
+    let _ := put_number arena zero_cell 0 0;
+    put_number arena one_cell 0 1
+  )
+
 // Store a sign and a magnitude of one word.
 let {package} put_number :=
   | (arena : bytes) (p sign n : u32) : u32 -> match true with
@@ -45,6 +62,19 @@ let {package} put_number :=
       let _ := put (arena, p + 1, 2);
       let _ := put_limb arena (p + 2) (n % 65536);
       put_limb arena (p + 4) (n / 65536)
+    )
+
+// Store a sign and a magnitude of two words.
+let {package} put_words :=
+  | (arena : bytes) (p sign low high : u32) : u32 -> match high with
+    | 0 -> put_number arena p sign low
+    | _ -> (
+      let _ := put (arena, p, sign);
+      let _ := put (arena, p + 1, 3 + cmp.smaller 1 (high / 65536));
+      let _ := put_limb arena (p + 2) (low % 65536);
+      let _ := put_limb arena (p + 4) (low / 65536);
+      let _ := put_limb arena (p + 6) (high % 65536);
+      put_limb arena (p + 8) (high / 65536)
     )
 
 let {package} clear :=
@@ -64,6 +94,84 @@ let limb_of :=
   | (arena : bytes) (p i : u32) : u32 -> match i < limb_count arena p with
     | true  -> limb arena (p + 2 + 2 * i)
     | false -> 0
+
+// Whether the magnitude of a is less than the one of b.
+let {package} below :=
+  | (arena : bytes) (a b : u32) : bool -> (
+    let n     := limb_count arena a;
+    let other := limb_count arena b;
+    match n = other with
+      | true  -> exceeds arena (b + 2) (a + 2) n
+      | false -> n < other
+  )
+
+// Take b away from a as often as it fits, and add to q how often that is. None of
+// the three is negative, and b is not zero.
+let {package} divide :=
+  | (arena : bytes) (a b q : u32) : u32 -> match below arena a b with
+    | true  -> q
+    | false -> (
+      let _ := guess_times arena a b;
+      let _ := fuse arena a a one_cell times_cell b one_cell;
+      let _ := negate arena times_cell;
+      let _ := fuse arena q q one_cell times_cell one_cell one_cell;
+      divide arena a b q
+    )
+
+// Write how often b fits into a at least, with the sign of a difference. The highest
+// limbs tell this, if the one of b counts as one more.
+let guess_times :=
+  | (arena : bytes) (a b : u32) : u32 -> (
+    let n      := limb_count arena a;
+    let places := n - limb_count arena b;
+    let high   := limb arena (a + 2 * n);
+    let unit   := 1 + limb arena (b + 2 * limb_count arena b);
+    match places with
+      | 0 -> put_number arena times_cell 1 (cmp.larger 1 (high / unit))
+      | _ -> (
+        let next := limb arena (a + 2 * n - 2);
+        put_shifted arena (places - 1) ((65536 * high + next) / unit)
+      )
+  )
+
+// Write -n with some limbs of zero below it.
+let put_shifted :=
+  | (arena : bytes) (places n : u32) : u32 -> match places with
+    | 0 -> put_number arena times_cell 1 n
+    | _ -> (
+      let from := times_cell + 2;
+      let at   := from + 2 * places;
+      let _    := clear_limbs arena from places;
+      let _    := put_limb arena at (n % 65536);
+      let _    := put_limb arena (at + 2) (n / 65536);
+      let _    := put (arena, times_cell, 1);
+      put (arena, times_cell + 1, places + 1 + cmp.smaller 1 (n / 65536))
+    )
+
+let clear_limbs :=
+  | (arena : bytes) (p n : u32) : u32 -> match n with
+    | 0 -> p
+    | _ -> (
+      let _ := put_limb arena p 0;
+      clear_limbs arena (p + 2) (n - 1)
+    )
+
+// The first word of a cell holds the sign, the count and the lowest limb.
+let {package} is_one :=
+  | (arena : bytes) (p : u32) : bool ->
+    words.word_at arena (p / 4) = words.word_at arena (one_cell / 4)
+
+// Euclid's steps on two numbers above zero. The one of the two cells that comes back
+// has their greatest common divisor.
+let {package} common_divisor :=
+  | (arena : bytes) (a b spare : u32) : u32 -> match true with
+    | _ when is_one arena a         -> a
+    | _ when limb_count arena b = 0 -> a
+    | _ -> (
+      let _ := clear arena spare;
+      let _ := divide arena a b spare;
+      common_divisor arena b a spare
+    )
 
 // Write (a * b + c * d) / e to a cell, which may be one of the operands. The
 // divisor e is positive and leaves no remainder.
@@ -85,16 +193,17 @@ let short_value :=
     | 0 -> limb arena (p + 2)
     | _ -> 0 - limb arena (p + 2)
 
-// The first of two totals of 24 limbs takes the positive products and the
+// The first of two totals of 32 limbs takes the positive products and the
 // second the negative ones. Their difference has at most n limbs.
 let fuse_widely :=
   | (arena : bytes) (out a b c d e : u32) : u32 -> (
     let left  := limb_count arena a + limb_count arena b;
     let right := limb_count arena c + limb_count arena d;
     let n     := 1 + cmp.larger left right;
-    let _     := words.clear arena words.total_base 24;
     let x     := 4 * words.total_base;
-    let y     := x + 48;
+    let y     := x + 64;
+    let _     := clear_limbs arena x n;
+    let _     := clear_limbs arena y n;
     let _     := take_product arena x a b n;
     let _     := take_product arena x c d n;
     match exceeds arena y x n with
@@ -104,7 +213,7 @@ let fuse_widely :=
 
 let take_product :=
   | (arena : bytes) (x a b n : u32) : u32 -> (
-    let to := x + 48 * ((get (arena, a) + get (arena, b)) % 2);
+    let to := x + 64 * ((get (arena, a) + get (arena, b)) % 2);
     take_multiples arena to a b (limb_count arena a) n
   )
 
@@ -137,7 +246,7 @@ let take_multiple :=
     )
 
 // Whether the n limbs at x make a larger number than those at y.
-let {package} exceeds :=
+let exceeds :=
   | (arena : bytes) (x y n : u32) : bool -> match n with
     | 0 -> false
     | _ -> (
@@ -155,8 +264,9 @@ let store_quotient :=
     let (at, left) := divide_total arena x n (e + 2) (limb_count arena e);
     let used := used_limbs arena at left;
     match true with
-      | _ when used < 2  -> put_number arena out sign (limb arena at)
-      | _ when used < 12 -> (
+      | _ when used = 0  -> clear arena out
+      | _ when used = 1  -> put_number arena out sign (limb arena at)
+      | _ when used < 16 -> (
         let _ := copy_limbs arena (out + 2) at used;
         let _ := put (arena, out, sign);
         put (arena, out + 1, used)
@@ -202,7 +312,7 @@ let divide_total :=
     )
     | _ -> (
       let twos := lowest_bit (limb arena e) 1;
-      let odd  := 4 * words.total_base + 96;
+      let odd  := 4 * words.total_base + 128;
       let _    := divide_limbs arena x   x n twos 0;
       let _    := divide_limbs arena odd e m twos 0;
       let a    := limb arena odd;

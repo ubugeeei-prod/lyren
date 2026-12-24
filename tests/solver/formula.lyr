@@ -1,17 +1,18 @@
 // The second client has its own formula language: sums and products of
 // names and numerals compared with < or <=, and such comparisons joined by
-// `or`. It reaches the solver only through the session wire format. It also
-// evaluates formulas itself, so a countermodel is checked without trusting
-// the solver.
+// `or`. Integers also have the minus sign. The client reaches the solver only
+// through the session wire format. It also evaluates formulas itself, so a
+// countermodel is checked without trusting the solver.
 //
 // Context words: 0 command cursor, 1 next term, 2 unsupported flag,
 // 3 name count, 4 mode, 5 sort, 6 undefined flag. Names start at word 16
 // as start, length, term and value. From word 80 on there is a 1 for each
-// name that has a value. Modes: 0 declare names, 1 emit terms, 2 evaluate
-// under the stored values. The value of a natural term is then the place of a
-// number in the region of the commands, and word 1 counts these numbers.
+// name that has a value, and from word 240 on the second word of each value.
+// Modes: 0 declare names, 1 emit terms, 2 evaluate under the stored values. The
+// value of a natural or an integer is then the place of a number in the region of
+// the commands, and word 1 counts these numbers.
 let env.package.solver.logic.(either, keyword, truth, whole_form)
-let env.package.solver.naturals
+let env.package.solver.numbers
 
 // The number of a name that the row has declared before.
 let {super} row_name := (
@@ -44,9 +45,11 @@ let {super} load_word :=
 let {super} unsupported_row :=
   | (ctx : bytes) : bool -> (load_word ctx 2) = 1
 
+// Give a name a value of two words, the low one first.
 let {super} set_value :=
-  | (ctx : bytes) (i n : u32) : u32 -> (
-    let _ := store_word ctx ((16 + (i * 4)) + 3) n;
+  | (ctx : bytes) (i low high : u32) : u32 -> (
+    let _ := store_word ctx ((16 + (i * 4)) + 3) low;
+    let _ := store_word ctx (240 + i) high;
     store_word ctx (80 + i) 1
   )
 
@@ -78,7 +81,8 @@ let parse_atom :=
           | 6 -> (finish, value)
           | _ -> (finish, unsupported ctx)
       )
-      | _ -> (after, unsupported ctx)
+      | 11 when of_integers ctx -> negative_atom text ctx commands after stop
+      | _                       -> (after, unsupported ctx)
   )
 
 let {super} skip_spaces :=
@@ -88,7 +92,7 @@ let {super} skip_spaces :=
     | _                           -> p
 
 // Kinds: 0 end, 1 name, 2 numeral, 3 +, 4 *, 5 (, 6 ), 7 <, 8 <=, 9 other,
-// 10 ->.
+// 10 ->, 11 -.
 let {super} token_kind :=
   | (text : bytes) (p stop : u32) : (u32, u32) -> match p with
     | _ when p = stop -> (0, p)
@@ -108,7 +112,8 @@ let {super} token_kind :=
         | 60 when following = 61 -> (8,  p + 2)
         | 60 -> (7,  p + 1)
         | 45 when following = 62 -> (10, p + 2)
-        | _                      -> (9,  p + 1)
+        | 45 -> (11, p + 1)
+        | _  -> (9,  p + 1)
     )
 
 let token_end :=
@@ -226,35 +231,46 @@ let new_term :=
 let value_of :=
   | (ctx commands : bytes) (i : u32) : u32 -> match load_word ctx (80 + i) with
     | 0 -> undefined ctx
-    | _ -> match row_sort ctx with
-      | 1 -> new_number ctx commands (name_word ctx i 3)
-      | _ -> name_word ctx i 3
+    | _ -> match exact ctx with
+      | true  ->
+        new_number ctx commands (name_word ctx i 3) (load_word ctx (240 + i))
+      | false -> name_word ctx i 3
 
-// A new number with the value of a word.
+// Whether the row is about naturals or integers.
+let exact :=
+  | (ctx : bytes) : bool -> match row_sort ctx with
+    | 1 -> true
+    | _ -> of_integers ctx
+
+let of_integers :=
+  | (ctx : bytes) : bool -> row_sort ctx = 7
+
+// A new number with the value of two words. The highest bit of an integer is its
+// sign.
 let new_number :=
-  | (ctx commands : bytes) (n : u32) : u32 -> (
-    let x := new_term ctx;
+  | (ctx commands : bytes) (low high : u32) : u32 -> (
+    let x    := new_term ctx;
+    let sign := match of_integers ctx with
+      | true  -> high / 2147483648
+      | false -> 0;
     match x with
-      | _ when x < (naturals.room commands) -> naturals.set commands x n
-      | _                                   -> undefined ctx
+      | _ when x < (numbers.room commands) -> numbers.set commands x low high sign
+      | _                                  -> undefined ctx
   )
 
-// The solver reads constants of one word. A longer numeral is its digits before the
-// last nine, times 10^9, plus those nine.
+// A numeral without a sign, as far as a constant of the row has room for it.
 let numeral :=
-  | (text ctx commands : bytes) (start stop : u32) : u32 ->
+  | (text ctx commands : bytes) (start stop : u32) : u32 -> (
+    let last := match row_sort ctx with
+      | 7 -> 2147483647
+      | _ -> 4294967295;
     match read_decimal text start stop 0 with
       | word n  -> match row_sort ctx with
-        | 2 when 255 < n -> unsupported ctx
-        | _              -> constant ctx commands n
-      | no_word -> match row_sort ctx with
-        | 1 when 9 < (stop - start) -> (
-          let high   := numeral text ctx commands start (stop - 9);
-          let scaled := combine ctx commands 4 high (constant ctx commands 1000000000);
-          let low    := numeral text ctx commands (stop - 9) stop;
-          combine ctx commands 3 scaled low
-        )
-        | _                         -> unsupported ctx
+        | 2 when 255 < n  -> unsupported ctx
+        | _ when last < n -> long_numeral text ctx commands start stop
+        | _               -> constant ctx commands n
+      | no_word -> long_numeral text ctx commands start stop
+  )
 
 let {super} read_decimal :=
   | (text : bytes) (p stop n : u32) : decimal -> match p with
@@ -269,37 +285,80 @@ let {super} read_decimal :=
         | _                    -> read_decimal text (p + 1) stop more
     )
 
+// The solver reads constants of one word. A longer numeral is its digits before the
+// last nine, times 10^9, plus those nine.
+let long_numeral :=
+  | (text ctx commands : bytes) (start stop : u32) : u32 -> match exact ctx with
+    | false -> unsupported ctx
+    | true  -> match 9 < (stop - start) with
+      | false -> unsupported ctx
+      | true  -> (
+        let high   := numeral text ctx commands start (stop - 9);
+        let scaled := combine ctx commands 4 high (constant ctx commands 1000000000);
+        let low    := numeral text ctx commands (stop - 9) stop;
+        combine ctx commands 3 scaled low
+      )
+
+// The constant of a word, which for integers holds the sign too.
 let constant :=
   | (ctx commands : bytes) (n : u32) : u32 -> match mode ctx with
     | 1 -> emit_term ctx commands 3 (row_sort ctx) n 0 2
-    | 2 when (row_sort ctx) = 1 -> new_number ctx commands n
-    | _                         -> n
+    | 2 when exact ctx -> (
+      let high := match of_integers ctx with
+        | true  -> 0 - (n / 2147483648)
+        | false -> 0;
+      new_number ctx commands n high
+    )
+    | _                -> n
 
 let combine :=
   | (ctx commands : bytes) (kind left right : u32) : u32 -> match mode ctx with
     | 0 -> 0
     | 1 -> emit_term ctx commands (kind + 1) (row_sort ctx) left right 3
-    | _ -> match row_sort ctx with
-      | 1 -> natural_value ctx commands kind left right
-      | _ -> match kind with
+    | _ -> match exact ctx with
+      | true  -> exact_value ctx commands kind left right
+      | false -> match kind with
         | 3 -> (left + right) % 256
         | _ -> (left * right) % 256
 
-// A sum or product of numbers. One without room is undefined.
-let natural_value :=
+// A sum or product of numbers. One that may need more than eleven digits is
+// undefined.
+let exact_value :=
   | (ctx commands : bytes) (kind left right : u32) : u32 -> (
-    let out  := new_number ctx commands 0;
-    let fits := match kind with
-      | 3 -> (naturals.add commands out left right 0 0) = 0
-      | _ -> match naturals.short commands left with
-        | true  -> naturals.short commands right
-        | false -> false;
-    match fits with
-      | true  -> match kind with
-        | 3 -> out
-        | _ -> naturals.multiply commands out left right 0
-      | false -> undefined ctx
+    let out    := new_number ctx commands 0 0;
+    let first  := numbers.length commands left;
+    let second := numbers.length commands right;
+    match kind with
+      | 3 -> match (first / 12) + (second / 12) with
+        | 0 -> numbers.add commands out left right 0 0
+        | _ -> undefined ctx
+      | _ -> match (first + second) < 12 with
+        | true  -> numbers.multiply commands out left right 0
+        | false -> undefined ctx
   )
+
+// A numeral behind the minus sign is a constant if there is one. Any other atom is
+// taken times -1.
+let negative_atom :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let (kind, after) := token_kind text p stop;
+    let small := match kind with
+      | 2 -> read_decimal text p after 0
+      | _ -> no_word;
+    let n := match small with
+      | word n  -> n
+      | no_word -> 4294967295;
+    match n < 2147483649 with
+      | true  -> (after, constant ctx commands (0 - n))
+      | false -> (
+        let (next, value) := parse_atom text ctx commands p stop;
+        (next, negated ctx commands value)
+      )
+  )
+
+let negated :=
+  | (ctx commands : bytes) (value : u32) : u32 ->
+    combine ctx commands 4 (constant ctx commands 4294967295) value
 
 let parse_sum :=
   | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
@@ -334,11 +393,16 @@ let sum_tail :=
         let (next, right) := parse_product text ctx commands after stop;
         sum_tail text ctx commands next stop (combine ctx commands 3 left right)
       )
-      | _ -> (p, left)
+      | 11 when of_integers ctx -> (
+        let (next, right) := parse_product text ctx commands after stop;
+        let value := negated ctx commands right;
+        sum_tail text ctx commands next stop (combine ctx commands 3 left value)
+      )
+      | _                       -> (p, left)
   )
 
-// The whole text must be one comparison, or for naturals several with `or`
-// between them. Words have a signature without connectives, so there the rest of
+// The whole text must be one comparison, or for naturals and integers several with
+// `or` between them. Words have a signature without connectives, so there the rest of
 // the text makes the row unsupported.
 let {super} parse_comparisons :=
   | (text ctx commands : bytes) (p stop : u32) : u32 -> (
@@ -346,9 +410,9 @@ let {super} parse_comparisons :=
       | 2 -> store_word ctx 1 0
       | _ -> 0;
     let (middle, left) := parse_comparison text ctx commands p stop;
-    let (next, value) := match row_sort ctx with
-      | 1 -> comparison_tail text ctx commands middle stop left
-      | _ -> (middle, left);
+    let (next, value) := match exact ctx with
+      | true  -> comparison_tail text ctx commands middle stop left
+      | false -> (middle, left);
     whole_form text ctx next stop value
   )
 
@@ -375,9 +439,9 @@ let relation :=
       let (x, y) := match kind with
         | 7 -> (left, right)
         | _ -> (right, left);
-      let below := match row_sort ctx with
-        | 1 -> naturals.less commands x y
-        | _ -> x < y;
+      let below := match exact ctx with
+        | true  -> numbers.less commands x y
+        | false -> x < y;
       match kind with
         | 7 -> truth below
         | _ -> 1 - truth below

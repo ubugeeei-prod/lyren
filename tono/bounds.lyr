@@ -1,23 +1,19 @@
-// Comparisons of naturals as polynomials, and the replay of bounds.
+// Comparisons of naturals or integers as polynomials, and the replay of bounds.
 //
 // A row holds one number per column, and a column stands for a monomial: the
 // constant, a variable or a product of two. Its code is zero, one above the
 // slot, or the larger of two such codes plus 32 times the smaller. As in
 // linear.lyr a proposition p becomes the row E with p equivalent to 0 <= E.
 let env.package.forms.(compared_sort)
-let env.package.linear.(slot_mask, slot_value)
+let env.package.linear.(slot_mask, value_words)
 let env.package.numbers
-let env.package.numbers.(limb_count, put_number)
+let env.package.numbers.(limb_count, one_cell, put_number, zero_cell)
 let env.package.words
 let env.package.words.(node_field, word_at)
 let env.std.cmp
 
-let {package} zero_cell := 4 * words.factor_base
-
-let {package} one_cell  := zero_cell + 24
-
 let {package} cell_at :=
-  | (r k : u32) -> 4 * words.table_base + 768 * r + 24 * k
+  | (r k : u32) -> 4 * words.table_base + 1024 * r + 32 * k
 
 let {package} column_count :=
   | (arena : bytes) -> word_at arena (words.number_base + 1)
@@ -25,21 +21,25 @@ let {package} column_count :=
 let {package} monomial :=
   | (arena : bytes) (k : u32) -> word_at arena (words.column_base + k)
 
-// Keep no column but the first one, which holds the constants.
+// Open a table for terms of a sort. It keeps no column but the first one, which holds
+// the constants.
 let {package} open_numbers :=
-  | (arena : bytes) : u32 -> (
-    let _ := words.clear arena words.number_base 4;
-    let _ := open_cells arena;
+  | (arena : bytes) (sort_id : u32) : u32 -> (
+    let _ := words.clear arena words.number_base 3;
+    let _ := words.set_word arena (words.number_base + 3) sort_id;
+    let _ := numbers.open arena;
     column_of arena 0
   )
 
-// Write zero and one, and forget that a number had no room.
-let {package} open_cells :=
-  | (arena : bytes) : u32 -> (
-    let _ := words.set_word arena words.number_base 0;
-    let _ := put_number arena zero_cell 0 0;
-    put_number arena one_cell 0 1
-  )
+let {package} of_naturals :=
+  | (arena : bytes) : bool -> word_at arena (words.number_base + 3) = 1
+
+// Whether the terms of the table can give a monomial a negative value. One and the
+// square of an integer are never negative.
+let {package} takes_signs :=
+  | (arena : bytes) (code : u32) : bool -> match of_naturals arena with
+    | true  -> false
+    | false -> words.unequal (code / 32) (code % 32)
 
 // The column of a monomial from column k on, or the count of the columns.
 let {package} place_of :=
@@ -87,7 +87,7 @@ let {package} negate_numbers :=
 // Add a monomial n times to row r, or take it away if the sign is 1.
 let add_monomial :=
   | (arena : bytes) (r code sign n : u32) : u32 -> (
-    let next := one_cell + 24;
+    let next := one_cell + numbers.cell;
     let _    := put_number arena next sign n;
     add_number arena r code next one_cell
   )
@@ -123,7 +123,7 @@ let {package} add_multiple :=
       add_multiple arena r factor code y (k + 1)
     )
 
-// Add a checked natural term, times a number and a monomial, to row r and
+// Add a checked numeric term, times a number and a monomial, to row r and
 // return its end. An operand without variables widens the factor. Any other
 // product needs two rows from free on. The cells behind the factor are free, but not
 // those before it, because the sums around this term still need theirs.
@@ -137,8 +137,8 @@ let add_natural :=
         at + 3
       )
       | 2 -> (
-        let _ := value_of arena at (factor + 24);
-        let _ := add_number arena r code factor (factor + 24);
+        let _ := value_of arena at (factor + numbers.cell);
+        let _ := add_number arena r code factor (factor + numbers.cell);
         at + 3
       )
       | 3 -> (
@@ -154,7 +154,7 @@ let add_natural :=
           | _ when words.table_rows + 9 < free -> numbers.spoil arena
           | _ -> (
             let y    := free + 1;
-            let unit := factor + 24;
+            let unit := factor + numbers.cell;
             let _    := clear_numbers arena free 0;
             let _    := clear_numbers arena y    0;
             let _    := add_natural arena left free factor code (free + 2);
@@ -169,10 +169,28 @@ let add_natural :=
 // Add a term times a factor and the value at a place.
 let add_scaled :=
   | (arena : bytes) (value at r factor code free : u32) : u32 -> (
-    let next := factor + 24;
+    let next := factor + numbers.cell;
     let _    := value_of arena value next;
     let _    := numbers.fuse arena next next factor zero_cell zero_cell one_cell;
     add_natural arena at r next code free
+  )
+
+// Store a constant of one word or the value of a variable, which has two. The highest
+// bit of an integer is its sign.
+let put_constant :=
+  | (arena : bytes) (p sort_id n : u32) : u32 -> match sort_id with
+    | 7 -> put_number arena p (n / 2147483648) (words.magnitude n)
+    | _ -> put_number arena p 0 n
+
+let put_value :=
+  | (arena : bytes) (p sort_id slot : u32) : u32 -> (
+    let (low, high) := value_words arena sort_id slot;
+    let sign := match sort_id with
+      | 7 -> high / 2147483648
+      | _ -> 0;
+    match sign with
+      | 0 -> numbers.put_words arena p 0 low high
+      | _ -> numbers.put_words arena p 1 (0 - low) (0 - high - cmp.smaller 1 low)
   )
 
 // Write the value of a term to a cell and return its end. A variable has its
@@ -183,15 +201,15 @@ let {package} value_of :=
     let operand := word_at arena (at + 2);
     match kind with
       | 1 -> (
-        let _ := put_number arena p 0 (slot_value arena operand);
+        let _ := put_value arena p (word_at arena (at + 1)) operand;
         at + 3
       )
       | 2 -> (
-        let _ := put_number arena p 0 operand;
+        let _ := put_constant arena p (word_at arena (at + 1)) operand;
         at + 3
       )
       | _ -> (
-        let next   := p + 24;
+        let next   := p + numbers.cell;
         let middle := value_of arena (at + 2) p;
         let stop   := value_of arena middle next;
         let _      := match kind with
@@ -215,7 +233,7 @@ let comparison_row :=
       | _ -> r
   )
 
-// A factor is 0 for the constant one, 1 to 16 for a variable, 17 for the
+// A factor is 0 for the constant one, 1 to 16 for a natural variable, 17 for the
 // negation of the conclusion and from 18 on for a premise. The negation of
 // 0 <= E is 0 <= -E - 1. No factor is negative where every premise holds and
 // the conclusion fails.
@@ -251,7 +269,7 @@ let {package} premises_compare :=
 // negative, the premises imply the conclusion, since no variable is negative.
 let {package} replay_linear :=
   | (arena : bytes) (ps qs count start : u32) : u32 -> (
-    let _ := open_numbers arena;
+    let _ := open_numbers arena 1;
     let _ := comparison_row arena start 0;
     take_premises arena ps qs count
   )
@@ -261,35 +279,38 @@ let take_premises :=
     | 0 -> settled_numbers arena
     | _ -> (
       let x := words.table_rows;
-      let p := one_cell + 24;
+      let p := one_cell + numbers.cell;
       let _ := comparison_row arena (premise_form arena ps 0) x;
       let _ := put_number arena p 1 (word_at arena qs);
       let _ := add_multiple arena 0 p 0 x 0;
       take_premises arena (ps + 1) (qs + 1) (count - 1)
     )
 
-// The verdict of a rule: whether row 0 has no negative number.
+// The verdict of a rule: whether row 0 cannot be negative.
 let settled_numbers :=
   | (arena : bytes) : u32 -> match numbers.spoiled arena with
     | true  -> 5
-    | false -> match no_negative arena 0 0 with
+    | false -> match never_negative arena 0 0 with
       | true  -> 0
       | false -> 5
 
-let no_negative :=
+// Whether a row has no negative number, and none at a monomial that takes signs.
+let never_negative :=
   | (arena : bytes) (r k : u32) : bool -> match true with
-    | _ when k = column_count arena       -> true
-    | _ when get (arena, cell_at r k) = 1 -> false
-    | _                                   -> no_negative arena r (k + 1)
+    | _ when k = column_count arena               -> true
+    | _ when get (arena, cell_at r k) = 1         -> false
+    | _ when limb_count arena (cell_at r k) = 0   -> never_negative arena r (k + 1)
+    | _ when takes_signs arena (monomial arena k) -> false
+    | _                                           -> never_negative arena r (k + 1)
 
 // Rule 11 concludes a comparison because its negation would make a negative
 // number nonnegative. Four parameters are a term: a weight in two words, the
-// low one first, and two factors. Row 0 is -1 less every term. If no number of
-// it is negative, the terms add up to less than zero. But none of them is
-// negative where the premises hold and the conclusion fails.
+// low one first, and two factors. Row 0 is -1 less every term. If it is never
+// negative, the terms add up to less than zero. But none of them is negative
+// where the premises hold and the conclusion fails.
 let {package} replay :=
   | (arena : bytes) (ps count params start : u32) : u32 -> (
-    let _ := open_numbers arena;
+    let _ := open_numbers arena (compared_sort arena start);
     let _ := clear_numbers arena 0 0;
     let _ := add_monomial arena 0 0 1 1;
     take_terms arena ps count start (params + 1) (word_at arena params / 4)
@@ -300,37 +321,31 @@ let take_terms :=
     | 0 -> settled_numbers arena
     | _ -> (
       let x := words.table_rows;
-      let p := one_cell + 24;
+      let p := one_cell + numbers.cell;
       let _ := cited_factor arena ps count start (word_at arena (at + 2)) x;
       let _ := cited_factor arena ps count start (word_at arena (at + 3)) (x + 1);
-      let _ := put_weight arena p (word_at arena at) (word_at arena (at + 1));
+      let _ := numbers.put_words arena p 1 (word_at arena at) (word_at arena (at + 1));
       let _ := clear_numbers arena (x + 2) 0;
       let _ := add_multiple arena (x + 2) p 0 x 0;
       let _ := add_product arena 0 (x + 2) (x + 1) 0;
       take_terms arena ps count start (at + 4) (left - 1)
     )
 
-// Store the negation of a weight of two words.
-let put_weight :=
-  | (arena : bytes) (p low high : u32) : u32 -> match high with
-    | 0 -> put_number arena p 1 low
-    | _ -> (
-      let _ := put (arena, p, 1);
-      let _ := put (arena, p + 1, 4);
-      let _ := numbers.put_limb arena (p + 2) (low % 65536);
-      let _ := numbers.put_limb arena (p + 4) (low / 65536);
-      let _ := numbers.put_limb arena (p + 6) (high % 65536);
-      numbers.put_limb arena (p + 8) (high / 65536)
-    )
-
-// Write the row of a factor that a certificate names.
+// Write the row of a factor that a certificate names. An integer variable is none,
+// because it takes signs.
 let cited_factor :=
   | (arena : bytes) (ps count start code r : u32) : u32 -> match true with
-    | _ when code < 18 -> factor_row arena code start r
+    | _ when code < 17 -> match takes_signs arena code with
+      | true  -> no_factor arena r
+      | false -> factor_row arena code start r
+    | _ when code = 17 -> factor_row arena code start r
     | _ when code - 18 < count ->
       factor_row arena code (premise_form arena ps (code - 18)) r
-    | _ -> (
-      // The terms still read the row, so it must hold no old words.
-      let _ := clear_numbers arena r 0;
-      numbers.spoil arena
-    )
+    | _                        -> no_factor arena r
+
+// The terms still read the row, so it holds no old words even if nothing counts.
+let no_factor :=
+  | (arena : bytes) (r : u32) : u32 -> (
+    let _ := clear_numbers arena r 0;
+    numbers.spoil arena
+  )

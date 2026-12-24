@@ -3,14 +3,14 @@
 This client runs the [solver scenarios](../elaboration/solver.jsonl) against the
 [standalone solver](../../tono/) as a separate process. It includes no solver,
 compiler, kernel or backend source. Its own formula language covers sums and
-products of names and numerals compared with `<` or `<=`, at sort `nat` or
-`u8_wrapping`, comparisons of `nat` joined by `or`, which groups to the left,
-and at sort `proposition` names, `false`, `not`, `and`, `or` and
-right-associative `->`. It talks to the solver only through the session wire
-format and evaluates formulas itself, so a countermodel is checked without
-trusting the solver. [naturals.lyr](naturals.lyr) computes for it with naturals
-below 2^192, because rows speak about u64. For a Kripke model it computes forcing at the root of the
-frame shapes the wire contract documents.
+products of names and numerals compared with `<` or `<=`, at sort `nat`, `int` or
+`u8_wrapping`. Comparisons of `nat` or `int` can be joined by `or`, which groups to
+the left, and terms of `int` have a minus sign too. At sort `proposition` it has
+names, `false`, `not`, `and`, `or` and right-associative `->`. It talks to the solver
+only through the session wire format and evaluates formulas itself, so a countermodel
+is checked without trusting the solver. [numbers.lyr](numbers.lyr) computes for it
+modulo 2^192, because rows multiply values of u64 and i64. For a Kripke model it
+computes forcing at the root of the frame shapes the wire contract documents.
 
 ## Phases
 
@@ -42,10 +42,10 @@ From the repository root, with the client and solver built in `.work`:
   .work/client
 ```
 
-Build the client from `json`, `formula`, `naturals`, `logic`, `paths`, `problem`,
+Build the client from `json`, `formula`, `numbers`, `logic`, `paths`, `problem`,
 `phases`, `forged`, `judge`, `wire_checks`, `wire_bounds`, `wire_split`,
-`wire_search`, `wire` and `main` in that order, as described for the solver. Each of them is a module
-that imports what it takes from the others.
+`wire_search`, `wire_integers`, `wire` and `main` in that order, as described for the
+solver. Each of them is a module that imports what it takes from the others.
 
 ## Observations
 
@@ -81,8 +81,9 @@ open only because the client's own forcing check confirms the returned
 Kripke model; a proposition the theory can neither refute nor prove is
 unknown.
 
-Rows of sort `nat` use signature version 9, unless the member `version` names
-another one. The goal `false` is sent as `1 <= 0`.
+Rows of sort `nat` and `int` use signature version 9, unless the member `version` names
+another one. The goal `false` is sent as `1 <= 0`, and a difference `x - y` as
+`x + -1 * y`. The exact integers of `int` are sort 7 of the solver.
 
 Rows of sort `abstract` use `path a b`, a typed proof `p : path a b`
 and `a and b are definitionally equal`. A side is a name or an
@@ -153,14 +154,21 @@ other. `join_schedule`, `join_escaped` and `join_cold` repeat the three checks
 of the chains.
 
 The rows from `cancel` on need the search for
-[bounds](../../tono/README.md#bounds). `cancel`, `halve`, `middle`, `subslice` and
+[bounds](../../tono/bounds.md#search). `cancel`, `halve`, `middle`, `subslice` and
 `ratio` divide. `dead_branch`, `facts_clash` and `join_dead` have facts that
 contradict each other. `grid`, `chunks`, `chunk`, `quotient`, `stride` and
 `subgrid` multiply facts, and `steps_times` three facts by a variable of the goal
-only. `square` needs two cases, because its goal fails between zero and one. The
-rows with a u32 or u64 in their name have constants up to 2^64. A row `x_gap`
+only. `square` needs two cases, because its goal fails between zero and one.
+`nested` has a sum with a factor around a product of two sums. The rows with a u32 or
+u64 in their name have constants up to 2^64, and `wide_u64` one of 2^128. The
+certificate of `quotient_u64` splits a weight of 2^64 into two terms. A row `x_gap`
 weakens a fact or strengthens the goal of `x`, and its countermodel is checked like
 any other. The one of `midpoint_gap` is a pair of fractions that search rounds up.
+
+The rows of sort `int` are the bounds of signed indices and words. `scale_int` and
+`signed_low` hold for naturals and have countermodels here. A goal of `steps_int`
+needs a factor that is not negative, and `steps_int_gap` lacks that fact. The other
+rows ask whether a product, a negation or an absolute value fits its type.
 
 ## Kernel checks
 
@@ -176,12 +184,13 @@ pair of `bounds_sum`, which is no chain (U4), and the missing case (U5).
 goal of `chain_tight` leaves no room, so its inner node must state `j + 1 < n`,
 which the adapter does not rebuild (U4). `chain_strict` has room, and its inner
 node states only `j <= n`. The rows with `or` are valid but refused, because the
-adapter states no disjunction (U6). `join_escaped` has popped that fact, and
-rule 12 is unknown there (U3). So is rule 11 in the rows with bounds, unless a
-constant above 24 stops the adapter before (U7). `chain_three` needs 4.5,
-`chain_strict` 4.9 and `chain_steep` 5.5 of the 10 billion fuel units of a
-process. If a change makes the adapter much dearer, they may end without a line. The input is one little-endian frame index followed by the
-phase B frames.
+adapter states no disjunction (U6). So are the rows about integers, which it does
+not state either. `join_escaped` has popped the disjunction, and rule 12 is unknown
+there (U3). So is rule 11 in the rows with bounds, unless a constant above 24 stops
+the adapter before (U7). `chain_three` needs 4.5, `chain_strict` 4.9 and
+`chain_steep` 5.5 of the 10 billion fuel units of a process. If a change makes the
+adapter much dearer, they may end without a line. The input is one little-endian
+frame index followed by the phase B frames.
 
 [forged.txt](forged.txt) holds the lines for the frames of
 [forged.lyr](forged.lyr), which only the adapter reads. In frame 0 the first
@@ -247,16 +256,24 @@ proofs that a carrier has an element.
 
 [wire_search.lyr](wire_search.lyr) fixes every word of two proofs that version 9
 finds, one that divides and one that multiplies. One step less stops the first
-search, and without rule 11 or under version 8 it finds nothing. A weight above
-2^64 ends a search without a proof. Two sessions had a wrong answer once: a product
+search, and without rule 11 or under version 8 it finds nothing. A weight of 96 bits
+ends a search without a proof. Two sessions had a wrong answer once: a product
 that wraps in a word looked like a countermodel, and the constant 2^32 - 2 ended
 the process.
 
+[wire_integers.lyr](wire_integers.lyr) is about sort 7. Most of its sessions come in
+pairs, a valid proof and one that differs only in what a check is about. An integer
+variable is no factor, and neither it nor a product of two different ones may be left
+over, while a square may. A proof about integers cites no fact about naturals, and
+rule 2 concludes nothing about them. The other sessions fix the words of a proof that
+search finds, of a natural and of an integer value of two words, and the refusal of
+sort 7 under version 8.
+
 [parts.lyr](../../tono/tests/parts.lyr) takes three files of the library in a
 unit of its own. It checks what no session can show. An arena below the minimum
-is refused, and the [numbers](../../tono/README.md#numbers) keep the laws of
-arithmetic: sums and products of ten samples, exact quotients, the words of
-3^100 and the refusal of 2^176. A failure prints the name of the check to
+is refused, and the [numbers](../../tono/bounds.md#numbers) keep the laws of
+arithmetic: sums and products of ten samples, exact quotients, divisors, the words
+of 3^150 and the refusal of 2^240. A failure prints the name of the check to
 `DIR/parts-output`.
 
 ## Changed certificates
@@ -281,4 +298,5 @@ after the facts have left their scope. The numbers come from the letters of the
 row's name, so a new row changes no other line. A change of the replay may move a
 copy to another verdict. Look at that copy before you accept the line. A copy
 counts as 0 if the change does not matter, for example another weight that still
-proves the bound. Behind the bar only `closed` may have one, which needs no fact.
+proves the bound. Behind the bar only a row that needs no fact may have one, such as
+`closed`, `nested` and `square_int`.

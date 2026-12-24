@@ -42,8 +42,6 @@ let {super} emit_problem :=
     goal_term
   )
 
-// Emit the signature, every variable, the goal and then, after an
-// optional push, the facts. Return the goal term.
 // The signature, every variable and the goal, which stay outside any
 // scope the caller opens next. Return the goal term.
 let {super} emit_preamble :=
@@ -61,7 +59,8 @@ let {super} emit_preamble :=
     let _ := emit ctx commands 1;
     let _ := emit ctx commands 1;
     let _ := match sort_id with
-      | 1 -> emit ctx commands (natural_version text row end)
+      | 1 -> emit ctx commands (exact_version text row end)
+      | 7 -> emit ctx commands (exact_version text row end)
       | 3 -> emit ctx commands 2
       | 4 -> emit ctx commands (abstract_version symbols builders)
       | _ -> emit ctx commands 1;
@@ -79,6 +78,7 @@ let {super} sort_code :=
     | _ when span_is text start stop "u8_wrapping" -> 2
     | _ when span_is text start stop "proposition" -> 3
     | _ when span_is text start stop "abstract"    -> 4
+    | _ when span_is text start stop "int"         -> 7
     | _                                            -> 0
 
 let {super} span_is :=
@@ -99,9 +99,9 @@ let {super} reset_context :=
     store_word ctx 5 sort_id
   )
 
-// Naturals use version 9, whose search chains any number of facts, finds bounds and
-// splits a disjunction. A row can ask for an older version.
-let natural_version :=
+// Naturals and integers use version 9, whose search chains any number of facts, finds
+// bounds and splits a disjunction. A row can ask for an older version.
+let exact_version :=
   | (text : bytes) (row end : u32) : u32 -> (
     let own := member text row end "version";
     match own with
@@ -140,7 +140,8 @@ let formula_at :=
   )
 
 // A proposition for rows of sort proposition, a path or a conversion for
-// abstract rows, otherwise a comparison. Naturals can have several with `or`.
+// abstract rows, otherwise a comparison. Naturals and integers can have several with
+// `or`.
 let {super} formula :=
   | (text ctx commands : bytes) (start stop : u32) : u32 -> match start with
     | 0 -> unsupported ctx
@@ -303,21 +304,25 @@ let {super} clear_values :=
       clear_values ctx (i + 1)
     )
 
-// A countermodel payload lists slot and value pairs. Slot k is the k-th
-// declared name, because names are declared in that order.
+// The payload of a countermodel lists each slot with the one or two words of its
+// value, so an entry is two or three words wide. Slot k is the k-th declared name,
+// because names are declared in that order.
 let {super} load_model :=
-  | (ctx results : bytes) (at count : u32) : u32 -> match count with
+  | (ctx results : bytes) (at count width : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
       let slot := load_word results at;
-      let _    := match slot with
+      let high := match width with
+        | 3 -> load_word results (at + 2)
+        | _ -> 0;
+      let _ := match slot with
         | _ when slot < (load_word ctx 3) ->
-          set_value ctx slot (load_word results (at + 1))
+          set_value ctx slot (load_word results (at + 1)) high
         | _                               -> undefined ctx;
-      load_model ctx results (at + 2) (count - 1)
+      load_model ctx results (at + width) (count - 1) width
     )
 
-// Load a fixture object such as {"n":128}. Unknown names are undefined.
+// Load a fixture object such as {"n":-128}. Unknown names are undefined.
 let {super} load_fixture :=
   | (text ctx : bytes) (p end : u32) : u32 -> match p with
     | _ when end < (p + 1) -> undefined ctx
@@ -338,12 +343,32 @@ let model_member :=
     let value       := json.member_value text p     end;
     let digits_stop := json.scalar_end   text value end;
     let _           := match find_name text ctx (p + 1) ((key_stop - p) - 2) 0 with
-      | declared i -> match read_decimal text value digits_stop 0 with
-        | word n  -> set_value ctx i n
-        | no_word -> undefined ctx
+      | declared i -> match get (text, value) with
+        | 45 -> (
+          let (low, high) := long_decimal text (value + 1) digits_stop 0 0;
+          let borrow := match low with
+            | 0 -> 0
+            | _ -> 1;
+          set_value ctx i (0 - low) ((0 - high) - borrow)
+        )
+        | _  -> (
+          let (low, high) := long_decimal text value digits_stop 0 0;
+          set_value ctx i low high
+        )
       | undeclared -> undefined ctx;
     value
   )
+
+// The two words of a number below 2^64 in a fixture.
+let long_decimal :=
+  | (text : bytes) (p stop low high : u32) : (u32, u32) -> match p with
+    | _ when p = stop -> (low, high)
+    | _ -> (
+      let units := ((low % 65536) * 10) + (get (text, p) - 48);
+      let next  := ((low / 65536) * 10) + (units / 65536);
+      let lower := ((next % 65536) * 65536) + (units % 65536);
+      long_decimal text (p + 1) stop lower ((high * 10) + (next / 65536))
+    )
 
 // A model refutes the row when every fact in scope holds, the goal fails
 // and no value was undefined.
