@@ -2,11 +2,20 @@
 // and the new product of every target. That can take more fuel than one
 // process has, and a process without fuel ends without a message. Lint tasks
 // share what they hash, so one case checks that they still see an edit. Each
-// case continues in the same copy of the fixture lyren/build/tests/stale.
+// of these cases continues in the same copy of the fixture
+// lyren/build/tests/stale. The one for the lanes has lyren/build/tests/lanes,
+// where this program is the linker, too.
 
 let main :=
   | (_ : u32) -> (
-    let _      := initialize_driver 0;
+    let _ := initialize_driver 0;
+    match argc 0 with
+      | 2 -> meet (length (file (literal "jobs")))
+      | _ -> checks 0
+  )
+
+let checks :=
+  | (_ : u32) : u32 -> (
     let driver := under (arg 1) "lyren";
     let dir    := under (arg 2) "stale";
     let _      := system_call "/bin/cp\t-R\tlyren/build/tests/stale\t" dir;
@@ -15,6 +24,7 @@ let main :=
     let _      := failed_case driver dir;
     let _      := stopped_case driver dir;
     let _      := edited_case driver dir;
+    let _      := lanes_case driver (arg 1) (under (arg 2) "lanes");
     out (literal "Stale build checks passed.\n")
   )
 
@@ -31,8 +41,12 @@ let spoil :=
 
 // Run lyren and return what it reports.
 let report_of :=
-  | (args : bytes) (driver dir expected : u32) : bytes -> (
-    let status := capture_in (append driver (literal args)) 0 dir;
+  | (args : bytes) (driver dir expected : u32) : bytes ->
+    answer_to (literal args) driver dir expected
+
+let answer_to :=
+  | (args driver dir expected : u32) : bytes -> (
+    let status := capture_in (append driver args) 0 dir;
     let err    := stream 2;
     let _      := match status = expected with
       | true  -> 0
@@ -91,7 +105,8 @@ let stale_case :=
     lacks reused "Built" 0
   )
 
-// An error of the second target is reported once and ends the build.
+// An error of the second target is reported once and ends the build. With one
+// lane the third does not even start, so its old product stays.
 let failed_case :=
   | (driver dir : u32) : u32 -> (
     let path   := under dir "many/other.lyr";
@@ -103,6 +118,12 @@ let failed_case :=
     let _      := lacks report "E19"     error;
     let _      := lacks report "Stopped" 0;
     let _      := lacks report "many/third.b0" 0;
+    let _      := spoil dir "third.b0" "1";
+    let _      := report_of "\tbuild\t--jobs\t1" driver dir 1;
+    let third  := file (under dir ".work/dev/many/third.b0");
+    let _      := match length third with
+      | 1000000 -> 0
+      | _       -> fail "A target started after a failed one.\n";
     save path source
   )
 
@@ -127,3 +148,73 @@ let edited_case :=
     let second := after report "Run  again" edit;
     after report "many/other.lyr:3:1  warning[L4]" second
   )
+
+// The linker of this fixture waits until as many targets are linked at once as
+// --jobs allows, and fails if there are more. The report never tells how many.
+// The first build also plans the targets, which a traced driver shows.
+let lanes_case :=
+  | (driver tools dir : u32) : u32 -> (
+    let _     := system_call "/bin/cp\t-R\tlyren/build/tests/lanes\t" dir;
+    let link  := cat (arg 0) (literal "\t") (under dir "link");
+    let _     := system_call "/bin/cp\t" link;
+    let lower := cat (under tools "lower") (literal "\t") dir;
+    let _     := system_call "/bin/ln\t-s\t" lower;
+    let first := linked_with 1 driver dir;
+    let _     := after first "many/third " (after first "many/second " 0);
+    let one   := linked_with 1 driver dir;
+    let _     := expect_same one (linked_with 2 driver dir);
+    let _     := expect_same one (linked_with 3 driver dir);
+    let wrong := report_of "\tbuild\t--jobs\t0" driver dir 1;
+    let _     := after wrong "Expected --jobs N with N from 1 to 64." 0;
+    lacks wrong "Built" 0
+  )
+
+// The files of the linker have one byte for each job, for each linker that
+// came and for each that left.
+let linked_with :=
+  | (jobs : u32) (driver dir : u32) : bytes -> (
+    let _    := save (under dir "jobs") (slice (literal "123") 0 jobs);
+    let _    := save (under dir "come") (literal "");
+    let _    := save (under dir "left") (literal "");
+    let args := append (literal "\tbuild\t--jobs\t") (digits jobs);
+    answer_to args driver dir 0
+  )
+
+let expect_same :=
+  | (a b : bytes) : u32 -> match same (literal a) (literal b) with
+    | true  -> 0
+    | false -> (
+      let _ := log (append (literal a) (literal b));
+      fail "The number of lanes changed the report.\n"
+    )
+
+// Link one target. Go on once as many linkers have come as there are jobs, stay
+// for a moment and fail if more than that are here at the same time.
+let meet :=
+  | (jobs : u32) : u32 -> (
+    let _    := mark "come";
+    let _    := wait_for jobs 600;
+    let _    := nap "0.3";
+    let come := length (file (literal "come"));
+    let left := length (file (literal "left"));
+    let _    := ensure (come < left + jobs + 1) "Too many targets at once.\n";
+    let code := capture_fd (literal "./lower") 0 0;
+    let _    := ensure (code = 0) "Native lowering failed.\n";
+    let _    := out (stream 1);
+    mark "left"
+  )
+
+let mark :=
+  | (leaf : bytes) : u32 -> system_call "/bin/sh\t-c\tprintf x >> " (literal leaf)
+
+let nap :=
+  | (seconds : bytes) : u32 -> system_call "/bin/sleep\t" (literal seconds)
+
+let wait_for :=
+  | (jobs tries : u32) : u32 -> match length (file (literal "come")) < jobs with
+    | false -> 0
+    | true  -> (
+      let _ := ensure (0 < tries) "Too few targets at once.\n";
+      let _ := nap "0.1";
+      wait_for jobs (tries - 1)
+    )

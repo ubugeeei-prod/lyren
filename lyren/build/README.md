@@ -103,8 +103,16 @@ first-boot package manifest still needs a workspace.
 
 Every target of such a build has a process of its own, because hashing the
 sources and products of all of them can take more fuel than one process has.
-The first target that fails ends the build with its status. After a trap,
-such as `lyren: Out of fuel`, lyren adds `Stopped while building //PKG:ID`.
+`lyren build --jobs N` builds up to N of them at a time, from 1 to 64. The
+default is the number of processors, as for
+[several tests](../test/README.md#several-targets). lyren plans all targets
+before it builds the first one. The report of each target is written whole and
+in graph order, so N never changes it.
+
+The first target in that order that fails ends the build with status 1. No
+other target starts after a failure, but lyren waits for those that are being
+built. After a trap, such as `lyren: Out of fuel`, lyren adds
+`Stopped while building //PKG:ID`.
 
 ## Inspect a manifest
 
