@@ -1,0 +1,144 @@
+// Arrays: the literal [x, y, z] and the element xs[i]. An array holds the
+// first of its element records, which stand one after another, how many there
+// are, so an element is reached without passing the ones before it, and the
+// greatest height of an element, see value_height.
+let value_array   := 27
+
+let value_element := 28
+
+let first_element :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := first_child b node;
+    match node_kind b inner = tree_tuple with
+      | true  -> first_child b inner
+      | false -> inner
+  )
+
+let element_row :=
+  | (v : bytes) (array i : u32) : u32 -> value_first v array + i * 16
+
+// Take a record for each element and give their count.
+let reserve_elements :=
+  | (b v : bytes) (element count : u32) : u32 -> match element with
+    | 0 -> count
+    | _ when run_halted v -> 0
+    | _ -> (
+      let _ := new_value v value_element 0 0 0 (node_start b element);
+      reserve_elements b v (next_sibling b element) (count + 1)
+    )
+
+// Run the elements from left to right into their records and give the
+// scalar that the first number with one shows, or zero. The checker keeps
+// owners out of an array, and an array keeps no loan, as no other value does.
+let fill_elements :=
+  | (b v : bytes) (array element row scalar : u32) : u32 -> match element with
+    | 0 -> scalar
+    | _ when run_halted v -> 0
+    | _ -> (
+      let value := evaluate b v element take_consume;
+      let at    := node_start b element;
+      let _     := match value_kind v value with
+        | _ when run_halted v -> 0
+        | 19 -> lacking v lacking_loan       at
+        | _ when bears_resource v value -> lacking v lacking_expression at
+        | _ when holds_future v value   -> lacking v lacking_expression at
+        | _                             -> store_word v (row + 4) value;
+      let _     := raise_height v array (value_height v value);
+      let shown := match scalar with
+        | 0 -> shown_scalar v value
+        | _ -> scalar;
+      fill_elements b v array (next_sibling b element) (row + 16) shown
+    )
+
+let raise_height :=
+  | (v : bytes) (array height : u32) : u32 -> match value_third v array < height with
+    | true  -> store_word v (array + 12) height
+    | false -> 0
+
+// The scalar that a number carries, or zero.
+let shown_scalar :=
+  | (v : bytes) (value : u32) : u32 -> match value_kind v value with
+    | 2  -> value_second v value
+    | 24 -> value_second v value
+    | _  -> 0
+
+// The elements have one type, so a numeral beside u8 7 is an octet too, and
+// one beside f32 1.5 rounds to its format.
+let size_elements :=
+  | (v : bytes) (array i scalar at : u32) : u32 -> match i = value_second v array with
+    | true  -> array
+    | false -> (
+      let value := value_first v (element_row v array i);
+      let _     := match unsettled_number v value with
+        | true  -> settled v value scalar at
+        | false -> 0;
+      size_elements v array (i + 1) scalar at
+    )
+
+let evaluate_array :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let first  := first_element b node;
+    let rows   := load_word v 12;
+    let count  := reserve_elements b v first 0;
+    let at     := node_start b node;
+    let array  := new_value v value_array rows count 0 at;
+    let scalar := fill_elements b v array first rows 0;
+    let _      := match true with
+      | _ when run_halted v -> 0
+      | _ when admits_height v (value_height v array) -> 0
+      | _                                             -> exceeded v exceeded_depth at;
+    match scalar with
+      | _ when run_halted v -> 0
+      | 0 -> array
+      | _ -> size_elements v array 0 scalar at
+  )
+
+// A type written array t n gives each number in the elements its scalar, see
+// sized_within. Return whole.
+let size_array :=
+  | (b v : bytes) (ty bound argument array i whole : u32) : u32 -> (
+    let element := array_argument b v ty;
+    match true with
+      | _ when element = 0              -> whole
+      | _ when i = value_second v array -> whole
+      | _ -> (
+        let _     := take_steps v 1;
+        let value := value_first v (element_row v array i);
+        let _     := sized_within b v element bound argument value whole;
+        size_array b v ty bound argument array (i + 1) whole
+      )
+  )
+
+// The type t of array t n, or zero for any other type.
+let array_argument :=
+  | (b v : bytes) (ty : u32) : u32 -> (
+    let head := first_child b ty;
+    match true with
+      | _ when opposite (node_kind b ty = tree_apply)   -> 0
+      | _ when opposite (word_code b head = word_array) -> 0
+      | _ when 0 < lookup_declaration b v head          -> 0
+      | _                                               -> next_sibling b head
+  )
+
+// xs[i] reads the element where it is, through a loan of the array too. The
+// array is selected before the index runs. The checker has proven the index
+// below the length, and the run never reads past it.
+let evaluate_index :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let operand := first_child b node;
+    let index   := first_child b (next_sibling b operand);
+    let array   := lent_value v (evaluate b v operand take_loan);
+    let place   := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v index take_consume;
+    let within := match true with
+      | _ when run_halted v            -> false
+      | _ when 0 < value_third v place -> false
+      | _                              -> value_first v place < value_second v array;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when opposite (value_kind v array = value_array) ->
+        lacking v lacking_expression (node_start b node)
+      | _ when within -> value_first v (element_row v array (value_first v place))
+      | _             -> lacking v lacking_expression (node_start b index)
+  )
