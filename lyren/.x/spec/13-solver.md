@@ -356,9 +356,9 @@ its costs gets a new version of the signature.
 | --- | --- | --- |
 | 1, in Tono as version 6 | Differences over any number of facts | None |
 | 2 | Elimination and the divisor | Reads a divisor |
-| 3 | Falsity as a goal | Concludes any goal from falsity |
-| 4 | Cases | Closes the hypotheses of a case node |
-| 5 | Integers and wide bounds | Requires zero for integer variables and computes in a wider range |
+| 3 | Falsity as a goal | Lets a combination conclude falsity, and concludes any goal from falsity |
+| 4 | Cases | Lets a hypothesis state a comparison, and closes the hypotheses of a case node |
+| 5 | Integers and wide bounds | Reads constants below zero and of more than one word, requires zero for integer variables and computes in a wider range |
 | 6 | Products | Multiplies two rows |
 
 Three limits stay open next to these steps:
