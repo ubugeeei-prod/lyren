@@ -1,0 +1,225 @@
+// Run vectors of a fixed number of lanes and their masks. Each lane holds a
+// value of its own and an operation does in it exactly what it does on numbers,
+// so the result depends neither on the instructions nor on the width of the
+// vectors that the host has.
+//
+// A vector holds its first lane, the word of its scalar, where a number has it,
+// and how many lanes it has. A lane holds the next one, or zero, and its value.
+// A mask is such a record of truth values without a scalar.
+let value_lanes := 41
+
+let value_lane  := 42
+
+let value_mask  := 43
+
+// Whether the head of a call names an operation on vectors, where neither a
+// local nor a declaration takes its name.
+let calls_lanes :=
+  | (b v : bytes) (head : u32) : bool -> (
+    let name  := lanes_name b head;
+    let known := match lanes_call_of b head with
+      | other_call    -> false
+      | fills_lanes   -> true
+      | equates_lanes -> true
+      | orders_lanes  -> true
+      | joins_masks   -> true
+      | selects_lanes -> true;
+    match true with
+      | _ when opposite known       -> false
+      | _ when local_place b v name -> false
+      | _                           -> lookup_declaration b v name = 0
+  )
+
+let evaluate_lanes :=
+  | (b v : bytes) (head argument at : u32) : u32 -> match lanes_call_of b head with
+    | fills_lanes   -> evaluate_splat b v argument at
+    | equates_lanes -> evaluate_pair b v argument lanes_equal  at
+    | orders_lanes  -> evaluate_pair b v argument lanes_below  at
+    | joins_masks   -> evaluate_pair b v argument masks_joined at
+    | selects_lanes -> evaluate_selection b v argument at
+    | other_call    -> lacking v lacking_expression at
+
+// simd.splat n x runs x once. A number that shows no scalar is unsupported.
+let evaluate_splat :=
+  | (b v : bytes) (count at : u32) : u32 -> (
+    let number := inside_parentheses b count;
+    let start  := node_start b number;
+    let (_, _, lanes) := digits_value b start (node_end b number) 10 0 0;
+    let value := evaluate b v (next_sibling b count) take_consume;
+    let word  := value_second v value;
+    let shown := match value_kind v value with
+      | _ when run_halted v -> false
+      | 2  -> runs_word word
+      | 24 -> runs_word word
+      | _  -> false;
+    match true with
+      | _ when run_halted v   -> 0
+      | _ when opposite shown -> lacking v lacking_expression at
+      | _ -> (
+        let made := new_value v value_lanes 0 word lanes at;
+        let _    := fill_lanes v made value lanes at;
+        made
+      )
+  )
+
+// Each lane takes a step, so the number of lanes counts toward the limit.
+let enter_lane :=
+  | (v : bytes) (at : u32) : bool -> (
+    let _ := take_steps v 1;
+    match true with
+      | _ when run_halted v -> false
+      | _ when load_word v 24 < run_step_limit -> true
+      | _ -> (
+        let _ := exceeded v exceeded_steps at;
+        false
+      )
+  )
+
+// Add lanes that hold the value after the last one, which is the vector itself
+// while it has none.
+let fill_lanes :=
+  | (v : bytes) (last value lanes at : u32) : u32 -> match lanes with
+    | 0 -> 0
+    | _ when opposite (enter_lane v at) -> 0
+    | _ -> fill_lanes v (add_lane v last value at) value (lanes - 1) at
+
+let add_lane :=
+  | (v : bytes) (last value at : u32) : u32 -> (
+    let lane := new_value v value_lane 0 value 0 at;
+    let _    := match lane with
+      | 0 -> 0
+      | _ -> store_word v (last + 4) lane;
+    lane
+  )
+
+let holds_lanes :=
+  | (v : bytes) (value : u32) : bool -> value_kind v value = value_lanes
+
+// What a lane of the result gets from those of two operands: the number that an
+// operator gives, or a truth value.
+let lane_rule := (
+  | lanes_computed u32
+  | lanes_equal
+  | lanes_below
+  | masks_joined
+)
+
+// Whether two values are vectors of one scalar or masks, of one number of lanes.
+let lanes_alike :=
+  | (v : bytes) (kind first second : u32) : bool -> match true with
+    | _ when opposite (value_kind v first = kind)  -> false
+    | _ when opposite (value_kind v second = kind) -> false
+    | _ when opposite (value_second v first = value_second v second) -> false
+    | _ -> value_third v first = value_third v second
+
+// The two operands run from left to right.
+let evaluate_pair :=
+  | (b v : bytes) (left : u32) (rule : lane_rule) (at : u32) : u32 -> (
+    let first  := evaluate b v left take_consume;
+    let second := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v (next_sibling b left) take_consume;
+    match run_halted v with
+      | true  -> 0
+      | false -> join_lanes v rule first second at
+  )
+
+// +, -, * and / of two vectors.
+let operate_lanes :=
+  | (v : bytes) (operator first second at : u32) : u32 ->
+    join_lanes v (lanes_computed operator) first second at
+
+// What two operands give from the first lane to the last. No lane can fail.
+let join_lanes :=
+  | (v : bytes) (rule : lane_rule) (first second at : u32) : u32 -> (
+    let word := value_second v first;
+    let (taken, kind, shown) := match rule with
+      | lanes_computed _ -> (value_lanes, value_lanes, word)
+      | lanes_equal      -> (value_lanes, value_mask,  0)
+      | lanes_below      -> (value_lanes, value_mask,  0)
+      | masks_joined     -> (value_mask,  value_mask,  0);
+    match lanes_alike v taken first second with
+      | false -> lacking v lacking_expression at
+      | true  -> (
+        let made := new_value v kind 0 shown (value_third v first) at;
+        let _    := join_each v rule word (value_first v first)
+          (value_first v second) made at;
+        made
+      )
+  )
+
+let join_each :=
+  | (v : bytes) (rule : lane_rule) (word first second last at : u32) : u32 ->
+    match first with
+      | 0 -> 0
+      | _ when opposite (enter_lane v at) -> 0
+      | _ -> (
+        let left  := value_second v first;
+        let right := value_second v second;
+        let made  := match rule with
+          | lanes_computed operator -> operate_lane v operator left right word at
+          | lanes_equal             -> truth_value (same_number v left right)
+          | lanes_below  -> truth_value (number_order v left right = order_below)
+          | masks_joined -> match holds_boolean v left 1 with
+            | true  -> left
+            | false -> right;
+        let lane := add_lane v last made at;
+        join_each v rule word (value_first v first) (value_first v second) lane at
+      )
+
+// What an operator gives for the numbers of one lane, as it does for two
+// numbers of that scalar.
+let operate_lane :=
+  | (v : bytes) (operator first second word at : u32) : u32 ->
+    match operation_of operator with
+      | arithmetic -> match float_word word with
+        | true  -> operate_floats v operator first second word at
+        | false -> operate v operator first second word at
+      | dividing   -> operate_floats v operator first second word at
+      | ordering   -> lacking v lacking_expression at
+      | equality   -> lacking v lacking_expression at
+      | connective -> lacking v lacking_expression at
+      | bitwise    -> lacking v lacking_expression at
+      | shifting   -> lacking v lacking_expression at
+      | foreign    -> lacking v lacking_expression at
+
+// select_lanes m x y runs all three, then takes each lane from x where that of
+// m is true and from y where it is not.
+let evaluate_selection :=
+  | (b v : bytes) (selector at : u32) : u32 -> (
+    let left  := next_sibling b selector;
+    let mask  := evaluate b v selector take_consume;
+    let first := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v left take_consume;
+    let second := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v (next_sibling b left) take_consume;
+    let whole := match value_kind v mask = value_mask with
+      | true  -> value_third v mask = value_third v first
+      | false -> false;
+    match true with
+      | _ when run_halted v   -> 0
+      | _ when opposite whole -> lacking v lacking_expression at
+      | _ when lanes_alike v value_lanes first second -> (
+        let word := value_second v first;
+        let made := new_value v value_lanes 0 word (value_third v first) at;
+        let _    := select_each v (value_first v mask) (value_first v first)
+          (value_first v second) made at;
+        made
+      )
+      | _                                             -> lacking v lacking_expression at
+  )
+
+let select_each :=
+  | (v : bytes) (mask first second last at : u32) : u32 -> match mask with
+    | 0 -> 0
+    | _ when opposite (enter_lane v at) -> 0
+    | _ -> (
+      let chosen := match holds_boolean v (value_second v mask) 1 with
+        | true  -> value_second v first
+        | false -> value_second v second;
+      let lane := add_lane v last chosen at;
+      select_each v (value_first v mask) (value_first v first)
+        (value_first v second) lane at
+    )

@@ -1,0 +1,203 @@
+// Check vectors of a fixed number of lanes: the type simd t n, simd.splat, the
+// arithmetic that rule R085 applies to each lane, and the comparisons, whose
+// masks select lanes by rule R086.
+//
+// The number of lanes is a decimal numeral above zero. No chapter gives a
+// vector without lanes a meaning, and none lists the types that a lane may
+// have: this fragment takes the integers from u8 to i128 and the floating
+// formats. Any other element or count is unsupported.
+let lanes_type :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let element := next_sibling b (first_child b node);
+    let count   := match element with
+      | 0 -> 0
+      | _ -> next_sibling b element;
+    let single := match count with
+      | 0 -> false
+      | _ -> next_sibling b count = 0;
+    match single with
+      | false -> unsupported e missing_type_form (node_start b node)
+      | true  -> (
+        let lanes := lane_count b e count missing_type_form;
+        let ty    := type_of_tree b e element;
+        lanes_of e ty lanes missing_type_form (node_start b element)
+      )
+  )
+
+// How many lanes a numeral asks for, or zero after a verdict.
+let lane_count :=
+  | (b e : bytes) (node missing : u32) : u32 -> (
+    let number := unwrapped b node;
+    let at     := node_start b node;
+    match true with
+      | _ when opposite (node_kind b number = tree_number) -> unsupported e missing at
+      | _ when opposite (plain_word b number)              -> unsupported e missing at
+      | _ -> match digits_of b number with
+        | 0 -> unsupported e missing at
+        | _ when lane_limit < digits_of b number -> unsupported e missing at
+        | _                                      -> digits_of b number
+  )
+
+// The word that tells two such types apart holds the count above lane_span and
+// below it what tells their elements apart: the kind and, for the fast type of a
+// floating format, lane_fast.
+let lane_fast  := 64
+
+let lane_span  := 128
+
+let lane_limit := 33554431
+
+let lanes_of :=
+  | (e : bytes) (element lanes missing at : u32) : u32 -> (
+    let t    := resolve e element;
+    let kind := type_kind e t;
+    let held := match true with
+      | _ when kind = type_integer -> false
+      | _ when integer_type e t    -> true
+      | _                          -> float_type e t;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when held -> (
+        let below := kind + type_fast e t * lane_fast;
+        new_type e type_lanes (lanes * lane_span + below) t 0 at
+      )
+      | _           -> unsupported e missing at
+  )
+
+// Whether a type is the fast one of its format, as one or zero.
+let type_fast :=
+  | (e : bytes) (t : u32) : u32 -> match float_type e t with
+    | true  -> type_first e t
+    | false -> 0
+
+// A vector as an operand. +, -, * and / do in each lane what they do on two
+// numbers, so they ask of the element what they ask of a number. No chapter
+// gives the other operators a reading on vectors.
+let lanes_operand :=
+  | (e : bytes) (use : operand_use) (ty at : u32) : u32 -> match use with
+    | computed _ -> ty
+    | divided _  -> match operand_type e use (type_second e ty) at with
+      | 0 -> 0
+      | _ -> ty
+    | counted    -> unsupported e missing_expression at
+    | ordered    -> unsupported e missing_expression at
+    | compared   -> unsupported e missing_expression at
+    | combined   -> unsupported e missing_expression at
+    | equated    -> unsupported e missing_expression at
+
+// Whether the head of a call names an operation on vectors, where neither a
+// local nor a declaration takes its name.
+let calls_lanes :=
+  | (b e : bytes) (head : u32) : bool -> (
+    let name := lanes_name b head;
+    match lanes_call_of b head with
+      | other_call    -> false
+      | fills_lanes   -> prelude_head b e name word_simd
+      | equates_lanes -> prelude_head b e name word_simd
+      | orders_lanes  -> prelude_head b e name word_simd
+      | joins_masks   -> prelude_head b e name word_simd
+      | selects_lanes -> prelude_head b e name word_select_lanes
+  )
+
+// Such a call takes all of its arguments, two or, for select_lanes, three. They
+// run from left to right. Any other number of them is unsupported.
+let synth_lanes :=
+  | (b e : bytes) (call : u32) : u32 -> (
+    let head   := first_child b call;
+    let first  := next_sibling b head;
+    let second := following b first;
+    let found  := lanes_call_of b head;
+    let last   := match found with
+      | selects_lanes -> following b second
+      | fills_lanes   -> second
+      | equates_lanes -> second
+      | orders_lanes  -> second
+      | joins_masks   -> second
+      | other_call    -> 0;
+    let whole := match last with
+      | 0 -> false
+      | _ -> next_sibling b last = 0;
+    match whole with
+      | false -> unsupported e missing_expression (node_start b call)
+      | true  -> match found with
+        | fills_lanes   -> synth_splat b e first second
+        | equates_lanes -> compared_lanes b e first false
+        | orders_lanes  -> compared_lanes b e first true
+        | joins_masks   -> joined_masks b e first
+        | selects_lanes -> selected_lanes b e first
+        | other_call    -> 0
+  )
+
+let following :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> next_sibling b node
+
+// simd.splat n x : simd t n puts the x of type t into each of n lanes. The
+// evaluator reads the type off the value, so an x whose type is still open, as
+// that of 3 alone, is unsupported.
+let synth_splat :=
+  | (b e : bytes) (count value : u32) : u32 -> (
+    let lanes := lane_count b e count missing_expression;
+    let ty    := synth b e value use_consume;
+    lanes_of e ty lanes missing_expression (node_start b value)
+  )
+
+// simd.eq x y and simd.lt_u x y give a mask with a truth value for each lane.
+// The first compares integers of one type and the second, as its name says, only
+// unsigned ones. The book uses both on octets. Which equality simd.eq would ask
+// of floating numbers, where chapter 10 names two, is open.
+let compared_lanes :=
+  | (b e : bytes) (left : u32) (unsigned : bool) : u32 -> (
+    let at := node_start b left;
+    let ty := resolve e (synth b e left use_consume);
+    match true with
+      | _ when elaborate_failed e       -> 0
+      | _ when opposite (is_lanes e ty) -> unsupported e missing_expression at
+      | _ when opposite (compares_lane e (type_second e ty) unsigned) ->
+        unsupported e missing_expression at
+      | _ -> match checked_as b e (next_sibling b left) ty with
+        | 0 -> 0
+        | _ -> new_type e type_mask (type_first e ty / lane_span) 0 0 at
+  )
+
+let compares_lane :=
+  | (e : bytes) (element : u32) (unsigned : bool) : bool -> match unsigned with
+    | true  -> integer_form e element - 1 < integer_signed
+    | false -> integer_type e element
+
+// simd.or m n joins two masks of one number of lanes.
+let joined_masks :=
+  | (b e : bytes) (left : u32) : u32 -> (
+    let ty := mask_operand b e left;
+    match ty with
+      | 0 -> 0
+      | _ -> checked_as b e (next_sibling b left) ty
+  )
+
+let mask_operand :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let ty := resolve e (synth b e node use_consume);
+    match true with
+      | _ when elaborate_failed e         -> 0
+      | _ when type_kind e ty = type_mask -> ty
+      | _ -> unsupported e missing_expression (node_start b node)
+  )
+
+// select_lanes m x y : by rule R086 the mask m has as many lanes as x and as y,
+// which are of one type.
+let selected_lanes :=
+  | (b e : bytes) (selector : u32) : u32 -> (
+    let mask := mask_operand b e selector;
+    let left := next_sibling b selector;
+    let at   := node_start b left;
+    let ty   := match mask with
+      | 0 -> 0
+      | _ -> resolve e (synth b e left use_consume);
+    match true with
+      | _ when elaborate_failed e       -> 0
+      | _ when opposite (is_lanes e ty) -> unsupported e missing_expression at
+      | _ when type_first e ty / lane_span = type_first e mask ->
+        checked_as b e (next_sibling b left) ty
+      | _ -> reject_rule e rule_type at
+  )

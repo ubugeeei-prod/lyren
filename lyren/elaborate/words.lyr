@@ -15,11 +15,11 @@
 // 59 f64, 60 checked, 61 overflowing, 62 saturating, 63 add, 64 level,
 // 65 usage, 66 decide_bool, 67 decide, 68 result, 69 ok, 70 err, 71 never,
 // 72 int, 73 uint, 74 rational, 75 join, 76 race, 77 ieee, 78 bits, 79 scope,
-// 80 fork and 81 atomic. A match arm names a code by its number, so a reader
-// names only the codes it compares with: those of the checker are here, the group
-// filter keeps two of its own in positivity.lyr and termination.lyr, the reference
-// evaluator in lyren/interpret/arena.lyr and the generator in
-// lyren/generate/declarations.lyr.
+// 80 fork, 81 atomic, 82 simd and 83 select_lanes. A match arm names a code by its
+// number, so a reader names only the codes it compares with: those of the checker
+// are here, the group filter keeps two of its own in positivity.lyr and
+// termination.lyr, the reference evaluator in lyren/interpret/arena.lyr and the
+// generator in lyren/generate/declarations.lyr.
 let word_ref    := 9
 
 let word_mut    := 10
@@ -137,6 +137,12 @@ let task_word :=
 // The first of two words, ieee and bits, that name a comparison of floating
 // numbers before .equal. Chapter 10 keeps both apart from the path x = y.
 let word_ieee := 77
+
+// The type simd t n of n lanes, before whose operations it stands too, as in
+// simd.splat. The growable vector is another type.
+let word_simd         := 82
+
+let word_select_lanes := 83
 
 // Whether a code is that of ieee or bits. Alone they name nothing, no type
 // either.
@@ -318,6 +324,46 @@ let member_of :=
           | false -> no_member
       | _                                     -> no_member
   )
+
+// What a call does whose head names an operation on vectors, see lanes.lyr:
+// simd.splat makes one, simd.eq and simd.lt_u compare two, simd.or joins two
+// masks and select_lanes picks lanes by a mask. The members of simd have no
+// code. A local or a declaration may take the first name of the head.
+let lanes_call := (
+  | fills_lanes
+  | equates_lanes
+  | orders_lanes
+  | joins_masks
+  | selects_lanes
+  | other_call
+)
+
+let lanes_call_of :=
+  | (b : bytes) (head : u32) : lanes_call -> match node_kind b head with
+    | 1 when word_code b head = word_select_lanes -> selects_lanes
+    | 26 when word_code b (first_child b head) = word_simd ->
+      lanes_member b (next_sibling b (first_child b head))
+    | _                                                    -> other_call
+
+let lanes_member :=
+  | (b : bytes) (member : u32) : lanes_call -> (
+    let length := node_end b member - node_start b member;
+    let word   := spelled_word b member 0;
+    match length with
+      | 2 when word % 65536 = packed 101 113 0 0 -> equates_lanes
+      | 2 when word % 65536 = packed 111 114 0 0 -> joins_masks
+      | 4 when word = packed 108 116 95 117      -> orders_lanes
+      | 5 when word = packed 115 112 108 97 -> match spelled_word b member 4 % 256 with
+        | 116 -> fills_lanes
+        | _   -> other_call
+      | _                                   -> other_call
+  )
+
+// The name that a local or a declaration may take from such a head.
+let lanes_name :=
+  | (b : bytes) (head : u32) : u32 -> match node_kind b head = tree_select with
+    | true  -> first_child b head
+    | false -> head
 
 let same_spelling :=
   | (b : bytes) (left right length i : u32) : bool -> match i = length with
