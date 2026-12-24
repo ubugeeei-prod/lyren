@@ -106,7 +106,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 47 | Print the active SDK path and the linker path that operation 45 uses. |
 | 48 | Check an ordinary `.config.lyr` and compile its evaluation program. |
 | 49 | Run `lyren new` or `lyren init` with inherited streams. |
-| 50 | Resolve the root's tool pins, or list the store and bundled lyren. |
+| 50 | Resolve the root's tool pins, or list the store. |
 | 51 | List, lock or verify the package inputs for `lyren pkg` and `--frozen`. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
@@ -122,11 +122,10 @@ Operation 50 reads LYREN_HOME and the pin rows on stdin and checks each
 pin as operation 31 checks a release. Mode 0 prints the pins for `lyren
 toolchain show`. Modes 1 and 2 stop at the first missing or unusable
 pin, and mode 2 prints the ID, executable and `bin` directory that the
-driver binds, with empty fields for the bundled lyren. Mode 3 prints the
-bundled lyren and then operation 31's rows for `lyren toolchain list`. Operation 36
-gives the test program LYREN_TEST_CASE on stdin, an empty stdin without it,
-and the driver's own stdout, so its report streams as it runs. A failure
-adds only the path and exit status on fd 3.
+driver binds. Mode 3 prints operation 31's rows for `lyren toolchain list`.
+Operation 36 gives the test program LYREN_TEST_CASE on stdin, an empty stdin
+without it, and the driver's own stdout, so its report streams as it runs. A
+failure adds only the path and exit status on fd 3.
 Operation 43 prints nothing for an accepted source and the checker's
 `E<code>@<offset>` line without its LF for a rejection. Operation 45
 takes the absolute PROGRAM path. It asks xcrun for the SDK path and

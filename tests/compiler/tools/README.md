@@ -10,13 +10,13 @@ fixture expectations. It needs no legacy driver, interpreter or network.
 
 In the workspace fixture builder, concatenate the LRP4 common prefix,
 `.x/native_host.lyr`, `.x/build_steps.lyr`, `.x/workspace.lyr` and the
-existing workspace test files.
-The latter are `diagnostics.lyr`, `cache.lyr`, `contracts.lyr`, `filter_io.lyr`
-and `workspace.lyr` under `lyren/build/tests/`. Bind and link that unit.
-Keep the usual workspace filters, including pins, config, tasks, help,
-diagnostics, plan and C0. The filter test also requires the `wasm` sibling
-and its `wasm.id` file. The builder compiles
-`templates.lyr`, `lower.lyr` and `wasm1.lyr` of `lyren/compiler/backends/wasm`.
+existing workspace test files. The latter are `diagnostics.lyr`,
+`cache.lyr`, `contracts.lyr`, `filter_io.lyr` and `workspace.lyr` under
+`lyren/build/tests/`. Bind and link that unit. Keep the usual workspace
+filters, including tasks, help, diagnostics, plan and C0. The filter test
+also requires the `wasm` sibling and its `wasm.id` file. The builder
+compiles `templates.lyr`, `lower.lyr` and `wasm1.lyr` of
+`lyren/compiler/backends/wasm`.
 
 The [workspace runner](../../../lyren/build/tests/workspace.lyr) calls
 `tool_tests (work, tools)` after staging the package. Use a fresh private

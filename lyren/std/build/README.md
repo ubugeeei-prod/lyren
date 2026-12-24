@@ -107,7 +107,7 @@ let {public} project :=
 ## Workspaces
 
 ```lyren
-let env.std.build.(build, lint, member, native, profile, task, tool, workspace)
+let env.std.build.(build, lint, member, native, profile, task, workspace)
 
 let dev      := profile (name := "dev", backend := native)
 
@@ -120,7 +120,6 @@ let build_app := task (
 
 let {public} demo := workspace (
   members  := [member (name := "app", path := "app")],
-  tools    := [tool (name := "lyren", version := "s0_7")],
   profiles := [dev],
   tasks    := [
     lint_all,
@@ -159,8 +158,9 @@ value, so a name in a row always stands for the value that the module
 built. Describing a task or a program runs nothing. In the example `lyren run
 check` lints, then builds `//app:main` with `dev`.
 
-The workspace pins `lyren` to `s0_7`, which `lyren toolchain show` reports as
-bundled. A pin selects an [executable below
+A task that runs `lyren` runs the driver that runs the task. A workspace can
+pin another release of it, or any other program, in its `tools`, such as
+`tool (name := "cc", version := "2.1")`. A pin selects an [executable below
 `LYREN_HOME`](../../build/README.md#local-toolchains) before any task or
 build runs.
 
