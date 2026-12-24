@@ -16,8 +16,29 @@ let unresolved_variable := 8388607
 let first_region := 131072
 
 let is_region :=
+  | (variable : u32) : bool -> variable - first_region < first_payload - first_region
+
+// Effect variables from here up are types: a word that names one fails
+// with a payload of that type alone, as fail e does in chapter 21. A word
+// with the fail effect and no payload fails with any type, or with several.
+let first_payload := 4194304
+
+let is_payload :=
   | (variable : u32) : bool ->
-    variable - first_region < unresolved_variable - first_region
+    variable - first_payload < unresolved_variable - first_payload
+
+// The effect fail e.
+let failure_of :=
+  | (payload : u32) : u32 -> effect_fail + (first_payload + payload) * effect_span
+
+// The variable of a word that is no payload, or zero.
+let open_variable :=
+  | (word : u32) : u32 -> (
+    let variable := effect_variable word;
+    match is_payload variable with
+      | true  -> 0
+      | false -> variable
+  )
 
 let fresh_region :=
   | (e : bytes) : u32 -> (
@@ -77,17 +98,26 @@ let find_solution :=
 
 // The variable that a word keeps when it joins another. A region stays
 // only beside the same region or a word without state and variable, and
-// otherwise the joined state is that of any region.
+// otherwise the joined state is that of any region. A payload stays beside
+// the same one or a word without failure and variable, and otherwise the
+// joined failure is that of any type. A word has room for one of them, and
+// a region or a variable takes it before a payload does.
 let joined_variable :=
   | (word other : u32) : u32 -> (
     let variable := effect_variable word;
-    let beside   := effect_variable other;
+    let indexed  := match true with
+      | _ when is_payload variable -> effect_fail
+      | _ when is_region variable  -> effect_state
+      | _                          -> 0;
+    let beside := match indexed = effect_fail with
+      | true  -> effect_variable other
+      | false -> open_variable other;
     match true with
-      | _ when opposite (is_region variable) -> variable
-      | _ when variable = beside             -> variable
-      | _ when 0 < beside -> 0
-      | _ when mask_has (effect_bits other) effect_state -> 0
-      | _                                                -> variable
+      | _ when indexed = 0       -> variable
+      | _ when variable = beside -> variable
+      | _ when 0 < beside        -> 0
+      | _ when mask_has (effect_bits other) indexed -> 0
+      | _                                           -> variable
   )
 
 // Two effect words together: their masks and the one variable they name.
@@ -130,8 +160,8 @@ let solve :=
 // region covers that of one region, and never the other way around.
 let word_fits :=
   | (found expected : u32) : bool -> (
-    let given    := effect_variable found;
-    let wanted   := effect_variable expected;
+    let given    := open_variable found;
+    let wanted   := open_variable expected;
     let stateful := mask_has (effect_bits found) effect_state;
     match true with
       | _ when opposite (mask_within (effect_bits found) (effect_bits expected) 1) ->
@@ -152,19 +182,40 @@ let unify_effects :=
     let wanted := effect_variable expected;
     let given  := effect_variable found;
     match true with
-      | _ when expected = found  -> true
-      | _ when solvable e wanted -> solve e wanted found
-      | _ when solvable e given  -> solve e given  expected
-      | _                        -> word_fits found expected
+      | _ when expected = found         -> true
+      | _ when solvable e wanted        -> solve e wanted found
+      | _ when solvable e given         -> solve e given  expected
+      | _ when word_fits found expected -> payload_fits e found expected
+      | _                               -> false
+  )
+
+// Whether a failure within one of a known payload has that payload. One of
+// another type or of several is unsupported, since the word that would
+// hold both keeps neither.
+let payload_fits :=
+  | (e : bytes) (found expected : u32) : bool -> (
+    let wanted := effect_variable expected;
+    let given  := effect_variable found;
+    match true with
+      | _ when opposite (is_payload wanted) -> true
+      | _ when opposite (mask_has (effect_bits found) effect_fail) -> true
+      | _ when opposite (is_payload given) -> 0 < unsupported e missing_effect_set 0
+      | _ when unify e (wanted - first_payload) (given - first_payload) -> true
+      | _ -> 0 < unsupported e missing_effect_set 0
   )
 
 // The effects of saturating an arrow at this call. A solved variable is
 // replaced by its solution, and an unsolved one stays. The region of a
-// callee's loan input is solved by the state of what the call lends.
+// callee's loan input is solved by the state of what the call lends. A
+// payload that the arguments have solved, as that of fail x, stands for
+// its solution.
 let call_effects :=
   | (e : bytes) (word : u32) : u32 -> (
     let variable := effect_variable word;
-    let free     := match is_region variable with
+    let settled  := match is_payload variable with
+      | true  -> resolve e (variable - first_payload) + first_payload
+      | false -> variable;
+    let free := match is_region variable with
       | true  -> opposite (bound_here e variable (scope_floor e))
       | false -> solvable e variable;
     let found := match free with
@@ -174,7 +225,7 @@ let call_effects :=
       | true  -> effect_bits word - effect_state
       | false -> effect_bits word;
     match found with
-      | 0 -> word
+      | 0 -> effect_bits word + settled * effect_span
       | _ -> merge_words others (load_word e (found + 4))
   )
 
@@ -232,28 +283,44 @@ let arena_mark :=
 // The body of a protected scope starts with the mark of the enclosing
 // computation and no effects, and then adds its remaining effects to that
 // computation. One effect is handled: fail for attempt, unsafe
-// for the unsafe boundary. A wrap of one gives attempt's result type; the
-// unsafe boundary keeps the body's own type.
+// for the unsafe boundary. attempt gives a result type; the unsafe
+// boundary keeps the body's own type.
 let scope_within :=
-  | (b e : bytes) (body how at effect wrap : u32) : u32 -> (
+  | (b e : bytes) (body how at effect : u32) : u32 -> (
     let marker  := arena_mark e;
     let saved   := body_effects e;
     let _       := restore_effects e marker;
     let ty      := synth b e body how;
     let latent  := body_effects e - marker;
     let _       := restore_effects e saved;
-    let handled := match mask_has (effect_bits latent) effect with
-      | true  -> latent - effect
-      | false -> latent;
+    let handled := match effect with
+      | _ when opposite (mask_has (effect_bits latent) effect) -> latent
+      | _ when effect = effect_fail -> effect_bits latent - effect
+      | _                           -> latent - effect;
     match true with
-      | _ when elaborate_failed e         -> 0
-      | _ when 0 < effect_variable latent -> unsupported e missing_effect_set at
+      | _ when elaborate_failed e       -> 0
+      | _ when 0 < open_variable latent -> unsupported e missing_effect_set at
       | _ -> (
         let _ := add_effect_word e handled;
-        match wrap with
-          | 1 -> new_type e type_result ty (fresh_meta e at) 0 at
-          | _ -> ty
+        match handled with
+          | _ when effect = effect_unsafe -> ty
+          | _ -> new_type e type_result ty (caught_type e latent at) 0 at
       )
+  )
+
+// The type of what attempt catches from a computation with these effects:
+// never when it does not fail, the one payload when it is known, and an
+// unknown otherwise. The payload of a generic function's failure names its
+// own type parameter, which a call does not instantiate, so it is unknown.
+let caught_type :=
+  | (e : bytes) (latent at : u32) : u32 -> (
+    let payload := effect_variable latent - first_payload;
+    match true with
+      | _ when opposite (mask_has (effect_bits latent) effect_fail) ->
+        new_type e type_never 0 0 0 at
+      | _ when opposite (is_payload (effect_variable latent)) -> fresh_meta e at
+      | _ when holds_kind e payload type_parameter            -> fresh_meta e at
+      | _                                                     -> payload
   )
 
 // An unsafe boundary protects a body as chapter 21 asks: the body may
@@ -262,25 +329,27 @@ let scope_within :=
 // reaches the enclosing computation.
 let unsafe_within :=
   | (b e : bytes) (body how at : u32) : u32 ->
-    scope_within b e body how at effect_unsafe 0
+    scope_within b e body how at effect_unsafe
 
 // attempt handles every failure of what it protects, so the effects of its
 // body join the enclosing ones without fail, and a pure signature admits a
 // call that may fail inside the scope. The attempt floor rises to the
-// bindings of the body, the only ones that such a failure drops. The scope
-// gives a result, whose failure type is not tracked yet, so only a scope
-// whose value a sequence discards is supported. An effect variable in the
-// body may stand for failures that the result would have to tell apart,
-// which is unsupported too.
+// bindings of the body, the only ones that such a failure drops. A result
+// that is kept outlives them, so it is supported when the one type of the
+// failures is known and neither part may hold a loan of a binding or a
+// function that captures one. A sequence may discard any result. An effect
+// variable in the body may stand for failures that the result would have
+// to tell apart, which is unsupported too.
 let attempt_within :=
-  | (b e : bytes) (body how at : u32) : u32 -> match how = use_discard with
-    | true  -> (
-      let _  := note b e step_attempt;
-      let ty := scope_within b e body use_consume at effect_fail 1;
-      let _  := note b e step_handled;
-      ty
-    )
-    | false -> unsupported e missing_expression at
+  | (b e : bytes) (body how at : u32) : u32 -> (
+    let _  := note b e step_attempt;
+    let ty := scope_within b e body use_consume at effect_fail;
+    let _  := note b e step_handled;
+    let _  := match how = use_discard with
+      | true  -> 0
+      | false -> leave b e row_kept at ty;
+    ty
+  )
 
 // Where the provider of a handler comes from. A place, as r or p.store,
 // outlives a scope that names it. The arena of alloc (arena n) is a
