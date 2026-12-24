@@ -5,7 +5,9 @@
 The next dialect keeps infix `|`. A clause body reserves a bare bar at
 its own delimiter depth for the next clause. Apply the same rule to
 match arms, functions and anonymous callbacks. Neither a newline nor
-indentation closes a clause. S0 keeps its own parser.
+indentation closes a clause. The planned [layout of
+sequences](03-syntax.md#layout-of-sequences) leaves the bars to this rule. S0
+keeps its own parser.
 
 ```lyren
 let combine :=
