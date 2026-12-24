@@ -1,7 +1,8 @@
 // Typed term graph. Sorts: 1 exact natural, 2 eight-bit wrapping, 3 proposition.
-// Kinds: 1 variable, 2 constant, 3 addition, 4 multiplication, 6 strict and
-// 7 non-strict comparison. A term may only refer to earlier terms, so every
-// graph is acyclic. Term t occupies four words: kind, sort and two operands.
+// Kinds: 1 variable, 2 constant, 3 addition, 4 multiplication, 5 application
+// of a function to one input, 6 strict and 7 non-strict comparison. A term
+// may only refer to earlier terms, so every graph is acyclic. Term t
+// occupies five words: kind, sort, two operands and its depth.
 let failure_capacity :=
   | (_ : u32) -> 4
 
@@ -20,7 +21,8 @@ let open_arena :=
         let _ := set_word arena 6 0;
         let _ := set_word arena 7 0;
         let _ := set_word arena 8 (cache_base 0);
-        let _ := set_word arena 9 words;
+        let _ := set_word arena 9  words;
+        let _ := set_word arena 10 0;
         0
       )
   )
@@ -30,10 +32,11 @@ let open_arena :=
 // 11 and, 12 or and 13 implies. Version 3 also adds abstract elements of
 // sort 4, proofs of sort 5 that inhabit a path, 14 path between two
 // elements of one type and 15 conversion, a judgement no search decides.
+// Version 4 adds declared sorts and application.
 let declare_signature :=
   | (arena : bytes) (id version : u32) : u32 -> match true with
     | _ when 0 < word_at arena 2 -> fail_arena arena 5
-    | _ when id == 1 -> match version - 1 < 3 with
+    | _ when id == 1 -> match version - 1 < 4 with
       | true  -> (
         let _ := set_word arena 2 id;
         set_word arena 3 version
@@ -45,10 +48,13 @@ let connectives :=
   | (arena : bytes) : bool -> 1 < word_at arena 3
 
 let paths :=
-  | (arena : bytes) : bool -> word_at arena 3 == 3
+  | (arena : bytes) : bool -> 2 < word_at arena 3
+
+let functions :=
+  | (arena : bytes) : bool -> 3 < word_at arena 3
 
 let term_word :=
-  | (arena : bytes) (t field : u32) -> word_at arena (term_base 0 + t * 4 + field)
+  | (arena : bytes) (t field : u32) -> word_at arena (term_base 0 + t * 5 + field)
 
 let term_kind :=
   | (arena : bytes) (t : u32) -> term_word arena t 0
@@ -59,31 +65,94 @@ let term_sort :=
 let numeric_sort :=
   | (sort_id : u32) : bool -> sort_id - 1 < 2
 
+// Version 4 numbers declared sorts from 16. A sort is a carrier, two zero
+// words, or the arrow of functions from one element sort to another. An
+// arrow into an arrow takes several inputs, one application at a time.
+// Sorts are equal only when they are the same declaration.
+let sort_word :=
+  | (arena : bytes) (sort_id field : u32) ->
+    word_at arena (sort_base 0 + (sort_id - 16) * 2 + field)
+
+let declared_sort :=
+  | (arena : bytes) (sort_id : u32) : bool -> sort_id - 16 < sort_count arena
+
+// The domain or codomain of an arrow. A carrier or an unknown sort has
+// zero, which is the sort of no term.
+let sort_of_arrow :=
+  | (arena : bytes) (sort_id field : u32) : u32 ->
+    match declared_sort arena sort_id with
+    | true  -> sort_word arena sort_id field
+    | false -> 0
+
+// Elements live in sort 4 or in a declared one. Proofs are not elements,
+// so no function takes or returns one.
+let element_sort :=
+  | (arena : bytes) (sort_id : u32) : bool -> match sort_id with
+    | 4 -> paths arena
+    | _ -> declared_sort arena sort_id
+
+let arrow_ends :=
+  | (arena : bytes) (domain codomain : u32) : bool -> match domain with
+    | 0 -> match codomain with
+      | 0 -> functions arena
+      | _ -> false
+    | _ -> match element_sort arena domain with
+      | true  -> element_sort arena codomain
+      | false -> false
+
+let declare_sort :=
+  | (arena : bytes) (domain codomain : u32) : u32 -> (
+    let n := sort_count arena;
+    match true with
+      | _ when n == sort_limit 0 -> fail_arena arena (failure_capacity 0)
+      | _ when arrow_ends arena domain codomain -> (
+        let at := sort_base 0 + n * 2;
+        let _  := set_word arena at domain;
+        let _  := set_word arena (at + 1) codomain;
+        set_word arena 10 (n + 1)
+      )
+      | _                                       -> fail_arena arena 2
+  )
+
+// One above the deepest operand. Leaves and falsity have none, and not has
+// one.
+let term_depth :=
+  | (arena : bytes) (kind x y : u32) : u32 -> match kind with
+    | 1  -> 1
+    | 2  -> 1
+    | 9  -> 1
+    | 10 -> 1 + term_word arena x 4
+    | _  -> 1 + larger (term_word arena x 4) (term_word arena y 4)
+
 let add_term :=
   | (arena : bytes) (kind sort_id x y : u32) : u32 -> (
-    let t := term_count arena;
+    let t     := term_count arena;
+    let depth := term_depth arena kind x y;
     match true with
-      | _ when word_at arena 2 == 0 -> fail_arena arena 5
-      | _ when t == term_limit 0    -> fail_arena arena (failure_capacity 0)
+      | _ when word_at arena 2 == 0  -> fail_arena arena 5
+      | _ when t == term_limit 0     -> fail_arena arena (failure_capacity 0)
+      | _ when depth_limit 0 < depth -> fail_arena arena (failure_capacity 0)
       | _ -> (
-        let at := term_base 0 + t * 4;
+        let at := term_base 0 + t * 5;
         let _  := set_word arena at kind;
         let _  := set_word arena (at + 1) sort_id;
         let _  := set_word arena (at + 2) x;
         let _  := set_word arena (at + 3) y;
+        let _  := set_word arena (at + 4) depth;
         let _  := set_word arena 5 (t + 1);
         t
       )
   )
 
 // A variable of sort 3 is a propositional atom, available from version 2.
-// Sort 4 holds abstract elements from version 3. Proofs of sort 5 are
+// Sort 4 holds abstract elements from version 3, declared sorts elements
+// and functions from version 4. Proof of sort 5 are
 // declared with declare_element, which records the path they inhabit.
 let variable_sort :=
   | (arena : bytes) (sort_id : u32) : bool -> match sort_id with
     | 3 -> connectives arena
-    | 4 -> paths arena
-    | _ -> numeric_sort sort_id
+    | _ when numeric_sort sort_id -> true
+    | _                           -> element_sort arena sort_id
 
 let declare_variable :=
   | (arena : bytes) (sort_id : u32) : u32 -> (
@@ -149,21 +218,29 @@ let same_term :=
       | true  -> same_term arena (term_word arena t 3) (term_word arena u 3)
       | false -> false
 
-let element_sort :=
-  | (sort_id : u32) : bool -> sort_id - 4 < 2
-
-// Both sides are variables of one element sort; proofs share their path.
+// Both sides are elements of one sort, or proofs of one path. Only a
+// variable has sort 5, and its last word is the path it inhabits.
 let element_pair :=
   | (arena : bytes) (x y : u32) : bool -> (
     let sort_id := sort_of_known arena x;
     match true with
       | _ when unequal (sort_of_known arena y) sort_id -> false
-      | _ when element_sort sort_id -> match true with
-        | _ when unequal (term_kind arena x) 1 -> false
-        | _ when unequal (term_kind arena y) 1 -> false
-        | _ when sort_id == 4 -> true
-        | _ -> same_term arena (term_word arena x 3) (term_word arena y 3)
-      | _                           -> false
+      | _ when sort_id == 5 ->
+        same_term arena (term_word arena x 3) (term_word arena y 3)
+      | _                   -> element_sort arena sort_id
+  )
+
+// Apply a function to an element of its domain. A carrier has domain zero
+// and so has an unknown input, so zero is refused before the comparison.
+let declare_application :=
+  | (arena : bytes) (f x : u32) : u32 -> (
+    let arrow  := sort_of_known arena f;
+    let domain := sort_of_arrow arena arrow 0;
+    match domain with
+      | 0 -> fail_arena arena 2
+      | _ when domain == sort_of_known arena x ->
+        add_term arena 5 (sort_word arena arrow 1) f x
+      | _                                      -> fail_arena arena 2
   )
 
 // Kinds 9 falsity, 10 not, 11 and, 12 or and 13 implies take propositions.
@@ -213,18 +290,20 @@ let assume :=
   )
 
 // A snapshot records every count. Popping it removes later variables,
-// terms, facts and cached results, including results derived from them.
+// terms, facts, sorts and cached results, including results derived from
+// them.
 let push_scope :=
   | (arena : bytes) : u32 -> (
     let depth := scope_depth arena;
     match depth == scope_limit 0 with
       | true  -> fail_arena arena (failure_capacity 0)
       | false -> (
-        let at := scope_base 0 + depth * 4;
+        let at := scope_base 0 + depth * scope_width 0;
         let _  := set_word arena at (slot_count arena);
         let _  := set_word arena (at + 1) (term_count       arena);
         let _  := set_word arena (at + 2) (assumption_count arena);
         let _  := set_word arena (at + 3) (cache_end        arena);
+        let _  := set_word arena (at + 4) (sort_count       arena);
         set_word arena 7 (depth + 1)
       )
   )
@@ -235,130 +314,148 @@ let pop_scope :=
     match depth with
       | 0 -> fail_arena arena 7
       | _ -> (
-        let at := scope_base 0 + (depth - 1) * 4;
+        let at := scope_base 0 + (depth - 1) * scope_width 0;
         let _  := set_word arena 4 (word_at arena at);
-        let _  := set_word arena 5 (word_at arena (at + 1));
-        let _  := set_word arena 6 (word_at arena (at + 2));
-        let _  := set_word arena 8 (word_at arena (at + 3));
+        let _  := set_word arena 5  (word_at arena (at + 1));
+        let _  := set_word arena 6  (word_at arena (at + 2));
+        let _  := set_word arena 8  (word_at arena (at + 3));
+        let _  := set_word arena 10 (word_at arena (at + 4));
         set_word arena 7 (depth - 1)
       )
   )
+
+// Where the first operand of a form starts: after the kind and the sort of
+// an arithmetic term or an application, after the kind of a proposition.
+// Zero for a leaf.
+let operand_start :=
+  | (kind at : u32) : u32 -> match kind with
+    | 1 -> 0
+    | 2 -> 0
+    | 3 -> at + 2
+    | 4 -> at + 2
+    | 5 -> at + 2
+    | 9 -> 0
+    | _ -> at + 1
 
 // Write the prefix form of a term at a word position and return the next
 // position, or zero when the limit would be exceeded. Variables appear as
 // their slot, so the form never depends on term numbering.
 let serialize :=
   | (arena : bytes) (t at limit : u32) : u32 -> (
-    let kind := term_kind arena t;
-    let _    := match limit < at + 3 with
+    let kind  := term_kind arena t;
+    let start := operand_start kind at;
+    match limit < at + 3 with
       | true  -> 0
-      | false -> set_word arena at kind;
-    match true with
-      | _ when limit < at + 3 -> 0
-      | _ when kind < 3   -> (
-        let _ := set_word arena (at + 1) (term_sort arena t);
-        let _ := set_word arena (at + 2) (term_word arena t 2);
-        at + 3
+      | false -> (
+        let _ := set_word arena at kind;
+        let _ := match kind < 6 with
+          | true  -> set_word arena (at + 1) (term_sort arena t)
+          | false -> 0;
+        match start with
+          | 0 -> match kind with
+            | 9 -> at + 1
+            | _ -> (
+              let _ := set_word arena (at + 2) (term_word arena t 2);
+              at + 3
+            )
+          | _ -> (
+            let next := serialize arena (term_word arena t 2) start limit;
+            match true with
+              | _ when next == 0  -> 0
+              | _ when kind == 10 -> next
+              | _                 -> serialize arena (term_word arena t 3) next limit
+          )
       )
-      | _ when kind < 5   -> (
-        let _ := set_word arena (at + 1) (term_sort arena t);
-        serialize_pair arena t (at + 2) limit
-      )
-      | _ when kind == 9  -> at + 1
-      | _ when kind == 10 -> serialize arena (term_word arena t 2) (at + 1) limit
-      | _                 -> serialize_pair arena t (at + 1) limit
   )
 
-let serialize_pair :=
-  | (arena : bytes) (t at limit : u32) : u32 -> (
-    let middle := serialize arena (term_word arena t 2) at limit;
-    match middle with
-      | 0 -> 0
-      | _ -> serialize arena (term_word arena t 3) middle limit
-  )
-
-// Validate an untrusted prefix form in [at, end). Return the next position
-// and the sort, or position zero when the words do not form a typed term.
-// Regions are followed by other arena words, so reading three words past
-// a short end stays inside the arena.
+// Validate an untrusted prefix form in [at, end) with at most room levels.
+// Return the next position and the sort, or position zero when the words do
+// not form a typed term. Regions are followed by other arena words, so
+// reading three words past a short end stays inside the arena.
 let check_term :=
-  | (arena : bytes) (at end : u32) : (u32, u32) -> (
-    let kind    := word_at arena at;
-    let sort_id := word_at arena (at + 1);
-    let operand := word_at arena (at + 2);
+  | (arena : bytes) (at end room : u32) : (u32, u32) -> (
+    let kind  := word_at arena at;
+    let start := operand_start kind at;
     match true with
-      | _ when end < at + 1         -> (0, 0)
-      | _ when kind == 9            -> (at + 1, 3)
-      | _ when kind == 10           -> check_negation arena at end
-      | _ when end < at + 3         -> (0, 0)
-      | _ when kind == 6            -> check_relation arena at end
-      | _ when kind == 7            -> check_relation arena at end
-      | _ when kind - 11 < 3        -> check_operands arena (at + 1) end 3
-      | _ when kind - 14 < 2        -> check_path arena at end
-      | _ when kind == 1            -> check_slot arena at sort_id operand
-      | _ when numeric_sort sort_id -> check_numeric arena at end kind sort_id operand
-      | _                           -> (0, 0)
+      | _ when room == 0    -> (0, 0)
+      | _ when end < at + 1 -> (0, 0)
+      | _ when start == 0   -> check_leaf arena at end kind
+      | _ -> (
+        let (middle, left) := check_term arena start end (room - 1);
+        let (next, right) := match true with
+          | _ when middle == 0 -> (0, 0)
+          | _ when kind == 10  -> (middle, left)
+          | _                  -> check_term arena middle end (room - 1);
+        let sort_id := match next with
+          | 0 -> 0
+          | _ -> form_sort arena at middle left right;
+        match sort_id with
+          | 0 -> (0, 0)
+          | _ -> (next, sort_id)
+      )
   )
-
-let check_negation :=
-  | (arena : bytes) (at end : u32) : (u32, u32) -> (
-    let (next, sort_id) := check_term arena (at + 1) end;
-    match sort_id == 3 with
-      | true  -> (next, 3)
-      | false -> (0, 0)
-  )
-
-let check_numeric :=
-  | (arena : bytes) (at end kind sort_id operand : u32) : (u32, u32) -> match kind with
-    | 1 -> check_slot arena at sort_id operand
-    | 2 -> match fits_sort sort_id operand with
-      | true  -> (at + 3, sort_id)
-      | false -> (0, 0)
-    | 3 -> check_operands arena (at + 2) end sort_id
-    | 4 -> check_operands arena (at + 2) end sort_id
-    | _ -> (0, 0)
 
 // A slot word holds the sort below 256 and, for a proof, its path term
 // plus one above it.
-let check_slot :=
-  | (arena : bytes) (at sort_id slot : u32) : (u32, u32) ->
-    match slot < slot_count arena with
-      | true  -> match slot_word arena slot % 256 == sort_id with
+let check_leaf :=
+  | (arena : bytes) (at end kind : u32) : (u32, u32) -> (
+    let sort_id := word_at arena (at + 1);
+    let operand := word_at arena (at + 2);
+    match true with
+      | _ when kind == 9    -> (at + 1, 3)
+      | _ when end < at + 3 -> (0, 0)
+      | _ when kind == 1    -> match operand < slot_count arena with
+        | true  -> match slot_word arena operand % 256 == sort_id with
+          | true  -> (at + 3, sort_id)
+          | false -> (0, 0)
+        | false -> (0, 0)
+      | _ -> match fits_sort sort_id operand with
         | true  -> (at + 3, sort_id)
         | false -> (0, 0)
-      | false -> (0, 0)
-
-let check_operands :=
-  | (arena : bytes) (at end sort_id : u32) : (u32, u32) -> (
-    let (middle, left) := check_term arena at end;
-    match true with
-      | _ when middle == 0          -> (0, 0)
-      | _ when unequal left sort_id -> (0, 0)
-      | _ -> (
-        let (next, right) := check_term arena middle end;
-        match true with
-          | _ when next == 0             -> (0, 0)
-          | _ when unequal right sort_id -> (0, 0)
-          | _                            -> (next, sort_id)
-      )
   )
 
-// A comparison yields a proposition. compared_sort reads the sort of its
-// operands from the form.
-let check_relation :=
-  | (arena : bytes) (at end : u32) : (u32, u32) -> (
-    let (middle, left) := check_term arena (at + 1) end;
+// The sort of a form whose operands have the sorts left and right, or zero
+// when it is ill-typed. An arithmetic form and an application state their
+// sort after the kind.
+let form_sort :=
+  | (arena : bytes) (at middle left right : u32) : u32 -> (
+    let kind   := word_at arena at;
+    let stated := word_at arena (at + 1);
     match true with
-      | _ when middle == 0 -> (0, 0)
-      | _ when numeric_sort left -> (
-        let (next, right) := check_term arena middle end;
-        match true with
-          | _ when next == 0          -> (0, 0)
-          | _ when unequal right left -> (0, 0)
-          | _                         -> (next, 3)
-      )
-      | _                        -> (0, 0)
+      | _ when kind == 5          -> applied_sort arena stated left right
+      | _ when unequal left right -> 0
+      | _ when kind - 3 < 2  -> match true with
+        | _ when unequal stated left -> 0
+        | _ when numeric_sort left   -> left
+        | _                          -> 0
+      | _ when kind - 6 < 2  -> match numeric_sort left with
+        | true  -> 3
+        | false -> 0
+      | _ when kind - 10 < 4 -> match left with
+        | 3 -> 3
+        | _ -> 0
+      | _ when kind - 14 < 2 -> path_sort arena (at + 1) middle left
+      | _                    -> 0
   )
+
+// The arrow must lead from the input's sort to the sort that the form
+// states.
+let applied_sort :=
+  | (arena : bytes) (stated arrow input : u32) : u32 -> match true with
+    | _ when unequal (sort_of_arrow arena arrow 0) input  -> 0
+    | _ when unequal (sort_of_arrow arena arrow 1) stated -> 0
+    | _                                                   -> stated
+
+// Both sides are elements of one sort or proofs that inhabit structurally
+// equal paths. Only a variable has sort 5, with its slot in the third word.
+let path_sort :=
+  | (arena : bytes) (x y sort_id : u32) : u32 -> match true with
+    | _ when element_sort arena sort_id -> 3
+    | _ when sort_id == 5 ->
+      match same_slot_type arena (word_at arena (x + 2)) (word_at arena (y + 2)) with
+        | true  -> 3
+        | false -> 0
+    | _                   -> 0
 
 let slot_word :=
   | (arena : bytes) (slot : u32) : u32 -> word_at arena (slot_base 0 + slot)
@@ -366,28 +463,6 @@ let slot_word :=
 // The path term a proof of sort 5 inhabits.
 let slot_type :=
   | (arena : bytes) (slot : u32) : u32 -> slot_word arena slot / 256 - 1
-
-// An untrusted path or conversion form holds two variable forms of one
-// element sort; proofs must inhabit structurally equal paths.
-let check_path :=
-  | (arena : bytes) (at end : u32) : (u32, u32) -> (
-    let (middle, left) := check_term arena (at + 1) end;
-    let (next, right) := match middle with
-      | 0 -> (0, 0)
-      | _ -> check_term arena middle end;
-    let x := word_at arena (at     + 3);
-    let y := word_at arena (middle + 2);
-    match true with
-      | _ when next == 0 -> (0, 0)
-      | _ when unequal (word_at arena (at + 1)) 1 -> (0, 0)
-      | _ when unequal (word_at arena middle) 1   -> (0, 0)
-      | _ when unequal left right                 -> (0, 0)
-      | _ when left == 4 -> (next, 3)
-      | _ when left == 5 -> match same_slot_type arena x y with
-        | true  -> (next, 3)
-        | false -> (0, 0)
-      | _                -> (0, 0)
-  )
 
 // Two slots of one element sort; proofs must inhabit equal paths.
 let same_slot_type :=
@@ -406,3 +481,25 @@ let compared_sort :=
   | (arena : bytes) (at : u32) : u32 -> match word_at arena at - 6 < 2 with
     | true  -> word_at arena (at + 2)
     | false -> 0
+
+// The position after a form that serialize has written or check_term has
+// accepted.
+let form_end :=
+  | (arena : bytes) (at : u32) : u32 -> (
+    let kind  := word_at arena at;
+    let start := operand_start kind at;
+    match kind with
+      | 1  -> at + 3
+      | 2  -> at + 3
+      | 9  -> at + 1
+      | 10 -> form_end arena start
+      | _  -> form_end arena (form_end arena start)
+  )
+
+let same_form :=
+  | (arena : bytes) (x y : u32) : bool -> (
+    let length := form_end arena x - x;
+    match form_end arena y - y == length with
+      | true  -> same_words arena x y length
+      | false -> false
+  )

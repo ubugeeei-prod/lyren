@@ -81,11 +81,51 @@ let doubling :=
     (joined (doubling_problem 0) (doubling_premise 0))
     (joined weight (doubling_goal 0))
 
-// n pushes, each popped at once.
-let scopes :=
-  | (n : u32) : bytes -> match n with
+let repeated :=
+  | (unit : bytes) (n : u32) : bytes -> match n with
     | 0 -> ""
-    | _ -> joined (scopes (n - 1)) "\x09\x0a"
+    | _ -> joined (repeated unit (n - 1)) unit
+
+// Terms 0 f from elements to elements, 1 x, 2 y, 3 f x and 4 f y under
+// version 4, then fact 1 path x y as term 5 and the goal path (f x) (f y).
+let mapped_problem :=
+  | (_ : u32) -> joined
+    "\x01\x01\x04\x10\x04\x04\x02\x10\x02\x04\x02\x04\x0f\x00\x01\x0f\x00\x02"
+    "\x0d\x0e\x01\x02\x08\x01\x05\x0d\x0e\x03\x04"
+
+// Node 0 proves path f f and node 1 cites fact 1. The last node follows.
+let mapped_premises :=
+  | (_ : u32) -> joined
+    "\x01\x01\x04\x03\x04\x00\x00\x07\x0e\x01\x10\x00\x01\x10\x00"
+    "\x01\x00\x01\x01\x07\x0e\x01\x04\x01\x01\x04\x02"
+
+// Replay a certificate that ends with this node against the goal.
+let mapped :=
+  | (last : bytes) -> (
+    let command := joined "\x0c\x06" (byte (27 + size last));
+    joined
+      (joined (mapped_problem 0)   command)
+      (joined (mapped_premises 0) last)
+  )
+
+// The last node concludes the goal after this rule, its premises and its
+// parameter count.
+let rewritten :=
+  | (head : bytes) -> mapped (joined head
+    "\x11\x0e\x05\x04\x01\x10\x00\x01\x04\x01\x05\x04\x01\x10\x00\x01\x04\x02")
+
+// Term n + 1 negates term n, up to 65 of them.
+let negations :=
+  | (n : u32) : bytes -> match n with
+    | 65 -> ""
+    | _  -> joined (joined "\x0d\x0a" (byte n)) (joined "\x00" (negations (n + 1)))
+
+let byte :=
+  | (n : u32) : bytes -> (
+    let one := alloc 1;
+    let _   := put (one, 0, n);
+    one
+  )
 
 let main :=
   | (_ : u32) -> (
@@ -121,9 +161,54 @@ let main :=
     // Proofs p and q of path x y, then the goal path p q.
     let proofs := joined (joined_elements 0) "\x0e\x02\x0e\x02\x0d\x0e\x03\x04";
     let _      := wire_case arena "two proofs of one path stay apart"
-      (joined proofs "\x0b\x05\x00\x64\x00") "\x07\x0b\x03\x03\x01\x0e\x09";
+      (joined proofs "\x0b\x05\x00\x64\x00")
+      (joined
+        "\x18\x0b\x05\x11\x01\x04\x01\x02\x00\x00\x01\x03\x00"
+        "\x01\x01\x00\x00\x02\x01\x01\x00\x02\x0e\x09");
     let _ := wire_case arena "a session of 241 commands runs to its end"
-      (joined "\x01\x01\x01" (scopes 120)) "\x03\x0e\xf1";
+      (joined "\x01\x01\x01" (repeated "\x09\x0a" 120)) "\x03\x0e\xf1";
+    // Version 4: a function f, elements x and y with path x y assumed.
+    let _ := wire_case arena "equal inputs give equal results"
+      (rewritten "\x07\x02\x00\x01\x00")
+      "\x05\x0c\x00\x0e\x0b";
+    let _ := wire_case arena "a path proof needs its rules permitted"
+      (joined (mapped_problem 0) "\x0b\x06\x0e\x64\x00")
+      "\x07\x0b\x03\x03\x03\x0e\x0b";
+    let _ := wire_case arena "congruence keeps the order of its premises"
+      (rewritten "\x07\x02\x01\x00\x00")
+      "\x05\x0c\x05\x0e\x0b";
+    let _ := wire_case arena "congruence needs a path between the inputs"
+      (rewritten "\x07\x02\x00\x00\x00")
+      "\x05\x0c\x05\x0e\x0b";
+    let _ := wire_case arena "congruence takes two premises"
+      (rewritten "\x07\x01\x01\x00")
+      "\x05\x0c\x05\x0e\x0b";
+    let _ := wire_case arena "congruence concludes only between applications"
+      (mapped "\x07\x02\x00\x01\x00\x07\x0e\x01\x04\x01\x01\x04\x02")
+      "\x05\x0c\x05\x0e\x0b";
+    let _ := wire_case arena "an application at another sort is malformed"
+      (mapped (joined
+        "\x07\x02\x00\x01\x00\x11\x0e\x05\x10\x01\x10\x00\x01\x04\x01"
+        "\x05\x10\x01\x10\x00\x01\x04\x02"))
+      "\x05\x0c\x01\x0e\x0b";
+    let _ := wire_case arena "a form of 65 levels is malformed"
+      (mapped (joined
+        "\x01\x00\x01\x01\x41" (joined (repeated "\x0a" 64) "\x09")))
+      "\x05\x0c\x01\x0e\x0b";
+    let _ := wire_case arena "an element takes no input"
+      "\x01\x01\x04\x02\x04\x0f\x00\x00" "\x04\x0d\x02\x02";
+    let _ := wire_case arena "sorts need signature version 4"
+      "\x01\x01\x03\x10\x00\x00" "\x04\x0d\x02\x01";
+    let _ := wire_case arena "a term of 65 levels is refused"
+      (joined
+        "\x01\x01\x02\x0d\x09\x00\x00" (negations 0)) "\x04\x0d\x04\x41";
+    let _ := wire_case arena "equal results keep their inputs apart"
+      (joined
+        "\x01\x01\x04\x10\x04\x04\x02\x10\x02\x04\x02\x04\x0f\x00\x01\x0f\x00\x02"
+        "\x0d\x0e\x01\x02\x0d\x0e\x03\x04\x08\x01\x06\x0b\x05\xfe\x64\x00")
+      (joined
+        "\x1c\x0b\x05\x15\x03\x05\x01\x01\x00\x00\x01\x02\x00\x01"
+        "\x01\x00\x00\x02\x05\x02\x00\x03\x05\x02\x01\x03\x0e\x0b");
     wire_case (alloc 64) "an arena below the minimum is rejected"
       "\x01\x01\x01" "\x04\x0d\x04\x00"
   )

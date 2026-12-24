@@ -72,12 +72,25 @@ Kripke model; a proposition the theory can neither refute nor prove is
 unknown.
 
 Rows of sort `abstract` use `path a b`, a typed proof `p : path a b`
-and `a and b are definitionally equal`. A path with no derivation is
-open only after the client's own component join finds its two sides
-apart. `reflection` is open because the solver refuses conversion goals
-by contract (reason 7), even with a path between the two sides in scope.
-`symmetry`, `chain` and `proofs_joined` replay path proofs in a fresh
-session; `uniqueness` keeps two proofs of one path apart.
+and `a and b are definitionally equal`. A side is a name or an
+application in parentheses. The member `symbols` gives names a sort, as
+in `f g : key -> element`, where every name but `element` is a carrier
+of its own. A path is open only when the solver returns classes in which
+the client itself finds that equal applications agree, every fact holds
+and the sides of the goal differ. `reflection` is open because the solver
+refuses conversion goals by contract (reason 7), even with a path between
+the two sides in scope. `symmetry`, `chain` and `proofs_joined` replay
+path proofs in a fresh session; `uniqueness` keeps two proofs of one path
+apart.
+
+`congruence` swaps two equal inputs of one function and
+`equal_functions` maps two equal keys by two equal functions. `orbit`
+derives `f x = x` from the third and the fifth power of `f`, which needs
+congruence of facts that congruence found. `injective` and `orbit_gap`
+have models: equal results do not make inputs equal, and the third power
+of `f` alone does not decide the second. `other_function` replays the
+certificate of `equal_functions` against a goal that differs in one
+function.
 
 The `bounds_` rows need two natural facts at once. `bounds_chain`
 derives `i < n` from `i < j` and `j <= n`, `bounds_strict` from `i < j`
@@ -92,11 +105,12 @@ assignment itself.
 [kernel.txt](kernel.txt) lists, per phase B frame, what the kernel
 adapter observed for its replay: `K` after kernel acceptance (closed,
 weaken, independent, explicit, symmetry, chain, proofs_joined,
-bounds_chain, bounds_strict), the checker diagnostic for the other goal
-(E38) and the popped premise (E32), and refusals for the cyclic premise
-(U2), the unknown rule (U3), the large numerals of `double` (U7) and the
-pair of `bounds_sum`, which is no chain (U4). The input is one
-little-endian frame index followed by the phase B frames.
+bounds_chain, bounds_strict, congruence, equal_functions, orbit,
+proofs_applied), the checker diagnostic for another goal (E38) and the
+popped premise (E32), and refusals for a cyclic premise (U2), the unknown
+rule (U3), the large numerals of `double` (U7) and the pair of
+`bounds_sum`, which is no chain (U4). The input is one little-endian
+frame index followed by the phase B frames.
 
 ## Wire checks
 
@@ -106,6 +120,9 @@ an ill-typed sum, an unknown opcode, a certificate with the right and the
 wrong multiplier, a header without nodes, a pop without a push, a repeated
 stable identity, `not (not p)` refuted for p by a two-world chain, p
 entailing `not (not p)` without any countermodel, connectives under
-version 1, a conversion goal refused beside a path fact, two proofs of
-one path kept apart, a session of 241 commands and an arena below the
-minimum. A mismatch traps after printing the name of the case.
+version 1, a conversion goal refused beside a path fact, the model that
+keeps two proofs of one path apart, a session of 241 commands and an
+arena below the minimum. For congruence they replay one good certificate
+and refuse forged ones: exchanged premises, a missing path between the
+inputs, one premise too few, a conclusion that is no application, an
+application at another sort and a form of 65 levels. A mismatch traps after printing the name of the case.

@@ -1,83 +1,115 @@
-// Rebuild paths between elements and between proofs of a path between
-// two elements. Elements sit at level 0 in the carrier; a proof sits at
-// level 1 in the path it inhabits. Rules 4, 5 and 6 become path_refl,
-// path_sym and path_trans, and the kernel checks that every premise
-// proves the path its rule needs.
-let bridge_element :=
-  | (b : bytes) (t : u32) : bool -> match bridge_term b t 0 with
-    | 1 -> bridge_term b t 1 == 4
-    | _ -> false
+// Rebuild paths between elements, functions and proofs in the checker's own
+// path type. Every carrier is a type 0 binder, and a path between elements
+// of a type 0 carrier is a type 0 carrier itself, so proofs of proofs need
+// nothing more. Rules 4 to 7 become same, symm, trans and ap. Their sides
+// are implicit: the kernel reads them off the premises and compares the
+// result with the original goal.
+//
+// Sort word i of the plan is 4656 + i: the domain and codomain of sort
+// 16 + i / 2, two zeros for a carrier.
+let bridge_sort_word :=
+  | (b : bytes) (sort_id field : u32) : u32 ->
+    bridge_word b (4656 + (sort_id - 16) * 2 + field)
 
-// A proof slot keeps its path above sort 5. Only a path between two
-// element variables has a reconstruction; any other type leaves sort 0,
-// which no theory holds.
+let bridge_known_sort :=
+  | (b : bytes) (sort_id : u32) : bool -> match sort_id with
+    | 4 -> true
+    | _ -> sort_id - 16 < bridge_word b 7
+
+let bridge_declare_sort :=
+  | (b : bytes) (domain codomain : u32) : u32 -> (
+    let n     := bridge_word b 7;
+    let known := match domain with
+      | 0 -> codomain == 0
+      | _ -> match bridge_known_sort b domain with
+        | true  -> bridge_known_sort b codomain
+        | false -> false;
+    match true with
+      | _ when 31 < n -> bridge_refuse b 1
+      | _ when known  -> (
+        let _ := bridge_set b (4656 + n * 2) domain;
+        let _ := bridge_set b (4657 + n * 2) codomain;
+        bridge_set b 7 (n + 1)
+      )
+      | _             -> bridge_refuse b 1
+  )
+
+// Print a sort as a type: carrier for sort 4, c0 on for declared ones and
+// an arrow between two sorts, which only name earlier ones.
+let bridge_sort :=
+  | (b : bytes) (sort_id : u32) : u32 -> match true with
+    | _ when sort_id == 4 -> bridge_text b "carrier" 0
+    | _ when bridge_known_sort b sort_id -> match bridge_sort_word b sort_id 0 with
+      | 0 -> bridge_named b "c" (sort_id - 16)
+      | _ -> (
+        let _ := bridge_byte b 40;
+        let _ := bridge_sort b (bridge_sort_word b sort_id 0);
+        let _ := bridge_text b " -> " 0;
+        let _ := bridge_sort b (bridge_sort_word b sort_id 1);
+        bridge_byte b 41
+      )
+    | _                                  -> bridge_refuse b 6
+
+let bridge_carriers :=
+  | (b : bytes) (i : u32) : u32 -> match i == bridge_word b 7 with
+    | true  -> 0
+    | false -> match bridge_sort_word b (16 + i) 0 with
+      | 0 -> (
+        let _ := bridge_named b " (c" i;
+        let _ := bridge_text b " : type 0)" 0;
+        bridge_carriers b (i + 1)
+      )
+      | _ -> bridge_carriers b (i + 1)
+
+// A proof slot keeps the path it inhabits above sort 5.
 let bridge_proof_variable :=
   | (b : bytes) (t : u32) : u32 -> (
     let declared := match t < bridge_word b 1 with
       | true  -> bridge_term b t 0 == 14
       | false -> false;
-    let elements := match declared with
-      | true  -> match bridge_element b (bridge_term b t 2) with
-        | true  -> bridge_element b (bridge_term b t 3)
-        | false -> false
-      | false -> false;
-    match elements with
+    match declared with
       | true  -> bridge_variable b (t * 256 + 5)
       | false -> bridge_variable b 0
   )
 
-// The path a proof slot inhabits.
-let bridge_slot_type :=
-  | (b : bytes) (slot : u32) : u32 -> (
-    let t     := bridge_word b (8 + slot) / 256;
-    let left  := bridge_term b (bridge_term b t 2) 2;
-    let right := bridge_term b (bridge_term b t 3) 2;
-    let _     := bridge_named b "(path 0 carrier v" left;
-    let _     := bridge_named b " v" right;
-    bridge_byte b 41
+// An application takes its sort from the function's arrow.
+let bridge_application :=
+  | (b : bytes) (f x : u32) : u32 -> (
+    let arrow := match f < bridge_word b 1 with
+      | true  -> bridge_term b f 1
+      | false -> 0;
+    match arrow - 16 < bridge_word b 7 with
+      | true  -> bridge_operand_term b 5 (bridge_sort_word b arrow 1) f x
+      | false -> bridge_operand_term b 0 0 f x
   )
 
-// Each element or proof gets its own binder, in slot order.
+// Each element, function or proof gets its own binder, in slot order.
 let bridge_elements :=
   | (b : bytes) (slot : u32) : u32 -> match slot == bridge_word b 0 with
     | true  -> 0
     | false -> (
-      let _ := bridge_named b " (v" slot;
-      let _ := bridge_text  b " : " 0;
-      let _ := match bridge_word b (8 + slot) % 256 with
-        | 4 -> bridge_text b "carrier" 0
-        | 5 -> bridge_slot_type b slot
-        | _ -> bridge_refuse b 6;
+      let word := bridge_word b (8 + slot);
+      let _    := bridge_named b " (v" slot;
+      let _    := bridge_text  b " : " 0;
+      let _    := match word % 256 with
+        | 5 -> bridge_term_text b (word / 256)
+        | _ -> bridge_sort b (word % 256);
       let _ := bridge_byte b 41;
       bridge_elements b (slot + 1)
     )
 
-// The level and carrier of a path, read from the slot of its left side.
-let bridge_carrier :=
-  | (b : bytes) (at : u32) : u32 -> (
-    let slot     := bridge_word b (at + 2);
-    let variable := match bridge_word b at == 1 with
-      | true  -> slot < bridge_word b 0
-      | false -> false;
-    let proof := match variable with
-      | true  -> bridge_word b (8 + slot) % 256 == 5
-      | false -> false;
-    match proof with
-      | true  -> (
-        let _ := bridge_text b "1 " 0;
-        let _ := bridge_slot_type b slot;
-        bridge_byte b 32
-      )
-      | false -> bridge_text b "0 carrier " 0
-  )
-
-// Paths print only in theory 4, whose prelude defines them.
+// Paths print only in theory 4, whose prelude proves their rules.
 let bridge_path_form :=
   | (b : bytes) (at limit : u32) : u32 -> match bridge_word b 6 with
     | 4 -> (
-      let _ := bridge_text b "(path " 0;
-      let _ := bridge_carrier b (at + 1);
-      bridge_pair b "" (at + 1) limit
+      let _      := bridge_byte b 40;
+      let middle := bridge_form b (at + 1) limit;
+      let _      := bridge_text b " = " 0;
+      let next   := match middle with
+        | 0 -> 0
+        | _ -> bridge_form b middle limit;
+      let _ := bridge_byte b 41;
+      next
     )
     | _ -> bridge_refuse b 4
 
@@ -87,56 +119,41 @@ let bridge_side :=
     bridge_byte b 32
   )
 
-// Sides come from the recorded conclusions. A rule takes as many
-// premises as its number minus four.
+// Rule 4 takes no premise, rule 5 one and rules 6 and 7 two. Only a rule
+// without premises names a side.
 let bridge_path :=
   | (b : bytes) (rule origin form limit : u32) : u32 -> (
-    let right   := bridge_skip b (form + 1) limit;
-    let counted := bridge_word b (origin + 1) == rule - 4;
-    match true with
-      | _ when bridge_word b form == 14 -> match true with
-        | _ when right == 0 -> bridge_refuse b 1
-        | _ when counted    -> bridge_path_rule b rule origin form right limit
-        | _                 -> bridge_refuse b 5
-      | _                               -> bridge_refuse b 4
-  )
-
-let bridge_path_rule :=
-  | (b : bytes) (rule origin form right limit : u32) : u32 -> (
-    let _ := match rule with
-      | 4 -> bridge_text b "(path_refl " 0
-      | 5 -> bridge_text b "(path_sym "  0
-      | _ -> bridge_text b "(path_trans " 0;
-    let _ := bridge_carrier b (form + 1);
+    let count := bridge_word b (origin + 1);
     match rule with
-      | 4 -> (
-        let _ := bridge_side b (form + 1) limit;
-        bridge_byte b 41
-      )
-      | 5 -> (
-        let _ := bridge_side b right limit;
-        let _ := bridge_side b (form + 1) limit;
-        let _ := bridge_proof b (bridge_word b (origin + 2)) limit;
-        bridge_byte b 41
-      )
-      | _ -> bridge_path_trans b origin form right limit
+      | 4 when count == 0 -> bridge_reflexive b form limit
+      | 5 when count == 1 -> bridge_lemma b "(symm"  limit (origin + 2) count
+      | 6 when count == 2 -> bridge_lemma b "(trans" limit (origin + 2) count
+      | 7 when count == 2 -> bridge_lemma b "(ap"    limit (origin + 2) count
+      | _                 -> bridge_refuse b 5
   )
 
-// The middle element is the right side of the first premise.
-let bridge_path_trans :=
-  | (b : bytes) (origin form right limit : u32) : u32 -> (
-    let former := bridge_word b (origin + 2);
-    let cited  := bridge_conclusion b (bridge_node b former);
-    let middle := bridge_skip b (cited + 1) limit;
-    match middle with
-      | 0 -> bridge_refuse b 1
-      | _ -> (
-        let _ := bridge_side b (form + 1) limit;
-        let _ := bridge_side  b middle limit;
-        let _ := bridge_side  b right  limit;
-        let _ := bridge_proof b former limit;
-        let _ := bridge_byte b 32;
-        let _ := bridge_proof b (bridge_word b (origin + 3)) limit;
-        bridge_byte b 41
-      )
+let bridge_reflexive :=
+  | (b : bytes) (form limit : u32) : u32 -> match bridge_word b form with
+    | 14 -> (
+      let _ := bridge_text b "(same " 0;
+      let _ := bridge_form b (form + 1) limit;
+      bridge_byte b 41
+    )
+    | _  -> bridge_refuse b 4
+
+// Apply a lemma to the proofs of the premises listed at a position.
+let bridge_lemma :=
+  | (b head : bytes) (limit at count : u32) : u32 -> (
+    let _ := bridge_text b head 0;
+    let _ := bridge_premises b limit at count;
+    bridge_byte b 41
   )
+
+let bridge_premises :=
+  | (b : bytes) (limit at count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := bridge_byte b 32;
+      let _ := bridge_proof b (bridge_word b at) limit;
+      bridge_premises b limit (at + 1) (count - 1)
+    )

@@ -70,6 +70,28 @@ an arbitrary goal gives only double negation. Path reasoning requires
 checked congruence or transport. Never assume proof uniqueness, reflect
 paths into conversion or unfold opaque bodies.
 
+## Paths and functions
+
+A typed problem can declare carriers, arrows between them and functions
+as variables of an arrow. A function takes one input at a time, so a
+function of two inputs returns a function. Proofs are elements of no
+carrier and no function takes or returns one.
+
+A path certificate has one node per use of reflexivity, symmetry,
+transitivity or congruence. Congruence takes two premises, a path between
+two functions and a path between two inputs, and concludes the path
+between the two applications. A unary node per argument position would
+need the position as a parameter and could not use an equation between
+functions. With the binary node replay compares four forms and reads no
+position, and each node is one use of path induction in the kernel.
+
+When no derivation exists, the solver may return its classes as a finite
+model: a class for each subterm of the facts and the goal. The client
+accepts it only if equal functions at equal inputs have equal results,
+every fact holds and the goal's sides have different classes. For two
+proofs of one path such a model says that these rules identify nothing.
+It never says that the proofs differ.
+
 ## Reproducibility
 
 Version theory rules, scheduling and logical step costs. Charge for
