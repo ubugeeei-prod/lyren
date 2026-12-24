@@ -1,0 +1,205 @@
+// The states of the names in scope along the paths of a computation. A
+// state is a set of facts that each hold on some path to the code being
+// checked, so paths that meet unite theirs. A name that moved on one path
+// and is still there on another has both of the first two facts.
+let state_moved := 1
+
+let state_kept  := 2
+
+// The name lost a loan that it holds, perhaps or beyond doubt, and a future
+// in it owes one that it lost, see loans.lyr.
+let state_perhaps := 4
+
+let state_stale   := 8
+
+let state_owing   := 16
+
+let name_state :=
+  | (e : bytes) (index : u32) : u32 -> get (e, binding_row index + 8)
+
+// Whether a name lost its value. A use marks one whose type is not solved
+// yet, and it moved nothing if the solved type copies.
+let binding_moved :=
+  | (e : bytes) (index : u32) : bool ->
+    match mask_has (name_state e index) state_moved with
+      | true  -> opposite (copyable e (binding_type e index))
+      | false -> false
+
+let mark_moved :=
+  | (e : bytes) (index : u32) : u32 -> put (e, binding_row index + 8, state_moved)
+
+let with_flag :=
+  | (flags bit : u32) : u32 -> match mask_has flags bit with
+    | true  -> flags
+    | false -> flags + bit
+
+let without_flag :=
+  | (flags bit : u32) : u32 -> match mask_has flags bit with
+    | true  -> flags - bit
+    | false -> flags
+
+// The left set with every member of the right one from a bit on.
+let unite :=
+  | (left right bit : u32) : u32 -> match right < bit with
+    | true  -> left
+    | false -> match mask_has right bit with
+      | true  -> unite (with_flag left bit) right (bit * 2)
+      | false -> unite left right (bit * 2)
+
+// What a path adds where it meets others: a name that did not move on it is
+// still there.
+let path_state :=
+  | (state : u32) : u32 -> match mask_has state state_moved with
+    | true  -> state
+    | false -> with_flag state state_kept
+
+// A name that no path moved is there, which is no fact of its own.
+let joined_state :=
+  | (state : u32) : u32 -> match mask_has state state_moved with
+    | true  -> state
+    | false -> without_flag state state_kept
+
+// Alternatives start from the same states. A snapshot keeps two rows of one
+// byte for each name in scope: the states before the alternatives and
+// their union over every path so far that goes on after them. copy_states
+// saves the state of each name in [i, end) to a row, restores it from the
+// row or adds it to the row.
+let states_save    := 0
+
+let states_restore := 1
+
+let states_merge   := 2
+
+let copy_states :=
+  | (e : bytes) (row from i end how : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let state := binding_row i + 8;
+      let saved := row + (i - from);
+      let here  := get (e, state);
+      let there := get (e, saved);
+      let _     := match how with
+        | 0 -> put (e, saved, here)
+        | 1 -> put (e, state, joined_state there)
+        | _ -> put (e, saved, unite there (path_state here) 1);
+      copy_states e row from (i + 1) end how
+    )
+
+// Reserve both rows. Return the address of the first, or zero after a
+// limit verdict.
+let open_snapshot :=
+  | (b e : bytes) (at : u32) : u32 -> (
+    let from  := scope_floor e;
+    let end   := binding_count e;
+    let width := end - from;
+    let used  := load_word e 44;
+    let start := elaborate_snapshot_base + used;
+    let after := used + width * 2;
+    match elaborate_snapshot_limit < after with
+      | true  -> exhausted e limit_snapshots at
+      | false -> (
+        let _ := store_word e 44 after;
+        let _ := copy_states e start from from end states_save;
+        let _ := copy_states e (start + width) from from end states_save;
+        start
+      )
+  )
+
+let close_snapshot :=
+  | (e : bytes) (start : u32) : u32 -> store_word e 44 (start - elaborate_snapshot_base)
+
+// The flow of the computation being checked is a word: twice the row that
+// unites the states of the failures that the innermost attempt scope in it
+// handles, or zero without one, and one more once a failure left the
+// computation, so that no run reaches what follows. A clause's body and a
+// future start a flow of their own.
+let own_flow :=
+  | (e : bytes) : u32 -> (
+    let saved := load_word e elaborate_flow;
+    let _     := store_word e elaborate_flow 0;
+    saved
+  )
+
+let flow_ended :=
+  | (e : bytes) : bool -> load_word e elaborate_flow % 2 = 1
+
+// End a path of the alternatives that share a snapshot. One that goes on
+// joins their union. One that a failure ended does not, except for the names
+// that a clause value or a future around it captures, which are taken where
+// that is made, whichever path runs later. The next path starts from the
+// states before the alternatives. Return how many paths of the two go on.
+let end_path :=
+  | (e : bytes) (snapshot end paths : u32) : u32 -> (
+    let from  := scope_floor e;
+    let ended := flow_ended e;
+    let taken := capture_floor e;
+    let last  := match true with
+      | _ when opposite ended -> end
+      | _ when taken < end    -> taken
+      | _                     -> end;
+    let _ := copy_states e (snapshot + end - from) from from last states_merge;
+    let _ := copy_states e snapshot from from end states_restore;
+    match ended with
+      | false -> paths + 1
+      | true  -> (
+        let _ := store_word e elaborate_flow (load_word e elaborate_flow - 1);
+        paths
+      )
+  )
+
+// The names up to end go on with the union of the paths, and before is the
+// flow that the alternatives started from. If no path goes on, nothing after
+// them is reached either.
+let join_paths :=
+  | (e : bytes) (snapshot end before paths : u32) : u32 -> (
+    let from  := scope_floor e;
+    let union := snapshot + end - from;
+    let _     := copy_states e union from from end states_restore;
+    let _     := close_snapshot e snapshot;
+    match paths with
+      | 0 -> store_word e elaborate_flow (before / 2 * 2 + 1)
+      | _ -> store_word e elaborate_flow before
+  )
+
+// A failure may leave the attempt scope here, so what follows the scope
+// may start from the states of the names around it as they are now.
+let leave_early :=
+  | (e : bytes) : u32 -> (
+    let row  := load_word e elaborate_flow / 2;
+    let from := scope_floor e;
+    match row with
+      | 0 -> 0
+      | _ when flow_ended e -> 0
+      | _ -> copy_states e row from from (attempt_floor e) states_merge
+  )
+
+// fail always leaves. The names bound since its handler's scope or function
+// began end there, and nothing that follows is reached.
+let end_flow :=
+  | (e : bytes) : u32 -> (
+    let bound := newer (scope_floor e) (attempt_floor e);
+    let _     := drop_stale e (newer bound (capture_floor e)) (binding_count e);
+    store_word e elaborate_flow (load_word e elaborate_flow / 2 * 2 + 1)
+  )
+
+// The type of what an attempt scope protects. The attempt floor rises to the
+// bindings of the body, the only ones that a failure in it drops. What follows
+// the scope is reached from its end and from each such failure.
+let attempted_body :=
+  | (b e : bytes) (body value at : u32) : u32 -> (
+    let floor    := attempt_floor e;
+    let end      := binding_count e;
+    let flow     := load_word e elaborate_flow;
+    let snapshot := open_snapshot b e at;
+    match snapshot with
+      | 0 -> 0
+      | _ -> (
+        let union := snapshot + end - scope_floor e;
+        let _     := store_word e 92 end;
+        let _     := store_word e elaborate_flow (union * 2);
+        let ty    := scope_within b e body use_consume value at effect_fail;
+        let _     := store_word e 92 floor;
+        let _     := join_paths e snapshot end flow (end_path e snapshot end 1);
+        ty
+      )
+  )

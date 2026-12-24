@@ -1,22 +1,80 @@
 # Kept loans
 
-[loans.lyr](loans.lyr) implements the part of
+Five files implement the part of
 [borrow checking](../.x/spec/26-destruction.md#borrow-checking) that
-follows a loan past the call that took it. [rules.md](rules.md) states
-the loans of one call.
+follows a loan past the call that took it. [loans.lyr](loans.lyr) keeps the
+table of loans, [loan_types.lyr](loan_types.lyr) reads from the type of a
+callee which of them its result holds, [parts.lyr](parts.lyr) tells which
+part of a value a loan belongs to, [passing.lyr](passing.lyr) moves the
+loans of the arguments into the parts of a result, and
+[flow.lyr](flow.lyr) joins the states of names where paths meet.
+[rules.md](rules.md) states the loans of one call.
+
+## What keeps a loan
 
 A value may keep a loan past the call that took it, and the name it is
-bound to keeps it as long as the name is used. By its type, the result of
-a call may keep the loan of every input, unless it is a loan of a named
-region that the input does not have: `v` in `let v := pick x y;` keeps
-both for `pick : ref t -> ref t -> ref t`, and only that of `x` for `ref
-{r} t -> ref t -> ref {r} t`. A result that holds no loan, as a number,
-keeps none. The body of the callee is never read. A lent field of a record
-is a loan of the record that owns it, but a field that holds a shared loan
-only passes that loan on. A partial application keeps the loans it was
-given, a clause value those of the places that its body lends, a future
-those until it ends or is dropped, and a name that a pattern binds those
-of the subject. Another name for a value keeps the same loans.
+bound to keeps it as long as the name is used. The declared type of the
+callee tells which loans the
+[result of a call](../.x/spec/26-destruction.md#loans-of-results-callbacks-and-failures)
+keeps. The body is never read.
+
+- A type parameter holds what came in as that parameter. For
+  `first : a -> b -> a`, `v` in `let v := first (view x) (view y);` keeps the
+  loan of `x` and not that of `y`.
+- A loan of a named region holds what came in with that region. For
+  `left : ref {r} t -> ref t -> ref {r} t`, `left x y` keeps the loan of `x`.
+- A loan without a region holds every loan that came in, as `pick x y` does
+  for `pick : ref t -> ref t -> ref t`.
+- A function among the inputs passes on what it was given, so
+  `apply view (view x)` keeps the loan of `x` for `apply : (a -> b) -> a -> b`.
+- A result that holds no loan, as a number, keeps none.
+
+A name that a pattern binds keeps the loans of the part that it names, and
+another name for a value the same loans. A lent field of a record is a loan
+of the record that owns it, but a path through a field that holds a shared
+loan only passes that loan on. Where an input is a loan of a loan, as in
+`ref (mut t)`, a name of type `mut t` lends its own place and not what it
+lends itself.
+
+## Functions and futures
+
+A partial application retains the loans it was given, a clause value those
+of the places that its body lends, and a future those until it ends or is
+dropped. What a call of a clause value or an await gives is another matter:
+it holds only the loans of the body's value. For
+`after : u32 -> ref {r} t -> ref {r} t` and
+`let f := | () -> after (size x) y;` the name `f` retains the loans of `x`
+and `y`, and `v` in `let v := f ();` keeps that of `y` alone. The same holds
+if `f` is a future and `v` is `f.await`, which is a new value and no part of
+`f`.
+
+`join (f, g)` retains the loans of both futures and gives each result with
+its own loans in its own component. `race (f, g)` retains the loans of both
+and gives a result with those of either. A task keeps the loans of the future
+that it runs, and its await, `join` and `race` treat them in the same way.
+
+## Parts
+
+The components of a product, the fields of a record and what `ok` and `err`
+carry keep their loans apart, and so do the parts of a part. A pattern, a
+selection and `x?` take only the loans of the part that they take out. So in
+`match (view x, view y) with | (v, w) -> …` the name `v` keeps the loan of
+`x` alone, and `x?` raises only what the error keeps. If a single part of a
+type may hold a loan, that part keeps every loan of the value, wherever the
+value came from. The elements of an array are one part, since an index may
+select any of them, so `xs[0]` of `[view x, view y]` keeps both loans.
+
+In the result of a call each part holds what its own type leaves room for.
+For `swap : (a, b) -> (b, a)` the first part of `swap (view x, view y)`
+keeps the loan of `y` alone. For `twin : ref t -> ref t -> (ref t, ref t)`
+both parts of `twin x y` may hold either loan, so the use of either one
+after `shut y` is an error.
+
+A use of a name is a use of every part. After `let p := (view x, view y);`
+and `shut y`, matching on `p` is an error at `shut y`, and so is `p.left`
+for a record, whichever part the code goes on with.
+
+## When a loan ends
 
 Moving the owner or lending it exclusively ends a shared loan of it, and
 any use of it ends an exclusive one. That use is accepted by itself. Only
@@ -24,15 +82,68 @@ if a name that held the loan is used later is it an ownership error, at
 the use that ended the loan. So `let v := view x; shut x; size v` is
 rejected at `shut x`'s argument, and `let n := size v; shut x; n` is
 accepted, as chapter 26 keeps a loan live only while a later use may reach
-it. After a match a name has lost its loan if an arm ended it. A value
-that no name holds yet is always used later, so `after (view x) (shut x)`
-is rejected, and dropping a pending future uses its loans.
+it. A value that no name holds yet is always used later, so
+`after (view x) (shut x)` is rejected, and dropping a pending future uses
+its loans.
 
-A value may not leave a clause, an arm or a clause value with a loan of
-what is bound there: `keep : t -> ref t` with the body `view h` is an
-ownership error at `view h`. Two parts are left open and unsupported:
-whether a function or a sum that a call gives keeps a loan that its type
-does not show, once the owner has changed, and how long a temporary lent
-to a call lives, once the call's result is used.
-[MEM.BORROW](../.x/tests/ownership/borrows/locals.lyr) and its
-[values](../.x/tests/ownership/borrows/values.lyr) show each case.
+A value may not leave a clause, an arm, a clause value or a sequence with a
+loan of what is bound there: `keep : t -> ref t` with the body `view h` is
+an ownership error at `view h`. Neither may a value that `fail` or `x?`
+raises, of any type, up to the scope that handles it.
+
+## Paths
+
+The state of a name is a set of facts, each true on some path to the code
+being checked: the name moved, it is still there, it lost a loan, or a
+future in it lost one that it owes. Paths that meet unite their facts. So a
+name may have moved in one arm and lost its loan in another, and a future
+that one arm awaits may still wait after the match.
+
+- Only a path that goes on joins the others. An arm that ends in `fail`
+  leaves no mark on the code after its match, and nothing after a failure
+  adds a verdict about loans.
+- The states at each `x?` and each call that may fail inside an attempt
+  scope join those at its end, since the failure goes on there. `fail` drops
+  what was bound since the scope began, with its pending futures.
+- The right operand of `∧` and `∨` runs on one of two paths.
+- A pattern `_` leaves its part in the subject. If the part may own a
+  pending future, the loans of that future last through the arm.
+
+## Open parts
+
+These uses are `unsupported region`, and never accepted.
+
+- Whether a function that a call gives, or a sum whose type does not show
+  it, keeps a loan, once the owner has changed.
+- Whether a function that gives a function, or a future that gives a future,
+  retains a loan itself or only what it gives does, once it gave that.
+- The result of a callback that takes a loan without a region and gives a
+  type parameter that may hold it, as `with_handle (handle 1) view` for
+  `with_handle : handle -> (ref handle -> b) -> b`. The spec refuses it.
+- How long a temporary lent to a call lives, once the call's result is used.
+- Which part of the payload of a declared sum a loan belongs to, and which
+  part of a value from the fifth level or the 31st part on.
+- Giving away a name whose type is not known yet, as `n` in
+  `let n := none; let r := view n; let p := n;`, once `r` is used after it.
+  That use copies `n` or moves it, as its type will tell.
+
+A name of a type that is not known yet may lose a loan before a use fixes
+that type. The type then tells: `counts o` with `o : option u32` uses no
+loan, and `reads o` with `o : option (ref t)` is `unsupported region`.
+
+A name keeps the declared type of the function that it holds, also after
+some arguments. So with `let q := second (view x);`, `q (view y)` keeps the
+loan of `y` and not that of `x`. A function that comes out of a match, a
+field or a call has only the type of this use, which may no longer tell two
+type parameters apart, so a call of it keeps the loans of each argument
+whose type fits its result.
+
+[MEM.BORROW](../.x/tests/ownership/borrows/locals.lyr) shows each case, with
+the [values](../.x/tests/ownership/borrows/values.lyr) that keep a loan, the
+[paths](../.x/tests/ownership/borrows/paths.lyr), the
+[results](../.x/tests/ownership/borrows/results.lyr) of calls, the
+[parts](../.x/tests/ownership/borrows/parts.lyr) of values, what the
+[elements](../.x/tests/ownership/borrows/elements.lyr) of arrays, what
+functions and futures [give](../.x/tests/ownership/borrows/given.lyr), the
+loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), and the parts that a
+call [passes on](../.x/tests/ownership/borrows/passed.lyr).

@@ -1,0 +1,472 @@
+// Which of the loans that go into a call its result may keep, told by the
+// type of the callee as it is declared. The body is never read, as chapter
+// 26 asks. A function cannot look into a value of a type parameter, so such
+// a value comes out as a value of that parameter alone, and a loan of a
+// region that the type names as a loan of that region alone.
+//
+// The loans that a value of a type may hold are a set of marks: 16 for the type
+// parameters, by their number in the signature, 8 for the regions that loan
+// types name, one for a loan of a region without a name and one for loans that
+// the type does not show, as those that a function value retains. Another mark
+// says that a function among the inputs may give the result a loan that ended
+// with the call of that function, and the last one that a pending future in the
+// result may owe its loans.
+let mark_region  := 65536
+
+let mark_loan    := 16777216
+
+let mark_hidden  := 33554432
+
+let mark_escape  := 67108864
+
+let mark_pending := 134217728
+
+// The marks of every named region, and those of a loan in a result whose region
+// has no name, which may be of any region.
+let marks_region := 16711680
+
+let marks_result := 33488896
+
+// A signature lists its type parameters from the newest on.
+let parameter_mark :=
+  | (e : bytes) (parameter n : u32) : u32 -> (
+    let earlier := type_second e parameter;
+    match earlier with
+      | 0 -> doubled 1 (n % 16)
+      | _ -> parameter_mark e earlier (n + 1)
+  )
+
+// The mark of a loan type's own region.
+let region_mark :=
+  | (e : bytes) (t loan : u32) : u32 -> (
+    let region := type_second e t;
+    match is_region region with
+      | true  -> doubled mark_region (region % 8)
+      | false -> loan
+  )
+
+let doubled :=
+  | (value times : u32) : u32 -> match times with
+    | 0 -> value
+    | _ -> doubled (value * 2) (times - 1)
+
+let shares_mark :=
+  | (left right bit : u32) : bool -> match left < bit with
+    | true  -> false
+    | false -> match mask_has left bit with
+      | false -> shares_mark left right (bit * 2)
+      | true  -> match mask_has right bit with
+        | true  -> true
+        | false -> shares_mark left right (bit * 2)
+
+// The marks of a type, whose loans without a named region have those of
+// loan: marks_result in a result, and in an input mark_loan. The loans that a
+// function value retains come out of it with what it gives. The walk enters
+// records within records three deep, and what lies deeper is hidden.
+let marks_of :=
+  | (e : bytes) (ty loan : u32) : u32 -> marks_within e ty loan 3
+
+let marks_within :=
+  | (e : bytes) (ty loan depth : u32) : u32 -> (
+    let t      := resolve e ty;
+    let kind   := type_kind   e t;
+    let part   := type_first  e t;
+    let second := type_second e t;
+    let input  := loan = mark_loan;
+    let hidden := match input with
+      | true  -> loan
+      | false -> mark_hidden;
+    match true with
+      | _ when loan_free e t                 -> 0
+      | _ when opposite (elaborate_step e 0) -> hidden
+      | _ when kind = type_parameter         -> parameter_mark e t 0
+      | _ when kind - type_ref < 2 ->
+        unite (marks_within e part loan depth) (region_mark e t loan) 1
+      | _ when kind = type_arrow   -> match input with
+        | true  -> marks_within e second loan depth
+        | false -> mark_hidden
+      | _ when holds_second kind   -> (
+        let left := marks_within e part loan depth;
+        unite left (marks_within e second loan depth) 1
+      )
+      | _ when kind = type_sum     -> (
+        let inside := marks_within e part loan depth;
+        let first  := first_constructor e second;
+        match free_payloads e second first any_loan free_levels free_types with
+          | 0 -> unite inside hidden 1
+          | _ -> inside
+      )
+      | _ when kind = type_future  -> unite (marks_within e part loan depth) hidden 1
+      | _ when kind = type_slice   -> unite (marks_within e part loan depth) loan   1
+      | _ when holds_part kind     -> marks_within e part loan depth
+      | _ when kind = type_str     -> loan
+      | _ when depth = 0 -> hidden
+      | _ -> match labeled_fields e t with
+        | 0 -> hidden
+        | _ -> field_marks e (labeled_fields e t) loan (depth - 1) 0
+  )
+
+let field_marks :=
+  | (e : bytes) (field loan depth marks : u32) : u32 -> match field with
+    | 0 -> marks
+    | _ -> (
+      let more := unite marks (marks_within e (field_type e field) loan depth) 1;
+      match elaborate_step e 0 with
+        | true  -> field_marks e (next_field e field) loan depth more
+        | false -> more
+    )
+
+// What a path leads to in the type of an input, see parts.lyr, and the rest of
+// the path, which lies in a type parameter, where the callee cannot look. The
+// loans that a function or a future retains are in it, and any other loan of it
+// is in what it gives.
+let type_at :=
+  | (e : bytes) (ty path : u32) (retained : bool) : (u32, u32) -> (
+    let t     := resolve e ty;
+    let digit := path % path_radix;
+    let rest  := path / path_radix;
+    match type_kind e t with
+      | 42                -> (t, path)
+      | 7                 -> type_at e (type_first e t) path retained
+      | 10 when retained  -> (t, 0)
+      | 14 when retained  -> (t, 0)
+      | 10                -> type_at e (type_second e t) path retained
+      | 14                -> type_at e (type_first  e t) path retained
+      | _ when digit = 0  -> (t, 0)
+      | _ when digit = 31 -> (t, 0)
+      | 8                 -> type_at e (type_first  e t) path retained
+      | 9                 -> type_at e (type_first  e t) path retained
+      | 33 when digit = 1 -> type_at e (type_first  e t) rest retained
+      | 33                -> type_at e (type_second e t) rest retained
+      | 44                -> type_at e (component_type e t digit) rest retained
+      | 46                -> type_at e (type_first e t) rest retained
+      | _ -> match labeled_fields e t with
+        | 0 -> (t, 0)
+        | _ -> type_at e (nth_field_type e (labeled_fields e t) digit) rest retained
+  )
+
+// The component of a product and the type of a record's field with a number.
+let component_type :=
+  | (e : bytes) (product n : u32) : u32 -> match product with
+    | 0            -> 0
+    | _ when n = 1 -> type_first e product
+    | _            -> component_type e (type_second e product) (n - 1)
+
+let nth_field_type :=
+  | (e : bytes) (field n : u32) : u32 -> match field with
+    | 0            -> 0
+    | _ when n = 1 -> field_type e field
+    | _            -> nth_field_type e (next_field e field) (n - 1)
+
+// The type that a callee has left after some arguments, or zero.
+let after_inputs :=
+  | (e : bytes) (callee count : u32) : u32 -> (
+    let t := resolve e callee;
+    match count with
+      | 0 -> t
+      | _ -> match type_kind e t = type_arrow with
+        | true  -> after_inputs e (type_second e t) (count - 1)
+        | false -> 0
+  )
+
+// A name may hold a declared function that some arguments were given, whose
+// type has its type parameters solved. The row of a binding keeps the name,
+// which tells it from an earlier binding there, and 64 times the declared type
+// plus the number of those arguments, or zero.
+let function_row :=
+  | (index : u32) : u32 -> elaborate_function_base + index * 8
+
+let hold_function :=
+  | (b e : bytes) (index value : u32) : u32 -> (
+    let kind := type_kind e (resolve e (binding_type e index));
+    let held := match kind = type_arrow with
+      | true  -> held_function b e (unwrapped b value)
+      | false -> 0;
+    let _ := store_word e (function_row index) (load_word e (binding_row index));
+    store_word e (function_row index + 4) held
+  )
+
+// What the row keeps of the declared function that a value names, perhaps
+// with arguments, or zero.
+let held_function :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let argument := match node_kind b node = tree_apply with
+      | true  -> next_sibling b (first_child b node)
+      | false -> 0;
+    let head := match argument with
+      | 0 -> node
+      | _ -> first_child b node;
+    let (declared, before) := declared_function b e head (find_local b e head);
+    let given := count_arguments b argument before;
+    let rest  := type_kind e (after_inputs e declared given);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when declared = 0       -> 0
+      | _ when 63 < given         -> 0
+      | _ when rest = type_arrow  -> declared * 64 + given
+      | _                         -> 0
+  )
+
+let count_arguments :=
+  | (b : bytes) (argument n : u32) : u32 -> match argument with
+    | 0 -> n
+    | _ -> count_arguments b (next_sibling b argument) (n + 1)
+
+// The declared type of the function that a head names, or zero, and how
+// many arguments it was given. found is the local that the head names,
+// counted from one, or zero.
+let declared_function :=
+  | (b e : bytes) (head found : u32) : (u32, u32) -> (
+    let named := match found with
+      | 0 -> find_declaration b e head
+      | _ -> 0;
+    let ty := match named with
+      | 0 -> 0
+      | _ -> declaration_type e (named - 1);
+    let row  := function_row (found - 1);
+    let held := match true with
+      | _ when found = 0 -> 0
+      | _ when load_word e row = load_word e (binding_row (found - 1)) ->
+        load_word e (row + 4)
+      | _                                                              -> 0;
+    match type_kind e ty = type_arrow with
+      | true  -> (ty, 0)
+      | false -> (held / 64, held % 64)
+  )
+
+// The type that a declared callee gives after the arguments from argument
+// on, or zero if it does not tell.
+let after_arguments :=
+  | (b e : bytes) (callee argument : u32) : u32 -> (
+    let t    := resolve e callee;
+    let next := next_sibling b argument;
+    match argument with
+      | 0 -> t
+      | _ -> match type_kind e t = type_arrow with
+        | true  -> after_arguments b e (type_second e t) next
+        | false -> 0
+  )
+
+// What a function gives once it has every argument.
+let final_result :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t = type_arrow with
+      | true  -> final_result e (type_second e t)
+      | false -> t
+  )
+
+// A function that the callee takes may give the result, whose marks these
+// are, what that function was given, so its inputs add their marks. A loan of
+// a region of its own ends with its call, so a type parameter may not stand
+// for a type that holds one. made is the type that the use gives the input,
+// or zero.
+let through_input :=
+  | (e : bytes) (input made marks : u32) : u32 -> (
+    let t := resolve e input;
+    let m := resolve e made;
+    let (first, second) := match m with
+      | 0 -> (0, 0)
+      | _ -> (type_first e m, type_second e m);
+    match type_kind e t with
+      | _ when t = 0 -> marks
+      | _ when opposite (elaborate_step e 0) -> marks
+      | 10 -> (
+        let gives := type_second e t;
+        let inner := through_input e gives second marks;
+        let out   := marks_of e gives mark_loan;
+        let into  := marks_of e (type_first e t) mark_loan;
+        let free  := match second with
+          | 0 -> false
+          | _ -> loan_free e second;
+        match true with
+          | _ when free -> marks
+          | _ when opposite (shares_mark out inner 1) -> inner
+          | _ when out % mark_region = 0              -> unite inner into 1
+          | _ when opposite (mask_has into mark_loan) -> unite inner into 1
+          | _ -> unite (unite inner into 1) mark_escape 1
+      )
+      | _ when holds_second (type_kind e t) ->
+        through_input e (type_second e t) second
+          (through_input e (type_first e t) first marks)
+      | _ when holds_part (type_kind e t)   ->
+        through_input e (type_first e t) first marks
+      | _                                   -> marks
+  )
+
+// The callee was given the first inputs before, whose types in this use are
+// not known any more, and made is its type since.
+let through_inputs :=
+  | (e : bytes) (callee given made marks : u32) : u32 -> (
+    let t := resolve e callee;
+    let m := resolve e made;
+    let (input, rest, after) := match given with
+      | 0 -> (type_first e m, type_second e m, 0)
+      | _ -> (0, made, given - 1);
+    match type_kind e t = type_arrow with
+      | false -> marks
+      | true  -> through_inputs e (type_second e t) after rest
+        (through_input e (type_first e t) input marks)
+  )
+
+// Every mark that reaches the result through the functions of the inputs.
+let reaching :=
+  | (e : bytes) (callee given made marks : u32) : u32 -> (
+    let more := through_inputs e callee given made marks;
+    match more = marks with
+      | true  -> marks
+      | false -> reaching e callee given made more
+  )
+
+// Whether a value of this type keeps no loan of what it was computed from.
+// A function may, in its captures, and so may a type still unknown and a
+// type parameter. A raw pointer keeps none, see chapter 23.
+let loan_free :=
+  | (e : bytes) (ty : u32) : bool -> free_of e ty any_loan
+
+// What a walk over a type looks for: a loan of any sort, or only a function or
+// a pending future, each of which may retain some. A task, kind 51, is a future
+// that its scope runs.
+let sought := (
+  | any_loan
+  | a_function
+  | a_future
+)
+
+// A walk over a type looks at so many types at most, so deep in fields,
+// components and payloads. It takes any other for one that may hold what it
+// seeks.
+let free_levels := 32
+
+let free_types  := 1024
+
+// Whether no value of this type holds what is sought.
+let free_of :=
+  | (e : bytes) (ty : u32) (what : sought) : bool ->
+    0 < free_within e ty what 0 free_levels free_types
+
+// Whether only a part of a type that is still unknown may hold a loan.
+let loan_unknown :=
+  | (e : bytes) (ty : u32) : bool -> match true with
+    | _ when opposite (holds_kind e ty type_meta) -> false
+    | _ when shows_loan e ty            -> false
+    | _ when holds_kind e ty type_arrow -> false
+    | _ when holds_kind e ty type_task  -> false
+    | _                                 -> opposite (holds_kind e ty type_future)
+
+// What is left of the budget after a type without a loan, or zero. inside is
+// the sum whose payloads are being read, counted from one.
+let free_within :=
+  | (e : bytes) (ty : u32) (what : sought) (inside depth budget : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let left := budget - 1;
+    match kind with
+      | _ when budget < 2              -> 0
+      | _ when depth = 0               -> 0
+      | _ when opposite (has_room e 0) -> 0
+      | _ when t = 0               -> left
+      | _ when kind < type_nominal -> left
+      | _ when kind - type_u64 < 8 -> left
+      | _ when kind - type_ptr < 8 -> left
+      | _ when kind = type_never   -> left
+      | 42 when 0 < inside         -> left
+      | 6  -> free_within e (type_second e t) what inside depth left
+      | 7  -> free_within e (type_first  e t) what inside depth left
+      | 15 -> free_within e (type_first  e t) what inside depth left
+      | 27 -> free_within e (type_first  e t) what inside depth left
+      | 29 -> free_within e (type_first  e t) what inside depth left
+      | 30 -> free_within e (type_first  e t) what inside depth left
+      | 46 -> free_within e (type_first  e t) what inside depth left
+      | 50 -> left
+      | 16 -> free_fields e (type_first e t) what inside depth left
+      | 8  -> free_holder e t what inside depth left
+      | 9  -> free_holder e t what inside depth left
+      | 10 -> free_holder e t what inside depth left
+      | 14 -> free_holder e t what inside depth left
+      | 18 -> free_holder e t what inside depth left
+      | 28 -> free_holder e t what inside depth left
+      | 51 -> free_holder e t what inside depth left
+      | _ when holds_second kind -> (
+        let rest := free_within e (type_first e t) what inside (depth - 1) left;
+        free_within e (type_second e t) what inside depth rest
+      )
+      | 43 -> (
+        let index    := type_second e t;
+        let argument := type_first  e t;
+        let rest     := match argument with
+          | 0 -> left
+          | _ -> free_within e argument what inside (depth - 1) left;
+        match index + 1 = inside with
+          | true  -> rest
+          | false -> free_payloads e index (first_constructor e index) what depth rest
+      )
+      | _  -> 0
+  )
+
+let free_fields :=
+  | (e : bytes) (field : u32) (what : sought) (inside depth budget : u32) : u32 ->
+    match field with
+      | 0 -> budget
+      | _ -> (
+        let ty   := field_type e field;
+        let rest := free_within e ty what inside (depth - 1) budget;
+        match rest with
+          | 0 -> 0
+          | _ -> free_fields e (next_field e field) what inside depth rest
+      )
+
+// The same for a type that may hold a loan itself: a function, a text, and a
+// loan, a slice, a future or a task of a part.
+let free_holder :=
+  | (e : bytes) (t : u32) (what : sought) (inside depth left : u32) : u32 -> (
+    let kind := type_kind e t;
+    match what with
+      | any_loan   -> 0
+      | a_future   -> match kind with
+        | 14 -> 0
+        | 51 -> 0
+        | _  -> left
+      | a_function -> match kind with
+        | 10 -> 0
+        | 18 -> left
+        | _  -> free_within e (type_first e t) what inside depth left
+  )
+
+// The payloads as declared: a parameter stands for the argument, which is
+// read apart.
+let free_payloads :=
+  | (e : bytes) (index constructor : u32) (what : sought) (depth budget : u32)
+    : u32 -> (
+    let ty   := declaration_type e constructor;
+    let rest := match type_kind e ty with
+      | 10 -> free_within e (type_first e ty) what (index + 1) (depth - 1) budget
+      | _  -> budget;
+    let next := later_constructor e index constructor;
+    match true with
+      | _ when rest = 0 -> 0
+      | _ when next = 0 -> rest
+      | _               -> free_payloads e index next what depth rest
+  )
+
+// Whether a type itself shows that its value may hold a loan: a ref, a mut,
+// a str or a slice in it, also in what a function gives, or in a field of
+// a record.
+let shows_loan :=
+  | (e : bytes) (ty : u32) : bool -> match names_loan e ty with
+    | true  -> true
+    | false -> field_shows e (labeled_fields e (resolve e ty))
+
+let names_loan :=
+  | (e : bytes) (ty : u32) : bool -> match holds_loan e ty with
+    | true  -> true
+    | false -> match holds_kind e ty type_str with
+      | true  -> true
+      | false -> holds_kind e ty type_slice
+
+let field_shows :=
+  | (e : bytes) (field : u32) : bool -> match field with
+    | 0 -> false
+    | _ -> match names_loan e (field_type e field) with
+      | true  -> true
+      | false -> field_shows e (next_field e field)

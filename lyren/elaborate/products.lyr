@@ -29,20 +29,23 @@ let product_type :=
       product_type b e (next_sibling b element) start on
     )
 
-// (x, y) evaluates its components from left to right and owns each. A set of
-// clauses, kind 12, has no type until something chooses one of them.
+// (x, y) evaluates its components from left to right and owns each, with its
+// loans. A set of clauses, kind 12, has no type until something chooses one of
+// them. n counts the components from one.
 let synth_product :=
-  | (b e : bytes) (element first last : u32) : u32 -> match element with
+  | (b e : bytes) (element first last n : u32) : u32 -> match element with
     | 0 -> first
     | _ when elaborate_failed e -> 0
     | _ -> (
-      let at := node_start b element;
-      let ty := synth b e element use_consume;
-      let _  := match type_kind e (resolve e ty) with
+      let at   := node_start b element;
+      let base := loan_count e;
+      let ty   := synth b e element use_consume;
+      let _    := hold_part e base (into_part (part_digit n));
+      let _    := match type_kind e (resolve e ty) with
         | 12 -> unsupported e missing_clause_set at
         | _  -> 0;
       let (start, on) := with_component e first last ty at;
-      synth_product b e (next_sibling b element) start on
+      synth_product b e (next_sibling b element) start on (n + 1)
     )
 
 // (x, y) against a product type, which gives each component its own, so a
@@ -53,19 +56,21 @@ let check_product :=
     match descend e (node_start b tuple) with
       | false -> false
       | true  -> (
-        let fits := check_components b e (first_child b tuple) product;
+        let fits := check_components b e (first_child b tuple) product 1;
         let _    := ascend e 0;
         fits
       )
 
 let check_components :=
-  | (b e : bytes) (element product : u32) : bool -> match element with
+  | (b e : bytes) (element product n : u32) : bool -> match element with
     | _ when elaborate_failed e -> false
     | 0 -> product = 0
     | _ when product = 0 -> false
     | _ -> (
-      let _ := check_component b e element (resolve e (type_first e product));
-      check_components b e (next_sibling b element) (type_second e product)
+      let base := loan_count e;
+      let _    := check_component b e element (resolve e (type_first e product));
+      let _    := hold_part e base (into_part (part_digit n));
+      check_components b e (next_sibling b element) (type_second e product) (n + 1)
     )
 
 // No chapter says whether a component that has to be a loan borrows a place
@@ -118,20 +123,25 @@ let tuple_pattern :=
 let component_patterns :=
   | (b e : bytes) (element product at : u32) : u32 -> (
     let mark := binding_count e;
-    let _    := match match_components b e element product with
+    let _    := match match_components b e element product product 1 with
       | true  -> 0
       | false -> reject_rule e rule_type at;
     bound_once b e mark (binding_count e)
   )
 
-// Whether the patterns from element on are as many as the components.
+// Whether the patterns from element on are as many as the components of a
+// product from the one numbered n on.
 let match_components :=
-  | (b e : bytes) (element product : u32) : bool -> match element with
+  | (b e : bytes) (element whole product n : u32) : bool -> match element with
     | 0 -> product = 0
     | _ when product = 0 -> false
     | _ -> (
-      let _ := check_pattern b e element (type_first e product);
-      match_components b e (next_sibling b element) (type_second e product)
+      let part := type_first e product;
+      let (first, stop) := enter_part e whole (part_digit n) part;
+      let _ := check_pattern b e element part;
+      let _ := watch_rows e first stop;
+      match_components b e (next_sibling b element) whole (type_second e product)
+        (n + 1)
     )
 
 // An input (p, q) binds the parts of one product, as chapter 04 says. The

@@ -50,7 +50,9 @@ let synth_array :=
     let _ := match node_kind b inner = tree_sequence with
       | true  -> unsupported e missing_expression at
       | false -> 0;
+    let base  := loan_count e;
     let count := check_elements b e first element 0;
+    let _     := hold_part e base (into_part 1);
     let _     := defer b e (reads_array node) element;
     match expected with
       | 0 -> new_type e type_array element count 0 at
@@ -97,26 +99,31 @@ let synth_index :=
     let at      := node_start b node;
     let base    := loan_count e;
     let found   := resolve e (synth b e operand use_shared);
-    let held    := match type_kind e found with
-      | 8 -> resolve e (type_first e found)
-      | 9 -> resolve e (type_first e found)
-      | _ -> found;
+    let held    := lent_type e found;
     let noted   := load_word e elaborate_packed_place;
     let field   := load_word e elaborate_packed_field;
     let element := type_first e held;
-    let place   := new_type e type_ref held 0 0 at;
-    let lent    := lend_argument b e (new_type e type_arrow place element 0 at)
-      operand 0 0;
-    let ty := match true with
+    let stop    := loan_count e;
+    let _       := lend_operand b e (lent_node b e operand);
+    let ty      := match true with
       | _ when index = 0 -> unsupported e missing_expression at
       | _ when numeral_node b (unwrapped b index) -> held
       | _                                         -> known_index b e index held;
     let _ := store_word e elaborate_packed_place noted;
     let _ := note_packed b e node found held field;
     let _ := defer b e (reads_array node) (new_type e type_arrow held ty 0 at);
+    let _ := end_value e stop held_by_value false;
     let _ := match type_kind e held = type_array with
-      | true  -> end_loans e lent (prim type_unit)
-      | false -> unsupported e missing_expression at;
+      | false -> unsupported e missing_expression at
+      | true  -> (
+        let _ := match how = use_shared with
+          | true  -> take_place e base held 1 element
+          | false -> take_part e base (portion_of e held 1 element);
+        let _ := lend_temporary b e operand found;
+        match type_kind e (resolve e element) with
+          | 8 -> drop_temporaries e base place_unused
+          | _ -> 0
+      );
     match how with
       | _ when elaborate_failed e -> 0
       | 1 -> element
@@ -127,4 +134,15 @@ let synth_index :=
         element
       )
       | _                         -> unsupported e missing_expression at
+  )
+
+// The place that an array is read from is lent to the value being computed,
+// unless a loan in it leads to the array.
+let lend_operand :=
+  | (b e : bytes) (whole : u32) : u32 -> (
+    let found := find_local b e (projected_place b e whole);
+    match found with
+      | 0 -> 0
+      | _ when selects_loan b e whole -> 0
+      | _                             -> borrow_place e (found - 1) 0
   )

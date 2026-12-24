@@ -1,0 +1,319 @@
+// MEM.BORROW - chapter 26, Borrow checking. The elements of an array are one
+// part of it, since an index may select any of them. Each source is a whole
+// unit.
+
+// An index may select any element, so v may be the loan of y.
+let element_ended := (
+  id := "MEM.BORROW.123",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x  := handle 1;
+        let y  := handle 2;
+        let xs := [view x, view y];
+        let v  := xs[0];
+        let n  := close y 3;
+        size v + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 18, text := "y 3"),
+    message := "y moved while v may still use its loan.",
+  ),
+)
+
+// Its last use comes before y moves.
+let element_used := (
+  id := "MEM.BORROW.124",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x  := handle 1;
+        let y  := handle 2;
+        let xs := [view x, view y];
+        let v  := xs[0];
+        let n  := size v;
+        close y 3 + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The parts of an element keep their loans apart, and w holds that of y.
+let pair_ended := (
+  id := "MEM.BORROW.125",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x  := handle 1;
+        let y  := handle 2;
+        let xs := [(view x, view y), (view x, view y)];
+        match xs[0] with
+          | (v, w) -> (
+            let n := close y 3;
+            size w + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 19, text := "y 3"),
+    message := "y moved while w still uses its loan.",
+  ),
+)
+
+// v holds the loan of x alone.
+let pair_other := (
+  id := "MEM.BORROW.126",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x  := handle 1;
+        let y  := handle 2;
+        let xs := [(view x, view y), (view x, view y)];
+        match xs[0] with
+          | (v, w) -> (
+            let n := close y 3;
+            size v + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// An array of functions retains the loans of each.
+let function_ended := (
+  id := "MEM.BORROW.127",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x  := handle 1;
+        let y  := handle 2;
+        let fs := [(| () -> size x), (| () -> size y)];
+        let n  := close y 3;
+        fs[0] () + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 14, text := "y 3"),
+    message := "y moved while fs still uses its loan.",
+  ),
+)
+
+// No later use reaches fs.
+let function_used := (
+  id := "MEM.BORROW.128",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x  := handle 1;
+        let y  := handle 2;
+        let fs := [(| () -> size x), (| () -> size y)];
+        let n  := fs[0] ();
+        close y 3 + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "6"),
+)
+
+// A loan of an element is one of its array.
+let place_ended := (
+  id := "MEM.BORROW.129",
+  source := raw """
+    let lend :=
+      | (n : ref u8) : ref u8 -> n
+
+    let read :=
+      | (n : ref u8) : u8 -> 1
+
+    let take :=
+      | (xs : array u8 2) (n : u8) : u8 -> n
+
+    let main :=
+      | () -> (
+        let xs := [u8 1, 2];
+        let v  := lend xs[0];
+        let n  := take xs 3;
+        read v + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 14, text := "xs 3"),
+    message := "xs moved while v still uses its loan.",
+  ),
+)
+
+// A number read out of an array holds no loan of it.
+let place_copied := (
+  id := "MEM.BORROW.130",
+  source := raw """
+    let take :=
+      | (xs : array u8 2) (n : u8) : u8 -> n
+
+    let main :=
+      | () -> (
+        let xs := [u8 1, 2];
+        let v  := xs[0];
+        let n  := take xs 3;
+        v + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "4"),
+)
+
+// An array is read after its index has run, and that one moves y.
+let index_ends := (
+  id := "MEM.BORROW.131",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let spot :=
+      | (h : handle) : fin 2 -> 0
+
+    let main :=
+      | () -> (
+        let x  := handle 1;
+        let y  := handle 2;
+        let xs := [view x, view y];
+        size xs[spot y]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 17, text := "y]"),
+    message := "y moved while xs still uses its loan.",
+  ),
+)
+
+// No element holds a loan of z.
+let index_other := (
+  id := "MEM.BORROW.132",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let spot :=
+      | (h : handle) : fin 2 -> 0
+
+    let main :=
+      | () -> (
+        let x  := handle 1;
+        let y  := handle 2;
+        let z  := handle 3;
+        let xs := [view x, view y];
+        size xs[spot z]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)

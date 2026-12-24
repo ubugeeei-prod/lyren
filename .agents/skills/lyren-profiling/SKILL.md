@@ -121,17 +121,19 @@ sed '/^[[:space:]]*\/\//d' "$c"/{layout_wide,lexer,modules,image,signatures,expr
 chmod 700 "$work/trim" "$work/c0_wide"
 cat "$s/arena.lyr" \
   "$e"/{tree,arena,words,print,types,nodes,masks,unify,numerals}.lyr \
-  "$e"/{candidates,literals,scope,loans,ownership,effects,expressions}.lyr \
-  "$e"/{operators,bits,division,conversions,arrays,guards,forms}.lyr \
-  "$e"/{declarations,records,sums,variants,results,products}.lyr \
-  "$e"/{futures,main}.lyr > "$in/check.lyr"
+  "$e"/{candidates,literals,scope,flow,loan_types,loans,parts}.lyr \
+  "$e"/{passing,ownership,effects,expressions,operators,bits}.lyr \
+  "$e"/{division,conversions,arrays,guards,forms,declarations}.lyr \
+  "$e"/{records,sums,variants,results,products,futures,tasks}.lyr \
+  "$e"/{regions,storage,writes,arenas,constants,main}.lyr > "$in/check.lyr"
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
 "$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
-"$seed" < "$in/check.b0" > "$work/check"
+"$work/lower" < "$in/check.b0" > "$work/check"
 cat "$s"/{arena,tokens,lexer,names,blocks,kinds,expressions}.lyr \
   "$s"/{groups,clauses,integers}.lyr \
   "$e"/{modules,link,columns,arms,stages,parse}.lyr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
+  "$work/trim" | "$work/c0" > "$in/parse.b0"
+"$seed" < "$in/parse.b0" > "$work/parse"
 chmod 700 "$work/check" "$work/parse"
 (printf I; cat tests/compiler/defaults/cases/identity.lyr) > "$in/parse-request"
 "$work/parse" < "$in/parse-request" > "$in/image"
@@ -143,9 +145,9 @@ bash .x/join.sh "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
 
 The files of the checker are those of `next_checker` in
 [workspace.lyr](../../../.x/workspace.lyr). If the wide compiler reports E19,
-this copy of the list misses a new one. The checker has about 60,900 of the
-65,536 [instructions](../../../lyren/bootstrap/b0/README.md#length) that the
-seed takes. Once it has more, use `$work/lower` in place of the seed.
+this copy of the list misses a new one. The checker has about 83,000
+[instructions](../../../lyren/bootstrap/b0/README.md#length), more than the
+65,536 that the seed takes, so `$work/lower` lowers it.
 
 On Apple silicon run the commands above under QEMU and switch to Rosetta
 for the profile below.
@@ -154,15 +156,17 @@ for the profile below.
 printf 'label\tbytes\texit\tdigest\tIr\tpeak_KiB\trss_KiB\twall_ms\n'
 profile trim "$work/trim" "$in/check.lyr"
 profile c0_wide "$work/c0_wide" "$in/check-trimmed.lyr"
-profile seed "$seed" "$in/check.b0"
+profile lower "$work/lower" "$in/check.b0"
+profile seed "$seed" "$in/parse.b0"
 profile parse "$work/parse" "$in/parse-request"
 profile check "$work/check" "$in/check-request"
 profile bind "$work/bind" "$in/adapter.lyr"
 profile link "$work/link" "$in/adapter.lrp"
 ```
 
-Check the digests first. The `seed` output must equal `$work/check`, and
-the digests of unchanged inputs must match between revisions.
+Check the digests first. The `lower` output must equal `$work/check`, that of
+`seed` must equal `$work/parse`, and the digests of unchanged inputs must
+match between revisions.
 
 ## Attribute a seed-lowered tool
 
@@ -228,8 +232,8 @@ operation, rebuild without `alwaysinline` in runtime.mlir.
 
 ```bash
 valgrind --tool=callgrind --callgrind-out-file="$PROFILE_DIR/seed.cl" \
-  "$sym/linux0.sym" < "$in/check.b0" > "$PROFILE_DIR/seed.elf"
-cmp "$PROFILE_DIR/seed.elf" "$work/check"
+  "$sym/linux0.sym" < "$in/parse.b0" > "$PROFILE_DIR/seed.elf"
+cmp "$PROFILE_DIR/seed.elf" "$work/parse"
 callgrind_annotate "$PROFILE_DIR/seed.cl" | head -30
 callgrind_annotate --inclusive=yes "$PROFILE_DIR/seed.cl" | head -30
 ```

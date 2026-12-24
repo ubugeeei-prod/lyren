@@ -1,0 +1,248 @@
+// Which part of a value holds a loan. The components of a product, the fields
+// of a record and what ok and err carry are parts of their value, and a use of
+// one uses no loan of another. From loan_part on, the flags of a loan, see
+// loans.lyr, keep the path to its part: up to four digits below 32, the
+// outermost first, in the lowest place. A component or a field is its number,
+// counted from one, and ok and err are 1 and 2. An index may select any element
+// of an array, so all of them are the part 1. What an option, a loan or a
+// future holds and what a function gives has the path of the whole.
+//
+// Zero ends a path that is not known any further, as that of a cell's contents,
+// and stands for a part from the 31st on. The digit 31 is any part.
+let path_radix := 32
+
+let path_any   := 31
+
+let path_limit := 1048576
+
+let loan_path :=
+  | (flags : u32) : u32 -> flags / loan_part % path_limit
+
+// The flags of a loan at another path, and those without what they told about
+// one call.
+let at_path :=
+  | (flags path : u32) : u32 ->
+    without_path flags + path % path_limit * loan_part
+
+let without_path :=
+  | (flags : u32) : u32 -> flags - loan_path flags * loan_part
+
+let plain_loan :=
+  | (flags : u32) : u32 -> flags % loan_argument + loan_path flags * loan_part
+
+let part_digit :=
+  | (n : u32) : u32 -> match n < path_any with
+    | true  -> n
+    | false -> 0
+
+// The number of a field, from the one numbered n on.
+let field_digit :=
+  | (e : bytes) (from field n : u32) : u32 -> match true with
+    | _ when from = field -> part_digit n
+    | _ when n = path_any -> 0
+    | _ when from = 0     -> 0
+    | _                   -> field_digit e (next_field e from) field (n + 1)
+
+// Where the loans of a value go in a new value that holds it: all of it is the
+// new value, as in some x, it is one part, or its place is not known.
+let placing := (
+  | whole_value
+  | into_part u32
+  | hidden_place
+)
+
+// Place the value's loans from row i on in a new value.
+let hold_part :=
+  | (e : bytes) (i : u32) (to : placing) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let flags := loan_flags e i;
+      let path  := match to with
+        | whole_value  -> loan_path flags
+        | hidden_place -> 0
+        | into_part n  -> match n with
+          | 0 -> 0
+          | _ -> loan_path flags * path_radix + n;
+      let _ := match loan_holder e i with
+        | 0 -> store_word e (loan_row i + 4) (at_path (plain_loan flags) path)
+        | _ -> 0;
+      hold_part e (i + 1) to
+    )
+
+// What comes out of a value: no loan, all of its loans, those that a future in
+// it owes, or a part, which may be the only one with loans or any of them.
+let portion := (
+  | no_loan
+  | all_loans
+  | owed_loans
+  | any_part
+  | only_part u32
+  | one_part  u32
+)
+
+// The part with this digit, of type held, of a value of type ty.
+let portion_of :=
+  | (e : bytes) (ty digit held : u32) : portion -> (
+    let t       := resolve e ty;
+    let kind    := type_kind e t;
+    let holding := match true with
+      | _ when loan_free e held    -> 0
+      | _ when kind = type_product -> holding_parts e t 0
+      | _ when kind = type_result  ->
+        holds_any e (type_first e t) + holds_any e (type_second e t)
+      | _ when kind = type_array   -> 1
+      | _                          -> holding_parts e (labeled_fields e t) 0;
+    match holding with
+      | 0 -> no_loan
+      | 1 -> only_part digit
+      | _ -> one_part digit
+  )
+
+// Go on with a field, of type held, that is read in place from a record of type
+// ty, as for a ref input. Unless it is a shared loan itself, which goes on alone,
+// the loans that reach the record reach the field too. A record without loans of
+// its own has no others, and in any other record their part is not known.
+let take_place :=
+  | (e : bytes) (i ty digit held : u32) : u32 ->
+    match type_kind e (resolve e held) with
+      | 8 -> take_part e i (portion_of e ty digit held)
+      | _ -> (
+        let _   := mark_reaching e i;
+        let out := match loan_free e ty with
+          | true  -> only_part digit
+          | false -> one_part digit;
+        take_part e i out
+      )
+
+let mark_reaching :=
+  | (e : bytes) (i : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let flags := loan_flags e i;
+      let _     := match true with
+        | _ when 0 < loan_holder e i -> 0
+        | _ when 0 < loan_path flags -> 0
+        | _ -> store_word e (loan_row i + 4) (with_flag flags loan_taken);
+      mark_reaching e (i + 1)
+    )
+
+// How many parts from this one on may hold a loan, added to n: the components
+// of a product or the fields of a record.
+let holding_parts :=
+  | (e : bytes) (part n : u32) : u32 -> match part with
+    | 0 -> n
+    | _ when opposite (elaborate_step e 0) -> n
+    | _ -> match type_kind e part = type_field with
+      | true  ->
+        holding_parts e (next_field e part) (n + holds_any e (field_type e part))
+      | false ->
+        holding_parts e (type_second e part) (n + holds_any e (type_first e part))
+
+let holds_any :=
+  | (e : bytes) (ty : u32) : u32 -> match loan_free e ty with
+    | true  -> 0
+    | false -> 1
+
+// Whether a loan is in a portion of the value that holds it, and its flags
+// there. One whose part is not known may be in any of several.
+let taken_out :=
+  | (flags : u32) (out : portion) : (bool, u32) -> (
+    let digit := loan_path flags % path_radix;
+    let inner := at_path flags (loan_path flags / path_radix);
+    match out with
+      | no_loan     -> (false, flags)
+      | all_loans   -> (true,  flags)
+      | owed_loans  -> (mask_has flags loan_owing, flags)
+      | any_part    -> (true, inner)
+      | only_part n -> (same_part digit n, inner)
+      | one_part n  -> match digit with
+        | 0 -> (true, with_flag inner loan_doubtful)
+        | _ -> (same_part digit n, inner)
+  )
+
+let same_part :=
+  | (digit n : u32) : bool -> match digit with
+    | 0  -> true
+    | 31 -> true
+    | _  -> digit = n
+
+// Only a portion of the value whose rows start at i goes on.
+let take_part :=
+  | (e : bytes) (i : u32) (out : portion) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let (comes, flags) := taken_out (loan_flags e i) out;
+      let row := loan_row i;
+      let _   := match true with
+        | _ when 0 < loan_holder e i -> 0
+        | _ when comes               -> store_word e (row + 4) flags
+        | _                          -> store_half e row place_unused;
+      take_part e (i + 1) out
+    )
+
+// The rows from i on hold the loans of the name that a selection starts from,
+// which lends a field. One such as p.inner.left takes a part of a part of them.
+let take_selected :=
+  | (b e : bytes) (i node : u32) : u32 -> (
+    let receiver := lent_node b e (first_child b node);
+    let label    := next_sibling b (first_child b node);
+    let _        := match true with
+      | _ when opposite (projects b receiver) -> 0
+      | _ when elaborate_step e 0             -> take_selected b e i receiver
+      | _                                     -> 0;
+    let held   := lent_type e (selected_type b e receiver);
+    let fields := labeled_fields e held;
+    let digit  := match node_kind b node = tree_index with
+      | true  -> 1
+      | false -> field_digit e fields (field_named b e fields label) 1;
+    take_place e i held digit (selected_type b e node)
+  )
+
+// While a pattern is checked, the rows from one up to another hold the loans of
+// what it matches: the subject, or the part of it that a pattern in it takes.
+let subject_rows :=
+  | (e : bytes) : (u32, u32) ->
+    (load_word e elaborate_matched, load_word e (elaborate_matched + 4))
+
+let watch_rows :=
+  | (e : bytes) (first stop : u32) : u32 -> (
+    let _ := store_word e elaborate_matched first;
+    store_word e (elaborate_matched + 4) stop
+  )
+
+// The value matched gives another holder a portion of its loans.
+let share_subject :=
+  | (e : bytes) (holder : u32) (out : portion) : u32 -> (
+    let (first, stop) := subject_rows e;
+    copy_rows e first stop held_by_subject holder out
+  )
+
+// Go on with the part, of type held, of the value matched, which has type ty.
+// Return the rows of the whole, which watch_rows sets again after that part.
+let enter_part :=
+  | (e : bytes) (ty digit held : u32) : (u32, u32) -> (
+    let (first, stop) := subject_rows e;
+    let start := loan_count e;
+    let _     := match first < stop with
+      | false -> 0
+      | true  -> share_subject e held_by_subject (portion_of e ty digit held);
+    let _ := watch_rows e start (loan_count e);
+    (first, stop)
+  )
+
+// A name in a pattern may hold each loan of what it stands for.
+let hold_matched :=
+  | (e : bytes) (index at : u32) : u32 -> (
+    let start := loan_count e;
+    let _     := match loan_free e (binding_type e index) with
+      | true  -> 0
+      | false -> share_subject e (index + 1) all_loans;
+    hold_from e index start at
+  )
+
+// The match drops what a pattern leaves in the subject by _ after the arm, and
+// the drop of a pending future uses its loans.
+let leave_part :=
+  | (e : bytes) (ty : u32) : u32 -> match may_owe e ty with
+    | true  -> share_subject e held_by_rest owed_loans
+    | false -> 0

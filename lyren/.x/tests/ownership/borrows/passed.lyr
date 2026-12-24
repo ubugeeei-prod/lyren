@@ -1,0 +1,572 @@
+// MEM.BORROW - chapter 26, Borrow checking. The declared type of a call tells
+// which part of the result keeps which loan of the arguments. Each source is a
+// whole unit.
+
+// A future that gives a record holds the loans of its fields, as the record.
+let record_read := (
+  id := "MEM.BORROW.108",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let reader := (
+      read : () -> u32,
+      text : ref handle,
+    )
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        let f := future (
+          reader (
+            read := (
+              | () -> size y
+            ),
+            text := view x,
+          )
+        );
+        let p := f.await;
+        let n := p.read ();
+        close y 3 + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The function in p still retains the loan of y.
+let record_retained := (
+  id := "MEM.BORROW.109",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let reader := (
+      read : () -> u32,
+      text : ref handle,
+    )
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        let f := future (
+          reader (
+            read := (
+              | () -> size y
+            ),
+            text := view x,
+          )
+        );
+        let p := f.await;
+        let n := close y 3;
+        p.read () + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 30, text := "y 3"),
+    message := "y moved while p still uses its loan.",
+  ),
+)
+
+// v is what p was, by the type (a, b).
+let paired_other := (
+  id := "MEM.BORROW.110",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let pair :=
+      | (p : a) (q : b) : (a, b) -> (p, q)
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        match pair (view x) (view y) with
+          | (v, w) -> (
+            let n := close y 3;
+            size v + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// w is what q was.
+let paired_same := (
+  id := "MEM.BORROW.111",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let pair :=
+      | (p : a) (q : b) : (a, b) -> (p, q)
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        match pair (view x) (view y) with
+          | (v, w) -> (
+            let n := close y 3;
+            size w + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 21, text := "y 3"),
+    message := "y moved while w still uses its loan.",
+  ),
+)
+
+// A result of type b holds nothing of the first component.
+let second_other := (
+  id := "MEM.BORROW.112",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let second :=
+      | (p : (a, b)) : b -> match p with
+        | (v, w) -> w
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        let v := second (view x, view y);
+        let n := close x 3;
+        size v + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// v holds the loan of y.
+let second_same := (
+  id := "MEM.BORROW.113",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let second :=
+      | (p : (a, b)) : b -> match p with
+        | (v, w) -> w
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        let v := second (view x, view y);
+        let n := close y 3;
+        size v + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 21, text := "y 3"),
+    message := "y moved while v still uses its loan.",
+  ),
+)
+
+// The first component of the result was the second one.
+let swapped_other := (
+  id := "MEM.BORROW.114",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let swap :=
+      | (p : (a, b)) : (b, a) -> match p with
+        | (v, w) -> (w, v)
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        match swap (view x, view y) with
+          | (v, w) -> (
+            let n := close x 3;
+            size v + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// v holds the loan of y.
+let swapped_same := (
+  id := "MEM.BORROW.115",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let swap :=
+      | (p : (a, b)) : (b, a) -> match p with
+        | (v, w) -> (w, v)
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        match swap (view x, view y) with
+          | (v, w) -> (
+            let n := close y 3;
+            size v + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 22, text := "y 3"),
+    message := "y moved while v still uses its loan.",
+  ),
+)
+
+// A loan without a named region may be that of either input.
+let twin_loans := (
+  id := "MEM.BORROW.116",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let twin :=
+      | (a b : ref handle) : (ref handle, ref handle) -> (a, b)
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        match twin x y with
+          | (v, w) -> (
+            let n := close y 3;
+            size v + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 18, text := "y 3"),
+    message := "y moved while v may still use its loan.",
+  ),
+)
+
+// A part of a part keeps its own loans.
+let nested_other := (
+  id := "MEM.BORROW.117",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        let z := handle 3;
+        match ((view x, view y), view z) with
+          | ((v, w), u) -> (
+            let n := close y 3;
+            size v + size u + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// w holds the loan of y.
+let nested_same := (
+  id := "MEM.BORROW.118",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        let z := handle 3;
+        match ((view x, view y), view z) with
+          | ((v, w), u) -> (
+            let n := close y 3;
+            size w + size u + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 19, text := "y 3"),
+    message := "y moved while w still uses its loan.",
+  ),
+)
+
+// The result names the region of the third input alone.
+let region_other := (
+  id := "MEM.BORROW.119",
+  source := raw """
+    let item := new u32
+
+    let size :=
+      | (h : ref item) : u32 -> 3
+
+    let close :=
+      | (h : item) (n : u32) : u32 -> n
+
+    let last :=
+      | (a : ref {r} item) (b : ref {s} item) (c : ref {t} item) : ref {t} item -> c
+
+    let main :=
+      | () -> (
+        let x := item 1;
+        let y := item 2;
+        let z := item 3;
+        let v := last x y z;
+        let n := close x 3;
+        size v + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "6"),
+)
+
+// v holds the loan of z.
+let region_same := (
+  id := "MEM.BORROW.120",
+  source := raw """
+    let item := new u32
+
+    let size :=
+      | (h : ref item) : u32 -> 3
+
+    let close :=
+      | (h : item) (n : u32) : u32 -> n
+
+    let last :=
+      | (a : ref {r} item) (b : ref {s} item) (c : ref {t} item) : ref {t} item -> c
+
+    let main :=
+      | () -> (
+        let x := item 1;
+        let y := item 2;
+        let z := item 3;
+        let v := last x y z;
+        let n := close z 3;
+        size v + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 18, text := "z 3"),
+    message := "z moved while v still uses its loan.",
+  ),
+)
+
+// A function in a product retains its own loans alone.
+let functions_other := (
+  id := "MEM.BORROW.121",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        match (
+          (
+            | () -> size x
+          ),
+          (
+            | () -> size y
+          )
+        ) with
+          | (f, g) -> (
+            let n := close y 3;
+            f () + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "6"),
+)
+
+// g retains the loan of y.
+let functions_same := (
+  id := "MEM.BORROW.122",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let y := handle 2;
+        match (
+          (
+            | () -> size x
+          ),
+          (
+            | () -> size y
+          )
+        ) with
+          | (f, g) -> (
+            let n := close y 3;
+            g () + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 22, text := "y 3"),
+    message := "y moved while g still uses its loan.",
+  ),
+)
