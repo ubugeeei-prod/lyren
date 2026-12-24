@@ -67,9 +67,9 @@ leading comment block stays with its declaration. Each inline match arm
 starts on a fresh line. The steps of a [block](../.x/spec/s0/blocks.md) keep
 their columns, so a `let` among them is no declaration, as
 [9.out](../../tests/compiler/tooling/layout/9.out) shows. The pass writes no
-blocks itself. Before it writes, [steps.lyr](steps.lyr) reads the steps of every
-block at the old and at the new columns, as C0 does. If the layout would change
-one, the file stays as it is, like
+blocks itself. Before it writes, [steps.lyr](../compiler/README.md#steps-of-a-block)
+reads the steps of every block at the old and at the new columns, as C0 does. If
+the layout would change one, the file stays as it is, like
 [10.out](../../tests/compiler/tooling/layout/10.out).
 Operators of related lines [line up](#alignment). Local bindings keep
 their layout otherwise. The pass preserves LF and CRLF inputs and skips
