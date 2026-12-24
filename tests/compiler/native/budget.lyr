@@ -1,0 +1,63 @@
+// A program loads the number of instructions that it may run into a register at
+// its start. So its file tells that number, and another one can take its place.
+// The low word comes first in a pair.
+
+// An ELF loads both words into r8 with one instruction. A Mach-O object loads
+// x22 with one instruction for each halfword.
+let loaded_budget :=
+  | (file : bytes) : (u32, u32) -> match word file 0 with
+    | 1179403647 -> (
+      let at := find_counter file 0;
+      (word file at, word file (at + 4))
+    )
+    | _ -> (
+      let at     := find_load file 0;
+      let lowest := loaded_half file at;
+      let second := loaded_half file (at + 4);
+      (lowest + 65536 * second, loaded_half file (at + 8))
+    )
+
+let change_budget :=
+  | (file : bytes) ((low, high) : (u32, u32)) : u32 -> match word file 0 with
+    | 1179403647 -> (
+      let at := find_counter file 0;
+      let _  := put_word file at low;
+      put_word file (at + 4) high
+    )
+    | _ -> (
+      let at := find_load file 0;
+      let _  := change_half file at (low % 65536);
+      let _  := change_half file (at + 4) (low / 65536);
+      change_half file (at + 8) high
+    )
+
+// The bytes before both words end the address of the trap, which r10 takes
+// first, and start movabs r8.
+let find_counter :=
+  | (file : bytes) (at : u32) : u32 -> match word file at with
+    | 3091791936 -> at + 4
+    | _          -> find_counter file (at + 1)
+
+let put_word :=
+  | (file : bytes) (at n : u32) : u32 -> (
+    let _ := put (file, at, n % 256);
+    let _ := put (file, at + 1, n / 256   % 256);
+    let _ := put (file, at + 2, n / 65536 % 256);
+    put (file, at + 3, n / 16777216)
+  )
+
+let loaded_half :=
+  | (file : bytes) (at : u32) : u32 -> word file at / 32 % 65536
+
+let change_half :=
+  | (file : bytes) (at n : u32) : u32 ->
+    put_word file at (word file at + (n - loaded_half file at) * 32)
+
+// Find movz x22, whose number may be any.
+let find_load :=
+  | (file : bytes) (at : u32) : u32 -> (
+    let number := word file at - 3531603990;
+    match number / 2097152 + number % 32 with
+      | 0 -> at
+      | _ -> find_load file (at + 4)
+  )

@@ -70,8 +70,9 @@ on the length, so check them before you raise a number of the table.
   4.0 MB in the two tools for Apple silicon. A tool that the seed lowers has
   only one MiB.
 * **Budget of the tool.** For each instruction that it reads, the plain lowerer
-  spends 33,000 to 51,000, a tool for Apple silicon up to 71,000 and a compact
-  lowerer up to 129,000. One MiB of memory pays for five billion.
+  spends 33,000 to 51,000, a tool for Apple silicon up to 71,000, a compact
+  lowerer up to 137,000 and the process linker for Linux up to 150,000. One MiB
+  of memory pays for five billion.
 * **Addresses.** The memory of a Linux program starts at 16 MiB, and its code
   has to end below that. The plain lowerer writes 64 bytes for an instruction,
   the compact ones about eight in a program of C0 and 51 for a Store. Each

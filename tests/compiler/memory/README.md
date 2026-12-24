@@ -13,7 +13,7 @@ exit 1 and leave nothing on the standard output.
 | Slices of a process | Each import of LRP4 and LRP5 that takes one, with 1 and 4 MiB. [slices.lyr](slices.lyr) reads, writes and opens a file above the first MiB |
 | Workers | A worker finds the last byte of the memory in its own copy. Each of its stacks takes 4,096 entries. One more ends the worker, and so does a return without a call |
 | Budget | The number of [instructions](../../../lyren/bootstrap/b0/README.md#memory) that a program loads at its start, for 1 to 15 MiB, plain and linked |
-| Length | The longest image that a [tool](../../../lyren/bootstrap/b0/README.md#length) takes, built and run, then one record more |
+| Length | The longest image that a [tool](../../../lyren/bootstrap/b0/README.md#length) takes, built and run, then one record more. A linker with a 32nd of its budget also links a 32nd of the image that costs it most, with a tenth in reserve |
 
 The suite writes the header `let env.memory` in front of the programs, so one
 file serves every size. The [semantics suite](../semantics/) holds the headers
@@ -23,4 +23,6 @@ Run the suite alone as the [native replay](../native/README.md) describes, with
 the parts of row 54 of [suites.lyr](../suites.lyr). It expects the binder and
 the process linker of the checkout as `bind` and `link` in the root. Nothing in
 it needs Linux: with the [Darwin linker](../../../lyren/build/native_darwin.md)
-under that name, it checks the Mach-O backend.
+under that name, it checks the Mach-O backend. Take the object that the lowerer
+writes. The suite changes a copy of the linker, and macOS kills a signed program
+whose bytes changed.
