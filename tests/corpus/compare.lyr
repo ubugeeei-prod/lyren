@@ -1,38 +1,38 @@
 // Keep one manifest row and one response in the shared JSON arena.
 // String equality uses decoded bytes. Trace order and element types matter.
 let same_trace :=
-  | (b : bytes) (i stop j end : u32) : bool -> match true with
+  | (b : bytes) (i stop j end : u32) : bool -> match i with
     | _ when i = stop -> j = end
     | _ when j = end  -> false
-    | _ when (kind (b, i)) = 34 -> match agrees b i j with
-      | false -> false
-      | true  -> same_trace b (following b i) stop (following b j) end
-    | _                         -> false
+    | _ -> match kind (b, i) with
+      | 34 when agrees b i j -> same_trace b (following b i) stop (following b j) end
+      | _                    -> false
 
 let agrees :=
   | (b : bytes) (want actual : u32) : bool -> match kind (b, want) with
-    | 34 when (kind (b, actual)) = 34 -> same_key b want actual
-    | 91 when (kind (b, actual)) = 91 -> (
+    | 34 when kind (b, actual) = 34 -> same_key b want actual
+    | 91 when kind (b, actual) = 91 -> (
       let stop := following b want;
       let end  := following b actual;
       same_trace b (want + 12) stop (actual + 12) end
     )
-    | _                               -> false
+    | _                             -> false
 
 let find_key :=
-  | (b : bytes) (key i end : u32) : u32 -> match true with
+  | (b : bytes) (key i end : u32) : u32 -> match i with
     | _ when i = end          -> 0
     | _ when same_key b key i -> i + 12
     | _                       -> find_key b key (following b (i + 12)) end
 
 let required_fields :=
-  | (b : bytes) (i end actual : u32) : bool -> match i = end with
-    | true  -> true
-    | false -> (
+  | (b : bytes) (i end actual : u32) : bool -> match i with
+    | _ when i = end -> true
+    | _ -> (
       let value := find_key b i (actual + 12) (following b actual);
-      match agrees b (i + 12) value with
-        | true  -> required_fields b (following b (i + 12)) end actual
-        | false -> false
+      match value with
+        | _ when agrees b (i + 12) value ->
+          required_fields b (following b (i + 12)) end actual
+        | _                              -> false
     )
 
 // The transport treats traps and signals separately from these four codes.
@@ -41,7 +41,7 @@ let classify :=
     | 123 -> (
       let status := field b actual "status";
       let end    := following b expected;
-      match true with
+      match status with
         | _ when matches b status "unsupported"               -> 11
         | _ when required_fields b (expected + 12) end actual -> 10
         | _                                                   -> 12
@@ -59,49 +59,68 @@ let response_code :=
 
 // Change one required value at a time in an independently parsed response.
 let check_fields :=
-  | (b : bytes) (expected actual i : u32) : u32 ->
-    match i = (following b expected) with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (expected actual i : u32) : u32 -> match i with
+    | _ when i = following b expected -> 0
+    | _ -> (
       let value := find_key b i (actual + 12) (following b actual);
       let p     := start_at b value;
       let old   := get (b, p);
       let _     := put (b, p, 110);
-      let _     := require ((classify b expected actual) = 12);
+      let _     := require (classify b expected actual = 12);
       let _     := put (b, p, old);
       check_fields b expected actual (following b (i + 12))
     )
 
-let variants : (bytes, u32, u32, (bytes, bytes, bytes, bytes)) -> u32 :=
-  | (b, n, row, parts) -> (
+// Whether a case takes a reply that holds an accepted status alone.
+let bare_reply := (
+  | answers_case
+  | lacks_value
+  | has_wrong_status
+)
+
+// An object with one member takes three records of 12 bytes.
+let bare_acceptance :=
+  | (b : bytes) (expected : u32) : bare_reply -> (
+    let status := field b expected "status";
+    match following b expected - expected with
+      | 36 when matches b status "accepted" -> answers_case
+      | _ when matches b status "accepted"  -> lacks_value
+      | _                                   -> has_wrong_status
+  )
+
+let refuses_rejection :=
+  | (b : bytes) (row : u32) (rejection : bytes) : u32 -> (
+    let _ := copy_into b 8192 rejection 0;
+    require (response_code b row (size rejection) = 12)
+  )
+
+let variants :=
+  | (b : bytes) (n row : u32) (parts : (bytes, bytes, bytes, bytes)) : u32 -> (
     let (extra, crash, ok, bad) := parts;
     let expected := field b row "expect";
-    let source   := 16384 + (start_at b expected);
+    let source   := 16384 + start_at b expected;
     let stop     := parse b 280000 source 0;
-    let _        := require (stop < (16386 + n));
-    let _        := require ((classify b expected 280000) = 10);
+    let _        := require (stop < 16386 + n);
+    let _        := require (classify b expected 280000 = 10);
     let _        := check_fields b expected 280000 (expected + 12);
     let _        := move b 24577 16385 n;
     let end      := copy_into b (stop - 1) extra 0;
     let changed  := parse b 280000 source 0;
     let _        := require (changed = end);
-    let _        := require ((classify b expected 280000) = 10);
-    let status   := field b expected "status";
+    let _        := require (classify b expected 280000 = 10);
     let _        := copy_into b 8192 crash 0;
-    let _        := require ((response_code b row (size crash)) = 12);
+    let _        := require (response_code b row (size crash) = 12);
     let _        := copy_into b 8192 ok 0;
     let result   := response_code b row (size ok);
-    let alone    := (following b expected) = (expected + 36);
-    let _        := match matches b status "accepted" with
-      | false -> require (result = 12)
-      | true  -> match alone with
-        | true  -> require (result = 10)
-        | false -> require (result = 12);
-    match matches b status "accepted" with
-      | false -> 0
-      | true  -> (
-        let _ := copy_into b 8192 bad 0;
-        require ((response_code b row (size bad)) = 12)
+    match bare_acceptance b expected with
+      | has_wrong_status -> require (result = 12)
+      | answers_case     -> (
+        let _ := require (result = 10);
+        refuses_rejection b row bad
+      )
+      | lacks_value -> (
+        let _ := require (result = 12);
+        refuses_rejection b row bad
       )
   )
 
@@ -115,7 +134,7 @@ let probe_rows :=
         // response and a second copy for the added diagnostics variant.
         let _ := move b 1 16385 n;
         let _ := move b 1 24577 n;
-        let _ := variants (b, n, json b n, probes);
+        let _ := variants b n (json b n) probes;
         probe_rows b probes (count + 1)
       )
   )

@@ -4,58 +4,71 @@ let result_code : process_result -> u32 :=
   | result -> match result with
     | signaled _ -> 13
     | failed _   -> 13
-    | exited n   -> match (n - 10) < 4 with
-      | true  -> n
-      | false -> 13
+    | exited n   -> match n with
+      | _ when n - 10 < 4 -> n
+      | _                 -> 13
 
-let selected : (bytes, u32, u32, (bytes, bool, bool)) -> bool :=
-  | (b, row, id, options) -> (
-    let (prefix, portable, strict) := options;
-    let p := (start_at b id) + 1;
-    let n := size prefix;
-    match true with
-      | _ when strict            -> legacy_boundary_family (get (b, p))
-      | _ when (length b id) < n -> false
-      | _ when equal b p prefix 0 n -> match portable with
-        | false -> true
-        | true  -> match matches b (field b row "form") "scenario" with
-          | true  -> false
-          | false -> true
-      | _                           -> false
-  )
+let case_forms := (
+  | every_form
+  | portable_forms
+)
 
-let reply : (bytes, u32, bytes, bool) -> u32 :=
-  | (b, row, output, strict) -> (
+// The rows that an adapter answers. The boundary families are a fixed set
+// that the literal adapter covers, so each of them must pass, and its
+// reply may hold no other field.
+let case_selection := (
+  | boundary_families
+  | by_prefix (bytes, case_forms)
+)
+
+let begins_with :=
+  | (b : bytes) (item : u32) (prefix : bytes) : bool -> match item with
+    | _ when length b item < size prefix -> false
+    | _ -> equal b (start_at b item + 1) prefix 0 (size prefix)
+
+let selected :=
+  | (b : bytes) (row id : u32) (selection : case_selection) : bool ->
+    match selection with
+    | boundary_families -> legacy_boundary_family (get (b, start_at b id + 1))
+    | by_prefix (prefix, forms) -> match forms with
+      | every_form     -> begins_with b id prefix
+      | portable_forms -> match row with
+        | _ when matches b (field b row "form") "scenario" -> false
+        | _                                                -> begins_with b id prefix
+
+let reply :=
+  | (b : bytes) (row : u32) (output : bytes) (selection : case_selection) : u32 -> (
     let buf  := alloc 65536;
     let n    := read_file output buf;
     let _    := require (n < 65537);
     let _    := copy_id b 8192 buf 0 n;
     let code := response_code b row n;
-    match strict with
-      | false -> code
-      | true  -> (
+    match selection with
+      | by_prefix _ -> code
+      | boundary_families -> (
         let expected := field b row "expect";
-        let fields   := (following b expected) - expected;
-        match ((following b 280000) - 280000) = fields with
-          | true  -> code
-          | false -> 12
+        let fields   := following b expected - expected;
+        match following b 280000 - 280000 - fields with
+          | 0 -> code
+          | _ -> 12
       )
   )
 
-let invoke : (bytes, u32, (argv, bytes, bool)) -> u32 :=
-  | (b, row, adapter) -> (
-    let (args, dir, strict) := adapter;
+let invoke :=
+  | (b : bytes) (row : u32) (adapter : (argv, bytes)) (selection : case_selection)
+    : u32 -> (
+    let (args, dir) := adapter;
     let input  := append_bytes dir "/request";
     let output := append_bytes dir "/response";
     let errors := append_bytes dir "/stderr";
     let source := alloc 65536;
     let n      := read_file (source_path b row) source;
-    let _      := require ((n - 1) < 65536);
-    let _      := require ((redirect input 1 384) = 1);
+    let _      := require (n - 1 < 65536);
+    let _      := require (redirect input 1 384 = 1);
     let _      := request (b, row, source, n);
     let pid    := spawn args input output errors false;
     let _      := success (wait_process pid);
-    reply (b, row, output, strict)
+    reply b row output selection
   )
 
 let detail :=
@@ -64,72 +77,77 @@ let detail :=
   | (_  : u32) -> " ERROR adapter or invalid response\n"
 
 let record_case :=
-  | (b : bytes) (row : u32) (adapter : (argv, bytes, bool)) : u32 -> (
+  | (b : bytes) (row : u32) (adapter : (argv, bytes)) (selection : case_selection)
+    : u32 -> (
     let child := host_fork 0;
     match child with
-      | 0 -> process_exit (invoke (b, row, adapter))
+      | 0 -> process_exit (invoke b row adapter selection)
       | _ -> (
         let code := result_code (wait_process child);
         let slot := 4 * code;
-        let _    := save b (100000 + slot) ((word b (100000 + slot)) + 1);
+        let _    := save b (100000 + slot) (word b (100000 + slot) + 1);
         code
       )
   )
 
+let summary_place := (
+  | before_totals
+  | after_total
+)
+
+// Write a total that is not zero, after a comma if one stands before it.
 let total :=
-  | (name : bytes) (n : u32) (comma : bool) : bool -> match n with
-    | 0 -> comma
+  | (name : bytes) (n : u32) (place : summary_place) : summary_place -> match n with
+    | 0 -> place
     | _ -> (
-      let _ := match comma with
-        | true  -> emit ", "
-        | false -> 0;
+      let _ := match place with
+        | before_totals -> 0
+        | after_total   -> emit ", ";
       let _ := emit name;
       let _ := decimal n;
-      true
+      after_total
     )
 
 let summary :=
-  | (b : bytes) (strict : bool) : u32 -> (
+  | (b : bytes) (selection : case_selection) : u32 -> (
     let pass  := word b 100040;
     let skip  := word b 100044;
     let wrong := word b 100048;
     let error := word b 100052;
     let _     := write 123;
-    let a     := total "'PASS': "  pass  false;
+    let a     := total "'PASS': " pass before_totals;
     let c     := total "'SKIP': "  skip  a;
     let d     := total "'FAIL': "  wrong c;
     let _     := total "'ERROR': " error d;
     let _     := emit "}\n";
-    match true with
-      | _ when 0 < (wrong + error) -> 1
-      | _ when 0 < skip            -> 2
-      | _ when strict              -> require (pass = 1077)
-      | _ when pass = 0            -> 2
-      | _                          -> 0
+    match wrong + error with
+      | 0 when 0 < skip -> 2
+      | 0 -> match selection with
+        | boundary_families -> require (pass = 1077)
+        | by_prefix _ -> match pass with
+          | 0 -> 2
+          | _ -> 0
+      | _ -> 1
   )
 
 let run_rows :=
-  | (b : bytes) (adapter : (argv, bytes, bool)) (options : (bytes, bool, bool))
-    : u32 -> (
+  | (b : bytes) (adapter : (argv, bytes)) (selection : case_selection) : u32 -> (
     let n := next_line b 0;
     match n with
-      | 4294967295 -> (
-        let (_, _, strict) := options;
-        summary b strict
-      )
+      | 4294967295 -> summary b selection
       | _ -> (
         let row  := json b n;
         let id   := nonempty b row "id";
-        let code := match selected (b, row, id, options) with
-          | false -> 10
-          | true  -> record_case b row adapter;
+        let code := match row with
+          | _ when selected b row id selection -> record_case b row adapter selection
+          | _                                  -> 10;
         let _ := match code with
           | 10 -> 0
           | _  -> (
-            let _ := send (b, (start_at b id) + 1, length b id);
+            let _ := send (b, start_at b id + 1, length b id);
             emit (detail code)
           );
-        run_rows b adapter options
+        run_rows b adapter selection
       )
   )
 
@@ -141,67 +159,83 @@ let value_at : u32 -> bytes :=
   )
 
 let command_args : u32 -> argv :=
-  | i -> match i = (argc 0) with
-    | true  -> no_args
-    | false -> arg (value_at i, command_args (i + 1))
+  | i -> match i with
+    | _ when i = argc 0 -> no_args
+    | _                 -> arg (value_at i, command_args (i + 1))
 
 let timed :=
   | (i : u32) (duration : bytes) : argv -> (
-    let _       := require (i < (argc 0));
+    let _       := require (i < argc 0);
     let first   := get (duration, 0);
-    let _       := require ((first - 48) < 10);
+    let _       := require (first - 48 < 10);
     let args    := arg (duration, command_args i);
     let bounded := arg ("--kill-after=1", arg ("--", args));
     arg ("/usr/bin/timeout", bounded)
   )
 
+// Neither a prefix nor --portable narrows the boundary families.
+let without_scenarios :=
+  | (selection : case_selection) : case_selection -> match selection with
+    | boundary_families     -> boundary_families
+    | by_prefix (prefix, _) -> by_prefix (prefix, portable_forms)
+
+let with_prefix :=
+  | (selection : case_selection) (prefix : bytes) : case_selection ->
+    match selection with
+    | boundary_families    -> boundary_families
+    | by_prefix (_, forms) -> by_prefix (prefix, forms)
+
+// Whether the arguments so far asked for a check of the rows. A run
+// without an adapter needs one.
+let run_purpose := (
+  | nothing_asked
+  | rows_checked
+)
+
 let options_at :=
-  | (i : u32) (dir timeout : bytes) (options : (bytes, bool, bool)) (checked : bool)
-    : u32 -> (
-    let (prefix, portable, strict) := options;
-    match true with
-      | _ when i = (argc 0) -> require checked
+  | (i : u32) (dir timeout : bytes) (selection : case_selection)
+    (purpose : run_purpose) : u32 -> match i with
+      | _ when i = argc 0 -> match purpose with
+        | nothing_asked -> write 256
+        | rows_checked  -> 0
       | _ when arg_is (i, "--verify")   -> (
         let child := host_fork 0;
         let _     := match child with
           | 0 -> process_exit (verify_policy (legacy_rows_path dir))
           | _ -> success (wait_process child);
         let _ := emit "1386 response policies verified.\n";
-        options_at (i + 1) dir timeout options true
+        options_at (i + 1) dir timeout selection rows_checked
       )
-      | _ when arg_is (i, "--rows")     -> options_at (i + 1) dir timeout options true
-      | _ when arg_is (i, "--portable") -> (
-        let next := (prefix, true, strict);
-        options_at (i + 1) dir timeout next checked
-      )
-      | _ when arg_is (i, "--boundaries") -> (
-        let next := (prefix, portable, true);
-        options_at (i + 1) dir timeout next checked
-      )
+      | _ when arg_is (i, "--rows")     ->
+        options_at (i + 1) dir timeout selection rows_checked
+      | _ when arg_is (i, "--portable") ->
+        options_at (i + 1) dir timeout (without_scenarios selection) purpose
+      | _ when arg_is (i, "--boundaries") ->
+        options_at (i + 1) dir timeout boundary_families purpose
       | _ when arg_is (i, "--prefix")     -> (
-        let next := (value_at (i + 1), portable, strict);
-        options_at (i + 2) dir timeout next checked
+        let prefix := value_at (i + 1);
+        options_at (i + 2) dir timeout (with_prefix selection prefix) purpose
       )
       | _ when arg_is (i, "--timeout")    -> (
         let seconds := value_at (i + 1);
-        options_at (i + 2) dir seconds options checked
+        options_at (i + 2) dir seconds selection purpose
       )
       | _ when arg_is (i, "--adapter")    -> (
-        let adapter := (timed (i + 1) timeout, dir, strict);
-        let _       := require ((redirect (legacy_rows_path dir) 0 0) = 0);
-        run_rows (alloc 510000) adapter options
+        let adapter := (timed (i + 1) timeout, dir);
+        let _       := require (redirect (legacy_rows_path dir) 0 0 = 0);
+        run_rows (alloc 510000) adapter selection
       )
       | _                                 -> write 256
-  )
 
 let main : u32 -> u32 :=
   | _ -> (
     // LRP2 writes through the selected descriptor, including after dup2.
     let _      := select_output 1;
     let dir    := value_at 1;
-    let _      := require (0 < (size dir));
+    let _      := require (0 < size dir);
     let _      := legacy_rows dir;
     let _      := integrity dir;
-    let status := options_at 2 dir "10" ("", false, false) false;
+    let every  := by_prefix ("", every_form);
+    let status := options_at 2 dir "10" every nothing_asked;
     process_exit status
   )
