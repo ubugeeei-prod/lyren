@@ -37,13 +37,11 @@ let check_single_octet :=
   | (b : bytes) (i : u32) : u32 -> match i with
     | 256 -> i
     | _   -> (
-      let _        := put (b, 0, i);
-      let expected := match i < 128 with
-        | true  -> 1
-        | false -> 0;
-      match utf8_valid_prefix b = expected with
-        | true  -> check_single_octet b (i + 1)
-        | false -> i
+      let _ := put (b, 0, i);
+      match utf8_valid_prefix b with
+        | 1 when i < 128 -> check_single_octet b (i + 1)
+        | 0 when 127 < i -> check_single_octet b (i + 1)
+        | _              -> i
     )
 
 // Store a little-endian word at byte offset at.
@@ -127,9 +125,9 @@ let pair :=
 // Entries from index up to count: one-byte payloads, the interface first,
 // then optional unknown kinds 8, 9 and so on.
 let put_entries :=
-  | (region : bytes) (count index : u32) : bytes -> match index < count with
-    | false -> region
-    | true  -> (
+  | (region : bytes) (count index : u32) : bytes -> match index with
+    | _ when index = count -> region
+    | _ -> (
       let offset := 48 + count * 64 + index;
       let _      := match index with
         | 0 -> put_entry region 0 1 1 offset 1
@@ -198,26 +196,23 @@ let admit_code :=
 
 // Whether text holds part at offset at.
 let holds_part :=
-  | (text : bytes) (at : u32) (part : bytes) (i : u32)
-    : bool -> match i < size part with
-      | false -> true
-      | true  -> match get (text, at + i) = get (part, i) with
-        | true  -> holds_part text at part (i + 1)
-        | false -> false
+  | (text : bytes) (at : u32) (part : bytes) (i : u32) : bool -> match i with
+    | _ when i = size part -> true
+    | _ when get (text, at + i) = get (part, i) -> holds_part text at part (i + 1)
+    | _                                         -> false
 
 // 1 when text is the test target's three names followed by tail.
 let spelled :=
   | (text : bytes) (tail : bytes) : u32 -> (
     let names := "x86_64-linux-none\nsysv64\nlittle\n";
-
-    let fits := size text = size names + size tail;
-    match fits with
-      | false -> 0
-      | true  -> match holds_part text 0 names 0 with
-        | false -> 0
-        | true  -> match holds_part text (size names) tail 0 with
-          | true  -> 1
-          | false -> 0
+    let start := size names;
+    match start with
+      | _ when size text < start + size tail -> 0
+      | _ when start + size tail < size text -> 0
+      | _ when holds_part text 0 names 0     -> match start with
+        | _ when holds_part text start tail 0 -> 1
+        | _                                   -> 0
+      | _                                    -> 0
   )
 
 // The descriptor of x86_64-linux-none, sysv64 and little endian with
@@ -226,7 +221,6 @@ let spelled :=
 let linux_spelling :=
   | (pointer_bits : u32) (features tail : bytes) : u32 -> (
     let triple := "x86_64-linux-none";
-
     let little := "little";
     match target_descriptor triple "sysv64" little pointer_bits features with
       | not_canonical  -> 2
