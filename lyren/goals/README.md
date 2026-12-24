@@ -132,7 +132,7 @@ cat "$wasm"/{templates,lower,wasm1}.lyr > "$work/wasm1.lyr"
 cat "$native"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/trim" "$work/wasm1" "$work/lower"
 for f in dialect arena syntax terms substitution kernel kernel_sums paths \
-  pairs sums check declarations facts display goals goals_main
+  pairs sums groups check declarations facts display goals goals_main
 do cat "$dependent/$f.lyr"; echo; done > "$work/reporter.lyr"
 "$work/trim" < "$work/reporter.lyr" > "$work/goals.lyr"
 "$work/c0" < "$work/goals.lyr" > "$work/goals.b0"
@@ -178,14 +178,14 @@ go through the editor's JSON quoting.
 
 | File | Size | Budget |
 | --- | --- | --- |
-| `goals.wasm` | about 559 KB | 1 MiB |
+| `goals.wasm` | about 605 KB | 1 MiB |
 | `extension.js` | about 10.7 KB | 16 KiB |
 | `worker.js`, `package.json` | under 1 KB each | 2 KiB each |
 
 ## Package a VSIX
 
 The last two commands pack the directory as `lyren-goals-0.1.0.vsix`,
-about 575 KB, which VS Code, VSCodium, Cursor and Open VSX accept as an
+about 621 KB, which VS Code, VSCodium, Cursor and Open VSX accept as an
 extension package. The packager reads `package.json`, `extension.js`,
 `worker.js` and `goals.wasm` as frames: a decimal byte count, LF and
 exactly that many bytes. It checks every frame against the budgets above

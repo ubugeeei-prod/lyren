@@ -217,8 +217,38 @@ m      : ∀ {y : c} -> ∀ (w : (z : t a j, e)) -> p j w.0 -> p k (d {y := y} w
 - The declared payload decides which components are of type t. With
   `some : a -> option a` an element of `option (option nat)` gives the
   method no hypothesis.
-- Mutual groups, a sum without alternatives, `match` and recursive functions
-  over a declared sum are not part of this stage.
+- A sum without alternatives, `match` and recursive functions over a
+  declared sum are not part of this stage.
+
+Sums whose declarations need each other are one group, as chapter 8 says for
+every recursive dependency. This stage finds it by name among the sums that
+follow one another directly:
+
+```text
+let t := | (a : type 0) : type 0 -> ( | c (a, s a) )
+let s := | (a : type 0) : type 0 -> ( | n | d (t a, s a) )
+
+elim (p, q) : ∀ (c : m) (n : q n) (d : k) -> r
+m           : ∀ (w : (a, s a)) -> q w.1 -> p (c w)
+k           : ∀ (w : (t a, s a)) -> p w.0 -> q w.1 -> q (d w)
+r           : (∀ (x : t a) -> p x, ∀ (y : s a) -> q y)
+```
+
+- The families are declared first, then all constructors. No family's type
+  can mention a sum of its group, and all have the same parameters.
+- An occurrence of any sum of the group must be where one of the sum itself
+  could be, at the parameters of the declaration. So the cycle through
+  `s -> nat` in t and t in s is negative.
+- An induction takes a tuple of motives, at most one for each sum of the
+  group, and gives the tuple of their functions in the same order. Its
+  methods are those of the constructors of these sums, in the order of the
+  declarations. A single motive gives a single function.
+- A component of a sum without a motive gives no hypothesis. So an induction
+  about one sum of a group needs no method for the others.
+- The kernel takes the group from the list of constructors that its sums
+  share. This list starts with one of the oldest sum, and no sum of the group
+  mentions a younger one that is not in it. So groups depend only on older
+  groups.
 
 ## Soundness obligations
 
