@@ -36,15 +36,12 @@ and [adjacent program](cases/), the suite writes its tree image with
 request `I` of the parse filter, checks the image with request `C` and
 writes `<id> <verdict>`. After an `accepted` verdict the evaluator runs
 the image with request `L`, and its observation follows on the same line.
-It also runs a program that the checker refuses for its ownership or for
-a region, after `; `, as an independent witness of what the rule prevents,
-see [kept loans](../../../lyren/elaborate/loans.md) and
-[storage regions](../../../lyren/elaborate/regions.md). No other refused
-program runs.
+It also runs a program refused for its [ownership](../../../lyren/elaborate/loans.md)
+or a [storage region](../../../lyren/elaborate/regions.md), after `; `, as a witness of
+what the rule prevents. No other refused program runs.
 
 ```text
 argument_failure accepted entries 0 body - drops explode,main failed "boom"@389
-future_moved_reader rejected ownership@492; invalid 6@492
 box_escape rejected region@277; invalid 5@231
 ```
 
@@ -213,7 +210,7 @@ Each case changes one thing next to a row or another case.
 | [letter_lend](cases/letter_lend.lyr) | loan_return | The letter `a` of `(a -> b) -> a -> b` stands for a loan when the function takes a `ref`, and that of `a -> a -> a` when the first argument is one. So the call lends the place: `value 15`. Before: `invalid 1`. |
 | [letter_apart](cases/letter_apart.lyr) | letter_lend | Of two letters only one stands for a loan, so the call lends one handle and takes the other: `value 11`. Before: `invalid 1`. |
 | [letter_partial](cases/letter_partial.lyr) | letter_lend | A partial application keeps which of its inputs lend, also as an argument of `compose` or `flip`: `value 16`. Before: `invalid 1`. |
-| [letter_dangling](cases/letter_dangling.lyr) | loan_temporary | A returned loan for a letter outlives its handle: `invalid 5` at its next use. The checker accepts it. |
+| [letter_dangling](cases/letter_dangling.lyr) | loan_temporary | A returned loan for a letter outlives its handle: `invalid 5` at its next use. The checker rejects it. |
 | [letter_clause](cases/letter_clause.lyr) | capture_lend | Two clause values lend `h` to a letter, so they keep a view: `value 15`. Before: `invalid 1`. |
 | [letter_held](cases/letter_held.lyr) | letter_clause | They lend it too when their maker holds the function and the loan in captures, lends a temporary, or gives the function some arguments: `value 34`. Before: `invalid 1`. |
 | [letter_made](cases/letter_made.lyr) | letter_clause | A constructor takes what it is given, and neither what one makes nor an owner is a loan, so the clause values own their handles: `value 3`. |
@@ -321,6 +318,13 @@ Each case changes one thing next to a row or another case.
 | [bound_beside](cases/bound_beside.lyr) | bound_hiding | The same beside a `mut` input: `unsupported 5`, not a false conflict. |
 | [bound_future](cases/bound_future.lyr) | capture_future | A pending future in a local keeps its loan of `h`, so `bump h` is `invalid 6`. The checker rejects it. |
 | [bound_cancelled](cases/bound_cancelled.lyr) | bound_future | `let _ := f;` ends that future and its loan, so `bump h` runs. |
+| [bound_moved_arm](cases/bound_moved_arm.lyr) | bound_cancelled | One arm moves `c`, the other ends a loan it seemed to keep, and a later call takes `c` again: `invalid 1`. The checker rejects it. |
+| [bound_awaited_arm](cases/bound_awaited_arm.lyr) | bound_future | Only the arm that does not run awaits the future, so `close h n` is `invalid 6`. The checker rejects it. |
+| [subject_future](cases/subject_future.lyr) | bound_future | `_` leaves the future to the match, which drops it after the arm: `invalid 6` at the `h` that moves there. |
+| [bound_failed_arm](cases/bound_failed_arm.lyr) | bound_failure | The arm that moves `h` fails, so it does not end the loan of `v` for the code after the match: 3. |
+| [bound_callback](cases/bound_callback.lyr) | bound_opaque | `f h` gives a `b`, whose type does not say that it is a loan of `h`, which has ended: `invalid 5`. The checker reports the use unsupported. |
+| [bound_callback_word](cases/bound_callback_word.lyr) | bound_callback | A number from the same callback keeps no loan: 3. |
+| [loan_called](cases/loan_called.lyr) | loan_temporary | A clause value made from a temporary is called at once, after the frame that dropped the handle: `invalid 5`. The checker reports the call unsupported. |
 | [bound_guard](cases/bound_guard.lyr) | bound_value | Two guards read an owner and a number bound before the match. |
 | [bound_fields](cases/bound_fields.lyr) | record_failure | In `size (width := 7, height := width)` the second field reads the local `width`: 1. |
 | [input_fields](cases/input_fields.lyr) | bound_fields | Nor does a field hide an input of its name: 1. Before: 7. |
@@ -352,7 +356,7 @@ Each case changes one thing next to a row or another case.
 | [stage_owner](cases/stage_owner.lyr) | stage_kept | A handle made at build time would have many owners: `comptime unsupported 1`. |
 | [stage_handle](cases/stage_handle.lyr) | stage_failure | The failure owns a handle, which the build drops: `comptime failed handle 1`, no leak. |
 | [stage_unrounded](cases/stage_unrounded.lyr) | stage_failure | A failure takes out a number that may be a floating one that nothing rounded: `comptime unsupported 1`. |
-| [stage_dangling](cases/stage_dangling.lyr) | partial_dangling | A function value of the build keeps a view of a dropped handle. The first handle of `main` is another one, so the call is `invalid 5` too. |
+| [stage_dangling](cases/stage_dangling.lyr) | partial_dangling | A function value of the build keeps a view of a dropped handle. The first handle of `main` is another one, so the call is `invalid 5` too. The checker rejects it. |
 | [stage_storage](cases/stage_storage.lyr) | stage_kept | A recursive constructor allocates, and no chapter says that a build may: `unsupported effects`. |
 | [stage_index](cases/stage_index.lyr) | stage_kept | An index that must be evaluated is `unsupported type`, since the checker runs nothing. |
 | [stage_argument](cases/stage_argument.lyr) | stage_kept | In `square comptime 7` the word is an argument of `square`: `unsupported type` at it, and never `square (comptime 7)`. |
@@ -656,8 +660,6 @@ printf C | cat - checked image | "$t/lsp_settle"
 printf L | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
-On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite of 143
-programs in 13.5 s with the evaluator as one filter, which took five
-compilations, and in 15.7 s at best with its run filter and observer,
-which take six, on a host that other work shares.
+On darwin-01, beside other work, a replica of the suite's harness, whose
+`build` links Mach-O objects, ran 143 programs in 13.5 s with the evaluator as
+one filter and in 15.7 s at best with its run filter and observer.

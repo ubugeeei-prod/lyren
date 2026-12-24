@@ -35,10 +35,11 @@ with the prelude's words, whatever the unit declares. It consumes `x`, has
 the type that `ok` carries and requests `fail e`, or nothing when `e` is
 `never`. It takes the whole application before it, and each mark of `x??`
 removes one layer. A value that is no result, as an option, is a type
-error at it, and a loan is unsupported `pattern`, as in that match. An error
-that keeps a loan of what the failure drops is an ownership error, as in
-`fail x`. An `e` that is not `never` but holds one, as `option never`, is
-unsupported `effects`, since whether it has a value is left to coverage.
+error at it, and a loan is unsupported `pattern`, as in that match. The value
+keeps the loans of `x`, and an error that keeps a loan of what the failure
+drops is an ownership error, as in `fail x`. An `e` that is not `never` but
+holds one, as `option never`, is unsupported `effects`, since whether it has
+a value is left to coverage.
 [Chapter 02](../.x/spec/02-language.md#stage-boundaries-and-partial-application)
 says which operand a mark in a pipeline takes.
 [EFF.FAIL](../.x/tests/effects/failure/postfix.lyr) shows each rule.
@@ -67,8 +68,8 @@ failure of a storage constructor and that of a record's initializer leave
 the type unknown, and so does a type that is open where a function without
 a written row ends, as that of `fail none`. A scope that is kept is then
 unsupported `effects`. So is one whose value or payload may hold a loan or
-a function, since the result outlives what the body dropped, and every
-record and declared sum counts as such, even one of plain numbers.
+a function, since the result outlives what the body dropped. A record or a
+declared sum of plain parts, such as numbers, holds neither.
 
 Arms do [not join their types](README.md#not-yet). So where a function or a
 future of a known type must stand, as in the second arm of a match, one that

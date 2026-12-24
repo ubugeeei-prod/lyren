@@ -260,6 +260,71 @@ required.
    Check every exit. Early loan expiry cannot move observable destruction.
    Keep [raw access validity](18-interfaces.md#raw-access-model) separate.
 
+### Loans of results, callbacks and failures
+
+The steps above settle these cases. Each follows from a published type or
+from an edge of the control flow, never from the body of a callee.
+
+- **Results.** The declared type of a function tells which loans its result
+  may hold, before a call solves its parameters. No body can look into a
+  value of a type parameter. A result of type `a` therefore holds only loans
+  that came in as an `a`, itself or from a function input that gives one.
+  A result of type `ref {r} t` holds only loans of the region r. A loan type
+  without a region in the result may hold every loan that came in, so name
+  the region to keep the others free. For `first : a -> b -> a`, the result
+  of `first (view x) (view y)` keeps the loan of x alone.
+- **Partial applications.** The function value retains each argument it was
+  given. What its calls give follows the declared type like any other
+  result, also through a name bound to the function value. With
+  `later : ref t -> ref {r} t -> ref {r} t` and `let q := later y`, y stays
+  borrowed while q is used, and the result of `q x` holds no loan of y.
+- **Functions and futures.** A clause value retains the loans that its body
+  takes of the places around it for as long as it is used, and a future until
+  it ends or is dropped. What a call of the one or an await of the other gives
+  holds only the loans of the body's value. For
+  `after : u32 -> ref {r} t -> ref {r} t` and `let f := | () -> after (size x) y;`
+  x and y stay borrowed while f is used, and the result of `f ()` holds no loan
+  of x. `join` gives the result of each future with its own loans, and `race`
+  gives one that may hold the loans of either result. A task of a
+  [scope](29-concurrency.md#scope-arbitration) keeps the loans of its future
+  until it has run, which is at the end of the scope if nothing awaits it.
+- **Callbacks.** A loan type without a region in the input of a function
+  input, as `f : ref t -> b`, has a region that ends with each call of f.
+  The type b cannot name that region, so it may not stand for a type that
+  holds such a loan. Write `f : ref {r} t -> b` for a callback that passes
+  on a loan of the region r.
+- **Parts of a value.** The components of a product, the fields of a record
+  and what `ok` and `err` carry keep their loans apart. A pattern, a
+  selection or `x?` that takes one part out takes the loans of that part
+  alone. After `match (view x, view y) with | (v, w) -> …` v holds no loan
+  of y. The elements of an array are one part, since an index may select any
+  of them, so `[view x, view y][0]` holds both loans. In the result of a call each part holds what its own type leaves
+  room for. A use of the whole value uses the loans of each part, and a read
+  of `p.left` is a use of p.
+- **Parts that a pattern leaves.** `_` leaves a part in the subject of a
+  match, which drops it after the arm. The drop of a pending future uses its
+  loans, so they last through the arm. A mere loan has no later use.
+- **Failures.** Each call that may fail, and each `x?` whose `x` may hold an
+  error, has an edge to the end of the attempt scope that handles the
+  failure, or out of the function. The edge carries the moves and the ended
+  loans of that point, and it drops what was bound since the scope began. An
+  arm that always fails has no edge to the code after its match, so it
+  neither moves a place nor ends a loan there.
+  After `with attempt (shut x; fail e)` x is gone. The same holds for the
+  right operand of `∧` and `∨`, which one of two paths runs.
+- **Raised values.** What `fail` or `x?` raises keeps its loans whatever its
+  type is, also as a text, a function, a future or a record. The edge drops
+  every owner on its way, so the raised value holds no loan of one.
+
+[Paths](../tests/ownership/borrows/paths.lyr),
+[results](../tests/ownership/borrows/results.lyr),
+[functions and futures](../tests/ownership/borrows/given.lyr),
+[tasks](../tests/ownership/borrows/tasks.lyr),
+[parts](../tests/ownership/borrows/parts.lyr),
+[elements](../tests/ownership/borrows/elements.lyr),
+[parts of results](../tests/ownership/borrows/passed.lyr) and
+[raised values](../tests/effects/failure/boundaries.lyr) show each case.
+
 ### Evidence across mutation
 
 A proof about an [immutable observation](10-elaboration.md#runtime-indices)

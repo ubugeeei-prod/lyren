@@ -173,17 +173,22 @@ let project_field :=
     let at       := node_start b node;
     let base     := loan_count e;
     let found    := resolve e (synth b e receiver use_shared);
-    let held     := match type_kind e found with
-      | 8 -> resolve e (type_first e found)
-      | 9 -> resolve e (type_first e found)
-      | _ -> found;
-    let field := field_named b e (labeled_fields e held) member;
-    let _     := lend_temporary b e receiver found;
-    let _     := match 0 < field with
-      | false -> 0
-      | true  -> match type_kind e (resolve e (field_type e field)) with
-        | 8 -> drop_temporaries e base place_unused
-        | _ -> 0;
+    let held     := lent_type e found;
+    let fields   := labeled_fields e held;
+    let field    := field_named b e fields member;
+    let _        := match field with
+      | 0 -> 0
+      | _ -> (
+        let part  := field_type e field;
+        let digit := field_digit e fields field 1;
+        let _     := match how = use_shared with
+          | true  -> take_place e base held digit part
+          | false -> take_part e base (portion_of e held digit part);
+        let _ := lend_temporary b e receiver found;
+        match type_kind e (resolve e part) with
+          | 8 -> drop_temporaries e base place_unused
+          | _ -> 0
+      );
     match true with
       | _ when elaborate_failed e           -> 0
       | _ when type_kind e held = type_meta -> unsupported e missing_expression at
@@ -201,53 +206,67 @@ let project_field :=
       | _                                      -> unsupported e missing_expression at
   )
 
-let reads_part :=
-  | (b : bytes) (node : u32) : bool -> match selects b node with
-    | true  -> true
-    | false -> node_kind b node = tree_index
+// The type of what a value holds or, if it is a loan, lends.
+let lent_type :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 8 -> resolve e (type_first e t)
+      | 9 -> resolve e (type_first e t)
+      | _ -> t
+  )
 
 // Whether a selection from a local gives a shared loan that the field
 // holds. Lending such a field passes that loan on and takes none of p.
 let selects_loan :=
-  | (b e : bytes) (node : u32) : bool -> match selects b node with
+  | (b e : bytes) (node : u32) : bool -> match projects b node with
     | false -> false
-    | true  -> type_kind e (selected_type b e node) = type_ref
+    | true  -> match type_kind e (selected_type b e node) = type_ref with
+      | true  -> true
+      | false -> selects_loan b e (lent_node b e (first_child b node))
 
 let selected_type :=
-  | (b e : bytes) (node : u32) : u32 -> match selects b node with
-    | false -> match node_kind b node = tree_name with
-      | false -> 0
-      | true  -> match find_local b e node with
-        | 0 -> 0
-        | _ -> resolve e (binding_type e (find_local b e node - 1))
-    | true  -> (
+  | (b e : bytes) (node : u32) : u32 -> match true with
+    | _ when node_kind b node = tree_name  -> match find_local b e node with
+      | 0 -> 0
+      | _ -> resolve e (binding_type e (find_local b e node - 1))
+    | _ when opposite (projects b node)    -> 0
+    | _ when opposite (elaborate_step e 0) -> 0
+    | _ -> (
       let receiver := first_child b node;
-      let whole    := selected_type b e (unwrapped b receiver);
-      let held     := match type_kind e whole with
-        | 8 -> resolve e (type_first e whole)
-        | 9 -> resolve e (type_first e whole)
-        | _ -> whole;
-      let field := field_named b e (fields_of e held) (next_sibling b receiver);
+      let held     := lent_type e (selected_type b e (lent_node b e receiver));
+      let fields   := labeled_fields e held;
+      let field    := match node_kind b node = tree_index with
+        | true  -> 0
+        | false -> field_named b e fields (next_sibling b receiver);
       match field with
+        | 0 when type_kind e held = type_array -> resolve e (type_first e held)
         | 0 -> 0
         | _ -> resolve e (field_type e field)
     )
 
 // The place that a part is read from: p for p.name, p[i] and (p).name, so a
-// call's loan of p.name is a loan of p. An awaited future has moved by
-// then, so a loan of it never shows. A scope lends the place that its body
-// names, see lends_body. Each selection and each scope takes a step.
+// call's loan of p.name is a loan of p. Each selection takes a step.
 let projected_place :=
   | (b e : bytes) (node : u32) : u32 -> (
-    let inner := first_child b node;
-    let lent  := match true with
-      | _ when reads_part b node   -> inner
-      | _ when lends_body b e node -> next_sibling b inner
-      | _                          -> 0;
-    match lent with
-      | 0 -> node
-      | _ when elaborate_step e 0 -> projected_place b e (unwrapped b lent)
-      | _                         -> node
+    let whole := lent_node b e node;
+    match true with
+      | _ when opposite (projects b whole) -> whole
+      | _ when elaborate_step e 0          -> projected_place b e (first_child b whole)
+      | _                                  -> whole
+  )
+
+// What an argument or a receiver lends in place: the expression in its
+// parentheses, or in a scope what the body names, see lends_body. Each scope
+// takes a step.
+let lent_node :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let whole := unwrapped b node;
+    let body  := next_sibling b (first_child b whole);
+    match true with
+      | _ when opposite (lends_body b e whole) -> whole
+      | _ when elaborate_step e 0              -> lent_node b e body
+      | _                                      -> whole
   )
 
 // Whether node is a scope that uses its body as the scope is used, so that an
@@ -272,9 +291,9 @@ let lends_body :=
 // out a field with an initializer, but it does not say what a pattern
 // without the field means. A field with a pattern of its own, as some n,
 // is unsupported at that pattern, since coverage reads a record pattern
-// as a name.
+// as a name. Each field has its own loans in the record, whose type is ty.
 let check_explicit :=
-  | (b e : bytes) (remaining element at : u32) : u32 -> match element with
+  | (b e : bytes) (ty remaining element at : u32) : u32 -> match element with
     | 0 -> remaining
     | _ -> (
       let label   := first_child b element;
@@ -285,6 +304,7 @@ let check_explicit :=
         | true  -> field_named b e remaining label
         | false -> 0;
       let value := next_sibling b label;
+      let base  := loan_count e;
       let _     := match true with
         | _ when node_kind b element = tree_name ->
           reject_rule e rule_type (node_start b element)
@@ -292,14 +312,25 @@ let check_explicit :=
           unsupported e missing_expression (node_start b element)
         | _ when field = 0 -> reject_rule e rule_type (node_start b label)
         | _ when 0 < at    -> match field = remaining with
-          | true  -> bind_payload b e value (field_type e field)
+          | true  -> bind_field b e ty value field
           | false -> unsupported e missing_pattern at
-        | _ when check_against b e value (field_type e field) use_consume -> 0
+        | _ when check_against b e value (field_type e field) use_consume ->
+          hold_part e base (into_part (field_digit e (type_first e ty) field 1))
         | _ -> reject_rule e rule_type (node_start b value);
       match field with
         | 0 -> 0
-        | _ -> check_explicit b e (next_field e field) (next_sibling b element) at
+        | _ ->
+          check_explicit b e ty (next_field e field) (next_sibling b element) at
     )
+
+let bind_field :=
+  | (b e : bytes) (ty binder field : u32) : u32 -> (
+    let part  := field_type e field;
+    let digit := field_digit e (fields_of e ty) field 1;
+    let (first, stop) := enter_part e ty digit part;
+    let _ := bind_payload b e binder part;
+    watch_rows e first stop
+  )
 
 // A record pattern matches the record that the subject holds, as in
 // (width := w, height := h), see check_explicit, and is unsupported while
@@ -307,10 +338,11 @@ let check_explicit :=
 // or one still unknown, leaves the whole pattern.
 let check_fields :=
   | (b e : bytes) (pattern subject at : u32) : u32 -> (
-    let fields := fields_of e (resolve e subject);
+    let ty     := resolve e subject;
+    let fields := fields_of e ty;
     let left   := match fields with
       | 0 -> at
-      | _ -> check_explicit b e fields (first_child b pattern) at;
+      | _ -> check_explicit b e ty fields (first_child b pattern) at;
     match left with
       | 0 -> 0
       | _ -> unsupported e missing_pattern at
@@ -346,7 +378,7 @@ let check_record :=
       | _ when opposite parenthesized -> unsupported e missing_expression at
       | _ when inner = 0              -> 0
       | _ when first = 0              -> unsupported e missing_expression at
-      | _ -> check_explicit b e (type_first e record) first 0;
+      | _ -> check_explicit b e record (type_first e record) first 0;
     let _ := fill_omitted b e (type_first e record) first at;
     opposite (elaborate_failed e)
   )

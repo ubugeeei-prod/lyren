@@ -1,0 +1,255 @@
+// MEM.BORROW - chapter 26, Borrow checking, and chapter 29, Scope arbitration. A
+// task keeps the loans of the future that its scope runs until it has run, which is
+// at its await at the latest or at the end of the scope. Each source is a whole
+// unit.
+
+// The await has run t, so h is free again.
+let task_awaited := (
+  id := "MEM.BORROW.135",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        let n := t.await;
+        close h n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// t still waits when h moves.
+let task_lost := (
+  id := "MEM.BORROW.136",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        let n := close h 3;
+        t.await + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "h 3"),
+    message := "h moved while t still uses its loan.",
+  ),
+)
+
+// Nothing awaits t, but the scope runs it before it ends.
+let task_unawaited := (
+  id := "MEM.BORROW.137",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        close h 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "h 3"),
+    message := "h moved while t still uses its loan.",
+  ),
+)
+
+// The await gives what the body gives, here the loan of h.
+let task_gives_loan := (
+  id := "MEM.BORROW.138",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (view h));
+        let v := t.await;
+        let n := close h 3;
+        size v + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 17, text := "h 3"),
+    message := "h moved while v still uses its loan.",
+  ),
+)
+
+// a holds the loan of x and none of y.
+let tasks_joined := (
+  id := "MEM.BORROW.139",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> with scope (
+        let x := handle 1;
+        let y := handle 2;
+        let t := fork (future (view x));
+        let u := fork (future (view y));
+        match (join (t, u)).await with
+          | (a, b) -> (
+            let n := close y 3;
+            size a + n
+          )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// a may hold the loan of y as well as that of x.
+let tasks_raced := (
+  id := "MEM.BORROW.140",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> with scope (
+        let x := handle 1;
+        let y := handle 2;
+        let t := fork (future (view x));
+        let u := fork (future (view y));
+        let a := (race (t, u)).await;
+        let n := close y 3;
+        size a + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 19, text := "y 3"),
+    message := "y moved while a may still use its loan.",
+  ),
+)
+
+// The inner scope awaits a task of the outer one, which has then run.
+let outer_task := (
+  id := "MEM.BORROW.141",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> with scope (
+        let h := handle 1;
+        let t := fork (future (size h));
+        let n := with scope (t.await + 1);
+        close h n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// v is what the scope gives, a loan of h.
+let scope_gives_loan := (
+  id := "MEM.BORROW.142",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let v := with scope (view h);
+        let n := close h 3;
+        size v + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "h 3"),
+    message := "h moved while v still uses its loan.",
+  ),
+)

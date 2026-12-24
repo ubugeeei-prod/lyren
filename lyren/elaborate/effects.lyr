@@ -57,10 +57,14 @@ let effect_variable_of :=
 
 // The computation's effects take a word as merge_words joins two words, so
 // a second variable leaves them unresolved. A mask alone is a word without
-// a variable.
+// a variable. What adds fail may leave the computation here.
 let add_effect_word :=
-  | (e : bytes) (word : u32) : u32 ->
+  | (e : bytes) (word : u32) : u32 -> (
+    let _ := match mask_has (effect_bits word) effect_fail with
+      | true  -> leave_early e
+      | false -> 0;
     store_word e 28 (merge_words e (body_effects e) word)
+  )
 
 // Whether a binding in scope binds the variable: its type is that effect
 // variable, kind 13. Such a variable is rigid here, so no call may solve
@@ -517,13 +521,12 @@ let unsafe_within :=
 
 // attempt handles every failure of what it protects, so the effects of its
 // body join the enclosing ones without fail, and a pure signature admits a
-// call that may fail inside the scope. The attempt floor rises to the
-// bindings of the body, the only ones that such a failure drops. A result
-// that is kept outlives them, so it is supported when the one type of the
-// failures is known and neither part may hold a loan of a binding or a
-// function that captures one. A sequence may discard any result. An effect
-// variable in the body may stand for failures that the result would have
-// to tell apart, which is unsupported too.
+// call that may fail inside the scope. A result that is kept outlives the
+// bindings of the body, so it is supported when the one type of the failures
+// is known and neither part may hold a loan of a binding or a function that
+// captures one. A sequence may discard any result. An effect variable in the
+// body may stand for failures that the result would have to tell apart, which
+// is unsupported too.
 let attempt_within :=
   | (b e : bytes) (body how expected at : u32) : u32 -> (
     let wanted := resolve e expected;
@@ -533,10 +536,7 @@ let attempt_within :=
     let (value, error) := match result with
       | true  -> (type_first e wanted, type_second e wanted)
       | false -> (0, 0);
-    let floor := attempt_floor e;
-    let _     := store_word e 92 (binding_count e);
-    let ty    := scope_within b e body use_consume value at effect_fail;
-    let _     := store_word e 92 floor;
+    let ty := attempted_body b e body value at;
     match true with
       | _ when elaborate_failed e        -> 0
       | _ when how = use_discard         -> ty

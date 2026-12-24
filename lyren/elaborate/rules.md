@@ -82,11 +82,11 @@ have the rules for [guards and patterns](guards.md) and for
   Otherwise the local takes the value's own type, and its uses give a
   numeral one, as in `let n := 3;`. A later binding of the same name
   shadows an earlier one. A local is dropped at the end of its sequence,
-  so the sequence's value must hold no loan of it: a sequence that binds
-  a local gives a truth value, a number, a text, unit or a product of
-  these, and any other value, such as a loan or a function, is
-  unsupported, as are several names or a pattern, `let x := mut e;` and
-  `let _ := with h;`.
+  so the sequence's value must hold no loan of it: one that surely does is
+  an ownership error. A sequence that binds a local gives a truth value, a
+  number, a text, unit or a product of these, and any other value, such as
+  a loan or a function, is unsupported, as are several names or a pattern,
+  `let x := mut e;` and `let _ := with h;`.
 - **Arithmetic.** Both operands of `+`, `-` and `*` have one integer
   type, any of `u8` to `u128`, `i8` to `i128` and the other widths, which
   the result has too, and it wraps at that width, as
@@ -295,9 +295,10 @@ have the rules for [guards and patterns](guards.md) and for
   a task beside a future in the arms of a match. `fork` goes to the scope around
   it in the same function. Where there is none, as in a clause value or in
   another future, it is unsupported, since no effect row says that a function
-  forks. No loan of a task is checked, as none of a future is, nor that a task
-  uses no cell, owner or arena of a local of `e`, which is gone before the last
-  tasks run.
+  forks. A task keeps the [loans](loans.md#functions-and-futures) of its future
+  up to its await. Nothing checks those of a task that `_` or the end of an arm
+  drops, though the scope still runs it, nor that a task uses no cell, owner or
+  arena of a local of `e`, which is gone before the last tasks run.
 - **Cells.** A cell owns its contents and never copies. `cell.set`
   needs only a shared loan, yet it replaces the contents, so it adds
   `state`: shared access does not make interior mutation pure, see
@@ -374,7 +375,7 @@ have the rules for [guards and patterns](guards.md) and for
   and adds its other effects to the enclosing computation. Every other
   handler leaves `unsafe` in place. The sequence form
   `let _ := with unsafe;` is unsupported. A pointer keeps no loan of its
-  origin, as a `ref` result keeps none.
+  origin, unlike a `ref` result, see [kept loans](loans.md).
 - **Projections.** `p.name` gives the field `name` of the record that `p`
   holds, also through a `ref` or `mut` loan of it, as
   [chapter 26](../.x/spec/26-destruction.md#field-projection-functions)
@@ -501,7 +502,9 @@ have the rules for [guards and patterns](guards.md) and for
   the loans below.
 - **Borrow-checking boundary.** The call checks below cover a fragment of
   the [target algorithm](../.x/spec/26-destruction.md#borrow-checking).
-  They follow loans forward through one clause, by place and not by field.
+  They follow loans forward through one clause, by place and not by field:
+  lending a field lends the place that owns it. The loans that a value keeps
+  are known by [its parts](loans.md#parts).
   General region inference is missing: a loan written into a cell or a
   field, and what a function's type leaves open, need it. A loop is a
   recursive call, whose loans its signature bounds. See
@@ -535,10 +538,10 @@ have the rules for [guards and patterns](guards.md) and for
   ask. Without an attempt scope that is every owned binding in scope.
   Inside one it is what was bound since the scope began: an arm's
   payload, or the input of a clause value. What was bound before stays in
-  place, so `(with attempt (fail (same h)); 2)` is accepted. A call whose
-  result holds a `ref` or a `mut` may keep every loan it took, so a
-  payload that holds one keeps each such loan that a call inside it took
-  for such a result. So `fail (same h)`, for an owned input `h` and
+  place, so `(with attempt (fail (same h)); 2)` is accepted. A payload of
+  any type counts, also a record, a text, a function or a future, and it
+  keeps what [any value](loans.md) of its calls keeps. So `fail (same h)`,
+  for an owned input `h` and
   `same : ref handle -> ref handle`, is an ownership error at the
   payload, and so are `fail (grab h)` for `grab : mut handle -> mut
   handle`, `fail (same (same h))` and `fail (pick h g)`, while `fail h`
@@ -561,12 +564,12 @@ have the rules for [guards and patterns](guards.md) and for
   function, and this fragment cannot read one back from a cell.
 
   A number read from a field carries no loan of the record, but a loan of
-  the field does. A payload that borrows a temporary owner is unsupported.
-  Four loans pass unchecked: that of a loan input, that of a temporary
-  number, one in a field of a record that is itself the payload, and one in
-  a future or among the captures of a clause value that is itself the
-  payload.
+  the field does. A payload that borrows a temporary owner is unsupported,
+  and so is one that is a part of a value which does not tell whose loan
+  [the part](loans.md#open-parts) holds. `x?` raises the error of `x` by the
+  same rules. Two loans pass unchecked: that of a loan input and that of a
+  temporary number.
   [Ownership](../.x/tests/effects/failure/ownership.lyr),
   [discards](../.x/tests/effects/failure/discards.lyr) and
   [boundaries](../.x/tests/effects/failure/boundaries.lyr) of EFF.FAIL hold
-  these cases, the temporary and the record pending.
+  these cases, the temporary number pending.

@@ -1,0 +1,322 @@
+// How the loans that go into a call come out of it. The type of the callee as
+// it is declared tells which parts of the result have room for a loan that came
+// in with an argument, see loan_types.lyr. A function or a future that the call
+// gives may also retain every argument, whatever it will give in turn.
+
+// What the callee and the arguments held goes to the result where the types
+// leave room for it. After a finding the callee may be no function.
+let end_call :=
+  | (b e : bytes) (head argument base callee result : u32) : u32 ->
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when loan_free e result -> end_value e base held_by_value false
+      | _ -> (
+        let found := find_local b e head;
+        let _     := match constructs b e head found callee with
+          | true  -> hold_part e base (made_place b e head callee)
+          | false -> pass_call b e head argument base callee result found;
+        end_value e base held_by_value true
+      )
+
+let pass_call :=
+  | (b e : bytes) (head argument base callee result found : u32) : u32 -> (
+    let (named, given) := declared_function b e head found;
+    let told := match named with
+      | 0 -> 0
+      | _ -> after_arguments b e (after_inputs e named given) argument;
+    let (whole, before, left) := match told with
+      | 0 -> (callee, 0, resolve e result)
+      | _ -> (named, given, told);
+    let fixed := match told with
+      | 0 -> mark_region - 1
+      | _ -> 0;
+    let partial := partial_call b e head found argument;
+    let (gives, kept) := kept_result e left partial;
+    let hides     := mask_has (marks_of e result marks_result) mark_hidden;
+    let gives_one := opposite (free_of e result a_function);
+    let _         := release_loans e base loan_retained gives_one;
+    let stop      := loan_count e;
+    let _         := open_rooms e whole before callee gives 0 1;
+    let last      := loan_count e;
+    let _         :=
+      pass_loans e base stop last (after_inputs e whole before) fixed kept hides;
+    let _ := match partial with
+      | true  -> 0
+      | false -> drop_temporaries e base place_dropped;
+    match room_escapes e stop last with
+      | true  -> add_loan e place_dropped held_by_value loan_doubtful
+      | false -> 0
+  )
+
+// The type of what a result gives, and the flags of the loans that the result
+// retains. A partial application retains its arguments. Any other function and
+// a future may, which its type does not show, and a future owes those loans.
+let kept_result :=
+  | (e : bytes) (left : u32) (partial : bool) : (u32, u32) ->
+    match type_kind e left with
+      | 10 when partial -> (final_result e left, loan_retained)
+      | 10              -> (final_result e left, loan_retained + loan_doubtful)
+      | 14 -> (type_first e left, loan_retained + loan_doubtful + loan_owing)
+      | _  -> (left, 0)
+
+// Whether a call gives a declared function fewer arguments than it takes,
+// so it only retains them. found is the local that the head names, or zero.
+let partial_call :=
+  | (b e : bytes) (head found argument : u32) : bool -> (
+    let declared := match found with
+      | 0 -> find_declaration b e head
+      | _ -> 0;
+    let clauses := match declared with
+      | 0 -> 0
+      | _ -> declaration_value e (declared - 1);
+    match true with
+      | _ when declared = 0 -> false
+      | _ when opposite (node_kind b clauses = tree_clauses) -> false
+      | _ -> (
+        let patterns := first_child b (first_child b clauses);
+        fewer_inputs b (first_child b patterns) argument
+      )
+  )
+
+let fewer_inputs :=
+  | (b : bytes) (pattern argument : u32) : bool -> (
+    let input := explicit_from b pattern;
+    match true with
+      | _ when input = 0    -> false
+      | _ when argument = 0 -> true
+      | _ -> fewer_inputs b (next_sibling b input) (next_sibling b argument)
+  )
+
+// Whether a head makes a value of its arguments, which holds them: a nominal
+// type, whose call has no callee, a record type, a constructor of a sum, or
+// some, ok, err, cell or box of the prelude.
+let constructs :=
+  | (b e : bytes) (head found callee : u32) : bool -> (
+    let declared := find_declaration b e head;
+    let word     := word_code b head;
+    match true with
+      | _ when callee = 0             -> true
+      | _ when builds_record e callee -> true
+      | _ when 0 < found              -> false
+      | _ when 0 < declared     -> declaration_kind e (declared - 1) = kind_constructor
+      | _ when word = word_cell -> true
+      | _ when word = word_box  -> true
+      | _ when result_word word -> true
+      | _                       -> word = 1
+  )
+
+// Whether a call builds a record: its one input is the list of the fields.
+let builds_record :=
+  | (e : bytes) (callee : u32) : bool -> match callee with
+    | 0 -> false
+    | _ -> (
+      let input := resolve e (type_first e (resolve e callee));
+      type_kind e input = type_record
+    )
+
+// The place of the argument in a value that its head makes. The fields of a
+// record hold their loans already, some x is x, and ok x and err x are one part
+// of a result. What any other constructor makes does not tell.
+let made_place :=
+  | (b e : bytes) (head callee : u32) : placing -> match true with
+    | _ when builds_record e callee         -> whole_value
+    | _ when prelude_head b e head 1        -> whole_value
+    | _ when prelude_head b e head word_ok  -> into_part 1
+    | _ when prelude_head b e head word_err -> into_part 2
+    | _                                     -> hidden_place
+
+// Arguments from this one on share its number, and no type tells their loans.
+let last_argument := 31
+
+let argument_number :=
+  | (n : u32) : u32 -> match n < last_argument with
+    | true  -> n
+    | false -> last_argument
+
+let numbered_input :=
+  | (e : bytes) (declared number : u32) : u32 -> match number with
+    | 31 -> 0
+    | _  -> (
+      let taken := after_inputs e declared (number - 1);
+      match type_kind e taken = type_arrow with
+        | true  -> resolve e (type_first e taken)
+        | false -> 0
+    )
+
+// The marks of a loan that came in with an argument, by the type that the
+// callee gives this input, and the path to it below a type parameter. The loan
+// of the place that the argument lends is one of the input's own region.
+let given_marks :=
+  | (e : bytes) (input flags : u32) : (u32, u32) -> (
+    let retained := mask_has flags loan_retained;
+    let lends    := type_kind e input - type_ref < 2;
+    let taken    := match lends with
+      | true  -> mask_has flags loan_taken
+      | false -> false;
+    let whole := match true with
+      | _ when opposite lends             -> input
+      | _ when mask_has flags loan_inside -> type_first e input
+      | _                                 -> input;
+    let (t, rest) := type_at e whole (loan_path flags) retained;
+    let keeps := match retained with
+      | false -> false
+      | true  -> match type_kind e t with
+        | 10 -> true
+        | 14 -> true
+        | _  -> false;
+    match true with
+      | _ when input = 0 -> (mark_hidden - 1, 0)
+      | _ when taken     -> (region_mark e input mark_loan, 0)
+      | _ when keeps     -> (0, 0)
+      | _                -> (marks_of e t mark_loan, rest)
+  )
+
+// The parts of a result with room for loans are rows of their own while the
+// call ends: the path of the part stands in place of a place and its marks in
+// place of flags. scale is the place of the path's next digit, and rows have
+// three. Where the fields of a record hide no loan, any part of it leaves room
+// for one that its type shows, so the rest of the path is path_any throughout.
+let open_rooms :=
+  | (e : bytes) (whole before callee ty path scale : u32) : u32 -> (
+    let t     := resolve e ty;
+    let below := scale * path_radix;
+    let kind  := match scale < 32768 with
+      | true  -> type_kind e t
+      | false -> 0;
+    match kind with
+      | _ when loan_free e t                 -> 0
+      | _ when opposite (elaborate_step e 0) -> 0
+      | 7  -> open_rooms e whole before callee (type_first e t) path scale
+      | 46 ->
+        open_rooms e whole before callee (type_first e t) (path + scale) below
+      | 33 -> (
+        let (ok, err) := (type_first e t, type_second e t);
+        let _ := open_rooms e whole before callee ok (path + scale) below;
+        open_rooms e whole before callee err (path + scale * 2) below
+      )
+      | 44 -> component_rooms e whole before callee t 1 path scale
+      | _  -> (
+        let own  := marks_of e t marks_result;
+        let part := match labeled_fields e t with
+          | 0               -> path
+          | _ when kind = 0 -> path
+          | _ when mask_has own mark_hidden -> path
+          | _                               -> path + 32768 - scale;
+        let marks := reaching e whole before callee own;
+        let made  := match type_kind e t = type_future with
+          | true  -> with_flag marks mark_pending
+          | false -> marks;
+        add_loan e part held_by_room made
+      )
+  )
+
+let component_rooms :=
+  | (e : bytes) (whole before callee product n path scale : u32) : u32 ->
+    match product with
+      | 0 -> 0
+      | _ -> (
+        let digit := part_digit n;
+        let below := match digit with
+          | 0 -> 32768
+          | _ -> scale * path_radix;
+        let part := type_first  e product;
+        let rest := type_second e product;
+        let _    := open_rooms e whole before callee part (path + digit * scale) below;
+        component_rooms e whole before callee rest (n + 1) path scale
+      )
+
+let room_escapes :=
+  | (e : bytes) (i last : u32) : bool -> match i < last with
+    | false -> false
+    | true  -> match mask_has (loan_flags e i) mark_escape with
+      | true  -> true
+      | false -> room_escapes e (i + 1) last
+
+// Settle the loans that went into a call, from row i up to stop, where the rows
+// of the rooms start, which end at last. What the callee gives knows its part
+// of the result already.
+let pass_loans :=
+  | (e : bytes) (i stop last declared fixed kept : u32) (hides : bool) : u32 ->
+    match i < stop with
+      | false -> 0
+      | true  -> (
+        let flags := loan_flags e i;
+        let given := match flags % loan_part / loan_argument with
+          | 0 -> true
+          | _ -> false;
+        let _ := match true with
+          | _ when 0 < loan_holder e i -> 0
+          | _ when opposite given ->
+            pass_loan e i stop last declared fixed kept hides
+          | _                     -> store_word e (loan_row i + 4) (plain_loan flags);
+        pass_loans e (i + 1) stop last declared fixed kept hides
+      )
+
+// A loan of an argument goes into each room for it. The row itself stays only
+// with a function or a future that retains it, or may.
+let pass_loan :=
+  | (e : bytes) (i stop last declared fixed kept : u32) (hides : bool) : u32 -> (
+    let flags := loan_flags e i;
+    let plain := flags % loan_argument;
+    let input := numbered_input e declared (flags % loan_part / loan_argument);
+    let (given, rest) := given_marks e input flags;
+    let more := match shares_mark given marks_region 1 with
+      | true  -> fixed
+      | false -> 0;
+    let goes := match true with
+      | _ when kept = loan_retained + loan_doubtful -> with_flag plain loan_doubtful
+      | _ when holds_kind e input type_future       -> without_flag plain loan_owing
+      | _                                           -> plain;
+    let _ := fill_rooms e (loan_place e i) stop last given more rest goes;
+    match kept with
+      | 0 when given = 0 -> (
+        let _ := store_word e (loan_row i + 4) plain;
+        release_loan e i hides
+      )
+      | 0 -> store_half e (loan_row i) place_unused
+      | _ -> store_word e (loan_row i + 4) (unite plain kept 1)
+  )
+
+// A loan whose marks the room has all may be there, by the types. If only some
+// fit, or the room hides what it holds, nobody knows. A value of a type
+// parameter of the function around, whose marks are more, may hold a loan of a
+// region that it names. Where only one type parameter fits, the path goes on.
+let fill_rooms :=
+  | (e : bytes) (place room last given more rest flags : u32) : u32 ->
+    match room < last with
+      | false -> 0
+      | true  -> (
+        let marks := loan_flags e room;
+        let part  := loan_place e room;
+        let path  := match given = marks with
+          | true  -> joined_path part rest
+          | false -> part;
+        let known   := at_path flags path;
+        let perhaps := with_flag known loan_doubtful;
+        let owed    := match mask_has marks mark_pending with
+          | false -> 0
+          | true  -> add_loan e place held_by_value
+            (unite perhaps (loan_owing + loan_retained) 1);
+        let _ := match true with
+          | _ when holds_marks marks given    -> add_loan e place held_by_value known
+          | _ when shares_mark more marks 1   -> add_loan e place held_by_value known
+          | _ when shares_mark given marks 1  ->
+            add_loan e place held_by_value perhaps
+          | _ when mask_has marks mark_hidden ->
+            add_loan e place held_by_value perhaps
+          | _                                 -> 0;
+        fill_rooms e place (room + 1) last given more rest flags
+      )
+
+let holds_marks :=
+  | (marks given : u32) : bool -> match given with
+    | 0 -> false
+    | _ -> unite marks given 1 = marks
+
+// The path to a part of a part.
+let joined_path :=
+  | (outer inner : u32) : u32 -> match true with
+    | _ when outer = 0    -> inner
+    | _ when outer < 32   -> outer + inner % 32768 * 32
+    | _ when outer < 1024 -> outer + inner % 1024  * 1024
+    | _                   -> outer + inner % 32    * 32768

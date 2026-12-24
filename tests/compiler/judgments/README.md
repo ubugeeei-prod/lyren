@@ -154,6 +154,16 @@ changes once the evaluator can run it.
 | [division_partial](cases/division_partial.lyr) | division_value | So is a division of one operand. |
 | [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
 | [unequal](cases/unequal.lyr) | less_equal | `!=` is an operator error like `==`. |
+| [unsolved_kept](cases/unsolved_kept.lyr) | unsolved_late | A later call solves the type of a name that was given away, so that use copied, and the name is still there. |
+| [unsolved_late](cases/unsolved_late.lyr) | unsolved_kept | The owner of the loan that the copied name may keep moved before its last use: unsupported, since the type of the clause value's result does not tell. |
+| [unsolved_free](cases/unsolved_free.lyr) | unsolved_late | The first use of such a name comes after the owner moved and gives it a type without a loan, so it uses none. |
+| [unsolved_lent](cases/unsolved_lent.lyr) | unsolved_twice | A borrowed name of an unsolved type is given away. That may move it or copy it, so a later use of the loan is unsupported. |
+| [decided_captured](cases/decided_captured.lyr) | decided_lent | A clause value keeps the loans that a decision in it takes, so moving their owner before its call is an ownership error. |
+| [decided_lent](cases/decided_lent.lyr) | decided_moves | A decision may lend a name exclusively. That ends a shared loan of it and moves nothing. |
+| [marked_owner](cases/marked_owner.lyr) | marked_temporary | The error may keep a loan of a local around the scope, which outlives the failure of `?`. |
+| [marked_temporary](cases/marked_temporary.lyr) | marked_owner | The error may keep a loan of a temporary that the call dropped, so `?` would raise it: unsupported, since no chapter says how long a temporary lives. |
+| [parts_hidden](cases/parts_hidden.lyr) | given_function | The payload of a declared sum does not tell which of its parts holds which loan, so moving either owner before the last use of one part is unsupported. |
+| [given_function](cases/given_function.lyr) | parts_hidden | A function that a call gives may retain any loan that the called one retained: unsupported, since the type of a function does not tell. |
 | [decided](cases/decided.lyr) | less_equal | `decide_bool (u8 2 = 2)` is a truth value and runs to `true`. |
 | [decided_wide](cases/decided_wide.lyr) | decided | An equality at `u128` runs to `true`. |
 | [decided_mark](cases/decided_mark.lyr) | decided | -1 and 18446744073709551615 at `i128` share their low 64 bits: the run gives `false`. |
@@ -528,7 +538,7 @@ a local is in scope from the element after its binding
 a typed local checks its value first
 an initializer does not see its own local
 the uses of a local type its numeral
-a loan past a local and mut are unsupported
+a loan past its local is rejected, and mut is unsupported
 a ring of bindings ends at the limit of bindings
 ```
 
@@ -539,10 +549,10 @@ octet, a type error at the numeral, byte 157, and in case local_itself the `x`
 of `let x := x;` is an unknown name at byte 130. In case local_numeral
 `let n := 3;` leaves the numeral's type to the octet that the clause returns. In
 case local_loan, `same k` would return a loan of `k`, which is dropped at the
-end of the sequence, and in case local_mut `let z := mut 4;` asks for a mutable
-place: both are unsupported. Linking the elements of local_text into a ring
-binds the same two locals again on each turn, so the check ends at the limit of
-512 bindings.
+end of the sequence, an ownership error at byte 280. In case local_mut
+`let z := mut 4;` asks for a mutable place, which is unsupported. Linking the
+elements of local_text into a ring binds the same two locals again on each turn,
+so the check ends at the limit of 512 bindings.
 
 Before the walks of a call's arguments, a sequence's elements and a string's
 holes ended at the first verdict, the checker kept walking each ring after its
