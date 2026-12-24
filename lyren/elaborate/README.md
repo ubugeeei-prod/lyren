@@ -364,9 +364,9 @@ A name means what it means in the rest of the unit, also under the other
 name that an import gave it. Everything else is `unsupported type` rather
 than a number that could be wrong: a record without `layout`, since
 [chapter 40](../.x/spec/40-reflection.md) leaves the order of its fields to the
-layout, integers of other widths and of 128 bits, a declared sum, text, a
-slice, an owner of storage, a function and a type parameter. A loan has the
-bytes of a pointer whatever is in the option that it lends, so
+layout, integers of other widths and of 128 bits, an array, a declared sum,
+text, a slice, an owner of storage, a function and a type parameter. A loan
+has the bytes of a pointer whatever is in the option that it lends, so
 `ref (option a)` has 8, while `ref a` is unsupported, since a loan of a
 slice or a text carries a length too. The checker has no word `f16` or
 `f128` yet, so these names are out of scope as everywhere. A field that the
