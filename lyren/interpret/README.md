@@ -587,8 +587,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 126,400 of the
-655,359 bytes and about 34,100 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 127,700 of the
+655,359 bytes and about 34,500 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 40,600 bytes and about 11,500 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
@@ -610,11 +610,9 @@ other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are
-`float 128`, numbers beyond
-64 bits, a number at a wider integer type, as
+`float 128`, numbers beyond 64 bits, a number at a wider integer type, as
 `u65` or `u128`, a comparison chain, an integer written with a point or an
-exponent, a
-choice between heads by any other integer type, and the loan that a
+exponent, a choice between heads by any other integer type, and the loan that a
 clause value bound in the caller's frame keeps while a later call takes
 the same place exclusively, which needs the liveness of that binding,
 since a clause value that no later use reaches keeps no live loan. The

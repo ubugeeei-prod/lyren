@@ -11,7 +11,7 @@ let synth_infix :=
     let at   := node_start b node;
     match operation_of (node_detail b node) with
       | arithmetic -> synth_operands b e left computed
-      | dividing   -> synth_quotient b e left
+      | dividing   -> synth_operands b e left divided
       | ordering   -> match synth_operands b e left ordered with
         | 0 -> 0
         | _ -> prim type_bool
@@ -23,18 +23,6 @@ let synth_infix :=
         | 13 -> reject_rule e rule_operator (operator_start b left)
         | 14 -> reject_rule e rule_operator (operator_start b left)
         | _  -> unsupported e missing_expression at
-  )
-
-// The type of x / y on two floating numbers of one format. By chapter 16 a
-// slash divides no integers, which full Lyren reports at the operator, and
-// this fragment lacks that finding.
-let synth_quotient :=
-  | (b e : bytes) (left : u32) : u32 -> (
-    let ty := synth_operands b e left computed;
-    match true with
-      | _ when ty = 0          -> 0
-      | _ when float_type e ty -> ty
-      | _                      -> unsupported e missing_expression (node_start b left)
   )
 
 // Where the operator after an operand starts: past blanks and comments.
@@ -59,13 +47,14 @@ let past_line :=
     | _  -> past_line b (at + 1) end
 
 // What two operands of one type are for: a number computed from them, an
-// integer that only integers give, as a bounded sum, their order or their
-// bits, or the statement that they are equal. Chapter 15 asks an explicit
-// checked operation on floating numbers for reports of its own, which this
-// fragment lacks.
+// integer that only integers give, as a bounded sum, a quotient, their
+// order or their bits, or the statement that they are equal. Chapter 15
+// asks an explicit checked operation on floating numbers for reports of its
+// own, which this fragment lacks.
 let operand_use := (
   | computed
   | counted
+  | divided
   | ordered
   | combined
   | equated
@@ -99,6 +88,7 @@ let typed_operands :=
     let how := match use with
       | computed -> use_consume
       | counted  -> use_consume
+      | divided  -> use_consume
       | ordered  -> use_consume
       | combined -> use_consume
       | equated  -> use_shared;
@@ -135,7 +125,7 @@ let synth_named :=
     let right := next_sibling b left;
     let (use, known) := match operation_of operator with
       | arithmetic -> (computed, true)
-      | dividing   -> (computed, false)
+      | dividing   -> (divided,  true)
       | ordering   -> (ordered,  true)
       | bitwise    -> (combined, true)
       | equality   -> (equated,  false)
@@ -167,6 +157,7 @@ let operator_result :=
   | (use : operand_use) (ty : u32) : u32 -> match use with
     | computed -> ty
     | counted  -> ty
+    | divided  -> ty
     | combined -> ty
     | equated  -> ty
     | ordered  -> match ty with
@@ -174,20 +165,18 @@ let operator_result :=
       | _ -> prim type_bool
 
 // The type ty of the operand at an offset, or zero after a finding. Every
-// use takes an integer, and floating numbers are computed with and ordered
-// too. No arithmetic takes a truth value, so true + 2 is a type error,
-// while one is equal to another or not. By chapter 10 nothing decides
-// whether two functions or two values of a type parameter are equal. The
-// rest is unsupported.
+// use but a quotient takes an integer, and floating numbers are computed
+// with and ordered too. No arithmetic takes a truth value, so true + 2 is a
+// type error, while one is equal to another or not. By chapter 10 nothing
+// decides whether two functions or two values of a type parameter are
+// equal. The rest is unsupported.
 let operand_type :=
   | (e : bytes) (use : operand_use) (ty at : u32) : u32 -> match true with
     | _ when elaborate_failed e -> 0
-    | _ when integer_type e ty  -> ty
+    | _ when integer_type e ty  -> whole_operand e use ty at
     | _ -> match use with
-      | computed -> match type_kind e ty with
-        | 1 -> reject_rule e rule_type at
-        | _ when float_type e ty -> ty
-        | _                      -> unsupported e missing_expression at
+      | computed -> real_operand e ty at
+      | divided  -> real_operand e ty at
       | counted  -> match type_kind e ty with
         | 1 -> reject_rule e rule_type at
         | _ -> unsupported e missing_expression at
@@ -200,6 +189,24 @@ let operand_type :=
         | 10 -> reject_rule e rule_decision at
         | 42 -> reject_rule e rule_decision at
         | _  -> unsupported e missing_expression at
+
+// An integer type as that of an operand. By chapter 16 a slash divides no
+// integers, which full Lyren reports at the operator, and this fragment
+// lacks that finding.
+let whole_operand :=
+  | (e : bytes) (use : operand_use) (ty at : u32) : u32 -> match use with
+    | computed -> ty
+    | counted  -> ty
+    | divided  -> unsupported e missing_expression at
+    | ordered  -> ty
+    | combined -> ty
+    | equated  -> ty
+
+let real_operand :=
+  | (e : bytes) (ty at : u32) : u32 -> match type_kind e ty with
+    | 1 -> reject_rule e rule_type at
+    | _ when float_type e ty -> ty
+    | _                      -> unsupported e missing_expression at
 
 // && and || take two truth values. The right operand may not run, and it
 // is checked from the places that the left one leaves, so afterwards a
