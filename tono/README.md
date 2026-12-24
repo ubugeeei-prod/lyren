@@ -539,7 +539,9 @@ Functions take and return elements, not naturals, words or proofs, so a
 path and a comparison share no term. A term has at most 64 levels, and a
 certificate form with more is malformed. A session has 16 constructors
 and a certificate 16 variables of its own. Rational and polynomial
-theories are not implemented. The [kernel adapter](#what-the-kernel-lacks)
+theories are not implemented. The [linear arithmetic](../lyren/.x/spec/13-solver.md#linear-arithmetic)
+of the contract lifts several of these limits in [steps](../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic),
+none of which has started. The [kernel adapter](#what-the-kernel-lacks)
 rebuilds fewer certificates than replay accepts.
 
 The solver is about 145 KB of source. Like the adapter it passes through

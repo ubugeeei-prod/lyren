@@ -5,7 +5,7 @@
 **Accepted design, pre-alpha.** The default elaborator may call the full
 in-house solver for omitted proof arguments. The first implementation can
 support a smaller set of theories. These are internal milestones.
-[Acceptance cases](../../../tests/elaboration/solver.jsonl) track the full contract. See [solver tests](../../../tests/solver/) for executable coverage.
+[Acceptance cases](../../../tests/elaboration/README.md#independent-solver) track the full contract. See [solver tests](../../../tests/solver/) for executable coverage.
 
 ## Component boundary
 
@@ -69,6 +69,170 @@ evidence, including decidability where needed. Refuting the negation of
 an arbitrary goal gives only double negation. Path reasoning requires
 checked congruence or transport. Never assume proof uniqueness, reflect
 paths into conversion or unfold opaque bodies.
+
+## Linear arithmetic
+
+This section fixes how the solver reaches a goal that needs more than two
+facts, rounding, contradictory facts, cases, signed integers or products.
+**It is a design that no solver implements in full.** [Tono](../../../tono/README.md#search)
+combines at most two facts about naturals today. Each
+[acceptance case](../../../tests/elaboration/arithmetic.jsonl) names the
+[step](#steps-of-linear-arithmetic) that it waits for.
+
+### Rows and their combination
+
+A comparison of two linear terms is a row: a constant and one coefficient
+for each variable. It states that its value is not negative. `x <= y` is
+the row y - x, `x < y` is y - x - 1 and falsity is the row -1.
+
+A combination node concludes a row E from the rows P1 to Pn. It names a
+natural weight for each premise and a divisor k of at least one. The checker
+computes
+
+```text
+R := k E + (k - 1) - (w1 P1 + ... + wn Pn)
+```
+
+and accepts the node only under these conditions:
+
+- The constant of R is not negative.
+- The coefficient of each natural variable is not negative.
+- The coefficient of each integer variable is zero.
+
+This is sound. R is not negative for any values of the variables, and
+neither is a premise. So k E is at least -(k - 1). E is an integer, so E is
+not negative.
+
+With k = 1 this is the rule that Tono has. A larger divisor divides and
+rounds down: from `4 * i < 4 * n` weight one and divisor four give `i < n`.
+Divisor five is refused there.
+
+A second rule concludes any goal from falsity. Both rules are constructive,
+and neither mentions the negated goal. Compute rows exactly. Refuse a result
+outside the supported range and never wrap it.
+
+### Search
+
+First try no fact, each fact and each pair of facts, as Tono does today. A
+goal that is proved today then keeps its certificate and its cost. If these
+candidates fail, run two more searches before enumerating countermodels.
+
+**Differences.** This search serves a goal `a + c <= b + d` whose sides have at
+most one variable, with coefficient one. It reads each fact of that shape,
+which bounds a - b by d - c. Zero is one more point, and `0 <= v` holds for
+each natural variable v. Starting from the left side of the goal, find the
+least bound on its difference to every other point. The goal follows if the
+bound at its right side is small enough. The facts on the way are the
+premises, each with weight one. For falsity start with the bound zero at every
+point.
+
+- One pass visits each fact in scope order, then each `0 <= v` in slot
+  order. Each visit costs one step. Only a smaller bound replaces an older
+  one, so the first of two equal routes wins.
+- Stop after a pass that changes nothing. With v variables a change in pass
+  v + 1 shows that the facts contradict each other. That proves a goal only
+  with the rule for falsity.
+- With 16 variables and 64 facts this costs at most 1,360 steps. The
+  candidates before it cost at most 2,081, so a proof by differences fits in
+  the default budget of 4,096.
+
+If the goal does not follow, the same passes over the facts and the negated
+goal give a candidate countermodel. Check it against every fact, because this
+search skips each fact of another shape.
+
+**Elimination.** Take every row and the row of the negated goal, -E - 1.
+Remove one variable at a time in slot order. Add a positive multiple of a row
+in which it is positive to one in which it is negative. A natural variable
+with a negative coefficient can also be dropped from its row. Each new row
+costs one step and keeps the weight of every row that it came from.
+
+- A row with a negative constant, no positive natural coefficient and no
+  integer variable is a contradiction. The weight of the negated goal in it
+  is the divisor of the node. The other weights are those of the premises.
+- If that divisor would be zero, the facts alone conclude falsity.
+- The negated goal only guides this search. The certificate proves the goal
+  from the facts and needs no classical step.
+- Stop with unknown when the table of rows is full.
+
+Elimination is complete for rationals, not for integers. No integers satisfy
+both `2 * x <= 2 * y + 1` and `2 * y + 1 <= 2 * x`, but no single node shows
+it. Two nodes do, the first of which concludes `x <= y`. Search can leave such
+a goal open. The host can then ask for `x <= y` first.
+
+### Contradictory facts
+
+The host can ask for falsity as the goal. A proof says that no execution
+reaches this point, so the branch is dead. A countermodel gives values that
+satisfy every fact.
+
+An [operation precondition](30-execution.md#operation-preconditions) needs
+both. Reject the operation only with a checked proof of the opposite
+comparison, such as `n <= i` for `i < n`, and with such values, checked by the
+host. The proof alone is not enough, because contradictory facts prove
+everything.
+
+The values cover only what the host sent. If it left out a fact, or sent a
+compound term as a variable without every fact that defines it, the real facts
+may still contradict each other. Keep the declared check in that case.
+
+### Cases
+
+A fact can be a disjunction of comparisons. A case node has three premises:
+the disjunction and two proofs of its own conclusion. The first proof may use
+the left side as a hypothesis, the second the right side. These hypotheses
+stay open like those of [induction](#laws-and-induction). The case node closes
+each one in its own proof and nowhere else.
+
+Search splits only a disjunction that is a fact, never an arbitrary
+comparison. When the searches above fail, it takes the first such fact in
+scope order that is not split yet and proves the left case first. All cases
+share one budget. The host sends each part of a conjunction by itself, and a
+proof that two numbers differ as `i < n or n < i`.
+
+### Integers and wide bounds
+
+An integer variable has no least value, so its coefficient in R must be zero.
+From `i < n` follows `i < 2 * n` for naturals. For integers -2 and -1 refute
+it. A natural that occurs in an integer term keeps its bound `0 <= v`.
+
+Read every constant of u64 and i64 exactly, with enough room for weights and
+sums. Tono stops below 2^28 today and cannot state the largest u32. Such a
+bound still speaks about naturals and not about words. From
+`n < 4294967295` follows `n + 1 <= 4294967295`, which the host needs before it
+reads a u32 addition `n + 1` as the natural one.
+
+### Products
+
+A product of variables counts as a variable of its own in a row, and it is
+natural when all its factors are. One rule concludes the product of two rows,
+because neither factor is negative. The checker multiplies them out. For
+natural m, `a < n` gives (n - a - 1) * m. With `b < m` this proves
+`a * m + b < n * m`, the bound of an index into a flattened grid.
+
+Search multiplies a fact only by a natural variable that occurs in a product
+of the goal or of a fact. It takes the facts in scope order and then the
+variables in slot order. Each product costs one step.
+
+### What the host sends
+
+The solver knows no subtraction, division, mask or word addition. The host
+names the result and sends what the definition of the operation proves:
+
+| Operation on naturals or unsigned words | Facts | Needed first |
+| --- | --- | --- |
+| `d := len - at` | `d + at <= len`, `len <= d + at` | `at <= len` |
+| `q := n / k`, `r := n % k` with a constant k above zero | `k * q + r <= n`, `n <= k * q + r`, `r < k` | None |
+| `r := x & c` | `r <= x`, `r <= c` | None |
+| `s := x + y` in w bits | `s <= x + y`, `x + y <= s` | `x + y < 2^w` in naturals |
+
+Each fact needs checked evidence like any other assumption. These parts stay
+with the host as well:
+
+- It decides which facts hold at a point and keeps them valid across
+  [mutation](26-destruction.md#evidence-across-mutation).
+- It states loop invariants. The solver can prove that a step preserves one
+  but never guesses it.
+- It gives two subterms one variable only when conversion makes them equal.
 
 ## Paths and functions
 
@@ -159,3 +323,30 @@ Keep evidence sharing separate from runtime representation.
 3. Expand theory coverage with a checker and negative cases for each
    rule. Measure time, memory and certificate size per theory. Keep
    concrete algorithms replaceable behind the contract.
+
+### Steps of linear arithmetic
+
+Add [linear arithmetic](#linear-arithmetic) in this order. Each step is useful
+without the later ones. A step that changes the rules, the order of search or
+its costs gets a new version of the signature.
+
+| Step | Adds | Change to the trusted check |
+| --- | --- | --- |
+| 1 | Differences over any number of facts | None |
+| 2 | Elimination and the divisor | Reads a divisor |
+| 3 | Falsity as a goal | Concludes any goal from falsity |
+| 4 | Cases | Closes the hypotheses of a case node |
+| 5 | Integers and wide bounds | Requires zero for integer variables and computes in a wider range |
+| 6 | Products | Multiplies two rows |
+
+Three limits stay open next to these steps:
+
+- **Kernel.** Accepted replay is no kernel proof. A chain needs nodes of two
+  premises, because the adapter refuses three. With certificates written by
+  hand it rebuilds a chain of three facts and fills its arena at four, for the
+  reason that Tono gives under
+  [what the kernel lacks](../../../tono/README.md#what-the-kernel-lacks).
+  Longer proofs leave the obligation open until that changes.
+- **Host.** The next-dialect checker does not call the solver yet.
+- **Size.** Tono is close to the [limit of one unit](../../../tono/README.md#limits).
+  Expect a second unit from step 4 on.
