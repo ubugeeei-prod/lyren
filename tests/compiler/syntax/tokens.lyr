@@ -322,17 +322,17 @@ let copy_out :=
   | (out text : bytes) : u32 -> emit_text out text 0
 
 let emit_text :=
-  | (out text : bytes) (i : u32) : u32 -> match i < size text with
-    | false -> i
-    | true  -> (
+  | (out text : bytes) (i : u32) : u32 -> match i with
+    | _ when i < size text -> (
       let _ := emit out (get (text, i));
       emit_text out text (i + 1)
     )
+    | _                    -> i
 
 let tokens_rows :=
-  | (b out : bytes) (i count : u32) : u32 -> match i < count with
-    | false -> 0
-    | true  -> (
+  | (b out : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
       let _ := match i with
         | 0 -> 0
         | _ -> copy_out out ", ";
@@ -347,22 +347,12 @@ let tokens_rows :=
 // Lex a source and return its listing. A limit failure has no table.
 let tokens_listing :=
   | (id b out source : bytes) : bytes -> (
-    let _    := syntax_parse_text b source;
-    let _    := check_require id (opposite (syntax_failed b)) "limit failure";
-    let _    := reset_output out;
-    let _    := tokens_rows b out 0 (token_count b);
-    let text := alloc (output_length out);
-    let _    := tokens_copy out text 0;
-    text
+    let _ := syntax_parse_text b source;
+    let _ := check_require id (opposite (syntax_failed b)) "limit failure";
+    let _ := reset_output out;
+    let _ := tokens_rows b out 0 (token_count b);
+    format_copy out
   )
-
-let tokens_copy :=
-  | (out text : bytes) (i : u32) : u32 -> match i < size text with
-    | false -> i
-    | true  -> (
-      let _ := put (text, i, get (out, output_start + i));
-      tokens_copy out text (i + 1)
-    )
 
 // syntax_edit: delete the brace that closes {x} inside a hole, then put it
 // back. The hole then takes the closing quote as the start of an embedded
@@ -377,30 +367,16 @@ let tokens_edit :=
     let _        := check_require "clean" (syntax_complete b) "recovered";
     let whole    := check_join head "string 9 19, let 20 23, name 24 25, ";
     let tail     := ":= 26 28, number 29 30, end 30 30";
-    let _        := tokens_same "clean" clean (check_join whole tail);
+    let _        := check_text "clean" clean (check_join whole tail);
     let broken   := tokens_listing "broken" b out "let s := \"${f {x}\"\nlet g := 2";
     let _        := check_require "broken" (opposite (syntax_complete b)) "complete";
     let cut      := check_join head "error 9 18, let 19 22, name 23 24, ";
     let shifted  := ":= 25 27, number 28 29, end 29 29";
-    let _        := tokens_same "broken" broken (check_join cut shifted);
+    let _        := check_text "broken" broken (check_join cut shifted);
     let restored := tokens_listing "restored" b out source;
     let _        := check_require "restored" (syntax_complete b) "recovered";
-    tokens_same "restored" restored clean
+    check_text "restored" restored clean
   )
-
-let tokens_same :=
-  | (id seen want : bytes) : u32 -> match check_same seen want 0 with
-    | true  -> 0
-    | false -> (
-      let _ := check_put "syntax FAIL ";
-      let _ := check_put id;
-      let _ := check_put "\n  actual   ";
-      let _ := check_put seen;
-      let _ := check_put "\n  expected ";
-      let _ := check_put want;
-      let _ := write 10;
-      write 256
-    )
 
 let tokens_cases :=
   | (b out : bytes) (i : u32) : u32 -> (
@@ -408,7 +384,7 @@ let tokens_cases :=
     match size id with
       | 0 -> i
       | _ -> (
-        let _ := tokens_same id (tokens_listing id b out source) want;
+        let _ := check_text id (tokens_listing id b out source) want;
         tokens_cases b out (i + 1)
       )
   )
@@ -519,9 +495,9 @@ let tokens_alphabet :=
 // Fill the arena's source with length bytes drawn from the alphabet. The
 // ZX81 generator keeps every product within u32.
 let tokens_draw :=
-  | (b alphabet : bytes) (i length state : u32) : u32 -> match i < length with
-    | false -> state
-    | true  -> (
+  | (b alphabet : bytes) (i length state : u32) : u32 -> match i with
+    | _ when i = length -> state
+    | _ -> (
       let next  := (state * 75 + 74) % 65537;
       let drawn := get (alphabet, next % size alphabet);
       let _     := put (b, syntax_source_base + i, drawn);
@@ -531,74 +507,58 @@ let tokens_draw :=
 // Only spaces, tabs, line breaks, line comments of well-formed UTF-8 and a
 // byte order mark at the start of the source lie between two tokens.
 let tokens_trivia :=
-  | (b : bytes) (i end : u32) : bool -> match i < end with
-    | false -> true
-    | true  -> (
-      let c       := source_byte b i;
-      let comment := match c = 47 with
-        | true  -> source_byte b (i + 1) = 47
-        | false -> false;
-      match c with
-        | 9  -> tokens_trivia b (i + 1) end
-        | 10 -> tokens_trivia b (i + 1) end
-        | 13 -> tokens_trivia b (i + 1) end
-        | 32 -> tokens_trivia b (i + 1) end
-        | _ when comment -> (
-          let stop := tokens_comment_end b i end;
-          match tokens_formed b i stop with
-            | true  -> tokens_trivia b stop end
-            | false -> false
-        )
-        | _ when tokens_marked b i -> tokens_trivia b 3 end
-        | _                        -> false
-    )
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i < end -> match source_byte b i with
+      | 9  -> tokens_trivia b (i + 1) end
+      | 10 -> tokens_trivia b (i + 1) end
+      | 13 -> tokens_trivia b (i + 1) end
+      | 32 -> tokens_trivia b (i + 1) end
+      | 47 when source_byte b (i + 1) = 47 -> (
+        let stop := tokens_comment_end b i end;
+        match stop with
+          | _ when tokens_formed b i stop -> tokens_trivia b stop end
+          | _                             -> false
+      )
+      | _ when tokens_marked b i -> tokens_trivia b 3 end
+      | _                        -> false
+    | _              -> true
 
 let tokens_comment_end :=
-  | (b : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> i
-    | true  -> match source_byte b i with
-      | 10 -> i
-      | _  -> tokens_comment_end b (i + 1) end
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end              -> i
+    | _ when source_byte b i = 10 -> i
+    | _                           -> tokens_comment_end b (i + 1) end
 
 // ef bb bf at offset 0.
 let tokens_marked :=
   | (b : bytes) (i : u32) : bool -> match i with
-    | 0 -> (
-      let rest := source_byte b 1 * 256 + source_byte b 2;
-      match source_byte b 0 = 239 with
-        | true  -> rest = 48063
-        | false -> false
-    )
-    | _ -> false
+    | 0 when source_byte b 0 = 239 ->
+      source_byte b 1 * 256 + source_byte b 2 = 48063
+    | _                            -> false
 
 // The end token is the last one and sits at the source length.
 let tokens_last :=
-  | (b : bytes) (i n : u32) : bool -> match i + 1 = token_count b with
-    | false -> false
-    | true  -> match token_start b i = n with
-      | true  -> token_end b i = n
-      | false -> false
+  | (b : bytes) (i n : u32) : bool -> match i with
+    | _ when opposite (i + 1 = token_count b) -> false
+    | _ when token_start b i = n              -> token_end b i = n
+    | _                                       -> false
 
 // Each token starts where the trivia after the one before it ends and
-// spans at least one byte, until the end token, and every string token is
-// well-formed UTF-8.
+// spans at least one byte, until the end token, kind 0, and every string
+// token, kind 3, is well-formed UTF-8.
 let tokens_ordered :=
-  | (b : bytes) (i previous n : u32) : bool -> match i < token_count b with
-    | false -> false
-    | true  -> (
-      let start  := token_start b i;
-      let end    := token_end   b i;
-      let kind   := token_kind  b i;
-      let formed := match kind = token_string with
-        | true  -> tokens_formed b start end
-        | false -> true;
-      match true with
+  | (b : bytes) (i previous n : u32) : bool -> match i with
+    | _ when i = token_count b -> false
+    | _ -> (
+      let start := token_start b i;
+      let end   := token_end   b i;
+      match token_kind b i with
         | _ when start < previous -> false
         | _ when opposite (tokens_trivia b previous start) -> false
-        | _ when kind = token_eof -> tokens_last b i n
-        | _ when end < start + 1  -> false
-        | _ when opposite formed  -> false
-        | _                       -> tokens_ordered b (i + 1) end n
+        | 0 -> tokens_last b i n
+        | _ when end < start + 1 -> false
+        | 3 when opposite (tokens_formed b start end) -> false
+        | _                                           -> tokens_ordered b (i + 1) end n
     )
 
 // Whether the bytes from i to end are well-formed UTF-8, by the table of
@@ -606,15 +566,14 @@ let tokens_ordered :=
 // arithmetic: a lead, the range its second byte allows and continuation
 // bytes 80 to bf after that.
 let tokens_formed :=
-  | (b : bytes) (i end : u32) : bool -> match i < end with
-    | false -> true
-    | true  -> (
-      let c := source_byte b i;
-      let (count, low, high) := tokens_lead c;
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end -> true
+    | _ -> (
+      let (count, low, high) := tokens_lead (source_byte b i);
       let second := source_byte b (i + 1);
-      match true with
-        | _ when count = 1       -> tokens_formed b (i + 1) end
-        | _ when count = 0       -> false
+      match count with
+        | 1 -> tokens_formed b (i + 1) end
+        | 0 -> false
         | _ when end < i + count -> false
         | _ when second < low    -> false
         | _ when high < second   -> false
@@ -638,11 +597,10 @@ let tokens_lead :=
     | _              -> (0, 0, 0)
 
 let tokens_continued :=
-  | (b : bytes) (i end : u32) : bool -> match i < end with
-    | false -> true
-    | true  -> match source_byte b i - 128 < 64 with
-      | true  -> tokens_continued b (i + 1) end
-      | false -> false
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end -> true
+    | _ when source_byte b i - 128 < 64 -> tokens_continued b (i + 1) end
+    | _                                 -> false
 
 // Lex count drawn sources of 1 to 63 bytes in the same arena, without
 // parsing them. None reaches a limit, and each must keep its token table
@@ -656,11 +614,9 @@ let tokens_random :=
       let next   := tokens_draw b alphabet 0 length state;
       let _      := syntax_reset b length;
       let _      := lex_tokens b 0 length;
-      let _      := match syntax_failed b with
-        | true  -> check_fail "random" "limit failure"
-        | false -> 0;
-      let _ := match tokens_ordered b 0 0 length with
-        | true  -> 0
-        | false -> check_fail "random" "token table out of order";
+      let _      := match length with
+        | _ when syntax_failed b             -> check_fail "random" "limit failure"
+        | _ when tokens_ordered b 0 0 length -> 0
+        | _ -> check_fail "random" "token table out of order";
       tokens_random b alphabet (count - 1) next
     )
