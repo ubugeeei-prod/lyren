@@ -198,7 +198,7 @@ but CR followed by LF still forms one grapheme. Link the normalization
 and segmentation tables only for reachable operations. Their production
 acceptance requires the pinned [normalization vectors](https://www.unicode.org/Public/17.0.0/ucd/NormalizationTest.txt)
 and [break vectors](https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakTest.txt).
-The [bounded model](../tests/README.md#grapheme-model) covers a smaller
+The [bounded model](../tests/models.md#grapheme-model) covers a smaller
 alphabet and makes no claim of complete Unicode conformance.
 
 ## Quotation and interpolation

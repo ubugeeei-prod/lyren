@@ -514,5 +514,5 @@ break an overload tie. Erase proof-only inputs after checking. Report the
 rewrite, its justification or the outstanding obligation in [inspection](45-inspection.md).
 A failed or exhausted optional search falls back to the original tree.
 
-The [finite law models](../tests/README.md#operator-models) exercise these
+The [finite law models](../tests/models.md#operator-models) exercise these
 distinctions on a complete small carrier. They grant no production law.

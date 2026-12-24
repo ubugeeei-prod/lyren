@@ -217,7 +217,7 @@ ordinary IEEE addition. Report surviving buffers, calls, checks, task
 costs and scalar tails in [inspection](45-inspection.md).
 
 See the [traversal fixtures](../tests/operations/traversal/) and
-[model boundaries](../tests/README.md#traversal-models). These are
+[model boundaries](../tests/models.md#traversal-models). These are
 full-language obligations. The [word library](../../std/traversal/)
 implements a stage-specific subset.
 
@@ -433,7 +433,7 @@ a hole. A raw producer needs separately checked initialization evidence.
   may erase observable provider calls or change failure order.
 
 [Storage cases](../tests/operations/storage/) cover the bounded models
-and source contracts. The [model protocol](../tests/README.md#storage-models)
+and source contracts. The [model protocol](../tests/models.md#storage-models)
 defines the observations independently of diagnostic wording.
 
 ## Publishing an operation
