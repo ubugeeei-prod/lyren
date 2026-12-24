@@ -12,9 +12,10 @@ Use the [native Mac tools](../../../lyren/build/native_darwin.md#build-a-mac-pro
    Expect an LRP2 image with 15 imports. The full replay needs Linux x86-64.
    The plain Mac build leaves the host calls as traps.
 3. Build [the width rule](../../../.x/lint/code_width.lyr) separately.
-   Feed this directory's `layout.lyr` to it on stdin. Expect empty output.
-   In a scratch copy, append a line with 88 spaces followed by `x`.
-   Expect one L8 report at byte column 89 without a source directive.
+   Feed `layout.lyr`, a zero byte and this directory's file of that name to it
+   on stdin. Expect only a zero byte. In a scratch copy, append a line with 88
+   spaces followed by `x`. Expect one L8 report at byte column 89 before the
+   zero byte, without a source directive.
 
 The [width fixtures](../../tooling/README.md) belong to
 [native/tooling.lyr](../native/tooling.lyr).

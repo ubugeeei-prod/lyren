@@ -26,22 +26,25 @@ let lint_report :=
       filter_result exe data
     )
 
-// A repository rule can trap or run out of fuel. The task note names the
-// rule, so name the input that stopped it. A leading SOH byte marks the
-// output as a lint report, which the renderer checks record by record.
-// Tool errors such as the suite reader's "\nT1@3" never start with it.
+// Run the built-in linter on one source. Count the source if it has findings.
 let lint_source :=
   | (program : linter) (path data : u32) : u32 -> (
     let report := lint_report program data;
     let _      := match report < 2147483648 with
       | true  -> 0
-      | false -> fatal 0 0 (append (literal "Lint failed on ") path);
+      | false -> unread "Lint failed on " path;
     match length report with
       | 0 -> 0
-      | _ -> (
-        let _ := diagnostic path data (append (literal "\x01") report);
-        1
-      )
+      | _ -> show_report path data report
+  )
+
+// A leading SOH byte marks the output as a lint report, which the renderer
+// checks record by record. Tool errors such as the suite reader's "\nT1@3"
+// never start with it.
+let show_report :=
+  | (path data report : u32) : u32 -> (
+    let _ := diagnostic path data (append (literal "\x01") report);
+    1
   )
 
 // workspace_graph appends each checked package in member order. Walk
@@ -55,18 +58,16 @@ let next_member :=
       (path, line_end b i + 1)
     )
 
-// Inputs share the linter, its hash, the previous stamp, the pending one and
-// a buffer for a key. A direct command passes no previous stamp, so every
-// input runs.
-let lint_pass := new (linter, (u32, u32), u32, u32, bytes)
+// The hash of a linter, the last stamp of its task with its length, the
+// pending one and a buffer for a key. A direct command passes no last stamp,
+// so every input runs.
+let lint_keys := new ((u32, u32), u32, u32, u32, bytes)
 
 // Only a fully clean task publishes keys. A direct lint command neither
-// reads nor stages cache entries. A task with a rule runs that program in
-// place of the built-in linter, with its own stamp. Tasks
-// that follow each other share the rows of one walk, so all of them see the
-// same bytes and only the first one reads and hashes them.
+// reads nor stages cache entries. A task with a rule checks the tracked files
+// in place of the rows of lint_walk, with its own program and stamp.
 let lint_workspace :=
-  | (dir rows : u32) (task : bool) (rule : u32) : u32 -> (
+  | (dir walk : u32) (task : bool) (rule : u32) : u32 -> (
     let (program, hash, base) := match rule with
       | 0 -> (own_linter 0, hash_start (tool "lint"), literal ".work/lint")
       | _ -> rule_linter dir rule;
@@ -74,74 +75,74 @@ let lint_workspace :=
     let old   := match task with
       | true  -> cache_file dir stamp 0
       | false -> 0;
-    let fd   := io_result (host_memfd "lint\x00");
-    let pass := lint_pass (program, hash, old, fd, alloc 16);
-    let _    := lint_rows pass (buffer rows) 0 0;
-    let keys := read_fd fd;
+    let fd     := io_result (host_memfd "lint\x00");
+    let keys   := lint_keys (hash, old, length old, fd, alloc 16);
+    let errors := match rule with
+      | 0 -> lint_rows program keys (buffer walk) 0 0 0
+      | _ -> lint_files program keys dir walk;
+    let _     := lint_status errors;
+    let clean := read_fd fd;
     match true with
-      | _ when same old keys -> 0
-      | _ when task          -> cache_file dir stamp keys
-      | _                    -> 0
+      | _ when same old clean -> 0
+      | _ when task           -> cache_file dir stamp clean
+      | _                     -> 0
   )
 
-// A rule lies in the root's development scope. Refuse a symlinked scope,
-// then resolve the rest like a workspace path. Compile the rule on every run
-// rather than trust an earlier program. The keys cover its code and what
-// starts it, so an edited rule misses every input.
-let rule_linter :=
-  | (dir rule : u32) : (linter, (u32, u32), u32) -> (
-    let base  := append (literal ".work/lint.") (cache_key rule 0 0);
-    let scope := append dir (literal "/.x");
-    let rest  := slice rule 3 (length rule);
-    let path  := match path_status scope with
-      | blocked_path -> 0
-      | absent_path  -> resolve_path scope rest (alloc 0)
-      | present_path -> resolve_path scope rest (alloc 0);
-    let _ := ensure (0 < path) "Expected a lint rule inside .x, without symlinks.\n";
-    let source := optional path;
-    let _      := match source with
-      | 0 -> fatal 0 0 (append (literal "Missing lint rule ") rule)
-      | _ -> 0;
-    let code    := native_code source path;
-    let program := match program_place 0 with
-      | in_memory -> repository (prepared code)
-      | in_file   -> (
-        let linked := linked_file code;
-        packaged (linked, buffer linked)
-      );
-    (program, code_key code, base)
-  )
-
+// Count the inputs with findings. A key in the last stamp skips its input.
 let lint_rows :=
-  | (pass : lint_pass) (rows : bytes) (i errors : u32) : u32 ->
+  | (program : linter) (keys : lint_keys) (rows : bytes) (i at errors : u32) : u32 ->
     match size rows - i with
-      | 1 -> lint_status errors
-      | _ -> lint_rows pass rows (i + 16) (errors + lint_input pass rows i)
+      | 1 -> errors
+      | _ -> (
+        let hash := (load_word rows (i + 8), load_word rows (i + 12));
+        let next := keep_key keys at hash;
+        match next with
+          | 0 -> (
+            let path  := load_word rows i;
+            let found := lint_source program path (load_word rows (i + 4));
+            lint_rows program keys rows (i + 16) at (errors + found)
+          )
+          | _ -> lint_rows program keys rows (i + 16) next errors
+      )
 
-// The key is the hash of the path and the data with that of the program
-// behind it. Compare it with the previous one in place and append the same
-// bytes to the pending stamp.
-let lint_input :=
-  | (lint_pass (program, (x, y), old, fd, key) : lint_pass)
-    (rows : bytes) (i : u32) : u32 -> (
-    let a   := load_word rows (i + 8);
-    let b   := load_word rows (i + 12);
-    let _   := write_key (key, (a * 257 + x, b * 65599 + y));
-    let hit := lint_hit old (length old) (extent fd) key;
-    let _   := write_all fd key 0 (size key);
-    match hit with
+// The key of an input is the hash of its path and data with that of the
+// linter behind it. Append it to the pending stamp. Both stamps follow the
+// order of the walk, so look for the same key in the last one from byte at
+// on, where the search before ended. Return the end of the key there, or 0.
+let keep_key :=
+  | (lint_keys ((x, y), old, limit, fd, key) : lint_keys) (at : u32)
+    ((a, b) : (u32, u32)) : u32 -> (
+    let _ := write_key (key, (a * 257 + x, b * 65599 + y));
+    let _ := write_all fd key 0 16;
+    match limit < at + 16 with
       | true  -> 0
-      | false -> lint_source program (load_word rows i) (load_word rows (i + 4))
+      | false -> (
+        let _ := position_fd (data_fd 0) (old + 4 + at);
+        match equal_literal key 0 with
+          | true  -> at + 16
+          | false -> moved_key old at limit key
+      )
   )
 
-let lint_hit :=
-  | (old limit start : u32) (key : bytes) : bool ->
-    match limit < start + size key with
-      | true  -> false
-      | false -> (
-        let _ := position_fd (data_fd 0) (old + 4 + start);
-        equal_literal key 0
-      )
+// An added, a changed or a removed input shifts the keys behind it. Look
+// through the next 2,048 keys for one that has moved.
+let moved_key :=
+  | (old at limit : u32) (key : bytes) : u32 -> (
+    let b := scratch 0;
+    let n := chunk (limit - at, 32768);
+    let _ := position_fd (data_fd 0) (old + 4 + at);
+    let _ := read_all (data_fd 0) b 16 n;
+    let i := key_place b 16 (16 + n) key;
+    match i with
+      | 0 -> 0
+      | _ -> at + i
+  )
+
+let key_place :=
+  | (b : bytes) (i end : u32) (key : bytes) : u32 -> match true with
+    | _ when end < i + 16             -> 0
+    | _ when equal_chunk b i key 0 16 -> i
+    | _                               -> key_place b (i + 16) end key
 
 // Read and hash every input once. A row holds the path, the data and the
 // two halves of their hash. It is written in the window, which the path no

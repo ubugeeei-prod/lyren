@@ -174,8 +174,8 @@ bindings that merely pass a result along.
 
 - Keep each file at **666 lines or fewer**. Count blank lines, comments
   and a final line without a newline. This repository's own
-  [lint rule](../.x/lint/lines.lyr) reports L7 in `lyren run check`, and the
-  native tooling suite checks every tracked file. Split along
+  [lint rule](../.x/lint/lines.lyr) reports L7 in `lyren run check` for every
+  text file that Git tracks. Split along
   responsibilities while a reader can still follow each part on its own.
   Keep the whitespace and examples that make the code readable.
 - Lead with the entry point or public operation, then show the steps it

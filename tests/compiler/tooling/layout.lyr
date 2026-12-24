@@ -242,6 +242,15 @@ let excess_report :=
   )
   | false -> ""
 
+// A rule reads each file as its path, NUL, its bytes and NUL. It answers with
+// the findings of each file and NUL.
+let rule_input :=
+  | (path src : bytes) : bytes ->
+    append_bytes (append_bytes path "\x00") (append_bytes src "\x00")
+
+let rule_answer :=
+  | (findings : bytes) : bytes -> append_bytes findings "\x00"
+
 // Run the repository rule and the built-in linter on the same file.
 let check_boundary :=
   | (dir : bytes) (tools : (bytes, bytes)) (src : bytes) (lines : u32)
@@ -252,8 +261,18 @@ let check_boundary :=
     let _      := save path src;
     let actual := file_lines path (alloc 37);
     let _      := require (actual = lines) "physical line count";
-    let _      := observe_file dir rule path 0 excess;
+    let _      := observe dir rule (rule_input "lines.lyr" src) 0 (rule_answer excess);
     observe_file dir lint path 0 builtin
+  )
+
+// One run answers every file. The line rule exempts exact paths only.
+let exempt_paths :=
+  | (dir rule : bytes) : u32 -> (
+    let long   := blank_lines (alloc 667) 0;
+    let exempt := rule_input "lyren/.x/spec/index.json"  long;
+    let others := rule_input "lyren/.x/spec/index.jsonl" long;
+    let answer := append_bytes (rule_answer "") (rule_answer (excess_report true));
+    observe dir rule (append_bytes exempt others) 0 answer
   )
 
 let line_boundaries :=
@@ -519,22 +538,25 @@ let linting : bytes -> u32 :=
     let _    := check_declaration_gap dir lint;
     let rule := compile dir ".x/lint/lines.lyr" "lines";
     let _    := line_boundaries dir (rule, lint) 0;
-
-    let width        := compile dir ".x/lint/code_width.lyr" "width";
-    let fixture_path := "tests/tooling/width.input";
-    let title        := "L8@9:89 Code exceeds 88 columns\t";
-    let hint         := "Break the expression at an argument boundary.\n";
-    let _            := observe_file dir width fixture_path 0 (append_bytes title hint);
-    let symbols      := "tests/tooling/width-symbols.input";
-    let findings     := fixture "tests/tooling/width-symbols.expected";
-    let _            := observe_file dir width symbols 0 findings;
-    let _            := lint_tree dir width (lint_roots true);
-    let _            := lint_tree dir width (lint_roots false);
-
-    let harness := "tests/compiler/tooling/layout.lyr";
-    let _       := lint_file dir width harness;
-    let _       := lint_file dir lint  harness;
-
-    let _ := lint_tree dir lint (lint_roots true);
+    let _    := exempt_paths dir rule;
+    let _    := width_rule dir;
+    let _    := lint_file dir lint "tests/compiler/tooling/layout.lyr";
+    let _    := lint_tree dir lint (lint_roots true);
     lint_tree dir lint (lint_roots false)
+  )
+
+// The width rule reads the sources of Lyren and passes over other files.
+let width_rule :=
+  | (dir : bytes) : u32 -> (
+    let width    := compile dir ".x/lint/code_width.lyr" "width";
+    let source   := fixture "tests/tooling/width.input";
+    let symbols  := fixture "tests/tooling/width-symbols.input";
+    let title    := "L8@9:89 Code exceeds 88 columns\t";
+    let hint     := "Break the expression at an argument boundary.\n";
+    let findings := rule_answer (append_bytes title hint);
+    let wide     := rule_answer (fixture "tests/tooling/width-symbols.expected");
+    let both     := append_bytes (rule_input "a.lyr" source) (rule_input "b.md" source);
+    let input    := append_bytes both (rule_input "c.lyr" symbols);
+    let answer   := append_bytes (append_bytes findings (rule_answer "")) wide;
+    observe dir width input 0 answer
   )
