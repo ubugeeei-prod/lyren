@@ -626,11 +626,12 @@ a native program may run: on Apple silicon `h` takes 0.54 s.
 
 ## Drawn sources
 
-[drawn.lyr](drawn.lyr) parses 1,000 sources that no case lists. A fixed ZX81
-generator alternates operands with operators, postfixes, openers, closers and
-separators, joins pieces with or without a space, makes one in sixteen noise,
-such as `let` or a stray `)`, and has the prefixes `|x->`, `|->` and `x//c`
-with its line break, the operator `with|x->` and the opener `with(h)(`; every
+[drawn.lyr](drawn.lyr) parses 1,000 sources that no case lists. In
+[pieces.lyr](pieces.lyr) a fixed ZX81 generator alternates operands with
+operators, postfixes, openers, closers and separators, joins pieces with
+or without a space, makes one in sixteen noise, such as `let` or a stray
+`)`, and has the prefixes `|x->`, `|->` and `x//c` with its line break,
+the operator `with|x->` and the opener `with(h)(`; every
 twentieth round nests 12 to 19 groups around `x`. Each parse keeps:
 
 - it ends without a step failure, and a failure is a nesting limit that
