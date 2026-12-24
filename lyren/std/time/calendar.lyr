@@ -1,0 +1,120 @@
+// Dates of the Gregorian calendar. Days are counted from 1970-01-01, which
+// is day 0. The rules of today also hold for the years before they existed.
+let env.package.cmp.(larger, same)
+
+let env.package.num.digits
+
+let env.package.text.copy.(join, slice)
+
+let {public} date := new (year : u32, month : u32, day : u32)
+
+// The calendar repeats after 400 years, which have 146097 days. Here such
+// years start on the first of March, so the day of a leap year comes last.
+// 1970-01-01 is the day 719468 after 0000-03-01.
+let {public} date_of :=
+  | (days : u32) : date -> (
+    let shifted := days % 146097 + 719468;
+    let cycles  := days / 146097 + shifted / 146097;
+    let rest    := shifted % 146097;
+    let year    := (rest - rest / 1460 + rest / 36524 - rest / 146096) / 365;
+    march_date (cycles * 400 + year) (rest - days_before year)
+  )
+
+// How many days the years before a year have, counted from year 0.
+let days_before :=
+  | (year : u32) : u32 -> year * 365 + year / 4 - year / 100 + year / 400
+
+// The date of a day in a year that starts in March. The months from March
+// to July have 153 days, and so have the ones from August to December.
+let march_date :=
+  | (year day : u32) : date -> (
+    let month := (day * 5 + 2) / 153;
+    let left  := day - days_to month + 1;
+    match month < 10 with
+      | true  -> date (year := year, month := month + 3, day := left)
+      | false -> date (year := year + 1, month := month - 9, day := left)
+  )
+
+// How many days there are before a month, counted from March.
+let days_to :=
+  | (month : u32) : u32 -> (month * 153 + 2) / 5
+
+// The day of a date. There is no day for a 30th of February, a 13th month,
+// or a year whose days a word cannot count.
+let {public} counted := (
+  | day_number u32
+  | no_day
+)
+
+// Count without a check, then see whether the day has this date.
+let {public} days_of :=
+  | (date (year := year, month := month, day := day) : date) : counted -> (
+    let from_march := (month + 9) % 12;
+    let shifted    := match from_march < 10 with
+      | true  -> year
+      | false -> year - 1;
+    let count := days_before shifted + days_to from_march + day - 719469;
+    let date (year := y, month := m, day := d) := date_of count;
+    match larger (y - year) (m - month) |> larger (d - day) with
+      | 0 -> day_number count
+      | _ -> no_day
+  )
+
+let {public} weekday := (
+  | monday
+  | tuesday
+  | wednesday
+  | thursday
+  | friday
+  | saturday
+  | sunday
+)
+
+// Day 0 was a Thursday.
+let {public} weekday_of :=
+  | (days : u32) : weekday -> match days % 7 with
+    | 0 -> thursday
+    | 1 -> friday
+    | 2 -> saturday
+    | 3 -> sunday
+    | 4 -> monday
+    | 5 -> tuesday
+    | _ -> wednesday
+
+// Spell a date as ISO 8601 does: 2026-12-24. A year has at least four
+// digits.
+let {public} spelled :=
+  | (date (year := year, month := month, day := day) : date) : bytes -> (
+    let front := match year < 10000 with
+      | true  -> digits.fixed_decimal 4 year
+      | false -> digits.decimal year;
+    join "-" [front, digits.fixed_decimal 2 month, digits.fixed_decimal 2 day]
+  )
+
+// What a text means: a date that exists, or none.
+let {public} parsed := (
+  | means date
+  | no_date
+)
+
+// Read a text that is one date with a year of four digits. Spelling the
+// date again shows whether the text has the right form.
+let {public} parse :=
+  | (text : bytes) : parsed -> (
+    let year  := number_in text 0 4;
+    let month := number_in text 5 7;
+    let day   := number_in text 8 10;
+    let made  := date (year := year, month := month, day := day);
+    match days_of made with
+      | no_day -> no_date
+      | day_number _ -> match same text (spelled made) with
+        | true  -> means made
+        | false -> no_date
+  )
+
+let number_in :=
+  | (text : bytes) (start stop : u32) : u32 ->
+    match slice start stop text |> digits.parse_decimal with
+      | digits.spells (word := word, stop := _) -> word
+      | digits.no_digit  _ -> 0
+      | digits.too_large _ -> 0
