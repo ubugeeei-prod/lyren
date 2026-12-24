@@ -12,24 +12,23 @@ let word : (bytes, u32) -> u32 :=
 
 let intern : (bytes, u32, u32, u32) -> u32 :=
   | (b, i, a, c) -> (
-    let p := 200000 + (i * 4);
-    match i = (word (b, 197000)) with
-      | true  -> (
-        let bound := require (i < 256);
-        let x     := save (b, p, a);
-        let y     := save (b, p + 2, c);
-        let n     := save (b, 197000, i + 1);
+    let p := 200000 + i * 4;
+    match i with
+      | _ when i = word (b, 197000) -> (
+        let _ := require (i < 256);
+        let _ := save (b, p, a);
+        let _ := save (b, p + 2, c);
+        let _ := save (b, 197000, i + 1);
         10000 + i
       )
-      | false -> (
-        let hit := match (word (b, p)) = a with
-          | true  -> (word (b, p + 2)) = c
-          | false -> false;
-        match hit with
-          | true  -> 10000 + i
-          | false -> intern (b, i + 1, a, c)
-      )
+      | _ when holds_pair b p a c   -> 10000 + i
+      | _                           -> intern (b, i + 1, a, c)
   )
+
+let holds_pair :=
+  | (b : bytes) (p a c : u32) : bool -> match p with
+    | _ when word (b, p) = a -> word (b, p + 2) = c
+    | _                      -> false
 
 let pair : (bytes, u32, u32) -> u32 :=
   | (b, args) -> intern (b, 0, args)
@@ -47,13 +46,13 @@ let option : (bytes, bytes) -> u32 :=
     let base := field b (word (b, 197002)) key;
     let old  := fallback (field b (word (b, 197004)) key, base);
     let new  := word (b, 197006);
-    match new = 0 with
-      | true  -> old
-      | false -> (
+    match new with
+      | 0 -> old
+      | _ -> (
         let updated := fallback (field b new key, old);
-        match equal_value b old updated with
-          | true  -> old
-          | false -> updated
+        match old with
+          | _ when equal_value b old updated -> old
+          | _                                -> updated
       )
   )
 
@@ -73,11 +72,10 @@ let simple : (bytes, u32, u32) -> u32 :=
   | (b, stage, args) -> query (b, stage, args, 0)
 
 let normalize : (bytes, u32) -> u32 :=
-  | (b, body) -> match is_text b body (bytes "add 0") with
-    | true  -> option (b, bytes "identity")
-    | false -> match is_text b body (bytes "identity") with
-      | true  -> option (b, bytes "identity")
-      | false -> body
+  | (b, body) -> match body with
+    | _ when is_text b body (bytes "add 0")    -> option (b, bytes "identity")
+    | _ when is_text b body (bytes "identity") -> option (b, bytes "identity")
+    | _                                        -> body
 
 let downstream : (bytes, u32, u32) -> u32 :=
   | (b, dep, expanded) -> (
@@ -99,16 +97,15 @@ let downstream : (bytes, u32, u32) -> u32 :=
     let mode     := option (b, bytes "profile");
     let backend  := option (b, bytes "backend");
     let env      := four (b, layout, backend, option (b, bytes "cpu"), mode);
-    let selected := match is_text b mode (bytes "dev") with
-      | true  -> 0
-      | false -> (
+    let selected := match mode with
+      | _ when is_text b mode (bytes "dev") -> 0
+      | _ -> (
         let inline := option (b, bytes "inline");
         let plan   := simple (b, 11, four (b, mode, body, inline, layout));
-        match truth b inline with
-          | true  -> body
-          | false -> match is_text b mode (bytes "full") with
-            | true  -> body
-            | false -> 0
+        match inline with
+          | _ when truth b inline                -> body
+          | _ when is_text b mode (bytes "full") -> body
+          | _                                    -> 0
       );
     let obj    := simple (b, 12, pair (b, env, body));
     let caller := simple (b, 13, four (b, env, sig, constant, selected));
@@ -119,9 +116,9 @@ let downstream : (bytes, u32, u32) -> u32 :=
   )
 
 let clear : (bytes, u32, u32) -> u32 :=
-  | (b, i, end) -> match i = end with
-    | true  -> 0
-    | false -> (let reset := put (b, i, 0); clear (b, i + 1, end))
+  | (b, i, end) -> match i with
+    | _ when i = end -> 0
+    | _              -> (let _ := put (b, i, 0); clear (b, i + 1, end))
 
 let build : (bytes, u32, u32) -> u32 :=
   | (b, edit, start) -> (
@@ -141,66 +138,71 @@ let build : (bytes, u32, u32) -> u32 :=
     let proof    := option (b, bytes "proof");
     let theorem  := option (b, bytes "theorem");
     let checked := simple (b, 6, three (b, proof, theorem, option (b, bytes "kernel")));
-    match is_text b proof (bytes "invalid") with
-      | true  -> 0
-      | false -> downstream (b, dep, expanded)
+    match proof with
+      | _ when is_text b proof (bytes "invalid") -> 0
+      | _                                        -> downstream (b, dep, expanded)
   )
+
+// Where a cache holds the result for a key.
+let cache_place := (
+  | nowhere
+  | in_slot u32
+)
 
 // Each model entry costs 64 bytes. Store offsets into the event tables
 // in most-recent-first order. A hit promotes an existing entry.
-let cache_lookup : (bytes, u32, u32, u32) -> u32 :=
-  | (b, i, limit, key) -> match i = limit with
-    | true  -> limit
-    | false -> (
+let cache_lookup : (bytes, u32, u32, u32) -> cache_place :=
+  | (b, i, limit, key) -> match i with
+    | _ when i = limit -> nowhere
+    | _ -> (
       let entry := get (b, 199000 + i);
-      match entry = 0 with
-        | true  -> limit
-        | false -> match (word (b, 197999 + entry)) = key with
-          | true  -> i
-          | false -> cache_lookup (b, i + 1, limit, key)
+      match entry with
+        | 0 -> nowhere
+        | _ when word (b, 197999 + entry) = key -> in_slot i
+        | _                                     -> cache_lookup (b, i + 1, limit, key)
     )
 
 let promote : (bytes, u32, u32) -> u32 :=
-  | (b, i, event) -> match i = 0 with
-    | true  -> put (b, 199000, event)
-    | false -> (
-      let shifted := put (b, 199000 + i, get (b, 198999 + i));
+  | (b, i, event) -> match i with
+    | 0 -> put (b, 199000, event)
+    | _ -> (
+      let _ := put (b, 199000 + i, get (b, 198999 + i));
       promote (b, i - 1, event)
     )
 
+// Answer a query from the cache or run its stage. A cache without room
+// keeps nothing.
 let access : (bytes, u32, u32, u32) -> u32 :=
   | (b, event, stage, limit) -> (
     let key    := word (b, 198000 + event);
-    let found  := cache_lookup (b, 0, limit, key);
     let result := word (b, 198002 + event);
-    let cached := match found = limit with
-      | true  -> (
-        let ran := match event < 64 with
-          | true  -> 0
-          | false -> (let mark := put (b, 199100 + stage, 1); write (65 + stage));
-        result
+    let (cached, slot) := match cache_lookup (b, 0, limit, key) with
+      | nowhere   -> (
+        let _ := run_stage (b, event, stage);
+        (result, limit - 1)
       )
-      | false -> word (b, 198001 + (get (b, 199000 + found)));
-    let correct := require (cached = result);
-    let update  := match limit = 0 with
-      | true  -> 0
-      | false -> (
-        let slot := match found = limit with
-          | true  -> limit - 1
-          | false -> found;
-        promote (b, slot, event + 1)
-      );
+      | in_slot i -> (word (b, 198001 + get (b, 199000 + i)), i);
+    let _ := require (cached = result);
+    let _ := match limit with
+      | 0 -> 0
+      | _ -> promote (b, slot, event + 1);
     cached
   )
 
+// The first build fills the cache. Only the second one reports its stages.
+let run_stage : (bytes, u32, u32) -> u32 :=
+  | (b, event, stage) -> match event with
+    | _ when event < 64 -> 0
+    | _                 -> (let _ := put (b, 199100 + stage, 1); write (65 + stage))
+
 let replay : (bytes, u32, u32, u32) -> u32 :=
-  | (b, offset, stage, limit) -> match stage = 16 with
-    | true  -> 0
-    | false -> (
-      let event  := offset + (stage * 4);
-      let result := match (word (b, 198000 + event)) = 0 with
-        | true  -> 0
-        | false -> access (b, event, stage, limit);
+  | (b, offset, stage, limit) -> match stage with
+    | 16 -> 0
+    | _  -> (
+      let event := offset + stage * 4;
+      let _     := match word (b, 198000 + event) with
+        | 0 -> 0
+        | _ -> access (b, event, stage, limit);
       replay (b, offset, stage + 1, limit)
     )
 
@@ -217,19 +219,19 @@ let budget : (bytes, u32) -> u32 :=
 
 let stage_id : (bytes, u32, u32, u32) -> u32 :=
   | (b, i, p, key) -> (
-    let known := require (i < 17);
-    match equal_value b p key with
-      | true  -> i
-      | false -> stage_id (b, i + 1, following b p, key)
+    let _ := require (i < 17);
+    match i with
+      | _ when equal_value b p key -> i
+      | _                          -> stage_id (b, i + 1, following b p, key)
   )
 
+// Compare the mark of each listed stage, up to the bracket behind them.
 let assert_stages : (bytes, u32, u32, u32) -> u32 :=
-  | (b, names, p, expected) -> match (get (b, p)) = 93 with
-    | true  -> 0
-    | false -> (
-      let id      := stage_id (b, 0, names, p);
-      let actual  := get (b, 199100 + id);
-      let correct := require (expected = actual);
+  | (b, names, p, expected) -> match get (b, p) with
+    | 93 -> 0
+    | _  -> (
+      let id := stage_id (b, 0, names, p);
+      let _  := require (expected = get (b, 199100 + id));
       assert_stages (b, names, following b p, expected)
     )
 
@@ -259,10 +261,10 @@ let scenario : (bytes, u32, u32) -> u32 :=
 let scenarios : (bytes, u32) -> u32 :=
   | (b, names) -> (
     let row := read_line b 1024;
-    match row = 0 with
-      | true  -> 0
-      | false -> (
-        let room := require ((after (b, row)) < 10000);
+    match row with
+      | 0 -> 0
+      | _ -> (
+        let room := require (after (b, row) < 10000);
         let ok   := scenario (b, row, names);
         scenarios (b, names)
       )
