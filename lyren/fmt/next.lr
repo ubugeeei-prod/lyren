@@ -2,10 +2,10 @@
 // width.lr. It reads next-dialect source on standard input and writes its
 // layout, with the lines that pass 88 columns broken where the tree
 // allows, records one field per line, local groups kept and multiline
-// strings moved with the lines that open them. A recovered
-// source comes back byte for byte, so text that did not parse completely
-// is never rewritten. A limit writes one line that names it, then traps,
-// so no partial text escapes.
+// strings moved with the lines that open them. Text that did not parse
+// completely is never rewritten: a declaration with a missing or error node
+// keeps its bytes, and a recovered expression comes back as read. A limit
+// writes one line that names it, then traps, so no partial text escapes.
 
 // Store at most the source limit and read one byte past it. The rest of
 // an oversized input is never read or stored.
@@ -139,17 +139,6 @@ let fmt_fields :=
         )
     )
 
-// Like the constructors of a sum, the fields of a record that a top-level
-// declaration spells start a line each, whatever its width.
-let fmt_records :=
-  | (b : bytes) (declaration : u32) : u32 -> match declaration with
-    | 0 -> 0
-    | _ -> (
-      let value := last_child b (first_child b declaration);
-      let _ := fmt_fields b (fmt_record_of b value);
-      fmt_records b (next_sibling b declaration)
-    )
-
 // Whether the gap from i to end holds a blank line before its first
 // comment. The gap holds only whitespace and line comments.
 let fmt_blank_gap :=
@@ -274,6 +263,17 @@ let fmt_inputs :=
       fmt_inputs b (next_sibling b node) inner
     )
 
+// The same in each declaration that parsed completely.
+let fmt_unit_inputs :=
+  | (b : bytes) (declaration count : u32) : u32 -> match declaration with
+    | 0 -> count
+    | _ -> (
+      let inner := match node_repaired b declaration with
+        | true  -> count
+        | false -> fmt_inputs b (first_child b declaration) count;
+      fmt_unit_inputs b (next_sibling b declaration) inner
+    )
+
 // 04-typed-clauses.md spells an input by application, so | (x) (y) -> x
 // becomes | x y -> x, and omits the other groups of one name in patterns.
 // A header reads each input as one atom, a binding each pattern, and a
@@ -281,11 +281,16 @@ let fmt_inputs :=
 // group did, and the source parses again to the tree without those
 // groups. A source without one keeps its first parse.
 let fmt_canonical :=
-  | (b : bytes) (root length : u32) : u32 -> match syntax_complete b with
-    | false -> root
-    | true  -> match fmt_inputs b root 0 with
+  | (b : bytes) (root length : u32) : u32 -> (
+    let first := first_child b root;
+    let count := match true with
+      | _ when (node_detail b root) == 1 -> fmt_unit_inputs b first 0
+      | _ when syntax_complete b         -> fmt_inputs b first 0
+      | _ -> 0;
+    match count with
       | 0 -> root
       | _ -> syntax_parse b length
+  )
 
 // Write the bytes of a multiline string from i to end into out, with each
 // nonblank line after a line feed losing the spaces of its closing line
@@ -316,7 +321,9 @@ let fmt_block :=
 // opens it: its closing quotes go one level past that line's indentation
 // and its other lines follow them. A line starts after a line break in a
 // gap, so indent is the indentation of the last line a string did not
-// start.
+// start. The lexer writes no layout byte of a token row, and token i of the
+// layout is token i of the source, so the rows still mark the kept tokens,
+// whose strings stay where they are.
 let fmt_strings :=
   | (b out : bytes) (i previous indent : u32) : u32 -> (
     let start := token_start b i;
@@ -329,7 +336,10 @@ let fmt_strings :=
     // As in fmt_column_after, a multiline string is a string whose last
     // line holds only its closing quotes after their indentation. Any other
     // token keeps its bytes.
-    let _ := match (lex_quotes_end b quotes) == end with
+    let moves := match (token_layout b i) == layout_kept with
+      | true  -> false
+      | false -> (lex_quotes_end b quotes) == end;
+    let _ := match moves with
       | true  -> fmt_block b out start end (quotes - close) (level + 2)
       | false -> emit_span out b start end;
     match (token_kind b i) == token_eof with
@@ -368,19 +378,39 @@ let fmt_rewrite :=
       )
   )
 
-// Only a complete tree is laid out. A recovered source comes back as read.
+// Like the constructors of a sum, the fields of a record that a top-level
+// declaration spells start a line each, whatever its width. Adjust the rows
+// of each declaration that parsed completely.
+let fmt_declarations :=
+  | (b : bytes) (declaration : u32) : u32 -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let first := first_child b declaration;
+      let _ := match node_repaired b declaration with
+        | true  -> 0
+        | false -> (
+          let _ := fmt_fields b (fmt_record_of b (last_child b first));
+          let _ := fmt_locals b first;
+          fmt_children b first
+        );
+      fmt_declarations b (next_sibling b declaration)
+    )
+
+// A recovered expression has no layout and comes back as read.
 let lay_out :=
-  | (b out : bytes) (root length : u32) : u32 -> match syntax_complete b with
+  | (b out : bytes) (root length : u32) : u32 -> match syntax_lays_out b root with
     | false -> write_bytes b syntax_source_base (syntax_source_base + length)
     | true  -> (
       let _ := syntax_lay_out b root;
-      let _ := match node_detail b root with
-        | 1 -> fmt_records b (first_child b root)
-        | _ -> 0;
-      let _ := fmt_locals b root;
       let _ := store_word b fmt_fitting 0;
       let _ := store_word b fmt_left fmt_steps;
-      let _ := fmt_wrap b root;
+      let first := first_child b root;
+      let _ := match node_detail b root with
+        | 1 -> fmt_declarations b first
+        | _ -> (
+          let _ := fmt_locals b first;
+          fmt_children b first
+        );
       let _ := syntax_write b out;
       fmt_rewrite b out
     )

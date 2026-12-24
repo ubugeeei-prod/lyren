@@ -22,7 +22,8 @@ formatter ran.
 | Expressions | [expressions.lr](expressions.lr), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
 | Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
 | Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
-| Recovery | [recovered.lr](recovered.lr), four broken sources and an S0 fixture | Every byte unchanged, exit 0 |
+| Recovery | [recovered.lr](recovered.lr), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
+| Kept | A unit of one broken declaration, three broken expressions and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
 | Depth limit | 20 nested groups | `lr: Next-dialect depth limit at byte 16` |
 | Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
@@ -36,9 +37,15 @@ formatter ran.
 | S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, without `--next` | A layout within fuel that formats to itself |
 
 A limit or a refused argument exits with status 1, prints nothing on
-stdout and one line on stderr, and the next run succeeds. A recovered
-source keeps the complete declarations around the failed region as
-written too.
+stdout and one line on stderr, and the next run succeeds.
+
+The recovery fixture puts five broken declarations between complete ones:
+an arm without a body, a group left open after two inputs in parentheses,
+a multiline string out of place and a line past 88 columns, a stray `)`,
+and an S0 binding with `=` that ends the file. Each keeps its bytes and
+the comments and spaces before it, while the clause inputs, the record,
+the wide line and the multiline string of the complete ones change. A
+filter that moved every multiline string would move the one in `open`.
 
 The width fixture writes each declaration on one line. A clause of
 exactly 88 columns stays, and one of 89 moves its body. A body that is
@@ -180,9 +187,10 @@ one keeps. A second
 must print it unchanged. [check.lr](check.lr), built after the syntax
 library, then judges the first result without the layout pass:
 
-- A complete source must parse completely after formatting, to the same
-  tree before name resolution, except that a group holding one atom may
-  give way to the atom, as a clause input does.
+- The formatted text must parse to the same tree before name resolution,
+  with every missing and error node, except that a group holding one atom
+  may give way to the atom, as a clause input does. A complete source
+  must stay complete.
 - Every byte other than whitespace between tokens must survive in order,
   so no token, glyph, comment or literal changes. The checker reads the
   tokens and comments with the lexer. The lines of a multiline string may
@@ -192,10 +200,13 @@ library, then judges the first result without the layout pass:
   each line relative to the others stay. A comment may only change its
   line break between LF and CRLF. Only parentheses may go, two for each
   group that gave way.
-- A recovered source must come back byte for byte.
+- In a unit, each declaration with a missing or error node must keep
+  every byte from the end of the one before it to its own end, or to the
+  end of the file for the last one.
+- A recovered expression must come back byte for byte.
 
-The checker keeps the parse arena, its input, both trees and the kept
-bytes of the source in one 983,040-byte arena, so sources over 24 KiB
+The checker keeps the parse arena, its input, both trees, the kept bytes
+of the source and the broken declarations in one 983,040-byte arena, so sources over 24 KiB
 only take the second pass. It once read strings and comments with the
 scanner of [rewrite.lr](../syntax/rewrite.lr), which ends a string at
 its line break: the closing quotes of R215, a multiline string at the
@@ -211,11 +222,15 @@ without its group must fail with `tree changed`. A multiline string whose
 lines all move four columns out must pass, while one that moves a single
 line, or only its closing quotes, changes its value and must fail. The
 checker before the strings moved reported `tree changed` for the layout
-of the strings fixture.
+of the strings fixture. For recovery, `let g:=1` above `let f := (a` may
+become `let g := 1`, but a space inside the group or a blank line before
+`let f` must fail with `a broken declaration changed`, and `(a` alone may
+not change at all.
 The runner prints the tally. When this was written it read
-`fmt: sources at a fixed point, 2010 laid out, 180 kept, 0 over 24 KiB`.
-The kept sources declare with `=`, as S0 and older drafts do, which the
-next dialect does not parse. S0 revision 7 sources, such as the syntax
+`fmt: sources at a fixed point, 1216 laid out, 110 recovered, 0 kept, 1 over 24 KiB`.
+The recovered sources declare with `=`, as S0 and older drafts do, which
+the next dialect does not parse, and their other declarations are laid
+out. No source of the corpus is a recovered expression. S0 revision 7 sources, such as the syntax
 library itself, parse as the next dialect and lay out like it.
 
 ## Respaced variants
@@ -251,8 +266,12 @@ layout rules a line break between two tokens never changes a layout, so
 a `t` or `b` variant must also get the verdict of its source and, once
 laid out, exactly the source's layout.
 
-When this was written the tally read `fmt: variants at a fixed point, 2008
-laid out, 180 kept, 0 too large to check, 2 refused at a limit`. Each of
+A recovered variant keeps its own spaces in the broken declarations, so
+only its verdict must match.
+
+When this was written the tally read `fmt: variants at a fixed point, 1212
+laid out, 110 recovered, 0 kept, 1 too large to check, 3 refused at a
+limit`. Each of
 these faults passes every other check here and fails on a variant:
 
 - A layout that keeps a token on the line of the comment before it fails

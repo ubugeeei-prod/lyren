@@ -1,0 +1,78 @@
+// Lay out the declarations of a unit. One that holds a missing or error
+// node keeps every byte, with the whitespace and comments before it, since
+// the layout never rewrites text that did not parse. Recovery ends such a
+// declaration at the next let, so the complete ones around it lay out.
+
+// Whether a node, or any node below it, is missing or an error. It takes
+// one native frame or two per level of the tree, like layout_mark.
+let node_repaired :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when (node_kind b node) == tree_error   -> true
+    | _ when (node_kind b node) == tree_missing -> true
+    | _ -> nodes_repaired b (first_child b node)
+
+let nodes_repaired :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> match node_repaired b node with
+      | true  -> true
+      | false -> nodes_repaired b (next_sibling b node)
+
+// Whether the last parse has a layout: a complete tree has one, and so has
+// any unit, around the declarations that keep their bytes. A recovered
+// expression has none.
+let syntax_lays_out :=
+  | (b : bytes) (root : u32) : bool -> match syntax_complete b with
+    | true  -> true
+    | false -> (node_detail b root) == 1
+
+let layout_keep :=
+  | (b : bytes) (token end : u32) : u32 -> match token < end with
+    | false -> 0
+    | true  -> (
+      let _ := set_layout b token layout_kept 0;
+      layout_keep b (token + 1) end
+    )
+
+// One blank line separates top-level declarations. One that keeps its
+// bytes keeps the text up to the next one's first token, and the last one
+// the end token too, so a source that ends inside it gains no line break.
+let layout_declarations :=
+  | (b : bytes) (declaration : u32) (leading : bool) : u32 -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let first := first_token b declaration;
+      let next := next_sibling b declaration;
+      let _ := match true with
+        | _ when node_repaired b declaration -> match next with
+          | 0 -> layout_keep b first (token_count b)
+          | _ -> layout_keep b first (first_token b next)
+        | _ -> (
+          let _ := match leading with
+            | true  -> 0
+            | false -> set_layout b first layout_blank 0;
+          layout_children b (first_child b declaration) 0
+        );
+      layout_declarations b next false
+    )
+
+// Three quotes with more text on their line are one error token, and a
+// line break right after them would open a multiline string instead. A
+// declaration that ends in them takes one space before the break. An error
+// token that a line break already follows, such as a string left open, reads
+// the same after the layout. No other token before one that is laid out is
+// an error.
+let layout_apart :=
+  | (b out : bytes) (i previous : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when (token_kind b (i - 1)) == token_error -> (
+      let last := (load_word b (syntax_source_base + (previous - 3))) % 16777216;
+      match true with
+        | _ when opposite (last == layout_quotes)       -> 0
+        | _ when (lex_next_line b previous) == previous -> emit out 32
+        | _ -> 0
+    )
+    | _ -> 0
+
+// The packed bytes of three quotes.
+let layout_quotes := 2236962

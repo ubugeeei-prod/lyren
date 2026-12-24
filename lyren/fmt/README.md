@@ -59,8 +59,8 @@ and 1,104 range replacements.
 The `fmt_next` filter is the [syntax library](../syntax/), without the
 tree printer of observe.lr, followed by the width pass of
 [width.lr](width.lr) and by [next.lr](next.lr). It parses the source
-and writes the
-[layout](../syntax/README.md#layout) of a complete tree, which changes
+and writes its
+[layout](../syntax/README.md#layout), which changes
 only whitespace between tokens, once the [clause inputs](#clause-inputs)
 are spelled by application. Comments, literals and glyphs such as `→`
 keep their bytes, but the lines of a
@@ -95,10 +95,43 @@ keeps both of its groups and the comment with `c`. Only these blank
 lines and the one after a comment make a layout depend on the line
 breaks of its source.
 
-A source that parses only with repairs comes back byte for byte, exit 0,
-so the formatter never rewrites text around a region it could not parse.
-An S0 declaration written with `=` does not parse as the next dialect,
-so such a file comes back unchanged. S0 revision 7 code that also parses
+The formatter never rewrites text that it could not parse. A top-level
+declaration with a missing or error node comes back byte for byte, with
+the whitespace and comments before it, and with the rest of the file when
+it is the last one. The complete declarations around it are laid out,
+exit 0. So in [recovered.lr](../../tests/compiler/fmt/recovered.lr)
+
+```text
+let combine:=| x y->(x|y)
+
+let mask :=
+  | x -> match x with
+    | 0 -> 0
+    | n ->
+let label := | 0 -> "zero"
+```
+
+only `combine` and `label` change while `mask` awaits its last arm:
+
+```text
+let combine :=
+  | x y -> (x | y)
+
+let mask :=
+  | x -> match x with
+    | 0 -> 0
+    | n ->
+
+let label :=
+  | 0 -> "zero"
+```
+
+None of the rules below touches a broken declaration: its clause inputs,
+multiline strings, records, groups of locals and wide lines stay as
+written. A file whose only declaration is broken comes back unchanged, and
+so does a recovered expression, which has no declaration to bound the
+uncertain region. An S0 declaration written with `=` does not parse as
+the next dialect and stays as written. S0 revision 7 code that also parses
 as the next dialect is laid out by its rules, since `--next` asks for
 them. A [limit](../syntax/README.md#limits-and-cost) stops
 the filter before it writes any layout. `lr` then prints one line and

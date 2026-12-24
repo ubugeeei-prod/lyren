@@ -1,12 +1,15 @@
 # Syntax test units
 
 Each program of the [syntax tests](README.md) is one C0 unit. The
-[document runner](../document/runner.lr) concatenates the nine library
+[document runner](../document/runner.lr) concatenates the ten library
 sources of [lyren/syntax](../../../lyren/syntax/README.md) in their
 documented order, leaving out the layout or the observation where a row
 below says so, then [checks.lr](checks.lr), the sources listed here and
 the program itself. C0 reads at most 81,919 bytes after trimming, so a
-unit carries only what its program uses.
+unit carries only what its program uses. Layouts, settled, broken, drawn
+and corpora take more tokens than the 21,998 that C0 reads, so the runner
+builds them with the [wide compiler](../../../lyren/bootstrap/c0/core/README.md#units-with-more-source).
+aligned, with 44,880 instructions, fits only the ordinary one.
 
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
@@ -16,8 +19,9 @@ unit carries only what its program uses.
 | Handlers | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr), without the layout | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Settled | [format.lr](format.lr), [kept.lr](kept.lr), [reparsed.lr](reparsed.lr), [levels.lr](levels.lr), [laid.lr](laid.lr), [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [settled.lr](settled.lr), without the observation | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr), without the layout | None |
+| Broken | [format.lr](format.lr), [kept.lr](kept.lr), [reparsed.lr](reparsed.lr), [levels.lr](levels.lr), [laid.lr](laid.lr), [broken.lr](broken.lr), without the observation | None |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s`, `t` or `h` |
-| Drawn | [kept.lr](kept.lr), [levels.lr](levels.lr), [drawn.lr](drawn.lr), without the observation | None |
+| Drawn | [kept.lr](kept.lr), [levels.lr](levels.lr), [drawn.lr](drawn.lr), without the observation | One byte per run, `e` or `u` |
 | Sources | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [sources.lr](sources.lr) | None |
 | Aligned | [format.lr](format.lr), [kept.lr](kept.lr), [reparsed.lr](reparsed.lr), [levels.lr](levels.lr), [laid.lr](laid.lr), [aligned.lr](aligned.lr), without the observation | None |
 | Fixtures | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [fixtures.lr](fixtures.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
