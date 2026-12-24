@@ -25,22 +25,30 @@ let {public} opcode :=
 let {public} operand :=
   | (image : bytes) (i : u32) : u32 -> words.load image (5 + i * 5)
 
+// Whether record t lies in function k.
+let {public} within :=
+  | (entries : bytes) (k t : u32) : bool -> (
+    let start := load entries k 0;
+    t - start < load entries k 1 - start
+  )
+
 // Opcodes up to 19, operands only on Const and the three branches, and
 // branch targets inside the image.
-let {public} records_valid :=
-  | (image : bytes) (i n : u32) : bool -> match i == n with
-    | true  -> true
-    | false -> (
+let {public} check_records :=
+  | (image : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> 0
+    | _ -> (
       let op       := opcode image i;
       let argument := operand image i;
-      let valid    := match true with
-        | _ when 19 < op     -> false
-        | _ when op == 1     -> true
-        | _ when op - 12 < 3 -> argument < n
-        | _                  -> argument == 0;
-      match valid with
-        | true  -> records_valid image (i + 1) n
-        | false -> false
+      let limit    := match true with
+        | _ when op == 1     -> 4294967295
+        | _ when op - 12 < 3 -> n - 1
+        | _                  -> 0;
+      let _ := match true with
+        | _ when 19 < op          -> say.refuse "malformed image"
+        | _ when limit < argument -> say.refuse "malformed image"
+        | _                       -> 0;
+      check_records image (i + 1) n
     )
 
 let add :=
@@ -54,27 +62,27 @@ let add :=
 // One function per body row of subject k. A removed row has no records
 // and an inlined row lies inside the body of its caller.
 let collect_rows :=
-  | (table entries : bytes) (k r stop count : u32) : u32 -> match r == stop with
-    | true  -> count
-    | false -> (
-      let kind  := sidecar.row table r 0;
-      let start := sidecar.row table r 1;
-      let next  := match true with
-        | _ when kind == sidecar.removed_row -> count
-        | _ when kind == sidecar.inlined_row -> count
-        | _ when count == capacity           -> say.refuse "function limit"
-        | _ -> add entries count start (sidecar.row table r 2) k;
-      collect_rows table entries k (r + 1) stop next
-    )
+  | (table entries : bytes) (k r stop count : u32) : u32 -> match stop - r with
+    | 0 -> count
+    | _ -> match sidecar.kind_of table r with
+      | sidecar.removed_row -> collect_rows table entries k (r + 1) stop count
+      | sidecar.inlined_row -> collect_rows table entries k (r + 1) stop count
+      | sidecar.body_row    -> (
+        let start := sidecar.row table r 1;
+        let next  := match capacity - count with
+          | 0 -> say.refuse "function limit"
+          | _ -> add entries count start (sidecar.row table r 2) k;
+        collect_rows table entries k (r + 1) stop next
+      )
 
 // Subject k's functions start at word k of firsts, the last word holds
 // the count.
-let {public} collect :=
+let collect :=
   | (table entries firsts : bytes) (k count : u32) : u32 -> (
     let _ := words.store firsts (k * 4) count;
-    match k == meta.load table meta.subjects with
-      | true  -> count
-      | false -> (
+    match meta.load table meta.subjects - k with
+      | 0 -> count
+      | _ -> (
         let first := sidecar.subject table k 3;
         let next  :=
           collect_rows table entries k first (sidecar.rows_stop table k) count;
@@ -82,54 +90,57 @@ let {public} collect :=
       )
   )
 
-let returns_from :=
-  | (image : bytes) (i stop : u32) : bool -> match i == stop with
-    | true  -> false
-    | false -> match opcode image i == 15 with
-      | true  -> true
-      | false -> returns_from image (i + 1) stop
-
-let sole_return :=
-  | (image : bytes) (start stop : u32) : bool -> match start < stop with
-    | false -> false
-    | true  -> match opcode image (stop - 1) == 15 with
-      | true  -> match returns_from image start (stop - 1) with
-        | true  -> false
-        | false -> true
-      | false -> false
+// A function from i up to stop ends in its sole Return.
+let check_return :=
+  | (image : bytes) (i stop : u32) : u32 -> match opcode image i with
+    | 15 -> match stop - i with
+      | 1 -> 0
+      | _ -> say.refuse "unexpected function layout"
+    | _ when i + 1 < stop -> check_return image (i + 1) stop
+    | _                   -> say.refuse "unexpected function layout"
 
 // The functions tile the records after the runtime, each ending in its
 // sole Return, as C0 lays them out.
-let {public} layout_fits :=
-  | (image entries : bytes) (k count expected n : u32) : bool ->
-    match k == count with
-      | true  -> expected == n
-      | false -> (
-        let start  := load entries k 0;
-        let stop   := load entries k 1;
-        let closed := match start == expected with
-          | true  -> sole_return image start stop
-          | false -> false;
-        match closed with
-          | true  -> layout_fits image entries (k + 1) count stop n
-          | false -> false
-      )
+let check_layout :=
+  | (image entries : bytes) (k count expected n : u32) : u32 -> match count - k with
+    | 0 -> match n - expected with
+      | 0 -> 0
+      | _ -> say.refuse "unexpected function layout"
+    | _ -> (
+      let start := load entries k 0;
+      let stop  := load entries k 1;
+      let _     := match start - expected with
+        | 0 -> check_return image start stop
+        | _ -> say.refuse "unexpected function layout";
+      check_layout image entries (k + 1) count stop n
+    )
+
+// Read the functions of a checked image of n records into entries and
+// return their count. Subject k's functions start at word k of firsts.
+let {public} gather :=
+  | (table image entries firsts : bytes) (n : u32) : u32 -> (
+    let count := collect table entries firsts 0 0;
+    let _     := check_layout image entries 0 count (meta.load table meta.runtime) n;
+    count
+  )
 
 // The function holding record t after the runtime, by bisection: start
 // of low is at most t, start of high is past it or high is the count.
 let {public} holding :=
-  | (entries : bytes) (low high t : u32) : u32 -> match low + 1 < high with
-    | false -> low
-    | true  -> (
+  | (entries : bytes) (low high t : u32) : u32 -> match true with
+    | _ when low + 1 < high -> (
       let middle := (low + high) / 2;
-      match t < load entries middle 0 with
-        | true  -> holding entries low    middle t
-        | false -> holding entries middle high   t
+      match true with
+        | _ when t < load entries middle 0 -> holding entries low    middle t
+        | _                                -> holding entries middle high   t
     )
+    | _                     -> low
 
-let {public} inlined_rows :=
-  | (table : bytes) (r : u32) : bool -> match r == meta.load table meta.rows with
-    | true  -> false
-    | false -> match sidecar.row table r 0 == sidecar.inlined_row with
-      | true  -> true
-      | false -> inlined_rows table (r + 1)
+// A pass takes only an image that no pass has inlined yet.
+let {public} check_untouched :=
+  | (table : bytes) (r : u32) : u32 -> match meta.load table meta.rows - r with
+    | 0 -> 0
+    | _ -> match sidecar.kind_of table r with
+      | sidecar.inlined_row -> say.refuse "unsupported sidecar"
+      | sidecar.body_row    -> check_untouched table (r + 1)
+      | sidecar.removed_row -> check_untouched table (r + 1)
