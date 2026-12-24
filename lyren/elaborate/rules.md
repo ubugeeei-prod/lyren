@@ -190,6 +190,27 @@ inputs, type parameters, sums, records and overload sets.
   that on integers and rationals only and
   [chapter 14](../.x/spec/14-data.md#arithmetic) leaves IEEE division to
   the floating rules.
+- **Conversions.** The name of an integer type applied to a number of
+  another one converts it, as `u32 x` for a `u8`. An alias such as
+  `let word := u32` names the same type, so `word x` is that conversion.
+  [Chapter 30](../.x/spec/30-execution.md#operation-preconditions) asks
+  that the destination hold the value. The types prove it when it holds
+  every value of the source. By law R133 a guard may too, on a local that
+  it compares with a numeral, perhaps under `∧`: `u8 n` after
+  `when n ≤ 255`. So may a mask or a shift: `u8 (x & 255)`. Any other
+  conversion needs a check that requests `fail out_of_range`, a name that
+  this fragment lacks, so it is unsupported, as is one of a `fin` or a
+  floating number. A numeral that comes first in a match, a sequence or a
+  call takes the type that the conversion names, and later values must
+  agree with it. By law R126 no conversion is implicit. `widen x` of the
+  [design example](../.x/spec/00-design.md) is no prelude name yet.
+- **Evidence after a loan.** A proof about one read authorizes no other
+  read, and [a possible write ends it](../.x/spec/26-destruction.md#evidence-across-mutation).
+  Whoever takes a local as `mut` may write to it, at once or later through
+  a pointer that it kept. So from its first exclusive loan on no guard
+  proves anything about that local, not even a guard after the loan. Give
+  the number a new name, as in `match n with | m when m ≤ 255 -> u8 m`:
+  `m` is a copy, which the loan does not reach.
 - **Other operators.** `/` on integers, `%` and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take two integers by the rule of `+`.

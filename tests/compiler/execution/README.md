@@ -256,6 +256,7 @@ Each case changes one thing next to a row or another case.
 | [future_skipped](cases/future_skipped.lyr) | future_own | An awaited future whose `∧` skips the operand that consumes its captured handle drops the handle as its run ends. |
 | [bits_widths](cases/bits_widths.lyr) | add_wide | `&`, `\|`, `^`, `~`, `<<` and, unsigned, `>>` at every width that the evaluator runs, against Python's integers. |
 | [bounded_widths](cases/bounded_widths.lyr) | bits_widths | `checked`, `saturating` and `overflowing` with `sub` and `mul` at every named width that the evaluator runs, at the ends of the range, against Python's integers. |
+| [convert_widths](cases/convert_widths.lyr) | bits_widths | The ends of each integer type in every type that holds them, and a narrowing under a guard. |
 | [bound_value](cases/bound_value.lyr) | sequence_complete | `let x := u32 3; x + 1` gives 4. Before: `unsupported 1`, as for every `bound_` case below. |
 | [bound_width](cases/bound_width.lyr) | bound_value | The `u8` that the local writes gives 255 its width: 255 + 1 is 0. |
 | [bound_wide](cases/bound_wide.lyr) | bound_width | A local written `u128` is `unsupported 1` at its type, never truncated. |

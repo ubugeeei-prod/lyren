@@ -159,6 +159,14 @@ changes once the evaluator can run it.
 | [operator_equality](cases/operator_equality.lyr) | less_equal | `(_ = _) m 3` in a guard: equality keeps its own judgment, so it is no condition there. |
 | [operator_bits](cases/operator_bits.lyr) | bits_truth | `(_ & _) true` is unsupported like `true & false`. |
 | [operator_divided](cases/operator_divided.lyr) | divided | `(_ / _) n` of an octet is unsupported like `n / 2`. |
+| [convert_dynamic](cases/convert_dynamic.lyr) | difference | A narrowing that nothing proves needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
+| [convert_sign](cases/convert_sign.lyr) | convert_dynamic | A wider unsigned type holds no negative number, so the conversion is undecided. |
+| [convert_shadow](cases/convert_shadow.lyr) | convert_dynamic | A guard proves nothing about a newer binding of the same name. |
+| [convert_either](cases/convert_either.lyr) | convert_dynamic | A disjunction bounds neither side. |
+| [convert_lent](cases/convert_lent.lyr) | convert_dynamic | A call that takes `n` as `mut` may change it, and [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions) lets a proof about one read authorize no other. |
+| [convert_lent_before](cases/convert_lent_before.lyr) | convert_lent | The guard comes after the loan. A pointer that `set` kept may still write between the guard and the conversion. |
+| [convert_copied](cases/convert_copied.lyr) | convert_lent | The arm's name is a copy, which the loan of `n` does not reach: 7. |
+| [convert_selected](cases/convert_selected.lyr) | convert_shadow | A guard on a name that a module selects proves nothing about a local spelled like it. |
 | [truth](cases/truth.lyr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lyr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
 | [chosen_value](cases/chosen_value.lyr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |
@@ -342,6 +350,21 @@ so the match ends with `limit steps` instead of running out of native fuel.
 ```text
 a numeral with a false size ends as an unsupported tree
 numerals that share one long span end with limit steps
+```
+
+## Dense units
+
+A guard is evidence for every conversion in its body. The suite writes a
+unit with two matches inside each other, whose guards compare `n` with 32
+numerals each. Only the last comparison proves that a `u8` holds `n`, and the
+body under both converts `n` 3,000 times. When each conversion read the
+guards around it again, 3,000 conversions under one guard of 40 comparisons
+ran out of native fuel without a verdict. The checker keeps 64 comparisons,
+so with one more before the last the unit is unsupported.
+
+```text
+3000 conversions under 64 comparisons are accepted
+a comparison past the first 64 is no evidence
 ```
 
 ## Text verdicts

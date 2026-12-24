@@ -63,6 +63,16 @@ never accepts, are unsupported 1. The
 [bits_widths](../../tests/compiler/execution/cases/bits_widths.lyr)
 compares each width with Python's integers.
 
+## Conversions
+
+`u32 x` of a number of another type makes a new number, so `x` keeps its
+own type. Both words stay as they are, since they hold the value extended
+past its width. The checker accepts a conversion only when the
+destination holds the value, and one that does not is unsupported 1,
+never cut to the width. The
+[RUN.NUM conversions](../.x/tests/evaluation/numbers/conversions.lyr) pin
+these runs.
+
 ## Addition
 
 An addition of two integers of one type runs its left operand, then its
