@@ -39,7 +39,7 @@ start. What it answers with is a new text or an index, never a view.
 | [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `snake` and `layout` for the names of a Lyren source and what stands between its tokens. `to_lower`, `to_upper` |
 | [text.scalar](scalar.lyr) | One scalar in UTF-8: `width`, `into` for its bytes, `is_at`, `decode` for the one at an index, and `before` for the start of the one that ends there |
 | [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, `units_of` a byte, and `units` and `place_of` for an index into UTF-8 |
-| [text.unicode](unicode/README.md) | What Unicode 17.0.0 says about text: the category and the classes of a code point, clusters, columns in a terminal, and upper and lower case. This is the nested package `//std/text/unicode`. |
+| [text.unicode](unicode/README.md) | What Unicode 17.0.0 says about text: the category and the classes of a code point, clusters, columns in a terminal, upper and lower case, and the normal forms NFC and NFD. This is the nested package `//std/text/unicode`. |
 
 `find.is_at "let " text at` tells whether a part stands at an index, and
 `find.after "let " text at` also gives the index after it.
