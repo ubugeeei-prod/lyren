@@ -1,0 +1,76 @@
+// The compiler with layout_wide.lyr reads 655,359 bytes and 163,838 tokens
+// and emits 65,536 instructions. The sources here take most of the memory
+// of a process, so each check is a phase of its own.
+
+// Fill b from a place to its end with copies of a text.
+let fill_with :=
+  | (b text : bytes) (at : u32) : bytes -> match at < size b with
+    | true  -> fill_with b text (copy_into b at text 0)
+    | false -> b
+
+let save_part :=
+  | (path text : bytes) (length : u32) : u32 -> (
+    let fd := checked (open_file path 577 384) path;
+    let _  := write_part fd text 0 length;
+    checked (host_close fd) path
+  )
+
+// The wide compiler must reject the first bytes of a text.
+let reject_wide :=
+  | (dir text : bytes) (length : u32) (diagnostic : bytes) : u32 -> (
+    let path := append_bytes dir "wide-limit.lyr";
+    let _    := save_part path text length;
+    observe_file dir (append_bytes dir "c0-wide") path 1 diagnostic
+  )
+
+// It gives a unit that both compilers read the same image. The program has
+// a field default, a list of its own type and a computed value, whose
+// registers lie past the source.
+let wide_source :=
+  | (dir : bytes) : u32 -> (
+    let item   := "let item := new (code : u32 := 65, items : [item] := [])\n\n";
+    let first  := append_bytes item "let first := item ()\n\n";
+    let source := append_bytes first
+      "let main := | (_ : u32) -> (let item (code := x, ..) := first; write x)";
+    let narrow := append_bytes dir "limit.lyr";
+    let direct := append_bytes dir "limit.b0";
+    let _      := save narrow source;
+    let _      := run dir (append_bytes dir "c3") narrow direct false 0;
+    let b      := alloc 655360;
+    let _      := fill_with b " " (copy_into b 0 source 0);
+    let path   := append_bytes dir "wide-limit.lyr";
+    let image  := append_bytes dir "wide-limit.b0";
+    let _      := save_part path b 655359;
+    let _      := run dir (append_bytes dir "c0-wide") path image false 0;
+    let _      := identical direct image;
+    reject_wide dir b 655360 "E1@655359\n"
+  )
+
+// A numeral and its space take two bytes and one token. No unit starts with
+// a numeral, so a compiler that reads all of them reports E10 at the first.
+let wide_tokens :=
+  | (dir : bytes) : u32 -> (
+    let numbers := fill_with (alloc 327678) "1 " 0;
+    let _       := reject_wide dir numbers 327676 "E10@0\n";
+    reject_wide dir numbers 327678 "E5@327678\n"
+  )
+
+// A program that adds one count times. Each sum takes two instructions.
+let additions :=
+  | (count : u32) : bytes -> (
+    let start := "let main := | (_ : u32) -> write (65";
+    let terms := fill_with (alloc (4 * count)) " + 1" 0;
+    append_bytes start (append_bytes terms " - 32000)")
+  )
+
+// An image of about 64,300 instructions runs. One with 2,000 more would
+// hold too many.
+let wide_image :=
+  | (dir : bytes) : u32 -> (
+    let path    := append_bytes dir "wide-limit.lyr";
+    let _       := save path (additions 32000);
+    let program := compile_wide dir path "wide-additions";
+    let _       := observe dir program (alloc 0) 0 "A";
+    let long    := additions 33000;
+    reject_wide dir long (size long) "E6@0\n"
+  )

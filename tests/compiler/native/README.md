@@ -48,9 +48,9 @@ sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressio
 cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$BUILD/link.lyr"
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
     "$T/run.lyr" "$T/elf.lyr" "$T/bootstrap.lyr" "$T/cases.lyr" \
-    "$T/replay.lyr" "$T/compiler.lyr" "$T/hand.lyr" "$T/layout.lyr" "$T/clauses.lyr" \
-    "$T/tooling.lyr" "$T/models.lyr" "$T"/../visibility/{cases,replay}.lyr \
-    "$T/main.lyr" > "$BUILD/native.lyr"
+    "$T/replay.lyr" "$T/compiler.lyr" "$T/wide.lyr" "$T/layout.lyr" \
+    "$T/clauses.lyr" "$T/tooling.lyr" "$T/models.lyr" "$T/hand.lyr" \
+    "$T"/../visibility/{cases,replay}.lyr "$T/main.lyr" > "$BUILD/native.lyr"
 
 "$LOWER0" < "$C/compiler.b0" > "$BUILD/c0"
 chmod 700 "$BUILD/c0"
@@ -101,7 +101,9 @@ Inspect the reported phase in main.lyr and the retained files in DIR.
 | 32–33 | Verify lint opt-in, recovery, stable layout, L6 text and JSON and the E55 overload hint. |
 | 34–37 | Read policy JSON, reject 15 invalid objects, compare the compatibility and build models, and trap on a modified finite reference. |
 | 38 | Check declaration visibility. |
-| 39 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 143,359 and 143,360 source bytes and 36,998 and 36,999 tokens. |
+| 39 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 655,359 and 655,360 source bytes. |
+| 40 | Test the wide compiler at 163,838 and 163,839 tokens. |
+| 41 | Run a program of about 64,300 instructions from the wide compiler, and reject one that exceeds the 65,536 of an image. |
 
 The existing darwin_cases.lyr and darwin_frame_cases.lyr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux
