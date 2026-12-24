@@ -40,7 +40,8 @@ another. A frame takes at most 2.8 of the 5 billion fuel units, which is
 less than 0.2 s on Apple silicon. Lowered by the Linux seed, the costliest
 frame of the scenarios needs 4.9. Propositions have no reconstruction:
 their connectives become terms every printer refuses, so a replay that
-states one is refused with reason 6.
+states one is refused with reason 6. That includes a disjunction of comparisons
+among the facts, so no proof by [cases](README.md#cases) reaches the kernel yet.
 
 ## Induction in the kernel
 
@@ -102,6 +103,7 @@ cause of each gap.
 | A strict bound that only the second premise gives, such as `i < n` from `i <= j` and `j < n`, or the inner node `j + 1 < n` of `chain_tight` | U4 | A rule of the adapter that nobody has written. It drops the strictness of the second premise. |
 | Weight above one, a pair that is no chain, a wider upper bound | U4, U5 | Capacity of the [checker](../lyren/compiler/dependent/README.md). It unfolds every definition, so proofs about Church numerals grow too large. |
 | Constant above 24 | U7 | Arithmetic on `nat` literals. The kernel holds a literal of any size but has no successor, sum or order on it. Its depth guard of 40 counts each successor of a numeral. |
+| A disjunction among the facts | U6 | A term for `or` and its elimination, which the adapter does not have. Without the disjunction in scope it stops at rule 12 (U3). |
 | Eight-bit cases | U6 | A finite type with an eliminator, or a computation the kernel can run. One case split has up to 65,536 assignments. |
 
 The gap of weights is not a missing rule. Two bounds add up without an axiom

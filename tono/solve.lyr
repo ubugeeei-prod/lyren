@@ -46,10 +46,10 @@ let replay_cached :=
 // The sort of a comparison picks its theory. A path has its own search and
 // any other goal belongs to the constructive logic.
 let fresh_search :=
-  | (arena : bytes) (goal rules budget order : u32) : (u32, u32, u32) ->
+  | (arena : bytes) (goal budget order : u32) : (u32, u32, u32) ->
     match compared_sort arena goal_start with
-      | 1 -> solve_natural arena rules budget order
-      | 2 -> solve_wrapping arena rules budget
+      | 1 -> solve_natural arena budget order
+      | 2 -> solve_wrapping arena budget
       | _ -> match term_kind arena goal with
         | 14 -> solve_law_path arena goal budget
         | _  -> solve_logic arena budget
@@ -334,8 +334,7 @@ let solve_inductive :=
       | _ when has_bit mask v -> match case_of arena v 0 < constructor_count arena with
         | false -> solve_inductive arena goal mask budget spent (v + 1) reason
         | true  -> (
-          let _ := set_word arena 12 (certificate_header arena 0);
-          let _ := set_word arena 13 0;
+          let _ := open_proof arena;
           let (outcome, after) := prove_cases arena goal v 0 0 16 budget spent;
           match outcome with
             | 0 -> emit_induction arena v after
@@ -466,33 +465,22 @@ let assume_claim :=
 // The last node cites the cases, then lists the variable and the inputs.
 let emit_induction :=
   | (arena : bytes) (v cost : u32) : (u32, u32, u32) -> (
-    let at     := node_start arena;
     let cases  := count_cases  arena v 0 0;
     let inputs := count_inputs arena v 0 0;
+    let length := goal_finish arena - goal_start;
+    let at     := room_for arena (6 + cases + inputs + length);
     let params := at + 2 + cases;
-    let need   := params + 4 + inputs + goal_finish arena - goal_start;
-    match true with
-      | _ when at = 0            -> (3, 4, cost)
-      | _ when proof_room < need -> (3, 4, cost)
+    let stop   := match at with
+      | 0 -> 0
       | _ -> (
-        let _    := set_word arena at 10;
-        let _    := set_word arena (at + 1) cases;
-        let _    := copy_words arena (at + 2) case_base cases;
-        let _    := set_word arena params (1 + inputs);
-        let _    := set_word arena (params + 1) v;
-        let stop := append_goal arena (count_up arena (params + 2) 16 inputs);
-        let _    := set_word arena (certificate_base + 3) (word_at arena 13 + 1);
-        checked_proof arena stop cost
-      )
+        let _ := write_four arena at 10 cases 0 0;
+        let _ := copy_words arena (at + 2) case_base cases;
+        let _ := write_four arena params (1 + inputs) v 0 0;
+        append_goal arena (count_up arena (params + 2) 16 inputs)
+      );
+    let _ := finish_node arena 0 0 stop;
+    close_proof arena cost
   )
-
-let count_up :=
-  | (arena : bytes) (at n count : u32) : u32 -> match count with
-    | 0 -> at
-    | _ -> (
-      let _ := set_word arena at n;
-      count_up arena (at + 1) (n + 1) (count - 1)
-    )
 
 let count_cases :=
   | (arena : bytes) (v k n : u32) : u32 ->
@@ -522,8 +510,8 @@ let solve :=
     match true with
       | _ when key_end = 0 -> (3, 4, 0)
       | _ when hit = 0     ->
-        remember_result arena length (fresh_search arena goal rules budget order)
-      | _ when budget < cached_cost -> fresh_search arena goal rules budget order
+        remember_result arena length (fresh_search arena goal budget order)
+      | _ when budget < cached_cost -> fresh_search arena goal budget order
       | _                           -> replay_cached arena hit
   )
 

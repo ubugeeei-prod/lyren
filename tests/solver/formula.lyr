@@ -1,7 +1,8 @@
 // The second client has its own formula language: sums and products of
-// names and numerals compared with < or <=. It reaches the solver only
-// through the session wire format. It also evaluates formulas itself, so
-// a countermodel is checked without trusting the solver.
+// names and numerals compared with < or <=, and such comparisons joined by
+// `or`. It reaches the solver only through the session wire format. It also
+// evaluates formulas itself, so a countermodel is checked without trusting
+// the solver.
 //
 // Context words: 0 command cursor, 1 next term, 2 unsupported flag,
 // 3 name count, 4 mode, 5 sort, 6 undefined flag. Names start at word 16
@@ -297,16 +298,40 @@ let relation :=
       | 7 -> truth (left < right)
       | _ -> truth (left < (right + 1))
 
-// Return the proposition term when emitting, or 1 or 0 when evaluating.
+// Return the end and the proposition term when emitting, or 1 or 0 when
+// evaluating.
 let parse_comparison :=
-  | (text ctx commands : bytes) (p stop : u32) : u32 -> (
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
     let (left_end, left) := parse_sum text ctx commands p stop;
     let start := skip_spaces text left_end stop;
     let (kind, after) := token_kind text start stop;
     let (right_end, right) := parse_sum text ctx commands after stop;
-    let finish := skip_spaces text right_end stop;
     match kind with
-      | 7 when finish = stop -> relation ctx commands kind left right
-      | 8 when finish = stop -> relation ctx commands kind left right
-      | _                    -> unsupported ctx
+      | 7 -> (right_end, relation ctx commands kind left right)
+      | 8 -> (right_end, relation ctx commands kind left right)
+      | _ -> (right_end, unsupported ctx)
+  )
+
+let comparison_tail :=
+  | (text ctx commands : bytes) (p stop left : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (_, after) := token_kind text start stop;
+    match keyword text start after "or" with
+      | true  -> (
+        let (next, right) := parse_comparison text ctx commands after stop;
+        comparison_tail text ctx commands next stop (either ctx commands left right)
+      )
+      | false -> (p, left)
+  )
+
+// The whole text must be one comparison, or for naturals several with `or`
+// between them. Words have a signature without connectives, so there the rest of
+// the text makes the row unsupported.
+let parse_comparisons :=
+  | (text ctx commands : bytes) (p stop : u32) : u32 -> (
+    let (middle, left) := parse_comparison text ctx commands p stop;
+    let (next, value) := match row_sort ctx with
+      | 1 -> comparison_tail text ctx commands middle stop left
+      | _ -> (middle, left);
+    whole_form text ctx next stop value
   )

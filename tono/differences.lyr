@@ -1,7 +1,7 @@
 // Chains of any number of natural facts, for goals that no pair of facts
-// proves, and the dispatch of natural goals. A row b - a + w bounds a - b by
-// w. It is an edge from point a to point b. Points 0 to 15 are the slots and
-// point 16 is zero, so 0 <= v is an edge from zero to v with weight 0.
+// proves. A row b - a + w bounds a - b by w. It is an edge from point a to point
+// b. Points 0 to 15 are the slots and point 16 is zero, so 0 <= v is an edge
+// from zero to v with weight 0.
 //
 // The search follows the edges from the left side of the goal and keeps the
 // least bound on its difference to every point. A low enough bound at the
@@ -198,29 +198,28 @@ let append_point :=
         append_point arena middle 16 constant
       )
 
-// The length and the form of a - b <= weight. A negative weight goes to the
-// left side of a strict comparison, so a - b <= -1 reads a < b.
-let append_bound :=
-  | (arena : bytes) (at a b weight : u32) : u32 -> (
+// Write the form of a - b <= weight behind the key and return its position. A
+// negative weight goes to the left side of a strict comparison, so a - b <= -1
+// reads a < b.
+let bound_form :=
+  | (arena : bytes) (a b weight : u32) : u32 -> (
     let (kind, left, right) := match negative weight with
       | true  -> (6, 0 - weight - 1, 0)
       | false -> (7, 0, weight);
-    let _      := set_word arena (at + 1) kind;
-    let middle := append_point arena (at + 2) a left;
-    let stop   := append_point arena middle b right;
-    let _      := set_word arena at (stop - (at + 1));
-    stop
+    let _      := set_word arena key_limit kind;
+    let middle := append_point arena (key_limit + 1) a left;
+    let _      := append_point arena middle b right;
+    key_limit
   )
 
-// The way consists of the facts from place start on. Their nodes come first,
-// in the same order.
-let route_nodes :=
-  | (arena : bytes) (at i stop : u32) : u32 -> match i = stop with
-    | true  -> at
-    | false -> (
-      let fact  := word_at arena (route_base + i);
-      let entry := fact_entry arena fact (facts_start arena);
-      route_nodes arena (assumption_node arena at entry) (i + 1) stop
+// The way consists of the facts from place i on. Their nodes come first, in the
+// same order.
+let cite_route :=
+  | (arena : bytes) (i : u32) : u32 -> match i with
+    | 18 -> 0
+    | _  -> (
+      let _ := cite_form arena (word_at arena (route_base + i));
+      cite_route arena (i + 1)
     )
 
 // How far a part with this sum may loosen its bound: up to a <= b, as far as
@@ -230,17 +229,16 @@ let loosened :=
     | true  -> smaller slack (0 - sum)
     | false -> 0
 
-// Prove the bound weight for count facts from place i on. Two nodes prove
-// its halves, so nodes nest only as deep as the logarithm of the count and
-// none has more than two premises. From j < k and k < n follows even
+// Prove the bound weight for count facts from place i on, and return the node.
+// Two nodes prove its halves, so nodes nest only as deep as the logarithm of the
+// count and none has more than two premises. From j < k and k < n follows even
 // j + 1 < n, but a kernel adapter rebuilds only j < n or j <= n. So a half
-// states no more than it must: first the second and then the first is
-// loosened while the bound of the whole leaves room. The whole way concludes
-// the goal. Return the next position, the next node and the node of the proof.
+// states no more than it must: first the second and then the first is loosened
+// while the bound of the whole leaves room. All facts of the way together
+// conclude the goal.
 let join_route :=
-  | (arena : bytes) (at node start i count weight : u32) : (u32, u32, u32) ->
-    match count with
-    | 1 -> (at, node, i - start)
+  | (arena : bytes) (all i count weight : u32) : u32 -> match count with
+    | 1 -> cite_form arena (word_at arena (route_base + i))
     | _ -> (
       let half  := count / 2;
       let low   := route_weight arena i half;
@@ -248,39 +246,26 @@ let join_route :=
       let slack := weight - low - high;
       let given := loosened high slack;
       let rest  := loosened low (slack - given);
-      let (middle, next, left) :=
-        join_route arena at node start i half (low + rest);
-      let (stop, last, right) :=
-        join_route arena middle next start (i + half) (count - half) (high + given);
-      let _     := set_word arena stop 2;
-      let _     := set_word arena (stop + 1) 2;
-      let _     := set_word arena (stop + 2) left;
-      let _     := set_word arena (stop + 3) right;
-      let _     := set_word arena (stop + 4) 2;
-      let _     := set_word arena (stop + 5) 1;
-      let _     := set_word arena (stop + 6) 1;
-      let after := match count = 18 - start with
-        | true  -> append_goal arena (stop + 7)
-        | false -> append_bound arena (stop + 7) (route_edge arena i 0)
+      let left  := join_route arena all i half (low + rest);
+      let right := join_route arena all (i + half) (count - half) (high + given);
+      let form  := match count = all with
+        | true  -> goal_start
+        | false -> bound_form arena (route_edge arena i 0)
           (route_edge arena (i + count - 1) 1) weight;
-      (after, last + 1, last)
+      linear_node arena 2 left right 1 1 form
     )
 
 // A way has at least two facts here, because every single fact was tried
 // before. It has at most 17, from zero through all 16 variables back to zero.
-// Their certificate always fits: the forms of the goal and the facts take at
-// most 1,536 words and the rest at most 400.
 let emit_route :=
   | (arena : bytes) (source target weight cost : u32) : (u32, u32, u32) -> (
     let (start, sum) := trace_route arena source target 18 0 0;
-    let count := 18 - start;
     match at_most sum weight with
       | false -> (3, 3, cost)
       | true  -> (
-        let at    := certificate_header arena (2 * count - 1);
-        let cited := route_nodes arena at start 18;
-        let (stop, _, _) := join_route arena cited count start start count weight;
-        checked_proof arena stop cost
+        let _    := cite_route arena start;
+        let node := join_route arena (18 - start) start (18 - start) weight;
+        (0, node, cost)
       )
   )
 
@@ -303,13 +288,82 @@ let refuted_by_bounds :=
     | true  -> refutes_goal arena
     | false -> false
 
+// Enter the edges of the facts and of the variables. Return the mask of the
+// variables and the number of the edges.
+let enter_edges :=
+  | (arena : bytes) : (u32, u32) -> (
+    let mask := key_mask arena;
+    (mask, variable_edges arena mask 0 (fact_edges arena 0))
+  )
+
+// The goal row in row 44 is a - b <= weight for its ends a and b. Without the
+// rules 1 and 2, before version 6 and for another shape both ends are 17.
+let served_ends :=
+  | (arena : bytes) : (u32, u32) -> match true with
+    | _ when permits arena 6 -> match chains arena with
+      | true  -> row_ends arena 44 1 16 16
+      | false -> (17, 17)
+    | _                      -> (17, 17)
+
+let no_proof := 4
+
+let prove_route :=
+  | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
+    let (_, edges) := enter_edges arena;
+    let passes := edges - assumption_count arena + 1;
+    let weight := row_entry arena 44 0;
+    let _      := set_bounds arena 0 no_bound;
+    let _      := set_word arena (bound_base + source) 0;
+    let (outcome, after) := settle arena passes edges target weight budget spent;
+    match outcome with
+      | 0 -> emit_route arena source target weight after
+      | 2 -> (no_proof, 0, after)
+      | _ -> (3, outcome, after)
+  )
+
+// Search a proof from the facts as they stand. The candidates are the empty
+// premise, each fact, then each pair of facts, and a chain comes last. If side is
+// a fact, a search before failed with another form of it alone, so only the
+// candidates with this fact are new.
+//
+// Status 0 is a proof and its node, status 3 an open problem and its reason, 1
+// for a spent budget and 3 for facts that contradict each other, of which no goal
+// follows yet. Any other end is no_proof.
+let prove_open :=
+  | (arena : bytes) (budget order spent side : u32) : (u32, u32, u32) -> (
+    let count := match permits arena 2 with
+      | true  -> assumption_count arena
+      | false -> 0;
+    let candidates := match permits arena 4 with
+      | false -> 0
+      | true  -> match side < count with
+        | true  -> count
+        | false -> count + 1 + count * (count - 1) / 2;
+    let limit := smaller (budget - spent) candidates;
+    let (chosen, first, second) := match order with
+      | 0 -> forward_success arena 0 limit count side
+      | _ -> reverse_success arena limit count side (limit, 0, 0);
+    let (source, target) := served_ends arena;
+    match true with
+      | _ when chosen < limit     -> (
+        let node := emit_linear arena chosen count side first second;
+        (0, node, spent + chosen + 1)
+      )
+      | _ when limit < candidates -> (3, 1, budget)
+      | _ when source = 17 -> (no_proof, 0, spent + candidates)
+      | _ -> prove_route arena source target budget (spent + candidates)
+  )
+
 // Settle the facts and the negated goal from the bound zero at every point.
 // The bounds refute the goal unless a fact of another shape fails, and only
 // then does the enumeration go on. If the edges contradict each other, no
 // countermodel exists, and the enumeration has nothing to find.
-let solve_apart :=
-  | (arena : bytes) (mask edges passes budget spent : u32) : (u32, u32, u32) -> (
-    let _ := set_bounds arena 0 0;
+let refute_route :=
+  | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
+    let (mask, facts) := enter_edges arena;
+    let passes := facts - assumption_count arena + 1;
+    let edges  := write_edge arena facts target source (0 - row_entry arena 44 0 - 1);
+    let _      := set_bounds arena 0 0;
     let (outcome, after) := settle arena passes edges 17 0 budget spent;
     match true with
       | _ when outcome = 1             -> (3, 1, after)
@@ -318,66 +372,13 @@ let solve_apart :=
       | _ -> natural_countermodel arena (budget - after) after
   )
 
-// The goal row in row 44 is a - b <= weight, from its source a to its
-// target b.
-let solve_route :=
-  | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
-    let facts  := fact_edges arena 0;
-    let mask   := key_mask arena;
-    let edges  := variable_edges arena mask 0 facts;
-    let passes := edges - facts + 1;
-    let weight := row_entry arena 44 0;
-    let _      := set_bounds arena 0 no_bound;
-    let _      := set_word arena (bound_base + source) 0;
-    let (outcome, after) := settle arena passes edges target weight budget spent;
-    match outcome with
-      | 0 -> emit_route arena source target weight after
-      | 1 -> (3, 1, after)
-      | 3 -> (3, 3, after)
-      | _ -> match facts_of_sort arena 1 0 (facts_start arena) with
-        | false -> (3, 2, after)
-        | true  -> (
-          let more := write_edge arena edges target source (0 - weight - 1);
-          solve_apart arena mask more passes budget after
-        )
-  )
-
-// Version 6 of the signature adds this search between the pairs of facts and
-// the enumeration of countermodels. It needs the rules 1 and 2.
-let solve_open :=
-  | (arena : bytes) (rules budget spent : u32) : (u32, u32, u32) -> (
-    let (source, target) := row_ends arena 44 1 16 16;
-    let served := match true with
-      | _ when source = 17   -> false
-      | _ when rules % 8 < 6 -> false
-      | _                    -> chains arena;
-    match served with
-      | true  -> solve_route arena source target budget spent
-      | false -> natural_countermodel arena (budget - spent) spent
-  )
-
-// Candidates are the empty premise, each fact, then each pair of facts.
-let solve_natural :=
-  | (arena : bytes) (rules budget order : u32) : (u32, u32, u32) -> (
-    let premises := match permitted rules 2 with
-      | true  -> assumption_count arena
-      | false -> 0;
-    let singles    := premises + 1;
-    let candidates := match permitted rules 4 with
-      | true  -> singles + premises * (premises - 1) / 2
-      | false -> 0;
-    let limit := smaller budget candidates;
-    match proposition_row arena goal_start 0 with
-      | 0 -> (3, 2, 0)
-      | _ -> (
-        let _ := copy_row arena 44 0;
-        let _ := keep_rows arena 0 (facts_start arena);
-        let (chosen, first, second) := match order with
-          | 0 -> forward_success arena 0 limit singles
-          | _ -> reverse_success arena limit singles (limit, 0, 0);
-        match true with
-          | _ when chosen < limit      -> emit_linear arena chosen singles first second
-          | _ when budget < candidates -> (3, 1, budget)
-          | _                          -> solve_open arena rules budget candidates
-      )
+// Search a countermodel after prove_open has found no proof.
+let refute_open :=
+  | (arena : bytes) (budget spent : u32) : (u32, u32, u32) -> (
+    let (source, target) := served_ends arena;
+    match true with
+      | _ when source = 17 -> natural_countermodel arena (budget - spent) spent
+      | _ when facts_of_sort arena 1 0 ->
+        refute_route arena source target budget spent
+      | _                              -> (3, 2, spent)
   )

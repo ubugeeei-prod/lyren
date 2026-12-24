@@ -229,9 +229,26 @@ each one in its own proof and nowhere else.
 
 Search splits only a disjunction that is a fact, never an arbitrary
 comparison. When the searches above fail, it takes the first such fact in
-scope order that is not split yet and proves the left case first. All cases
-share one budget. The host sends each part of a conjunction by itself, and a
-proof that two numbers differ as `i < n or n < i`.
+scope order. The side of a case then stands in the place of that fact, so a side
+that is a disjunction itself can be split next. The left case comes first, and
+all cases share one budget. Four rules keep the work small and its order fixed:
+
+- If the proof of the left case does not use its side, it already proves the
+  goal. Then there is no right case and no case node.
+- A countermodel of one case satisfies the disjunction as well, so it refutes
+  the goal and ends the search.
+- If the left case stays open, no proof can follow. The right case is still
+  searched, because it may have a countermodel.
+- A case tries only the combinations that use its side. The others failed before
+  the split.
+
+A side that contradicts the facts proves its case for every goal. Replay accepts
+a [node of bounds](#rows-and-their-combination) for that, but no search looks
+for one yet. If none of the searches above proves the goal, the case stays open
+until step 3.
+
+The host sends each part of a conjunction by itself, and a proof that two
+numbers differ as `i < n or n < i`.
 
 ### Integers and wide bounds
 
@@ -379,7 +396,7 @@ its costs gets a new version of the signature.
 | 1, in Tono as version 6 | Differences over any number of facts | None |
 | 2 | Elimination and the divisor | Reads a divisor |
 | 3 | Falsity as a goal | Lets a combination conclude falsity, and concludes any goal from falsity |
-| 4 | Cases | Lets a hypothesis state a comparison, and closes the hypotheses of a case node |
+| 4, in Tono as version 8 | Cases | Lets a hypothesis state a comparison, and closes the hypotheses of a case node |
 | 5 | Integers and wide bounds | Reads constants below zero and of more than one word, requires zero for integer variables and computes in a wider range |
 | 6 | Products | Multiplies two rows |
 
@@ -395,7 +412,8 @@ Three limits stay open next to these steps:
   [what the kernel lacks](../../../tono/kernel.md#what-the-kernel-lacks).
   Longer proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker does not call the solver yet.
-- **Size.** Tono is close to the [limit of one unit](../../../tono/README.md#limits).
-  About 1,100 tokens are left, so the search for a node of bounds needs the
-  [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) or a
-  unit of its own.
+- **Size.** Tono is close to the [limit of the driver](../../../tono/README.md#limits),
+  which has about 75 tokens left. The search for a node of bounds needs more. Suite
+  33 already builds Tono with the
+  [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens), and the
+  driver has to do that too.

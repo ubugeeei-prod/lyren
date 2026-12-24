@@ -47,6 +47,7 @@ let close_node :=
         0
       )
       | 10 -> 0
+      | 12 -> 0
       | _  -> inherit_premises arena i ps count
   )
 
@@ -291,4 +292,50 @@ let replay_induction :=
       | _ when word_at arena start = 14 ->
         replay_constructors arena i v s 0 ps count first (params + 1 + extra)
       | _                               -> 5
+  )
+
+// Whether a form of this kind can be a hypothesis: a path, and for a proof by
+// cases a comparison or another disjunction.
+let assumable :=
+  | (arena : bytes) (kind : u32) : bool -> match kind with
+    | 14 -> true
+    | 6  -> splits arena
+    | 7  -> splits arena
+    | 12 -> splits arena
+    | _  -> false
+
+// Leave open in node i what premise p leaves open, except each hypothesis with
+// the form at side.
+let close_side :=
+  | (arena : bytes) (i p side h : u32) : u32 -> (
+    let _ := match has_bit (node_field arena p (2 + h / 32)) (h % 32) with
+      | false -> false
+      | true  -> match same_form arena side (node_field arena h 0) with
+        | true  -> false
+        | false -> keep_open arena i h 0;
+    match h = i with
+      | true  -> widen_node arena i 4 (node_field arena p 4)
+      | false -> close_side arena i p side (h + 1)
+  )
+
+// Rule 12: the first premise states a disjunction and the others prove the
+// conclusion, one from each side. The hypothesis of a side closes only in the
+// proof of its own case.
+let replay_split :=
+  | (arena : bytes) (i ps start : u32) : u32 -> (
+    let fact   := node_field arena (word_at arena ps) 0;
+    let first  := word_at arena (ps + 1);
+    let second := word_at arena (ps + 2);
+    match word_at arena fact with
+      | 12 -> match same_form arena start (node_field arena first 0) with
+        | false -> 5
+        | true  -> match same_form arena start (node_field arena second 0) with
+          | false -> 5
+          | true  -> (
+            let _ := inherit_premises arena i ps 1;
+            let _ := close_side arena i first (fact + 1) 0;
+            let _ := close_side arena i second (form_end arena (fact + 1)) 0;
+            0
+          )
+      | _  -> 5
   )

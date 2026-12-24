@@ -1,15 +1,15 @@
 # Second solver client
 
-This client runs the [solver scenarios](../elaboration/solver.jsonl)
-against the [standalone solver](../../tono/) as a separate process. It
-includes no solver, compiler, kernel or backend source. Its own formula
-language covers sums and products of names and numerals compared with
-`<` or `<=`, at sort `nat` or `u8_wrapping`, and at sort `proposition`
-names, `false`, `not`, `and`, `or` and right-associative `->`. It talks
-to the solver only through the session wire format and evaluates formulas
-itself, so a countermodel is checked without trusting the solver. For a
-Kripke model it computes forcing at the root of the frame shapes the wire
-contract documents.
+This client runs the [solver scenarios](../elaboration/solver.jsonl) against the
+[standalone solver](../../tono/) as a separate process. It includes no solver,
+compiler, kernel or backend source. Its own formula language covers sums and
+products of names and numerals compared with `<` or `<=`, at sort `nat` or
+`u8_wrapping`, comparisons of `nat` joined by `or`, which groups to the left,
+and at sort `proposition` names, `false`, `not`, `and`, `or` and
+right-associative `->`. It talks to the solver only through the session wire
+format and evaluates formulas itself, so a countermodel is checked without
+trusting the solver. For a Kripke model it computes forcing at the root of the
+frame shapes the wire contract documents.
 
 ## Phases
 
@@ -42,8 +42,8 @@ From the repository root, with the client and solver built in `.work`:
 ```
 
 Build the client from `json`, `formula`, `logic`, `paths`, `problem`,
-`phases`, `forged`, `judge`, `wire_bounds`, `wire` and `main` in that order, as
-described for the solver.
+`phases`, `forged`, `judge`, `wire_bounds`, `wire_split`, `wire` and `main` in
+that order, as described for the solver.
 
 ## Observations
 
@@ -62,6 +62,7 @@ client's own evaluation, never from the row id.
 | explicit derivation | search disabled, replay the derivation | checked when search stays unknown |
 | other goal, popped premise, one more constructor | replay unchanged | invalid with its reason |
 | self reference, unknown rule | replay after editing one word | invalid with its reason |
+| hypothesis of the other case | replay after exchanging the two proofs of a case node | invalid with its reason |
 
 A proof is checked only after a separate session replays it. A model is
 open only if every fact in scope holds and the goal fails under the
@@ -119,36 +120,50 @@ completion order. `bounds_gap` replaces the second fact by `n <= j`; no
 pair combines into the goal, and the client checks the returned
 assignment itself.
 
-The `chain_` rows need three or more natural facts, which the client's
-signature version 6 lets the solver chain. `chain_full` uses 15 facts and all
-16 variables. `two_routes` must take the longer of two ways, because the shorter
-one gives a weaker bound. `chain_gap` and `two_routes_gap` change one bound, and
-the client checks the returned assignments. In `chain_beside` the values that
-the chain search finds break `9 <= 2 * k`, a fact that it cannot read, so the
-answer must come from the enumeration after it. The facts of `chain_circle`
-contradict each other. No assignment can refute its goal, and no rule proves
-`n < m` from a contradiction yet, so it is open without a countermodel.
-`chain_escaped` and `chain_cold` repeat the popped premise and the empty budget
-for a chain, and `chain_schedule` the reverse completion order.
+The `chain_` rows need three or more natural facts, which the client's signature
+version 8 lets the solver chain, as version 6 did. `chain_full` uses 15 facts
+and all 16 variables. `two_routes` must take the longer of two ways, because the
+shorter one gives a weaker bound. `chain_gap` and `two_routes_gap` change one
+bound, and the client checks the returned assignments. In `chain_beside` the
+values that the chain search finds break `9 <= 2 * k`, a fact that it cannot
+read, so the answer must come from the enumeration after it. The facts of
+`chain_circle` contradict each other. No assignment can refute its goal, and no
+rule proves `n < m` from a contradiction yet, so it is open without a
+countermodel. `chain_escaped` and `chain_cold` repeat the popped premise and the
+empty budget for a chain, and `chain_schedule` the reverse completion order.
+
+The `join` and `unequal` rows have a fact with `or`, on which the proof goes by
+cases. The left side of `unequal` is its goal already, and in `join_three` one
+side is a disjunction again. In `join_beside` the first disjunction does not
+help, so its proof has a case node for the second one only. `join_gap`,
+`unequal_gap` and `join_three_gap` weaken or drop a fact, and the client checks
+the returned assignments. The left side of `join_live` contradicts the second
+fact, and the countermodel lies in the other case. `join_full_gap` has 34 sides.
+The certificate has no room for the proofs of 33 of them, and the last one,
+which is weaker, still has to be searched for its countermodel. `join_crossed`
+exchanges the two proofs of the case node, so each one assumes the side of the
+other. `join_schedule`, `join_escaped` and `join_cold` repeat the three checks
+of the chains.
 
 ## Kernel checks
 
-[kernel.txt](kernel.txt) lists, per phase B frame, what the kernel
-adapter observed for its replay: `K` after kernel acceptance (closed,
-weaken, independent, explicit, symmetry, chain, proofs_joined,
-bounds_chain, bounds_strict, congruence, equal_functions, orbit,
-proofs_applied, long_chain, chain_three, chain_strict and every proof by
-induction), the checker diagnostic for another goal (E38) and the popped
-premise (E32), and refusals for a cyclic premise (U2), the unknown rule (U3),
-the large numerals of `double` (U7), the pair of `bounds_sum`, which is no chain
-(U4), and the missing case (U5). `chain_full` and `two_routes` are valid but
-fill the adapter's arena (E39). The goal of `chain_tight` leaves no room, so its
-inner node must state `j + 1 < n`, which the adapter does not rebuild (U4).
-`chain_strict` has room, and its inner node states only `j <= n`. On the Linux
-seed `chain_three` needs 4.5 and `chain_strict` 4.9 of the 5 billion fuel units
-of a process. If a change makes the adapter dearer, they may end without a
-line. The input is one little-endian frame index followed by the phase B
-frames.
+[kernel.txt](kernel.txt) lists, per phase B frame, what the kernel adapter
+observed for its replay: `K` after kernel acceptance (closed, weaken,
+independent, explicit, symmetry, chain, proofs_joined, bounds_chain,
+bounds_strict, congruence, equal_functions, orbit, proofs_applied, long_chain,
+chain_three, chain_strict and every proof by induction), the checker diagnostic
+for another goal (E38) and the popped premise (E32), and refusals for a cyclic
+premise (U2), the unknown rule (U3), the large numerals of `double` (U7), the
+pair of `bounds_sum`, which is no chain (U4), and the missing case (U5).
+`chain_full` and `two_routes` are valid but fill the adapter's arena (E39). The
+goal of `chain_tight` leaves no room, so its inner node must state `j + 1 < n`,
+which the adapter does not rebuild (U4). `chain_strict` has room, and its inner
+node states only `j <= n`. The rows with `or` are valid but refused, because the
+adapter states no disjunction (U6). `join_escaped` has popped that fact, and
+rule 12 is unknown there (U3). On the Linux seed `chain_three` needs 4.5 and
+`chain_strict` 4.9 of the 5 billion fuel units of a process. If a change makes
+the adapter dearer, they may end without a line. The input is one little-endian
+frame index followed by the phase B frames.
 
 [forged.txt](forged.txt) holds the lines for the frames of
 [forged.lyr](forged.lyr), which only the adapter reads. In frame 0 the first
@@ -181,7 +196,8 @@ forged ones: exchanged premises, a missing path between the inputs, one
 premise too few, a conclusion that is no application, an application at
 another sort and a form of 65 levels. For induction they replay one proof
 over zero and suc and refuse its forgeries, among them a goal that follows
-from itself and a node behind the proof whose words look like a variable.
+from itself and a node behind the proof whose words look like a variable. One
+session replays an instance whose law has left with its scope.
 For chains they fix every word of a proof from three facts under version 6,
 stop the same search one step earlier and see that version 5 still finds no
 proof. A mismatch traps after the name of the case and the words that came.
@@ -193,6 +209,13 @@ word, the number of terms, a factor and the number of parameters. Four more
 state a false goal such as `1 <= 0`, and each would pass a replay that leaves out
 one check. They need a number of 256 bits, a product of three variables or the
 fact `a + 1 < a`, which holds only for words that wrap.
+
+[wire_split.lyr](wire_split.lyr) replays a proof by cases under version 8 and
+eleven forgeries of it. They use the proof of one case for the other, prove
+another goal in a case, split a comparison, add a parameter, drop a premise,
+leave a hypothesis open or state version 7. A search whose mask lacks the rules
+9 and 12 finds no proof. In wire.lyr a case node keeps the assumption of its
+proofs that a carrier has an element.
 
 [parts.lyr](parts.lyr) follows three files of the library in a unit of its own.
 It checks what no session can show. An arena below the minimum is refused, and

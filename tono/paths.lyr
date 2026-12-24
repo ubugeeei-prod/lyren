@@ -224,40 +224,6 @@ let join_twin :=
     | _ when congruent arena n m -> join_points arena n m 0
     | _                          -> join_twin arena n (m + 1)
 
-// The proof is written at a cursor in header word 12 and header word 13
-// counts its nodes. A node beyond the certificate's room sets the cursor to
-// zero, and every later node then stays unwritten.
-let proof_cursor :=
-  | (arena : bytes) -> word_at arena 12
-
-let proof_room := certificate_base + certificate_limit
-
-// The cursor when another node may start there, otherwise zero.
-let node_start :=
-  | (arena : bytes) : u32 -> (
-    let at := proof_cursor arena;
-    match true with
-      | _ when at = 0 -> 0
-      | _ when word_at arena 13 = node_limit -> 0
-      | _ when proof_room < at + 16          -> 0
-      | _                                    -> at
-  )
-
-// Close node n, whose conclusion is a path between two points, and return
-// it. The node table, which replay fills later, keeps the pair.
-let finish_node :=
-  | (arena : bytes) (x y stop : u32) : u32 -> (
-    let n := word_at arena 13;
-    let _ := set_word arena 12 stop;
-    match stop with
-      | 0 -> 0
-      | _ -> (
-        let _ := set_word arena (node_base + n) (x * point_limit + y);
-        let _ := set_word arena 13 (n + 1);
-        n
-      )
-  )
-
 // The node that already proves path x y, or the number of nodes.
 let find_proof :=
   | (arena : bytes) (x y i : u32) : u32 -> match true with
@@ -287,13 +253,10 @@ let cite_link :=
 let cite_fact :=
   | (arena : bytes) (i x y : u32) : u32 -> (
     let entry := fact_entry arena i (facts_start arena);
-    let at    := node_start arena;
-    let room  := at + 5 + word_at arena (entry + 1) < proof_room + 1;
+    let at    := room_for arena (5 + word_at arena (entry + 1));
     match at with
       | 0 -> finish_node arena x y 0
-      | _ -> match room with
-        | true  -> finish_node arena x y (assumption_node arena at entry)
-        | false -> finish_node arena x y 0
+      | _ -> finish_node arena x y (assumption_node arena at entry)
   )
 
 // A node of a path rule with its premises, no parameter and the conclusion
@@ -306,10 +269,7 @@ let path_node :=
     match at with
       | 0 -> finish_node arena x y 0
       | _ -> (
-        let _    := set_word arena at rule;
-        let _    := set_word arena (at + 1) count;
-        let _    := set_word arena (at + 2) first;
-        let _    := set_word arena (at + 3) second;
+        let _    := write_four arena at rule count first second;
         let _    := set_word arena (at + 2 + count) 0;
         let _    := set_word arena (length + 1) 14;
         let stop := write_sides arena x y (length + 2);
@@ -394,25 +354,14 @@ let prove_link :=
         )
   )
 
-// Whether the request permits every rule of the mask. A path proof may use
-// rules 1 and 4 to 7, mask 242.
-let permits :=
-  | (arena : bytes) (mask : u32) : bool -> (
-    let rules := word_at arena work_base;
-    both_masks rules mask = rules
-  )
-
 let emit_path :=
   | (arena : bytes) (x y cost : u32) : (u32, u32, u32) -> (
-    let _    := set_word arena 12 (certificate_header arena 0);
-    let _    := set_word arena 13 0;
-    let _    := prove_points arena x y 32;
-    let _    := set_word arena (certificate_base + 3) (word_at arena 13);
-    let stop := proof_cursor arena;
+    let _ := open_proof arena;
+    let _ := prove_points arena x y 32;
     match true with
-      | _ when stop = 0          -> (3, 4, cost)
-      | _ when permits arena 242 -> checked_proof arena stop cost
-      | _                        -> (3, 3, cost)
+      | _ when permits arena 242      -> close_proof arena cost
+      | _ when proof_cursor arena = 0 -> (3, 4, cost)
+      | _                             -> (3, 3, cost)
   )
 
 // Without a derivation the classes are a model of the facts in which the
@@ -449,11 +398,8 @@ let write_classes :=
       let left := match kind with
         | 5 -> point_word arena i 1
         | _ -> term_word arena (point_word arena i 0) 2;
-      let _ := set_word arena at kind;
-      let _ := set_word arena (at + 1) left;
-      let _ := set_word arena (at + 2) (point_word arena i 2);
-      let _ := set_word arena (at + 3) (class_of arena i);
-      write_classes arena (i + 1) (at + 4)
+      write_classes arena (i + 1)
+        (write_four arena at kind left (point_word arena i 2) (class_of arena i))
     )
 
 // How a search ended: 0 the sides are joined, 1 the budget is spent, 2
