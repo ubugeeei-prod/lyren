@@ -537,8 +537,8 @@ cause of each gap.
 
 | Certificate | Refusal | Cause |
 | --- | --- | --- |
-| A chain of four or more facts | E39 | Capacity, as in the next row. A chain of three needs 4.3 to 5.3 of the 5 billion fuel units, so some pass and others, such as three strict facts, end the process without a verdict. More facts in scope or larger numerals can also fill the arena. |
-| A strict bound that only the second premise gives, such as `i < n` from `i <= j` and `j < n` | U4 | A rule of the adapter that nobody has written. It drops the strictness of the second premise. |
+| A chain of four or more natural facts | E39 | Capacity, as for the weights below. A chain of three needs 4.3 to 5.3 of the 5 billion fuel units. `chain_three` and `chain_strict` pass, but `i < n` from `i < j`, `j < k` and `k < n` ends the process without a verdict. More facts in scope or larger numerals can also fill the arena. |
+| A strict bound that only the second premise gives, such as `i < n` from `i <= j` and `j < n`, or the inner node `j + 1 < n` of `chain_tight` | U4 | A rule of the adapter that nobody has written. It drops the strictness of the second premise. |
 | Weight above one, a pair that is no chain, a wider upper bound | U4, U5 | Capacity of the [checker](../lyren/compiler/dependent/README.md). It unfolds every definition, so proofs about Church numerals grow too large. |
 | Constant above 24 | U7 | Arithmetic on `nat` literals. The kernel holds a literal of any size but has no successor, sum or order on it. Its depth guard of 40 counts each successor of a numeral. |
 | Eight-bit cases | U6 | A finite type with an eliminator, or a computation the kernel can run. One case split has up to 65,536 assignments. |
