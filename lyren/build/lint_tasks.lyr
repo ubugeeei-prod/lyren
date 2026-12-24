@@ -59,8 +59,8 @@ let next_member :=
     )
 
 // The hash of a linter, the last stamp of its task with its length, the
-// pending one and a buffer for a key. A direct command passes no last stamp,
-// so every input runs.
+// pending one, and a buffer for a key and the number of inputs in a row that
+// had none. A direct command passes no last stamp, so every input runs.
 let lint_keys := new ((u32, u32), u32, u32, u32, bytes)
 
 // Only a fully clean task publishes keys. A direct lint command neither
@@ -72,13 +72,16 @@ let lint_workspace :=
       | 0 -> (own_linter 0, hash_start (tool "lint"), literal ".work/lint")
       | _ -> rule_linter dir rule;
     let stamp := append base (literal ".key");
+    let head  := alloc 16;
+    let _     := write_key (head, hash);
     let old   := match task with
-      | true  -> cache_file dir stamp 0
+      | true  -> own_stamp (cache_file dir stamp 0) head
       | false -> 0;
     let fd     := io_result (host_memfd "lint\x00");
-    let keys   := lint_keys (hash, old, length old, fd, alloc 16);
+    let _      := write_all fd head 0 16;
+    let keys   := lint_keys (hash, old, length old, fd, alloc 20);
     let errors := match rule with
-      | 0 -> lint_rows program keys (buffer walk) 0 0 0
+      | 0 -> lint_rows program keys (buffer walk) 0 16 0
       | _ -> lint_files program keys dir walk;
     let _     := lint_status errors;
     let clean := read_fd fd;
@@ -87,6 +90,15 @@ let lint_workspace :=
       | _ when task           -> cache_file dir stamp clean
       | _                     -> 0
   )
+
+// A stamp starts with the key of its linter. After a change of the linter no key
+// in it is of use, and a search for each input would take most of the fuel.
+let own_stamp :=
+  | (old : u32) (head : bytes) : u32 -> match length old < 16 with
+    | true  -> 0
+    | false -> match equal_literal head 0 with
+      | true  -> old
+      | false -> 0
 
 // Count the inputs with findings. A key in the last stamp skips its input.
 let lint_rows :=
@@ -107,29 +119,52 @@ let lint_rows :=
 
 // The key of an input is the hash of its path and data with that of the
 // linter behind it. Append it to the pending stamp. Both stamps follow the
-// order of the walk, so look for the same key in the last one from byte at
-// on, where the search before ended. Return the end of the key there, or 0.
+// order of the walk, so the same key in the last one is at byte at, where the
+// one before ended, or behind the keys of the inputs that have changed since.
+// Return the end of the key there, or 0.
 let keep_key :=
   | (lint_keys ((x, y), old, limit, fd, key) : lint_keys) (at : u32)
     ((a, b) : (u32, u32)) : u32 -> (
-    let _ := write_key (key, (a * 257 + x, b * 65599 + y));
-    let _ := write_all fd key 0 16;
-    match limit < at + 16 with
-      | true  -> 0
-      | false -> (
-        let _ := position_fd (data_fd 0) (old + 4 + at);
-        match equal_literal key 0 with
-          | true  -> at + 16
-          | false -> moved_key old at limit key
-      )
+    let _      := write_key (key, (a * 257 + x, b * 65599 + y));
+    let _      := write_all fd key 0 16;
+    let missed := load_word key 16;
+    let next   := at + missed * 16;
+    let end    := match true with
+      | _ when limit < at + 16           -> 0
+      | _ when key_at old at limit key   -> at + 16
+      | _ when key_at old next limit key -> next + 16
+      | _ when power_of_two (missed + 1) ->
+        moved_key old at limit key (chunk (missed + 1, 16))
+      | _                                -> 0;
+    let _ := match end with
+      | 0 -> store_word key 16 (missed + 1)
+      | _ -> store_word key 16 0;
+    end
   )
 
-// An added, a changed or a removed input shifts the keys behind it. Look
-// through the next 2,048 keys for one that has moved.
+let key_at :=
+  | (old at limit : u32) (key : bytes) : bool -> match limit < at + 16 with
+    | true  -> false
+    | false -> (
+      let b := scratch 0;
+      let _ := position_fd (data_fd 0) (old + 4 + at);
+      let _ := read_all (data_fd 0) b 16 16;
+      equal_chunk b 16 key 0 16
+    )
+
+let power_of_two :=
+  | (n : u32) : bool -> match n % 2 with
+    | 0 -> power_of_two (n / 2)
+    | _ -> n = 1
+
+// Removed inputs leave their keys before this one. A search through all of them
+// costs as much as a thousand inputs. So the first miss looks at the next eight
+// keys only, and the next search waits until twice as many inputs in a row have
+// missed. It looks at four times as many keys, up to 2,048.
 let moved_key :=
-  | (old at limit : u32) (key : bytes) : u32 -> (
+  | (old at limit : u32) (key : bytes) (missed : u32) : u32 -> (
     let b := scratch 0;
-    let n := chunk (limit - at, 32768);
+    let n := chunk (limit - at, missed * missed * 128);
     let _ := position_fd (data_fd 0) (old + 4 + at);
     let _ := read_all (data_fd 0) b 16 n;
     let i := key_place b 16 (16 + n) key;
