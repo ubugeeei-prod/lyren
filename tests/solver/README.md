@@ -58,7 +58,7 @@ client's own evaluation, never from the row id.
 | zero steps, cached | solve, solve with zero, solve again | identical first and third, then the second |
 | reversed completion | solve in two orders | identical proof and cost |
 | explicit derivation | search disabled, replay the derivation | checked when search stays unknown |
-| other goal, popped premise | replay unchanged | invalid with its reason |
+| other goal, popped premise, one more constructor | replay unchanged | invalid with its reason |
 | self reference, unknown rule | replay after editing one word | invalid with its reason |
 
 A proof is checked only after a separate session replays it. A model is
@@ -106,7 +106,8 @@ unknown: `plus_absorbs` is false, `plus_unbounded` lists no constructors
 and `plus_swap_bare` would need an induction inside another. The client
 expects `unknown` there and not `open`, because no model is claimed.
 `other_sum` replays the proof of `zero_plus` for the sum with its operands
-exchanged.
+exchanged and `missing_case` after one more constructor of nat, whose case
+the proof leaves out.
 
 The `bounds_` rows need two natural facts at once. `bounds_chain`
 derives `i < n` from `i < j` and `j <= n`, `bounds_strict` from `i < j`
@@ -122,20 +123,20 @@ assignment itself.
 adapter observed for its replay: `K` after kernel acceptance (closed,
 weaken, independent, explicit, symmetry, chain, proofs_joined,
 bounds_chain, bounds_strict, congruence, equal_functions, orbit,
-proofs_applied), the checker diagnostic for another goal (E38) and the
-popped premise (E32), and refusals for a cyclic premise (U2), the unknown
-rule (U3), the large numerals of `double` (U7) and the pair of
-`bounds_sum`, which is no chain (U4). A frame with a law or a constructor
-is refused as a whole (U3), because the adapter rebuilds none of the rules
-8 to 10. The input is one little-endian frame index followed by the phase
-B frames.
+proofs_applied, long_chain and every proof by induction), the checker
+diagnostic for another goal (E38) and the popped premise (E32), and refusals
+for a cyclic premise (U2), the unknown rule (U3), the large numerals of
+`double` (U7), the pair of `bounds_sum`, which is no chain (U4), and the
+missing case (U5). The input is one little-endian frame index followed by
+the phase B frames.
 
 [forged.txt](forged.txt) holds the lines for the frames of
-[forged.lyr](forged.lyr), which only the adapter reads. In the one frame the
-first goal is larger than the room for a form (U8), and the certificate of
-the second goal proves another path. The kernel must still see the second
-goal as it was stated and refuse the proof (E38). The adapter once let the
-first form run over the second goal and answered `K`.
+[forged.lyr](forged.lyr), which only the adapter reads. In frame 0 the first
+goal is larger than the room for a form (U8), and the certificate of the
+second goal proves another path. The kernel must still see the second goal
+as it was stated and refuse the proof (E38). The adapter once let the first
+form run over the second goal and answered `K`. Frame 1 declares a
+constructor that takes a function on its own carrier (U1).
 
 ## Wire checks
 
