@@ -29,7 +29,7 @@ formatter ran.
 | Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
 | Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
 | Crowded line | `let x := f` and 5,000 groups `(a)` on one line | A layout within the width pass's step budget that formats to itself |
-| Dialect | [sample.lr](sample.lr) without `--next`, and `lr help fmt` | The sample unchanged, since the S0 formatter skips non-ASCII text, and the usage |
+| Dialect | [sample.lr](sample.lr) without `--next`, and `lr help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
 | Arguments | `--next` after the file, no file, an extra argument | `lr: Expected lr fmt [--next] FILE.` |
 | Missing file | A path that does not exist, with and without `--next`, then an empty file | `lr: Missing source file PATH`, then nothing |
 | S0 | The six [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
