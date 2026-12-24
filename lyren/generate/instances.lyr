@@ -1,0 +1,261 @@
+// Instances of generic functions. A function whose inputs or result name a
+// type parameter, as a in | (x : a) : a -> x, is a template: the collect
+// filter gives it a kind of its own and nothing types or writes it. A call
+// lowers its arguments, reads from their types what each parameter stands
+// for and calls the instance of the template at those types, which is a
+// declaration of its own after the unit's, under the same name and value.
+// So it is typed, settled, lowered and written as any function is, and two
+// calls at the same types share one. S0 sees no parameter.
+//
+// Which type a name stands for is a row of eight pairs, the node of the
+// name and its type, see letter_type. An instance's row lies at its number.
+// A call whose arguments are still being lowered fills a row of its own,
+// taken from the far end, since an argument may call a generic function
+// too. The registers and the rows start at generate_instance_base:
+//
+//   0    the row that gives type parameters their types now
+//   4    how many instances there are
+//   8    how many calls fill a row
+//   12   how many declarations the unit and its constructors have
+//   16   the rows, which count from one
+let instance_count :=
+  | (g : bytes) : u32 -> load_word g (generate_instance_base + 4)
+
+let pending_count :=
+  | (g : bytes) : u32 -> load_word g (generate_instance_base + 8)
+
+let unit_count :=
+  | (g : bytes) : u32 -> load_word g (generate_instance_base + 12)
+
+// The row of an instance, or zero for a function of the unit.
+let instance_row :=
+  | (g : bytes) (index : u32) : u32 -> match index < unit_count g with
+    | true  -> 0
+    | false -> declared_next g index
+
+// The row that a call of index fills with what its arguments tell, or zero
+// for a function that is no template.
+let open_row :=
+  | (g : bytes) (index at : u32) : u32 -> (
+    let pending := pending_count g + 1;
+    let row     := generate_instance_limit + 1 - pending;
+    match true with
+      | _ when opposite (declared_kind g index = kind_template) -> 0
+      | _ when row = instance_count g -> exceeded g exceeded_instances at
+      | _ -> (
+        let _ := clear_registers g (row_record row) (row_record (row + 1));
+        let _ := store_word g (generate_instance_base + 8) pending;
+        row
+      )
+  )
+
+// The type of a call's next input, or zero while a parameter in it stands
+// for nothing yet, so the argument decides.
+let expected_input :=
+  | (g b : bytes) (row pattern : u32) : u32 -> (
+    let outer := match row with
+      | 0 -> environment g
+      | _ -> enter_row g row;
+    let open := match row with
+      | 0 -> false
+      | _ -> unbound g b row (input_type b pattern);
+    let (_, ty) := match open with
+      | true  -> (0, 0)
+      | false -> typed_input g b pattern;
+    let _ := enter_row g outer;
+    ty
+  )
+
+// Whether a written type names a parameter that the row gives no type. The
+// argument of a declared sum is a word whatever the row says.
+let unbound :=
+  | (g b : bytes) (row node : u32) : bool -> (
+    let part := generic_part g b node;
+    match part with
+      | 0 -> false
+      | _ -> bound_type g b (row_record row) part 0 = 0
+  )
+
+// Check an argument of type ty against its input, whose type is expected
+// unless that is zero, and fill the row. Return zero after a verdict. The
+// checker reads the types that surround a call before its arguments, as in
+// greet (same "Lyren") for a str input, while a row knows only the arguments
+// so far. So a type that does not fit a parameter is a missing instance,
+// never a type error.
+let fit_argument :=
+  | (g b : bytes) (row pattern argument ty expected : u32) : u32 -> (
+    let written := match row with
+      | 0 -> 0
+      | _ -> input_type b pattern;
+    let named := match written with
+      | 0 -> false
+      | _ -> names_parameter g b written;
+    let lent := match expected = type_str with
+      | false -> false
+      | true  -> node_kind b (unwrapped b argument) = tree_string;
+    match true with
+      | _ when opposite named -> checked_type g b argument ty expected
+      | _ when match_type g b row written ty expected -> 1
+      | _ when generation_failed g -> 0
+      | _ when lent                -> checked_type g b argument ty expected
+      | _                          -> lacking g lacking_instance (node_start b argument)
+  )
+
+// Whether a node calls a generic function, whose result's type its arguments
+// alone chose here.
+let chosen_call :=
+  | (g b : bytes) (node : u32) : bool -> (
+    let declared := match node_kind b node = tree_apply with
+      | true  -> find_declared g b (first_child b node)
+      | false -> 0;
+    match declared with
+      | 0 -> false
+      | _ -> declared_kind g (declared - 1) = kind_template
+  )
+
+// Whether a written type names a parameter, also as a sum's argument.
+let names_parameter :=
+  | (g b : bytes) (node : u32) : bool -> (
+    let argument := match node_kind b node = tree_apply with
+      | true  -> next_sibling b (first_child b node)
+      | false -> node;
+    match argument with
+      | 0 -> false
+      | _ -> free_letter g b argument
+  )
+
+// Read a type against a written one that names a parameter. The parameter
+// of an option or of a declared sum stands for a word, the only type that
+// either holds here. That of a cell has its type from an earlier argument.
+let match_type :=
+  | (g b : bytes) (row written ty expected : u32) : bool -> (
+    let argument := sibling_of b (first_child b written);
+    let applied  := node_kind b written = tree_apply;
+    let part     := generic_part g b written;
+    let whole    := match true with
+      | _ when opposite applied -> true
+      | _ when 0 < part         -> ty = type_option
+      | _                       -> ty = expected;
+    match true with
+      | _ when opposite whole -> false
+      | _ when applied        -> bind_letter g b row argument type_word
+      | _                     -> bind_letter g b row written  ty
+  )
+
+// Give a parameter its type, or compare it with the one that it has. The
+// result of a handler and a handler itself reach no function yet.
+let bind_letter :=
+  | (g b : bytes) (row name ty : u32) : bool -> (
+    let bound   := bound_type g b (row_record row) name 0;
+    let handler := match ty = type_alloc with
+      | true  -> true
+      | false -> ty = type_attempt;
+    match true with
+      | _ when 0 < bound    -> bound = ty
+      | _ when handler      -> false
+      | _ when is_result ty -> false
+      | _                   -> fill_row g b (row_record row) name ty 0
+  )
+
+let fill_row :=
+  | (g b : bytes) (record name ty i : u32) : bool -> match true with
+    | _ when i = generate_row_limit -> (
+      let _ := exceeded g exceeded_instances (node_start b name);
+      false
+    )
+    | _ when load_word g (record + i * 8) = 0 -> (
+      let _ := store_word g (record + i * 8) name;
+      let _ := store_word g (record + i * 8 + 4) ty;
+      true
+    )
+    | _                                       -> fill_row g b record name ty (i + 1)
+
+// The instance of index that a filled row asks for, which is made when no
+// earlier call did, or index itself without a row.
+let close_row :=
+  | (g b : bytes) (index row at : u32) : u32 -> (
+    let _ := match row with
+      | 0 -> 0
+      | _ -> store_word g (generate_instance_base + 8) (pending_count g - 1);
+    match true with
+      | _ when row = 0             -> index
+      | _ when generation_failed g -> index
+      | _ -> find_instance g b (declared_value g index) row (unit_count g) at
+  )
+
+// Search the instances from index on. A call that needs a further instance
+// of a function while one of its instances is being typed is polymorphic
+// recursion, whose types could grow without end.
+let find_instance :=
+  | (g b : bytes) (value row index at : u32) : u32 -> (
+    let ours := match index < declared_count g with
+      | true  -> declared_value g index = value
+      | false -> false;
+    let same := match ours with
+      | false -> false
+      | true  -> same_row g (row_record row) (row_record (declared_next g index)) 0;
+    match true with
+      | _ when index = declared_count g -> make_instance g value row at
+      | _ when same          -> index
+      | _ when opposite ours -> find_instance g b value row (index + 1) at
+      | _ when declared_state g index = 1 -> lacking g lacking_recursion at
+      | _                                 -> find_instance g b value row (index + 1) at
+  )
+
+// Calls of one template fill their rows in the order of its inputs, so equal
+// rows have equal bytes.
+let same_row :=
+  | (g : bytes) (first second i : u32) : bool -> match true with
+    | _ when i = generate_row_limit * 8 -> true
+    | _ when load_word g (first + i) = load_word g (second + i) ->
+      same_row g first second (i + 4)
+    | _                                                         -> false
+
+let make_instance :=
+  | (g : bytes) (value row at : u32) : u32 -> (
+    let index  := declared_count g;
+    let record := declaration_record index;
+    let number := instance_count g + 1;
+    let taken  := generate_instance_limit - pending_count g;
+    match true with
+      | _ when index = generate_declaration_limit ->
+        exceeded g exceeded_declarations at
+      | _ when taken < number -> exceeded g exceeded_instances at
+      | _ -> (
+        let _ := clear_registers g record (record + 28);
+        let _ := store_word g record (template_name g value 0);
+        let _ := store_word g (record + 4) value;
+        let _ := declare_meaning g index kind_function 0;
+        let _ := put (g, record + 14, number);
+        let _ := copy_row g (row_record row) (row_record number) 0;
+        let _ := store_word g (generate_instance_base + 4) number;
+        let _ := store_word g 16 (index + 1);
+        index
+      )
+  )
+
+let template_name :=
+  | (g : bytes) (value index : u32) : u32 -> match declared_value g index = value with
+    | true  -> declared_name g index
+    | false -> template_name g value (index + 1)
+
+let copy_row :=
+  | (g : bytes) (from to i : u32) : u32 -> match i = generate_row_limit * 8 with
+    | true  -> 0
+    | false -> (
+      let _ := store_word g (to + i) (load_word g (from + i));
+      copy_row g from to (i + 4)
+    )
+
+// A function of the unit is lr_f. The instance in row 2 is lr2_f, which no
+// name of a unit gives, since each of those starts with lr_.
+let emit_function_name :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let row := instance_row g index;
+    let _   := emit_text g "lr";
+    let _   := match row with
+      | 0 -> 0
+      | _ -> emit_decimal g row;
+    let _ := emit_byte g 95;
+    emit_spelling g b (declared_name g index)
+  )

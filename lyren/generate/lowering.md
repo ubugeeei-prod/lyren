@@ -204,6 +204,18 @@ value. Status 1 means it failed and already dropped what it held.
   body checks each arm against it, as the checker does, so under `: str`
   the arm `"b"` lends its text. Any other mismatch rejects the function
   for type.
+- **Instances.** A generic function is a template that is never typed or
+  written itself. A call lowers its arguments in order, reads from their
+  types what each parameter stands for and calls the template's instance at
+  those types: `same 3` and `same "a"` call `lr1_same` and `lr2_same`, each
+  a function of its own, and a second `same 4` calls `lr1_same` again. An
+  instance owns, drops and fails as a function that writes its types does,
+  so `first (sample ()) (leaf 3)` drops the leaf in `first`. A parameter
+  that stands for unit takes no parameter of the generated function.
+  A call that needs a further instance of a function while one of its
+  instances is still being typed, as `grow (leaf n) (n - 1)` inside
+  `grow : a -> u32 -> u32`, is unsupported recursion at that call: its types
+  could grow without end, which nothing here bounds but limit 14.
 - **Recursion.** A call of a function whose typing is still running, its
   own or that of a function it calls, needs the callee's result type
   written, in its clause or its signature. Without one the call is

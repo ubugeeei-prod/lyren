@@ -59,6 +59,7 @@ let apply_declared :=
     let scalar := integer_word b head;
     match true with
       | _ when kind = kind_function -> call_function g b index node
+      | _ when kind = kind_template -> call_function g b index node
       | _ when 0 < more             -> failed_pair (lacking g lacking_input at)
       | _ when kind = kind_constructor -> match nullary g index with
         | true  -> mistyped g b argument
@@ -448,23 +449,25 @@ let typed_input :=
 // literal lends its text to a str input. Return how many words there are.
 // A missing argument is a partial application, which is unsupported. early
 // is the entry of an argument that ran before the others, see early_input.
+// A call of a generic function fills the row with the types of its
+// arguments.
 let lower_arguments :=
-  | (g b : bytes) (pattern argument count at early : u32) : u32 -> match true with
+  | (g b : bytes) (row pattern argument count at early : u32) : u32 -> match true with
     | _ when generation_failed g -> count
     | _ when pattern = 0  -> match argument with
       | 0 -> count
       | _ -> lacking g lacking_input at
     | _ when argument = 0 -> lacking g lacking_input at
     | _ -> (
-      let (_, expected) := typed_input g b pattern;
-      let _ := expect g b argument expected;
+      let expected := expected_input g b row pattern;
+      let _        := expect g b argument expected;
       let (found, operand) := argument_value g b argument expected early;
       let ty     := passed_type found expected;
       let words  := words_of ty;
       let action := waiting_action g found expected count (node_start b argument);
       let _      := match true with
         | _ when generation_failed g -> 0
-        | _ when checked_type g b argument ty expected = 0 -> 0
+        | _ when fit_argument g b row pattern argument ty expected = 0 -> 0
         | _ when words = 0 -> 0
         | _ when words = 2 -> (
           let _ := push_unwind g 0 operand at;
@@ -472,7 +475,7 @@ let lower_arguments :=
         )
         | _                -> push_unwind g action operand at;
       let next := next_sibling b argument;
-      lower_arguments g b (next_sibling b pattern) next (count + words) at early
+      lower_arguments g b row (next_sibling b pattern) next (count + words) at early
     )
 
 let held_action :=
@@ -481,12 +484,14 @@ let held_action :=
     | false -> 0
 
 // The input x of a pipeline x |> f a runs before a, as chapter 02 asks,
-// although the call takes it last. Two entries of the unwind stack keep its
+// although the call takes it last. A numeral runs nothing, so it waits for
+// the type that a may give it. Two entries of the unwind stack keep any other
 // operand, which a failure of the stage drops, and its type. Return the
 // first one, or zero for a call whose arguments run in the order that it
-// takes them. pattern is the callee's first input.
+// takes them. pattern is the callee's first input and row the one that the
+// call fills.
 let early_input :=
-  | (g b : bytes) (node pattern : u32) : u32 -> (
+  | (g b : bytes) (node row pattern : u32) : u32 -> (
     let input := piped_input b node;
     let first := next_sibling b (first_child b node);
     let at    := node_start b node;
@@ -494,7 +499,7 @@ let early_input :=
       | 0 -> 0
       | _ when input = first -> 0
       | _ -> (
-        let expected := met_input g b pattern first input;
+        let expected := met_input g b row pattern first input;
         let _        := expect g b input expected;
         let (ty, operand) := lower_argument g b input expected;
         let entry := push_unwind g (held_action ty) operand at;
@@ -505,13 +510,11 @@ let early_input :=
 
 // The type of the callee's input that the input of a pipeline meets, or zero.
 let met_input :=
-  | (g b : bytes) (pattern argument input : u32) : u32 -> match true with
-    | _ when pattern = 0 -> 0
-    | _ when argument = input -> (
-      let (_, expected) := typed_input g b pattern;
-      expected
-    )
-    | _ -> met_input g b (next_sibling b pattern) (next_sibling b argument) input
+  | (g b : bytes) (row pattern argument input : u32) : u32 -> match true with
+    | _ when pattern = 0      -> 0
+    | _ when argument = input -> expected_input g b row pattern
+    | _ ->
+      met_input g b row (next_sibling b pattern) (next_sibling b argument) input
 
 let argument_value :=
   | (g b : bytes) (argument expected early : u32) : (u32, u32) -> match true with
@@ -544,22 +547,31 @@ let emit_arguments :=
 // status and value as the arm's, so a function that calls itself from an
 // arm of its body makes an S0 tail call. A call that lends a cell made for
 // it does not, since that cell is dropped after it. A nullary function
-// takes () and nothing more, as a function of the unit input does.
+// takes () and nothing more, as a function of the unit input does. A
+// generic function is typed after its arguments, which choose its instance.
 let call_function :=
-  | (g b : bytes) (index node : u32) : (u32, u32) -> (
+  | (g b : bytes) (called node : u32) : (u32, u32) -> (
     let argument := next_sibling b (first_child b node);
     let at       := node_start b node;
     let asked    := load_word g 100 = argument;
-    let patterns := first_child b (first_child b (declared_value g index));
+    let patterns := first_child b (first_child b (declared_value g called));
     let first    := first_child b patterns;
-    let ty       := function_type g b index at;
-    let early    := early_input g b node first;
-    let count    := match first with
+    let row      := open_row g called at;
+    let known    := match row with
+      | 0 -> function_type g b called at
+      | _ -> 0;
+    let early := early_input g b node row first;
+    let count := match first with
       | 0 -> match unit_group b argument with
-        | true  -> lower_arguments g b 0 (next_sibling b argument) 0 at early
+        | true  -> lower_arguments g b row 0 (next_sibling b argument) 0 at early
         | false -> lacking g lacking_input at
-      | _ -> lower_arguments g b first argument 0 at early;
-    match loans_held g b first argument with
+      | _ -> lower_arguments g b row first argument 0 at early;
+    let index := close_row g b called row at;
+    let ty    := match true with
+      | _ when row = 0             -> known
+      | _ when generation_failed g -> 0
+      | _                          -> function_type g b index at;
+    match loans_held g b index first argument with
       | false -> (0, 0)
       | true  -> (
         let _      := note_call g index at;

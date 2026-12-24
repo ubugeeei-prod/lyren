@@ -1,0 +1,100 @@
+// Type parameters. A letter that a written type names, as a in
+// | (x : a) : a -> x, has no type of its own. It stands for what a row says:
+// eight pairs of a name's node and its type, which a call fills from its
+// arguments, see instances.lyr. The register at generate_instance_base names
+// the row that gives letters their types now. It is zero where none has a
+// type, and environment_open where each stands for itself, while the collect
+// filter compares a signature with its clause.
+let environment_open := 255
+
+let environment :=
+  | (g : bytes) : u32 -> load_word g generate_instance_base
+
+// Read type parameters in a row from now on. Return the row until now, which
+// the caller enters again.
+let enter_row :=
+  | (g : bytes) (row : u32) : u32 -> (
+    let outer := environment g;
+    let _     := store_word g generate_instance_base row;
+    outer
+  )
+
+let row_record :=
+  | (row : u32) : u32 ->
+    generate_instance_base + 16 + (row - 1) * generate_row_limit * 8
+
+// The type that a row gives the parameter that name spells, or zero.
+let bound_type :=
+  | (g b : bytes) (record name i : u32) : u32 -> (
+    let bound := match i = generate_row_limit with
+      | true  -> 0
+      | false -> load_word g (record + i * 8);
+    match true with
+      | _ when bound = 0 -> 0
+      | _ when same_spelling b bound name -> load_word g (record + i * 8 + 4)
+      | _                                 -> bound_type g b record name (i + 1)
+  )
+
+let letter_type :=
+  | (g b : bytes) (name at : u32) : u32 -> (
+    let row := environment g;
+    let ty  := match row with
+      | 0   -> 0
+      | 255 -> type_letter_base + letter_code b name
+      | _   -> bound_type g b (row_record row) name 0;
+    match ty with
+      | 0 -> lacking g lacking_instance at
+      | _ -> ty
+  )
+
+// A letter from a to z counts from 0 and one from alpha to omega from 26.
+let letter_code :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let first  := source_byte b (node_start b name);
+    let second := source_byte b (node_start b name + 1);
+    match node_end b name - node_start b name with
+      | 1 -> first - 97
+      | _ -> 26 + (first - 206) * 64 + second - 128
+  )
+
+// Whether a written type is a type parameter, which a declaration of the
+// same letter hides.
+let free_letter :=
+  | (g b : bytes) (node : u32) : bool -> match true with
+    | _ when opposite (node_kind b node = tree_name) -> false
+    | _ when opposite (parameter_letter b node)      -> false
+    | _                                              -> find_declared g b node = 0
+
+// Whether a sum's argument that is a type parameter stands for a word, as
+// one without a type does.
+let word_letter :=
+  | (g b : bytes) (name : u32) : bool -> (
+    let row := environment g;
+    let ty  := match row with
+      | 0   -> 0
+      | 255 -> 0
+      | _   -> bound_type g b (row_record row) name 0;
+    match ty with
+      | 0 -> true
+      | _ -> ty = type_word
+  )
+
+// The type parameter that decides the words of a written type, a itself or
+// the one of option a, or zero. A declared sum is a handle whatever its
+// argument, so the a of tree a decides nothing.
+let generic_part :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let head   := child_of b node;
+    let option := match true with
+      | _ when node = 0 -> false
+      | _ when opposite (node_kind b node = tree_apply) -> false
+      | _ when opposite (option_word b head)            -> false
+      | _                                               -> find_declared g b head = 0;
+    let part := match option with
+      | true  -> next_sibling b head
+      | false -> node;
+    match true with
+      | _ when part = 0             -> 0
+      | _ when free_letter g b part -> part
+      | _                           -> 0
+  )

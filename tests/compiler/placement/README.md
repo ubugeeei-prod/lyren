@@ -402,6 +402,9 @@ Each of these changes made the replay fail when it was tried.
   drop of a slot that is not live`.
 - A write lowers its target first in a pipeline too: cell_piped_write logs
   `made` before `given`.
+- Every call of a template takes its first instance: generic_same's
+  `twice true` calls the text instance, whose match on a text is listed as
+  `unsupported expression at match`.
 
 ## Run on Apple silicon
 

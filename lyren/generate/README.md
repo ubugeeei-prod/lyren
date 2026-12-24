@@ -31,7 +31,8 @@ writes the program. Both units start with the same files:
 `lyren/syntax/arena.lyr`, `lyren/elaborate/tree.lyr`,
 [arena.lyr](arena.lyr), which holds the registers, tables, limits and
 verdicts, [declarations.lyr](declarations.lyr), which finds names and
-reads written types, literals and the prelude's words, and
+reads written types, literals and the prelude's words,
+[letters.lyr](letters.lyr), which reads what a type parameter stands for, and
 [report.lyr](report.lyr), which writes the output and a verdict. These
 files follow in this order, one LF between files.
 
@@ -56,6 +57,7 @@ files follow in this order, one LF between files.
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
+| | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -236,6 +238,7 @@ describes for options.
 | `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
 | `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so a call may lead back to it. |
 | `let f : u32 -> string := \| n -> body` | A function whose signature types its one clause, so a call may lead back to it too. |
+| `let same := \| (x : a) : a -> x` | A generic function, written once for each set of types that calls use it at. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let header := (magic : u32, flags : u8,)`, `let port := new u16`, `let wire := layout packed header` | A type that a layout query may name. No value of it is lowered yet. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
@@ -250,6 +253,14 @@ not, or the input is `()`, which matches unit. The prelude's other types
 take no argument, so `str u32` is unsupported, as the checker reads it. An
 option, a `u64` and an `i64` take two words, unit none and any other input
 one, and each input starts within the first 14 words of a function.
+
+A letter that no declaration names, as `a` in `(x : a)`, is a type
+parameter in the inputs, the result and the signature of a function with
+one clause. It stands for an integer type, `bool`, `str`, `string`, unit,
+`provider`, an option of a word, a sum or a box, as the argument tells, and
+`option a` takes `u32` alone, as every option does. See
+[instances](lowering.md) for how a call chooses. A generic function that
+nothing calls is not typed, so only the checker reads its body.
 
 A signature is an arrow from each input's type, `()` for a unit input, to
 the result, as `string -> string` for `| (t : string) -> body`. An input
@@ -431,8 +442,11 @@ scope, and so is an integer type of another width, as `u24`. The parse filter
 leaves the code of its prelude word with each name, so a new word is
 unsupported here without a list to extend. Only a word that means nothing
 where it stands, as `add` alone or `some` as a type, stays out of scope.
-A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
-`instance`: the generator makes no instance of a function yet.
+A type parameter that no argument gives a type, as `a` in
+`let empty := | () : option a -> none`, is unsupported `instance`, and so
+is an argument that does not fit what earlier ones gave, as `true` in
+`unwrap none true`: the checker may know the type from what surrounds the
+call, so the generator does not reject it.
 
 | Verdict | Detail |
 | --- | --- |
@@ -457,6 +471,7 @@ A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
 | 13 | 256 arms of a match on a bool, an option or a sum |
+| 14 | 64 instances and calls choosing one, with 8 type parameters each |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
@@ -508,10 +523,10 @@ so eight arms that each test other places of three levels reach limit 4. Each
 numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
-The arena takes 74,244 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 151,800 of the 655,359 input bytes and
-about 40,700 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 47,400 bytes and about 12,900 tokens with the
+The arena takes 78,356 bytes beside the syntax arena in each filter.
+The generator's trimmed unit has 160,500 of the 655,359 input bytes and
+about 43,000 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 50,600 bytes and about 13,700 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -534,10 +549,12 @@ a written type of a local provider, as in `let p : provider := arena 3;`,
 inputs of handler type, a value of a record, of `new t` or of `layout t`,
 a declaration that only names a type, as `let word := u16`, results kept or
 returned, partial application and several clauses, other instantiations of
-a type parameter, guarded arms of a sum, `decide`, an equality of anything
-but integers and bools or as a value, an arm that moves an owned value from
-outside the match, reading a handle field through a loan without consuming
-the value, division,
+a sum's type parameter, an instance chosen by the type around a call, as
+`greet (same "Lyren")` for a `str` input, a generic function of a cell or a
+loan, as of `ref (cell a)`, guarded arms of a sum, `decide`, an equality of
+anything but integers and bools or as a value, an arm that moves an owned
+value from outside the match, reading a handle field through a loan without
+consuming the value, division,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but integers and the other operators, `checked.add` and its
