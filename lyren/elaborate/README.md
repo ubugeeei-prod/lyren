@@ -19,12 +19,12 @@ parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `names.lyr`,
 [integers.lyr](../syntax/integers.lyr), [modules.lyr](modules.lyr) and
 [link.lyr](link.lyr), which link the [modules](#modules) of a unit, and
 [parse.lyr](parse.lyr).
-The checker comes in two units, since one does not fit the wide
-compiler's limits with room for more rules. The first checks scopes, types
-and effects and writes a *checked image* with the trail of its walk. The
-second, the settling filter, reads that image with the tree image, replays
-the trail to check ownership, makes the checks that need only types and
-prints the verdict.
+The checker comes in two units, since the wide compiler writes at most
+65,536 instructions for one, which leaves both little room for more
+rules. The first checks scopes, types and effects and writes a *checked
+image* with the trail of its walk. The second, the settling filter,
+reads that image with the tree image, replays the trail to check
+ownership, makes the checks that need only types and prints the verdict.
 
 For the first, concatenate `lyren/syntax/arena.lyr`,
 [tree.lyr](tree.lyr), then these files in this order with one LF between
@@ -116,16 +116,16 @@ An unknown keeps how many rows the trail had when it was solved, and
 `resolve` takes it for unknown while an earlier row is replayed. So a
 check in the replay sees each type as the checker saw it. Name a new row or
 step in [trail.lyr](trail.lyr), match it by its number and leave it before
-the checker can reach a later verdict. The trail holds 24,576 rows, and a
-unit of 16,384 tokens, the most that the parser reads, should fit, so let
-an event without an operand be a step.
+the checker can reach a later verdict. The trail holds
+[24,576 rows](#limits-and-cost), so let an event without an operand be a
+step.
 
 Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-115,300 bytes and 29,700 tokens, the settling filter 72,000 bytes
-and 19,900 tokens, and the parse filter 80,900 bytes and 22,600 tokens.
+128,000 bytes and 32,900 tokens, the settling filter 82,200 bytes
+and 22,800 tokens, and the parse filter 92,000 bytes and 25,800 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -331,7 +331,7 @@ or an exhausted limit is never a rejection.
 | `references` | 8,192 references between declarations, in the group filter |
 | `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |
 | `candidates` | 32 clauses of a function, an overload set or a nominal type's constructors |
-| `checks` | 24,576 rows of the trail left to the settling filter, which only a crafted image exceeds |
+| `checks` | 24,576 rows of the trail, about one and a half for each token that the parser reads |
 
 A clause compares its input's head with every earlier candidate, and
 each selection scans the candidates, uncounted by `steps`. Without this
@@ -358,7 +358,15 @@ checks of calls of 21 arguments each trapped without a verdict, and so did one
 call of 236 arguments
 ([wide_readers](../../tests/compiler/destruction/cases/wide_readers.lyr)).
 Binding a clause's inputs still takes a frame for each input: a clause
-of 236 inputs ends with a verdict at the top level, and one of 244 traps.
+of 238 inputs ends with a verdict at the top level, and one of 239 traps.
+So does a record of 121 fields. The replay starts after the walk, so a trap
+of the walk also hides an ownership error that stands before its place.
+
+The trail holds 24,576 rows. A call of a local, as in `up n;`, leaves four
+for its three tokens, and a hole of a text two, though it is no token. So a
+unit that comes close to every limit of the parser can pass it: one of
+2,704 such calls and 420 texts of 15 holes each, 63.7 KB, ends with
+`limit checks`.
 
 A tree image is input like any other. The checker first cuts each link
 that leads to no node and each span that leaves the source. It then gives

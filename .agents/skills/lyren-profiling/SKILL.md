@@ -120,20 +120,27 @@ cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,c
 "$work/lower" < "$in/c0_wide.b0" > "$work/c0_wide"
 chmod 700 "$work/trim" "$work/c0_wide"
 cat "$s/arena.lyr" \
-  "$e"/{tree,arena,words,print,types,nodes,masks,unify,candidates}.lyr \
-  "$e"/{literals,scope,ownership,effects,expressions,operators,bits,guards,forms}.lyr \
-  "$e"/{declarations,records,sums,variants,main}.lyr > "$in/check.lyr"
+  "$e"/{tree,arena,words,print,types,nodes,masks,trail,scope,unify,candidates}.lyr \
+  "$e"/{literals,effects,expressions,calls,operators,bits,guards,forms}.lyr \
+  "$e"/{declarations,records,sums,variants,results,main}.lyr > "$in/check.lyr"
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
 "$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
 "$seed" < "$in/check.b0" > "$work/check"
+cat "$s/arena.lyr" \
+  "$e"/{tree,arena,words,print,types,nodes,masks,trail,scope,imports,ownership}.lyr \
+  "$e"/{findings,replay,report,residues,escapes,coverage,external}.lyr \
+  "$e"/{spelling,settle}.lyr |
+  "$work/trim" | "$work/c0_wide" | "$seed" > "$work/settle"
 cat "$s"/{arena,tokens,lexer,names,blocks,kinds,expressions}.lyr \
   "$s"/{groups,clauses,integers}.lyr \
   "$e"/{modules,link,parse}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
-chmod 700 "$work/check" "$work/parse"
+chmod 700 "$work/check" "$work/settle" "$work/parse"
 (printf I; cat tests/compiler/defaults/cases/identity.lyr) > "$in/parse-request"
 "$work/parse" < "$in/parse-request" > "$in/image"
 (printf C; cat "$in/image") > "$in/check-request"
+"$work/check" < "$in/check-request" > "$in/checked"
+(printf C; cat "$in/checked" "$in/image") > "$in/settle-request"
 cat "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
   lyren/lsp/{common,json}.lyr tests/corpus/compiler.lyr > "$in/adapter.lyr"
 "$work/bind" < "$in/adapter.lyr" > "$in/adapter.lrp"
@@ -149,6 +156,7 @@ profile c0_wide "$work/c0_wide" "$in/check-trimmed.lyr"
 profile seed "$seed" "$in/check.b0"
 profile parse "$work/parse" "$in/parse-request"
 profile check "$work/check" "$in/check-request"
+profile settle "$work/settle" "$in/settle-request"
 profile bind "$work/bind" "$in/adapter.lyr"
 profile link "$work/link" "$in/adapter.lrp"
 ```
