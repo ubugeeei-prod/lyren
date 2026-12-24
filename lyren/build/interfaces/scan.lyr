@@ -1,4 +1,4 @@
-// What both forms of a unit read and print alike.
+// What all files of the linker read and print alike.
 let {super} initial :=
   | 95 : bool -> true
   | x : bool  -> x - 97 < 26
@@ -220,3 +220,110 @@ let {super} mark_suite :=
     let _    := decimal module;
     write 10
   )
+
+// The path after env. in the import at i, or 0 when there is none.
+let {super} import_at :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let start := skip b i;
+    let end   := finish b start;
+    match is_let b start end with
+      | false -> 0
+      | true  -> (
+        let env := after_scope b (skip b end);
+        match starts b env "env." 0 with
+          | true  -> env + 4
+          | false -> 0
+      )
+  )
+
+let {super} after_scope :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 123 -> skip b (brace_end b i)
+    | _   -> i
+
+let brace_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0   -> i
+    | 125 -> i + 1
+    | _   -> brace_end b (i + 1)
+
+// The end of the names and the dots between them from i on.
+let {super} path_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := finish b i;
+    match get (b, end) with
+      | 46 when initial (get (b, end + 1)) -> path_end b (end + 1)
+      | _                                  -> end
+  )
+
+// The start of the name that ends at end.
+let {super} last_name :=
+  | (b : bytes) (end : u32) : u32 -> match part (get (b, end - 1)) with
+    | true  -> last_name b (end - 1)
+    | false -> end
+
+// The first name of the list after a path that ends at end, or 0.
+let {super} names_at :=
+  | (b : bytes) (end : u32) : u32 -> (
+    let open := skip b (end + 1);
+    match get (b, end) with
+      | 46 when get (b, open) = 40 -> skip b (open + 1)
+      | _                          -> 0
+  )
+
+let {super} next_name :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := skip b (finish b i);
+    match get (b, end) with
+      | 44 -> skip b (end + 1)
+      | _  -> end
+  )
+
+// The place after an import whose path ends at end.
+let {super} import_end :=
+  | (b : bytes) (end : u32) : u32 -> (
+    let list := names_at b end;
+    match list with
+      | 0 -> end
+      | _ -> (
+        let close := list_end b list;
+        match get (b, close) with
+          | 41 -> close + 1
+          | _  -> close
+      )
+  )
+
+let list_end :=
+  | (b : bytes) (i : u32) : u32 -> match initial (get (b, i)) with
+    | true  -> list_end b (next_name b i)
+    | false -> i
+
+let {super} is_word :=
+  | (b : bytes) (i : u32) (word : bytes) : bool -> match starts b i word 0 with
+    | false -> false
+    | true  -> match part (get (b, i + size word)) with
+      | true  -> false
+      | false -> true
+
+// i is the place after a declared name, where := or a signature starts.
+let {super} is_sum :=
+  | (b : bytes) (i : u32) : bool -> (
+    let open := skip b (i + 2);
+    match starts b i ":=" 0 with
+      | false -> false
+      | true  -> match get (b, open) with
+        | 40 -> get (b, skip b (open + 1)) = 124
+        | _  -> false
+  )
+
+let {super} is_function :=
+  | (b : bytes) (i : u32) : bool -> match starts b i ":=" 0 with
+    | true  -> get (b, skip b (i + 2)) = 124
+    | false -> has_arrow b (skip b i)
+
+let has_arrow :=
+  | (b : bytes) (i : u32) : bool -> match get (b, i) with
+    | 0  -> false
+    | 61 -> false
+    | 45 -> true
+    | _  -> has_arrow b (skip b (i + 1))

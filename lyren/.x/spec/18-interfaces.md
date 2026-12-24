@@ -112,8 +112,9 @@ Several modules can also share one source text. There the header
 `let env.module := env.path` names the module of the declarations before
 it and closes it, and any other module of the text imports from it by that
 path. No path may have two headers. Every file of a program is closed in this
-way, the root file too. Only the own file of a test suite stays open, because
-the code that runs its cases is added to it.
+way. The root file stands last and needs no header unless another file imports
+from it. The own file of a test suite stays open, because the code that runs its
+cases is added to it.
 
 The public bindings form the module’s exported product. No special
 field name is required. Bind local names with := in grouped imports.
