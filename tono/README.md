@@ -621,8 +621,8 @@ fits in 1,536 words. A combination of more than two facts needs version 6 and
 uses each fact once. The first multiplier of a pair stays below 9. In the worst
 case 64 facts and 16 variables take 2,081 steps for the candidates, 1,360 for
 the differences and 1,377 for their countermodel, so a proof fits in 4,096
-steps and a countermodel may not. One process has work for one such search, not
-for two. Products need a constant
+steps and a countermodel may not. Such a search takes about 0.5 of the 5 billion
+fuel units of a process. Products need a constant
 factor. The eight-bit enumeration stops at two variables, which take 0.6 to
 1.0 of the 5 billion fuel units of a process.
 Propositions have countermodels of at most three worlds and no proofs.
