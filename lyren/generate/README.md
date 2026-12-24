@@ -5,7 +5,7 @@ This library translates a complete next-dialect unit from the
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
 sums, constructors, functions of typed inputs that may call
-themselves, local bindings, integers of at most 32 bits, `bool`, unit,
+themselves, local bindings, integers of at most 64 bits, `bool`, unit,
 providers as values,
 preallocated providers and the
 [first-class handlers](../.x/spec/28-computation.md#handler-values)
@@ -52,6 +52,7 @@ files follow in this order, one LF between files.
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of words. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
+| | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -238,11 +239,12 @@ describes for options.
 Any of these may have a [module](../elaborate/README.md#modules) of its
 own and write its binding scope, as `let {public} f := ...` does.
 
-An input's type is `u8`, `u16`, `u32`, `i8`, `i16`, `i32`, `bool`, `str`,
-`string`, `option u32`, `provider` or a declared sum, applied or not, or
-the input is `()`, which matches unit. The prelude's types other than
-`option` take no argument, so `str u32` is unsupported, as the checker
-reads it. A function takes at most 14 inputs besides unit ones.
+An input's type is `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`,
+`bool`, `str`, `string`, `option u32`, `provider` or a declared sum,
+applied or not, or the input is `()`, which matches unit. The prelude's
+types other than `option` take no argument, so `str u32` is unsupported, as
+the checker reads it. A function takes at most 14 words of inputs, where an option, a
+`u64` and an `i64` count twice and unit not at all.
 
 A signature is an arrow from each input's type, `()` for a unit input, to
 the result, as `string -> string` for `| (t : string) -> body`. An input
@@ -408,7 +410,7 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lyr) that this generator does not read yet,
-as `u64` or `await`, is unsupported `name` instead, never out of scope.
+as `u128` or `await`, is unsupported `name` instead, never out of scope.
 A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 `instance`: the generator makes no instance of a function yet.
 
@@ -482,9 +484,9 @@ A decision takes a level of depth for each place that it tests one inside
 another and for each guard between them, and one variable however deep it is.
 
 The arena takes 74,244 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 118,758 of the 655,359 input bytes and
-about 31,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 43,066 bytes and about 11,800 tokens with the
+The generator's trimmed unit has 124,149 of the 655,359 input bytes and
+about 33,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 43,245 bytes and about 11,900 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -516,7 +518,7 @@ destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
 `some (u8 3)`, which the checker accepts, a report of
 a value other than an integer, a bool, unit, text or an option of a word,
-the other prelude words that the checker reads, as `u64`, a numeral in hex
+the other prelude words that the checker reads, as `u128`, a numeral in hex
 or with a point or an exponent, a field of `bool`, `str`, `string` or an
 integer type beside `u32`, a box of one, a match or a sequence checked
 against `str`, a hole of another type than an integer or a text, as a

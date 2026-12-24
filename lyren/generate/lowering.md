@@ -79,6 +79,30 @@ value. Status 1 means it failed and already dropped what it held.
   back. An `i32` fills the word. Adding 2147483648 to both operands of a
   signed comparison puts the negative numbers below the others for S0's
   unsigned `<`: `match v1 + 2147483648 < v2 + 2147483648 with`.
+- **Wide integers.** S0 has no word of 64 bits and gets none, so a `u64` or
+  an `i64` is two words, the low and the high half of its bits, in two
+  consecutive variables as an option is. It takes two parameters where it is
+  an input and two words of a call. An option uses the status and the value
+  of a group for its two words, but a wide value has no word that is free to
+  mean a failure, and C0 functions here return a pair. So a group gives
+  `(0, wide_keep m v1 v2)`, the status and the low half, and `wide_keep`
+  leaves the high half in a word of the machine. The code after the step
+  reads it first: `let (v3, v4) := lr_f m v1 v2;`, the failure arm, then
+  `let v5 := wide_high m;`. Drops at the end of a group come before
+  `wide_keep` and nothing runs between it and `wide_high`, so one word is
+  enough, a failure stays `(1, 0)`, and a tail call passes its callee's pair
+  on untouched. The value of a match whose arms made variables is copied, so
+  that its halves are neighbors: `let v9 := v4;`.
+  `wide_sum` and `wide_difference` carry and borrow between the halves, and
+  `wide_product` multiplies the low halves in parts of 16 bits and adds the
+  low words of both mixed products to the high half. `wide_below` compares
+  the high halves and then the low ones, and `signed_below` moves the high
+  ones by 2147483648 first. S0 matches one word, so a wide subject first
+  becomes the word that names its arm, 0 for the last one:
+  `let v3 := match true with | _ when wide_same v1 v2 7 0 -> 262388 | _ -> 0;`,
+  where 262388 is the address of the arm's numeral. Places of one word hold
+  no wide value: the payload of an option, a field and a box stay
+  unsupported.
 - **Numerals.** A numeral has the type it is checked against, and its sign
   counts before the range, as chapter 14 asks: `i8 (-128)` is a value,
   while `i8 128`, `u8 256` and `u8 (-1)` are type errors. A written result,
@@ -145,8 +169,8 @@ value. Status 1 means it failed and already dropped what it held.
 - **Holes.** A literal with holes makes a new `string` each time it runs,
   each hole's value rendered between its fragments, as chapter 14 asks.
   The values come first, left to right: an integer in decimal,
-  which `text_word` or `text_signed` renders into a text of its own, and a
-  text as it is. Then
+  which `text_word`, `text_signed`, `text_wide` or `text_wide_signed`
+  renders into a text of its own, and a text as it is. Then
   `text_open` starts the string, `text_put` copies each fragment and each
   value in source order and `text_close` ends it, so nothing else builds
   in between and the string lies in one piece. A fragment is a text under
