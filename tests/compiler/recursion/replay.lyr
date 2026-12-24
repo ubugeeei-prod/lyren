@@ -65,11 +65,10 @@ let build_tools :=
   )
 
 let name_stop :=
-  | (names : bytes) (i : u32) : u32 -> match i < size names with
-    | false -> i
-    | true  -> match get (names, i) with
-      | 32 -> i
-      | _  -> name_stop names (i + 1)
+  | (names : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size names      -> i
+    | _ when get (names, i) = 32 -> i
+    | _                          -> name_stop names (i + 1)
 
 // A filter's input: the request byte, then the file at path.
 let request_input :=
@@ -147,9 +146,9 @@ let verdict_named :=
 
 // The groups that an accepting group filter names after accepted.
 let accepted_groups :=
-  | (said : bytes) : bytes -> match size said < 9 with
-    | true  -> alloc 0
-    | false -> slice_text said 9 (size said)
+  | (said : bytes) : bytes -> match size said with
+    | 8 -> alloc 0
+    | _ -> slice_text said 9 (size said)
 
 let sign_of :=
   | (said : bytes) (i : u32) : u32 -> match true with
@@ -189,10 +188,9 @@ let compare_finding :=
     case_require label said at_text "points at another source"
   )
 
-// The evaluator's report of a scenario that the checker accepts, as in
-// entries 0 body - drops - value 7.
+// The evaluator's report of a run, as in entries 0 body - drops - value 7.
 let run_report :=
-  | (recursion_run (status, entries, body, drops, value) : recursion_run) : bytes -> (
+  | (entries body drops value : bytes) : bytes -> (
     let counted := append_bytes "entries " entries;
     let bodies  := append_bytes " body "   body;
     let dropped := append_bytes " drops "  drops;
@@ -201,32 +199,30 @@ let run_report :=
   )
 
 let run_scenario :=
-  | (dir buffer said label image : bytes) (ran : recursion_run) : u32 -> (
-    let recursion_run (status, entries, body, drops, value) := ran;
-    match size status with
-      | 0 -> 0
-      | _ -> (
-        let report := evaluated dir buffer said image;
-        case_require label report (same_bytes report (run_report ran)) "another run"
-      )
-  )
+  | (dir buffer said label image : bytes) (ran : recursion_run) : u32 -> match ran with
+    | checked_only -> 0
+    | runs_with (entries, body, drops, value) -> (
+      let report := evaluated dir buffer said image;
+      let same   := same_bytes report (run_report entries body drops value);
+      case_require label report same "another run"
+    )
 
 // The checker's line once the group filter accepts the groups that the
 // case names, or the group filter's own line, whose verdict is then the
 // case's.
 let checked_line :=
-  | (dir buffer said label image : bytes) (wanted : recursion_check) : bytes -> (
-    let recursion_check (status, verdict, rule, place, grouped, groups) := wanted;
-    let grouping := stage dir buffer said "recursion-groups" "G" image;
-    let accepted := same_bytes (verdict_named grouping) "accept";
-    let decided  := agree accepted grouped;
-    let _ := case_require label grouping decided "the group filter decides otherwise";
-    match accepted with
-      | false -> grouping
-      | true  -> (
-        let same := same_bytes (accepted_groups grouping) groups;
-        let _    :=
-          case_require label grouping same "the group filter decides other groups";
+  | (dir buffer said label image : bytes) (groups : check_groups) : bytes -> (
+    let line     := stage dir buffer said "recursion-groups" "G" image;
+    let accepted := same_bytes (verdict_named line) "accept";
+    let decided  := match groups with
+      | ungrouped -> opposite accepted
+      | grouped _ -> accepted;
+    let _ := case_require label line decided "the group filter decides otherwise";
+    match groups with
+      | ungrouped     -> line
+      | grouped names -> (
+        let same := same_bytes (accepted_groups line) names;
+        let _ := case_require label line same "the group filter decides other groups";
         let reply := append_bytes dir "recursion-said";
         let _     := check_image dir buffer "recursion" image reply;
         reply_line said reply
@@ -237,18 +233,26 @@ let checked_line :=
 let replay_source :=
   | (dir buffer said label source : bytes) (wanted : recursion_check)
     (ran : recursion_run) : u32 -> (
-    let recursion_check (status, verdict, rule, place, grouped, groups) := wanted;
+    let recursion_check (found, groups) := wanted;
     let program := append_bytes dir "recursion-source.lyr";
     let _       := save program source;
     let image   := append_bytes dir "recursion-image";
     let parse   := append_bytes dir "recursion-parse";
     let _       := run dir parse (request_input dir buffer "I" program) image false 0;
-    let final   := checked_line dir buffer said label image wanted;
-    let named   := same_bytes (verdict_named final) verdict;
-    let _       := case_require label final named "another verdict";
-    match same_bytes verdict "accept" with
-      | false -> compare_finding label final source rule place
-      | true  -> run_scenario dir buffer said label image ran
+    let final   := checked_line dir buffer said label image groups;
+    let named   := verdict_named final;
+    match found with
+      | unstated -> 0
+      | accepts  -> (
+        let same := same_bytes named "accept";
+        let _    := case_require label final same "another verdict";
+        run_scenario dir buffer said label image ran
+      )
+      | finds (verdict, rule, place) -> (
+        let same := same_bytes named verdict;
+        let _    := case_require label final same "another verdict";
+        compare_finding label final source rule place
+      )
   )
 
 // What the replay has met so far: each serial once, a scenario marked 2
@@ -276,15 +280,16 @@ let put_half :=
 
 let mark_case :=
   | (recursion_tally (seen, neighbors, legacies, counts) : recursion_tally)
-    (label id neighbor : bytes) : u32 -> (
+    (label id : bytes) (role : case_role) : u32 -> (
     let serial := serial_of id;
     let _ := case_require label id (serial < recursion_count) "a serial past the count";
     let _ := case_require label id (get (seen, serial) = 0) "an id given twice";
-    let next_to := serial_of neighbor;
-    let _       := put_half neighbors (serial * 2) next_to;
-    match next_to with
-      | 0 -> put (seen, serial, 2)
-      | _ -> put (seen, serial, 1)
+    match role with
+      | scenario -> put (seen, serial, 2)
+      | neighbor_of neighbor -> (
+        let _ := put_half neighbors (serial * 2) neighbor;
+        put (seen, serial, 1)
+      )
   )
 
 // Whether text holds key anywhere from i before stop.
@@ -319,17 +324,17 @@ let count_case :=
 // Every serial below the count names a case, and every neighbor a
 // scenario.
 let complete_tally :=
-  | (t : recursion_tally) (serial : u32) : u32 -> match serial < recursion_count with
-    | false -> 0
-    | true  -> (
+  | (t : recursion_tally) (serial : u32) : u32 -> match serial with
+    | _ when serial = recursion_count -> 0
+    | _ -> (
       let recursion_tally (seen, neighbors, legacies, counts) := t;
-      let next_to  := half neighbors (serial * 2);
-      let label    := append_bytes "serial " (digits serial);
-      let _        := case_require label "" (0 < get (seen, serial)) "names no case";
-      let scenario := match next_to with
+      let next_to := half neighbors (serial * 2);
+      let label   := append_bytes "serial " (digits serial);
+      let _       := case_require label "" (0 < get (seen, serial)) "names no case";
+      let placed  := match next_to with
         | 0 -> true
         | _ -> get (seen, next_to) = 2;
-      let _ := case_require label "" scenario "stands next to no scenario";
+      let _ := case_require label "" placed "stands next to no scenario";
       complete_tally t (serial + 1)
     )
 
@@ -338,12 +343,11 @@ let complete_tally :=
 // arena does not limit the number of cases.
 let replay_case :=
   | (dir buffer said : bytes) (t : recursion_tally)
-    (recursion_case (id, legacy, neighbor, source, wanted, ran) : recursion_case)
-    : u32 -> (
+    (recursion_case (id, legacy, role, source, wanted, ran) : recursion_case) : u32 -> (
     let label := match size legacy with
       | 0 -> id
       | _ -> append_bytes id (append_bytes " " legacy);
-    let _ := mark_case t label id neighbor;
+    let _ := mark_case t label id role;
     let _ := legacy_once t label legacy;
     match size source with
       | 0 -> count_case t 2
@@ -361,9 +365,9 @@ let replay_case :=
 
 let replay_cases :=
   | (dir buffer said : bytes) (t : recursion_tally) (r : shard_reader) : u32 ->
-    match shard_more r with
-      | false -> 0
-      | true  -> (
+    match shard_left r with
+      | 0 -> 0
+      | _ -> (
         let _ := replay_case dir buffer said t (read_case r);
         replay_cases dir buffer said t r
       )
@@ -372,9 +376,8 @@ let replay_cases :=
 // bytes, as the family README says.
 let replay_shards :=
   | (dir buffer said shard names : bytes) (t : recursion_tally) (i : u32) : u32 ->
-    match i < size names with
-      | false -> 0
-      | true  -> (
+    match i with
+      | _ when i < size names -> (
         let stop := name_stop names i;
         let leaf := append_bytes (slice_text names i stop) ".lyr";
         let path := append_bytes "lyren/.x/tests/types/recursion/" leaf;
@@ -384,6 +387,7 @@ let replay_shards :=
         let _    := replay_cases dir buffer said t r;
         replay_shards dir buffer said shard names t (stop + 1)
       )
+      | _                     -> 0
 
 let main :=
   | (_ : u32) -> (
