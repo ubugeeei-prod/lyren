@@ -46,9 +46,9 @@ let format_fixture : u32 -> (bytes, u32, u32) :=
 
 let format_ranges :=
   | (base inc out : revision) (sample side k accepted_edits changed : u32)
-    : (u32, u32) -> match k = side * side * 6 with
-    | true  -> (accepted_edits, changed)
-    | false -> (
+    : (u32, u32) -> match side * side * 6 - k with
+    | 0 -> (accepted_edits, changed)
+    | _ -> (
       let pair  := k / 6;
       let start := pair / side;
       let (n, c) := format_attempt base inc out sample start (pair % side) (k % 6);
@@ -60,15 +60,10 @@ let format_ranges :=
 let format_attempt :=
   | (base inc out : revision) (sample start end choice : u32) : (u32, u32) ->
     match edit base inc 0 start end (format_text choice) with
-      | 0 -> (
-        let (stage, changed) := formatted_edit inc out;
-        let _ := match size stage with
-          | 0 -> 0
-          | _ -> fail_format sample start end choice stage;
-        match changed with
-          | true  -> (1, 1)
-          | false -> (1, 0)
-      )
+      | 0 -> match formatted_edit inc out with
+        | untouched    -> (1, 0)
+        | rewritten    -> (1, 1)
+        | failed stage -> (fail_format sample start end choice stage, 0)
       | _ -> (0, 0)
 
 // A star after the comment's slash opens a block comment, and a triple
@@ -81,21 +76,26 @@ let format_text : u32 -> bytes :=
   | 4 -> "*"
   | _ -> "\"\"\""
 
-// Return the first failing stage, or an empty label, and whether the
-// formatter changed the text.
+// What the formatter did to a text, or the first stage that failed.
+let outcome := (
+  | untouched
+  | rewritten
+  | failed bytes
+)
+
 let formatted_edit :=
-  | (inc out : revision) : (bytes, bool) -> (
+  | (inc out : revision) : outcome -> (
     let text      := snapshot.text_copy inc;
     let formatted := format inc;
     let changed   := missed (compare.equal_bytes formatted text);
-    let stage     := match true with
-      | _ when both (protected text 0) changed          -> "protected text"
-      | _ when 0 < document.open (out, formatted, 0)    -> "formatted open"
-      | _ when missed (line_count out = line_count inc) -> "line count"
-      | _ when missed (lines_kept inc out 0)            -> "rewritten bytes"
-      | _ when missed (compare.equal_bytes (format out) formatted) -> "idempotence"
-      | _                                                          -> "";
-    (stage, changed)
+    match size formatted with
+      | _ when both (protected text 0) changed          -> failed "protected text"
+      | _ when 0 < document.open (out, formatted, 0)    -> failed "formatted open"
+      | _ when missed (line_count out = line_count inc) -> failed "line count"
+      | _ when missed (lines_kept inc out 0)            -> failed "rewritten bytes"
+      | _ when missed (compare.equal_bytes (format out) formatted) -> failed "idempotence"
+      | _ when changed -> rewritten
+      | _              -> untouched
   )
 
 // The oracle searches the raw text and never consults the token marks.
@@ -103,24 +103,25 @@ let protected :=
   | (text : bytes) (i : u32) : bool -> match true with
     | _ when size text < i + 2 -> false
     | _ when both (byte_is text i 47) (byte_is text (i + 1) 42) -> true
-    | _ when both (byte_is text i 34) (byte_is text (i + 1) 34) ->
-      match byte_is text (i + 2) 34 with
-        | true  -> true
-        | false -> protected text (i + 1)
-    | _ -> protected text (i + 1)
+    | _ when triple_quote text i -> true
+    | _                          -> protected text (i + 1)
+
+let triple_quote :=
+  | (text : bytes) (i : u32) : bool -> (
+    let first_two := both (byte_is text i 34) (byte_is text (i + 1) 34);
+    both first_two (byte_is text (i + 2) 34)
+  )
 
 let byte_is :=
-  | (text : bytes) (i x : u32) : bool -> match i < size text with
-    | true  -> get (text, i) = x
-    | false -> false
+  | (text : bytes) (i x : u32) : bool -> match i with
+    | _ when i < size text -> get (text, i) = x
+    | _                    -> false
 
 let lines_kept :=
-  | (inc out : revision) (line : u32) : bool ->
-    match line = line_count inc with
-      | true  -> true
-      | false -> match line_kept inc out line with
-        | true  -> lines_kept inc out (line + 1)
-        | false -> false
+  | (inc out : revision) (line : u32) : bool -> match line with
+    | _ when line = line_count inc  -> true
+    | _ when line_kept inc out line -> lines_kept inc out (line + 1)
+    | _                             -> false
 
 // A changed line must be a hole-free let line. Between the shared front
 // and back, both versions hold only spaces, tabs and the same count of =.
@@ -130,17 +131,15 @@ let line_kept :=
     let stop     := snapshot.byte_start inc (line + 1);
     let at       := snapshot.byte_start out line;
     let out_stop := snapshot.byte_start out (line + 1);
-    let shorter  := match stop - start < out_stop - at with
-      | true  -> stop - start
-      | false -> out_stop - at;
-    let front := compare.common_front (source inc) start (source out) at shorter 0;
-    let rest  := shorter - front;
-    let back  := compare.common_back (source inc) stop (source out) out_stop rest 0;
+    let least    := compare.shorter (stop - start) (out_stop - at);
+    let front    := compare.common_front (source inc) start (source out) at least 0;
+    let rest     := least - front;
+    let back     := compare.common_back (source inc) stop (source out) out_stop rest 0;
     let (_, _, hole_count) := snapshot.facts inc line;
     let old_gap := gap_equals (source inc) (start + front) (stop     - back) 0;
     let new_gap := gap_equals (source out) (at    + front) (out_stop - back) 0;
     match true with
-      | _ when both (stop - start = out_stop - at) (front = shorter) -> true
+      | _ when both (stop - start = out_stop - at) (front = least) -> true
       | _ when 0 < hole_count -> false
       | _ when missed (starts_let (source inc) start stop) -> false
       | _ -> both (old_gap < 65536) (old_gap = new_gap)
@@ -157,12 +156,12 @@ let gap_equals :=
       | _                         -> 65536
 
 let starts_let :=
-  | (text : bytes) (i end : u32) : bool -> match i + 3 < end + 1 with
-    | true  -> (
+  | (text : bytes) (i end : u32) : bool -> match end with
+    | _ when i + 3 < end + 1 -> (
       let le := both (byte_is text i 108) (byte_is text (i + 1) 101);
       both le (byte_is text (i + 2) 116)
     )
-    | false -> false
+    | _                      -> false
 
 let fail_format :=
   | (sample start end choice : u32) (stage : bytes) : u32 -> (

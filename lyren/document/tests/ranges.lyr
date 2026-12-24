@@ -1,8 +1,5 @@
 // Replace every UTF-16 range of each fixture, including reversed ranges and
 // offsets past EOF. Each fixture pins its UTF-16 length and accepted edits.
-// The last flag maps every edited revision's editor lines back to offsets.
-// The ASCII bindings fixture checks them only before editing, to stay
-// within the backend's instruction budget.
 let env.deps.test.test_runtime.(suite_eq, suite_ok)
 let env.package
 let env.package.snapshot
@@ -31,17 +28,15 @@ let fixtures :=
     | 4 -> suite_eq "accepted ranges" 4 total 1104
     | _ -> (
       let (text, units, wanted, _) := range_fixture sample;
-      let base := snapshot.slot 64 8;
-      let inc  := snapshot.slot 64 13;
-      let cold := snapshot.slot 64 8;
-      let _    := suite_eq "open" sample (document.open (base, text, 0)) accepted;
-      let _    := suite_eq "UTF-16 length" sample (snapshot.unit_count base) units;
-      let _    := match positions_agree base text with
-        | true  -> 0
-        | false -> fail_range sample 0 0 0 "original positions";
-      let _ := match lines_agree base text with
-        | true  -> 0
-        | false -> fail_range sample 0 0 0 "original editor lines";
+      let base  := snapshot.slot 64 8;
+      let inc   := snapshot.slot 64 13;
+      let cold  := snapshot.slot 64 8;
+      let _     := suite_eq "open" sample (document.open (base, text, 0)) accepted;
+      let _     := suite_eq "UTF-16 length" sample (snapshot.unit_count base) units;
+      let stage := original_stage base text;
+      let _     := match size stage with
+        | 0 -> 0
+        | _ -> fail_range sample 0 0 0 stage;
       let count := ranges base inc cold sample (units + 2) 0 0;
       let _     := suite_eq "accepted ranges" sample count wanted;
       let _     := report "fixture ";
@@ -52,11 +47,26 @@ let fixtures :=
       fixtures (sample + 1) (total + count)
     )
 
-let range_fixture : u32 -> (bytes, u32, u32, bool) :=
-  | 0 -> ("a\r\nb\rc\n", 7, 168, true)
-  | 1 -> ("\xf0\x9f\x98\x80\r\n\xe5\xad\x97", 5, 60, true)
-  | 2 -> ("\r\r\n\n", 4, 60, true)
-  | _ -> ("let x=(\r\nlet x=(", 16, 816, false)
+// When the editor lines of a fixture map back to offsets: in each edited
+// revision too, or only before editing. The ASCII bindings fixture does the
+// latter, to stay within the backend's instruction budget.
+let line_checks := (
+  | every_edit
+  | before_editing
+)
+
+let range_fixture : u32 -> (bytes, u32, u32, line_checks) :=
+  | 0 -> ("a\r\nb\rc\n", 7, 168, every_edit)
+  | 1 -> ("\xf0\x9f\x98\x80\r\n\xe5\xad\x97", 5, 60, every_edit)
+  | 2 -> ("\r\r\n\n", 4, 60, every_edit)
+  | _ -> ("let x=(\r\nlet x=(", 16, 816, before_editing)
+
+// The first check of a fixture that fails before editing, or an empty label.
+let original_stage :=
+  | (base : revision) (text : bytes) : bytes -> match size text with
+    | _ when missed (positions_agree base text) -> "original positions"
+    | _ when missed (lines_agree base text)     -> "original editor lines"
+    | _                                         -> ""
 
 let positions_agree :=
   | (doc : revision) (text : bytes) : bool -> check_positions doc text 0 0 0 0
@@ -82,9 +92,9 @@ let point_agrees :=
   | (doc : revision) (text : bytes) (i unit line col : u32) : bool -> (
     let (status, actual_line, character, byte) := snapshot.position (doc, unit);
     let place := both (actual_line = line) (character = col);
-    match crlf_gap text i with
-      | true  -> status = snapshot.split_crlf
-      | false -> both (both (status = accepted) (byte = i)) place
+    match i with
+      | _ when crlf_gap text i -> status = snapshot.split_crlf
+      | _                      -> both (both (status = accepted) (byte = i)) place
   )
 
 let crlf_gap :=
@@ -122,9 +132,9 @@ let scalar_width :=
 let advance :=
   | (text : bytes) (i unit line col : u32) : (u32, u32, u32, u32) -> (
     let (step, width) := scalar_width (get (text, i));
-    match ends_line text i with
-      | true  -> (i + 1, unit + 1, line + 1, 0)
-      | false -> (i + step, unit + width, line, col + width)
+    match i with
+      | _ when ends_line text i -> (i + 1, unit + 1, line + 1, 0)
+      | _                       -> (i + step, unit + width, line, col + width)
   )
 
 // An LF or a lone CR ends a line. The CR of a CRLF does not.
@@ -153,30 +163,30 @@ let fail_range :=
 let lines_agree :=
   | (doc : revision) (text : bytes) : bool -> check_lines doc text 0 0 0 0 0 0
 
-// Walk the text once and map every point back to its offset. When a point
-// begins a later line, one character past the previous point (pl, pc) is
-// outside the text, even where a CRLF gap separates them.
+// Walk the text once and map every point back to its offset. The gap inside
+// a CRLF is no point, so the point before it stays the previous one (pl, pc).
 let check_lines :=
-  | (doc : revision) (text : bytes) (i unit line col pl pc : u32) : bool -> (
-    let gap   := crlf_gap text i;
-    let ended := match both (missed gap) (pl < line) with
-      | true  -> rejected_at doc pl (pc + 1) outside_text
-      | false -> true;
-    let mapped := match gap with
-      | true  -> true
-      | false -> point_maps doc text i unit line col;
-    let (l, c) := match gap with
-      | true  -> (pl, pc)
-      | false -> (line, col);
-    match true with
-      | _ when missed (both ended mapped) -> false
-      | _ when i = size text              -> past_end doc l c
-      | _ -> (
-        let (next_i, next_unit, next_line, next_col) :=
-          advance text i unit line col;
-        check_lines doc text next_i next_unit next_line next_col l c
-      )
-  )
+  | (doc : revision) (text : bytes) (i unit line col pl pc : u32) : bool -> match i with
+    | _ when crlf_gap text i -> (
+      let (next_i, next_unit, next_line, next_col) :=
+        advance text i unit line col;
+      check_lines doc text next_i next_unit next_line next_col pl pc
+    )
+    | _ when missed (line_over doc line pl pc)            -> false
+    | _ when missed (point_maps doc text i unit line col) -> false
+    | _ when i = size text -> past_end doc line col
+    | _ -> (
+      let (next_i, next_unit, next_line, next_col) :=
+        advance text i unit line col;
+      check_lines doc text next_i next_unit next_line next_col line col
+    )
+
+// When a point begins a later line, one character past the previous point is
+// outside the text.
+let line_over :=
+  | (doc : revision) (line pl pc : u32) : bool -> match line with
+    | _ when pl < line -> rejected_at doc pl (pc + 1) outside_text
+    | _                -> true
 
 let rejected_at :=
   | (doc : revision) (line character reason : u32) : bool -> (
@@ -190,12 +200,11 @@ let point_maps :=
   | (doc : revision) (text : bytes) (i unit line col : u32) : bool -> (
     let (status, offset) := snapshot.offset_at doc line col;
     let mapped := both (status = accepted) (offset = unit);
-    let paired := match i = size text with
-      | true  -> false
-      | false -> units_at (text, i) = 2;
-    match paired with
-      | true  -> both mapped (rejected_at doc line (col + 1) snapshot.split_scalar)
-      | false -> mapped
+    match size text - i with
+      | 0 -> mapped
+      | _ -> match units_at (text, i) with
+        | 2 -> both mapped (rejected_at doc line (col + 1) snapshot.split_scalar)
+        | _ -> mapped
   )
 
 // After the final point, neither a later character nor a later line exists.
@@ -209,9 +218,9 @@ let past_end :=
 // EOF, so side is the UTF-16 length plus two.
 let ranges :=
   | (base inc cold : revision) (sample side k count : u32) : u32 ->
-    match k = side * side * 6 with
-    | true  -> count
-    | false -> (
+    match side * side * 6 - k with
+    | 0 -> count
+    | _ -> (
       let pair  := k / 6;
       let start := pair / side;
       let end   := pair % side;
@@ -266,29 +275,28 @@ let oracle :=
 
 let walk :=
   | (text : bytes) (i unit line col target : u32) : (u32, u32, u32, u32) ->
-    match true with
-    | _ when unit = target -> match crlf_gap text i with
-      | true  -> (snapshot.split_crlf, 0, 0, 0)
-      | false -> (accepted, line, col, i)
+    match target - unit with
+    | 0 when crlf_gap text i -> (snapshot.split_crlf, 0, 0, 0)
+    | 0 -> (accepted, line, col, i)
     | _ when i = size text -> (outside_text, 0, 0, 0)
     | _ -> (
       let (next_i, next_unit, next_line, next_col) :=
         advance text i unit line col;
-      match target < next_unit with
-        | true  -> (snapshot.split_scalar, 0, 0, 0)
-        | false -> walk text next_i next_unit next_line next_col target
+      match next_unit with
+        | _ when target < next_unit -> (snapshot.split_scalar, 0, 0, 0)
+        | _ -> walk text next_i next_unit next_line next_col target
     )
 
 // Return the first failing stage after an accepted edit, or an empty label.
 let accepted_range :=
   | (base inc cold : revision) (sample left right : u32) (added : bytes)
     (start : u32) : bytes -> (
-    let (text, _, _, mapped) := range_fixture sample;
+    let (text, _, _, checks) := range_fixture sample;
     let edited := spliced text left right added;
     let width  := size added;
-    let lines  := match mapped with
-      | true  -> lines_agree inc edited
-      | false -> true;
+    let lines  := match checks with
+      | every_edit     -> lines_agree inc edited
+      | before_editing -> true;
     match true with
       | _ when missed (compare.equal_bytes (snapshot.text_copy inc) edited) -> "text"
       | _ when missed (snapshot.version inc = 1)   -> "version"
@@ -330,21 +338,22 @@ let reverse :=
     (start : u32) : bytes -> (
     let back   := start + unit_length added;
     let status := document.edit inc cold 1 start back removed;
-    let undone := match joins_crlf edited left (left + size added) with
-      | true  -> both (status = snapshot.split_crlf) (left_intact inc cold)
-      | false -> both (status = accepted) (compare.same_tree base cold);
-    match undone with
-      | true  -> ""
-      | false -> "inverse edit"
+    let undone := match status with
+      | _ when joins_crlf edited left (left + size added) ->
+        both (status = snapshot.split_crlf) (left_intact inc cold)
+      | _ -> both (status = accepted) (compare.same_tree base cold);
+    match status with
+      | _ when undone -> ""
+      | _             -> "inverse edit"
   )
 
 let unit_length :=
   | (text : bytes) : u32 -> count_units text 0 0
 
 let count_units :=
-  | (text : bytes) (i total : u32) : u32 -> match i = size text with
-    | true  -> total
-    | false -> (
+  | (text : bytes) (i total : u32) : u32 -> match size text - i with
+    | 0 -> total
+    | _ -> (
       let (step, width) := scalar_width (get (text, i));
       count_units text (i + step) (total + width)
     )
@@ -352,9 +361,9 @@ let count_units :=
 // A replacement can pair a CR and an LF at either end. Undoing it would
 // then need an offset inside that new CRLF, which every edit rejects.
 let joins_crlf :=
-  | (text : bytes) (left right : u32) : bool -> match crlf_gap text left with
-    | true  -> true
-    | false -> crlf_gap text right
+  | (text : bytes) (left right : u32) : bool -> match left with
+    | _ when crlf_gap text left -> true
+    | _                         -> crlf_gap text right
 
 // cold still holds the fresh parse of the edited text that inc matched. A
 // rejected inverse must leave both as they were, and inc at version 1.
@@ -410,9 +419,9 @@ let reload_fixture :=
 let scalar_edges :=
   | (text : bytes) (i : u32) (out : bytes) (count : u32) : u32 -> (
     let _ := put (out, count, i);
-    match i = size text with
-      | true  -> count + 1
-      | false -> (
+    match size text - i with
+      | 0 -> count + 1
+      | _ -> (
         let (step, _) := scalar_width (get (text, i));
         scalar_edges text (i + step) out (count + 1)
       )
@@ -420,16 +429,17 @@ let scalar_edges :=
 
 let reload_ranges :=
   | (base warm cold : revision) (sample : u32) (edges : bytes) (count k tried : u32)
-    : u32 -> match k = count * count * 6 with
-    | true  -> tried
-    | false -> (
+    : u32 -> match count * count * 6 - k with
+    | 0 -> tried
+    | _ -> (
       let pair   := k / 6;
       let left   := get (edges, pair / count);
       let right  := get (edges, pair % count);
       let choice := k % 6;
-      match right < left with
-        | true  -> reload_ranges base warm cold sample edges count (k + 1) tried
-        | false -> (
+      match right with
+        | _ when right < left ->
+          reload_ranges base warm cold sample edges count (k + 1) tried
+        | _ -> (
           let text   := reload_fixture sample;
           let edited := spliced text left right (range_text choice);
           let stage  := reloaded base warm cold text edited;
@@ -445,13 +455,11 @@ let reload_ranges :=
 // from the two texts, then checks the result as an edit of that range.
 let reloaded :=
   | (base warm cold : revision) (text edited : bytes) : bytes -> (
-    let n       := size text;
-    let m       := size edited;
-    let shorter := match n < m with
-      | true  -> n
-      | false -> m;
-    let front := compare.common_front text 0 edited 0 shorter 0;
-    let back  := compare.common_back text n edited m (shorter - front) 0;
+    let n     := size text;
+    let m     := size edited;
+    let least := compare.shorter n m;
+    let front := compare.common_front text 0 edited 0 least 0;
+    let back  := compare.common_back text n edited m (least - front) 0;
     let right := n - back;
     let width := m - back - front;
     match true with
