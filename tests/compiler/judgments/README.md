@@ -505,10 +505,11 @@ a value of unknown region out of an arena's scope is unsupported
 ```
 
 In case region_call the scope gives the box that `make` returns, in case
-region_inner a box of the scope around it, in case region_text a text, and
-in case region_provider the provider itself comes from a call. No type
+region_callback one that a callback returns whose effects no type tells, in
+case region_inner a box of the scope around it, in case region_text a text,
+and in case region_provider the provider itself comes from a call. No type
 says which region holds the storage. In case region_discard the box is
-dropped where its arena ends, and no chapter orders the two. All five are
+dropped where its arena ends, and no chapter orders the two. All six are
 unsupported, never a rejection.
 
 ## Controls
