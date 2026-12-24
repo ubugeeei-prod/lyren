@@ -51,6 +51,41 @@ let synth_addition :=
       | _ -> checked_as b e right ty
   )
 
+// The word before .add in the head of a call to checked.add,
+// overflowing.add or saturating.add, or zero for any other head.
+let sum_form :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let family := first_child b head;
+    match true with
+      | _ when opposite ((node_kind b head) == tree_select) -> 0
+      | _ when opposite ((word_code b (next_sibling b family)) == word_add) -> 0
+      | _ when prelude_head b e family word_checked -> word_checked
+      | _ when prelude_head b e family word_overflowing -> word_overflowing
+      | _ when prelude_head b e family word_saturating -> word_saturating
+      | _ -> 0
+  )
+
+// checked.add : t -> t -> option t gives none past the range of t,
+// overflowing.add : t -> t -> bool tells whether the sum wraps, and
+// saturating.add : t -> t -> t clamps it. Both operands follow the rule of
+// synth_addition, and a call with one operand or three is unsupported.
+let synth_sum :=
+  | (b e : bytes) (left form : u32) : u32 -> (
+    let right := next_sibling b left;
+    let both := match right with
+      | 0 -> false
+      | _ -> (next_sibling b right) == 0;
+    let at := node_start b left;
+    let ty := match both with
+      | true  -> synth_addition b e left
+      | false -> unsupported e missing_expression at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when form == word_checked -> new_type e type_option ty 0 0 at
+      | _ when form == word_overflowing -> prim type_bool
+      | _ -> ty
+  )
+
 // The type t when node checks against it, or a type error at node.
 let checked_as :=
   | (b e : bytes) (node t : u32) : u32 ->
@@ -544,7 +579,9 @@ let synth_apply :=
       | true  -> 0
       | false -> constructing_type b e head;
     let retained := prelude_head b e head word_future;
+    let sum := sum_form b e head;
     let result := match true with
+      | _ when 0 < sum -> synth_sum b e argument sum
       | _ when retained -> retain b e argument
       | _ when generic -> (
         let _ := store_word e 64 top;
