@@ -23,10 +23,14 @@ shows each of its syntax errors. `lyren exec --next` then runs `main` in the
 `log` takes a line, spelled as in a literal, and the last line is main's
 value. The program reads no input.
 
-Several files make one unit, joined in the order of the command. Each but
-the last ends with the header of its [module](../elaborate/README.md#modules),
-and a later file imports from it by that path. A finding names the file that
-holds it. No command looks for a file that an import may mean.
+Several files make one unit, joined in the order of the command. Each is a
+[module](../elaborate/README.md#modules), and any other file imports from it by
+its path, whatever the order. A file names its module in a header at its end.
+Without one its own path does, as in a [package](packages.md): `steps.lyr` is
+`env.steps`, and both `text/lines.lyr` and `text/lines/lines.lyr` are
+`env.text.lines`. The last file is the root of the unit. It needs no name and
+holds `main`. A finding names the file that holds it. No command looks for a
+file that an import may mean.
 
 ```text
 $ lyren exec --next scale.lyr uses.lyr
@@ -40,7 +44,9 @@ misuse.lyr:4:18  error[N30] Rejected by the type check
 
 [scale.lyr](../../tests/next/scale.lyr) ends with
 `let env.module := env.demo.scale`, and [uses.lyr](../../tests/next/uses.lyr)
-starts with `let env.demo.scale.(double)`.
+starts with `let env.demo.scale.(double)`. A part of a path that is no name
+becomes one with `_`: `my-lib/2d.lyr` is `env.my_lib._2d`, and `match.lyr` is
+`env.match_`.
 
 | Exit status | Meaning | Codes |
 | --- | --- | --- |
