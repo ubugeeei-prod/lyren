@@ -441,10 +441,10 @@ if it is the last, the text after it. The complete ones around it lay out,
 after one space where a line break would open a multiline string, as in
 `"""let g`. A recovered expression stays unchanged.
 
-- A level is two spaces. A clause list puts each bar on its own line one
-  level below the line of the token before the first bar, the `:=` of a
-  declaration or the `with` of a match or callback, or at the level of a
-  group element. A standalone clause list starts at the margin.
+- A level is two spaces. A clause list puts each bar on its own line one level
+  below the line of the token before the first bar, the `:=` of a declaration or
+  the `with` of a match or callback, or at the level of a group element or the
+  margin. A lone clause in parentheses with nothing to break stays inline.
 - Two or more sibling clauses align their arrows when every header, from
   the bar up to the arrow, stays on its line and the widest takes at
   most 88 columns, one per grapheme. The marks U+0300 to U+036F, U+3099,
@@ -454,9 +454,9 @@ after one space where a line break would open a multiline string, as in
   Han, Hangul or a fullwidth form, takes two, so `| ユーザー -> 1` lines up
   with `| id       -> 2`. A comment inside a header keeps the list unaligned.
 - Two or more pipes align one level below their input. See
-  [stage layout](../.x/spec/02-language.md#canonical-layout). A group
-  containing such a chain, clauses, a match, a sequence, a sum or a comment
-  breaks one level in, aligns constructor bars and closes at its opening level.
+  [stage layout](../.x/spec/02-language.md#canonical-layout). A group with such a
+  chain, other clauses, a match, a sequence, a sum or a comment breaks one level
+  in, aligns constructor bars and closes at its opening level.
 - One space separates tokens on a line, except after an opening delimiter
   and before a closing one, a comma or a semicolon, and around the dot of
   a selection. An index and a `?` keep against what they apply to. A dot
