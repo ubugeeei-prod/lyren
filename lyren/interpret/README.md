@@ -33,10 +33,11 @@ these files in this order.
    from the signature.
 4. [numerals.lyr](numerals.lyr) tests a numeral pattern against a number and
    reads the integer scalar that a name spells.
-5. [floats.lyr](floats.lyr) rounds a number to a floating format and gives
-   a numeral the scalar that a written type names.
-6. [literals.lyr](literals.lyr) reads the exact value of a numeral with a
-   point or an exponent, see [floats](floats.md).
+5. [floats.lyr](floats.lyr) gives a numeral the scalar that a written type
+   names and keeps the literals.
+6. [literals.lyr](literals.lyr) reads the exact value of a numeral and rounds a
+   number to a floating format, see [floats](floats.md). The
+   [generator](../generate/lowering.md) joins this file, too.
 7. [reals.lyr](reals.lyr) runs the operators on floating numbers, and
    `ieee.equal` and `bits.equal`.
 8. [records.lyr](records.lyr) constructs nominal values, through their

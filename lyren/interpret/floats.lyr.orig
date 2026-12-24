@@ -1,0 +1,242 @@
+// The floating scalars, the literals and the rounding of a number to the
+// scalar that a written type names. literals.lyr reads a numeral and rounds.
+//
+// A literal is a numeral that two words do not hold as an integer, one with a
+// point, an exponent or many digits, in a unit that names a floating type. It
+// keeps the highest 64 bits of the numeral's exact value, with the rest jammed
+// into the lowest, so rounding it to a format rounds the value once. Its
+// record holds its sign, then the exponent of its highest bit plus
+// literal_offset in two bytes, its low word, no scalar and its high word,
+// which is zero for a zero.
+
+// The type former of a format, as in float 32, and the scalars of the
+// formats: f32 and f64 are prelude words after it, and no word names
+// float 16 and float 128.
+let word_float := 57
+
+let word_f32   := 58
+
+let word_f64   := 59
+
+let word_f16   := 256
+
+let word_f128  := 257
+
+// The exponent of a literal, which has no format yet, plus this.
+let literal_offset := 32768
+
+let float_word :=
+  | (word : u32) : bool -> (
+    let (_, kept) := float_shape word;
+    0 < kept
+  )
+
+// Whether the evaluator runs numbers of the scalar that the word names.
+let runs_word :=
+  | (word : u32) : bool -> match kept_word word with
+    | true  -> true
+    | false -> float_word word
+
+// The scalar that float w names by its width, or zero.
+let float_named :=
+  | (b : bytes) (number : u32) : u32 -> (
+    let start := node_start b number;
+    let (_, _, width) := digits_value b start (node_end b number) 10 0 0;
+    match width with
+      | 16  -> word_f16
+      | 32  -> word_f32
+      | 64  -> word_f64
+      | 128 -> word_f128
+      | _   -> 0
+  )
+
+// The exponent that a format's field holds for the number one, plus
+// float_offset.
+let float_one :=
+  | (word : u32) : u32 -> (
+    let (exponents, _) := float_shape word;
+    float_offset + power_of_two (exponents - 1) - 1
+  )
+
+let float_value :=
+  | (v : bytes) (word high low at : u32) : u32 ->
+    new_value v value_float low word high at
+
+// A number of this sign whose magnitude in the format has these words.
+let signed_float :=
+  | (v : bytes) (word high low : u32) (negative : bool) (at : u32) : u32 -> (
+    let (exponents, kept) := float_shape word;
+    let sign := match negative with
+      | true  -> power_of_two ((exponents + kept - 1) % 32)
+      | false -> 0;
+    match 32 < kept with
+      | true  -> float_value v word (high + sign) low at
+      | false -> float_value v word high (low + sign) at
+  )
+
+// The number of this sign, significand and exponent, rounded once. The
+// significand is zero for a zero, whose exponent says nothing.
+let rounded_float :=
+  | (v : bytes) (word high low exponent : u32) (negative : bool) (at : u32) : u32 -> (
+    let (upper, lower) := match high with
+      | 0 -> (0, 0)
+      | _ -> rounded_words word high low exponent;
+    signed_float v word upper lower negative at
+  )
+
+// A number that no written type reached yet: a numeral of an integer that
+// two words hold, or a literal, see literals.lyr.
+let unsettled_number :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 2  -> value_second v value = 0
+    | 25 -> true
+    | _  -> false
+
+// Whether an input of a floating scalar may take a value.
+let takes_float :=
+  | (v : bytes) (word value : u32) : bool ->
+    match value_kind v value = value_float with
+      | true  -> value_second v value = word
+      | false -> unsettled_number v value
+
+// Give a number the scalar that the checker typed it with, in its own
+// record, as sized does: every use of the record has that type. A floating
+// scalar rounds the exact value of the numeral, once. A literal that an
+// integer type takes, as u8 1e2, is unsupported.
+let settled :=
+  | (v : bytes) (value word at : u32) : u32 -> match value_kind v value with
+    | _ when run_halted v                 -> value
+    | 2 when kept_word word               -> sized v value word
+    | _ when opposite (float_word word)   -> lacking v lacking_expression at
+    | _ when unsettled_number v value     -> settled_float v value word at
+    | 24 when value_second v value = word -> value
+    | _                                   -> lacking v lacking_expression at
+
+// The same, unless the evaluator does not run the scalar. Return whole.
+let sized_number :=
+  | (v : bytes) (value word whole at : u32) : u32 -> (
+    let _ := match runs_word word with
+      | true  -> settled v value word at
+      | false -> 0;
+    whole
+  )
+
+let settled_float :=
+  | (v : bytes) (value word at : u32) : u32 -> (
+    let one := float_one word;
+    let (high, low, exponent) := match value_kind v value with
+      | 2 -> numeral_bits v value one
+      | _ -> (
+        let stored := get (v, value + 2) + get (v, value + 3) * 256;
+        (value_third v value, value_first v value, one + stored - literal_offset)
+      );
+    let negative := 0 < get (v, value + 1);
+    let made     := rounded_float v word high low exponent negative at;
+    match made with
+      | 0 -> 0
+      | _ -> (
+        let _ := store_word v value value_float;
+        let _ := store_word v (value + 4) (value_first v made);
+        let _ := store_word v (value + 8) word;
+        let _ := store_word v (value + 12) (value_third v made);
+        let _ := store_word v 12 made;
+        value
+      )
+  )
+
+// The magnitude of an integer numeral, whose words hold a negative one in
+// two's complement. one is the exponent of the number one.
+let numeral_bits :=
+  | (v : bytes) (value one : u32) : (u32, u32, u32) -> (
+    let low    := value_first v value;
+    let high   := value_third v value;
+    let borrow := match low with
+      | 0 -> 0
+      | _ -> 1;
+    let (upper, lower) := match get (v, value + 1) with
+      | 1 -> (0 - high - borrow, 0 - low)
+      | _ -> (high, low);
+    match jammed upper lower with
+      | 0 -> (0, 0, 0)
+      | _ -> raised_bits upper lower (one + 63)
+  )
+
+// The parser's token rows, which a tree image leaves free, hold the record of
+// each literal read so far, a word for each node.
+let literal_rows := 65600
+
+let literal_row :=
+  | (node : u32) : u32 -> literal_rows + (node - syntax_node_base) / 5
+
+// Charge the work on long integers, a step for each forty bytes. Whether
+// the run may go on.
+let long_work :=
+  | (v : bytes) (count at : u32) : bool -> (
+    let _ := take_steps v (count / 40 + 1);
+    match run_step_limit < load_word v 24 with
+      | true  -> (
+        let _ := exceeded v exceeded_steps at;
+        false
+      )
+      | false -> opposite (run_halted v)
+  )
+
+// The literal that a numeral names, made at its first use.
+let literal_value :=
+  | (b v : bytes) (node number : u32) : u32 -> match load_word b (literal_row node) with
+    | 0 -> (
+      let start := node_start b number;
+      let width := node_end b number - start;
+      let made  := match long_work v (width * width / 32) start with
+        | true  -> read_literal b v node number
+        | false -> 0;
+      store_word b (literal_row node) made
+    )
+    | _ -> load_word b (literal_row node)
+
+// An exponent past 20,000 either way rounds as 20,000 does.
+let new_literal :=
+  | (b v : bytes) (node high low exponent : u32) : u32 -> (
+    let kept := match true with
+      | _ when exponent < one_exponent - 20000 -> one_exponent - 20000
+      | _ when one_exponent + 20000 < exponent -> one_exponent + 20000
+      | _                                      -> exponent;
+    let sign := match node_kind b node = tree_prefix with
+      | true  -> 256
+      | false -> 0;
+    let marks := (kept - one_exponent + literal_offset) * 65536 + sign;
+    new_value v (value_literal + marks) low 0 high (node_start b node)
+  )
+
+// Whether the unit names a floating type, see run.lyr. Only then may a
+// numeral have one.
+let floating_unit :=
+  | (v : bytes) : bool -> get (v, 3) = 1
+
+// Whether a value that leaves the run holds a number whose type no written
+// type showed. As a floating number it would not be rounded yet.
+let holds_unsettled :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 5  -> holds_unsettled v (value_second v value)
+    | 7  -> holds_unsettled v (value_first  v value)
+    | 14 -> fields_unsettled v (value_first v value)
+    | 22 -> holds_unsettled v (value_second v value)
+    | 23 -> match holds_unsettled v (value_first v value) with
+      | true  -> true
+      | false -> holds_unsettled v (value_second v value)
+    | 27 -> elements_unsettled v value 0
+    | _  -> unsettled_number v value
+
+let elements_unsettled :=
+  | (v : bytes) (array i : u32) : bool -> match value_second v array - i with
+    | 0 -> false
+    | _ -> match holds_unsettled v (value_first v (element_row v array i)) with
+      | true  -> true
+      | false -> elements_unsettled v array (i + 1)
+
+let fields_unsettled :=
+  | (v : bytes) (field : u32) : bool -> match field with
+    | 0 -> false
+    | _ -> match holds_unsettled v (value_first v field) with
+      | true  -> true
+      | false -> fields_unsettled v (value_second v field)

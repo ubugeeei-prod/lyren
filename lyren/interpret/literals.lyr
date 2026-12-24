@@ -1,32 +1,95 @@
-// Read the numerals that are no integers in digits alone, those with a point
-// or an exponent, for a unit that names a floating type.
-// A literal keeps the highest 64 bits of the numeral's exact value, with
-// the rest jammed into the lowest, so rounding it to a format rounds the
-// value once. Its record holds its sign, then the exponent of its highest
-// bit plus literal_offset in two bytes, its low word, no scalar and its high
-// word, which is zero for a zero.
+// Read the exact value of a numeral and round it to a floating format of
+// chapter 15, to nearest with ties to even. The evaluator and the generator
+// both join this file. A positive number on its way to a format is a
+// significand of 64 bits in two words, whose highest bit is set, and the
+// exponent of that bit. A bit lost below the lowest one sets it, so it still
+// tells a tie from what lies above one: a format keeps at most 53 bits of the
+// 64. The exponent counts as the format's own field does, plus float_offset,
+// so one below the normal range stays unsigned.
 //
+// The filter that joins this file gives float_shape, the bits of a format,
+// long_work, which charges the work on long integers, and new_literal, which
+// takes the significand of a numeral.
+let float_offset := 65536
+
+// A loop takes no native frame for each doubling.
+let power_of_two :=
+  | (n : u32) : u32 -> doubled 1 n
+
+let doubled :=
+  | (power n : u32) : u32 -> match n with
+    | 0 -> power
+    | _ -> doubled (power * 2) (n - 1)
+
+// The words of positive infinity, high and low.
+let float_infinity :=
+  | (word : u32) : (u32, u32) -> match word with
+    | 59 -> (2146435072, 0)
+    | 58 -> (0, 2139095040)
+    | _  -> (0, 31744)
+
+// Set the lowest bit of a word when what was lost below it is not zero.
+let jammed :=
+  | (word lost : u32) : u32 -> match true with
+    | _ when lost = 0     -> word
+    | _ when word % 2 = 1 -> word
+    | _                   -> word + 1
+
+// Two words shifted right by any count, with the bits lost jammed.
+let lowered :=
+  | (high low count : u32) : (u32, u32) -> match true with
+    | _ when count = 0  -> (high, low)
+    | _ when 63 < count -> (0, jammed 0 (jammed high low))
+    | _ when 31 < count -> (
+      let scale := power_of_two (count - 32);
+      (0, jammed (high / scale) (jammed (high % scale) low))
+    )
+    | _ -> (
+      let scale := power_of_two count;
+      let moved := high % scale * power_of_two (32 - count);
+      (high / scale, jammed (moved + low / scale) (low % scale))
+    )
+
+// Two words, not both zero, shifted left until the highest bit is set, and
+// the exponent of that bit.
+let raised_bits :=
+  | (high low exponent : u32) : (u32, u32, u32) -> match high with
+    | 0 -> raised_bits low 0 (exponent - 32)
+    | _ when 2147483647 < high -> (high, low, exponent)
+    | _ -> raised_bits (high * 2 + low / 2147483648) (low * 2) (exponent - 1)
+
+// The magnitude's words in the format. Two bits below the ones it keeps say
+// where the rest lies: 2 is a tie and 3 above it. A subnormal number keeps
+// fewer, and a carry out of the significand moves the exponent up, from the
+// greatest finite number to infinity too.
+let rounded_words :=
+  | (word high low exponent : u32) : (u32, u32) -> (
+    let (exponents, kept) := float_shape word;
+    let least := float_offset + 1;
+    let field := match exponent < least with
+      | true  -> 0
+      | false -> exponent - least;
+    let (near, far) := lowered high low (62 - kept + (least + field - exponent));
+    let last  := far / 4 + near % 4 * 1073741824;
+    let above := match far % 4 with
+      | 3 -> 1
+      | 2 -> last % 2
+      | _ -> 0;
+    let carry := match last + above < above with
+      | true  -> 1
+      | false -> 0;
+    let upper := near / 4 + carry;
+    match true with
+      | _ when power_of_two exponents - 3 < field -> float_infinity word
+      | _ when 32 < kept -> (upper + field * power_of_two (kept - 33), last + above)
+      | _                -> (0, last + above + field * power_of_two (kept - 1))
+  )
+
 // The exact value is a long integer, its least significant byte first, times
 // a power of two. A tree image leaves the parser's token rows free, which
-// hold the record of each literal read so far, a word for each node, and
-// then the long integer: whole bytes from digits_base up, and below it
-// those that a division by a power of ten brings in.
-let literal_rows := 65600
-
-let digits_base  := 196672
-
-// Whether a numeral that two words do not hold is one of these. wide.lyr
-// reads the digits of an integer, but the checker takes a decimal one of more
-// than 380 digits at a floating type alone, and this unit reads it sooner.
-let spells_literal :=
-  | (b v : bytes) (i stop base : u32) : bool -> match true with
-    | _ when opposite (floating_unit v)           -> false
-    | _ when opposite (only_digits b i stop base) -> true
-    | _ when base = 16 -> false
-    | _                -> 380 < stop - i
-
-let literal_row :=
-  | (node : u32) : u32 -> literal_rows + (node - syntax_node_base) / 5
+// hold the long integer: whole bytes from digits_base up, and below it those
+// that a division by a power of ten brings in.
+let digits_base := 196672
 
 // Multiply the bytes from i up to stop and add a carry below the factor,
 // which is at most 2^24. Give where they stop then.
@@ -132,32 +195,6 @@ let exponent_from :=
       | 43 -> (exponent_size b (i + 2) end 0, 0)
       | _  -> (exponent_size b (i + 1) end 0, 0)
 
-// Charge the work on long integers, a step for each forty bytes. Whether
-// the run may go on.
-let long_work :=
-  | (v : bytes) (count at : u32) : bool -> (
-    let _ := take_steps v (count / 40 + 1);
-    match run_step_limit < load_word v 24 with
-      | true  -> (
-        let _ := exceeded v exceeded_steps at;
-        false
-      )
-      | false -> opposite (run_halted v)
-  )
-
-// The literal that a numeral names, made at its first use.
-let literal_value :=
-  | (b v : bytes) (node number : u32) : u32 -> match load_word b (literal_row node) with
-    | 0 -> (
-      let start := node_start b number;
-      let width := node_end b number - start;
-      let made  := match long_work v (width * width / 32) start with
-        | true  -> read_literal b v node number
-        | false -> 0;
-      store_word b (literal_row node) made
-    )
-    | _ -> load_word b (literal_row node)
-
 // A power of ten past 10^400 leaves every format, and one that takes the
 // value below 10^(-400) leaves it far below the least number of each, so
 // neither is computed. An integer of n bytes is below 10^(5n / 2).
@@ -212,21 +249,7 @@ let scaled_literal :=
         let lost := long_clear b start (top - 8) rest;
         let _    := long_clear b (top - 8) end 0;
         let unit := one + (top - digits_base) * 8 - 1;
-        let (upper, lower, exponent) := raised_bits high (jammed low lost) unit;
-        new_literal b v node upper lower exponent
+        let (upper, under, exponent) := raised_bits high (jammed low lost) unit;
+        new_literal b v node upper under exponent
       )
-  )
-
-// An exponent past 20,000 either way rounds as 20,000 does.
-let new_literal :=
-  | (b v : bytes) (node high low exponent : u32) : u32 -> (
-    let kept := match true with
-      | _ when exponent < one_exponent - 20000 -> one_exponent - 20000
-      | _ when one_exponent + 20000 < exponent -> one_exponent + 20000
-      | _                                      -> exponent;
-    let sign := match node_kind b node = tree_prefix with
-      | true  -> 256
-      | false -> 0;
-    let marks := (kept - one_exponent + literal_offset) * 65536 + sign;
-    new_value v (value_literal + marks) low 0 high (node_start b node)
   )

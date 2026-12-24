@@ -28,7 +28,7 @@ a `u256` may stand beside an `f32`. [literals.lyr](literals.lyr) reads any
 other numeral, with a point or an exponent, into a long integer and
 multiplies or divides it by a power of ten. Rounding takes the highest 64
 bits of either, with the rest jammed into the lowest one. A format keeps at
-most 53 bits, so [floats.lyr](floats.lyr) still sees a tie as a tie. Every
+most 53 bits, so the rounding still sees a tie as a tie. Every
 literal of a source has a value: one past 10^400 or below 10^-400 rounds as
 such a power does. The work counts as steps, one for each forty bytes, so
 220 numerals such as `987654321e-323` or one of 7,000 digits fit in a run,
