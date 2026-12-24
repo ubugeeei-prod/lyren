@@ -59,7 +59,7 @@ run_worker() {
 
 check_workspace() (
     local tmp task status=0 i=0
-    local tasks=(lint_code_width lint_file_length smoke assertions)
+    local tasks=(lint_code_width lint_file_length lint_file_order smoke assertions)
     local pids=()
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/lyren-check.XXXXXXXX") || exit 1
     trap 'rm -rf "$tmp"' EXIT
