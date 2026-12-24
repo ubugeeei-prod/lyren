@@ -24,13 +24,13 @@ let severity : (bytes, u32, u32, u32, u32, u32, (bytes, bytes, bytes, bytes)) ->
   )
 
 let positive :=
-  | (b : bytes) (i end n : u32) : u32 -> match i < end with
-    | false -> n
-    | true  -> (
+  | (b : bytes) (i end n : u32) : u32 -> match i with
+    | _ when end < i + 1 -> n
+    | _ -> (
       let d := get (b, i) - 48;
-      match d < 10 with
-        | false -> n
-        | true  -> positive b (i + 1) end (n * 10 + d)
+      match d with
+        | _ when 9 < d -> n
+        | _            -> positive b (i + 1) end (n * 10 + d)
     )
 
 let checker :=
@@ -39,13 +39,13 @@ let checker :=
     let at     := find b 410000 end 64;
     let space  := find b 410000 at  32;
     let offset := positive b (at + 1) end 0;
-    let safe   := match offset < n with
-      | true  -> offset
-      | false -> n;
+    let safe   := match offset with
+      | _ when offset < n -> offset
+      | _                 -> n;
     let header := severity (b, 270004, 270004 + safe, 0, 1, 1, range_fields 0);
-    let code   := match space < at with
-      | true  -> quote b (space + 1) (at - space - 1)
-      | false -> emit (bytes "\"check\"");
+    let code   := match space with
+      | _ when space < at -> quote b (space + 1) (at - space - 1)
+      | _                 -> emit (bytes "\"check\"");
     let text    := emit (bytes ",\"message\":");
     let message := quote b 410000 m;
     write 125
@@ -111,45 +111,53 @@ let lint_rows :=
 
 // The first byte below 4 from p, which JSON text never holds unescaped.
 let marker :=
-  | (b : bytes) (p end : u32) : u32 -> match p < end with
-    | false -> end
-    | true  -> match get (b, p) < 4 with
-      | true  -> p
-      | false -> marker b (p + 1) end
+  | (b : bytes) (p end : u32) : u32 -> match p with
+    | _ when end < p + 1    -> end
+    | _ when get (b, p) < 4 -> p
+    | _                     -> marker b (p + 1) end
+
+// The related information of an item, which points to other places of the
+// document, is published or left out.
+let related := (
+  | with_related
+  | items_alone
+)
+
+// 200 items never repeat a URI of over 4,096 bytes.
+let related_for :=
+  | (uri_size : u32) : related -> match uri_size with
+    | _ when uri_size < 4097 -> with_related
+    | _                      -> items_alone
 
 // lsp_syntax encloses related information in bytes 2 and 3 and marks the
-// document URI there with byte 1. The enclosed part stays when related
-// is true, and shown tells whether the bytes up to the next mark do.
-let with_uri :=
-  | (b : bytes) (i end uri_size : u32) (related shown : bool) : u32 -> (
-    let at     := marker b i end;
-    let copied := match shown with
-      | true  -> send (b, i, at - i)
-      | false -> 0;
-    match at < end with
-      | false -> copied
-      | true  -> (
-        let mark := get (b, at);
-        let uri  := match mark with
-          | 1 when shown -> quote b 1 uri_size
-          | _            -> 0;
-        let next := match mark with
-          | 2 -> related
-          | 3 -> true
-          | _ -> shown;
-        with_uri b (at + 1) end uri_size related next
-      )
+// document URI there with byte 1.
+let syntax_items :=
+  | (b : bytes) (i end uri_size : u32) (part : related) : u32 -> (
+    let at := marker b i end;
+    let _  := send (b, i, at - i);
+    match at with
+      | _ when at = end -> 0
+      | _ -> match get (b, at) with
+        | 1 -> (
+          let _ := quote b 1 uri_size;
+          syntax_items b (at + 1) end uri_size part
+        )
+        | 2 -> match part with
+          | with_related -> syntax_items b (at + 1) end uri_size part
+          | items_alone  -> syntax_items b (find b at end 3) end uri_size part
+        | _ -> syntax_items b (at + 1) end uri_size part
   )
 
-// Operation 15 publishes related information unless the URI is over
-// 4,096 bytes, so 200 items never repeat a long URI. Operation 18 serves
-// a client that does not accept related information.
-let syntax_items :=
-  | (b : bytes) (op uri_size m : u32) : u32 -> (
-    let related := match op with
-      | 15 -> uri_size < 4097
-      | _  -> false;
-    with_uri b 410000 (410000 + m) uri_size related true
+// lsp_syntax already wrote the items of a next-dialect source. Operation 18
+// serves a client that does not accept their related information. Any other
+// report is the message of a checker.
+let reported :=
+  | (b : bytes) (op uri_size n m : u32) : u32 -> (
+    let end := 410000 + m;
+    match op with
+      | 15 -> syntax_items b 410000 end uri_size (related_for uri_size)
+      | 18 -> syntax_items b 410000 end uri_size items_alone
+      | _  -> checker b n m
   )
 
 let publish :=
@@ -163,27 +171,18 @@ let publish :=
       | _ -> (
         let stamp   := emit (bytes ",\"version\":");
         let version := word b 270000;
-        let encoded := match version < 2147483648 with
-          | true  -> decimal version
-          | false -> (let sign := write 45; decimal (0 - version));
+        let encoded := match version with
+          | _ when version < 2147483648 -> decimal version
+          | _ -> (let sign := write 45; decimal (0 - version));
         let items := emit (bytes ",\"diagnostics\":[");
-        // lsp_syntax already wrote the items of a next-dialect source.
-        let syntax := match op with
-          | 15 -> true
-          | 18 -> true
-          | _  -> false;
         let (src, initial) := match m with
           | 0 when op = 8 -> filter_snapshot b n
           | 0             -> (270004, 1)
-          | _ when syntax -> (
-            let copied := syntax_items b op uri_size m;
-            (270004, 0)
-          )
-          | _             -> (let err := checker b n m; (270004, 0));
+          | _             -> (let _ := reported b op uri_size n m; (270004, 0));
         let bytes_left := read_word 0;
-        let cap        := match bytes_left < 8192 with
-          | true  -> bytes_left
-          | false -> 8192;
+        let cap        := match bytes_left with
+          | _ when bytes_left < 8192 -> bytes_left
+          | _                        -> 8192;
         let end      := receive b 680000 cap;
         let warnings := lint_rows
           b 680000 end src (src + n) 0 0 initial (range_fields 0) (lint_titles 0);
@@ -211,28 +210,39 @@ let check_snapshot :=
 let filter_snapshot :=
   | (b : bytes) (n : u32) : (u32, u32) -> (
     let result := check_snapshot b n;
-    match failed b with
-      | false -> (64, 1)
-      | true  -> (
+    let reason := word b 28;
+    match reason with
+      | 0 -> (64, 1)
+      | _ -> (
         let offset  := 64 + word b 32;
         let header  := severity (b, 64, offset, 0, 1, 1, range_fields 0);
         let prefix  := emit (bytes "\"E");
-        let reason  := word b 28;
         let code    := decimal reason;
         let message := emit (bytes "\",\"message\":");
         let (title, hint) := dependent_advice reason;
-        let open   := write 34;
-        let label  := escaped title 0 (size title);
-        let period := match true with
-          | _ when reason - 37 < 2 -> 0
-          | _ when reason - 42 < 2 -> 0
-          | _                      -> write 46;
+        let open  := write 34;
+        let label := escaped title 0 (size title);
+        // These details follow the title without a period.
+        let period := match reason with
+          | 37 -> 0
+          | 38 -> 0
+          | 42 -> 0
+          | 43 -> 0
+          | _  -> write 46;
         let details := mismatch b;
         let gap     := write 32;
         let help    := escaped hint 0 (size hint);
         let close   := emit (bytes "\"}");
         (64, 0)
       )
+  )
+
+let spelled_alike :=
+  | (b : bytes) (p q : u32) : bool -> (
+    let n := first b p;
+    match n with
+      | _ when first b q = n -> equal b (64 + at_pos b q) b (64 + at_pos b p) n
+      | _                    -> false
   )
 
 // The checker binds a local to the key of its binder, or to a level over
@@ -244,20 +254,12 @@ let local_binder :=
     let key   := match get (b, value) with
       | 15 -> first b value
       | _  -> value;
-    let binder  := third b key;
-    let n       := first b p;
-    let neutral := match get (b, key) with
-      | 1 -> first b key = 0
-      | _ -> false;
-    let named := match neutral with
-      | true  -> first b binder = n
-      | false -> false;
-    let spelled := match named with
-      | true  -> equal b (64 + at_pos b binder) b (64 + at_pos b p) n
-      | false -> false;
-    match spelled with
-      | true  -> binder
-      | false -> 0
+    let binder := third b key;
+    match get (b, key) with
+      | 1 when first b key = 0 -> match binder with
+        | _ when spelled_alike b p binder -> binder
+        | _                               -> 0
+      | _                      -> 0
   )
 
 // The parsed name that introduces p: a declaration or binder, or the
@@ -300,8 +302,8 @@ let binding_row :=
 let hover_row :=
   | (b : bytes) (cursor last : u32) : u32 -> (
     let (p, start, n, ty) := next_fact b last;
-    match true with
-      | _ when p = 0              -> 0
+    match p with
+      | 0 -> 0
       | _ when cursor < start     -> 0
       | _ when cursor < start + n -> binding_row b p start n ty
       | _                         -> hover_row b cursor p
@@ -324,7 +326,7 @@ let origin_rows :=
       | 0 -> 0
       | _ -> (
         let (introduced, _) := introduction b q;
-        let _ := match true with
+        let _ := match introduced with
           | _ when q = left_out        -> 0
           | _ when introduced = origin -> reference_row b start n
           | _                          -> 0;
@@ -332,24 +334,36 @@ let origin_rows :=
       )
   )
 
+// Highlights and some lists of references hold the name that introduces
+// the others, and a list of uses does not.
+let listed := (
+  | whole_family
+  | uses_only
+)
+
+let listed_by :=
+  | (flags : u32) : listed -> match flags / 16 with
+    | 0 -> uses_only
+    | _ -> whole_family
+
 // References and highlights list every occurrence introduced by the same
-// name as the one under the cursor. References may leave out that name.
+// name as the one under the cursor.
 let reference_rows :=
-  | (b : bytes) (cursor last : u32) (include : bool) : u32 -> (
+  | (b : bytes) (cursor last : u32) (list : listed) : u32 -> (
     let (p, start, n, _) := next_fact b last;
-    match true with
-      | _ when p = 0          -> 0
-      | _ when cursor < start -> 0
+    match p with
+      | 0 -> 0
+      | _ when cursor < start     -> 0
       | _ when cursor < start + n -> (
         let (origin, _) := introduction b p;
-        let left_out := match include with
-          | true  -> 0
-          | false -> origin;
+        let left_out := match list with
+          | whole_family -> 0
+          | uses_only    -> origin;
         match origin with
           | 0 -> 0
           | _ -> origin_rows b origin left_out 0
       )
-      | _                         -> reference_rows b cursor p include
+      | _                         -> reference_rows b cursor p list
   )
 
 let main :=
@@ -368,8 +382,8 @@ let render :=
       let _     := require (3 < count);
       let _     := check_snapshot b (count - 4);
       match query_kind flags with
-        | 2 -> reference_rows b cursor 0 (15 < flags)
-        | 3 -> reference_rows b cursor 0 true
+        | 2 -> reference_rows b cursor 0 (listed_by flags)
+        | 3 -> reference_rows b cursor 0 whole_family
         | 4 -> write_facts b
         | _ -> hover_row b cursor 0
     )
