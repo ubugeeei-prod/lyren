@@ -25,9 +25,9 @@ let effect_alloc := 64
 // the enclosing computation.
 let effect_unsafe := 128
 
-// Above the mask, with room for the mark of an attempt body, an effect
-// word counts effect variables from one.
-let effect_span := 512
+// Above the mask, with room for the marks of an attempt body and of an
+// arena body, an effect word counts effect variables from one.
+let effect_span := 1024
 
 let mask_union :=
   | (first second bit : u32) : u32 -> match effect_span / 2 < bit with
@@ -57,7 +57,7 @@ let effect_variable :=
 // word: a mask and at most one effect variable. A second variable leaves
 // the effects unresolved, which no guard and no bound admits. A nested
 // declaration or guard saves them, starts empty and restores them.
-let unresolved_variable := 8388607
+let unresolved_variable := 4194303
 
 // Effect variables from here up are regions. A word that names one has the
 // state effect of that region alone, and a word with the state effect and
@@ -265,7 +265,7 @@ let synth_scope :=
       | _ when named == word_attempt -> attempt_within b e body how at
       | _ when named == word_unsafe  -> unsafe_within b e body how at
       | 11                           -> unsupported e missing_expression at
-      | 32                           -> synth b e body how
+      | 32                           -> storage_within b e handler body how at
       | _                            -> reject_rule e rule_type (node_start b handler)
   )
 
@@ -277,6 +277,14 @@ let type_result := 33
 // protects, see apply_call. No effect has it, and a nested computation
 // starts without it.
 let attempt_body := 256
+
+// Bit 512 marks what a scope of a temporary arena supplies with storage,
+// see storage_within, in the same way.
+let arena_body := 512
+
+// The marks of the computation being checked, without its effects.
+let body_marks :=
+  | (e : bytes) : u32 -> effects e / attempt_body * attempt_body
 
 // The body of a protected scope starts with the marker its caller gives,
 // runs with that marker, and then adds its remaining effects to the
@@ -307,15 +315,11 @@ let scope_within :=
 // An unsafe boundary protects a body as chapter 21 asks: the body may
 // perform unchecked pointer operations, which request unsafe, and the
 // boundary discharges that request. Every other effect of the body still
-// reaches the enclosing computation, and a boundary inside an attempt
-// scope keeps the scope's mark.
+// reaches the enclosing computation, and a boundary inside another scope
+// keeps that scope's marks.
 let unsafe_within :=
-  | (b e : bytes) (body how at : u32) : u32 -> (
-    let marker := match mask_has (effects e) attempt_body with
-      | true  -> attempt_body
-      | false -> 0;
-    scope_within b e body how at marker effect_unsafe 0
-  )
+  | (b e : bytes) (body how at : u32) : u32 ->
+    scope_within b e body how at (body_marks e) effect_unsafe 0
 
 // What attempt protects has effects of its own, which start with the mark
 // of an attempt body. attempt handles every failure in it, so its effects
@@ -329,3 +333,84 @@ let attempt_within :=
   | (b e : bytes) (body how at : u32) : u32 -> match how == use_discard with
     | true  -> scope_within b e body use_consume at attempt_body effect_fail 1
     | false -> unsupported e missing_expression at
+
+// Where the provider of a handler comes from. A place, as r or p.store,
+// outlives a scope that names it. The arena of alloc (arena n) is a
+// temporary of the scope, and no more is known of any other expression.
+let provider_place := 0
+
+let provider_arena := 1
+
+let provider_unknown := 2
+
+let provider_origin :=
+  | (b e : bytes) (handler : u32) : u32 -> (
+    let node     := unwrapped b handler;
+    let head     := unwrapped b (first_child b node);
+    let argument := next_sibling b (first_child b node);
+    match node_kind b node with
+      | _ when node_kind b (projected_place b e node) == tree_name -> provider_place
+      | 7 when prelude_head b e head word_arena                    -> provider_arena
+      | 7 when prelude_head b e head word_alloc                    ->
+        provider_origin b e argument
+      | _                                                          -> provider_unknown
+  )
+
+// A handler alloc p supplies the storage that its body requests, chapter
+// 25. The body's effects are those of the enclosing computation, except
+// that box marks its type inside the scope of a temporary arena. A scope
+// within that one has a provider of its own. What a body without the alloc
+// effect gives was made before, so it keeps its origin.
+let storage_within :=
+  | (b e : bytes) (handler body how at : u32) : u32 -> (
+    let origin := provider_origin b e handler;
+    let saved  := body_effects e;
+    let outer  := body_marks e % arena_body;
+    let marker := match origin == provider_arena with
+      | true  -> outer + arena_body
+      | false -> outer;
+    let base := load_word e 12;
+    let _    := restore_effects e marker;
+    let ty     := synth b e body how;
+    let latent := body_effects e - marker;
+    let _ := restore_effects e saved;
+    let _ := add_effect_word e latent;
+    match true with
+      | _ when elaborate_failed e                                    -> 0
+      | _ when origin == provider_place                              -> ty
+      | _ when opposite (mask_has (effect_bits latent) effect_alloc) -> ty
+      | _                                                            -> (
+        let _ := check_region e ty base how at;
+        ty
+      )
+  )
+
+// The value of a scope whose provider ends with it may hold none of its
+// storage. A box that the scope made, a record above base with the mark of
+// its arena, escapes the arena's region. A number, a truth value or unit
+// holds no storage. Any other value may hold some, as the box that a
+// function returns, and a discarded box ends with the arena in an order
+// that no chapter gives, so both are unsupported.
+let check_region :=
+  | (e : bytes) (ty base how at : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let made := match kind with
+      | 29 when base < t + 1 -> type_second e t
+      | _                    -> 0;
+    let inner := match kind with
+      | 6 -> type_second e t
+      | 7 -> type_first e t
+      | _ -> 0;
+    match true with
+      | _ when kind == type_string            -> unsupported e missing_region at
+      | _ when kind < type_nominal            -> 0
+      | _ when integer_type e t               -> 0
+      | _ when kind - type_fin < 6            -> 0
+      | _ when inner + made == 0              -> unsupported e missing_region at
+      | _ when inner == 0                     -> match how == use_discard with
+        | true  -> unsupported e missing_region at
+        | false -> reject_rule e rule_region at
+      | _ when opposite (elaborate_step e at) -> 0
+      | _                                     -> check_region e inner base how at
+  )

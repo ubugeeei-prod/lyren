@@ -260,11 +260,23 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   no construction form yet. `arena n` makes a `provider` from a `u32`
   capacity, and `alloc p` makes a handler from a provider. A `with` scope
   of that handler checks its body as it is, as
-  [construction in place](../.x/spec/25-placement.md) asks. The checker
-  tracks no provider regions, so it accepts a value that escapes a local
-  provider, as MEM.ALLOC.025 records. The
+  [construction in place](../.x/spec/25-placement.md) asks. The
   [placement replay](../../tests/compiler/placement/README.md) owns those
   rules in the generator.
+- **Storage regions.** A provider that a name or a field names outlives
+  the scope that uses it. The arena of `with (alloc (arena n)) (e)` has no
+  name, so this checker takes its region to end with the scope. A box
+  that `e` makes and gives as its value, alone or in an option, escapes
+  that region and is rejected for `region` at the scope. Numbers, truth
+  values and unit hold no storage, and a scope whose body requests none
+  gives only what was there before. Any other value of such a scope is
+  unsupported `region`, as is one of a scope whose provider another
+  expression computes: a type does not name the region of its storage, so
+  the box that a function returns may lie in the arena or not. Only the
+  value is followed. A box that leaves by a write to an outer cell, as in
+  MEM.ALLOC.034, or in the result of a call that took the arena, as in
+  MEM.ALLOC.035, is still accepted, and so is one made under a name that a
+  match binds to a new arena.
 - **Pointers.** `ptr t` is a raw pointer that only reads and `ptr_mut t`
   one that also writes. `ptr.from_ref` derives the first from a `ref`
   origin and `ptr.from_mut` the second from a `mut` origin, as

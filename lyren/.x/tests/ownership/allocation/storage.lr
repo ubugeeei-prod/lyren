@@ -338,8 +338,8 @@ let with_provider := (
   ),
 )
 
-// A box built in a temporary provider escapes that provider's region.
-// The checker has no region tracking yet, so this case stays pending.
+// A box built in a temporary provider escapes that provider's region: no
+// name outlives the scope that made the arena.
 let with_temp_escape := (
   id := "MEM.ALLOC.025",
   source := raw """
@@ -347,10 +347,185 @@ let with_temp_escape := (
       | () -> with (alloc (arena 1)) (box 1)
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := reject,
     rule := region,
     at := (line := 2, text := "with (alloc"),
     message := "The box escapes the temporary arena's region.",
+  ),
+)
+
+// The box ends inside the scope and only a count leaves it.
+let temp_number := (
+  id := "MEM.ALLOC.026",
+  source := raw """
+    let count := new u64
+
+    let take :=
+      | (b : box u32) : count -> count 1
+
+    let main :=
+      | () -> with (alloc (arena 1)) (take (box 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// Moving a box in a scope never relocates it, so it keeps its caller's
+// region.
+let temp_moved := (
+  id := "MEM.ALLOC.027",
+  source := raw """
+    let main :=
+      | (b : box u32) : box u32 -> with (alloc (arena 1)) (b)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+let temp_option := (
+  id := "MEM.ALLOC.028",
+  source := raw """
+    let main :=
+      | () -> with (alloc (arena 1)) (some (box.init 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 2, text := "with (alloc"),
+    message := "The option holds a box of the temporary arena.",
+  ),
+)
+
+let temp_generic := (
+  id := "MEM.ALLOC.029",
+  source := raw """
+    let same :=
+      | (x : a) : a -> x
+
+    let main :=
+      | () : box u32 -> with (alloc (arena 1)) (same (box 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 5, text := "with (alloc"),
+    message := "same returns the box of the temporary arena.",
+  ),
+)
+
+let temp_unsafe := (
+  id := "MEM.ALLOC.030",
+  source := raw """
+    let main :=
+      | () -> with (alloc (arena 1)) (with unsafe (box 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 2, text := "with (alloc"),
+    message := "The unsafe boundary leaves the box in the temporary arena.",
+  ),
+)
+
+let temp_within := (
+  id := "MEM.ALLOC.031",
+  source := raw """
+    let r := arena 1
+
+    let main :=
+      | () -> with (alloc r) (with (alloc (arena 1)) (box 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 4, text := "with (alloc (arena"),
+    message := "The nearest provider, the temporary arena, holds the box.",
+  ),
+)
+
+// The clause value requests its box when it is called, after the scope.
+let temp_closure := (
+  id := "MEM.ALLOC.032",
+  source := raw """
+    let main :=
+      | () -> with (alloc (arena 1)) (| (n : u32) -> box n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// attempt still handles a failure that an allocation scope inside it
+// raises, so the payload may keep a loan of h.
+let temp_attempt := (
+  id := "MEM.ALLOC.033",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let r := arena 1
+
+    let main :=
+      | (h : handle) : u32 -> (with attempt (with (alloc r) (fail (same h))); 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A write moves the box out of the scope. The checker follows only the
+// value of a scope, so this case and the next one stay pending.
+let temp_cell := (
+  id := "MEM.ALLOC.034",
+  source := raw """
+    let main :=
+      | (c : ref (cell (box u32))) -> with (alloc (arena 1)) (cell.set c (box 1))
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := region,
+    at := (line := 2, text := "with (alloc"),
+    message := "The caller's cell keeps a box of the temporary arena.",
+  ),
+)
+
+let temp_argument := (
+  id := "MEM.ALLOC.035",
+  source := raw """
+    let build :=
+      | (p : provider) : box u32 -> with (alloc p) (box 1)
+
+    let main :=
+      | () -> build (arena 1)
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := region,
+    at := (line := 5, text := "build"),
+    message := "The box that build returns lies in the temporary arena.",
   ),
 )
