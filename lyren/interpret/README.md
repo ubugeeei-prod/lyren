@@ -557,7 +557,7 @@ filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
 Trimmed as the replays build them, the run filter takes 93,943 of the
-135,167 bytes and 24,833 of the 35,998 tokens that the
+143,359 bytes and 24,833 of the 36,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 32,935 bytes and about 9,300 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the

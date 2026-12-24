@@ -16,7 +16,7 @@ table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
 so this unit does not carry them. Trimmed, it takes 74,537 bytes and
-20,516 tokens of the 35,998 that the wide compiler reads.
+20,516 tokens of the 36,998 that the wide compiler reads.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of

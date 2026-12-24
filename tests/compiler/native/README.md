@@ -101,7 +101,7 @@ Inspect the reported phase in main.lr and the retained files in DIR.
 | 32–33 | Verify lint opt-in, recovery, stable layout, L6 text and JSON and the E55 overload hint. |
 | 34–37 | Read policy JSON, reject 15 invalid objects, compare the compatibility and build models, and trap on a modified finite reference. |
 | 38 | Check declaration visibility. |
-| 39 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 135,167 and 135,168 source bytes and 35,998 and 35,999 tokens. |
+| 39 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 143,359 and 143,360 source bytes and 36,998 and 36,999 tokens. |
 
 The existing darwin_cases.lr and darwin_frame_cases.lr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux
