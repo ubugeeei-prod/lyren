@@ -27,60 +27,61 @@ let numeral_spellings :=
 // The first digit from i on that is not a leading zero, keeping a lone
 // zero.
 let significant :=
-  | (spelling : bytes) (i : u32) : u32 -> match i + 1 < size spelling with
-    | false -> i
-    | true  -> match get (spelling, i) with
+  | (spelling : bytes) (i : u32) : u32 -> match i with
+    | _ when i + 1 < size spelling -> match get (spelling, i) with
       | 48 -> significant spelling (i + 1)
       | _  -> i
+    | _                            -> i
 
 // Whether the digits from i on, as many as the largest value's, are not
 // greater than its digits at their first difference.
 let not_greater :=
-  | (spelling largest : bytes) (i k : u32) : bool -> match k = size largest with
-    | true  -> true
-    | false -> (
+  | (spelling largest : bytes) (i k : u32) : bool -> match k with
+    | _ when k = size largest -> true
+    | _ -> (
       let digit := get (spelling, i + k);
       let limit := get (largest, k);
-      match digit = limit with
-        | true  -> not_greater spelling largest i (k + 1)
-        | false -> digit < limit
+      match digit - limit with
+        | 0 -> not_greater spelling largest i (k + 1)
+        | _ -> digit < limit
     )
 
 // The offset of the point, or the size when the spelling has none.
 let point_at :=
-  | (spelling : bytes) (i : u32) : u32 -> match i = size spelling with
-    | true  -> i
-    | false -> match get (spelling, i) with
-      | 46 -> i
-      | _  -> point_at spelling (i + 1)
+  | (spelling : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size spelling      -> i
+    | _ when get (spelling, i) = 46 -> i
+    | _                             -> point_at spelling (i + 1)
 
-// Whether every digit after a point is zero.
-let point_zero :=
-  | (spelling : bytes) (i : u32) : bool -> match i = size spelling with
-    | true  -> true
-    | false -> match get (spelling, i) with
-      | 48 -> point_zero spelling (i + 1)
-      | _  -> false
+// The first digit from i on that is not zero, or the end.
+let nonzero_from :=
+  | (spelling : bytes) (i : u32) : u32 -> match i with
+    | _ when i < size spelling -> match get (spelling, i) with
+      | 48 -> nonzero_from spelling (i + 1)
+      | _  -> i
+    | _                        -> i
 
 // Whether a spelling names an integer that the written type, or u32
 // without one, holds.
-let numeral_fits :=
-  | (spelling written : bytes) : bool -> (
+let numeral_reach := (
+  | within
+  | outside
+)
+
+let numeral_in_type :=
+  | (spelling written : bytes) : numeral_reach -> (
     let largest := match size written with
       | 2 -> "255"
       | _ -> "4294967295";
     let end    := point_at spelling 0;
     let start  := significant spelling 0;
     let length := end - start;
-    let whole  := match end < size spelling with
-      | true  -> point_zero spelling (end + 1)
-      | false -> true;
-    match true with
-      | _ when whole -> match true with
-          | _ when length < size largest -> true
-          | _ when size largest < length -> false
-          | _                            -> not_greater spelling largest start 0
-      | _            -> false
+    match length with
+      | _ when nonzero_from spelling (end + 1) < size spelling -> outside
+      | _ when length < size largest                -> within
+      | _ when size largest < length                -> outside
+      | _ when not_greater spelling largest start 0 -> within
+      | _                                           -> outside
   )
 
 // A program of each form and where its numeral starts: form 0 is
@@ -113,26 +114,26 @@ let numeral_program :=
 // type the numeral is unsupported where it starts, and an addition at the
 // 0 on its left, whose type full Lyren solves from both numerals.
 let numeral_expected :=
-  | (written : bytes) (form start : u32) (fits : bool) : bytes -> (
-    let at      := append_bytes (digits start) "\n";
-    let untyped := size written = 0;
-    match true with
-      | _ when form = 3 -> match true with
-        | _ when untyped -> "unsupported expression@9\n"
-        | _ when fits    -> "accepted\n"
-        | _              -> append_bytes "rejected type@" at
-      | _ when fits     -> "accepted\n"
-      | _ when untyped  -> append_bytes "unsupported expression@" at
-      | _ when form = 2 -> append_bytes "rejected type@" at
-      | _               -> "rejected type@6\n"
+  | (written : bytes) (form start : u32) (reach : numeral_reach) : bytes -> (
+    let at := append_bytes (digits start) "\n";
+    match form with
+      | 3 when size written = 0 -> "unsupported expression@9\n"
+      | _ -> match reach with
+        | within  -> "accepted\n"
+        | outside -> match form with
+          | _ when size written = 0 -> append_bytes "unsupported expression@" at
+          | 2 -> append_bytes "rejected type@" at
+          | 3 -> append_bytes "rejected type@" at
+          | _ -> "rejected type@6\n"
   )
 
 // Parse and check one program and compare the verdict with the model's.
 // A disagreement stops the suite with the program and both verdicts.
 let check_numeral :=
-  | (dir buffer spelling written : bytes) (form : u32) (fits : bool) : u32 -> (
+  | (dir buffer spelling written : bytes)
+    (form : u32) (reach : numeral_reach) : u32 -> (
     let (text, start) := numeral_program spelling written form;
-    let expected := numeral_expected written form start fits;
+    let expected := numeral_expected written form start reach;
     let path     := append_bytes dir "numeral.lyr";
     let image    := append_bytes dir "numeral-image";
     let said     := append_bytes dir "numeral-said";
@@ -142,12 +143,9 @@ let check_numeral :=
     let _        := check_image dir buffer "judgments" image said;
     let line     := alloc 64;
     let n        := checked (read_file said line) said;
-    let same     := match n = size expected with
-      | true  -> equal_prefix line expected n
-      | false -> false;
-    match same with
-      | true  -> 0
-      | false -> (
+    match n - size expected with
+      | 0 when equal_prefix line expected n -> 0
+      | _ -> (
         let _ := show text;
         let _ := show "model: ";
         let _ := show expected;
@@ -158,11 +156,12 @@ let check_numeral :=
 // Check one program in a child, so its texts and buffers stay out of this
 // arena, which never frees.
 let check_program :=
-  | (dir buffer spelling written : bytes) (form : u32) (fits : bool) : u32 -> (
+  | (dir buffer spelling written : bytes)
+    (form : u32) (reach : numeral_reach) : u32 -> (
     let pid := checked (host_fork 0) "numeral fork";
     match pid with
       | 0 -> (
-        let _ := check_numeral dir buffer spelling written form fits;
+        let _ := check_numeral dir buffer spelling written form reach;
         process_exit 0
       )
       | _ -> expect_exit pid 0 "numeral program"
@@ -170,30 +169,28 @@ let check_program :=
 
 // Check every spelling from i on. Give how many programs ran.
 let check_spellings :=
-  | (dir buffer spellings written : bytes) (form i count : u32) : u32 ->
-    match i < size spellings with
-      | false -> count
-      | true  -> (
-        let stop     := name_stop spellings i;
-        let spelling := copy_name spellings (alloc (stop - i)) i 0;
-        let fits     := numeral_fits spelling written;
-        let _        := check_program dir buffer spelling written form fits;
-        check_spellings dir buffer spellings written form (stop + 1) (count + 1)
-      )
+  | (dir buffer spellings written : bytes) (form i count : u32) : u32 -> match i with
+    | _ when i < size spellings -> (
+      let stop     := name_stop spellings i;
+      let spelling := copy_name spellings (alloc (stop - i)) i 0;
+      let reach    := numeral_in_type spelling written;
+      let _        := check_program dir buffer spelling written form reach;
+      check_spellings dir buffer spellings written form (stop + 1) (count + 1)
+    )
+    | _                         -> count
 
 // How many spellings from i on the model accepts at the written type.
 let model_accepts :=
-  | (spellings written : bytes) (i accepted : u32) : u32 ->
-    match i < size spellings with
-      | false -> accepted
-      | true  -> (
-        let stop     := name_stop spellings i;
-        let spelling := copy_name spellings (alloc (stop - i)) i 0;
-        let fits     := match numeral_fits spelling written with
-          | true  -> 1
-          | false -> 0;
-        model_accepts spellings written (stop + 1) (accepted + fits)
-      )
+  | (spellings written : bytes) (i accepted : u32) : u32 -> match i with
+    | _ when i < size spellings -> (
+      let stop     := name_stop spellings i;
+      let spelling := copy_name spellings (alloc (stop - i)) i 0;
+      let held     := match numeral_in_type spelling written with
+        | within  -> 1
+        | outside -> 0;
+      model_accepts spellings written (stop + 1) (accepted + held)
+    )
+    | _                         -> accepted
 
 // One written type, or none, in each form. Every form holds the same
 // numeral, so the model accepts it in all four or in none, except that
@@ -316,19 +313,20 @@ let hex_forms :=
 // type holds the first and the third, and each has one that it does not
 // hold after it.
 let check_edges :=
-  | (dir buffer edges written : bytes) (i : u32) (fits : bool) (count : u32) : u32 ->
-    match i < size edges with
-      | false -> count
-      | true  -> (
+  | (dir buffer edges written : bytes)
+    (i : u32) (reach : numeral_reach) (count : u32) : u32 ->
+    match i with
+      | _ when i < size edges -> (
         let stop    := name_stop edges i;
         let numeral := copy_name edges (alloc (stop - i)) i 0;
-        let next    := match fits with
-          | true  -> false
-          | false -> true;
-        let _ := check_program dir buffer numeral written 0 fits;
-        let _ := check_program dir buffer numeral written 2 fits;
+        let next    := match reach with
+          | within  -> outside
+          | outside -> within;
+        let _ := check_program dir buffer numeral written 0 reach;
+        let _ := check_program dir buffer numeral written 2 reach;
         check_edges dir buffer edges written (stop + 1) next (count + 2)
       )
+      | _                     -> count
 
 let edge_programs :=
   | (dir buffer : bytes) (row count : u32) : u32 -> match row with
@@ -336,8 +334,8 @@ let edge_programs :=
     | _  -> (
       let numerals := edge_numerals row;
       let written  := edge_type     row;
-      let ran      := check_edges dir buffer numerals written 0 true count;
-      let hexes    := check_edges dir buffer (hex_edges row) written 0 true ran;
+      let ran      := check_edges dir buffer numerals written 0 within count;
+      let hexes    := check_edges dir buffer (hex_edges row) written 0 within ran;
       edge_programs dir buffer (row + 1) hexes
     )
 
@@ -347,7 +345,7 @@ let edge_matrix :=
   | (dir buffer : bytes) : bytes -> (
     let programs := edge_programs dir buffer 0 0;
     let _        := require (programs = 160) "every edge must run";
-    let forms    := check_edges dir buffer (hex_forms 0) "u8" 0 true 0;
+    let forms    := check_edges dir buffer (hex_forms 0) "u8" 0 within 0;
     let _        := require (forms = 44) "every hex form must run";
     let edges    := " programs at the integer types' edges, ";
     let counted  := append_bytes (digits programs) edges;
