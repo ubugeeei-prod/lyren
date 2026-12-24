@@ -259,9 +259,9 @@ modules and measures and reads examples with buffers it allocates once,
 its share round trips stream through files, and its refusals write small
 frames.
 
-No browser or Wasm engine runs in CI. The scripts and the engine's
-handling of the modules need a browser check: open the page from disk,
-wait for `Ready.`, choose Run on the starting program and look for
-`HELLO, PLAYGROUND` in the output. Then choose A rejected program, Check
-it and use Go to the location. Remove the blank line between two
-declarations and choose Lint, then Format and Undo format.
+This suite runs neither the scripts nor the modules in an engine.
+[Another one](../../tests/compiler/browser/) opens the page in a browser.
+It runs the starting program, programs that trap or never end, and one
+that C0 rejects. It uses Go to the location, Lint, Format, Undo format
+and the address that Share writes. The examples in the list and the two
+downloads still need a check by hand.

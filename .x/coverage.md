@@ -123,7 +123,7 @@ checks, then `"$work/probes" corpus "$work"` for the adapter report. The driver
 uses the fixed Linux lowerer to compile and run the coverage renderer natively.
 It preserves the adapter log even when checks fail.
 
-After the measurements the workflow opens pages of the book in the Chrome of
+After the measurements the workflow opens the pages of the book in the Chrome of
 its image. [Suite 61](../tests/compiler/browser/) checks them and leaves the
 table of their sizes and times for the report.
 

@@ -5,8 +5,8 @@
 // one, so all of them have the number 1.
 
 // The process, this side's ends of the pipes and the last message. The events
-// are two bytes: 1 once a page has loaded, then how many exceptions no script
-// caught.
+// are two bytes: 1 for a page that opens and 2 once it has loaded, then how many
+// exceptions no script caught.
 let browser := new (
   process  : u32,
   commands : u32,
@@ -15,12 +15,16 @@ let browser := new (
   events   : bytes
 )
 
-// A page in a tab of its own, and the part of a command that names it.
-let page := new (browser, bytes)
+// A page in a tab of its own, the part of a command that names it, and its
+// file, which a message about it starts with.
+let page := new (within : browser, session : bytes, file : bytes)
 
 let key  := (
   | tab
+  | back
   | enter
+  | space
+  | glyph bytes
   | select_all
 )
 
@@ -33,7 +37,7 @@ let start_browser :=
     pass reader 3;
     pass writer 4;
     let args := joined [
-      "/usr/bin/timeout 60 /usr/bin/env PATH=/usr/bin:/bin HOME=", dir, " ", program,
+      "/usr/bin/timeout 120 /usr/bin/env PATH=/usr/bin:/bin HOME=", dir, " ", program,
       " --headless --remote-debugging-pipe --no-first-run",
       " --disable-background-networking --user-data-dir=", dir, "profile"
     ];
@@ -76,7 +80,7 @@ let drop :=
 
 let stop_browser :=
   | (b : browser) : () -> (
-    ask (page (b, "")) "Browser.close" [];
+    ask (whole_browser b) "Browser.close" [];
     let browser (process := process, commands := commands, answers := answers, ..) := b;
     let _ := expect_exit process 0 "browser";
     drop commands;
@@ -86,35 +90,39 @@ let stop_browser :=
 // The name and the version of the browser.
 let product_of :=
   | (b : browser) : bytes -> (
-    ask (page (b, "")) "Browser.getVersion" [];
+    ask (whole_browser b) "Browser.getVersion" [];
     quoted b "\"product\":\""
   )
+
+// A command without a page is for the browser.
+let whole_browser :=
+  | (b : browser) : page -> page (within := b, session := "", file := "the browser")
 
 // Open a file in a new tab and wait until it has loaded with its scripts.
 let open_page :=
   | (b : browser) (path : bytes) : page -> (
-    let p := new_tab b;
-    load p path;
+    let p := new_tab b path;
+    load p;
     p
   )
 
 let open_without_scripts :=
   | (b : browser) (path : bytes) : page -> (
-    let p := new_tab b;
+    let p := new_tab b path;
     ask p "Emulation.setScriptExecutionDisabled" ["\"value\":true"];
-    load p path;
+    load p;
     p
   )
 
 let new_tab :=
-  | (b : browser) : page -> (
-    let whole := page (b, "");
+  | (b : browser) (path : bytes) : page -> (
+    let whole := whole_browser b;
     ask whole "Target.createTarget" ["\"url\":\"about:blank\""];
     let target := quoted b "\"targetId\":\"";
     ask whole "Target.attachToTarget"
       ["\"flatten\":true,\"targetId\":\"", target, "\""];
-    let session := quoted b "\"sessionId\":\"";
-    let p       := page (b, joined [",\"sessionId\":\"", session, "\""]);
+    let name := joined [",\"sessionId\":\"", quoted b "\"sessionId\":\"", "\""];
+    let p    := page (within := b, session := name, file := path);
     ask p "Page.enable" [];
     ask p "DOM.enable" [];
     ask p "Runtime.enable" [];
@@ -123,24 +131,25 @@ let new_tab :=
   )
 
 let load :=
-  | (p : page) (path : bytes) : () -> (
-    let page (b, _) := p;
+  | (p : page) : () -> (
+    let page (within := b, file := path, ..) := p;
     let browser (events := events, ..) := b;
     let _ := put (events, 0, 0);
     let _ := put (events, 1, 0);
     ask p "Page.navigate" ["\"url\":\"file://", path, "\""];
-    await_load b
+    await_load p
   )
 
 let await_load :=
-  | (b : browser) : () -> (
+  | (p : page) : () -> (
+    let page (within := b, ..) := p;
     let browser (events := events, ..) := b;
     match get (events, 0) with
-      | 1 -> ()
+      | 2 -> ()
       | _ -> (
-        hear b 0;
+        hear p "Page.loadEventFired" 0;
         note b;
-        await_load b
+        await_load p
       )
   )
 
@@ -148,44 +157,116 @@ let await_load :=
 // browser also finds the query itself where a text contains it.
 let finds :=
   | (p : page) (wanted : u32) (query : bytes) : () -> (
-    ask p "DOM.performSearch" ["\"query\":\"", query, "\""];
-    let found := number p "\"resultCount\":";
+    let found := found_by p (search_for p query);
     match found with
       | _ when found = wanted -> ()
-      | _ -> fail_with [digits wanted, " expected, ", digits found, " found: ", query]
+      | _ -> misses p [digits wanted, " expected, ", digits found, " found: ", query]
+  )
+
+// Search until a node is there, for what a page does after its answer to a key.
+// So many searches take a few seconds, or a minute on a busy machine.
+let awaits :=
+  | (p : page) (query : bytes) : () ->
+    awaits_within 5000 p query (search_for p query)
+
+let awaits_within :=
+  | (tries : u32) (p : page) (query command : bytes) : () ->
+    match found_by p command with
+      | 0 when tries = 0 -> misses p ["never found: ", query]
+      | 0                -> awaits_within (tries - 1) p query command
+      | _                -> ()
+
+// The command of a search, made once for all its repetitions.
+let search_for :=
+  | (page (session := session, ..) : page) (query : bytes) : bytes -> joined [
+    "{\"id\":1", session, ",\"method\":\"DOM.performSearch\",\"params\":{\"query\":\"",
+    query, "\"}}\x00"
+  ]
+
+let found_by :=
+  | (p : page) (command : bytes) : u32 -> (
+    let page (within := b, ..) := p;
+    let browser (commands := fd, ..) := b;
+    send fd [command];
+    await_answer p "DOM.performSearch";
+    number p "\"resultCount\":"
   )
 
 // Require what the accessibility tree says of the nodes with a role.
 let tells :=
   | (p : page) (role wanted : bytes) : () -> (
-    ask p "DOM.getDocument" ["\"depth\":0"];
-    let root := digits (number p "\"nodeId\":");
+    let root := document_of p;
     ask p "Accessibility.queryAXTree"
       ["\"nodeId\":", root, ",\"role\":\"", role, "\""];
-    let page (browser (message := said, ..), _) := p;
-    let _ := behind said wanted 0;
-    ()
+    let page (within := browser (message := said, ..), ..) := p;
+    match place_behind said wanted 0 with
+      | 0 -> misses p ["no ", role, " says ", wanted]
+      | _ -> ()
+  )
+
+let document_of :=
+  | (p : page) : bytes -> (
+    ask p "DOM.getDocument" ["\"depth\":0"];
+    digits (number p "\"nodeId\":")
+  )
+
+// Take the limit off the text of a field. Then a test can send a module more
+// than it reads.
+let unlimit :=
+  | (p : page) (selector : bytes) : () -> (
+    let root := document_of p;
+    ask p "DOM.querySelector"
+      ["\"nodeId\":", root, ",\"selector\":\"", selector, "\""];
+    let node := digits (number p "\"nodeId\":");
+    ask p "DOM.removeAttribute" ["\"nodeId\":", node, ",\"name\":\"maxlength\""]
   )
 
 // Require the number of exceptions since the page was opened that no script
-// has caught.
+// has caught. The answer to a key can overtake them, the one to a question about
+// the page cannot.
 let throws :=
   | (p : page) (wanted : u32) : () -> (
-    let page (browser (events := events, ..), _) := p;
+    let _ := document_of p;
+    let page (within := browser (events := events, ..), ..) := p;
     let found := get (events, 1);
     match found with
       | _ when found = wanted -> ()
-      | _ -> fail_with [digits wanted, " exceptions expected, ", digits found, " found"]
+      | _ -> misses p [digits wanted, " exceptions expected, ", digits found, " found"]
+  )
+
+// Press a key until the focus is on the node of a selector.
+let reach :=
+  | (p : page) (k : key) (selector : bytes) : () -> reach_within 40 p k selector
+
+let reach_within :=
+  | (left : u32) (p : page) (k : key) (selector : bytes) : () -> (
+    press p k;
+    let focused := append_bytes selector ":focus";
+    match found_by p (search_for p focused) with
+      | 0 when left = 0 -> misses p ["no key leads to ", selector]
+      | 0               -> reach_within (left - 1) p k selector
+      | _               -> ()
   )
 
 let press :=
   | (p : page) (k : key) : () -> (
     let what := match k with
+      | glyph g    -> joined ["\"text\":\"", g, "\""]
       | tab        -> "\"key\":\"Tab\",\"windowsVirtualKeyCode\":9"
+      | back       -> "\"key\":\"Tab\",\"windowsVirtualKeyCode\":9,\"modifiers\":8"
+      | space      -> "\"key\":\" \",\"windowsVirtualKeyCode\":32,\"text\":\" \""
       | enter      -> "\"key\":\"Enter\",\"windowsVirtualKeyCode\":13,\"text\":\"\\r\""
       | select_all -> "\"commands\":[\"selectAll\"]";
     ask p "Input.dispatchKeyEvent" ["\"type\":\"keyDown\",", what];
     ask p "Input.dispatchKeyEvent" ["\"type\":\"keyUp\",", what]
+  )
+
+// Put more text into a field than its module reads. The module then traps.
+let overfill :=
+  | (p : page) (selector : bytes) : () -> (
+    unlimit p selector;
+    press p select_all;
+    insert p (fill_with (alloc 70000) "a" 0 70000)
   )
 
 let insert :=
@@ -207,11 +288,18 @@ let clock :=
     micros p "Timestamp"
   )
 
+// The bytes of the JavaScript objects of a page.
+let heap_of :=
+  | (p : page) : u32 -> (
+    ask p "Performance.getMetrics" [];
+    number p "\"JSHeapUsedSize\",\"value\":"
+  )
+
 // A time in the last answer to Performance.getMetrics, which has seconds with
 // a fraction.
 let micros :=
   | (p : page) (metric : bytes) : u32 -> (
-    let page (browser (message := said, ..), _) := p;
+    let page (within := browser (message := said, ..), ..) := p;
     let (seconds, i) := digits_at said (metric_place said metric) 0;
     match get (said, i) with
       | 46 -> 1000000 * seconds + fraction said (i + 1) 6 0
@@ -231,12 +319,13 @@ let fraction :=
 
 // Send a command and wait for its answer, which is the last message then.
 let ask :=
-  | (page (b, session) : page) (method : bytes) (params : [bytes]) : () -> (
+  | (p : page) (method : bytes) (params : [bytes]) : () -> (
+    let page (within := b, session := session, ..) := p;
     let browser (commands := fd, ..) := b;
     send fd ["{\"id\":1", session, ",\"method\":\"", method, "\",\"params\":{"];
     send fd params;
     send fd ["}}\x00"];
-    await_answer b
+    await_answer p method
   )
 
 let send :=
@@ -248,34 +337,42 @@ let send :=
     )
 
 let await_answer :=
-  | (b : browser) : () -> (
+  | (p : page) (method : bytes) : () -> (
+    let page (within := b, ..) := p;
     let browser (message := said, ..) := b;
-    hear b 0;
+    hear p method 0;
     match true with
       | _ when prefix_at said "{\"id\":1,\"result\":" 0 0 -> ()
       | _ when prefix_at said "{\"method\":" 0 0 -> (
         note b;
-        await_answer b
+        await_answer p method
       )
-      | _ -> fail_with ["the browser says: ", quoted b "\"message\":\""]
+      | _ -> misses p [method, ": ", quoted b "\"message\":\""]
   )
 
-// Read a message up to its NUL. Only the end of a long one gets lost.
+// Read a message up to its NUL. Only the end of a long one gets lost. This runs
+// for every byte, so it makes no text.
 let hear :=
-  | (b : browser) (i : u32) : () -> (
-    let browser (answers := fd, message := said, ..) := b;
-    match checked (host_read (fd, i, 1, said)) "browser answer" with
-      | 0 -> fail_with ["the browser has ended"]
-      | _ when get (said, i) = 0 -> ()
-      | _ when i + 2 < size said -> hear b (i + 1)
-      | _                        -> hear b i
+  | (p : page) (awaited : bytes) (i : u32) : () -> (
+    let page (within := browser (answers := fd, message := said, ..), ..) := p;
+    match host_read (fd, i, 1, said) with
+      | 1 when get (said, i) = 0 -> ()
+      | 1 when i + 2 < size said -> hear p awaited (i + 1)
+      | 1 -> hear p awaited i
+      | _ -> misses p ["the browser ended before ", awaited]
   )
 
+// A new tab has an empty page first. Its end of loading does not count.
 let note :=
   | (browser (message := said, events := events, ..) : browser) : () -> (
-    let _ := match true with
+    let opened := get (events, 0);
+    let _      := match true with
+      | _ when prefix_at said "{\"method\":\"Page.frameNavigated\"" 0 0     ->
+        match place_behind said "\"url\":\"file:" 0 with
+          | 0 -> 0
+          | _ -> put (events, 0, 1)
       | _ when prefix_at said "{\"method\":\"Page.loadEventFired\"" 0 0     ->
-        put (events, 0, 1)
+        put (events, 0, 2 * opened)
       | _ when prefix_at said "{\"method\":\"Runtime.exceptionThrown\"" 0 0 ->
         put (events, 1, get (events, 1) + 1)
       | _                                                                   -> 0;
@@ -284,7 +381,8 @@ let note :=
 
 // The number behind a token of the last message.
 let number :=
-  | (page (browser (message := said, ..), _) : page) (token : bytes) : u32 -> (
+  | (p : page) (token : bytes) : u32 -> (
+    let page (within := browser (message := said, ..), ..) := p;
     let (n, _) := digits_at said (behind said token 0) 0;
     n
   )
@@ -303,16 +401,26 @@ let quoted :=
     slice said from (behind said "\"" from - 1)
   )
 
-// The place behind the next copy of a token in a message.
+// The place behind the next copy of a token, which has to be in the message.
 let behind :=
-  | (said token : bytes) (i : u32) : u32 -> match get (said, i) with
-    | 0 -> fail (append_bytes "nothing is behind " token)
-    | _ when prefix_at said token i 0 -> i + size token
-    | _                               -> behind said token (i + 1)
+  | (said token : bytes) (i : u32) : u32 -> (
+    let place := place_behind said token i;
+    match place with
+      | 0 -> fail (append_bytes "nothing is behind " token)
+      | _ -> place
+  )
 
-let fail_with :=
-  | (words : [bytes]) : () -> (
-    let _ := fail (joined words);
+// The same, or 0 without such a copy.
+let place_behind :=
+  | (said token : bytes) (i : u32) : u32 -> match get (said, i) with
+    | 0 -> 0
+    | _ when prefix_at said token i 0 -> i + size token
+    | _                               -> place_behind said token (i + 1)
+
+// End with a message about a page.
+let misses :=
+  | (page (file := path, ..) : page) (words : [bytes]) : () -> (
+    let _ := fail (joined [path, "\n", ..words]);
     ()
   )
 

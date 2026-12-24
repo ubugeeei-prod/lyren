@@ -8,9 +8,14 @@ machine has a browser.
 | File | What it does |
 | --- | --- |
 | [devtools.lyr](devtools.lyr) | Start a browser, press keys, count nodes and read the clock |
-| [search.lyr](search.lyr) | Check the page with the rules, with and without its search |
+| [letters.lyr](letters.lyr) | Check the guide that prints letters |
+| [search.lyr](search.lyr) | Check the rules and their search |
+| [labs.lyr](labs.lyr) | Check the queue lab, the parser lab and the request lab |
+| [picker.lyr](picker.lyr) | Check the list of the standard library |
+| [playground.lyr](playground.lyr) | Check the playground |
+| [sites.lyr](sites.lyr) | Name the pages, their modules and their checks |
 | [report.lyr](report.lyr) | Print the sizes and the times |
-| [replay.lyr](replay.lyr) | Open every page, a damaged copy and the edition without scripts |
+| [replay.lyr](replay.lyr) | Open every page four times, then the edition without scripts |
 
 ## Run
 
@@ -31,16 +36,18 @@ gh workflow run resources.yml --ref BRANCH
 
 The runner first builds the pages, which takes most of the time. Then the
 browser starts without a window, with an empty profile in `DIR/browser` and with
-GNU `timeout`, which ends it after a minute.
+GNU `timeout`, which ends it after two minutes.
 
-A check that fails names the nodes that it looked for.
+A check that fails names the page and the nodes that it looked for.
 
 ```text
+DIR/browser/search.html
 1 expected, 0 found: //div[@role='search'][not(@hidden)]
 ```
 
-The copy of the page is `DIR/browser/search.html`. Open it in your own browser
-and look for the same nodes there.
+Open the page in your own browser and look for the same nodes there. The message
+`the browser ended before DOM.getDocument` after two minutes means that this
+command never got an answer.
 
 ## What a check may use
 
@@ -49,18 +56,46 @@ on a port. A check never runs JavaScript of its own. It presses keys, inserts
 text and counts the nodes that an XPath or a CSS selector finds. Use XPath for
 text and attributes. The browser also counts a text that contains the query
 itself, so keep CSS for `:focus` and `:target`. Write Japanese as `\\uXXXX`,
-since a source of the bootstrap language has ASCII only.
+since a source of the bootstrap language has ASCII only. Finish with a page
+before you open the next one. The browser draws no frame for a covered tab, and
+the accessibility tree waits for a frame.
 
 [cdp]: https://chromedevtools.github.io/devtools-protocol/
 
 ## Cases
 
+Each page opens four times. First it has to work.
+
 | Page | What has to happen |
 | --- | --- |
+| `letters-offline.html` | The preview shows the program of the capital letter. The first letter of the other choice, 小, selects it and its program. |
 | `search.html` | Two tabs reach the field. The accessibility tree has its name and the live count. 衛生 lists R039, R245 and R263. Enter leaves the field alone while an input method composes the word. Then it goes to the first result and, pressed again, to its rule. |
-| The same with a damaged module | One exception. No search field is left, and all 269 rules stand on the page. The check of the working page fails with exactly the message above. |
-| The same without scripts | No search field, all rules |
-| `static.html` without scripts | 394 pages, 269 rules, no control that can be used, and a link leads to its target. |
+| `queue.html` | The example stands with its result. The lines `a` and `3` give one idle round, and `51` gives the message about the limit. The reset button brings the example back. |
+| `parser.html` | The same with a text that contains 衛生 and an error at byte 7. |
+| `request.html` | The same with `200 2` and `400 invalid json`. |
+| `picker.html` | `read_exact` leaves 4 of 688 entries. Enter goes to the first of them, and the space bar chooses it. Both import statements name it. |
+| `playground.html` | The first example turns `衛生, playground` into `衛生, PLAYGROUND`. The address that Share writes opens with the same program and input, and nothing runs before one asks for it. Check, Lint, Format and Undo format each do their work on a program without an empty line between its declarations. |
+
+Then a module gets an exception while the page is in use. No input is known that
+does so to the guide, the parser lab or the request lab, so they have no such
+case.
+
+| Page | What happens | What has to be left |
+| --- | --- | --- |
+| `search.html` | 70,000 letters in the field | All 269 rules, no search field |
+| `queue.html` | 70,000 letters in the field | The last result, a message, no control that does nothing |
+| `picker.html` | 70,000 letters in the filter | All 688 entries. One can still choose. |
+| `playground.html` | A division by zero, a program that never ends, one that C0 rejects | A message each time. Stop ends the second one. Go to the location selects the error of the third, and the repair typed there runs. |
+
+Then a copy with a damaged first module opens. No browser compiles it. The text
+of the page has to stand without a control that does nothing. The labs and the
+picker say that nothing runs, and the playground also says why. The check of the
+working page has to fail on the copy, with exactly the message that its first
+missing node gives. Last, the page opens without scripts and has to be readable
+as well.
+
+`static.html` opens without scripts only. It has 394 pages, 269 rules and no
+control that can be used, and a link leads to its target.
 
 ## Report
 
