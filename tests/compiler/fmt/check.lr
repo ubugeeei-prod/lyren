@@ -5,16 +5,22 @@
 // literal may change. A group that holds a single atom, as the input (x)
 // of a clause, may give way to the atom and lose exactly its two
 // parentheses, and the lines of a multiline string may move together,
-// which keeps its value. A recovered source must come back byte for byte.
-// Print "laid out" or "kept", or else the path and the failed check, then
-// trap. Build it after the syntax library.
+// which keeps its value. The same holds for a recovered unit, with every
+// missing and error node, and each declaration that holds one keeps its
+// bytes and those before it. A recovered expression must come back byte for
+// byte. Print "laid out", "recovered" or "kept", or else the path and the
+// failed check, then trap. Build it after the syntax library, whose layout
+// it never calls.
 //
-// The parse arena, the input, two trees and the kept bytes of the source
-// share one 983,040-byte arena, so runner.lr sends sources of at most
-// 24 KiB.
+// The parse arena, the input, two trees, the kept bytes of the source and
+// two lists of broken declarations share one 983,040-byte arena, so
+// runner.lr sends sources of at most 24 KiB.
 let check_input_room := 81920
 
 let check_tree_room := 49152
+
+// Two words for each of the 1,024 repairs that a parse may make.
+let check_list_room := 8192
 
 // The offset or count that the comparisons below give once they find a
 // mismatch. It stays that way for good.
@@ -315,10 +321,11 @@ let check_observe :=
       | false -> load_word out 0
   )
 
-// A complete source: the formatted text parses completely to the same
-// tree and keeps every byte but layout whitespace. Only a group of one
-// atom may give way to the atom, and then exactly its two parentheses go.
-let check_laid_out :=
+// The formatted text parses to the same tree, with the same missing and
+// error nodes, and keeps every byte but layout whitespace. Only a group of
+// one atom may give way to the atom, and then exactly its two parentheses
+// go. Return the root of the formatted text, whose parse is the last.
+let check_layout :=
   | (b input : bytes) (root path_end source_end output_end : u32) : u32 -> (
     let first := alloc check_tree_room;
     let second := alloc check_tree_room;
@@ -326,10 +333,8 @@ let check_laid_out :=
     let first_end := check_observe b first input root path_end;
     let length := check_kept b kept true;
     let again := check_parse b input (source_end + 1) output_end;
-    let complete := match syntax_failed b with
-      | true  -> false
-      | false -> syntax_complete b;
-    let _ := check_require input path_end complete "formatted text recovered";
+    let parsed := opposite (syntax_failed b);
+    let _ := check_require input path_end parsed "formatted text hit a limit";
     let second_end := check_observe b second input again path_end;
     let start := output_start;
     let dropped := check_dropped first second start first_end start second_end 0;
@@ -343,10 +348,88 @@ let check_laid_out :=
       | false -> false;
     let changed := "a token, comment or literal changed";
     let _ := check_require input path_end same_bytes changed;
+    again
+  )
+
+let check_laid_out :=
+  | (b input : bytes) (root path_end source_end output_end : u32) : u32 -> (
+    let _ := check_layout b input root path_end source_end output_end;
+    let complete := syntax_complete b;
+    let _ := check_require input path_end complete "formatted text recovered";
     check_line "laid out"
   )
 
-// A recovered source is never laid out. It must come back as it was read.
+// Whether a node, or any node below it, is missing or an error.
+let check_repaired :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when (node_kind b node) == tree_error   -> true
+    | _ when (node_kind b node) == tree_missing -> true
+    | _ -> check_below b (first_child b node)
+
+let check_below :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> match check_repaired b node with
+      | true  -> true
+      | false -> check_below b (next_sibling b node)
+
+// Record the bytes that each declaration that did not parse must keep, as
+// two words from at: from the end of the declaration before it, or the
+// start of the source, to its own end, or the end of the source for the
+// last one. Return the end of the list.
+let check_broken :=
+  | (b list : bytes) (node from at : u32) : u32 -> match node with
+    | 0 -> at
+    | _ -> (
+      let next := next_sibling b node;
+      let end := match next with
+        | 0 -> source_length b
+        | _ -> node_end b node;
+      let after := match check_repaired b node with
+        | false -> at
+        | true  -> (
+          let _ := store_word list at from;
+          let _ := store_word list (at + 4) end;
+          at + 8
+        );
+      check_broken b list next end after
+    )
+
+// Whether the regions of both lists hold the same bytes, one by one.
+let check_regions :=
+  | (left right input : bytes) (at end source output : u32) : bool ->
+    match at < end with
+      | false -> true
+      | true  -> (
+        let from := load_word left at;
+        let to := load_word left (at + 4);
+        let moved := load_word right at;
+        let start := source + from;
+        let same := match (to - from) == ((load_word right (at + 4)) - moved) with
+          | true  -> check_same_region input start (source + to) (output + moved)
+          | false -> false;
+        match same with
+          | true  -> check_regions left right input (at + 8) end source output
+          | false -> false
+      )
+
+// A recovered unit: the complete declarations are laid out, and the others
+// keep their bytes.
+let check_recovered :=
+  | (b input : bytes) (root path_end source_end output_end : u32) : u32 -> (
+    let left := alloc check_list_room;
+    let right := alloc check_list_room;
+    let end := check_broken b left (first_child b root) 0 0;
+    let again := check_layout b input root path_end source_end output_end;
+    let same := match (check_broken b right (first_child b again) 0 0) == end with
+      | true  -> check_regions left right input 0 end (path_end + 1) (source_end + 1)
+      | false -> false;
+    let _ := check_require input path_end same "a broken declaration changed";
+    check_line "recovered"
+  )
+
+// A recovered expression is never laid out. It must come back as it was
+// read.
 let check_unchanged :=
   | (input : bytes) (path_end source_end output_end : u32) : u32 -> (
     let source_size := source_end - (path_end + 1);
@@ -372,5 +455,7 @@ let main :=
       | _ when syntax_failed b -> check_fail input path_end "source hit a limit"
       | _ when syntax_complete b ->
         check_laid_out b input root path_end source_end output_end
+      | _ when (node_detail b root) == 1 ->
+        check_recovered b input root path_end source_end output_end
       | _ -> check_unchanged input path_end source_end output_end
   )

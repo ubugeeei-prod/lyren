@@ -221,10 +221,12 @@ rest of a literal with a hole or over one with a rejected escape,
 answers `null`, since such a literal has no contents before it runs.
 
 Formatting a next-dialect source runs the same filter as
-`lr fmt --next`. A complete tree gets its [layout](../syntax/README.md#layout)
+`lr fmt --next`. A source gets its [layout](../syntax/README.md#layout)
 as one edit of the whole text, so `let b :=` and `| x -> x` on the next
-line become `let b :=` and an indented `  | x -> x`. A recovered source
-gets no edit, since an uncertain region is never rewritten. A parse limit
+line become `let b :=` and an indented `  | x -> x`. A declaration that
+did not parse keeps its bytes in that edit, and a source with no other
+declaration gets none, since an uncertain region is never rewritten. A
+parse limit
 fails with the formatter's line, such as
 `Next-dialect depth limit at byte 16`.
 

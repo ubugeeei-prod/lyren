@@ -8,6 +8,9 @@ let layout_line := 2
 
 let layout_blank := 3
 
+// The token keeps the source bytes before it.
+let layout_kept := 4
+
 // Current level, blank line, CRLF mode and cached trivia boundary.
 let layout_indent := 36
 
@@ -429,18 +432,6 @@ let layout_glued :=
     layout_children b operand line
   )
 
-// One blank line separates top-level declarations.
-let layout_declarations :=
-  | (b : bytes) (declaration : u32) (leading : bool) : u32 -> match declaration with
-    | 0 -> 0
-    | _ -> (
-      let _ := match leading with
-        | true  -> 0
-        | false -> set_layout b (first_token b declaration) layout_blank 0;
-      let _ := layout_children b (first_child b declaration) 0;
-      layout_declarations b (next_sibling b declaration) false
-    )
-
 let layout_break :=
   | (b out : bytes) : u32 -> (
     let _ := match load_word b layout_crlf with
@@ -581,12 +572,13 @@ let layout_separator :=
       )
   )
 
-// Write the comments in the trivia before each token, its separator and
-// its bytes. The end token only flushes the comments before it and ends
-// the text with a line break.
-let layout_tokens :=
+// Write the comments in the trivia before a token, its separator and its
+// bytes. The end token only flushes the comments before it and ends the
+// text with a line break.
+let layout_token :=
   | (b out : bytes) (i previous : u32) : u32 -> (
     let start := token_start b i;
+    let _ := layout_apart b out i previous;
     let trivia := layout_comments b out previous start i 0 false;
     let fresh := layout_fresh b out;
     match (token_kind b i) == token_eof with
@@ -598,9 +590,20 @@ let layout_tokens :=
           | true  -> 0
           | false -> layout_separator b out i trivia;
         let _ := store_word b layout_blank_written 0;
-        let _ := emit_span out b start (token_end b i);
-        layout_tokens b out (i + 1) (token_end b i)
+        emit_span out b start (token_end b i)
       )
+  )
+
+// A kept token takes the trivia before it as it is.
+let layout_tokens :=
+  | (b out : bytes) (i previous : u32) : u32 -> (
+    let end := token_end b i;
+    let _ := match (token_layout b i) == layout_kept with
+      | true  -> emit_span out b previous end
+      | false -> layout_token b out i previous;
+    match (token_kind b i) == token_eof with
+      | true  -> 0
+      | false -> layout_tokens b out (i + 1) end
   )
 
 // Only CRLF in trivia sets the output mode. Ignore literal contents.
@@ -615,7 +618,8 @@ let layout_note_crlf :=
     | _ -> layout_note_crlf b i (at + 1)
 
 // Decide the separator, indentation and arrow padding of every token of a
-// complete tree. The rows can be adjusted before syntax_write uses them.
+// tree that syntax_lays_out accepts. The rows can be adjusted before
+// syntax_write uses them.
 let syntax_lay_out :=
   | (b : bytes) (root : u32) : u32 -> (
     let _ := layout_defaults b 0 token_eof;
@@ -639,16 +643,18 @@ let syntax_write :=
   | (b out : bytes) : bool -> (
     let _ := layout_note_crlf b 0 0;
     let _ := reset_output out;
-    let _ := emit_span out b 0 (lex_bom_end b 0);
+    let mark := lex_bom_end b 0;
+    let _ := emit_span out b 0 mark;
     let _ := store_word b layout_indent 0;
     let _ := store_word b layout_blank_written 0;
-    let _ := layout_tokens b out 0 0;
+    let _ := layout_tokens b out 0 mark;
     opposite (output_overflowed out)
   )
 
-// Keep recovered input unchanged. Report overflow to the caller.
+// Return false for a recovered expression, which the caller keeps as it is,
+// and for a layout that outgrows the buffer.
 let syntax_format :=
-  | (b out : bytes) (root : u32) : bool -> match syntax_complete b with
+  | (b out : bytes) (root : u32) : bool -> match syntax_lays_out b root with
     | false -> false
     | true  -> (
       let _ := syntax_lay_out b root;

@@ -3,7 +3,7 @@
 These programs test the [syntax library](../../../lyren/syntax/) against
 the [clause boundary rules](../../../lyren/.x/spec/05-bars.md). The
 [document runner](../document/runner.lr) builds and runs them in the
-Linux bootstrap job. Each program starts with the eight library sources
+Linux bootstrap job. Each program starts with the ten library sources
 in their documented order, then [checks.lr](checks.lr).
 
 [units.md](units.md) lists the sources and standard input of every
@@ -11,7 +11,7 @@ program, how its unit stays within C0's input limit and how to build and
 run it on Apple silicon.
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
-the library. Through it, it checks a tree, a layout, a recovered source
+the library. Through it, it checks a tree, a layout, a recovered expression
 that comes back unchanged and a depth failure.
 
 ## Replay
@@ -36,8 +36,10 @@ All 21 rows must appear exactly once.
 ## Layout
 
 [layouts.lr](layouts.lr) formats each row in a process of its own. A
-recover row must not be laid out. Each of the 16 parse rows must match a
-layout written from the layout rules, as in the `resume` row:
+recover row that is an expression must not be laid out. The `next` row is
+a unit, so its complete `g` is laid out and its broken `f` keeps its
+bytes. It and each of the 16 parse rows must match a layout written from
+the layout rules, as in the `resume` row:
 
 ```text
 match a with
@@ -50,7 +52,7 @@ match a with
 
 The layout must parse to the tree of the row's source, which the replay
 pins, and format to itself, as [laid.lr](laid.lr) checks. It prints
-`layouts: 21 bars rows, 16 at a fixed point`.
+`layouts: 21 bars rows, 17 at a fixed point`.
 
 [relaid.lr](relaid.lr) rewrites each complete row in another process.
 The line break and LF rewrites must give the same bytes, and the CRLF
@@ -58,6 +60,17 @@ rewrite the same layout with CRLF. The comment rewrite must keep the tree
 and reach a fixed point after one pass. It prints
 `relaid: 16 bars layouts under four rewrites`. A copy whose layout
 ignores CRLF fails on the `plain` row.
+
+## Broken declarations
+
+[broken.lr](broken.lr) lays out 14 units around the declarations that did
+not parse: a group left open, junk, an arm without a body, a broken first
+declaration after a byte order mark, comments before, after and at the
+end, CRLF, two broken ones in a row, an open hole in a multiline string
+and quotes that a line break would turn into one. Each layout is written
+out, keeps its source's nodes and formats to itself. A complete unit loses
+the spacing that a broken declaration keeps, and four broken expressions
+are never laid out. A copy without `layout_apart` fails the `quotes` row.
 
 ## Equality
 
@@ -555,8 +568,8 @@ and one without rows in results fails `result`. The runner checks
 [name](../../../lyren/.x/tests/inference/names/), [term](../../../lyren/.x/tests/types/terms/), [identity](../../../lyren/.x/tests/types/identity/), [usage inference](../../../lyren/.x/tests/inference/usage/)
 and [view](../../../lyren/.x/tests/inference/views/) shards, one run per process to stay within a native program's memory.
 Their outcomes belong to elaboration, so the program claims only the
-syntax. A source rejected at parse must recover and never lay out, as
-TYP.USAGE.012 to 014 do. Every other one must parse completely and lay
+syntax. A source rejected at parse must recover, as TYP.USAGE.012 to 014
+do, and a unit then keeps its tree when it is laid out. Every other one must parse completely and lay
 out at a fixed point with the same tree, whatever its elaboration
 outcome, including the brackets of `bound`, `once` and `many`, the `?` of
 `failed` and `cleanup`, and the `α` and `→` of INF.NAME.002. Like
@@ -625,7 +638,7 @@ twentieth round nests 12 to 19 groups around `x`. Each parse keeps:
 - it ends without a step failure, and a failure is a nesting limit that
   leaves no tree, after which the same arena parses `x`;
 - the repair count equals the missing and error nodes;
-- a recovered tree is never laid out;
+- a recovered expression is never laid out;
 - a complete tree lays out to text that changes only whitespace, so the
   other bytes, comments among them, come back in order;
 - that text parses to the same nodes in the same order, apart from their
@@ -643,6 +656,7 @@ group a level deeper the last on `[ | x -> (`, and the layouts before
 native heap, and 1,000 rounds leave room in the native fuel: 1,500 finish.
 A digit joined to a name, as `0x` or `9xs`, is one error token. The runner checks
 `drawn: 1000 sources, 379 complete and laid out, 591 recovered, 30 at the depth limit`.
-It prints no tree, so its unit leaves out observe.lr and takes the parser,
-the output buffer, the layout, kept.lr and levels.lr: 77,597 of C0's
-81,919 bytes and 21,763 tokens, below the 21,999 at which C0 reports E5.
+A second process puts 300 of the sources between `let a:=0` and
+`let c:=|x->x`, where each must settle too, though a broken one is read for
+no levels: `drawn: 300 units, 184 laid out around a broken declaration`.
+It prints no tree, so its unit leaves out observe.lr.

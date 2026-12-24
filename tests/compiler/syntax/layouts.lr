@@ -1,8 +1,9 @@
 // Lay out every row of lyren/.x/tests/bars.jsonl, read on standard input.
 // bars.lr pins the tree of each row against one written from the rules,
 // and a parse row here must lay out as written below, parse back to the
-// tree of its own source and stay at a fixed point. A recover row must
-// not be laid out. relaid.lr checks the line break, LF, CRLF and comment
+// tree of its own source and stay at a fixed point. A recover row that is
+// an expression must not be laid out, and the unit among them keeps its
+// broken declaration as written. relaid.lr checks the line break, LF, CRLF and comment
 // rewrites. The replay, the layouts and the rewrites run as separate
 // processes, since one unit with all of them outgrows C0's input, and the
 // layouts compare trees with kept.lr, so this unit prints none.
@@ -35,6 +36,7 @@ let format_expected :=
     | _ when check_same id "sum" 0 -> "| a -> (a | b)\n"
     | _ when check_same id "sequence" 0 ->
       "(\n  match a with\n    | x -> f x;\n  g y\n)\n"
+    | _ when check_same id "next" 0 -> "let f := | x -> x | y\n\nlet g := 0\n"
     | _ -> ""
 
 // A complete row must settle, as laid.lr checks, and lay out as written.
@@ -42,7 +44,20 @@ let format_complete :=
   | (id b out saved source : bytes) : u32 ->
     format_same id (laid_settles id b out saved source) (format_expected id)
 
-// A recovered tree is never laid out. The caller keeps the source as it is.
+// A recovered row lays out as written when it is a unit, and not at all
+// when it is an expression. Return 1 when the row was laid out.
+let format_recovered :=
+  | (id b out saved source : bytes) : u32 -> (
+    let _ := laid_recovers id b out saved source;
+    let want := format_expected id;
+    match size want with
+      | 0 -> 0
+      | _ -> (
+        let _ := format_same id (laid_keeps id b out saved source) want;
+        1
+      )
+  )
+
 let format_row :=
   | (id b out saved source : bytes) (complete : bool) : u32 -> (
     let root := syntax_parse_text b source;
@@ -52,10 +67,10 @@ let format_row :=
       | false -> opposite complete;
     let _ := check_require id status "wrong parse status";
     match complete with
-      | true  -> format_complete id b out saved source
-      | false -> (
-        let laid := syntax_format b out root;
-        check_require id (opposite laid) "laid out a recovered tree"
+      | false -> format_recovered id b out saved source
+      | true  -> (
+        let _ := format_complete id b out saved source;
+        1
       )
   )
 
@@ -74,10 +89,7 @@ let layouts_row :=
     let id := row_field rows "\"id\"" start end;
     let source := row_field rows "\"source\"" start end;
     let complete := layouts_status id (row_field rows "\"status\"" start end);
-    let _ := format_row id b out saved source complete;
-    match complete with
-      | true  -> 1
-      | false -> 0
+    format_row id b out saved source complete
   )
 
 let layouts_rows :=
@@ -103,6 +115,6 @@ let main :=
     let saved := alloc 8192;
     let (count, laid) := layouts_rows rows b out saved 0 0 0;
     let _ := check_require "rows" (count == 21) "expected 21 rows";
-    let _ := check_require "rows" (laid == 16) "expected 16 layouts";
-    check_put "layouts: 21 bars rows, 16 at a fixed point\n"
+    let _ := check_require "rows" (laid == 17) "expected 17 layouts";
+    check_put "layouts: 21 bars rows, 17 at a fixed point\n"
   )

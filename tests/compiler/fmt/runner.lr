@@ -128,21 +128,37 @@ let fmt_attached :=
     ensure (same (before, after), "Formatting changed the documentation.\n")
   )
 
-let fmt_kept :=
-  | (lr : u32, work : u32, text : bytes) : u32 -> (
+// The source lays out as want, and want to itself.
+let fmt_recovers :=
+  | (lr : u32, work : u32, text : bytes, want : bytes) : u32 -> (
     let path := under (work, "fmt-kept.lr");
     let _ := save (path, literal text);
-    fmt_expect (fmt_next (lr, path), literal text)
+    let _ := fmt_expect (fmt_next (lr, path), literal want);
+    let _ := save (path, literal want);
+    fmt_expect (fmt_next (lr, path), literal want)
   )
 
-// A recovered source comes back byte for byte, including the complete
-// declarations around the region that failed.
+let fmt_kept :=
+  | (lr : u32, work : u32, text : bytes) : u32 -> fmt_recovers (lr, work, text, text)
+
+// A declaration that did not parse keeps its bytes and those before it,
+// and the complete declarations around it are laid out. The last one keeps
+// the text after it too, so a source that ends inside it gains no line
+// break. A recovered expression comes back as read.
 let fmt_recovered :=
   | (lr : u32, work : u32) : u32 -> (
-    let whole := literal "tests/compiler/fmt/recovered.lr";
-    let _ := fmt_expect (fmt_next (lr, whole), file whole);
+    let source := literal "tests/compiler/fmt/recovered.lr";
+    let laid := literal "tests/compiler/fmt/recovered.out";
+    let want := file laid;
+    let _ := fmt_expect (fmt_next (lr, source), want);
+    let _ := fmt_expect (fmt_next (lr, laid), want);
+    let junk := "let f := (a +\nlet g:=1\nlet h := 2 )\nlet i:=| (x)->x";
+    let around := "let f := (a +\n\nlet g := 1\nlet h := 2 )\n\nlet i :=\n  | x -> x\n";
+    let _ := fmt_recovers (lr, work, junk, around);
+    let tail := "let g := 1\nlet f := | (x) -> (a +";
+    let _ := fmt_recovers (lr, work, "let g:=1\nlet f := | (x) -> (a +", tail);
+    let _ := fmt_kept (lr, work, "let a := \x00");
     let _ := fmt_kept (lr, work, "| x -> x | y");
-    let _ := fmt_kept (lr, work, "let f := (a;\nlet g := 0");
     let _ := fmt_kept (lr, work, "new u8 with");
     let _ := fmt_kept (lr, work, "x \xff y");
     // An S0 declaration written with = does not parse as the next dialect.
@@ -397,21 +413,22 @@ let corpus_stop :=
 let corpus_slot :=
   | (verdict : u32) : u32 -> match true with
     | _ when is (verdict, "laid out\n") -> 0
-    | _ when is (verdict, "kept\n") -> 1
-    | _ when is (verdict, "large\n") -> 2
-    | _ when is (verdict, "refused\n") -> 3
+    | _ when is (verdict, "recovered\n") -> 1
+    | _ when is (verdict, "kept\n") -> 2
+    | _ when is (verdict, "large\n") -> 3
+    | _ when is (verdict, "refused\n") -> 4
     | _ -> fail "The checker printed an unknown verdict.\n"
 
 // The runner's arena is never freed, and each source fills it with its
 // text, its layouts and the checker's input, so a forked child judges each
-// source and exits with 64 plus its verdict's slot, or with 68 for a source
+// source and exits with 64 plus its verdict's slot, or with 69 for a source
 // that it skipped. No failure exits that way: fail exits with 1, and a
 // command that cannot start with 127. The parent keeps only the list of
 // paths and the tally, however many sources there are.
 let corpus_exit :=
   | (verdict : u32) : u32 -> process_exit (64 + (corpus_slot verdict))
 
-let corpus_skipped := 68
+let corpus_skipped := 69
 
 // Wait for the child that judged a source and count its verdict. A child
 // that failed has already explained itself on stderr.
@@ -420,11 +437,11 @@ let corpus_count :=
     let status := io_result (host_wait pid);
     let slot := (status / 256) - 64;
     let judged := match (status % 128) == 0 with
-      | true  -> slot < 5
+      | true  -> slot < 6
       | false -> false;
     let _ := ensure (judged, "A formatter check failed.\n");
     match slot with
-      | 4 -> 0
+      | 5 -> 0
       | _ -> store_word (counts, slot * 4, (load_word (counts, slot * 4)) + 1)
   )
 
@@ -478,6 +495,24 @@ let fmt_string_controls :=
     fmt_judged checker work source closing changed false
   )
 
+// The complete declarations of a recovered unit may move, but neither a
+// byte of a broken one nor the spaces before it, and an expression that did
+// not parse keeps every byte.
+let fmt_recovery_controls :=
+  | (checker work : u32) : u32 -> (
+    let source := "let g:=1\nlet f := (a";
+    let kept := "let g := 1\nlet f := (a";
+    let _ := fmt_judged checker work source kept "recovered\n" true;
+    let changed := "fmt FAIL control a broken declaration changed\n";
+    let inside := "let g := 1\nlet f := ( a";
+    let _ := fmt_judged checker work source inside changed false;
+    let before := "let g := 1\n\nlet f := (a";
+    let _ := fmt_judged checker work source before changed false;
+    let _ := fmt_judged checker work "(a" "(a" "kept\n" true;
+    let moved := "fmt FAIL control recovered source changed\n";
+    fmt_judged checker work "(a" "( a" moved false
+  )
+
 // The checker reads tokens and comments with the lexer. R215's multiline
 // string ends its file, and its layout adds the final line break, which
 // is no byte of the string. A layout that changes a byte of a comment
@@ -491,22 +526,25 @@ let fmt_checker_controls :=
     let spaced := "let t := 1 // c  d\n";
     let _ := fmt_judged checker work "let t := 1 // c d" spaced changed false;
     let _ := fmt_string_controls checker work changed;
+    let _ := fmt_recovery_controls checker work;
     fmt_input_controls checker work changed
   )
 
 let corpus :=
   | (lr checker work : u32) : u32 -> (
     let names := corpus_list 0;
-    let counts := alloc 16;
+    let counts := alloc 20;
     let pids := alloc 16;
     let copies := fmt_once_lanes work;
     let _ := corpus_scan lr checker names copies (buffer names) counts pids 0 0;
     let laid := corpus_tally counts 0 " laid out, ";
-    let kept := corpus_tally counts 4 " kept, ";
-    let large := corpus_tally counts 8 " over 24 KiB\n";
+    let recovered := corpus_tally counts 4 " recovered, ";
+    let kept := corpus_tally counts 8 " kept, ";
+    let large := corpus_tally counts 12 " over 24 KiB\n";
     let _ := ensure (0 < (load_word (counts, 0)), "No source was laid out.\n");
-    let _ := ensure (0 < (load_word (counts, 4)), "No source was kept.\n");
-    out (cat (literal "fmt: sources at a fixed point, ", laid, append (kept, large)))
+    let _ := ensure (0 < (load_word (counts, 4)), "No source was recovered.\n");
+    let tally := cat (laid, recovered, append (kept, large));
+    out (append (literal "fmt: sources at a fixed point, ", tally))
   )
 
 // A pass over the corpus forks lr for every source. Native fuel is a
@@ -562,7 +600,7 @@ let main :=
     let _ := out (append (checked, rest));
     let syntax := next_syntax_inputs 0;
     let checks := append (syntax, literal "tests/compiler/fmt/check.lr");
-    let _ := assemble (tools, "fmt-check", checks);
+    let _ := assemble_wide (tools, "fmt-check", checks);
     let respace := append (syntax, literal "tests/compiler/fmt/respace.lr");
     let _ := assemble (tools, "fmt-respace", respace);
     let checker := under (tools, "fmt-check");

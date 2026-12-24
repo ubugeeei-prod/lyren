@@ -24,10 +24,10 @@ for the filter. Pass units over 81,919 bytes through
 6. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
 7. [output.lr](output.lr) holds the output buffer that the next two write.
 8. [observe.lr](observe.lr) prints a tree as an S-expression.
-9. [layout.lr](layout.lr) formats the source of a complete tree.
+9. [layout.lr](layout.lr) formats a source.
+10. [declarations.lr](declarations.lr) keeps the declarations that did not parse.
 
-A unit that lays out sources but prints no tree can leave out
-observe.lr, which takes about 7 KB of C0's input.
+A unit that prints no tree can leave out observe.lr, about 7 KB.
 
 [text.lr](text.lr) reads the [contents](#literal-contents) of a string
 literal, [fragments.lr](fragments.lr), after text.lr, the text between its
@@ -39,7 +39,7 @@ that holds a tree image but no parser can append it too.
 
 The filter reads a request byte, then the source, on standard input.
 Request `T` prints `parsed` or `recovered`, then the tree. Request `F`
-prints the [layout](#layout), or a recovered source unchanged.
+prints the [layout](#layout), or a recovered expression unchanged.
 
 ```text
 $ printf 'T| x -> x |> f | y -> y' | syntax
@@ -432,10 +432,13 @@ every byte.
 
 ## Layout
 
-The formatter writes every token and comment back byte for byte and
-changes only the whitespace between them, so grouping, literals and
-comments survive and the formatted source parses to the same tree. Only a
-complete tree is laid out, so no uncertain region of a recovered source moves.
+The formatter keeps every token and comment byte for byte and changes only
+the whitespace between them, so the formatted source parses to the same tree.
+In a unit, a declaration with a missing or error node keeps every byte, with
+the whitespace and comments before it and, if it is the last, the text after
+it. The complete ones around it lay out, after one space where a line break
+would open a multiline string, as in `"""let g`. A recovered expression stays
+unchanged.
 
 - A level is two spaces. A clause list puts each bar on its own line one
   level below the line of the token before the first bar, the `:=` of a
@@ -461,7 +464,7 @@ complete tree is laid out, so no uncertain region of a recovered source moves.
   digit, which would join the number: `x.0 . 1` lays out as `x.0 .1`. A
   name keeps its space after such a dot, since `.f` alone is a projection,
   and a projection's dot spaces as a name does: `0x1 . f`, `map .name`.
-- One blank line separates top-level declarations. A comment that starts
+- One blank line comes before each later declaration laid out. A comment that starts
   a line keeps doing so, a leading comment block stays with the
   declaration below it, and a token after a comment starts a new line.
   Before a closing delimiter on its own line a comment stays one level in
@@ -635,29 +638,25 @@ checks the escapes between the holes itself, and the reference
 evaluator logs a string's source bytes. No consumer reads a
 constructor's result either: the next-dialect checker reports a sum
 declaration unsupported, and the recursion groups of lyren/elaborate
-read the payloads only. The checker
-reports a row of effects as `unsupported effects` at its first effect.
-A group element, such as a callback parameter, holds one effect after
-its slash, since its comma separates components, and the specification
-spells no row of several there yet. Names use
-the ranges above, not the full Unicode identifier properties, and are
-not normalized to NFC. The layout knows no grapheme rule beyond the
-combining marks, gives an emoji one column and does not wrap long
-lines.
+read the payloads only. The checker reports a row of effects as
+`unsupported effects` at its first effect. A group element, such as a callback parameter,
+holds one effect after its slash, since its comma separates components, and
+the specification spells no row of several there yet. Names use the ranges
+above, not the full Unicode identifier properties, and are not normalized to
+NFC. The layout knows no grapheme rule beyond the combining marks, gives an
+emoji one column and does not wrap long lines.
 [lr fmt --next](../fmt/README.md#next-dialect) prints the layout after
-[breaking the lines](../fmt/README.md#line-width) that pass 88 columns
-between `syntax_lay_out` and `syntax_write`, and
-[the editor](../lsp/README.md#next-dialect-sources) reports syntax errors
-from these trees. The
-[next-dialect checker](../elaborate/) checks complete trees of
-declarations.
-The checker and the evaluator do not read a scope, brackets, an index,
-`?`, a chain or a spread yet, and the [generator](../generate/) reads
-only the scope. The tree image carries the codes of the first
-thirty-five kinds, up to the hole, which the editor reads, and a row of
-effects travels unchecked. The editor reports
-a scope's missing body with the message for a clause body and an open
-bracket as an open parenthesis. The specification ranks no range operator yet, so a byte
+[breaking the lines](../fmt/README.md#line-width) that pass 88 columns between
+`syntax_lay_out` and `syntax_write`, and
+[the editor](../lsp/README.md#next-dialect-sources) reports syntax errors from
+these trees. The [next-dialect checker](../elaborate/) checks complete trees
+of declarations. The checker and the evaluator do not read a scope,
+brackets, an index, `?`, a chain or a spread yet, and the
+[generator](../generate/) reads only the scope. The tree image carries the
+codes of the first thirty-five kinds, up to the hole, which the editor
+reads, and a row of effects travels unchecked. The editor reports a scope's
+missing body with the message for a clause body and an open bracket as an
+open parenthesis. The specification ranks no range operator yet, so a byte
 range such as `s[i..j]` keeps its dots as an error. The `cleanup` case
 [INF.USE.012](../.x/tests/inference/usage/contracts.lr), written before the
 handler rules, spells `let _ := with defer (finish x);`, which rule 13
