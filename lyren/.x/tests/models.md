@@ -161,12 +161,15 @@ changes a fact of a case, so that another rule decides. The replay pins what
 every timeline does. It also breaks one rule at a time and wants a claim to
 fail.
 
-The chapter leaves two points open, and the model has to choose.
+The chapter leaves some points open, and the model has to choose.
 
 * The parent of an event in the history is the last one of the same child,
   or 0 for the outcome.
 * The failure policy selects a timeout inside an attempt, so the next attempt
   follows.
+* A failed cleanup that is no rollback does not stop a retry either.
+* A cleanup that fails before the decision comes into the history at once. It
+  stays there when it takes the place of a success later.
 
 The batches are given, so the model says nothing about which ones a real
 scheduler makes. It has no wakes, no fairness, no nested scopes and no
