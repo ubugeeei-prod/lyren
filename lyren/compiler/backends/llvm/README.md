@@ -20,9 +20,9 @@ word. Halt exits with status zero. Traps exit with status one. The process
 interface exposes stdout and status, without the final B0 stack or trap kind.
 
 The emitter streams blocks from a bounded input buffer and caches offsets
-into one template pool. Large inputs can require a higher emitter fuel
-budget and significant memory in a downstream optimizer. Each backend
-remains independently selectable.
+into one template pool. It asks for 2 MiB, which gives it the fuel for the
+largest B0 image. Large inputs can require significant memory in a downstream
+optimizer. Each backend remains independently selectable.
 
 Use the [native LLVM replay](../../../../tests/compiler/llvm/) to verify
 validation, reproducibility and observable behavior. The Lyren runner
