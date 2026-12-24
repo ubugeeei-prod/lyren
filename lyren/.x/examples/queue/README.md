@@ -24,8 +24,8 @@ let main :=
   | (_ : u32) -> match simulate "abcdefghijk" 10 with
     | invalid_input -> write 256
     | completed (output, idle, end, _) -> match end with
-      | 22 when idle == 2 -> write (get (output, 10))
-      | _ -> write 256
+      | 22 when idle = 2 -> write (get (output, 10))
+      | _                -> write 256
 ~~~
 
 Expect one byte, `K`. The model accepts 0 to 64 printable ASCII bytes

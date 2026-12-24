@@ -52,7 +52,7 @@ shasum -a 256 .work/dev/app/* > ../cold
 Change only a00. Expect `Reused` and both checksums unchanged.
 
 ```
-printf 'let leaf : u32 -> u32 =\n  | n -> n + 1\n' > a00/lib.lyr
+printf 'let leaf : u32 -> u32 :=\n  | n -> n + 1\n' > a00/lib.lyr
 time lyren build //app:main
 shasum -a 256 -c ../cold
 ```
@@ -61,7 +61,7 @@ Change only shared. Expect `Built` and `C` because both calls now return
 one more. Save the new artifact and key digests.
 
 ```
-printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lyr
+printf 'let base : u32 -> u32 :=\n  | _ -> 33\n' > shared/lib.lyr
 time lyren build //app:main
 lyren test //app:main
 shasum -a 256 .work/dev/app/* > ../edited
@@ -71,11 +71,11 @@ Introduce a type error in shared. Require exit 1 and E11. Both previous
 files should survive unchanged. Restore the good input and expect `Reused`.
 
 ```
-printf 'let base : u32 -> u32 =\n  | _ -> true\n' > shared/lib.lyr
+printf 'let base : u32 -> u32 :=\n  | _ -> true\n' > shared/lib.lyr
 time lyren build //app:main
 echo $?
 shasum -a 256 -c ../edited
-printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lyr
+printf 'let base : u32 -> u32 :=\n  | _ -> 33\n' > shared/lib.lyr
 time lyren build //app:main
 ```
 

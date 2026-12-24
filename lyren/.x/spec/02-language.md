@@ -19,10 +19,10 @@ view in [lyren docs](../../build/README.md#generate-api-documentation) currently
 covers top-level `let` declarations starting in column one.
 
 ```text
-let id =
+let id :=
   | x -> x
 
-let read =
+let read :=
   | value ->
     match value with
       | some x -> x

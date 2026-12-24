@@ -127,7 +127,7 @@ Keep grouping for a match used as an operand or argument. Binding blocks admit a
 declarations, as used in the revision 1 examples.
 
 ```text
-let choose : bool -> u32 =
+let choose : bool -> u32 :=
   | enabled -> match enabled with
     | true -> 65
     | false -> 66
@@ -165,9 +165,9 @@ positions. The compiler checks nominal identity and product structure
 before introducing any of the names.
 
 ~~~lyren
-let example : (u32, bool) -> u32 =
+let example : (u32, bool) -> u32 :=
   | input -> (
-    let (n, ready) : (u32, bool) = input;
+    let (n, ready) : (u32, bool) := input;
     match ready with
       | true -> n
       | false -> 0
@@ -186,7 +186,7 @@ previous unguarded arm has already handled it. A final unguarded wildcard
 is still mandatory.
 
 ~~~lyren
-let classify : (u32, bool) -> u32 =
+let classify : (u32, bool) -> u32 :=
   | (status, ready) -> match status with
     | 0 when ready -> 1
     | 0 -> 2
@@ -268,7 +268,7 @@ let shape := (
   | circle u32
 )
 
-let area : shape -> u32 =
+let area : shape -> u32 :=
   | small    -> 5
   | circle r -> r
 

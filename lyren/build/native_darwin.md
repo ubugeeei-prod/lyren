@@ -143,7 +143,7 @@ test ! -s "$work/err"
 env -i PATH= "$lyren" build "$work/a file.lyr" > "$work/out" 2> "$work/err"
 test ! -s "$work/err"
 cmp "$work/reference" "$work/out"
-printf 'let main : u32 -> u32 = | _ -> write 256' > "$work/trap.lyr"
+printf 'let main : u32 -> u32 := | _ -> write 256' > "$work/trap.lyr"
 env -i PATH= "$lyren" check "$work/trap.lyr"
 ```
 
@@ -153,12 +153,12 @@ The process linker must reject a plain image and a truncated table before
 writing any object bytes.
 
 ```
-printf 'let main : u32 -> u32 = | _ -> false' > "$work/bad.lyr"
+printf 'let main : u32 -> u32 := | _ -> false' > "$work/bad.lyr"
 rc=0
 env -i PATH= "$lyren" build "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 1
 test ! -s "$work/out"
-printf 'E11@36\n' | cmp - "$work/err"
+printf 'E11@37\n' | cmp - "$work/err"
 rc=0
 "$lyren" checkx "$src" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 2
