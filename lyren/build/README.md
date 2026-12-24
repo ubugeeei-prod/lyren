@@ -100,6 +100,11 @@ package in graph order with `dev`. Each one uses the plan, key and
 product of its own label, so a later labeled request reuses them. A
 first-boot package manifest still needs a workspace.
 
+Every target of such a build has a process of its own, because hashing the
+sources and products of all of them takes more fuel than one process has.
+The first target that fails ends the build with its status. A runtime trap
+is silent, so lr then reports `Stopped while building //PKG:ID`.
+
 ## Inspect a manifest
 
 From the repository root on Linux x86-64, run these commands in order.

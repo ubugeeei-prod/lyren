@@ -252,7 +252,8 @@ let build :=
 
 // Without a label, build every binary in graph order. Each one uses the
 // plan slot, key and product of its own label, so a labeled request for
-// the same target reuses them.
+// the same target reuses them. Hashing them all takes more fuel than one
+// process has, so each target gets a process. Plans are staged here.
 let build_all :=
   | (inputs : planning) (source profile : u32) (b : bytes) (i owner : u32) : u32 ->
     match get (b, i) with
@@ -268,11 +269,36 @@ let build_all :=
           | false -> 0
           | true  -> (
             let target := cat (literal "//") owner (append (literal ":") id);
-
-            build dir source (target_plan inputs target profile) target profile
+            let plan   := target_plan inputs target profile;
+            let (pid, notes) := fork_noted 0;
+            match pid with
+              | 0 -> (
+                let _ := build dir source plan target profile;
+                process_exit 0
+              )
+              | _ -> await_build pid notes target
           );
         build_all inputs source profile b (line_end b i + 1) current
       )
+
+// A failed build has written its reason and passes on its status. Only a
+// trap or a signal ends one without a word, so name the target then.
+let await_build :=
+  | (pid notes target : u32) : u32 -> (
+    let said   := relay notes 0;
+    let status := io_result (host_wait pid);
+    match true with
+      | _ when status == 0      -> 0
+      | _ when said == 0        -> stopped_build target
+      | _ when 0 < status % 128 -> stopped_build target
+      | _                       -> process_exit (status / 256)
+  )
+
+let stopped_build :=
+  | (target : u32) : u32 -> (
+    let head := literal "Stopped while building ";
+    fatal 0 0 (cat head target (literal ". It may be out of fuel."))
+  )
 
 // The runtime, LF, then the suite the translator lowered.
 let suite_unit :=
