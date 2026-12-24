@@ -107,7 +107,7 @@ gap passes as one of these rejections.
 | heap | direct | Without a scope the heap serves the request and counts it. |
 | restored | nested | The heap serves again once the scope restored it. |
 | widest | direct | The largest `u32` payload. |
-| range | widest | One past it is a type error. |
+| range | widest | One past it is no `u32`: full Lyren reads it at a wider type, which the sum's parameter allows, so it is unsupported. |
 | twice | children | A moved local cannot move again. |
 | unknown | direct | An undeclared provider is out of scope. |
 | payload | call | A word cannot fill a tree field. |
@@ -364,6 +364,11 @@ generator refuses is listed with its verdict, as a case is.
 | wide_more | `u128 3`. | unsupported name at `u128` |
 | wide_field | A constructor's field of type `u64`. | unsupported field at `u64` |
 | wide_bits | `u64 5 & 1`. | unsupported expression at `u64` |
+| wide_word | `u64 1 + n` after `let n := 4294967296;`. | unsupported expression at the numeral |
+| wide_payload | The payload `4294967296` of a field `u32`. | rejected type at the numeral |
+| wide_inputs | A `u64` as the fourteenth input after 13 words. | `value 4294967296` |
+| wide_beyond | A `u64` as the fifteenth. | unsupported input at `x` |
+| wide_piped | An `i64` as the input of each stage of a pipeline. | `value -18000000000` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
@@ -396,9 +401,10 @@ their `let`. It accepts int_bits, int_not, int_shift, int_width and
 int_parameter, whose runs give 1, -6, 10, 3 and `true`.
 It accepts wide_wrap, wide_order and
 wide_match, whose runs give the same values, and wide_option, wide_box,
-wide_more and wide_field, does not read the recursion of wide_flow, rejects
-wide_over, wide_under, wide_negative and wide_joined as the generator does
-and leaves wide_twice and wide_bits unsupported. The `.out` files of the
+wide_more, wide_field, wide_bits, wide_inputs and wide_beyond, does not read
+the recursion of wide_flow, rejects wide_over, wide_under, wide_negative,
+wide_joined and wide_payload as the generator does and leaves wide_twice and
+wide_word unsupported. The `.out` files of the
 wide programs hold numbers worked out with integers of any size.
 text_built matches its numerals, which the checker
 does not read yet. It accepts signed_texts and signed_word, whose runs
@@ -444,6 +450,8 @@ Each of these changes made the replay fail when it was tried.
   `value false`.
 - `wide_same` compares the low halves alone: wide_match logs `10 20 10`.
 - `wide_keep` keeps no high half: wide_flow logs `5` first.
+- A numeral that nothing types is rejected where a `u32` does not hold it:
+  wide_word is rejected for type.
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
   requests leaf 2 from s.
