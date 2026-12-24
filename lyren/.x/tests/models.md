@@ -210,7 +210,7 @@ The chapter leaves some points open, and the model has to choose.
 * The last use of an entry is the generation of the commit. All entries that
   one build used are equal then, so the order of its queries does not show.
 * A build that started from an older generation keeps its results and gives up
-  its insertions. It does not try again on the newer manifest.
+  its insertions and uses. It does not try again on the newer manifest.
 * Entries that went to make room do not come back, even when the insertion is
   skipped in the end.
 * The digest of the first object decides between equal entries.
