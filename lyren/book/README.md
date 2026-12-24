@@ -307,8 +307,8 @@ std.option.map
 The result contains one definition per line, in selection order.
 
 ~~~text
-let map = std.iter.map
-let option_map = std.option.map
+let map := std.iter.map
+let option_map := std.option.map
 ~~~
 
 Reversing the choices gives `map` to the option operation. The iterator
@@ -329,7 +329,7 @@ and `directory/grouped.lyr`. Compile and supply the same input as above.
 The two map operations now share one statement.
 
 ~~~text
-let std.(iter.map, option.(option_map = map))
+let std.(iter.map, option.(option_map := map))
 ~~~
 
 The first choice in each group fixes its position. Selecting another
