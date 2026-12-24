@@ -315,8 +315,12 @@ The n of `layout (align n) t` is a power of two in decimal. An n below the
 alignment that `t` or a field of a plain record `t` needs is rejected at the
 number. Another n, and a type whose alignment is not known, are unsupported.
 
-A field that copies is read by value from each of these. A shared use of a
-packed field, as an argument for a `ref` input, is unsupported.
+A field that copies is read by value from each of these, also from a packed
+record and along a path as `w.inner.y`. A loan of a field of a packed record
+is rejected at the argument, since the place may lie at any address, unless
+the type of the field has the alignment one. The settling filter decides
+that, and a loan of a field whose alignment is not known is
+`unsupported expression`.
 
 ### Layout queries
 
@@ -363,8 +367,8 @@ without its arguments is `unsupported expression`.
 
 A query is `unsupported type` when its walk nests more than twelve explicit
 layouts and options, takes more than 40,000 steps or meets a type of more
-than 2^30 bytes. The queries of a unit and the alignments that it asks for
-share 50,000 steps. [layouts.lyr](layouts.lyr)
+than 2^30 bytes. The queries of a unit, the alignments that it asks for and
+its loans of packed fields share 50,000 steps. [layouts.lyr](layouts.lyr)
 counts one for each node of a type and one more for every sixteen bytes of a
 name or an application. An offset walks the whole type first and then its
 fields up to the one it names, so it takes up to twice the steps of a size.
@@ -468,7 +472,7 @@ at most eight constants, and one further away is `unsupported expression`. A
 walk through 118 of them trapped without a verdict, and since each step
 searches a name, many divisions by a long chain ran out of native fuel.
 
-The arena takes 104,340 bytes beside the syntax arena, and that of the
+The arena takes 104,348 bytes beside the syntax arena, and that of the
 settling filter 218,240. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
