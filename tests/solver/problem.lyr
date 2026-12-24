@@ -9,9 +9,9 @@ let all_rules :=
 
 let span_is :=
   | (text : bytes) (start stop : u32) (literal : bytes) : bool ->
-    match (stop - start) = (size literal) with
-      | true  -> same_text text start literal 0
-      | false -> false
+    match stop - start - size literal with
+      | 0 -> same_text text start literal 0
+      | _ -> false
 
 let sort_code :=
   | (text : bytes) (start stop : u32) : u32 -> match true with
@@ -50,30 +50,29 @@ let formula_at :=
 // A proposition for rows of sort proposition, a path or a conversion for
 // abstract rows, a comparison otherwise.
 let formula :=
-  | (text ctx commands : bytes) (start stop : u32) : u32 -> (
-    match true with
-      | _ when start = 0          -> unsupported ctx
-      | _ when (row_sort ctx) = 3 -> parse_proposition text ctx commands start stop
-      | _ when (row_sort ctx) = 4 -> parse_abstract    text ctx commands start stop
-      | _                         -> parse_comparison  text ctx commands start stop
-  )
+  | (text ctx commands : bytes) (start stop : u32) : u32 -> match start with
+    | 0 -> unsupported ctx
+    | _ -> match row_sort ctx with
+      | 3 -> parse_proposition text ctx commands start stop
+      | 4 -> parse_abstract    text ctx commands start stop
+      | _ -> parse_comparison  text ctx commands start stop
 
 let fact_formula :=
   | (text ctx commands : bytes) (facts end i : u32) : u32 ->
     formula_at text ctx commands (array_item text facts end i) end
 
 let declare_facts :=
-  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i = count with
-    | true  -> 0
-    | false -> (
+  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
       let _ := fact_formula text ctx commands facts end i;
       declare_facts text ctx commands facts end (i + 1) count
     )
 
 let assume_facts :=
-  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i = count with
-    | true  -> 0
-    | false -> (
+  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
       let t := fact_formula text ctx commands facts end i;
       let _ := emit ctx commands 8;
       let _ := emit ctx commands (i + 1);
@@ -94,9 +93,9 @@ let emit_preamble :=
     let symbols  := member text row end "symbols";
     let builders := member text row end "constructors";
     let _        := reset_context ctx sort_id;
-    let _        := match sort_id = 0 with
-      | true  -> unsupported ctx
-      | false -> 0;
+    let _        := match sort_id with
+      | 0 -> unsupported ctx
+      | _ -> 0;
     let _ := emit ctx commands 1;
     let _ := emit ctx commands 1;
     let _ := match sort_id with
@@ -120,14 +119,20 @@ let abstract_version :=
       | _ -> 4
     | _ -> 5
 
+// Facts belong to the whole session, or to a scope that the caller pops.
+let fact_scope := (
+  | in_session
+  | in_scope
+)
+
 // The preamble, then after an optional push every fact.
 let emit_problem :=
-  | (text ctx commands : bytes) (row end : u32) (scoped : bool) : u32 -> (
+  | (text ctx commands : bytes) (row end : u32) (scope : fact_scope) : u32 -> (
     let goal_term := emit_preamble text ctx commands row end;
     let facts     := member text row end "facts";
-    let _         := match scoped with
-      | true  -> emit ctx commands 9
-      | false -> 0;
+    let _         := match scope with
+      | in_session -> 0
+      | in_scope   -> emit ctx commands 9;
     let _ := assume_facts text ctx commands facts end 0 (fact_count text facts end 0);
     goal_term
   )
@@ -142,9 +147,9 @@ let emit_solve :=
   )
 
 let emit_saved :=
-  | (ctx commands saved : bytes) (i count : u32) : u32 -> match i = count with
-    | true  -> 0
-    | false -> (
+  | (ctx commands saved : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
       let _ := emit ctx commands (load_word saved i);
       emit_saved ctx commands saved (i + 1) count
     )
@@ -168,47 +173,49 @@ let write_word :=
   )
 
 let write_words :=
-  | (commands : bytes) (i count : u32) : u32 -> match i = count with
-    | true  -> count
-    | false -> (
+  | (commands : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> count
+    | _ -> (
       let _ := write_word (load_word commands i);
       write_words commands (i + 1) count
     )
 
 let print_bytes :=
-  | (b : bytes) (i : u32) : u32 -> match i = (size b) with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size b -> 0
+    | _ -> (
       let _ := write (get (b, i));
       print_bytes b (i + 1)
     )
 
 let print_span :=
-  | (text : bytes) (p stop : u32) : u32 -> match p = stop with
-    | true  -> 0
-    | false -> (
+  | (text : bytes) (p stop : u32) : u32 -> match p with
+    | _ when p = stop -> 0
+    | _ -> (
       let _ := write (get (text, p));
       print_span text (p + 1) stop
     )
 
 let print_decimal :=
   | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> print_decimal (n / 10);
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> print_decimal (n / 10);
     write (48 + (n % 10))
   )
 
 // A frame is the word count followed by the words. An unsupported row
 // sends an empty session so every later frame keeps its index.
 let emit_frame :=
-  | (ctx commands : bytes) : u32 -> match unsupported_row ctx with
-    | true  -> write_word 0
-    | false -> (
-      let used := load_word ctx 0;
-      let _    := write_word used;
-      write_words commands 0 used
-    )
+  | (ctx commands : bytes) : u32 -> (
+    let used := load_word ctx 0;
+    match used with
+      | _ when unsupported_row ctx -> write_word 0
+      | _ -> (
+        let _ := write_word used;
+        write_words commands 0 used
+      )
+  )
 
 let empty_frame :=
   | (_ : u32) : u32 -> write_word 0
@@ -259,9 +266,9 @@ let copy_payload :=
     )
 
 let clear_values :=
-  | (ctx : bytes) (i : u32) : u32 -> match i = (load_word ctx 3) with
-    | true  -> 0
-    | false -> (
+  | (ctx : bytes) (i : u32) : u32 -> match i with
+    | _ when i = load_word ctx 3 -> 0
+    | _ -> (
       let _ := store_word ctx ((16 + (i * 4)) + 3) 4294967295;
       clear_values ctx (i + 1)
     )
@@ -273,9 +280,10 @@ let load_model :=
     | 0 -> 0
     | _ -> (
       let slot := load_word results at;
-      let _    := match slot < (load_word ctx 3) with
-        | true  -> store_word ctx ((16 + (slot * 4)) + 3) (load_word results (at + 1))
-        | false -> store_word ctx 6 1;
+      let _    := match slot with
+        | _ when slot < (load_word ctx 3) ->
+          store_word ctx ((16 + (slot * 4)) + 3) (load_word results (at + 1))
+        | _                               -> undefined ctx;
       load_model ctx results (at + 2) (count - 1)
     )
 
@@ -296,40 +304,47 @@ let model_member :=
 
 // Load a fixture object such as {"n":128}. Unknown names are undefined.
 let load_fixture :=
-  | (text ctx : bytes) (p end : u32) : u32 -> match true with
-    | _ when end < (p + 1) -> store_word ctx 6 1
+  | (text ctx : bytes) (p end : u32) : u32 -> match p with
+    | _ when end < (p + 1) -> undefined ctx
     | _ when (get (text, p)) = 34 -> (
       let value := model_member text ctx p end;
       let after := skip_spacing text (scalar_end text value end) end;
-      match true with
+      match after with
         | _ when end < (after + 1) -> 0
         | _ when (get (text, after)) = 44 ->
           load_fixture text ctx (skip_spacing text (after + 1) end) end
         | _                               -> 0
     )
-    | _                           -> store_word ctx 6 1
+    | _                           -> undefined ctx
 
 let facts_true :=
-  | (text ctx commands : bytes) (facts end i count : u32) : bool ->
-    match i = count with
-      | true  -> true
-      | false -> match fact_formula text ctx commands facts end i with
-        | 1 -> facts_true text ctx commands facts end (i + 1) count
-        | _ -> false
+  | (text ctx commands : bytes) (facts end i count : u32) : bool -> match i with
+    | _ when i = count -> true
+    | _ -> match fact_formula text ctx commands facts end i with
+      | 1 -> facts_true text ctx commands facts end (i + 1) count
+      | _ -> false
+
+// What the operation took from the session before the solver answered.
+let taken_away := (
+  | nothing
+  | its_fuel
+  | its_facts
+)
 
 // A model refutes the row when every fact in scope holds, the goal fails
 // and no value was undefined.
 let refutes :=
-  | (text ctx commands : bytes) (row end : u32) (with_facts : bool) : bool -> (
+  | (text ctx commands : bytes) (row end : u32) (taken : taken_away) : bool -> (
     let facts := member text row end "facts";
-    let count := match with_facts with
-      | true  -> fact_count text facts end 0
-      | false -> 0;
+    let count := match taken with
+      | nothing   -> fact_count text facts end 0
+      | its_fuel  -> fact_count text facts end 0
+      | its_facts -> 0;
     let _        := store_word ctx 4 2;
     let premises := facts_true text ctx commands facts end 0 count;
     let goal     := formula_at text ctx commands (member text row end "goal") end;
-    match true with
-      | _ when (load_word ctx 6) = 1 -> false
-      | _ when premises              -> goal = 0
-      | _                            -> false
+    match load_word ctx 6 with
+      | 1               -> false
+      | _ when premises -> goal = 0
+      | _               -> false
   )

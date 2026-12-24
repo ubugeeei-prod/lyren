@@ -6,7 +6,7 @@
 // unless the operation compares two completion orders.
 let solve_frame :=
   | (text ctx commands : bytes) (row end budget order : u32) : u32 -> (
-    let goal := emit_problem text ctx commands row end false;
+    let goal := emit_problem text ctx commands row end in_session;
     let _    := emit_solve ctx commands goal (all_rules 0) budget order;
     emit_frame ctx commands
   )
@@ -14,7 +14,7 @@ let solve_frame :=
 // Solve under a pushed scope, pop the facts and solve again.
 let rollback_frame :=
   | (text ctx commands : bytes) (row end : u32) : u32 -> (
-    let goal := emit_problem text ctx commands row end true;
+    let goal := emit_problem text ctx commands row end in_scope;
     let _    := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
     let _    := emit ctx commands 10;
     let _    := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
@@ -24,7 +24,7 @@ let rollback_frame :=
 // Cache a proof, retry with no budget, then retry with the same budget.
 let warm_frame :=
   | (text ctx commands : bytes) (row end : u32) : u32 -> (
-    let goal := emit_problem text ctx commands row end false;
+    let goal := emit_problem text ctx commands row end in_session;
     let _    := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
     let _    := emit_solve ctx commands goal (all_rules 0) 0 0;
     let _    := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
@@ -32,17 +32,16 @@ let warm_frame :=
   )
 
 let incremental_facts :=
-  | (text ctx commands : bytes) (facts end i count goal : u32) : u32 ->
-    match i = count with
-      | true  -> 0
-      | false -> (
-        let t := fact_formula text ctx commands facts end i;
-        let _ := emit ctx commands 8;
-        let _ := emit ctx commands (i + 1);
-        let _ := emit ctx commands t;
-        let _ := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
-        incremental_facts text ctx commands facts end (i + 1) count goal
-      )
+  | (text ctx commands : bytes) (facts end i count goal : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
+      let t := fact_formula text ctx commands facts end i;
+      let _ := emit ctx commands 8;
+      let _ := emit ctx commands (i + 1);
+      let _ := emit ctx commands t;
+      let _ := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
+      incremental_facts text ctx commands facts end (i + 1) count goal
+    )
 
 // Solve before the first fact and again after each fact in a scope. The
 // last answer must equal the one-shot answer, so nothing from a partial
@@ -82,37 +81,43 @@ let node_after :=
   )
 
 let final_node :=
-  | (saved : bytes) (at remaining : u32) : u32 -> match remaining < 2 with
-    | true  -> at
-    | false -> final_node saved (node_after saved at) (remaining - 1)
+  | (saved : bytes) (at remaining : u32) : u32 -> match remaining with
+    | 0 -> at
+    | 1 -> at
+    | _ -> final_node saved (node_after saved at) (remaining - 1)
+
+// Only a final node with a premise has one to redirect.
+let certificate_edit := (
+  | edited
+  | without_premise
+)
 
 // Operation 9 points the last premise of the final node at that node.
 // Operation 10 replaces the final rule by an identifier no rule uses.
 // Each edits exactly one word of an otherwise unchanged certificate.
 let mutate :=
-  | (saved : bytes) (code : u32) : bool -> (
+  | (saved : bytes) (code : u32) : certificate_edit -> (
     let count    := load_word saved 4;
     let last     := final_node saved 5 count;
     let premises := load_word saved (last + 1);
     match code with
-      | 9 -> match premises with
-        | 0 -> false
-        | _ -> (
-          let _ := store_word saved ((last + 1) + premises) (count - 1);
-          true
-        )
+      | 9 when premises = 0 -> without_premise
+      | 9 -> (
+        let _ := store_word saved ((last + 1) + premises) (count - 1);
+        edited
+      )
       | _ -> (
         let _ := store_word saved last 4294967295;
-        true
+        edited
       )
   )
 
 let replay_frame :=
-  | (text ctx commands saved : bytes) (row end : u32) (scoped : bool) : u32 -> (
-    let goal := emit_problem text ctx commands row end scoped;
-    let _    := match scoped with
-      | true  -> emit ctx commands 10
-      | false -> 0;
+  | (text ctx commands saved : bytes) (row end : u32) (scope : fact_scope) : u32 -> (
+    let goal := emit_problem text ctx commands row end scope;
+    let _    := match scope with
+      | in_session -> 0
+      | in_scope   -> emit ctx commands 10;
     let _ := emit_replay ctx commands saved goal;
     emit_frame ctx commands
   )
@@ -121,7 +126,7 @@ let replay_frame :=
 // derivation is then replayed in the same session.
 let explicit_frame :=
   | (text ctx commands saved : bytes) (row end : u32) : u32 -> (
-    let goal := emit_problem text ctx commands row end false;
+    let goal := emit_problem text ctx commands row end in_session;
     let _    := emit_solve ctx commands goal 0 0 0;
     let _    := emit_replay ctx commands saved goal;
     emit_frame ctx commands
@@ -129,7 +134,7 @@ let explicit_frame :=
 
 let against_frame :=
   | (text ctx commands saved : bytes) (row end start stop : u32) : u32 -> (
-    let _     := emit_problem text ctx commands row end false;
+    let _     := emit_problem text ctx commands row end in_session;
     let other := formula text ctx commands start stop;
     let _     := emit_replay ctx commands saved other;
     emit_frame ctx commands
@@ -139,7 +144,7 @@ let against_frame :=
 // induction of the certificate leaves out a case.
 let widened_frame :=
   | (text ctx commands saved : bytes) (row end : u32) : u32 -> (
-    let goal := emit_problem text ctx commands row end false;
+    let goal := emit_problem text ctx commands row end in_session;
     let _    := emit ctx commands 18;
     let _    := emit ctx commands (name_word ctx (load_word ctx 3 - 1) 2);
     let _    := emit_replay ctx commands saved goal;
@@ -150,28 +155,30 @@ let widened_frame :=
 let second_phase :=
   | (text ctx commands results saved : bytes) (row end code base start stop : u32)
     : u32 -> (
-    let at     := find_record results base 11 0;
-    let proved := match at with
-      | 0 -> false
-      | _ -> (load_word results (at + 1)) = 1;
-    match proved with
-      | false -> empty_frame 0
-      | true  -> (
+    let at := find_record results base 11 0;
+    match at with
+      | _ when proved_at results at -> (
         let _ := save_certificate results saved at;
         replay_phase text ctx commands saved row end code start stop
       )
+      | _                           -> empty_frame 0
   )
 
 let replay_phase :=
   | (text ctx commands saved : bytes) (row end code start stop : u32) : u32 ->
-    match true with
-      | _ when code = 6  -> explicit_frame text ctx commands saved row end
-      | _ when code = 7  -> against_frame text ctx commands saved row end start stop
-      | _ when code = 8  -> replay_frame text ctx commands saved row end true
-      | _ when code = 11 -> widened_frame text ctx commands saved row end
-      | _ when (code - 9) < 2 -> match mutate saved code with
-        | true  -> replay_frame text ctx commands saved row end false
-        | false -> empty_frame 0
-      | _ when code = 0 -> replay_frame text ctx commands saved row end false
-      | _ when code = 5 -> replay_frame text ctx commands saved row end false
-      | _               -> empty_frame 0
+    match code with
+      | 0  -> replay_frame text ctx commands saved row end in_session
+      | 5  -> replay_frame text ctx commands saved row end in_session
+      | 6  -> explicit_frame text ctx commands saved row end
+      | 7  -> against_frame text ctx commands saved row end start stop
+      | 8  -> replay_frame text ctx commands saved row end in_scope
+      | 9  -> mutated_frame text ctx commands saved row end code
+      | 10 -> mutated_frame text ctx commands saved row end code
+      | 11 -> widened_frame text ctx commands saved row end
+      | _  -> empty_frame 0
+
+let mutated_frame :=
+  | (text ctx commands saved : bytes) (row end code : u32) : u32 ->
+    match mutate saved code with
+      | edited          -> replay_frame text ctx commands saved row end in_session
+      | without_premise -> empty_frame 0

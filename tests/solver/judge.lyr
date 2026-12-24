@@ -28,7 +28,7 @@ let replay_observation :=
 // removed the fuel.
 let classify :=
   | (text ctx commands results : bytes) (row end at base : u32)
-    (zero_fuel with_facts : bool) : u32 -> (
+    (taken : taken_away) : u32 -> (
     let status := load_word results (at + 1);
     let detail := load_word results (at + 2);
     let _      := store_word ctx 7 (load_word results (at + 3));
@@ -37,45 +37,47 @@ let classify :=
         | 0 -> 11
         | _ -> replay_observation ctx (verdict_at results base)
       | 2 -> (
-        let _ := emit_problem text ctx commands row end false;
+        let _ := emit_problem text ctx commands row end in_session;
         let _ := clear_values ctx 0;
         let _ := load_model ctx results (at + 5) (load_word results (at + 4));
-        match refutes text ctx commands row end with_facts with
-          | true  -> 2
-          | false -> 8
+        model_observation text ctx commands row end taken
       )
       // A Kripke model: the frame, then slots with the worlds where each
       // atom holds. The client checks forcing at the root itself.
       | 4 -> (
-        let _ := emit_problem text ctx commands row end false;
+        let _ := emit_problem text ctx commands row end in_session;
         let _ := clear_values ctx 0;
         let _ := store_word ctx 8 0;
         let _ := store_word ctx 9 (load_word results (at + 4));
         let _ := load_model ctx results (at + 6) (load_word results (at + 5));
-        match refutes text ctx commands row end with_facts with
-          | true  -> 2
-          | false -> 8
+        model_observation text ctx commands row end taken
       )
       // The classes of a path search. They must be a model before the client
       // evaluates the row in them.
       | 5 -> (
-        let _ := emit_problem text ctx commands row end false;
+        let _ := emit_problem text ctx commands row end in_session;
         let _ := load_classes results commands (at + 4) 0 detail;
-        match functional ctx commands 0 with
-          | true  -> match refutes text ctx commands row end with_facts with
-            | true  -> 2
-            | false -> 8
-          | false -> 8
+        match detail with
+          | _ when functional ctx commands 0 ->
+            model_observation text ctx commands row end taken
+          | _                                -> 8
       )
       | _ -> match detail with
         | 3 -> underived text row end
-        | 1 -> match zero_fuel with
-          | true  -> 2
-          | false -> note ctx detail 7
+        | 1 -> match taken with
+          | nothing   -> note ctx detail 7
+          | its_fuel  -> 2
+          | its_facts -> note ctx detail 7
         | 2 -> note ctx detail 5
         | 7 -> note ctx detail 2
         | _ -> note ctx detail 7
   )
+
+let model_observation :=
+  | (text ctx commands : bytes) (row end : u32) (taken : taken_away) : u32 ->
+    match row with
+      | _ when refutes text ctx commands row end taken -> 2
+      | _                                              -> 8
 
 // No derivation is open, except for a path, where the solver must show the
 // classes that keep its sides apart.
@@ -87,39 +89,42 @@ let underived :=
       | _ -> 2
   )
 
+// The status of the solve record at a position, or zero without a record.
+// A proof has status 1.
+let solve_status :=
+  | (results : bytes) (at : u32) : u32 -> match at with
+    | 0 -> 0
+    | _ -> load_word results (at + 1)
+
 let proved_at :=
-  | (results : bytes) (at : u32) : bool -> match at with
-    | 0 -> false
-    | _ -> (load_word results (at + 1)) = 1
+  | (results : bytes) (at : u32) : bool -> solve_status results at = 1
 
 let unproved_at :=
-  | (results : bytes) (at : u32) : bool -> match proved_at results at with
-    | true  -> false
-    | false -> true
+  | (results : bytes) (at : u32) : bool -> differs (solve_status results at) 1
 
 let same_words_at :=
   | (x : bytes) (p : u32) (y : bytes) (q count : u32) : bool -> match count with
     | 0 -> true
-    | _ -> match (load_word x p) = (load_word y q) with
-      | true  -> same_words_at x (p + 1) y (q + 1) (count - 1)
-      | false -> false
+    | _ when load_word x p = load_word y q ->
+      same_words_at x (p + 1) y (q + 1) (count - 1)
+    | _                                    -> false
 
 let same_solve :=
   | (results : bytes) (x y : u32) : bool -> (
     let length := record_size results x;
-    match length = (record_size results y) with
-      | true  -> same_words_at results x results y length
-      | false -> false
+    match length - record_size results y with
+      | 0 -> same_words_at results x results y length
+      | _ -> false
   )
 
 let judge_rollback :=
   | (text ctx commands results : bytes) (row end first : u32) : u32 -> (
     let before := find_record results first 11 0;
     let after  := find_record results first 11 1;
-    match true with
+    match after with
       | _ when unproved_at results before -> note ctx 0 7
-      | _ when after = 0 -> 9
-      | _ -> classify text ctx commands results row end after 0 false false
+      | 0 -> 9
+      | _ -> classify text ctx commands results row end after 0 its_facts
   )
 
 let judge_warm :=
@@ -127,11 +132,11 @@ let judge_warm :=
     let cold    := find_record results first 11 0;
     let starved := find_record results first 11 1;
     let again   := find_record results first 11 2;
-    match true with
+    match again with
       | _ when unproved_at results cold -> note ctx 0 7
-      | _ when again = 0                -> 9
+      | 0 -> 9
       | _ when same_solve results cold again ->
-        classify text ctx commands results row end starved 0 true true
+        classify text ctx commands results row end starved 0 its_fuel
       | _                                    -> 6
   )
 
@@ -162,27 +167,27 @@ let judge_explicit :=
   )
 
 let judge_replay :=
-  | (ctx results : bytes) (first third : u32) : u32 ->
-    match proved_at results (find_record results first 11 0) with
-      | true  -> replay_observation ctx (verdict_at results third)
-      | false -> note ctx 0 7
+  | (ctx results : bytes) (first third : u32) : u32 -> match first with
+    | _ when proved_at results (find_record results first 11 0) ->
+      replay_observation ctx (verdict_at results third)
+    | _                                                         -> note ctx 0 7
 
 let judge :=
   | (text ctx commands results : bytes) (row end code first second third : u32)
     : u32 -> (
     let at := find_record results first 11 0;
-    match true with
-      | _ when code = 1 -> judge_rollback text ctx commands results row end first
-      | _ when code = 2 -> match at with
+    match code with
+      | 1 -> judge_rollback text ctx commands results row end first
+      | 2 -> match at with
         | 0 -> 9
-        | _ -> classify text ctx commands results row end at 0 true true
-      | _ when code = 3 -> judge_warm text ctx commands results row end first
-      | _ when code = 4 -> judge_schedule ctx results first second
-      | _ when code = 6 -> judge_explicit ctx results first third
+        | _ -> classify text ctx commands results row end at 0 its_fuel
+      | 3 -> judge_warm text ctx commands results row end first
+      | 4 -> judge_schedule ctx results first second
+      | 6 -> judge_explicit ctx results first third
       | _ when 6 < code -> judge_replay   ctx results first third
       | _ when at = 0   -> 9
       | _ -> agreed text ctx commands results row end first second
-        (classify text ctx commands results row end at third false true)
+        (classify text ctx commands results row end at third nothing)
   )
 
 // A checked or open direct row must also get the identical answer, word

@@ -24,17 +24,18 @@ let operation_phrase :=
 let operation_code :=
   | (text : bytes) (start stop i : u32) : u32 -> (
     let phrase := operation_phrase i;
-    let prefix := match (size phrase) < ((stop - start) + 1) with
-      | true  -> same_text text start phrase 0
-      | false -> false;
-    match true with
+    match i with
       | _ when (size phrase) = 0              -> 0
       | _ when span_is text start stop phrase -> i + 1
-      | _ when i = 6 -> match prefix with
-        | true  -> 7
-        | false -> operation_code text start stop (i + 1)
-      | _            -> operation_code text start stop (i + 1)
+      | 6 when starts_with text start stop phrase -> 7
+      | _ -> operation_code text start stop (i + 1)
   )
+
+let starts_with :=
+  | (text : bytes) (start stop : u32) (prefix : bytes) : bool ->
+    match stop - start with
+      | _ when (stop - start) < size prefix -> false
+      | _                                   -> same_text text start prefix 0
 
 let observation_name :=
   | (1  : u32) -> "checked"
@@ -68,20 +69,20 @@ let row_id :=
   )
 
 let find_row :=
-  | (text : bytes) (p end start stop : u32) : u32 -> match p < end with
-    | false -> 0
-    | true  -> (
+  | (text : bytes) (p end start stop : u32) : u32 -> match p with
+    | _ when p < end -> (
       let (id_start, id_stop) := row_id text p end;
       let length    := stop - start;
       let following := (line_stop text p end) + 1;
-      let matches   := match (id_stop - id_start) = length with
-        | true  -> same_span text id_start start length
-        | false -> false;
-      match true with
-        | _ when id_start = 0 -> find_row text following end start stop
-        | _ when matches      -> p
-        | _                   -> find_row text following end start stop
+      let matches   := match id_stop - id_start - length with
+        | 0 -> same_span text id_start start length
+        | _ -> false;
+      match id_start with
+        | 0              -> find_row text following end start stop
+        | _ when matches -> p
+        | _              -> find_row text following end start stop
     )
+    | _              -> 0
 
 // Check a fixture countermodel against every fact and the goal.
 let fixture_ok :=
@@ -90,32 +91,41 @@ let fixture_ok :=
     match model with
       | 0 -> true
       | _ -> (
-        let _ := emit_problem text ctx commands row end false;
+        let _ := emit_problem text ctx commands row end in_session;
         let _ := clear_values ctx 0;
         let _ := load_fixture text ctx (skip_spacing text (model + 1) end) end;
-        refutes text ctx commands row end true
+        refutes text ctx commands row end nothing
       )
   )
 
-// Return 0 pass, 1 FAIL or 2 unsupported after printing the line.
+// What a line of the scenarios adds to the summary. A blank line and the
+// phases that only write frames add nothing.
+let line_result := (
+  | row_passed
+  | row_failed
+  | row_skipped
+  | not_counted
+)
+
+// Print the line of a row: its id, observation, cost or reason and result.
 let report :=
-  | (text ctx : bytes) (id_start id_stop observation expected : u32) : u32 -> (
-    let verdict := match true with
-      | _ when observation = 5        -> 2
-      | _ when observation = expected -> 0
-      | _                             -> 1;
+  | (text ctx : bytes) (id_start id_stop observation expected : u32) : line_result -> (
+    let result := match observation with
+      | 5 -> row_skipped
+      | _ when observation = expected -> row_passed
+      | _                             -> row_failed;
     let _ := print_span text id_start id_stop;
     let _ := write 32;
     let _ := print_bytes (observation_name observation) 0;
     let _ := write 32;
     let _ := print_decimal (load_word ctx 7);
-    let _ := write 32;
-    let _ := match verdict with
-      | 0 -> print_bytes "pass" 0
-      | 1 -> print_bytes "FAIL" 0
-      | _ -> print_bytes "unsupported" 0;
+    let _ := match result with
+      | row_passed  -> print_bytes " pass"        0
+      | row_failed  -> print_bytes " FAIL"        0
+      | row_skipped -> print_bytes " unsupported" 0
+      | not_counted -> 0;
     let _ := write 10;
-    verdict
+    result
   )
 
 let field_span :=
@@ -123,10 +133,9 @@ let field_span :=
     string_span text (member text p end key) end
 
 // Run one phase for the row starting at p, which is row number index.
-// Return 0 pass, 1 FAIL or 2 unsupported, or the frame result in A and B.
 let run_row :=
   | (text ctx commands results saved : bytes) (phase p end index rows : u32)
-    : u32 -> (
+    : line_result -> (
     let row_end := line_stop text p end;
     let (id_start, id_stop) := row_id text p end;
     let (want_start, want_stop) := field_span text p row_end "expect";
@@ -148,12 +157,18 @@ let run_row :=
     let start  := op_start + (size (operation_phrase 6));
     let _      := store_word ctx 7 0;
     match phase with
-      | 65 -> first_phase text ctx commands source source_end code
-      | 66 -> second_phase
-        text ctx commands results saved source source_end code first start op_stop
+      | 65 -> (
+        let _ := first_phase text ctx commands source source_end code;
+        not_counted
+      )
+      | 66 -> (
+        let _ := second_phase
+          text ctx commands results saved source source_end code first start op_stop;
+        not_counted
+      )
       | _  -> (
-        let _           := emit_problem text ctx commands source source_end false;
-        let observation := match true with
+        let _           := emit_problem text ctx commands source source_end in_session;
+        let observation := match code with
           | _ when unknown             -> 5
           | _ when unsupported_row ctx -> 5
           | _ when fixture_ok text ctx commands source source_end -> judge
@@ -166,37 +181,36 @@ let run_row :=
 
 let run_rows :=
   | (text ctx commands results saved : bytes) (phase p index rows : u32)
-    (passed failed skipped : u32) : (u32, u32, u32) -> match p < (size text) with
-    | false -> (passed, failed, skipped)
-    | true  -> (
-      let end     := size text;
-      let finish  := line_stop text p end;
-      let verdict := match finish = p with
-        | true  -> 4
-        | false -> run_row text ctx commands results saved phase p end index rows;
-      let next_index := match finish = p with
-        | true  -> index
-        | false -> index + 1;
-      let tally := match verdict with
-        | 0 -> (passed + 1, failed, skipped)
-        | 1 -> (passed, failed + 1, skipped)
-        | 2 -> (passed, failed, skipped + 1)
-        | _ -> (passed, failed, skipped);
-      let (more_passed, more_failed, more_skipped) := tally;
+    (passed failed skipped : u32) : (u32, u32, u32) -> match p with
+    | _ when p < size text -> (
+      let end    := size text;
+      let finish := line_stop text p end;
+      let (result, next_index) := match finish - p with
+        | 0 -> (not_counted, index)
+        | _ -> (
+          let result := run_row text ctx commands results saved phase p end index rows;
+          (result, index + 1)
+        );
+      let (more_passed, more_failed, more_skipped) := match result with
+        | row_passed  -> (passed + 1, failed, skipped)
+        | row_failed  -> (passed, failed + 1, skipped)
+        | row_skipped -> (passed, failed, skipped + 1)
+        | not_counted -> (passed, failed, skipped);
       run_rows text ctx commands results saved phase (finish + 1) next_index rows
         more_passed more_failed more_skipped
     )
+    | _                    -> (passed, failed, skipped)
 
 let count_rows :=
-  | (text : bytes) (p count : u32) : u32 -> match p < (size text) with
-    | false -> count
-    | true  -> (
+  | (text : bytes) (p count : u32) : u32 -> match p with
+    | _ when p < size text -> (
       let finish := line_stop text p (size text);
-      let more   := match finish = p with
-        | true  -> count
-        | false -> count + 1;
+      let more   := match finish - p with
+        | 0 -> count
+        | _ -> count + 1;
       count_rows text (finish + 1) more
     )
+    | _                    -> count
 
 let read_input :=
   | (buffer : bytes) (i : u32) : u32 -> (
@@ -217,9 +231,9 @@ let find_separator :=
     | _                            -> find_separator buffer (p + 1) length
 
 let copy_bytes_from :=
-  | (buffer dest : bytes) (from i count : u32) : bytes -> match i = count with
-    | true  -> dest
-    | false -> (
+  | (buffer dest : bytes) (from i count : u32) : bytes -> match i with
+    | _ when i = count -> dest
+    | _ -> (
       let _ := put (dest, i, get (buffer, from + i));
       copy_bytes_from buffer dest from (i + 1) count
     )
@@ -247,9 +261,9 @@ let main :=
     let split   := find_separator buffer 1 length;
     let text    := copy_bytes_from buffer (alloc (split - 1)) 1 0 (split - 1);
     let tail    := (length - split) - 1;
-    let results := match split < length with
-      | true  -> copy_bytes_from buffer (alloc 131072) (split + 1) 0 tail
-      | false -> alloc 131072;
+    let results := match length - split with
+      | 0 -> alloc 131072
+      | _ -> copy_bytes_from buffer (alloc 131072) (split + 1) 0 tail;
     let rows     := count_rows text 0 0;
     let ctx      := alloc 1024;
     let commands := alloc 16384;
