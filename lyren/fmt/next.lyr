@@ -1,11 +1,12 @@
-// lyren fmt --next runs this filter after the lyren/syntax sources and
-// width.lyr. It reads next-dialect source on standard input and writes its
-// layout, with the lines that pass 88 columns broken where the tree
-// allows, records one field per line, local groups kept and multiline
-// strings moved with the lines that open them. Text that did not parse
-// completely is never rewritten: a declaration with a missing or error node
-// keeps its bytes, and a recovered expression comes back as read. A limit
-// writes one line that names it, then traps, so no partial text escapes.
+// lyren fmt --next runs this filter after the lyren/syntax sources, width.lyr
+// and the alignment pass of lyren fmt. It reads next-dialect source on standard
+// input and writes its layout, with the lines that pass 88 columns broken
+// where the tree allows, records one field per line, local groups kept,
+// multiline strings moved with the lines that open them and related lines
+// aligned. Text that did not parse completely is never rewritten: a
+// declaration with a missing or error node keeps its bytes, and a recovered
+// expression comes back as read. A limit writes one line that names it, then
+// traps, so no partial text escapes.
 
 // Store at most the source limit and read one byte past it. The rest of
 // an oversized input is never read or stored.
@@ -20,17 +21,6 @@ let read_source_bytes :=
         read_source_bytes b (i + 1)
       )
   )
-
-let write_bytes :=
-  | (text : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> 0
-    | true  -> (
-      let _ := write (get (text, i));
-      write_bytes text (i + 1) end
-    )
-
-let write_text :=
-  | (text : bytes) : u32 -> write_bytes text 0 (size text)
 
 // The parser limits of lyren/syntax/README.md by failure reason. Reason 7
 // is the tree height. The parser fails with no other reason.
@@ -49,8 +39,8 @@ let report_limit :=
   | (out : bytes) (reason at : u32) : u32 -> (
     let _ := reset_output out;
     let _ := emit_decimal out at;
-    let _ := write_text (limit_text reason);
-    let _ := write_bytes out output_start (load_word out 0);
+    let _ := print.text (limit_text reason);
+    let _ := print.part out output_start (load_word out 0);
     let _ := write 10;
     write 256
   )
@@ -367,16 +357,71 @@ let fmt_rewrite :=
   | (b out : bytes) : u32 -> (
     let length := output_length out;
     let _      := fmt_copy_layout b out 0 length;
-    let _      := lex_tokens b 0 length;
+    let _      := lex_source b length;
     let _      := store_word out 0 output_start;
     let _      := fmt_strings b out 0 0 0;
     match output_overflowed out with
-      | false -> write_bytes out output_start (load_word out 0)
+      | false -> fmt_align b out
       | true  -> (
-        let _ := write_text "Next-dialect layout exceeds 65535 bytes\n";
+        let _ := print.text "Next-dialect layout exceeds 65535 bytes\n";
         write 256
       )
   )
+
+// Write the layout in out with its related lines aligned. An aligned layout
+// may take no more bytes than a source either, or it comes without alignment.
+// So does one that holds a byte that the pass reads as a mark: a zero, which a
+// comment can hold, or 255 in a declaration that did not parse.
+let fmt_align :=
+  | (b out : bytes) : u32 -> (
+    let length := output_length out;
+    let _      := fmt_copy_layout b out 0 length;
+    let marked := match holds_byte b 0 length 0 with
+      | true  -> true
+      | false -> holds_byte b 0 length 255;
+    match marked with
+      | true  -> print.part out output_start (load_word out 0)
+      | false -> (
+        let _    := lex_source b length;
+        let text := align.buffer 0;
+        let _    := fmt_fence b text 0 0;
+        align.flush text (align.at_most (syntax_source_limit - length))
+      )
+  )
+
+// Copy the layout that b holds as source into text from token i on, after the
+// gap that starts at previous. The pass reads text, and only the lexer knows
+// where a literal ends, so each string goes between two fences. So does each
+// token of a declaration that did not parse, with the gap before it from the
+// start of its line on, so that all its bytes stay.
+let fmt_fence :=
+  | (b text : bytes) (i previous : u32) : u32 -> (
+    let start := token_start b i;
+    let end   := token_end   b i;
+    let fence := match true with
+      | _ when token_layout b i = layout_kept -> fmt_resume b previous start previous
+      | _ when token_kind b i = token_string  -> start
+      | _                                     -> end;
+    let _ := fmt_copy_source b text previous fence;
+    let _ := match fence < end with
+      | false -> 0
+      | true  -> (
+        let _ := align.push text 255;
+        let _ := fmt_copy_source b text fence end;
+        align.push text 255
+      );
+    match token_kind b i = token_eof with
+      | true  -> 0
+      | false -> fmt_fence b text (i + 1) end
+  )
+
+let fmt_copy_source :=
+  | (b text : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := align.push text (source_byte b i);
+      fmt_copy_source b text (i + 1) end
+    )
 
 // Whether a declaration is an import, which names a path and has no value:
 // let env.path, let env.path.(name) or the same after a scope in braces.
@@ -440,7 +485,7 @@ let fmt_declarations :=
 // A recovered expression has no layout and comes back as read.
 let lay_out :=
   | (b out : bytes) (root length : u32) : u32 -> match syntax_lays_out b root with
-    | false -> write_bytes b syntax_source_base (syntax_source_base + length)
+    | false -> print.part b syntax_source_base (syntax_source_base + length)
     | true  -> (
       let _     := syntax_lay_out b root;
       let _     := store_word b fmt_fitting 0;

@@ -10,7 +10,7 @@ This chapter specifies the full language draft. [S0](s0/) has its own smaller gr
 
 Use `.lyr` source files. Accept UTF-8 and diagnose malformed bytes before normal parsing. Keep original bytes and offsets available to recovery tools. Write quantifiers, orders and logical connectives as mathematical symbols, as in `∀ (n : nat) -> 0 ≤ n`. Each symbol has an [ASCII input spelling](03-syntax.md#tokens-and-source-spans), which the formatter replaces. Unicode letters are permitted in names. Compare identifiers in NFC, preserving spelling for display and edits. Do not infer type, constructor, variable or module status from capitalization. Use snake_case in the public library and examples. Alternative accepted arrows must lead to the same term. See the [syntax profile](03-syntax.md).
 
-Spacing separates tokens. Line breaks and indentation select nothing, with one exception: a sequence on lines of its own [drops its parentheses and semicolons](03-syntax.md#layout-of-sequences), and its columns tell where each step starts. S0 does not read that form yet. Preserve comments and their attachment. The formatter places one blank line between top-level declarations, lets imports on adjacent lines form a group, keeps leading comments with their declaration, groups related locals, and prints each sum constructor on its own line. Put function clauses one level below their declaration and match arms one level below the line introducing the match. A level is two spaces. Do not vertically align unrelated equals signs. Parsing must be possible before type checking.
+Spacing separates tokens. Line breaks and indentation select nothing, with one exception: a sequence on lines of its own [drops its parentheses and semicolons](03-syntax.md#layout-of-sequences), and its columns tell where each step starts. S0 does not read that form yet. Preserve comments and their attachment. The formatter places one blank line between top-level declarations, lets imports on adjacent lines form a group, keeps leading comments with their declaration, groups related locals, and prints each sum constructor on its own line. Put function clauses one level below their declaration and match arms one level below the line introducing the match. A level is two spaces. Align related lines as a table: labels, local bindings and declarations at their `:=`, clauses and match arms at their `->`, and the words of neighboring lines that differ only in names, numbers and strings. Lines past the [formatter's limits](../../fmt/README.md#alignment) of width and difference stay out of a column, and so do unrelated lines. Parsing must be possible before type checking.
 
 A line comment starting with exactly three slashes (`///`) documents the
 declaration directly below it. Consecutive documentation lines form one
@@ -23,10 +23,9 @@ let id :=
   | x -> x
 
 let read :=
-  | value ->
-    match value with
-      | some x -> x
-      | none -> 0
+  | value -> match value with
+    | some x -> x
+    | none   -> 0
 ```
 
 Use the same `| patterns -> body` clauses for anonymous functions, named functions, matching and callbacks. Zero patterns give `| -> body`. A multi-argument clause spells its patterns in application order. A comma creates one product argument. Constructors in a sum are alternatives, not executable arms. The formatter may break expressions without changing those distinctions. At clause depth a bare bar starts a sibling. Group infix OR in the body, as in `| n -> (n | 1)`. See [clause boundaries and recovery](05-bars.md).

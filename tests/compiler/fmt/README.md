@@ -26,6 +26,7 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Expressions | [expressions.in](expressions.in), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
 | Symbols | [symbols.in](symbols.in), its layout and a CRLF copy | [symbols.out](symbols.out), the same again, and CRLF |
 | Imports | [imports.in](imports.in), its layout and a CRLF copy | [imports.out](imports.out), the same again, and CRLF |
+| Alignment | [aligned.in](aligned.in), its layout and a CRLF copy | [aligned.out](aligned.out), the same again, and CRLF |
 | Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
 | Attachment | [attached.in](attached.in) and its layout | [attached.out](attached.out), the same again, and the same `lyren docs` page for both |
 | Recovery | [recovered.in](recovered.in), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
@@ -34,6 +35,8 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Depth limit | 20 nested groups | `lyren: Next-dialect depth limit at byte 16` |
 | Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
 | Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
+| Aligned layout limit | Two declarations and a comment whose layout takes 65,535 bytes aligned, then 65,536, and the two with 8,191 and then 8,192 lines | The aligned layout, then the layout without alignment, each the same again |
+| Marks of the alignment | The two declarations with a zero byte in a comment, then with a byte 255 in a broken declaration | The layout without alignment, the same again |
 | Crowded line | `let x := f` and 5,459 groups `(a)` on one line, two tokens below the limit | A layout within the filter's fuel and the width pass's step budget that formats to itself |
 | Dialect | [sample.in](sample.in) without `--next`, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
 | Arguments | `--next` after the file, no file, an extra argument | `lyren: Expected lyren fmt [--next] FILE.` |
@@ -45,18 +48,20 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 A limit or a refused argument exits with status 1, prints nothing on
 stdout and one line on stderr, and the next run succeeds.
 
-The recovery fixture puts five broken declarations between complete ones:
+The recovery fixture puts six broken declarations between complete ones:
 an arm without a body, a group left open after two inputs in parentheses,
-a multiline string out of place and a line past 88 columns, a stray `)`,
-and an S0 binding with `=` that ends the file. Each keeps its bytes and
-the comments and spaces before it, while the clause inputs, the record,
-the wide line and the multiline string of the complete ones change. A
-filter that moved every multiline string would move the one in `open`.
+a multiline string out of place and a line past 88 columns, a stray `)`, a
+multiline string in place of a name, and an S0 binding with `=` that ends the
+file. Each keeps its bytes and the comments and spaces before it, while the
+clause inputs, the record, the wide line and the multiline strings of the
+complete ones change. A filter that moved every multiline string would move the
+one in `open`. One that did not count the signs that the block of `counted`
+leaves out would move the string behind it and keep the one in `moved`.
 
 The width fixture writes each declaration on one line. A clause of
 exactly 88 columns stays, and one of 89 moves its body. A body that is
 a match takes its arms one level in with it. A list whose first arm
-would pass 88 columns aligned gives up the alignment, which suffices.
+would pass 88 columns aligned stays without alignment.
 A group body breaks one component per line, nested groups break in
 turn, and a callback argument moves with its body. Long headers
 continue before a pattern, with a group body one level further in,
@@ -109,6 +114,17 @@ line of 80 ASCII characters. A layout that counted one column per
 grapheme padded `id` by four spaces too few and the Hangul name by one
 too few, and kept the long string on its line.
 
+The alignment fixture puts what the [alignment rules](../../../lyren/fmt/README.md#alignment)
+look for where only the tokens tell what it is: bindings, bars and arrows
+inside a multiline string, a string with holes that hold quotes and braces, a
+raw string that ends in a backslash and a multiline string in a hole. Labels,
+locals, declarations, arms and columns of calls around them align, records in
+braces and in parentheses, names in kana, Han and Greek, a name with a
+combining mark, and headers with `≤`, `∧` and `¬`. A comment ends a list of
+labels but not one of arms, and a declaration with a type or one that did not
+parse ends a list. In `fits` the alignment takes a line to exactly 88 columns,
+and `passes`, one column longer, stays as it is.
+
 The constructors fixture holds sums whose constructors state their
 result, which the parser reads since dfc5ccd7: the indexed `ilist` with
 an implicit binder, the path constructor of the circle and `tm` with
@@ -118,8 +134,8 @@ the closing parenthesis, and a typed clause in a group stays a clause.
 A parser that took the result for a clause recovered the whole file,
 which then came back unchanged. Constructors with labeled payloads stay
 on their lines, one that passes 88 columns breaks a field per line like
-any group, the arms that match labeled fields align, and a sum inside a
-clause body puts each constructor on its own line too.
+any group, the arms that match them align unless one is much wider, and a sum
+inside a clause body puts each constructor on its own line too.
 
 The inputs fixture holds the clause heads of
 [04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md#canonical-input-spelling),

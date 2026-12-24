@@ -55,10 +55,17 @@ unterminated quotes, unbalanced parentheses, input that is not UTF-8 and
 sources larger than 65,535 bytes. It only checks lexical boundaries. Other
 invalid S0 programs may still receive whitespace edits.
 
-### Alignment
+The [line document library](../document/) maintains versioned snapshots,
+maps UTF-16 edit ranges and reuses parsed lines. Its conservative formatter
+handles plain bindings while preserving incomplete lines. The
+[native edit matrices](../../tests/compiler/document/) cover 936 insertions
+and 1,104 range replacements.
 
-After the layout, `lyren fmt` puts the operators of related lines in one
-column, as [6.out](../../tests/compiler/tooling/layout/6.out) shows:
+## Alignment
+
+After the layout, both formatters put the operators of related lines in one
+column, as [6.out](../../tests/compiler/tooling/layout/6.out) and
+[aligned.out](../../tests/compiler/fmt/aligned.out) show:
 
 ```
 workspace (
@@ -70,7 +77,8 @@ workspace (
 
 - **Labels** on consecutive lines align their `:=`, or their `:` in a type.
 - **Local bindings** of one name each align their `:=`, `let _` included. A
-  blank line, a comment or a pattern ends the list.
+  blank line, a comment, a pattern or a written type ends the list. The steps
+  of a [block](../syntax/README.md#blocks) align like those in parentheses.
 - **Declarations** whose values start on their own lines align their `:=`.
   Blank lines may separate them, and a comment or any other declaration ends
   the list.
@@ -79,7 +87,7 @@ workspace (
 
 Only lines that read as a table align. A new column starts at a line that
 
-- would make the headers of its column differ by more than 16 bytes, or by
+- would make the headers of its column differ by more than 16 columns, or by
   more than 4 when the body of one of its arms or the value of one of its
   declarations follows on more lines,
 - would push a line of its column past 88 columns, or
@@ -113,28 +121,37 @@ Two parts belong together when they
 - start with the same word, with names that share what stands before an
   underscore, or both with a parenthesis.
 
-The words of a column differ by at most 8 bytes in width, or by 4 in a table
-of two lines. A line that would pass 88 columns starts another table. Words
-outside a table are one space apart.
+The words of a column differ by at most 8 columns in width, or by 4 in a
+table of two lines. A line that would pass 88 columns starts another table.
+Words outside a table are one space apart.
 
-Text that lays out to 256 KiB or more, or to 8,191 lines or more, is written
-without this step.
+### One pass for both dialects
 
-The [line document library](../document/) maintains versioned snapshots,
-maps UTF-16 edit ranges and reuses parsed lines. Its conservative formatter
-handles plain bindings while preserving incomplete lines. The
-[native edit matrices](../../tests/compiler/document/) cover 936 insertions
-and 1,104 range replacements.
+[align.lyr](align.lyr) and [table.lyr](table.lyr) read the layout as text, line
+by line, and only add spaces before an operator and between words. S0 has
+strings on one line, which the pass reads itself. In the next dialect only the
+lexer knows where a string ends, so [next.lyr](next.lyr) puts a byte 255
+before and after each one. UTF-8 never holds that byte. The pass takes all that
+stands between two of them for one word, never changes it, and does not write
+the marks. A string that goes on over more lines ends the list of its first
+line. Each token of a declaration that did not parse stands between two marks
+as well, with the spaces before it, so the declaration keeps its bytes.
+
+Text that lays out to 256 KiB or more, or to 8,192 lines or more, is written
+without this step. So is a layout of the next dialect that alignment would
+take past the 65,535 bytes that `lyren fmt --next` reads, and one with a zero
+byte in a comment or a byte 255 in a declaration that did not parse.
 
 ## Next dialect
 
 The `fmt_next` filter is the [syntax library](../syntax/), without the
 tree printer of observe.lyr, followed by the width pass of
-[width.lyr](width.lyr) and by [next.lyr](next.lyr). Its first file,
-[memory.lyr](memory.lyr), asks for two MiB, which also give it the
-instructions that a source at the token limit takes. It parses the source
-and writes its
-[layout](../syntax/README.md#layout), which changes
+[width.lyr](width.lyr) and by [next.lyr](next.lyr). These files have no modules
+yet and form one. [memory.lyr](memory.lyr) stands in front of them and imports
+the [alignment pass](#alignment). It also asks for two MiB, which hold the text
+and the lines of that pass beside the arena of the syntax library, and give the
+filter the instructions that a source at the token limit takes. The filter
+parses the source and writes its [layout](../syntax/README.md#layout), which changes
 only whitespace between tokens and prints the [symbols](#symbols) in place
 of their ASCII spellings, once the [clause inputs](#clause-inputs)
 are spelled by application. Comments, literals and arrows
@@ -225,7 +242,8 @@ or `height`, and the offset is where the parse stopped. A source of
 source, so every layout can be formatted, parsed and checked again. One
 that would take more fails with `Next-dialect layout exceeds 65535
 bytes`, even when its source is short: indentation can make a layout
-much longer than its source.
+much longer than its source. Alignment never fails this way, since a layout
+that fits only without it comes without it.
 
 ### Imports in a group
 
@@ -369,8 +387,8 @@ past 65,535 bytes fails like any other, with no partial text.
 The layout of lyren/syntax never breaks a line for its width. Between
 deciding that layout and writing it, the filter visits the tree outside
 in and breaks each line that passes 88 columns where the tree offers a
-break. It counts columns as arrow alignment does, two for a wide
-character such as kana or Han, as in
+break. It counts columns as the [alignment](#alignment) after it does, two
+for a wide character such as kana or Han, as in
 [columns.in](../../tests/compiler/fmt/columns.in). A trailing comment
 does not count, as in the [width rule](../../.x/lint/code_width.lyr). A
 line ends wherever the layout writes a break, also before a string that
@@ -387,7 +405,6 @@ follows the name `raw`, which the layout keeps on a line of its own.
 - A value starts the line after its `:=` once the line passes the limit
   before a group opens that could break. A function type as a value breaks
   like the type of a declaration.
-- A clause list whose lines do not all fit gives up its arrow alignment.
 - A clause header that passes the limit fills its line pattern by
   pattern, then with the result type and the guard. The item that would
   end past the limit starts a continuation line one level past the bar,
@@ -429,7 +446,7 @@ let hangs :=
 
 let record :=
   | () -> (
-    port := 8080,
+    port    := 8080,
     retries := default_retry_count,
     timeout := default_timeout_in_milliseconds,
   )
@@ -483,7 +500,7 @@ type, as in `port : u32`, or a field with a value or a default, as in
 
 ```text
 let settings := new (
-  port : u32,
+  port    : u32,
   retries : u32 := 3,
 )
 ```
@@ -495,28 +512,30 @@ above. Representative sources write their records this way: with the
 rule, 486 of them already equal their layout instead of 449.
 
 On Apple silicon the packaged filter took 0.095 s for
-[lexer.lyr](../syntax/lexer.lyr), 22,657 bytes, and 0.23 s for it joined
-with expressions.lyr and numerals.lyr into 58,533 bytes, whose 59,726-byte
-layout formats to itself. Without the width pass these took 0.081 s and
-0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 80,833 of the 655,359 bytes that the
-[wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, since the trim drops
-the spaces that separate no two tokens. Measured as each landed, the
-width pass took 7,204 bytes, the record rule 2,250, the local groups
-1,049, the step budget 1,009, wide columns in the layout 350, the
-clause inputs 1,829, the groups inside patterns 771 and the lines that
-open a multiline string 1,130, which also took lexer.lyr and
-expressions.lyr, 43,304 bytes, from 0.185 s to 0.19 s. Omitting 3,000
-groups from 1,000 declarations in 28 KB took 0.30 s instead of 0.24 s,
-the second parse included, and a source without such a group costs no
-second parse. Moving multiline strings took 420 bytes and no token, as
-the change also reused the lexer's line ends and byte search, compared
-new and raw as packed words and dropped each clause's alignment as it
-breaks. Its second read and write took lexer.lyr and expressions.lyr,
-43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in 61,633 bytes
-take 0.17 s. The unit binds 22,372 of 163,838 tokens, its process prefix
-included. The syntax library, which every next-dialect filter starts with,
-takes most of them, so a change there changes this count too. Measure it
-as the bound unit's tokens, `trim` output plus the 68 of the process
-prefix, before adding to any of these sources. The filter stays out of the
-tool archive.
+[lexer.lyr](../syntax/lexer.lyr), 22,657 bytes, and 0.23 s for it joined with
+expressions.lyr and numerals.lyr into 58,533 bytes, whose 59,726-byte layout
+formats to itself. Without the width pass these took 0.081 s and 0.20 s, and the
+layout kept 9 lines over 88 columns instead of none. Its trimmed unit is about
+132,000 of the 655,359 bytes that the [wide
+compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, since
+the trim drops the spaces that separate no two tokens. The alignment pass, the
+modules of `std` that it imports and the third reading of the layout that it
+needs are 36,000 of them. With it lexer.lyr, now 24,606 bytes, takes 0.059 s of
+processor time instead of 0.040 s, and 60,005 bytes of local bindings 0.18 s
+instead of 0.11 s. Measured as each
+landed, the width pass took 7,204 bytes, the record rule 2,250, the local groups
+1,049, the step budget 1,009, wide columns in the layout 350, the clause inputs
+1,829, the groups inside patterns 771 and the lines that open a multiline string
+1,130, which also took lexer.lyr and expressions.lyr, 43,304 bytes, from 0.185 s
+to 0.19 s. Omitting 3,000 groups from 1,000 declarations in 28 KB took 0.30 s
+instead of 0.24 s, the second parse included, and a source without such a group
+costs no second parse. Moving multiline strings took 420 bytes and no token, as
+the change also reused the lexer's line ends and byte search and compared new and
+raw as packed words. Its second read and write took lexer.lyr and
+expressions.lyr, 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in
+61,633 bytes take 0.17 s. The unit binds about 37,500 of 163,838 tokens, its
+process prefix included. The syntax library, which every next-dialect filter
+starts with, takes most of them, so a change there changes this count too.
+Measure it as the bound unit's tokens, `trim` output plus the 68 of the process
+prefix, before adding to any of these sources. The filter stays out of the tool
+archive.
