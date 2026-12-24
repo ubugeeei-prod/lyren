@@ -339,7 +339,9 @@ fails shows its exit status, never a verdict.
   021 observe. An operand of another type than its operator takes is `type` at
   that operand, so `operand_type` is type, as INF.OP.018 observes, and
   `operator_domain` is type at an operator that takes no such input, as
-  INF.OP.019 observes. A use of a place that an earlier use moved is `ownership` at
+  INF.OP.019 observes. An input whose type would contain itself is `type`
+  at that input, so `occurs_check` is type, as TYP.TERM.014 observes. A use
+  of a place that an earlier use moved is `ownership` at
   that use, so `use_after_move` is ownership, as INF.PROJ.020 and
   TYP.MATCH.019 observe, and so are `moved_input`, where the pipeline moved
   the place, as INF.PIPE.011 observes, and `moved_future`, where a scope took

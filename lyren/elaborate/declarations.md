@@ -128,7 +128,9 @@ overload sets. The [other rules](rules.md) hold inside them.
   own, a recursive use under a signature included, so
   `(same true; same 3)` checks `same` at `bool` and at `u32`, and
   `map double (some 21)` checks both parameters of
-  `map : (a -> b) -> option a -> option b` at `u32`. A call checked
+  `map : (a -> b) -> option a -> option b` at `u32`. No unknown takes a
+  type that contains it, as `self none some` would ask for under
+  `self : option a -> (option a -> a) -> a`: a type error. A call checked
   against a type meets it first, so `same 255` in the body of
   `| () : u8 -> same 255` is an octet and `same 256` a type error there.
   Using a moved value of a parameter's type again is unsupported
