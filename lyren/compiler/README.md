@@ -78,6 +78,10 @@ parentheses and semicolons. Only their columns tell where one starts and where t
 sequence ends. [steps.lyr](steps.lyr) finds the signs that C0 draws there, for a
 tool that reads S0 on its own. The [formatter](../fmt/README.md#s0) imports it.
 
+A tool finds the tokens itself, since each one skips texts and comments in its own
+way. It calls `advance` at each token, with the state that `follow` gave for the
+last one. Then `blocks` and `groups` tell how many of them are open there.
+
 ## Effects and arena cost
 
 [cost.lyr](cost.lyr) also follows C0's analysis, then reads the B0 code
