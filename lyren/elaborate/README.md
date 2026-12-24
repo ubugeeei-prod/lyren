@@ -424,6 +424,9 @@ let main :=
   a dot the module wins over a local of its name, as in S0, and after it a
   local of the name `or_one` hides nothing. A pattern selects a constructor
   the same way, as in `| shapes.line n -> n`.
+- `let env.path.(local := name)` imports `name` and calls it `local`, so two
+  modules may give one name. Types, constructors and prelude words take a new
+  name the same way. An element of a list is either of the two forms.
 - `let {public} env.path.(name, ...)` imports the names and gives them to
   other modules too. Each keeps the declaration that it had.
 - `env.builtin` stands for the prelude, whose words stay in scope without
@@ -440,22 +443,28 @@ the checker, the evaluator and the generator compare that number with the
 spelling when they look a declaration up and need no other rule. Headers
 and imports that link are no longer in the tree, and a unit without either
 has the image it had. `option.or_one` is one name with the span of the
-selection, which no local is spelled like, and with the name that the module
-gives as its child. [link.lyr](link.lyr) describes the table it uses.
+selection, which no local is spelled like, and a name that an import renamed
+keeps its own span, where findings point. Both have the name that the module
+gives as their child, which `denoted_name` in
+[arena.lyr](../syntax/arena.lyr) reads for a lookup. [link.lyr](link.lyr)
+describes the table it uses.
 
 These are rejected for `scope`: a name that its module does not give, at
-the name; a name imported twice, or both imported and declared, at the
+the name; a local name imported twice, or both imported and declared, at the
 second; an import after a declaration, a second import of one module and a
 second header of one path, at the path. A path that no closed module of the
 unit has is the missing feature `import`, since the unit cannot tell
-whether that module exists, and so are an empty list, a rename as
-`(local := name)` and an import with any scope but `{public}`. A unit holds
-at most 126 closed modules, and a header past them is unsupported too.
-LIB.MOD shows each rule, for [imports](../.x/tests/library/modules/imports.lyr)
-and [patterns](../.x/tests/library/modules/patterns.lyr). The pass hashes
-the names that each closed module gives. Importing 480 of 1,200 names takes
-1.47 of the 5 billion units of native fuel, 1.26 of them for the parse and
-the 1,200 declarations.
+whether that module exists, and so are an empty list, a selection inside a
+list, as `(option.map)`, and an import with any scope but `{public}`. An
+input without a written type cannot take the name of a renamed import yet,
+unsupported `binder`. A unit holds at most 126 closed modules, and a header
+past them is unsupported too.
+LIB.MOD shows each rule, for [imports](../.x/tests/library/modules/imports.lyr),
+[patterns](../.x/tests/library/modules/patterns.lyr) and
+[renames](../.x/tests/library/modules/renames.lyr). The pass hashes the names
+that each closed module gives. Importing 480 of 1,200 names takes 1.47 of the
+5 billion units of native fuel, 1.26 of them for the parse and the 1,200
+declarations.
 
 ## Not yet
 
@@ -469,8 +478,8 @@ usage annotations, linear values, one-shot clause values, destructors,
 products other than records, positional and spread record arguments,
 projections that move a field or lend it exclusively, the leading-dot
 projection function `.name`, sums of several parameters, wider, labeled or
-`lazy` payloads, copying a sum, renames in an import, a selected name in a
-pattern that is no constructor, scopes beyond one module and on local
+`lazy` payloads, copying a sum, selections inside an import list, a selected
+name in a pattern that is no constructor, scopes beyond one module and on local
 bindings, abstract types with default evidence, a constructor set used as
 a value, candidates that split after their first input, literal clauses,
 numeral patterns of a `fin`, a floating type or a loan, joining effects
