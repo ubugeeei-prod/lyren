@@ -6,9 +6,8 @@
 
 // The effects of the computation being checked accumulate in one effect
 // word: a mask and at most one effect variable. A second variable leaves
-// the effects unresolved, which no guard and no bound admits. A nested
-// declaration or guard saves them, starts empty and restores them.
-let unresolved_variable := 8388607
+// the effects unresolved, see masks.lyr. A nested declaration or guard
+// saves them, starts empty and restores them.
 
 // Effect variables from here up are regions. A word that names one has the
 // state effect of that region alone, and a word with the state effect and
@@ -18,18 +17,13 @@ let first_region := 131072
 let is_region :=
   | (variable : u32) : bool -> variable - first_region < first_payload - first_region
 
-// Effect variables from here up are types: a word that names one fails
-// with a payload of that type alone, as fail e does in chapter 21. A word
-// with the fail effect and no payload fails with any type, or with several.
-let first_payload := 4194304
-
-let is_payload :=
-  | (variable : u32) : bool ->
-    variable - first_payload < unresolved_variable - first_payload
-
-// The effect fail e.
-let failure_of :=
-  | (payload : u32) : u32 -> effect_fail + (first_payload + payload) * effect_span
+// fail : e -> a / fail e, for any payload and any result.
+let failing :=
+  | (e : bytes) : u32 -> (
+    let payload := fresh_meta e 0;
+    let latent  := with_payload effect_fail payload;
+    new_type e type_arrow payload (fresh_meta e 0) latent 0
+  )
 
 // The variable of a word that is no payload, or zero.
 let open_variable :=
@@ -65,7 +59,7 @@ let effect_variable_of :=
 // a variable.
 let add_effect_word :=
   | (e : bytes) (word : u32) : u32 ->
-    store_word e 28 (merge_words (body_effects e) word)
+    store_word e 28 (merge_words e (body_effects e) word)
 
 // Whether a binding in scope binds the variable: its type is that effect
 // variable, kind 13. Such a variable is rigid here, so no call may solve
@@ -96,6 +90,16 @@ let find_solution :=
     | _ when load_word e i = variable -> i
     | _                               -> find_solution e variable (i + 8)
 
+// Whether two effect variables are one, or name one type of a payload.
+let same_index :=
+  | (e : bytes) (left right : u32) : bool -> match left = right with
+    | true  -> true
+    | false -> match is_payload left with
+      | false -> false
+      | true  -> match is_payload right with
+        | false -> false
+        | true  -> same_type e (left - first_payload) (right - first_payload)
+
 // The variable that a word keeps when it joins another. A region stays
 // only beside the same region or a word without state and variable, and
 // otherwise the joined state is that of any region. A payload stays beside
@@ -103,7 +107,7 @@ let find_solution :=
 // joined failure is that of any type. A word has room for one of them, and
 // a region or a variable takes it before a payload does.
 let joined_variable :=
-  | (word other : u32) : u32 -> (
+  | (e : bytes) (word other : u32) : u32 -> (
     let variable := effect_variable word;
     let indexed  := match true with
       | _ when is_payload variable -> effect_fail
@@ -113,24 +117,24 @@ let joined_variable :=
       | true  -> effect_variable other
       | false -> open_variable other;
     match true with
-      | _ when indexed = 0                          -> variable
-      | _ when variable = beside                    -> variable
-      | _ when 0 < beside                           -> 0
+      | _ when indexed = 0 -> variable
+      | _ when same_index e variable beside -> variable
+      | _ when 0 < beside -> 0
       | _ when mask_has (effect_bits other) indexed -> 0
       | _                                           -> variable
   )
 
 // Two effect words together: their masks and the one variable they name.
 let merge_words :=
-  | (first second : u32) : u32 -> (
+  | (e : bytes) (first second : u32) : u32 -> (
     let mask     := mask_union (effect_bits first) (effect_bits second) 1;
-    let left     := joined_variable first  second;
-    let right    := joined_variable second first;
+    let left     := joined_variable e first  second;
+    let right    := joined_variable e second first;
     let variable := match left with
       | 0                -> right
       | _ when right = 0 -> left
-      | _ when left = right -> left
-      | _                   -> unresolved_variable;
+      | _ when same_index e left right -> left
+      | _                              -> unresolved_variable;
     mask + variable * effect_span
   )
 
@@ -141,7 +145,8 @@ let solve :=
     let last  := elaborate_solution_base + elaborate_solution_limit * 8;
     match true with
       | _ when 0 < found -> (
-        let _ := store_word e (found + 4) (merge_words (load_word e (found + 4)) word);
+        let joined := merge_words e (load_word e (found + 4)) word;
+        let _      := store_word e (found + 4) joined;
         true
       )
       | _ when last < top + 8 -> (
@@ -218,7 +223,7 @@ let call_effects :=
     let settled  := match is_payload variable with
       | true  -> resolve e (variable - first_payload) + first_payload
       | false -> variable;
-    let free     := match is_region variable with
+    let free := match is_region variable with
       | true  -> opposite (bound_here e variable (scope_floor e))
       | false -> solvable e variable;
     let found := match free with
@@ -229,7 +234,7 @@ let call_effects :=
       | false -> effect_bits word;
     match found with
       | 0 -> effect_bits word + settled * effect_span
-      | _ -> merge_words others (load_word e (found + 4))
+      | _ -> merge_words e others (load_word e (found + 4))
   )
 
 // A computation of its own, as a declaration, a clause value, a future, a
