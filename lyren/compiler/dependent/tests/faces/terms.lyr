@@ -1,0 +1,330 @@
+// Compare the terms of faces.lyr with truth tables over two dimensions i and j.
+// Stdin is one byte that picks a part of the cases. The output is K if every case
+// of the part agrees.
+//
+// No law of a free De Morgan algebra relates i to !i. So a term over i and j is a
+// monotone function of the four literals !i, i, !j and j as truth values of their
+// own, and each of these 168 functions is a term. A point is a choice of the four
+// values. Its number has a bit for each literal, that of !i first, which is zero
+// where the literal is true. The same number is an assignment, which has the
+// literals that are true there. It holds at the points where these are true.
+//
+// A row of the table has a byte for each point, which is zero where a term is
+// false.
+let env.package.dependent.arena.(first, load32, node, second, store32, third)
+let env.package.dependent.faces
+
+// The rows of all terms, after those of the functions of fewer literals.
+let elements := 192
+
+let count    := 168
+
+// The row that an operation must give.
+let wanted := 2880
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc 131072;
+    let _ := store32 b 20 128;
+    let i := node b 1 0 0 0 0;
+    let j := node b 1 0 0 0 0;
+    let t := alloc 2896;
+    let _ := put (t, 1, 1);
+    let _ := ensure (list_elements t 0  2  1 2        0 0 = 3);
+    let _ := ensure (list_elements t 2  3  2 8        0 0 = 6);
+    let _ := ensure (list_elements t 8  6  4 32       0 0 = 20);
+    let _ := ensure (list_elements t 32 20 8 elements 0 0 = count);
+
+    let part := read 0;
+    let _    := ensure (part < 12);
+    let _    := check_rows b t (i, j) (part * 14) (part * 14 + 14);
+    write 75
+  )
+
+let ensure :=
+  | (holds : bool) : u32 -> match holds with
+    | true  -> 0
+    | false -> write 256
+
+// With one more literal a function is a pair: what it gives where the literal is
+// true, and something below that where it is false. Write the pairs of rows and
+// return their number.
+let list_elements :=
+  | (t : bytes) (from rows width to pair found : u32) : u32 -> (
+    let high := from + pair / rows * width;
+    let low  := from + pair % rows * width;
+    match pair with
+      | _ when pair = rows * rows     -> found
+      | _ when below t low high width -> (
+        let at := to + found * width * 2;
+        let _  := copy t high at width;
+        let _  := copy t low (at + width) width;
+        list_elements t from rows width to (pair + 1) (found + 1)
+      )
+      | _ -> list_elements t from rows width to (pair + 1) found
+  )
+
+let below :=
+  | (t : bytes) (low high left : u32) : bool -> match left with
+    | 0 -> true
+    | _ when get (t, high + left - 1) < get (t, low + left - 1) -> false
+    | _ -> below t low high (left - 1)
+
+let copy :=
+  | (t : bytes) (from to left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (t, to, get (t, from));
+      copy t (from + 1) (to + 1) (left - 1)
+    )
+
+let check_rows :=
+  | (b t : bytes) (keys : (u32, u32)) (x end : u32) : u32 -> match end - x with
+    | 0 -> 0
+    | _ -> (
+      let row  := elements + x * 16;
+      let base := load32 b 20;
+      let term := term_of b t keys row 0;
+      let _    := check_alone b t keys row term;
+      let _    := check_moved b t keys row term;
+      let _    := check_pairs  b t keys x (x % 4)  (load32 b 20);
+      let _    := check_values b t keys x (x % 42) (load32 b 20);
+      let _    := store32 b 20 base;
+      check_rows b t keys (x + 1) end
+    )
+
+// The normal form of a row from an assignment on, built without the library.
+let term_of :=
+  | (b t : bytes) (keys : (u32, u32)) (row x : u32) : u32 -> match x with
+    | 16 -> 0
+    | _ when listed t row any x -> (
+      let rest := term_of b t keys row (x + 1);
+      node b 55 0 (atoms_of b keys x) rest 0
+    )
+    | _                         -> term_of b t keys row (x + 1)
+
+// The cells that a list has: all of them, or those that a face keeps.
+let cells := (
+  | any
+  | consistent
+)
+
+// Whether a row allows an assignment and none with a literal less.
+let listed :=
+  | (t : bytes) (row : u32) (kept : cells) (x : u32) : bool -> match true with
+    | _ when get (t, row + x) = 0      -> false
+    | _ when 0 < with_one_less t row x -> false
+    | _                                -> keeps kept x
+
+// A face has no assignment with both literals of a dimension.
+let keeps :=
+  | (kept : cells) (x : u32) : bool -> match kept with
+    | any -> true
+    | consistent -> match x % 4 with
+      | 0 -> false
+      | _ -> 3 < x
+
+// How many of the assignments that have one literal less a row allows as well.
+let with_one_less :=
+  | (t : bytes) (row x : u32) : u32 ->
+    without t row x 8 + without t row x 4 + without t row x 2 + without t row x 1
+
+let without :=
+  | (t : bytes) (row x bit : u32) : u32 -> match x / bit % 2 with
+    | 0 -> get (t, row + x + bit)
+    | _ -> 0
+
+let atoms_of :=
+  | (b : bytes) (keys : (u32, u32)) (x : u32) : u32 -> (
+    let (i, j) := keys;
+    with_literal b j 1 (x % 2) 0
+      |> with_literal b j 0 (x / 2 % 2)
+      |> with_literal b i 1 (x / 4 % 2)
+      |> with_literal b i 0 (x / 8)
+  )
+
+let with_literal :=
+  | (b : bytes) (key endpoint bit rest : u32) : u32 -> match bit with
+    | 0 -> node b 54 0 key endpoint rest
+    | _ -> rest
+
+// The term with nothing in the place of its dimensions, its reversal, and the
+// faces where it is 1 and 0.
+let check_alone :=
+  | (b t : bytes) (keys : (u32, u32)) (row term : u32) : u32 -> (
+    let _ := copy t row wanted 16;
+    let _ := check b t keys any (faces.replaced b 0 term);
+    let _ := check b t keys consistent (faces.dimension_face b term 1);
+    let _ := mark_reversed t row 0;
+    let _ := check b t keys any (faces.reversed b term);
+    check b t keys consistent (faces.dimension_face b term 0)
+  )
+
+let check :=
+  | (b t : bytes) (keys : (u32, u32)) (kept : cells) (term : u32) : u32 ->
+    check_cells b t keys kept term 0
+
+// The term must be the normal form of the wanted row.
+let check_cells :=
+  | (b t : bytes) (keys : (u32, u32)) (kept : cells) (term x : u32) : u32 ->
+    match x with
+      | 16 -> ensure (term = 0)
+      | _ when listed t wanted kept x -> (
+        let _ := ensure (0 < term);
+        let _ := check_atoms b keys (first b term) x;
+        check_cells b t keys kept (second b term) (x + 1)
+      )
+      | _                             -> check_cells b t keys kept term (x + 1)
+
+let check_atoms :=
+  | (b : bytes) (keys : (u32, u32)) (atoms x : u32) : u32 -> (
+    let (i, j) := keys;
+    let rest := after_literal b i 0 (x / 8) atoms
+      |> after_literal b i 1 (x / 4 % 2)
+      |> after_literal b j 0 (x / 2 % 2)
+      |> after_literal b j 1 (x % 2);
+    ensure (rest = 0)
+  )
+
+let after_literal :=
+  | (b : bytes) (key endpoint bit atoms : u32) : u32 -> match bit with
+    | 1 -> atoms
+    | _ -> (
+      let _ := ensure (first  b atoms = key);
+      let _ := ensure (second b atoms = endpoint);
+      third b atoms
+    )
+
+let mark_reversed :=
+  | (t : bytes) (row point : u32) : u32 -> match point with
+    | 16 -> 0
+    | _  -> (
+      let _ := put (t, wanted + point, 1 - get (t, row + opposite point));
+      mark_reversed t row (point + 1)
+    )
+
+// A reversal is true at a point if the term is false at the opposite one, where i
+// is true if !i was false and !i if i was.
+let opposite :=
+  | (point : u32) : u32 -> 15 - (exchanged (point / 4) * 4 + exchanged (point % 4))
+
+let exchanged :=
+  | (bits : u32) : u32 -> bits % 2 * 2 + bits / 2
+
+// Exchange both dimensions, whose keys stand for themselves, then put j in the
+// place of i alone.
+let check_moved :=
+  | (b t : bytes) (keys : (u32, u32)) (row term : u32) : u32 -> (
+    let (i, j) := keys;
+    let _ := mark_moved t (4, 1) row 0;
+    let _ := check b t keys any (faces.replaced b (bind b i j (bind b j i 0)) term);
+    let _ := mark_moved t (4, 0) row 0;
+    check b t keys any (faces.replaced b (bind b i j 0) term)
+  )
+
+let bind :=
+  | (b : bytes) (key value rest : u32) : u32 -> node b 25 0 key value rest
+
+// The literals of i take those of j, and these take the ones of i or stay.
+let mark_moved :=
+  | (t : bytes) (weights : (u32, u32)) (row point : u32) : u32 -> match point with
+    | 16 -> 0
+    | _  -> (
+      let (up, down) := weights;
+      let first_two := point / 4 * down;
+      let last_two  := point % 4 * (1 - down);
+      let from      := point % 4 * up + first_two + last_two;
+      let _         := put (t, wanted + point, get (t, row + from));
+      mark_moved t weights row (point + 1)
+    )
+
+// Pair a term with every fourth one.
+let check_pairs :=
+  | (b t : bytes) (keys : (u32, u32)) (x y base : u32) : u32 -> match y / count with
+    | 1 -> 0
+    | _ -> (
+      let _     := store32 b 20 base;
+      let row   := elements + x * 16;
+      let other := elements + y * 16;
+      let r     := term_of b t keys row   0;
+      let s     := term_of b t keys other 0;
+
+      let _ := mark_meet t row other 0;
+      let _ := check b t keys any (faces.meet b r s);
+      let _ := mark_join t row other 0;
+      let _ := check b t keys any (faces.either b r s);
+      let _ := ensure (truth (faces.same b r s) = truth (x = y));
+      check_pairs b t keys x (y + 4) base
+    )
+
+let mark_meet :=
+  | (t : bytes) (x y point : u32) : u32 -> match point with
+    | 16 -> 0
+    | _  -> (
+      let _ := put (t, wanted + point, get (t, x + point) * get (t, y + point));
+      mark_meet t x y (point + 1)
+    )
+
+let mark_join :=
+  | (t : bytes) (x y point : u32) : u32 -> match point with
+    | 16 -> 0
+    | _  -> (
+      let found := get (t, x + point) + get (t, y + point);
+      let _     := put (t, wanted + point, (found + 1) / 2);
+      mark_join t x y (point + 1)
+    )
+
+let truth :=
+  | (holds : bool) : u32 -> match holds with
+    | true  -> 1
+    | false -> 0
+
+// Put two terms in the place of i and j, then the first of them by a call. Four
+// values for each term make every term a value of i.
+let check_values :=
+  | (b t : bytes) (keys : (u32, u32)) (x y base : u32) : u32 -> match y / count with
+    | 1 -> 0
+    | _ -> (
+      let _ := store32 b 20 base;
+      let (i, j) := keys;
+      let row   := elements + x * 16;
+      let other := elements + y * 16;
+      let next  := elements + (x * 5 + y * 3 + 1) % count * 16;
+      let r     := term_of b t keys row   0;
+      let s     := term_of b t keys other 0;
+      let u     := term_of b t keys next  0;
+
+      let _ := mark_replaced t (other, next) row 0;
+      let _ := check b t keys any (faces.replaced b (bind b i s (bind b j u 0)) r);
+      let _ := mark_first t row other 0;
+      let _ := check b t keys any (faces.replaced b (call b i s) r);
+      check_values b t keys x (y + 42) base
+    )
+
+let mark_replaced :=
+  | (t : bytes) (values : (u32, u32)) (row point : u32) : u32 -> match point with
+    | 16 -> 0
+    | _  -> (
+      let (s, u) := values;
+      let from := literals_of t s point * 4 + literals_of t u point;
+      let _    := put (t, wanted + point, get (t, row + from));
+      mark_replaced t values row (point + 1)
+    )
+
+// The bits of !r and r at a point, for the row of a term r.
+let literals_of :=
+  | (t : bytes) (row point : u32) : u32 ->
+    get (t, row + opposite point) * 2 + (1 - get (t, row + point))
+
+let mark_first :=
+  | (t : bytes) (row value point : u32) : u32 -> match point with
+    | 16 -> 0
+    | _  -> (
+      let from := literals_of t value point * 4 + point % 4;
+      let _    := put (t, wanted + point, get (t, row + from));
+      mark_first t row value (point + 1)
+    )
+
+// The environment of a call is its function with the argument.
+let call :=
+  | (b : bytes) (key value : u32) : u32 -> node b 32 0 (node b 12 0 key 0 0) value 0

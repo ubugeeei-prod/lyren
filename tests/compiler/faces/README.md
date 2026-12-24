@@ -1,7 +1,7 @@
 # Faces and systems against their rows and truth tables
 
 Suite 56 checks the [faces and systems](../../../lyren/compiler/dependent/faces.md)
-of the cubical core. [replay.lyr](replay.lyr) builds the two programs below, which
+of the cubical core. [replay.lyr](replay.lyr) builds the three programs below, which
 are modules of the checker's package and import `arena.lyr`, `faces.lyr` and
 `systems.lyr`. Nothing else of the checker takes part.
 
@@ -52,7 +52,14 @@ term has a value among 0, inside and 1 as in Kleene's logic. The normal form
 comes from the table alone: the assignments that it allows without any wider
 one, in ascending order. A result must be exactly this list.
 
-The program reads one byte, checks that part of the cases and writes K.
+Kleene's logic does not tell the term `i ∧ ¬i` from `(i ∧ ¬i) ∧ (j ∨ ¬j)`, so
+[terms.lyr](../../../lyren/compiler/dependent/tests/faces/terms.lyr) has a finer
+table for terms. No law relates i to `¬i`. So a term over i and j is a monotone
+function of the four truth values `¬i`, i, `¬j` and j, and each of these 168
+functions is a term.
+
+Both programs read one byte, check that part of the cases and write K. These are
+the parts of `tables.lyr`:
 
 | Part | Cases |
 | --- | --- |
@@ -61,13 +68,24 @@ The program reads one byte, checks that part of the cases and writes K.
 | 12–18 | 420 terms in place of a dimension: every literal, every meet and join of two literals, the reversal of every literal and of 200 nested terms such as `(x ∧ y) ∨ z`. Each goes into 41 faces that together have every assignment |
 | 19–27 | All 729 systems with three sides on nine faces of k and l, which include none, all, two edges and the whole boundary: the extent and whether it depends on k or l, then the overlaps and the side that holds under each of the nine faces, and the composition on each of the nine assignments |
 
-A part takes at most two thirds of the five billion instructions of a native
+Each of the 12 parts of `terms.lyr` has 14 of the 168 terms. The normal form is
+checked for the reversal of each term, for its faces, and with i and j exchanged
+or j in the place of i. Each term meets and joins 42 others and is compared with
+them. Four times two terms take the places of i and j, and one of them does so by
+a call.
+
+A part takes at most three quarters of the five billion instructions of a native
 program.
 
 ## Wrong versions
 
-The suite was tried on 105 wrong versions of the libraries. Each changes one
-place, such as a meet that ignores a clash, a join that keeps a subsumed
-assignment or a walk that forgets the ambient face. All 55 of `faces.lyr` and 45
-of the 50 of `systems.lyr` fail in the tables. The other five change the open
-box, which only the rows and cases use.
+The suite was tried on all versions of the libraries that change one word and
+still build. Such a change takes another field, name, operation, endpoint or
+order, or it drops a guard. So a join keeps a subsumed assignment, a reversal
+keeps an endpoint or a walk forgets the ambient face. There are 493 of
+`faces.lyr` and 80 of `systems.lyr`.
+
+The truth tables refuse 463 and 73 of them. One more has the base of the open box
+at the wrong end, which the rows and cases notice. The other 36 compute the same
+as the libraries, for example with another position in a cell or another constant
+in a match that has only guards.
