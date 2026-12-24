@@ -282,29 +282,54 @@ let is_text :=
 let log_word :=
   | (b : bytes) (node : u32) : bool -> spelled b node 3 (packed 108 111 103 0) 0
 
-// The prelude words of lyren/elaborate/words.lyr that this generator does
-// not read yet, each between two spaces, in three lists. true, false and
-// bool are here for the places that do not read them, as true 3.
-let unread_words :=
-  | (0 : u32) -> " true false ref mut new state async fail diverge random decide_bool "
-  | (1 : u32) -> " effect future await cell set env std default bool decide "
-  | (_ : u32) -> " bytes nat array type result ok err never "
+// The code of the prelude word that a name stands for, which an import may
+// rename, or zero. See lyren/elaborate/words.lyr. The parse filter leaves it
+// in the tree image, so a word that joins the prelude has a code here too.
+let prelude_code :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when node_kind b node = tree_name -> node_fact b (denoted_name b node)
+    | _                                   -> 0
+
+let word_u32         := 6
+
+let word_decide_bool := 66
+
+// What full Lyren says of a name that this generator gave no meaning: its
+// prelude has the name, so it waits here, or it names nothing where it
+// stands.
+let foreign_name := (
+  | awaited
+  | meaningless
+)
+
+// Codes 2, 7, 8 and 27 are none with an argument and the types string,
+// option and str used as a value. 51 to 54 and 63 only name a member, as
+// read in ptr.read and add in checked.add. The checker rejects the same
+// names.
+let foreign_sense :=
+  | (b : bytes) (node : u32) : foreign_name -> match prelude_code b node with
+    | 0 when sized_word b node -> awaited
+    | 0  -> meaningless
+    | 2  -> meaningless
+    | 7  -> meaningless
+    | 8  -> meaningless
+    | 27 -> meaningless
+    | 51 -> meaningless
+    | 52 -> meaningless
+    | 53 -> meaningless
+    | 54 -> meaningless
+    | 63 -> meaningless
+    | _  -> awaited
 
 // A name that no local, declaration or word of this generator gives a
 // meaning is out of scope, unless the prelude gives it one: then it is
-// unsupported, since a missing feature is never a rejection.
+// unsupported, since a missing feature is never a rejection. No list of the
+// words that wait is kept, so a new one is unsupported from the start.
 let out_of_scope :=
-  | (g b : bytes) (node : u32) : u32 -> (
-    let at     := node_start b node;
-    let unread := match true with
-      | _ when listed b (unread_words 0) node 0 -> true
-      | _ when listed b (unread_words 1) node 0 -> true
-      | _ when sized_word b node                -> true
-      | _                                       -> listed b (unread_words 2) node 0;
-    match unread with
-      | true  -> lacking g lacking_name at
-      | false -> refuse g violated_scope at
-  )
+  | (g b : bytes) (node : u32) : u32 -> match foreign_sense b node with
+    | awaited     -> lacking g lacking_name (node_start b node)
+    | meaningless -> refuse g violated_scope (node_start b node)
 
 // An integer type of any width, as u8, u24 or i7: u or i and a decimal width
 // from 1 to 65535, as the checker reads it.
@@ -322,33 +347,6 @@ let sized_word :=
       | _   -> false
   )
 
-// Whether words spells the name between two spaces from offset i on.
-let listed :=
-  | (b words : bytes) (node i : u32) : bool -> (
-    let name   := denoted_name b node;
-    let length := node_end b name - node_start b name;
-    match i + length + 1 < size words with
-      | false -> false
-      | true  -> match spelled_at b words name i 0 with
-        | true  -> true
-        | false -> listed b words name (i + 1)
-  )
-
-// Whether words holds a space at i, the name from i + 1 on and a space
-// after it, comparing its k-th byte and those after it.
-let spelled_at :=
-  | (b words : bytes) (node i k : u32) : bool -> (
-    let start  := node_start b node;
-    let length := node_end b node - start;
-    match true with
-      | _ when k = length -> match get (words, i) = 32 with
-        | true  -> get (words, i + length + 1) = 32
-        | false -> false
-      | _ when get (words, i + k + 1) = source_byte b (start + k) ->
-        spelled_at b words node i (k + 1)
-      | _                                                         -> false
-  )
-
 // The words that a value of the type passes to a call: none for unit, the
 // tag and the payload of an option, the halves of an integer of 64 bits, and
 // one word otherwise.
@@ -362,19 +360,16 @@ let words_of :=
 // Whether the arguments from argument on leave a sum's parameter a word:
 // none, u32 or a name without a meaning of its own, which a sum's
 // declaration gives its parameter, as in tree a. The generator reads a
-// field of the parameter as a u32, so tree bool would misread its values.
+// field of the parameter as a u32, so tree bool and tree f32 would misread
+// their values.
 let word_argument :=
   | (g b : bytes) (argument : u32) : bool -> match true with
     | _ when argument = 0                -> true
     | _ when 0 < next_sibling b argument -> false
     | _ when opposite (node_kind b argument = tree_name) -> false
     | _ when 0 < find_declared g b argument              -> false
-    | _ when integer_word b argument = type_word         -> true
-    | _ when 0 < text_type b argument             -> false
-    | _ when option_word b argument               -> false
-    | _ when listed b (unread_words 1) argument 0 -> false
-    | _ when sized_word b argument                -> false
-    | _ -> opposite (listed b (unread_words 2) argument 0)
+    | _ when sized_word b argument -> prelude_code b argument = word_u32
+    | _                            -> prelude_code b argument = 0
 
 // A written type is an integer of at most 64 bits, bool, provider, str,
 // string, option u32 or a declared sum, applied to a word or not. The
@@ -417,6 +412,8 @@ let value_type :=
         | _ when value_type g b argument feature = type_word -> type_option
         | _                                                  -> lacking g feature at
       | _ when parameter_letter b head -> lacking g lacking_instance at
+      | _ when some_word b head        -> refuse g violated_scope at
+      | _ when log_word b head         -> refuse g violated_scope at
       | _                              -> out_of_scope g b head
   )
 
