@@ -64,23 +64,25 @@ files. The second starts with the first six of them.
 17. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`.
 18. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-19. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-20. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-21. [declarations.lyr](declarations.lyr) checks clauses and declarations
+19. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
+    element `xs[i]`.
+20. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+21. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+22. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-22. [records.lyr](records.lyr) checks record declarations with field
+23. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-23. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+24. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-24. [variants.lyr](variants.lyr) checks the patterns on a sum.
-25. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+25. [variants.lyr](variants.lyr) checks the patterns on a sum.
+26. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-26. [products.lyr](products.lyr) checks products, their types and the
+27. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-27. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
+28. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-28. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+29. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -95,12 +97,14 @@ The settling filter goes on after masks.lyr with these files.
    subject and that each is reachable.
 6. [external.lyr](external.lyr) checks an external binding's metadata
    record.
-7. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
-8. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
+7. [bounds.lyr](bounds.lyr) checks that elements copy and that an index is
+   below the length.
+8. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
+9. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
    layouts, and [layouts.lyr](layouts.lyr) walks the types that a source
    writes with it. The evaluator and the generator join both files too.
-9. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
-   the checks in the order in which the checker left them.
+10. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
+    the checks in the order in which the checker left them.
 
 A rule belongs in the settling filter when it only reads types that the
 checker has finished and no later check depends on what it finds. Add a
@@ -233,8 +237,8 @@ used that way.
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a
 [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
 `result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
-`slice t`, `box t`, `vector t`, `ptr t`, `ptr_mut t`, a declared sum with its
-argument, `provider`, `fin n`, `layout packed t`, `layout c t` or
+`array t n`, `slice t`, `box t`, `vector t`, `ptr t`, `ptr_mut t`, a declared
+sum with its argument, `provider`, `fin n`, `layout packed t`, `layout c t` or
 `layout (align n) t` for a record `t` or a function `a -> b`. `ref {r} t` and
 `mut {r} t` name the region of a loan, which the effect `state r` may name
 after it.
@@ -273,11 +277,11 @@ An expression is a name, a number, a string, an application, a pipeline
 quotient `a / b` of floating numbers, a bit operation `a & b`, `(a | b)`,
 `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, a division
 `div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one that is not zero or by
-[an input](rules.md), a comparison with `<`, `>`, `≤` or `≥`, a conjunction
-`a ∧ b`, a disjunction `a ∨ b`, a negation `¬a`, the decision
-`decide_bool (a = b)`, `()`, a parenthesized expression, a product `(a, b)` or
-`(a,)`, a sequence `(a; b)`, a clause value such as
-`(| (h : ref handle) -> true)`, a future `future e`, `join (f, g)` or
+[an input](rules.md), an array `[7, 5, 12]`, its element `xs[i]`, a comparison
+with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction `a ∨ b`, a
+negation `¬a`, the decision `decide_bool (a = b)`, `()`, a parenthesized
+expression, a product `(a, b)` or `(a,)`, a sequence `(a; b)`, a clause value
+such as `(| (h : ref handle) -> true)`, a future `future e`, `join (f, g)` or
 `race (f, g)`, its postfix await `f.await`, the propagation `e?` of a result, a
 field projection `p.name`, a match, a handler scope `with h (e)` or a
 [layout query](#layout-queries). An arm's pattern is a name for what it
@@ -311,8 +315,9 @@ of 8, 16, 32 and 64 bits, `f32`, `f64`, thin pointers, `new t` over one of
 these and records under `layout c`. A field of any other type, as a `bool`,
 whose place a `u8` takes there, an option, a text, a sum, a plain record or
 a packed one, is rejected at its type. No chapter says whether a pointer to
-a text, a slice or a function is thin, or whether an aligned C record is
-still one, so these are unsupported there, and so is a type parameter.
+a text, a slice or a function is thin, whether an aligned C record is still
+one or whether a C record may hold an array, so these are unsupported there,
+and so is a type parameter.
 
 The n of `layout (align n) t` is a power of two in decimal. An n below the
 alignment that `t` or a field of a plain record `t` needs is rejected at the
@@ -380,8 +385,8 @@ fields up to the one it names, so it takes up to twice the steps of a size.
 
 [rules.md](rules.md) states what the checker asks of a unit, rule by rule,
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
-type parameters, sums, records and overload sets. [Results](results.md) and
-[products](products.md) have rules of their own.
+type parameters, sums, records and overload sets. [Results](results.md),
+[products](products.md) and [arrays](arrays.md) have rules of their own.
 
 ## Verdicts
 
