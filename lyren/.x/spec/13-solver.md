@@ -413,7 +413,7 @@ Three limits stay open next to these steps:
   Longer proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker does not call the solver yet.
 - **Size.** Tono is close to the [limit of the driver](../../../tono/README.md#limits),
-  which has about 75 tokens left. The search for a node of bounds needs more. Suite
+  which has about 50 tokens left. The search for a node of bounds needs more. Suite
   33 already builds Tono with the
   [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens), and the
   driver has to do that too.

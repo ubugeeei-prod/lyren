@@ -36,12 +36,12 @@ premise that several nodes share is written once per use. The kernel's
 depth guard of 40 limits numerals to 24 and nested path rules to about as
 many. A chain of ten facts passes, since it nests four rules deep. Each
 run checks one selected frame, so one obligation never uses the fuel of
-another. A frame takes at most 2.8 of the 5 billion fuel units, which is
-less than 0.2 s on Apple silicon. Lowered by the Linux seed, the costliest
-frame of the scenarios needs 4.9. Propositions have no reconstruction:
-their connectives become terms every printer refuses, so a replay that
-states one is refused with reason 6. That includes a disjunction of comparisons
-among the facts, so no proof by [cases](README.md#cases) reaches the kernel yet.
+another. The costliest frame of the scenarios takes 4.9 of the 5 billion fuel
+units, which is less than 0.2 s on Apple silicon. Propositions have no
+reconstruction: their connectives become terms every printer refuses, so a
+replay that states one is refused with reason 6. That includes a disjunction of
+comparisons among the facts, so no proof by [cases](README.md#cases) reaches the
+kernel yet.
 
 ## Induction in the kernel
 

@@ -481,6 +481,45 @@ rule, 4 foreign assumption, 5 failed rule check, 6 other goal,
 7 other signature and 8 a hypothesis or a certificate variable that is still
 open. An invalid certificate never falls back to search.
 
+### Table of nodes
+
+Replay keeps a row for each node: the place of its conclusion, the hypotheses
+that it leaves open and the variables of the certificate that it leaves free. The
+rows of earlier replays are still there. So replay trusts no count, index or slot
+of a certificate. It compares each one with the present certificate and session
+before a rule reads with it. Rule 8 once cited a premise without counting its
+premises, and a node of an earlier certificate served as its law.
+
+These checks come before every rule:
+
+- The certificate has version 1, names the signature and the version of the
+  session and holds 1 to 64 nodes. None of its variables has a sort yet.
+- A node has at most 64 premises, and all its lists end inside the certificate.
+- The conclusion is a typed proposition or a law and fills the length that the
+  node states.
+- Every premise is an earlier node.
+- The row of the node is empty.
+
+A rule adds its own:
+
+| Rule | Premises | Parameters | What else |
+| --- | --- | --- | --- |
+| 1 | None | One | The identity is searched among the facts in scope. The conclusion is that fact, word by word |
+| 2 | Compare naturals | One for each premise | The conclusion compares naturals |
+| 3 | Compare words of eight bits | None | The conclusion compares such words too. Two variables at most |
+| 4 to 7 | None for 4, one for 5 and two for 6 and 7. All are paths | None | The conclusion is a path |
+| 8 | One, which is a law | None | No variable has a form yet. In the end each listed one has a form of its sort |
+| 9 | None | None | The conclusion is a path, from version 8 on also a comparison or a disjunction. The node leaves itself open |
+| 10 | One for each constructor that the session has for the carrier, and at least one | The slot of the variable, one slot for each input of each constructor and no more | The inputs of a case are variables of the certificate that the claim does not use, each a different one. An open hypothesis states the claim about an input, or it mentions no input and stays open. The variable of the induction stays free if it belongs to the certificate, because its carrier may be empty |
+| 11 | Compare naturals | Four words for each term | Version 7. A factor is a slot or one of the listed premises. A slot that no form uses stands for any natural |
+| 12 | Three: a disjunction and two that state the goal of the node | None | Version 8. The hypothesis of a side closes only in the proof of its own case |
+
+At the end the last node states the goal, word by word, and leaves nothing open.
+Leave out one of these checks, and a [session](../tests/solver/README.md#wire-checks)
+or a [changed certificate](../tests/solver/README.md#changed-certificates) of the
+tests ends with another verdict. A few further checks only keep an address inside
+the arena or end early. Without them a later check gives the same verdict.
+
 ### Bounds with products
 
 Rule 11 concludes one comparison of naturals from others. A comparison is a
@@ -552,7 +591,7 @@ version 6 has the first and version 8 the fourth. The
 [kernel adapter](kernel.md#what-the-kernel-lacks) rebuilds fewer certificates
 than replay accepts.
 
-The solver is about 189 KB of source with 33,022 tokens. The wide compiler
+The solver is about 189 KB of source with 33,048 tokens. The wide compiler
 reads 655,359 bytes and 163,838 tokens, so a further theory fits in the same
 unit. The driver compiles packages with the limits of the plain C0. It will
 refuse `//tono:solver` when that has more than 33,097 tokens.

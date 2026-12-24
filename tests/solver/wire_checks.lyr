@@ -1,0 +1,188 @@
+// Sessions of wire.lyr for the single checks of a replay. Each forgery passes every
+// check but the one that its name states, so without that check it has another
+// verdict.
+let single_checks :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := header_checks ctx results;
+    let _ := form_checks ctx results;
+    let _ := law_checks ctx results;
+    carrier_checks ctx results
+  )
+
+let header_checks :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := stated "\x01\x01\x08\x01"
+      |> wire_case ctx results "three is less than eight"
+        "\x05\x0c\x00\x0e\x05";
+    let _ := stated "\x02\x01\x08\x01"
+      |> wire_case ctx results "a certificate has its own version"
+        "\x05\x0c\x01\x0e\x05";
+    let _ := stated "\x01\x02\x08\x01"
+      |> wire_case ctx results "a certificate names the signature"
+        "\x05\x0c\x07\x0e\x05";
+    let _ := stated "\x01\x01\x07\x01"
+      |> wire_case ctx results "a certificate names the version of the signature"
+        "\x05\x0c\x07\x0e\x05";
+    let _ := three_below_eight 0
+      |> followed_by "\x0c\x02\x04\x01\x01\x08\x00"
+      |> wire_case ctx results "a certificate has a node"
+        "\x05\x0c\x01\x0e\x05";
+    let _ := three_below_eight 0
+      |> followed_by "\x0c\x02\x10\x01\x01\x08\x01"
+      |> followed_by (stating_node 0)
+      |> followed_by "\x02"
+      |> wire_case ctx results "a certificate ends with its last node"
+        "\x05\x0c\x01\x0e\x05";
+    let _ := many_nodes 64 ""
+      |> word_case ctx results "a certificate can have 64 nodes"
+        "\x05\x0c\x00\x0e\x05";
+    let _ := many_nodes 65 ""
+      |> word_case ctx results "a certificate has no more than 64 nodes"
+        "\x05\x0c\x01\x0e\x05";
+    // The second node has 2^32 - 11 parameters, which lead back to the conclusion
+    // of the first.
+    widened "\x02\x00"
+      |> followed_by (word_bytes (0 - 11))
+      |> many_nodes 1
+      |> word_case ctx results "a count does not lead back"
+        "\x05\x0c\x01\x0e\x05"
+  )
+
+// Version 8 and the goal `3 < 8`, which is term 2 and needs no fact.
+let three_below_eight :=
+  | (_ : u32) : bytes -> "\x01\x01\x08\x03\x01\x03\x03\x01\x08\x06\x00\x01"
+
+// Rule 2 without a premise proves the goal.
+let stating_node :=
+  | (_ : u32) : bytes -> "\x02\x00\x00\x07\x06\x02\x01\x03\x02\x01\x08"
+
+let stated :=
+  | (header : bytes) : bytes -> three_below_eight 0
+    |> followed_by "\x0c\x02\x0f"
+    |> followed_by header
+    |> followed_by (stating_node 0)
+
+// The same node several times and then a last one, if there is more. The length
+// needs more than one byte.
+let many_nodes :=
+  | (count : u32) (more : bytes) : bytes -> (
+    let nodes := match size more with
+      | 0 -> count
+      | _ -> count + 1;
+    three_below_eight 0
+      |> followed_by "\x0c\x02"
+      |> widened
+      |> followed_by (word_bytes (4 + 11 * count + size more / 4))
+      |> followed_by (widened "\x01\x01\x08")
+      |> followed_by (word_bytes nodes)
+      |> followed_by (widened (repeated (stating_node 0) count))
+      |> followed_by more
+  )
+
+let form_checks :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := "\x01\x01\x05\x10\x00\x00\x10\x00\x00\x10\x00\x00\x02\x12\x0d\x0e"
+      |> followed_by "\x00\x00\x0c\x01\x0b\x01\x01\x05\x01\x04\x00\x00\x03\x01\x12\x00"
+      |> wire_case ctx results "a node states no element"
+        "\x05\x0c\x01\x0e\x07";
+    let _ := "\x01\x01\x01\x03\x02\x05\x07\x00\x00\x0c\x01\x10\x01\x01\x01\x01"
+      |> followed_by "\x03\x00\x01\x00\x07\x07\x02\x02\x05\x02\x02\x05"
+      |> wire_case ctx results "a proof by all bytes takes no parameter"
+        "\x05\x0c\x05\x0e\x04";
+    let _ := from_fact "\x0e" "\x05\x01\x00\x00"
+      |> wire_case ctx results "a path has two directions"
+        "\x05\x0c\x00\x0e\x08";
+    let _ := from_fact "\x0f" "\x05\x01\x00\x00"
+      |> wire_case ctx results "a conversion is no path"
+        "\x05\x0c\x05\x0e\x08";
+    split_proof "\x0c\x04\x00\x01\x04\x01\x00"
+      |> wire_case ctx results "a case node has no fourth premise"
+        "\x05\x0c\x05\x0e\x0a"
+  )
+
+// Version 5: elements x and y and a fact of the given kind between them. The last
+// node proves the goal `y = x` from it.
+let from_fact :=
+  | (kind last : bytes) : bytes -> "\x01\x01\x05\x10\x00\x00\x02\x10\x02\x10\x0d"
+    |> followed_by kind
+    |> followed_by "\x00\x01\x08\x01\x02\x0d\x0e\x01\x00\x0c\x03\x1c\x01\x01\x05\x02"
+    |> followed_by "\x01\x00\x01\x01\x07"
+    |> followed_by kind
+    |> followed_by "\x01\x10\x00\x01\x10\x01"
+    |> followed_by last
+    |> followed_by "\x07\x0e\x01\x10\x01\x01\x10\x00"
+
+let law_checks :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := "\x01\x01\x05\x10\x00\x00\x02\x10\x02\x10\x0d\x0e\x00\x01\x08\x01"
+      |> followed_by "\x02\x0c\x02\x1c\x01\x01\x05\x02\x01\x00\x01\x01\x07\x0e\x01\x10"
+      |> followed_by "\x00\x01\x10\x01\x08\x01\x00\x00\x07\x0e\x01\x10\x00\x01\x10\x01"
+      |> wire_case ctx results "an instance cites a law"
+        "\x05\x0c\x05\x0e\x07";
+    let _ := only_element "\x10"
+      |> wire_case ctx results "a law holds for all elements of its sort"
+        "\x05\x0c\x00\x0e\x0d";
+    only_element "\x11"
+      |> wire_case ctx results "a law says nothing about another sort"
+        "\x05\x0c\x05\x0e\x0d"
+  )
+
+// Version 5: sorts 16 and 17, the fact that all elements of sort 16 are equal, and
+// two elements u and w of the given sort. The goal is `u = w`.
+let only_element :=
+  | (sort_id : bytes) : bytes ->
+    "\x01\x01\x05\x10\x00\x00\x10\x00\x00\x02\x10\x02\x10\x02"
+      |> followed_by sort_id
+      |> followed_by "\x02"
+      |> followed_by sort_id
+      |> followed_by "\x0d\x0e\x00\x01\x11\x01\x04\x11\x00\x05\x08\x01\x06\x0d\x0e\x02"
+      |> followed_by "\x03\x0c\x07\x24\x01\x01\x05\x02\x01\x00\x01\x01\x0f\x08\x01\x10"
+      |> followed_by "\x00\x08\x01\x10\x01\x0e\x01\x10\x00\x01\x10\x01\x08\x01\x00\x00"
+      |> followed_by "\x07\x0e\x01"
+      |> followed_by sort_id
+      |> followed_by "\x02\x01"
+      |> followed_by sort_id
+      |> followed_by "\x03"
+
+let carrier_checks :=
+  | (ctx results : bytes) : u32 -> (
+    let _ := "\x01\x01\x05\x10\x00\x00\x02\x10\x02\x10\x0d\x0e\x00\x01\x0c\x02"
+      |> followed_by "\x10\x01\x01\x05\x01\x0a\x00\x01\x00\x07\x0e\x01\x10\x00\x01\x10"
+      |> followed_by "\x01"
+      |> wire_case ctx results "a carrier without constructors has no induction"
+        "\x05\x0c\x05\x0e\x06";
+    let _ := inducted "\x0a\x02\x00\x06\x03\x03\x10\x10"
+      |> wire_case ctx results "induction takes no other parameter"
+        "\x05\x0c\x05\x0e\x17";
+    let _ := only_successors "\x03"
+      |> wire_case ctx results "a variable of the problem has a value"
+        "\x05\x0c\x00\x0e\x0b";
+    let _ := only_successors "\x10"
+      |> wire_case ctx results "induction needs an element of its carrier"
+        "\x05\x0c\x08\x0e\x0b";
+    let _ := "\x0a\x01\x05\x01\x05\x07\x0e\x01\x11\x01\x01\x11\x02"
+      |> carrierless "\x05" "\x10\x00\x00\x02\x13\x12\x0b\x02\x13" "\x07"
+      |> wire_case ctx results "induction keeps what a case needs of a carrier"
+        "\x05\x0c\x08\x0e\x16";
+    // From `suc m = zero` for one m nothing follows about n.
+    "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x02\x10\x02\x11\x12\x00\x12"
+      |> followed_by "\x01\x02\x10\x02\x10\x0f\x01\x03\x0d\x0e\x04\x00\x08\x01\x05\x0d"
+      |> followed_by "\x0e\x02\x00\x0c\x06\x2f\x01\x01\x05\x03\x04\x00\x00\x07\x0e\x01"
+      |> followed_by "\x10\x00\x01\x10\x00\x01\x00\x01\x01\x0c\x0e\x05\x10\x01\x11\x01"
+      |> followed_by "\x01\x10\x03\x01\x10\x00\x0a\x02\x00\x01\x02\x02\x03\x07\x0e\x01"
+      |> followed_by "\x10\x02\x01\x10\x00"
+      |> wire_case ctx results "a case is about every element"
+        "\x05\x0c\x05\x0e\x0e"
+  )
+
+// Version 5: a carrier whose only constructor takes an element of it, one variable
+// in slot 3 of that sort, and the goal `x = y` in another sort. The claim does not
+// mention the variable of the induction, so it is its own hypothesis.
+let only_successors :=
+  | (slot : bytes) : bytes ->
+    "\x01\x01\x05\x10\x00\x00\x10\x10\x10\x10\x00\x00\x02\x11\x12\x00"
+      |> followed_by "\x02\x12\x02\x12\x02\x10\x0d\x0e\x01\x02\x0c\x04\x28\x01\x01\x05"
+      |> followed_by "\x03\x04\x00\x00\x07\x0e\x01\x10\x10\x01\x10\x10\x09\x00\x00\x07"
+      |> followed_by "\x0e\x01\x12\x01\x01\x12\x02\x0a\x01\x01\x02"
+      |> followed_by slot
+      |> followed_by "\x11\x07\x0e\x01\x12\x01\x01\x12\x02"
