@@ -168,6 +168,8 @@ Each of these changes made the replay fail when its cases were added.
 - Taking the handle where the walk cannot tell. Cases letter_untold,
   letter_call and letter_empty then complete with it dropped in the wrong
   frame, or end `invalid 1`.
+- Reading only letters as type parameters. Case letter_named then ends `invalid 1`,
+  or `unsupported 5` when braces count as arguments of the call.
 - Before overload sets ran, every set case stopped as `unsupported 2`,
   set_failure before its argument failed, and so did set_constructor,
   since no input took an option.

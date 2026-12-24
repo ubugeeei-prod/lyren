@@ -13,7 +13,7 @@ let argument_mode :=
     | _ when input_mode b pattern = take_loan -> take_loan
     | _ when run_binding_count v = base       -> take_consume
     | _ -> (
-      let letter := letter_written b (input_type b pattern);
+      let letter := letter_written b v (input_type b pattern);
       match letter_lent b v letter first base with
         | true  -> take_loan
         | false -> take_consume
@@ -133,12 +133,13 @@ let function_use :=
     | 1 -> named_use b v argument k node
     | 7 -> (
       let head  := first_child b argument;
-      let given := siblings_from b (next_sibling b head) 0;
+      let given := siblings_from b (first_argument b head) 0;
       let input := named_input b v head (k + given) node;
       let use   := use_of b input;
       match use with
-        | 2 when 0 < letter_written b (input_type b input) -> 0
-        | _                                                -> use
+        | _ when writes_loan b (next_sibling b head)         -> 0
+        | 2 when 0 < letter_written b v (input_type b input) -> 0
+        | _                                                  -> use
     )
     | _ -> 0
 
@@ -229,24 +230,75 @@ let constructs :=
       | _                                           -> declares_nominal b value
   )
 
-// The name that is all of a written type, in parentheses too, when chapter
-// 10 lets it be a type parameter, or zero.
+// The name that is all of a written type, in parentheses too, when it is a
+// type parameter, or zero. Chapter 10 lets a letter be one. Any other name is
+// one unless a declaration or the prelude says what type it is.
 let letter_written :=
+  | (b v : bytes) (ty : u32) : u32 -> (
+    let name := type_named b ty;
+    let word := match name with
+      | 0 -> 0
+      | _ -> scalar_word b name;
+    match true with
+      | _ when name = 0                -> 0
+      | _ when parameter_letter b name -> name
+      | _ when whole_type word         -> 0
+      | _ when 0 < word_bits word      -> 0
+      | _ when 0 < lookup_declaration b v name -> 0
+      | _                                      -> name
+  )
+
+let spells_letter :=
+  | (b : bytes) (letter ty : u32) : bool -> (
+    let name := type_named b ty;
+    match name with
+      | 0 -> false
+      | _ -> same_name b letter name
+  )
+
+let type_named :=
   | (b : bytes) (ty : u32) : u32 -> (
     let name := match ty with
       | 0 -> 0
       | _ -> inside_parentheses b ty;
-    match true with
+    match node_kind b name with
       | _ when name = 0 -> 0
-      | _ when opposite (node_kind b name = tree_name) -> 0
-      | _ when parameter_letter b name                 -> name
-      | _                                              -> 0
+      | 1               -> name
+      | _               -> 0
   )
 
-let spells_letter :=
-  | (b : bytes) (letter ty : u32) : bool -> match letter_written b ty with
-    | 0 -> false
-    | _ -> same_name b letter (letter_written b ty)
+// Whether braces from given on, right after a call's head, write a type that
+// may stand for a loan, as {a := ref t} does. Its call is unsupported, since
+// the arguments do not show it. So is {f := (| t -> t)}, where the loan may
+// come from what the function applies to.
+let writes_loan :=
+  | (b : bytes) (given : u32) : bool -> match true with
+    | _ when given = 0                 -> false
+    | _ when opposite (braced b given) -> false
+    | _ -> (
+      let label := first_child b (first_child b given);
+      match may_lend b (next_sibling b label) with
+        | true  -> true
+        | false -> writes_loan b (next_sibling b given)
+    )
+
+let may_lend :=
+  | (b : bytes) (written : u32) : bool -> (
+    let ty    := inside_parentheses b written;
+    let inner := first_child b ty;
+    match node_kind b ty with
+      | 7  -> match word_code b inner with
+        | 9  -> true
+        | 10 -> true
+        | _  -> false
+      | 12 -> (
+        let given := inside_parentheses b (clause_body b inner);
+        match node_kind b given = tree_name with
+          | true  -> same_binder b (first_input b inner) given
+          | false -> may_lend b given
+      )
+      | _  -> false
+  )
 
 // The input of a written function type, in parentheses too, or zero for any
 // other type.
@@ -259,3 +311,14 @@ let arrow_input :=
         | 6 when node_detail b arrow = 10 -> first_child b arrow
         | _                               -> 0
     )
+
+// The first argument of a call that is a value, or zero. Arguments in
+// braces, as in keep {f := option} x, write types, which are erased.
+let first_argument :=
+  | (b : bytes) (head : u32) : u32 -> value_argument b (next_sibling b head)
+
+let value_argument :=
+  | (b : bytes) (argument : u32) : u32 -> match true with
+    | _ when argument = 0                 -> 0
+    | _ when opposite (braced b argument) -> argument
+    | _                                   -> value_argument b (next_sibling b argument)
