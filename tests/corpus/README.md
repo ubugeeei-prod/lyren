@@ -131,5 +131,5 @@ done
 The target verdicts in order are accept, reject, accept, reject. The
 checker prints `accepted`, `rejected literal@16`, `accepted` and
 `rejected literal@19`. Check the paired controls before interpreting a
-rejection as escape validation.
-See [current handoff](../../.github/START_HERE.md#literal-checker-acceptance).
+rejection as escape validation. A missing type, an unsupported feature or a
+failed process never counts as a rejection.
