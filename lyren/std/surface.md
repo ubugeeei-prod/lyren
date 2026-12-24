@@ -1,0 +1,425 @@
+# Plan of the standard library
+
+This page lists what the standard library will provide, what exists today
+and in which order to build it. It covers what the C library and Go's
+standard library cover, except cryptography, which stays
+[an interface](#cryptography). It is a plan. The
+[specification](../.x/spec/19-services.md) decides what an operation means,
+and [issue #74](https://github.com/ubugeeei-prod/lyren/issues/74) tracks
+the work.
+
+- [Inventory](#inventory): one table per area, one row per module.
+- [Out of scope](#out-of-scope) and [replaced shapes](#replaced-shapes).
+- [Order of work](#order-of-work): the steps and what each one waits for.
+- [Open questions](#open-questions) for the owner.
+- [Index](surface_index.md): every C and POSIX header and every Go package
+  with the module that takes it over.
+
+The two lists come from these sources, read on 2026-12-24.
+
+| Source | Count | Edition |
+| --- | --- | --- |
+| [ISO C23, draft N3220](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3220.pdf), clause 7.1.2 | 31 headers | the early C2y draft that [WG14 lists](https://www.open-std.org/jtc1/sc22/wg14/www/projects) for C23 |
+| [POSIX.1-2024](https://pubs.opengroup.org/onlinepubs/9799919799/idx/head.html), header index | 57 more headers | Issue 8 |
+| [Go standard library](https://pkg.go.dev/std@go1.27.5) | 185 packages | go1.27.5, without `internal` packages |
+
+## Where we stand
+
+No next-dialect program can import a library module yet, except
+`env.std.default`. The libraries in [lyren/std](README.md) are written in
+S0. They hold words and bytes only, because S0 has no type parameters. They
+show the contracts and their tests, and each has to be written again as a
+generic module.
+
+## How to read the tables
+
+- **Module** is the path under `env.std`, so `text` is `env.std.text`. Only
+  some paths are named by a chapter, see [question 1](#open-questions).
+- **Takes over** lists the C and POSIX headers and the Go packages.
+- **Today** starts with one of four words. *Library* is an S0 library in
+  `lyren/std`. *Tool* is S0 code inside a tool of this repository, which no
+  program can import. *Prelude* is a name that the next-dialect checker
+  knows. *None* means that nothing exists.
+- **Needs** names [missing language features](#missing-language-features).
+  Every module also needs `base`, so the tables do not repeat it.
+- **Effect** is what a call can request. *Caller's* means the effects of the
+  functions, reader or writer that the caller passes.
+- **Size**: small is one change, medium is several files with new tests,
+  large has to be split before work starts.
+
+### Missing language features
+
+A verdict such as `unsupported type` in the third column is the answer to a
+small program on 2026-12-24. It comes from the checker, or from the
+evaluator where it says *eval* and the code generator where it says *gen*.
+
+| Name | What is missing | Observed | Issue |
+| --- | --- | --- | --- |
+| `base` | Imports between modules. Type parameters in a written signature, as in `let same : a -> a`. Generic functions in generated code. | `unsupported import`, `unsupported generic`, gen `rejected scope` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10), [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
+| `parameters` | Types with two or more parameters, as `result a e` and `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
+| `closures` | Function inputs and clause values in generated code | checker and eval run them, gen `unsupported input` | [#232](https://github.com/ubugeeei-prod/lyren/issues/232) |
+| `dictionaries` | Generic records whose fields are operations, as an order or an equality for `a` | `unsupported binder` | [#72](https://github.com/ubugeeei-prod/lyren/issues/72) |
+| `failure` | Failure effects with a payload type, as `fail oom`, and the postfix `?` | `unsupported effects`, `unsupported expression` | [#11](https://github.com/ubugeeei-prod/lyren/issues/11) |
+| `integers` | Division, shifts, bit operators and an equality test. Widths other than `u32` in generated code. | `div` is `rejected scope`, `&` and `==` are `unsupported expression`, gen `unsupported name` | [#64](https://github.com/ubugeeei-prod/lyren/issues/64), [#16](https://github.com/ubugeeei-prod/lyren/issues/16) |
+| `storage` | Arrays, byte literals, indexing, and any way to make a slice or a vector | `unsupported type`, `unsupported expression` | [#70](https://github.com/ubugeeei-prod/lyren/issues/70) |
+| `views` | A result that keeps the loan of its input, as a slice of a text does | [22 cases](../.x/tests/inference/views/) pending | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
+| `destructors` | Values that release or close something, and values that must be closed | listed as [not yet](../elaborate/README.md#not-yet) | [#70](https://github.com/ubugeeei-prod/lyren/issues/70) |
+| `floats` | Arithmetic on floating types | `unsupported expression` | [#71](https://github.com/ubugeeei-prod/lyren/issues/71) |
+| `exact` | `nat`, `int` and `rational` values in a running program | `unsupported type` | [#71](https://github.com/ubugeeei-prod/lyren/issues/71) |
+| `services` | Effects for the host, as `fs.read`, and providers that a target supplies | the effect names are `log`, `state`, `async`, `fail`, `diverge`, `random`, `alloc` and `unsafe` | [#74](https://github.com/ubugeeei-prod/lyren/issues/74) |
+| `foreign` | Calls to system libraries from the next dialect | S0 only, [C boundary](../../tests/compiler/abi/README.md) | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
+| `tasks` | Scopes, `fork`, `join`, `race`, and the `send` and `sync` obligations | `future` and `.await` run in eval, gen `unsupported expression` | [#73](https://github.com/ubugeeei-prod/lyren/issues/73) |
+| `pointers` | Raw pointers in eval and gen, and atomic cells | gen `unsupported input` | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
+| `comptime` | Code made from the [description of a type](../.x/spec/40-reflection.md) | nothing runs it | [#336](https://github.com/ubugeeei-prod/lyren/issues/336) |
+| `lanes` | SIMD lane types | nothing runs them | none |
+
+The pipe `|>` is missing too (`unsupported expression`). No module waits
+for it, but the examples of the specification use it everywhere, so it
+should land before step 6 of the [order of work](#order-of-work).
+
+## Inventory
+
+### Values and functions
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `option` | null pointers, Go's `v, ok` | Prelude: [`option`, `some`, `none`](../elaborate/README.md#fragment) | `closures`, `views` for an option of a loan | caller's | small |
+| `result` | `errno.h` | None | `parameters`, `closures`, `failure` | caller's | small |
+| `error` | `errno.h` (messages), Go `errors` | None | `parameters`, `dictionaries` | none | medium |
+| `function` | none, [chapter 2](../.x/spec/02-language.md) names it | None | `closures` | caller's | small |
+| `cmp` | Go `cmp` | None | `dictionaries`, `integers` | none | small |
+| `default` | `calloc` and Go zero values | Prelude: [`default`](../elaborate/README.md#fragment) | `dictionaries` | caller's | small |
+
+### Text
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `text` | `string.h`, `strings.h`, Go `strings` | Library: [checked views and slices](README.md#borrowed-text) | `views`, `storage` | none | medium |
+| `text.builder` | `open_memstream` of `stdio.h`, `strcat` of `string.h`, Go `strings.Builder` | None | `storage`, `destructors`, `failure` | alloc | medium |
+| `bytes` | `memchr`, `memcmp` and `memmem` of `string.h`, Go `bytes` | None | `storage`, `views` | none | small |
+| `text.ascii` | `ctype.h` | None | `integers` | none | small |
+| `text.utf8` | `uchar.h`, `wchar.h`, Go `unicode/utf8` | Library: [longest valid prefix](README.md) and [scalars](traversal/README.md) | `views`, `storage` | none | small |
+| `text.utf16` | `uchar.h`, Go `unicode/utf16` | Tool: [editor positions](../document/README.md) | `integers`, `storage` | none | small |
+| `text.unicode` | `wctype.h`, Go `unicode`, plus the clusters and NFC of [chapter 14](../.x/spec/14-data.md#text-operations) | None | `views`, `storage` | alloc for NFC | large |
+| `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
+| `text.pattern` | `fnmatch.h`, Go `path.Match` | None | `views` | none | small |
+| `text.table` | Go `text/tabwriter` | Tool: [table alignment of the formatter](../fmt/README.md) | `storage` | caller's | small |
+| `text.template` | Go `text/template`, `text/template/parse` | None | `dictionaries`, `comptime` | caller's | large |
+| `text.suffix` | Go `index/suffixarray` | None | `storage`, `integers` | alloc | medium |
+| `regex` | `regex.h`, Go `regexp`, `regexp/syntax` | None | `views`, `storage` | alloc | large |
+| `fmt` | `printf` family of `stdio.h`, `wchar.h`, `inttypes.h`, `fmtmsg.h`, Go `fmt` | Prelude: [text holes](../interpret/README.md#text) for words and texts | `dictionaries`, `closures`, `floats` for floats | caller's | large |
+| `parse` | `strtol` and `strtod` of `stdlib.h`, `scanf` of `stdio.h`, `inttypes.h`, Go `strconv` | Tool: [numerals to exact bits](../../tests/compiler/syntax/numerals.md) | `parameters`, `integers`, `views` | none | medium |
+
+### Numbers
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](README.md#integer-division). The prelude has `checked.add`, `overflowing.add`, `saturating.add`. | `integers` | none, or fail | medium |
+| `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | None | `integers` | none | small |
+| `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits) | `floats` | none | medium |
+| `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals) | `integers` | none, or fail | medium |
+| `num.big` | Go `math/big` | None | `exact`, `storage` | alloc | large |
+| `num.complex` | `complex.h`, Go `math/cmplx` | None | `floats`, `dictionaries` | none | medium |
+| `math` | `math.h`, `tgmath.h`, Go `math` | None | `floats` | none | large |
+| `random` | `rand` and `drand48` of `stdlib.h`, Go `math/rand`, `math/rand/v2` | Library: [one test generator](README.md#deterministic-generators) | `integers`, `storage`, `dictionaries` | none for a seeded state | medium |
+| `random.entropy` | `getentropy` of `unistd.h`, Go `crypto/rand` | Library: [the protocol, no live source](README.md#secure-entropy) | `services`, `storage` | random | small |
+| `uuid` | Go `uuid` | None | `services`, `storage` | random, clock | small |
+
+### Collections, iteration and sorting
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `iter` | Go `iter` | Library: [traversals of words](traversal/README.md) | `parameters`, `dictionaries`, `closures`, `storage` | caller's | large |
+| `slice` | `bsearch` of `stdlib.h`, `lfind` of `search.h`, Go `slices` | Library: [word slices](README.md#fixed-storage) | `storage`, `views`, `closures` | none | medium |
+| `slice.sort` | `qsort` of `stdlib.h`, Go `sort`, `slices` | None | `storage`, `dictionaries` | caller's | medium |
+| `vector` | `realloc` of `stdlib.h`, Go `append` | Library: [fixed word vector](README.md#fixed-storage) | `parameters`, `storage`, `views`. Growth also needs `destructors`, `failure`. | alloc for growth | large |
+| `deque` | Go `container/ring` | Library: [word ring](README.md#fixed-storage) | `storage`, `views` | alloc for growth | medium |
+| `heap` | Go `container/heap` | None | `storage`, `dictionaries` | alloc for growth | small |
+| `list` | `insque` of `search.h`, Go `container/list` | None | `storage`, `destructors` | alloc | medium |
+| `map` | `hsearch` and `tsearch` of `search.h`, Go `maps` | Library: [sorted and hashed word maps](README.md#ordered-maps-and-sets) | `parameters`, `dictionaries`, `storage`, `views` | alloc for growth | large |
+| `set` | none, Go uses maps | Library: [sorted word set](README.md#ordered-maps-and-sets) | as `map` | alloc for growth | small |
+| `hash` | Go `hash`, `hash/fnv`, `hash/maphash` | Library: [a word hash](README.md#ordered-maps-and-sets) | `integers`, `dictionaries`, `storage` | none | medium |
+| `intern` | Go `unique` | None | `storage`, `views` | alloc, state | small |
+
+### Memory
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `mem` | `malloc` family of `stdlib.h`, `memcpy` family of `string.h`, `stddef.h`, `stdalign.h`, Go `structs` | Prelude: [`box`, `arena`, `alloc`](../elaborate/README.md#fragment) | `storage`, `destructors`, `failure` | alloc, fail oom | large |
+| `mem.map` | `sys/mman.h` | None | `services`, `pointers`, `destructors` | fs, unsafe | medium |
+| `ptr` | Go `unsafe` | Library: [addresses and origins](ptr/README.md). The prelude has `ptr`, `ptr_mut`. | `pointers` | unsafe to access | medium |
+| `rc` | Go `weak` | Library: [counted words](README.md#counted-sharing) | `storage`, `destructors`, `tasks` for `arc` | alloc | medium |
+| `simd` | Go `simd`, `simd/archsimd` | None | `lanes`, `storage` | none | large |
+
+### Input, output, files and paths
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `io` | streams of `stdio.h`, `read` and `write` of `unistd.h`, `sys/uio.h`, Go `io`, `io/ioutil`, `bufio` | Library: [exact transfers, one buffered writer](README.md#exact-transfers) | `parameters`, `dictionaries`, `storage`, `views`, `failure` | caller's | large |
+| `fs` | `fcntl.h`, `sys/stat.h`, `sys/statvfs.h`, `dirent.h`, `ftw.h`, file functions of `unistd.h`, `stdio.h` and `stdlib.h`, Go `os`, `io/fs` | Tool: [open, read, write, seek](../build/native_darwin.md#process-boundary) | `services`, `destructors`, `io` module | fs | large |
+| `fs.path` | `libgen.h`, `realpath` of `stdlib.h`, Go `path`, `path/filepath` | Tool: [path resolution of the build driver](../build/native/) | `views`, `storage` | none | small |
+| `fs.glob` | `glob.h` | None | `services`, `text.pattern` module | fs | small |
+| `fs.lock` | `lockf` of `unistd.h`, `fcntl.h` | None | `services`, `destructors` | fs | small |
+| `fs.embed` | Go `embed` | None | `comptime`, `storage` | none | small |
+| `terminal` | `termios.h`, `isatty` of `unistd.h`, terminals of `stdlib.h` | None | `services`, `destructors` | host | medium |
+
+### Processes and the system
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `process` | `getenv`, `exit` of `stdlib.h`, process ids of `unistd.h`, Go `os` | Tool: [arguments and exit](../build/native_darwin.md#process-boundary) | `services`, `views` | process | medium |
+| `process.command` | `spawn.h`, `sys/wait.h`, `fork` and `exec` of `unistd.h`, `system` of `stdlib.h`, `popen` of `stdio.h`, Go `os/exec` | Tool: [pipe, start, wait](../build/native_darwin.md#process-boundary) | `services`, `destructors`, `tasks` | process | medium |
+| `process.signal` | `signal.h`, Go `os/signal` | None | `services`, `tasks` | process | medium |
+| `process.usage` | `sys/resource.h`, `sys/times.h` | None | `services` | process | small |
+| `flags` | `getopt` of `unistd.h`, `getsubopt` of `stdlib.h`, Go `flag` | Tool: [options of the command line](../build/) | `parameters`, `views`, `parse` module | none | small |
+| `os` | `sys/utsname.h`, `sysconf` of `unistd.h`, `sys/types.h`, Go `runtime`, `syscall` | Tool: [Linux and macOS calls](../build/native/tools/README.md) | `services`, `foreign` for raw system calls | host | medium |
+| `os.user` | `pwd.h`, `grp.h`, user ids of `unistd.h`, Go `os/user` | None | `services` | host | small |
+| `ffi` | `devctl.h`, Go `runtime/cgo` | Tool: [C boundary](../../tests/compiler/abi/README.md) | `foreign`, `pointers` | unsafe | large |
+| `ffi.library` | `dlfcn.h`, Go `plugin` | None | `foreign`, [question 12](#open-questions) | unsafe | medium |
+
+### Time
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `time` | clocks and sleep of `time.h`, `sys/time.h`, Go `time` | Tool: [monotonic clock](../build/native_darwin.md#process-boundary) | `services`, `integers` | clock | medium |
+| `time.calendar` | dates, `strftime` and `strptime` of `time.h`, Go `time` | None | `integers`, `fmt` and `parse` modules | none | medium |
+| `time.zone` | `tzset` of `time.h`, Go `time/tzdata` | None | `services`, `storage` | fs, or none with bundled data | medium |
+
+### Concurrency
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `task` | `aio.h`, `poll.h`, `sys/select.h`, Go `context` | Prelude: [`future`, `.await`](../elaborate/README.md#fragment) | `tasks`, `parameters` | async | large |
+| `thread` | `threads.h`, `pthread.h`, `sched.h` | Tool: [macOS workers](../build/native_darwin.md#worker-threads) | `tasks`, `services`, `closures` | thread | large |
+| `sync` | locks of `threads.h` and `pthread.h`, `semaphore.h`, Go `sync` | Library: [word channel](README.md#word-channels) | `tasks`, `pointers`, `destructors` | sync | large |
+| `sync.atomic` | `stdatomic.h`, Go `sync/atomic` | Library: [order rules, dependent checker](README.md#atomic-orders) | `pointers`, `integers` | sync | medium |
+
+### Networking
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `net` | `sys/socket.h`, `sys/un.h`, `netinet/in.h`, `netinet/tcp.h`, `net/if.h`, Go `net` | None | `services`, `destructors`, `tasks`, `io` module | net | large |
+| `net.address` | `arpa/inet.h`, `netinet/in.h`, Go `net/netip` | None | `integers`, `views` | none | small |
+| `net.resolve` | `netdb.h`, Go `net` | None | `services` | net | medium |
+| `net.url` | Go `net/url` | None | `views`, `text.builder` module | none | small |
+| `net.http` | Go `net/http`, `net/http/httptrace`, `net/http/httputil` | None | `net`, `task` modules, `net.tls` for HTTPS | net | large |
+| `net.http.cookie` | Go `net/http/cookiejar` | None | `map`, `time` modules | none | small |
+| `net.http.gateway` | Go `net/http/cgi`, `net/http/fcgi` | None | `net.http`, `process` modules | net, process | small |
+| `net.line` | Go `net/textproto` | None | `io` module | caller's | small |
+| `net.smtp` | Go `net/smtp` | None | `net.line`, `net.tls` | net | small |
+| `net.rpc` | Go `net/rpc`, `net/rpc/jsonrpc` | Tool: [JSON-RPC of the language server](../lsp/README.md) | `dictionaries`, `encoding.json` module | caller's | medium |
+
+### Encodings
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `encoding` | Go `encoding` | None | `dictionaries`, `parameters` | caller's | small |
+| `encoding.binary` | `endian.h`, `htonl` of `arpa/inet.h`, `swab` of `unistd.h`, Go `encoding/binary` | None | `integers`, `storage` | none | small |
+| `encoding.hex` | Go `encoding/hex` | None | `integers`, `storage` | none | small |
+| `encoding.base64` | `a64l` of `stdlib.h`, Go `encoding/base64`, `encoding/base32`, `encoding/ascii85` | Tool: [playground links](../playground/README.md) | `integers`, `storage` | none | small |
+| `encoding.json` | Go `encoding/json`, `encoding/json/jsontext`, `encoding/json/v2` | Tool: [language server](../lsp/README.md), [example reader](../.x/examples/json/README.md) | `views`, `storage`. Typed values also need `comptime`. | alloc | large |
+| `encoding.csv` | Go `encoding/csv` | None | `views`, `text.scan` module | none | small |
+| `encoding.xml` | Go `encoding/xml` | None | `views`, `storage` | alloc | large |
+| `encoding.html` | Go `html` | Library: [escaped static pages](doc/README.md) | `storage` | none | small |
+| `encoding.html.template` | Go `html/template` | None | `text.template` module | caller's | large |
+| `encoding.mime` | Go `mime`, `mime/multipart`, `mime/quotedprintable`, `net/mail` | None | `views`, `net.line` module | none | medium |
+| `encoding.pem` | Go `encoding/pem` | None | `encoding.base64` module | none | small |
+| `encoding.asn1` | Go `encoding/asn1` | None | `integers`, `storage` | none | medium |
+| `encoding.charset` | `iconv.h`, multibyte part of `wchar.h` and `stdlib.h` | None | `storage`, `views` | alloc | large |
+
+### Checksums, compression and archives
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `checksum` | Go `hash/crc32`, `hash/crc64`, `hash/adler32` | Tool: [CRC-32 of the VSIX writer](../goals/README.md#package-a-vsix) | `integers`, `storage` | none | small |
+| `compress.deflate` | Go `compress/flate`, `compress/gzip`, `compress/zlib` | None | `integers`, `storage`, `io` module | caller's | large |
+| `compress.lzw` | Go `compress/lzw` | None | as above | caller's | small |
+| `compress.bzip2` | Go `compress/bzip2`, reading only | None | as above | caller's | medium |
+| `archive.tar` | `tar.h`, `cpio.h`, Go `archive/tar` | None | `io`, `parse` modules | caller's | medium |
+| `archive.zip` | Go `archive/zip` | Tool: [stored entries only](../goals/README.md#package-a-vsix) | `checksum`, `compress.deflate` modules | caller's | medium |
+
+### Images and databases
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `image` | Go `image`, `image/color`, `image/color/palette`, `image/draw` | None | `integers`, `storage`, `dictionaries` | alloc | medium |
+| `image.png` | Go `image/png` | None | `compress.deflate`, `checksum` modules | caller's | medium |
+| `image.gif` | Go `image/gif` | None | `compress.lzw` module | caller's | medium |
+| `image.jpeg` | Go `image/jpeg` | None | `image` module | caller's | large |
+| `database` | Go `database/sql`, `database/sql/driver` | None | `dictionaries`, `parameters`, `tasks`, `destructors` | provider's | medium |
+
+The database module is the interface only. Drivers are packages.
+
+### Testing, logging and tools
+
+| Module | Takes over | Today | Needs | Effect | Size |
+| --- | --- | --- | --- | --- | --- |
+| `testing` | `assert.h`, Go `testing`, `testing/quick`, `testing/synctest` | Tool: [test runner](../test/README.md), [fuzzer](../fuzz/README.md) | `closures`, `dictionaries` | log | large |
+| `testing.fake` | Go `testing/fstest`, `testing/iotest`, `testing/slogtest`, `net/http/httptest` | None | `services`, `io`, `fs`, `net.http` modules | none | medium |
+| `log` | `syslog.h`, Go `log`, `log/slog`, `log/syslog` | Prelude: [`log`](../elaborate/README.md#fragment) | `dictionaries`, `services` for the system log | log | medium |
+| `metrics` | Go `expvar`, `runtime/metrics` | None | `pointers`, `fmt` module | sync | small |
+| `inspect` | Go `runtime/pprof`, `runtime/trace`, `runtime/coverage`, `runtime/debug`, `net/http/pprof`, `debug/buildinfo` | Tool: [origins, sizes and entry traces](../compiler/inspect/README.md) | `services` | host | large |
+| `debug.object` | Go `debug/elf`, `debug/macho`, `debug/pe`, `debug/dwarf` | Tool: [ELF](../compiler/backends/native/README.md) and [Mach-O](../compiler/backends/native/darwin_arm64.md) writers | `encoding.binary` module, `views` | none | medium |
+| `reflect` | Go `reflect` | None | `comptime` | none | large |
+| `syntax` | Go `go/ast`, `go/build/constraint`, `go/constant`, `go/doc/comment`, `go/format`, `go/importer`, `go/parser`, `go/printer`, `go/scanner`, `go/token`, `go/types` | Tool: [parser](../syntax/README.md), [checker](../elaborate/README.md), [formatter](../fmt/README.md) | [question 14](#open-questions) | none | large |
+| `build` | Go `go/build` | Library: [typed build files](build/README.md) | `services` for a live build | none | medium |
+| `doc` | Go `go/doc` | Library: [static pages](doc/README.md) | `views`, `storage` | caller's | medium |
+| `web` | Go `syscall/js` | Library: [Web IDL bindings](web/idl.md) | `foreign`, `closures` | host | large |
+
+## Out of scope
+
+### Cryptography
+
+The library contains no cipher, signature, key exchange, password hash or
+TLS of its own. A mistake in such code is invisible in tests and hurts
+people who never chose to trust it. Each module below is a typed interface.
+The program passes it an audited implementation, such as the one of the
+system. This follows
+[cryptographic services](../.x/spec/19-services.md#cryptographic-services)
+and [cryptographic providers](../.x/spec/32-toolchain.md#cryptographic-providers).
+
+| Module | In place of | Operations of the interface |
+| --- | --- | --- |
+| `crypto` | Go `crypto`, `crypto/subtle`, `crypto/fips140`, `runtime/secret`, `testing/cryptotest` | list what a provider supports, compare secrets, erase a key |
+| `crypto.digest` | Go `crypto/md5`, `crypto/sha1`, `crypto/sha256`, `crypto/sha3`, `crypto/sha512`, `crypto/hmac` | start, update, finish, with an optional key |
+| `crypto.seal` | Go `crypto/aes`, `crypto/cipher`, `crypto/des`, `crypto/rc4`, `setkey` of `stdlib.h`, `encrypt` of `unistd.h` | seal and open a message with a key and a nonce |
+| `crypto.sign` | Go `crypto/dsa`, `crypto/ecdsa`, `crypto/ed25519`, `crypto/elliptic`, `crypto/mldsa`, `crypto/rsa` | sign, verify |
+| `crypto.agree` | Go `crypto/ecdh`, `crypto/hpke`, `crypto/mlkem`, `crypto/mlkem/mlkemtest` | make a key pair, agree on a shared key |
+| `crypto.derive` | Go `crypto/hkdf`, `crypto/pbkdf2`, `crypt` of `unistd.h` | derive a key, hash and verify a password |
+| `net.tls` | Go `crypto/tls`, `crypto/x509`, `crypto/x509/pkix` | turn a connected stream into a protected stream, report the verified peer |
+
+Rules for all of them:
+
+- The provider is an explicit argument. A missing algorithm is a typed
+  failure. Nothing switches the algorithm or the provider silently.
+- A key is an opaque value of the provider. It has no printed form and no
+  bytes to read.
+- Old algorithms such as DES, RC4, DSA and MD5 exist only if the chosen
+  provider offers them. The interface never recommends one.
+- The interface needs `services`, `foreign`, `destructors` and `dictionaries`.
+- The tests run the vectors of the provider's authors against it. A scripted
+  source for tests is never accepted as entropy.
+
+These parts are in scope: [entropy from the system](#numbers),
+[checksums](#checksums-compression-and-archives), [hash functions for
+maps](#collections-iteration-and-sorting), and the encodings PEM and ASN.1,
+which only read and write a format.
+
+### Other areas
+
+| Left out | Why | Use instead |
+| --- | --- | --- |
+| `ndbm.h` | One fixed file format that few programs still read | a package |
+| `utmpx.h` | A login database of the system administrator | a package |
+| `wordexp.h` | It expands text as a shell does, which can run commands | `text.scan`, `fs.glob` |
+| `sys/ipc.h`, `sys/msg.h`, `sys/sem.h`, `sys/shm.h`, `mqueue.h` | Names shared by the whole machine that no owner releases | `net` local sockets, `process.command` pipes, `mem.map` |
+| Go `encoding/gob` | The format describes Go's own types | `encoding.json`, `encoding.binary` |
+| Go `runtime/race` | Safe code [has no data race](../.x/spec/30-execution.md#no-implicit-permission-for-undefined-behavior) by its types | the checker |
+| Go `debug/gosym`, `debug/plan9obj`, `go/version` | Formats of the Go toolchain and Plan 9 | none |
+| Database drivers, image formats beyond the three | They change faster than a language does | packages |
+
+## Replaced shapes
+
+The library keeps what these do and changes how. Nothing with the shape on
+the left is added, also not as an unsafe variant.
+
+| Shape | Problem | In Lyren |
+| --- | --- | --- |
+| `gets`, `strcpy`, `strcat`, `sprintf` | They write past the end | An owned `string`, or a writer that reports a full buffer |
+| Text that ends at a zero byte | The length is a guess, a zero byte cuts the text | `str` carries its length. A C string exists only [at the C boundary](../.x/spec/36-freestanding.md#one-foreign-contract). |
+| `errno`, `-1`, `NULL`, `EOF` as an answer | Easy to ignore, and `errno` changes under your feet | `result` and `option`, passed on with `?` |
+| `malloc`, `realloc`, `free` | Leaks, double frees, use after free | Owned values, and an [explicit provider](../.x/spec/43-operations.md#one-interface-explicit-storage) of storage |
+| `setjmp.h`, Go `panic` and `recover` | They skip cleanup | [Typed failure](../.x/spec/21-resources.md#typed-failure-composition), which runs the cleanup |
+| `atexit`, finalizers | They run at an unknown time or never | Destructors and `defer` at the end of a scope |
+| `setlocale`, `localeconv` of `locale.h` | One hidden setting changes every number and text | The format is an argument. The default never depends on the host. |
+| Rounding mode and flags of `fenv.h` | Hidden state of the thread | The [mode is an argument](../.x/spec/15-numeric.md#floating-semantics), the flags are part of the result |
+| `rand`, `srand`, Go's default source | Hidden shared state, unclear quality | A [named generator](../.x/spec/19-services.md#required-operation-contracts) with an explicit seed and state |
+| `strtok`, `asctime`, `localtime`, `getpwnam` | They answer in one shared buffer | They return a value |
+| `printf` formats, `stdarg.h` | The format and the arguments can disagree | Typed holes in a text, lists, records with labels |
+| `qsort` with `void *` | The compiler checks nothing | A sort for any type with an order that you pass |
+| `fork`, `pthread_atfork` | It copies owners, so a file could close twice | `process.command` starts a new program |
+| `system`, `popen` | A shell reads the text | A program and a list of arguments |
+| Signal handlers | Almost nothing may run in one | A signal is an event that a task awaits |
+| `setenv`, `putenv` | They change the process under other threads | Read the environment once, pass a new one to a child |
+| `select`, `poll`, `aio.h` | You keep the tables | Await the operation in a scope |
+| Detached threads, forgotten goroutines | Nobody sees their failure | [Scopes](../.x/spec/29-concurrency.md#scope-arbitration) that wait for their children |
+| Mutex apart from its data | You can forget to lock | The lock owns the data |
+| `tmpnam` | Another process can take the name first | Create and open the file in one step |
+| File descriptors as numbers | Closed twice, or used after a close | An owned handle |
+| `time_t`, `struct tm` | One type for instants, durations and dates | Three types |
+| Runtime type inspection, Go `any` | Errors appear when the program runs | Dictionaries, and [descriptions at compile time](../.x/spec/40-reflection.md) |
+| Garbage collector controls of Go `runtime` | Lyren has no collector | none |
+| `iso646.h`, `stdbool.h`, `stdnoreturn.h`, Go `builtin` | Words of the language | `∧`, `∨` and `¬`, `bool`, the type `never`, the prelude |
+
+## Order of work
+
+Each step uses only features that exist by then. A step starts when the
+features in bold have landed. `base` is in progress.
+
+| Step | Modules | Waits for | First result to show |
+| --- | --- | --- | --- |
+| 1 | `option` without callbacks, the order of `u32` in `cmp` | **`base`** | A program imports `option` and prints a value, compiled to native code |
+| 2 | `result`, `error` for one type | **`parameters`**, then **`failure`** for `?` | A function returns `result u32 u8` and its caller passes the error on |
+| 3 | `map` and `and_then` of `option` and `result`, `function` | **`closures`** | `option.map` runs natively and calls its function once |
+| 4 | `slice`, fixed `vector`, then growing `vector` with the reserve and release of `mem` | **`storage`**, **`views`**, **`integers`**, then **`destructors`** | The two examples of [chapter 43](../.x/spec/43-operations.md#collection-storage) run |
+| 5 | `bytes`, `text`, `text.utf8`, `text.ascii`, `text.builder` | nothing new | The byte length and the slices of the example in [chapter 14](../.x/spec/14-data.md#text-operations) |
+| 6 | `iter`, `cmp`, `default`, `hash`, all of `error` | **`dictionaries`** | A pipeline as in [chapter 43](../.x/spec/43-operations.md#one-traversal-protocol) collects eight names |
+| 7 | `slice.sort`, `deque`, `heap`, `list`, `map`, `set`, `intern`, `rc` | nothing new | The S0 cases of each container pass for two item types |
+| 8 | `num`, `num.bits`, `num.decimal`, `parse`, `fmt` for integers and texts, `text.scan`, `random` | nothing new | A program reads numbers from a text and prints their sum |
+| 9 | `io`, `testing`, `checksum`, `encoding`, `encoding.binary`, `encoding.hex`, `encoding.base64`, `encoding.pem`, `encoding.csv`, `encoding.html`, `encoding.json` for untyped values, `net.address`, `net.url`, `text.pattern`, `text.table`, `text.utf16`, `flags` | nothing new | The library tests itself with `testing` |
+| 10 | `process`, `fs`, `fs.path`, `fs.glob`, `fs.lock`, `time`, `time.calendar`, `time.zone`, `random.entropy`, `uuid`, `log`, `terminal`, `os`, `os.user`, `process.usage`, `testing.fake` for files and streams | **`services`** | A file copy that reports every failure, and the same program refused for a target without files |
+| 11 | `regex`, `text.unicode`, `text.suffix`, `encoding.xml`, `encoding.asn1`, `encoding.charset`, `net.line`, `encoding.mime`, `compress`, `archive`, `image`, `debug.object`, `doc`, `build` | nothing new | A ZIP file made by another tool is read, and the other way round |
+| 12 | `num.float`, `math`, `num.complex`, `num.big`, floats in `fmt` and `parse` | **`floats`**, **`exact`** | The [literal vectors](../.x/tests/bits.jsonl) agree at compile time and at run time |
+| 13 | `task`, `thread`, `sync`, `sync.atomic`, `arc` of `rc`, `process.command`, `process.signal`, `metrics`, `ptr`, `mem.map` | **`tasks`**, **`pointers`** | Two tasks run, one fails, and the other is cancelled and cleaned up |
+| 14 | `net`, `net.resolve`, `net.http`, `net.http.cookie`, `net.http.gateway`, `net.rpc`, `database`, the HTTP part of `testing.fake` | nothing new | A server answers a request from another HTTP client |
+| 15 | `ffi`, raw calls of `os`, `web`, the crypto interfaces, `net.tls`, then HTTPS and `net.smtp` | **`foreign`** | One system provider passes its published digest vectors |
+| 16 | `reflect`, typed `encoding.json`, `text.template`, `encoding.html.template`, `fs.embed` | **`comptime`** | A record is written as JSON without hand-written code |
+| 17 | `simd`, `inspect`, `syntax`, `ffi.library` | **`lanes`** for `simd`, an answer to questions 12 and 14 | A sum over lanes equals the sum over items |
+
+- **What the three `base` features do not cover.** `option` can start with
+  them. `result` also needs `parameters`, and `vector`, `text` and `iter`
+  need `storage`, `views` and `dictionaries`. So the features of steps 2 to
+  6 are the critical path of the library.
+- Steps 7, 8, 9 and 11 are many small modules that do not touch each other,
+  so several people can work on them at once.
+- Steps 12 and 16 need nothing from steps 10 to 15. They can move forward
+  as soon as their feature lands.
+
+### When a module is done
+
+Follow the [library workflow](../../.agents/skills/lyren-stdlib/SKILL.md).
+
+1. Its operations have a signature in the
+   [specification](../.x/spec/43-operations.md#publishing-an-operation).
+2. It is a next-dialect module that its users import by name.
+3. Its tests have a case that works and a case that must be refused, for
+   two item types if it is generic. An S0 library of the same name keeps
+   its cases as the comparison until then.
+4. The checker, the evaluator and native code give the same answer.
+5. Its row here says so in the column *Today*.
+
+## Open questions
+
+This page decides none of these. The last column says what the tables
+assume until there is an answer.
+
+| # | Question | Where it shows | Assumed here |
+| --- | --- | --- | --- |
+| 1 | Which paths are final? Chapters name `default`, `function`, `iter`, `io`, `random`, `slice`, `vector`, `deque`, `map`, `set`, `text`, `mem`, `net`, `sync`, `simd`, `math`, `proof`, `option`, `num`, `ptr`, `reflect`, `syntax`, and the index of chapter 20 adds `cmp`, `error`, `fmt`, `hash`, `process`, `os`, `task`. None names the others, not even `result`. | [17](../.x/spec/17-library.md#discovery-and-scope), [20](../.x/spec/20-std-crosswalk.md), [43](../.x/spec/43-operations.md) | the names in the tables |
+| 2 | What is the module for file paths? `path` is already the type of equality proofs in `env.core`, and `env.std` re-exports it. | [17](../.x/spec/17-library.md#discovery-and-scope) | `fs.path` |
+| 3 | Is text one module or two? Chapters 14 and 43 say `text`, the index says `str` and `string`. | [14](../.x/spec/14-data.md#text-operations), [20](../.x/spec/20-std-crosswalk.md) | `text` |
+| 4 | Is the growing array `vector` or `vec`? Chapter 43 writes `vector u8`, the checker knows `vec u8`. | [43](../.x/spec/43-operations.md#collection-storage), [checker](../elaborate/README.md#fragment) | `vector` |
+| 5 | Is `map` hashed or sorted, or do both exist under two names? How does a hashed map resist chosen keys when entropy is never implicit? | [43](../.x/spec/43-operations.md#storage-text-and-services) | one `map` with an explicit policy |
+| 6 | Do tests import `env.test` or a module of `env.std`? The runner has `env.test`, chapter 19 makes `env.std` the root. | [tests](../test/README.md), [19](../.x/spec/19-services.md) | `testing` |
+| 7 | What are the names of the host effects? The chapters use `fs.read`, `io`, `random` and `sync`. Nothing names clock, network, process, environment or thread. | [21](../.x/spec/21-resources.md#effects-and-handlers) | `fs`, `net`, `clock`, `process`, `thread`, `host` |
+| 8 | Does reading have one operation or two, one that blocks and one that suspends? `io.read` and `net.accept` have no `async` in their schemas. | [19](../.x/spec/19-services.md#required-operation-contracts), [28](../.x/spec/28-computation.md#suspension) | one, with the effects of the reader |
+| 9 | Do digests such as SHA-256 count as cryptography here? The rule of chapter 32 says yes, with one exception for the build tools. The owner's decision names ciphers, signatures, key exchange, password hashing and TLS. | [32](../.x/spec/32-toolchain.md#cryptographic-providers) | yes, interface only |
+| 10 | Which audited implementation serves Linux? macOS has one in the system. Linux guarantees none, and our tools link no C library. | [32](../.x/spec/32-toolchain.md#cryptographic-providers) | none chosen |
+| 11 | What are the types of time? No chapter names an instant, a duration, a date or a leap second rule, or says whether the time zone data ships with the library. | [19](../.x/spec/19-services.md#capability-checks) | three types, data from the system |
+| 12 | May a program load code while it runs? Nobody checked the effects of that code. Chapter 36 rules it out for freestanding targets only. | [36](../.x/spec/36-freestanding.md#capability-ladder) | last step |
+| 13 | How does a signal reach a program? No chapter mentions signals. | [28](../.x/spec/28-computation.md#suspension), [29](../.x/spec/29-concurrency.md) | an awaited event |
+| 14 | Does the library publish the parser and the checker of Lyren? Go does so for Go. Chapter 40 gives `syntax` a smaller meaning, trees for generated code. | [40](../.x/spec/40-reflection.md) | last step |
+| 15 | Are translated messages part of the library (`libintl.h`, `nl_types.h`, `langinfo.h`, `monetary.h`)? Chapter 14 rules out the host locale and is silent about explicit catalogs. | [14](../.x/spec/14-data.md#text-operations) | no module |
+| 16 | Which generators does `random` ship? Chapter 19 forbids a default and names only a test fixture. | [19](../.x/spec/19-services.md#required-operation-contracts) | open |
+| 17 | What is the contract of `log`? The checker has `log : string -> () / log`, no chapter describes it, and levels and fields have no place in it. | [checker](../elaborate/README.md#fragment) | `log` handles that effect |
+| 18 | Where do the signatures of these modules live? The index of chapter 20 covers Rust traits only. | [20](../.x/spec/20-std-crosswalk.md), [43](../.x/spec/43-operations.md#publishing-an-operation) | chapter 43, one family at a time |
