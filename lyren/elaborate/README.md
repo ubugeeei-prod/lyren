@@ -122,7 +122,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-200,400 bytes and 51,900 tokens, the settling filter 67,500 bytes
+201,100 bytes and 52,000 tokens, the settling filter 67,500 bytes
 and 18,300 tokens, and the parse filter 89,300 bytes and 24,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -249,7 +249,8 @@ and a `layout packed header` do not convert. Only the packed modifier is
 read here; `layout c` and `layout (align n)` remain unsupported. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
-`async`, `fail`, `fail e`, `diverge`, `random`, `alloc` and `unsafe`. The prelude
+`async`, `fail`, `fail e`, `diverge`, `random`, `alloc` and `unsafe`, and a row
+names several, as in `a -> b / log, fail`. The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
@@ -270,7 +271,8 @@ The floating types are `float 16`, `float 32`, `float 64` and
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
-result `: b / e`. The variable takes no argument.
+result `: b / e` or `: b / log, e`. The variable takes no argument. A row
+of two variables, or of the states of two regions, is unsupported.
 
 An expression is a name, a number, a string, an application, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a
