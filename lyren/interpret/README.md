@@ -354,6 +354,11 @@ only when their bytes do: `"a\nb"` prints as written, while `"a\\nb"`
 and `raw "a\nb"` both print `"a\\nb"`. A log entry prints the same
 spelling without quotes.
 
+A `bytes` literal keeps its string the same way and prints as a literal with
+the word: a printable ASCII octet stands for itself and any other, a quote, a
+`$` and a backslash included, takes `\xHH`. So `bytes "a\u{e9}"` prints
+`bytes "a\xc3\xa9"`.
+
 ```lyren
 let title :=
   | (rule : str) (line : u32) -> """
@@ -432,7 +437,7 @@ orders them, so a field that owns fields drops them the same way.
 applies, as in `value none` or `value some 5000000000`. A numeral that no
 written type reached is exact, and a negative one keeps a mark of its
 sign, so it prints as written, as in `value some -1`. A payload that is
-itself `some` or a nominal value takes parentheses, as in
+itself `some`, a nominal value or `bytes` takes parentheses, as in
 `value some (some 255)`. Any other value, such as a function or a cell,
 prints as `value other`.
 
@@ -605,10 +610,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 116,966 of the
-655,359 bytes and about 31,100 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 117,339 of the
+655,359 bytes and about 31,200 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 39,440 bytes and about 11,100 tokens. A written byte
+the lexer's text decoder, 40,310 bytes and about 11,300 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.

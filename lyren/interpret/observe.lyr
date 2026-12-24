@@ -194,6 +194,47 @@ let print_quoted :=
       write 34
     )
 
+// A byte literal prints as one: an octet that is a printable ASCII character
+// stands for itself, unless a literal escapes it, and any other is \xHH.
+let print_octets :=
+  | (out : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let c     := get (out, i);
+      let plain := match c with
+        | 34 -> false
+        | 36 -> false
+        | 92 -> false
+        | _  -> c - 32 < 95;
+      let _ := match plain with
+        | true  -> write c
+        | false -> (
+          let _ := print_escape 120;
+          let _ := match c < 16 with
+            | true  -> write 48
+            | false -> 0;
+          print_hex c
+        );
+      print_octets out (i + 1) stop
+    )
+
+let print_bytes :=
+  | (b out : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    let end   := node_end   b node;
+    let known := match source_byte b start with
+      | 114 -> syntax_contents b out start end
+      | _   -> syntax_byte_contents b out start end;
+    match true with
+      | _ when opposite known      -> print_text "other" 0
+      | _ when 0 < load_word out 4 -> print_text "other" 0
+      | _ -> (
+        let _ := print_text "bytes \"" 0;
+        let _ := print_octets out 8 (load_word out 0);
+        write 34
+      )
+  )
+
 // An event as the request that lists it shows it: L a log entry by its
 // text, D a drop by the declaration of the value it destroyed, and any
 // other request a body or a drop by its name.
@@ -263,6 +304,7 @@ let print_result :=
       let _ := print_elements b v out value 0;
       write 93
     )
+    | 27 -> print_bytes b out (value_first v value)
     | _  -> print_text "other" 0
 
 // The elements of an array as its literal lists them, as in [7, 5, 12].
@@ -294,15 +336,17 @@ let print_constructed :=
       )
   )
 
-// A payload that is itself some, a nominal value or a constructor with a
-// payload is an application, so it takes parentheses, as in some (some 5).
+// A payload that is itself some, a nominal value, a bytes literal or a
+// constructor with a payload is an application, so it takes parentheses, as
+// in some (some 5).
 let print_payload :=
   | (b v out : bytes) (payload : u32) : u32 -> (
     let kind    := value_kind v payload;
     let applied := match true with
-      | _ when kind = value_some -> true
-      | _ when kind = value_sum  -> 0 < value_second v payload
-      | _                        -> kind = value_nominal;
+      | _ when kind = value_some  -> true
+      | _ when kind = value_bytes -> true
+      | _ when kind = value_sum   -> 0 < value_second v payload
+      | _                         -> kind = value_nominal;
     match applied with
       | false -> print_result b v out payload
       | true  -> (

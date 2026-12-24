@@ -85,8 +85,8 @@ The settling filter goes on after masks.lyr with these files.
 
 1. [report.lyr](report.lyr) prints a verdict.
 2. [residues.lyr](residues.lyr) decides whether two numerals have one value.
-3. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
-   is quoted, spells.
+3. [escapes.lyr](escapes.lyr) checks the escapes of a text literal and of a
+   `bytes` literal, which also has `\xHH`.
 4. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
    subject and that each is reachable.
 5. [external.lyr](external.lyr) checks an external binding's metadata
@@ -107,9 +107,9 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-175,000 bytes and 45,400 tokens, the settling filter 57,500 bytes
-and 15,700 tokens, and the parse filter 82,400 bytes and 23,000 tokens.
-The checker emits 55,388 of the 65,536 instructions that a unit may have.
+176,600 bytes and 45,800 tokens, the settling filter 58,000 bytes
+and 15,800 tokens, and the parse filter 82,400 bytes and 23,000 tokens.
+The checker emits 55,938 of the 65,536 instructions that a unit may have.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -213,7 +213,7 @@ used that way.
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 
-A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a nominal type,
+A type is `bool`, an integer type, a floating type, `str`, `string`, `bytes`, `()`, a nominal type,
 `option t`, `result t e`, `never`, which has no value, `ref t`, `mut t`,
 `cell t`, `array t n`, `slice t`, `slice t n`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum
 with its argument, `provider`, `fin n`, `layout packed t` for a
@@ -348,6 +348,23 @@ field, of a text or of an array without a name, and `length`, `slice.at` and
 [chapter 10](../.x/spec/10-elaboration.md#borrowed-views) withholds that view
 until user views exist. [TYP.SLICE](../.x/tests/types/slice/ranges.lyr) and
 [MEM.BORROW](../.x/tests/ownership/borrows/slices.lyr) show each case.
+
+### Bytes
+
+`bytes "..."` is a value of the type `bytes`, which by
+[chapter 14](../.x/spec/14-data.md#text-representations) may hold any octet.
+It borrows the octets of the literal without an allocation. `\xHH` names one
+octet, `\u{H}` the UTF-8 of a scalar, and `bytes raw "..."` keeps each byte.
+`bytes` and `str` are different types, so neither passes for the other. A
+local or declaration named `bytes` hides the word.
+
+The chapters leave these open, and each is unsupported: whether `bytes` is
+the type `slice u8`, which also decides an index, a range and `slice.get` of
+it; whether it copies, so a second use by value is unsupported, while a
+`ref bytes` input reads it any number of times; a hole in a `bytes` literal; a
+string literal without the word where `bytes` is expected; and the projection
+of a text to its octets. `=` and a pattern on `bytes` are missing.
+[TYP.BYTES](../.x/tests/types/text/bytes.lyr) shows each decided case.
 
 ## Verdicts
 
