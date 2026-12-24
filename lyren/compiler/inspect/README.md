@@ -528,10 +528,6 @@ output, recursion and C0 itself.
   source maps for Wasm are not connected.
 - Variable locations and value reconstruction, the `lyren inspect` command
   and the editor are missing.
-- The session needs its tools built first, and `lyren` has no `profile`
-  command that would find them. Installing `origins`, `profile` and
-  `report` as `lyren` filters would add 34,462 packed bytes to the tool
-  archive.
 - Sampling, clocks and their reports are missing. The bounded trace has
   no interrupt to drive it, and an entry trace carries no identity of
   its own.
