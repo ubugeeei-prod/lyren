@@ -99,11 +99,24 @@ let numeral_digits :=
         | _                      -> numeral_digits b (i + 1) end (value * 10 + digit)
     )
 
+// The sign of a numeral, which a zero keeps as well.
+let numeral_sign := (
+  | positive
+  | negative
+)
+
+// The sign of the numeral at start, and where the rest of it starts.
+let numeral_sign_at :=
+  | (b : bytes) (start : u32) : (numeral_sign, u32) -> match source_byte b start with
+    | 45 -> (negative, start + 1)
+    | _  -> (positive, start)
+
 // An exponent at i after e or E, or in hex after p or P: an optional sign
-// and at least one decimal digit. Return where it stops, its size and
-// whether it is negative. Without one, return i itself.
+// and at least one decimal digit. Return where it stops and how many
+// places it moves the value up and down. Without one, return i itself and
+// no move.
 let numeral_exponent :=
-  | (b : bytes) (i end : u32) (hex : bool) : (u32, u32, bool) -> (
+  | (b : bytes) (i end : u32) (hex : bool) : (u32, u32, u32) -> (
     let c    := source_byte b i;
     let sign := match i + 1 < end with
       | true  -> source_byte b (i + 1)
@@ -120,13 +133,13 @@ let numeral_exponent :=
       | 45 -> i + 2
       | _  -> i + 1;
     let (stop, value) := numeral_digits b first end 0;
-    let negative := sign = 45;
-    let taken    := match marked with
+    let taken := match marked with
       | true  -> first < stop
       | false -> false;
-    match taken with
-      | true  -> (stop, value, negative)
-      | false -> (i, 0, false)
+    match sign with
+      | 45 when taken -> (stop, 0,     value)
+      | _ when taken  -> (stop, value, 0)
+      | _             -> (i,    0,     0)
   )
 
 // What a numeral is: an integer whose bits are counted, at most 65535, a
@@ -280,14 +293,12 @@ let numeral_size :=
       | true  -> (16, start + 2, 4)
       | false -> (10, start, 1);
     let (stop, point) := numeral_extent b digit end radix end;
-    let (close, power, negative) := numeral_exponent b stop end hex;
+    let (close, up, moved) := numeral_exponent b stop end hex;
     let first  := numeral_leading b digit stop;
     let places := match point < stop with
       | true  -> stop - point - 1
       | false -> 0;
-    let (up, down) := match negative with
-      | true  -> (0, places * each + power)
-      | false -> (power, places * each);
+    let down := places * each + moved;
     match true with
       | _ when close < end -> (numeral_unread,   0, false)
       | _ when numeral_count digit stop point = 0 -> (numeral_unread,   0, false)
@@ -321,26 +332,30 @@ let numeral_size :=
 // power of two as wide.
 let numeral_integer :=
   | (b x : bytes) (start end width : u32) (signed : bool) : u32 -> (
-    let negative := source_byte b start = 45;
-    let first    := match negative with
-      | true  -> start + 1
-      | false -> start;
+    let (sign, first) := numeral_sign_at b start;
     let (found, bits, single) := numeral_size b x first end;
-    let held := match true with
-      | _ when bits = 0 -> true
-      | _ when signed   -> match bits = width with
-        | true  -> match negative with
-          | true  -> single
-          | false -> false
-        | false -> bits < width
-      | _ when negative -> false
-      | _               -> bits < width + 1;
-    match true with
-      | _ when 65534 < width - 1 -> numeral_unread
-      | _ when found = numeral_out_of_range -> match numeral_sure_width < width with
-        | true  -> numeral_unread
-        | false -> found
-      | _ when 0 < found -> found
-      | _ when held      -> numeral_in_range
-      | _                -> numeral_out_of_range
+    let most := match signed with
+      | true  -> signed_most sign width single
+      | false -> unsigned_most sign width;
+    match found with
+      | _ when 65534 < width - 1          -> numeral_unread
+      | 0 when most < bits                -> numeral_out_of_range
+      | 1 when numeral_sure_width < width -> numeral_unread
+      | _                                 -> found
   )
+
+// The most bits of an integer that a signed width holds. The lowest value
+// is a power of two, whose single bit takes the place of the sign.
+let signed_most :=
+  | (sign : numeral_sign) (width : u32) (single : bool) : u32 -> match sign with
+    | positive -> width - 1
+    | negative -> match width with
+      | _ when single -> width
+      | _             -> width - 1
+
+// The most bits of an integer that an unsigned width holds: zero may have
+// a minus.
+let unsigned_most :=
+  | (sign : numeral_sign) (width : u32) : u32 -> match sign with
+    | positive -> width
+    | negative -> 0

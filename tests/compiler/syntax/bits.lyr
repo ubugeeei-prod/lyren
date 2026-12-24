@@ -288,7 +288,7 @@ let bits_scaled :=
     let grown  := bits_times digits 0 length m 0;
     let text   := alloc grown;
     let _      := bits_spell text digits grown;
-    check_join text (check_join "E-" (bits_decimal k false))
+    check_join text (check_join "E-" (bits_decimal k positive))
   )
 
 let bits_five_power :=
@@ -415,44 +415,43 @@ let bits_bit_length :=
 
 // n rounded to 24 significant bits in mode as binary32, without its sign.
 let bits_integer :=
-  | (n mode : u32) (negative : bool) : u32 -> match n with
+  | (n mode : u32) (sign : numeral_sign) : u32 -> match n with
     | 0 -> 0
     | _ -> (
       let e := bits_bit_length n 0 - 1;
-      match e < 24 with
-        | true  -> (
+      match e with
+        | _ when e < 24 -> (
           let exact := n * bits_two (23 - e);
           (e + 127) * 8388608 + (exact - 8388608)
         )
-        | false -> bits_rounded n e (bits_two (e - 23)) mode negative
+        | _             -> bits_rounded n e (bits_two (e - 23)) mode sign
     )
 
 // Whether a directed mode moves a magnitude of this sign up.
 let bits_outward :=
-  | (mode : u32) (negative : bool) : bool -> match negative with
-    | true  -> mode = numeral_toward_negative
-    | false -> mode = numeral_toward_positive
+  | (mode : u32) (sign : numeral_sign) : bool -> match sign with
+    | positive -> mode = numeral_toward_positive
+    | negative -> mode = numeral_toward_negative
 
 let bits_rounded :=
-  | (n e scale mode : u32) (negative : bool) : u32 -> (
-    let q    := n / scale;
-    let rest := n % scale;
-    let half := scale / 2;
-    let up   := match true with
-      | _ when rest = 0 -> 0
-      | _ when mode = numeral_nearest_even -> match true with
-        | _ when half < rest -> 1
-        | _ when rest = half -> q % 2
-        | _                  -> 0
-      | _ when mode = numeral_nearest_away -> match rest < half with
-        | true  -> 0
-        | false -> 1
-      | _ when bits_outward mode negative  -> 1
-      | _                                  -> 0;
-    match q + up = 16777216 with
-      | true  -> (e + 128) * 8388608
-      | false -> (e + 127) * 8388608 + (q + up - 8388608)
+  | (n e scale mode : u32) (sign : numeral_sign) : u32 -> (
+    let q       := n / scale;
+    let rounded := q + bits_up q (n % scale) (scale / 2) mode sign;
+    match rounded with
+      | 16777216 -> (e + 128) * 8388608
+      | _        -> (e + 127) * 8388608 + (rounded - 8388608)
   )
+
+// What rounding adds to the magnitude q before a rest.
+let bits_up :=
+  | (q rest half mode : u32) (sign : numeral_sign) : u32 -> match rest with
+    | 0 -> 0
+    | _ when bits_outward mode sign      -> 1
+    | _ when numeral_nearest_away < mode -> 0
+    | _ when half < rest                 -> 1
+    | _ when rest < half                 -> 0
+    | _ when mode = numeral_nearest_even -> q % 2
+    | _                                  -> 1
 
 // A u32 is exact in binary32 when its bits below the top 24 are zero, and
 // never overflows.
@@ -468,18 +467,27 @@ let bits_integer_flags :=
 // n in decimal, after a minus when negative, which the digits leave room
 // for as a leading zero.
 let bits_decimal :=
-  | (n : u32) (negative : bool) : bytes -> (
-    let sign := match negative with
-      | true  -> 1
-      | false -> 0;
-    let count := sign + bits_decimal_length n 1;
+  | (n : u32) (sign : numeral_sign) : bytes -> (
+    let count := bits_minus sign + bits_decimal_length n 1;
     let text  := alloc count;
     let _     := bits_decimal_digits text n count;
-    let _     := match negative with
-      | true  -> put (text, 0, 45)
-      | false -> 0;
-    text
+    bits_signed text sign
   )
+
+// The bytes of the minus that a sign takes.
+let bits_minus :=
+  | (sign : numeral_sign) : u32 -> match sign with
+    | positive -> 0
+    | negative -> 1
+
+// Put the minus of a negative numeral into the first byte of text.
+let bits_signed :=
+  | (text : bytes) (sign : numeral_sign) : bytes -> match sign with
+    | positive -> text
+    | negative -> (
+      let _ := put (text, 0, 45);
+      text
+    )
 
 let bits_decimal_length :=
   | (n count : u32) : u32 -> match n < 10 with
@@ -510,15 +518,14 @@ let bits_integers :=
         | 0 -> high % 65536 * 65536 + low % 65536
         | 1 -> 16777216 + high % 256 * 65536 + low % 65536
         | _ -> high % 256 * 65536 + low % 65536;
-      let mode     := kind / 3 % 5;
-      let negative := kind / 15 % 2 = 1;
-      let sign     := match negative with
-        | true  -> 2147483648
-        | false -> 0;
-      let want    := bits_integer n mode negative + sign;
+      let mode := kind / 3 % 5;
+      let sign := match kind / 15 % 2 with
+        | 0 -> positive
+        | _ -> negative;
+      let want    := bits_integer n mode sign + bits_minus sign * 2147483648;
       let literal := match kind / 30 % 2 with
-        | 0 -> bits_decimal n negative
-        | _ -> bits_hex_literal n (1 + kind / 60 % 7) negative;
+        | 0 -> bits_decimal n sign
+        | _ -> bits_hex_literal n (1 + kind / 60 % 7) sign;
       let _ := bits_expect b out work literal mode want (bits_integer_flags n);
       bits_integers b out work (count - 1) (done + 1) kind
     )
@@ -527,30 +534,18 @@ let bits_integers :=
 // after k of them, 0 < k < 8, and the binary exponent that takes the point
 // back, so 0x1234.5678p+16 for 0x12345678 and k = 4.
 let bits_hex_literal :=
-  | (n k : u32) (negative : bool) : bytes -> (
-    let sign := match negative with
-      | true  -> 1
-      | false -> 0;
+  | (n k : u32) (sign : numeral_sign) : bytes -> (
     let power := 4 * (8 - k);
-    let wide  := match power < 10 with
-      | true  -> 1
-      | false -> 2;
-    let text := alloc (sign + 13 + wide);
-    let _    := match negative with
-      | true  -> put (text, 0, 45)
-      | false -> 0;
-    let _ := put (text, sign, 48);
-    let _ := put (text, sign + 1, 120);
-    let _ := bits_hex_point text (bits_hex n) (sign + 2) 0 k;
-    let _ := put (text, sign + 11, 112);
-    let _ := put (text, sign + 12, 43);
-    let _ := match wide with
-      | 1 -> put (text, sign + 13, 48 + power)
-      | _ -> (
-        let _ := put (text, sign + 13, 48 + power / 10);
-        put (text, sign + 14, 48 + power % 10)
-      );
-    text
+    let start := bits_minus sign;
+    let end   := start + 13 + bits_decimal_length power 1;
+    let text  := alloc end;
+    let _     := bits_decimal_digits text power end;
+    let _     := put (text, start, 48);
+    let _     := put (text, start + 1, 120);
+    let _     := bits_hex_point text (bits_hex n) (start + 2) 0 k;
+    let _     := put (text, start + 11, 112);
+    let _     := put (text, start + 12, 43);
+    bits_signed text sign
   )
 
 // Copy the eight digits from i to text at at, with a point after k.
