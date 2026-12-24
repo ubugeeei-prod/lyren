@@ -121,6 +121,31 @@ rebuilds the checked-in compiler from the root and member configurations.
 It executes the dev and release formatters, made by the ordinary and the
 compact lowerer, and compares their output.
 
+### Limits of a target
+
+lyren compiles with the packaged `c0_wide`, C0 with
+[room for more source](../bootstrap/c0/core/README.md#units-with-more-tokens). A
+library goes through the `library` filter, which has the same limits. A target
+is one unit: its own source, those of its dependencies and, for a suite, the
+test runtime.
+
+| Limit of a target | Past it |
+| --- | --- |
+| 1,000,000 bytes of sources with their comments | A message without a place, or `T1` for a file suite |
+| 655,359 bytes without comments on lines of their own and spare blanks | `E1` |
+| 163,838 tokens | `E5` |
+| 260,000 instructions before C0 removes unreachable code | `E6` |
+| 65,536 instructions of the image, to run it or to build it for another backend than `b0` | A message with their number |
+
+lyren drops those comments only from a unit above 655,359 bytes. The place of a
+diagnostic then refers to the shorter lines.
+
+`lyren build`, `lyren test`, `lyren exec` and `lyren profile` share these
+limits. `lyren check` and `lyren types` read one file with those of the plain C0:
+122,879 bytes, 33,097 tokens and 51,136 instructions. So do the
+[templates](templates/) and the [configuration](../compiler/build/). The
+[limit checks](tests/limits.lyr) build a target on both sides of each limit.
+
 ## Tasks
 
 A workspace lists its [tasks](../std/build/#workspaces) as values. A task has
@@ -466,11 +491,13 @@ without fuel first writes a plain line such as `fmt: Out of fuel`.
 
 Build the renderer in this order.
 
-1. [common.lyr](../lsp/common.lyr) reads packets, escapes JSON and supplies
+1. [memory.lyr](memory.lyr) asks for the memory that a large unit with many
+   findings needs. With only small units it can stay out.
+2. [common.lyr](../lsp/common.lyr) reads packets, escapes JSON and supplies
    the dependent messages shared with the editor.
-2. [messages.lyr](messages.lyr) maps compiler, configuration, lint and test
+3. [messages.lyr](messages.lyr) maps compiler, configuration, lint and test
    codes to titles and hints.
-3. [diagnostics.lyr](diagnostics.lyr) locates the source span and renders
+4. [diagnostics.lyr](diagnostics.lyr) locates the source span and renders
    the message and any type details as text or JSON.
 
 The renderer reads H or J followed by path, source and diagnostic packets. Each

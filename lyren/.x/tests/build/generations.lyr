@@ -5,8 +5,9 @@
 // one too. The first driver still plans both, so this is not self-hosting.
 
 // Each packaged filter and the workspace target that lists the same
-// sources in the same order. The build, diagnostics, specialize and
-// configure filters have no such target.
+// sources in the same order. The diagnostics, specialize and configure filters
+// have no such target. Neither have c0_wide and library: layout_wide.lyr asks
+// for memory, which no library of a package may do.
 let generation_tool :=
   | (i : u32) : (bytes, bytes) -> match i with
     | 0  -> ("tasks", "//driver:tasks")
@@ -15,19 +16,18 @@ let generation_tool :=
     | 3  -> ("scaffold", "//driver:scaffold")
     | 4  -> ("help", "//driver:help")
     | 5  -> ("check", "//compiler:check")
-    | 6  -> ("library", "//compiler:lib")
-    | 7  -> ("wasm", "//compiler:wasm1")
-    | 8  -> ("wasi", "//compiler:wasi")
-    | 9  -> ("llvm", "//compiler:llvm")
-    | 10 -> ("lint", "//linter:lint")
-    | 11 -> ("fmt", "//formatter:fmt")
-    | 12 -> ("suite", "//test:assertions")
-    | 13 -> ("lsp_server", "//editor:server")
-    | 14 -> ("docs", "//documentation:docs")
-    | 15 -> ("lsp_render", "//editor:render")
+    | 6  -> ("wasm", "//compiler:wasm1")
+    | 7  -> ("wasi", "//compiler:wasi")
+    | 8  -> ("llvm", "//compiler:llvm")
+    | 9  -> ("lint", "//linter:lint")
+    | 10 -> ("fmt", "//formatter:fmt")
+    | 11 -> ("suite", "//test:assertions")
+    | 12 -> ("lsp_server", "//editor:server")
+    | 13 -> ("docs", "//documentation:docs")
+    | 14 -> ("lsp_render", "//editor:render")
     | _  -> ("types", "//compiler:types")
 
-let generation_tool_count := 17
+let generation_tool_count := 16
 
 let colon_at :=
   | (label : bytes) (i : u32) : u32 -> match get (label, i) with
@@ -72,28 +72,38 @@ let lowered_again :=
       )
   )
 
+// Compare the image of a target with that of its pinned sources. Return its
+// path.
+let same_image :=
+  | (tools dir : u32) (label : bytes) (paths : u32) : u32 -> (
+    let artifact := join dir (label_artifact label);
+    let pinned   := append dir (literal ".pinned");
+    let _        := save pinned (compile_sources tools paths);
+    match files_equal artifact pinned with
+      | true  -> artifact
+      | false -> (
+        let _ := log (append (literal label) (lf 0));
+        fail "Self-built tool image differs.\n"
+      )
+  )
+
 let regenerated :=
   | (tools dir : u32) (i lowered : u32) : u32 -> match i = generation_tool_count with
     | true  -> lowered
     | false -> (
       let (name, label) := generation_tool i;
-      let artifact := join dir (label_artifact label);
-      let pinned   := append dir (literal ".pinned");
-      let _        := save pinned (compile_sources tools (pinned_sources name 0));
-      let _        := match files_equal artifact pinned with
-        | true  -> 0
-        | false -> (
-          let _ := log (append (literal label) (lf 0));
-          fail "Self-built tool image differs.\n"
-        );
-      let next := lowered + (lowered_again tools dir name artifact);
+      let artifact := same_image tools dir label (pinned_sources name 0);
+      let next     := lowered + (lowered_again tools dir name artifact);
       regenerated tools dir (i + 1) next
     )
 
-// The compiler regenerates from its self-built image the same way. Return
-// the number of executables regenerated.
+// The compiler regenerates from its self-built image the same way. The target
+// of the library filter has the limits of the plain C0, so only its image is
+// compared. Return the number of executables regenerated.
 let generations :=
   | (tools dir : u32) : u32 -> (
     let compiler := under dir ".work/dev/bootstrap/compiler.b0";
+    let plain    := compiler_unit "library_entry.lyr";
+    let _        := same_image tools dir "//compiler:lib" plain;
     regenerated tools dir 0 (lowered_again tools dir "c0" compiler)
   )
