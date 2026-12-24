@@ -19,10 +19,8 @@ let parse_spread :=
   | (b : bytes) : u32 -> (
     let start := cursor_start b;
     let _     := cursor_skip  b;
-    let value := match value_start (cursor_kind b) with
-      | true  -> parse_expression b mode_arrows
-      | false -> parse_missing b missing_operand;
-    let node := new_node b tree_spread 0 start (cursor_after b);
+    let value := parse_expression b mode_arrows missing_operand;
+    let node  := new_node b tree_spread 0 start (cursor_after b);
     adopt b node value
   )
 
@@ -52,21 +50,17 @@ let refuse_spreads :=
 // declaration grammar always parenthesizes.
 let parse_typed :=
   | (b : bytes) : u32 -> (
-    let kind  := cursor_kind b;
-    let value := match true with
-      | _ when kind = token_bar -> parse_bar_list b
-      | _ when value_start kind -> parse_expression b mode_arrows
-      | _                       -> parse_missing b missing_operand;
+    let value := match cursor_kind b with
+      | 124 -> parse_bar_list b
+      | _   -> parse_expression b mode_arrows missing_operand;
     let typed := match cursor_kind b = 58 with
       | false -> value
       | true  -> (
         let _          := cursor_skip b;
-        let annotation := match value_start (cursor_kind b) with
-          | true  -> parse_expression b mode_arrows
-          | false -> parse_missing b missing_operand;
-        let start := node_start b value;
-        let node  := new_node b tree_ascription 0 start (cursor_after b);
-        let _     := link_after b value annotation;
+        let annotation := parse_expression b mode_arrows missing_operand;
+        let start      := node_start b value;
+        let node       := new_node b tree_ascription 0 start (cursor_after b);
+        let _          := link_after b value annotation;
         adopt b node value
       );
     parse_assignment b typed
@@ -80,9 +74,7 @@ let parse_assignment :=
     | false -> place
     | true  -> (
       let _     := cursor_skip b;
-      let value := match value_start (cursor_kind b) with
-        | true  -> parse_expression b mode_arrows
-        | false -> parse_missing b missing_value;
+      let value := parse_expression b mode_arrows missing_value;
       let start := node_start b place;
       let node  := new_node b tree_assignment 0 start (cursor_after b);
       let _     := link_after b place value;
@@ -234,11 +226,9 @@ let parse_group :=
     let (first, last) := match cursor_kind b = close with
       | true  -> (0, 0)
       | false -> parse_items b close selection;
-    let absent := match skip_kind b close with
-      | true  -> 0
-      | false -> parse_missing b missing_close;
-    let node := new_node b (group_kind opening) opening start (cursor_after b);
-    let _    := attach b last absent;
+    let absent := expect_kind b close missing_close;
+    let node   := new_node b (group_kind opening) opening start (cursor_after b);
+    let _      := attach b last absent;
     match first with
       | 0 -> adopt b node absent
       | _ -> adopt b node first
@@ -345,12 +335,12 @@ let argument_start :=
     )
     | _  -> atom_start (cursor_kind b)
 
-let continues_selection :=
-  | (b : bytes) : bool -> match cursor_kind b = 46 with
-    | false -> false
-    | true  -> match cursor_after b = cursor_start b with
-      | true  -> true
-      | false -> opposite (argument_start b)
+// Whether the dot at the cursor starts a projection: it stands apart from
+// the operand before it and touches the name after it.
+let starts_projection :=
+  | (b : bytes) : bool -> match true with
+    | _ when separate b -> argument_start b
+    | _                 -> false
 
 let parse_projection :=
   | (b : bytes) : u32 -> (

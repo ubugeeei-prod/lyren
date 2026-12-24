@@ -156,18 +156,15 @@ let cursor_after :=
 let cursor_skip :=
   | (b : bytes) : u32 -> (
     let i := cursor b;
-    match token_kind b i = token_eof with
-      | true  -> i
-      | false -> store_word b 16 (i + 1)
+    match token_kind b i with
+      | 0 -> i
+      | _ -> store_word b 16 (i + 1)
   )
 
-let skip_kind :=
-  | (b : bytes) (kind : u32) : bool -> match cursor_kind b = kind with
-    | true  -> (
-      let _ := cursor_skip b;
-      true
-    )
-    | false -> false
+// Whether a space or a comment stands between the last consumed token and
+// the next one.
+let separate :=
+  | (b : bytes) : bool -> cursor_after b < cursor_start b
 
 // A name, a quantifier glyph, a number, a string, an error token or an
 // opening delimiter.
@@ -197,9 +194,9 @@ let operand_start :=
     | _   -> atom_start kind
 
 let value_start :=
-  | (kind : u32) : bool -> match kind = token_bar with
-    | true  -> true
-    | false -> operand_start kind
+  | (kind : u32) : bool -> match kind with
+    | 124 -> true
+    | _   -> operand_start kind
 
 // Tokens that end every list: the end of input, let, a closing delimiter
 // or a separator of the enclosing group.
@@ -233,12 +230,29 @@ let token_leaf :=
     node
   )
 
+// The token at the cursor as an error node.
+let error_leaf :=
+  | (b : bytes) : u32 -> (
+    let _ := count_repair b (cursor_start b);
+    token_leaf b tree_error
+  )
+
 let parse_missing :=
   | (b : bytes) (what : u32) : u32 -> (
     let at := cursor_after b;
     let _  := count_repair b at;
     new_node b tree_missing what at at
   )
+
+// Consume a token of a kind and return zero, or return the missing node
+// that stands in for it.
+let expect_kind :=
+  | (b : bytes) (kind what : u32) : u32 -> match kind with
+    | _ when kind = cursor_kind b -> (
+      let _ := cursor_skip b;
+      0
+    )
+    | _                           -> parse_missing b what
 
 // Append a node to an open list unless it is absent.
 let attach :=
@@ -281,11 +295,9 @@ let binding_power :=
 // second = of true = true = true is left for the enclosing list to keep as
 // junk.
 let chained :=
-  | (b : bytes) (kind left : u32) : bool -> match binding_power kind = 1 with
-    | false -> false
-    | true  -> match node_kind b left = tree_infix with
-      | true  -> binding_power (node_detail b left) = 1
-      | false -> false
+  | (b : bytes) (kind left : u32) : bool -> match binding_power kind with
+    | 1 when node_kind b left = tree_infix -> binding_power (node_detail b left) = 1
+    | _                                    -> false
 
 let comparison :=
   | (kind : u32) : bool -> binding_power kind = 5
@@ -294,9 +306,9 @@ let comparison :=
 // R232 reads a ** b ** c as a ** (b ** c). Every other operator leaves
 // an operator of its own power to the loop that called it.
 let right_floor :=
-  | (kind power : u32) : u32 -> match kind = token_power with
-    | true  -> power
-    | false -> power + 1
+  | (kind power : u32) : u32 -> match kind with
+    | _ when kind = token_power -> power
+    | _                         -> power + 1
 
 // A link of a chain holds one comparison and its right operand.
 let parse_link :=
@@ -309,11 +321,10 @@ let parse_link :=
   )
 
 let parse_links :=
-  | (b : bytes) (mode last : u32) : u32 -> match comparison (cursor_kind b) with
-    | false -> last
-    | true  -> match step b (cursor_start b) with
-      | false -> last
-      | true  -> parse_links b mode (link_after b last (parse_link b mode))
+  | (b : bytes) (mode last : u32) : u32 -> match binding_power (cursor_kind b) with
+    | 5 when step b (cursor_start b) ->
+      parse_links b mode (link_after b last (parse_link b mode))
+    | _                              -> last
 
 // An operator joins its operands into an infix node, unless comparisons
 // follow one another. Then they chain and share each middle operand, so
@@ -321,19 +332,17 @@ let parse_links :=
 // at the first false comparison.
 let parse_joined :=
   | (b : bytes) (mode kind start left right : u32) : u32 -> (
-    let chains := match comparison kind with
-      | true  -> comparison (cursor_kind b)
-      | false -> false;
-    match chains with
-      | false -> (
-        let node := new_node b tree_infix kind (node_start b left) (cursor_after b);
-        let _    := link_after b left right;
-        adopt b node left
-      )
-      | true  -> (
+    let power := binding_power kind;
+    match power with
+      | 5 when comparison (cursor_kind b) -> (
         let first := adopt b (new_node b tree_link kind start (cursor_after b)) right;
         let _     := parse_links b mode (link_after b left first);
         adopt b (new_node b tree_chain 0 (node_start b left) (cursor_after b)) left
+      )
+      | _ -> (
+        let node := new_node b tree_infix kind (node_start b left) (cursor_after b);
+        let _    := link_after b left right;
+        adopt b node left
       )
   )
 
@@ -341,12 +350,11 @@ let parse_joined :=
 // resume at the next sibling or delimiter. The node spans the token only.
 let parse_junk :=
   | (b : bytes) (mode : u32) : u32 -> (
-    let start := cursor_start b;
-    let _     := count_repair b start;
-    let node  := token_leaf b tree_error;
-    let rest  := match operand_start (cursor_kind b) with
-      | true  -> parse_infix b mode 0
-      | false -> 0;
+    let node := error_leaf b;
+    let next := cursor_kind b;
+    let rest := match next with
+      | _ when operand_start next -> parse_infix b mode 0
+      | _                         -> 0;
     match rest with
       | 0 -> node
       | _ -> adopt b node rest
@@ -362,10 +370,7 @@ let parse_atom :=
     | 40  -> parse_group b 41  false
     | 91  -> parse_group b 93  false
     | 123 -> parse_group b 125 false
-    | _   -> (
-      let _ := count_repair b (cursor_start b);
-      token_leaf b tree_error
-    )
+    | _   -> error_leaf b
 
 // Only 0 and 1 are quantity literals.
 let quantity_literal :=
@@ -378,24 +383,17 @@ let quantity_literal :=
 // missing node, even during recovery.
 let parse_quantity :=
   | (b : bytes) : u32 -> match cursor_kind b with
-    | 1  -> token_leaf b tree_name
-    | 2  -> match quantity_literal b with
-      | true  -> token_leaf b tree_number
-      | false -> (
-        let _ := count_repair b (cursor_start b);
-        token_leaf b tree_error
-      )
+    | 1 -> token_leaf b tree_name
+    | 2 when quantity_literal b -> token_leaf b tree_number
+    | 2  -> error_leaf b
     | 40 -> match enter b (cursor_start b) with
-      | false -> 0
-      | true  -> (
-        let start  := cursor_start b;
-        let _      := cursor_skip  b;
-        let inner  := parse_quantity b;
-        let absent := match skip_kind b 41 with
-          | true  -> 0
-          | false -> parse_missing b missing_close;
-        let _    := attach b inner absent;
-        let node := new_node b tree_group 40 start (cursor_after b);
+      | no_deeper -> 0
+      | entered   -> (
+        let start := cursor_start b;
+        let _     := cursor_skip  b;
+        let inner := parse_quantity b;
+        let _     := attach b inner (expect_kind b 41 missing_close);
+        let node  := new_node b tree_group 40 start (cursor_after b);
         leave b (adopt b node inner)
       )
     | _  -> parse_missing b missing_quantity
@@ -403,31 +401,25 @@ let parse_quantity :=
 // A name can carry its usage, as in the binder (x @ 1 : a). After any
 // other atom @ stays an unexpected token.
 let parse_usage :=
-  | (b : bytes) (atom : u32) : u32 -> (
-    let usage := match cursor_kind b = 64 with
-      | true  -> node_kind b atom = tree_name
-      | false -> false;
-    match usage with
-      | false -> atom
-      | true  -> (
-        let _        := cursor_skip b;
-        let quantity := parse_quantity b;
-        let node     := new_node b tree_usage 64 (node_start b atom) (cursor_after b);
-        let _        := link_after b atom quantity;
-        adopt b node atom
-      )
-  )
+  | (b : bytes) (atom : u32) : u32 -> match cursor_kind b with
+    | 64 when node_kind b atom = tree_name -> (
+      let _        := cursor_skip b;
+      let quantity := parse_quantity b;
+      let node     := new_node b tree_usage 64 (node_start b atom) (cursor_after b);
+      let _        := link_after b atom quantity;
+      adopt b node atom
+    )
+    | _                                    -> atom
 
 let parse_arguments :=
-  | (b : bytes) (last : u32) : u32 -> match argument_start b with
-    | false -> last
-    | true  -> match step b (cursor_start b) with
-      | false -> last
-      | true  -> (
-        let argument := parse_usage b (parse_input_atom b);
-        let _        := link_after b last argument;
-        parse_arguments b argument
-      )
+  | (b : bytes) (last : u32) : u32 -> match last with
+    | _ when opposite (argument_start b) -> last
+    | _ when step b (cursor_start b)     -> (
+      let argument := parse_usage b (parse_input_atom b);
+      let _        := link_after b last argument;
+      parse_arguments b argument
+    )
+    | _                                  -> last
 
 // Application associates left. One node keeps the head and its arguments
 // in order, so f x y reads as (f x) y.
@@ -439,48 +431,36 @@ let parse_application :=
 // arguments: (0 x : a) is the superseded spelling of a usage, which now
 // follows its name, so the number keeps the atoms after it as an error.
 let parse_applied :=
-  | (b : bytes) (head : u32) : u32 -> match argument_start b with
-    | false -> head
-    | true  -> (
-      let _ := parse_arguments b head;
-      match node_kind b head = tree_number with
-        | false -> (
-          let node := new_node b tree_apply 0 (node_start b head) (cursor_after b);
-          adopt b node head
-        )
-        | true  -> (
-          let start := node_start b head;
-          let _     := count_repair b start;
-          let node  := new_node b tree_error token_number start (node_end b head);
+  | (b : bytes) (head : u32) : u32 -> match head with
+    | _ when argument_start b -> (
+      let _     := parse_arguments b head;
+      let start := node_start b head;
+      match node_kind b head with
+        | 2 -> (
+          let _    := count_repair b start;
+          let node := new_node b tree_error token_number start (node_end b head);
           adopt b node (next_sibling b head)
         )
+        | _ -> adopt b (new_node b tree_apply 0 start (cursor_after b)) head
     )
+    | _                       -> head
 
 // An attached dot selects a member. A separate .name starts an argument.
 let parse_selection :=
-  | (b : bytes) (atom : u32) : u32 -> match continues_selection b with
-    | false -> atom
-    | true  -> match step b (cursor_start b) with
-      | false -> atom
-      | true  -> (
-        let _      := cursor_skip b;
-        let target := match cursor_kind b with
-          | 1  -> token_leaf b tree_name
-          | 2  -> token_leaf b tree_number
-          | 40 -> parse_group b 41 true
-          | _  -> parse_missing b missing_name;
-        let node := new_node b tree_select 46 (node_start b atom) (cursor_after b);
-        let _    := link_after b atom target;
-        parse_selection b (adopt b node atom)
-      )
-
-// A bracket right after an operand, with no space or comment between,
-// indexes it, as in xs[i]. After a space a bracket starts the next
-// argument, as in visit [7] f, so the spelling alone tells them apart.
-let indexes :=
-  | (b : bytes) : bool -> match cursor_kind b = 91 with
-    | false -> false
-    | true  -> cursor_start b = cursor_after b
+  | (b : bytes) (atom : u32) : u32 -> match cursor_kind b with
+    | 46 when starts_projection b     -> atom
+    | 46 when step b (cursor_start b) -> (
+      let _      := cursor_skip b;
+      let target := match cursor_kind b with
+        | 1  -> token_leaf b tree_name
+        | 2  -> token_leaf b tree_number
+        | 40 -> parse_group b 41 true
+        | _  -> parse_missing b missing_name;
+      let node := new_node b tree_select 46 (node_start b atom) (cursor_after b);
+      let _    := link_after b atom target;
+      parse_selection b (adopt b node atom)
+    )
+    | _                               -> atom
 
 let parse_index :=
   | (b : bytes) (operand : u32) : u32 -> (
@@ -491,24 +471,26 @@ let parse_index :=
   )
 
 // Selections and indices bind tighter than application and chain from
-// left to right, so widen xs[0] applies widen and a.b[i].c selects c.
+// left to right, so widen xs[0] applies widen and a.b[i].c selects c. A
+// bracket right after an operand, with no space or comment between,
+// indexes it, as in xs[i]. After a space a bracket starts the next
+// argument, as in visit [7] f, so the spelling alone tells them apart.
 // Each index consumes its bracket, so the loop always advances.
 let parse_postfix :=
   | (b : bytes) (operand : u32) : u32 -> (
     let selected := parse_selection b operand;
-    match indexes b with
-      | false -> selected
-      | true  -> match step b (cursor_start b) with
-        | false -> selected
-        | true  -> parse_postfix b (parse_index b selected)
+    match cursor_kind b with
+      | 91 when separate b              -> selected
+      | 91 when step b (cursor_start b) -> parse_postfix b (parse_index b selected)
+      | _                               -> selected
   )
 
 // A prefix -, ! or ~ applies to the operand after it, as in (-0.0). Each
 // one counts toward the nesting limit.
 let parse_prefix :=
   | (b : bytes) : u32 -> match enter b (cursor_start b) with
-    | false -> 0
-    | true  -> (
+    | no_deeper -> 0
+    | entered   -> (
       let start   := cursor_start b;
       let kind    := cursor_kind  b;
       let _       := cursor_skip  b;
@@ -521,15 +503,13 @@ let parse_prefix :=
 // requests failure. It applies to a whole application, so request ()?
 // tries request (), and it binds tighter than a prefix or infix operator.
 let parse_tried :=
-  | (b : bytes) (operand : u32) : u32 -> match cursor_kind b = 63 with
-    | false -> operand
-    | true  -> match step b (cursor_start b) with
-      | false -> operand
-      | true  -> (
-        let _    := cursor_skip b;
-        let node := new_node b tree_try 63 (node_start b operand) (cursor_after b);
-        parse_tried b (parse_postfix b (adopt b node operand))
-      )
+  | (b : bytes) (operand : u32) : u32 -> match cursor_kind b with
+    | 63 when step b (cursor_start b) -> (
+      let _    := cursor_skip b;
+      let node := new_node b tree_try 63 (node_start b operand) (cursor_after b);
+      parse_tried b (parse_postfix b (adopt b node operand))
+    )
+    | _                               -> operand
 
 let parse_operand :=
   | (b : bytes) : u32 -> (
@@ -546,13 +526,10 @@ let parse_operand :=
 // Test for a bar that stops the clause body before consulting precedence.
 let parse_infix_rest :=
   | (b : bytes) (mode floor left : u32) : u32 -> (
-    let kind    := cursor_kind b;
-    let power   := binding_power kind;
-    let stopped := match kind = token_bar with
-      | true  -> stops_at_bar mode
-      | false -> false;
-    match true with
-      | _ when stopped             -> left
+    let kind  := cursor_kind b;
+    let power := binding_power kind;
+    match kind with
+      | 124 when stops_at_bar mode -> left
       | _ when power = 0           -> left
       | _ when power < floor       -> left
       | _ when chained b kind left -> left
@@ -578,40 +555,35 @@ let last_argument :=
 // The list owns every later bar of the expression, like the arms of a
 // match. In a slot, such as a match subject, with ends the slot instead.
 let parse_callback :=
-  | (b : bytes) (mode operand : u32) : u32 -> (
-    let callback := match true with
-      | _ when operand = 0 -> false
-      | _ when opposite (reads_arrows mode) -> false
-      | _                                   -> cursor_kind b = token_with;
-    match callback with
-      | false -> operand
-      | true  -> (
-        let _       := cursor_skip b;
-        let clauses := match cursor_kind b = token_bar with
-          | true  -> parse_clauses b
-          | false -> parse_missing b missing_arms;
-        let applied := node_kind b operand = tree_apply;
-        let head    := match applied with
-          | true  -> first_child b operand
-          | false -> operand;
-        let _    := link_after b (last_argument b head) clauses;
-        let end  := cursor_after b;
-        let node := match applied with
-          | true  -> (
-            let _ := store_word b (operand + 8) end;
-            operand
-          )
-          | false -> new_node b tree_apply 0 (node_start b operand) end;
-        adopt b node head
-      )
-  )
+  | (b : bytes) (mode operand : u32) : u32 -> match operand with
+    | 0 -> 0
+    | _ when opposite (reads_arrows mode) -> operand
+    | _ when cursor_kind b = token_with   -> (
+      let _       := cursor_skip b;
+      let clauses := match cursor_kind b with
+        | 124 -> parse_clauses b
+        | _   -> parse_missing b missing_arms;
+      let end := cursor_after b;
+      match node_kind b operand with
+        | 7 -> (
+          let head := first_child b operand;
+          let _    := link_after b (last_argument b head) clauses;
+          let _    := store_word b (operand + 8) end;
+          adopt b operand head
+        )
+        | _ -> (
+          let _ := link_after b operand clauses;
+          adopt b (new_node b tree_apply 0 (node_start b operand) end) operand
+        )
+    )
+    | _                                   -> operand
 
 // Each operand level counts toward the nesting limit, which bounds the
 // native call depth of the whole descent.
 let parse_infix :=
   | (b : bytes) (mode floor : u32) : u32 -> match enter b (cursor_start b) with
-    | false -> 0
-    | true  -> (
+    | no_deeper -> 0
+    | entered   -> (
       let left := parse_callback b mode (parse_operand b);
       leave b (parse_infix_rest b mode floor left)
     )
@@ -621,44 +593,42 @@ let parse_arrow :=
   | (b : bytes) (mode : u32) : u32 -> parse_arrow_rest b mode (parse_infix b mode 0)
 
 let parse_arrow_rest :=
-  | (b : bytes) (mode left : u32) : u32 -> (
-    let arrow := match reads_arrows mode with
-      | true  -> cursor_kind b = token_arrow
-      | false -> false;
-    match arrow with
-      | false -> left
-      | true  -> match enter b (cursor_start b) with
-        | false -> 0
-        | true  -> (
-          let _     := cursor_skip b;
-          let right := parse_arrow b mode;
-          let start := node_start b left;
-          let node  := new_node b tree_infix token_arrow start (cursor_after b);
-          let _     := link_after b left right;
-          leave b (adopt b node left)
-        )
-  )
+  | (b : bytes) (mode left : u32) : u32 -> match cursor_kind b with
+    | 10 when reads_arrows mode -> match enter b (cursor_start b) with
+      | no_deeper -> 0
+      | entered   -> (
+        let _     := cursor_skip b;
+        let right := parse_arrow b mode;
+        let start := node_start b left;
+        let node  := new_node b tree_infix token_arrow start (cursor_after b);
+        let _     := link_after b left right;
+        leave b (adopt b node left)
+      )
+    | _                         -> left
 
-// A bar at the start of an expression outside a clause body opens a clause
-// list. A body never starts one: its caller reads that bar as a sibling.
+// An expression, or a missing node of the kind absent where none starts. A
+// bar at its start opens a clause list, except in a clause body, which
+// parse_body never starts at a bar.
 let parse_expression :=
-  | (b : bytes) (mode : u32) : u32 -> match enter b (cursor_start b) with
-    | false -> 0
-    | true  -> (
-      let opens := match cursor_kind b = token_bar with
-        | true  -> opposite (stops_at_bar mode)
-        | false -> false;
-      let result := match opens with
-        | true  -> parse_clauses b
-        | false -> parse_arrow b mode;
-      leave b result
-    )
+  | (b : bytes) (mode absent : u32) : u32 -> (
+    let kind := cursor_kind b;
+    match kind with
+      | _ when value_start kind -> match enter b (cursor_start b) with
+        | no_deeper -> 0
+        | entered   -> (
+          let result := match kind with
+            | 124 -> parse_clauses b
+            | _   -> parse_arrow b mode;
+          leave b result
+        )
+      | _                       -> parse_missing b absent
+  )
 
 // The rest of an expression whose first operand the caller already read.
 let parse_expression_from :=
   | (b : bytes) (mode operand : u32) : u32 -> match enter b (node_start b operand) with
-    | false -> 0
-    | true  -> (
+    | no_deeper -> 0
+    | entered   -> (
       let left  := parse_callback b mode operand;
       let infix := leave b (parse_infix_rest b mode 0 left);
       parse_arrow_rest b mode infix

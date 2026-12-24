@@ -67,9 +67,9 @@ let parse_result :=
 // A nested clause value at the start of a body must be grouped, so a bar
 // right after the arrow begins a sibling and leaves this body missing.
 let parse_body :=
-  | (b : bytes) : u32 -> match operand_start (cursor_kind b) with
-    | true  -> parse_expression b mode_body
-    | false -> parse_missing    b missing_body
+  | (b : bytes) : u32 -> match cursor_kind b with
+    | 124 -> parse_missing b missing_body
+    | _   -> parse_expression b mode_body missing_body
 
 // Read the header right after the bar. Never scan ahead for an arrow: a
 // header without one keeps a missing arrow and a missing body.
@@ -88,9 +88,12 @@ let parse_clause_rest :=
       | true  -> parse_slot b tree_guard mode_slot
       | false -> 0;
     let slots := attach b (attach b header result) guard;
-    let _     := match skip_kind b token_arrow with
-      | true  -> attach b slots (parse_body b)
-      | false -> (
+    let _     := match cursor_kind b with
+      | 10 -> (
+        let _ := cursor_skip b;
+        attach b slots (parse_body b)
+      )
+      | _  -> (
         let arrow := parse_missing b missing_arrow;
         let _     := link_after b slots arrow;
         link_after b arrow (parse_missing b missing_body)
@@ -193,8 +196,8 @@ let opens_constructors :=
 
 let parse_bar_list :=
   | (b : bytes) : u32 -> match enter b (cursor_start b) with
-    | false -> 0
-    | true  -> (
+    | no_deeper -> 0
+    | entered   -> (
       let start  := cursor_start b;
       let _      := cursor_skip  b;
       let header := parse_header b;
@@ -218,12 +221,10 @@ let parse_match :=
     let subject := match operand_start (cursor_kind b) with
       | true  -> parse_infix b mode_slot 0
       | false -> parse_missing b missing_operand;
-    let absent := match skip_kind b token_with with
-      | true  -> 0
-      | false -> parse_missing b missing_with;
-    let arms := match cursor_kind b = token_bar with
-      | true  -> parse_clauses b
-      | false -> parse_missing b missing_arms;
+    let absent := expect_kind b token_with missing_with;
+    let arms   := match cursor_kind b with
+      | 124 -> parse_clauses b
+      | _   -> parse_missing b missing_arms;
     let _    := attach b (attach b subject absent) arms;
     let node := new_node b tree_match 0 start (cursor_after b);
     adopt b node subject
@@ -235,10 +236,8 @@ let parse_signature :=
     | true  -> (
       let start := cursor_start b;
       let _     := cursor_skip  b;
-      let kind  := match value_start (cursor_kind b) with
-        | true  -> parse_expression b mode_signature
-        | false -> parse_missing b missing_value;
-      let node := new_node b tree_signature 0 start (cursor_after b);
+      let kind  := parse_expression b mode_signature missing_value;
+      let node  := new_node b tree_signature 0 start (cursor_after b);
       adopt b node kind
     )
 
@@ -254,9 +253,9 @@ let parse_handler :=
 // after it is never applied. Without a body the scope keeps a missing one.
 let parse_scope_body :=
   | (b : bytes) (start handler : u32) : u32 -> (
-    let body := match cursor_kind b = 40 with
-      | true  -> parse_group b 41 false
-      | false -> parse_missing b missing_body;
+    let body := match cursor_kind b with
+      | 40 -> parse_group b 41 false
+      | _  -> parse_missing b missing_body;
     let node := new_node b tree_scope 0 start (cursor_after b);
     let _    := link_after b handler body;
     adopt b node handler
@@ -271,12 +270,6 @@ let parse_scope :=
     parse_scope_body b start (parse_handler b)
   )
 
-let handler_start :=
-  | (kind : u32) : bool -> match kind with
-    | 1  -> true
-    | 40 -> true
-    | _  -> false
-
 // The value of a local binding and the binding's detail. After := with,
 // the token after a handler selects the form. A parenthesized body makes a
 // scope whose result the binding names, as in
@@ -285,40 +278,29 @@ let handler_start :=
 // and the detail is with.
 let parse_bound :=
   | (b : bytes) : (u32, u32) -> (
-    let start     := cursor_start b;
-    let continued := skip_kind b token_with;
-    let handled   := match continued with
-      | true  -> handler_start (cursor_kind b)
-      | false -> false;
-    match handled with
-      | true  -> parse_handled b start
-      | false -> (
-        let value := match value_start (cursor_kind b) with
-          | true  -> parse_expression b mode_arrows
-          | false -> parse_missing b missing_value;
-        let detail := match continued with
-          | true  -> token_with
-          | false -> 0;
-        (value, detail)
+    let start := cursor_start b;
+    match cursor_kind b with
+      | 7 -> (
+        let _ := cursor_skip b;
+        match cursor_kind b with
+          | 1  -> parse_handled b start
+          | 40 -> parse_handled b start
+          | _  -> (parse_expression b mode_arrows missing_value, token_with)
       )
+      | _ -> (parse_expression b mode_arrows missing_value, 0)
   )
 
 // The handler is read once, so neither form scans ahead. A handler that is
 // not a scope is the head of the callback's application.
 let parse_handled :=
   | (b : bytes) (start : u32) : (u32, u32) -> match enter b start with
-    | false -> (0, 0)
-    | true  -> (
+    | no_deeper -> (0, 0)
+    | entered   -> (
       let handler := parse_handler b;
-      let scoped  := cursor_kind b = 40;
-      let first   := match scoped with
-        | true  -> parse_scope_body b start handler
-        | false -> parse_applied b (parse_usage b (parse_postfix b handler));
-      let value  := leave b (parse_expression_from b mode_arrows first);
-      let detail := match scoped with
-        | true  -> 0
-        | false -> token_with;
-      (value, detail)
+      let (first, detail) := match cursor_kind b with
+        | 40 -> (parse_scope_body b start handler, 0)
+        | _  -> (parse_applied b (parse_usage b (parse_postfix b handler)), token_with);
+      (leave b (parse_expression_from b mode_arrows first), detail)
     )
 
 // A local binding starts an element of a group: let, its patterns, an
@@ -344,9 +326,7 @@ let parse_binding :=
       )
       | false -> parse_missing b missing_name;
     let signature := parse_signature b;
-    let absent    := match skip_kind b token_define with
-      | true  -> 0
-      | false -> parse_missing b missing_define;
+    let absent    := expect_kind b token_define missing_define;
     let (value, detail) := parse_bound b;
     let next     := cursor_kind b;
     let boundary := match next with
@@ -393,12 +373,8 @@ let parse_trailing :=
 let parse_definition :=
   | (b : bytes) (name : u32) : u32 -> (
     let signature := parse_signature b;
-    let absent    := match skip_kind b token_define with
-      | true  -> 0
-      | false -> parse_missing b missing_define;
-    let value := match value_start (cursor_kind b) with
-      | true  -> parse_expression b mode_arrows
-      | false -> parse_missing b missing_value;
+    let absent    := expect_kind b token_define missing_define;
+    let value     := parse_expression b mode_arrows missing_value;
     attach b (attach b (attach b name signature) absent) value
   )
 
@@ -460,11 +436,9 @@ let parse_declarations :=
 // left open, links one more missing node after everything else.
 let parse_standalone :=
   | (b : bytes) (absent closing : u32) : u32 -> (
-    let first := match value_start (cursor_kind b) with
-      | true  -> parse_expression b mode_arrows
-      | false -> parse_missing b absent;
-    let last := parse_trailing b false first;
-    let _    := match closing with
+    let first := parse_expression b mode_arrows absent;
+    let last  := parse_trailing b false first;
+    let _     := match closing with
       | 0 -> 0
       | _ -> link_after b last (parse_missing b closing);
     first

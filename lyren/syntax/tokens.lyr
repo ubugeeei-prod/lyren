@@ -92,13 +92,13 @@ let syntax_failed :=
 
 // Keep the first failure. Later code only unwinds.
 let syntax_fail :=
-  | (b : bytes) (reason at : u32) : u32 -> match syntax_failed b with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (reason at : u32) : u32 -> match syntax_failure b with
+    | 0 -> (
       let _ := store_word b 4 at;
       let _ := store_word b 0 reason;
       0
     )
+    | _ -> 0
 
 // Clear the registers so one arena can serve several parses in turn.
 let syntax_reset :=
@@ -135,33 +135,39 @@ let token_count :=
 let add_token :=
   | (b : bytes) (kind start end : u32) : u32 -> (
     let i := token_count b;
-    match i < syntax_token_limit with
-      | false -> syntax_fail b failed_tokens start
-      | true  -> (
+    match i with
+      | _ when i < syntax_token_limit -> (
         let row := token_row i;
         let _   := put (b, row, kind);
         let _   := store_word b (row + 4) start;
         let _   := store_word b (row + 8) end;
         store_word b 12 (i + 1)
       )
+      | _                             -> syntax_fail b failed_tokens start
   )
 
 let syntax_depth :=
   | (b : bytes) : u32 -> load_word b 24
 
-// A failed parse stops descending at once.
+// Whether the parse went down a level, which leave takes back. At the
+// nesting limit and after any failure it goes no deeper.
+let descent := (
+  | entered
+  | no_deeper
+)
+
 let enter :=
-  | (b : bytes) (at : u32) : bool -> (
+  | (b : bytes) (at : u32) : descent -> (
     let depth := syntax_depth b;
-    match true with
-      | _ when syntax_failed b -> false
+    match depth with
+      | _ when syntax_failed b -> no_deeper
       | _ when depth < syntax_depth_limit -> (
         let _ := store_word b 24 (depth + 1);
-        true
+        entered
       )
       | _ -> (
         let _ := syntax_fail b failed_depth at;
-        false
+        no_deeper
       )
   )
 
