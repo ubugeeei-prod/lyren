@@ -23,6 +23,7 @@ build_plan() {
 }
 
 dispatch() {
+    local plan
     case ${1-} in
         ''|-h|--help) printf 'build\n'; "$lyren" tasks ;;
         build)
@@ -38,8 +39,8 @@ dispatch() {
         check)
             # The driver runs the steps side by side and reports them in order.
             if [[ -n $live ]]; then
-                tell plan $("$lyren" run check --dry-run |
-                    sed '/\tgroup$/d; s/\t.*//')
+                plan=$("$lyren" run check --dry-run) || return
+                tell plan $(sed '/\tgroup$/d; s/\t.*//' <<< "$plan")
             fi
             "$lyren" run "$@" ;;
         *) "$lyren" run "$@" ;;
