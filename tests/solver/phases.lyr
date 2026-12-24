@@ -1,6 +1,7 @@
 // Operation codes: 0 direct, 1 rollback, 2 cold, 3 warm, 4 schedule,
 // 5 independent client, 6 explicit derivation, 7 other goal, 8 escaped
-// premise, 9 cyclic premise, 10 forged rule, 11 missing case.
+// premise, 9 cyclic premise, 10 forged rule, 11 missing case, 12 crossed
+// cases.
 //
 // Phase A searches. Each row sends two frames. The second is empty
 // unless the operation compares two completion orders.
@@ -86,27 +87,36 @@ let final_node :=
     | 1 -> at
     | _ -> final_node saved (node_after saved at) (remaining - 1)
 
-// Only a final node with a premise has one to redirect.
+// Not every final node has what an operation edits.
 let certificate_edit := (
   | edited
-  | without_premise
+  | nothing_to_edit
 )
 
 // Operation 9 points the last premise of the final node at that node.
-// Operation 10 replaces the final rule by an identifier no rule uses.
-// Each edits exactly one word of an otherwise unchanged certificate.
+// Operation 10 replaces the final rule by an identifier no rule uses. Each edits
+// exactly one word of an otherwise unchanged certificate. Operation 12 exchanges
+// the two cases of a final case node, so each hypothesis is cited in the case of
+// the other side.
 let mutate :=
   | (saved : bytes) (code : u32) : certificate_edit -> (
     let count    := load_word saved 4;
     let last     := final_node saved 5 count;
     let premises := load_word saved (last + 1);
     match code with
-      | 9 when premises = 0 -> without_premise
+      | 9 when premises = 0 -> nothing_to_edit
       | 9 -> (
         let _ := store_word saved ((last + 1) + premises) (count - 1);
         edited
       )
-      | _ -> (
+      | 12 when load_word saved last = 12 -> (
+        let left := load_word saved (last + 3);
+        let _    := store_word saved (last + 3) (load_word saved (last + 4));
+        let _    := store_word saved (last + 4) left;
+        edited
+      )
+      | 12 -> nothing_to_edit
+      | _  -> (
         let _ := store_word saved last 4294967295;
         edited
       )
@@ -175,10 +185,11 @@ let replay_phase :=
       | 9  -> mutated_frame text ctx commands saved row end code
       | 10 -> mutated_frame text ctx commands saved row end code
       | 11 -> widened_frame text ctx commands saved row end
+      | 12 -> mutated_frame text ctx commands saved row end code
       | _  -> empty_frame 0
 
 let mutated_frame :=
   | (text ctx commands saved : bytes) (row end code : u32) : u32 ->
     match mutate saved code with
       | edited          -> replay_frame text ctx commands saved row end in_session
-      | without_premise -> empty_frame 0
+      | nothing_to_edit -> empty_frame 0

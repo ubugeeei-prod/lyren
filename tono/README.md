@@ -18,8 +18,10 @@ library itself never allocates.
 | [bounds.lyr](bounds.lyr) | Comparisons as rows of such numbers, replay of rules 2 and 11 |
 | [replay_rules.lyr](replay_rules.lyr) | Certificate rules with variables: laws, hypotheses, induction |
 | [replay.lyr](replay.lyr) | Independent certificate replay |
+| [certificates.lyr](certificates.lyr) | Key of a goal with its facts, and the writer of certificates |
 | [search.lyr](search.lyr) | Candidates of at most two facts, budgets and countermodels |
 | [differences.lyr](differences.lyr) | Chains of any number of natural facts |
+| [cases.lyr](cases.lyr) | Proofs by cases on a disjunction among the facts |
 | [paths.lyr](paths.lyr) | Points, congruence closure and the proofs of paths |
 | [logic.lyr](logic.lyr) | Constructive propositions and Kripke countermodels |
 | [solve.lyr](solve.lyr) | Laws, induction, goal dispatch and the result cache |
@@ -44,7 +46,8 @@ names the directory that holds it as `c0_wide`, next to the native lowerer.
 
 ```sh
 cat tono/{words,terms,forms,linear,numbers,bounds,replay_rules,replay}.lyr \
-  tono/{search,differences,paths,logic,solve,session,main}.lyr > .work/solver.lyr
+  tono/{certificates,search,differences,cases,paths,logic,solve,session,main}.lyr \
+  > .work/solver.lyr
 "$M/c0_wide" < .work/solver.lyr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -59,7 +62,7 @@ unit and drives it through the [second client](../tests/solver/).
 
 [.config.lyr](.config.lyr) declares each file of the table as a library
 and main.lyr as the binary `solver`. A library lists only the libraries
-it reads that none of its other dependencies reach, so search lists
+it reads that none of its other dependencies reach, so certificates lists
 replay alone. Those dependencies and theirs hold every file that the
 library reads, so each library compiles with them alone. In a
 workspace with the member `tono`, `lyren build //tono:solver` writes the
@@ -121,7 +124,8 @@ can exhaust the frames of the runtime.
    Slots 16 to 31 are the variables of induction cases. Rule 8 becomes a
    law applied to elements, rule 9 a bound hypothesis and rule 10 the
    eliminator of the carrier. Rule 11 needs lemmas about sums and products of
-   naturals and that a comparison holds or fails.
+   naturals and that a comparison holds or fails. Rule 12 eliminates a
+   disjunction, whose two sides are the hypotheses of its proofs.
    The kernel must then check the term against the original goal.
 4. **Undo.** Between obligations of one scope the checker can keep a
    session's words and append to them. Commands 9 and 10 bracket the facts
@@ -232,6 +236,11 @@ product or a sum of them, and [numbers](#numbers) of 176 bits hold its value.
 The version also adds [rule 11](#bounds-with-products) with bit 2,048 of the
 mask, so mask 4,094 permits every rule. A host can send such a certificate, but
 search does not find one yet and reads no constant of 2^28 or more.
+
+Version 8 adds rule 12 with bit 4,096, so mask 8,190 permits every rule. A fact
+of a natural goal can then be a disjunction of comparisons, which search
+[splits](#cases) if the mask permits rules 1, 2, 9 and 12, mask 4,614. In
+earlier versions search makes no use of such a fact.
 
 ## Sorts and functions
 
@@ -385,6 +394,29 @@ a goal such as `n < m` needs the rule for falsity, which is a later step. So
 search stops there with reason 3. It leaves `1 <= 0` open as well, although
 rule 2 can prove that goal from the same facts.
 
+### Cases
+
+Under version 8 a natural goal that is still open goes to
+[cases.lyr](cases.lyr), step 4 of the linear arithmetic. The first fact that is
+a disjunction of natural comparisons is replaced by its left side and the goal is
+searched again, then the same with its right side. A case costs one step for the
+new side alone, one for each pair of it with another fact, and then the steps of
+the differences. The [contract](../lyren/.x/spec/13-solver.md#cases) says when
+the right case is left out and which answer counts.
+
+| Goal | Facts | Cost | Nodes |
+| --- | --- | --- | --- |
+| `m < n` | `m <= a or m <= b`, `a < n`, `b < n` | 19 | 8 |
+| `i < n` | `i < n or n < i`, `i <= n` | 15 | 7 |
+
+A search assumes at most 64 sides at the same time and stops with reason 4 when
+it needs more. The certificate is a tighter limit for most proofs. The side of a
+disjunction can be a disjunction again. A fact with any other part than natural
+comparisons, such as `x < 3 or p` with an atom p, is not split. A case without a
+proof and without a further disjunction goes on to the assignments below. The
+first countermodel is the answer. Without one it is the reason of the last case
+that stayed open.
+
 ### Assignments
 
 Without a proof, search first tries values that refute most false
@@ -429,16 +461,20 @@ earlier nodes. The last node must conclude the goal.
 | 6 path transitivity | none | The right side of the first premise is the left of the second |
 | 7 path congruence | none | Both sides are applications, the first premise joins their functions and the second their inputs |
 | 8 instance | none | The conclusion is the path of the law in the premise with one form for each listed variable |
-| 9 hypothesis | none | The conclusion is a path. It stays open |
+| 9 hypothesis | none | The conclusion is a path, or from version 8 on a comparison or a disjunction. It stays open |
 | 10 induction | slot of the variable, then a slot for each input of each constructor | Each premise proves the case of one constructor, in the order of their declaration |
 | 11 bounds with products | terms of four words | -1 minus the sum of the terms has no negative entry |
+| 12 cases | none | The first premise is a disjunction, and the second and the third have the same conclusion as the node |
 
-Rules 8 to 10 need version 5 and rule 11 needs version 7. Slots 16 to 31 are
-variables of the certificate. The first use of such a slot fixes its sort. In rule 10 the
-inputs of a case are such variables. They are distinct, and neither the
-conclusion nor a hypothesis that stays open may use them. An instance needs
-a form for every listed variable, so a law that lists a variable without
-using it has none.
+Rules 8 to 10 need version 5, rule 11 needs version 7 and rule 12 version 8.
+Rule 12 closes the hypothesis with the form of the left side in the second
+premise only and the one of the right side in the third only. Every other
+hypothesis stays open and every variable of the certificate stays free, also
+those of the disjunction. Slots 16 to 31 are variables of the certificate. The
+first use of such a slot fixes its sort. In rule 10 the inputs of a case are
+such variables. They are distinct, and neither the conclusion nor a hypothesis
+that stays open may use them. An instance needs a form for every listed
+variable, so a law that lists a variable without using it has none.
 
 Replay verdicts: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown
 rule, 4 foreign assumption, 5 failed rule check, 6 other goal,
@@ -484,154 +520,39 @@ and its forms may multiply two variables.
 
 ## Lyren kernel
 
-The [kernel adapter](../lyren/compiler/dependent/solver.lyr) reads the
-same frames. For each replay command it states the original goal under
-its variables and facts in the dependent checker's language, rebuilds
-the certificate as a term and runs the existing checker, whose recheck
-is the kernel. The goal picks one prelude, and only its definitions give
-the goal its meaning. Naturals are Church numerals, defined up to the
-largest declared constant, and `le` is the least relation closed under
-reflexivity and successor; `le_refl`, `le_step`, `le_down` and
-`le_trans` are ordinary definitions the kernel checks with every
-obligation. A path is the checker's own `x = y`. Every carrier is a
-`type 0` binder and a function a variable of its arrow type. A path
-between elements of such a carrier lives in `type 0` too, so proofs of
-proofs at any depth need nothing more. `same`, `symm`, `trans` and `ap`
-are ordinary terms built from path induction, and nothing identifies two
-proofs of one path. [Laws and induction](#induction-in-the-kernel) need no
-declared type.
-
-It prints `K` only after kernel acceptance, the checker diagnostic on a
-rejection, or `U` and a reason before the kernel runs: 1 malformed,
-2 premise not earlier, 3 unknown rule, 4 shape without a reconstruction,
-5 weight or premise count, 6 sort outside the goal's theory, such as
-wrapping words, 7 numeral beyond the kernel depth, 8 capacity. A
-refusal while declaring holds for the rest of the frame. Rule 1 becomes
-a hypothesis. Rule 2 is rebuilt for a closed conclusion by `le_step`
-from `le_refl`. With weight one on one premise `le p u`, the same upper
-bound and a goal bound g at most eight successors below p, it is
-`le_down` applied that many times. With weight one on each of two
-premises `le p m` and `le q u`, where q is at most eight successors
-above m, it is `le_trans p m u` over the first premise and the lowered
-second one, lowered again to the goal's bound. Other combinations, such
-as `bounds_sum`, are refused with reason 4. Rules 4 to 7 become `same`,
-`symm`, `trans` and `ap`, applied to the terms of their premises. A
-premise that several nodes share is written once per use. The kernel's
-depth guard of 40 limits numerals to 24 and nested path rules to about as
-many. A chain of ten facts passes, since it nests four rules deep. Each
-run checks one selected frame, so one obligation never uses the fuel of
-another. A frame takes at most 2.8 of the 5 billion fuel units, which is
-less than 0.2 s on Apple silicon. Lowered by the Linux seed, the costliest
-frame of the scenarios needs 4.9. Propositions have no reconstruction:
-their connectives become terms every printer refuses, so a replay that
-states one is refused with reason 6.
-
-### Induction in the kernel
-
-A goal with laws or constructors is stated for every type that has them.
-The constructors of a carrier come with its induction principle, one more
-binder with a case for each of them. For `0 + n = n` the statement is
-
-```lyren
-∀ (c0 : type 0) (v0 : c0) (v1 : c0 -> c0) (v2 : c0 -> c0 -> c0) (v3 : c0)
-  (i16 :
-    ∀ (x : c0) (p : c0 -> type 0) (m0 : p v0)
-      (m1 : ∀ (a0 : c0) (r0 : p a0) -> p (v1 a0)) -> p x)
-  (h1 : ∀ (v6 : c0) -> v2 v6 v0 = v6)
-  (h2 : ∀ (v6 v7 : c0) -> v2 v6 (v1 v7) = v1 (v2 v6 v7)) ->
-  v2 v0 v3 = v3
-```
-
-Rule 8 applies a law to its elements. Rule 9 names the claim about an input
-of a case, as `r0` does above. Rule 10 applies the principle to the
-variable, the claim as a function of it and one proof per constructor. The
-principle is no axiom. The host supplies it with `elim` when it uses the
-proof for its own type, so it cannot use a proof that leaves out one of its
-constructors:
-
-```lyren
-let num : type 0 := (
-  | zero
-  | succ num
-)
-
-let plus :=
-  | (m n : num) : num ->
-    elim (| (x : num) -> num) m (| (x r : num) -> succ r) n
-
-let by_cases :=
-  | (x : num) (p : num -> type 0) (m0 : p zero)
-    (m1 : ∀ (a0 : num) (r0 : p a0) -> p (succ a0)) : p x ->
-    elim p m0 m1 x
-
-let zero_plus :=
-  | (n : num) : plus zero n = n ->
-    goal_proof num zero (| (x : num) -> succ x) plus n by_cases
-      (| (m : num) : plus m zero = m -> refl)
-      (| (m k : num) : plus m (succ k) = succ (plus m k) -> refl)
-```
-
-The statement binds a variable only when the constructors, the goal or a
-fact use it, because every binder counts towards the depth of 40.
-
-### What the kernel lacks
-
-Replay accepts `double`, `bounds_sum` and `many_names`, but the kernel
-does not check them. The missing proofs were written by hand to find the
-cause of each gap.
-
-| Certificate | Refusal | Cause |
-| --- | --- | --- |
-| A chain of four or more natural facts | E39 | Capacity, as for the weights below. A chain of three needs 4.3 to 5.3 of the 5 billion fuel units. `chain_three` and `chain_strict` pass, but `i < n` from `i < j`, `j < k` and `k < n` ends the process without a verdict. More facts in scope or larger numerals can also fill the arena. |
-| A strict bound that only the second premise gives, such as `i < n` from `i <= j` and `j < n`, or the inner node `j + 1 < n` of `chain_tight` | U4 | A rule of the adapter that nobody has written. It drops the strictness of the second premise. |
-| Weight above one, a pair that is no chain, a wider upper bound | U4, U5 | Capacity of the [checker](../lyren/compiler/dependent/README.md). It unfolds every definition, so proofs about Church numerals grow too large. |
-| Constant above 24 | U7 | Arithmetic on `nat` literals. The kernel holds a literal of any size but has no successor, sum or order on it. Its depth guard of 40 counts each successor of a numeral. |
-| Eight-bit cases | U6 | A finite type with an eliminator, or a computation the kernel can run. One case split has up to 65,536 assignments. |
-
-The gap of weights is not a missing rule. Two bounds add up without an axiom
-once each variable comes with its own induction principle, the usual
-definition of a natural. The proof has to move one summand past another:
-
-- The lemmas before that step use 3.6 of the 5 billion fuel units of a
-  process, 1.6 of them for the prelude that the adapter prints today.
-- The step itself fills the arena of 960,000 bytes (E39), even when every
-  lemma it uses is assumed.
-
-An inductive `nat` with an eliminator, or definitions that stay folded
-until a comparison needs them, would remove this cause. Stated for any
-type with Peano's axioms, `m + n = n + m` does check today, with 2.4
-billion units. The adapter does not use that form, because it would
-change what the goal says.
-
-The depth guard counts binders as well as nested applications, so the
-number of names and facts also bounds what the kernel can check. The
-induction rows of the [scenarios](../tests/solver/README.md) reach a depth
-of 29 to 39. A longer proof by induction, or one with more laws, stops at
-the guard or at the end of the arena with E39.
+The [kernel adapter](../lyren/compiler/dependent/solver.lyr) reads the same
+frames and rebuilds a certificate as a term, which the kernel checks against the
+original goal. It accepts fewer certificates than replay does.
+[Tono and the Lyren kernel](kernel.md) explains its answers, induction and
+[what the kernel lacks](kernel.md#what-the-kernel-lacks).
 
 ## Limits
 
-The arena holds 16 variable slots, 256 terms, 64 facts, 16 scopes and
-64 certificate nodes. The cache key with the goal and every fact in scope
-fits in 1,536 words. A combination of more than two facts needs version 6 and
-uses each fact once. The first multiplier of a pair stays below 9. In the worst
-case 64 facts and 16 variables take 2,081 steps for the candidates, 1,360 for
-the differences and 1,377 for their countermodel, so a proof fits in 4,096
-steps and a countermodel may not. Such a search takes about 0.5 of the 5 billion
-fuel units of a process. Products need a constant
-factor. The eight-bit enumeration stops at two variables, which take 0.6 to
-1.0 of the 5 billion fuel units of a process.
-Propositions have countermodels of at most three worlds and no proofs.
-Functions take and return elements, not naturals, words or proofs, so a
-path and a comparison share no term. A term has at most 64 levels, and a
-certificate form with more is malformed. A session has 16 constructors
-and a certificate 16 variables of its own. Rational and polynomial
-theories are not implemented. The [linear arithmetic](../lyren/.x/spec/13-solver.md#linear-arithmetic)
-of the contract lifts several of these limits in [steps](../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic),
-the first of which is version 6. The [kernel adapter](#what-the-kernel-lacks)
-rebuilds fewer certificates than replay accepts.
+The arena holds 16 variable slots, 256 terms, 64 facts, 16 scopes and 64
+certificate nodes. The cache key with the goal and every fact in scope fits in
+1,536 words. A combination of more than two facts needs version 6 and uses each
+fact once. The first multiplier of a pair stays below 9. In the worst case 64
+facts and 16 variables take 2,081 steps for the candidates, 1,360 for the
+differences and 1,377 for their countermodel, so a proof fits in 4,096 steps and
+a countermodel may not. Such a search takes about 0.5 of the 5 billion fuel
+units of a process. Cases need more steps, since each one searches again. None
+of 1,435 random problems with 20 to 63 facts, 1 to 63 of them disjunctions, used
+up a process within 4,096 steps, and none of the 12 slowest did within 16,384.
+Products need a constant factor. The eight-bit enumeration stops at two
+variables, which take 0.6 to 1.0 of the 5 billion fuel units of a process.
+Propositions have countermodels of at most three worlds and no proofs. Functions
+take and return elements, not naturals, words or proofs, so a path and a
+comparison share no term. A term has at most 64 levels, and a certificate form
+with more is malformed. A session has 16 constructors and a certificate 16
+variables of its own. Rational and polynomial theories are not implemented. The
+[linear arithmetic](../lyren/.x/spec/13-solver.md#linear-arithmetic) of the
+contract lifts several of these limits in
+[steps](../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic), of which
+version 6 has the first and version 8 the fourth. The
+[kernel adapter](kernel.md#what-the-kernel-lacks) rebuilds fewer certificates
+than replay accepts.
 
-The solver is about 180 KB of source with 32,000 tokens. The wide compiler
+The solver is about 189 KB of source with 33,022 tokens. The wide compiler
 reads 655,359 bytes and 163,838 tokens, so a further theory fits in the same
 unit. The driver compiles packages with the limits of the plain C0. It will
 refuse `//tono:solver` when that has more than 33,097 tokens.
