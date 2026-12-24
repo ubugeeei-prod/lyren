@@ -1,160 +1,169 @@
-// x86-64 import adapters of C profile 1, after x64/pack.lr, which
-// places their argument words. A B0 call of the function that stands for a
-// foreign one enters the adapter, with the argument words on the operand
-// stack and the return address on the return stack. The adapter moves the
-// words into the homes c_lower chose, calls the foreign function with the
-// fuel in r8 and the trap in r10 saved, and returns the result's words as
-// a B0 return does. rbx and rbp survive the call, since SysV preserves
-// them.
+// x86-64 import adapters of C profile 1, whose argument words x64/pack.lr
+// places. A B0 call of the function that stands for a foreign one enters
+// the adapter, with the argument words on the operand stack and the return
+// address on the return stack. The adapter moves the words into the homes
+// calls.lower chose, calls the foreign function with the fuel in r8 and the
+// trap in r10 saved, and returns the result's words as a B0 return does.
+// rbx and rbp survive the call, since SysV preserves them.
+let env.compiler.backends.native.abi
+
+let env.compiler.backends.native.abi.calls
+
+let env.compiler.backends.native.abi.x64
+
+let env.compiler.backends.native.abi.x64.exports
+
+let env.compiler.backends.native.abi.x64.pack
 
 // Push r11d, a result member zero above its width, as one word: mov [rbx],
 // r11d, then add ebx, 4. A Boolean must be 0 or 1.
-let x64_push_r11 :=
-  | (out : bytes) (at : u32) (ty : c_type) : u32 -> (
+let push_r11 :=
+  | (out : bytes) (at : u32) (ty : abi.scalar) : u32 -> (
     let bounded := match ty with
-      | c_boolean    -> x64_at_most out at x64_r11d 1
-      | c_unsigned _ -> at
-      | c_signed _   -> at
-      | c_float _    -> at
-      | c_address    -> at;
-    let stored := x64_three out bounded 68 137 27;
-    x64_three out stored 131 195 4
+      | abi.boolean    -> exports.at_most out at exports.r11d 1
+      | abi.unsigned _ -> at
+      | abi.signed   _ -> at
+      | abi.float    _ -> at
+      | abi.address    -> at;
+    let stored := x64.three out bounded 68 137 27;
+    x64.three out stored 131 195 4
   )
 
 // Push r11, an eight-byte member, as two words, low then high: r11d, then
 // shr r11, 32 and r11d again.
-let x64_push_wide_r11 :=
+let push_wide_r11 :=
   | (out : bytes) (at : u32) : u32 -> (
-    let low     := x64_three out (x64_three out at 68 137 27) 131 195 4;
-    let shifted := x64_byte out (x64_three out low 73 193 235) 32;
-    x64_three out (x64_three out shifted 68 137 27) 131 195 4
+    let low     := x64.three out (x64.three out at 68 137 27) 131 195 4;
+    let shifted := x64.byte out (x64.three out low 73 193 235) 32;
+    x64.three out (x64.three out shifted 68 137 27) 131 195 4
   )
 
 // r11d zero above the low width bytes of r11: movzx r11d, r11b or r11w,
 // or mov r11d, r11d.
-let x64_narrow_r11 :=
+let narrow_r11 :=
   | (out : bytes) (at width : u32) : u32 -> match width with
-    | 1 -> x64_byte out (x64_three out at 69 15 182) 219
-    | 2 -> x64_byte out (x64_three out at 69 15 183) 219
-    | _ -> x64_three out at 69 137 219
+    | 1 -> x64.byte out (x64.three out at 69 15 182) 219
+    | 2 -> x64.byte out (x64.three out at 69 15 183) 219
+    | _ -> x64.three out at 69 137 219
 
 // r11 from a result home: mov r11, rax or rdx, or movq r11, xmmN.
-let x64_result_r11 :=
-  | (out : bytes) (at : u32) (home : c_home) : (bool, u32) -> match home with
-    | c_core core -> (
+let result_r11 :=
+  | (out : bytes) (at : u32) (home : calls.home) : (bool, u32) -> match home with
+    | calls.core core -> (
       let returning := match core with
         | 0 -> true
         | 2 -> true
         | _ -> false;
-      (returning, x64_three out at 73 137 (195 + 8 * core))
+      (returning, x64.three out at 73 137 (195 + 8 * core))
     )
-    | c_float_register n -> (
-      let prefixed := x64_two out at 102 73;
-      (true, x64_byte out (x64_two out prefixed 15 126) (195 + 8 * n))
+    | calls.float_register n -> (
+      let prefixed := x64.two out at 102 73;
+      (true, x64.byte out (x64.two out prefixed 15 126) (195 + 8 * n))
     )
-    | c_stack_at _ -> (false, at)
+    | calls.stack_at _ -> (false, at)
 
 // Push each result member from its bits of rax, rdx or a floating
 // register. An eight-byte member fills its register.
-let x64_unpack :=
-  | (out : bytes) (at : u32) (fields : c_members) (laid : c_layout) (pieces : c_pieces)
-    (i : u32) : (bool, u32) -> match fields with
-    | c_members_end -> (true, at)
-    | c_member (_, ty, later) -> (
-      let offset := c_member_offset laid i;
-      let (from, home) := x64_piece pieces offset;
-      let width := c_type_size linux_sysv64 ty;
+let unpack :=
+  | (out : bytes) (at : u32) (fields : abi.members) (laid : abi.layout)
+    (pieces : calls.pieces) (i : u32) : (bool, u32) -> match fields with
+    | abi.no_members -> (true, at)
+    | abi.member (_, ty, later) -> (
+      let offset := abi.offset laid i;
+      let (from, home) := x64.piece pieces offset;
+      let width := abi.scalar_size abi.linux ty;
       let shift := 8 * (offset - from);
-      let (readable, in_r11) := x64_result_r11 out at home;
+      let (readable, in_r11) := result_r11 out at home;
       match readable with
         | false -> (false, at)
         | true  -> (
           let shifted := match shift with
             | 0 -> in_r11
-            | _ -> x64_byte out (x64_three out in_r11 73 193 235) shift;
+            | _ -> x64.byte out (x64.three out in_r11 73 193 235) shift;
           let pushed := match width with
-            | 8 -> x64_push_wide_r11 out shifted
-            | _ -> x64_push_r11 out (x64_narrow_r11 out shifted width) ty;
-          x64_unpack out pushed later laid pieces (i + 1)
+            | 8 -> push_wide_r11 out shifted
+            | _ -> push_r11 out (narrow_r11 out shifted width) ty;
+          unpack out pushed later laid pieces (i + 1)
         )
     )
 
 // r11 from width bytes at rsp + displacement, zero above: movzx or mov
 // with REX.R, REX.W for eight bytes, a SIB byte for rsp and a 32-bit
 // displacement.
-let x64_load_r11 :=
+let load_r11 :=
   | (out : bytes) (at displacement width : u32) : u32 -> (
     let opcode := match width with
-      | 1 -> x64_byte out (x64_three out at 68 15 182) 156
-      | 2 -> x64_byte out (x64_three out at 68 15 183) 156
-      | 8 -> x64_three out at 76 139 156
-      | _ -> x64_three out at 68 139 156;
-    x64_word out (x64_byte out opcode 36) displacement
+      | 1 -> x64.byte out (x64.three out at 68 15 182) 156
+      | 2 -> x64.byte out (x64.three out at 68 15 183) 156
+      | 8 -> x64.three out at 76 139 156
+      | _ -> x64.three out at 68 139 156;
+    x64.word out (x64.byte out opcode 36) displacement
   )
 
 // Push each result member from its bytes in the result area at rsp, which
 // the callee filled. Padding is not read.
-let x64_unpack_area :=
-  | (out : bytes) (at : u32) (fields : c_members) (laid : c_layout) (i : u32)
+let unpack_area :=
+  | (out : bytes) (at : u32) (fields : abi.members) (laid : abi.layout) (i : u32)
     : (bool, u32) -> match fields with
-    | c_members_end -> (true, at)
-    | c_member (_, ty, later) -> (
-      let width  := c_type_size linux_sysv64 ty;
-      let loaded := x64_load_r11 out at (c_member_offset laid i) width;
+    | abi.no_members -> (true, at)
+    | abi.member (_, ty, later) -> (
+      let width  := abi.scalar_size abi.linux ty;
+      let loaded := load_r11 out at (abi.offset laid i) width;
       let pushed := match width with
-        | 8 -> x64_push_wide_r11 out loaded
-        | _ -> x64_push_r11 out loaded ty;
-      x64_unpack_area out pushed later laid (i + 1)
+        | 8 -> push_wide_r11 out loaded
+        | _ -> push_r11 out loaded ty;
+      unpack_area out pushed later laid (i + 1)
     )
 
-// Push each result member from its home, or for a void result the word
-// that stands for it: mov dword [rbx], 0, then add ebx, 4, or a C string's
-// bytes value, copied from the address in rax by x64_copy_string before
-// Lyren code runs again, so that it never sees C's storage.
-let x64_unpack_result :=
-  | (out : bytes) (at : u32) (result : c_result) (returned : c_returned)
+// Push each result member from its home, or for a void result the word that
+// stands for it: mov dword [rbx], 0, then add ebx, 4, or a C string's bytes
+// value, copied from the address in rax by exports.copy_string before Lyren
+// code runs again, so that it never sees C's storage.
+let unpack_result :=
+  | (out : bytes) (at : u32) (result : calls.result) (returned : calls.result_home)
     : (bool, u32) -> match result with
-    | c_void -> (
-      let zero := x64_word out (x64_two out at 199 3) 0;
-      (true, x64_three out zero 131 195 4)
+    | calls.void -> (
+      let zero := x64.word out (x64.two out at 199 3) 0;
+      (true, x64.three out zero 131 195 4)
     )
-    | c_returning value -> (
-      let fields := c_value_members value;
-      match c_lay_out linux_sysv64 fields with
-        | c_refused _     -> (false, at)
-        | c_laid_out laid -> match returned with
-          | c_returns_in pieces -> x64_unpack out at fields laid pieces 0
-          | c_returns_through _ -> x64_unpack_area out at fields laid 0
-          | c_returns_nothing   -> (false, at)
+    | calls.returning value -> (
+      let fields := calls.members_of value;
+      match abi.lay_out abi.linux fields with
+        | abi.refused  _    -> (false, at)
+        | abi.laid_out laid -> match returned with
+          | calls.returns_in pieces -> unpack out at fields laid pieces 0
+          | calls.returns_through _ -> unpack_area out at fields laid 0
+          | calls.returns_nothing   -> (false, at)
     )
-    | c_returning_string (_, n, policy) -> (true, x64_copy_string out at n policy)
+    | calls.returning_string (_, n, policy) ->
+      (true, exports.copy_string out at n policy)
 
 // Make room for the result's words below the return stack and push them,
 // from rax and rdx or from the result area, which is then released. Then
 // return as a B0 return does.
-let x64_import_return :=
-  | (out : bytes) (at : u32) (result : c_result) (returned : c_returned) (kept : u32)
-    : x64_adapter -> (
-    let limit    := x64_return_base - 4 * x64_result_words result;
-    let compared := x64_word out (x64_two out at 129 251) limit;
-    let roomy    := x64_guard out compared 118;
-    let (fine, unpacked) := x64_unpack_result out roomy result returned;
-    let pushed := x64_adjust_rsp out unpacked 196 kept;
+let finish :=
+  | (out : bytes) (at : u32) (result : calls.result) (returned : calls.result_home)
+    (kept : u32) : x64.adapter -> (
+    let limit    := x64.return_base - 4 * x64.result_words result;
+    let compared := x64.word out (x64.two out at 129 251) limit;
+    let roomy    := x64.guard out compared 118;
+    let (fine, unpacked) := unpack_result out roomy result returned;
+    let pushed := adjust_rsp out unpacked 196 kept;
     match fine with
-      | true  -> x64_code (x64_b0_return out pushed)
-      | false -> x64_unsupported
+      | true  -> x64.code (b0_return out pushed)
+      | false -> x64.unsupported
   )
 
 // Return as a B0 return does: require an entry on the return stack, then
 // pop it and jump there.
-let x64_b0_return :=
+let b0_return :=
   | (out : bytes) (at : u32) : u32 -> (
-    let lowest  := x64_return_base + 4;
-    let above   := x64_word out (x64_two out at 129 253) lowest;
-    let checked := x64_guard out above 115;
-    let rewound := x64_three out checked 131 237 4;
-    let loaded  := x64_three out rewound 139 69  0;
-    x64_two out loaded 255 224
+    let lowest  := x64.return_base + 4;
+    let above   := x64.word out (x64.two out at 129 253) lowest;
+    let checked := x64.guard out above 115;
+    let rewound := x64.three out checked 131 237 4;
+    let loaded  := x64.three out rewound 139 69  0;
+    x64.two out loaded 255 224
   )
 
 // The B0 function that stands for the code pointer of an export adapter at
@@ -162,190 +171,191 @@ let x64_b0_return :=
 // callback. It requires its u32 argument and room for one more word,
 // replaces the argument with the pointer's two words, address then 0, and
 // returns as a B0 return does. Its length is 57 bytes.
-let x64_code_pointer :=
+let {public} code_pointer :=
   | (address : u32) (out : bytes) : u32 -> (
-    let depth    := x64_operand_base + 4;
-    let compared := x64_word out (x64_two out 0 129 251) depth;
-    let present  := x64_guard out compared 115;
-    let limit    := x64_return_base - 4;
-    let bounded  := x64_word out (x64_two out present 129 251) limit;
-    let roomy    := x64_guard out bounded 118;
-    let low      := x64_word out (x64_three out roomy 199 67 252) address;
-    let high     := x64_word out (x64_two out low 199 3) 0;
-    let pushed   := x64_three out high 131 195 4;
-    x64_b0_return out pushed
+    let depth    := x64.operand_base + 4;
+    let compared := x64.word out (x64.two out 0 129 251) depth;
+    let present  := x64.guard out compared 115;
+    let limit    := x64.return_base - 4;
+    let bounded  := x64.word out (x64.two out present 129 251) limit;
+    let roomy    := x64.guard out bounded 118;
+    let low      := x64.word out (x64.three out roomy 199 67 252) address;
+    let high     := x64.word out (x64.two out low 199 3) 0;
+    let pushed   := x64.three out high 131 195 4;
+    b0_return out pushed
   )
 
 // The bytes of the outgoing stack area that the pieces use.
-let x64_pieces_extent :=
-  | (pieces : c_pieces) (high : u32) : u32 -> match pieces with
-    | c_pieces_end -> high
-    | c_piece (from, count, home, later) -> match home with
-      | c_stack_at slot    -> x64_pieces_extent later (c_wider high (slot + count))
-      | c_core _           -> x64_pieces_extent later high
-      | c_float_register _ -> x64_pieces_extent later high
+let pieces_extent :=
+  | (pieces : calls.pieces) (high : u32) : u32 -> match pieces with
+    | calls.no_pieces -> high
+    | calls.piece (from, count, home, later) -> match home with
+      | calls.stack_at slot    -> pieces_extent later (abi.wider high (slot + count))
+      | calls.core     _       -> pieces_extent later high
+      | calls.float_register _ -> pieces_extent later high
 
-let x64_stack_extent :=
-  | (passed : c_passed) (high : u32) : u32 -> match passed with
-    | c_passed_end -> high
-    | c_passed_as (pieces, later) ->
-      x64_stack_extent later (x64_pieces_extent pieces high)
+let stack_extent :=
+  | (passed : calls.arguments) (high : u32) : u32 -> match passed with
+    | calls.no_arguments -> high
+    | calls.argument (pieces, later) ->
+      stack_extent later (pieces_extent pieces high)
 
 // sub rsp or add rsp by a whole stack area, or nothing for none.
-let x64_adjust_rsp :=
+let adjust_rsp :=
   | (out : bytes) (at modrm area : u32) : u32 -> match area with
     | 0 -> at
-    | _ -> x64_word out (x64_three out at 72 129 modrm) area
+    | _ -> x64.word out (x64.three out at 72 129 modrm) area
 
 // The area for a result through memory, in whole 16 bytes, or none. Only a
 // record returns through memory.
-let x64_result_area :=
-  | (result : c_result) (returned : c_returned) : u32 -> match returned with
-    | c_returns_in _    -> 0
-    | c_returns_nothing -> 0
-    | c_returns_through _ -> match result with
-      | c_void               -> 0
-      | c_returning_string _ -> 0
-      | c_returning value -> (
-        let fields := c_value_members value;
-        match c_lay_out linux_sysv64 fields with
-          | c_refused _     -> 0
-          | c_laid_out laid -> (
-            let c_layout (extent, _, _) := laid;
-            c_round_up extent 16
+let result_area :=
+  | (result : calls.result) (returned : calls.result_home) : u32 -> match returned with
+    | calls.returns_in _    -> 0
+    | calls.returns_nothing -> 0
+    | calls.returns_through _ -> match result with
+      | calls.void               -> 0
+      | calls.returning_string _ -> 0
+      | calls.returning value -> (
+        let fields := calls.members_of value;
+        match abi.lay_out abi.linux fields with
+          | abi.refused  _    -> 0
+          | abi.laid_out laid -> (
+            let abi.layout (extent, _, _) := laid;
+            abi.round_up extent 16
           )
       )
 
 // lea rdi, [rsp + displacement]: the result area's address, which SysV
 // passes in rdi, or nothing without one.
-let x64_point_rdi :=
+let point_rdi :=
   | (out : bytes) (at kept displacement : u32) : u32 -> match kept with
     | 0 -> at
     | _ -> (
-      let lea := x64_two out (x64_two out at 72 141) 188 36;
-      x64_word out lea displacement
+      let lea := x64.two out (x64.two out at 72 141) 188 36;
+      x64.word out lea displacement
     )
 
 // Keep the machine state of an outer call for after this one: sub rsp, 8,
 // then push qword [state], which keeps rsp 16-byte aligned.
-let x64_keep_state :=
+let keep_state :=
   | (out : bytes) (at : u32) : u32 -> (
-    let padded := x64_byte out (x64_three out at 72 131 236) 8;
-    x64_absolute out padded 255 52 x64_machine_state
+    let padded := x64.byte out (x64.three out at 72 131 236) 8;
+    x64.absolute out padded 255 52 x64.machine_state
   )
 
 // Right before the C call, with the argument words popped: mov [state],
 // ebx, then mov [state + 4], ebp, the tops that an export adapter entered
 // from inside the call continues from.
-let x64_publish_state :=
+let publish_state :=
   | (out : bytes) (at : u32) : u32 -> (
-    let operands := x64_absolute out at 137 28 x64_machine_state;
-    x64_absolute out operands 137 44 (x64_machine_state + 4)
+    let operands := x64.absolute out at 137 28 x64.machine_state;
+    x64.absolute out operands 137 44 (x64.machine_state + 4)
   )
 
 // After the call: pop qword [state], then add rsp, 8.
-let x64_restore_state :=
+let restore_state :=
   | (out : bytes) (at : u32) : u32 -> (
-    let restored := x64_absolute out at 143 4 x64_machine_state;
-    x64_byte out (x64_three out restored 72 131 196) 8
+    let restored := x64.absolute out at 143 4 x64.machine_state;
+    x64.byte out (x64.three out restored 72 131 196) 8
   )
 
 // Where an import adapter's call goes: a foreign function at a fixed
 // address, or the code pointer of a callback, whose two words come first
 // on the operand stack.
-let x64_callee := (
-  | x64_fixed u32
-  | x64_through
+let destination := (
+  | fixed u32
+  | through
 )
 
 // The words before the arguments of the C call: the code pointer's.
-let x64_callee_words :=
-  | (callee : x64_callee) : u32 -> match callee with
-    | x64_fixed _ -> 0
-    | x64_through -> 2
+let callee_words :=
+  | (callee : destination) : u32 -> match callee with
+    | fixed _ -> 0
+    | through -> 2
 
 // Before the words are popped, r11 from the code pointer of a callback,
 // which must not be null: test r11, r11, then trap at zero.
-let x64_target :=
-  | (out : bytes) (at : u32) (callee : x64_callee) (words : u32) : u32 ->
+let target :=
+  | (out : bytes) (at : u32) (callee : destination) (words : u32) : u32 ->
     match callee with
-    | x64_fixed _ -> at
-    | x64_through -> (
-      let loaded := x64_argument_r11 out at c_address 8 (256 - 4 * words);
-      x64_guard out (x64_three out loaded 77 133 219) 117
+    | fixed _ -> at
+    | through -> (
+      let loaded := pack.argument_r11 out at abi.address 8 (256 - 4 * words);
+      x64.guard out (x64.three out loaded 77 133 219) 117
     )
 
 // mov eax, the fixed address, then call rax, or call r11.
-let x64_call_foreign :=
-  | (out : bytes) (at : u32) (callee : x64_callee) : u32 -> match callee with
-    | x64_fixed address -> (
-      let loaded := x64_word out (x64_byte out at 184) address;
-      x64_two out loaded 255 208
+let call_foreign :=
+  | (out : bytes) (at : u32) (callee : destination) : u32 -> match callee with
+    | fixed address -> (
+      let loaded := x64.word out (x64.byte out at 184) address;
+      x64.two out loaded 255 208
     )
-    | x64_through -> x64_three out at 65 255 211
+    | through -> x64.three out at 65 255 211
 
 // Require the argument words, reserve the area of a result through memory,
 // save r8 and r10, keep the machine state, clear the argument registers,
 // reserve the outgoing stack area, place the words and the result area's
-// address, take the code pointer of a callback, pop the words, publish
-// the stack tops, call the foreign function, release the outgoing area,
-// then restore the state, r10 and r8. B0 code runs with rsp 16-byte
-// aligned, as the process entry and x64_body leave it. Each area takes
-// whole 16 bytes, so with the two pushes and the kept state rsp stays
-// aligned at the call, and the result area lies 32 bytes above the area.
-let x64_import_body :=
-  | (result : c_result) (params : c_params) (passed : c_passed) (returned : c_returned)
-    (callee : x64_callee) (out : bytes) : x64_adapter -> (
-    let first    := x64_callee_words callee;
-    let words    := first + x64_input_words params;
-    let area     := c_round_up (x64_stack_extent passed 0) 16;
-    let kept     := x64_result_area result returned;
-    let depth    := x64_operand_base + 4 * words;
-    let compared := x64_word out (x64_two out 0 129 251) depth;
-    let present  := x64_guard out compared 115;
-    let room     := x64_adjust_rsp out present 236 kept;
-    let saved    := x64_two out (x64_two out room 65 80) 65 82;
-    let cleared  := x64_clear_arguments out (x64_keep_state out saved);
-    let reserved := x64_adjust_rsp out cleared 236 area;
-    let (fine, packed) := x64_pack_all out reserved params passed first words;
-    let pointed  := x64_point_rdi out packed kept (area + 32);
-    let targeted := x64_target out pointed callee words;
+// address, take the code pointer of a callback, pop the words, publish the
+// stack tops, call the foreign function, release the outgoing area, then
+// restore the state, r10 and r8. B0 code runs with rsp 16-byte aligned, as
+// the process entry and exports.body leave it. Each area takes whole 16
+// bytes, so with the two pushes and the kept state rsp stays aligned at the
+// call, and the result area lies 32 bytes above the area.
+let body :=
+  | (result : calls.result) (params : calls.params) (passed : calls.arguments)
+    (returned : calls.result_home) (callee : destination) (out : bytes)
+    : x64.adapter -> (
+    let first    := callee_words callee;
+    let words    := first + x64.input_words params;
+    let area     := abi.round_up (stack_extent passed 0) 16;
+    let kept     := result_area result returned;
+    let depth    := x64.operand_base + 4 * words;
+    let compared := x64.word out (x64.two out 0 129 251) depth;
+    let present  := x64.guard out compared 115;
+    let room     := adjust_rsp out present 236 kept;
+    let saved    := x64.two out (x64.two out room 65 80) 65 82;
+    let cleared  := pack.clear_arguments out (keep_state out saved);
+    let reserved := adjust_rsp out cleared 236 area;
+    let (fine, packed) := pack.place_arguments out reserved params passed first words;
+    let pointed  := point_rdi out packed kept (area + 32);
+    let targeted := target out pointed callee words;
     let popped   := match words < 32 with
-      | true  -> x64_three out targeted 131 235 (4 * words)
-      | false -> x64_word out (x64_two out targeted 129 235) (4 * words);
-    let called   := x64_call_foreign out (x64_publish_state out popped) callee;
-    let released := x64_adjust_rsp out called 196 area;
-    let unkept   := x64_restore_state out released;
-    let restored := x64_two out (x64_two out unkept 65 90) 65 88;
+      | true  -> x64.three out targeted 131 235 (4 * words)
+      | false -> x64.word out (x64.two out targeted 129 235) (4 * words);
+    let called   := call_foreign out (publish_state out popped) callee;
+    let released := adjust_rsp out called 196 area;
+    let unkept   := restore_state out released;
+    let restored := x64.two out (x64.two out unkept 65 90) 65 88;
     match true with
-      | _ when 32 < words -> x64_unsupported
-      | _ when fine       -> x64_import_return out restored result returned kept
-      | _                 -> x64_unsupported
+      | _ when 32 < words -> x64.unsupported
+      | _ when fine       -> finish out restored result returned kept
+      | _                 -> x64.unsupported
   )
 
 // The import adapter for a foreign function at callee: its length, or why
 // none exists, as for exports. Out needs about 25 bytes per member and 70
 // more.
-let x64_import :=
-  | (result : c_result) (params : c_params) (callee : u32) (out : bytes)
-    : x64_adapter ->
-    match c_lower linux_sysv64 result params with
-      | c_lowered (returned, passed) ->
-        x64_import_body result params passed returned (x64_fixed callee) out
-      | c_too_many_params -> x64_unlowered
-      | c_unlowered _     -> x64_unlowered
+let {public} emit :=
+  | (result : calls.result) (params : calls.params) (callee : u32) (out : bytes)
+    : x64.adapter ->
+    match calls.lower abi.linux result params with
+      | calls.lowered (returned, passed) ->
+        body result params passed returned (fixed callee) out
+      | calls.too_many_params -> x64.unlowered
+      | calls.unlowered _     -> x64.unlowered
 
 // The adapter for an invocation from Lyren code of a callback whose own
 // signature has result and params. The B0 call passes the callback, its
-// code pointer and its context, two words each, then the arguments, and
-// the adapter calls the code pointer with the context first. Out needs as
-// much as for x64_import.
-let x64_invoke :=
-  | (result : c_result) (params : c_params) (out : bytes) : x64_adapter -> (
-    let invoked := c_invocation_params params;
-    match c_lower linux_sysv64 result invoked with
-      | c_lowered (returned, passed) ->
-        x64_import_body result invoked passed returned x64_through out
-      | c_too_many_params -> x64_unlowered
-      | c_unlowered _     -> x64_unlowered
+// code pointer and its context, two words each, then the arguments, and the
+// adapter calls the code pointer with the context first. Out needs as much
+// as for emit.
+let {public} invoke :=
+  | (result : calls.result) (params : calls.params) (out : bytes) : x64.adapter -> (
+    let invoked := calls.invocation_params params;
+    match calls.lower abi.linux result invoked with
+      | calls.lowered (returned, passed) ->
+        body result invoked passed returned through out
+      | calls.too_many_params -> x64.unlowered
+      | calls.unlowered _     -> x64.unlowered
   )

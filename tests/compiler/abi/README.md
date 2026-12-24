@@ -10,8 +10,10 @@ program's stdin continues with one NUL byte and the checked-in seed
 executable. Each run must exit 0 with empty stderr and its listing must
 match its file. Separate units keep each below C0's source limit.
 
-A program's own files are one module, the file with its `main` first and
-the text helpers of [words.lr](words.lr) last.
+Each file of the profile is closed as the module that its path names, by
+`module_part` of [native/bootstrap.lr](../native/bootstrap.lr). A
+program's own files then form one module: first the file with its `main`
+and every import, last the text helpers of [words.lr](words.lr).
 
 | Program | Modules | Files before words.lr | Listing |
 | --- | --- | --- | --- |
@@ -219,35 +221,35 @@ The C declarations in the peer fixtures assert the same header size,
 alignment and offset.
 
 `abi_reg` and `abi_sret` are checked at the lowering: the homes are the
-lowering's decisions and the values come from running `change`. The
-span rows are checked at `c_lift_span` with regions; the export adapter
-below copies a span with the checks that need none. `abi_status` checks
-the slot rules with a status the probe supplies, not one a foreign
-callee returned. `abi_callback` and `abi_quiesce` are checked at the
-registry: `abi_callback` passes only when the call is rejected for the
-revocation itself, and `abi_quiesce` only for the whole trace its words
-describe, the first call admitted, the revocation leaving it draining,
-the second call rejected and the context released at the return. A
-registry that released the context at the revocation, or kept a revoked
-registration live, makes them trap. `abi_owner` and `abi_release` are
-checked at the transfer record: `abi_owner` passes only when the
-receiver's release after its failure is refused because the span went
-back to its caller, and `abi_release` only for the transfer, one release
-with the span's own function, context, address and length, and a second
-request refused as released. A record that never marks the span
-released admits the second request and makes `abi_release` trap. The
-four declaration rows are checked at `c_check_peer`, each only for its
-own refusal: `abi_throw` for the escaping exception, `abi_zig` for the
-slice at parameter 1 and `abi_cpp` for the container there, which give
-reject. `abi_panic`'s expect, invalid, names what an unwinding panic
-would make of the program; the check refuses the declaration for that
-reason. A check that let exceptions escape binds the thrower and makes
-`abi_throw` trap. `abi_excluded` and `abi_mismatch` are checked at
-`c_resolve`: `abi_excluded` passes only when Linux selects the export
-alone and excludes one binding, and `abi_mismatch` only when both
-signatures put 8 bytes in rdi, rsi, rdx and rcx and the import is
-refused for its fingerprint. A fingerprint that took a borrowed span for
-an owned one resolves the pair and makes `abi_mismatch` trap.
+lowering's decisions and the values come from running `change`. The span
+rows are checked at `spans.lift` with regions; the export adapter below
+copies a span with the checks that need none. `abi_status` checks the
+slot rules with a status the probe supplies, not one a foreign callee
+returned. `abi_callback` and `abi_quiesce` are checked at the registry:
+`abi_callback` passes only when the call is rejected for the revocation
+itself, and `abi_quiesce` only for the whole trace its words describe,
+the first call admitted, the revocation leaving it draining, the second
+call rejected and the context released at the return. A registry that
+released the context at the revocation, or kept a revoked registration
+live, makes them trap. `abi_owner` and `abi_release` are checked at the
+transfer record: `abi_owner` passes only when the receiver's release
+after its failure is refused because the span went back to its caller,
+and `abi_release` only for the transfer, one release with the span's own
+function, context, address and length, and a second request refused as
+released. A record that never marks the span released admits the second
+request and makes `abi_release` trap. The four declaration rows are
+checked at `peers.check`, each only for its own refusal: `abi_throw` for
+the escaping exception, `abi_zig` for the slice at parameter 1 and
+`abi_cpp` for the container there, which give reject. `abi_panic`'s
+expect, invalid, names what an unwinding panic would make of the
+program; the check refuses the declaration for that reason. A check that
+let exceptions escape binds the thrower and makes `abi_throw` trap.
+`abi_excluded` and `abi_mismatch` are checked at `selection.resolve`:
+`abi_excluded` passes only when Linux selects the export alone and
+excludes one binding, and `abi_mismatch` only when both signatures put 8
+bytes in rdi, rsi, rdx and rcx and the import is refused for its
+fingerprint. A fingerprint that took a borrowed span for an owned one
+resolves the pair and makes `abi_mismatch` trap.
 
 ## Calls across the SysV boundary on x86-64
 
@@ -256,12 +258,12 @@ After the listings, the replay runs ly_change and ly_add of the
 processor in both directions, as the fixtures ask, then `seven`, whose
 seventh argument travels on the stack, `measure`, whose 20-byte result
 travels through memory, `tally`, which takes that record on the stack,
-`outer`, an export that calls an import, `keep`, which allocates, `grow`,
-whose 12-byte record travels in two registers each way, `add64`, whose
-u64 values are two words each in Lyren code, `negate` and `swap`, whose
-floating values travel in SSE registers, `digest`, which passes a span,
-`note`, `ready` and `bell`, whose C signatures return void or take no
-parameters, `each`, which calls a callback from C, `ingest`, which
+`outer`, an export that calls an import, `keep`, which allocates,
+`grow`, whose 12-byte record travels in two registers each way, `add64`,
+whose u64 values are two words each in Lyren code, `negate` and `swap`,
+whose floating values travel in SSE registers, `digest`, which passes a
+span, `note`, `ready` and `bell`, whose C signatures return void or take
+no parameters, `each`, which calls a callback from C, `ingest`, which
 takes an owned span and records it with abi/transfers.lr, `hook`, which
 keeps a callback from C in the registry of abi/callbacks.lr, `again`,
 whose callback calls it again from inside the call, `relay`, which
@@ -271,26 +273,26 @@ callback, `settle`, which releases a span that its C callee refused, and
 `greet`, which takes a C string from C and, in greet_call.lr, passes one
 to C, `spell`, which passes one to a callback from C, and `label`, which
 gets one back from C. ingest, hook, forward, settle, greet, greet_call,
-spell and label_call are each joined after abi.lr and their module. A test binder, the C0 core
-sources followed by [export_entry.lr](export_entry.lr), compiles a
-program and writes the relocated B0 index of its subject, the first of
-`change`, `add`, `seven`, `measure`, `tally`, `outer`, `keep`, `grow`,
-`add64`, `negate`, `swap`, `digest`, `note`, `ready`, `bell`, `each`,
-`ingest`, `hook`, `again`, `relay`, `forward`, `lend`, `settle`, `greet`,
-`spell` and `label` that it defines, the widths of its
-input and result and the indices of `inner`, `callback`, `callback_code`
-and `inner_release`, or 0 for each, before the image. The backend under
-test, `lower3`, turns the
-image into an ordinary static ELF. [peers.lr](peers.lr), joined after the
-callers of [callers.lr](callers.lr), writes each peer from the psABI, not
-from `c_lower`, and [adapter.lr](adapter.lr), linked with the modules,
-checks the widths against the subject's C signature and links the ELF
-with the peers. The peers stay out of the linker's unit.
+spell and label_call each import the module that they use. A test
+binder, the C0 core sources followed by
+[export_entry.lr](export_entry.lr), compiles a program and writes the
+relocated B0 index of its subject, the first of `change`, `add`,
+`seven`, `measure`, `tally`, `outer`, `keep`, `grow`, `add64`, `negate`,
+`swap`, `digest`, `note`, `ready`, `bell`, `each`, `ingest`, `hook`,
+`again`, `relay`, `forward`, `lend`, `settle`, `greet`, `spell` and
+`label` that it defines, the widths of its input and result and the
+indices of `inner`, `callback`, `callback_code` and `inner_release`, or
+0 for each, before the image. The backend under test, `lower3`, turns
+the image into an ordinary static ELF. [peers.lr](peers.lr), joined
+after the callers of [callers.lr](callers.lr), writes each peer from the
+psABI, not from `calls.lower`, and [adapter.lr](adapter.lr), linked with
+the modules, checks the widths against the subject's C signature and
+links the ELF with the peers. The peers stay out of the linker's unit.
 
 | Direction | Program | Peer | Runs |
 | --- | --- | --- | --- |
-| Export | [change.lr](change.lr) | A 99-byte caller as the entry point. It puts tag 1 count 40 in rdi with 0xffffff in the padding bits 8 to 31, and sentinels in rbx and rbp, then calls the adapter that `x64_export` emits for `change`. It exits 0 when rbx and rbp survive, al is 0 and bits 32 to 63 of rax hold the expected count, and 3 otherwise. | Expecting 42 exits 0, expecting 43 exits 3 |
-| Import | [call.lr](call.lr) | A 25-byte provider of ly_change that adds an increment to the count. `change`'s first block jumps to the adapter that `x64_import` emits, which calls the provider. main writes the tag and the count's low byte. | Increment 2 writes 00 2a, increment 3 writes 00 2b |
+| Export | [change.lr](change.lr) | A 99-byte caller as the entry point. It puts tag 1 count 40 in rdi with 0xffffff in the padding bits 8 to 31, and sentinels in rbx and rbp, then calls the adapter that `exports.emit` emits for `change`. It exits 0 when rbx and rbp survive, al is 0 and bits 32 to 63 of rax hold the expected count, and 3 otherwise. | Expecting 42 exits 0, expecting 43 exits 3 |
+| Import | [call.lr](call.lr) | A 25-byte provider of ly_change that adds an increment to the count. `change`'s first block jumps to the adapter that `imports.emit` emits, which calls the provider. main writes the tag and the count's low byte. | Increment 2 writes 00 2a, increment 3 writes 00 2b |
 | Export | [add.lr](add.lr) | A 91-byte caller with 2^32 - 1 in edi, 2 in esi and the same sentinels. It exits 0 when they survive and eax holds the expected sum, and 3 otherwise. | Expecting 1 exits 0, expecting 2 exits 3 |
 | Import | [add_call.lr](add_call.lr) | A 5-byte provider, `lea eax, [rdi + rsi + increment]`. main writes the low byte of the sum of 2^32 - 1 and 2. | Increment 0 writes 01, increment 1 writes 02 |
 | Export | [seven.lr](seven.lr) | A 125-byte caller passing 1 to 6 in registers and 7 on the stack, after `sub rsp, 8` so that rsp is aligned at the call. `seven` weighs them a + 2b + ... + 7g, which any two swapped arguments change. | Expecting 140 exits 0, expecting 141 exits 3 |
@@ -320,33 +322,33 @@ with the peers. The peers stay out of the linker's unit.
 | Export | [note.lr](note.lr) | An 81-byte caller of `void ly_note (uint32_t)` passing a byte in edi, with the sentinels. `note` writes it. It exits 0 when the sentinels survive, and 3 otherwise. | Passing 4c writes L and exits 0, passing 4d writes M |
 | Export | [ready.lr](ready.lr) | An 86-byte caller of `uint32_t ly_ready (void)` with 0xffffffff in edi and the sentinels. `ready` adds 42 to the word that stands for no parameters. It exits 0 when the sentinels survive and eax holds the expected value, and 3 otherwise. | Expecting 42 exits 0, expecting 43 exits 3 |
 | Import | [bell_call.lr](bell_call.lr) | A 29-byte provider of `void ly_bell (void)` that writes edi plus 0x41 plus an increment with the write system call, which leaves 1 in rax. main passes 7 to `bell` and writes the result. | Increment 0 writes 41 00, increment 1 writes 42 00 |
-| Both | [each.lr](each.lr) | A 133-byte caller of `uint32_t ly_each (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 24-byte callback in rdi, a context holding 10 on its stack in rsi and 4 in edx, with the sentinels. `each` sums `inner` over 0 to n - 1, and inner's first block jumps to the adapter that `x64_invoke` emits, which calls the code pointer with the context first. The callback returns its argument times the u32 at its context plus one when rsp + 8 is a multiple of 16 on entry, and 1000 otherwise. It exits 0 when the sentinels survive and eax holds the expected sum, and 3 otherwise. | Expecting 64 exits 0, expecting 65 exits 3 |
+| Both | [each.lr](each.lr) | A 133-byte caller of `uint32_t ly_each (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 24-byte callback in rdi, a context holding 10 on its stack in rsi and 4 in edx, with the sentinels. `each` sums `inner` over 0 to n - 1, and inner's first block jumps to the adapter that `imports.invoke` emits, which calls the code pointer with the context first. The callback returns its argument times the u32 at its context plus one when rsp + 8 is a multiple of 16 on entry, and 1000 otherwise. It exits 0 when the sentinels survive and eax holds the expected sum, and 3 otherwise. | Expecting 64 exits 0, expecting 65 exits 3 |
 | Both | [each.lr](each.lr) | The each caller with a null code pointer and n 4. | The adapter traps before the first call: exit 1, no fault |
 | Both | [each.lr](each.lr) | The each caller with a null code pointer and n 0. | Never invoked: 0 comes back, exit 0 |
-| Both | [ingest.lr](ingest.lr) | A 201-byte caller of `int32_t ly_ingest (uint8_t *address, size_t length, void *context, void (*release) (void *, void *, size_t))` passing the frame 05 "Lyren" on its stack, a context of a release count, an address and a length, and its own 11-byte release function, which counts its calls and records its arguments, with the sentinels. `ingest` records the frame with abi/transfers.lr and takes a frame whose first byte counts the bytes after it, returning 0, or gives it back with 22. Then it closes the frame twice: the record admits one release of a taken frame, through `inner`, whose first block jumps to the adapter that `x64_invoke` emits for the release function, and refuses the rest. The caller exits 3 unless the sentinels survive and eax is the expected status; after a failure it requires that nothing released the frame and releases it itself. It exits 0 when exactly one release ran with the frame's address and length 6. | Expecting 0 exits 0, expecting 22 exits 3 |
+| Both | [ingest.lr](ingest.lr) | A 201-byte caller of `int32_t ly_ingest (uint8_t *address, size_t length, void *context, void (*release) (void *, void *, size_t))` passing the frame 05 "Lyren" on its stack, a context of a release count, an address and a length, and its own 11-byte release function, which counts its calls and records its arguments, with the sentinels. `ingest` records the frame with abi/transfers.lr and takes a frame whose first byte counts the bytes after it, returning 0, or gives it back with 22. Then it closes the frame twice: the record admits one release of a taken frame, through `inner`, whose first block jumps to the adapter that `imports.invoke` emits for the release function, and refuses the rest. The caller exits 3 unless the sentinels survive and eax is the expected status; after a failure it requires that nothing released the frame and releases it itself. It exits 0 when exactly one release ran with the frame's address and length 6. | Expecting 0 exits 0, expecting 22 exits 3 |
 | Both | [ingest.lr](ingest.lr) | The ingest caller with 06 as the frame's count. | 22 comes back, the record refuses both closes, and the caller's release is the only one: exit 0 |
-| Both | [again.lr](again.lr) | A 141-byte caller of `uint32_t ly_again (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 28-byte callback in rdi, a count of 0 on its stack as the context in rsi and 4 in edx, with the sentinels. `again` adds n to what `inner` gives for n - 1, and inner's first block jumps to the adapter that `x64_invoke` emits. The callback counts its calls and calls the export adapter again with itself, the context and its argument, so the exports for 3, 2, 1 and 0 each run inside the import of the one before. The caller exits 0 when the sentinels survive, eax holds the expected sum and the callback ran 4 times, and 3 otherwise. | Expecting 10 exits 0, expecting 11 exits 3 |
+| Both | [again.lr](again.lr) | A 141-byte caller of `uint32_t ly_again (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 28-byte callback in rdi, a count of 0 on its stack as the context in rsi and 4 in edx, with the sentinels. `again` adds n to what `inner` gives for n - 1, and inner's first block jumps to the adapter that `imports.invoke` emits. The callback counts its calls and calls the export adapter again with itself, the context and its argument, so the exports for 3, 2, 1 and 0 each run inside the import of the one before. The caller exits 0 when the sentinels survive, eax holds the expected sum and the callback ran 4 times, and 3 otherwise. | Expecting 10 exits 0, expecting 11 exits 3 |
 | Both | [relay.lr](relay.lr) | The each caller, and a 10-byte provider of `uint32_t ly_apply` with each's signature that moves the code pointer from rdi to rax, the context to rdi and x to esi, then jumps to rax. `relay` passes the callback it got and 4 to `inner`, whose first block jumps to the import adapter of ly_apply, and adds one. | Expecting 42 exits 0, expecting 43 exits 3 |
 | Both | [forward.lr](forward.lr) | The ingest caller, and a 25-byte provider of `int32_t ly_store` with ingest's signature that calls the release function in rcx with the context from rdx, the address from rdi and the length from rsi, after `sub rsp, 8`, and returns 0. `forward` records the frame with abi/transfers.lr, passes it on to `inner`, whose first block jumps to the import adapter of ly_store, and returns 0 when ly_store succeeds. | Expecting 0 exits 0, expecting 22 exits 3 |
 | Both | [forward.lr](forward.lr) | The ingest caller, and a 6-byte provider of ly_store that returns 22 and leaves the frame alone. `forward` gives the frame back with 22. | The caller's release is the only one: exit 0 |
 | Both | [lend.lr](lend.lr) | The outer caller passing 20, and relay's ly_apply, which jumps through the code pointer in rdi with the context and x. `lend` gets the code pointer of `callback`'s export adapter from `callback_code`, whose first block jumps to a 57-byte stub, and passes it with a null context and 20 to `inner`, whose first block jumps to the import adapter of ly_apply. `callback` gives 3x + 1 inside the import's call, and `lend` adds one. | Expecting 62 exits 0, expecting 63 exits 3 |
 | Both | [settle.lr](settle.lr) | The ingest caller, and forward's ly_store, which releases the frame. `settle` records and takes the frame, passes it on to `inner`, the import adapter of ly_store, and returns 0; the record then refuses its own release, since the frame moved on. | Expecting 0 exits 0, expecting 22 exits 3 |
-| Both | [settle.lr](settle.lr) | The ingest caller, and the refusing ly_store. The frame is still `settle`'s own, so it releases it through `inner_release`, whose first block jumps to a second adapter, the one that `x64_invoke` emits for the release function, and returns 0. | One release, of the caller's frame: exit 0 |
-| Export | [greet.lr](greet.lr) | A 104-byte caller of `uint32_t ly_greet (const char *name)`, declared UTF-8 with 8 accessible bytes, that puts "Lyren", a zero byte and two bytes ff on its stack and passes their address in rdi, with the sentinels. The export adapter copies the 8 bytes into the arena, and `greet` lifts them with `c_lift_cstring`, giving the text's length, 200 without a terminator, or 100 plus the offset of ill-formed UTF-8. | Expecting 5 exits 0, expecting 6 exits 3 |
+| Both | [settle.lr](settle.lr) | The ingest caller, and the refusing ly_store. The frame is still `settle`'s own, so it releases it through `inner_release`, whose first block jumps to a second adapter, the one that `imports.invoke` emits for the release function, and returns 0. | One release, of the caller's frame: exit 0 |
+| Export | [greet.lr](greet.lr) | A 104-byte caller of `uint32_t ly_greet (const char *name)`, declared UTF-8 with 8 accessible bytes, that puts "Lyren", a zero byte and two bytes ff on its stack and passes their address in rdi, with the sentinels. The export adapter copies the 8 bytes into the arena, and `greet` lifts them with `strings.lift`, giving the text's length, 200 without a terminator, or 100 plus the offset of ill-formed UTF-8. | Expecting 5 exits 0, expecting 6 exits 3 |
 | Export | [greet.lr](greet.lr) | The greet caller with "Lyren!!!", no zero byte among the 8. | 200 comes back: exit 0 |
 | Export | [greet.lr](greet.lr) | The greet caller with a byte ff at offset 2, before the terminator. | 102 comes back: exit 0 |
 | Export | [greet.lr](greet.lr) | The greet caller with a null address. | The adapter traps before reading a byte: exit 1 |
 | Export | [greet.lr](greet.lr) | The greet caller with "Lyren", behind a declaration where a null address stands for no name. | 5 comes back, as without it: exit 0 |
 | Export | [greet.lr](greet.lr) | The greet caller with a null address behind that declaration. | The adapter gives the empty value, and greet answers 0: exit 0 |
-| Import | [greet_call.lr](greet_call.lr) | A 16-byte provider of ly_greet that counts the bytes before the zero byte at rdi, plus an increment. main lowers "Lyren" into 8 bytes and "Lyren!!" into 16 with `c_lower_cstring` and writes what each call gives, then passes "Lyren!!!" in 16, whose terminator lies past the 8 accessible bytes. | Increment 0 writes 05 07, increment 1 writes 06 08, then the adapter traps before the third call: exit 1 |
+| Import | [greet_call.lr](greet_call.lr) | A 16-byte provider of ly_greet that counts the bytes before the zero byte at rdi, plus an increment. main lowers "Lyren" into 8 bytes and "Lyren!!" into 16 with `strings.lower` and writes what each call gives, then passes "Lyren!!!" in 16, whose terminator lies past the 8 accessible bytes. | Increment 0 writes 05 07, increment 1 writes 06 08, then the adapter traps before the third call: exit 1 |
 | Import | [greet_bare.lr](greet_bare.lr) | The same provider. main passes the literal "Lyren", which holds no zero byte. | The adapter traps before the call: exit 1, nothing written |
 | Import | [greet_none.lr](greet_none.lr) | A 27-byte provider of ly_greet, declared so that a null address stands for no name, that answers 99 for a null address and otherwise counts as greet's does, plus an increment. main passes "Lyren" lowered into 8 bytes, then the empty value. | Increment 0 writes 05 63, increment 1 writes 06 63 |
-| Both | [spell.lr](spell.lr) | A 119-byte caller of `uint32_t ly_spell (uint32_t (*code) (void *, const char *), void *context)`, each's without n, passing its own 15-byte callback in rdi and a context holding 10 on its stack in rsi, with the sentinels. `spell` lowers "Lyren" into 8 bytes and passes it to `inner`, whose first block jumps to the adapter that `x64_invoke` emits, which places the context in rdi and, after its scan, the name's address in rsi. The callback returns the name's length plus the u32 at its context, and `spell` adds one. | Expecting 16 exits 0, expecting 17 exits 3 |
-| Import | [label_call.lr](label_call.lr) | A 16-byte provider of `const char *ly_label (void)`, declared UTF-8 with 8 accessible bytes, that returns the address of "Lyren", a zero byte and "!!" after its `ret`, with the parameter in place of the zero byte. The import adapter copies the 8 bytes into the arena, and main lifts them with `c_lift_cstring` and writes the length, 200 without a terminator, or 100 plus the offset of ill-formed UTF-8. | Parameter 0 writes 05, parameter 1 writes c8 |
+| Both | [spell.lr](spell.lr) | A 119-byte caller of `uint32_t ly_spell (uint32_t (*code) (void *, const char *), void *context)`, each's without n, passing its own 15-byte callback in rdi and a context holding 10 on its stack in rsi, with the sentinels. `spell` lowers "Lyren" into 8 bytes and passes it to `inner`, whose first block jumps to the adapter that `imports.invoke` emits, which places the context in rdi and, after its scan, the name's address in rsi. The callback returns the name's length plus the u32 at its context, and `spell` adds one. | Expecting 16 exits 0, expecting 17 exits 3 |
+| Import | [label_call.lr](label_call.lr) | A 16-byte provider of `const char *ly_label (void)`, declared UTF-8 with 8 accessible bytes, that returns the address of "Lyren", a zero byte and "!!" after its `ret`, with the parameter in place of the zero byte. The import adapter copies the 8 bytes into the arena, and main lifts them with `strings.lift` and writes the length, 200 without a terminator, or 100 plus the offset of ill-formed UTF-8. | Parameter 0 writes 05, parameter 1 writes c8 |
 | Import | [label_call.lr](label_call.lr) | A 3-byte provider that returns a null address. | The adapter traps after the call: exit 1, nothing written |
 | Import | [label_call.lr](label_call.lr) | The 16-byte provider behind a declaration where a null address stands for no string. | Writes 05, as without it |
 | Import | [label_call.lr](label_call.lr) | The 3-byte null provider behind that declaration. | The adapter gives the empty value and main writes 00: exit 0 |
-| Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `x64_invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
+| Both | [hook.lr](hook.lr) | A 118-byte caller of `uint32_t ly_hook (uint32_t (*code) (void *, uint32_t), void *context, uint32_t n)` passing its own 5-byte callback in rdi, a count of 0 on its stack as the context in rsi and 3 in edx, with the sentinels. `hook` registers the callback, offers it event 0 through `inner`, whose first block jumps to the adapter that `imports.invoke` emits, revokes it, then offers events 1 and 2, which the registry rejects. The callback counts its calls at its context. The caller exits 0 when the sentinels survive, eax holds the expected number of calls and the callback ran exactly once, and 3 otherwise. | Expecting 1 exits 0, expecting 3 exits 3 |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
@@ -427,6 +429,68 @@ of them would find a terminator and write 108 for the ill-formed 81.
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
 message, so a new run copies only the binder's 28 bytes it keeps.
+
+## Run the probes by hand
+
+On Apple silicon, build `c0` from `compiler.b0` with the Mac lowerer as in
+[Darwin ARM64 object generation](../../../lyren/compiler/backends/native/darwin_arm64.md),
+then run from the repository root:
+
+```
+n=lyren/compiler/backends/native t=tests/compiler/abi
+modules() {
+  for file; do
+    cat "$n/$file.lr"
+    printf '\nlet env.module := env.compiler.backends.native.%s\n' "${file//\//.}"
+  done
+}
+{
+  modules abi abi/records abi/calls
+  cat $t/probes.lr $t/calls.lr $t/words.lr
+} > "$work/abi.lr"
+"$work/c0" < "$work/abi.lr" > "$work/abi.b0"
+"$tools/lower" < "$work/abi.b0" > "$work/abi.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/abi" "$work/abi.o"
+"$work/abi" < lyren/.x/tests/abi.jsonl | cmp - $t/rows.txt
+```
+
+The table of programs above gives the modules and files of the other
+seven, which are joined in the same order, and their listings. The
+object program reads `abi.jsonl`, one NUL byte and
+`lyren/bootstrap/b0/mlir/linux0.static`.
+
+The linked executables run only on Linux x86-64, but their bytes can be
+checked anywhere. Build three more programs the same way: the test
+binder from the C0 core sources followed by `$t/export_entry.lr`,
+the peers from `$t/callers.lr` and `$t/peers.lr`, the test linker from
+`modules abi abi/calls abi/x64 abi/x64/exports abi/x64/pack
+abi/x64/imports` and `$t/adapter.lr`, and a Linux lowerer from
+`linux_x64.lr` and `lower_entry.lr`. Then, for a subject program, a
+mode, a subject byte and a parameter byte as in `$t/replay.lr`, with the
+binder's seven words first:
+
+```
+"$work/binder" < $t/grow.lr > "$work/grow.bound"
+tail -c +29 "$work/grow.bound" | "$work/lower-linux" > "$work/grow.elf"
+printf 'eg\326' > "$work/lead"
+"$work/peers" < "$work/lead" > "$work/peers.out"
+head -c 28 "$work/grow.bound" | cat "$work/lead" - "$work/peers.out" \
+  "$work/grow.elf" | "$work/linker" > "$work/grow-exported"
+od -A d -t x1 -j "$(( $(wc -c < "$work/grow.elf") + 129 ))" "$work/grow-exported"
+```
+
+The last command prints the export adapter after the 129-byte caller. A
+change that must not alter an adapter can compare the linked files with
+`cmp` before and after. `hook` uses the registry, `ingest`, `forward`
+and `settle` record their span and `greet` lifts or lowers a C string,
+so give the binder the modules `abi` and `abi/callbacks`,
+`abi/transfers` or `abi/strings`, then `$t/hook.lr`, `$t/ingest.lr`,
+`$t/forward.lr`, `$t/settle.lr`, `$t/greet.lr`, `$t/greet_call.lr`,
+`$t/spell.lr` or `$t/label_call.lr`, joined in that order. For `lend`
+the linker places callback's export adapter, then the 57-byte stub that
+gives its code pointer, at the end, and for `settle` the adapter that
+invokes the release function, after inner's.
 
 ## Pending rows
 

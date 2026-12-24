@@ -1,74 +1,75 @@
-// Foreign spans of C profile 1 in lyren/.x/spec/35-abi.md, after abi.lr. A
-// span crosses as an address, then a length in elements, each an unsigned
-// integer of the target's width. Lifting checks the descriptor before any
-// byte is read, since it receives no memory: the width of both words, a
-// null address only with length zero, the element type, alignment, the
-// scaling of the length to bytes, the last byte and the region holding
-// the bytes with its permission.
+// Foreign spans of C profile 1 in lyren/.x/spec/35-abi.md. A span crosses
+// as an address, then a length in elements, each an unsigned integer of the
+// target's width. Lifting checks the descriptor before any byte is read,
+// since it receives no memory: the width of both words, a null address only
+// with length zero, the element type, alignment, the scaling of the length
+// to bytes, the last byte and the region holding the bytes with its
+// permission.
+let env.compiler.backends.native.abi
 
 // A target-sized unsigned integer as its high and low words. The board's
 // values fit in the low word.
-let c_wide := new (u32, u32)
+let {public} wide := new (u32, u32)
 
 // The permission of a region in the flat data address space of native
 // profile 1.
-let c_permission := (
-  | c_ram
-  | c_read_only
-  | c_device
+let {public} permission := (
+  | ram
+  | read_only
+  | device
 )
 
 // Regions by first byte and byte count.
-let c_regions := (
-  | c_regions_end
-  | c_region (c_wide, c_wide, c_permission, c_regions)
+let {public} regions := (
+  | no_regions
+  | region (wide, wide, permission, regions)
 )
 
 // Why a descriptor is refused: a word beyond the target's width, a null
 // address with elements, an element type that cannot cross, a misaligned
 // address, a byte length or a last byte beyond the address space, bytes
 // outside every region or in a region of another permission.
-let c_span_fault := (
-  | c_beyond_width
-  | c_null_with_length
-  | c_element_refused
-  | c_misaligned
-  | c_scaled_overflow
-  | c_end_overflow
-  | c_outside_regions
-  | c_wrong_permission
+let {public} fault := (
+  | beyond_width
+  | null_with_length
+  | element_refused
+  | misaligned
+  | scaled_overflow
+  | end_overflow
+  | outside_regions
+  | wrong_permission
 )
 
 // The canonical empty view, a view of a byte count from a first byte, or a
 // refusal.
-let c_view := (
-  | c_empty_view
-  | c_bytes_at (c_wide, c_wide)
-  | c_span_refused c_span_fault
+let {public} view := (
+  | empty_view
+  | bytes_at (wide, wide)
+  | refused fault
 )
 
-let c_wide_zero :=
-  | (x : c_wide) : bool -> (
-    let c_wide (high, low) := x;
+let is_zero :=
+  | (x : wide) : bool -> (
+    let wide (high, low) := x;
     match high == 0 with
       | true  -> low == 0
       | false -> false
   )
 
-let c_wide_less :=
-  | (x y : c_wide) : bool -> (
-    let c_wide (x_high, x_low) := x;
-    let c_wide (y_high, y_low) := y;
+let less_than :=
+  | (x y : wide) : bool -> (
+    let wide (x_high, x_low) := x;
+    let wide (y_high, y_low) := y;
     match x_high == y_high with
       | true  -> x_low < y_low
       | false -> x_high < y_high
   )
 
 // The sum modulo 2^64 and whether it wrapped.
-let c_wide_add :=
-  | (x y : c_wide) : (bool, c_wide) -> (
-    let c_wide (x_high, x_low) := x;
-    let c_wide (y_high, y_low) := y;
+let add :=
+  | (x y : wide) : (bool, wide) -> (
+    let wide (x_high, x_low) := x;
+    let wide (y_high, y_low) := y;
     let low   := x_low + y_low;
     let carry := match low < x_low with
       | true  -> 1
@@ -78,112 +79,112 @@ let c_wide_add :=
     let wrapped := match partial < x_high with
       | true  -> true
       | false -> high < partial;
-    (wrapped, c_wide (high, low))
+    (wrapped, wide (high, low))
   )
 
 // One less than a nonzero value.
-let c_wide_less_one :=
-  | (x : c_wide) : c_wide -> (
-    let c_wide (high, low) := x;
+let one_less :=
+  | (x : wide) : wide -> (
+    let wide (high, low) := x;
     match low with
-      | 0 -> c_wide (high - 1, 4294967295)
-      | _ -> c_wide (high, low - 1)
+      | 0 -> wide (high - 1, 4294967295)
+      | _ -> wide (high, low - 1)
   )
 
 // The product with a factor below 2^16 modulo 2^64 and whether it
 // overflowed, by 16-bit digits from the lowest. No digit product with its
 // carry reaches 2^32.
-let c_wide_times :=
-  | (x : c_wide) (factor : u32) : (bool, c_wide) -> (
-    let c_wide (high, low) := x;
+let times :=
+  | (x : wide) (factor : u32) : (bool, wide) -> (
+    let wide (high, low) := x;
     let d0           := low % 65536 * factor;
     let d1           := low / 65536 * factor + d0 / 65536;
     let d2           := high % 65536 * factor + d1 / 65536;
     let d3           := high / 65536 * factor + d2 / 65536;
     let product_low  := d1 % 65536 * 65536 + d0 % 65536;
     let product_high := d3 % 65536 * 65536 + d2 % 65536;
-    (0 < d3 / 65536, c_wide (product_high, product_low))
+    (0 < d3 / 65536, wide (product_high, product_low))
   )
 
 // Whether a value fits the target's width: the board has 32-bit addresses
 // and lengths.
-let c_fits_width :=
-  | (t : c_target) (x : c_wide) : bool -> (
-    let c_wide (high, _) := x;
+let fits_width :=
+  | (t : abi.target) (x : wide) : bool -> (
+    let wide (high, _) := x;
     match t with
-      | linux_sysv64  -> true
-      | board_aapcs32 -> high == 0
+      | abi.linux -> true
+      | abi.board -> high == 0
   )
 
 // Read-only spans accept RAM. Device bytes serve device spans only.
-let c_permits :=
-  | (have wanted : c_permission) : bool -> match wanted with
-    | c_ram -> match have with
-      | c_ram       -> true
-      | c_read_only -> false
-      | c_device    -> false
-    | c_read_only -> match have with
-      | c_ram       -> true
-      | c_read_only -> true
-      | c_device    -> false
-    | c_device    -> match have with
-      | c_ram       -> false
-      | c_read_only -> false
-      | c_device    -> true
+let permits :=
+  | (have wanted : permission) : bool -> match wanted with
+    | ram -> match have with
+      | ram       -> true
+      | read_only -> false
+      | device    -> false
+    | read_only -> match have with
+      | ram       -> true
+      | read_only -> true
+      | device    -> false
+    | device    -> match have with
+      | ram       -> false
+      | read_only -> false
+      | device    -> true
 
 // Whether the region holds every byte from first to last. A region that
 // wraps or holds no byte holds nothing.
-let c_inside :=
-  | (base extent first last : c_wide) : bool -> (
-    let (wraps, after) := c_wide_add base extent;
+let inside :=
+  | (base extent first last : wide) : bool -> (
+    let (wraps, after) := add base extent;
     match true with
-      | _ when wraps              -> false
-      | _ when c_wide_zero extent -> false
-      | _ when c_wide_less first base -> false
-      | _                             -> c_wide_less last after
+      | _ when wraps                -> false
+      | _ when is_zero extent       -> false
+      | _ when less_than first base -> false
+      | _                           -> less_than last after
   )
 
 // The view of byte_count bytes from first when one region holds them all
 // with a permission serving the span.
-let c_holding :=
-  | (regions : c_regions) (wanted : c_permission) (first last byte_count : c_wide)
-    : c_view -> match regions with
-    | c_regions_end -> c_span_refused c_outside_regions
-    | c_region (base, extent, permission, later) ->
-      match c_inside base extent first last with
-        | false -> c_holding later wanted first last byte_count
-        | true  -> match c_permits permission wanted with
-          | true  -> c_bytes_at (first, byte_count)
-          | false -> c_span_refused c_wrong_permission
+let holding :=
+  | (memory : regions) (wanted : permission) (first last byte_count : wide)
+    : view -> match memory with
+    | no_regions -> refused outside_regions
+    | region (base, extent, granted, later) ->
+      match inside base extent first last with
+        | false -> holding later wanted first last byte_count
+        | true  -> match permits granted wanted with
+          | true  -> bytes_at (first, byte_count)
+          | false -> refused wrong_permission
 
 // A nonempty span at a nonzero address, with its element laid out: align,
 // scale to bytes, find the last byte, then the region.
-let c_span_bytes :=
-  | (t : c_target) (regions : c_regions) (wanted : c_permission)
-    (address length : c_wide) (laid : c_layout) : c_view -> (
-    let c_layout (extent, align, _) := laid;
-    let c_wide (_, address_low) := address;
-    let (scaled_wraps, byte_count) := c_wide_times length extent;
-    let (end_wraps, last) := c_wide_add address (c_wide_less_one byte_count);
+let locate :=
+  | (t : abi.target) (memory : regions) (wanted : permission)
+    (address length : wide) (laid : abi.layout) : view -> (
+    let abi.layout (extent, align, _) := laid;
+    let wide (_, address_low) := address;
+    let (scaled_wraps, byte_count) := times length extent;
+    let (end_wraps, last) := add address (one_less byte_count);
     let scaled_fits := match scaled_wraps with
       | true  -> false
-      | false -> c_fits_width t byte_count;
+      | false -> fits_width t byte_count;
     let end_fits := match end_wraps with
       | true  -> false
-      | false -> c_fits_width t last;
+      | false -> fits_width t last;
     match true with
-      | _ when 0 < address_low % align -> c_span_refused c_misaligned
+      | _ when 0 < address_low % align -> refused misaligned
       | _ when scaled_fits -> match end_fits with
-        | true  -> c_holding regions wanted address last byte_count
-        | false -> c_span_refused c_end_overflow
-      | _                  -> c_span_refused c_scaled_overflow
+        | true  -> holding memory wanted address last byte_count
+        | false -> refused end_overflow
+      | _                  -> refused scaled_overflow
   )
 
 // Whether either word is beyond the target's width.
-let c_too_wide :=
-  | (t : c_target) (address length : c_wide) : bool ->
-    match c_fits_width t address with
-      | true  -> match c_fits_width t length with
+let too_wide :=
+  | (t : abi.target) (address length : wide) : bool ->
+    match fits_width t address with
+      | true  -> match fits_width t length with
         | true  -> false
         | false -> true
       | false -> true
@@ -191,13 +192,13 @@ let c_too_wide :=
 // Lift a span of element values, wanted from regions with a permission. An
 // empty descriptor, null or not, is the canonical empty view: it reads no
 // byte. A null address with elements is refused.
-let c_lift_span :=
-  | (t : c_target) (element : c_members) (regions : c_regions) (wanted : c_permission)
-    (address length : c_wide) : c_view ->
+let {public} lift :=
+  | (t : abi.target) (element : abi.members) (memory : regions) (wanted : permission)
+    (address length : wide) : view ->
     match true with
-      | _ when c_too_wide t address length -> c_span_refused c_beyond_width
-      | _ when c_wide_zero length          -> c_empty_view
-      | _ when c_wide_zero address         -> c_span_refused c_null_with_length
-      | _ -> match c_lay_out t element with
-        | c_refused _     -> c_span_refused c_element_refused
-        | c_laid_out laid -> c_span_bytes t regions wanted address length laid
+      | _ when too_wide t address length -> refused beyond_width
+      | _ when is_zero length            -> empty_view
+      | _ when is_zero address           -> refused null_with_length
+      | _ -> match abi.lay_out t element with
+        | abi.refused  _    -> refused element_refused
+        | abi.laid_out laid -> locate t memory wanted address length laid

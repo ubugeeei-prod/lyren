@@ -2,103 +2,113 @@
 // lyren/.x/tests/abi.jsonl on stdin, list every row as probes.lr does,
 // checking the rows about binding selection, then adjacent sets of bindings
 // and the number of rows checked.
+let env.compiler.backends.native.abi
+
+let env.compiler.backends.native.abi.calls
+
+let env.compiler.backends.native.abi.selection
 
 let fault_words :=
-  | (fault : c_binding_fault) : bytes -> match fault with
-    | c_not_its_convention  -> "not its convention"
-    | c_not_lowered         -> "not lowered"
-    | c_not_an_identifier   -> "not an identifier"
-    | c_bound_twice         -> "bound twice"
-    | c_fingerprints_differ -> "fingerprints differ"
-    | c_too_many_bindings   -> "too many bindings"
+  | (fault : selection.fault) : bytes -> match fault with
+    | selection.not_its_convention  -> "not its convention"
+    | selection.not_lowered         -> "not lowered"
+    | selection.not_an_identifier   -> "not an identifier"
+    | selection.bound_twice         -> "bound twice"
+    | selection.fingerprints_differ -> "fingerprints differ"
+    | selection.too_many_bindings   -> "too many bindings"
 
 let binding_words :=
-  | (c_binding (_, direction, symbol, _, _, _, _, _) : c_binding) : bytes ->
+  | (selection.binding (_, direction, symbol, _, _, _, _, _) : selection.binding)
+    : bytes ->
     match direction with
-      | c_export -> joined "export " symbol
-      | c_import -> joined "import " symbol
+      | selection.export -> joined "export " symbol
+      | selection.import -> joined "import " symbol
 
 let selection_words :=
-  | (bindings : c_bindings) (tail : bytes) : bytes -> match bindings with
-    | c_bindings_end -> tail
-    | c_binding_then (binding, later) ->
+  | (bindings : selection.bindings) (tail : bytes) : bytes -> match bindings with
+    | selection.no_bindings -> tail
+    | selection.binding_then (binding, later) ->
       listed (binding_words binding, selection_words later tail)
 
 let resolution_words :=
-  | (resolution : c_resolution) : bytes -> match resolution with
-    | c_resolved (selected, excluded) ->
+  | (resolution : selection.resolution) : bytes -> match resolution with
+    | selection.resolved (selected, excluded) ->
       selection_words selected (joined "excluded " (decimal excluded))
-    | c_unresolved (position, why)    -> (
+    | selection.unresolved (position, why)    -> (
       let at := joined "refused, binding " (decimal position);
       listed (at, fault_words why)
     )
 
 let resolved_words :=
-  | (target : c_target) (bindings : c_bindings) : bytes ->
-    resolution_words (c_resolve target bindings)
+  | (target : abi.target) (bindings : selection.bindings) : bytes ->
+    resolution_words (selection.resolve target bindings)
 
 let word :=
-  | (_ : u32) : c_value -> c_scalar (c_unsigned 32)
+  | (_ : u32) : calls.shape -> calls.scalar (abi.unsigned 32)
 
 let header :=
-  | (_ : u32) : c_value -> (
-    let count := c_member ("count", c_unsigned 32, c_members_end);
-    c_struct (c_member ("tag", c_unsigned 8, count))
+  | (_ : u32) : calls.shape -> (
+    let count := abi.member ("count", abi.unsigned 32, abi.no_members);
+    calls.record (abi.member ("tag", abi.unsigned 8, count))
   )
 
 let alone :=
-  | (binding : c_binding) : c_bindings -> c_binding_then (binding, c_bindings_end)
+  | (binding : selection.binding) : selection.bindings ->
+    selection.binding_then (binding, selection.no_bindings)
 
 let two :=
-  | (first second : c_binding) : c_bindings ->
-    c_binding_then (first, alone second)
+  | (first second : selection.binding) : selection.bindings ->
+    selection.binding_then (first, alone second)
 
 // A binding on a target with that target's convention, returning its
 // result as it is.
 let on :=
-  | (target : c_target) (direction : c_direction) (symbol : bytes) (result : c_result)
-    (params : c_params) : c_binding -> (
+  | (target : abi.target) (direction : selection.direction) (symbol : bytes)
+    (result : calls.result) (params : calls.params) : selection.binding -> (
     let convention := match target with
-      | linux_sysv64  -> c_sysv64
-      | board_aapcs32 -> c_aapcs32_base;
-    c_binding ("subject", direction, symbol, target, convention, c_plain_result, result,
-               params)
+      | abi.linux -> selection.sysv64
+      | abi.board -> selection.aapcs32_base;
+    selection.binding ("subject", direction, symbol, target, convention,
+      selection.plain_result, result, params)
   )
 
 // A Linux binding with an i32 status, and its result as the payload.
 let status_on :=
-  | (direction : c_direction) (symbol : bytes) (payload : c_result) (params : c_params)
-    : c_binding -> (
-    let protocol := c_status_result;
-    c_binding ("subject", direction, symbol, linux_sysv64, c_sysv64, protocol, payload,
-               params)
+  | (direction : selection.direction) (symbol : bytes) (payload : calls.result)
+    (params : calls.params) : selection.binding -> (
+    let protocol := selection.status_result;
+    selection.binding ("subject", direction, symbol, abi.linux, selection.sysv64,
+      protocol, payload, params)
   )
 
 // One that takes and returns a u32.
 let on_words :=
-  | (target : c_target) (direction : c_direction) (symbol : bytes) : c_binding ->
-    on target direction symbol (c_returning (word 0)) (c_param (word 0, c_params_end))
+  | (target : abi.target) (direction : selection.direction) (symbol : bytes)
+    : selection.binding ->
+    on target direction symbol (calls.returning (word 0))
+      (calls.param (word 0, calls.no_params))
 
 let linux_u32 :=
-  | (direction : c_direction) (symbol : bytes) : c_binding ->
-    on_words linux_sysv64 direction symbol
+  | (direction : selection.direction) (symbol : bytes) : selection.binding ->
+    on_words abi.linux direction symbol
 
 // ly_change, from header to header, on Linux.
 let change :=
-  | (direction : c_direction) : c_binding -> (
-    let headed := c_param (header 0, c_params_end);
-    on linux_sysv64 direction "ly_change" (c_returning (header 0)) headed
+  | (direction : selection.direction) : selection.binding -> (
+    let headed := calls.param (header 0, calls.no_params);
+    on abi.linux direction "ly_change" (calls.returning (header 0)) headed
   )
 
 // A board specialization importing ly_board_read, well formed on the board.
 let board_import :=
-  | (_ : u32) : c_binding -> on_words board_aapcs32 c_import "ly_board_read"
+  | (_ : u32) : selection.binding -> on_words abi.board selection.import "ly_board_read"
 
 // abi_excluded: resolved for Linux, only the export is selected, and the
 // board's import is neither instantiated nor imported.
 let excluded_row :=
   | (_ : u32) : bytes -> (
-    let seen := resolved_words linux_sysv64 (two (change c_export) (board_import 0));
+    let seen :=
+      resolved_words abi.linux (two (change selection.export) (board_import 0));
     match same_text seen "export ly_change, excluded 1" with
       | true  -> "no target instantiation or import"
       | false -> seen
@@ -107,58 +117,60 @@ let excluded_row :=
 // An owned span, which moves to the receiver with its release function,
 // for an i32 status.
 let owned_take :=
-  | (direction : c_direction) : c_binding -> (
-    let status := c_returning (c_scalar (c_signed 32));
-    on linux_sysv64 direction "ly_take" status (c_owned_param c_params_end)
+  | (direction : selection.direction) : selection.binding -> (
+    let status := calls.returning (calls.scalar (abi.signed 32));
+    on abi.linux direction "ly_take" status (calls.owned_param calls.no_params)
   )
 
 // The same homes read as a borrowed span and a callback shaped like the
 // release function, so its caller would release the span itself.
 let borrowed_take :=
-  | (direction : c_direction) : c_binding -> (
-    let status  := c_returning (c_scalar (c_signed 32));
-    let own     := c_release_params linux_sysv64;
-    let release := c_callback_param (c_borrowed_callback, c_void, own, c_params_end);
-    on linux_sysv64 direction "ly_take" status (c_bytes_param release)
+  | (direction : selection.direction) : selection.binding -> (
+    let status  := calls.returning (calls.scalar (abi.signed 32));
+    let own     := calls.release_params abi.linux;
+    let release :=
+      calls.callback_param (calls.borrowed, calls.void, own, calls.no_params);
+    on abi.linux direction "ly_take" status (calls.bytes_param release)
   )
 
 let home_text :=
-  | (home : c_home) : bytes -> match home with
-    | c_core n           -> joined "core "  (decimal n)
-    | c_float_register n -> joined "xmm"    (decimal n)
-    | c_stack_at n       -> joined "stack " (decimal n)
+  | (home : calls.home) : bytes -> match home with
+    | calls.core n           -> joined "core "  (decimal n)
+    | calls.float_register n -> joined "xmm"    (decimal n)
+    | calls.stack_at n       -> joined "stack " (decimal n)
 
 // Each piece's byte count and home, whatever argument it belongs to.
 let pieces_text :=
-  | (pieces : c_pieces) (tail : bytes) : bytes -> match pieces with
-    | c_pieces_end -> tail
-    | c_piece (_, count, home, later) -> (
+  | (pieces : calls.pieces) (tail : bytes) : bytes -> match pieces with
+    | calls.no_pieces -> tail
+    | calls.piece (_, count, home, later) -> (
       let here := spaced (decimal count) (joined "in " (home_text home));
       listed (here, pieces_text later tail)
     )
 
 let passed_text :=
-  | (passed : c_passed) : bytes -> match passed with
-    | c_passed_end                -> "end"
-    | c_passed_as (pieces, later) -> pieces_text pieces (passed_text later)
+  | (passed : calls.arguments) : bytes -> match passed with
+    | calls.no_arguments             -> "end"
+    | calls.argument (pieces, later) -> pieces_text pieces (passed_text later)
 
 // Where a binding's arguments live on Linux, piece by piece, an output
 // pointer included.
 let homes_text :=
-  | (c_binding (_, _, _, _, _, protocol, result, params) : c_binding) : bytes -> (
+  | (selection.binding (_, _, _, _, _, protocol, result, params) : selection.binding)
+    : bytes -> (
     let call := match protocol with
-      | c_plain_result  -> c_lower linux_sysv64 result params
-      | c_status_result -> c_lower_status linux_sysv64 result params;
+      | selection.plain_result  -> calls.lower abi.linux result params
+      | selection.status_result -> calls.lower_status abi.linux result params;
     match call with
-      | c_lowered (_, passed) -> passed_text passed
-      | c_too_many_params     -> "too many"
-      | c_unlowered _         -> "unlowered"
+      | calls.lowered (_, passed) -> passed_text passed
+      | calls.too_many_params     -> "too many"
+      | calls.unlowered _         -> "unlowered"
   )
 
 // Whether two bindings put the same bytes in the same homes: an owned span
 // is one argument of four pieces, a span and a callback two of two.
 let same_layout :=
-  | (first second : c_binding) : bool ->
+  | (first second : selection.binding) : bool ->
     same_text (homes_text first) (homes_text second)
 
 // abi_mismatch: one manifest exports ly_take with an owned span, another
@@ -166,9 +178,9 @@ let same_layout :=
 // row's words stand for the refusal of the import's fingerprint alone.
 let mismatch_row :=
   | (_ : u32) : bytes -> (
-    let exported := owned_take c_export;
-    let imported := borrowed_take c_import;
-    let seen     := resolved_words linux_sysv64 (two exported imported);
+    let exported := owned_take selection.export;
+    let imported := borrowed_take selection.import;
+    let seen     := resolved_words abi.linux (two exported imported);
     let wanted   := "refused, binding 2, fingerprints differ";
     match same_layout exported imported with
       | false -> "the homes differ"
@@ -185,156 +197,161 @@ let probe :=
 
 // n copies of a binding before tail.
 let copies :=
-  | (binding : c_binding) (n : u32) (tail : c_bindings) : c_bindings -> match n with
+  | (binding : selection.binding) (n : u32) (tail : selection.bindings)
+    : selection.bindings -> match n with
     | 0 -> tail
-    | _ -> copies binding (n - 1) (c_binding_then (binding, tail))
+    | _ -> copies binding (n - 1) (selection.binding_then (binding, tail))
 
 let for_linux :=
-  | (label : bytes) (bindings : c_bindings) : (bytes, c_target, c_bindings) ->
-    (label, linux_sysv64, bindings)
+  | (label : bytes) (bindings : selection.bindings)
+    : (bytes, abi.target, selection.bindings) ->
+    (label, abi.linux, bindings)
 
 // A Linux export that names the board's convention.
 let crossed :=
-  | (_ : u32) : c_binding -> (
-    let nothing := c_params_end;
-    c_binding ("f", c_export, "ly_f", linux_sysv64, c_aapcs32_base, c_plain_result,
-               c_void, nothing)
+  | (_ : u32) : selection.binding -> (
+    let nothing := calls.no_params;
+    selection.binding ("f", selection.export, "ly_f", abi.linux,
+      selection.aapcs32_base, selection.plain_result, calls.void, nothing)
   )
 
 // The selection of the pair and the rules each binding keeps on its own:
 // k picks which.
 let selection_case :=
-  | (k : u32) : (bytes, c_target, c_bindings) -> (
-    let pair := two (change c_export) (board_import 0);
+  | (k : u32) : (bytes, abi.target, selection.bindings) -> (
+    let pair := two (change selection.export) (board_import 0);
     match k with
-      | 0 -> ("the same pair resolved for the board", board_aapcs32, pair)
+      | 0 -> ("the same pair resolved for the board", abi.board, pair)
       | 1 -> (
-        let wide      := c_param (c_scalar (c_unsigned 64), c_params_end);
-        let unlowered := on board_aapcs32 c_import "ly_board_read" c_void wide;
-        let set       := two (change c_export) unlowered;
+        let wide      := calls.param (calls.scalar (abi.unsigned 64), calls.no_params);
+        let unlowered := on abi.board selection.import "ly_board_read" calls.void wide;
+        let set       := two (change selection.export) unlowered;
         for_linux "an excluded u64 import on the board" set
       )
       | 2 -> for_linux "Linux with the board's convention" (alone (crossed 0))
       | 3 -> (
-        let numbered := alone (linux_u32 c_export "1st");
+        let numbered := alone (linux_u32 selection.export "1st");
         for_linux "a symbol starting with a digit" numbered
       )
-      | 4 -> for_linux "an empty symbol" (alone (linux_u32 c_export ""))
+      | 4 -> for_linux "an empty symbol" (alone (linux_u32 selection.export ""))
       | _ -> (
-        let set := two (change c_export) (change c_export);
+        let set := two (change selection.export) (change selection.export);
         for_linux "two exports of ly_change" set
       )
   )
 
 // An import of a u32 function whose parameter is value instead.
 let shaped_import :=
-  | (symbol : bytes) (value : c_value) : c_binding -> (
-    let taken := c_param (value, c_params_end);
-    on linux_sysv64 c_import symbol (c_returning (word 0)) taken
+  | (symbol : bytes) (value : calls.shape) : selection.binding -> (
+    let taken := calls.param (value, calls.no_params);
+    on abi.linux selection.import symbol (calls.returning (word 0)) taken
   )
 
 // ly_watch takes a callback from a u32 to a u32 with a lifetime and returns
 // a u32. Both lifetimes put the code pointer in rdi and the context in rsi.
 let watch :=
-  | (direction : c_direction) (lifetime : c_callback_lifetime) : c_binding -> (
-    let own     := c_param (word 0, c_params_end);
-    let watched := c_callback_param (lifetime, c_returning (word 0), own, c_params_end);
-    on linux_sysv64 direction "ly_watch" (c_returning (word 0)) watched
+  | (direction : selection.direction) (lifetime : calls.callback_lifetime)
+    : selection.binding -> (
+    let own     := calls.param (word 0, calls.no_params);
+    let watched :=
+      calls.callback_param (lifetime, calls.returning (word 0), own, calls.no_params);
+    on abi.linux direction "ly_watch" (calls.returning (word 0)) watched
   )
 
 // An export that registers its callback and an import that passes one with
 // lifetime.
 let watched_case :=
-  | (label : bytes) (lifetime : c_callback_lifetime)
-    : (bytes, c_target, c_bindings) -> (
-    let exported := watch c_export c_registered_callback;
-    for_linux label (two exported (watch c_import lifetime))
+  | (label : bytes) (lifetime : calls.callback_lifetime)
+    : (bytes, abi.target, selection.bindings) -> (
+    let exported := watch selection.export calls.registered;
+    for_linux label (two exported (watch selection.import lifetime))
   )
 
 // Exports and imports of one symbol: k picks which.
 let fingerprint_case :=
-  | (k : u32) : (bytes, c_target, c_bindings) -> match k with
+  | (k : u32) : (bytes, abi.target, selection.bindings) -> match k with
     | 0 -> (
-      let set := two (change c_export) (change c_import);
+      let set := two (change selection.export) (change selection.import);
       for_linux "ly_change exported and imported alike" set
     )
     | 1 -> (
-      let board := on_words board_aapcs32 c_import "ly_x";
-      let split := two (linux_u32 c_export "ly_x") board;
+      let board := on_words abi.board selection.import "ly_x";
+      let split := two (linux_u32 selection.export "ly_x") board;
       for_linux "ly_x exported for Linux and imported on the board" split
     )
     | 2 -> (
-      let lonely := alone (linux_u32 c_import "ly_y");
+      let lonely := alone (linux_u32 selection.import "ly_y");
       for_linux "an import with no export" lonely
     )
     | 3 -> (
-      let one_member := c_struct (c_member ("x", c_unsigned 32, c_members_end));
-      let recorded   := shaped_import "ly_z" one_member;
-      let set        := two (linux_u32 c_export "ly_z") recorded;
+      let one_member :=
+        calls.record (abi.member ("x", abi.unsigned 32, abi.no_members));
+      let recorded := shaped_import "ly_z" one_member;
+      let set      := two (linux_u32 selection.export "ly_z") recorded;
       for_linux "a u32 against a record of one u32" set
     )
     | 4 -> (
-      let signed := shaped_import "ly_s" (c_scalar (c_signed 32));
-      let set    := two (linux_u32 c_export "ly_s") signed;
+      let signed := shaped_import "ly_s" (calls.scalar (abi.signed 32));
+      let set    := two (linux_u32 selection.export "ly_s") signed;
       for_linux "a u32 against an i32" set
     )
     | 5 -> (
-      let set := two (owned_take c_export) (owned_take c_import);
+      let set := two (owned_take selection.export) (owned_take selection.import);
       for_linux "owned spans on both sides" set
     )
     | 6 -> (
-      let set := two (borrowed_take c_import) (owned_take c_export);
+      let set := two (borrowed_take selection.import) (owned_take selection.export);
       for_linux "the import before its export" set
     )
-    | 7 -> watched_case "registered callbacks on both sides" c_registered_callback
+    | 7 -> watched_case "registered callbacks on both sides" calls.registered
     | 8 -> (
       let label := "a registered callback imported as borrowed";
-      watched_case label c_borrowed_callback
+      watched_case label calls.borrowed
     )
     | _ -> (
-      let many := copies (linux_u32 c_export "ly_f") 256 c_bindings_end;
+      let many := copies (linux_u32 selection.export "ly_f") 256 selection.no_bindings;
       for_linux "256 bindings" many
     )
 
 // n u32 parameters before tail.
 let words_before :=
-  | (n : u32) (tail : c_params) : c_params -> match n with
+  | (n : u32) (tail : calls.params) : calls.params -> match n with
     | 0 -> tail
-    | _ -> words_before (n - 1) (c_param (word 0, tail))
+    | _ -> words_before (n - 1) (calls.param (word 0, tail))
 
 // Error protocols of one symbol, then the parameter limit with a payload's
 // output pointer: k picks which.
 let protocol_case :=
-  | (k : u32) : (bytes, c_target, c_bindings) -> (
-    let counted := c_returning (word 0);
-    let none    := c_params_end;
+  | (k : u32) : (bytes, abi.target, selection.bindings) -> (
+    let counted := calls.returning (word 0);
+    let none    := calls.no_params;
     match k with
       | 0 -> (
-        let exported := status_on c_export "ly_poll" counted none;
-        let set      := two exported (status_on c_import "ly_poll" counted none);
+        let exported := status_on selection.export "ly_poll" counted none;
+        let set := two exported (status_on selection.import "ly_poll" counted none);
         for_linux "ly_poll with a status on both sides" set
       )
       | 1 -> (
-        let exported := status_on c_export "ly_poll" counted none;
-        let imported := on linux_sysv64 c_import "ly_poll" counted none;
+        let exported := status_on selection.export "ly_poll" counted none;
+        let imported := on abi.linux selection.import "ly_poll" counted none;
         let set      := two exported imported;
         for_linux "a status with a u32 payload imported as a u32 result" set
       )
       | 2 -> (
-        let taken    := c_param (word 0, none);
-        let exported := status_on c_export "ly_ping" c_void taken;
-        let imported := on linux_sysv64 c_import "ly_ping" c_void taken;
+        let taken    := calls.param (word 0, none);
+        let exported := status_on selection.export "ly_ping" calls.void taken;
+        let imported := on abi.linux selection.import "ly_ping" calls.void taken;
         let set      := two exported imported;
         for_linux "a status without a payload imported as a void result" set
       )
       | 3 -> (
         let taken  := words_before 126 none;
-        let widest := status_on c_export "ly_wide" counted taken;
+        let widest := status_on selection.export "ly_wide" counted taken;
         for_linux "a status with a payload after 126 parameters" (alone widest)
       )
       | _ -> (
         let taken := words_before 127 none;
-        let over  := status_on c_export "ly_wide" counted taken;
+        let over  := status_on selection.export "ly_wide" counted taken;
         for_linux "a status with a payload after 127 parameters" (alone over)
       )
   )
@@ -342,49 +359,51 @@ let protocol_case :=
 // ly_greet takes a C string of an encoding and accessible bytes and
 // returns a u32. Every such string crosses as one address, in rdi.
 let greeting :=
-  | (direction : c_direction) (encoding : c_encoding) (accessible : u32)
-    : c_binding -> (
-    let named := c_string_param (encoding, accessible, c_never_null, c_params_end);
-    on linux_sysv64 direction "ly_greet" (c_returning (word 0)) named
+  | (direction : selection.direction) (encoding : abi.encoding) (accessible : u32)
+    : selection.binding -> (
+    let named :=
+      calls.string_param (encoding, accessible, calls.never_null, calls.no_params);
+    on abi.linux direction "ly_greet" (calls.returning (word 0)) named
   )
 
 // C strings of one symbol, each against the same export: k picks which.
 let string_case :=
-  | (k : u32) : (bytes, c_target, c_bindings) -> (
-    let exported := greeting c_export c_utf8 32;
+  | (k : u32) : (bytes, abi.target, selection.bindings) -> (
+    let exported := greeting selection.export abi.utf8 32;
     match k with
       | 0 -> (
-        let set := two exported (greeting c_import c_utf8 32);
+        let set := two exported (greeting selection.import abi.utf8 32);
         for_linux "UTF-8 C strings of 32 accessible bytes on both sides" set
       )
       | 1 -> (
-        let set := two exported (greeting c_import c_raw_bytes 32);
+        let set := two exported (greeting selection.import abi.raw 32);
         for_linux "a UTF-8 C string imported as raw bytes" set
       )
       | 2 -> (
-        let set := two exported (greeting c_import c_utf8 16);
+        let set := two exported (greeting selection.import abi.utf8 16);
         for_linux "a C string imported with 16 accessible bytes" set
       )
       | 3 -> (
-        let counted  := c_returning (word 0);
-        let pointed  := c_param (c_scalar c_address, c_params_end);
-        let imported := on linux_sysv64 c_import "ly_greet" counted pointed;
+        let counted  := calls.returning (word 0);
+        let pointed  := calls.param (calls.scalar abi.address, calls.no_params);
+        let imported := on abi.linux selection.import "ly_greet" counted pointed;
         for_linux "a C string imported as an address" (two exported imported)
       )
       | 4 -> (
-        let given := labelled c_export c_never_null;
-        let set   := two given (labelled c_import c_never_null);
+        let given := labelled selection.export calls.never_null;
+        let set   := two given (labelled selection.import calls.never_null);
         for_linux "C string results on both sides" set
       )
       | 5 -> (
-        let pointed  := c_returning (c_scalar c_address);
-        let imported := on linux_sysv64 c_import "ly_label" pointed c_params_end;
-        let set      := two (labelled c_export c_never_null) imported;
+        let pointed  := calls.returning (calls.scalar abi.address);
+        let imported :=
+          on abi.linux selection.import "ly_label" pointed calls.no_params;
+        let set := two (labelled selection.export calls.never_null) imported;
         for_linux "a C string result imported as an address" set
       )
       | _ -> (
-        let given := labelled c_export c_null_as_none;
-        let set   := two given (labelled c_import c_never_null);
+        let given := labelled selection.export calls.nullable;
+        let set   := two given (labelled selection.import calls.never_null);
         for_linux "a C string result that may be null imported as never null" set
       )
   )
@@ -392,9 +411,10 @@ let string_case :=
 // ly_label takes nothing and returns a UTF-8 C string with 8 accessible
 // bytes and a null policy, in rax as an address would be.
 let labelled :=
-  | (direction : c_direction) (policy : c_null_policy) : c_binding -> (
-    let named := c_returning_string (c_utf8, 8, policy);
-    on linux_sysv64 direction "ly_label" named c_params_end
+  | (direction : selection.direction) (policy : calls.null_policy)
+    : selection.binding -> (
+    let named := calls.returning_string (abi.utf8, 8, policy);
+    on abi.linux direction "ly_label" named calls.no_params
   )
 
 // Six selections, ten fingerprints, five error protocols, then seven C
@@ -402,7 +422,7 @@ let labelled :=
 let resolution_cases := 28
 
 let adjacent_case :=
-  | (k : u32) : (bytes, c_target, c_bindings) -> match true with
+  | (k : u32) : (bytes, abi.target, selection.bindings) -> match true with
     | _ when k < 6  -> selection_case k
     | _ when k < 16 -> fingerprint_case (k - 6)
     | _ when k < 21 -> protocol_case (k - 16)

@@ -6,45 +6,60 @@
 // One scratch buffer serves every copy. C0 never frees its 983,040-byte
 // arena, and exhausting it exits 1 without a message, so a 64 KiB buffer
 // per step would end the suite silently before its fifteenth step.
-let abi_part :=
-  | (fd : u32) (buffer path : bytes) : u32 -> (
-    let _ := source_part fd buffer path;
-    write_part fd "\n" 0 1
-  )
-
 let unit_file :=
   | (unit : bytes) : u32 -> checked (open_file unit 577 384) unit
 
 // A probe program: modules of lyren/compiler/backends/native, then its own
-// files of tests/compiler/abi, compiled as abi-name.
+// files of tests/compiler/abi, which form one module, compiled as abi-name.
 let probe_program :=
   | (dir buffer modules files name : bytes) : bytes -> (
     let program := append_bytes "abi-" name;
     compile dir (joined_unit dir buffer modules files program) program
   )
 
-// Join the modules, then the files, each a list of names separated by
-// spaces.
+// Join the modules, each closed, then the files. Both are lists of names
+// separated by spaces.
 let joined_unit :=
   | (dir buffer modules files name : bytes) : bytes -> (
     let unit := append_bytes dir (append_bytes name ".lr");
     let fd   := unit_file unit;
-    let _    := abi_parts fd buffer "lyren/compiler/backends/native/" modules 0;
-    let _    := abi_parts fd buffer "tests/compiler/abi/" files 0;
+    let _    := library_parts fd buffer modules 0;
+    let _    := probe_parts fd buffer files 0;
     let _    := checked (host_close fd) unit;
     unit
   )
 
-let abi_parts :=
-  | (fd : u32) (buffer root names : bytes) (at : u32) : u32 ->
-    match at < size names with
-      | false -> 0
-      | true  -> (
-        let end  := name_end names at;
-        let name := abi_copy names at (alloc (end - at)) 0;
-        let _    := abi_part fd buffer (append_bytes root (append_bytes name ".lr"));
-        abi_parts fd buffer root names (end + 1)
-      )
+let library_parts :=
+  | (fd : u32) (buffer names : bytes) (at : u32) : u32 -> match name_at names at with
+    | no_name -> 0
+    | named (name, next) -> (
+      let path := append_bytes "lyren/compiler/backends/native/" name;
+      let _    := module_part fd buffer (append_bytes path ".lr");
+      library_parts fd buffer names next
+    )
+
+let probe_parts :=
+  | (fd : u32) (buffer names : bytes) (at : u32) : u32 -> match name_at names at with
+    | no_name -> 0
+    | named (name, next) -> (
+      let _ := source_part fd buffer (probe_path name);
+      let _ := write_part fd "\n" 0 1;
+      probe_parts fd buffer names next
+    )
+
+// The name at a position of a list and where the next one starts.
+let listed_name := (
+  | no_name
+  | named (bytes, u32)
+)
+
+let name_at :=
+  | (names : bytes) (at : u32) : listed_name -> match true with
+    | _ when at < size names -> (
+      let end := name_end names at;
+      named (abi_copy names at (alloc (end - at)) 0, end + 1)
+    )
+    | _                      -> no_name
 
 let name_end :=
   | (names : bytes) (at : u32) : u32 -> match true with

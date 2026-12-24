@@ -1,18 +1,20 @@
-// ingest takes an owned frame from a C caller of int32_t ly_ingest
-// (uint8_t *address, size_t length, void *context, void (*release) (void *,
-// void *, size_t)). Its export adapter copies the frame into the arena and
-// passes the original address and length, the context and the release
-// function after the copy, two words each. A frame's first byte counts the
-// bytes after it. ingest records the frame in
-// lyren/compiler/backends/native/abi/transfers.lr, which suite 44 joins
-// before this file. It takes a frame it accepts and returns 0, and gives
-// anything else back to its caller with status 22. Either way it then
-// closes the frame twice, as a cleanup that runs on every path would: the
-// record admits one release of a taken frame and refuses the others, so C
-// sees exactly one release, the receiver's or the caller's own. inner
-// stands for the release function: suite 44 redirects inner's first block
-// to an adapter that calls it with the context first, so this body never
-// runs. main never runs either, since the caller is the entry point.
+// ingest takes an owned frame from a C caller of int32_t ly_ingest (uint8_t
+// *address, size_t length, void *context, void (*release) (void *, void *,
+// size_t)). Its export adapter copies the frame into the arena and passes
+// the original address and length, the context and the release function
+// after the copy, two words each. A frame's first byte counts the bytes
+// after it. ingest records the frame in
+// lyren/compiler/backends/native/abi/transfers.lr. It takes a frame it
+// accepts and returns 0, and gives anything else back to its caller with
+// status 22. Either way it then closes the frame twice, as a cleanup that
+// runs on every path would: the record admits one release of a taken frame
+// and refuses the others, so C sees exactly one release, the receiver's or
+// the caller's own. inner stands for the release function: suite 44
+// redirects inner's first block to an adapter that calls it with the
+// context first, so this body never runs. main never runs either, since the
+// caller is the entry point.
+let env.compiler.backends.native.abi.transfers
+
 let inner :=
   | (code : (u32, u32), context : (u32, u32), address : (u32, u32),
      length : (u32, u32)) : u32 -> 0
@@ -24,27 +26,27 @@ let framed :=
 
 // Release the frame when the record admits it.
 let closed :=
-  | (owned : c_owned_span) : u32 -> match c_release owned with
-    | c_release_refused _ -> 0
-    | c_release_with (code, context, address, length) ->
+  | (owned : transfers.span) : u32 -> match transfers.admit_release owned with
+    | transfers.release_refused _ -> 0
+    | transfers.release_with (code, context, address, length) ->
       inner (code, context, address, length)
 
 // Take an accepted frame, or give it back with status 22.
 let decided :=
-  | (data : bytes, owned : c_owned_span) : u32 -> match framed data with
+  | (data : bytes, owned : transfers.span) : u32 -> match framed data with
     | true  -> (
-      let _ := c_take owned;
+      let _ := transfers.take owned;
       0
     )
     | false -> (
-      let _ := c_give_back owned;
+      let _ := transfers.give_back owned;
       22
     )
 
 let ingest :=
   | (data : bytes, address : (u32, u32), length : (u32, u32), context : (u32, u32),
      release : (u32, u32)) : u32 -> (
-    let owned  := c_owned address length context release;
+    let owned  := transfers.offer address length context release;
     let status := decided (data, owned);
     let _      := closed owned;
     let _      := closed owned;

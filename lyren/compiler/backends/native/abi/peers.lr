@@ -1,136 +1,136 @@
-// Declarations of peer functions under C profile 1, after abi.lr and
-// calls.lr. lyren/.x/spec/36-freestanding.md lets each peer language
-// cross only on its C surface: C linkage or calls, and records with a C
-// layout. Classes, templates and standard-library containers, Zig slices,
-// error unions and default layouts, and the Rust types without a fixed
-// representation stay behind handles or are translated first, to spans or
-// to the status protocol. No exception, unwind or panic crosses the
-// boundary (35-abi.md). c_check_peer turns a declaration that keeps to
-// these rules into the C signature that c_lower lowers, or names the first
-// rule it breaks.
+// Declarations of peer functions under C profile 1.
+// lyren/.x/spec/36-freestanding.md lets each peer language cross only on
+// its C surface: C linkage or calls, and records with a C layout. Classes,
+// templates and standard-library containers, Zig slices, error unions and
+// default layouts, and the Rust types without a fixed representation stay
+// behind handles or are translated first, to spans or to the status
+// protocol. No exception, unwind or panic crosses the boundary (35-abi.md).
+// check turns a declaration that keeps to these rules into the C signature
+// that calls.lower lowers, or names the first rule it breaks.
+let env.compiler.backends.native.abi.calls
 
 // The calling convention a declaration names: C linkage, callconv(.C) or
 // extern "C", or the peer language's own.
-let c_convention := (
-  | c_c_calls
-  | c_native_calls
+let {public} convention := (
+  | extern_c
+  | native_calls
 )
 
 // How a peer function can leave besides returning: not at all, through a
 // C++ exception that a wrapper catches and turns into a status or one that
 // escapes, or through a Rust panic that aborts or one that unwinds.
-let c_exits := (
-  | c_returns_only
-  | c_throws_caught
-  | c_throws
-  | c_panics_abort
-  | c_panics_unwind
+let {public} exit := (
+  | returns_only
+  | throws_caught
+  | throws
+  | panics_abort
+  | panics_unwind
 )
 
 // A type of a peer language with no C layout: a C++ class or template, a
 // standard-library container or string, a Zig slice, error union or struct
 // of the default layout, a Rust Vec, trait object, reference, or enum
 // without a fixed representation.
-let c_native_type := (
-  | c_cpp_class
-  | c_cpp_container
-  | c_zig_slice
-  | c_zig_error_union
-  | c_zig_layout
-  | c_rust_vec
-  | c_rust_trait
-  | c_rust_reference
-  | c_rust_enum
+let {public} native_type := (
+  | cpp_class
+  | cpp_container
+  | zig_slice
+  | zig_error_union
+  | zig_layout
+  | rust_vec
+  | rust_trait
+  | rust_reference
+  | rust_enum
 )
 
 // A parameter or result type of a declaration: a C value, or a type native
 // to the peer language.
-let c_peer_type := (
-  | c_peer_c c_value
-  | c_peer_native c_native_type
+let {public} value_type := (
+  | plain calls.shape
+  | native native_type
 )
 
-let c_peer_params := (
-  | c_peer_params_end
-  | c_peer_param (c_peer_type, c_peer_params)
+let {public} params := (
+  | no_params
+  | param (value_type, params)
 )
 
-let c_peer_result := (
-  | c_peer_void
-  | c_peer_returning c_peer_type
+let {public} result := (
+  | void
+  | returning value_type
 )
 
 // A peer function as its language declares it: its convention, how it can
 // leave, its result and its parameters.
-let c_peer_function := new (c_convention, c_exits, c_peer_result, c_peer_params)
+let {public} function := new (convention, exit, result, params)
 
 // Why a declaration cannot bind: the peer language's own convention, an
 // exception or a panic that would leave across the boundary, more than the
 // C17 limit of parameters, or a type with no C layout at a position, 0 for
 // the result and i for the ith parameter.
-let c_peer_refusal := (
-  | c_not_c_calls
-  | c_escapes c_exits
-  | c_too_many_peer_params
-  | c_no_c_layout (u32, c_native_type)
+let {public} refusal := (
+  | not_extern_c
+  | escapes exit
+  | too_many_params
+  | no_c_layout (u32, native_type)
 )
 
-let c_peer_verdict := (
-  | c_peer_binds (c_result, c_params)
-  | c_peer_refused c_peer_refusal
+let {public} verdict := (
+  | binds (calls.result, calls.params)
+  | refused refusal
 )
 
 // Whether a way of leaving crosses the boundary: a caught exception and an
 // aborting panic stay inside the peer function.
-let c_escaping :=
-  | (exits : c_exits) : bool -> match exits with
-    | c_returns_only  -> false
-    | c_throws_caught -> false
-    | c_throws        -> true
-    | c_panics_abort  -> false
-    | c_panics_unwind -> true
+let escaping :=
+  | (exits : exit) : bool -> match exits with
+    | returns_only  -> false
+    | throws_caught -> false
+    | throws        -> true
+    | panics_abort  -> false
+    | panics_unwind -> true
 
 // The C parameters from position i on, or the first without a C layout.
 // Positions past the C17 limit stop the walk, which bounds its depth.
-let c_peer_c_params :=
-  | (params : c_peer_params) (i : u32) : c_peer_verdict -> match params with
-    | c_peer_params_end -> c_peer_binds (c_void, c_params_end)
-    | c_peer_param (ty, later) -> match c_param_limit < i with
-      | true  -> c_peer_refused c_too_many_peer_params
+let lower_params :=
+  | (inputs : params) (i : u32) : verdict -> match inputs with
+    | no_params -> binds (calls.void, calls.no_params)
+    | param (ty, later) -> match calls.param_limit < i with
+      | true  -> refused too_many_params
       | false -> match ty with
-        | c_peer_c value       -> c_peer_with value (c_peer_c_params later (i + 1))
-        | c_peer_native native -> c_peer_refused (c_no_c_layout (i, native))
+        | plain value -> with_param value (lower_params later (i + 1))
+        | native own  -> refused (no_c_layout (i, own))
 
 // A C parameter before the rest of a verdict's parameters.
-let c_peer_with :=
-  | (value : c_value) (rest : c_peer_verdict) : c_peer_verdict -> match rest with
-    | c_peer_binds (result, params) -> c_peer_binds (result, c_param (value, params))
-    | c_peer_refused refusal        -> c_peer_refused refusal
+let with_param :=
+  | (value : calls.shape) (rest : verdict) : verdict -> match rest with
+    | binds (output, inputs) -> binds (output, calls.param (value, inputs))
+    | refused why            -> refused why
 
 // The C result, with the C parameters of the verdict that follows it.
-let c_peer_finish :=
-  | (result : c_result) (rest : c_peer_verdict) : c_peer_verdict -> match rest with
-    | c_peer_binds (_, params) -> c_peer_binds (result, params)
-    | c_peer_refused refusal   -> c_peer_refused refusal
+let finish :=
+  | (output : calls.result) (rest : verdict) : verdict -> match rest with
+    | binds (_, inputs) -> binds (output, inputs)
+    | refused why       -> refused why
 
 // The result at position 0, then each parameter in order.
-let c_peer_signature :=
-  | (result : c_peer_result) (params : c_peer_params) : c_peer_verdict ->
-    match result with
-      | c_peer_void -> c_peer_c_params params 1
-      | c_peer_returning ty -> match ty with
-        | c_peer_c value -> (
-          let rest := c_peer_c_params params 1;
+let signature :=
+  | (output : result) (inputs : params) : verdict ->
+    match output with
+      | void -> lower_params inputs 1
+      | returning ty -> match ty with
+        | plain value -> (
+          let rest := lower_params inputs 1;
 
-          c_peer_finish (c_returning value) rest
+          finish (calls.returning value) rest
         )
-        | c_peer_native native -> c_peer_refused (c_no_c_layout (0, native))
+        | native own  -> refused (no_c_layout (0, own))
 
 // The convention first, then how the function leaves, then its types.
-let c_check_peer :=
-  | (c_peer_function (convention, exits, result, params) : c_peer_function)
-    : c_peer_verdict -> match convention with
-    | c_native_calls -> c_peer_refused c_not_c_calls
-    | c_c_calls -> match c_escaping exits with
-      | true  -> c_peer_refused (c_escapes exits)
-      | false -> c_peer_signature result params
+let {public} check :=
+  | (function (calling, exits, output, inputs) : function)
+    : verdict -> match calling with
+    | native_calls -> refused not_extern_c
+    | extern_c     -> match escaping exits with
+      | true  -> refused (escapes exits)
+      | false -> signature output inputs
