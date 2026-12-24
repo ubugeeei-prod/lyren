@@ -278,6 +278,13 @@ changes once the evaluator can run it.
 | [array_twice](cases/array_twice.lyr) | sum_copy | A second use of an array by value is unsupported: whether it copies is open. |
 | [array_packed](cases/array_packed.lyr) | array_word | An element of an array in a packed record is lent only when its alignment is known, and that of an array is not: unsupported, also where the index reads another field of the record. |
 | [array_in_c](cases/array_in_c.lyr) | layout_forms | Whether a record under `layout c` may hold an array is open: unsupported at the type. |
+| [index_lent](cases/index_lent.lyr) | array_word | As in `convert_lent`, a call that takes `n` as `mut` may change it after the guard, so `xs[n]` is unsupported. |
+| [index_lent_before](cases/index_lent_before.lyr) | index_lent | So is `xs[n]` after a guard that follows the loan: a pointer that `set` kept may still write. |
+| [index_rerun](cases/index_rerun.lyr) | index_lent | A clause value may run again, and its first run lends `n` after `xs[n]`. What the guard around it proves has to hold for every run, so that loan is unsupported. |
+| [index_captured](cases/index_captured.lyr) | index_rerun | Without the loan the guard holds for both runs: 3 + 3. |
+| [index_past](cases/index_past.lyr) | array_word | `n < 4` lets 3 through, which is no index of three elements. A type needs two bits for 2 and for 3, so the proof compares values. |
+| [index_mask_past](cases/index_mask_past.lyr) | index_past | So does the mask of `n & 3`. |
+| [index_negative](cases/index_negative.lyr) | index_past | An `i32` below 4 may be below zero. |
 
 ## Types of `target`
 
