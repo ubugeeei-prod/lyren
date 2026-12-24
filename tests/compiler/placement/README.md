@@ -478,6 +478,21 @@ Each of these changes made the replay fail when it was tried.
 - A loan gives a parameter its type: generic_loan passes, and so do two loans
   from two regions, which the checker rejects.
 - A clause's instance keeps no locals: closure_held ends as `rejected scope`.
+- A clause also holds the names that its own inputs take, or `_`: closure_apart
+  is unsupported `expression`, or `input` at `_`.
+- A recursive call reads no function that an earlier pass found: closure_inner
+  and closure_swapped print `value 9` and closure_instance `value 34`.
+- An instance that nothing calls stays in the program: closure_same is
+  unsupported `recursion` at `same`.
+- An arrow asks no clause for its result: closure_widths is unsupported
+  `expression` at `4294967296`.
+- A function meets its arrow once, or keeps nothing that it learned there:
+  closure_later is unsupported `instance` or `input` at `apply`.
+- A text gives a parameter its type without a note of it: closure_guessed is
+  rejected for type at `n`, where the checker accepts it.
+- A function value of two words leaves a function: C0 refuses closure_wide.
+- A function's name keeps no module: C0 refuses closure_module, which has two
+  `lr_square`.
 
 ## Run on Apple silicon
 

@@ -317,6 +317,19 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_prelude | `log` as a value. | unsupported name at `log` |
 | closure_word | `inc + 1`. | rejected type at `inc` |
 | closure_input | A word for a function of a bool. | unsupported instance at `3` |
+| closure_recursive | Recursive functions that give a function, with the base arm first and last. | `value 610` |
+| closure_inner | A match inside such a function puts its call beside another function. | unsupported expression at `right` |
+| closure_swapped | The same with the outer arms in the other order. | unsupported expression at `right` |
+| closure_instance | The same inside an instance, for a function that was an argument. | unsupported expression at `inc` |
+| closure_widths | A `u8` from the function beside it and a `u64` from an arrow type the numerals. | `log 0`, then `value 4294967296` |
+| closure_wider | Clauses that hold a `u8` and both words of a `u64`, as stages of pipelines. | `log 44`, then `value 4294967302` |
+| closure_apart | Clauses with `_` and with inputs that have the names of an owned local and of a second word. | `heap+3 heap+4 heap-4 heap-3`, then `value 196` |
+| closure_curried | An arrow of two inputs takes a function that gives one, and two inputs share one arrow. | `value 1221` |
+| closure_guessed | A literal decides `b` before the function that gives a `str`. | unsupported expression at `n` |
+| closure_module | Two modules, each with a private function `square`. | `value 14` |
+| closure_later | Generic functions that wait for the argument after them, also in a call that lacks its last one. | `log late`, then `value 3` |
+| closure_same | A recursive function gives its function through a generic one. | `value 4` |
+| closure_effects | Signatures whose effect parameter stands for what a callback does. | `log 3`, `log 4`, `log 7`, `log 8`, then `value 59` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -447,6 +460,7 @@ The checker accepts every closure program but six. It leaves closure_tail and
 closure_growth unsupported, whose recursion nothing certifies, closure_failure
 and closure_attempt for their handlers and closure_word at the same offset, and
 it rejects closure_input for type at its `3`. The evaluator gives the same value
-and logs for the others that pass. It also gives values for closure_owner,
-choice, wide, constructor, prelude and unread, whose verdicts are the
-generator's own.
+and logs for the others that pass but closure_widths, where it leaves an
+addition beside a type parameter unsupported. It also gives values for
+closure_owner, choice, wide, constructor, prelude, unread, inner, swapped,
+instance and guessed, whose verdicts are the generator's own.

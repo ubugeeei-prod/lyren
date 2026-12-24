@@ -270,5 +270,7 @@ evaluator.
   the causes of two steps needs a
   [semigroup](../functional.md#structures) of them, and the checker does not
   read such a record.
-- **Native code.** The generator refuses generic functions and functions as
-  inputs. The reference evaluator runs both.
+- **Native code.** The generator runs `env.std.function`, all but `tap`, whose
+  loan is of anything. An option holds a `u32` alone there, so it refuses the
+  signature of `flatten` and with it every program that joins `env.std.option`.
+  It reads no result yet. The reference evaluator runs all three modules.
