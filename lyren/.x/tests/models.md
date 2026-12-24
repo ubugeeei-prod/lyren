@@ -3,8 +3,9 @@
 The [conformance index](README.md) lists the families whose expected
 results come from these models, and its
 [reproduction steps](README.md#reproduce) run them. The
-[scheduler model](#scheduler-model) reads a scenario file instead and has a
-[replay](../../../tests/compiler/models/README.md) of its own.
+[scheduler model](#scheduler-model) and the [cache model](#cache-model) read
+scenario files instead and have a
+[replay](../../../tests/compiler/models/README.md) of their own.
 
 ## Grapheme model
 
@@ -178,6 +179,45 @@ scheduler makes. It has no wakes, no fairness, no nested scopes and no
 admission of children, and the count of omitted events does not saturate. A
 child is only what it reports. This is no evidence for a compiler or for the
 ordering of memory.
+
+## Cache model
+
+The [cache model](../runner/artifacts/) replays the first six
+[artifact cases](artifacts.jsonl) by the rules for
+[storage pressure](../spec/34-artifacts.md#storage-pressure). The other four
+are about invalidation and compatibility. They stay pending.
+
+Its [store](../runner/artifacts/store.lyr) has a disk with one manifest and
+objects, and a memory with the builds that are open. A timeline gives the
+budget, the manifest at the start and a list of
+[events](../runner/artifacts/event.lyr). A build opens, asks for products,
+writes and flushes what it had to compute, and commits or ends. A crash can
+come between any two events. The store answers with
+[acts](../runner/artifacts/act.lyr) such as `lease small`, `evict large for 5`
+and `publish 3`. An entry takes one byte of the index besides its objects.
+
+[Claims](../runner/artifacts/claims.lyr) ask about these acts and about both
+manifests. A build is unchanged when it finishes with the products that it
+computes without a cache, and that comes from the events alone.
+[rows.lyr](../runner/artifacts/rows.lyr) and
+[near.lyr](../runner/artifacts/near.lyr) hold the timelines as in the scheduler
+model.
+
+The chapter leaves some points open, and the model has to choose.
+
+* An eviction takes the entry out of the manifest but keeps the generation.
+  Only a commit makes a new one.
+* The last use of an entry is the generation of the commit. All entries that
+  one build used are equal then, so the order of its queries does not show.
+* A build that started from an older generation keeps its results and gives up
+  its insertions. It does not try again on the newer manifest.
+* Entries that went to make room do not come back, even when the insertion is
+  skipped in the end.
+* The digest of the first object decides between equal entries.
+
+Events come one at a time, so the model shows nothing about locks between
+processes. It has no file contents, no wrong digests, no failures of the disk
+and no flush of directories. This is no evidence for a cache that exists.
 
 ## Resource models
 

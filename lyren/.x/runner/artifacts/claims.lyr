@@ -1,0 +1,146 @@
+// What a row expects, as questions about what can be seen of a run. None of
+// them knows how the cache came to its acts.
+let env.package.cmp.(same)
+
+let env.package.num.digits.(no_digit, read_decimal, spells, too_large)
+
+let env.package.text.copy.(append, drop, join)
+
+let env.package.text.find.(is_at)
+
+let env.package.text.split
+
+let env.runner.artifacts.product.(entry, key_of, last_use, product_of)
+
+let env.runner.notes.(about, before, both, count, except, once)
+
+// What came and was done, how the builds finish without a cache, and the
+// manifest at the start and at the end.
+let {public} view := new (
+  notes    : [bytes],
+  uncached : [bytes],
+  first    : [entry],
+  final    : [entry],
+)
+
+// A claim without an arm here is one act.
+let {public} holds :=
+  | (seen : view) (claim : bytes) : bool -> (
+    let view (notes := notes, uncached := uncached, first := old, final := new_) :=
+      seen;
+    let gone := evicted notes |> join " then ";
+    match true with
+      | _ when same claim "evict newer unleased" -> same gone (newest old)
+        |> both (once notes (oldest old |> append "lease "))
+      | _ when same claim "skip insertion"  ->
+        count "skip " notes = 1 |> both (same gone "")
+      | _ when same claim "unchanged build" -> results_agree notes uncached
+      | _ when same claim "largest reclaimable first" -> freed notes |> falls
+      | _ when same claim "no persistent write"       -> writes notes = 0
+      | _ when same claim "no overwrite" ->
+        before "publish " "stale " notes |> both (count "publish " notes = 1)
+      | _ when same claim "old manifest remains usable" ->
+        used_after_crash notes uncached
+          |> both (count "publish " notes = 0)
+          |> both (is_empty (except (keys new_) (keys old)))
+      | _ when same claim "new manifest remains usable" ->
+        used_after_crash notes uncached |> both (before "publish " "crash" notes)
+      | _ when same claim "reclaim on restart" -> before "crash" "reclaim " notes
+        |> both (before "reclaim " "lease " notes)
+      | _ when same claim "evict before write" -> before "evict " "write " notes
+      | _ when same claim "evict nothing" -> same gone ""
+      | _ when is_at "evict " claim 0     -> drop 6 claim |> same gone
+      | _                                 -> once notes claim
+  )
+
+// The keys that went, in their order. A note says `evict KEY for BYTES`.
+let evicted :=
+  | (notes : [bytes]) : [bytes] -> about "evict " notes |> each_word 0
+
+let freed :=
+  | (notes : [bytes]) : [bytes] -> about "evict " notes |> each_word 2
+
+let each_word :=
+  | (index : u32) (texts : [bytes]) : [bytes] -> match texts with
+    | [] -> []
+    | [first, ..rest] ->
+      [split.by " " first |> word index, ..each_word index rest]
+
+let word :=
+  | (index : u32) (words : [bytes]) : bytes -> match words with
+    | [] -> ""
+    | [first, ..rest] -> match index with
+      | 0 -> first
+      | _ -> word (index - 1) rest
+
+// Whether there are two numbers or more, each below the one before it.
+let falls :=
+  | (numbers : [bytes]) : bool -> match numbers with
+    | [] -> false
+    | [first, ..rest] -> match rest with
+      | []       -> false
+      | [_, .._] -> falls_from (number first) rest
+
+let falls_from :=
+  | (above : u32) (numbers : [bytes]) : bool -> match numbers with
+    | [] -> true
+    | [first, ..rest] -> match number first < above with
+      | true  -> falls_from (number first) rest
+      | false -> false
+
+let number :=
+  | (text : bytes) : u32 -> match read_decimal text 0 with
+    | spells (word := its, ..) -> its
+    | no_digit _               -> 0
+    | too_large _              -> 0
+
+let writes :=
+  | (notes : [bytes]) : u32 ->
+    count "write " notes + count "install " notes + count "publish " notes
+
+let used_after_crash :=
+  | (notes uncached : [bytes]) : bool ->
+    before "crash" "lease " notes |> both (results_agree notes uncached)
+
+// Whether some build finishes, and every one with the results that it has
+// without a cache.
+let results_agree :=
+  | (notes uncached : [bytes]) : bool -> (
+    let results := about "finish " notes    |> join ", ";
+    let wanted  := about "finish " uncached |> join ", ";
+    same results wanted |> both (0 < size results)
+  )
+
+let is_empty :=
+  | (texts : [bytes]) : bool -> match texts with
+    | []       -> true
+    | [_, .._] -> false
+
+let keys :=
+  | (entries : [entry]) : [bytes] -> match entries with
+    | []              -> []
+    | [first, ..rest] -> [product_of first |> key_of, ..keys rest]
+
+let oldest :=
+  | (entries : [entry]) : bytes -> match entries with
+    | []              -> ""
+    | [first, ..rest] -> older first rest |> product_of |> key_of
+
+let older :=
+  | (one : entry) (entries : [entry]) : entry -> match entries with
+    | [] -> one
+    | [other, ..rest] -> match last_use other < last_use one with
+      | true  -> older other rest
+      | false -> older one   rest
+
+let newest :=
+  | (entries : [entry]) : bytes -> match entries with
+    | []              -> ""
+    | [first, ..rest] -> newer first rest |> product_of |> key_of
+
+let newer :=
+  | (one : entry) (entries : [entry]) : entry -> match entries with
+    | [] -> one
+    | [other, ..rest] -> match last_use one < last_use other with
+      | true  -> newer other rest
+      | false -> newer one   rest

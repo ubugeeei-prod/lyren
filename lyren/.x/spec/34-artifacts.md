@@ -85,7 +85,8 @@ ascending digest bytes. Update use generations at build commit in stable
 query order. Recompute shared-byte counts after each eviction. Never
 evict user outputs, lockfiles, active inputs or bootstrap seeds. If no
 space remains, skip insertion and finish uncached. Eviction cannot change
-the semantic result.
+the semantic result. A [model](../tests/models.md#cache-model) replays these
+rules.
 
 ## Evolution
 
