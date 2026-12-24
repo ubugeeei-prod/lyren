@@ -385,12 +385,12 @@ let synth_scope :=
       | _ when named = word_attempt -> attempt_within b e body how expected at
       | _ when named = word_unsafe  -> unsafe_within b e body how expected at
       | 11 -> unsupported e missing_expression at
-      | 32 -> storage_within b e handler body how at
+      | 32 -> storage_within b e handler found body how at
       | _  -> reject_rule e rule_type (node_start b handler)
   )
 
-// Bit 256 of a computation's effect word marks what a scope of a temporary
-// arena supplies with storage, see storage_within. No effect has it, and a
+// Bit 256 of a computation's effect word marks what a scope of a known
+// region supplies with storage, see storage_within. No effect has it, and a
 // nested computation starts without it.
 let arena_body := 256
 
@@ -561,47 +561,52 @@ let provider_origin :=
 
 // A handler alloc p supplies the storage that its body requests, chapter
 // 25. The body's effects are those of the enclosing computation, except
-// that box marks its type inside the scope of a temporary arena. A scope
-// within that one has a provider of its own. What a body without the alloc
-// effect gives was made before, so it keeps its origin. The body gives its
-// own type and meets the expected one later, since check_region tells what
-// the scope made by the records that the body added.
+// that box marks its type with the region of a local arena or of an input,
+// see regions.lyr. A scope within that one has a provider of its own. What a
+// body without the alloc effect gives was made before, so it keeps its
+// origin. The body gives its own type and meets the expected one later, since
+// check_region tells what the scope made by the region in the type of a box.
 let storage_within :=
-  | (b e : bytes) (handler body how at : u32) : u32 -> (
+  | (b e : bytes) (handler found body how at : u32) : u32 -> (
     let origin := provider_origin b e handler;
     let saved  := body_effects e;
-    let marker := match origin = provider_arena with
+    let end    := type_first  e found;
+    let given  := type_second e found;
+    let marker := match 0 < end + given with
       | true  -> arena_body
       | false -> 0;
-    let base   := load_word e 12;
+    let region := new_type e type_region end at given at;
+    let around := load_word e region_current;
+    let _      := store_word e region_current region;
     let _      := restore_effects e marker;
     let ty     := synth b e body how;
     let latent := body_effects e - marker;
     let _      := restore_effects e saved;
+    let _      := store_word e region_current around;
     let _      := add_effect_word e latent;
     match true with
-      | _ when elaborate_failed e      -> 0
-      | _ when origin = provider_place -> ty
+      | _ when elaborate_failed e -> 0
       | _ when opposite (mask_has (effect_bits latent) effect_alloc) -> ty
+      | _ when origin = provider_place -> reach_region e ty region
       | _ -> (
-        let _ := check_region e ty base how at;
+        let _ := check_region e ty region how at;
         ty
       )
   )
 
 // The value of a scope whose provider ends with it may hold none of its
-// storage. A box that the scope made, a record above base with the mark of
-// its arena, escapes the arena's region. A number, a truth value or unit
-// holds no storage. Any other value may hold some, as the box that a
-// function returns, and a discarded box ends with the arena in an order
-// that no chapter gives, so both are unsupported.
+// storage. A box that the scope made, whose type has its region, escapes the
+// arena's region. A number, a truth value or unit holds no storage. Any other
+// value may hold some, as the box that a function returns, and a discarded
+// box ends with the arena in an order that no chapter gives, so both are
+// unsupported.
 let check_region :=
-  | (e : bytes) (ty base how at : u32) : u32 -> (
+  | (e : bytes) (ty region how at : u32) : u32 -> (
     let t    := resolve e ty;
     let kind := type_kind e t;
     let made := match kind with
-      | 29 when base < t + 1 -> type_second e t
-      | _                    -> 0;
+      | 29 when type_second e t = region -> 1
+      | _                                -> 0;
     let inner := match kind with
       | 6 -> type_second e t
       | 7 -> type_first  e t
@@ -616,5 +621,5 @@ let check_region :=
         | true  -> unsupported e missing_region at
         | false -> reject_rule e rule_region at
       | _ when opposite (elaborate_step e at) -> 0
-      | _                                     -> check_region e inner base how at
+      | _                                     -> check_region e inner region how at
   )

@@ -1,0 +1,423 @@
+// MEM.ALLOC - chapter 25, Placement: a box may not escape the region of a
+// local arena. Infer outlives constraints for all reachable storage. These
+// cases leave by a write to a cell or by the result of a call that takes the
+// arena. storage.lyr holds the value of a scope itself, MEM.ALLOC.025 to 035.
+// Each rejected case has the scope, or the call, that serves the box as its
+// place. Locals end in the reverse of the order that binds them.
+
+let option_write := (
+  id := "MEM.ALLOC.036",
+  source := raw """
+    let main :=
+      | () -> (
+        let c := cell (some (box 5));
+        with (alloc (arena 1)) (cell.set c (some (box 1)));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 4, text := "with (alloc"),
+    message := "The outer cell keeps an option of the box.",
+  ),
+)
+
+let generic_write := (
+  id := "MEM.ALLOC.037",
+  source := raw """
+    let same :=
+      | (x : a) : a -> x
+
+    let main :=
+      | () -> (
+        let c := cell (box 5);
+        with (alloc (arena 1)) (cell.set c (same (box 1)));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 7, text := "with (alloc"),
+    message := "same returns the box that the outer cell keeps.",
+  ),
+)
+
+let captured_write := (
+  id := "MEM.ALLOC.038",
+  source := raw """
+    let main :=
+      | () -> (
+        let c := cell (box 5);
+        with (alloc (arena 1)) (let b := box 1; let f := | () -> cell.set c b; f (); 3)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 4, text := "with (alloc"),
+    message := "The clause value moves the captured box into the outer cell.",
+  ),
+)
+
+let later_write := (
+  id := "MEM.ALLOC.039",
+  source := raw """
+    let main :=
+      | () -> (
+        let c := cell (box 5);
+        let h := alloc (arena 1);
+        let b := with h (box 1);
+        cell.set c b;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 5, text := "with h"),
+    message := "The cell was bound before the arena, so it lasts longer.",
+  ),
+)
+
+let typed_write := (
+  id := "MEM.ALLOC.040",
+  source := raw """
+    let main :=
+      | () -> (
+        let c := cell (box 5);
+        let p : provider := arena 1;
+        let b : box u32 := with (alloc p) (box 1);
+        cell.set c b;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 5, text := "with (alloc"),
+    message := "A written type hides neither the arena nor the box.",
+  ),
+)
+
+let arm_write := (
+  id := "MEM.ALLOC.041",
+  source := raw """
+    let main :=
+      | (t : bool) -> (
+        let c := cell (box 5);
+        let p := arena 1;
+        cell.set c (match t with | true -> with (alloc p) (box 1) | false -> box 2);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 5, text := "with (alloc"),
+    message := "One arm gives a box of the arena, which ends before the cell.",
+  ),
+)
+
+let arm_provider := (
+  id := "MEM.ALLOC.042",
+  source := raw """
+    let r := arena 1
+
+    let main :=
+      | (t : bool) -> (
+        let c := cell (box 5);
+        let p := match t with | true -> r | false -> arena 1;
+        with (alloc p) (cell.set c (box 1));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 7, text := "with (alloc"),
+    message := "One arm gives an arena that ends before the cell.",
+  ),
+)
+
+let built_write := (
+  id := "MEM.ALLOC.043",
+  source := raw """
+    let build :=
+      | (p : provider) : box u32 -> with (alloc p) (box 1)
+
+    let main :=
+      | () -> (
+        let c := cell (box 5);
+        let p := arena 1;
+        let b := build p;
+        cell.set c b;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 8, text := "build p"),
+    message := "build requests the box from the arena that p names.",
+  ),
+)
+
+let option_result := (
+  id := "MEM.ALLOC.044",
+  source := raw """
+    let build :=
+      | (p : provider) : option (box u32) -> with (alloc p) (some (box 1))
+
+    let main :=
+      | () -> build (arena 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 5, text := "build (arena"),
+    message := "The option that build returns holds a box of its input.",
+  ),
+)
+
+let passed_on := (
+  id := "MEM.ALLOC.045",
+  source := raw """
+    let build :=
+      | (p : provider) : box u32 -> with (alloc p) (box 1)
+
+    let outer :=
+      | (p : provider) : box u32 -> build p
+
+    let main :=
+      | () -> outer (arena 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 8, text := "outer (arena"),
+    message := "outer hands its arena to build and returns the box.",
+  ),
+)
+
+// The cell ends inside the scope, before the arena.
+let inner_cell := (
+  id := "MEM.ALLOC.046",
+  source := raw """
+    let main :=
+      | () -> with (alloc (arena 2)) (let c := cell (box 5); cell.set c (box 1); 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The box was made before the arena, whose scope only moves it.
+let outer_box := (
+  id := "MEM.ALLOC.047",
+  source := raw """
+    let main :=
+      | () -> (
+        let c := cell (box 5);
+        let b := box 6;
+        with (alloc (arena 1)) (cell.set c b);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The scope of p has ended, so the heap holds the second box.
+let heap_write := (
+  id := "MEM.ALLOC.048",
+  source := raw """
+    let main :=
+      | () -> (
+        let c := cell (box 5);
+        let p := arena 1;
+        let b := with (alloc p) (box 1);
+        cell.set c (box 2);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The cell was bound after the arena, so it ends first.
+let later_cell := (
+  id := "MEM.ALLOC.049",
+  source := raw """
+    let main :=
+      | () -> (
+        let p := arena 4;
+        let c := cell (with (alloc p) (box 1));
+        with (alloc p) (cell.set c (box 2));
+        let b := with (alloc p) (box 3);
+        cell.set c b;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A top-level arena outlasts every cell.
+let named_write := (
+  id := "MEM.ALLOC.050",
+  source := raw """
+    let r := arena 1
+
+    let main :=
+      | (c : ref (cell (box u32))) -> with (alloc r) (cell.set c (box 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A cell of numbers keeps no box, and the box ends in bump.
+let number_write := (
+  id := "MEM.ALLOC.051",
+  source := raw """
+    let bump :=
+      | (c : ref (cell u32)) (b : box u32) : () -> cell.set c 2
+
+    let main :=
+      | () -> (
+        let c := cell 1;
+        with (alloc (arena 1)) (bump c (box 1); 4);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The box ends inside count and only a number leaves it.
+let counted := (
+  id := "MEM.ALLOC.052",
+  source := raw """
+    let count :=
+      | (p : provider) : u32 -> with (alloc p) (let b := box 1; 7)
+
+    let main :=
+      | () -> count (arena 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// Each arena has a name that outlasts the box.
+let named_argument := (
+  id := "MEM.ALLOC.053",
+  source := raw """
+    let build :=
+      | (p : provider) : box u32 -> with (alloc p) (box 1)
+
+    let r := arena 2
+
+    let outer :=
+      | (q : provider) : box u32 -> build q
+
+    let main :=
+      | () -> (
+        let p := arena 1;
+        let a := outer p;
+        let c := cell (outer r);
+        cell.set c (outer r);
+        outer r;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+let boxed_write := (
+  id := "MEM.ALLOC.054",
+  source := raw """
+    let main :=
+      | () -> (
+        let c := cell (box (box 5));
+        let p := arena 1;
+        let b := with (alloc p) (box 1);
+        cell.set c (box b);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 5, text := "with (alloc"),
+    message := "The cell keeps a box of the box that the arena serves.",
+  ),
+)
+
+let boxed_result := (
+  id := "MEM.ALLOC.055",
+  source := raw """
+    let r := arena 4
+
+    let build :=
+      | (p : provider) -> match with (alloc p) (box 1) with
+        | b -> with (alloc r) (box b)
+
+    let main :=
+      | () -> build (arena 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := region,
+    at := (line := 8, text := "build (arena"),
+    message := "The result is a box of r around one of the ended arena.",
+  ),
+)

@@ -491,6 +491,13 @@ says which region holds the storage. In case region_discard the box is
 dropped where its arena ends, and no chapter orders the two. All five are
 unsupported, never a rejection.
 
+Nine more cases, from region_write to region_record, leave by a write or by
+the result of a call, as MEM.ALLOC.034 to MEM.ALLOC.055 of the
+[escapes](../../../lyren/.x/tests/ownership/allocation/escapes.lyr) do. In
+these a type hides the region: that of a helper that may store the box, of a
+sum or a record, of a box that a function made or of a future. region_made is a correct
+program that the checker cannot tell from a wrong one.
+
 ## Controls
 
 Each of these changes made the comparator fail.

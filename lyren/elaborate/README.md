@@ -84,11 +84,12 @@ files. The second starts with the first six of them.
 26. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
 27. [variants.lyr](variants.lyr) checks the patterns on a sum.
-28. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+28. [regions.lyr](regions.lyr) rejects a box that outlives its arena.
+29. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-29. [products.lyr](products.lyr) checks products, their types and the
+30. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-30. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+31. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -123,7 +124,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-204,600 bytes and 53,100 tokens, the settling filter 71,400 bytes
+220,100 bytes and 57,200 tokens, the settling filter 71,400 bytes
 and 19,500 tokens, and the parse filter 91,700 bytes and 25,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -423,7 +424,7 @@ exponent, and one that does not ends as `unsupported tree`. Many numerals
 may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
-The arena takes 119,840 bytes beside the syntax arena, and that of the
+The arena takes 119,860 bytes beside the syntax arena, and that of the
 settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one

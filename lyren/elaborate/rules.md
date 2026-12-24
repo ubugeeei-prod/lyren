@@ -316,20 +316,42 @@ inputs, type parameters, sums, records and overload sets.
   [construction in place](../.x/spec/25-placement.md) asks. The
   [placement replay](../../tests/compiler/placement/README.md) owns those
   rules in the generator.
-- **Storage regions.** A provider that a name or a field names outlives
-  the scope that uses it. The arena of `with (alloc (arena n)) (e)` has no
-  name, so this checker takes its region to end with the scope. A box
-  that `e` makes and gives as its value, alone or in an option, escapes
-  that region and is rejected for `region` at the scope. Numbers, truth
-  values and unit hold no storage, and a scope whose body requests none
-  gives only what was there before. Any other value of such a scope is
-  unsupported `region`, as is one of a scope whose provider another
-  expression computes: a type does not name the region of its storage, so
-  the box that a function returns may lie in the arena or not. Only the
-  value is followed. A box that leaves by a write to an outer cell, as in
-  MEM.ALLOC.034, or in the result of a call that took the arena, as in
-  MEM.ALLOC.035, is still accepted, and so is one made under a name that a
-  match binds to a new arena.
+- **Storage regions.** A box may not outlive the arena that serves it, as
+  [regions and checking](../.x/spec/25-placement.md#regions-and-checking)
+  asks. A top-level arena outlives every scope. The arena of
+  `with (alloc (arena n)) (e)` has no name, so this checker takes its
+  region to end with the scope. One that a local names, as in
+  `let p := arena 1`, ends before every place bound earlier, and one given
+  to a call, as in `build (arena 1)`, ends with the call. The type of a box
+  records the region that served it, see [regions.lyr](regions.lyr). These
+  ways out are rejected for `region`, at the scope or the call that serves
+  the box:
+  - A scope gives a box that it makes as its value, alone or in an option.
+  - `cell.set` moves the box, alone, in an option or in another box, into a
+    cell bound before the arena or behind an input's loan, also from a
+    clause value that captured the box. The box may come from one arm of a
+    match.
+  - A declared function requests its result, a box or an option of one, from
+    an input that the call gives a new arena.
+
+  Where a type does not say which region holds the storage, the use is
+  unsupported `region`, also in some correct programs:
+  - a scope of an unnamed arena, or of a provider that another expression
+    computes, gives any other value than a number, a truth value or unit, as
+    the box that a function returns, unless its body requests nothing
+  - a call that may write, in a scope of a local arena or after one served a
+    value, may store a box in a cell that it is lent or captured, and so may
+    an `await`
+  - a call takes over a new arena, requests storage and gives a value of
+    unknown region, as the box that `| (p : provider) -> box 1` returns
+  - a sum or a record that may hold a box goes into an older cell
+  - a match binds a new arena and its arms request storage and give it on,
+    since no chapter says when such an arena ends
+
+  Three ways out stay open and are accepted: the payload of a failure that a
+  handler outside the scope takes, a function that owns a new arena and is
+  run later, as in `let f := build (arena 1)`, and an arena that a call
+  returns or a field gives.
 - **Pointers.** `ptr t` is a raw pointer that only reads and `ptr_mut t`
   one that also writes. `ptr.from_ref` derives the first from a `ref`
   origin and `ptr.from_mut` the second from a `mut` origin, as
