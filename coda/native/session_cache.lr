@@ -55,7 +55,7 @@ let cache_end :=
 // Hits never reorder the FIFO, so rebuilding the same source would hit
 // every function and leave the cache unchanged.
 let session_settled :=
-  | (b : bytes) -> (get (b, 818027)) == 1
+  | (b : bytes) -> get (b, 818027) == 1
 
 let settle :=
   | (b : bytes) (settled : bool) -> match settled with
@@ -84,7 +84,7 @@ let key_index :=
 
 let key_name :=
   | (b : bytes) (at p : u32) -> (
-    let width = ((seek b p 0) - p) + 1;
+    let width = seek b p 0 - p + 1;
     copy_range b at b p width
   )
 
@@ -99,7 +99,7 @@ let key_operands :=
 
 let key_call :=
   | (b : bytes) (at comma : u32) -> (
-    let name = (spaces (b, comma + 1)) + 1;
+    let name = spaces (b, comma + 1) + 1;
     let target = lookup b name;
     let next = key_name b at name;
     let args = key_index b next (function_index b target);
@@ -128,7 +128,7 @@ let key_body :=
     | 93 -> at
     | 44 -> key_body b at (spaces (b, p + 1))
     | _  -> (
-      let op = (spaces (b, p + 1)) + 1;
+      let op = spaces (b, p + 1) + 1;
       let comma = seek b op 44;
       let tag = key_opcode b op;
       let _ = put (b, at, tag);
@@ -153,8 +153,8 @@ let fragment_key :=
 // previous entry in its bucket. Retain the bucket for cheap compaction.
 let bucket_for :=
   | (b : bytes) (p end hash : u32) : u32 -> match p == end with
-    | true  -> (bucket_start 0) + (3 * (hash % 2048))
-    | false -> bucket_for b (p + 1) end ((hash * 37) + (get (b, p)))
+    | true  -> bucket_start 0 + 3 * (hash % 2048)
+    | false -> bucket_for b (p + 1) end (hash * 37 + get (b, p))
 
 let key_size :=
   | (b : bytes) (entry : u32) -> value_at (b, entry + 6)
@@ -163,16 +163,16 @@ let fragment_size :=
   | (b : bytes) (entry : u32) -> value_at (b, entry + 9)
 
 let fragment_start :=
-  | (b : bytes) (entry : u32) -> (entry + 12) + (key_size b entry)
+  | (b : bytes) (entry : u32) -> entry + 12 + key_size b entry
 
 let following :=
-  | (b : bytes) (entry : u32) -> (fragment_start b entry) + (fragment_size b entry)
+  | (b : bytes) (entry : u32) -> fragment_start b entry + fragment_size b entry
 
 let find_fragment :=
   | (b : bytes) (entry key width : u32) : u32 -> match entry with
     | 0 -> 0
     | _ -> (
-      let equal = match (key_size b entry) == width with
+      let equal = match key_size b entry == width with
         | true  -> same_range b (entry + 12) key width
         | false -> false;
       match equal with
@@ -185,7 +185,7 @@ let restore_fragment :=
     let start = block_start b slot;
     let length = fragment_size b entry;
     let _ = copy_range b start b (fragment_start b entry) length;
-    let _ = store (b, (spelling b slot) - 6, length);
+    let _ = store (b, spelling b slot - 6, length);
     body_length b slot
   )
 
@@ -201,7 +201,7 @@ let prepare_fragment :=
     match hit with
       | 0 -> (
         let length = encode_function b slot;
-        let code = value_at (b, (spelling b slot) - 6);
+        let code = value_at (b, spelling b slot - 6);
         let _ = store (b, pending, block_start b slot);
         let _ = store (b, pending + 3, bucket);
         let _ = store (b, pending + 6, end - key);
@@ -261,9 +261,9 @@ let retain_suffix :=
 // order must not evict a later hit during this same transaction.
 let evict_old :=
   | (b : bytes) (p end count room : u32) : (u32, u32) -> (
-    let full = match (session_limit b) < count with
+    let full = match session_limit b < count with
       | true  -> true
-      | false -> room < (end - p);
+      | false -> room < end - p;
     match true with
       | _ when p == end -> (p, count)
       | _ when full     -> evict_old b (following b p) end (count - 1) room
@@ -293,9 +293,9 @@ let commit_fragments :=
     | 0 -> settle b true
     | _ -> (
       let start = pending_start 0;
-      let extra = (end - start) + code;
-      let capacity = (bucket_start 0) - (cache_start 0);
-      let total = (session_cached b) + rebuilt;
+      let extra = end - start + code;
+      let capacity = bucket_start 0 - cache_start 0;
+      let total = session_cached b + rebuilt;
       let old = cache_end b;
       let (first, count) = evict_old b (cache_start 0) old total (capacity - extra);
       let at = retain_suffix b first old;
@@ -305,7 +305,7 @@ let commit_fragments :=
         | false -> 0;
       let tail = append_pending b start end at skip;
       let kept = match skip with
-        | 0 -> first == (cache_start 0)
+        | 0 -> first == cache_start 0
         | _ -> false;
       let _ = settle b kept;
       let _ = store (b, 818003, count - skip);

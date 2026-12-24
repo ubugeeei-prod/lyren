@@ -123,16 +123,16 @@ let opposite :=
 // Little-endian words in a byte region.
 let pool_word :=
   | (b : bytes) (i : u32) : u32 -> (
-    let low := (get (b, i)) + ((get (b, i + 1)) * 256);
-    let high := (get (b, i + 2)) + ((get (b, i + 3)) * 256);
-    low + (high * 65536)
+    let low := get (b, i) + get (b, i + 1) * 256;
+    let high := get (b, i + 2) + get (b, i + 3) * 256;
+    low + high * 65536
   )
 
 let pool_store_word :=
   | (b : bytes) (i word : u32) : u32 -> (
     let _ := put (b, i, word % 256);
-    let _ := put (b, i + 1, (word / 256) % 256);
-    let _ := put (b, i + 2, (word / 65536) % 256);
+    let _ := put (b, i + 1, word / 256 % 256);
+    let _ := put (b, i + 2, word / 65536 % 256);
     put (b, i + 3, word / 16777216)
   )
 
@@ -140,14 +140,14 @@ let pool_store_word :=
 // stores have touched. Each slot then has a record of three words: its
 // generation, its state and the length of its reservation.
 let slot_record :=
-  | (slot : u32) : u32 -> 4 + (slot * 12)
+  | (slot : u32) : u32 -> 4 + slot * 12
 
 let slot_total :=
-  | (slots : bytes) : u32 -> ((size slots) - 4) / 12
+  | (slots : bytes) : u32 -> (size slots - 4) / 12
 
 let count_touched :=
   | (slots : bytes) (width : u32) : u32 ->
-    pool_store_word slots 0 ((pool_word slots 0) + width)
+    pool_store_word slots 0 (pool_word slots 0 + width)
 
 // S0 has no trap primitive. A zero division traps without the write
 // effect that the usual write 256 would add to every caller.
@@ -163,15 +163,15 @@ let create_pool :=
   | (identity base count slot_size : u32) : pool -> (
     let room := largest_word - base;
     let shaped := match true with
-      | _ when opposite ((count - 1) < 4096) -> false
+      | _ when opposite (count - 1 < 4096) -> false
       | _ when slot_size == 0                -> false
       | _ when differs (slot_size % 8) 0     -> false
       | _ when differs (base % 8) 0          -> false
-      | _                                    -> opposite ((room / slot_size) < count);
+      | _                                    -> opposite (room / slot_size < count);
     let total := match shaped with
       | true  -> count * slot_size
       | false -> pool_trap 0;
-    let slots := alloc (4 + (count * 12));
+    let slots := alloc (4 + count * 12);
     let loans := alloc (count * 288);
     pool (alloc total, alloc total, slots, loans, identity, base, slot_size)
   )
@@ -181,7 +181,7 @@ let create_pool :=
 let free_slot :=
   | (slots : bytes) (slot total : u32) : u32 -> match slot < total with
     | false -> total
-    | true  -> match (pool_word slots ((slot_record slot) + 4)) == slot_free with
+    | true  -> match pool_word slots (slot_record slot + 4) == slot_free with
       | true  -> slot
       | false -> free_slot slots (slot + 1) total
 
@@ -202,7 +202,7 @@ let reserve :=
         let record := slot_record slot;
         let _ := pool_store_word slots (record + 4) slot_live;
         let _ := pool_store_word slots (record + 8) length;
-        let start := base + (slot * slot_size);
+        let start := base + slot * slot_size;
         let end_marker := start + length;
         let generation := pool_word slots record;
         let owner := origin (
@@ -243,8 +243,8 @@ let whole_owner :=
   | (pool (_, _, slots, _, _, base, slot_size) : pool)
     (pointer (origin (_, slot, _, low, high, right, loan, _), location) : pointer)
     : bool -> (
-    let start := base + (slot * slot_size);
-    let reserved_end := start + (pool_word slots ((slot_record slot) + 8));
+    let start := base + slot * slot_size;
+    let reserved_end := start + pool_word slots (slot_record slot + 8);
     match right with
       | shared    -> false
       | exclusive -> false
@@ -275,9 +275,9 @@ let release :=
 let reset_from :=
   | (heap : pool) (slot ended : u32) : u32 -> (
     let pool (_, _, slots, _, _, _, _) := heap;
-    match slot < (slot_total slots) with
+    match slot < slot_total slots with
       | false -> ended
-      | true  -> match (pool_word slots ((slot_record slot) + 4)) == slot_live with
+      | true  -> match pool_word slots (slot_record slot + 4) == slot_live with
         | true  -> (
           let _ := end_reservation heap slot;
           reset_from heap (slot + 1) (ended + 1)
@@ -312,7 +312,7 @@ let with_address :=
 let product_fits :=
   | (count width : u32) : bool -> match width with
     | 0 -> true
-    | _ -> opposite ((largest_word / width) < count)
+    | _ -> opposite (largest_word / width < count)
 
 // Move a pointer by count elements of width bytes. A typed offset scales
 // by the element size and must not wrap past the last address.
@@ -323,7 +323,7 @@ let offset :=
       | false -> derive_refused wrapping_range
       | true -> (
         let distance := count * width;
-        match (largest_word - distance) < location with
+        match largest_word - distance < location with
           | true  -> derive_refused wrapping_range
           | false -> with_address p (location + distance)
       )
@@ -338,11 +338,11 @@ let origin_check :=
     (origin (owner, slot, generation, low, high, _, loan, lent_at) : origin)
     : access -> match true with
       | _ when differs owner identity               -> denied other_pool
-      | _ when opposite (slot < (slot_total slots)) -> denied other_pool
+      | _ when opposite (slot < slot_total slots) -> denied other_pool
       | _                                           -> (
         let record := slot_record slot;
-        let start := base + (slot * slot_size);
-        let reserved_end := start + (pool_word slots (record + 8));
+        let start := base + slot * slot_size;
+        let reserved_end := start + pool_word slots (record + 8);
         let state := pool_word slots (record + 4);
         let chain := loan_chain_live loans loan lent_at slot generation;
         match true with
@@ -369,9 +369,9 @@ let writes_shared :=
 let placement_check :=
   | (origin (_, _, _, low, high, right, _, _) : origin)
     (location length alignment : u32) (writing : bool) : access -> match true with
-    | _ when (largest_word - length) < location -> denied wrapping_range
+    | _ when largest_word - length < location -> denied wrapping_range
     | _ when location < low                     -> denied outside_origin
-    | _ when high < (location + length)         -> denied outside_origin
+    | _ when high < location + length         -> denied outside_origin
     | _ when differs (location % alignment) 0   -> denied misaligned
     | _ when writes_shared writing right        -> denied read_only
     | _                                         -> permitted
@@ -387,7 +387,7 @@ let gather_from :=
   | (storage : bytes) (pos width word scale : u32) : u32 -> match width with
     | 0 -> word
     | _ -> (
-      let byte := (get (storage, pos)) * scale;
+      let byte := get (storage, pos) * scale;
       gather_from storage (pos + 1) (width - 1) (word + byte) (scale * 256)
     )
 
@@ -464,7 +464,7 @@ let store_u32 :=
 let unchecked_load_u32 :=
   | (pool (storage, _, slots, _, _, base, _) : pool) (p : pointer) : u32 -> (
     let _ := count_touched slots 4;
-    gather_from storage ((address p) - base) 4 0 1
+    gather_from storage (address p - base) 4 0 1
   )
 
 // Storage bytes read or written so far. A refused request adds nothing.

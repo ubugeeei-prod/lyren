@@ -19,10 +19,10 @@ let origin_limit := 512
 let origin_name_limit := 4096
 
 let origin_field :=
-  | (table : bytes) (k i : u32) : u32 -> word (table, (k * 28) + (i * 4))
+  | (table : bytes) (k i : u32) : u32 -> word (table, k * 28 + i * 4)
 
 let origin_store :=
-  | (table : bytes) (k i x : u32) : u32 -> save (table, (k * 28) + (i * 4), x)
+  | (table : bytes) (k i x : u32) : u32 -> save (table, k * 28 + i * 4, x)
 
 let origin_say :=
   | (text : bytes) : u32 -> flush (text, 0, size text)
@@ -47,12 +47,12 @@ let origin_copy :=
 let origin_sibling :=
   | (table : bytes) (n offset : u32) : bool -> match n with
     | 0 -> false
-    | _ -> (origin_field table (n - 1) 0) == offset
+    | _ -> origin_field table (n - 1) 0 == offset
 
 let origin_pool_end :=
   | (table : bytes) (n : u32) : u32 -> match n with
     | 0 -> 0
-    | _ -> (origin_field table (n - 1) 4) + (origin_field table (n - 1) 3)
+    | _ -> origin_field table (n - 1) 4 + origin_field table (n - 1) 3
 
 // A sidecar reader takes names of at most 255 bytes.
 let origin_name :=
@@ -63,7 +63,7 @@ let origin_name :=
         let at := origin_pool_end table n;
         match true with
           | _ when 255 < length -> origin_refuse "origins: a name exceeds 255 bytes\n"
-          | _ when origin_name_limit < (at + length) -> (
+          | _ when origin_name_limit < at + length -> (
             origin_refuse "origins: names exceed 4096 bytes\n"
           )
           | _ -> (
@@ -78,7 +78,7 @@ let origin_entry :=
     | false -> origin_refuse "origins: more than 512 functions\n"
     | true  -> (
       let offset := word (b, row + 8);
-      let length := word (b, (word (b, row)) + 4);
+      let length := word (b, word (b, row) + 4);
       let at := origin_name b table names n offset length;
       let _ := origin_store table n 0 offset;
       let _ := origin_store table n 1 start;
@@ -106,12 +106,12 @@ let origin_declared :=
     let first_group := word (b, id + 12);
     match word (b, id + 8) with
       | 4294967292                    -> origin_groups b table names first_group row n
-      | _ when (word (b, p + 4)) == 0 -> n
+      | _ when word (b, p + 4) == 0 -> n
       | _ -> origin_entry b table names (word (b, id + 16)) row n
   )
 
 let origin_word_end :=
-  | (b : bytes) (i : u32) : u32 -> match (letter (get (b, i))) < 37 with
+  | (b : bytes) (i : u32) : u32 -> match letter (get (b, i)) < 37 with
     | true  -> origin_word_end b (i + 1)
     | false -> i
 
@@ -125,8 +125,8 @@ let origin_token_end :=
     let token := word (b, row);
     match true with
       | _ when token == 146                -> at + 1
-      | _ when (letter (get (b, at))) < 37 -> origin_word_end b at
-      | _ when (token - 137) < 3           -> at + 2
+      | _ when letter (get (b, at)) < 37 -> origin_word_end b at
+      | _ when token - 137 < 3           -> at + 2
       | _                                  -> at + 1
   )
 
@@ -171,18 +171,18 @@ let origin_walk :=
   )
 
 let origin_opcode :=
-  | (b : bytes) (at : u32) : u32 -> get (b, instruction_rows + (at * 5))
+  | (b : bytes) (at : u32) : u32 -> get (b, instruction_rows + at * 5)
 
 // Whether a Return occurs from at up to stop.
 let origin_returns :=
   | (b : bytes) (at stop : u32) : bool -> match at == stop with
     | true  -> false
-    | false -> match (origin_opcode b at) == 15 with
+    | false -> match origin_opcode b at == 15 with
       | true  -> true
       | false -> origin_returns b (at + 1) stop
 
 let origin_stop :=
-  | (table : bytes) (n k count : u32) : u32 -> match (k + 1) == n with
+  | (table : bytes) (n k count : u32) : u32 -> match k + 1 == n with
     | true  -> count
     | false -> origin_field table (k + 1) 1
 
@@ -199,7 +199,7 @@ let origin_check :=
         | true  -> start < stop
         | false -> false;
       let closed := match ordered with
-        | true  -> (origin_opcode b (stop - 1)) == 15
+        | true  -> origin_opcode b (stop - 1) == 15
         | false -> false;
       let sole := match closed with
         | true  -> match origin_returns b start (stop - 1) with
@@ -234,7 +234,7 @@ let origin_subject :=
     let _ := origin_say subject;
     let _ := print_num (origin_field table k 0);
     let _ := write 32;
-    let _ := flush (names, at, at + (origin_field table k 3));
+    let _ := flush (names, at, at + origin_field table k 3);
     let _ := write 10;
     let _ := origin_say span;
     origin_pair (origin_field table k 5) (origin_field table k 6)
@@ -243,19 +243,19 @@ let origin_subject :=
 // Whether function k + 1 comes from the same declaration as function k.
 let origin_next_sibling :=
   | (table : bytes) (k : u32) : bool ->
-    (origin_field table k 0) == (origin_field table (k + 1) 0)
+    origin_field table k 0 == origin_field table (k + 1) 0
 
 // The functions of the subject whose first function is k, up to the next
 // subject.
 let origin_group_end :=
-  | (table : bytes) (n k : u32) : u32 -> match (k + 1) == n with
+  | (table : bytes) (n k : u32) : u32 -> match k + 1 == n with
     | true  -> n
     | false -> match origin_next_sibling table k with
       | true  -> origin_group_end table n (k + 1)
       | false -> k + 1
 
 let origin_live :=
-  | (b : bytes) (start : u32) : bool -> (get (b, live_rows + start)) == 1
+  | (b : bytes) (start : u32) : bool -> get (b, live_rows + start) == 1
 
 // The surviving functions of a subject, in record order.
 let origin_bodies :=
@@ -267,7 +267,7 @@ let origin_bodies :=
         | true  -> (
           let moved := word (b, start * 4);
           let _ := origin_say body;
-          origin_pair moved (moved + (origin_field table k 2))
+          origin_pair moved (moved + origin_field table k 2)
         )
         | false -> 0;
       origin_bodies b table body (k + 1) stop
@@ -315,7 +315,7 @@ let main :=
     let entry := word (b, at_main);
     let _ := save (roots, 0, word (b, entry + 16));
     let kept := shake (b, count, roots, 1);
-    let image_stop := instruction_rows + (kept * 5);
+    let image_stop := instruction_rows + kept * 5;
     let checksum := adler32 b image_magic image_stop;
     let _ := origin_say "lyren-inspect 1\ntarget b0\nimage ";
     let _ := origin_pair (image_stop - image_magic) checksum;

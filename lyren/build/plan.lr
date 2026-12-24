@@ -19,20 +19,20 @@ let store :=
   )
 
 let load :=
-  | (b : bytes, p : u32) : u32 -> (get (b, p)) + ((get (b, p + 1)) * 256)
+  | (b : bytes, p : u32) : u32 -> get (b, p) + get (b, p + 1) * 256
 
 let ingest :=
   | (b : bytes, i : u32) : u32 -> (
     let x := read 0;
     let room := check (i < 65536, 1);
     match x == 4294967295 with
-      | true  -> check ((get (b, i - 1)) == 10, 1)
+      | true  -> check (get (b, i - 1) == 10, 1)
       | false -> (
         let valid := match x == 10 with
           | true  -> true
           | false -> match x == 9 with
             | true  -> true
-            | false -> (x - 33) < 94;
+            | false -> x - 33 < 94;
         let printable := check (valid, 1);
         let _ := put (b, i, x);
         ingest (b, i + 1)
@@ -40,15 +40,15 @@ let ingest :=
   )
 
 let stop :=
-  | (b : bytes, i : u32) : u32 -> match (get (b, i)) < 32 with
+  | (b : bytes, i : u32) : u32 -> match get (b, i) < 32 with
     | true  -> i
     | false -> stop (b, i + 1)
 
 let field :=
   | (b : bytes, p : u32) : u32 -> (
     let end := stop (b, p);
-    let tab := check ((get (b, end)) == 9, 1);
-    let nonempty := check (32 < (get (b, end + 1)), 1);
+    let tab := check (get (b, end) == 9, 1);
+    let nonempty := check (32 < get (b, end + 1), 1);
     end + 1
   )
 
@@ -56,21 +56,21 @@ let value :=
   | (b : bytes, p : u32) : u32 -> field (b, field (b, p))
 
 let line :=
-  | (b : bytes, i : u32) : u32 -> match (get (b, i)) == 10 with
+  | (b : bytes, i : u32) : u32 -> match get (b, i) == 10 with
     | true  -> i + 1
     | false -> line (b, i + 1)
 
 let identical :=
-  | (b : bytes, i : u32, j : u32) : bool -> match (get (b, i)) < 32 with
-    | true  -> (get (b, j)) < 32
-    | false -> match (get (b, i)) == (get (b, j)) with
+  | (b : bytes, i : u32, j : u32) : bool -> match get (b, i) < 32 with
+    | true  -> get (b, j) < 32
+    | false -> match get (b, i) == get (b, j) with
       | true  -> identical (b, i + 1, j + 1)
       | false -> false
 
 let matches :=
-  | (b : bytes, i : u32, s : bytes, j : u32) : bool -> match j == (size s) with
-    | true  -> (get (b, i)) < 32
-    | false -> match (get (b, i)) == (get (s, j)) with
+  | (b : bytes, i : u32, s : bytes, j : u32) : bool -> match j == size s with
+    | true  -> get (b, i) < 32
+    | false -> match get (b, i) == get (s, j) with
       | true  -> matches (b, i + 1, s, j + 1)
       | false -> false
 
@@ -78,7 +78,7 @@ let kind :=
   | (b : bytes, p : u32) : u32 -> get (b, 196608 + p)
 
 let owner :=
-  | (b : bytes, p : u32) : u32 -> load (b, 65536 + (p * 2))
+  | (b : bytes, p : u32) : u32 -> load (b, 65536 + p * 2)
 
 let tag :=
   | (b : bytes, p : u32) : u32 -> match true with
@@ -101,21 +101,21 @@ let tag :=
 let sibling :=
   | (b : bytes, node : u32, x : u32) : u32 -> match node with
     | 0 -> 0
-    | _ when (get (b, node)) == x -> node
-    | _ -> sibling (b, load (b, 458754 + (node * 4)), x)
+    | _ when get (b, node) == x -> node
+    | _ -> sibling (b, load (b, 458754 + node * 4), x)
 
 // Each sibling list contains at most one node per printable byte.
 let name_node :=
   | (b : bytes, node : u32, p : u32, insert : bool) : u32 ->
-    match (get (b, p)) < 32 with
+    match get (b, p) < 32 with
       | true  -> node
       | false -> (
-        let slot := 327680 + (node * 2);
+        let slot := 327680 + node * 2;
         let first := load (b, slot);
         let child := sibling (b, first, get (b, p));
         match child with
           | 0 when insert -> (
-            let next := store (b, 458754 + (p * 4), first);
+            let next := store (b, 458754 + p * 4, first);
             let added := store (b, slot, p);
             name_node (b, p, p + 1, insert)
           )
@@ -126,15 +126,15 @@ let name_node :=
 let bind_name :=
   | (b : bytes, scope : u32, name : u32, row : u32) : u32 -> (
     let node := name_node (b, scope, name, true);
-    let slot := 458756 + (node * 4);
-    let unique := check ((load (b, slot)) == 0, 3);
+    let slot := 458756 + node * 4;
+    let unique := check (load (b, slot) == 0, 3);
     store (b, slot, row)
   )
 
 let locate :=
   | (b : bytes, scope : u32, name : u32) : u32 -> (
     let node := name_node (b, scope, name, false);
-    let found := load (b, 458756 + (node * 4));
+    let found := load (b, 458756 + node * 4);
     let known := check (0 < found, 2);
     found
   )
@@ -193,14 +193,14 @@ let pinned_end :=
   | (b : bytes, p : u32) : u32 -> (
     let tool := field (b, p);
     let version := field (b, tool);
-    (line (b, version)) - 1
+    line (b, version) - 1
   )
 
 // The reader's workspace row carries a name, an extension and a repository.
 // An evaluated workspace root publishes a bare row instead.
 let bare_workspace :=
   | (b : bytes, i : u32) : bool -> match matches (b, i, "workspace", 0) with
-    | true  -> (get (b, i + 9)) == 10
+    | true  -> get (b, i + 9) == 10
     | false -> false
 
 // Byte 196608 + row holds the row's tag and 65536 + 2 * row its member.
@@ -225,7 +225,7 @@ let index_rows :=
           | 9 -> stop (b, field (b, last))
           | _ -> after
         | _ -> after;
-      let count := check ((get (b, delimiter)) == 10, 1);
+      let count := check (get (b, delimiter) == 10, 1);
       let active := match t == 4 with
         | true  -> locate (b, 0, name)
         | false -> scope;
@@ -235,7 +235,7 @@ let index_rows :=
       let named := match t with
         | 2 -> true
         | 9 -> true
-        | _ -> (t - 5) < 2;
+        | _ -> t - 5 < 2;
       let unique := match named with
         | true -> (
           let clean := member_path (b, t, last);
@@ -243,7 +243,7 @@ let index_rows :=
         )
         | false -> 0;
       let _ := put (b, 196608 + i, t);
-      let _ := store (b, 65536 + (i * 2), active);
+      let _ := store (b, 65536 + i * 2, active);
       index_rows (b, delimiter + 1, active)
     )
 
@@ -259,39 +259,39 @@ let split :=
 
 let resolve :=
   | (b : bytes, p : u32) : u32 -> (
-    let slash := check ((get (b, p)) == 47, 1);
-    let prefix := check ((get (b, p + 1)) == 47, 1);
+    let slash := check (get (b, p) == 47, 1);
+    let prefix := check (get (b, p + 1) == 47, 1);
     let colon := split (b, p + 2);
     let member := locate (b, 0, p + 2);
-    locate (b, member, (stop (b, p + 2)) + 1)
+    locate (b, member, stop (b, p + 2) + 1)
   )
 
 // Four bytes per row. Targets store the first and last metadata row.
 // Each depends/export row stores its successor and destination (0 for
 // an export). Append in input order, including forward references.
 let fields :=
-  | (b : bytes, i : u32) : u32 -> load (b, 458754 + (i * 4))
+  | (b : bytes, i : u32) : u32 -> load (b, 458754 + i * 4)
 
 let link_field :=
   | (b : bytes, node : u32, i : u32, dest : u32) : u32 -> (
-    let tail := 458756 + (node * 4);
+    let tail := 458756 + node * 4;
     let last := load (b, tail);
     let previous := match last with
       | 0 -> node
       | _ -> last;
-    let next := store (b, 458754 + (previous * 4), i);
+    let next := store (b, 458754 + previous * 4, i);
     let end := store (b, tail, i);
-    store (b, 458756 + (i * 4), dest)
+    store (b, 458756 + i * 4, dest)
   )
 
 let link :=
-  | (b : bytes, i : u32) : u32 -> match (get (b, i)) == 0 with
+  | (b : bytes, i : u32) : u32 -> match get (b, i) == 0 with
     | true  -> 0
     | false -> (
       let edge := match kind (b, i) with
         | 8 -> (
           let api := locate (b, owner (b, i), field (b, i));
-          let valid := check ((kind (b, api)) == 5, 5);
+          let valid := check (kind (b, api) == 5, 5);
           link_field (b, api, i, 0)
         )
         | 7 -> (
@@ -311,8 +311,8 @@ let library_edges :=
     | _ -> (
       let valid := match kind (b, i) with
         | 7 -> (
-          let dest := load (b, 458756 + (i * 4));
-          check ((kind (b, dest)) == 5, 5)
+          let dest := load (b, 458756 + i * 4);
+          check (kind (b, dest) == 5, 5)
         )
         | _ -> 0;
       library_edges (b, line (b, i))
@@ -322,7 +322,7 @@ let dependencies :=
   | (b : bytes, i : u32, node : u32, n : u32) : u32 -> match i with
     | 0 -> n
     | _ -> (
-      let target := load (b, 458756 + (i * 4));
+      let target := load (b, 458756 + i * 4);
       let count := match target with
         | 0 -> n
         | _ -> visit (b, target, n);
@@ -342,13 +342,13 @@ let visit :=
         let visiting := put (b, slot, 1);
         let count := dependencies (b, fields (b, node), node, n);
         let done := put (b, slot, 2);
-        let _ := store (b, 327680 + (count * 2), node);
+        let _ := store (b, 327680 + count * 2, node);
         count + 1
       )
   )
 
 let output :=
-  | (b : bytes, i : u32) : u32 -> match (get (b, i)) < 32 with
+  | (b : bytes, i : u32) : u32 -> match get (b, i) < 32 with
     | true  -> 0
     | false -> (let _ := write (get (b, i)); output (b, i + 1))
 
@@ -357,7 +357,7 @@ let render :=
   | (b : bytes, i : u32, n : u32) : u32 -> match i == n with
     | true  -> 0
     | false -> (
-      let node := load (b, 327680 + (i * 2));
+      let node := load (b, 327680 + i * 2);
       let _ := output (b, value (b, owner (b, node)));
       let _ := write 47;
       let _ := output (b, value (b, node));
@@ -375,13 +375,13 @@ let native_mode :=
 
 let select_profile :=
   | (b : bytes, i : u32, name : u32, found : u32) : u32 ->
-    match (get (b, i)) == 0 with
+    match get (b, i) == 0 with
       | true -> (
         let known := check (0 < found, 6);
         found
       )
       | false -> (
-        let hit := match (kind (b, i)) == 3 with
+        let hit := match kind (b, i) == 3 with
           | true  -> identical (b, field (b, i), name)
           | false -> false;
         let next := match hit with
@@ -411,12 +411,12 @@ let select_profile :=
 let request :=
   | (b : bytes, start : u32) : u32 -> (
     let delimiter := stop (b, 1);
-    match (get (b, delimiter)) == 9 with
+    match get (b, delimiter) == 9 with
       | false -> 0
       | true  -> (
         let name := field (b, 1);
         let end := stop (b, name);
-        let valid := check ((get (b, end)) == 10, 1);
+        let valid := check (get (b, end) == 10, 1);
         select_profile (b, start, name, 0)
       )
   )
@@ -429,7 +429,7 @@ let visit_all :=
     | 0 -> n
     | _ -> (
       let t := kind (b, i);
-      let node := match (t - 5) < 2 with
+      let node := match t - 5 < 2 with
         | true  -> true
         | false -> match generators with
           | true  -> t == 9
@@ -453,7 +453,7 @@ let plan_rows :=
   | (b : bytes, i : u32, n : u32) : u32 -> match i == n with
     | true  -> 0
     | false -> (
-      let node := load (b, 327680 + (i * 2));
+      let node := load (b, 327680 + i * 2);
       let _ := output (b, node);
       let _ := write 9;
       let _ := write 47;
@@ -491,13 +491,13 @@ let main :=
         render (b, 0, all)
       )
       | _ -> (
-        let rich := (get (b, 1)) == 33;
+        let rich := get (b, 1) == 33;
         let start_at := match rich with
           | true  -> 2
           | false -> 1;
         let root := resolve (b, start_at);
         // Building a generator's output is not supported yet (E8).
-        let compiled := check ((kind (b, root)) < 9, 8);
+        let compiled := check (kind (b, root) < 9, 8);
         let count := visit (b, root, 0);
         let kinds := library_edges (b, start);
         let header := match mode == 0 with
@@ -549,7 +549,7 @@ let decimal :=
     let _ := match n < 10 with
       | true  -> 0
       | false -> decimal (n / 10);
-    write (48 + (n % 10))
+    write (48 + n % 10)
   )
 
 let api_fields :=
@@ -557,7 +557,7 @@ let api_fields :=
     | 0 -> 0
     | _ -> (
       let _ := write 9;
-      let _ := api_item (b, i, load (b, 458756 + (i * 4)));
+      let _ := api_item (b, i, load (b, 458756 + i * 4));
       api_fields (b, fields (b, i))
     )
 

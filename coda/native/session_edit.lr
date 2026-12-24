@@ -45,7 +45,7 @@ let declaration_inside :=
     | _ -> (
       let cell = declaration_cell (n - 1);
       let name = value_at (b, cell);
-      match (name - first) < (after - first) with
+      match name - first < after - first with
         | true  -> cell
         | false -> declaration_inside b first after (n - 1)
     )
@@ -54,12 +54,12 @@ let leb_value :=
   | (b : bytes) (p value weight : u32) : (u32, u32) -> (
     let x = get (b, p);
     match x < 128 with
-      | true  -> (p + 1, value + (x * weight))
-      | false -> leb_value b (p + 1) (value + ((x - 128) * weight)) (weight * 128)
+      | true  -> (p + 1, value + x * weight)
+      | false -> leb_value b (p + 1) (value + (x - 128) * weight) (weight * 128)
   )
 
 let skip_leb :=
-  | (b : bytes) (p : u32) : u32 -> match (get (b, p)) < 128 with
+  | (b : bytes) (p : u32) : u32 -> match get (b, p) < 128 with
     | true  -> p + 1
     | false -> skip_leb b (p + 1)
 
@@ -85,15 +85,15 @@ let body_entry :=
 let code_after_locals :=
   | (b : bytes) (p : u32) -> match get (b, p) with
     | 0 -> p + 1
-    | _ -> (skip_leb b (p + 1)) + 1
+    | _ -> skip_leb b (p + 1) + 1
 
 // Every encoded instruction but add, sub and mul has one LEB128
 // immediate. Return the position of the next call target, or end.
 let next_call :=
   | (b : bytes) (p end : u32) : u32 -> match true with
     | _ when p == end                 -> end
-    | _ when (get (b, p)) == 16       -> p + 1
-    | _ when ((get (b, p)) - 106) < 3 -> next_call b (p + 1) end
+    | _ when get (b, p) == 16       -> p + 1
+    | _ when get (b, p) - 106 < 3 -> next_call b (p + 1) end
     | _                               -> next_call b (skip_leb b (p + 1)) end
 
 // Equal call sequences keep the live set and every function index. The
@@ -104,7 +104,7 @@ let same_calls :=
   | (b : bytes) (p old_end q new_end : u32) : bool -> (
     let old_call = next_call b p old_end;
     let new_call = next_call b q new_end;
-    let width = (skip_leb b old_call) - old_call;
+    let width = skip_leb b old_call - old_call;
     match true with
       | _ when old_call == old_end -> new_call == new_end
       | _ when new_call == new_end -> false
@@ -115,7 +115,7 @@ let same_calls :=
 
 let reuse_published :=
   | (b : bytes) -> (
-    let live = (session_rebuilt b) + (session_reused b);
+    let live = session_rebuilt b + session_reused b;
     let _ = store (b, 818012, 0);
     let _ = store (b, 818015, live);
     0
@@ -153,18 +153,18 @@ let move_range :=
 let patch_body :=
   | (b : bytes) (slot index live : u32) -> (
     let (length, end, added, miss) = prepare_fragment b slot (pending_start 0);
-    let section = code_section b ((module_start 0) + 8);
+    let section = code_section b (module_start 0 + 8);
     let (code, code_size) = leb_value b (section + 1) 0 1;
     let (entries, _) = leb_value b code 0 1;
     let entry = body_entry b entries index;
     let (payload, old_length) = leb_value b entry 0 1;
     let start = block_start b slot;
-    let stop = start + (value_at (b, (spelling b slot) - 6));
+    let stop = start + value_at (b, spelling b slot - 6);
     let old_code = code_after_locals b payload;
     let after = payload + old_length;
-    let next = (entry + (leb_width length)) + length;
-    let resized = (code_size + next) - after;
-    let module_end = (module_start 0) + (session_size b);
+    let next = entry + leb_width length + length;
+    let resized = code_size + next - after;
+    let module_end = module_start 0 + session_size b;
     match true with
       | _ when differs (leb_width resized) (code - (section + 1)) -> false
       | _ when same_calls b old_code (after - 1) start stop -> (
@@ -173,7 +173,7 @@ let patch_body :=
         let _ = append_leb b (section + 1) resized;
         let written = append_body b entry slot;
         let _ = append_byte b written 11;
-        let _ = store (b, 818009, ((session_size b) + next) - after);
+        let _ = store (b, 818009, session_size b + next - after);
         let _ = store (b, 818012, miss);
         let _ = store (b, 818015, live - miss);
         true
@@ -186,7 +186,7 @@ let patch_body :=
 // the locals. A dead function cannot change the module or the cache.
 let rebuild_body :=
   | (b : bytes) (slot index : u32) -> (
-    let live = (session_rebuilt b) + (session_reused b);
+    let live = session_rebuilt b + session_reused b;
     let start = block_start b slot;
     let (total, count) = discover_calls b start live 0;
     let _ = store (b, start - 3, count);
@@ -204,7 +204,7 @@ let bind_object :=
     let fields = after_token b staged 123;
     let _ = definition b fields 0 0 0;
     let _ = put (b, slot + 7, reach);
-    let _ = store (b, (spelling b slot) - 3, index);
+    let _ = store (b, spelling b slot - 3, index);
     match reach with
       | 0 -> (
         let _ = reuse_published b;
@@ -248,7 +248,7 @@ let resize_staged :=
   | (b : bytes) (staged old_width width : u32) -> (
     let from = staged + old_width;
     let to = staged + width;
-    let _ = move_range b to from (((model_size b) + 2) - from);
+    let _ = move_range b to from (model_size b + 2 - from);
     shift_symbols b (value_at (b, 820200)) from (to - from)
   )
 
@@ -286,8 +286,8 @@ let publish_source :=
     match old_width == width with
       | true  -> copy_range b first input source width
       | false -> (
-        let length = ((model_size b) + width) - old_width;
-        let rest = length - (first - (model_start 0));
+        let length = model_size b + width - old_width;
+        let rest = length - (first - model_start 0);
         let _ = copy_range b first input source rest;
         let tail = first + old_width;
         let _ = shift_declarations b (model_count b) tail (width - old_width);
@@ -306,7 +306,7 @@ let publish_object :=
       | _ when slot == 0 -> false
       | _ when read_object b input source staged old_width width slot -> (
         let _ = publish_source b input source first old_width width;
-        let _ = store (b, cell, model + ((spelling b slot) - 1));
+        let _ = store (b, cell, model + (spelling b slot - 1));
         let _ = mark_staging b true;
         true
       )
@@ -322,13 +322,13 @@ let replace_object :=
     let model = model_start 0;
     let tail = after + 1;
     let prefix = first - model;
-    let kept = (model + (model_size b)) - tail;
+    let kept = model + model_size b - tail;
     let cell = declaration_inside b first tail (model_count b);
     match true with
       | _ when cell == 0                      -> false
-      | _ when length < ((prefix + kept) + 1) -> false
-      | _ when same_between b tail input ((offset + length) - kept) kept -> (
-        let width = (length - prefix) - kept;
+      | _ when length < prefix + kept + 1 -> false
+      | _ when same_between b tail input (offset + length - kept) kept -> (
+        let width = length - prefix - kept;
         publish_object b input (offset + prefix) first (tail - first) width cell
       )
       | _ -> false
@@ -350,9 +350,9 @@ let edit_object :=
 let edit_in_place :=
   | (b input : bytes) (offset length lo : u32) -> (
     let brace = spaces (b, model_start 0);
-    let at = (model_start 0) + lo;
+    let at = model_start 0 + lo;
     match true with
-      | _ when at < (brace + 1)  -> false
+      | _ when at < brace + 1  -> false
       | _ when staging_current b -> edit_object b input offset length at brace
       | _                        -> false
   )
@@ -375,10 +375,10 @@ let edit_or_rebuild :=
 let settled_reset :=
   | (b input : bytes) (offset length : u32) -> (
     let model = model_start 0;
-    let shorter = match length < (model_size b) with
+    let shorter = match length < model_size b with
       | true  -> length
       | false -> model_size b;
-    let lo = (first_difference b model input offset shorter) - model;
+    let lo = first_difference b model input offset shorter - model;
     match true with
       | _ when lo < shorter                  -> edit_or_rebuild b input offset length lo
       | _ when differs length (model_size b) -> rebuild_source b input offset length
@@ -392,6 +392,6 @@ let reset_source :=
 
 let session_reset :=
   | (b input : bytes) (offset length : u32) -> match true with
-    | _ when (model_size b) == 0 -> 3
+    | _ when model_size b == 0 -> 3
     | _ when valid_range b input offset length -> reset_source b input offset length
     | _ -> 2
