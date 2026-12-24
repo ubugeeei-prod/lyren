@@ -94,8 +94,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
-124,300 bytes and 32,200 tokens, the settling filter 50,800 bytes
-and 13,900 tokens, and the parse filter 76,300 bytes and 21,300 tokens.
+124,400 bytes and 32,200 tokens, the settling filter 50,800 bytes
+and 13,900 tokens, and the parse filter 77,700 bytes and 21,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -183,6 +183,7 @@ used that way.
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let word := u32` | A transparent alias: the scalar type itself, and `word 3` is `u32 3`. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
+| `let subtract := \| (x y : u32) -> x - y` | One clause with two inputs of the same type. |
 | `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload, one field or a pair. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
 | `let same : a -> a := \| x -> x` | The same with a written signature, which introduces `a` for the whole declaration and gives `x` its type. |

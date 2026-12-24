@@ -26,6 +26,14 @@ hold inside them.
   name alone is unsupported `binder`. So is one in an argument, as in
   `map (| x -> x + 1) v`, since no reader of the tree image would find its
   type there, and a constructor or a numeral, which are patterns.
+- **Names in one group.** `| (x y : u32) -> x - y` has two inputs, as
+  [chapter 4](../.x/spec/04-typed-clauses.md#one-application-rule) says: each
+  name of the group, `_` included, is an input of the written type. The
+  parse filter splits the group, so every clause that may write a type may
+  group names, also under a signature, where the type has to fit what the
+  signature gives each of them. A letter in the type, as in `(x y : a)`, is
+  one parameter for all of them. A group that holds anything but names, as
+  `(some x : u32)`, is unsupported `binder`.
 - **Recursion.** A recursive use sees the written signature. The checker
   certifies no termination itself. In a unit that declares no sum nothing
   shrinks structurally, so the signature must admit `diverge` on the

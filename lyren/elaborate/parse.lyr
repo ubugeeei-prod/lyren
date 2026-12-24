@@ -168,6 +168,74 @@ let write_facts :=
     | false -> 0
     | true  -> write_facts b x (node + 20) last (write_fact b x node single)
 
+// Names that share a type, as in | (x y : u8) -> x, are an input each. The
+// tree says so with nodes that it has: x comes before the group and takes
+// the type as its child, as a name under a signature does, and the group
+// keeps the last name, (y : u8). No name is in scope in the type. As above,
+// a recovered tree stays as it is.
+let split_groups :=
+  | (b : bytes) (node last : u32) : u32 -> match node < last with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node with
+        | 14 -> split_inputs b (node + 12)
+        | _  -> 0;
+      split_groups b (node + 20) last
+    )
+
+// slot is the word that leads to the next input: the first child of the
+// patterns or the next sibling of the input before.
+let split_inputs :=
+  | (b : bytes) (slot : u32) : u32 -> (
+    let pattern := load_word b slot;
+    match pattern with
+      | 0 -> 0
+      | _ -> (
+        let place := input_place b pattern;
+        let _     := match node_kind b place with
+          | 11 -> split_typed b slot pattern (first_child b place)
+          | _  -> 0;
+        split_inputs b (pattern + 16)
+      )
+  )
+
+// What stands before the colon is an application if it is several names.
+// Any other application, as cons (x, _), is one pattern.
+let split_typed :=
+  | (b : bytes) (slot group names : u32) : u32 -> (
+    let first := first_child b names;
+    match node_kind b names with
+      | 7 when names_alone b first ->
+        split_names b slot group first (next_sibling b names)
+      | _                          -> 0
+  )
+
+let names_alone :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | 0 -> true
+    | _ when node_kind b node = tree_name -> names_alone b (next_sibling b node)
+    | _                                   -> false
+
+let split_names :=
+  | (b : bytes) (slot group name ty : u32) : u32 -> (
+    let later := next_sibling b name;
+    match later with
+      | 0 -> (
+        let ascription := first_child b group;
+        let start      := node_start b name;
+        let _          := store_word b slot group;
+        let _          := store_word b (group      + 4)  start;
+        let _          := store_word b (ascription + 4)  start;
+        let _          := store_word b (ascription + 12) name;
+        store_word b (name + 16) ty
+      )
+      | _ -> (
+        let _ := store_word b slot name;
+        let _ := store_word b (name + 12) ty;
+        split_names b (name + 16) group later ty
+      )
+  )
+
 // A signature gives the clauses of its value the types that they leave out.
 // In let same : a -> a := | x -> x the name x, a leaf before, takes its type
 // as its child, see input_type in lyren/syntax/arena.lyr, and the clause gets
@@ -236,9 +304,9 @@ let type_inputs :=
       | _ when in_braces b domain  -> type_inputs b pattern (next_sibling b domain)
       | _ -> (
         let place := input_place b pattern;
-        let _     := match node_kind b place = tree_name with
-          | true  -> store_word b (place + 12) domain
-          | false -> 0;
+        let _     := match node_kind b place with
+          | 1 when first_child b place = 0 -> store_word b (place + 12) domain
+          | _                              -> 0;
         type_inputs b (next_sibling b pattern) (next_sibling b domain)
       )
   )
@@ -296,7 +364,10 @@ let write_image :=
     let _      := write_facts b (numeral_buffer 0) syntax_node_base parsed 0;
     let _      := link_unit b root;
     let _      := match repairs b with
-      | 0 -> type_signatures b syntax_node_base parsed
+      | 0 -> (
+        let _ := split_groups b syntax_node_base parsed;
+        type_signatures b syntax_node_base parsed
+      )
       | _ -> 0;
     let last := load_word b 20;
     let _    := write_arena_bytes "LTI4" 0 4;
