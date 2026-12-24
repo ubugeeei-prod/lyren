@@ -49,13 +49,33 @@ let lint_rule :=
     checked_status (dir, lyren_request driver dir "\tlint", 0)
   )
 
-// The rule's stamp is named after its path. Find the only one on disk.
+// The rule's stamp is named after its path. The rule leaves nothing else on
+// disk, because its program runs from memory.
 let rule_stamp :=
   | (dir : u32) -> (
-    let rows  := must_run (literal "/usr/bin/find\t.work\t-name\tlint.*.key") 0 dir;
+    let rows  := must_run (literal "/usr/bin/find\t.work\t-name\tlint.*") 0 dir;
     let found := length rows;
     let _     := ensure (0 < found) "Missing rule stamp.\n";
     file (join dir (slice rows 0 (found - 1)))
+  )
+
+// The keys also hold what starts the rule. Only a Darwin package has the
+// loader. A Linux host starts the program itself.
+let changed_loader :=
+  | (driver dir keys : u32) : u32 -> (
+    let path     := under (arg 1) "lyren-run.id";
+    let identity := optional path;
+    match identity with
+      | 0 -> 0
+      | _ -> (
+        let _ := save path (file (under (arg 1) "lint.id"));
+        let _ := run_tabs driver dir 0;
+        let _ := save path identity;
+        let _ := ensure (length (rule_stamp dir) = 96) "Expected one key per input.\n";
+        match same (rule_stamp dir) keys with
+          | true  -> fail "Another loader kept the keys of a rule.\n"
+          | false -> run_tabs driver dir 0
+      )
   )
 
 // Keys cover the rule program, so an edited rule checks every unchanged
@@ -76,6 +96,7 @@ let rule_cache :=
     let _    := install_rule dir rule;
     let _    := run_tabs driver dir 0;
     let _ := ensure (same (rule_stamp dir) keys) "Restoring the rule changed keys.\n";
+    let _ := changed_loader driver dir keys;
     let _ := checked_status (dir, lyren_request driver dir "\tlint", 0);
     let builtin := host_open (0, 0, buffer (under dir ".work/lint.key"));
     ensure (builtin = 4294967294) "A direct lint wrote a stamp.\n"
