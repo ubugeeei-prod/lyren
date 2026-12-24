@@ -465,7 +465,7 @@ cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.l
 cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
   | trim > checker.lr
-cat loader.lr lyren/interpret/{arena,values,evaluate,guards,records}.lr \
+cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
   lyren/interpret/{handlers,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr

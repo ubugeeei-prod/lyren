@@ -26,8 +26,9 @@ files.
    code is its place in the table.
 3. [types.lr](types.lr) builds, copies and unifies types and selects a
    candidate of an overload set by the head of its input.
-4. [literals.lr](literals.lr) decides which numerals a scalar type holds
-   and what a text literal denotes or, when it is quoted, spells.
+4. [literals.lr](literals.lr) decides which numerals a scalar type holds,
+   whether two numerals have one value and what a text literal denotes or,
+   when it is quoted, spells.
 5. [scope.lr](scope.lr) finds declarations and locals.
 6. [ownership.lr](ownership.lr) decides how a use treats a place, lends
    places to calls and keeps the moved states that match arms start from.
@@ -54,8 +55,8 @@ and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
-Trimmed, the filter takes 99,204 of its 122,879 input bytes and about
-25,900 of its 35,998 tokens, and the parse filter 58,904 bytes and about
+Trimmed, the filter takes 106,820 of its 122,879 input bytes and about
+27,900 of its 35,998 tokens, and the parse filter 58,904 bytes and about
 16,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -159,7 +160,8 @@ future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with h (e)`, whose value a
 sequence discards if `h` is `attempt`. An arm's pattern is a name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
-as in `some (some n)` or `some none`, or a record pattern such as
+as in `some (some n)` or `some none`, a numeral such as `0xff` or `(-5)`
+for a subject of an integer type, or a record pattern such as
 `(width := w, height := _)`, and parentheses change none of them. Any
 arm may have a guard. A subject that is a `ref` or `mut` loan matches a
 name, which binds the loan. No chapter says yet how a constructor
@@ -188,7 +190,7 @@ or an exhausted limit is never a rejection.
 | Limit | Bound |
 | --- | --- |
 | `declarations` | 1,024 in 1,024 name buckets |
-| `bindings` | 512 |
+| `bindings` | 512, which the distinct numerals of a match share with the bindings in scope once its arms are checked |
 | `types` | 4,096 records of 16 bytes |
 | `steps` | 400,000 |
 | `depth` | 48 nested checks of expressions, unifications, type expressions and parameter summaries |
@@ -306,7 +308,8 @@ a field or lend it exclusively, the leading-dot projection function `.name`,
 sums, module paths, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor set used as a value, candidates
-that split after their first input, literal clauses, joining effects
+that split after their first input, literal clauses, numeral patterns of a
+`fin`, a floating type or a loan, joining effects
 inside a group's result and running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
 missing, although the parser reads several of them. A numeral without an expected type is a

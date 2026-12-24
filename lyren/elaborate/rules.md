@@ -498,11 +498,27 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   the clause inputs and every other capture. The guard may lend an
   external place shared or copy it. Moving it or lending it exclusively
   is rejected. Locals made inside the guard follow the ordinary rules.
+- **Numeral patterns.** A numeral matches the one value it names of an
+  integer type, also under `some`. It must fit the type as a numeral
+  checked against it does, so `256` at `u8`, `(-1)` at `u32` and `1.5` are
+  type errors at the pattern, and so is any numeral where the subject is
+  no number. The parser reads a negative one only in parentheses. Values
+  are compared, never spellings: `16`, `0x10` and `1.6e1` are one pattern,
+  and so are `0` and `(-0)`. Integers of at most 256 bits are compared
+  exactly, and two wider ones of as many bits count as one. A numeral that
+  an earlier unguarded arm already matches, by its value or a name, is
+  unsupported: chapter 04 makes such a clause of a function an error, but
+  no chapter speaks of an arm. So is a numeral at a floating type, a `fin`,
+  a loan or a type still unknown.
+  [TYP.MATCH](../.x/tests/types/matches/integers.lr) and the
+  [judgment replay](../../tests/compiler/judgments/README.md#adjacent-cases)
+  show each case.
 - **Coverage.** An unguarded arm covers its pattern and a guarded arm
   covers nothing. Every value of the subject's type must match some
   unguarded arm: a name covers everything, a Boolean needs `true` and
   `false`, an option `none` and, under `some`, patterns that cover the
-  payload in turn, and any other type a name. So `some (some n)`,
+  payload in turn, an integer type a numeral for each of its values, as
+  `0` and `1` for a `u1`, and any other type a name. So `some (some n)`,
   `some none` and `none` cover `option (option u8)`, while `some none`
   and `none` alone leave `some (some _)` uncovered, a coverage error at
   the match, as [TYP.MATCH](../.x/tests/types/matches/options.lr)
