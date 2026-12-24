@@ -88,7 +88,7 @@ let keeps_element :=
 
 // A call of a member with all of its arguments. A member with fewer, or as
 // a value, is unsupported. The provider that empty_in fixes must outlive the
-// vector, which only a place shows.
+// vector, which only a place shows. The arena of arena n ends with the call.
 let vector_call :=
   | (b e : bytes) (head argument form expected : u32) : u32 -> (
     let at      := node_start b head;
@@ -107,6 +107,7 @@ let vector_call :=
       | _ when opposite saturated -> unsupported e missing_expression at
       | 1 -> match provider_origin b e argument with
         | 0 -> 0
+        | 1 -> reject_rule e rule_region (node_start b argument)
         | _ -> unsupported e missing_region (node_start b argument)
       | 4 -> meet_elements b e element argument
       | _ -> 0;
@@ -117,10 +118,59 @@ let vector_call :=
       | true  -> 0
       | false -> apply_call b e head callee argument 0;
     let _ := match form with
-      | 4 -> keeps_element e element (node_start b argument)
+      | 4 -> (
+        let _ := keeps_element e element (node_start b argument);
+        check_element b e second element (node_start b argument)
+      )
       | _ -> 0;
     result
   )
+
+// A vector lies in the region of its provider, as a box in that of the arena
+// that served it, see regions.lyr. mark_handler does the same for a scope.
+// The type is the call's own, which a result asked for may already share.
+let mark_vector :=
+  | (b e : bytes) (head ty : u32) : u32 -> (
+    let provider := next_sibling b head;
+    let arena    := met_arena e;
+    let given    := named_type b e provider;
+    let kind     := match arena < arena_loose with
+      | true  -> type_region
+      | false -> type_reachable;
+    let end := arena_ending arena;
+    match true with
+      | _ when opposite (vector_form b e head = 1) -> ty
+      | _ when end + given = 0 -> ty
+      | _ -> (
+        let region := new_type e kind end (node_start b head) given 0;
+        let _      := store_word e (resolve e ty + 8) region;
+        reach_region e ty region
+      )
+  )
+
+// The type of a vector does not tell in which region its elements hold their
+// storage. So an element that holds some, or an arena, goes only into a vector
+// of the function itself, and only where no arena that may end first is known.
+let check_element :=
+  | (b e : bytes) (vector element at : u32) : u32 -> (
+    let held   := held_storage e element;
+    let region := match held = load_word e region_taker with
+      | true  -> load_word e region_taken
+      | false -> box_region e element;
+    let owner := type_kind e (named_type b e vector);
+    match true with
+      | _ when elaborate_failed e             -> 0
+      | _ when holds_arena e element          -> unsupported e missing_region at
+      | _ when storage_free e element         -> 0
+      | _ when opposite (owner = type_vector) -> unsupported e missing_region at
+      | _ when 0 < region + storing_region e  -> unsupported e missing_region at
+      | _                                     -> 0
+  )
+
+let holds_arena :=
+  | (e : bytes) (element : u32) : bool -> match brought e with
+    | 0 -> false
+    | _ -> can_hold e element 8
 
 // Insertion needs exclusive access to a mutable place, chapter 43, and
 // let x := mut e; introduces one, chapter 02. A plain let does not. No

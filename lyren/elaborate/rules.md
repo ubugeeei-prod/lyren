@@ -278,6 +278,16 @@ inputs, type parameters, sums, records and overload sets.
   holds a loan, a function or another vector, a numeral that would be the
   first to fix the element type, and a member as a value.
   [MEM.ALLOC](../.x/tests/ownership/allocation/vectors.lyr) shows each case.
+- **Regions of vectors.** A vector may not outlive its provider either, so
+  the rules of boxes hold for it: a write to an older cell, a result of a
+  call, a failure and a provider in a record are followed, and
+  `vector.empty_in (arena n) ()` is rejected for `region`. `empty_in`
+  requests nothing, so no effect tells that a function may keep a vector
+  of its input's provider, and one that writes it to a cell that is not its
+  own is unsupported. The type of a vector does not tell where its elements
+  hold their storage. An element that may hold some, or an arena, is
+  unsupported in a vector behind a loan and wherever a local arena may
+  have served it.
 - **Missing for vectors.** `reserve`, `try_push`, `pop`, `fixed`, `view`,
   `spare`, `write`, `put`, `finish`, `collect_in`, `empty` with the default
   provider, an import from `env.std.vector` and a provider that is no

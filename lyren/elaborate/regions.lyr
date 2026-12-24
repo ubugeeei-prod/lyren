@@ -9,7 +9,8 @@
 // dropped after it. An alloc type holds the same and then the type of the
 // provider. A region is a record of kind type_region: where it ends, the
 // offset that a verdict names and the provider's type. The second word of a
-// box's type is the region that served it, or zero when that is unknown. A
+// box's type is the region that served it, or zero when that is unknown, and
+// so is that of a vector's type, which its provider will serve. A
 // record of kind type_reachable is a region that may have served it.
 //
 // Where an arena ends is a word that arenas.lyr may mark as uncertain. That
@@ -50,22 +51,27 @@ let set_taken :=
     store_word e region_taken taken
   )
 
-// The box or the provider that a type holds, itself or under options.
+// The box, the vector or the provider that a type holds, itself or under options.
 let held_storage :=
   | (e : bytes) (ty : u32) : u32 -> (
     let t := resolve e ty;
     match type_kind e t with
       | 7 when elaborate_step e 0 -> held_storage e (type_first e t)
       | 29 -> t
+      | 30 -> t
       | 31 -> t
       | 32 -> t
       | _  -> 0
   )
 
+// Whether a type of this kind has a region as its second word.
+let has_region :=
+  | (kind : u32) : bool -> kind - type_box < 2
+
 let box_region :=
   | (e : bytes) (ty : u32) : u32 -> (
     let held := held_storage e ty;
-    match type_kind e held = type_box with
+    match has_region (type_kind e held) with
       | true  -> type_second e held
       | false -> 0
   )
@@ -87,6 +93,7 @@ let join_regions :=
     let taken := load_word e region_taken;
     let own   := match type_kind e held with
       | 29 -> region_end e (type_second e held)
+      | 30 -> region_end e (type_second e held)
       | 31 -> arena_ending (type_first e held)
       | _  -> unresolved_variable;
     match true with
@@ -101,7 +108,7 @@ let enclose_region :=
   | (e : bytes) (ty : u32) : u32 -> (
     let held  := held_storage e ty;
     let own   := box_region e ty;
-    let inner := match type_kind e held = type_box with
+    let inner := match has_region (type_kind e held) with
       | true  -> held_storage e (type_first e held)
       | false -> 0;
     let within := match inner with
@@ -133,6 +140,7 @@ let keep_region :=
     let held := held_storage e ty;
     let word := match type_kind e held with
       | 29 -> held + 8
+      | 30 -> held + 8
       | 31 -> held + 4
       | _  -> 0;
     let _ := match true with
@@ -149,9 +157,9 @@ let publish_regions :=
     let t    := resolve e ty;
     let held := held_storage e t;
     let _    := match type_kind e t with
-      | 10 when elaborate_step e 0         -> publish_regions e (type_second e t)
-      | _ when type_kind e held = type_box -> keep_region e t
-      | _                                  -> 0;
+      | 10 when elaborate_step e 0           -> publish_regions e (type_second e t)
+      | _ when has_region (type_kind e held) -> keep_region e t
+      | _                                    -> 0;
     ty
   )
 
@@ -316,8 +324,9 @@ let with_region :=
         let given := with_region e inner region;
         ascend e (new_type e (load_word e t) given 0 (type_effects e t) 0)
       )
-      | 29 -> new_type e type_box inner region 0 0
-      | 31 -> new_type e type_provider region 0 0 0
+      | 29 -> new_type e type_box      inner  region 0 0
+      | 30 -> new_type e type_vector   inner  region 0 0
+      | 31 -> new_type e type_provider region 0      0 0
       | _  -> t
   )
 
@@ -342,8 +351,8 @@ let reach_region :=
       | _              -> store_word e region_served region;
     match true with
       | _ when end + from = 0 -> ty
-      | _ when opposite (type_kind e held = type_box) -> ty
-      | _ when 0 < type_second e held                 -> ty
+      | _ when opposite (has_region (type_kind e held)) -> ty
+      | _ when 0 < type_second e held -> ty
       | _ ->
         with_region e ty (new_type e type_reachable end (type_second e region) from 0)
   )
@@ -394,9 +403,9 @@ let check_write :=
       | _ -> current_region e;
     let taken := match held with
       | 0 -> 0
-      | _ when opposite (type_kind e held = type_box) -> 0
-      | _ when held = load_word e region_taker        -> load_word e region_taken
-      | _                                             -> 0;
+      | _ when opposite (has_region (type_kind e held)) -> 0
+      | _ when held = load_word e region_taker          -> load_word e region_taken
+      | _                                               -> 0;
     let region := match taken with
       | 0 -> here
       | _ -> taken;
@@ -409,6 +418,7 @@ let check_write :=
       | _ when value = 0 -> 0
       | _ when stored_arena b e target contents given ->
         unsupported e missing_region (node_start b target)
+      | _ when hands_input b e target held region     -> unsupported_region e region
       | _ when lasts = lasts_shorter -> 0
       | _ when 0 < taken -> match lasts = lasts_longer with
         | true  -> escape_at e region (type_second e region)
@@ -418,6 +428,16 @@ let check_write :=
       | _ when lasting b e value end = lasts_longer -> 0
       | _                                           -> unsupported_region e region
   )
+
+// Whether a cell that is not the function's own takes a vector of the provider
+// of an input. A function that requests a box there shows the effect alloc, by
+// which a call of it is checked, while empty_in requests nothing.
+let hands_input :=
+  | (b e : bytes) (target held region : u32) : bool -> match type_kind e held with
+    | _ when 0 < type_first e region    -> false
+    | 30 when 0 < type_effects e region ->
+      opposite (lasting b e target (capture_floor e + 1) = lasts_shorter)
+    | _                                 -> false
 
 // Whether the arena of a region is still that of a local in scope.
 let region_bound_here :=
@@ -569,15 +589,17 @@ let mark_arena :=
 
 let mark_handler :=
   | (b e : bytes) (provider ty : u32) : u32 -> (
-    let made  := resolve e ty;
-    let given := named_type b e provider;
-    let end   := match type_kind e (load_word e region_taker) with
-      | 31 -> load_word e region_taken
-      | _  -> 0;
-    let _ := store_word e (made + 4) end;
-    let _ := store_word e (made + 8) given;
+    let made := resolve e ty;
+    let _    := store_word e (made + 4) (met_arena e);
+    let _    := store_word e (made + 8) (named_type b e provider);
     ty
   )
+
+// The arena of the provider that a call has just been given.
+let met_arena :=
+  | (e : bytes) : u32 -> match type_kind e (load_word e region_taker) with
+    | 31 -> load_word e region_taken
+    | _  -> 0
 
 // A call keeps the meeting of the types around it, see synth_apply, and has
 // none of its own yet.
@@ -619,6 +641,7 @@ let place_call :=
         let _ := check_write b e argument;
         ty
       )
+      | _ when 0 < vector_form b e head -> mark_vector b e head ty
       | _ -> (
         let callee := callee_type b e head;
         let _      := check_stored b e head callee;
