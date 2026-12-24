@@ -6,9 +6,12 @@
 //
 // Context words: 0 command cursor, 1 next term, 2 unsupported flag,
 // 3 name count, 4 mode, 5 sort, 6 undefined flag. Names start at word 16
-// as start, length, term and value. Modes: 0 declare names, 1 emit
-// terms, 2 evaluate under the stored values.
+// as start, length, term and value. From word 80 on there is a 1 for each
+// name that has a value. Modes: 0 declare names, 1 emit terms, 2 evaluate
+// under the stored values. The value of a natural term is then the place of a
+// number in the region of the commands, and word 1 counts these numbers.
 let env.package.solver.logic.(either, keyword, truth, whole_form)
+let env.package.solver.naturals
 
 let {super} load_word :=
   | (b : bytes) (i : u32) : u32 -> (
@@ -171,7 +174,31 @@ let declare_name :=
       )
   )
 
-// A name without a value in the model holds 2^32 - 1.
+let {super} set_value :=
+  | (ctx : bytes) (i n : u32) : u32 -> (
+    let _ := store_word ctx ((16 + (i * 4)) + 3) n;
+    store_word ctx (80 + i) 1
+  )
+
+let {super} clear_value :=
+  | (ctx : bytes) (i : u32) : u32 -> store_word ctx (80 + i) 0
+
+let value_of :=
+  | (ctx commands : bytes) (i : u32) : u32 -> match load_word ctx (80 + i) with
+    | 0 -> undefined ctx
+    | _ -> match row_sort ctx with
+      | 1 -> new_number ctx commands (name_word ctx i 3)
+      | _ -> name_word ctx i 3
+
+// A new number with the value of a word.
+let new_number :=
+  | (ctx commands : bytes) (n : u32) : u32 -> (
+    let x := new_term ctx;
+    match x with
+      | _ when x < (naturals.room commands) -> naturals.set commands x n
+      | _                                   -> undefined ctx
+  )
+
 let {super} name_value :=
   | (text ctx commands : bytes) (start stop : u32) : u32 -> (
     let length := stop - start;
@@ -184,58 +211,76 @@ let {super} name_value :=
         | declared i -> name_word ctx i 2
         | undeclared -> unsupported ctx
       | _ -> match found with
-        | declared i -> match name_word ctx i 3 with
-          | 4294967295 -> undefined ctx
-          | _          -> name_word ctx i 3
+        | declared i -> value_of ctx commands i
         | undeclared -> undefined ctx
   )
 
-// Read the decimal digits in [p, stop). Another byte or a value of 2^28
-// or more yields 2^28, which every caller rejects.
-let {super} digits_value :=
-  | (text : bytes) (p stop n : u32) : u32 -> match p with
-    | _ when p = stop     -> n
-    | _ when 26843545 < n -> 268435456
+// What a run of digits says. Another byte among them makes it no word.
+let {super} decimal := (
+  | word u32
+  | no_word
+)
+
+let {super} read_decimal :=
+  | (text : bytes) (p stop n : u32) : decimal -> match p with
+    | _ when p = stop -> word n
     | _ -> (
       let digit := get (text, p) - 48;
+      let more  := (n * 10) + digit;
       match digit with
-        | _ when digit < 10 -> digits_value text (p + 1) stop ((n * 10) + digit)
-        | _                 -> 268435456
+        | _ when 9 < digit     -> no_word
+        | _ when 429496729 < n -> no_word
+        | _ when more < n      -> no_word
+        | _                    -> read_decimal text (p + 1) stop more
     )
 
-let numeral :=
-  | (text ctx commands : bytes) (start stop : u32) : u32 -> (
-    let n     := digits_value text start stop 0;
-    let limit := match row_sort ctx with
-      | 2 -> 256
-      | _ -> 268435456;
-    match true with
-      | _ when limit < (n + 1) -> unsupported ctx
-      | _ when (mode ctx) = 1  -> emit_term ctx commands 3 (row_sort ctx) n 0 2
-      | _                      -> n
-  )
+let constant :=
+  | (ctx commands : bytes) (n : u32) : u32 -> match mode ctx with
+    | 1 -> emit_term ctx commands 3 (row_sort ctx) n 0 2
+    | 2 when (row_sort ctx) = 1 -> new_number ctx commands n
+    | _                         -> n
 
-// Natural results above 2^28 are undefined for the client as well.
+// The solver reads constants of one word. A longer numeral is its digits before the
+// last nine, times 10^9, plus those nine.
+let numeral :=
+  | (text ctx commands : bytes) (start stop : u32) : u32 ->
+    match read_decimal text start stop 0 with
+      | word n  -> match row_sort ctx with
+        | 2 when 255 < n -> unsupported ctx
+        | _              -> constant ctx commands n
+      | no_word -> match row_sort ctx with
+        | 1 when 9 < (stop - start) -> (
+          let high   := numeral text ctx commands start (stop - 9);
+          let scaled := combine ctx commands 4 high (constant ctx commands 1000000000);
+          let low    := numeral text ctx commands (stop - 9) stop;
+          combine ctx commands 3 scaled low
+        )
+        | _                         -> unsupported ctx
+
 let combine :=
+  | (ctx commands : bytes) (kind left right : u32) : u32 -> match mode ctx with
+    | 0 -> 0
+    | 1 -> emit_term ctx commands (kind + 1) (row_sort ctx) left right 3
+    | _ -> match row_sort ctx with
+      | 1 -> natural_value ctx commands kind left right
+      | _ -> match kind with
+        | 3 -> (left + right) % 256
+        | _ -> (left * right) % 256
+
+// A sum or product of numbers. One without room is undefined.
+let natural_value :=
   | (ctx commands : bytes) (kind left right : u32) : u32 -> (
-    let opcode := kind + 1;
-    let value  := match kind with
-      | 3 -> left + right
-      | _ -> left * right;
-    let small := match kind with
-      | 3 -> true
-      | _ -> match right with
-        | 0 -> true
-        | _ -> left < (268435456 / right);
-    match mode ctx with
-      | 0 -> 0
-      | 1 -> emit_term ctx commands opcode (row_sort ctx) left right 3
-      | _ -> match row_sort ctx with
-        | 2 -> value % 256
-        | _ when small -> match value with
-          | _ when value < 268435456 -> value
-          | _                        -> undefined ctx
-        | _            -> undefined ctx
+    let out  := new_number ctx commands 0;
+    let fits := match kind with
+      | 3 -> (naturals.add commands out left right 0 0) = 0
+      | _ -> match naturals.short commands left with
+        | true  -> naturals.short commands right
+        | false -> false;
+    match fits with
+      | true  -> match kind with
+        | 3 -> out
+        | _ -> naturals.multiply commands out left right 0
+      | false -> undefined ctx
   )
 
 let parse_atom :=
@@ -296,13 +341,34 @@ let relation :=
   | (ctx commands : bytes) (kind left right : u32) : u32 -> match mode ctx with
     | 0 -> 0
     | 1 -> emit_term ctx commands (kind - 1) left right 0 2
-    | _ -> match kind with
-      | 7 -> truth (left < right)
-      | _ -> truth (left < (right + 1))
+    | _ -> (
+      let (x, y) := match kind with
+        | 7 -> (left, right)
+        | _ -> (right, left);
+      let below := match row_sort ctx with
+        | 1 -> naturals.less commands x y
+        | _ -> x < y;
+      match kind with
+        | 7 -> truth below
+        | _ -> 1 - truth below
+    )
 
 // Return the end and the proposition term when emitting, or 1 or 0 when
-// evaluating.
+// evaluating. The word `false` stands for 1 <= 0.
 let parse_comparison :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (_, after) := token_kind text start stop;
+    match keyword text start after "false" with
+      | true  -> (
+        let one  := constant ctx commands 1;
+        let zero := constant ctx commands 0;
+        (after, relation ctx commands 8 one zero)
+      )
+      | false -> compared_sums text ctx commands start stop
+  )
+
+let compared_sums :=
   | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
     let (left_end, left) := parse_sum text ctx commands p stop;
     let start := skip_spaces text left_end stop;
@@ -331,6 +397,9 @@ let comparison_tail :=
 // the text makes the row unsupported.
 let {super} parse_comparisons :=
   | (text ctx commands : bytes) (p stop : u32) : u32 -> (
+    let _ := match mode ctx with
+      | 2 -> store_word ctx 1 0
+      | _ -> 0;
     let (middle, left) := parse_comparison text ctx commands p stop;
     let (next, value) := match row_sort ctx with
       | 1 -> comparison_tail text ctx commands middle stop left

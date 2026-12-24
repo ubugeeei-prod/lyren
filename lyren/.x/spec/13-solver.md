@@ -75,10 +75,11 @@ paths into conversion or unfold opaque bodies.
 This section fixes how the solver reaches a goal that needs more than two
 facts, rounding, contradictory facts, cases, signed integers or products.
 **It is a design that no solver implements in full.** [Tono](../../../tono/README.md#search)
-runs the first [step](#steps-of-linear-arithmetic), which chains any number of
-facts about naturals. Its replay also accepts a [node of bounds](#rows-and-their-combination),
-which no search finds yet. Each [acceptance case](../../../tests/elaboration/arithmetic.jsonl)
-names the later step that it waits for.
+does everything here for naturals of any size. Signed integers are the part that
+is missing, and their [acceptance cases](../../../tests/elaboration/arithmetic.jsonl)
+wait for it. Tono's README lists
+[goals of programs](../../../tono/goals.md) that it proves, with
+their costs, and [what stays open](../../../tono/goals.md#what-stays-open).
 
 ### Rows and their combination
 
@@ -139,7 +140,8 @@ it.
 
 First try no fact, each fact and each pair of facts. A goal that these prove
 then keeps its certificate and its cost in every later step. If these
-candidates fail, run two more searches before enumerating countermodels.
+candidates fail, run two more searches, first differences and then bounds, before
+enumerating countermodels.
 
 **Differences.** This search serves a goal `a + c <= b + d` whose row has at
 most one coefficient 1, at most one coefficient -1 and no other. It reads each
@@ -155,9 +157,8 @@ at every point.
   one, so the first of two equal routes wins.
 - Stop at the first visit after which the goal follows, or after a pass that
   changes nothing. With v variables a change in pass v + 1 shows that the facts
-  contradict each other. Then no countermodel exists, and the rule for falsity
-  proves every goal. Until that rule exists stop with unknown, although one
-  combination of the same facts can prove a goal such as `1 <= 0`.
+  contradict each other. Then no countermodel exists, and the search for bounds
+  proves every goal.
 - With 16 variables and 64 facts this costs at most 1,360 steps. The
   candidates before it cost at most 2,081, so a proof by differences fits in
   the default budget of 4,096.
@@ -170,40 +171,43 @@ at every point.
 If the goal does not follow, the same passes over the facts and the negated
 goal, from the bound zero at every point, give a candidate countermodel. Check
 it against every fact, because this search skips each fact of another shape. If
-it fails there, enumerate as before. With the limits above these passes cost
-up to 1,377 steps more, so the default budget can end before a countermodel.
+it fails there, go on. With the limits above these passes cost up to 1,377 steps
+more, so the default budget can end before a countermodel.
 
-**Elimination.** Take every row and the row of the negated goal, -E - 1.
-Remove one variable at a time in slot order. Take a row in which it is positive
-and a row in which it is negative, and add the least positive multiples of both
-that cancel it. From 2x - a and b - 3x comes 2b - 3a, which is three times the
-first plus twice the second. A natural variable with a negative coefficient can
-also be dropped from its row. Each new row costs one step and keeps the weight
-of every row that it came from.
+**Bounds.** Take the row of the negated goal, -E - 1, then the row of each fact in
+scope order, then their [products](#products). Look for values that make every row
+nonnegative, with the simplex method:
 
-- Keep the rows in one order: the facts in scope order, the negated goal, then
-  each new row as it arises. Combine every row in which the variable is
-  positive, in this order, with every row in which it is negative, in this
-  order. The rows that only drop the variable follow in the same order. So a
-  budget or a full table always stops the search at the same row.
-- A row with a negative constant, no positive natural coefficient and no
-  integer variable is a contradiction. The weight of the negated goal in it
-  is the divisor of the node. The other weights are those of the premises.
-- If that divisor would be zero, the facts alone conclude falsity.
+- Each row states that its slack is its constant plus the coefficients times their
+  monomials. A monomial is a variable or a product. No slack and no monomial is
+  negative.
+- While a constant is negative, take a row with a negative constant and a column
+  with a positive coefficient in it, and exchange what they stand for. Always take
+  the least label, the slacks in the order of the rows and then the monomials in
+  the order in which they arose. So the exchanges never go round, and a budget
+  stops the search at the same one each time.
+- A row with a negative constant and no positive coefficient is a contradiction.
+  Its coefficients at the slacks are the weights of the node. The weight of the
+  negated goal is the divisor.
+- If that divisor is zero, the facts contradict each other and prove any goal.
+- If no constant is negative, the constants are values that satisfy every row, but
+  they can be fractions. Round all of them down, then up, and check the goal and
+  each fact. This gives most countermodels.
 - The negated goal only guides this search. The certificate proves the goal
   from the facts and needs no classical step.
-- Stop with unknown when the table of rows is full.
+- Compute exactly, with integers and one divisor for each row. A number or a
+  table without room is no contradiction.
 
-Elimination is complete for rationals, not for integers. No integers satisfy
+This search is complete for rationals, not for integers. No integers satisfy
 both `2 * x <= 2 * y + 1` and `2 * y + 1 <= 2 * x`, but no sum of these rows
 shows it. Two nodes do, the first of which concludes `x <= y`. Search can leave
 such a goal open. The host can then ask for `x <= y` first.
 
 ### Contradictory facts
 
-The host can ask for falsity as the goal. A proof says that no execution
-reaches this point, so the branch is dead. A countermodel gives values that
-satisfy every fact.
+The host can ask for falsity as the goal, which it states as `1 <= 0`. A proof says
+that no execution reaches this point, so the branch is dead. A countermodel gives
+values that satisfy every fact.
 
 To reject an operation for its
 [precondition](30-execution.md#operation-preconditions), the host needs a
@@ -242,10 +246,8 @@ all cases share one budget. Four rules keep the work small and its order fixed:
 - A case tries only the combinations that use its side. The others failed before
   the split.
 
-A side that contradicts the facts proves its case for every goal. Replay accepts
-a [node of bounds](#rows-and-their-combination) for that, but no search looks
-for one yet. If none of the searches above proves the goal, the case stays open
-until step 3.
+A side that contradicts the facts proves its case for every goal, with a
+[node of bounds](#rows-and-their-combination) that does not cite the negated goal.
 
 The host sends each part of a conjunction by itself, and a proof that two
 numbers differ as `i < n or n < i`.
@@ -257,8 +259,7 @@ From `i < n` follows `i < 2 * n` for naturals. For integers -2 and -1 refute
 it. A natural that occurs in an integer term keeps its bound `0 <= v`.
 
 Read every constant of u64 and i64 exactly, with enough room for weights and
-sums. Tono stops below 2^28 today and cannot state the largest u32. Such a
-bound still speaks about naturals and not about words. From
+sums. Such a bound still speaks about naturals and not about words. From
 `n < 4294967295` follows `n + 1 <= 4294967295`, which the host needs before it
 reads a u32 addition `n + 1` as the natural one.
 
@@ -268,9 +269,17 @@ A product of variables counts as a variable of its own in a row, and it is
 natural when all its factors are. A node of bounds multiplies two rows, as the
 index into a grid [above](#rows-and-their-combination) shows.
 
-Search multiplies a fact only by a natural variable that occurs in a product
-of the goal or of a fact. It takes the facts in scope order and then the
-variables in slot order. Each product costs one step.
+Search multiplies the negated goal and the facts, if their own rows have no
+product. It takes these rows in their order. It multiplies each one by the
+variables that occur in products, in slot order, and then by itself and the later
+rows. The negated goal is not multiplied by itself. Each product costs one step,
+even if search does not take it:
+
+- First take only a product whose monomials all occur in earlier rows, so that no
+  new one arises. If the rows have a solution that is no countermodel, start again.
+- Now also take a product that shares a product of two variables with an earlier
+  row. This can bring in new ones, so repeat it until no product is new. From
+  `a <= b`, `b <= c` and `c <= d` this proves `a * k <= d * k`.
 
 ### What the host sends
 
@@ -394,26 +403,26 @@ its costs gets a new version of the signature.
 | Step | Adds | Change to the trusted check |
 | --- | --- | --- |
 | 1, in Tono as version 6 | Differences over any number of facts | None |
-| 2 | Elimination and the divisor | Reads a divisor |
-| 3 | Falsity as a goal | Lets a combination conclude falsity, and concludes any goal from falsity |
+| 2, in Tono as version 9 | Bounds of any shape, with a divisor | Reads a divisor |
+| 3, in Tono as version 9 | Contradictory facts | Lets a combination conclude falsity, and concludes any goal from falsity |
 | 4, in Tono as version 8 | Cases | Lets a hypothesis state a comparison, and closes the hypotheses of a case node |
-| 5 | Integers and wide bounds | Reads constants below zero and of more than one word, requires zero for integer variables and computes in a wider range |
-| 6 | Products | Multiplies two rows |
+| 5, only for naturals | Integers and wide bounds | Reads constants below zero and of more than one word, requires zero for integer variables and computes in a wider range |
+| 6, in Tono as version 9 | Products | Multiplies two rows |
 
-The replay of Tono already has one check for the steps 2, 3 and 6, the
-[node of bounds](#rows-and-their-combination), and computes in the range of step
-5. That is version 7 of the signature. The search is what these steps still add.
+One check of Tono serves the steps 2, 3 and 6, the
+[node of bounds](#rows-and-their-combination), and it computes in the range of step
+5. Replay has it since version 7 of the signature. The integers of step 5 are left.
 
 Two limits stay open next to these steps:
 
 - **Kernel.** Accepted replay is no kernel proof. A chain needs nodes of two
   premises, because the adapter refuses three. It rebuilds many chains of three
-  facts and none of four, for the reasons that Tono gives under
+  facts and none of four. It has no term for a node of bounds or of cases. Tono
+  gives the reasons under
   [what the kernel lacks](../../../tono/kernel.md#what-the-kernel-lacks).
-  Longer proofs leave the obligation open until that changes.
+  Such proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker does not call the solver yet.
 
-The size of Tono no longer stands in the way. Suite 33 and `lyren build` compile
-it with the
+Suite 33 and `lyren build` compile Tono with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens), which
-leaves [room for the search](../../../tono/README.md#limits).
+leaves [room for a further theory](../../../tono/README.md#limits).

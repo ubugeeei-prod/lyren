@@ -167,42 +167,27 @@ counterexamples against all premises and the negated conclusion.
 
 ### Linear arithmetic
 
-[Arithmetic cases](arithmetic.jsonl) state the planned
-[linear arithmetic](../../lyren/.x/spec/13-solver.md#linear-arithmetic) in the
-form of the solver scenarios, with these additions:
+[Arithmetic cases](arithmetic.jsonl) state what is still planned of the
+[linear arithmetic](../../lyren/.x/spec/13-solver.md#linear-arithmetic), the
+signed integers, in the form of the solver scenarios with these additions:
 
 - `step` is the [step](../../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic)
   that a case waits for.
 - `int` is the sort of exact integers, and `int n` reads a natural as one.
   `symbols` lists the variables of another sort than the row's.
-- A goal can be `false`, and a fact can join two comparisons with `or`.
 
-No suite reads this file. All cases are pending until their step moves them to a
-file that the [solver replay](../compiler/solver/) reads, together with its
-expected report. The cases of step 1 are now the `chain_` and `two_routes` rows
-of the [adjacent scenarios](../solver/adjacent.jsonl), and those of step 4 the
-`join` and `unequal` rows. `join_dead` stays here: the left side of its fact
-contradicts the other fact, and the search for such a proof belongs to step 3.
-Replay accepts one that is written by hand. There `checked` means only that a
+No suite reads this file. A case is pending until its step moves it to a file that
+the [solver replay](../compiler/solver/) reads, together with its expected report.
+The cases about naturals are now rows of the
+[adjacent scenarios](../solver/adjacent.jsonl). There `checked` means only that a
 separate session replays the certificate. Whether the kernel accepts it is
-[recorded apart](../solver/README.md#kernel-checks). `chain_full`, `two_routes`
-and the cases of step 4 are `checked` there although the kernel adapter refuses
-them.
+[recorded apart](../solver/README.md#kernel-checks).
 
-`divisor_zero` and `divisor_large` give evidence that replay must refuse. The
-divisor is the weight of the negated goal, and divisor zero leaves that goal
-out. Then only facts that contradict each other give a proof. Those of
-`dead_branch` do, so its proof has divisor zero. Those of `cancel` do not, so
+`divisor_zero` and `divisor_large` are two of these rows, and replay must refuse
+their evidence. The divisor is the weight of the negated goal, and divisor zero
+leaves that goal out. Then only facts that contradict each other give a proof. Those
+of `dead_branch` do, so its proof has divisor zero. Those of `cancel` do not, so
 `divisor_zero` is refused.
 
 A case `x_gap` weakens a fact or strengthens the goal of `x`, and its
 `counterexample` shows that no proof may exist.
-
-Run through the [second client](../solver/) by hand, the solver with steps 1 and
-4 gives this result:
-
-| Result | Cases |
-| --- | --- |
-| As expected | `cancel_gap`, `halve_gap`, `middle_gap`, `subslice_gap`, `ratio_gap`, `live_branch`, `scale_nat` |
-| Open instead of proved | `cancel`, `halve`, `middle`, `subslice`, `ratio`, `dead_branch`, `join_dead` |
-| Not supported by the client or the solver | The other 12 |

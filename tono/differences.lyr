@@ -306,16 +306,18 @@ let enter_edges :=
 
 // The goal row in row 44 is a - b <= weight for its ends a and b. Without the
 // rules 1 and 2, before version 6 and for another shape both ends are 17.
-let served_ends :=
+let {package} served_ends :=
   | (arena : bytes) : (u32, u32) -> match true with
+    | _ when search.goal_missing arena -> (17, 17)
     | _ when permits arena 6 -> match chains arena with
       | true  -> row_ends arena 44 1 16 16
       | false -> (17, 17)
     | _                      -> (17, 17)
 
+// How a search answers that has found no proof and leaves the goal to the next one.
 let {package} no_proof := 4
 
-let prove_route :=
+let {package} prove_route :=
   | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
     let (_, edges) := enter_edges arena;
     let passes := edges - assumption_count arena + 1;
@@ -329,44 +331,11 @@ let prove_route :=
       | _ -> (3, outcome, after)
   )
 
-// Search a proof from the facts as they stand. The candidates are the empty
-// premise, each fact, then each pair of facts, and a chain comes last. If side is
-// a fact, a search before failed with another form of it alone, so only the
-// candidates with this fact are new.
-//
-// Status 0 is a proof and its node, status 3 an open problem and its reason, 1
-// for a spent budget and 3 for facts that contradict each other, of which no goal
-// follows yet. Any other end is no_proof.
-let {package} prove_open :=
-  | (arena : bytes) (budget order spent side : u32) : (u32, u32, u32) -> (
-    let count := match permits arena 2 with
-      | true  -> assumption_count arena
-      | false -> 0;
-    let candidates := match permits arena 4 with
-      | false -> 0
-      | true  -> match side < count with
-        | true  -> count
-        | false -> count + 1 + count * (count - 1) / 2;
-    let limit := words.smaller (budget - spent) candidates;
-    let (chosen, first, second) := match order with
-      | 0 -> search.forward_success arena 0 limit count side
-      | _ -> search.reverse_success arena limit count side (limit, 0, 0);
-    let (source, target) := served_ends arena;
-    match true with
-      | _ when chosen < limit     -> (
-        let node := search.emit_linear arena chosen count side first second;
-        (0, node, spent + chosen + 1)
-      )
-      | _ when limit < candidates -> (3, 1, budget)
-      | _ when source = 17 -> (no_proof, 0, spent + candidates)
-      | _ -> prove_route arena source target budget (spent + candidates)
-  )
-
 // Settle the facts and the negated goal from the bound zero at every point.
 // The bounds refute the goal unless a fact of another shape fails, and only
 // then does the enumeration go on. If the edges contradict each other, no
 // countermodel exists, and the enumeration has nothing to find.
-let refute_route :=
+let {package} refute_route :=
   | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
     let (mask, facts) := enter_edges arena;
     let passes := facts - assumption_count arena + 1;
@@ -378,15 +347,4 @@ let refute_route :=
       | _ when outcome = 3             -> (3, 3, after)
       | _ when refuted_by_bounds arena -> search.emit_countermodel arena mask after
       | _ -> search.natural_countermodel arena (budget - after) after
-  )
-
-// Search a countermodel after prove_open has found no proof.
-let {package} refute_open :=
-  | (arena : bytes) (budget spent : u32) : (u32, u32, u32) -> (
-    let (source, target) := served_ends arena;
-    match true with
-      | _ when source = 17 -> search.natural_countermodel arena (budget - spent) spent
-      | _ when search.facts_of_sort arena 1 0 ->
-        refute_route arena source target budget spent
-      | _                                     -> (3, 2, spent)
   )

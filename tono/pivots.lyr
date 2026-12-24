@@ -1,0 +1,200 @@
+// The simplex method on rows of wide numbers, for the search in simplex.lyr.
+//
+// A row states that its slack is a constant plus the numbers of its columns times
+// their monomials, all divided by the scale of the row. Neither slacks nor
+// monomials are negative. A pivot exchanges the slack or monomial that a row
+// stands for with the one of a column. If a row has a negative constant and no
+// positive number, no values satisfy the rows. If no constant is negative, the
+// constants are such values.
+let env.package.bounds
+let env.package.bounds.(cell_at, column_count)
+let env.package.numbers
+let env.package.numbers.(limb_count)
+let env.package.words
+let env.package.words.(larger, set_word, table_rows, word_at)
+
+// How the pivots end: at the row that no values satisfy, for lack of steps, or
+// with satisfied rows. A number without room ends them like satisfied rows.
+let {package} ending := (
+  | impossible u32
+  | out_of_steps
+  | satisfied
+)
+
+let {package} row_count :=
+  | (arena : bytes) : u32 -> word_at arena (words.number_base + 2)
+
+// What a row stands for. Label r is the slack that row r starts with, and label
+// table_rows + k the monomial that column k starts with.
+let {package} label_at :=
+  | (arena : bytes) (i : u32) : u32 -> word_at arena (words.label_base + i)
+
+let {package} set_label :=
+  | (arena : bytes) (i n : u32) : u32 -> set_word arena (words.label_base + i) n
+
+let {package} scale_at :=
+  | (r : u32) : u32 -> 4 * words.scale_base + 24 * r
+
+// The scale of the rows that the last pivot changed. Then come the two factors
+// with which change_row works.
+let common_scale := scale_at table_rows
+
+let own_factor   := common_scale + 24
+
+let other_factor := common_scale + 48
+
+// Copy a number that is not zero.
+let copy :=
+  | (arena : bytes) (to from : u32) : u32 ->
+    numbers.copy_limbs arena to from (1 + limb_count arena from)
+
+// Give every row the scale one and its first label.
+let {package} open :=
+  | (arena : bytes) : u32 -> (
+    let _ := numbers.put_number arena common_scale 0 1;
+    let _ := open_scales arena 0;
+    open_labels arena 0
+  )
+
+let open_scales :=
+  | (arena : bytes) (r : u32) : u32 -> match r = row_count arena with
+    | true  -> r
+    | false -> (
+      let _ := numbers.put_number arena (scale_at r) 0 1;
+      open_scales arena (r + 1)
+    )
+
+let open_labels :=
+  | (arena : bytes) (i : u32) : u32 -> match i = table_rows + words.column_limit with
+    | true  -> i
+    | false -> (
+      let _ := set_label arena i i;
+      open_labels arena (i + 1)
+    )
+
+// Pivot until a row refutes all of them or no constant is negative. A pivot costs
+// one step and what its rows cost. Taking the least labels keeps the pivots from
+// going round.
+let {package} run :=
+  | (arena : bytes) (budget spent : u32) : (ending, u32) -> (
+    let none := 4294967295;
+    let row  := least_label arena (cell_at 0 0) 768 0 (row_count arena) 2 none;
+    let i    := row % 256;
+    let left := column_count arena - 1;
+    match true with
+      | _ when budget < spent        -> (out_of_steps, budget)
+      | _ when numbers.spoiled arena -> (satisfied, spent)
+      | _ when row = none            -> (satisfied, spent)
+      | _ -> (
+        let first  := table_rows + 1;
+        let column := least_label arena (cell_at i 1) 24 first left 1 none;
+        match true with
+          | _ when column = none  -> (impossible i, spent)
+          | _ when spent = budget -> (out_of_steps, budget)
+          | _ -> (
+            let j := column % 256 - table_rows;
+            run arena budget (pivot arena i j budget (spent + 1))
+          )
+      )
+  )
+
+// The least label among those from a place on whose numbers have this sign, 1 for
+// positive and 2 for negative, as 256 times the label plus its place. The numbers
+// stand a step apart.
+let least_label :=
+  | (arena : bytes) (p step place left sign best : u32) : u32 -> match left with
+    | 0 -> best
+    | _ -> (
+      let own   := words.smaller 1 (limb_count arena p) + get (arena, p);
+      let found := match own = sign with
+        | true  -> words.smaller best (256 * label_at arena place + place)
+        | false -> best;
+      least_label arena (p + step) step (place + 1) (left - 1) sign found
+    )
+
+// Row i takes the monomial or slack of column j over and gives its own away. The
+// number at the crossing becomes its scale. Then every row with a number in column j
+// takes this in. Return the steps, which are more than the budget if it ended the
+// pivot.
+let pivot :=
+  | (arena : bytes) (i j budget spent : u32) : u32 -> (
+    let crossing := cell_at i j;
+    let own      := label_at arena i;
+    let ready    := match same_number arena (scale_at i) common_scale with
+      | true  -> spent
+      | false -> rescale_row arena i spent;
+    let _     := copy arena own_factor crossing;
+    let _     := bounds.negate_numbers arena i 0;
+    let _     := copy arena crossing     common_scale;
+    let _     := copy arena common_scale own_factor;
+    let _     := copy arena (scale_at i) own_factor;
+    let after := change_rows arena i j 0 budget ready;
+    let _     := set_label arena i (label_at arena (table_rows + j));
+    let _     := set_label arena (table_rows + j) own;
+    after
+  )
+
+// Whether two positive numbers are equal.
+let same_number :=
+  | (arena : bytes) (p q : u32) : bool -> (
+    let n := limb_count arena p;
+    match true with
+      | _ when words.unequal n (limb_count arena q)    -> false
+      | _ when numbers.exceeds arena (p + 2) (q + 2) n -> false
+      | _ -> match numbers.exceeds arena (q + 2) (p + 2) n with
+        | true  -> false
+        | false -> true
+  )
+
+let rescale_row :=
+  | (arena : bytes) (r spent : u32) : u32 -> (
+    let _ := copy arena own_factor common_scale;
+    let _ := numbers.clear arena other_factor;
+    change_row arena r r spent
+  )
+
+// Every row but row i with a number in column j takes row i that many times. A row
+// without one keeps its scale until it changes itself.
+let change_rows :=
+  | (arena : bytes) (i j r budget spent : u32) : u32 -> (
+    let held := cell_at r j;
+    match true with
+      | _ when r = row_count arena -> spent
+      | _ when r = i               -> change_rows arena i j (r + 1) budget spent
+      | _ when limb_count arena held = 0 -> change_rows arena i j (r + 1) budget spent
+      | _ when budget < spent            -> spent
+      | _ -> (
+        let _ := copy arena other_factor held;
+        let _ := numbers.clear arena held;
+        change_rows arena i j (r + 1) budget (change_row arena i r spent)
+      )
+  )
+
+// Each number of row r becomes its product with one factor plus the product of the
+// other factor and the number of row i in the same column, divided by the scale of
+// row r. The division leaves no remainder. Then the first factor is the scale.
+//
+// This costs a step, and one more for each sixteen limbs that the sums have beyond
+// two for each column.
+let change_row :=
+  | (arena : bytes) (i r spent : u32) : u32 -> (
+    let work := change_numbers arena i r 0 0;
+    let _    := copy arena (scale_at r) own_factor;
+    spent + 1 + work / 16
+  )
+
+let change_numbers :=
+  | (arena : bytes) (i r k work : u32) : u32 -> (
+    let p     := cell_at r k;
+    let x     := cell_at i k;
+    let first := limb_count arena p + limb_count arena own_factor;
+    let other := limb_count arena x + limb_count arena other_factor;
+    match true with
+      | _ when k = column_count arena -> work
+      | _ when limb_count arena p + limb_count arena x = 0 ->
+        change_numbers arena i r (k + 1) work
+      | _ -> (
+        let _ := numbers.fuse arena p p own_factor x other_factor (scale_at r);
+        change_numbers arena i r (k + 1) (work + larger 2 (larger first other) - 2)
+      )
+  )

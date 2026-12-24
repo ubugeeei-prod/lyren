@@ -1,7 +1,7 @@
 // Operation codes: 0 direct, 1 rollback, 2 cold, 3 warm, 4 schedule,
 // 5 independent client, 6 explicit derivation, 7 other goal, 8 escaped
 // premise, 9 cyclic premise, 10 forged rule, 11 missing case, 12 crossed
-// cases.
+// cases, 13 divisor zero, 14 larger divisor.
 //
 // Phase A searches. Each row sends two frames. The second is empty
 // unless the operation compares two completion orders.
@@ -105,7 +105,8 @@ let certificate_edit := (
 // Operation 10 replaces the final rule by an identifier no rule uses. Each edits
 // exactly one word of an otherwise unchanged certificate. Operation 12 exchanges
 // the two cases of a final case node, so each hypothesis is cited in the case of
-// the other side.
+// the other side. The divisor of a final node of bounds is the weight of the
+// negated goal. Operation 13 makes it zero and operation 14 adds one.
 let mutate :=
   | (saved : bytes) (code : u32) : certificate_edit -> (
     let count    := load_word saved 4;
@@ -124,11 +125,37 @@ let mutate :=
         edited
       )
       | 12 -> nothing_to_edit
+      | 13 -> edit_divisor saved last 0
+      | 14 -> edit_divisor saved last 1
       | _  -> (
         let _ := store_word saved last 4294967295;
         edited
       )
   )
+
+// Scale the divisor by a factor and add the factor.
+let edit_divisor :=
+  | (saved : bytes) (last factor : u32) : certificate_edit -> (
+    let params := (last + 2) + (load_word saved (last + 1));
+    let at     := match load_word saved last with
+      | 11 -> divisor_place saved (params + 1) (load_word saved params)
+      | _  -> 0;
+    match at with
+      | 0 -> nothing_to_edit
+      | _ -> (
+        let _ := store_word saved at (factor * ((load_word saved at) + 1));
+        edited
+      )
+  )
+
+// The place of the term with the factors 17, the negated goal, and 0, or zero. A
+// term has four words, and its weight comes first.
+let divisor_place :=
+  | (saved : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> match (load_word saved (at + 3)) * 256 + (load_word saved (at + 2)) with
+      | 17 -> at
+      | _  -> divisor_place saved (at + 4) (left - 4)
 
 let replay_frame :=
   | (text ctx commands saved : bytes) (row end : u32) (scope : fact_scope) : u32 -> (
@@ -194,6 +221,8 @@ let replay_phase :=
       | 10 -> mutated_frame text ctx commands saved row end code
       | 11 -> widened_frame text ctx commands saved row end
       | 12 -> mutated_frame text ctx commands saved row end code
+      | 13 -> mutated_frame text ctx commands saved row end code
+      | 14 -> mutated_frame text ctx commands saved row end code
       | _  -> problem.empty_frame 0
 
 let mutated_frame :=

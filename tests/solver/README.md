@@ -8,7 +8,8 @@ products of names and numerals compared with `<` or `<=`, at sort `nat` or
 and at sort `proposition` names, `false`, `not`, `and`, `or` and
 right-associative `->`. It talks to the solver only through the session wire
 format and evaluates formulas itself, so a countermodel is checked without
-trusting the solver. For a Kripke model it computes forcing at the root of the
+trusting the solver. [naturals.lyr](naturals.lyr) computes for it with naturals
+below 2^192, because rows speak about u64. For a Kripke model it computes forcing at the root of the
 frame shapes the wire contract documents.
 
 ## Phases
@@ -41,9 +42,9 @@ From the repository root, with the client and solver built in `.work`:
   .work/client
 ```
 
-Build the client from `json`, `formula`, `logic`, `paths`, `problem`,
-`phases`, `forged`, `judge`, `wire_checks`, `wire_bounds`, `wire_split`, `wire`
-and `main` in that order, as described for the solver. Each of them is a module
+Build the client from `json`, `formula`, `naturals`, `logic`, `paths`, `problem`,
+`phases`, `forged`, `judge`, `wire_checks`, `wire_bounds`, `wire_split`,
+`wire_search`, `wire` and `main` in that order, as described for the solver. Each of them is a module
 that imports what it takes from the others.
 
 ## Observations
@@ -63,6 +64,7 @@ client's own evaluation, never from the row id.
 | explicit derivation | search disabled, replay the derivation | checked when search stays unknown |
 | other goal, popped premise, one more constructor | replay unchanged | invalid with its reason |
 | self reference, unknown rule | replay after editing one word | invalid with its reason |
+| divisor zero, divisor one larger | replay after editing the weight of the negated goal | invalid with its reason |
 | hypothesis of the other case | replay after exchanging the two proofs of a case node | invalid with its reason |
 
 A proof is checked only after a separate session replays it. A model is
@@ -78,6 +80,9 @@ or the replay or refusal reason. `classical` and `excluded_middle` are
 open only because the client's own forcing check confirms the returned
 Kripke model; a proposition the theory can neither refute nor prove is
 unknown.
+
+Rows of sort `nat` use signature version 9, unless the member `version` names
+another one. The goal `false` is sent as `1 <= 0`.
 
 Rows of sort `abstract` use `path a b`, a typed proof `p : path a b`
 and `a and b are definitionally equal`. A side is a name or an
@@ -121,16 +126,17 @@ completion order. `bounds_gap` replaces the second fact by `n <= j`; no
 pair combines into the goal, and the client checks the returned
 assignment itself.
 
-The `chain_` rows need three or more natural facts, which the client's signature
-version 8 lets the solver chain, as version 6 did. `chain_full` uses 15 facts
-and all 16 variables. `two_routes` must take the longer of two ways, because the
+The `chain_` rows need three or more natural facts, which the solver chains since
+version 6. `chain_full` uses 15 facts and all 16 variables. `two_routes` must take the longer of two ways, because the
 shorter one gives a weaker bound. `chain_gap` and `two_routes_gap` change one
 bound, and the client checks the returned assignments. In `chain_beside` the
 values that the chain search finds break `9 <= 2 * k`, a fact that it cannot
 read, so the answer must come from the enumeration after it. The facts of
-`chain_circle` contradict each other. No assignment can refute its goal, and no
-rule proves `n < m` from a contradiction yet, so it is open without a
-countermodel. `chain_escaped` and `chain_cold` repeat the popped premise and the
+`chain_circle` contradict each other. No assignment can refute its goal, and
+before version 9 no search proves `n < m` from a contradiction, so it is open
+without a countermodel. `chain_gap`, `two_routes_gap`, `chain_beside` and
+`chain_circle` state version 8, like `join_live` and `join_full_gap`, because the
+search for bounds of version 9 would answer them first. `chain_escaped` and `chain_cold` repeat the popped premise and the
 empty budget for a chain, and `chain_schedule` the reverse completion order.
 
 The `join` and `unequal` rows have a fact with `or`, on which the proof goes by
@@ -146,13 +152,23 @@ exchanges the two proofs of the case node, so each one assumes the side of the
 other. `join_schedule`, `join_escaped` and `join_cold` repeat the three checks
 of the chains.
 
+The rows from `cancel` on need the search for
+[bounds](../../tono/README.md#bounds). `cancel`, `halve`, `middle`, `subslice` and
+`ratio` divide. `dead_branch`, `facts_clash` and `join_dead` have facts that
+contradict each other. `grid`, `chunks`, `chunk`, `quotient`, `stride` and
+`subgrid` multiply facts, and `steps_times` three facts by a variable of the goal
+only. `square` needs two cases, because its goal fails between zero and one. The
+rows with a u32 or u64 in their name have constants up to 2^64. A row `x_gap`
+weakens a fact or strengthens the goal of `x`, and its countermodel is checked like
+any other. The one of `midpoint_gap` is a pair of fractions that search rounds up.
+
 ## Kernel checks
 
 [kernel.txt](kernel.txt) lists, per phase B frame, what the kernel adapter
 observed for its replay: `K` after kernel acceptance (closed, weaken,
 independent, explicit, symmetry, chain, proofs_joined, bounds_chain,
 bounds_strict, congruence, equal_functions, orbit, proofs_applied, long_chain,
-chain_three, chain_strict and every proof by induction), the checker diagnostic
+chain_three, chain_strict, chain_steep and every proof by induction), the checker diagnostic
 for another goal (E38) and the popped premise (E32), and refusals for a cyclic
 premise (U2), the unknown rule (U3), the large numerals of `double` (U7), the
 pair of `bounds_sum`, which is no chain (U4), and the missing case (U5).
@@ -161,9 +177,10 @@ goal of `chain_tight` leaves no room, so its inner node must state `j + 1 < n`,
 which the adapter does not rebuild (U4). `chain_strict` has room, and its inner
 node states only `j <= n`. The rows with `or` are valid but refused, because the
 adapter states no disjunction (U6). `join_escaped` has popped that fact, and
-rule 12 is unknown there (U3). `chain_three` needs 4.4 and `chain_strict` 4.9 of
-the 5 billion fuel units of a process. If a change makes the adapter dearer, they
-may end without a line. The input is one little-endian frame index followed by the
+rule 12 is unknown there (U3). So is rule 11 in the rows with bounds, unless a
+constant above 24 stops the adapter before (U7). `chain_three` needs 4.4,
+`chain_strict` 4.9 and `chain_steep` 5.4 of the 10 billion fuel units of a
+process. If a change makes the adapter much dearer, they may end without a line. The input is one little-endian frame index followed by the
 phase B frames.
 
 [forged.txt](forged.txt) holds the lines for the frames of
@@ -224,6 +241,13 @@ another goal in a case, split a comparison, add a parameter, drop a premise,
 leave a hypothesis open or state version 7. A search whose mask lacks the rules
 9 and 12 finds no proof. In wire.lyr a case node keeps the assumption of its
 proofs that a carrier has an element.
+
+[wire_search.lyr](wire_search.lyr) fixes every word of two proofs that version 9
+finds, one that divides and one that multiplies. One step less stops the first
+search, and without rule 11 or under version 8 it finds nothing. A weight above
+2^64 ends a search without a proof. Two sessions had a wrong answer once: a product
+that wraps in a word looked like a countermodel, and the constant 2^32 - 2 ended
+the process.
 
 [parts.lyr](../../tono/tests/parts.lyr) takes three files of the library in a
 unit of its own. It checks what no session can show. An arena below the minimum
