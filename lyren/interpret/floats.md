@@ -26,8 +26,8 @@ nothing rounded. A unit that names none runs as before.
 into a long integer, multiplies or divides it by a power of ten and keeps
 the highest 64 bits, with the rest jammed into the lowest one. A format
 keeps at most 53 bits, so [floats.lyr](floats.lyr) still sees a tie as a
-tie. Every literal of a source has a value: one past 10^5000 or below
-10^-5000 rounds as such a power does. The work counts as steps, one for
+tie. Every literal of a source has a value: one past 10^400 or below
+10^-400 rounds as such a power does. The work counts as steps, one for
 each forty bytes, so 220 numerals such as `987654321e-323` or one of 7,000
 digits fit in a run, and more end with `limit 6`.
 
