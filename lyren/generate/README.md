@@ -247,7 +247,7 @@ Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
 parameter, `u32` or a declared sum, applied or not. A field of the
 parameter holds one word, so the parameter is instantiated at `u32`
-only.
+only, and a written type such as `tree bool` is unsupported.
 
 An expression is a `u32` literal, a text literal, ordinary, multiline or
 raw, whose holes hold a word or a text, a `string`, `()`, a local, a
@@ -263,7 +263,10 @@ as `f () 3` for a nullary `f` would apply a word,
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
-discarded expressions that ends with an expression. In a sequence,
+discarded expressions that ends with an expression. `let x : t := e;`
+checks `e` against the written type `t`, as a body is checked against a
+written result, so `let b : bool := 3;` is rejected for type at `3` and
+`let s : str := "a";` lends the literal's text. In a sequence,
 `let _ := with h;` protects the rest of the sequence with the handler
 `h`, as `let _ := with (alloc r);` and `let _ := with attempt;` do, and
 `let a := arena 3;` opens a local provider for the rest. A match takes a
@@ -614,9 +617,9 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 83,299 of the 143,359 input bytes and
+The generator's trimmed unit has 84,539 of the 143,359 input bytes and
 about 22,500 of the 36,998 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 39,928 bytes and about 11,300 tokens with the
+reads, and the collect filter's 40,567 bytes and about 11,100 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -634,6 +637,7 @@ The runtime holds 4,096 slots, 64 literal texts and 256 built ones in
 ## Not yet
 
 Other handlers, naming a handler's input as in `let x := with h;`,
+a written type of a local provider, as in `let p : provider := arena 3;`,
 inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, guarded
 arms, an arm that moves an owned value from outside the match, reading a
