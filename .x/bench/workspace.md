@@ -79,6 +79,10 @@ printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lyr
 time lyren build //app:main
 ```
 
+The results below were measured while the command was called `lr` and sources
+ended in `.lr`. This page writes the new names. Archives and root manifests
+are now slightly larger than in the tables.
+
 ## Native workspace results for #248
 
 The [Darwin package](../../lyren/build/native_darwin.md#workspace-integration)
@@ -216,7 +220,7 @@ exhaustion.
   values should produce archives. Also try `010`, a missing LF and a
   second line. Each must exit nonzero with empty stdout.
 * In a fresh 10-member tree, append spaces with
-  `printf '%32264s' '' >> .config.lyr`. Verify 32767 bytes with
+  `printf '%32263s' '' >> .config.lyr`. Verify 32767 bytes with
   `wc -c .config.lyr` and run `lyren build //app:main`. This succeeded.
   Append one LF with `printf '\n' >> .config.lyr` and repeat. At 32768
   bytes the build exited 1 with C1.

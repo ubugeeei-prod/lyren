@@ -10,6 +10,7 @@ state, linking and correctness checks. We have no matched Go latency baseline.
 macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../../lyren/build/README.md#run-lyren)
 `lr192` (1,342,944 bytes,
 SHA-256 `0a68034e4f955ea1bbe12333582adf27c14cc0500af63684506f9ebe2b8dd97d`).
+Its sources still ended in `.lr`. This page writes the new names.
 
 Start with three fresh workspace copies without `.work`. In each root, run
 each row four times consecutively in order, using a new process each time.
