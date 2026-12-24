@@ -30,6 +30,11 @@ copy to test refusal. Distinguish malformed encoding, schema constraints,
 invalid indices and limits. Preserve offsets and ensure a failed session
 update keeps its previous state. Test valid boundary sizes too.
 
+Run a module with the [reference interpreter](../../../coda/README.md#run-a-module)
+and compare it with the emitted Wasm in the
+[replay](../../../tests/compiler/coda-run/). Add a line to its cases.txt
+for each new behavior. Keep `inconclusive` apart from a result.
+
 For a wire change update every producer, verifier, consumer and version
 fixture. For optimization compare observable results, traps, effect order,
 reachability and source mapping before measuring size. Check

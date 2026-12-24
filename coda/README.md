@@ -32,6 +32,39 @@ module is reached.
 | P8 | Unknown instruction |
 | P9 | Too many functions, names or instructions |
 
+## Run a module
+
+The [reference interpreter](native/evaluate.lr) defines what each
+instruction does. It reads a request line and then a module, which it
+verifies first.
+
+```sh
+lr build //coda:evaluate --profile release
+{ echo '100 main 4'; cat coda/examples/poly.json; } | "$P/evaluate"
+```
+
+The line holds the fuel, the name of an export and its inputs as decimal
+numbers, with one space between them. This run prints `return 18`. One
+unit of fuel pays for one transition of the
+[execution rules](.x/spec/semantics.md#scalar-execution): an instruction,
+a call or a return.
+
+| Answer | Exit | Meaning |
+| --- | --- | --- |
+| `return N` | 0 | The export returned N, printed as a signed number |
+| `inconclusive fuel` | 0 | No unit was left for the next transition |
+| `inconclusive room` | 0 | The values and frames filled the 819,200 bytes that the module leaves free |
+| `P<reason>@<offset>` | 1 | The verifier refused the module, with an offset in the module alone |
+| `malformed request` | 1 | The line is not of the form above |
+| `unknown export` | 1 | The module does not export the name |
+| `wrong number of inputs` | 1 | The export takes another number of inputs |
+
+An inconclusive run says nothing about whether the module terminates. The
+[replay](../tests/compiler/coda-run/) runs the interpreter, the verifier
+and the emitted Wasm on the same requests.
+
+## Read and verify
+
 [wire.lr](wire.lr) holds the scalar helpers shared with the native
 sessions. It accepts exactly integral decimal or exponent forms and
 never rounds fractions to integers. The B0 arena imposes the input
