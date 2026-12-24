@@ -4,12 +4,12 @@ Suite 39 checks the [construction scenarios](../../../lyren/.x/tests/defaults.js
 with the [next-dialect checker](../../../lyren/elaborate/) and runs them
 in the [reference evaluator](../../../lyren/interpret/), in the shape of
 the [guard replay](../guards/README.md). [replay.lr](replay.lr) builds the
-parse filter, the checker's filter and the evaluator's filter. The last
-two load the parse filter's tree image instead of parsing. For every
+parse filter, the checker's two filters and the evaluator's filter. All
+but the first load the parse filter's tree image instead of parsing. For every
 [scenario program](../../../lyren/.x/tests/defaults/) and every
 [adjacent program](cases/) it writes the image with request `I` and runs
 the checker on it with request `C`. For each accepted scenario program,
-the checker's request `E` then writes the resolutions of its `default`
+request `E` of the settling filter then writes the resolutions of its `default`
 calls, and the evaluator runs the image with them with request `L`. A
 separate comparator,
 the parser with the shared row reading of [rows.lr](../guards/rows.lr)
@@ -169,9 +169,9 @@ Each of these changes made the comparison fail.
 
 Build the units like any C0 unit after trimming them. Write each
 program's image with request `I` of the parse filter, run the checker's
-filter on it with request `C` and prefix each verdict with the program's
+filters on it with request `C` and prefix each verdict with the program's
 id. For an accepted scenario program, write its resolutions with request
-`E` of the checker's filter, run the evaluator's run filter on request
+`E` of the settling filter, run the evaluator's run filter on request
 `L`, the same image and the resolutions, and put the line that its
 observer prints of the run after `accepted`.
 The comparator reads those lines, `defaults.jsonl`, `cases.jsonl` and

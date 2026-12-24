@@ -59,27 +59,17 @@ let comparator_sources :=
     full
   )
 
-// Drop indentation and whole-line comments as the workspace builder does,
-// then compile the tool with the wide compiler, which has room for all of
-// them. The compiled image is the same.
-let trimmed_tool :=
-  | (dir trim full name : bytes) : u32 -> (
-    let unit := append_bytes dir (append_bytes name ".lr");
-    let _    := run dir trim full unit false 0;
-    let _    := compile_wide dir unit name;
-    0
-  )
-
 // Build every tool in a child so its buffers stay out of this arena.
 let build_tools :=
-  | (dir parse checker evaluator observer comparator : bytes) : u32 -> (
+  | (dir parse : bytes) (checkers : (bytes, bytes))
+    (evaluator observer comparator : bytes) : u32 -> (
     let pid := checked (host_fork 0) "tools fork";
     match pid with
       | 0 -> (
         let filter := "lyren/build/native/bind_input.lr";
         let trim   := compile dir filter "destruction-trim";
-        let _      := trimmed_tool dir trim parse      "destruction-parse";
-        let _      := trimmed_tool dir trim checker    "destruction-check";
+        let _      := trimmed_tool dir trim parse "destruction-parse";
+        let _      := checker_tools dir trim "destruction" checkers;
         let _      := trimmed_tool dir trim evaluator  "destruction-evaluate";
         let _      := trimmed_tool dir trim observer   "destruction-observe";
         let _      := trimmed_tool dir trim comparator "destruction-compare";
@@ -141,15 +131,6 @@ let listed :=
       | _                -> 0
   )
 
-// Run a filter on the image with a request and list its line.
-let stage :=
-  | (dir buffer : bytes) (listing : u32) (tool request image : bytes) : u32 -> (
-    let said := append_bytes dir "destruction-said";
-    let exe  := append_bytes dir tool;
-    let _    := run dir exe (request_input dir buffer request image) said false 0;
-    listed buffer listing said
-  )
-
 // The evaluator's run filter writes the trace of the run that request D
 // asks for, and its observer prints the line.
 let evaluated :=
@@ -175,7 +156,9 @@ let run_fixture :=
     let _         := run dir parse (request_input dir buffer "I" path) image false 0;
     let _         := write_part listing id 0 (size id);
     let _         := write_part listing " " 0 1;
-    let said      := stage dir buffer listing "destruction-check" "C" image;
+    let reply     := append_bytes dir "destruction-said";
+    let _         := check_image dir buffer "destruction" image reply;
+    let said      := listed buffer listing reply;
     let separator := match said with
       | 1 -> " "
       | _ -> "; ";
@@ -260,11 +243,11 @@ let main :=
     let shared     := next_shared dir buffer;
     let loader     := next_loader dir buffer;
     let parse      := next_parse_unit     dir buffer parser;
-    let checker    := next_checker_unit   dir buffer loader;
+    let checkers   := next_checkers       dir buffer loader;
     let evaluator  := next_evaluator_unit dir buffer loader;
     let observer   := next_observer_unit  dir buffer loader;
     let comparator := comparator_sources dir buffer parser shared;
-    let _          := build_tools dir parse checker evaluator observer comparator;
+    let _          := build_tools dir parse checkers evaluator observer comparator;
     let input      := comparator_input dir buffer;
     let rows       := append_bytes dir "destruction-rows.out";
     let compare    := append_bytes dir "destruction-compare";

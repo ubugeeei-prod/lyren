@@ -310,8 +310,8 @@ same first three files, `../syntax/text.lr`, `../syntax/integers.lr`,
 `../syntax/numerals.lr`, `../syntax/decimal.lr` and [literals.lr](literals.lr). query.lr holds
 what both share: the reply envelope, UTF-16 positions and the search for
 the node at an offset. Each filter defines the result of its own
-requests. `lsp_check` is the
-[checker filter](../elaborate/README.md) in the order of its README.
+requests. `lsp_check` and `lsp_settle` are the
+[checker's two filters](../elaborate/README.md) in the order of its README.
 
 [checker]: ../compiler/dependent/README.md#checker-source-order
 
@@ -340,10 +340,11 @@ and sends the result to the renderer as operation 6. Only the router
 needs to distinguish suites from dependent declarations.
 Operation 15 carries a next-dialect snapshot. The host sends request I
 and the text to `lsp_parse`, then request C and its tree image to
-`lsp_check`, unless the image records repairs: a recovered tree keeps
+`lsp_check`, and request C, the checked image and the tree image to
+`lsp_settle`, unless the image records repairs: a recovered tree keeps
 its syntax errors alone, so the checker does not run for it. It sends
 `lsp_syntax` request V, a count byte, at most 32 bytes of the checker's
-verdict line and the image. The count is 0 when the checker exits with a
+verdict line and the image. The count is 0 when either filter exits with a
 nonzero status or did not run. After a limit failure it sends
 request F, a count byte, the first 32 bytes at most of the failure and
 the text instead.

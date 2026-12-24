@@ -108,8 +108,9 @@ cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,c
   "$c/b0_entry.lr" | "$work/c0" > "$in/c0_wide.b0"
 "$seed" < "$in/c0_wide.b0" > "$work/c0_wide"
 chmod 700 "$work/trim" "$work/c0_wide"
-cat "$s/arena.lr" "$e"/{tree,arena,words,types,literals,scope,ownership,effects}.lr \
-  "$e"/{expressions,guards,forms,declarations,print,report,records,sums,variants,main}.lr > "$in/check.lr"
+cat "$s/arena.lr" "$e"/{tree,arena,words,print,types,nodes,masks,unify,candidates}.lr \
+  "$e"/{literals,scope,ownership,effects,expressions,operators,guards,forms}.lr \
+  "$e"/{declarations,records,sums,variants,main}.lr > "$in/check.lr"
 "$work/trim" < "$in/check.lr" > "$in/check-trimmed.lr"
 "$work/c0_wide" < "$in/check-trimmed.lr" > "$in/check.b0"
 "$seed" < "$in/check.b0" > "$work/check"

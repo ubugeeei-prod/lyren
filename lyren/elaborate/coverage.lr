@@ -1,0 +1,364 @@
+// Coverage, as chapter 02 asks of a match: a value of every shape that the
+// subject's type allows must match an unguarded arm, since a guard covers
+// nothing. Under some the shapes form one chain, so each part of the
+// subject is the payload depth somes in, and an arm's pattern has one
+// head there: the word code of its constructor, 0 once a name on the way
+// matches everything below it, or 5 when the pattern ends above it or is a
+// numeral, see distinct_numerals.
+let head_at :=
+  | (b : bytes) (node depth : u32) : u32 -> (
+    let (head, argument) := pattern_parts b node;
+    let code := word_code b head;
+    match true with
+      | _ when numeral_node b head -> 5
+      | _ when code == 0           -> 0
+      | _ when depth == 0          -> code
+      | _ when code == 1           -> head_at b argument (depth - 1)
+      | _                          -> 5
+  )
+
+// What a pattern asks of the innermost payload it reaches, the pattern
+// itself or the one under its last some: a numeral, a name or another
+// constructor.
+let innermost :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let (head, argument) := pattern_parts b node;
+    match word_code b head with
+      | 1 -> innermost b argument
+      | _ -> head
+  )
+
+// Whether a numeral recorded from i up to stop has the value of this one.
+let numeral_listed :=
+  | (b e : bytes) (numeral residue i stop : u32) : bool -> match true with
+    | _ when i == stop -> false
+    | _ when opposite (binding_type e i == residue) ->
+      numeral_listed b e numeral residue (i + 1) stop
+    | _ when same_integer b e (binding_name e i) numeral -> true
+    | _ -> numeral_listed b e numeral residue (i + 1) stop
+
+// An arm whose numeral an earlier unguarded arm already matches, by the
+// same value or a name, never runs. Chapter 04 makes such a clause of a
+// function an error, but no chapter speaks of an arm, so it is unsupported,
+// as in the generator. The integer that a type holds under its somes is one
+// type, so every numeral of a match stands at one depth and a name before
+// it matches them all. The numerals of unguarded arms take the binding
+// stack from base on, each with a residue of its value, which decides most
+// pairs without reading a digit again. Return how many there are, all of
+// them distinct.
+let distinct_numerals :=
+  | (b e : bytes) (clause base : u32) (named : bool) : u32 -> match clause with
+    | 0 -> (
+      let count := binding_count e - base;
+      let _     := pop_bindings e base;
+      count
+    )
+    | _ when elaborate_failed e -> pop_bindings e base
+    | _ -> (
+      let patterns := first_child b clause;
+      let guarded  := node_kind b (next_sibling b patterns) == tree_guard;
+      let node     := innermost b patterns;
+      let numeral  := numeral_node b node;
+      let residue  := match numeral with
+        | true  -> listed_residue b (unsigned_number b node)
+        | false -> 0;
+      let taken := match true with
+        | _ when opposite numeral -> false
+        | _ when named            -> true
+        | _ -> numeral_listed b e node residue base (binding_count e);
+      let _ := match true with
+        | _ when taken   -> unsupported e missing_pattern (node_start b node)
+        | _ when guarded -> 0
+        | _ when numeral -> push_binding b e node residue
+        | _              -> 0;
+      let names := match true with
+        | _ when named   -> true
+        | _ when guarded -> false
+        | _ when node_kind b node == tree_name -> word_code b node == 0
+        | _                                    -> false;
+      distinct_numerals b e (next_sibling b clause) base names
+    )
+
+// Whether a count is two to the width.
+let fills_width :=
+  | (count width : u32) : bool -> match true with
+    | _ when width == 0     -> count == 1
+    | _ when count == 0     -> false
+    | _ when count % 2 == 1 -> false
+    | _                     -> fills_width (count / 2) (width - 1)
+
+// Whether an unguarded arm from clause on has a name or this code at depth.
+let arm_has :=
+  | (b : bytes) (clause depth code : u32) : bool -> match clause with
+    | 0 -> false
+    | _ -> (
+      let patterns := first_child b clause;
+      let found    := head_at b patterns depth;
+      match true with
+        | _ when node_kind b (next_sibling b patterns) == tree_guard ->
+          arm_has b (next_sibling b clause) depth code
+        | _ when found == 0    -> true
+        | _ when found == code -> true
+        | _                    -> arm_has b (next_sibling b clause) depth code
+    )
+
+// Whether the arms cover every value of type ty at depth: a name does, and
+// else a Boolean needs true and false, an option none and every payload
+// under some, one level deeper, and an integer as many numerals as it has
+// values, which only a narrow one can get. Any other type needs a name, so
+// the code it asks for, 0, finds none again. The walk goes deeper in a loop,
+// one step a level, so even an option nested as deep as a type can be takes
+// no native frames.
+let covered :=
+  | (b e : bytes) (clause depth ty numerals : u32) : bool -> (
+    let t     := resolve e ty;
+    let kind  := type_kind e t;
+    let first := match true with
+      | _ when kind == type_bool   -> 3
+      | _ when kind == type_option -> 2
+      | _                          -> 0;
+    match true with
+      | _ when opposite (elaborate_step e 0) -> false
+      | _ when arm_has b clause depth 0      -> true
+      | _ when integer_type e t ->
+        fills_width numerals (integer_form e t % integer_signed)
+      | _ when opposite (arm_has b clause depth first) -> false
+      | _ when kind == type_bool -> arm_has b clause depth 4
+      | _ -> covered b e clause (depth + 1) (type_first e t) numerals
+  )
+
+// Coverage. What is known of the subject is a tree of records: a code, the
+// type of the value and what is known of its parts. The code is zero while
+// the constructor is unknown, the word code of some, none, true or false,
+// known_pair, or known_constructors plus the index of a declared one. The
+// arms are tried in order. An arm that needs an unknown constructor splits
+// the value into one case for each, so the walk visits the cases that
+// the arms tell apart. The records come from the end of the type table,
+// which a split gives back. An integer splits at the numeral of an arm into
+// that value and the rest: its record is known_numeral with the node, or
+// unknown with a list of the numerals that it is not.
+let known_pair         := 5
+
+let known_numeral      := 6
+
+let known_constructors := 8
+
+let unknown_value :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t == type_pair with
+      | false -> new_type e 0 t 0 0 at
+      | true  -> (
+        let left  := new_type e 0 (type_first  e t) 0 0 at;
+        let right := new_type e 0 (type_second e t) 0 0 at;
+        new_type e known_pair t left right at
+      )
+  )
+
+// How a pattern meets a value: it matches, it fails, it may match, as a
+// pattern this walk does not read, or the address of the record to split.
+let meets_always := 0
+
+let meets_never  := 1
+
+let meets_maybe  := 2
+
+let meets :=
+  | (b e : bytes) (node value : u32) : u32 -> (
+    let (head, argument) := pattern_parts b node;
+    let declared := named_constructor b e head;
+    let code     := match declared with
+      | 0 -> word_code b head
+      | _ -> known_constructors + declared - 1;
+    let known := load_word e value;
+    match node_kind b head with
+      | _ when opposite (elaborate_step e (node_start b head)) -> meets_never
+      | _ when numeral_node b head -> meets_numeral b e head value
+      | 9 when known == known_pair -> meets_both    b e head value
+      | 9 -> meets_always
+      | _ when opposite (node_kind b head == tree_name) -> meets_maybe
+      | _ when code == 0                -> meets_always
+      | _ when known == 0               -> value
+      | _ when opposite (known == code) -> meets_never
+      | _ when argument == 0            -> meets_always
+      | _                               -> meets b e argument (type_second e value)
+  )
+
+// An unknown integer keeps the numeral that it splits at in its last word.
+// Numerals past 256 bits are not told apart exactly, see same_integer.
+let meets_numeral :=
+  | (b e : bytes) (numeral value : u32) : u32 -> (
+    let at := node_start b numeral;
+    match true with
+      | _ when 256 < number_size b (unsigned_number b numeral) ->
+        unsupported e missing_pattern at
+      | _ when load_word e value == known_numeral ->
+        match same_integer b e (type_second e value) numeral with
+          | true  -> meets_always
+          | false -> meets_never
+      | _ when numeral_excluded b e (type_second e value) numeral -> meets_never
+      | _ -> (
+        let _ := store_word e (value + 12) numeral;
+        value
+      )
+  )
+
+let numeral_excluded :=
+  | (b e : bytes) (list numeral : u32) : bool -> match list with
+    | 0 -> false
+    | _ when same_integer b e (type_first e list) numeral -> true
+    | _ -> numeral_excluded b e (type_second e list) numeral
+
+let excluded_count :=
+  | (e : bytes) (list count : u32) : u32 -> match list with
+    | 0 -> count
+    | _ -> excluded_count e (type_second e list) (count + 1)
+
+let meets_both :=
+  | (b e : bytes) (tuple value : u32) : u32 -> match descend e (node_start b tuple) with
+    | false -> meets_never
+    | true  -> (
+      let left  := first_child b tuple;
+      let first := meets b e left (type_second e value);
+      let both  := match true with
+        | _ when first == meets_never -> first
+        | _ when meets_maybe < first  -> first
+        | _ -> (
+          let second := meets b e (next_sibling b left) (type_effects e value);
+          match second with
+            | 0 -> first
+            | _ -> second
+        );
+      ascend e both
+    )
+
+// Follow the value from arm clause on. row counts the arm in the snapshot
+// table, where a byte keeps whether any value reaches the arm.
+let cover :=
+  | (b e : bytes) (clause value row at : u32) : u32 -> match clause with
+    | 0 -> reject_rule e rule_coverage at
+    | _ when opposite (elaborate_step e at) -> 0
+    | _ -> (
+      let patterns := first_child b clause;
+      let found    := meets b e patterns value;
+      let _        := match found == meets_never with
+        | true  -> 0
+        | false -> put (e, row, 1);
+      let done := match node_kind b (next_sibling b patterns) == tree_guard with
+        | true  -> false
+        | false -> found == meets_always;
+      match true with
+        | _ when done                -> 0
+        | _ when meets_maybe < found -> split b e clause value found row at
+        | _ -> cover b e (next_sibling b clause) value (row + 1) at
+    )
+
+let split :=
+  | (b e : bytes) (clause value unknown row at : u32) : u32 -> (
+    let t := resolve e (type_first e unknown);
+    match type_kind e t with
+      | 1  -> (
+        let _ := assume b e clause value unknown 3 0 row at;
+        assume b e clause value unknown 4 0 row at
+      )
+      | 7  -> (
+        let _ := assume b e clause value unknown 1 (type_first e t) row at;
+        assume b e clause value unknown 2 0 row at
+      )
+      | 43 -> (
+        let first := first_constructor e (type_second e t);
+        split_sum b e clause value unknown first row at
+      )
+      | _ when integer_type e t -> split_numeral b e clause value unknown row at
+      | _                       -> unsupported e missing_pattern (node_start b clause)
+  )
+
+// The integer is the numeral that the arm asks for, or any other unless the
+// numerals before it are every other value of its width.
+let split_numeral :=
+  | (b e : bytes) (clause value unknown row at : u32) : u32 -> (
+    let mark    := load_word e 12;
+    let others  := type_second  e unknown;
+    let numeral := type_effects e unknown;
+    let width   := integer_form e (resolve e (type_first e unknown)) % integer_signed;
+    let _       := follow b e clause value unknown known_numeral numeral row at;
+    let list    := new_type e 0 numeral others 0 at;
+    let _       := match fills_width (excluded_count e list 0) width with
+      | true  -> 0
+      | false -> follow b e clause value unknown 0 list row at;
+    let _ := store_word e (unknown + 8) others;
+    store_word e 12 mark
+  )
+
+let split_sum :=
+  | (b e : bytes) (clause value unknown constructor row at : u32) : u32 -> (
+    let t       := resolve e (type_first e unknown);
+    let mark    := load_word e 12;
+    let payload := payload_type e constructor t at;
+    let code    := known_constructors + constructor;
+    let _       := assume b e clause value unknown code payload row at;
+    let next    := constructor_after e (type_second e t) constructor;
+    let _       := store_word e 12 mark;
+    match next with
+      | 0 -> 0
+      | _ -> split_sum b e clause value unknown next row at
+  )
+
+// Follow the case in which the unknown record has this constructor, then
+// forget it.
+let assume :=
+  | (b e : bytes) (clause value unknown code payload row at : u32) : u32 -> (
+    let mark := load_word e 12;
+    let part := match payload with
+      | 0 -> 0
+      | _ -> unknown_value e payload at;
+    let _ := follow b e clause value unknown code part row at;
+    store_word e 12 mark
+  )
+
+// Follow the case in which the unknown record has this code and part, then
+// forget the code.
+let follow :=
+  | (b e : bytes) (clause value unknown code part row at : u32) : u32 -> (
+    let _ := store_word e unknown code;
+    let _ := store_word e (unknown + 8) part;
+    let _ := match descend e at with
+      | true  -> ascend e (cover b e clause value row at)
+      | false -> 0;
+    store_word e unknown 0
+  )
+
+// Mark the arms of a match as not reached, a byte each, and return the
+// address after the last.
+let clear_arms :=
+  | (b e : bytes) (clause row at : u32) : u32 -> match clause with
+    | 0 -> row
+    | _ when elaborate_snapshot_base + elaborate_snapshot_limit < row + 1 ->
+      exhausted e limit_snapshots at
+    | _ -> (
+      let _ := put (e, row, 0);
+      clear_arms b e (next_sibling b clause) (row + 1) at
+    )
+
+// Chapter 02 asks for a match that covers its subject and does not say
+// what an arm that no value reaches means, so that is unsupported.
+let reached :=
+  | (b e : bytes) (clause row : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ when get (e, row) == 0  -> unsupported e missing_pattern (node_start b clause)
+    | _                         -> reached b e (next_sibling b clause) (row + 1)
+
+// The arms from clause on must cover a subject that holds a sum.
+let cover_sum :=
+  | (b e : bytes) (clause subject at : u32) : u32 -> (
+    let mark  := load_word e 12;
+    let row   := elaborate_snapshot_base + load_word e 44;
+    let _     := clear_arms b e clause row at;
+    let value := unknown_value e subject at;
+    let _     := match elaborate_failed e with
+      | true  -> 0
+      | false -> cover b e clause value row at;
+    let _ := reached b e clause row;
+    store_word e 12 mark
+  )

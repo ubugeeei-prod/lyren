@@ -16,71 +16,100 @@ its registers and token table. Build the parse filter from the six
 parser sources `arena.lr`, `tokens.lr`, `lexer.lr`, `expressions.lr`,
 `groups.lr` and `clauses.lr`, then
 [integers.lr](../syntax/integers.lr) and [parse.lr](parse.lr).
-For the checker, concatenate `lyren/syntax/arena.lr`,
+The checker comes in two units, since one does not fit the wide
+compiler's limits with room for more rules. The first checks scopes,
+types, effects and ownership and writes a *checked image*. The second,
+the settling filter, reads that image with the tree image, makes the
+checks that need only finished types and prints the verdict.
+
+For the first, concatenate `lyren/syntax/arena.lr`,
 [tree.lr](tree.lr), then these files in this order with one LF between
-files.
+files. The second starts with the first six of them.
 
 1. [arena.lr](arena.lr) holds the registers, tables, limits and verdicts
-   that the [group filter](#recursive-groups) shares.
+   that the [group filter](#recursive-groups) shares, and the checks that
+   the settling filter makes, as the sum `unsettled`.
 2. [words.lr](words.lr) names the codes of the prelude words and compares
    names. The [reference evaluator](../interpret/) shares it. The words
    are spelled once, as the table `install_prelude` of
    [parse.lr](parse.lr), so a new prelude word is one more entry, and its
    code is its place in the table.
-3. [types.lr](types.lr) builds, copies and unifies types and selects a
-   candidate of an overload set by the head of its input.
-4. [literals.lr](literals.lr) decides which numerals a scalar type holds,
-   whether two numerals have one value and what a text literal denotes or,
-   when it is quoted, spells.
-5. [scope.lr](scope.lr) finds declarations and locals.
-6. [ownership.lr](ownership.lr) decides how a use treats a place, lends
-   places to calls and keeps the moved states that match arms start from.
-7. [effects.lr](effects.lr) holds effect sets, solves effect variables
-   per call, unifies effects and checks handler scopes.
-8. [expressions.lr](expressions.lr) checks names, applications, groups,
-   sequences and their local bindings and clause values. A call checked
-   against a type meets it before its arguments.
-9. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
-   guards.
-10. [forms.lr](forms.lr) reads the type that a tree denotes.
-11. [declarations.lr](declarations.lr) checks clauses and declarations and
-    provides `elaborate_unit`.
-12. [print.lr](print.lr) writes text and decimals. The evaluator and the
-    guard replay share it.
-13. [report.lr](report.lr) prints a verdict.
-14. [records.lr](records.lr) checks record declarations with field
+3. [print.lr](print.lr) writes text, decimals and words. The evaluator
+   and the guard replay share it.
+4. [types.lr](types.lr) builds and reads type records.
+5. [nodes.lr](nodes.lr) reads numerals, patterns and records in a tree,
+   which needs no type.
+6. [masks.lr](masks.lr) holds effect sets.
+7. [unify.lr](unify.lr) copies and unifies types.
+8. [candidates.lr](candidates.lr) selects a candidate of an overload set
+   by the head of its input.
+9. [literals.lr](literals.lr) decides which numerals a scalar type holds.
+10. [scope.lr](scope.lr) finds declarations and locals.
+11. [ownership.lr](ownership.lr) decides how a use treats a place, lends
+    places to calls and keeps the moved states that match arms start from.
+12. [effects.lr](effects.lr) solves effect variables per call, unifies
+    effects and checks handler scopes.
+13. [expressions.lr](expressions.lr) checks names, applications, groups,
+    sequences and their local bindings and clause values. A call checked
+    against a type meets it before its arguments.
+14. [operators.lr](operators.lr) checks the infix operators on integers
+    and truth values and `!`.
+15. [guards.lr](guards.lr) checks match arms, their patterns and guards.
+16. [forms.lr](forms.lr) reads the type that a tree denotes.
+17. [declarations.lr](declarations.lr) checks clauses and declarations
+    and provides `elaborate_unit`.
+18. [records.lr](records.lr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-    It also checks an external binding's metadata record.
-15. [operators.lr](operators.lr) checks the infix operators on integers
-    and truth values and `!`.
-16. [sums.lr](sums.lr) checks declared sums, their constructors and what
+19. [sums.lr](sums.lr) checks declared sums, their constructors and what
     may copy.
-17. [variants.lr](variants.lr) checks the patterns on a sum and the
-    coverage of a match on one.
+20. [variants.lr](variants.lr) checks the patterns on a sum.
+21. [main.lr](main.lr) is the filter. It checks the `default` calls and
+    writes the checked image.
 
-Append [main.lr](main.lr) for the filter. It checks the `default` calls
-and keeps the table of the ones the checker resolves, which request `E`
-below writes. Trim the unit with
+The settling filter goes on after masks.lr with these files.
+
+1. [report.lr](report.lr) prints a verdict.
+2. [residues.lr](residues.lr) decides whether two numerals have one value.
+3. [escapes.lr](escapes.lr) reads what a text literal denotes or, when it
+   is quoted, spells.
+4. [coverage.lr](coverage.lr) checks that the arms of a match cover their
+   subject and that each is reachable.
+5. [external.lr](external.lr) checks an external binding's metadata
+   record.
+6. [settle.lr](settle.lr) is the filter. It loads both images and makes
+   the checks in the order in which the checker left them.
+
+A rule belongs in the settling filter when it only reads types that the
+checker has finished and no later check depends on what it finds. Add a
+constructor to `unsettled` with what the check needs, call `defer` where
+the checker meets the form and match it in `settle_check`. The first
+check that fails gives the verdict, also over a verdict that the checker
+reached later, so the split does not change which error a unit reports.
+
+Trim each unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
-Trimmed, the filter takes 135,564 of its 143,359 input bytes and about
-35,500 of its 36,998 tokens, and the parse filter 58,904 bytes and about
-16,500 tokens.
+workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
+which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
+112,800 bytes and 29,200 tokens, the settling filter 49,300 bytes
+and 13,500 tokens, and the parse filter 58,900 bytes and 16,500 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
-writes the image of its source, and request `C` of the checker prints
-`accepted` or the verdict and its source offset. Request `E` writes, for
-a unit that `C` accepts, the resolutions that the reference evaluator
-reads after the same image: `LTR1`, the number of `default` calls, then
+writes the image of its source, and request `C` of the checker the checked
+image `LTC1`, which [settle.lr](settle.lr) describes. The settling filter
+reads the checked image, then the tree image. Its request `C` prints
+`accepted` or the verdict and its source offset. Its request `E` writes,
+for a unit that `C` accepts, the resolutions that the reference evaluator
+reads after the tree image: `LTR1`, the number of `default` calls, then
 each call's node and the name node of the nominal declaration whose unit
 entry it runs, as little-endian words. Any other unit makes `E` write
 nothing and trap.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/log.lr | parse > log.image
-$ printf C | cat - log.image | elaborate
+$ printf C | cat - log.image | elaborate > log.checked
+$ printf C | cat - log.checked log.image | settle
 rejected effect@407
 ```
 
@@ -196,16 +225,16 @@ or an exhausted limit is never a rejection.
 | --- | --- |
 | `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity` or `region` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic`, `visibility` or `region` |
-| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls` or `candidates` |
+| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates` or `checks` |
 
 ## Limits and cost
 
 | Limit | Bound |
 | --- | --- |
 | `declarations` | 1,024 in 1,024 name buckets |
-| `bindings` | 512, which the distinct numerals of a match share with the bindings in scope once its arms are checked |
+| `bindings` | 512 in scope, and 512 distinct numerals in a match |
 | `types` | 4,096 records of 16 bytes |
-| `steps` | 400,000 |
+| `steps` | 400,000 in each filter |
 | `depth` | 48 nested checks of expressions, unifications, type expressions and parameter summaries |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
@@ -214,6 +243,7 @@ or an exhausted limit is never a rejection.
 | `references` | 8,192 references between declarations, in the group filter |
 | `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |
 | `candidates` | 32 clauses of a function, an overload set or a nominal type's constructors |
+| `checks` | 16,384 checks left to the settling filter, which only a crafted image exceeds |
 
 A clause compares its input's head with every earlier candidate, and
 each selection scans the candidates, uncounted by `steps`. Without this
@@ -260,7 +290,8 @@ exponent, and one that does not ends as `unsupported tree`. Many numerals
 may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
-The arena takes 102,528 bytes beside the syntax arena. On Apple silicon
+The arena takes 102,528 bytes beside the syntax arena, and that of the
+settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
 process. Parsing alone took 0.30 s. Before declaration names were

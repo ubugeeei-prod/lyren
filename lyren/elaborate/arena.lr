@@ -1,7 +1,8 @@
 // One elaboration owns one arena beside the syntax arena. Registers come
 // first, then the declaration table and its name buckets, the binding,
 // snapshot, solution, type and resolution tables. Every table has a limit
-// that ends the check with a verdict, so a failed check publishes nothing.
+// that ends the check with a verdict. The settling filter, see settle.lr,
+// loads the same types and declarations at the same addresses.
 //
 //   0   verdict: 0 while checking, then rejected, unsupported or limit
 //   4   the violated rule, the missing feature or the exceeded limit
@@ -38,6 +39,7 @@
 //       the local is used, and captures the bindings below it
 //   112 the newest binding, counted from one, whose loan a run of that
 //       value may raise
+//   116 the end of the type table
 //   120 the newest type parameter in scope, or zero, see find_parameter
 //   124 nonzero while a clause's signature may introduce a type parameter
 let elaborate_declaration_limit := 1024
@@ -82,7 +84,10 @@ let elaborate_resolution_limit := 256
 
 let elaborate_resolution_base  := 99456
 
-let elaborate_arena_size       := 102528
+// How many checks the settling filter is left, see defer.
+let elaborate_checks     := 102528
+
+let elaborate_arena_size := 102532
 
 // Verdicts. A rejection names the violated rule. Unsupported input and an
 // exhausted limit are never rejections, so a test cannot pass by reaching
@@ -93,15 +98,20 @@ let verdict_unsupported := 2
 
 let verdict_limit       := 3
 
-let rule_effect         := 1
+// A use that needs a copy of a value which does not copy. The settling
+// filter turns it into a rejection or an unsupported use, see uncopied. Its
+// detail is the type of the value.
+let verdict_uncopied := 4
 
-let rule_ownership      := 2
+let rule_effect      := 1
 
-let rule_type           := 3
+let rule_ownership   := 2
 
-let rule_scope          := 4
+let rule_type        := 3
 
-let rule_coverage       := 5
+let rule_scope       := 4
+
+let rule_coverage    := 5
 
 // Rules 6 and 8, positivity and termination, and limits 10 and 11, the
 // references and calls of recursive groups, belong to the group filter,
@@ -165,6 +175,8 @@ let limit_resolutions  := 9
 
 let limit_candidates   := 12
 
+let limit_checks       := 13
+
 // The guard floor outside any guard. No binding index lies below it.
 let outside_guard := 0
 
@@ -201,6 +213,53 @@ let unsupported :=
 
 let exhausted :=
   | (e : bytes) (limit at : u32) : u32 -> elaborate_fail e verdict_limit limit at
+
+// A check that the settling filter makes on the finished types, with where
+// it starts. Beside it goes what the check is about: the constructor,
+// counted from one, that a name in a pattern names, the end of a text whose
+// escapes must exist, the type of the subject that the arms of a match must
+// cover or the first field of a record, by its index, that may bind an
+// external function. The value of a numeral pattern must be one to read. A
+// payload of two words would take arena space for each check.
+let unsettled := (
+  | names_constructor u32
+  | reads_numeral u32
+  | escapes_text u32
+  | covers_subject u32
+  | declares_record u32
+)
+
+// A row of three words for each such check, in the syntax arena where the
+// parser kept its token rows, which no reader of a tree image uses. The rows
+// keep the order in which this filter came upon them, so the first check
+// that fails gives the verdict, also over a later one of this filter. A tree
+// of the parser leaves fewer checks than the 16,384 that fit. A crafted one
+// may exceed them.
+let unsettled_base := 65600
+
+let unsettled_words :=
+  | (check : unsettled) : (u32, u32) -> match check with
+    | names_constructor name -> (1, name)
+    | reads_numeral numeral  -> (2, numeral)
+    | escapes_text start     -> (3, start)
+    | covers_subject node    -> (4, node)
+    | declares_record index  -> (5, index)
+
+let defer :=
+  | (b e : bytes) (check : unsettled) (about : u32) : u32 -> (
+    let index := load_word e elaborate_checks;
+    let row   := unsettled_base + index * 12;
+    match index with
+      | _ when elaborate_failed e -> 0
+      | 16384 -> exhausted e limit_checks 0
+      | _     -> (
+        let (kind, start) := unsettled_words check;
+        let _ := store_word b row kind;
+        let _ := store_word b (row + 4) start;
+        let _ := store_word b (row + 8) about;
+        store_word e elaborate_checks (index + 1)
+      )
+  )
 
 let clear_words :=
   | (e : bytes) (i stop : u32) : u32 -> match i < stop with
@@ -384,5 +443,6 @@ let elaborate_reset :=
     let _ := clear_words e elaborate_bucket_base elaborate_binding_base;
     let _ := store_word e 60 elaborate_solution_base;
     let _ := store_word e 64 elaborate_solution_base;
+    let _ := store_word e 116 (elaborate_type_base + elaborate_type_limit * 16);
     store_word e 12 elaborate_type_base
   )

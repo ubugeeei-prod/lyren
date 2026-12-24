@@ -57,7 +57,7 @@ Each target filter is the one `lr` uses, installed beside it.
 | Target | Passes | Stops at a limit |
 | --- | --- | --- |
 | `lsp_parse` | exits 0 with an `LTI4` tree image | exits nonzero with one `L` line, `L<reason>@<offset>` |
-| `lsp_check` | the parse passes and the checker exits 0 with one verdict line | the parse stops at a limit |
+| `lsp_check` | the parse passes, and `lsp_check` and `lsp_settle` exit 0 with one verdict line | the parse stops at a limit |
 | `fmt_next` | exits 0, and the layout lays out to itself | exits nonzero with one `Next-dialect` line |
 
 Anything else fails: a trap without its line, a signal, a second line,

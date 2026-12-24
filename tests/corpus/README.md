@@ -93,11 +93,11 @@ because lr reads a second argument (E36), not because it checks the
 literal.
 
 `compiler next DIR` checks modules with `DIR/next-parse`,
-`DIR/next-groups` and `DIR/next-check`, built as in the
+`DIR/next-groups`, `DIR/next-check` and `DIR/next-settle`, built as in the
 [literal probe](#next-dialect-literal-probe) and the group filter of the
 [next checker](../../lyren/elaborate/README.md#recursive-groups). The
-parse filter writes the image, the group filter must accept it, and the
-checker gives the verdict. Only `accepted` and `rejected` count. A
+parse filter writes the image, the group filter must accept it, the
+checker writes a checked image, and the settling filter gives the verdict. Only `accepted` and `rejected` count. A
 recovered tree, which includes every legacy `let x = e`, a missing
 feature and a limit are unsupported. Expressions are unsupported.
 
@@ -126,12 +126,19 @@ cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,c
 chmod 700 "$work/trim" "$work/c0_wide"
 cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr lyren/elaborate/parse.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
-cat lyren/syntax/arena.lr lyren/elaborate/{tree,arena,words,types,literals,scope,ownership,effects,expressions,guards,forms,declarations,print,report,records,sums,variants,main}.lr |
+e=lyren/elaborate
+cat lyren/syntax/arena.lr "$e"/{tree,arena,words,print,types,nodes,masks}.lr \
+  "$e"/{unify,candidates,literals,scope,ownership,effects,expressions}.lr \
+  "$e"/{operators,guards,forms,declarations,records,sums,variants,main}.lr |
   "$work/trim" | "$work/c0_wide" | "$seed" > "$work/elaborate"
-chmod 700 "$work/parse" "$work/elaborate"
+cat lyren/syntax/arena.lr "$e"/{tree,arena,words,print,types,nodes,masks}.lr \
+  "$e"/{report,residues,escapes,coverage,external,settle}.lr |
+  "$work/trim" | "$work/c0_wide" | "$seed" > "$work/settle"
+chmod 700 "$work/parse" "$work/elaborate" "$work/settle"
 for src in 'let s : str := "a"' 'let s : str := "\x41"' 'let s : string := "a"' 'let s : string := "\x41"' ; do
   printf 'I%s' "$src" | "$work/parse" > "$work/image"
-  printf C | cat - "$work/image" | "$work/elaborate"
+  printf C | cat - "$work/image" | "$work/elaborate" > "$work/checked"
+  printf C | cat - "$work/checked" "$work/image" | "$work/settle"
 done
 ```
 

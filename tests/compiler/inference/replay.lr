@@ -201,29 +201,18 @@ let dependent_sources :=
     unit
   )
 
-// Drop indentation and whole-line comments as the workspace builder does,
-// then compile the tool with the wide compiler, which has room for all of
-// them. The compiled image is the same.
-let trimmed_tool :=
-  | (dir trim full name : bytes) : u32 -> (
-    let unit := append_bytes dir (append_bytes name ".lr");
-    let _    := run dir trim full unit false 0;
-    let _    := compile_wide dir unit name;
-    0
-  )
-
 // Build every tool in a child so its buffers stay out of this arena. The
 // dependent unit already holds a trimmed core.
 let build_tools :=
-  | (dir parse groups checker : bytes) (evaluator observer comparator dependent : bytes)
-    : u32 -> (
+  | (dir parse groups : bytes) (checkers : (bytes, bytes))
+    (evaluator observer comparator dependent : bytes) : u32 -> (
     let pid := checked (host_fork 0) "tools fork";
     match pid with
       | 0 -> (
         let trim := compile dir "lyren/build/native/bind_input.lr" "inference-trim";
-        let _    := trimmed_tool dir trim parse      "inference-parse";
-        let _    := trimmed_tool dir trim groups     "inference-groups";
-        let _    := trimmed_tool dir trim checker    "inference-check";
+        let _    := trimmed_tool dir trim parse  "inference-parse";
+        let _    := trimmed_tool dir trim groups "inference-groups";
+        let _    := checker_tools dir trim "inference" checkers;
         let _    := trimmed_tool dir trim evaluator  "inference-evaluate";
         let _    := trimmed_tool dir trim observer   "inference-observe";
         let _    := trimmed_tool dir trim comparator "inference-compare";
@@ -296,7 +285,7 @@ let evaluated :=
   )
 
 // Write the fixture's tree image and run the group filter on it with
-// request G and, once it accepts the groups, the checker's filter with
+// request G and, once it accepts the groups, the checker's filters with
 // request C. A fixture that runs goes on to the evaluator with request R
 // once the checker accepts it, and its observation follows the verdict.
 let run_fixture :=
@@ -309,8 +298,10 @@ let run_fixture :=
     let checked_unit := match stage dir buffer listing "inference-groups" "G" image with
       | false -> false
       | true  -> (
-        let _ := write_part listing "; " 0 2;
-        stage dir buffer listing "inference-check" "C" image
+        let _    := write_part listing "; " 0 2;
+        let said := append_bytes dir "inference-said";
+        let _    := check_image dir buffer "inference" image said;
+        listed buffer listing said
       );
     let _ := match checked_unit with
       | true  -> match runs with
@@ -443,13 +434,13 @@ let main :=
     let loader     := next_loader dir buffer;
     let parse      := next_parse_unit dir buffer parser;
     let groups     := group_sources dir buffer loader;
-    let checker    := next_checker_unit   dir buffer loader;
+    let checkers   := next_checkers       dir buffer loader;
     let evaluator  := next_evaluator_unit dir buffer loader;
     let observer   := next_observer_unit  dir buffer loader;
     let comparator := comparator_sources dir buffer parser shared;
     let dependent  := dependent_sources dir buffer;
     let _          :=
-      build_tools dir parse groups checker evaluator observer comparator dependent;
+      build_tools dir parse groups checkers evaluator observer comparator dependent;
     let input   := comparator_input dir buffer;
     let rows    := append_bytes dir "inference-rows.out";
     let compare := append_bytes dir "inference-compare";

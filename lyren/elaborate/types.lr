@@ -4,6 +4,8 @@
 // of constructors, candidate records that hold an arrow and the next
 // candidate. An overload set has no type of its own: a name of one has
 // its candidates, one per first input's head, and a call selects one.
+// unify.lr compares types and candidates.lr selects. The settling filter,
+// see settle.lr, reads this file too.
 // The scalar types sit at fixed addresses at the start of the table, the
 // first five and then the later ones from str on, and each is its own
 // representation.
@@ -159,11 +161,10 @@ let constructor_for :=
 
 let new_type :=
   | (e : bytes) (kind first second third at : u32) : u32 -> (
-    let t    := load_word e 12;
-    let last := elaborate_type_base + elaborate_type_limit * 16;
+    let t := load_word e 12;
     match true with
-      | _ when elaborate_failed e -> 0
-      | _ when last < t + 16      -> exhausted e limit_types at
+      | _ when elaborate_failed e       -> 0
+      | _ when load_word e 116 < t + 16 -> exhausted e limit_types at
       | _ -> (
         let _ := store_word e 12 (t + 16);
         let _ := store_word e t kind;
@@ -238,15 +239,6 @@ let copyable :=
       | _  -> true
   )
 
-// A second use of a moved value is an ownership error, unless the value
-// has a type parameter's type. Chapter 10 then copies it under a copy
-// obligation, which this fragment does not infer: unsupported generic.
-let moved_again :=
-  | (e : bytes) (index at : u32) : u32 ->
-    match holds_kind e (binding_type e index) type_parameter with
-      | true  -> unsupported e missing_generic at
-      | false -> uncopied e (binding_type e index) at
-
 // Whether a value of this type holds a type of the given kind, directly,
 // in an option, kind 7, or as a nominal representation, 6: a cell, which
 // threads would share, or an unknown, which generalization would leave
@@ -275,15 +267,6 @@ let holds_kind :=
         | false -> false
   )
 
-// The parameter of this name in the chain from parameter, or zero.
-// Register 120 keeps the newest one in scope. Each has a letter of its
-// own, so the chain has 26 links at most.
-let find_parameter :=
-  | (b e : bytes) (name parameter : u32) : u32 -> match parameter with
-    | 0 -> 0
-    | _ when same_name b name (type_first e parameter) -> parameter
-    | _ -> find_parameter b e name (type_second e parameter)
-
 // Whether the first word of a type of this kind holds a type that a use
 // instantiates: options, loans, arrows, futures, cells, slices, boxes,
 // vecs, results and raw pointers. Nominal types, records and packed
@@ -306,325 +289,121 @@ let holds_part :=
     | 44 -> true
     | _  -> false
 
-// A use of a generic function gives each of its type parameters, kind 42,
-// an unknown of its own, as chapter 10 asks, and copies the types around
-// them. An unknown, 11, still open there, as in a domain of cell.set that
-// it returns, stays shared, since copying each occurrence apart would
-// split it. A set copies unchanged and no effect variable stays in such a
-// type. The second word of an arrow is a type too, and that of a loan is
-// its region. A parameter's third word keeps the unknown of its latest
-// use, this one's when it lies above base, where the type table ended as
-// the use began. store_word gives the word it stores. Each copy takes a
-// record, so the type limit bounds the walk.
-let instantiate :=
-  | (e : bytes) (ty base at : u32) : u32 -> (
+// The width of an integer type, plus integer_signed if it has a sign, or
+// zero for any other type.
+let integer_form :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 5  -> 8
+    | 22 -> 16
+    | 2  -> 32
+    | 19 -> 64
+    | 26 -> 128
+    | 20 -> integer_signed + 8
+    | 21 -> integer_signed + 16
+    | 23 -> integer_signed + 32
+    | 24 -> integer_signed + 64
+    | 25 -> integer_signed + 128
+    | 41 -> type_first e t
+    | _  -> 0
+
+let integer_type :=
+  | (e : bytes) (t : u32) : bool -> 0 < integer_form e t
+
+// A record type holds its first field, see records.lr. A field holds its
+// element in the tree, its type and the next field, and its second byte
+// keeps the effects of its initializer.
+let type_record := 16
+
+let type_field  := 17
+
+let field_element :=
+  | (e : bytes) (field : u32) : u32 -> type_first e field
+
+// The first field of the record that a nominal type holds, or zero. The
+// type is resolved, and only a record declaration makes a record type.
+let fields_of :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let record := match type_kind e ty == type_nominal with
+      | true  -> type_second e ty
+      | false -> 0;
+    match type_kind e record == type_record with
+      | true  -> type_first e record
+      | false -> 0
+  )
+
+let field_type :=
+  | (e : bytes) (field : u32) : u32 -> type_second e field
+
+let next_field :=
+  | (e : bytes) (field : u32) : u32 -> load_word e (field + 12)
+
+// A declared sum, see sums.lr, holds its argument, or zero without a
+// parameter, and the index of its declaration. The declaration's own type
+// is the sum applied to its parameter. Its third word holds the first
+// constructor, counted from one, times four, plus one of the shapes below.
+let type_sum := 43
+
+// The payload (a, b) of a constructor, which is no type of its own here.
+let type_pair := 44
+
+// Declaration kinds beside the five in declarations.lr. Until its sum is
+// checked, a constructor's type is the index of that sum.
+let kind_sum         := 6
+
+let kind_constructor := 7
+
+// Chapter 25 makes a directly recursive sum a unique owning handle, and
+// each of its payloads requests one slot. It does not say which member of
+// a mutual group holds the handle, nor whether a function field that gives
+// the sum needs one, so those sums stay open: they can be named and
+// matched, and constructing a payload is unsupported.
+let sum_inline := 0
+
+let sum_handle := 1
+
+let sum_open   := 2
+
+let sum_record :=
+  | (e : bytes) (index : u32) : u32 -> type_effects e (declaration_type e index)
+
+let sum_shape :=
+  | (e : bytes) (index : u32) : u32 -> sum_record e index % 4
+
+// The sum of a checked constructor: its arrow's result, or its type.
+let constructor_sum :=
+  | (e : bytes) (constructor : u32) : u32 -> (
+    let ty := declaration_type e constructor;
+    match type_kind e ty with
+      | 10 -> type_second e (type_second e ty)
+      | _  -> type_second e ty
+  )
+
+// A type with every type parameter in it replaced by argument. Unlike
+// instantiate it makes no unknown, so its records can be given back.
+let with_argument :=
+  | (e : bytes) (ty argument at : u32) : u32 -> (
     let t    := resolve e ty;
     let kind := type_kind e t;
-    let made := load_word e (t + 12);
-    match kind with
-      | 42 -> match made < base with
-        | false -> made
-        | true  -> store_word e (t + 12) (fresh_meta e at)
+    match true with
+      | _ when kind == type_parameter     -> argument
       | _ when opposite (holds_part kind) -> t
+      | _ when type_first e t == 0        -> t
       | _ when opposite (descend e at)    -> 0
       | _ -> (
-        let first  := instantiate e (type_first e t) base at;
+        let first  := with_argument e (type_first e t) argument at;
         let second := match kind with
-          | 10 -> instantiate e (type_second e t) base at
-          | 44 -> instantiate e (type_second e t) base at
+          | 10 -> with_argument e (type_second e t) argument at
+          | 44 -> with_argument e (type_second e t) argument at
           | _  -> type_second e t;
-        ascend e (new_type e kind first second made at)
+        ascend e (new_type e kind first second (type_effects e t) at)
       )
   )
 
-// Two types of the same kind agree when their parts agree. A nominal type,
-// kind 6, agrees only with its own declaration and an effect variable, 13,
-// only with itself. Arrows, 10, and futures, 14, also need their effects
-// to fit, and the contents of cells, 15, agree both ways. A fin agrees
-// with the same bound. A type parameter, 42, agrees with no other, since
-// the body of its function cannot choose it.
-let unify_same :=
-  | (e : bytes) (left right : u32) : bool -> (
-    let kind       := type_kind e left;
-    let same_first := type_first e left == type_first e right;
-    match kind with
-      | _ when opposite (kind == type_kind e right) -> false
-      | 6  -> same_first
-      | 13 -> same_first
-      | 36 -> same_first
-      | 41 -> same_first
-      | 42 -> false
-      | 43 -> unify_sums e left right
-      | _ when float_type e left -> true
-      | 10 -> unify_arrows   e left right
-      | 14 -> unify_futures  e left right
-      | 15 -> unify_contents e left right
-      | 8  -> unify_loans    e left right
-      | 9  -> unify_loans    e left right
-      | 31 -> true
-      | 32 -> true
-      | _ when type_nominal < kind -> unify e (type_first e left) (type_first e right)
-      | _                          -> true
-  )
-
-// A cell is read and written, so its contents must agree both ways: a
-// cell of pure functions is no cell of logging ones.
-let unify_contents :=
-  | (e : bytes) (left right : u32) : bool ->
-    match unify e (type_first e left) (type_first e right) with
-      | true  -> unify e (type_first e right) (type_first e left)
-      | false -> false
-
-// The effects of two arrows or futures agree, unless the comparison sets
-// effects aside, or only those of storage, see signature_error.
-let effects_agree :=
-  | (e : bytes) (left right : u32) : bool -> match load_word e 72 with
-    | 0 -> unify_effects e (type_effects e left) (type_effects e right)
-    | 2 -> (
-      let wanted := without_storage (type_effects e left);
-      unify_effects e wanted (without_storage (type_effects e right))
-    )
-    | _ -> true
-
-// The left future is the expected one.
-let unify_futures :=
-  | (e : bytes) (left right : u32) : bool ->
-    match unify e (type_first e left) (type_first e right) with
-      | true  -> effects_agree e left right
-      | false -> false
-
-// The left arrow is the expected one, as an input's type is at a call. The
-// expected arrow's callers pass inputs of its domain, so the found arrow's
-// domain must accept them: domains compare the other way round.
-// A loan type that names a region bound here takes a loan of that region
-// only. One without a region takes any, and so does a callee's.
-let unify_loans :=
-  | (e : bytes) (left right : u32) : bool -> (
-    let region := type_second e left;
-    match true with
-      | _ when region == type_second e right ->
-        unify e (type_first e left) (type_first e right)
-      | _ when region_bound e region -> false
-      | _                            -> unify e (type_first e left) (type_first e right)
-  )
-
-let unify_arrows :=
-  | (e : bytes) (left right : u32) : bool -> (
-    let domains := unify e (type_first e right) (type_first e left);
-    let results := match domains with
-      | true  -> unify e (type_second e left) (type_second e right)
-      | false -> false;
-    match results with
-      | true  -> effects_agree e left right
-      | false -> false
-  )
-
-// Solve a metavariable or compare structure. A solution is the other type,
-// stored in the unknown's first word, and store_word gives the word it
-// stores, never zero here. The depth limit stops a cyclic solution, which
-// this unifier does not rule out, with a limit verdict. A missing type,
-// left by an earlier verdict, unifies with nothing, and an overload set
-// only with itself or, found where a function is expected, through the
-// candidate the expected domain chooses, so no unknown stands for a set.
-let unify :=
-  | (e : bytes) (first second : u32) : bool -> match descend e 0 with
-    | false -> false
-    | true  -> (
-      let left   := resolve e first;
-      let right  := resolve e second;
-      let result := match true with
-        | _ when left == 0     -> false
-        | _ when right == 0    -> false
-        | _ when left == right -> true
-        | _ when type_kind e left == type_candidate  -> unselected e
-        | _ when type_kind e right == type_candidate -> select_by_domain e left right
-        | _ when type_kind e left == type_meta  -> 0 < store_word e (left  + 4) right
-        | _ when type_kind e right == type_meta -> 0 < store_word e (right + 4) left
-        | _                                     -> unify_same e left right;
-      let _ := ascend e 0;
-      result
-    )
-
-// Whether two types agree apart from the effects of their arrows and
-// futures. A signature that fails only there is an effect error, not a
-// type error. The unifier compares them with effects set aside, so its
-// rules stay the only structural comparison. A failed signature rejects
-// the declaration, so the unknowns this comparison solves do not matter.
-let same_shape :=
-  | (e : bytes) (first second : u32) : bool -> (
-    let _      := store_word e 72 1;
-    let agreed := unify e first second;
-    let _      := store_word e 72 0;
-    agreed
-  )
-
-// Where a set meets a type still unknown, which blocks the choice of a
-// candidate, the check stops as unsupported instead of rejecting the
-// program.
-let unselected :=
-  | (e : bytes) : bool -> (
-    let _ := unsupported e missing_clause_set 0;
-    false
-  )
-
-// An expected function type supplies the input that splits a set, as
-// chapter 42 asks of a written type, an argument or a result: it chooses
-// the candidate whose input has the head of its domain, and that arrow
-// must then agree with it. A domain still unknown, or an unknown in place
-// of the function, blocks the choice. A known domain that no candidate
-// takes, and a known type that is no function, leave no candidate: they
-// fail to unify, so the caller reports a type error.
-let select_by_domain :=
-  | (e : bytes) (expected list : u32) : bool -> (
-    let arrow  := type_kind e expected == type_arrow;
-    let domain := match arrow with
-      | true  -> resolve e (type_first e expected)
-      | false -> expected;
-    let chosen := match arrow with
-      | true  -> constructor_for e list domain
-      | false -> 0;
-    match chosen with
-      | _ when type_kind e domain == type_meta -> unselected e
-      | 0 -> false
-      | _ -> unify e expected (type_first e chosen)
-  )
-
-// A guard never covers the input of its clause, and every input type of
-// this fragment is inhabited, so each head of a clause list needs an
-// unguarded clause. A lone guarded clause, or a group that only guarded
-// clauses reach where a list ends, leaves its head uncovered, since
-// chapter 42 checks the group of each head apart.
-let clause_coverage :=
-  | (b e : bytes) (guard ty : u32) : u32 -> match guard with
-    | 0 -> ty
-    | _ -> reject_rule e rule_coverage (node_start b guard)
-
-// A candidate holds its arrow, the next candidate and, while every clause
-// of its group so far has a guard, the last of those guards.
-let group_guard :=
-  | (e : bytes) (candidate : u32) : u32 -> load_word e (candidate + 12)
-
-// The guard of the first candidate that only guarded clauses reach, or
-// zero.
-let open_guard :=
-  | (e : bytes) (candidate : u32) : u32 -> match candidate with
-    | 0 -> 0
-    | _ -> match group_guard e candidate with
-      | 0 -> open_guard e (type_second e candidate)
-      | _ -> group_guard e candidate
-
-// Chapter 04 makes the clauses of one head one function, so a clause of a
-// head whose group is still open joins it: its arrow must agree with the
-// group's. A call of the group may run any of its clauses, so their
-// effects join: a clause that the group's do not cover widens them. The
-// group's arrow is its first clause's own, which no signature shares, so
-// widening it in place changes no written type. Arrows in the result
-// still compare with their effects, and effects that differ there are not
-// in this fragment. An unguarded clause closes the group.
-let join_group :=
-  | (e : bytes) (candidate arrow guard at : u32) : u32 -> (
-    let group  := type_first e candidate;
-    let shaped := same_shape e group arrow;
-    let joined := merge_words (type_effects e group) (type_effects e arrow);
-    let _      := match shaped with
-      | true  -> store_word e (group + 12) joined
-      | false -> 0;
-    match true with
-      | _ when opposite shaped     -> reject_rule e rule_type at
-      | _ when unify e group arrow -> store_word e (candidate + 12) guard
-      | _                          -> unsupported e missing_effect_set at
-  )
-
-// The candidates of an overload set or the constructors of a nominal type,
-// one per head of the first input. A clause is checked as a function with
-// the expected result, or any result when zero, and carries over no effect
-// from another clause. Chapter 42 splits a set at its leftmost input that
-// tells the candidates apart, so while each first input has a head of its
-// own the set splits there, whatever number of inputs follows. A clause
-// of several inputs whose first input repeats an earlier head would split
-// later, which is not in this fragment. A clause of one input whose head
-// repeats joins that head's group while guards alone reach it, in source
-// order. After an unguarded clause of that head, as when an alias names
-// the same nominal type, it could never be selected, a coverage error. A
-// clause compares its head with every earlier one, so the candidate limit
-// keeps that work and each selection short. Clauses made where type
-// parameters are in scope, inside a generic function, would need each use
-// to instantiate every candidate: unsupported generic.
-let candidates :=
-  | (b e : bytes) (clause expected list count : u32) : u32 -> match true with
-    | _ when clause == 0        -> clause_coverage b e (open_guard e list) list
-    | _ when elaborate_failed e -> 0
-    | _ when 0 < load_word e 120 ->
-      unsupported e missing_generic (node_start b clause)
-    | _ when count == elaborate_candidate_limit ->
-      exhausted e limit_candidates (node_start b clause)
-    | _ -> (
-      let at    := node_start b clause;
-      let first := first_child b (first_child b clause);
-      let _     := own_effects e;
-      let (arrow, guard) := check_clause b e clause expected;
-      let earlier := match elaborate_failed e with
-        | true  -> 0
-        | false -> constructor_for e list (type_first e arrow);
-      let _ := match true with
-        | _ when earlier == 0               -> 0
-        | _ when 0 < next_sibling b first   -> unsupported e missing_clause_set at
-        | _ when group_guard e earlier == 0 -> reject_rule e rule_coverage at
-        | _                                 -> join_group e earlier arrow guard at;
-      let next := match earlier with
-        | 0 -> new_type e type_candidate arrow list guard at
-        | _ -> list;
-      candidates b e (next_sibling b clause) expected next (count + 1)
-    )
-
-// The candidates whose input a numeral may stand for, an integer or
-// floating type or a fin: the last such one and how many there are.
-let numeric_candidates :=
-  | (e : bytes) (candidate chosen count : u32) : (u32, u32) -> match candidate with
-    | 0 -> (chosen, count)
-    | _ -> (
-      let input := resolve e (type_first e (type_first e candidate));
-      let next  := type_second e candidate;
-      match numeral_type e input with
-        | true  -> numeric_candidates e next candidate (count + 1)
-        | false -> numeric_candidates e next chosen count
-    )
-
-// Apply the candidates of an overload set or the constructors of a
-// nominal type to an argument and give the selected one's result. A
-// numeral, also with a minus or in parentheses, selects the one
-// candidate whose input is a number and is checked there, so a u8 input
-// still bounds it. Any other argument is synthesized once and selects
-// the candidate whose input has its head. A numeral that two candidates
-// take is ambiguous, even when only one of them could hold it, and an
-// argument whose type is still unknown leaves every candidate, so it is
-// ambiguous too. So is an overload set passed as the argument: it has
-// no head of its own, and no input type is known yet to choose one of
-// its candidates. Their kinds, 11 and 12, are adjacent. The annotation of
-// a result never chooses.
-let apply_candidate :=
-  | (b e : bytes) (list argument : u32) : u32 -> (
-    let at      := node_start b argument;
-    let numeral := numeral_node b (unwrapped b argument);
-    let found   := match numeral with
-      | true  -> 0
-      | false -> resolve e (synth b e argument use_consume);
-    let (chosen, count) := match true with
-      | _ when numeral -> numeric_candidates e list 0 0
-      | _ when type_kind e found - type_meta < 2 -> (0, 2)
-      | _                                        -> (constructor_for e list found, 1);
-    let arrow := type_first e chosen;
-    let fits  := match true with
-      | _ when chosen == 0 -> false
-      | _ when 1 < count   -> false
-      | _ when numeral -> check_against b e argument (type_first e arrow) use_consume
-      | _              -> unify e (type_first e arrow) found;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when 1 < count          -> reject_rule e rule_ambiguous at
-      | _ when opposite fits      -> reject_rule e rule_type at
-      | _ -> (
-        let _ := add_effect_word e (call_effects e (type_effects e arrow));
-        type_second e arrow
-      )
+// The payload of a constructor of the sum type t, or zero without one.
+let payload_type :=
+  | (e : bytes) (constructor t at : u32) : u32 -> (
+    let ty := declaration_type e constructor;
+    match type_kind e ty with
+      | 10 -> with_argument e (type_first e ty) (type_first e t) at
+      | _  -> 0
   )

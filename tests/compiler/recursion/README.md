@@ -4,7 +4,7 @@ Suite 43 checks the [recursion cases](../../../lyren/.x/tests/types/recursion/)
 of [recursive groups and productivity](../../../lyren/.x/spec/08-recursion.md)
 as a user would. [replay.lr](replay.lr) builds the parse filter, the
 [group filter](../../../lyren/elaborate/recursion.md), the next-dialect
-checker's filter and the [reference evaluator](../../../lyren/interpret/)'s
+checker's two filters and the [reference evaluator](../../../lyren/interpret/)'s
 filter. Each unit goes through `bind_input.lr`, which drops indentation,
 whole-line comments and the spaces that separate no two tokens.
 [reader.lr](reader.lr) then reads each shard of the family as data, in

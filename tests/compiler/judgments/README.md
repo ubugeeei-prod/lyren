@@ -4,7 +4,7 @@ Suite 45 checks the [judgment scenarios](../../../lyren/.x/tests/judgments.jsonl
 of [formal judgments and evidence](../../../lyren/.x/spec/41-semantics.md)
 as a user would, with the [next-dialect checker](../../../lyren/elaborate/)
 and the [reference evaluator](../../../lyren/interpret/).
-[replay.lr](replay.lr) builds the parse filter, the checker's filter, the
+[replay.lr](replay.lr) builds the parse filter, the checker's two filters, the
 evaluator's filter and a comparator made of the parser, the shared row
 reading of [rows.lr](../guards/rows.lr) and [check.lr](check.lr). Each
 unit goes through `bind_input.lr`, which drops indentation and

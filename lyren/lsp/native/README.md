@@ -10,14 +10,14 @@ next-dialect filters only after a client chooses that dialect.
 ## Stage the tools
 
 The [native workspace builder](../../../.x/workspace.lr) stages the host
-and its thirteen filters. Each row goes through C0 and the native file filter
+and its fourteen filters. Each row goes through C0 and the native file filter
 lowerer. All paths in this table are relative to `lyren/`. Both editor
 filters start with `lsp/common.lr` and `lsp/response.lr`. For the router
 only, insert `compiler/dependent/dialect.lr` between those files. The
 next-dialect filters stay out of the tool archive, as the host does, and
 `fmt_next` is the [formatter of lr fmt --next](../../fmt/next.lr).
-`lsp_check` is the [next-dialect checker](../../elaborate/) in the order
-of its README. The builders compile these filters with the
+`lsp_check` and `lsp_settle` are the [next-dialect checker](../../elaborate/)
+in the order of its README. The builders compile these filters with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 | Executable | Concatenation order |
@@ -27,7 +27,8 @@ of its README. The builders compile these filters with the
 | `lsp_parse` | `syntax/arena.lr`, `syntax/tokens.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `syntax/integers.lr`, `elaborate/parse.lr` |
 | `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr`, `lsp/fixes.lr` |
 | `lsp_hover` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `syntax/text.lr`, `syntax/integers.lr`, `syntax/numerals.lr`, `syntax/decimal.lr`, `lsp/literals.lr` |
-| `lsp_check` | `syntax/arena.lr`, `elaborate/tree.lr`, then `arena`, `words`, `types`, `scope`, `ownership`, `effects`, `expressions`, `guards`, `declarations`, `print`, `report`, `records` and `main` from `elaborate/` |
+| `lsp_check` | `syntax/arena.lr`, `elaborate/tree.lr`, then the files up to `main.lr` in the [checker's order](../../elaborate/README.md) |
+| `lsp_settle` | the same up to `masks.lr`, then the files up to `settle.lr` in that order |
 | `next_groups` | `syntax/arena.lr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lr check --next` alone |
 | `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lr exec --next` alone |
 | `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lr`, `fmt/width.lr`, `fmt/next.lr` |

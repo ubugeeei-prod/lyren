@@ -1,7 +1,7 @@
 // Literals: the integer, floating and fin types that a numeral may be
-// checked against and what each of them holds, then the text that a string
-// literal denotes. Whether the bytes up to end are decimal digits comes
-// first.
+// checked against and what each of them holds, then the parts of a string
+// literal, whose escapes the settling filter reads, see escapes.lr. Whether
+// the bytes up to end are decimal digits comes first.
 let decimal_spelling :=
   | (b : bytes) (i end : u32) : bool -> match i == end with
     | true  -> true
@@ -68,55 +68,12 @@ let scalar_named :=
       | _                            -> 0
   )
 
-// The width of an integer type, plus integer_signed if it has a sign, or
-// zero for any other type.
-let integer_form :=
-  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
-    | 5  -> 8
-    | 22 -> 16
-    | 2  -> 32
-    | 19 -> 64
-    | 26 -> 128
-    | 20 -> integer_signed + 8
-    | 21 -> integer_signed + 16
-    | 23 -> integer_signed + 32
-    | 24 -> integer_signed + 64
-    | 25 -> integer_signed + 128
-    | 41 -> type_first e t
-    | _  -> 0
-
-let integer_type :=
-  | (e : bytes) (t : u32) : bool -> 0 < integer_form e t
-
 // A numeral may be checked against an integer or floating type or a fin.
 let numeral_type :=
   | (e : bytes) (t : u32) : bool -> match true with
     | _ when type_kind e t == type_fin -> true
     | _ when float_type e t            -> true
     | _                                -> integer_type e t
-
-// A numeral is a number or a minus right before one. Full Lyren reads the
-// sign as part of the literal, so -128 is an i8 although 128 is not. A
-// minus a space apart is an operator, as the editor's hover reads it too.
-let numeral_node :=
-  | (b : bytes) (node : u32) : bool -> match node_kind b node with
-    | 2 -> true
-    | 27 when node_detail b node == 45 -> (
-      let number := first_child b node;
-      match node_start b number == node_start b node + 1 with
-        | true  -> node_kind b number == tree_number
-        | false -> false
-    )
-    | _                                -> false
-
-// The bits that the value of a number has up to its highest one, zero for
-// zero. Two codes end the range: 65534 for an integer whose bits
-// lyren/syntax/integers.lr does not count, or of that many, which passes
-// every width up to 256 and is undecided at a wider one, and 65535 for a
-// value with a fraction, which no integer type holds. A number has no detail
-// in a tree image: that byte is the high one.
-let number_size :=
-  | (b : bytes) (node : u32) : u32 -> node_detail b node * 256 + node_fact b node
 
 // Whether an integer type holds a numeral, by the rule of numeral_integer
 // in lyren/syntax/integers.lr. parse.lr has counted the bits of its number.
@@ -155,15 +112,6 @@ let undecided :=
     | true  -> 256 < width
     | false -> false
 
-// The value of the decimal digits from i on, which fit a word.
-let digits_value :=
-  | (b : bytes) (i end value : u32) : u32 -> match i < end with
-    | false -> value
-    | true  -> (
-      let digit := source_byte b i - 48;
-      digits_value b (i + 1) end (value * 10 + digit)
-    )
-
 let digits_of :=
   | (b : bytes) (number : u32) : u32 ->
     digits_value b (node_start b number) (node_end b number) 0
@@ -196,254 +144,6 @@ let fin_fits :=
       | _                    -> false
   )
 
-// The number of a numeral, past its minus if it has one.
-let unsigned_number :=
-  | (b : bytes) (numeral : u32) : u32 -> match node_kind b numeral == tree_prefix with
-    | true  -> first_child b numeral
-    | false -> numeral
-
-// Whether two integer numerals may have one value, however each is spelled:
-// 16, 0x10 and 1.6e1 do, and -0 is 0. Their signs and bits decide most
-// pairs. Two integers of at most 256 bits are equal exactly when they agree
-// modulo ten pairwise coprime moduli whose product passes 2^279. Two larger
-// ones of one size count as equal here, which the caller never accepts.
-let same_integer :=
-  | (b e : bytes) (left right : u32) : bool -> (
-    let first  := unsigned_number b left;
-    let second := unsigned_number b right;
-    let bits   := number_size b first;
-    match true with
-      | _ when opposite (bits == number_size b second) -> false
-      | _ when bits == 0 -> true
-      | _ when opposite (node_kind b left == node_kind b right) -> false
-      | _ when 256 < bits -> true
-      | _                 -> same_residues b e first second 0
-  )
-
-// The moduli, each at most 2^28, so that a residue times a radix of at most
-// 16 leaves room for a digit in a word. The power of two comes last, since
-// wide numerals often end in zero bits.
-let modulus_at :=
-  | (k : u32) : u32 -> match k with
-    | 0 -> 268435455
-    | 1 -> 268435453
-    | 2 -> 268435451
-    | 3 -> 268435447
-    | 4 -> 268435441
-    | 5 -> 268435439
-    | 6 -> 268435429
-    | 7 -> 268435423
-    | 8 -> 268435421
-    | _ -> 268435456
-
-// The residue that a list of numerals keeps of each, zero for a number of
-// more than 256 bits, whose exponent may ask for as many doublings.
-let listed_residue :=
-  | (b : bytes) (number : u32) : u32 -> match number_size b number - 1 < 256 with
-    | true  -> number_residue b number (modulus_at 0)
-    | false -> 0
-
-// Reading the digits of two numbers takes eight steps for each byte, since a
-// crafted match may hold many large numerals that share residues.
-let same_residues :=
-  | (b e : bytes) (left right k : u32) : bool -> (
-    let start := node_start b left;
-    let width := node_end b left - start + node_end b right - node_start b right;
-    let _     := store_word e 32 (load_word e 32 + width * 8);
-    let m     := modulus_at k;
-    match true with
-      | _ when opposite (elaborate_step e start) -> false
-      | _ when opposite (number_residue b left m == number_residue b right m) -> false
-      | _ when k == 9 -> true
-      | _             -> same_residues b e left right (k + 1)
-  )
-
-// The first offset from i up to end of a mark, a point or the letter of an
-// exponent in either case, or end.
-let mark_from :=
-  | (b : bytes) (i end mark : u32) : u32 -> match true with
-    | _ when i == end                -> end
-    | _ when source_byte b i == mark -> i
-    | _ when source_byte b i + 32 == mark -> i
-    | _                                   -> mark_from b (i + 1) end mark
-
-// The residue of the digits from i up to stop after those of value.
-let digits_residue :=
-  | (b : bytes) (i stop radix modulus value : u32) : u32 -> match i < stop with
-    | false -> value
-    | true  -> match source_byte b i with
-      | 46 -> digits_residue b (i + 1) stop radix modulus value
-      | _  -> (
-        let next := (value * radix + hex_value (source_byte b i)) % modulus;
-        digits_residue b (i + 1) stop radix modulus next
-      )
-
-let raised_residue :=
-  | (value factor count modulus : u32) : u32 -> match count with
-    | 0 -> value
-    | _ -> raised_residue (value * factor % modulus) factor (count - 1) modulus
-
-// The offset of the digit that stands before stop and count more digits, or
-// the one before first when there are not that many.
-let digit_before :=
-  | (b : bytes) (first stop count : u32) : u32 -> match true with
-    | _ when stop < first + 1               -> first - 1
-    | _ when source_byte b (stop - 1) == 46 -> digit_before b first (stop - 1) count
-    | _ when count == 0                     -> stop - 1
-    | _ -> digit_before b first (stop - 1) (count - 1)
-
-// A number's radix, the offsets where its digits start and stop, and the
-// powers of ten, or of two in hex, that its exponent adds and that its
-// fraction and a negative exponent take away.
-let number_shape :=
-  | (b : bytes) (number : u32) : (u32, u32, u32, u32, u32) -> (
-    let start := node_start b number;
-    let end   := node_end   b number;
-    let hex   := match 2 < end - start with
-      | true  -> source_byte b (start + 1) == 120
-      | false -> false;
-    let (radix, each, first) := match hex with
-      | true  -> (16, 4, start + 2)
-      | false -> (10, 1, start);
-    let mark := match hex with
-      | true  -> 112
-      | false -> 101;
-    let stop   := mark_from b first end  mark;
-    let point  := mark_from b first stop 46;
-    let places := match point == stop with
-      | true  -> 0
-      | false -> (stop - point - 1) * each;
-    let sign := match stop == end with
-      | true  -> 0
-      | false -> source_byte b (stop + 1);
-    let power := match true with
-      | _ when stop == end -> 0
-      | _ when sign < 48   -> digits_value b (stop + 2) end 0
-      | _                  -> digits_value b (stop + 1) end 0;
-    match sign with
-      | 45 -> (radix, first, stop, 0, places + power)
-      | _  -> (radix, first, stop, power, places)
-  )
-
-// Whether the size that a tree image gives a number leaves its value to
-// read. An image is input like any other: a size of one bit for
-// 1e1000000000 would ask number_residue for as many products. A number of
-// 1 to 256 bits lies in the source, is raised by less than 256 powers and
-// keeps a digit after a negative one. The value of any other is not read.
-let readable_number :=
-  | (b e : bytes) (number : u32) : bool -> (
-    let start := node_start b number;
-    let end   := node_end   b number;
-    match true with
-      | _ when 255 < number_size b number - 1 -> true
-      | _ when source_length b < end          -> false
-      | _ when end < start + 1                -> false
-      | _ when opposite (span_charged e start (end - start)) -> false
-      | _ -> (
-        let (radix, first, stop, up, down) := number_shape b number;
-        match up < down with
-          | false -> up - down < 256
-          | true  -> first < last_digit b radix first stop (down - up) + 1
-      )
-  )
-
-// Many numbers of an image may claim one long span, so reading 64 bytes or
-// more takes a step for each. A shorter spelling takes none.
-let span_charged :=
-  | (e : bytes) (at width : u32) : bool -> match width < 64 with
-    | true  -> opposite (elaborate_failed e)
-    | false -> (
-      let _ := store_word e 32 (load_word e 32 + width - 1);
-      elaborate_step e at
-    )
-
-// The last digit that a negative power leaves of the digits up to stop.
-let last_digit :=
-  | (b : bytes) (radix first stop power : u32) : u32 -> match radix with
-    | 16 -> digit_before b first stop (power / 4)
-    | _  -> digit_before b first stop power
-
-// The value modulo m of a number that is an integer, zero for a zero. Its
-// digits are an integer times a power of ten, or of two in hex. A negative
-// power only drops zeros: whole digits, then the low bits of the last hex
-// digit kept, as 0x1.8p+1 is 0x18 without its three low bits, 3. The
-// caller has checked that the number is readable.
-let number_residue :=
-  | (b : bytes) (number m : u32) : u32 -> (
-    let (radix, first, stop, up, down) := number_shape b number;
-    let (each, factor) := match radix with
-      | 16 -> (4, 2)
-      | _  -> (1, 10);
-    match true with
-      | _ when number_size b number == 0 -> 0
-      | _ when up < down -> (
-        let last   := last_digit b radix first stop (down - up);
-        let halved := raised_residue 1 2 ((down - up) % each) m;
-        let value  := digits_residue b first last radix m 0;
-        let digit  := hex_value (source_byte b last);
-        (value * (radix / halved) + digit / halved) % m
-      )
-      | _ -> (
-        let value := digits_residue b first stop radix m 0;
-        raised_residue value factor (up - down) m
-      )
-  )
-
-// A hex digit's value, or 16 for any other byte.
-let hex_value :=
-  | (c : u32) : u32 -> match true with
-    | _ when c - 48 < 10 -> c - 48
-    | _ when c - 97 < 6  -> c - 87
-    | _ when c - 65 < 6  -> c - 55
-    | _                  -> 16
-
-// \u{H} names a scalar with one to six digits, at most 10ffff and outside
-// the surrogates d800 to dfff. Return the offset after the brace, or zero.
-let scalar_escape :=
-  | (b : bytes) (i count value : u32) : u32 -> (
-    let digit := hex_value (source_byte b i);
-    match true with
-      | _ when digit < 16 -> match count with
-        | 6 -> 0
-        | _ -> scalar_escape b (i + 1) (count + 1) (value * 16 + digit)
-      | _ when count == 0 -> 0
-      | _ when 1114111 < value        -> 0
-      | _ when value - 55296 < 2048   -> 0
-      | _ when source_byte b i == 125 -> i + 1
-      | _                             -> 0
-  )
-
-// The offset after the escape whose backslash is at i, or zero. Text has
-// no \xHH, which names an octet and not a scalar.
-let text_escape :=
-  | (b : bytes) (i : u32) : u32 -> match source_byte b (i + 1) with
-    | 92  -> i + 2
-    | 34  -> i + 2
-    | 39  -> i + 2
-    | 36  -> i + 2
-    | 110 -> i + 2
-    | 114 -> i + 2
-    | 116 -> i + 2
-    | 48  -> i + 2
-    | 117 -> match source_byte b (i + 2) with
-      | 123 -> scalar_escape b (i + 3) 0 0
-      | _   -> 0
-    | _   -> 0
-
-// Check the text of a literal from i to end, between its holes. An
-// invalid escape rejects the literal at its backslash.
-let text_body :=
-  | (b e : bytes) (i end : u32) : bool -> match i < end with
-    | false -> true
-    | true  -> match source_byte b i with
-      | 92 -> (
-        let next := text_escape b i;
-        match next with
-          | 0 -> 0 < reject_rule e rule_literal i
-          | _ -> text_body b e next end
-      )
-      | _  -> text_body b e (i + 1) end
-
 // A hole holds an expression with ordinary inference, as chapter 14 asks,
 // which reads its places through shared loans, fields of a record in place
 // as well, so r.title in a hole leaves r where it is. Its value renders as
@@ -459,6 +159,11 @@ let renders :=
       | _                           -> kind == type_str
   )
 
+let defer_text :=
+  | (b e : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> defer b e (escapes_text i) end
+
 // Check the parts of a literal in source order, its text from i and its
 // holes from hole on, and return the offset of the first hole that does
 // not render, plus one, or zero. Such a hole is unsupported, so an error
@@ -468,12 +173,13 @@ let renders :=
 let text_parts :=
   | (b e : bytes) (hole i end unrendered : u32) : u32 -> match hole with
     | _ when elaborate_failed e -> 0
-    | 0 -> match text_body b e i end with
-      | true  -> unrendered
-      | false -> 0
+    | 0 -> (
+      let _ := defer_text b e i end;
+      unrendered
+    )
     | _ when opposite (i < node_end b hole) -> unsupported e missing_complete_tree i
-    | _ when opposite (text_body b e i (node_start b hole)) -> 0
     | _ -> (
+      let _        := defer_text b e i (node_start b hole);
       let rendered := renders b e hole;
       let first    := match unrendered with
         | 0 when opposite rendered -> node_start b hole + 1
@@ -500,67 +206,4 @@ let text_literal :=
         unsupported e missing_expression (node_start b holes)
       | _ when unrendered == 0 -> ty
       | _                      -> unsupported e missing_expression (unrendered - 1)
-  )
-
-// Whether the source from start on spells text.
-let spells :=
-  | (b text : bytes) (start i : u32) : bool -> match i == size text with
-    | true  -> true
-    | false -> match source_byte b (start + i) == get (text, i) with
-      | true  -> spells b text start (i + 1)
-      | false -> false
-
-// Whether the source from i up to end holds letters, digits and
-// underscores only. No byte below 128 is part of a longer scalar.
-let identifier_bytes :=
-  | (b : bytes) (i end : u32) : bool -> match i == end with
-    | true  -> true
-    | false -> (
-      let c    := source_byte b i;
-      let word := match true with
-        | _ when c == 95     -> true
-        | _ when c - 48 < 10 -> true
-        | _ when c - 65 < 26 -> true
-        | _                  -> c - 97 < 26;
-      match word with
-        | true  -> identifier_bytes b (i + 1) end
-        | false -> false
-    )
-
-// The first byte of a backslash from i up to end, or end.
-let backslash_from :=
-  | (b : bytes) (i end : u32) : u32 -> match true with
-    | _ when i == end              -> end
-    | _ when source_byte b i == 92 -> i
-    | _                            -> backslash_from b (i + 1) end
-
-// Whether a field's value is a quoted literal, whose bytes are its text.
-// The raw and multiline forms, an escape, a hole and a name of a text may
-// spell a known word too, so they are unsupported instead of wrong. A
-// value of any other type is rejected.
-let quoted :=
-  | (b e : bytes) (node : u32) : bool -> (
-    let start := node_start b node;
-    let first := start + 1;
-    let last  := node_end b node - 1;
-    let plain := match true with
-      | _ when 0 < first_child b node               -> false
-      | _ when opposite (source_byte b start == 34) -> false
-      | _ when first == last             -> true
-      | _ when source_byte b first == 34 -> false
-      | _                                -> backslash_from b first last == last;
-    let kind := node_kind b node;
-    match true with
-      | _ when kind == tree_name -> 0 < unsupported e missing_expression start
-      | _ when opposite (kind == tree_text) -> 0 < reject_rule e rule_type start
-      | _ when plain -> true
-      | _            -> 0 < unsupported e missing_expression start
-  )
-
-let denotes :=
-  | (b : bytes) (node : u32) (text : bytes) : bool -> (
-    let start := node_start b node;
-    match node_end b node - start == size text + 2 with
-      | true  -> spells b text (start + 1) 0
-      | false -> false
   )
