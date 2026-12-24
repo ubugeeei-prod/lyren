@@ -1,56 +1,119 @@
 // checked.add, overflowing.add and saturating.add, which chapter 14 names
-// beside the wrapping +. The checker types them option t, bool and t.
+// beside the wrapping +, and the same three forms of sub and mul beside -
+// and *. The checker types them option t, bool and t.
 
-// The word before .add in the head of a call to one of the three, as the
+// The word before the dot in the head of a call to one of them, as the
 // checker reads it, or zero: a local or a declaration takes the name.
-let sum_word :=
+let bounded_form :=
   | (b v : bytes) (head : u32) : u32 -> (
     let family := first_child b head;
     let word   := match node_kind b head = tree_select with
       | true  -> word_code b family
       | false -> 0;
     match true with
-      | _ when opposite (word - word_checked < 3) -> 0
-      | _ when opposite (word_code b (next_sibling b family) = word_add) -> 0
+      | _ when opposite (word - word_checked < 3)             -> 0
+      | _ when bounded_operator b (next_sibling b family) = 0 -> 0
       | _ when local_place b v family            -> 0
       | _ when 0 < lookup_declaration b v family -> 0
       | _                                        -> word
   )
 
-// The two operands run as those of + do, and the sum wraps first. When the
-// exact sum fits the type, checked.add, word 60, gives some of it,
-// overflowing.add, word 61, false and saturating.add the sum. Otherwise
-// they give none, true and the end of the range that the exact sum passed.
-let evaluate_sum :=
-  | (b v : bytes) (word left at : u32) : u32 -> (
+// The two operands run as those of the operator do, and the result wraps
+// first. When the exact one fits the type, checked, word 60, gives some of
+// it, overflowing, word 61, false and saturating the result. Otherwise they
+// give none, true and the end of the range that the exact result passed.
+let evaluate_bounded :=
+  | (b v : bytes) (head left at : u32) : u32 -> (
+    let family   := first_child b head;
+    let operator := bounded_operator b (next_sibling b family);
     let (first, second, width) := operands b v left at;
-    let (low, high) := match run_halted v with
-      | true  -> (0, 0)
-      | false -> sum_words v first second;
     let wrapped := match run_halted v with
       | true  -> 0
-      | false -> fixed v width low high at;
-    let passed := match run_halted v with
+      | false -> operate v operator first second width at;
+    let least := match run_halted v with
       | true  -> false
-      | false -> passes_range v first second wrapped width;
-    match word with
+      | false -> toward_least v operator first second width;
+    let passed := match true with
+      | _ when run_halted v  -> false
+      | _ when operator = 42 -> passes_product v first second width least at
+      | _                    -> passes_range v operator first second wrapped width;
+    match word_code b family with
       | _ when run_halted v -> 0
       | 60 when passed      -> shared_value shared_none
       | 60            -> plain_value v value_some wrapped at
       | 61            -> truth_value passed
-      | _ when passed -> range_end v (below_zero v second width) width at
+      | _ when passed -> range_end v least width at
       | _             -> wrapped
   )
 
-// Whether the exact sum of two numbers leaves their type. A sum that fits
-// lies below its first operand just when the second one is negative, and
-// one that wrapped lies on the other side.
+// Whether a result that leaves its type passes the least number of it: a
+// sum with a negative number, a difference with any other one and a product
+// of numbers of which one is negative.
+let toward_least :=
+  | (v : bytes) (operator first second width : u32) : bool -> (
+    let negative := below_zero v second width;
+    let product  := match negative with
+      | true  -> opposite (below_zero v first width)
+      | false -> below_zero v first width;
+    match operator with
+      | 43 -> negative
+      | 45 -> opposite negative
+      | _  -> product
+  )
+
+// Whether the exact sum or difference of two numbers leaves their type. A
+// sum that fits lies below its first operand just when the second one is
+// negative, and one that wrapped lies on the other side. A difference that
+// fits lies above its first operand just then.
 let passes_range :=
-  | (v : bytes) (first second wrapped width : u32) : bool -> (
-    let lies := below v wrapped first width;
+  | (v : bytes) (operator first second wrapped width : u32) : bool -> (
+    let lies := match operator with
+      | 43 -> below v wrapped first width
+      | _  -> below v first wrapped width;
     match below_zero v second width with
       | true  -> opposite lies
       | false -> lies
+  )
+
+// Whether the exact product of two numbers leaves their type: it needs more
+// than 64 bits, or it lies further from zero than the end of the range on
+// its side.
+let passes_product :=
+  | (v : bytes) (first second width : u32) (least : bool) (at : u32) : bool -> (
+    let (x, x_high) := distance v first  width;
+    let (y, y_high) := distance v second width;
+    let (cross, beyond) := match x_high with
+      | 0 -> wide_product x y_high
+      | _ -> wide_product x_high y;
+    let (low, upper) := wide_product x y;
+    let high := upper + cross;
+    let (end_low, end_high) := distance v (range_end v least width at) width;
+    let both := match x_high with
+      | 0 -> 0
+      | _ -> y_high;
+    match true with
+      | _ when 0 < both     -> true
+      | _ when 0 < beyond   -> true
+      | _ when high < cross -> true
+      | _                   -> further low high end_low end_high
+  )
+
+let further :=
+  | (low high end_low end_high : u32) : bool -> match high = end_high with
+    | true  -> end_low < low
+    | false -> end_high < high
+
+// How far a number lies from zero, as its low and high words.
+let distance :=
+  | (v : bytes) (value width : u32) : (u32, u32) -> (
+    let low    := value_first v value;
+    let high   := value_third v value;
+    let borrow := match low with
+      | 0 -> 0
+      | _ -> 1;
+    match below_zero v value width with
+      | true  -> (0 - low, 0 - high - borrow)
+      | false -> (low, high)
   )
 
 let below_zero :=

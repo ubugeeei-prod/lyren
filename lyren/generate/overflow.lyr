@@ -1,28 +1,37 @@
 // checked.add, overflowing.add and saturating.add of two words, which
-// chapter 14 names beside the wrapping +. They give an option of a word, a
-// bool and a word, as the checker types them.
+// chapter 14 names beside the wrapping +, and the same three forms of sub
+// and mul beside - and *. They give an option of a word, a bool and a word,
+// as the checker types them.
 
-// The prelude word before .add in the head of a call, by the code that the
-// parse filter left: 60 checked, 61 overflowing and 62 saturating, or zero.
-// The caller knows whether a local or a declaration takes the name.
-let sum_family :=
+// The prelude word before the dot in the head of a call, by the code that
+// the parse filter left: 60 checked, 61 overflowing and 62 saturating, or
+// zero. The caller knows whether a local or a declaration takes the name.
+let bounded_family :=
   | (b : bytes) (head : u32) : u32 -> (
     let family := child_of b head;
-    let member := sibling_of b family;
     let word   := prelude_code b family;
     match true with
       | _ when opposite (node_kind b head = tree_select) -> 0
-      | _ when opposite (prelude_code b member = 63)     -> 0
       | _ when word < 60 -> 0
       | _ when 62 < word -> 0
-      | _                -> word
+      | _ when bounded_operator b (sibling_of b family) = 0 -> 0
+      | _                                                   -> word
   )
+
+// The operator whose exact result a member of a family bounds, or zero.
+let bounded_operator :=
+  | (b : bytes) (member : u32) : u32 -> match true with
+    | _ when spelled b member 3 (packed 97 100 100 0) 0  -> 43
+    | _ when spelled b member 3 (packed 115 117 98 0) 0  -> 45
+    | _ when spelled b member 3 (packed 109 117 108 0) 0 -> 42
+    | _                                                  -> 0
 
 // Both operands are words. One of another integer type is unsupported, as is
 // a call with one operand or three, and one that is no integer a type error.
-let lower_sum :=
+let lower_bounded :=
   | (g b : bytes) (node family : u32) : (u32, u32) -> (
-    let left  := next_sibling b (first_child b node);
+    let head  := first_child b node;
+    let left  := next_sibling b head;
     let right := sibling_of b left;
     let at    := node_start b node;
     let both  := match right with
@@ -31,20 +40,22 @@ let lower_sum :=
     match both with
       | false -> failed_pair (lacking g lacking_input at)
       | true  -> (
-        let ((left_type, first), (right_type, second)) := lower_summands g b node left;
+        let ((left_type, first), (right_type, second)) := lower_in_order g b node left;
+        let operator := bounded_operator b (sibling_of b (child_of b head));
         match true with
           | _ when generation_failed g                -> (0, 0)
           | _ when opposite (integer_type left_type)  -> mistyped g b left
           | _ when opposite (integer_type right_type) -> mistyped g b right
           | _ when opposite (left_type = type_word)   -> not_lowered g at
           | _ when opposite (right_type = type_word)  -> not_lowered g at
-          | _ -> bounded_sum g b family first second at
+          | _ -> bounded_result g b family operator first second at
       )
   )
 
-// The operands run left to right and take their types as those of + do, but
-// the input of a pipeline, which is the second one, runs before the first.
-let lower_summands :=
+// The operands run left to right and take their types as those of the
+// operator do, but the input of a pipeline, which is the second one, runs
+// before the first.
+let lower_in_order :=
   | (g b : bytes) (node left : u32) : ((u32, u32), (u32, u32)) -> (
     let input := piped_input b node;
     match input with
@@ -53,49 +64,74 @@ let lower_summands :=
       | _                           -> lower_right_first g b left
   )
 
-// The sum passes 2^32 - 1 just when the second word is more than the first
-// one leaves up to it. Then checked.add gives none, tag 0, overflowing.add
-// true and saturating.add the greatest word. Otherwise they give some of
-// the sum, tag 2, false and the sum.
-let bounded_sum :=
-  | (g b : bytes) (family first second at : u32) : (u32, u32) -> (
-    let result := match family with
+// A sum passes 2^32 - 1 just when the second word is more than the first one
+// leaves up to it, and a difference passes zero just when the second word is
+// the greater one. A product by zero fits, and any other one passes 2^32 - 1
+// just when the first word is more than the quotient of it by the second.
+let bounded_result :=
+  | (g b : bytes) (family operator first second at : u32) : (u32, u32) -> (
+    let (ty, result) := match family with
       | 60 -> (
         let (tag, _) := begin_step g at;
-        tag
+        (type_option, tag)
       )
       | _  -> (
         let word := fresh_variable g at;
         let _    := emit_binding g word;
-        word
+        match family with
+          | 61 -> (type_bool, word)
+          | _  -> (type_word, word)
       );
-    let _ := emit_text g "match 4294967295 - ";
-    let _ := emit_operand g b first;
+    let _ := match operator with
+      | 42 -> (
+        let _ := emit_text g "match ";
+        let _ := emit_operand g b second;
+        let _ := emit_text g " with | 0 -> ";
+        let _ := emit_fitting g b family operator first second;
+        emit_text g " | _ -> "
+      )
+      | _  -> 0;
+    let _ := emit_text g "match ";
+    let (low, high) := match operator with
+      | 42 -> (second, first)
+      | _  -> (first, second);
+    let _ := match operator with
+      | 45 -> 0
+      | 43 -> emit_text g "4294967295 - "
+      | _  -> emit_text g "4294967295 / ";
+    let _ := emit_operand g b low;
     let _ := emit_text g " < ";
-    let _ := emit_operand g b second;
+    let _ := emit_operand g b high;
     let _ := emit_text g " with | true -> ";
-    match family with
-      | 60 -> (
-        let _ := emit_text g "(0, 0) | false -> (2, ";
-        let _ := emit_sum g b first second;
-        let _ := emit_text g ");";
-        (type_option, result)
-      )
-      | 61 -> (
-        let _ := emit_text g "1 | false -> 0;";
-        (type_bool, result)
-      )
-      | _  -> (
-        let _ := emit_text g "4294967295 | false -> ";
-        let _ := emit_sum g b first second;
-        let _ := emit_byte g 59;
-        (type_word, result)
-      )
+    let _ := match family with
+      | 60 -> emit_text g "(0, 0)"
+      | 61 -> emit_text g "1"
+      | _  -> match operator with
+        | 45 -> emit_text g "0"
+        | _  -> emit_text g "4294967295";
+    let _ := emit_text g " | false -> ";
+    let _ := emit_fitting g b family operator first second;
+    let _ := emit_byte g 59;
+    (ty, result)
   )
 
-let emit_sum :=
-  | (g b : bytes) (first second : u32) : u32 -> (
+// What a family gives for a result that fits: some of it, tag 2, false or
+// the result.
+let emit_fitting :=
+  | (g b : bytes) (family operator first second : u32) : u32 -> match family with
+    | 60 -> (
+      let _ := emit_text g "(2, ";
+      let _ := emit_computed g b operator first second;
+      emit_byte g 41
+    )
+    | 61 -> emit_byte g 48
+    | _  -> emit_computed g b operator first second
+
+let emit_computed :=
+  | (g b : bytes) (operator first second : u32) : u32 -> (
     let _ := emit_operand g b first;
-    let _ := emit_text g " + ";
+    let _ := emit_byte g 32;
+    let _ := emit_byte g operator;
+    let _ := emit_byte g 32;
     emit_operand g b second
   )

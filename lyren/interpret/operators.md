@@ -23,7 +23,7 @@ logs nothing, fails nothing and moves nothing: in `now ∧ close h` with
 [RUN.NUM comparisons](../.x/tests/evaluation/numbers/comparisons.lyr) pin
 these runs.
 
-## Sums that may overflow
+## Results that may overflow
 
 `checked.add x y`, `overflowing.add x y` and `saturating.add x y` run
 their operands as `x + y` does and find its width the same way. A sum
@@ -38,6 +38,15 @@ A sum fits a signed type unless it lies on the wrong side of its first
 operand, which the sign of the second one tells, so the evaluator needs
 no wider number. The
 [RUN.NUM sums](../.x/tests/evaluation/numbers/sums.lyr) pin each result.
+
+The same words before `.sub` and `.mul` do so for `x - y` and `x * y`:
+`saturating.sub (u32 3) 4` is 0 and `saturating.mul (i8 64) (-3)` is -128.
+A difference is on the wrong side of its first operand the other way
+round. The evaluator multiplies the distances of two factors from zero and
+compares that product, of up to 128 bits, with the end of the range on its
+side. The [RUN.NUM differences and products](../.x/tests/evaluation/numbers/bounded.lyr)
+pin them, and [bounded_widths](../../tests/compiler/execution/cases/bounded_widths.lyr)
+compares each named width with Python's integers.
 
 ## Bits
 
