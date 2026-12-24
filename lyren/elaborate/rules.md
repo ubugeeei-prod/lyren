@@ -269,8 +269,9 @@ inputs, type parameters, sums, records and overload sets.
   element as [chapter 43](../.x/spec/43-operations.md#storage-text-and-services)
   gives it. The lookup is total and adds no failure effect, so a pure
   guard may use it, and a shared input reborrows an exclusive slice for
-  reading. The fragment has no target index type, so the index is `u32`,
-  the default integer type. `slice.at` and `slice.split_at` need a checked
+  reading. The index is still `u32`, the default integer type. Chapter 43
+  asks for the target index type, which
+  [layout queries](README.md#layout-queries) give. `slice.at` and `slice.split_at` need a checked
   length and are missing. No slice can be constructed yet, because the
   array view of [chapter 10](../.x/spec/10-elaboration.md#application)
   needs an array. A local or declaration named `slice` hides the word.
