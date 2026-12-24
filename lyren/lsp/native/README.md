@@ -34,19 +34,18 @@ in the order of its README. The builders compile these filters with the
 | `fmt_next` | `fmt/memory.lyr`, the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr`, `fmt/next.lyr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
-| `config` | `build/manifest.lyr`, `build/config.lyr`, `build/config_entry.lyr` |
 | `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |
 | `lint` | `lint/lint.lyr` |
 | `fmt` | `fmt/table.lyr`, `fmt/align.lyr`, `fmt/fmt.lyr` and the modules of `std` that they import |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
 
-`config` reads a first-boot manifest. Any other `.config.lyr` is an ordinary
-module, and the host sends `configure` the packaged `configure.lyr`, which
-joins `std/build/build.lyr`, `compiler/build/host.lyr` and
-`compiler/build/workspace.lyr`, followed by the snapshot, as the
-[configuration service](../../compiler/build/#in-the-workspace-driver) does
-for `lyren check`. Nothing in the module runs.
+A `.config.lyr` is an ordinary module. The host sends `configure` the
+packaged `configure.lyr`, which joins `std/build/build.lyr`,
+`compiler/build/host.lyr` and `compiler/build/workspace.lyr`, followed by
+the snapshot, as the
+[configuration service](../../compiler/build/#in-the-workspace-driver)
+does for `lyren check`. Nothing in the module runs.
 
 The host and [test client](../../../tests/compiler/lsp/) are independent
 process units. Both use `stage_process` to bind, link and install the
@@ -97,9 +96,9 @@ malformed ones included.
 
 For `lsp_config_tests`, append `client.lyr`, `documents.lyr` and
 [configs.lyr](../../../tests/compiler/lsp/configs.lyr) to another copy of the
-prefix. It opens a typed module, a broken module, a broken manifest, a
-module without a public root and one whose root reaches the prelude's
-writes, and compares each notification with what `lyren check` reports.
+prefix. It opens a module, a broken one, one without a public root and one
+whose root reaches the prelude's writes, and compares each notification
+with what `lyren check` reports.
 `lsp_tests` itself sits at C0's instruction limit.
 
 The hover cases are a program of their own, `lsp_hover_tests`, since both

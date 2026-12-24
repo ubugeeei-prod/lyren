@@ -16,13 +16,10 @@ inserts λ. The server offers 29 symbols without running the checker.
 This input aid does not change which tokens the compiler accepts.
 
 The server lints each snapshot with the built-in linter. It checks a file
-named `.config.lyr` as `lyren check` does. A text that begins with
-`let env.workspace.schema.` is a first-boot manifest for the
-[dedicated reader](../build/README.md#first-boot-manifests). Any other one
-is an ordinary [configuration module](../compiler/build/), which the
-configuration front end checks after the packaged prelude without running
-it, so a rejection such as C12 for a module without a root sits in the
-module. Ordinary source uses the
+named `.config.lyr` as `lyren check` does: the front end for
+[configuration modules](../compiler/build/) checks it after the packaged
+prelude without running it, so a rejection such as C12 for a module without
+a root sits in the module. Ordinary source uses the
 [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
 Standalone S0 env.test files are linted only. The server never executes
 tasks, tests, user programs or [repository lint rules](../lint/README.md).
@@ -253,7 +250,7 @@ the `x` inside the group grows to `x + 1`, `(x + 1)`, the clause and
 the declaration. A node that ends right at the position counts when no
 node holds it. A request names at most 64 positions, each inside the
 text and off a surrogate pair, or it fails with InvalidParams. A parse
-limit or a manifest gives `null`.
+limit or a configuration gives `null`.
 
 `textDocument/codeAction` offers quick fixes in a next-dialect session.
 For each missing node inside the requested range whose token has one
@@ -339,13 +336,11 @@ across replies that start with 1 and passes it back as the state byte.
 Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0,
 configuration or dependent checker respectively. For operation 7 the host
-reads the first bytes of the text: a first-boot manifest goes to `config`,
-and any other module follows `configure.lyr` into `configure`, whose
-rejection offset the host then counts from the module, an offset in the
-prelude counting as 0. Operation 14 carries a standalone
-suite. The host keeps lint and optional template diagnostics for suites
-and sends the result to the renderer as operation 6. Only the router
-needs to distinguish suites from dependent declarations.
+joins the text to `configure.lyr` for `configure` and counts the offset of a
+rejection from the module, where an offset in the prelude is 0. Operation 14
+carries a standalone suite. The host keeps lint and optional template
+diagnostics for suites and sends the result to the renderer as operation 6.
+Only the router needs to distinguish suites from dependent declarations.
 Operation 15 carries a next-dialect snapshot. The host sends request I
 and the text to `lsp_parse`, then request C and its tree image to
 `lsp_check`, and request C, the checked image and the tree image to
