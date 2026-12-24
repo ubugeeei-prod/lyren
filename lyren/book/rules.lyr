@@ -1,5 +1,57 @@
 // Decode lyren/.x/spec/index.json in the shared JSON arena. Keep offsets into that
 // arena until the last link is written. No text leaves before validation.
+
+let catalog := new (bytes, u32, u32)
+
+let main :=
+  | (_ : u32) -> rule_page (checked_catalog (alloc 510000) 269)
+
+// The page head, its stylesheet and introduction. Each step writes one
+// line of the page, so the steps read as it.
+let rule_page :=
+  | (catalog (b, first, end) : catalog) : u32 -> (
+    let _ := emit "<!doctype html>\n<html lang=\"en\"><meta charset=\"utf-8\">\n";
+    let _ := emit "<meta name=\"viewport\" content=\"width=device-width\">\n";
+    let _ := emit "<title>Lyren | Rule index</title>\n<style>\n";
+    let _ := emit "body {font: 1.1rem/1.55 system-ui; margin: 2rem auto;\n";
+    let _ := emit "  padding: 0 1rem; max-width: 42rem; color: #253043}\n";
+    let _ := emit "a {color: #075b63; font-weight: 600}\n";
+    let _ := emit "small {color: #475369} p {margin: .3rem 0 1.5rem}\n";
+    let _ := emit "</style>\n<body><main><h1>Lyren rule index</h1>\n";
+    let _ := emit "<p>Find a rule by number, group or phrase. Follow its link ";
+    let _ := emit "to the Japanese example in chapter 19.</p>\n<ol>\n";
+    rule_links b first end
+  )
+
+let rule_links :=
+  | (b : bytes) (item end : u32) : u32 -> match item with
+    | _ when item = end -> emit "</ol></main>\n</body></html>\n"
+    | _ -> (
+      let _ := rule_link b item;
+      rule_links b (following b item) end
+    )
+
+let rule_link :=
+  | (b : bytes) (item : u32) : u32 -> (
+    // check_rule restricts this fragment to R followed by three digits.
+    let id := field_text b item "id";
+    let _  := html "<li><a href=\"language-design.html#" id "\">";
+    let _  := html "" id " &middot; ";
+    let _  := html "" (field_text b item "title") "</a> ";
+    let _  := html "<small>" (field_text b item "group") "</small>\n";
+    html "<p>" (field_text b item "law") "</p></li>\n"
+  )
+
+let checked_catalog :=
+  | (b : bytes) (count : u32) : catalog -> (
+    let root  := read_catalog b 0;
+    let _     := require (kind (b, root) = 91);
+    let first := root + 12;
+    let end   := following b root;
+    let _     := check_rules b first end count 1;
+    catalog (b, first, end)
+  )
+
 let read_catalog :=
   | (b : bytes) (n : u32) : u32 -> (
     let x := read 0;
@@ -16,10 +68,19 @@ let read_catalog :=
       )
   )
 
+let check_rules :=
+  | (b : bytes) (item end left ordinal : u32) : u32 -> match item with
+    | _ when item = end -> require (left = 0)
+    | _ -> (
+      let _ := require (0 < left);
+      let _ := check_rule b item ordinal;
+      check_rules b (following b item) end (left - 1) (ordinal + 1)
+    )
+
 // Comparing each ID with its ordinal catches gaps and duplicates without
 // a second index. Only these four checked bytes enter an href.
 let check_rule :=
-  | (b : bytes) (item ordinal : u32) -> (
+  | (b : bytes) (item ordinal : u32) : u32 -> (
     let id     := field b item "id";
     let _      := require (kind (b, id) = 34);
     let _      := require (length b id = 4);
@@ -31,63 +92,3 @@ let check_rule :=
     let _      := required_text b item "title" one_line;
     required_text b item "law" one_line
   )
-
-let check_rules :=
-  | (b : bytes) (item end left ordinal : u32) : u32 -> match item with
-    | _ when item = end -> require (left = 0)
-    | _ -> (
-      let _ := require (0 < left);
-      let _ := check_rule b item ordinal;
-      check_rules b (following b item) end (left - 1) (ordinal + 1)
-    )
-
-let catalog := new (bytes, u32, u32)
-
-let checked_catalog :=
-  | (b : bytes) (count : u32) -> (
-    let root  := read_catalog b 0;
-    let _     := require (kind (b, root) = 91);
-    let first := root + 12;
-    let end   := following b root;
-    let _     := check_rules b first end count 1;
-    catalog (b, first, end)
-  )
-
-let rule_link :=
-  | (b : bytes) (item : u32) -> (
-    // check_rule restricts this fragment to R followed by three digits.
-    let id := field_text b item "id";
-    let _  := html "<li><a href=\"language-design.html#" id "\">";
-    let _  := html "" id " &middot; ";
-    let _  := html "" (field_text b item "title") "</a> ";
-    let _  := html "<small>" (field_text b item "group") "</small>\n";
-    html "<p>" (field_text b item "law") "</p></li>\n"
-  )
-
-let rule_links :=
-  | (b : bytes) (item end : u32) : u32 -> match item with
-    | _ when item = end -> emit "</ol></main>\n</body></html>\n"
-    | _ -> (
-      let _ := rule_link b item;
-      rule_links b (following b item) end
-    )
-
-// The page head, its stylesheet and introduction. Each step writes one
-// line of the page, so the steps read as it.
-let rule_page :=
-  | (catalog (b, first, end) : catalog) -> (
-    let _ := emit "<!doctype html>\n<html lang=\"en\"><meta charset=\"utf-8\">\n";
-    let _ := emit "<meta name=\"viewport\" content=\"width=device-width\">\n";
-    let _ := emit "<title>Lyren | Rule index</title>\n<style>\n";
-    let _ := emit "body {font: 1.1rem/1.55 system-ui; margin: 2rem auto;\n";
-    let _ := emit "  padding: 0 1rem; max-width: 42rem; color: #253043}\n";
-    let _ := emit "a {color: #075b63; font-weight: 600}\n";
-    let _ := emit "small {color: #475369} p {margin: .3rem 0 1.5rem}\n";
-    let _ := emit "</style>\n<body><main><h1>Lyren rule index</h1>\n";
-    let _ := emit "<p>Find a rule by number, group or phrase. Follow its link ";
-    let _ := emit "to the Japanese example in chapter 19.</p>\n<ol>\n";
-    rule_links b first end
-  )
-
-let main :=
-  | (_ : u32) -> rule_page (checked_catalog (alloc 510000) 269)
