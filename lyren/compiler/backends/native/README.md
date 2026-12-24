@@ -149,20 +149,22 @@ The image, the state and the code of a program have these properties.
   the distance of the thread's own copy. Other programs pay nothing.
 - **Addresses.** The generator runs twice. The first run finds the address of
   each segment, the second one writes. A record that nothing reaches gets no
-  code. The routines take blocks of 64 bytes: seven before the code, the
+  code. The routines take blocks of 64 bytes: eight before the code, the
   report and the host routines behind it.
 
 The output is a function of the image. Exit status, output and the point at
-which a program runs out of fuel are those of the ordinary lowerer, with one
-exception: a segment that has less fuel left than all its records take ends
+which a program runs out of fuel are those of the ordinary lowerer, with two
+exceptions. A segment that has less fuel left than all its records take ends
 there with `Out of fuel`, even if one of its records would have trapped
-first. Both exit with 1, and what the program wrote before is the same.
+first. A conditional branch to a trap does not charge the two records of the
+trap, so a program whose fuel ends in them exits without that message. The
+status is 1 each time, and what the program wrote before is the same.
 
 These lowerers take the [longest image](../../../bootstrap/b0/README.md#length),
 262,144 records. The generator is a B0 program with a budget of its own. A
 program of C0 takes about 40,000 instructions for each record, and dense images
-take more: one that holds only conditional branches needs 24 billion. So
-`linux_code.lyr` asks for 6 MiB of memory, which pay for 30 billion.
+take more: one that only calls the helper for indexes needs 31 billion. So
+`linux_code.lyr` asks for 7 MiB of memory, which pay for 35 billion.
 
 The process linker checks every branch of the image before it replaces
 imports and byte I/O. Only those may enter the host routines behind the
@@ -172,8 +174,9 @@ image. Returning or falling past the last record reaches a trap.
 
 The [archive suite](../../../../tests/compiler/archive/runner.lyr) lowers every
 opcode for both kinds of program, the [filter
-suite](../../../build/tests/filter_io.lyr) runs stack, frame and slot cases, and
-every tool of the workspace is itself such a program.
+suite](../../../build/tests/filter_io.lyr) runs stack, frame and slot cases and
+records that are nearly a group, and every tool of the workspace is itself such
+a program.
 
 To compare the generator with the definition, run random images under an
 interpreter of the [B0 rules](../../../bootstrap/b0/README.md) that has the

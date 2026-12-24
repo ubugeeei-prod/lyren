@@ -93,14 +93,9 @@ let probe_load :=
 
 // The first store changes frame zero to frame one. Only the remaining bytes
 // land there, so loading the word from frame one must give 0x43424100.
-let main : u32 -> u32 :=
-  | _ -> (
-    let b      := alloc arena_size;
-    let magic  := save b image_magic 19939916;
-    let marker := lit b 88;
-    let sent   := ins b 19;
-    let mode   := read 0;
-    let depth  := match mode with
+let slot_case :=
+  | (b : bytes) (mode : u32) : u32 -> (
+    let depth := match mode with
       | 15              -> 2
       | 16              -> 3
       | _ when mode < 8 -> mode % 4
@@ -119,7 +114,7 @@ let main : u32 -> u32 :=
         patch b done (pc b)
       );
     let stored := probe_store b mode;
-    let loaded := match mode < 4 with
+    match mode < 4 with
       | false -> probe_load b mode
       | true  -> (
         let call     := ins b 14;
@@ -130,6 +125,100 @@ let main : u32 -> u32 :=
         let target   := patch b call (pc b);
         let zero     := lit b 0;
         old_load b 4
-      );
+      )
+  )
+
+// Modes 17..19 call the helper that checks an index, for index 3 of 10 bytes
+// from 100 on, and write the address. The helper keeps the index at the offset
+// 252. In the last two modes it names other offsets of the same sum.
+let probe_index :=
+  | (b : bytes) (kept taken : u32) : u32 -> (
+    let call   := runtime b;
+    let helper := word b at_address;
+    let first  := patch b (helper + 1) kept;
+    let second := patch b (helper + 6) taken;
+    let entry  := patch b call (pc b);
+    let base   := lit b 100;
+    let length := lit b 10;
+    let index  := lit b 3;
+    let check  := emit b 14 helper;
+    let out    := ins b 19;
+    ins b 0
+  )
+
+let keep_byte :=
+  | (b : bytes) (at n : u32) : u32 -> (
+    let to    := lit b at;
+    let value := lit b n;
+    ins b 17
+  )
+
+// Add n to the byte at an address. These are the records of frame, which has
+// zero for the address and one for n.
+let add_byte :=
+  | (b : bytes) (at n : u32) : u32 -> (
+    let to   := lit b at;
+    let dup  := ins b 3;
+    let load := ins b 16;
+    let more := lit b n;
+    let add  := ins b 5;
+    ins b 17
+  )
+
+let write_digit :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let from  := lit b at;
+    let load  := ins b 16;
+    let zero  := lit b 48;
+    let digit := ins b 5;
+    ins b 19
+  )
+
+// Modes 20..22 are no move of the frame, although a sum of what sets them
+// apart is that of one: an address beyond the memory, one with a negative n,
+// and one that a jump enters behind its Load.
+let probe_frame :=
+  | (b : bytes) (mode : u32) : u32 -> match mode with
+    | 20 -> (
+      let add   := add_byte b 2147483648 1;
+      let shown := write_digit b 0;
+      ins b 0
+    )
+    | 21 -> (
+      let five  := keep_byte b 1 5;
+      let add   := add_byte b 1 4294967295;
+      let four  := write_digit b 1;
+      let shown := write_digit b 0;
+      ins b 0
+    )
+    | _  -> (
+      let seven := keep_byte b 0 7;
+      let enter := pc b + 3;
+      let add   := add_byte b 0 4294967293;
+      let flag  := lit b 9;
+      let load  := ins b 16;
+      let first := ins b 13;
+      let shown := write_digit b 0;
+      let halt  := ins b 0;
+      let again := patch b first (pc b);
+      let mark  := keep_byte b 9 1;
+      let to    := lit b 0;
+      let value := lit b 7;
+      emit b 12 enter
+    )
+
+let main : u32 -> u32 :=
+  | _ -> (
+    let b      := alloc arena_size;
+    let magic  := save b image_magic 19939916;
+    let marker := lit b 88;
+    let sent   := ins b 19;
+    let mode   := read 0;
+    let last   := match mode with
+      | 17               -> probe_index b 252      252
+      | 18               -> probe_index b 251      508
+      | 19               -> probe_index b 16777468 252
+      | _ when mode < 17 -> slot_case b mode
+      | _                -> probe_frame b mode;
     flush (b, image_magic, instruction_rows + pc b * 5)
   )

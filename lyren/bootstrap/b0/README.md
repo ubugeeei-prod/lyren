@@ -71,7 +71,7 @@ on the length, so check them before you raise a number of the table.
   one MiB.
 * **Budget of the tool.** For each instruction that they read, the plain lowerer
   and the linker for Apple silicon spend 33,000 to 51,000, and the compact
-  lowerers up to 91,000. One MiB of memory pays for five billion.
+  lowerers up to 129,000. One MiB of memory pays for five billion.
 * **Addresses.** The memory of a Linux program starts at 16 MiB, and its code
   has to end below that. The plain lowerer writes 64 bytes for an instruction,
   the compact ones about eight in a program of C0 and 51 for a Store. Each
