@@ -1,0 +1,302 @@
+// Integers beside u32: u8, u16, i8, i16 and i32. A value of any of them is
+// one S0 word. An unsigned one is its number, and a signed one is its bits
+// in two's complement, extended by copies of its sign bit to the whole
+// word, so -3 is 4294967293 at i8, i16 and i32 alike. Equal numbers have
+// equal words, which a match compares, and S0's + - and * give the right
+// low bits at every width, so only their results need cutting to it.
+//
+// A numeral takes the type it is checked against. expect writes that type
+// into the numeral's record before the numeral is lowered, and a numeral
+// without one is a u32.
+
+// A numeral is a number or a minus right before one, as the checker reads
+// it in lyren/elaborate/nodes.lyr. A minus a space apart is an operator.
+let numeral_node :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 2 -> true
+    | 27 when node_detail b node = 45 -> (
+      let number := first_child b node;
+      match node_start b number = node_start b node + 1 with
+        | true  -> node_kind b number = tree_number
+        | false -> false
+    )
+    | _                               -> false
+
+// The number of a numeral, past its minus if it has one.
+let unsigned_number :=
+  | (b : bytes) (numeral : u32) : u32 -> match node_kind b numeral = tree_prefix with
+    | true  -> first_child b numeral
+    | false -> numeral
+
+// Half of two to the 32. Added to signed numbers it orders them as S0's <
+// orders words, since it moves the negative ones below the others.
+let half_range := " + 2147483648"
+
+// Two to the width of a type of less than 32 bits, or zero.
+let type_span :=
+  | (ty : u32) : u32 -> match true with
+    | _ when ty = type_u8  -> 256
+    | _ when ty = type_i8  -> 256
+    | _ when ty = type_u16 -> 65536
+    | _ when ty = type_i16 -> 65536
+    | _                    -> 0
+
+// The type that expect wrote into a number's record, or zero. It takes the
+// byte of the node's height, which the parser alone reads and which is 1
+// for a leaf, and adds 128, so no height passes for a type.
+let expected_type :=
+  | (b : bytes) (numeral : u32) : u32 -> (
+    let mark := node_height b (unsigned_number b numeral);
+    match mark < 128 with
+      | true  -> 0
+      | false -> mark - 128
+  )
+
+// Whether an expression is numerals alone, joined by operators that keep
+// their type. Full Lyren solves its type and exact value from what surrounds
+// it, which this generator does not do. The count of a shift has a type of
+// its own.
+let open_operand :=
+  | (b : bytes) (node : u32) : bool -> (
+    let inner    := unwrapped b node;
+    let left     := child_of b inner;
+    let operator := node_detail b inner;
+    let joins    := match wrapping operator with
+      | true  -> true
+      | false -> joins_bits operator;
+    match true with
+      | _ when numeral_node b inner -> true
+      | _ when node_kind b inner = tree_prefix -> match operator with
+        | 126 -> open_operand b left
+        | _   -> false
+      | _ when opposite (node_kind b inner = tree_infix) -> false
+      | _ when shifts operator     -> open_operand b left
+      | _ when opposite joins      -> false
+      | _ when open_operand b left -> open_operand b (next_sibling b left)
+      | _                          -> false
+  )
+
+// Check the value of node against the integer type ty: each numeral that
+// gives it, through parentheses, the end of a sequence, the body of a
+// scope and the arms of a match, takes that type. Another type leaves the
+// numerals alone. The walk is part of lowering, so it counts its depth.
+let expect :=
+  | (g b : bytes) (node ty : u32) : u32 -> match integer_type ty with
+    | false -> 0
+    | true  -> match generation_descend g (node_start b node) with
+      | false -> 0
+      | true  -> generation_ascend g (expect_within g b (unwrapped b node) ty)
+
+let expect_within :=
+  | (g b : bytes) (node ty : u32) : u32 -> (
+    let kind  := node_kind b node;
+    let first := child_of b node;
+    match true with
+      | _ when numeral_node b node  -> put (b, unsigned_number b node + 2, 128 + ty)
+      | _ when kind = tree_sequence -> match node_detail b node with
+        | 0 -> expect g b (last_sibling b first) ty
+        | _ -> 0
+      | _ when kind = tree_match    ->
+        expect_arms g b (child_of b (sibling_of b first)) ty
+      | _ when kind = tree_scope    -> expect g b (sibling_of b first) ty
+      | _ when ty = type_word -> 0
+      | _ when open_operand b node ->
+        lacking g lacking_expression (node_start b node)
+      | _                          -> 0
+  )
+
+let last_sibling :=
+  | (b : bytes) (node : u32) : u32 -> match sibling_of b node with
+    | 0 -> node
+    | _ -> last_sibling b (sibling_of b node)
+
+let expect_arms :=
+  | (g b : bytes) (clause ty : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let _ := expect g b (arm_body b clause) ty;
+      expect_arms g b (next_sibling b clause) ty
+    )
+
+// The word of a decimal numeral as a value of any type here, its minus
+// applied, and whether it is a word at all, as literal_value answers.
+let numeral_bits :=
+  | (b : bytes) (numeral : u32) : (u32, u32) -> (
+    let number := unsigned_number b numeral;
+    let (status, value) := literal_value b (node_start b number) (node_end b number) 0;
+    match number = numeral with
+      | true  -> (status, value)
+      | false -> (status, 0 - value)
+  )
+
+// Whether the type ty holds a decimal numeral, as chapter 14 asks: the sign
+// counts before the range, so i8 holds -128 and not 128, and no value is
+// ever cut. Zero is no negative number, whatever its sign. The answer is
+// literal_value's: a number that ty does not hold is too wide for it.
+let numeral_fit :=
+  | (b : bytes) (ty numeral : u32) : u32 -> (
+    let negative := node_kind b numeral = tree_prefix;
+    let (status, word) := numeral_bits b numeral;
+    let amount := match negative with
+      | true  -> 0 - word
+      | false -> word;
+    let span := type_span ty;
+    let room := match signed_integer ty with
+      | true  -> (span - 1) / 2
+      | false -> span - 1;
+    let most := match true with
+      | _ when opposite negative -> room
+      | _ when signed_integer ty -> room + 1
+      | _                        -> 0;
+    match true with
+      | _ when 0 < status    -> status
+      | _ when most < amount -> literal_wide
+      | _                    -> literal_fits
+  )
+
+// The program spells a negative numeral as its word.
+let emit_negative :=
+  | (g b : bytes) (numeral : u32) : u32 -> (
+    let (_, word) := numeral_bits b numeral;
+    emit_decimal g word
+  )
+
+// A numeral has the type it was checked against, or else it is a u32. It
+// stands for itself in the program. A negative one without a type is
+// unsupported, as is any that is not spelled in decimal digits.
+let numeral_value :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let ty := expected_type b node;
+    let at := node_start b node;
+    match ty with
+      | 0 -> match node_kind b node = tree_prefix with
+        | true  -> not_lowered g at
+        | false -> (type_word, literal_operand g b node)
+      | _ -> match numeral_fit b ty node with
+        | 0 -> (ty, node)
+        | 1 -> mistyped g b node
+        | _ -> not_lowered g at
+  )
+
+// Lower both operands of an operator. The left one gives the type that the
+// right one is checked against. A numeral on the left takes the type of the
+// right one instead, which is lowered first: a numeral runs nothing, so the
+// order of what runs stays. Two numerals are words, as they were before
+// other integers, and the byte 125 notes it.
+let lower_operands :=
+  | (g b : bytes) (left : u32) : ((u32, u32), (u32, u32)) -> (
+    let right := next_sibling b left;
+    let later := open_operand b right;
+    let given := match open_operand b left with
+      | false -> false
+      | true  -> later;
+    let _ := match given with
+      | true  -> put (g, 125, 1)
+      | false -> 0;
+    let swapped := match numeral_node b (unwrapped b left) with
+      | true  -> opposite later
+      | false -> false;
+    match swapped with
+      | true  -> (
+        let (right_type, second) := lower g b right;
+        let _ := expect g b left right_type;
+        let (left_type, first) := lower g b left;
+        ((left_type, first), (right_type, second))
+      )
+      | false -> (
+        let (left_type, first) := lower g b left;
+        let _ := expect g b right left_type;
+        let (right_type, second) := lower g b right;
+        ((left_type, first), (right_type, second))
+      )
+  )
+
+// An operand of another type than its operator takes, or a value of
+// another type than the one it is checked against. A numeral that became a
+// u32 without a written type, as n of let n := 3;, may have taken this type
+// in full Lyren, so from then on two integer types that differ are
+// unsupported and no rejection.
+let mismatched :=
+  | (g b : bytes) (node ty expected : u32) : u32 -> (
+    let at     := node_start b node;
+    let solved := match integer_type ty with
+      | false -> false
+      | true  -> integer_type expected;
+    let guessed := match solved with
+      | false -> false
+      | true  -> get (g, 125) = 1;
+    match guessed with
+      | true  -> lacking g lacking_expression at
+      | false -> refuse g violated_type at
+  )
+
+// u8 e, i32 e and so on is e, which must have that type: no conversion
+// joins two integer types. It requests nothing.
+let lower_integer :=
+  | (g b : bytes) (argument expected : u32) : (u32, u32) -> (
+    let _ := expect g b argument expected;
+    let (ty, operand) := lower g b argument;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty = expected       -> (ty, operand)
+      | _                          -> failed_pair (mismatched g b argument ty expected)
+  )
+
+// a + b, a - b and a * b of the type ty wrap at its width, as chapter 14
+// asks. The remainder by span keeps the bits of a u8 or a u16. For a signed
+// type the same bits become a number from -half to half - 1: adding half
+// before the remainder and taking it away after copies the sign bit up. An
+// i32 fills the word, whose own wrapping is its own.
+let sized_operation :=
+  | (g b : bytes) (ty operator first second at : u32) : (u32, u32) -> (
+    let span := type_span ty;
+    let half := match signed_integer ty with
+      | true  -> span / 2
+      | false -> 0;
+    let result := fresh_variable g at;
+    let _      := emit_binding g result;
+    let _      := emit_byte    g 40;
+    let _      := emit_operand g b first;
+    let _      := emit_byte g 32;
+    let _      := emit_byte g operator;
+    let _      := emit_byte g 32;
+    let _      := emit_operand g b     second;
+    let _      := emit_offset  g " + " half;
+    let _      := emit_byte g 41;
+    let _      := emit_offset g " % " span;
+    let _      := emit_offset g " - " half;
+    let _      := emit_byte g 59;
+    (ty, result)
+  )
+
+// An operator with a number, unless the number is zero.
+let emit_offset :=
+  | (g operator : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_text g operator;
+      emit_decimal g n
+    )
+
+// An operand of a comparison as a word that S0's < orders.
+let emit_ordered :=
+  | (g b : bytes) (ty operand : u32) : u32 -> (
+    let _ := emit_operand g b operand;
+    match signed_integer ty with
+      | true  -> emit_text g half_range
+      | false -> 0
+  )
+
+// A signed number prints its minus and size, which report_signed and
+// text_signed of runtime_integers.lyr do. Any other is a word.
+let rendered_integer :=
+  | (g b : bytes) (ty operand at : u32) : u32 -> (
+    let text := fresh_variable g at;
+    let _    := emit_binding g text;
+    let _    := match signed_integer ty with
+      | true  -> emit_text g "text_signed m "
+      | false -> emit_text g "text_word m ";
+    let _ := emit_operand g b operand;
+    let _ := emit_byte g 59;
+    text
+  )

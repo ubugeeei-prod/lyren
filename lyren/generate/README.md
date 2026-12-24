@@ -5,7 +5,8 @@ This library translates a complete next-dialect unit from the
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
 sums, constructors, functions of typed inputs that may call
-themselves, local bindings, `u32`, `bool`, unit, providers as values,
+themselves, local bindings, integers of at most 32 bits, `bool`, unit,
+providers as values,
 preallocated providers and the
 [first-class handlers](../.x/spec/28-computation.md#handler-values)
 `alloc p` and `attempt` with their scopes `with h (e)` and
@@ -39,17 +40,18 @@ files follow in this order, one LF between files.
 | [lyren/syntax/text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr) decode a literal's fragments. | [emit.lyr](emit.lyr) writes the output, a text as an S0 literal, and counts frame words. |
 | [collect.lyr](collect.lyr) collects names, reads sums, constructors, their fields and providers, decodes the literals, writes the table and is the filter. | |
 | | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
-| | [applications.lyr](applications.lyr) lowers constructors, options, calls, `u32` and `alloc.in`, and installs and restores providers. |
+| | [applications.lyr](applications.lyr) lowers constructors, options, calls, integer types and `alloc.in`, and installs and restores providers. |
 | | [handlers.lyr](handlers.lyr) lowers handler values, scopes and bindings with a handler, and discards their results. |
 | | [functions.lyr](functions.lyr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
 | | [recursion.lyr](recursion.lyr) finds the functions that call each other and writes each such group as one S0 function. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
-| | [matches.lyr](matches.lyr) lowers matches on a word, a bool, an option or a sum, read in place or consumed, one group per arm. |
+| | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option or a sum, read in place or consumed, one group per arm. |
 | | [patterns.lyr](patterns.lyr) checks the patterns of a bool, an option or a sum, decides between arms that look inside a payload and binds an arm's names. |
-| | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of words, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
+| | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of words. |
+| | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -68,8 +70,9 @@ one filter. The request names the build restriction: `G` none, `H`
 `no_heap`, `A` `no_alloc`. `V` has none, and its program also prints
 main's value after the outcome, see [Values](#values). A malformed image
 or table is an unsupported tree, and a table's links are not checked,
-as an image's are not. Join [runtime.lyr](runtime.lyr) and the program
-with one LF and compile the result with C0.
+as an image's are not. Join [runtime.lyr](runtime.lyr),
+[runtime_integers.lyr](runtime_integers.lyr) and the program with one LF
+between them and compile the result with C0.
 
 ```text
 $ printf I | cat - unit.lyr | parse > unit.image
@@ -190,7 +193,7 @@ let main :=
 ```
 
 The program prints `heap 0`, `success` and `value 5`. A value is
-reported as the evaluator prints it, a word in decimal, a bool as `true`
+reported as the evaluator prints it, an integer in decimal, a bool as `true`
 or `false`, unit as `()`,
 text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, and an
 option of a word as its constructor applies, `none` or `some 3`, and
@@ -235,11 +238,11 @@ describes for options.
 Any of these may have a [module](../elaborate/README.md#modules) of its
 own and write its binding scope, as `let {public} f := ...` does.
 
-An input's type is `u32`, `bool`, `str`, `string`, `option u32`, `provider` or
-a declared sum, applied or not, or the input is `()`, which matches
-unit. The prelude's types other than `option` take no argument, so
-`str u32` is unsupported, as the checker reads it. A function takes at
-most 14 inputs besides unit ones.
+An input's type is `u8`, `u16`, `u32`, `i8`, `i16`, `i32`, `bool`, `str`,
+`string`, `option u32`, `provider` or a declared sum, applied or not, or
+the input is `()`, which matches unit. The prelude's types other than
+`option` take no argument, so `str u32` is unsupported, as the checker
+reads it. A function takes at most 14 inputs besides unit ones.
 
 A signature is an arrow from each input's type, `()` for a unit input, to
 the result, as `string -> string` for `| (t : string) -> body`. An input
@@ -258,19 +261,20 @@ parameter, `u32` or a declared sum, applied or not. A field of the
 parameter holds one word, so the parameter is instantiated at `u32`
 only, and a written type such as `tree bool` is unsupported.
 
-An expression is a `u32` literal, a text literal, ordinary, multiline or
-raw, whose holes hold a word or a text, a `string`, `()`, a local, a
+An expression is an integer literal, a text literal, ordinary, multiline or
+raw, whose holes hold an integer or a text, a `string`, `()`, a local, a
 declared provider,
 `c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
 `e`, `log t` of a string `t`, whose value is unit,
 `f ()` or `f a b` with every argument and no more,
 as `f () 3` for a nullary `f` would apply a word,
-`u32 e`, `a + b`, `a - b` and `a * b` of two words, which wrap modulo
-2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
-4294967295, `a & b`, `(a | b)`, `a ^ b` and `~a` of words, `a << 3` and
-`a >> 3` by a numeral below 32, `div a 3`,
-`mod a 3`, `quot a 3` and `rem a 3` by a numeral but 0 or by any other
-word, `a < b`, `a > b`, `a <= b` and `a >= b` of two words, `true`,
+`u32 e` of a `u32` `e` and so on for each integer type, `a + b`, `a - b`
+and `a * b` of two integers of one type, which wrap at its width as
+chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
+`a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
+`a >> 3` by a numeral below 32, `div a 3`, `mod a 3`, `quot a 3` and
+`rem a 3` of `u32`s by a numeral but 0 or by any other `u32`,
+`a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
@@ -281,9 +285,9 @@ written result, so `let b : bool := 3;` is rejected for type at `3` and
 `let s : str := "a";` lends the literal's text. In a sequence,
 `let _ := with h;` protects the rest of the sequence with the handler
 `h`, as `let _ := with (alloc r);` and `let _ := with attempt;` do, and
-`let a := arena 3;` opens a local provider for the rest. A match takes a
-`u32` subject and arms, guarded or not: `u32` numerals that no earlier arm
-names, then a final `_` or name, which binds the value for its arm, as
+`let a := arena 3;` opens a local provider for the rest. A match takes an
+integer subject and arms, guarded or not: numerals of its type that no earlier
+arm names, then a final `_` or name, which binds the value for its arm, as
 in `match k with | 0 -> leaf 7 | n -> leaf n`. A match on a local of a
 declared sum reads it through a shared loan, as in
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
@@ -404,7 +408,7 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lyr) that this generator does not read yet,
-as `u8` or `await`, is unsupported `name` instead, never out of scope.
+as `u64` or `await`, is unsupported `name` instead, never out of scope.
 A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 `instance`: the generator makes no instance of a function yet.
 
@@ -470,13 +474,17 @@ the tree that decodes, run or not, before any program is written, so
 limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
+Each numeral arm of a match is compared with every earlier one, so 110 of
+them generate and 120 run out of the native fuel of B0 code, without a
+verdict.
+
 A decision takes a level of depth for each place that it tests one inside
 another and for each guard between them, and one variable however deep it is.
 
 The arena takes 74,244 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 111,698 of the 655,359 input bytes and
-about 30,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 42,687 bytes and about 11,700 tokens with the
+The generator's trimmed unit has 118,758 of the 655,359 input bytes and
+about 31,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 43,066 bytes and about 11,800 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -497,20 +505,22 @@ Other handlers, naming a handler's input as in `let x := with h;`,
 a written type of a local provider, as in `let p : provider := arena 3;`,
 inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, guarded
-arms of a sum, `decide`, an equality of anything but words and bools or as
-a value, an arm that moves an owned value from outside the match, reading a
+arms of a sum, `decide`, an equality of anything but integers and bools or as
+a value, a division of integers beside `u32`, an arm that moves an owned value from outside the match, reading a
 handle field through a loan without consuming the value,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
-on anything but words and the other operators,
+on anything but integers and the other operators,
 explicit region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
-are options of anything but a word, as `some (some 3)`, which
-the checker accepts, a report of a value other than
-a word, a bool, unit, text or an option of a word, the other prelude words that
-the checker reads, as `u8`, a `bool`, `str` or `string` field, a match or a
-sequence checked against `str`, a hole of another type than a word or a
-text, as a bool, and freeing a built text.
+are options of anything but a `u32`, as `some (some 3)` and
+`some (u8 3)`, which the checker accepts, a report of
+a value other than an integer, a bool, unit, text or an option of a word,
+the other prelude words that the checker reads, as `u64`, a numeral in hex
+or with a point or an exponent, a field of `bool`, `str`, `string` or an
+integer type beside `u32`, a box of one, a match or a sequence checked
+against `str`, a hole of another type than an integer or a text, as a
+bool, and freeing a built text.
 Recursion through a function without a written result type is
 unsupported, as is an effect that a signature writes, `u32 -> u32 / diverge`,
 which the checker asks of recursion that nothing certifies. Termination is
