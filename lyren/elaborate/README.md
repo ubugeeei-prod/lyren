@@ -386,7 +386,8 @@ fields up to the one it names, so it takes up to twice the steps of a size.
 [rules.md](rules.md) states what the checker asks of a unit, rule by rule,
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
 type parameters, sums, records and overload sets. [Results](results.md),
-[products](products.md) and [arrays](arrays.md) have rules of their own.
+[products](products.md), [arrays](arrays.md) and
+[named operators](operators.md) have rules of their own.
 
 ## Verdicts
 
