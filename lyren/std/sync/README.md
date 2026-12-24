@@ -38,7 +38,7 @@ lyren check --dependent unit.lyr
 ```
 
 This reports E37 at `trivial`. Diagnostics print reduced tables, so
-`forall (p : type 0) -> p` stands for `empty`.
+`∀ (p : type 0) -> p` stands for `empty`.
 
 The checked definition receives the operations as parameters, since the
 fragment has no primitives, effects or sealed modules. A definition that

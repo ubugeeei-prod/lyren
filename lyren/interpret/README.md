@@ -143,7 +143,7 @@ frame ends, in reverse order of acquisition, and a view never does.
   and its drops count for the declaration that calls it.
 - `future e` keeps `e` unevaluated. `.await` runs it in a frame of its
   own and gives its value. An owner that the future took and its run did
-  not use, as `h` in `future (false && close h)`, drops as the run ends.
+  not use, as `h` in `future (false ∧ close h)`, drops as the run ends.
 - A clause value or a future captures the places it may use where it is
   made, as [functions](../.x/spec/28-computation.md#functions) retain
   places. See [captures](#captures).
@@ -293,7 +293,7 @@ the caller's scope, then runs the clause in a frame of its own. As
 ## Operators
 
 `+`, `-`, `*`, `&`, `|`, `^` and the comparisons take two integers of one
-type, `~` and the shifts one, and `&&`, `||` and `!` take truth values.
+type, `~` and the shifts one, and `∧`, `∨` and `¬` take truth values.
 `checked.add`, `overflowing.add` and `saturating.add` take two integers as
 `+` does. How they run, and how an addition finds the
 width at which it wraps, are on [a page of their own](operators.md).

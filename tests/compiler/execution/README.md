@@ -247,7 +247,7 @@ Each case changes one thing next to a row or another case.
 | [less_order](cases/less_order.lyr) | add_order | Both operands run, left to right, before they are compared. |
 | [less_shown_right](cases/less_shown_right.lyr) | less_order | A left operand that carries no width takes the one that the right operand shows. |
 | [less_unshown](cases/less_unshown.lyr) | less_shown_right | Neither operand shows a width: `unsupported 1`, never a guess. |
-| [future_skipped](cases/future_skipped.lyr) | future_own | An awaited future whose `&&` skips the operand that consumes its captured handle drops the handle as its run ends. |
+| [future_skipped](cases/future_skipped.lyr) | future_own | An awaited future whose `∧` skips the operand that consumes its captured handle drops the handle as its run ends. |
 | [bits_widths](cases/bits_widths.lyr) | add_wide | `&`, `\|`, `^`, `~`, `<<` and, unsigned, `>>` at every width that the evaluator runs, against Python's integers. |
 | [bound_value](cases/bound_value.lyr) | sequence_complete | `let x := u32 3; x + 1` gives 4. Before: `unsupported 1`, as for every `bound_` case below. |
 | [bound_width](cases/bound_width.lyr) | bound_value | The `u8` that the local writes gives 255 its width: 255 + 1 is 0. |

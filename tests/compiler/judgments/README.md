@@ -116,15 +116,15 @@ changes once the evaluator can run it.
 | [less_equal](cases/less_equal.lyr) | less | `==` belongs to the first dialect, so `u8 2 == u8 2` is an operator error at it. |
 | [minus_truth](cases/minus_truth.lyr) | judgments_bad_add | No arithmetic takes a truth value: a type error at `true`. |
 | [minus_truth_right](cases/minus_truth_right.lyr) | minus_truth | So on the right of a numeral. |
-| [both](cases/both.lyr) | judgments_select | `false && (log "right"; true)` gives `false` and logs nothing. |
-| [both_number](cases/both_number.lyr) | both | After a truth value the right operand of `&&` must be one too. |
-| [not_number](cases/not_number.lyr) | both | `!` takes no octet. |
+| [both](cases/both.lyr) | judgments_select | `false ∧ (log "right"; true)` gives `false` and logs nothing. |
+| [both_number](cases/both_number.lyr) | both | After a truth value the right operand of `∧` must be one too. |
+| [not_number](cases/not_number.lyr) | both | `¬` takes no octet. |
 | [minus_numerals](cases/minus_numerals.lyr) | plus_numerals | `1 - 2` is unsupported like `4294967295 + 1`: the exact difference is no `u32`. |
 | [divided](cases/divided.lyr) | difference | Division is unsupported. |
 | [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
 | [unequal](cases/unequal.lyr) | less_equal | `!=` is an operator error like `==`. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
-| [both_unknown](cases/both_unknown.lyr) | both | `fail "stop"` on the left leaves the reading of `&&` open: unsupported. |
+| [both_unknown](cases/both_unknown.lyr) | both | `fail "stop"` on the left leaves the reading of `∧` open: unsupported. |
 | [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that is no numeral needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
 | [shift_signed](cases/shift_signed.lyr) | difference | No chapter says whether `>>` copies the sign bit of a signed number. |
 | [shift_signed_width](cases/shift_signed_width.lyr) | shift_signed | A count of the whole width is a type error on a signed number too. |
@@ -132,7 +132,7 @@ changes once the evaluator can run it.
 | [shift_numerals](cases/shift_numerals.lyr) | minus_numerals | The type of `1` comes from what surrounds the shift, which this fragment does not solve. |
 | [bits_numerals](cases/bits_numerals.lyr) | minus_numerals | Two numerals, as for a difference. |
 | [bits_truth](cases/bits_truth.lyr) | less_truths | No chapter gives a strict operator on truth values. |
-| [flip_truth](cases/flip_truth.lyr) | bits_truth | Nor does one give `~`: `!true` is the other truth value. |
+| [flip_truth](cases/flip_truth.lyr) | bits_truth | Nor does one give `~`: `¬true` is the other truth value. |
 | [bits_sum](cases/bits_sum.lyr) | bits_truth | A bar after a name that nothing binds may join constructors, which [chapter 05](../../../lyren/.x/spec/05-bars.md) gives the tree of an or, so the name is not out of scope. |
 | [truth](cases/truth.lyr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lyr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
