@@ -124,8 +124,9 @@ hot 1 of 16 suite entries.lyr:10:5
 
 The suite's own report comes first, then the counts, of a failed run too.
 `entries` counts the functions that the suite and its libraries declare,
-and `runner` those that the suite runtime and the translator add, main and
-the names that start with `suite_`. Each `hot` line gives a function's
+and `runner` those that the suite runtime and the translator add. Only the
+name tells them apart, so main and the names that start with `suite_` count
+as the runner's in a library, too. Each `hot` line gives a function's
 entries out of the first number and the place of its name. The ten
 functions entered most often have one. A file suite names FILE as given.
 A label suite names each file from the workspace root, as in
@@ -138,7 +139,8 @@ explain. The exit status is that of the suite. The profile runs an
 instrumented B0 image even when the dev profile is native, builds no
 product and takes more fuel, so a suite close to a limit can trap only
 here. A run that writes more than 2 MiB with its trace is refused with
-`run limit`, and a suite with more than 512 functions by `origins`.
+`run limit`. `origins` refuses a suite with more than 512 functions or more
+than 4,096 bytes of names, the libraries and the runner included.
 
 `LYREN_TEST_CASE` selects cases as above, which profiles one case. Several
 targets run in lanes, each with counts of its own. The option comes before
