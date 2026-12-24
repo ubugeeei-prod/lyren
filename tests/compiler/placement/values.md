@@ -266,6 +266,13 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_turn | A call of `turn` with its inputs' types exchanged, inside `turn`. | unsupported recursion at `turn` |
 | generic_growth | A call whose type grows each time. | unsupported recursion at `grow` |
 | generic_many | 65 sets of types for one function. | limit 14 |
+| generic_foreign | A field of a letter that is no parameter of its sum. | unsupported instance at `b` |
+| generic_cycle | Generic functions that call each other 100,001 times at a `u64`, and one in a cycle with a plain function. | `log a`, `log 8`, then `value 4294967299` |
+| generic_guessed | `u8 (unwrap (some 3) 4)`, whose numerals the generator took as words. | unsupported expression at `unwrap` |
+| generic_piped | The input of a pipeline runs before the stage's own argument, and a numeral takes the type that this gives. | `log say 2`, `log say 1`, `log 2 4294967299`, then `value 3` |
+| generic_cell | A parameter that stands for a cell, and one for the contents of a cell or a loan. | `log a`, then `value 8` |
+| generic_loan | A loan for a parameter alone. | unsupported instance at `c` |
+| generic_plain | An instance at a bool calls a plain function of a `tree a`. | `value 4` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -370,10 +377,11 @@ cell_tail and cell_piped_fails follow from the evaluator's rule that a write
 drops the old contents in the running call, worked out by hand. Nor does it
 read the recursion of cell_cycle.
 
-The checker accepts every generic program but the three that recurse and
-generic_moved and generic_region, which it does not read yet. The evaluator
-gives the values above for generic_same, signed, unit, option, names, unused
-and deep, and values for generic_lent, none, result, field and many, whose
-verdicts are the generator's own. It runs no constructor under `with (alloc
-r)`, so the events of generic_owned and generic_failure come from the rules
-of [lowering](../../../lyren/generate/lowering.md).
+The checker leaves generic_tail, turn, growth and cycle unsupported, whose
+recursion nothing certifies, and generic_moved, region and foreign, and
+accepts every other generic program. The evaluator gives the values and logs
+above for generic_same, signed, unit, option, names, unused, deep, piped, cell
+and plain, and values for generic_lent, none, result, field, many, guessed and
+loan, whose verdicts are the generator's own. It runs no constructor under
+`with (alloc r)`, so the events of generic_owned and generic_failure come from
+the rules of [lowering](../../../lyren/generate/lowering.md).

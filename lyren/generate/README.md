@@ -257,10 +257,14 @@ one, and each input starts within the first 14 words of a function.
 A letter that no declaration names, as `a` in `(x : a)`, is a type
 parameter in the inputs, the result and the signature of a function with
 one clause. It stands for an integer type, `bool`, `str`, `string`, unit,
-`provider`, an option of a word, a sum or a box, as the argument tells, and
-`option a` takes `u32` alone, as every option does. See
-[instances](lowering.md) for how a call chooses. A generic function that
-nothing calls is not typed, so only the checker reads its body.
+`provider`, an option of a word, a sum, a box or a cell, as the argument
+tells, and `option a` takes `u32` alone, as every option does. `cell a` needs
+an `a` that an earlier argument gave its type, as in
+`(x : a) (c : ref {r} (cell a))`. See [instances](lowering.md) for how a call
+chooses. Each instance is typed at its own types, and a generic function that
+nothing calls is not typed at all. So a body that holds at one type only, as
+the one of `let inc := | (x : a) : a -> true` at `inc false`, passes here, and
+only the checker rejects it.
 
 A signature is an arrow from each input's type, `()` for a unit input, to
 the result, as `string -> string` for `| (t : string) -> body`. An input
@@ -525,8 +529,8 @@ eight steps, so 158 of them generate and one more reaches limit 4.
 
 The arena takes 78,356 bytes beside the syntax arena in each filter.
 The generator's trimmed unit has 160,500 of the 655,359 input bytes and
-about 43,000 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 50,600 bytes and about 13,700 tokens with the
+about 43,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 50,600 bytes and about 13,800 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -550,11 +554,11 @@ inputs of handler type, a value of a record, of `new t` or of `layout t`,
 a declaration that only names a type, as `let word := u16`, results kept or
 returned, partial application and several clauses, other instantiations of
 a sum's type parameter, an instance chosen by the type around a call, as
-`greet (same "Lyren")` for a `str` input, a generic function of a cell or a
-loan, as of `ref (cell a)`, guarded arms of a sum, `decide`, an equality of
-anything but integers and bools or as a value, an arm that moves an owned
-value from outside the match, reading a handle field through a loan without
-consuming the value, division,
+`greet (same "Lyren")` for a `str` input, a type parameter that stands for a
+loan, `cell a` before an argument gives `a` its type, guarded arms of a sum,
+`decide`, an equality of anything but integers and bools or as a value, an
+arm that moves an owned value from outside the match, reading a handle field
+through a loan without consuming the value, division,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but integers and the other operators, `checked.add` and its
