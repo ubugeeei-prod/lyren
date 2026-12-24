@@ -38,17 +38,14 @@ let missing_word :=
     | _  -> 12 + detail
 
 let emit_letters :=
-  | (out words : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> 0
-    | true  -> (
-      let c := get (words, i);
-      match c = 32 with
-        | true  -> 0
-        | false -> (
-          let _ := emit out c;
-          emit_letters out words (i + 1) end
-        )
-    )
+  | (out words : bytes) (i end : u32) : u32 -> match i with
+    | _ when i < end -> match get (words, i) with
+      | 32 -> 0
+      | _  -> (
+        let _ := emit out (get (words, i));
+        emit_letters out words (i + 1) end
+      )
+    | _              -> 0
 
 // Print word i up to its padding or the end of its slot.
 let emit_word :=
@@ -77,31 +74,38 @@ let emit_operator :=
     | 22 -> emit_pair out 42  42
     | _  -> emit out kind
 
+// Print a node and its later siblings, each after a space.
 let observe_children :=
-  | (b out words : bytes) (mode node : u32) (separated : bool) : u32 ->
-    match node with
-      | 0 -> 0
-      | _ -> (
-        let _ := match separated with
-          | true  -> emit out 32
-          | false -> 0;
-        let _ := observe_node b out words mode node;
-        observe_children b out words mode (next_sibling b node) true
-      )
+  | (b out words : bytes) (mode node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit out 32;
+      let _ := observe_node b out words mode node;
+      observe_children b out words mode (next_sibling b node)
+    )
+
+// Print a node and its later siblings with nothing before the first one.
+let observe_row :=
+  | (b out words : bytes) (mode node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let _ := observe_node b out words mode node;
+      observe_children b out words mode (next_sibling b node)
+    )
 
 // Open a parenthesis, print the word and the children, then close it.
 let observe_tagged :=
   | (b out words : bytes) (mode word node : u32) : u32 -> (
     let _ := emit out 40;
     let _ := emit_word out words word;
-    let _ := observe_children b out words mode (first_child b node) true;
+    let _ := observe_children b out words mode (first_child b node);
     emit out 41
   )
 
 let observe_list :=
   | (b out words : bytes) (mode node : u32) : u32 -> (
     let _ := emit out 40;
-    let _ := observe_children b out words mode (first_child b node) false;
+    let _ := observe_row b out words mode (first_child b node);
     emit out 41
   )
 
@@ -110,7 +114,7 @@ let observe_infix :=
   | (b out words : bytes) (mode node : u32) : u32 -> (
     let _ := emit out 40;
     let _ := emit_operator out (node_detail b node);
-    let _ := observe_children b out words mode (first_child b node) true;
+    let _ := observe_children b out words mode (first_child b node);
     emit out 41
   )
 
@@ -119,7 +123,7 @@ let observe_typed :=
   | (b out words : bytes) (mode node : u32) : u32 -> (
     let _ := emit out 40;
     let _ := emit out 58;
-    let _ := observe_children b out words mode (first_child b node) true;
+    let _ := observe_children b out words mode (first_child b node);
     emit out 41
   )
 
@@ -129,12 +133,12 @@ let observe_missing :=
     let _ := emit_word out words 8;
     let _ := emit out 32;
     let _ := emit_word out words (missing_word (node_detail b node));
-    let _ := match mode = observe_located with
-      | true  -> (
+    let _ := match mode with
+      | _ when mode = observe_located -> (
         let _ := emit out 64;
         emit_decimal out (node_start b node)
       )
-      | false -> 0;
+      | _                             -> 0;
     emit out 41
   )
 
@@ -146,7 +150,7 @@ let observe_spanned :=
     let _ := emit_word out words word;
     let _ := emit out 32;
     let _ := emit_span out b (node_start b node) (node_end b node);
-    let _ := observe_children b out words mode (first_child b node) true;
+    let _ := observe_children b out words mode (first_child b node);
     emit out 41
   )
 
@@ -155,7 +159,7 @@ let observe_listed :=
   | (b out words : bytes) (mode word separator node : u32) : u32 -> (
     let _ := emit out 40;
     let _ := emit_word out words word;
-    let _ := observe_children b out words mode (first_child b node) true;
+    let _ := observe_children b out words mode (first_child b node);
     let _ := match node_detail b node with
       | 1 -> emit_pair out 32 separator
       | _ -> 0;
@@ -172,7 +176,7 @@ let observe_assignment :=
     | _ -> (
       let _ := emit out 40;
       let _ := emit_operator out token_define;
-      let _ := observe_children b out words mode (first_child b node) true;
+      let _ := observe_children b out words mode (first_child b node);
       emit out 41
     )
 
@@ -221,11 +225,11 @@ let observe_node :=
     | 19 -> observe_typed b out words mode node
     | 20 -> match node_detail b node with
       | 1 -> observe_tagged b out words mode 11 node
-      | _ -> observe_children b out words mode (first_child b node) false
+      | _ -> observe_row b out words mode (first_child b node)
     | 21 -> observe_infix   b out words mode node
     | 22 -> observe_binding b out words mode node
     | 23 -> match next_sibling b (first_child b node) with
-      | 0 -> observe_children b out words mode (first_child b node) false
+      | 0 -> observe_row b out words mode (first_child b node)
       | _ -> observe_list b out words mode node
     | 24 -> observe_tagged b out words mode 24 node
     | 25 -> observe_assignment b out words mode node
