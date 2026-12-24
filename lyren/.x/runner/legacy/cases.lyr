@@ -50,10 +50,11 @@ let legacy_require :=
     | true  -> 0
     | false -> legacy_refuse r (legacy_at r) what
 
+// The byte at i, or zero at the end of the text.
 let legacy_byte :=
-  | (text : bytes) (i n : u32) : u32 -> match i < n with
-    | true  -> get (text, i)
-    | false -> 0
+  | (text : bytes) (i n : u32) : u32 -> match i with
+    | _ when i < n -> get (text, i)
+    | _            -> 0
 
 let legacy_line_end :=
   | (text : bytes) (i n : u32) : u32 -> match (legacy_byte text i n) with
@@ -72,22 +73,32 @@ let legacy_blank :=
 
 // A name in a product: lower-case letters, digits and underscores.
 let legacy_name_byte :=
-  | (c : u32) : bool -> match true with
-    | _ when c = 95        -> true
-    | _ when (c - 97) < 26 -> true
-    | _                    -> (c - 48) < 10
+  | (c : u32) : bool -> match c with
+    | 95                 -> true
+    | _ when c - 97 < 26 -> true
+    | _                  -> c - 48 < 10
 
 let legacy_word_end :=
-  | (text : bytes) (i n : u32) : u32 ->
-    match legacy_name_byte (legacy_byte text i n) with
-      | true  -> legacy_word_end text (i + 1) n
-      | false -> i
+  | (text : bytes) (i n : u32) : u32 -> match i with
+    | _ when legacy_name_byte (legacy_byte text i n) -> legacy_word_end text (i + 1) n
+    | _                                              -> i
 
 let legacy_spelled :=
-  | (text : bytes) (i n : u32) (key : bytes) : bool ->
-    match (i + (size key)) < (n + 1) with
-      | true  -> equal text i key 0 (size key)
-      | false -> false
+  | (text : bytes) (i n : u32) (key : bytes) : bool -> match i with
+    | _ when i + size key < n + 1 -> equal text i key 0 (size key)
+    | _                           -> false
+
+// What lies ahead of the cursor: the key that the reader asks for, or
+// anything else.
+let presence := (
+  | follows
+  | omitted
+)
+
+let legacy_ahead :=
+  | (r : legacy_reader) (key : bytes) : presence -> match size key with
+    | _ when legacy_next r key -> follows
+    | _                        -> omitted
 
 // Whether key comes next, after any blank.
 let legacy_next :=
@@ -96,30 +107,33 @@ let legacy_next :=
     legacy_spelled text (legacy_blank text (legacy_at r) n) n key
   )
 
-// Take key after any blank. A key that is a name must end there, so that
-// id never takes the start of identity.
+// Whether key stands whole at i. A key that is a name must end there, so
+// that id never takes the start of identity.
+let legacy_stands :=
+  | (text : bytes) (i n : u32) (key : bytes) : bool -> match i with
+    | _ when legacy_spelled text i n key -> match i with
+      | _ when legacy_name_byte (get (key, 0)) ->
+        legacy_word_end text i n = i + size key
+      | _                                      -> true
+    | _                                  -> false
+
+// Take key after any blank.
 let legacy_take :=
   | (r : legacy_reader) (key : bytes) : u32 -> (
     let legacy_reader (path, text, n, cursor) := r;
-    let i     := legacy_blank text (legacy_at r) n;
-    let stop  := i + (size key);
-    let whole := match legacy_spelled text i n key with
-      | false -> false
-      | true  -> match legacy_name_byte (get (key, 0)) with
-        | false -> true
-        | true  -> (legacy_word_end text i n) = stop;
-    match whole with
-      | true  -> legacy_move r stop
-      | false -> legacy_refuse r i (append_bytes "expected " key)
+    let i := legacy_blank text (legacy_at r) n;
+    match i with
+      | _ when legacy_stands text i n key -> legacy_move r (i + size key)
+      | _ -> legacy_refuse r i (append_bytes "expected " key)
   )
 
 let legacy_copy :=
-  | (out : bytes) (at : u32) (text : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> at
-    | true  -> (
+  | (out : bytes) (at : u32) (text : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i < stop -> (
       let _ := put (out, at, get (text, i));
       legacy_copy out (at + 1) text (i + 1) stop
     )
+    | _               -> at
 
 let legacy_slice :=
   | (text : bytes) (i stop : u32) : bytes -> (
@@ -133,10 +147,9 @@ let legacy_name :=
     let legacy_reader (path, text, n, cursor) := r;
     let i    := legacy_blank text (legacy_at r) n;
     let stop := legacy_word_end text i n;
-    let _    := match i < stop with
-      | true  -> 0
-      | false -> legacy_refuse r i "expected a name";
-    let _ := legacy_move r stop;
+    let _    := match stop - i with
+      | 0 -> legacy_refuse r i "expected a name"
+      | _ -> legacy_move r stop;
     legacy_slice text i stop
   )
 
@@ -145,15 +158,18 @@ let legacy_name :=
 // would start an escape or a hole.
 let legacy_plain_end :=
   | (text : bytes) (i n : u32) : u32 -> (
-    let c          := legacy_byte text i n;
-    let scalar_end := legacy_sequence_end text i n;
-    match true with
-      | _ when c = 34         -> i
-      | _ when c = 36         -> i
-      | _ when c = 92         -> i
-      | _ when (c - 32) < 95  -> legacy_plain_end text (i + 1) n
-      | _ when scalar_end = i -> i
-      | _                     -> legacy_plain_end text scalar_end n
+    let c := legacy_byte text i n;
+    match c with
+      | 34                 -> i
+      | 36                 -> i
+      | 92                 -> i
+      | _ when c - 32 < 95 -> legacy_plain_end text (i + 1) n
+      | _ -> (
+        let scalar_end := legacy_sequence_end text i n;
+        match scalar_end - i with
+          | 0 -> i
+          | _ -> legacy_plain_end text scalar_end n
+      )
   )
 
 let legacy_string :=
@@ -194,11 +210,11 @@ let legacy_sequence_end :=
   )
 
 let legacy_sequence_tail :=
-  | (text : bytes) (i n lead : u32) : u32 -> match true with
-    | _ when 63 < ((legacy_byte text (i + 2) n) - 128) -> i
+  | (text : bytes) (i n lead : u32) : u32 -> match lead with
+    | _ when 63 < legacy_byte text (i + 2) n - 128 -> i
     | _ when lead < 240 -> i + 3
-    | _ when 63 < ((legacy_byte text (i + 3) n) - 128) -> i
-    | _                                                -> i + 4
+    | _ when 63 < legacy_byte text (i + 3) n - 128 -> i
+    | _                                            -> i + 4
 
 // The end of the run of quotes from i.
 let legacy_quote_run :=
@@ -213,21 +229,25 @@ let legacy_quote_run :=
 let legacy_content_end :=
   | (r : legacy_reader) (i q : u32) : u32 -> (
     let legacy_reader (path, text, n, cursor) := r;
-    let c          := legacy_byte text i n;
-    let scalar_end := legacy_sequence_end text i n;
-    let quotes     := (legacy_quote_run text i n) - i;
-    match true with
-      | _ when c = 10 -> i
-      | _ when q < (quotes + 1) ->
-        legacy_refuse r i "as many quotes as the delimiter inside a raw string"
-      | _ when c = 34        -> legacy_content_end r (i + quotes) q
-      | _ when (c - 32) < 95 -> legacy_content_end r (i + 1) q
-      | _ when i = n   ->
-        legacy_refuse r i "a raw string without its closing line"
-      | _ when c < 128 ->
-        legacy_refuse r i "a byte that this reader does not decode"
-      | _ when scalar_end = i -> legacy_refuse r i "malformed UTF-8 in a raw string"
-      | _                     -> legacy_content_end r scalar_end q
+    let c := legacy_byte text i n;
+    match c with
+      | 10 -> i
+      | 34 -> (
+        let quotes := legacy_quote_run text i n - i;
+        match quotes with
+          | _ when quotes < q -> legacy_content_end r (i + quotes) q
+          | _ ->
+            legacy_refuse r i "as many quotes as the delimiter inside a raw string"
+      )
+      | _ when c - 32 < 95 -> legacy_content_end r (i + 1) q
+      | _ when i = n       -> legacy_refuse r i "a raw string without its closing line"
+      | _ when c < 128 -> legacy_refuse r i "a byte that this reader does not decode"
+      | _ -> (
+        let scalar_end := legacy_sequence_end text i n;
+        match scalar_end - i with
+          | 0 -> legacy_refuse r i "malformed UTF-8 in a raw string"
+          | _ -> legacy_content_end r scalar_end q
+      )
   )
 
 // The start of the closing line, spaces and the q quotes of the
@@ -236,9 +256,9 @@ let legacy_closing :=
   | (r : legacy_reader) (i q : u32) : u32 -> (
     let legacy_reader (path, text, n, cursor) := r;
     let run := legacy_indent text i n;
-    match ((legacy_quote_run text run n) - run) = q with
-      | true  -> i
-      | false -> legacy_closing r ((legacy_content_end r i q) + 1) q
+    match q with
+      | _ when legacy_quote_run text run n - run = q -> i
+      | _ -> legacy_closing r (legacy_content_end r i q + 1) q
   )
 
 // Copy the content lines from i up to the closing line into out from at,
@@ -246,26 +266,22 @@ let legacy_closing :=
 // reads as empty. Each line keeps its line break except the last, whose
 // break belongs to the delimiter. Return the end of the copy.
 let legacy_lines :=
-  | (r : legacy_reader) (out : bytes) (i close width q at : u32) : u32 ->
-    match i < close with
-      | false -> at
-      | true  -> (
-        let legacy_reader (path, text, n, cursor) := r;
-        let lf     := legacy_content_end r i q;
-        let lead   := (legacy_indent text i n) - i;
-        let copied := match true with
-          | _ when (i + lead) = lf -> at
-          | _ when lead < width    ->
-            legacy_refuse r i "a line outside the closing indentation"
-          | _                      -> legacy_copy out at text (i + width) lf;
-        let next := match (lf + 1) < close with
-          | false -> copied
-          | true  -> (
-            let _ := put (out, copied, 10);
-            copied + 1
-          );
-        legacy_lines r out (lf + 1) close width q next
-      )
+  | (r : legacy_reader) (out : bytes) (i close width q at : u32) : u32 -> match i with
+    | _ when i < close -> (
+      let legacy_reader (path, text, n, cursor) := r;
+      let lf     := legacy_content_end r i q;
+      let lead   := legacy_indent text i n - i;
+      let copied := match lead with
+        | _ when i + lead = lf -> at
+        | _ when lead < width  ->
+          legacy_refuse r i "a line outside the closing indentation"
+        | _                    -> legacy_copy out at text (i + width) lf;
+      let next := match lf with
+        | _ when lf + 1 < close -> (let _ := put (out, copied, 10); copied + 1)
+        | _                     -> copied;
+      legacy_lines r out (lf + 1) close width q next
+    )
+    | _                -> at
 
 // raw, spaces, a run of q quotes, at least three, and a line break, the
 // content lines, then a closing line of spaces and the same q quotes.
@@ -276,19 +292,20 @@ let legacy_raw :=
     let legacy_reader (path, text, n, cursor) := r;
     let _      := legacy_take r "raw";
     let quotes := legacy_indent text (legacy_at r) n;
-    let q      := (legacy_quote_run text quotes n) - quotes;
-    let _      := match 2 < q with
-      | true  -> legacy_move r (quotes + q)
-      | false -> legacy_refuse r quotes "expected at least three quotes after raw";
+    let q      := legacy_quote_run text quotes n - quotes;
+    let _      := match q with
+      | _ when q < 3 ->
+        legacy_refuse r quotes "expected at least three quotes after raw"
+      | _            -> legacy_move r (quotes + q);
     let opening := legacy_at r;
     let _       := match legacy_byte text opening n with
       | 10 -> 0
       | _  -> legacy_refuse r opening "expected a line break after the quotes";
     let close   := legacy_closing r (opening + 1) q;
-    let width   := (legacy_indent text close n) - close;
+    let width   := legacy_indent text close n - close;
     let scratch := alloc (close - (opening + 1));
     let end     := legacy_lines r scratch (opening + 1) close width q 0;
-    let _       := legacy_move r ((close + width) + q);
+    let _       := legacy_move r (close + width + q);
     legacy_slice scratch 0 end
   )
 
@@ -301,9 +318,9 @@ let legacy_field :=
 // A comma follows every field except that the last one of a product may
 // end at its closing parenthesis.
 let legacy_field_end :=
-  | (r : legacy_reader) : u32 -> match legacy_next r "," with
-    | true  -> legacy_take r ","
-    | false -> legacy_require r (legacy_next r ")") "expected , or )"
+  | (r : legacy_reader) : u32 -> match legacy_ahead r "," with
+    | follows -> legacy_take r ","
+    | omitted -> legacy_require r (legacy_next r ")") "expected , or )"
 
 let legacy_text_field :=
   | (r : legacy_reader) (key : bytes) : bytes -> (
@@ -322,80 +339,95 @@ let legacy_name_field :=
   )
 
 let legacy_same :=
-  | (value spelling : bytes) : bool -> match (size value) = (size spelling) with
-    | true  -> equal value 0 spelling 0 (size spelling)
-    | false -> false
+  | (value spelling : bytes) : bool -> match size value - size spelling with
+    | 0 -> equal value 0 spelling 0 (size spelling)
+    | _ -> false
 
 let legacy_in :=
-  | (c : u32) (first last : u32) : bool -> match first < (c + 1) with
-    | true  -> c < (last + 1)
-    | false -> false
+  | (c first last : u32) : bool -> c - first < last + 1 - first
 
 let legacy_at_in :=
-  | (value : bytes) (i first last : u32) : bool -> match i < (size value) with
-    | true  -> legacy_in (get (value, i)) first last
-    | false -> false
+  | (value : bytes) (i first last : u32) : bool -> match i with
+    | _ when i < size value -> legacy_in (get (value, i)) first last
+    | _                     -> false
 
 let legacy_digits :=
-  | (value : bytes) (i stop : u32) : bool -> match i < stop with
-    | false -> true
-    | true  -> match legacy_at_in value i 48 57 with
-      | true  -> legacy_digits value (i + 1) stop
-      | false -> false
+  | (value : bytes) (i stop : u32) : bool -> match i with
+    | _ when i = stop -> true
+    | _ when legacy_at_in value i 48 57 -> legacy_digits value (i + 1) stop
+    | _                                 -> false
 
 // The legacy IDs that named the source of a case: an example of a law, a
 // half of a pair and a boundary input, each empty when the case has none.
 let legacy_ids := new (bytes, bytes, bytes)
 
+// The role of a legacy ID, the key of its field and the shape that it has.
+let legacy_role := (
+  | law_example
+  | pair_half
+  | boundary_input
+)
+
+let legacy_role_key : legacy_role -> bytes :=
+  | law_example    -> "law"
+  | pair_half      -> "pair"
+  | boundary_input -> "boundary"
+
 let legacy_alias :=
-  | (r : legacy_reader) (role : bytes) : bytes -> match legacy_next r role with
-    | false -> ""
-    | true  -> (
-      let value  := legacy_text_field r role;
-      let shaped := legacy_role_id role value;
-      let _      := legacy_require r shaped "a legacy ID of another shape";
-      value
-    )
+  | (r : legacy_reader) (role : legacy_role) : bytes -> (
+    let key := legacy_role_key role;
+    match legacy_ahead r key with
+      | omitted -> ""
+      | follows -> (
+        let value  := legacy_text_field r key;
+        let shaped := legacy_role_id role value;
+        let _      := legacy_require r shaped "a legacy ID of another shape";
+        value
+      )
+  )
 
 // legacy := (law, pair, boundary), in this order, with one ID at least.
 let legacy_aliases :=
   | (r : legacy_reader) : legacy_ids -> (
     let _        := legacy_field r "legacy";
     let _        := legacy_take  r "(";
-    let law_id   := legacy_alias r "law";
-    let pair_id  := legacy_alias r "pair";
-    let point_id := legacy_alias r "boundary";
-    let named    := ((size law_id) + (size pair_id)) + (size point_id);
+    let law_id   := legacy_alias r law_example;
+    let pair_id  := legacy_alias r pair_half;
+    let point_id := legacy_alias r boundary_input;
+    let named    := size law_id + size pair_id + size point_id;
     let _        := legacy_require r (0 < named) "expected a legacy ID";
     let _        := legacy_take r ")";
     let _        := legacy_field_end r;
     legacy_ids (law_id, pair_id, point_id)
   )
 
-// The status, then the observation that the legacy protocol names, check
-// for a status alone, and the value that it observes: one text, or the
-// texts of a trace, each followed by a line break, when the last field is
-// true.
-let legacy_expect := new (bytes, bytes, bytes, bool)
+// What the legacy protocol observes: the status alone, for a check, or
+// the name of an observation with one text or with the texts of a trace,
+// each followed by a line break.
+let legacy_observation := (
+  | status_alone
+  | one_text (bytes, bytes)
+  | trace_texts (bytes, bytes)
+)
+
+let legacy_expect := new (bytes, legacy_observation)
 
 let legacy_status :=
-  | (status : bytes) : bool -> match legacy_same status "accepted" with
-    | true  -> true
-    | false -> legacy_same status "rejected"
+  | (status : bytes) : bool -> match size status with
+    | _ when legacy_same status "accepted" -> true
+    | _                                    -> legacy_same status "rejected"
 
 // The texts of a trace up to its closing parenthesis, in order. A lone
 // text takes a comma after it, since one text in parentheses is a text.
 let legacy_items :=
-  | (r : legacy_reader) (items : bytes) : bytes -> match legacy_next r ")" with
-    | true  -> items
-    | false -> (
+  | (r : legacy_reader) (items : bytes) : bytes -> match legacy_ahead r ")" with
+    | follows -> items
+    | omitted -> (
       let item := legacy_string r;
-      let lone := match size items with
-        | 0 -> legacy_next r ")"
-        | _ -> false;
-      let _ := match lone with
-        | true -> legacy_refuse r (legacy_at r) "a lone text of a trace without a comma"
-        | false -> legacy_field_end r;
+      let _    := match size items with
+        | 0 when legacy_next r ")" ->
+          legacy_refuse r (legacy_at r) "a lone text of a trace without a comma"
+        | _                        -> legacy_field_end r;
       let taken := append_bytes items (append_bytes item "\n");
       legacy_items r taken
     )
@@ -412,25 +444,31 @@ let legacy_trace :=
 // text, plain or raw, or a trace of plain texts in parentheses. A raw
 // text holds what a plain one cannot, such as line breaks, quotes,
 // backslashes and dollar signs.
+let legacy_reserved :=
+  | (observe : bytes) : bool -> match size observe with
+    | _ when legacy_same observe "check" -> true
+    | _                                  -> legacy_same observe "status"
+
+// A value of any observation but check, which a status alone states: a
+// text, plain or raw, or a trace of plain texts in parentheses. A raw
+// text holds what a plain one cannot, such as line breaks, quotes,
+// backslashes and dollar signs.
 let legacy_observed :=
   | (r : legacy_reader) (status : bytes) : legacy_expect -> (
-    let observe  := legacy_name r;
-    let reserved := match legacy_same observe "check" with
-      | true  -> true
-      | false -> legacy_same observe "status";
-    let _ := match reserved with
-      | true  -> legacy_refuse r (legacy_at r) "a value named check or status"
-      | false -> 0;
-    let _      := legacy_take r ":=";
-    let listed := legacy_next r "(";
-    let value  := match true with
-      | _ when listed              -> legacy_trace r
-      | _ when legacy_next r "raw" -> legacy_raw   r
-      | _                          -> legacy_string r;
+    let observe := legacy_name r;
+    let _       := match size observe with
+      | _ when legacy_reserved observe ->
+        legacy_refuse r (legacy_at r) "a value named check or status"
+      | _                              -> 0;
+    let _    := legacy_take r ":=";
+    let seen := match size observe with
+      | _ when legacy_next r "("   -> trace_texts (observe, legacy_trace r)
+      | _ when legacy_next r "raw" -> one_text (observe, legacy_raw r)
+      | _                          -> one_text (observe, legacy_string r);
     let _        := legacy_field_end r;
     let accepted := legacy_same status "accepted";
     let _        := legacy_require r accepted "a value without accepted";
-    legacy_expect (status, observe, value, listed)
+    legacy_expect (status, seen)
   )
 
 // expect := (status) for a check, or (status := accepted, KIND := value)
@@ -441,9 +479,9 @@ let legacy_expectation :=
     let _      := legacy_take       r "(";
     let status := legacy_name_field r "status";
     let _ := legacy_require r (legacy_status status) "expected accepted or rejected";
-    let expected := match legacy_next r ")" with
-      | true  -> legacy_expect (status, "check", "", false)
-      | false -> legacy_observed r status;
+    let expected := match legacy_ahead r ")" with
+      | follows -> legacy_expect (status, status_alone)
+      | omitted -> legacy_observed r status;
     let _ := legacy_take r ")";
     let _ := legacy_field_end r;
     expected
@@ -452,30 +490,28 @@ let legacy_expectation :=
 // draft for the grammar of the earlier draft, where let x = e binds, and
 // next for a source that the next dialect's parser reads.
 let legacy_dialect :=
-  | (dialect : bytes) : bool -> match legacy_same dialect "draft" with
-    | true  -> true
-    | false -> legacy_same dialect "next"
+  | (dialect : bytes) : bool -> match size dialect with
+    | _ when legacy_same dialect "draft" -> true
+    | _                                  -> legacy_same dialect "next"
 
 let legacy_form :=
-  | (form : bytes) : bool -> match true with
+  | (form : bytes) : bool -> match size form with
     | _ when legacy_same form "expr"   -> true
     | _ when legacy_same form "module" -> true
     | _                                -> legacy_same form "scenario"
 
 let legacy_hex :=
-  | (value : bytes) (i : u32) : bool -> match i < (size value) with
-    | false -> true
-    | true  -> match legacy_at_in value i 48 57 with
-      | true  -> legacy_hex value (i + 1)
-      | false -> match legacy_at_in value i 97 102 with
-        | true  -> legacy_hex value (i + 1)
-        | false -> false
+  | (value : bytes) (i : u32) : bool -> match i with
+    | _ when i = size value              -> true
+    | _ when legacy_at_in value i 48 57  -> legacy_hex value (i + 1)
+    | _ when legacy_at_in value i 97 102 -> legacy_hex value (i + 1)
+    | _                                  -> false
 
 // The SHA-256 digest of the source, 64 lower-case hex digits.
 let legacy_digest :=
-  | (value : bytes) : bool -> match (size value) = 64 with
-    | true  -> legacy_hex value 0
-    | false -> false
+  | (value : bytes) : bool -> match size value with
+    | 64 -> legacy_hex value 0
+    | _  -> false
 
 // A case: its ID, the legacy IDs, the form and the context of a scenario,
 // the source's digest, the source and the expected observation.
@@ -483,14 +519,13 @@ let legacy_case :=
   new (bytes, legacy_ids, bytes, bytes, bytes, bytes, legacy_expect)
 
 let legacy_context :=
-  | (r : legacy_reader) (form : bytes) : bytes ->
-    match legacy_same form "scenario" with
-      | false -> ""
-      | true  -> (
-        let context := legacy_text_field r "context";
-        let _ := legacy_require r (0 < (size context)) "a scenario without context";
-        context
-      )
+  | (r : legacy_reader) (form : bytes) : bytes -> match size form with
+    | _ when legacy_same form "scenario" -> (
+      let context := legacy_text_field r "context";
+      let _       := legacy_require r (0 < size context) "a scenario without context";
+      context
+    )
+    | _                                  -> ""
 
 // id, legacy, dialect, form, context for a scenario alone, sha256, source
 // and expect, in this order.
