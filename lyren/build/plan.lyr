@@ -361,7 +361,8 @@ let dependencies :=
     )
 
 // Byte 262144 + node is 1 while its dependencies are visited and 2 once
-// it holds its place in the result table at 327680.
+// it holds its place in the result table at 327680. The last metadata row
+// is not needed any more, so its slot keeps that place, counted from 1.
 let visit :=
   | (b : bytes) (node n : u32) : u32 -> (
     let slot  := 262144 + node;
@@ -374,7 +375,7 @@ let visit :=
         let count    := dependencies b (fields (b, node)) node n;
         let done     := put (b, slot, 2);
         let _        := store b (327680 + count * 2) node;
-        count + 1
+        store b (458756 + node * 4) (count + 1)
       )
   )
 
@@ -551,7 +552,7 @@ let suite_selector :=
     | _  -> check false 6
 
 // Extended build requests start with !. The old bare-label protocol
-// still returns just paths. Graph row offsets identify nodes in one plan.
+// still returns just paths.
 let emit_mode :=
   | (b : bytes) (mode root : u32) (rich : bool) : u32 -> match kind (b, root) with
     | 5 -> (
@@ -593,7 +594,7 @@ let api_fields :=
       api_fields b (fields (b, i))
     )
 
-// An export prints public=implementation, a dependency @ and its row.
+// An export prints public=implementation, a dependency @ and its place.
 let api_item :=
   | (b : bytes) (i dest : u32) : u32 -> match dest with
     | 0 -> (
@@ -602,7 +603,23 @@ let api_item :=
       let _ := write 61;
       output b (field b p)
     )
-    | _ -> (let _ := write 64; decimal dest)
+    | _ -> (let _ := write 64; decimal (place b dest))
+
+// The place of a visited unit in the plan, from 1 on. A key covers the plan,
+// so a row must not depend on the rows of targets outside of it.
+let place :=
+  | (b : bytes) (node : u32) : u32 -> load b (458756 + node * 4)
+
+// A package takes the place of its first unit. No target starts at a member
+// row, so its slot is free.
+let package_place :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let member := owner (b, owner (b, node));
+    let first  := place b member;
+    match first with
+      | 0 -> store b (458756 + member * 4) (place b node)
+      | _ -> first
+  )
 
 // The outermost package, a colon and the directory of the nested one below
 // it. So std/num is std:num/ here and std is std: alone.
@@ -627,9 +644,9 @@ let metadata :=
   | (b : bytes) (node : u32) : u32 -> (
     let member := owner (b, node);
     let _      := write 9;
-    let _      := decimal node;
+    let _      := decimal (place b node);
     let _      := write 9;
-    let _      := decimal (owner (b, member));
+    let _      := decimal (package_place b node);
     let _      := api_fields b (fields (b, node));
     let _      := write 9;
     let _      := write 37;

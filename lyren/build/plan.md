@@ -59,6 +59,25 @@ The driver lists a [nested package](../std/build/#nested-packages) as a
 member whose name holds its parents, so the planner reads the label
 `//std/num:division` like any other.
 
+## Plan a build
+
+A request line `!LABEL PROFILE`, with a tab between the two, asks for the
+plan that the driver builds and that a key covers. Its first line holds the
+mode and the options of the profile, and a zero byte comes before the rows.
+Each row adds tab-separated fields to the path of a unit:
+
+| Field | Meaning |
+| --- | --- |
+| `4` | The place of the unit in this plan, counted from 1 |
+| `2` | Its package, named by the place of the first unit of that package |
+| `value=answer` | A public name and the function that it stands for |
+| `@1` | A dependency by its place, which is always an earlier one |
+| `%app:main.lyr` | The outermost package and the path below it |
+
+No field depends on a target outside of the plan. So a change in the
+configuration of one package leaves the products of all targets that do not
+reach it alone.
+
 ## Print the whole plan
 
 `lyren plan` sends the request line `@plan` and prints one row per target of
