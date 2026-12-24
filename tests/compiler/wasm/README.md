@@ -171,7 +171,7 @@ Write still shows the byte. The engine costs about 20,000 B0
 instructions per Wasm instruction, so its instruction budget keeps it
 below its own native budget. That budget ends a run long before a guest
 could spend its five billion units of B0 fuel. The 65,536-record images
-exceed the budget and run only natively. The tree example takes 71,379
+exceed the budget and run only natively. The tree example takes about 70,000
 instructions as wasm1.
 
 Cases 125 to 139 observe fuel exhaustion instead. Each lowers the

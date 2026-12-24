@@ -19,14 +19,16 @@ curry-replay LOWER0 DIR
   Inspect DIR/case.lyr, DIR/stdout and DIR/stderr after a case failure.
   Files are reused only after the previous worker has exited.
 
-The runner lowers lyren/bootstrap/c0/core/compiler.b0 to DIR/c0. It
-joins the compiler core source and lyren/compiler/types.lyr with one extra
-LF, compiles that unit with c0 and lowers the image to DIR/types. All test
-inputs and expected bytes are embedded in the runner. An accepted program
-goes through c0, LOWER0 and native execution. A rejection stops at c0.
-Type queries run directly through DIR/types. Every command must exit
-normally with its expected code and empty stderr. A signal, failed exec
-or silent trap cannot satisfy an expected diagnostic.
+The runner lowers lyren/bootstrap/c0/core/compiler.b0 to DIR/c0. It joins
+the compiler core source and lyren/compiler/types.lyr with one extra LF,
+compiles that unit with c0 and lowers the image to DIR/types. The comment
+lines of the core stay out, since with them the unit would exceed the
+122,879 bytes that c0 reads. All test inputs and expected bytes are embedded
+in the runner. An accepted program goes through c0, LOWER0 and native
+execution. A rejection stops at c0. Type queries run directly through
+DIR/types. Every command must exit normally with its expected code and
+empty stderr. A signal, failed exec or silent trap cannot satisfy an
+expected diagnostic.
 
 ## Assemble the sources
 
@@ -72,10 +74,10 @@ chmod 700 "$D/curry-replay"
 
 ## Coverage
 
-Cases 00–27 port all seven tests from
-`tests/bootstrap/b0/compiler_tests/curry.rs`. Offsets are zero-based
-bytes in the generated source. Rejections check the complete diagnostic
-including LF and exit 1. Program answers are raw bytes without added LF.
+Cases 00–27 cover the seven tests of the former Rust suite. Offsets are
+zero-based bytes in the generated source. Rejections check the complete
+diagnostic including LF and exit 1. Program answers are raw bytes without
+added LF.
 
 | ID | Assertion |
 | --- | --- |
@@ -105,7 +107,7 @@ sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$D/c0" "$D/c0.o"
 cat "$D/common.lyr" "$T/probe.lyr" > "$D/probe.lyr"
-{ cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; printf '\n'; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
+{ sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
 cat "$N/linux_x64.lyr" "$N/lower_entry.lyr" > "$D/linux.lyr"
 ```
 
