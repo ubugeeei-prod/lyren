@@ -2,17 +2,17 @@
 
 Suite 44 of the [native replay](../native/) runs [replay.lyr](replay.lyr),
 joined after [tools.lyr](tools.lyr), which holds the builders and the run
-helpers. It builds nine programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md)
+helpers. It builds ten programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md)
 and the [Wasm boundary modules](../../../lyren/compiler/backends/wasm/abi/README.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
 program's stdin continues with one NUL byte and the checked-in seed
 [linux0.static](../../../lyren/bootstrap/b0/mlir/), an ELF64 x86-64
-executable. That of the capability program continues with one NUL byte and
-the modules that the two Wasm emitters write for a single Halt, each after
-its length in four bytes. Each run must exit 0 with empty stderr and its
-listing must match its file. Separate units keep each below C0's source
-limit.
+executable. That of the capability and view programs continues with one NUL
+byte and the modules that the two Wasm emitters write for a single Halt,
+each after its length in four bytes. Each run must exit 0 with empty stderr
+and its listing must match its file. Separate units keep each below C0's
+source limit.
 
 Each file of the profile is closed as the module that its path names, by
 `module_part` of [native/bootstrap.lyr](../native/bootstrap.lyr). A
@@ -30,6 +30,7 @@ and every import, last the text helpers of [words.lyr](words.lyr).
 | Binding selection | abi.lyr, abi/calls.lyr, abi/selection.lyr | [resolutions.lyr](resolutions.lyr) | [resolutions.txt](resolutions.txt) |
 | C strings | abi.lyr, abi/strings.lyr | [strings.lyr](strings.lyr) | [strings.txt](strings.txt) |
 | Host capabilities | abi.lyr, abi/calls.lyr, abi/selection.lyr and, of the Wasm backend, abi/sections.lyr, abi/imports.lyr | [capabilities.lyr](capabilities.lyr) | [capabilities.txt](capabilities.txt) |
+| Views of a memory | abi.lyr and, of the Wasm backend, abi/sections.lyr, abi/views.lyr | [views.lyr](views.lyr) | [views.txt](views.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the others. A checked row spells
@@ -63,6 +64,8 @@ each program prints its adjacent cases and the number of rows it checked.
 | `abi_cpp` | Peer declarations | A C++ function with C linkage taking a std::string by value |
 | `abi_excluded` | Binding selection | ly_change exported for Linux and a board specialization importing ly_board_read, resolved for Linux |
 | `abi_mismatch` | Binding selection | ly_take exported with an owned span and imported as a borrowed span and a callback, whose homes on Linux agree |
+| `abi_wasm` | Views of a memory | Four bytes at offset 0 of a memory with one page |
+| `abi_grow` | Views of a memory | A view of those bytes used after the memory grew from one page to two, then the same bytes taken again |
 
 `change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
 written in S0. It flips the low bit of the tag and adds 2 to the count,
@@ -240,6 +243,17 @@ The reference has two bytes. A reader that took it for one byte, as it takes
 a lane, would look for the type of the import in the wrong place and could
 find one that is granted.
 
+The adjacent views take spans around the end of one page, of the largest
+memory and of one without pages. Four bytes at 2^32 - 2, whose end wraps to
+offset 2, are outside, and all but one byte of 4 GiB are inside. A view is
+stale after growth, also by no page, and after a run of the guest. A growth
+past the limit is refused and leaves the view as it was. At the last age,
+which stands for 2^32 - 1 such events, no view is taken. A shared memory,
+one with 64-bit offsets and two memories are outside Core32. The WASI
+command starts with 17 pages and grows to 32 at most, its I/O vector at
+0x108000 is inside, and the byte after its last page is only inside once it
+has grown. The core module cannot grow.
+
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
 [board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
@@ -277,7 +291,12 @@ let exceptions escape binds the thrower and makes `abi_throw` trap.
 excludes one binding, and `abi_mismatch` only when both signatures put 8
 bytes in rdi, rsi, rdx and rcx and the import is refused for its
 fingerprint. A fingerprint that took a borrowed span for an owned one
-resolves the pair and makes `abi_mismatch` trap.
+resolves the pair and makes `abi_mismatch` trap. `abi_wasm` and `abi_grow`
+are checked at the view: `abi_wasm` passes only when offset 0 and length 4
+come back, and `abi_grow` only when the use after growth is refused as stale
+although the span is still inside, which taking it again shows. A check that
+took offset zero for null, or a view that growth left alone, makes them
+trap.
 
 ## Calls across the SysV boundary on x86-64
 
@@ -484,14 +503,15 @@ modules() {
 ```
 
 The table of programs above gives the modules and files of the other
-eight, which are joined in the same order, and their listings. Those of the
+nine, which are joined in the same order, and their listings. Those of the
 Wasm backend come from `modules wasm`, after the native ones. The
 object program reads `abi.jsonl`, one NUL byte and
-`lyren/bootstrap/b0/mlir/linux0.static`. For the capability program build
-`wasi1` and `wasm1` as [the backend](../../../lyren/compiler/backends/wasm/)
-says and give each the image `LB0\x01` with five zero bytes after it. The
-program reads `abi.jsonl`, one NUL byte, then for the module of `wasi1` and
-that of `wasm1` the length in four bytes, the lowest first, and the module.
+`lyren/bootstrap/b0/mlir/linux0.static`. For the capability and view
+programs build `wasi1` and `wasm1` as
+[the backend](../../../lyren/compiler/backends/wasm/) says and give each the
+image `LB0\x01` with five zero bytes after it. The programs read
+`abi.jsonl`, one NUL byte, then for the module of `wasi1` and that of
+`wasm1` the length in four bytes, the lowest first, and the module.
 
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test
@@ -527,5 +547,14 @@ invokes the release function, after inner's.
 
 ## Pending rows
 
-- Linking and optimization: `abi_archive` and `abi_lto`
-- WebAssembly: `abi_wasm`, `abi_grow`, `abi_wit` and `abi_version`
+- `abi_archive` needs a library that a foreign linker accepts. The Linux
+  lowerer writes static executables only, no relocatable object and no
+  archive. This suite's linker appends the adapters to such an image, which
+  still holds the startup of the image, although no foreign entry runs it.
+  `keep` above shows as much as can be seen that way.
+- `abi_lto` needs a transformation that could break the rule. No function
+  records the CPU features that its code needs, so the inliners of C0 and of
+  [coda/graph](../../../coda/graph/) have no requirement to keep, and no pass
+  works across linked units.
+- `abi_wit` and `abi_version` need the component profile of
+  [35-abi.md](../../../lyren/.x/spec/35-abi.md#webassembly).

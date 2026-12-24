@@ -1,0 +1,205 @@
+// Probe lyren/compiler/backends/wasm/abi/views.lyr. With
+// lyren/.x/tests/abi.jsonl on stdin, list every row as probes.lyr does,
+// checking the rows about the memory of a core module, then adjacent spans
+// and growths. After the rows come a NUL byte and the modules that the Wasm
+// backend writes, as for capabilities.lyr, whose memories are the last cases.
+let env.compiler.backends.native.abi
+
+let env.compiler.backends.wasm.abi.views
+
+let fault_words :=
+  | (fault : views.fault) : bytes -> match fault with
+    | views.outside -> "refused, outside"
+    | views.stale   -> "refused, stale"
+
+let span_words :=
+  | (lookup : views.lookup) : bytes -> match lookup with
+    | views.valid view    -> (
+      let views.view (offset := offset, length := length, ..) := view;
+      listed (hex_of offset, decimal length)
+    )
+    | views.refused fault -> fault_words fault
+
+let pages_words :=
+  | (views.memory (pages := pages, most := most, ..) : views.memory) : bytes -> (
+    let now := joined "pages " (decimal pages);
+    listed (now, joined "at most " (decimal most))
+  )
+
+let growth_words :=
+  | (growth : views.growth) : bytes -> match growth with
+    | views.grown memory -> pages_words memory
+    | views.at_limit     -> "refused, at its limit"
+
+let of_pages :=
+  | (pages most : u32) : views.memory -> views.memory (pages := pages, most := most)
+
+// abi_wasm: a span at offset zero comes back as it is.
+let first_bytes :=
+  | (_ : u32) : bytes -> (
+    let seen := span_words (views.take (of_pages 1 1) 0 4);
+    claim seen "0x0, 4" "valid range"
+  )
+
+// A view that is used after the memory has changed, then taken again.
+let kept_view :=
+  | (before after : views.memory) (offset length : u32) : (bytes, bytes) ->
+    match views.take before offset length with
+      | views.refused fault -> (fault_words fault, "")
+      | views.valid   view  -> (
+        let used  := span_words (views.use after view);
+        let again := span_words (views.take after offset length);
+        (used, again)
+      )
+
+let grown_by :=
+  | (memory : views.memory) (pages : u32) : views.memory ->
+    match views.grow memory pages with
+      | views.grown after -> after
+      | views.at_limit    -> memory
+
+// abi_grow: the view would still be inside, so only its age can refuse it.
+let grown_view :=
+  | (_ : u32) : bytes -> (
+    let before := of_pages 1 2;
+    let (used, again) := kept_view before (grown_by before 1) 0 4;
+    claim (listed (used, again)) "refused, stale, 0x0, 4" "reject"
+  )
+
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text id "abi_wasm" -> first_bytes 0
+    | _ when same_text id "abi_grow" -> grown_view 0
+    | _                              -> ""
+
+// Spans of one page, of the largest memory and of none: k picks which.
+let span_case :=
+  | (k : u32) : (bytes, views.memory, u32, u32) -> match k with
+    | 0 -> ("the last four bytes of 64 KiB",    of_pages 1 1, 65532,      4)
+    | 1 -> ("four bytes, one past 64 KiB",      of_pages 1 1, 65533,      4)
+    | 2 -> ("no byte at the end of 64 KiB",     of_pages 1 1, 65536,      0)
+    | 3 -> ("no byte past the end of 64 KiB",   of_pages 1 1, 65537,      0)
+    | 4 -> ("four bytes that wrap to offset 2", of_pages 1 1, 4294967294, 4)
+    | 5 -> ("the last byte of 4 GiB", of_pages 65536 65536, 4294967295, 1)
+    | 6 -> ("two bytes from there",   of_pages 65536 65536, 4294967295, 2)
+    | 7 -> ("4 GiB but one byte", of_pages 65536 65536, 0, 4294967295)
+    | 8 -> ("no byte of no page", of_pages 0 1, 0, 0)
+    | _ -> ("a byte of no page",  of_pages 0 1, 0, 1)
+
+// A view of four bytes at an offset, then a change of its memory: k picks
+// which.
+let kept_case :=
+  | (k : u32) : (bytes, (bytes, bytes)) -> (
+    let before := of_pages 2 3;
+    match k with
+      | 0 -> ("nothing happened", kept_view before before 65536 4)
+      | 1 -> ("growth by a page",  kept_view before (grown_by before 1) 65536 4)
+      | 2 -> ("growth by no page", kept_view before (grown_by before 0) 65536 4)
+      | 3 -> ("growth refused",    kept_view before (grown_by before 2) 65536 4)
+      | _ -> ("the guest ran", kept_view before (views.after_call before 2) 65536 4)
+  )
+
+// Growths up to a limit and past it, and the last age.
+let growth_case :=
+  | (k : u32) : (bytes, bytes) -> match k with
+    | 0 -> ("1 page of 2 grows by 1", growth_words (views.grow (of_pages 1 2) 1))
+    | 1 -> ("1 page of 2 grows by 2", growth_words (views.grow (of_pages 1 2) 2))
+    | 2 -> (
+      let wrapped := views.grow (of_pages 1 2) 4294967295;
+      ("1 page of 2 grows by 2^32 - 1", growth_words wrapped)
+    )
+    | _ -> (
+      let old  := views.memory (pages := 1, most := 1, age := 4294967294);
+      let last := span_words (views.take old 0 4);
+      let none := span_words (views.take (views.after_call old 1) 0 4);
+      ("the last two ages", listed (last, none))
+    )
+
+let declaration_words :=
+  | (declaration : views.declaration) : bytes -> match declaration with
+    | views.starts_with memory -> pages_words memory
+    | views.no_memory          -> "no memory"
+    | views.outside_core32     -> "outside Core32"
+    | views.malformed          -> "malformed"
+
+// Modules with one memory section each, after its bytes.
+let memory_case :=
+  | (k : u32) : (bytes, bytes) -> match k with
+    | 0 -> ("no memory section", "")
+    | 1 -> ("a memory without a limit", "\x05\x03\x01\x00\x01")
+    | 2 -> ("a shared memory", "\x05\x04\x01\x03\x01\x02")
+    | 3 -> ("a memory of 64-bit offsets", "\x05\x03\x01\x04\x01")
+    | 4 -> ("two memories", "\x05\x05\x02\x00\x01\x00\x01")
+    | 5 -> ("a memory that starts above its limit", "\x05\x04\x01\x01\x02\x01")
+    | 6 -> ("a memory of 65537 pages", "\x05\x05\x01\x00\x81\x80\x04")
+    | 7 -> ("a byte after the memory", "\x05\x04\x01\x00\x01\x00")
+    | _ -> ("a memory cut in its limit", "\x05\x03\x01\x01\x01")
+
+let after_length :=
+  | (extra : bytes) (at : u32) : bytes ->
+    copy_out extra (at + 4) (at + 4 + abi.word extra at)
+
+// The memory that a module of the backend starts with. The WASI command has
+// its I/O vector of 16 bytes at 0x108000, above the bytes of the program.
+let module_case :=
+  | (command core : views.memory) (k : u32) : (bytes, bytes) -> match k with
+    | 0 -> ("the WASI command", pages_words command)
+    | 1 -> ("the WASI command grows by 15",
+            growth_words (views.grow command 15))
+    | 2 -> ("the WASI command grows by 16",
+            growth_words (views.grow command 16))
+    | 3 -> ("the I/O vector of the WASI command",
+            span_words (views.take command 1081344 16))
+    | 4 -> ("the last byte of the WASI command",
+            span_words (views.take command 1114111 1))
+    | 5 -> ("the byte after it", span_words (views.take command 1114112 1))
+    | 6 -> ("the byte after it, a page later",
+            span_words (views.take (grown_by command 1) 1114112 1))
+    | 7 -> ("the core module", pages_words core)
+    | _ -> ("the core module grows by 1", growth_words (views.grow core 1))
+
+// Ten spans, five kept views, four growths, nine modules with a memory
+// section of their own, then nine questions to the modules of the backend.
+let adjacent_case :=
+  | (command core : views.memory) (k : u32) : (bytes, bytes) -> match true with
+    | _ when k < 10 -> (
+      let (label, memory, offset, length) := span_case k;
+      (label, span_words (views.take memory offset length))
+    )
+    | _ when k < 15 -> (
+      let (label, (used, again)) := kept_case (k - 10);
+      (joined "a view, then " label, listed (used, again))
+    )
+    | _ when k < 19 -> growth_case (k - 15)
+    | _ when k < 28 -> (
+      let (label, section) := memory_case (k - 19);
+      let binary := joined "\x00asm\x01\x00\x00\x00" section;
+      (label, declaration_words (views.declared binary))
+    )
+    | _             -> module_case command core (k - 28)
+
+let started :=
+  | (binary : bytes) : views.memory -> match views.declared binary with
+    | views.starts_with memory -> memory
+    | views.no_memory          -> of_pages 0 0
+    | views.outside_core32     -> of_pages 0 0
+    | views.malformed          -> of_pages 0 0
+
+let adjacent_rows :=
+  | (_ _ : u32) (extra : bytes) : u32 -> (
+    let command := after_length extra 0;
+    let core    := after_length extra (4 + size command);
+    case_rows (started command) (started core) 0
+  )
+
+let case_rows :=
+  | (command core : views.memory) (k : u32) : u32 -> match k with
+    | 37 -> 0
+    | _  -> (
+      let (label, seen) := adjacent_case command core k;
+      let _ := adjacent_line label seen;
+      case_rows command core (k + 1)
+    )
+
+let main :=
+  | (_ : u32) -> replay_listing 0
