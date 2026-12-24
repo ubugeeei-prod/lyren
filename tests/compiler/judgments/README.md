@@ -300,6 +300,19 @@ a numeral with a false size ends as an unsupported tree
 numerals that share one long span end with limit steps
 ```
 
+## Stray links
+
+The checker walks on past a use that only the settling filter rejects, and
+reads a link without looking where it leads. So it first cuts each link
+that leads to no node. The suite makes the last declaration of case
+[nested_move](../destruction/cases/nested_move.lyr) link to an address
+inside a node. Without the cut the checker trapped there, and the use of
+the moved value before it stayed without its verdict.
+
+```text
+a stray link after a use of a moved value keeps the verdict on it
+```
+
 ## Text verdicts
 
 Then the suite checks three cases next to

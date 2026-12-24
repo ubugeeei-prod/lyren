@@ -118,8 +118,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-110,000 bytes and 28,300 tokens, the settling filter 70,900 bytes
-and 19,500 tokens, and the parse filter 73,000 bytes and 20,400 tokens.
+115,600 bytes and 29,800 tokens, the settling filter 71,800 bytes
+and 19,800 tokens, and the parse filter 77,700 bytes and 21,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -333,20 +333,21 @@ trapped without a verdict, and so did one call of 236 arguments
 Binding a clause's inputs still takes a frame for each input: a clause
 of 236 inputs ends with a verdict at the top level, and one of 244 traps.
 
-A tree image is input like any other, and its links are not checked
-when it loads. A match checked against a type takes a level of depth
-without passing through synthesis, so an image whose first arm links
-back to its own match ends with `limit depth`. When every match was
-synthesized, each level took more native frames, and the same image
-trapped before the limit. Each hole of a string must end past the text
-and holes before it, so holes linked into a ring end as `unsupported
-tree` where the walk meets one again. A ring of holes that all checked
-used to run out of native fuel. So did a ring of a match's arms, which
-reach no verdict of their own either: each arm must start past the one
-before it, so the ring ends as `unsupported tree` at the first arm met
-again. A parenthesized expression whose child
-links back to it is unwrapped without a budget and still runs out of
-native fuel.
+A tree image is input like any other. The checker first cuts each link
+that leads to no node and each span that leaves the source. It then gives
+the verdict that the rest deserves, and `unsupported tree` instead of
+accepting it. It does not look for rings. A match checked against a type
+takes a level of depth without passing through synthesis, so an image
+whose first arm links back to its own match ends with `limit depth`. When
+every match was synthesized, each level took more native frames, and the
+same image trapped before the limit. Each hole of a string must end past
+the text and holes before it, so holes linked into a ring end as
+`unsupported tree` where the walk meets one again. A ring of holes that
+all checked used to run out of native fuel. So did a ring of a match's
+arms, which reach no verdict of their own either: each arm must start past
+the one before it, so the ring ends as `unsupported tree` at the first arm
+met again. A parenthesized expression whose child links back to it is
+unwrapped without a budget and still runs out of native fuel.
 
 The size that an image gives a number is not checked when it loads
 either. Reading the value of a numeral pattern takes a product for each
@@ -362,7 +363,9 @@ settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
 process. Parsing alone took 0.30 s. Before declaration names were
-hashed, the same unit ran out of native fuel after 1.2 s.
+hashed, the same unit ran out of native fuel after 1.2 s. On x86-64
+Linux, moving ownership to the replay took the checker and the settling
+filter together from 1.04 s to 1.31 s on such a unit.
 
 ## Recursive groups
 

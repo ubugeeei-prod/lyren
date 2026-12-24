@@ -135,6 +135,71 @@ let checked_image :=
     write_resolutions e 0
   )
 
+// A link is zero or the address of a node before last.
+let linked :=
+  | (link last : u32) : bool -> match link with
+    | 0 -> true
+    | _ when link < syntax_node_base -> false
+    | _ when link < last             -> (link - syntax_node_base) % 20 = 0
+    | _                              -> false
+
+// The walk goes on past a node that a row of the trail will reject, so a
+// broken link after it would trap where a verdict is due. Each such link is
+// cut, and a span ends within the source and not before its start. Return
+// how many words were wrong.
+let mend_link :=
+  | (b : bytes) (at last : u32) : u32 -> match linked (load_word b at) last with
+    | true  -> 0
+    | false -> mend_word b at 0
+
+let mend_word :=
+  | (b : bytes) (at value : u32) : u32 -> (
+    let _ := store_word b at value;
+    1
+  )
+
+let mend_span :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let bound := source_length b;
+    let start := match bound < node_start b node with
+      | true  -> mend_word b (node + 4) bound
+      | false -> 0;
+    match true with
+      | _ when bound < node_end b node -> mend_word b (node + 8) bound
+      | _ when node_end b node < node_start b node ->
+        mend_word b (node + 8) (node_start b node)
+      | _                                          -> start
+  )
+
+let mend_tree :=
+  | (b : bytes) (node last wrong : u32) : u32 -> match node < last with
+    | false -> wrong
+    | true  -> (
+      let span  := mend_span b node;
+      let child := mend_link b (node + 12) last;
+      let next  := mend_link b (node + 16) last;
+      mend_tree b (node + 20) last (wrong + span + child + next)
+    )
+
+// The root, or zero when it is no node.
+let sound_root :=
+  | (root last : u32) : u32 -> match linked root last with
+    | true  -> root
+    | false -> 0
+
+// Check the unit of the tree image. A malformed one is never accepted.
+let elaborate_image :=
+  | (b e : bytes) : u32 -> (
+    let root  := load_tree b;
+    let last  := load_word b 20;
+    let wrong := mend_tree b syntax_node_base last 0;
+    let _     := elaborate_unit b e (sound_root root last);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when wrong = 0          -> 0
+      | _                         -> unsupported e missing_complete_tree 0
+  )
+
 let main :=
   | (_ : u32) -> (
     let request := read 0;
@@ -142,7 +207,7 @@ let main :=
     let e       := alloc elaborate_arena_size;
     match request with
       | 67 -> (
-        let _ := elaborate_unit b e (load_tree b);
+        let _ := elaborate_image b e;
         checked_image b e
       )
       | _  -> write 256
