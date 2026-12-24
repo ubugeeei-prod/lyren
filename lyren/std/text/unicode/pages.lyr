@@ -1,0 +1,135 @@
+// A small number for each code point of Unicode, from 0 up to 10FFFF. A table
+// is a region of pages with 256 bytes each. The first 17 pages are an index: it
+// has the page of each 256 code points, and that page has their numbers. All
+// 256 that have one number share a page with the others of that number.
+//
+// What the numbers mean stands behind the index, a page for each fact with a
+// byte for each number. So one lookup answers every question of a table.
+let env.package.cmp.(larger, smaller)
+
+let index := 17
+
+// The number of a code point. What is not a code point has the number 0, as
+// the code points without any property do.
+let {public} at :=
+  | (table : bytes) (code : u32) : u32 -> match code < 1114112 with
+    | true  -> get (table, get (table, code / 256) * 256 + code % 256)
+    | false -> 0
+
+// A fact, by its place from 0 on, about a number or about a code point.
+let {public} fact :=
+  | (table : bytes) (which number : u32) : u32 ->
+    get (table, (index + which) * 256 + number)
+
+let {public} fact_at :=
+  | (table : bytes) (which code : u32) : u32 -> match code < 1114112 with
+    | false -> get (table, (index + which) * 256)
+    | true  -> (
+      let place := get (table, code / 256) * 256 + code % 256;
+      get (table, (index + which) * 256 + get (table, place))
+    )
+
+// Unpack a table, which a program carries as rows of text. A row is a chain of
+// runs. Each run says how many code points in a row have a number, in decimal
+// digits and only from 2 on, and then the number as one character from : for 0
+// to } for 67. Each ~ in front adds 68. A fact is one such row, with a run of
+// numbers instead of code points. The first input is the count of all pages.
+let {public} load :=
+  | (count : u32) (facts rows : [bytes]) : bytes -> (
+    let table := alloc (count * 256);
+    let free  := facts_into table facts index;
+    rows_into table (alloc 256) rows 0 free
+  )
+
+let facts_into :=
+  | (table : bytes) (facts : [bytes]) (page : u32) : u32 -> match facts with
+    | [] -> page
+    | [row, ..rest] -> (
+      let _ := fact_into table row 0 (page * 256);
+      facts_into table rest (page + 1)
+    )
+
+let fact_into :=
+  | (table row : bytes) (i start : u32) : u32 -> match i < size row with
+    | false -> start
+    | true  -> (
+      let (count, number, next) := run_at row i 0 0;
+      fill table number start (start + count) |> fact_into table row next
+    )
+
+// The run at an index of a row: its count, its number and the index after it.
+let run_at :=
+  | (row : bytes) (i count base : u32) : (u32, u32, u32) -> (
+    let mark := get (row, i);
+    match true with
+      | _ when mark < 58  -> run_at row (i + 1) (count * 10 + mark - 48) base
+      | _ when mark = 126 -> run_at row (i + 1) count (base + 68)
+      | _ when count = 0  -> (1,     base + mark - 58, i + 1)
+      | _                 -> (count, base + mark - 58, i + 1)
+  )
+
+// The shared page of each number, or 0 before the first 256 code points that
+// need it, is in shared. The pages from free on are not in use yet.
+let rows_into :=
+  | (table shared : bytes) (rows : [bytes]) (code free : u32) : bytes ->
+    match rows with
+      | [] -> table
+      | [row, ..rest] -> (
+        let (stop, next) := row_into table shared row 0 code free;
+        rows_into table shared rest stop next
+      )
+
+let row_into :=
+  | (table shared row : bytes) (i code free : u32) : (u32, u32) ->
+    match i < size row with
+      | false -> (code, free)
+      | true  -> (
+        let (count, number, next) := run_at row i 0 0;
+        run_into table shared number code (code + count) free
+          |> row_into table shared row next (code + count)
+      )
+
+// Give a number to the code points from code up to stop. The answer is the
+// first page that is free then.
+let run_into :=
+  | (table shared : bytes) (number code stop free : u32) : u32 -> (
+    let left := stop - code;
+    match code % 256 with
+      | _ when left = 0   -> free
+      | 0 when 255 < left -> (
+        let page := share table shared number free;
+        let _    := put (table, code / 256, page);
+        larger free (page + 1) |> run_into table shared number (code + 256) stop
+      )
+      | 0 -> (
+        let _ := put (table, code / 256, free);
+        let _ := fill table number (free * 256) (free * 256 + left);
+        free + 1
+      )
+      | _ -> (
+        let start := get (table, code / 256) * 256 + code % 256;
+        let count := 256 - code % 256 |> smaller left;
+        let _     := fill table number start (start + count);
+        run_into table shared number (code + count) stop free
+      )
+  )
+
+// The page of 256 code points that all have one number.
+let share :=
+  | (table shared : bytes) (number free : u32) : u32 ->
+    match get (shared, number) with
+      | 0 -> (
+        let _ := put (shared, number, free);
+        let _ := fill table number (free * 256) (free * 256 + 256);
+        free
+      )
+      | _ -> get (shared, number)
+
+// Put a number into the bytes from an index up to stop, and answer with stop.
+let fill :=
+  | (table : bytes) (number start stop : u32) : u32 -> match start < stop with
+    | false -> stop
+    | true  -> (
+      let _ := put (table, start, number);
+      fill table number (start + 1) stop
+    )

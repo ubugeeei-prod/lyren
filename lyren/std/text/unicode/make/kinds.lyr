@@ -1,0 +1,99 @@
+// Prints ../tables/kinds.lyr. The number of a code point is that of its kind. All
+// of one kind have the same category and the same ones of the four properties.
+let env.memory := 4
+
+let env.package.io.print
+let env.package.num.bits
+let env.package.text.find
+let env.package.text.unicode.make.runs
+let env.package.text.unicode.make.ucd
+
+// The categories in the order of their type in ../unicode.lyr.
+let category_names := [
+  "Cn", "Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd",
+  "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf",
+  "Cs", "Co",
+]
+
+let property_names := ["Uppercase", "Lowercase", "XID_Start", "XID_Continue"]
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let line       := alloc 1024;
+    let _          := head line;
+    let categories := alloc 1114112;
+    let sets       := alloc 1114112;
+    let _          := read_lines category_names property_names line categories sets;
+    let numbers    := alloc 480;
+    let _          := mark numbers categories sets 0;
+    let facts      := alloc 1280;
+    let _          := number numbers facts 0 0;
+    let _          := replace numbers categories sets 0;
+    runs.table facts categories
+  )
+
+let head :=
+  | (line : bytes) : u32 -> (
+    let _ := ucd.head line "kinds" ["UnicodeData.txt", "DerivedCoreProperties.txt"];
+    let _ := print.line "// The facts are the category, then Uppercase, Lowercase,";
+    print.line "// XID_Start and XID_Continue, each 1 for the kinds that have it."
+  )
+
+// A line of UnicodeData.txt has the category in field 2. The other file has a
+// line for each property of some code points, with its name in field 1. A set of
+// properties is the sum of 1, 2, 4 and 8.
+let read_lines :=
+  | (names properties : [bytes]) (line categories sets : bytes) : u32 ->
+    match ucd.next line with
+      | ucd.finished -> 0
+      | ucd.codes (first := first, stop := stop) -> (
+        let _ := match ucd.name_in properties line 1 with
+          | find.found which -> add sets (bits.bit which) first stop
+          | find.missing     -> match ucd.name_in names line 2 with
+            | find.found which -> add categories which first stop
+            | find.missing     -> 0;
+        read_lines names properties line categories sets
+      )
+
+let add :=
+  | (region : bytes) (value at stop : u32) : u32 -> match at < stop with
+    | false -> 0
+    | true  -> (
+      let _ := put (region, at, get (region, at) + value);
+      add region value (at + 1) stop
+    )
+
+// Mark the kinds that there are with 1. A kind is category * 16 + set.
+let mark :=
+  | (numbers categories sets : bytes) (code : u32) : u32 -> match code with
+    | 1114112 -> 0
+    | _ -> (
+      let _ := put (numbers, get (categories, code) * 16 + get (sets, code), 1);
+      mark numbers categories sets (code + 1)
+    )
+
+// Give the kinds numbers from 0 on, and write the facts of each.
+let number :=
+  | (numbers facts : bytes) (kind next : u32) : u32 -> match kind with
+    | 480 -> next
+    | _   -> match get (numbers, kind) with
+      | 0 -> number numbers facts (kind + 1) next
+      | _ -> (
+        let _ := put (numbers, kind, next);
+        let _ := put (facts, next, kind / 16);
+        let _ := put (facts, 256 + next, kind % 2);
+        let _ := put (facts, 512  + next, kind / 2 % 2);
+        let _ := put (facts, 768  + next, kind / 4 % 2);
+        let _ := put (facts, 1024 + next, kind / 8 % 2);
+        number numbers facts (kind + 1) (next + 1)
+      )
+
+// Leave the number of each code point in categories.
+let replace :=
+  | (numbers categories sets : bytes) (code : u32) : u32 -> match code with
+    | 1114112 -> 0
+    | _ -> (
+      let kind := get (categories, code) * 16 + get (sets, code);
+      let _    := put (categories, code, get (numbers, kind));
+      replace numbers categories sets (code + 1)
+    )

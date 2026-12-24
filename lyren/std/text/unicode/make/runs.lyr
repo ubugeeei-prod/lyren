@@ -1,0 +1,96 @@
+// Printing a table as the text that ../pages.lyr unpacks: the count of its pages,
+// the facts about its numbers, and the numbers of all code points.
+let env.package.io.print
+let env.package.num.digits
+let env.package.text.copy
+
+// Each of the regions has a byte for each code point, or 256 for each fact.
+let {public} table :=
+  | (facts numbers : bytes) : u32 -> (
+    let count := pages_from numbers (alloc 256) 0 (17 + size facts / 256);
+    let _     := print.text "let {public} pages := " + print.decimal count;
+    let _     := print.text "\n\nlet {public} facts := [\n";
+    let _     := facts_from facts 0;
+    let _     := print.text "]\n\nlet {public} rows := [\n";
+    let _     := rows numbers 0 (size numbers);
+    print.line "]"
+  )
+
+// The pages behind the index and the facts: one for each 256 code points that
+// have several numbers, and one for each number that 256 have alone.
+let pages_from :=
+  | (numbers seen : bytes) (at sum : u32) : u32 -> match at with
+    | _ when at = size numbers -> sum
+    | _ -> (
+      let next := at + 256;
+      match run_end numbers next at (at + 1) = next with
+        | false -> pages_from numbers seen next (sum + 1)
+        | true  -> (
+          let number := get (numbers, at);
+          let before := get (seen,    number);
+          let after  := put (seen, number, 1);
+          pages_from numbers seen next (sum + after - before)
+        )
+    )
+
+// Every fact starts a row.
+let facts_from :=
+  | (facts : bytes) (at : u32) : u32 -> match at < size facts with
+    | false -> 0
+    | true  -> (
+      let _ := rows facts at (at + 256);
+      facts_from facts (at + 256)
+    )
+
+// The most characters in a row, so that its line keeps within 88 columns.
+let columns := 82
+
+let rows :=
+  | (numbers : bytes) (start stop : u32) : u32 ->
+    rows_from numbers stop (alloc 96) 0 start
+
+let rows_from :=
+  | (numbers : bytes) (stop : u32) (row : bytes) (used at : u32) : u32 ->
+    match at < stop with
+      | false -> show row used
+      | true  -> (
+        let next := run_end numbers stop at (at + 1);
+        let end  := run_into row (next - at) (get (numbers, at)) used;
+        match columns < end with
+          | false -> rows_from numbers stop row end next
+          | true  -> (
+            let _ := show row used;
+            rows_from numbers stop row 0 at
+          )
+      )
+
+let show :=
+  | (row : bytes) (count : u32) : u32 ->
+    print.text "  \"" + print.part row 0 count + print.line "\","
+
+// The index after the numbers that are the same as the one at start.
+let run_end :=
+  | (numbers : bytes) (stop start at : u32) : u32 -> match true with
+    | _ when at = stop -> at
+    | _ when get (numbers, at) = get (numbers, start) ->
+      run_end numbers stop start (at + 1)
+    | _                                               -> at
+
+// Put a run into a row: its count if that is not 1, a ~ for each 68 of the
+// number and a character for the rest. A source has to escape the character \.
+let run_into :=
+  | (row : bytes) (count number at : u32) : u32 -> match count with
+    | 1 -> number_into row number at
+    | _ -> digits.put_decimal row count at |> number_into row number
+
+let number_into :=
+  | (row : bytes) (number at : u32) : u32 -> match number with
+    | 34 -> copy.into row "\\\\" at
+    | _ when number < 68 -> (
+      let _ := put (row, at, number + 58);
+      at + 1
+    )
+    | _ -> (
+      let _ := put (row, at, 126);
+      number_into row (number - 68) (at + 1)
+    )
