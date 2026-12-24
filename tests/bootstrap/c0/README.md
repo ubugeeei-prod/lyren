@@ -53,6 +53,9 @@ For example, input 42 produces these 14 bytes. Executing that image leaves
 The original images remain hand translations. Rebuilding
 the decimal compiler from its Lyren definition is tested with the core
 compiler.
+A [migrated form](../../../lyren/.x/tests/division/README.md#migrated-emitter)
+divides with quot and rem of the standard library. Its suite requires the bytes
+that decimal.lyr writes.
 
 ## Rebuilding the images
 

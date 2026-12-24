@@ -30,21 +30,21 @@ let app_build :=
       )
   )
 
-// Build the fold pass with the driver and keep a copy, since every later
-// build replaces the app's product.
-let fold_tool :=
-  | (root driver : u32) : u32 -> (
-    let source  := file (literal "lyren/compiler/opt/fold.lyr");
+// Build a program with the driver and keep a copy, since every later build
+// replaces the app's product.
+let kept_program :=
+  | (root driver : u32) (name : bytes) (source : u32) : u32 -> (
     let _       := save (under root "app/main.lyr") source;
     let product := app_build root driver "release" ".work/release/app/main";
-    let path    := under root "fold";
+    let path    := under root name;
     let _       := save_mode path (file product) 448;
     path
   )
 
 let host_lowering :=
   | (root driver tools : u32) : lowering -> (
-    let fold := fold_tool root driver;
+    let pass := file (literal "lyren/compiler/opt/fold.lyr");
+    let fold := kept_program root driver "fold" pass;
     let host := must_run (literal "uname\t-s") 0 0;
     match is host "Darwin\n" with
       | true  -> (
@@ -138,7 +138,7 @@ let division_runs :=
 // It traps on the first disagreement, so the summary is the observation.
 let exhaustive_format :=
   | (root : u32) (programs : variants) (letter name : bytes) (width : u32) -> (
-    let count  := pairs_count width 1;
+    let count  := words_count width 1;
     let input  := append (literal letter) (digits width);
     let format := cat (literal name) (digits width) (literal ": ");
     let pairs  := append (digits (count * count - count)) (literal " pairs, ");
@@ -147,10 +147,11 @@ let exhaustive_format :=
     division_runs root programs input 0 (cat format pairs (append zeros words))
   )
 
-let pairs_count :=
+// The number of words of a width, times count.
+let words_count :=
   | (width count : u32) : u32 -> match width with
     | 0 -> count
-    | _ -> pairs_count (width - 1) (count * 2)
+    | _ -> words_count (width - 1) (count * 2)
 
 // Widths 1 through 8 of both signs. Returns the number of formats.
 let exhaustive_widths :=
@@ -410,6 +411,78 @@ let seed_rows :=
         seed_rows root driver toolchain rows b (end + 1) next folds
       )
 
+// The decimal emitter of C0 divides with slash and percent, and decimal.lyr
+// writes the same program with quot and rem. 16-division.md asks for equal
+// bytes before a migrated source takes the place of an old one.
+let old_emitter :=
+  | (root driver : u32) : u32 -> (
+    let tests := literal "tests/bootstrap/c0/";
+    let digit := file (append tests (literal "digit.lyr"));
+    let entry := file (append tests (literal "decimal.lyr"));
+    kept_program root driver "old" (cat digit (lf 0) entry)
+  )
+
+// What the old emitter writes for one input: 14 bytes for the numeral of a
+// word and none for any other text.
+let old_image :=
+  | (root old count input : u32) : u32 -> (
+    let path  := under root "stdin";
+    let _     := save path input;
+    let code  := capture_in old path root;
+    let _     := ensure (code = 0) "The old emitter failed.\n";
+    let _     := ensure (length (stream 2) = 0) "The old emitter wrote stderr.\n";
+    let image := stream 1;
+    let _     := ensure (length image = count) "Unexpected size of an old image.\n";
+    image
+  )
+
+let edge_images :=
+  | (root old : u32) (programs : variants) (count : u32) (inputs : [bytes]) : u32 ->
+    match inputs with
+      | [] -> 0
+      | [text, ..rest] -> (
+        let input := literal text;
+        let image := old_image root old count input;
+        let _     := division_runs root programs input 0 image;
+        1 + edge_images root old programs count rest
+      )
+
+// A fixed sequence, so a failure names the same input on every host. The
+// quotient has every width from one to 32 bits.
+let drawn_images :=
+  | (root old new state count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let next  := state * 1664525 + 1013904223;
+      let input := digits (next / words_count (count % 32) 1);
+      let _     := division_run root new input 0 (old_image root old 14 input);
+      drawn_images root old new next (count - 1)
+    )
+
+// The numbers around each byte, each check of the reader and both ends of
+// u32, then text that is no numeral of a word.
+let emitted_words := [
+  "0", "9", "10", "0042", "255", "256", "65535", "65536", "16777215",
+  "16777216", "429496729", "429496730", "2147483648", "4294967295"
+]
+
+let refused_texts := ["", "4294967296", "4294967300", "12a", "-1", "42\n"]
+
+// Returns the number of inputs that give the same image in both forms.
+let migration :=
+  | (root driver : u32) (toolchain : lowering) : u32 -> (
+    let old    := old_emitter root driver;
+    let source := division_source "decimal.lyr";
+    let (programs, _) := build_variants root driver toolchain source;
+    let variants (new, _, _) := programs;
+    let push_42 := "LB0\x01\x01*\x00\x00\x00\x00\x00\x00\x00\x00";
+    let _       := expect_output root programs "42" push_42;
+    let words   := edge_images root old programs 14 emitted_words;
+    let refused := edge_images root old programs 0  refused_texts;
+    let _       := drawn_images root old new 64 256;
+    words + refused + 256
+  )
+
 let main :=
   | (_ : u32) -> (
     let _         := initialize_driver 0;
@@ -430,6 +503,7 @@ let main :=
     let pairs     := pair_rows root programs rows b 0 0;
     let scenarios := evidence_rows root driver toolchain programs;
     let _         := library_cost root driver;
+    let migrated  := migration root driver toolchain;
     let (seeds, folds) := seed_rows root driver toolchain rows b 0 0 0;
     let _      := ensure (0 < pairs) "No division pair rows.\n";
     let _      := ensure (0 < seeds) "No division S0 rows.\n";
@@ -442,5 +516,7 @@ let main :=
     let evidence := cat rows_and (digits scenarios) (literal " evidence rows");
     let agreed   := literal " agree as built and folded. ";
     let folded   := cat agreed (digits folds) (literal " S0 images changed.\n");
-    out (cat summary counts (append evidence folded))
+    let _        := out (cat summary counts (append evidence folded));
+    let emitters := literal "The old and the migrated decimal emitter agree on ";
+    out (cat emitters (digits migrated) (literal " inputs.\n"))
   )

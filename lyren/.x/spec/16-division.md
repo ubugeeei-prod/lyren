@@ -66,7 +66,9 @@ Resolve names hygienically and preserve operand grouping, evaluation
 order and source spans. Do not rewrite comments, strings, effect rows
 or full-language fractions. A textual replacement is insufficient.
 Compare [decimal emission](../../../tests/bootstrap/c0/decimal.lyr) byte
-for byte before replacing a bootstrap input.
+for byte before replacing a bootstrap input. The
+[migrated emitter](../tests/division/README.md#migrated-emitter) divides by
+checked words, and its suite makes this comparison.
 
 ## Acceptance
 
