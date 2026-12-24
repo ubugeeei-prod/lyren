@@ -2,8 +2,9 @@
 // The input has a zero sentinel. Each mark belongs to the following token.
 // The edit buffer holds the gap code of each position, from 65540 that of
 // an arm at each parenthesis level, from shift_base a byte per position
-// for a line that moves two spaces in, then three registers.
+// for a line that moves two spaces in, then four registers.
 let env.package.align
+let env.package.steps
 let env.std.encoding.little
 let env.std.io.print
 let env.std.text.ascii.(layout, snake)
@@ -18,6 +19,8 @@ let shift_state := 196620
 let match_state := 196621
 
 let line_state  := 196622
+
+let block_state := 196623
 
 // The whitespace that the layout writes before a token. Each gap but the
 // source's starts a line: a blank line before a declaration, a clause or
@@ -136,6 +139,52 @@ let starts_import :=
   | (b : bytes) (i : u32) : bool -> match starts_let b i with
     | false -> false
     | true  -> little.load b (declared_at b i) = env_word
+
+// The bytes before i on its line.
+let margin_of :=
+  | (b : bytes) (i : u32) : u32 -> i - scan.back_until 10 b i
+
+// Behind -> and := the first token of a line can open a block, whose steps
+// have no signs. A bar opens none. Keep the margin of the leftmost block of the
+// declaration.
+let open_block :=
+  | (b edits : bytes) (at : u32) : u32 -> (
+    let first  := next_code b at;
+    let margin := margin_of b first;
+    let left   := little.load edits block_state;
+    match newline_between b at first with
+      | false -> 0
+      | true  -> match opens_arm b first with
+        | true  -> 0
+        | false -> match left with
+          | 0 -> little.store edits margin block_state
+          | _ when margin < left -> little.store edits margin block_state
+          | _                    -> 0
+  )
+
+// A let outside of every group declares a name, unless it is a step of a
+// block. A step stands on a line of its own, as far right as a block.
+let declares :=
+  | (b edits : bytes) (i : u32) : bool -> match starts_let b i with
+    | false -> false
+    | true  -> (
+      let margin := margin_of b i;
+      let left   := little.load edits block_state;
+      match left with
+        | 0 -> true
+        | _ when next_code b (i - margin) < i -> true
+        | _                                   -> margin < left
+    )
+
+// The line of a step that starts further left than the arms above it ends their
+// match, as a semicolon does in a group.
+let end_match :=
+  | (b edits : bytes) (end i : u32) : u32 -> match true with
+    | _ when little.load edits block_state = 0 -> 0
+    | _ when opens_arm b i -> 0
+    | _ when get (edits, 65540) < margin_of b i + 5 -> 0
+    | _ when newline_between b end i                -> put (edits, 65540, 0)
+    | _                                             -> 0
 
 // Whether a blank line, or one that holds only a comment, comes between end
 // and next.
@@ -268,7 +317,7 @@ let follow :=
         | false -> false
       | false -> false;
     let declaration := match outer with
-      | true  -> starts_let b i
+      | true  -> declares b edits i
       | false -> false;
     let moving := match starts with
       | true  -> get (edits, shift_state) = 1
@@ -306,13 +355,16 @@ let mark :=
     b     : bytes, edits : bytes, end : u32,
     depth : u32, sum : bool, leading : leader
   ) : bool -> (
-    let i        := scan.past_layout b end;
-    let _        := follow b edits end i depth;
-    let x        := get (b, i);
-    let pair     := x * 256 + get (b, i + 1);
-    let outer    := depth = 0;
+    let i     := scan.past_layout b end;
+    let _     := follow b edits end i depth;
+    let x     := get (b, i);
+    let pair  := x * 256 + get (b, i + 1);
+    let outer := depth = 0;
+    let _     := match outer with
+      | true  -> end_match b edits end i
+      | false -> 0;
     let separate := match outer with
-      | true  -> starts_let b i
+      | true  -> declares b edits i
       | false -> false;
     let prefix  := pair = 12079;
     let variant := match sum with
@@ -332,6 +384,7 @@ let mark :=
       | _ when separate -> (
         let _      := put (edits, 65540, 0);
         let _      := put (edits, shift_state, 0);
+        let _      := little.store edits 0 block_state;
         let name   := declared_at b i;
         let after  := scan.past_snake  b name;
         let assign := scan.past_layout b after;
@@ -371,10 +424,19 @@ let mark :=
                 let _      := put (edits, match_state, 0);
                 false
               )
-              | _   -> starts_sum b (i + 2)
+              | _   -> (
+                let _ := open_block b edits (i + 2);
+                starts_sum b (i + 2)
+              )
           )
           | false -> sum;
         mark (b, edits, i + 2, depth, group, after_code)
+      )
+      | _ when pair = 11582 -> (
+        let _ := match outer with
+          | true  -> open_block b edits (i + 2)
+          | false -> 0;
+        mark (b, edits, i + 2, depth, sum, after_code)
       )
       | 40 -> (
         let _ := put (edits, 65541 + depth, 0);
@@ -432,18 +494,21 @@ let new_line :=
     indent_by text indent
   )
 
+// A source line that moves with its first clause takes two more spaces, and so
+// does each arm that the layout breaks out of it.
+let shift_at :=
+  | (b edits : bytes) (pos i : u32) : u32 -> (
+    let _ := match newline_between b pos i with
+      | true  -> put (edits, line_state, get (edits, shift_base + i))
+      | false -> 0;
+    2 * get (edits, line_state)
+  )
+
 // The whitespace before the token at i, which the source spells from pos.
-// A source line that moves with its first clause takes two more spaces,
-// and so does each arm that the layout breaks out of it.
 let gap_text :=
   | (text b edits : bytes) (pos i : u32) (spacing : gap) (crlf : bool) : u32 -> (
     let starts := newline_between b pos i;
-    let _      := match starts with
-      | true  -> put (edits, line_state, get (edits, shift_base + i))
-      | false -> 0;
-    let shift := match get (edits, line_state) = 1 with
-      | true  -> 2
-      | false -> 0;
+    let shift  := shift_at b edits pos i;
     match spacing with
       | source_gap  -> (
         let _ := push_part text b pos i;
@@ -470,6 +535,65 @@ let render :=
       )
   )
 
+// The column of the token at i in the layout, or zero inside a line.
+let laid_column :=
+  | (b edits : bytes) (pos i : u32) : u32 -> (
+    let shift := shift_at b edits pos i;
+    match gap_of (get (edits, i)) with
+      | source_gap  -> (
+        let place := steps.column b i 1;
+        match place with
+          | 0 -> 0
+          | _ -> place + shift
+      )
+      | blank_line  -> 1
+      | clause_line -> 3
+      | margin_line -> 1
+      | arm_line indent -> indent + shift + 1
+  )
+
+// Whether C0 reads the same steps in the layout as in the source. opens tells
+// whether a block can follow the last token, and typed whether an arrow belongs
+// to the type of a let.
+let keeps_steps :=
+  | (b edits source laid : bytes) (pos : u32) (opens typed : bool) : bool -> (
+    let i     := scan.past_layout b pos;
+    let x     := get (b, i);
+    let pair  := x * 256 + get (b, i + 1);
+    let place := laid_column b edits pos i;
+    match x with
+      | 0 -> true
+      | _ when pair = 12079 ->
+        keeps_steps b edits source laid (line_end b i) opens typed
+      | _ -> (
+        let before := steps.signs source b i (steps.column b i 1) opens;
+        let after  := steps.signs laid b i place opens;
+        let _      := steps.regroup source x;
+        let _      := steps.regroup laid   x;
+        let (next, body, header) := match true with
+          | _ when pair = 14909   -> (i + 2, true, false)
+          | _ when pair = 11582   -> behind_arrow i typed
+          | _ when pair = 31806   -> (i + 2, false, typed)
+          | _ when x = 124        -> (i + 1, false, false)
+          | _ when x = 34         -> (quoted_end b (i + 1), false, typed)
+          | _ when starts_let b i -> (i + 3, false, true)
+          | _ when snake x        -> (scan.past_snake b i, false, typed)
+          | _                     -> (i + 1, false, typed);
+        match before = after with
+          | false -> false
+          | true  -> match steps.full source with
+            | true  -> false
+            | false -> keeps_steps b edits source laid next body header
+      )
+  )
+
+// Where the next token is looked for. A block can follow the arrow of a clause,
+// but not one in the type of a let.
+let behind_arrow :=
+  | (i : u32) (typed : bool) : (u32, bool, bool) -> match typed with
+    | true  -> (i + 2, false, true)
+    | false -> (i + 2, true,  false)
+
 let unchanged :=
   | (4294967295 : u32) : u32 -> 0
   | (x : u32) : u32 -> (
@@ -478,11 +602,20 @@ let unchanged :=
   )
 
 // Lay out only text that is UTF-8 throughout. In another encoding, the byte
-// of a quote or a bar can be a part of some character.
+// of a quote or a bar can be a part of some character. And leave a text alone
+// when the layout would make other steps of its lines.
 let laid_out :=
   | (b edits : bytes) (ok : bool) : bool -> match true with
     | _ when utf8_valid_prefix b < size b -> false
-    | _ when ok -> mark (b, edits, 0, 0, false, file_start)
+    | _ when ok -> match mark (b, edits, 0, 0, false, file_start) with
+      | true  -> (
+        let source := steps.reading 0;
+        let laid   := steps.reading 0;
+        let kept   := keeps_steps b edits source laid 0 false false;
+        let _      := put (edits, line_state, 0);
+        kept
+      )
+      | false -> false
     | _         -> false
 
 let ingest :=
@@ -517,4 +650,4 @@ let ingest :=
   )
 
 let main :=
-  | (_ : u32) -> ingest (alloc 65540) (alloc (line_state + 1)) 0 true false
+  | (_ : u32) -> ingest (alloc 65540) (alloc (block_state + 4)) 0 true false

@@ -38,7 +38,7 @@ in the order of its README.
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
 | `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |
 | `lint` | `lint/lint.lyr` and the modules of `std` that it imports |
-| `fmt` | `fmt/table.lyr`, `fmt/align.lyr`, `fmt/fmt.lyr` and the modules of `std` that they import |
+| `fmt` | `fmt/table.lyr`, `fmt/align.lyr`, `fmt/steps.lyr`, `fmt/fmt.lyr` and the modules of `std` that they import |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
 
