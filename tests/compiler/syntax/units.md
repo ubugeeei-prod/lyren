@@ -1,7 +1,7 @@
 # Syntax test units
 
 Each program of the [syntax tests](README.md) is one C0 unit. The
-[document runner](../document/runner.lyr) concatenates the twelve library
+[document runner](../document/runner.lyr) concatenates the thirteen library
 sources of [lyren/syntax](../../../lyren/syntax/README.md) in their
 documented order, leaving out the layout or the observation where a row
 below says so, then [checks.lyr](checks.lyr), the sources listed here and
@@ -158,7 +158,7 @@ source bytes, so trim it with
 runner's `trim` step does:
 
 ```text
-cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lyr \
+cat lyren/syntax/{arena,tokens,lexer,names,blocks,expressions,groups,clauses}.lyr \
   lyren/syntax/{output,observe}.lyr \
   tests/compiler/syntax/{checks,rewrite,breaks,rename,rows,bars}.lyr > bars.lyr
 trim < bars.lyr > trimmed.lyr

@@ -126,7 +126,8 @@ cat "$s/arena.lyr" \
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
 "$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
 "$seed" < "$in/check.b0" > "$work/check"
-cat "$s"/{arena,tokens,lexer,expressions,groups,clauses,integers}.lyr "$e"/{link,parse}.lyr |
+cat "$s"/{arena,tokens,lexer,names,blocks,expressions,groups,clauses,integers}.lyr \
+  "$e"/{modules,link,parse}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
 chmod 700 "$work/check" "$work/parse"
 (printf I; cat tests/compiler/defaults/cases/identity.lyr) > "$in/parse-request"
