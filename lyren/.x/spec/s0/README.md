@@ -17,6 +17,7 @@ Decimal numerals have one or more digits and no sign.
 unit    = decl+
 decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":=" ("true" | "false" | decimal | name | "u32" | "bytes" | "bool")
+        | "let" name [":" type] ":=" body
         | "let" name ":=" "new" type
         | "let" name ":=" "|" group+ [":" type] "->" body
         | "let" name ":" type "->" type "=" "|" pat "->" body
@@ -193,8 +194,8 @@ This program writes B. Each clause has one or more input groups. Comma-separated
 annotations form one product input. The compiler infers the result from
 the body and exposes it to later definitions. Calling a function before
 its result is available reports E28. Keep an explicit signature for
-recursion and forward calls. Top-level value inference currently covers
-decimal and Boolean literals. Local bindings evaluate once.
+recursion and forward calls. A name can also stand for
+[a computed value](#computed-values). Local bindings evaluate once.
 
 ~~~lr
 let user_id := new u32
@@ -265,6 +266,44 @@ keeps them in the frame. A later application can bind another prefix.
 A fully applied call needs no intermediate closure. Returning a prefix,
 storing it in a data structure or passing it as an argument is outside
 this executable subset.
+
+### Computed values
+
+~~~lr
+let base := 64
+
+let letter := base + 1
+
+let add :=
+  | (x y : u32) : u32 -> x + y
+
+let inc := add 1
+
+let limit : u32 := 3
+
+let chosen := match limit with
+  | 3 -> letter
+  | _ -> 90
+
+let main :=
+  | (_ : u32) -> write (inc chosen)
+~~~
+
+The program writes B. A top-level name stands for the value of any
+expression: a call, a constructor with its payload, a product, a match or a
+block. C0 evaluates the expression at each use, so two uses of a byte literal
+have two regions, and a value should be free of effects. A literal alone
+costs one instruction. Any other value costs a call.
+
+Like the result of a function, the type of a value is known below its
+declaration. Write it, as in `let limit : u32 := 3`, to use the value above.
+A use that comes too early is E28 at the name, and so is one inside the value
+itself. An expression of another type than the written one is E11. A value can
+hold the prefix of a call, as `inc` does, unless its type is written.
+
+A name alone on the right is an alias when it names a type, and otherwise a
+value, which must be declared above. A name that nothing declares yet is taken
+for a type and gives E13. Nothing at all on the right is E27.
 
 ### Labeled products
 

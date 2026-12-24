@@ -16,10 +16,12 @@ On entry a function increments the frame byte and stores argument words
 in reverse pop order into ascending logical slots. Pattern bindings name
 contiguous ranges. Wildcards consume their full range. A local initializer
 runs before its binding becomes visible. Scope exit restores the binding
-and slot cursors. The result stays on the operand stack while the function
-decrements the frame byte and returns. A direct self call in tail position
-jumps to the argument stores after computing every new word. The previous
-frame remains readable during evaluation, including when swapping arguments.
+and slot cursors. A computed value of the unit is a function without inputs:
+its call takes nothing from the operand stack. The result stays on the
+operand stack while the function decrements the frame byte and returns. A
+direct self call in tail position jumps to the argument stores after
+computing every new word. The previous frame remains readable during
+evaluation, including when swapping arguments.
 
 ## Layout
 

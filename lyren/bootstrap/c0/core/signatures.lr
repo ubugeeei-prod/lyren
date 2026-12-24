@@ -176,7 +176,8 @@ let ty : bytes -> u32 =
         | false -> type_name b
   )
 
-// Constants share the nullary constructor layout, with a scalar result.
+// The header of a function or a value. Zero means that nothing is left to
+// compile. Otherwise the cursor waits at the inputs or at the value.
 let s0_header : bytes -> u32 =
   | b -> (
     let start = expect b 128;
@@ -187,45 +188,93 @@ let s0_header : bytes -> u32 =
       | 0 -> 0
       | _ -> fail b 15;
     match peek b with
-      | 139 -> (
-        let assign = take b;
-        let k      = peek b;
-        match k with
-          | 124 -> (
-            let bar = take b;
-            // Make explicit results available to earlier and recursive calls.
-            let cursor = position b;
-            let reset  = restore b binding_rows 0;
-            let (arg, result) = clause_types b;
-            let input  = save b (id + 8)  arg;
-            let output = save b (id + 12) result;
-            save b at_cursor cursor
-          )
-          | _ when k - 131 < 3   -> type_def b id false
-          | _ when last_mark < k -> type_def b id (new_marker b k)
-          | _ -> (
-            let p = position b;
-            let t = match k with
-              | 1 -> 1
-              | _ when k - 134 < 2 -> 3
-              | _                  -> fail b 27;
-            let token  = take b;
-            let kind   = save b (id + 8) 4294967295;
-            let result = save b (id + 12) t;
-            let x      = match t with
-              | 1 -> word b (p + 4)
-              | _ -> 135 - k;
-            let value = save b (id + 16) x;
-            0
+      | 139 -> (let assign = take b; plain_header b id)
+      | _   -> (
+        let colon = expect b 58;
+        let t     = ty b;
+        match peek b with
+          | 139 -> (let assign = take b; value_header b id t)
+          | _   -> (
+            let input  = save b (id + 8) t;
+            let arrow  = expect b 137;
+            let output = save b (id + 12) (ty b);
+            let eq     = expect b 61;
+            expect b 124
           )
       )
-      | _   -> (
-        let colon  = expect b 58;
-        let input  = save b (id + 8) (ty b);
-        let arrow  = expect b 137;
-        let output = save b (id + 12) (ty b);
-        let eq     = expect b 61;
-        expect b 124
+  )
+
+let plain_header :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let k := peek b;
+    match true with
+      | _ when k == 124       -> clause_header b id
+      | _ when new_marker b k -> type_def b id true
+      | _ when names_type b (lone_token b) -> type_def b id false
+      | _                                  -> value_header b id 0
+  )
+
+// Make explicit results available to earlier and recursive calls.
+let clause_header :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let _      := take b;
+    let cursor := position b;
+    let _      := restore b binding_rows 0;
+    let (input, result) := clause_types b;
+    let _ := save b (id + 8)  input;
+    let _ := save b (id + 12) result;
+    save b at_cursor cursor
+  )
+
+// The next token when it is the last one of its declaration, or zero.
+let lone_token :=
+  | (b : bytes) : u32 -> match word b (position b + 12) with
+    | 0   -> peek b
+    | 128 -> peek b
+    | _   -> 0
+
+// A name that nothing declares yet is taken for a type, which type_name
+// then rejects.
+let names_type :=
+  | (b : bytes) (k : u32) : bool -> match true with
+    | _ when k - 131 < 3     -> true
+    | _ when k < symbol_rows -> false
+    | _ -> match word b (k + 8) with
+      | 0          -> true
+      | 4294967293 -> true
+      | 4294967294 -> true
+      | _          -> false
+
+// A literal alone shares the nullary constructor layout, with a scalar
+// result. Any other value has kind 4294967291 and compiles to a function
+// without inputs, which each use calls, see computed.
+let value_header :=
+  | (b : bytes) (id annotation : u32) : u32 -> (
+    let p := position b;
+    let k := peek b;
+    let _ := match k with
+      | 0   -> fail b 27
+      | 128 -> fail b 27
+      | _   -> 0;
+    let t := literal_head (lone_token b);
+    match t with
+      | 0 -> (
+        let _ := save b (id + 12) annotation;
+        save b (id + 8) 4294967291
+      )
+      | _ -> (
+        let _ := take b;
+        let _ := match annotation with
+          | 0 -> t
+          | _ when annotation == t -> t
+          | _                      -> at_token b p 11;
+        let value := match t with
+          | 1 -> word b (p + 4)
+          | _ -> 135 - k;
+        let _ := save b (id + 8) 4294967295;
+        let _ := save b (id + 12) t;
+        let _ := save b (id + 16) value;
+        0
       )
   )
 
