@@ -2,8 +2,8 @@
 
 The [dependent checker](README.md) has one path former, one proof of it and
 one way to use a proof.
-`path x y` is the type of paths from `x` to `y`, the explicit form of the
-next dialect's [`x = y`](../../.x/spec/10-elaboration.md#binding-update-and-equality).
+`x = y`, or `path x y`, is the type of paths from `x` to `y`, as in
+[chapter 10](../../.x/spec/10-elaboration.md#binding-update-and-equality).
 Conversion alone decides whether [`refl`](../../.x/spec/09-types.md#propositions-and-equality)
 inhabits it.
 
@@ -12,12 +12,15 @@ let id :=
   | (n : nat) : nat -> n
 
 let id_path :=
-  | (n : nat) : path (id n) n -> refl
+  | (n : nat) : id n = n -> refl
 ```
 
 - **Names.** Like `nat`, `path`, `refl` and `elim` are prelude names after every
   lexical and global name, so a unit can define its own, as the solver's
   kernel adapter does with a Leibniz `path`.
+- **Notation.** `=` binds more tightly than an arrow and forms no chain
+  (E31), so a nested path type needs parentheses. A numeral on its left
+  takes the type of the right endpoint, as in `3 = n`.
 - **Formation.** The left endpoint gives the carrier `a`, and `path x` is
   a function on `a`, so it can stand where `a -> type u` is expected. The
   right endpoint must inhabit `a` (E37). A path in `a : type u` lives in
@@ -48,8 +51,8 @@ the function `| (d : p x refl) {z : a} (h : path x z) : p z h`.
 
 ```lr
 let carry :=
-  | (f : nat -> type 0) (x y : nat) (h : path x y) (w : f x) : f y ->
-    elim (| (z : nat) (q : path x z) -> f z) w h
+  | (f : nat -> type 0) (x y : nat) (h : x = y) (w : f x) : f y ->
+    elim (| (z : nat) (q : x = z) -> f z) w h
 ```
 
 - **Motive.** Its own type fixes the carrier, the start `x` and the level.
@@ -79,11 +82,10 @@ pin what the checker accepts.
 
 ## Limits
 
-There is no `=` spelling. These programs are rejected, although their paths
-are well formed:
+These programs are rejected, although their paths are well formed:
 
-- A numeral on the left is a `u32`, so `path 3 n` rejects a nat `n` while
-  `path n 3` checks.
+- `path` reads its left endpoint first, and a numeral there is a `u32`. So
+  `path 3 n` rejects a nat `n`, while `3 = n` and `path n 3` check.
 - A clause that binds the level of its signature,
   `forall (u : level) -> ...`, loses the expected type below that binder,
   so `refl` there needs a written result.

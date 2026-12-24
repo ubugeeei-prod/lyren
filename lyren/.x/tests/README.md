@@ -406,7 +406,8 @@ the exit status, the reply and an empty line, as in
   E38, so `result_mismatch` and `level_mismatch` are E38, as PRF.REL.013
   and TYP.TERM.003 observe. `refl` for a path whose endpoints do not
   convert is E38 at it, so `endpoint_mismatch` is E38, as TYP.TERM.010
-  observes. A rule without a code stays `pending`.
+  observes. `type_mismatch`, a type where a value belongs, is E38 too, as
+  SYN.BIND.004 observes. A rule without a code stays `pending`.
 - A pending check shows the reply and claims nothing, and so does a check
   that names the next-dialect checker.
 

@@ -114,7 +114,7 @@ Add `--ai` before `check` for one JSON object per diagnostic.
 Ordinary `lr check`, `lr types` and editor snapshots use the same
 [token scan](dialect.lr). The scan skips line comments, escaped
 quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
-annotation or `forall (`. S0 has no `@` or braces, so either one selects
+annotation, `forall (` or `∀ (`. S0 has no `@` or braces, so either one selects
 dependent checking at once. S0 has no `nat` or `usage` type either, so
 `: nat` and `: usage` count like `: level`. S0 declarations can bind these
 names, including forward references. For example, `let level := u32`
@@ -160,15 +160,16 @@ primitives, see [paths](paths.md). There is no tactic engine.
 
 ```text
 unit        = declaration*
-declaration = "let" name [":" (expr | "level")] (":=" | "=") initializer
+declaration = "let" name [":" (expr | "level")] ":=" initializer
 initializer = expr
 clause      = "|" group+ [":" result] "->" expr
 group       = "(" binder+ ":" (expr | "level") ")"
             | "{" binder+ ":" (expr | "level") "}"
 binder      = name ["@" quantity]
 quantity    = "0" | "1" | name | "(" quantity ")"
-expr        = clause [clause] | "forall" group+ "->" expr | application ["->" expr]
-result      = "forall" group+ "->" result | application
+expr        = clause [clause] | "forall" group+ "->" expr | equality ["->" expr]
+result      = "forall" group+ "->" result | equality
+equality    = application ["=" application]
 application = atom argument*
 argument    = atom | "{" name ":=" expr "}"
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
@@ -178,9 +179,9 @@ name        = [a-z_][a-z0-9_]*
 decimal     = [0-9]+
 ```
 
-Use non-NUL ASCII, space, tab, CR, LF and `//` line comments. Keywords and
-a lone `_` are reserved. Newlines have no grammatical role. Application
-associates left, arrows right. Parenthesize an arrow in a clause result,
+Use non-NUL ASCII and `//` comments. `∀` and `→` read as `forall` and `->`.
+Keywords and a lone `_` are reserved. Newlines have no grammatical role.
+Application associates left, arrows right. Parenthesize an arrow in a clause result,
 as in `: (a -> a) -> f`. Parentheses also group one argument, so
 `id 1 (type 0) bool` supplies three arguments. Use `(u + 1)` for a
 successor and `max u v` for a maximum, as in `type (max u (v + 1))`. The
@@ -278,8 +279,7 @@ check these and apply the laws to implication on `type 0` and to Leibniz
 equality on `u32`, deducing `same 2 3` from `same 1 2` and `same 1 3`.
 The fragment has no `prop`, so a relation takes its values in `type u`.
 Without recursion there is no induction, and without pairs no witness
-for an existential. Each `forall` binder needs its type, and the glyphs
-`∀` and `→` stop the lexer with E30.
+for an existential. Each `forall` binder needs its type.
 
 ## Implicit inputs
 
