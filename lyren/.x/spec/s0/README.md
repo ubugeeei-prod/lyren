@@ -91,6 +91,7 @@ Comparisons take unsigned words and return bool. There are no conversions.
 | put | (bytes, (u32, u32)) -> u32 | Write one byte and return it |
 | read | u32 -> u32 | Ignore the argument, return a byte or 4294967295 at EOF |
 | write | u32 -> u32 | Write one byte and return it |
+| slack | () -> u32 | Return how many more calls can [nest](#nested-calls) |
 
 All allocations live until the invocation ends. Copies of bytes alias the
 same region. Empty regions are valid. Reject an access at or beyond length,
@@ -116,6 +117,20 @@ let sum :=
 The last arm could also add `get (data, at)` to the result of `sum`. Then each
 byte keeps a frame, and a text of 254 bytes already stops the program. Calls
 between two functions, also in tail position, hold a frame each.
+
+`slack ()` answers how many more calls can nest: 254 in `main`, and 0 where the
+next call would stop the program. A walk over nested data asks before it goes
+deeper, so that it can still name the place that is too deep.
+
+~~~lyren
+let visit :=
+  | (tree : bytes) (node : u32) : u32 -> match true with
+    | _ when slack () < 20 -> too_deep node
+    | _                    -> visit_parts tree node
+~~~
+
+The answer counts the frame of every function, so it changes when a function is
+split. Leave room for the calls that do not ask.
 
 ### Memory
 
