@@ -553,47 +553,31 @@ let laid_column :=
       | arm_line indent -> indent + shift + 1
   )
 
-// Whether C0 reads the same steps in the layout as in the source. opens tells
-// whether a block can follow the last token, and typed whether an arrow belongs
-// to the type of a let.
+// Whether C0 reads the same steps in the layout as in the source.
 let keeps_steps :=
-  | (b edits source laid : bytes) (pos : u32) (opens typed : bool) : bool -> (
+  | (b edits source laid : bytes) (pos : u32) (state : steps.state) : bool -> (
     let i     := scan.past_layout b pos;
     let x     := get (b, i);
-    let pair  := x * 256 + get (b, i + 1);
     let place := laid_column b edits pos i;
     match x with
       | 0 -> true
-      | _ when pair = 12079 ->
-        keeps_steps b edits source laid (line_end b i) opens typed
+      | 47 when get (b, i + 1) = 47 ->
+        keeps_steps b edits source laid (line_end b i) state
       | _ -> (
-        let before := steps.signs source b i (steps.column b i 1) opens;
-        let after  := steps.signs laid b i place opens;
-        let _      := steps.regroup source x;
-        let _      := steps.regroup laid   x;
-        let (next, body, header) := match true with
-          | _ when pair = 14909   -> (i + 2, true, false)
-          | _ when pair = 11582   -> behind_arrow i typed
-          | _ when pair = 31806   -> (i + 2, false, typed)
-          | _ when x = 124        -> (i + 1, false, false)
-          | _ when x = 34         -> (quoted_end b (i + 1), false, typed)
-          | _ when starts_let b i -> (i + 3, false, true)
-          | _ when snake x        -> (scan.past_snake b i, false, typed)
-          | _                     -> (i + 1, false, typed);
-        match before = after with
+        let drawn := steps.advance source b i state;
+        let same  := steps.signs laid b i place state = drawn;
+        let _     := steps.regroup laid x;
+        let next  := match x with
+          | 34             -> quoted_end b (i + 1)
+          | _ when snake x -> scan.past_snake b i
+          | _              -> steps.past_sign b i;
+        match same with
           | false -> false
           | true  -> match steps.full source with
             | true  -> false
-            | false -> keeps_steps b edits source laid next body header
+            | false -> keeps_steps b edits source laid next (steps.follow b i state)
       )
   )
-
-// Where the next token is looked for. A block can follow the arrow of a clause,
-// but not one in the type of a let.
-let behind_arrow :=
-  | (i : u32) (typed : bool) : (u32, bool, bool) -> match typed with
-    | true  -> (i + 2, false, true)
-    | false -> (i + 2, true,  false)
 
 let unchanged :=
   | (4294967295 : u32) : u32 -> 0
@@ -612,7 +596,7 @@ let laid_out :=
       | true  -> (
         let source := steps.reading 0;
         let laid   := steps.reading 0;
-        let kept   := keeps_steps b edits source laid 0 false false;
+        let kept   := keeps_steps b edits source laid 0 steps.expects_any;
         let _      := put (edits, line_state, 0);
         kept
       )

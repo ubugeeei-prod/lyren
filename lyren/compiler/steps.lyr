@@ -1,9 +1,13 @@
-// The signs that C0 draws into a sequence on lines of its own, found as
-// read_line in lyren/bootstrap/c0/core/lexer.lyr finds them. The layout may
-// move a line only if it leaves them all where they are.
+// The steps of a sequence on lines of its own, for a tool that reads S0 on its
+// own. Such a block has no signs, so only the columns tell where a step starts
+// and where the sequence ends. C0 draws the signs, and this module finds them as
+// read_line in lyren/bootstrap/c0/core/lexer.lyr does.
+//
+// A tool goes from token to token by itself. It calls advance at each one, with
+// the state that follow gave for the last one. Then blocks and groups tell how
+// many of them are open there. A let is a declaration if there are none.
 let env.std.encoding.little
-
-let let_word := 544499052
+let env.std.text.ascii
 
 // A reading holds the blocks that are open in one layout of a text: their
 // number, the groups that are open in the innermost one, and a row for each
@@ -16,12 +20,85 @@ let capacity := 1000
 let {public} reading :=
   | (_ : u32) : bytes -> alloc (8 + row_size * capacity)
 
-let {public} full :=
-  | (r : bytes) : bool -> little.load r 0 = capacity
+// Start another text with the reading of the last one.
+let {public} restart :=
+  | (r : bytes) : u32 -> (
+    let _ := little.store r 0 0;
+    little.store r 0 4
+  )
 
-let top :=
-  | (r : bytes) (field : u32) : u32 ->
-    little.load r (8 - row_size + row_size * little.load r 0 + field)
+let {public} blocks :=
+  | (r : bytes) : u32 -> little.load r 0
+
+// The groups that are open in the innermost block, or in the text outside of
+// any.
+let {public} groups :=
+  | (r : bytes) : u32 -> little.load r 4
+
+// A reading with this many blocks opens no other one.
+let {public} full :=
+  | (r : bytes) : bool -> blocks r = capacity
+
+// What a token leaves for the next one: a body or a value, which a block can
+// hold, the rest of a let up to its :=, where an arrow belongs to a type and opens
+// none, or anything else.
+let {public} state := (
+  | expects_body
+  | in_signature
+  | expects_any
+)
+
+// The state behind the token at i.
+let {public} follow :=
+  | (b : bytes) (i : u32) (before : state) : state -> match get (b, i) with
+    | 58 when get (b, i + 1) = 61  -> expects_body
+    | 45 when get (b, i + 1) = 62  -> match before with
+      | in_signature -> in_signature
+      | expects_body -> expects_body
+      | expects_any  -> expects_body
+    | 124 when get (b, i + 1) = 62 -> type_or_any before
+    | 124 -> expects_any
+    | 108 when starts_let b i -> in_signature
+    | _                       -> type_or_any before
+
+let type_or_any :=
+  | (before : state) : state -> match before with
+    | in_signature -> in_signature
+    | expects_body -> expects_any
+    | expects_any  -> expects_any
+
+let starts_let :=
+  | (b : bytes) (i : u32) : bool -> match little.load b i % 16777216 with
+    | 7628140 -> match ascii.name (get (b, i + 3)) with
+      | true  -> false
+      | false -> true
+    | _       -> false
+
+// The place behind the sign at i. An arrow, a := and a pipe have two bytes.
+let {public} past_sign :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 58 when get (b, i + 1) = 61  -> i + 2
+    | 45 when get (b, i + 1) = 62  -> i + 2
+    | 124 when get (b, i + 1) = 62 -> i + 2
+    | _                            -> i + 1
+
+// Give the token at i to the reading, and return the signs that C0 draws before
+// it.
+let {public} advance :=
+  | (r b : bytes) (i : u32) (before : state) : u32 -> (
+    let drawn := signs r b i (column b i 1) before;
+    let _     := regroup r (get (b, i));
+    drawn
+  )
+
+// One more than the spaces before a token that starts its line, or zero.
+let {public} column :=
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | 0 -> n
+    | _ -> match get (b, i - 1) with
+      | 32 -> column b (i - 1) (n + 1)
+      | 10 -> n
+      | _  -> 0
 
 // What C0 draws before a token: this many times each closing parenthesis, and
 // one of these. A further step adds the place of the first one in its block.
@@ -35,24 +112,14 @@ let opening   := 2
 
 let further   := 3
 
-// One more than the spaces before a token that starts its line, or zero.
-let {public} column :=
-  | (b : bytes) (i n : u32) : u32 -> match i with
-    | 0 -> n
-    | _ -> match get (b, i - 1) with
-      | 32 -> column b (i - 1) (n + 1)
-      | 10 -> n
-      | _  -> 0
-
 // The signs before the token at i, which stands at this column of its line, or
-// inside a line for zero. opens tells whether it follows an arrow or a := that
-// a block can stand behind. A sign that ends a group or an item of one stands
-// at the first column wherever it is.
+// inside a line for zero. A sign that ends a group or an item of one stands at
+// the first column wherever it is.
 let {public} signs :=
-  | (r b : bytes) (i place : u32) (opens : bool) : u32 -> match true with
-    | _ when starts_block r b i place opens -> open_block r b i place
-    | _ when 0 < little.load r 4            -> nothing
-    | _ when little.load r 0 = 0            -> nothing
+  | (r b : bytes) (i place : u32) (before : state) : u32 -> match true with
+    | _ when starts_block r b i place before -> open_block r b i place
+    | _ when 0 < groups r -> nothing
+    | _ when blocks r = 0 -> nothing
     | _ -> (
       let at := match get (b, i) with
         | 41 -> 1
@@ -66,23 +133,32 @@ let {public} signs :=
     )
 
 let starts_block :=
-  | (r b : bytes) (i place : u32) (opens : bool) : bool -> match opens with
-    | false -> false
-    | true  -> match get (b, i) with
-      | 124 -> false
-      | _ when 0 < little.load r 4 -> 1 < place
-      | _ when little.load r 0 = 0 -> 1 < place
-      | _                          -> top r 0 < place
+  | (r b : bytes) (i place : u32) (before : state) : bool -> match before with
+    | expects_any  -> false
+    | in_signature -> false
+    | expects_body -> match get (b, i) with
+      | 124                 -> false
+      | _ when full r       -> false
+      | _ when 0 < groups r -> 1 < place
+      | _ when blocks r = 0 -> 1 < place
+      | _                   -> top r 0 < place
+
+// A field of the row of the innermost block.
+let top :=
+  | (r : bytes) (field : u32) : u32 ->
+    little.load r (8 - row_size + row_size * blocks r + field)
+
+let let_word := 544499052
 
 let open_block :=
   | (r b : bytes) (i place : u32) : u32 -> (
-    let count := little.load r 0;
+    let count := blocks r;
     let row   := 8 + row_size * count;
     let drawn := match little.load b i = let_word with
       | true  -> 1
       | false -> 0;
     let _ := little.store r place row;
-    let _ := little.store r (little.load r 4) (row + 4);
+    let _ := little.store r (groups r) (row + 4);
     let _ := little.store r i     (row + 8);
     let _ := little.store r drawn (row + 12);
     let _ := little.store r (count + 1) 0;
@@ -100,23 +176,23 @@ let compare :=
       | true  -> drawn + misplaced
       | false -> drawn
     | _ -> (
-      let row := 8 - row_size + row_size * little.load r 0;
+      let row := 8 - row_size + row_size * blocks r;
       let _   := little.store r 1 (row + 12);
       drawn + further + top r 8
     )
 
 let leave :=
   | (r b : bytes) (i place drawn : u32) : u32 -> (
-    let groups := top r 4;
+    let around := top r 4;
     let total  := drawn + closing * top r 12;
-    let _      := little.store r (little.load r 0 - 1) 0;
-    let _      := little.store r groups 4;
+    let _      := little.store r (blocks r - 1) 0;
+    let _      := little.store r around 4;
     match true with
-      | _ when 0 < groups          -> total
-      | _ when 0 < little.load r 0 -> compare r b i place total true
-      | _ when place < 2           -> total
-      | _ when get (b, i) = 124    -> total
-      | _                          -> total + misplaced
+      | _ when 0 < around       -> total
+      | _ when 0 < blocks r     -> compare r b i place total true
+      | _ when place < 2        -> total
+      | _ when get (b, i) = 124 -> total
+      | _                       -> total + misplaced
   )
 
 // The groups that are open behind the token x.
@@ -129,4 +205,4 @@ let {public} regroup :=
     | _  -> 0
 
 let add_group :=
-  | (r : bytes) (n : u32) : u32 -> little.store r (little.load r 4 + n) 4
+  | (r : bytes) (n : u32) : u32 -> little.store r (groups r + n) 4
