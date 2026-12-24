@@ -63,7 +63,8 @@ let build :=
     let compiler := append_bytes dir "/c0";
     let ready    := invoke (dir, lower, core, compiler, true, 0);
     let buf      := alloc 65535;
-    let emitters := build_emitters dir lower buf;
+    let wasm     := build_emitter dir lower "wasm1";
+    let wasi     := build_emitter dir lower "wasi1";
     let filter   := "lyren/build/native/bind_input.lyr";
     let trim     := compile_tool dir lower filter "/trim";
     let engine   := build_tool dir lower buf 0 "/engine";
@@ -114,44 +115,26 @@ let expect_file :=
     require (equal_prefix b wanted n) path
   )
 
-let build_emitters :=
-  | (dir lower buf : bytes) : u32 -> (
-    let base   := "lyren/compiler/backends/wasm/";
-    let shared := load_file (append_bytes base "templates.lyr") buf;
-    let body   := load_file (append_bytes base "lower.lyr")     buf;
-    let common := append_bytes shared (append_bytes "\n" (append_bytes body "\n"));
-    let wasm   := load_file (append_bytes base "wasm1.lyr") buf;
-    let wasi   := load_file (append_bytes base "wasi1.lyr") buf;
-    let core   := compile_unit dir lower (append_bytes common wasm) "/wasm1";
-    compile_unit dir lower (append_bytes common wasi) "/wasi1"
+// Join an emitter from its main file. The join finds the modules that it
+// imports.
+let build_emitter :=
+  | (dir lower name : bytes) : u32 -> (
+    let base  := append_bytes "lyren/compiler/backends/wasm/" name;
+    let paths := arg (append_bytes base ".lyr", no_args);
+    let unit  := join_files dir paths (append_bytes dir "/unit.lyr");
+    compile_tool dir lower unit (append_bytes "/" name)
   )
 
-let load_file :=
-  | (path buf : bytes) : bytes -> (
-    let n    := read_file path buf;
-    let fits := require (n < size buf + 1) path;
-    prefix_copy buf (alloc n) n
+// The arguments of the joiner are the paths of the files.
+let join_files :=
+  | (dir : bytes) (paths : argv) (unit : bytes) : bytes -> (
+    let args  := arg ("/bin/bash", arg (".x/join.sh", paths));
+    let error := append_bytes dir "/tool.err";
+    let pid   := spawn args "/dev/null" unit error false;
+    let _     := check_status (wait_process pid) 0 unit;
+    let _     := expect_file error (alloc 0);
+    unit
   )
-
-// One shared read buffer for composing C0 units and planner records.
-// read_file rejects truncation, including a byte beyond the arena slice.
-let prefix_copy :=
-  | (src dest : bytes) (n : u32) : bytes -> match n with
-    | 0 -> dest
-    | _ -> (
-      let copied := put (dest, n - 1, get (src, n - 1));
-      prefix_copy src dest (n - 1)
-    )
-
-let compile_unit :=
-  | (dir lower source name : bytes) : u32 -> (
-    let path  := append_bytes dir "/unit.lyr";
-    let saved := save path source;
-    compile_tool dir lower path name
-  )
-
-let save :=
-  | (path b : bytes) : u32 -> require (write_file path b = size b) path
 
 let compile_tool :=
   | (dir lower source name : bytes) : u32 -> (
@@ -245,6 +228,9 @@ let make_graph :=
     save (append_bytes dir "/graph") graph
   )
 
+let save :=
+  | (path b : bytes) : u32 -> require (write_file path b = size b) path
+
 // A module runs as the driver runs it: the front end checks its unit, C0
 // compiles that unit with the entry that the front end printed, and the
 // program publishes the module's rows for the pinned request.
@@ -263,21 +249,32 @@ let module_records :=
     load_file output buf
   )
 
+// One shared read buffer for composing C0 units and planner records.
+// read_file rejects truncation, including a byte beyond the arena slice.
+let load_file :=
+  | (path buf : bytes) : bytes -> (
+    let n    := read_file path buf;
+    let fits := require (n < size buf + 1) path;
+    prefix_copy buf (alloc n) n
+  )
+
+let prefix_copy :=
+  | (src dest : bytes) (n : u32) : bytes -> match n with
+    | 0 -> dest
+    | _ -> (
+      let copied := put (dest, n - 1, get (src, n - 1));
+      prefix_copy src dest (n - 1)
+    )
+
 // The build library, both hosts and then the module, joined as in the driver:
-// all but the module are closed. The arguments of the joiner are its paths.
+// all but the module are closed.
 let configured_unit :=
   | (dir path : bytes) : bytes -> (
     let open  := arg ("--", arg (path, no_args));
     let hosts := arg ("lyren/compiler/build/workspace.lyr", open);
     let paths := arg ("lyren/std/build/build.lyr",
       arg ("lyren/compiler/build/host.lyr", hosts));
-    let args  := arg ("/bin/bash", arg (".x/join.sh", paths));
-    let unit  := append_bytes dir "/module.lyr";
-    let error := append_bytes dir "/tool.err";
-    let pid   := spawn args "/dev/null" unit error false;
-    let _     := check_status (wait_process pid) 0 path;
-    let _     := expect_file error (alloc 0);
-    unit
+    join_files dir paths (append_bytes dir "/module.lyr")
   )
 
 // The unit and the entry that the front end printed for it.

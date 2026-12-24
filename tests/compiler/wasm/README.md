@@ -200,8 +200,8 @@ W=lyren/compiler/backends/wasm
 SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" "$T/cases.lyr" \
     "$T"/{executions,sequences,bodies,module,profiles,probe}.lyr > "$D/probe.lyr"
-cat "$W"/{templates,lower,wasm1}.lyr > "$D/wasm1.lyr"
-cat "$W"/{templates,lower,wasi1}.lyr > "$D/wasi1.lyr"
+bash .x/join.sh "$W/wasm1.lyr" > "$D/wasm1.lyr"
+bash .x/join.sh "$W/wasi1.lyr" > "$D/wasi1.lyr"
 cat lyren/build/plan.lyr > "$D/plan.lyr"
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
 bash .x/join.sh "$N"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$D/link.lyr"

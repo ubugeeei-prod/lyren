@@ -123,7 +123,7 @@ native=lyren/compiler/backends/native
 core=lyren/bootstrap/c0/core
 "$seed" < "$core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
-cat "$wasm"/{templates,lower,wasm1}.lyr > "$work/wasm1.lyr"
+bash .x/join.sh "$wasm/wasm1.lyr" > "$work/wasm1.lyr"
 "$work/c0" < "$work/wasm1.lyr" > "$work/wasm1.b0"
 "$seed" < "$work/wasm1.b0" > "$work/wasm1"
 cat "$native"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
