@@ -8,8 +8,8 @@ writable directory on a filesystem that permits execution. Keep the
 standard descriptors open. Use a fresh directory for each run.
 
 The runner builds C0, both Wasm emitters, the reference engine, the
-probe with the static reader, the config checker, the configure front
-end and the planner once.
+probe with the static reader, the configure front end and the planner
+once.
 It forks one worker at a time to isolate the arena and stdin. All child
 tools execute natively. Only the runner needs LRP2 imports. A successful
 run exits 0 and prints `native Wasm replay passed`. Wrong argument count
@@ -72,10 +72,7 @@ harness or host self-test entry belongs in this translation unit.
 | 21 | Compile tree.lyr, run it natively and in the engine for byte 0x41 and compare two full emissions per target |
 | 22–33 | All original malformed inputs including dead instructions and 65,537 records |
 | 34–43 | Short and corrupt magic, partial records, high operands, bad final target and one excess byte |
-| 44–47 | Exact policy rows for wasm1, wasip1, wasip2 and wasip3 |
-| 48–65 | Exact diagnostic codes and offsets for duplicate, invalid, conflicting and unsupported options |
-| 66–71 | Thread aliases, GC dependencies, all 24 feature names and state reset between profiles |
-| 72–75 | Real root, bootstrap and compiler records, read or evaluated as the driver does. Exact planner selectors W, 1, 2 and 3, flags and example path |
+| 72–75 | Real root, bootstrap and compiler records, evaluated as the driver does. Exact planner selectors W, 1, 2 and 3, flags and example path |
 | 76–83 | A returned value, a repeated call, recursion, a return past the image, an empty return, two results across two returns, division by zero and a Write of EOF |
 | 84–87 | 4,096 return addresses and 4,097, then 4,096 operands and 4,097 |
 | 88–95 | C0's word load by Const and Call, which lowers as one whole call, by Jump with no saved address and by a Call with no offset, at depths 4,093 and 4,094, at addresses 0xffffc and 0xffffd, and a near copy that must stay record by record |
@@ -117,9 +114,11 @@ assertions deliberately pin this emitter's encoding. A change to another
 valid encoding may require updating expectations. Only the probe links
 the reader, so the replay's unit stays well within what C0 reads.
 
-[Profile tests](profiles.lyr) cover all four selectors. Preview 2 and 3
+[Plans](profiles.lyr) cover all four selectors. Preview 2 and 3
 use the same Preview 1 core before external adaptation. This suite checks
-the two core binaries and planning. It does not package components.
+the two core binaries and planning. It does not package components. The
+[configuration suite](../build/modules/rules.lyr) checks what a profile may
+permit and forbid. A case keeps its ID, and none has the IDs from 44 to 71.
 
 ## Execution in the reference engine
 
@@ -203,7 +202,6 @@ cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" "$T/cases.lyr" \
     "$T/probe.lyr" > "$D/probe.lyr"
 cat "$W"/{templates,lower,wasm1}.lyr > "$D/wasm1.lyr"
 cat "$W"/{templates,lower,wasi1}.lyr > "$D/wasi1.lyr"
-cat lyren/build/manifest.lyr lyren/build/config.lyr lyren/build/config_entry.lyr > "$D/config.lyr"
 cat lyren/build/plan.lyr > "$D/plan.lyr"
 sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
 cat "$N"/linux_{x64,code,records,segments,process}.lyr > "$D/link.lyr"
@@ -211,8 +209,7 @@ for f in state run wide calls module entry; do cat "$T/engine_$f.lyr"; echo; don
 ```
 
 Run this build command sequence for each of `probe`, `wasm1`, `wasi1`,
-`engine`, `config`, `plan`, `bind` and `link` by setting `P` to the unit
-name.
+`engine`, `plan`, `bind` and `link` by setting `P` to the unit name.
 
 ```sh
 P=probe
@@ -226,15 +223,15 @@ The probe takes a letter followed by a decimal number and LF.
 
 | Input | Result |
 | --- | --- |
-| `dID` | Raw B0 for 1–43 except 21, which gives a source path. Config input for 44–71. Planner request line for 72–75. |
+| `dID` | Raw B0 for 1–43 except 21, which gives a source path. Planner request line for 72–75. |
 | `wLENGTH` or `iLENGTH` | After LF supply exactly LENGTH bytes of B0 followed by the complete Wasm or WASI module. Leading spaces from wc are accepted. |
-| `eID` | After LF supply the ASCII exit digit and immediately the full config or planner output. |
+| `eID` | After LF supply the full planner output. |
 | `xID` or `nID` | The program or the standard input of execution case 76–124 or 141. |
 | `vID` | After LF supply the native exit digit and immediately the native output. |
 | `rID` | After LF supply the engine's complete output for either module. |
 
 Checks succeed silently with status 0. Rejection exits 1. For example,
-run both emitters on the full table and test an invalid profile.
+run both emitters on the full table.
 
 ```sh
 printf 'd17\n' | "$D/probe" > "$D/data.b0"
@@ -242,12 +239,6 @@ printf 'd17\n' | "$D/probe" > "$D/data.b0"
 "$D/wasi1" < "$D/data.b0" > "$D/command.wasm"
 { printf w; wc -c < "$D/data.b0"; cat "$D/data.b0" "$D/core.wasm"; } | "$D/probe"
 { printf i; wc -c < "$D/data.b0"; cat "$D/data.b0" "$D/command.wasm"; } | "$D/probe"
-
-printf 'd48\n' | "$D/probe" > "$D/request"
-rc=0
-"$D/config" < "$D/request" > "$D/response" 2> "$D/tool.err" || rc=$?
-test ! -s "$D/tool.err"
-{ printf 'e48\n%s' "$rc"; cat "$D/response"; } | "$D/probe"
 ```
 
 For an execution case, lower the program to each module and frame it
@@ -270,9 +261,8 @@ use the Darwin lower and link commands on the fixture B0 and run with
 empty stdin. Run execution cases the same way with their input and check
 with `vID`. For 22–43 check exit 1 and both empty streams directly.
 For 72–75 append the rows of `.config.lyr`, `lyren/bootstrap/.config.lyr`
-and `lyren/compiler/.config.lyr` in that order to the request line, then
-substitute `plan` for `config` in the check. `config` reads a file that
-begins with `let env.workspace.schema.`. Evaluate any other file as a
+and `lyren/compiler/.config.lyr` in that order to the request line, run
+`plan` on it and check its output with `eID`. Evaluate each file as a
 [module](../../../lyren/compiler/build/#evaluate-a-module) for its member
 name, `x86_64` and `x86_64`, with `lyren/std/build/build.lyr`,
 `lyren/compiler/build/host.lyr` and `lyren/compiler/build/workspace.lyr`
