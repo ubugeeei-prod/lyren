@@ -1,9 +1,7 @@
-// Check typed workspace roots through lr. Each case copies the package
-// fixture and replaces its root manifest with lyren/build/tests/typed/
-// root.lr, an ordinary module that returns a workspace, or with
-// manifest.lr, the first-boot manifest that declares the same members,
-// profile and tasks. Both roots must list, explain, plan and run the same
-// tasks. A rejected root must stop before any action and create no .work.
+// Check workspace roots through lr. Each case copies the package fixture
+// and replaces its root with one of lyren/build/tests/typed, which returns
+// a workspace with more tasks, members' tasks or component profiles. A
+// rejected root must stop before any action and create no .work.
 
 let typed_copy :=
   | (work : u32) (name : bytes) (root : bytes) : u32 -> (
@@ -41,68 +39,66 @@ let reports :=
       )
   )
 
-// Both roots must answer args with status 0 and the same stdout.
-let same_answer :=
-  | (driver manifest typed : u32) (args : bytes) : u32 -> (
-    let (status, expected, err) := typed_session driver manifest args;
-    let _ := match status with
-      | 0 -> 0
+// Return stdout of a request that must succeed.
+let printed_by :=
+  | (driver dir : u32) (args : bytes) : u32 -> (
+    let (status, printed, err) := typed_session driver dir args;
+    match status with
+      | 0 -> printed
       | _ -> (
         let _ := log err;
-        fail "The manifest root failed.\n"
-      );
-    let (typed_status, printed, typed_err) := typed_session driver typed args;
-    let _ := match typed_status with
-      | 0 -> 0
-      | _ -> (
-        let _ := log typed_err;
-        fail "The typed root failed.\n"
-      );
-    match same expected printed with
-      | true  -> printed
-      | false -> (
-        let _ := log (cat expected (literal "---\n") printed);
-        fail "The typed root answered differently.\n"
+        fail "A typed root's request failed.\n"
       )
   )
 
-// lr tasks, --explain, --dry-run and lr plan print the same bytes for both
-// roots, and the dry run of all lists lint, build and check once each.
-let equivalent :=
-  | (driver work : u32) -> (
-    let manifest  := typed_copy work "manifest root" "manifest.lr";
-    let typed     := typed_copy work "typed root"    "root.lr";
-    let listed    := same_answer driver manifest typed "\ttasks";
-    let names     := "say\nall\ntabs\nlint\nbuild\ncheck\n";
-    let _         := ensure (is listed names) "Wrong task list.\n";
-    let explained := same_answer driver manifest typed "\trun\tall\t--explain";
-    let _         := reports explained "check  ->  test //app:run  (after build)\n";
-
-    let _ := reports explained "all  ->  finish group  (after lint, build, check)";
-    let planned := same_answer driver manifest typed "\trun\tall\t--dry-run";
-    let rows    := "lint\tlint\nbuild\tbuild\t//app:run\tdev\ncheck\ttest\t//app:run\n";
-
-    let order   := append (literal rows) (literal "all\tgroup\n");
-    let _       := ensure (same planned order) "Wrong dry run.\n";
-    let program := same_answer driver manifest typed "\trun\tsay\t--explain";
-    let _ := reports program "say  ->  exec \"printf\" \"[%s]\" \"two words\" \"\"";
-    let _ := same_answer driver manifest typed "\trun\tsay\t--dry-run";
-    let _ := same_answer driver manifest typed "\trun\ttabs\t--explain";
-    let _ := same_answer driver manifest typed "\tplan";
-    (manifest, typed)
+let prints :=
+  | (driver dir : u32) (args : bytes) (expected : bytes) -> (
+    let printed := printed_by driver dir args;
+    match is printed expected with
+      | true  -> 0
+      | false -> (
+        let _ := log printed;
+        fail "Unexpected output of a typed root.\n"
+      )
   )
 
-// The typed root runs every action kind: lint, build, the test that prints
-// A and an argument vector whose fields keep their spaces and emptiness.
-let typed_runs :=
-  | (driver manifest typed : u32) -> (
-    let ran  := same_answer driver manifest typed "\trun\tall";
-    let _    := ensure (is ran "A") "The typed root did not run the test.\n";
-    let said := same_answer driver manifest typed "\trun\tsay";
-    let _    := ensure (is said "[two words][]") "Wrong program arguments.\n";
-    let (status, printed, err) := typed_session driver typed "\tcheck\t.config.lr";
+let refuses :=
+  | (driver dir : u32) (args : bytes) (code : bytes) -> (
+    let (status, _, err) := typed_session driver dir args;
+    let _ := ensure (status == 1) "A typed root answered an invalid request.\n";
+    reports err code
+  )
+
+let present :=
+  | (dir : u32) (leaf : bytes) -> (
+    let fd := host_open (0, 0, buffer (under dir leaf));
+    let _  := ensure (fd < 2147483648) "A typed root did not build.\n";
+    host_close fd
+  )
+
+// lr tasks, --explain, --dry-run and lr plan print what the root describes.
+// The dry run of all lists lint, build and check once each. Every action
+// kind then runs: lint, build, the test that prints A and an argument
+// vector whose fields keep their spaces and emptiness.
+let described :=
+  | (driver work : u32) -> (
+    let dir    := typed_copy work "typed root" "root.lr";
+    let want   := file (literal "lyren/build/tests/typed/transcript.txt");
+    let actual := transcribe driver dir want (buffer want) 0;
+    let _      := match same actual want with
+      | true  -> 0
+      | false -> (
+        let _ := log actual;
+        fail "The typed root printed another transcript.\n"
+      );
+    let row := "say\texec\tprintf\t[%s]\ttwo words\t\n";
+    let _   := prints driver dir "\trun\tsay\t--dry-run" row;
+    let _   := prints driver dir "\trun\tsay" "[two words][]";
+    let _   := prints driver dir "\trun\tall" "A";
+    let (status, printed, err) := typed_session driver dir "\tcheck\t.config.lr";
     let quiet := length printed + length err;
-    ensure (status + quiet == 0) "lr check .config.lr was not silent.\n"
+    let _     := ensure (status + quiet == 0) "lr check .config.lr was not silent.\n";
+    dir
   )
 
 // Date every file under .work back to 2000 and leave a sentinel from 2001
@@ -206,64 +202,6 @@ let rejections :=
     let named  := cat (typed_root 0) helper body;
     let loud   := replaced named ":= \"lint\"" ":= loud_name 0";
     rejected_root driver work "stream write" loud "\"code\":\"C14\""
-  )
-
-// An unknown task fails like one that a manifest does not declare. A typed
-// root's members can be ordinary modules too.
-let typed_members :=
-  | (driver manifest typed : u32) -> (
-    let (status, _, err) := typed_session driver manifest "\t--ai\trun\tnope";
-    let (typed_status, _, typed_err) := typed_session driver typed "\t--ai\trun\tnope";
-    let _      := ensure (status + typed_status == 2) "An unknown task ran.\n";
-    let _      := reports err "\"code\":\"C8\"";
-    let _      := reports typed_err "\"code\":\"C8\"";
-    let module := file (literal "tests/compiler/build/modules/app.lr");
-    let _      := save (under typed "app/.config.lr") module;
-    let (ran, printed, run_err) := typed_session driver typed "\trun\tcheck";
-    let _ := match ran with
-      | 0 -> 0
-      | _ -> (
-        let _ := log run_err;
-        fail "The typed root with a module member failed.\n"
-      );
-    ensure (is printed "A") "The module member's product did not print A.\n"
-  )
-
-// Return stdout of a request that must succeed.
-let printed_by :=
-  | (driver dir : u32) (args : bytes) : u32 -> (
-    let (status, printed, err) := typed_session driver dir args;
-    match status with
-      | 0 -> printed
-      | _ -> (
-        let _ := log err;
-        fail "A member task request failed.\n"
-      )
-  )
-
-let prints :=
-  | (driver dir : u32) (args : bytes) (expected : bytes) -> (
-    let printed := printed_by driver dir args;
-    match is printed expected with
-      | true  -> 0
-      | false -> (
-        let _ := log printed;
-        fail "Unexpected member task output.\n"
-      )
-  )
-
-let refuses :=
-  | (driver dir : u32) (args : bytes) (code : bytes) -> (
-    let (status, _, err) := typed_session driver dir args;
-    let _ := ensure (status == 1) "An invalid task selection ran.\n";
-    reports err code
-  )
-
-let present :=
-  | (dir : u32) (leaf : bytes) -> (
-    let fd := host_open (0, 0, buffer (under dir leaf));
-    let _  := ensure (fd < 2147483648) "A member task did not build.\n";
-    host_close fd
   )
 
 // Members own the tasks listed with them, named MEMBER#TASK after the
@@ -370,10 +308,10 @@ let pinned_root :=
     replaced (replaced pinned "NAME" name) "VERSION" version
   )
 
-// A typed root pins tools like a manifest. lr toolchain shows and verifies
-// the pin, and the bare lr of a task runs the pinned driver, here the
-// bundled one. A missing pin stops a build before .work exists. A pin is
-// checked like a manifest's (C5) and listed once (C6).
+// lr toolchain shows and verifies a root's pin, and the bare lr of a task
+// runs the pinned driver, here the bundled one. A missing pin stops a
+// build before .work exists. A pin has an exact version (C5) and is listed
+// once (C6).
 let typed_pins :=
   | (driver work : u32) -> (
     let dir     := typed_copy work "typed pins" "root.lr";
@@ -405,10 +343,9 @@ let stand_in :=
     save (under dir leaf) (file source)
   )
 
-// A typed root's wasip2 profile builds a core module and passes it
-// through its adapt_wasip2 and component_wit tasks, as a manifest's does.
-// When no task has the adapter's name, the build stops with the
-// manifest's hint.
+// A wasip2 profile builds a core module and passes it through the root's
+// adapt_wasip2 and component_wit tasks. When no task has the adapter's
+// name, the build stops with a hint.
 let typed_components :=
   | (driver work : u32) -> (
     let dir     := typed_copy work "typed components" "components.lr";
@@ -438,10 +375,10 @@ let components_edited :=
   )
 
 // The scalar profile forbids simd and threads. Its build ends with the
-// validator, which passes only on the features that a manifest's profile
-// with the same fields publishes, so a validator expecting others stops
-// the build. An unknown proposal (C4), one decided twice (C6) and a
-// conflict with a forbidden proposal (C5) stop the root before .work.
+// validator, which passes only on the features of that profile's row, so a
+// validator expecting others stops the build. An unknown proposal (C4), one
+// decided twice (C6) and a conflict with a forbidden proposal (C5) stop the
+// root before .work.
 let typed_features :=
   | (driver work : u32) -> (
     let dir     := typed_copy work "typed features" "components.lr";
@@ -474,18 +411,17 @@ let main :=
     let _      := initialize_driver 0;
     let driver := under (arg 1) "lr";
     let work   := arg 2;
-    let (manifest, typed) := equivalent driver work;
-    let _ := typed_runs driver manifest typed;
-    let _ := warm_root driver typed;
-    let _ := rejections driver work;
-    let _ := typed_members driver manifest typed;
-    let _ := member_tasks driver work;
-    let _ := planned_first driver work;
-    let _ := root_wait driver work;
-    let _ := member_rejections driver work;
-    let _ := refuses driver manifest "\t--ai\trun\t-r\tbuild" "\"code\":\"C8\"";
-    let _ := typed_pins       driver work;
-    let _ := typed_components driver work;
-    let _ := typed_features   driver work;
+    let typed  := described driver work;
+    let _      := warm_root driver typed;
+    let _      := rejections driver work;
+    let _      := refuses driver typed "\t--ai\trun\tnope" "\"code\":\"C8\"";
+    let _      := refuses driver typed "\t--ai\trun\t-r\tbuild" "\"code\":\"C8\"";
+    let _      := member_tasks driver work;
+    let _      := planned_first driver work;
+    let _      := root_wait driver work;
+    let _      := member_rejections driver work;
+    let _      := typed_pins       driver work;
+    let _      := typed_components driver work;
+    let _      := typed_features   driver work;
     out (literal "Typed workspace checks passed.\n")
   )

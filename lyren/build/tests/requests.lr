@@ -41,7 +41,7 @@ let replace :=
     cat (slice h 0 at) (literal new) rest
   )
 
-// Point the app binary at source, starting from the original manifest.
+// Point the app binary at source, starting from the original module.
 let app_source :=
   | (dir : u32) (source : bytes) -> (
     let original := file (literal "lyren/build/tests/packages/app/.config.lr");
@@ -137,20 +137,22 @@ let symlink_alias :=
     untouched dir
   )
 
-// A member inside .x would make product planning parse a development
-// configuration. The walk rejects the path without opening the manifest,
-// so the invalid manifest is never named in a diagnostic.
+// A member inside .x would make product planning evaluate a development
+// configuration. The walk rejects the path without opening the file, so the
+// invalid configuration is never named in a diagnostic.
 let development_member :=
   | (driver work : u32) -> (
     let dir    := fixture_copy work "development member";
     let _      := invalid_config dir "app/.x";
     let root   := under dir ".config.lr";
-    let member := literal "\nlet tests : member = (\n  path = \"app/.x\",\n)\n";
-    let _      := save root (append (file root) member);
+    let last   := "path := \"shared\"),\n";
+    let member := "    member (name := \"tests\", path := \"app/.x\"),\n";
+    let listed := append (literal last) (literal member);
+    let _      := save root (replace (file root) last (record_text listed));
     let err    := build_app driver dir 1;
     let _      := expect_text err "outside .x";
     let _      := match contains err ".x/.config.lr" with
-      | true  -> fail "Read a development manifest.\n"
+      | true  -> fail "Read a development configuration.\n"
       | false -> 0;
     untouched dir
   )
@@ -235,12 +237,11 @@ let scope_test :=
   | (driver dir : u32) (expected : u32) : u32 ->
     checked_status (dir, lr_request driver dir "\t--ai\ttest\t.x", expected)
 
-// An explicit test request reads the development configuration that
-// product requests never parse. As for a member, a first-boot manifest
-// goes to its reader and any other file to the configuration service, so
-// a broken file gets one reader's code and is never retried by the other.
-// A rejection builds nothing. A valid scope without targets passes, and
-// one that declares a target fails as unsupported instead of passing.
+// An explicit test request evaluates the development configuration that
+// product requests never read. A rejection builds nothing. Without a public
+// root it is C12. A scope with one and no targets passes on every request
+// without writing .work, and one that declares a suite fails as unsupported
+// instead of passing.
 let explicit_test :=
   | (driver work : u32) -> (
     let dir    := fixture_copy work "explicit test";
@@ -252,22 +253,9 @@ let explicit_test :=
     let at := cat (literal "\"offset\":") (digits (length (file config))) (literal ",");
     let _  := expect_text rejected (record_text at);
     let _  := untouched dir;
-    let _  := save config (literal "let env.workspace.schema.(nope)");
-    let _  := expect_text (scope_test driver dir 1) "\"code\":\"C9\"";
-    let head     := literal "let env.workspace.schema.(package, edition, suite)\n\n";
-    let declared := literal "let tests : package = (\n  edition = edition.s0_7,\n)\n";
-    let _        := save config (append head declared);
-    let _        := scope_test driver dir 0;
-    let spec     := literal "\nlet spec : suite = (\n  source = \"spec.lr\",\n)\n";
-    let _        := save config (cat head declared spec);
-    let _        := expect_text (scope_test driver dir 1) "cannot run yet";
     explicit_module driver dir config
   )
 
-// The scope as an ordinary module of env.std.build. Without a public root
-// it is C12 from the configuration service. With one and no targets it
-// passes on every request without writing .work, and a declared suite
-// still cannot run.
 let explicit_module :=
   | (driver dir config : u32) : u32 -> (
     let root   := literal "development := package (";
@@ -300,21 +288,24 @@ let scoped_discovery :=
     expect_text (build_app driver (under dir "app/.x") 0) "Reused"
   )
 
-// A cycle through a binary is a cycle before it is a non-library edge, so
-// planning reports E4 before any action. A local cycle between libraries
-// is E4 as well. The reader rejects a local edge to a binary earlier (C8).
+// A value cannot contain itself, so only labels of other packages close a
+// cycle. One through a binary is a cycle before it is a non-library edge:
+// planning reports E4 before any action. Two libraries of one package are a
+// cycle as well when one names the other by its label.
 let cycles :=
   | (driver work : u32) -> (
     let dir      := fixture_copy work "cycle";
-    let manifest := under dir "shared/.config.lr";
-    let original := file manifest;
-    let edge     := "deps = [constant, \"//app:run\"],";
-    let _        := save manifest (replace original "deps = [constant]," edge);
+    let config   := under dir "shared/.config.lr";
+    let original := replace (file config) "(alias, lib" "(alias, external, lib";
+    let run      := "[constant, external (package := \"app\", name := \"run\")]";
+    let _        := save config (replace original "[constant]" run);
     let _        := expect_text (build_app driver dir 1) "E4";
     let _        := untouched dir;
-    let exports  := "exports = [value = answer],";
-    let back     := "deps = [facade],\n  exports = [value = answer],";
-    let _        := save manifest (replace original exports back);
+    let value    := "aliases := [alias (name := \"value\"";
+    let facade   := "[external (package := \"shared\", name := \"facade\")]";
+    let deps     := cat (literal "deps    := ") (literal facade) (literal ",\n  ");
+    let back     := record_text (append deps (literal value));
+    let _        := save config (replace original value back);
     let _        := expect_text (build_app driver dir 1) "E4";
     untouched dir
   )
@@ -337,36 +328,33 @@ let escape :=
     ensure (cache == 4294967294) "Published a manifest cache.\n"
   )
 
-// Reorder the fields of a tracked manifest. The reader runs again and the
+// Rename the root of a tracked module. It is evaluated again and the
 // request is planned again, so both cache entries are rewritten. The rows,
 // the plan and the action are unchanged, so nothing under .work/dev is.
 let reuse :=
   | (driver work : u32) -> (
-    let dir      := fixture_copy work "reuse";
-    let first    := build_app driver dir 0;
-    let _        := expect_text first "Built";
-    let action   := action_record dir;
-    let _        := backdate dir;
-    let manifest := under dir "app/.config.lr";
-    let fields   := "  source = \"main.lr\",\n  deps = [\"//shared:facade\"],\n";
-    let swapped  := "  deps = [\"//shared:facade\"],\n  source = \"main.lr\",\n";
-    let _        := save manifest (replace (file manifest) fields swapped);
-    let second   := build_app driver dir 0;
-    let _        := expect_text second "Reused";
-    let _        := planned first second true;
-    let _        := ensure (same action (action_record dir)) "Reran the action.\n";
-    let changed  := rewritten dir;
-    let _ := ensure (contains changed ".work/.config/app")   "Kept the manifest.\n";
-    let _ := ensure (contains changed ".work/.config/plan.") "Did not replan.\n";
+    let dir     := fixture_copy work "reuse";
+    let first   := build_app driver dir 0;
+    let _       := expect_text first "Built";
+    let action  := action_record dir;
+    let _       := backdate dir;
+    let config  := under dir "app/.config.lr";
+    let renamed := replace (file config) "{public} project" "{public} member";
+    let _       := save config renamed;
+    let second  := build_app driver dir 0;
+    let _       := expect_text second "Reused";
+    let _       := planned first second true;
+    let _       := ensure (same action (action_record dir)) "Reran the action.\n";
+    let changed := rewritten dir;
+    let _       := ensure (contains changed ".work/.config/app")   "Kept the rows.\n";
+    let _       := ensure (contains changed ".work/.config/plan.") "Did not replan.\n";
     match contains changed ".work/dev" with
       | true  -> fail "Rewrote a product.\n"
       | false -> 0
   )
 
-// The app member as an ordinary module of env.std.build. It describes the
-// same package as the checked-in manifest.
 let ordinary_app :=
-  | (_ : u32) : u32 -> file (literal "tests/compiler/build/modules/app.lr")
+  | (_ : u32) : u32 -> file (literal "lyren/build/tests/packages/app/.config.lr")
 
 let app_module :=
   | (dir source : u32) -> save (under dir "app/.config.lr") source
@@ -379,43 +367,31 @@ let record_text :=
     b
   )
 
-// Replacing the manifest with the module changes no row, so the planner
-// returns the same plan and the build reuses the manifest's product. The
-// module is checked without running, the product still prints A, and a
-// warm build takes the module's rows and the plan from their caches.
+// lr check reads a member's module without running it. The product prints
+// A, and a warm build takes the module's rows and the plan from their
+// caches. A command below the member finds the workspace above it.
 let ordinary_member :=
   | (driver work : u32) -> (
-    let dir      := fixture_copy work "ordinary member";
-    let first    := build_app driver dir 0;
-    let _        := expect_text first "Built";
-    let action   := action_record dir;
-    let _        := app_module dir (ordinary_app 0);
-    let check    := lr_request driver dir "\tcheck\tapp/.config.lr";
-    let silent   := checked_status (dir, check, 0);
-    let _        := ensure (length silent == 0) "The module check was not silent.\n";
-    let _        := backdate dir;
-    let second   := build_app driver dir 0;
-    let _        := expect_text second "Reused";
-    let _        := planned first second true;
-    let kept     := same action (action_record dir);
-    let _        := ensure kept "The module changed the action.\n";
-    let restaged := contains (rewritten dir) ".work/.config/app";
-    let _        := ensure restaged "Kept the manifest rows.\n";
-    let ran      := capture_in (append driver (literal "\ttest\t//app:run")) 0 dir;
-    let _        := ensure (ran == 0) "The module's product failed.\n";
-    let _     := ensure (is (stream 1) "A") "The module's product did not print A.\n";
-    let _     := backdate dir;
-    let warm  := build_app driver dir 0;
-    let _     := expect_text warm "Reused";
-    let _     := planned second warm false;
-    let quiet := length (rewritten dir) == 0;
-    let _     := ensure quiet "A warm module build rewrote .work.\n";
-    // Discovery passes the module on its way up to the workspace root.
+    let dir    := fixture_copy work "ordinary member";
+    let check  := lr_request driver dir "\tcheck\tapp/.config.lr";
+    let silent := checked_status (dir, check, 0);
+    let _      := ensure (length silent == 0) "The module check was not silent.\n";
+    let _      := untouched dir;
+    let first  := build_app driver dir 0;
+    let _      := expect_text first "Built";
+    let ran    := capture_in (append driver (literal "\ttest\t//app:run")) 0 dir;
+    let _      := ensure (ran == 0) "The module's product failed.\n";
+    let _      := ensure (is (stream 1) "A") "The module's product did not print A.\n";
+    let _      := backdate dir;
+    let warm   := build_app driver dir 0;
+    let _      := expect_text warm "Reused";
+    let _      := planned first warm false;
+    let quiet  := length (rewritten dir) == 0;
+    let _      := ensure quiet "A warm module build rewrote .work.\n";
     expect_text (build_app driver (under dir "app") 0) "Reused"
   )
 
-// A rejected module stops before any action and never reaches the
-// first-boot reader. Return the --ai diagnostics.
+// A rejected module stops before any action. Return the --ai diagnostics.
 let module_rejection :=
   | (driver work : u32) (copy_name : bytes) (source : u32) (code : bytes) : u32 -> (
     let dir     := fixture_copy work copy_name;
@@ -457,6 +433,22 @@ let module_rejections :=
     module_rejection driver work "refused path" spaced "\"code\":\"C5\""
   )
 
+// The root's order decides which of two broken members is reported. The
+// other one is never read.
+let first_broken :=
+  | (driver work : u32) -> (
+    let dir    := fixture_copy work "broken members";
+    let hidden := replace (ordinary_app 0) "let {public} project" "let project";
+    let _      := app_module dir hidden;
+    let _      := save (under dir "shared/.config.lr") (literal "let broken = (\n");
+    let err    := build_app driver dir 1;
+    let _      := expect_text err "app/.config.lr:";
+    let _      := match contains err "shared/.config.lr" with
+      | true  -> fail "Reported a later member.\n"
+      | false -> 0;
+    untouched dir
+  )
+
 // A root that never returns runs out of fuel and prints nothing. That is
 // no rejection, so the request fails without a coded error. Nothing is
 // published either.
@@ -475,12 +467,14 @@ let module_trap :=
     untouched dir
   )
 
-// Declare the lint task tabs with this rule field in the root manifest.
+// List the lint task tabs with this rule first in the root.
 let declare_rule :=
   | (dir : u32) (rule : bytes) -> (
-    let root := under dir ".config.lr";
-    let task := literal "\nlet tabs : task = (\n  action = action.lint,\n  rule = \"";
-    save root (cat (file root) task (append (literal rule) (literal "\",\n)\n")))
+    let root  := under dir ".config.lr";
+    let named := replace (file root) "(b0, member" "(b0, lint_rule, member";
+    let tabs  := "tasks    := [task (name := \"tabs\", action := lint_rule \"RULE\"), ";
+    let task  := replace (literal tabs) "RULE" rule;
+    save root (replace named "tasks    := [" (record_text task))
   )
 
 let install_rule :=
@@ -644,6 +638,7 @@ let main :=
     let _      := reuse driver work;
     let _      := ordinary_member driver work;
     let _      := module_rejections driver work;
+    let _      := first_broken driver work;
     let _      := module_trap driver work;
     let _      := lint_rule driver work;
     let _      := rule_cache driver work;

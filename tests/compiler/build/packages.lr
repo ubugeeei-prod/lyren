@@ -1,70 +1,52 @@
-// A real member written as an ordinary module: app from lyren/build/tests/
-// packages, whose binary imports //shared:facade. Its rows equal the
-// dedicated reader's rows for the checked-in manifest, and the planner
-// builds the same plan for //app:run whichever of the two supplies app.
-let manifest_rows :=
-  | (dir member : bytes) : bytes -> (
-    let path := concat "lyren/build/tests/packages/" member ".config.lr";
-    tool_result dir (append_bytes dir "config") (fixture path)
+// The package fixture of the CLI. Its lyren.lock starts with the rows of
+// the root, of app and of shared, in this order. They are exactly what the
+// three modules publish, and //app:run plans from them.
+let fixture_module :=
+  | (folder : bytes) : bytes ->
+    fixture (concat "lyren/build/tests/packages/" folder ".config.lr")
+
+let fixture_member :=
+  | (dir name : bytes) : bytes -> (
+    let module  := fixture_module (append_bytes name "/");
+    let program := evaluation_program dir module;
+    pinned_run dir program (append_bytes name "\tx86_64\tx86_64\n") 0
   )
 
-let member_plan :=
-  | (dir root app shared : bytes) : bytes -> (
-    let request := concat "//app:run\n" root (append_bytes app shared);
-
-    tool_result dir (append_bytes dir "plan") request
-  )
-
-let real_member :=
+let locked_packages :=
   | (dir : bytes) : u32 -> (
-    let module        := module_data "app.lr";
-    let program       := evaluation_program dir module;
-    let module_rows   := pinned_run dir program "app\tx86_64\tx86_64\n" 0;
-    let checked_in    := manifest_rows dir "app/";
-    let _             := same_rows module_rows checked_in "app member";
-    let root          := manifest_rows dir "";
-    let shared        := manifest_rows dir "shared/";
-    let from_module   := member_plan dir root module_rows shared;
-    let from_manifest := member_plan dir root checked_in  shared;
-    let _             := same_rows from_module from_manifest "app plan";
-    imported_errors dir module
+    let program := root_program dir (fixture_module "");
+    let root    := pinned_run dir program "package\tx86_64\tx86_64\n" 0;
+    let graph   := field (alloc (locate_bytes root "\n\n" 0 + 1)) root 0 0;
+    let app     := fixture_member dir "app";
+    let rows    := concat graph app (fixture_member dir "shared");
+    let lock    := fixture "lyren/build/tests/packages/lyren.lock";
+    let at      := locate_bytes lock "workspace\n" 0;
+    let _       := require (has_at lock rows at 0) rows;
+    let _       := require (has_at lock "input\t" (at + size rows) 0) "more rows";
+    let request := append_bytes "//app:run\n" rows;
+    let output  := tool_result dir (append_bytes dir "plan") request;
+    let paths   := "shared/constant.lr\nshared/facade.lr\napp/main.lr\n";
+    same_rows output paths "plan of //app:run"
   )
 
 // An imported target belongs to another package, so app cannot list it as
 // its own. Its package name follows the identifier rule of a label.
 let imported_errors :=
-  | (dir module : bytes) : u32 -> (
-    let own   := replace module "[run]" "[facade, run]";
-    let _     := same_rows (evaluated dir own 1) "C5@0\n" "listed import";
-    let owner := replace module "\"shared\"" "\"Shared\"";
+  | (dir : bytes) : u32 -> (
+    let module := fixture_module "app/";
+    let own    := replace module "[run]" "[facade, run]";
+    let _      := same_rows (evaluated dir own 1) "C5@0\n" "listed import";
+    let owner  := replace module "\"shared\"" "\"Shared\"";
     same_rows (evaluated dir owner 1) "C5@0\n" "import owner"
   )
 
-// The shared member as an ordinary module, whose exported libraries list
-// the same exports as the manifest: constant publishes answer as value,
-// and facade forwards value as result. Its rows, export rows included,
-// equal the reader's rows, and app plans the same against either.
-let exported_member :=
-  | (dir : bytes) : u32 -> (
-    let module        := module_data "shared.lr";
-    let program       := evaluation_program dir module;
-    let module_rows   := pinned_run dir program "shared\tx86_64\tx86_64\n" 0;
-    let checked_in    := manifest_rows dir "shared/";
-    let _             := same_rows module_rows checked_in "shared member";
-    let root          := manifest_rows dir "";
-    let app           := manifest_rows dir "app/";
-    let from_module   := member_plan dir root app module_rows;
-    let from_manifest := member_plan dir root app checked_in;
-    let _             := same_rows from_module from_manifest "shared plan";
-    export_errors dir module
-  )
-
-// Each mutation breaks one rule of the reader's export lists and prints
+// Each mutation of shared breaks one rule of its public names and prints
 // only its diagnostic: a reserved public name or an invalid function name
 // stops with C5, a public name listed twice with C6, and a dependency that
 // is the same library without its exports with C8.
 let export_errors :=
-  | (dir module : bytes) : u32 -> (
+  | (dir : bytes) : u32 -> (
+    let module   := fixture_module "shared/";
     let reserved := replace module "(name := \"value\"" "(name := \"get\"";
     let _        := same_rows (evaluated dir reserved 1) "C5@0\n" "reserved export";
     let capital  := replace module "\"answer\"" "\"Answer\"";

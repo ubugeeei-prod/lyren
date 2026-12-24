@@ -29,18 +29,17 @@ runs the native Coda replay against them.
 The workspace fixture runs [projects.lr](projects.lr) as its own
 program. It creates both templates with `lr new` and `lr init`, runs
 their check task and answers the `lr new` prompts on stdin. The minimal
-template's typed root must list its tasks and explain and plan `check`
-exactly like the app template's manifest. Each
+template must explain and plan `check` exactly like the app template. Each
 rejected request, including a closed stdin, an empty or overlong answer
 and an unknown template, must create nothing. Like the request checks
 below it observes only exit status, streams and files, so it also runs
 against the Darwin package.
 
 [typed.lr](typed.lr) runs as its own program too. It gives the package
-fixture the typed root [typed/root.lr](typed/root.lr) or the manifest
-[typed/manifest.lr](typed/manifest.lr), which declares the same tasks.
-Both must list, explain, dry-run, plan and run the same tasks, a warm
-build must reuse the typed root's rows, and every rejected root must
+fixture the root [typed/root.lr](typed/root.lr), whose tasks cover every
+action. `lr` must list, explain, dry-run and plan them as
+[typed/transcript.txt](typed/transcript.txt) says, a warm
+build must reuse the root's rows, and every rejected root must
 stop before `.work` exists. With [typed/members.lr](typed/members.lr)
 the members own tasks: `app#check` waits for `app#build`, `lr run -r
 build` plans both members' builds in member order, and an invalid last
@@ -51,11 +50,10 @@ list or two members hold is refused. With
 component through `adapt_wasip2` and `component_wit` tasks that run
 stand-in Lyren programs with `lr exec`. Its `scalar` profile forbids
 simd and threads, and its `validate_wasm` task runs `test`, which passes
-only on the features that a manifest's profile with the same fields
-publishes. An unknown, repeated or conflicting proposal stops the root
-before `.work` exists. A typed root's tool pins are
-shown, verified and bound like a manifest's, and a missing pin stops a
-build before `.work` exists.
+only on the features of that profile's row. An unknown, repeated or
+conflicting proposal stops the root before `.work` exists. `lr toolchain`
+shows and verifies the root's tool pins, tasks run the pinned tools, and a
+missing pin stops a build before `.work` exists.
 
 The workspace fixture also runs [requests.lr](requests.lr) as its
 own program. It rejects product edges into `.x`, including symlink
@@ -63,7 +61,7 @@ aliases and members, dependency cycles and symlinked output directories
 before any product action. It checks that adding invalid development
 configurations leaves a warm build untouched, that a build requested
 from inside nested `.x` directories ignores them, that `lr test .x`
-reports them, and that a manifest edit which keeps the plan replans
+reports them, and that an edited configuration which keeps the plan replans
 without rerunning the action. It observes
 exit status, diagnostics and files on disk rather than the trace, so it
 also runs against the Darwin package.
@@ -85,7 +83,7 @@ out of fuel.
 in the directory of its sources. Each line `$ ARGS` runs `lr ARGS`, and
 its stdout, stderr and exit status must be the lines that follow. The
 driver of [check.lr](check.lr) runs it after its own checks, on Linux and
-on Darwin.
+on Darwin, and typed.lr reads its transcript with the same functions.
 
 The [check job](../../../.github/workflows/check.yml) builds the fixture
 executable before running the packaged CLI. Each invocation gets a fresh
