@@ -57,3 +57,44 @@ let is_rest :=
     | _ when get (text, at) = later_byte code left ->
       is_rest code (left - 1) text (at + 1)
     | _                                            -> false
+
+// The code point at an index, and the index after it. A byte that does not start
+// a scalar, as in a text that is cut or damaged, counts alone as U+FFFD.
+let {public} decode :=
+  | (text : bytes) (at : u32) : (u32, u32) -> (
+    let lead := get (text, at);
+    match size text - at with
+      | _ when lead < 128 -> (lead,  at + 1)
+      | _ when lead < 192 -> (65533, at + 1)
+      | 1                 -> (65533, at + 1)
+      | _ when lead < 224 -> (
+        let second := get (text, at + 1) - 128;
+        checked at 2 128 (second / 64) ((lead - 192) * 64 + second)
+      )
+      | 2 -> (65533, at + 1)
+      | _ when lead < 240 -> (
+        let second := get (text, at + 1) - 128;
+        let third  := get (text, at + 2) - 128;
+        checked at 3 2048 (second / 64 + third / 64)
+          ((lead - 224) * 4096 + second * 64 + third)
+      )
+      | 3 -> (65533, at + 1)
+      | _ -> (
+        let second := get (text, at + 1) - 128;
+        let third  := get (text, at + 2) - 128;
+        let fourth := get (text, at + 3) - 128;
+        checked at 4 65536 (second / 64 + third / 64 + fourth / 64)
+          ((lead - 240) * 262144 + second * 4096 + third * 64 + fourth)
+      )
+  )
+
+// The code point that some bytes spell, if they may. The excess is 0 if the bytes
+// after the first one have the form of a continuation, and least is the first
+// code point that needs so many bytes.
+let checked :=
+  | (at length least excess code : u32) : (u32, u32) -> match excess with
+    | _ when code < least        -> (65533, at + 1)
+    | _ when code - 55296 < 2048 -> (65533, at + 1)
+    | _ when 1114111 < code      -> (65533, at + 1)
+    | 0 -> (code,  at + length)
+    | _ -> (65533, at + 1)

@@ -1,0 +1,381 @@
+let env.memory := 8
+
+let env.package.text.copy
+let env.package.text.scalar
+let env.package.text.unicode.cluster
+let env.package.text.unicode.codes
+let env.package.text.unicode.pages
+let env.package.text.unicode.tables.clusters
+
+// GraphemeBreakTest.txt has a row for each pair of these code points, and another
+// one with U+0308 between the two.
+let samples := [
+  "D", "A", "0", "94D", "300", "200C", "200D", "1F1E6", "6DD", "903", "1100", "1160",
+  "11A8", "AC00", "AC01", "915", "A9", "20", "378",
+]
+
+// For each of them, an x for every sample that joins it and a dot for the others.
+let pairs := [
+  ".x.................",
+  "...................",
+  "...................",
+  "...xxxx..x.........",
+  "...xxxx..x.........",
+  "...xxxx..x.........",
+  "...xxxx..x.........",
+  "...xxxxx.x.........",
+  "...xxxxxxxxxxxxxxxx",
+  "...xxxx..x.........",
+  "...xxxx..xxx.xx....",
+  "...xxxx..x.xx......",
+  "...xxxx..x..x......",
+  "...xxxx..x.xx......",
+  "...xxxx..x..x......",
+  "...xxxx..x.........",
+  "...xxxx..x.........",
+  "...xxxx..x.........",
+  "...xxxx..x.........",
+]
+
+// The same for U+0308, which joins every sample but the first three itself.
+let after_mark  := "...xxxx..x........."
+
+let before_mark := "...xxxxxxxxxxxxxxxx"
+
+// All other rows of the file. A bar stands where a cluster ends.
+let break_rows := [
+  "D A|61|A|308",
+  "61 308",
+  "20 200D|646",
+  "646 200D|20",
+  "AC00 11A8|1100",
+  "AC01 11A8|1100",
+  "1F1E6 1F1E7|1F1E8|62",
+  "61|1F1E6 1F1E7|1F1E8|62",
+  "61|1F1E6 1F1E7 200D|1F1E8|62",
+  "61|1F1E6 200D|1F1E7 1F1E8|62",
+  "61|1F1E6 1F1E7|1F1E8 1F1E9|62",
+  "61 200D",
+  "61 308|62",
+  "61 903|62",
+  "61|600 62",
+  "1F476 1F3FF|1F476",
+  "61 1F3FF|1F476",
+  "61 1F3FF|1F476 200D 1F6D1",
+  "1F476 1F3FF 308 200D 1F476 1F3FF",
+  "1F6D1 200D 1F6D1",
+  "61 200D|1F6D1",
+  "2701 200D|2701",
+  "61 200D|2701",
+  "915|924",
+  "915 94D 924",
+  "915 94D 94D 924",
+  "915 94D 200D 924",
+  "915 93C 200D 94D 924",
+  "915 93C 94D 200D 924",
+  "915 94D 924 94D 92F",
+  "915 94D|61",
+  "61 94D|924",
+  "3F 94D|924",
+  "AB8 AFB ACD AB8 AFB",
+  "1019 1039 1018|102C 1037",
+  "1004 103A 1039 1011 1039 1011",
+  "1B12 1B01|1B32 1B44 1B2F|1B32 1B44 1B22 1B44 1B2C|1B32 1B44 1B22 1B38",
+  "179F 17D2 178F 17D2 179A 17B8",
+  "1B26|1B17 1B44 1B13",
+  "1B27|1B13 1B44 1B0B|1B0B 1B04",
+  "1795 17D2 17AF|1798",
+  "17A0 17D2 17AB|1791 17D0|1799",
+]
+
+// The number of the first row whose text has other clusters, or 0.
+let wrong_row :=
+  | (table : cluster.table) (cases : [bytes]) (number : u32) : u32 ->
+    match cases with
+      | [] -> 0
+      | [first, ..rest] -> match agrees table first with
+        | true  -> wrong_row table rest (number + 1)
+        | false -> number
+
+// Whether the clusters of a text end where its row has the bars, and count so.
+let agrees :=
+  | (table : cluster.table) (row : bytes) : bool -> (
+    let text := codes.text row;
+    match cluster.count table text 0 (size text) = bars row 0 1 with
+      | false -> false
+      | true  -> agrees_from table row text 0 0 (cluster.after table text 0)
+  )
+
+let bars :=
+  | (row : bytes) (at sum : u32) : u32 -> match at < size row with
+    | false -> sum
+    | true  -> match get (row, at) with
+      | 124 -> bars row (at + 1) (sum + 1)
+      | _   -> bars row (at + 1) sum
+
+// Follow the row and its text at the same time. The cluster ends at end.
+let agrees_from :=
+  | (table : cluster.table) (row text : bytes) (i at end : u32) : bool -> (
+    let (_, stop) := codes.next row i;
+    let (_, next) := scalar.decode text at;
+    match stop < size row with
+      | false -> next = end
+      | true  -> match get (row, stop) with
+        | 124 when next = end ->
+          agrees_from table row text (stop + 1) next (cluster.after table text next)
+        | 32 when next < end  -> agrees_from table row text (stop + 1) next end
+        | _                   -> false
+  )
+
+// The first sample with a wrong pair, counted from 1, or 0.
+let wrong_pair :=
+  | (table : cluster.table) (all lefts marks : [bytes]) (line : u32) : u32 ->
+    match lefts with
+      | [] -> 0
+      | [left, ..more] -> match marks with
+        | [] -> line
+        | [mark, ..rest] -> (
+          let middle := sign before_mark (line - 1);
+          match pairs_agree table left mark middle all 0 with
+            | true  -> wrong_pair table all more rest (line + 1)
+            | false -> line
+        )
+
+let pairs_agree :=
+  | (table : cluster.table) (left mark middle : bytes) (rights : [bytes])
+    (column : u32) : bool -> match rights with
+      | [] -> true
+      | [right, ..rest] -> (
+        let pair  := copy.concat [left, sign mark column, right];
+        let split := copy.concat [left, middle, "308", sign after_mark column, right];
+        match agrees table pair with
+          | false -> false
+          | true  -> match agrees table split with
+            | false -> false
+            | true  -> pairs_agree table left mark middle rest (column + 1)
+      )
+
+let sign :=
+  | (marks : bytes) (column : u32) : bytes -> match get (marks, column) with
+    | 120 -> " "
+    | _   -> "|"
+
+// A text for each state of the rules, and code points for all that can follow: one of
+// each kind, and three more that an emoji can take.
+let openings := [
+  "", "61", "A", "D", "600", "1100", "1161", "11A8", "1F1E6", "915", "915 94D", "2764",
+  "2764 200D",
+]
+
+let followers := [
+  "61", "D", "A", "1", "600", "903", "1100", "1161", "11A8", "AC00", "AC01", "1F1E6",
+  "200C", "301", "94D", "915", "200D", "2764", "1F600", "1F3FD", "FE0F",
+]
+
+// One number for all texts of an opening and three followers. Three are enough to
+// tell any two states from each other after each step, so a rule that differs from
+// those of the standard gives another number.
+let rule_sum :=
+  | (table : cluster.table) : u32 -> (
+    let parts := texts followers;
+    joined_sum table [parts, parts, parts, texts openings] (alloc 18) 18 0
+  )
+
+let texts :=
+  | (rows : [bytes]) : [bytes] -> match rows with
+    | []            -> []
+    | [row, ..rest] -> [codes.text row, ..texts rest]
+
+// One part of each list makes a text. It grows from the end of the room to the front,
+// so the first list has the last parts, and the text always ends where the room does.
+let joined_sum :=
+  | (table : cluster.table) (lists : [[bytes]]) (room : bytes)
+    (start sum : u32) : u32 -> match lists with
+      | []              -> text_sum table room start sum
+      | [parts, ..rest] -> parts_sum table parts rest room start sum
+
+let parts_sum :=
+  | (table : cluster.table) (parts : [bytes]) (lists : [[bytes]]) (room : bytes)
+    (start sum : u32) : u32 -> match parts with
+      | [] -> sum
+      | [part, ..more] -> (
+        let at := start - size part;
+        let _  := copy.into room part at;
+        joined_sum table lists room at sum |> parts_sum table more lists room start
+      )
+
+// The count of the clusters, their columns and the end of each of them.
+let text_sum :=
+  | (table : cluster.table) (room : bytes) (start sum : u32) : u32 -> (
+    let groups := cluster.count   table room start (size room);
+    let cells  := cluster.columns table room start (size room);
+    ends_sum table room start (sum * 31 + groups * 32 + cells)
+  )
+
+let ends_sum :=
+  | (table : cluster.table) (room : bytes) (at sum : u32) : u32 ->
+    match at < size room with
+      | false -> sum
+      | true  -> (
+        let end := cluster.after table room at;
+        ends_sum table room end (sum * 31 + end)
+      )
+
+// Texts and the columns that they fill.
+let widths := [
+  ("61 62", 2),
+  ("65 301", 1),
+  ("3042 4E00", 4),
+  ("FF21 FF71", 3),
+  ("FF76 FF9E", 2),
+  ("1100 1161 11A8", 2),
+  ("AC01", 2),
+  ("915 94D 937", 2),
+  ("917 93F", 2),
+  ("3164", 2),
+  ("1F600", 2),
+  ("1F468 200D 1F469 200D 1F466", 2),
+  ("1F44D 1F3FD", 2),
+  ("261D 1F3FD", 2),
+  ("1F1EF 1F1F5", 2),
+  ("1F1EF 1F1F5 FE0F", 2),
+  ("1F3F4 E0067 E0062 E0065 E006E E0067 E007F", 2),
+  ("2764", 1),
+  ("2764 FE0F", 2),
+  ("2764 FE0F 200D 1F525", 2),
+  ("2764 200D 1F525", 2),
+  ("1F3C3 200D 2640 FE0F", 2),
+  ("1F575 FE0F 200D 2642 FE0F", 2),
+  ("26F9 1F3FB 200D 2640 FE0F", 2),
+  ("1F6B6 1F3FD 200D 2640 FE0F 200D 27A1 FE0F", 2),
+  ("61 FE0F", 1),
+  ("31 FE0F 20E3", 2),
+  ("600 31", 2),
+  ("AD", 1),
+  ("9", 0),
+  ("61 D A 62", 2),
+  ("200B 2028", 0),
+]
+
+let wrong_width :=
+  | (table : cluster.table) (cases : [(bytes, u32)]) (number : u32) : u32 ->
+    match cases with
+      | [] -> 0
+      | [(row, count), ..rest] -> (
+        let text := codes.text row;
+        match cluster.columns table text 0 (size text) = count with
+          | true  -> wrong_width table rest (number + 1)
+          | false -> number
+      )
+
+// A line break, scalars of 1 to 4 bytes, and an accent and U+FE0F that join them.
+let mixed := "a\r\n\xe3\x81\x82\xcc\x81\xe2\x9d\xa4\xef\xb8\x8f\xf0\x9f\x98\x80"
+
+// How many parts of a text have the clusters and the columns of their bytes alone. A
+// text of 18 bytes has 190 parts, and most of them cut a scalar.
+let same_parts :=
+  | (table : cluster.table) (text : bytes) (start stop sum : u32) : u32 ->
+    match true with
+      | _ when size text < start -> sum
+      | _ when size text < stop  ->
+        same_parts table text (start + 1) (start + 1) sum
+      | _ -> (
+        let part  := copy.slice start stop text;
+        let alone := cluster.count table part 0 (size part) * 32
+          + cluster.columns table part 0 (size part);
+        let there := cluster.count table text start stop * 32
+          + cluster.columns table text start stop;
+        match there = alone with
+          | true  -> same_parts table text start (stop + 1) (sum + 1)
+          | false -> same_parts table text start (stop + 1) sum
+      )
+
+// How many syllables of Hangul the vowel U+1160 joins.
+let open_syllables :=
+  | (table : cluster.table) (text : bytes) (code sum : u32) : u32 -> match code with
+    | 55204 -> sum
+    | _     -> (
+      let end := scalar.into text code 0 |> scalar.into text 4448;
+      match cluster.after table text 0 = end with
+        | true  -> open_syllables table text (code + 1) (sum + 1)
+        | false -> open_syllables table text (code + 1) sum
+    )
+
+// How many scalars read back as they were written.
+let same_scalars :=
+  | (text : bytes) (code sum : u32) : u32 -> match code with
+    | 1114112 -> sum
+    | 55296   -> same_scalars text 57344 sum
+    | _ -> (
+      let end := scalar.into text code 0;
+      let (back, stop) := scalar.decode text 0;
+      match back + stop = code + end with
+        | true  -> same_scalars text (code + 1) (sum + 1)
+        | false -> same_scalars text (code + 1) sum
+    )
+
+// How many bytes of a text read as U+FFFD.
+let damaged :=
+  | (text : bytes) (at sum : u32) : u32 -> match at < size text with
+    | false -> sum
+    | true  -> (
+      let (code, next) := scalar.decode text at;
+      match code with
+        | 65533 -> damaged text next (sum + 1)
+        | _     -> damaged text next sum
+    )
+
+// One number for the answers about all code points below stop, as in spec.lyr.
+let width_sum :=
+  | (table : cluster.table) (code sum : u32) : u32 -> match code with
+    | 1114112 -> sum
+    | _       -> width_sum table (code + 1) (sum * 31 + cluster.width table code)
+
+let kind_sum :=
+  | (stop : u32) (numbers : bytes) (code sum : u32) : u32 -> match code < stop with
+    | false -> sum
+    | true -> kind_sum stop numbers (code + 1) (sum * 31 + pages.fact_at numbers 0 code)
+
+let loaded :=
+  | (rows : [bytes]) : bytes -> pages.load clusters.pages clusters.facts rows
+
+// The rows of the table with another number for the first run.
+let changed :=
+  | (rows : [bytes]) : [bytes] -> (
+    let _ := match rows with
+      | []           -> 0
+      | [first, .._] -> put (first, 2, get (first, 2) - 1);
+    rows
+  )
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "ends the clusters where GraphemeBreakTest.txt has its breaks"
+    | expect (wrong_pair (cluster.prepare 0) samples samples pairs 1) to_be 0
+    | expect (wrong_row (cluster.prepare 0) break_rows 1) to_be 0
+
+  | it "finds out which syllables of Hangul are open"
+    | expect (open_syllables (cluster.prepare 0) (alloc 6) 44032 0) to_be 399
+
+  | it "follows the rules for every kind of code point in every state"
+    | expect (cluster.prepare 0 |> rule_sum) to_be 3917112061
+
+  | it "counts the columns of a text"
+    | expect (wrong_width (cluster.prepare 0) widths 1) to_be 0
+
+  | it "takes a part of a text as a text of its own"
+    | expect (same_parts (cluster.prepare 0) mixed 0 0 0) to_be 190
+
+  | it "knows every code point as the database does"
+    | expect (width_sum (cluster.prepare 0) 0 0) to_be 1789229743
+    | expect (kind_sum 1114112 (loaded clusters.rows) 0 0) to_be 3883515687
+
+  | it "answers something else after a change of the table"
+    | expect (kind_sum 256 (loaded clusters.rows) 0 0) to_be 2172975237
+    | expect (kind_sum 256 (changed clusters.rows |> loaded) 0 0) to_be 1901723621
+
+  | it "reads and writes every scalar"
+    | expect (same_scalars (alloc 4) 0 0) to_be 1112064
+    | expect (damaged "a\x80\xc3\xe3\x81\xed\xa0\x80\xc0\xafz" 0 0) to_be 9
+)

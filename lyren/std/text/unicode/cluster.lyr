@@ -1,0 +1,206 @@
+// Extended grapheme clusters, which readers take for single characters, under the
+// rules of UAX 29 for Unicode 17.0.0, and the columns that they fill in a
+// terminal. A program makes the table once with prepare.
+let env.package.text.scalar
+let env.package.text.unicode.pages
+let env.package.text.unicode.tables.clusters
+
+// The rules look at the next code point and at a state, which holds what they
+// need to know of the text before it. A row starts with the letter of its state.
+// After it stands the next state for each kind of code point, or a dot if the
+// cluster ends before the code point. The kinds are, in this order:
+//
+//   any other one, CR, LF, Control, Prepend, SpacingMark,
+//   the parts L, V and T and the syllables LV and LVT of Hangul,
+//   Regional_Indicator, U+200C, InCB=Extend, InCB=Linker, InCB=Consonant,
+//   ZWJ, Extended_Pictographic
+let rules := [
+  "s orccpolvtvtfoookox", // the start of a cluster
+  "o .....o......ooo.o.", // anything that no other row is about: GB9, GB9a
+  "c ..................", // LF or Control: GB4
+  "r ..c...............", // CR: GB3
+  "p o...polvtvtfoookox", // Prepend: GB9b
+  "l .....olv.vt.ooo.o.", // L: GB6
+  "v .....o.vt...ooo.o.", // V or LV: GB7
+  "t .....o..t...ooo.o.", // T or LVT: GB8
+  "f .....o.....oooo.o.", // one Regional_Indicator without a second: GB12
+  "k .....o......okn.k.", // a consonant
+  "n .....o......onnkn.", // a consonant and a linker: GB9c
+  "x .....o......xxx.j.", // a pictograph
+  "j .....o......ooo.ox", // a pictograph and a ZWJ: GB11
+]
+
+// The states that the code below names. A dot is state 0.
+let started  := 1
+
+let other    := 2
+
+let separate := 3
+
+let returned := 4
+
+let pictured := 12
+
+// The numbers of the code points, and the steps from each state for each number.
+let {public} table := new (bytes, bytes)
+
+let {public} prepare :=
+  | (_ : u32) : table -> (
+    let numbers := pages.load clusters.pages clusters.facts clusters.rows;
+    let steps   := alloc 1024;
+    let _       := steps_into steps numbers (states_of rules (alloc 256) 1) rules 1;
+    table (numbers, steps)
+  )
+
+// The number of the state of each letter.
+let states_of :=
+  | (rows : [bytes]) (states : bytes) (state : u32) : bytes -> match rows with
+    | [] -> states
+    | [row, ..rest] -> (
+      let _ := put (states, get (row, 0), state);
+      states_of rest states (state + 1)
+    )
+
+let steps_into :=
+  | (steps numbers states : bytes) (rows : [bytes]) (state : u32) : u32 ->
+    match rows with
+      | [] -> state
+      | [row, ..rest] -> (
+        let _ := row_into steps numbers states row state 0;
+        steps_into steps numbers states rest (state + 1)
+      )
+
+let row_into :=
+  | (steps numbers states row : bytes) (state number : u32) : u32 -> match number with
+    | 64 -> 0
+    | _  -> (
+      let next := get (row, 2 + pages.fact numbers 0 number);
+      let _    := put (steps, state * 64 + number, get (states, next));
+      row_into steps numbers states row state (number + 1)
+    )
+
+// The index after the cluster that starts at an index of a text.
+let {public} after :=
+  | (table (numbers, steps) : table) (text : bytes) (at : u32) : u32 -> (
+    let next := at + 1;
+    match true with
+      | _ when size text < next + 1   -> size text
+      | _ when 127 < get (text, next) -> after_from numbers steps text started at
+      | _ when 127 < get (text, at)   -> after_from numbers steps text started at
+      | _ when get (text, at) = 13    -> after_from numbers steps text started at
+      | _                             -> next
+  )
+
+let after_from :=
+  | (numbers steps text : bytes) (state at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  -> (
+      let (code, next) := scalar.decode text at;
+      let follows := get (steps, state * 64 + number_of numbers code);
+      match follows with
+        | 0 -> at
+        | _ -> after_from numbers steps text follows next
+    )
+
+// The table has only the first 28 syllables of Hangul, since the others repeat
+// their kinds.
+let number_of :=
+  | (numbers : bytes) (code : u32) : u32 -> match code - 44032 < 11172 with
+    | false -> pages.at numbers code
+    | true  -> pages.at numbers (44032 + (code - 44032) % 28)
+
+// How many clusters the bytes from start up to stop have. They count as a text of
+// their own, also if one of the two stands inside a scalar.
+let {public} count :=
+  | (table (numbers, steps) : table) (text : bytes) (start stop : u32) : u32 -> (
+    let (groups, _) := measure numbers steps text stop separate 0 start 0 0;
+    groups
+  )
+
+// How many columns the same bytes fill in a terminal.
+let {public} columns :=
+  | (table (numbers, steps) : table) (text : bytes) (start stop : u32) : u32 -> (
+    let (_, cells) := measure numbers steps text stop separate 0 start 0 0;
+    cells
+  )
+
+// The columns of a code point that stands alone.
+let {public} width :=
+  | (table (numbers, _) : table) (code : u32) : u32 ->
+    number_of numbers code |> pages.fact numbers 1 |> shown
+
+// The clusters and the columns from an index up to stop, on top of those that are
+// counted already. The cluster around the index lacks 1 column if it is an emoji that
+// has only one so far.
+let measure :=
+  | (numbers steps text : bytes) (stop state lacks at groups cells : u32)
+    : (u32, u32) -> match at < stop with
+      | false -> (groups, cells)
+      | true  -> (
+        let byte := get (text, at);
+        let (end, more) := match true with
+          | _ when 127 < byte           -> (at, 0)
+          | _ when byte = 13            -> (at, 0)
+          | _ when state - returned < 2 -> (at, 0)
+          | _                           -> ascii_run text stop at byte 0;
+        match end - at with
+          | 0 -> (
+            let (code, next) := code_at text stop at;
+            let number  := number_of numbers code;
+            let own     := pages.fact numbers 1 number;
+            let follows := get (steps, state * 64 + number);
+            match follows with
+              | 0 -> (
+                let first := get (steps, started * 64 + number);
+                measure numbers steps text stop first (own / 3) next (groups + 1)
+                  (cells + shown own)
+              )
+              | _ -> (
+                let (added, left) := joined state lacks code own;
+                measure numbers steps text stop follows left next groups (cells + added)
+              )
+          )
+          | _ -> measure numbers steps text stop other 0 end (groups + end - at)
+            (cells + more)
+      )
+
+// Pass over ASCII, where every byte is a cluster and the printable ones have one
+// column. The last byte stays for the table, since a mark can follow it, and so
+// does the one before CR.
+let ascii_run :=
+  | (text : bytes) (stop at byte cells : u32) : (u32, u32) -> match at + 1 < stop with
+    | false -> (at, cells)
+    | true  -> (
+      let next := get (text, at + 1);
+      match true with
+        | _ when 127 < next     -> (at, cells)
+        | _ when next = 13      -> (at, cells)
+        | _ when byte - 32 < 95 -> ascii_run text stop (at + 1) next (cells + 1)
+        | _                     -> ascii_run text stop (at + 1) next cells
+    )
+
+// The code point at an index of a text that ends at stop, and the index after it. A
+// scalar that goes on behind stop is a damaged one there.
+let code_at :=
+  | (text : bytes) (stop at : u32) : (u32, u32) -> (
+    let (code, next) := scalar.decode text at;
+    match stop < next with
+      | true  -> (65533, at + 1)
+      | false -> (code, next)
+  )
+
+// The columns that a code point adds to its cluster, and what the cluster lacks then.
+// U+FE0F asks for the emoji form, and what joins a pictograph shows as a part of it.
+// Both add only what an emoji lacks, so that it always gets two columns.
+let joined :=
+  | (state lacks code own : u32) : (u32, u32) -> match true with
+    | _ when code = 65039 -> (lacks, 0)
+    | _ when state - pictured < 2 -> match own with
+      | 0 -> (0, lacks)
+      | _ -> (lacks, 0)
+    | _                           -> (shown own, own / 3)
+
+// A width of 3 is one column of an emoji that can have two.
+let shown :=
+  | 3         -> 1
+  | own : u32 -> own
