@@ -146,6 +146,7 @@ for no call, and it does not look for calls in the holes of a text.
 
 The tree moves to this order one directory at a time. The rule has a list of the
 places that follow it, and a change that converts a directory adds it there.
+A second list names the fixtures whose places a test pins.
 The [tooling suite](../../tests/compiler/tooling/layout.lyr) runs the rule on
 [one file](../../tests/tooling/order.input) with each of these cases.
 
