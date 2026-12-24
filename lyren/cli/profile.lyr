@@ -11,36 +11,44 @@ let profile_command :=
     let _       := ensure (option 4 = 0) "Expected lyren profile FILE [OUTPUT].";
     let program := program_source path;
     let image   := analyze "c0" path program;
-    let (run, completed) := counted_run program image (read_stdin 0);
+
+    // The filters can refuse the program, so they run before its input is read.
+    let traced := trace_entries program image;
+
+    // A run that traps still has a profile, up to the trap.
+    let (run, ending) := match counted_run traced (read_stdin 0) with
+      | finished text -> (text, "run completed\n")
+      | stopped text  -> (text, "run trapped\n");
 
     // Request p checks the whole run, so request o cannot fail after it.
     let table := inspection "report" "p" run;
     let _     := match output with
       | 0 -> 0
       | _ -> write_file output (inspection "report" "o" run);
-
-    // A run that traps still has a profile, up to the trap.
-    let ending := match completed with
-      | true  -> literal "run completed\n"
-      | false -> literal "run trapped\n";
-    out (append table ending)
+    out (append table (literal ending))
   )
 
 let inspection :=
   | (unit request : bytes) (input : u32) : u32 ->
     execute (unit, append (literal request) input)
 
-// Run the program with its entries traced. The result is what the report
-// reads, and whether the program ended without a trap.
+// An image whose functions announce their entries, and its sidecar.
+let traced_image := new (u32, u32)
+
+let trace_entries :=
+  | (program image : u32) : traced_image -> (
+    let pair := append (execute ("origins", program)) image;
+    traced_image (inspection "profile" "i" pair, inspection "profile" "s" pair)
+  )
+
+// Run a traced image. Either end holds what the report reads: the sidecar,
+// the image and what the run wrote.
 let counted_run :=
-  | (program image input : u32) : (u32, bool) -> (
-    let pair    := append (execute ("origins", program)) image;
-    let traced  := inspection "profile" "i" pair;
-    let summary := inspection "profile" "s" pair;
-    let (written, completed) := match end_of (run_image traced input) with
-      | finished text -> (text, true)
-      | stopped text  -> (text, false);
-    (cat summary traced written, completed)
+  | (traced_image (image, sidecar) : traced_image) (input : u32) : filter_end -> (
+    let head := append sidecar image;
+    match end_of (run_image image input) with
+      | finished text -> finished (append head text)
+      | stopped text  -> stopped (append head text)
   )
 
 // lyren test --profile runs a suite as lyren test does, on the cases that
@@ -53,20 +61,16 @@ let profiled_suite :=
     let unit    := suite_unit path input;
     let program := c0_text unit;
     let image   := analyze "c0" (literal "<expanded suite>") program;
-    let cases   := read_env (literal "LYREN_TEST_CASE");
-    let (run, completed) := counted_run program image cases;
-
-    // As above, request o cannot fail after request t. A trap may leave the
-    // report's last line open.
-    let table := inspection "report" "t" run;
-    let _     := out (whole_lines (inspection "report" "o" run));
-    let text  := buffer unit;
-    let lines := suite_lines text first module;
-    let map   := suite_map (buffer program, text, lines, files);
-    let _     := out_placed table (buffer table) 0 map;
-    match completed with
-      | true  -> 0
-      | false -> fail "Test failed."
+    let traced  := trace_entries program image;
+    let text    := buffer unit;
+    let lines   := suite_lines text first module;
+    let map     := suite_map (buffer program, text, lines, files);
+    match counted_run traced (read_env (literal "LYREN_TEST_CASE")) with
+      | finished run -> show_entries run map
+      | stopped run  -> (
+        let _ := show_entries run map;
+        fail "Test failed."
+      )
   )
 
 // A file suite is the only file of its input.
@@ -180,6 +184,15 @@ let blank_line :=
 // program. Show the place of that name in the suite's files instead. The map
 // has the program, the expanded suite before c0_text, its lines and files.
 let suite_map := new (bytes, bytes, line_map, bytes)
+
+// Request t checks the whole run, so request o cannot fail after it. A trap
+// may leave the suite's report with an open last line.
+let show_entries :=
+  | (run : u32) (map : suite_map) : u32 -> (
+    let table := inspection "report" "t" run;
+    let _     := out (whole_lines (inspection "report" "o" run));
+    out_placed table (buffer table) 0 map
+  )
 
 let out_placed :=
   | (table : u32) (b : bytes) (i : u32) (map : suite_map) : u32 ->
