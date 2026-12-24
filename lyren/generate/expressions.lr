@@ -363,23 +363,26 @@ let nested_binding :=
         (ty, operand)
       )
 
-// let x := e; binds one name or the wildcard, and let _ := with h; hands
-// the rest of the sequence to a handler. A typed binding and a local
-// function are not read yet.
+// let x := e; binds one name or the wildcard, let x : t := e; does so with
+// the type t, and let _ := with h; hands the rest of the sequence to a
+// handler. A local function is not read yet, nor is a type before with h.
 let lower_binding :=
   | (g b : bytes) (binding rest : u32) : (u32, u32) -> (
     let patterns := first_child b binding;
     let pattern  := first_child b patterns;
-    let value    := next_sibling b patterns;
+    let after    := next_sibling b patterns;
+    let typed    := node_kind b after == tree_signature;
     let at       := node_start b binding;
+    let handled  := node_detail b binding == binding_with;
     match true with
-      | _ when node_detail b binding == binding_with ->
-        handled_rest g b pattern value rest at
-      | _ when node_kind b value == tree_signature   -> not_lowered g at
+      | _ when handled -> match typed with
+        | true  -> not_lowered g at
+        | false -> handled_rest g b pattern after rest at
       | _ when 0 < next_sibling b pattern -> not_lowered g at
       | _ when opposite (node_kind b pattern == tree_name) ->
         not_lowered g at
-      | _ -> bind_value g b pattern value rest
+      | _ when typed -> bind_typed g b pattern after rest
+      | _            -> bind_value g b pattern after rest
   )
 
 // let a := arena n; opens a local provider. Any other value is lowered
@@ -388,11 +391,32 @@ let bind_value :=
   | (g b : bytes) (pattern value rest : u32) : (u32, u32) ->
     match arena_value b value with
       | true  -> open_local g b pattern value rest
-      | false -> bind_lowered g b pattern value rest
+      | false -> (
+        let (ty, operand) := lower g b value;
+        bind_lowered g b pattern ty operand rest
+      )
+
+// let x : t := e; checks e against the written type t, as a body is checked
+// against a written result, so x : str lends the text of a literal. A local
+// provider takes no written type yet.
+let bind_typed :=
+  | (g b : bytes) (pattern signature rest : u32) : (u32, u32) -> (
+    let value   := next_sibling b signature;
+    let written := written_type g b (first_child b signature) lacking_expression;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when arena_value b value -> not_lowered g (node_start b value)
+      | _ -> (
+        let (ty, operand) := lower g b value;
+        let bound := match generation_failed g with
+          | true  -> 0
+          | false -> checked_type g b value ty written;
+        bind_lowered g b pattern bound operand rest
+      )
+  )
 
 let bind_lowered :=
-  | (g b : bytes) (pattern value rest : u32) : (u32, u32) -> (
-    let (ty, operand) := lower g b value;
+  | (g b : bytes) (pattern ty operand rest : u32) : (u32, u32) -> (
     let at := node_start b pattern;
     match true with
       | _ when generation_failed g     -> (0, 0)

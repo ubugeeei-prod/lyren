@@ -228,6 +228,8 @@ gap passes as one of these rejections.
 | logical_left | logical_moves | The left operand always runs, so it may move one: `heap+1 heap-1 heap+2`. |
 | logical_wide | nine_scopes | Twelve operands joined by `&&` fit one generated function beside a match and two leaves. |
 | logical_wider | logical_wide | A thirteenth reaches limit 6. |
+| typed_local | scope_end | A local of a written type drops at its scope's end as any other: `s+7 r+1 s-7`. |
+| typed_moved | twice | It moves as any other too: rejected ownership at its second use. |
 
 ## Value programs
 
@@ -308,6 +310,13 @@ generator refuses is listed with its verdict, as a case is.
 | bool_chain | `1 < 2 < 3`, a chain. | unsupported expression at `u32` |
 | bool_option | `some true`. | unsupported instance at `true` |
 | bool_field | A constructor's field of type `bool`. | unsupported field at `bool` |
+| typed_word | `let b : u32 := a - 1;`, a bool and a discarded value of written types. | `value 28` |
+| typed_text | Locals of `str`, `string`, unit and `option u32`. The literal lends its text to the `str`. | `log hi Lyren`, then `value 4` |
+| typed_mismatch | `let b : bool := 3;`. | rejected type at `3` |
+| typed_string | A string input as a local of type `str`. | rejected type at `t` |
+| typed_match | A match of literals as a local of type `str`. | unsupported expression at `match` |
+| typed_provider | `let p : provider := arena 3;`. | unsupported expression at `arena` |
+| typed_instance | A local of a sum of `bool`. | unsupported instance at `box_of` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
@@ -326,7 +335,10 @@ text_count and text_bytes, whose runs log every text, so limit 12 is the
 generator's own. It rejects text_mixed for type at the generator's
 offset: without a written result the first arm's string fixes the
 match's type. text_applied and text_hole_str are unsupported there too,
-at the same offsets. text_built matches its numerals, which the checker
+at the same offsets. It accepts typed_word, typed_text, typed_match and
+typed_provider, and the runs of the first two give the same values and
+log, and it rejects typed_mismatch and typed_string at the generator's
+offsets. text_built matches its numerals, which the checker
 does not read yet. It accepts signed_texts and signed_word, whose runs
 give the same values, and signed_effects, whose effects the generator
 does not read, and rejects signed_input and signed_result for type at
@@ -354,6 +366,9 @@ Each of these changes made the replay fail when it was tried.
 - The runtime holds 63 texts: text_table logs 63 of them and stops with
   `fault: text table full`.
 
+- A local's written type goes unchecked: typed_mismatch prints
+  `value 4`.
+- A sum's argument goes unread: typed_instance prints `value 3`.
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
   requests leaf 2 from s.
