@@ -39,6 +39,13 @@ let start_job :=
   to 2. Its argv is empty. Descriptors are shared by the process, so a worker
   should close only those it opened. `host_lock` locks an open file, so threads
   that use one descriptor share its lock.
+- A file takes the lowest free number, and a worker cannot use 0 to 2. So before
+  the program starts, `/dev/null` takes each of the three that is closed. Read
+  and Write still fail there, and a program that this one starts finds the
+  descriptor closed again. If `/dev/null` is missing too, the program ends with
+  status 1 at its start. A caller that closes one of the three itself leaves the
+  number to the next file. If a worker opens that file, it gets EPERM for its
+  reads, writes and closes.
 - Halt, a trap, `process_exit`, spent fuel and an I/O error in the caller first
   join every unjoined worker and release its result. The line on stderr about
   fuel or I/O comes before that wait. No worker outlives the image, and none is
@@ -52,6 +59,10 @@ and the error of `mmap`, `mprotect` or `clone` on Linux. On macOS `host_finish`
 copies the result to new memory and traps if there is none. On Linux the result
 stays in the memory of the worker until the join. A forked child keeps the
 copies of its parent's workers on macOS and unmaps them on Linux.
+
+The caller can close a descriptor, or replace it with `host_dup`, while a worker
+waits in a read on it. If the file is a pipe, that read ends with 0 on macOS. On
+Linux it goes on with the old file until there is a byte or the end.
 
 The runtime for macOS ignores SIGPIPE, so a write to a pipe without a reader
 returns EPIPE. A program on Linux inherits from its parent what this signal does.

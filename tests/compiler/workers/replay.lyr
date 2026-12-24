@@ -13,6 +13,7 @@ let main :=
     let _   := check_modes dir exe 0;
     let _   := check_files dir exe 0;
     let _   := check_last dir exe;
+    let _   := check_closed dir exe 0;
     let _   := match system_of exe with
       | on_linux -> check_linux dir exe
       | on_macos -> check_macos dir exe;
@@ -115,6 +116,29 @@ let check_last :=
     run_mode dir args "last" 1 "" "workers1: Out of fuel\nlyren: IO error\n"
   )
 
+// A program that a shell starts without some of the descriptors 0 to 2. The
+// file of a worker takes none of these numbers, and a stream still fails.
+let closed_at :=
+  | 0 -> ("exec \"$0\" own \"$1\" 0<&-", 0, "done\n", "", "abc")
+  | 1 -> ("exec \"$0\" own \"$1\" 1>&-", 0, "",       "", "abc")
+  | 2 -> ("exec \"$0\" own \"$1\" 2>&-", 0, "done\n", "", "abc")
+  | 3 -> ("exec \"$0\" own \"$1\" 0<&- 1>&- 2>&-", 0, "", "", "abc")
+  | 4 -> ("exec \"$0\" input 0<&-", 3, "", "lyren: IO error\n", "")
+  | _ -> ("exec \"$0\" 1>&-", 3, "", "lyren: IO error\n", "")
+
+let check_closed :=
+  | (dir exe : bytes) (row : u32) : u32 -> match row with
+    | 6 -> 0
+    | _ -> (
+      let (script, code, output, error, text) := closed_at row;
+      let file := append_bytes dir "file";
+      let _    := save file "";
+      let args := shell script (arg (exe, arg (file, no_args)));
+      let _    := run_mode dir args script code output error;
+      let _    := expect script file text;
+      check_closed dir exe (row + 1)
+    )
+
 let check_macos :=
   | (dir exe : bytes) : u32 -> (
     let _ := check_mode dir exe "bound" 0 "16 35\ndone\n" "";
@@ -156,11 +180,12 @@ let check_shells :=
 
 let check_shell :=
   | (dir exe script : bytes) (code : u32) (output : bytes) : u32 ->
-    run_mode dir (shell exe script) script code output ""
+    run_mode dir (shell script (arg (exe, no_args))) script code output ""
 
+// The first of the arguments is $0 of the script.
 let shell :=
-  | (exe script : bytes) : argv ->
-    arg ("/bin/sh", arg ("-c", arg (script, arg (exe, no_args))))
+  | (script : bytes) (args : argv) : argv ->
+    arg ("/bin/sh", arg ("-c", arg (script, args)))
 
 // With one thread for the user, each clone fails after its block was mapped.
 // The address space has room for three blocks, so a hundred spawns must not
@@ -178,7 +203,7 @@ let exit_of :=
   | (dir script : bytes) : u32 -> (
     let from := append_bytes dir "empty";
     let log  := append_bytes dir "stdout";
-    let pid  := spawn (shell "sh" script) from log log false;
+    let pid  := spawn (shell script no_args) from log log false;
     match wait_process pid with
       | failed n   -> unexpected script " errno "  n
       | signaled n -> unexpected script " signal " n
