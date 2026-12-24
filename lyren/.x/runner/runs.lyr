@@ -6,58 +6,71 @@
 // The runner runs the evaluator and the generated program on a unit only
 // once the checker accepts it, and writes unchecked for any other unit,
 // never an observation.
+let unit_state := (
+  | unit_accepted
+  | unit_refused
+)
+
 let ran_as_checked :=
-  | (id : bytes) (accepted : bool) (b : bytes) (s e : u32) : u32 -> (
-    let unchecked := both ((e - s) = 9) (occurs_at b "unchecked" s 0);
-    let agreed    := match accepted with
-      | true  -> match unchecked with
-        | true  -> false
-        | false -> true
-      | false -> unchecked;
-    case_require id agreed "a run that does not follow the check"
+  | (id : bytes) (state : unit_state) (b : bytes) (s e : u32) : u32 -> (
+    let why := "a run that does not follow the check";
+    match e - s with
+      | 9 when occurs_at b "unchecked" s 0 -> match state with
+        | unit_accepted -> case_fail id why
+        | unit_refused  -> 0
+      | _ -> match state with
+        | unit_accepted -> 0
+        | unit_refused  -> case_fail id why
   )
 
 // Whether the line from s to e starts with head and ends with tail.
 let framed :=
-  | (b head tail : bytes) (s e : u32) : bool -> match (size tail) < ((e - s) + 1) with
-    | false -> false
-    | true  -> both (occurs_at b head s 0) (occurs_at b tail (e - (size tail)) 0)
-
-// The events of a trace that the reader keeps as trace (start,note), as
-// start,note.
-let trace_events :=
-  | (expected : bytes) : bytes -> slice_text expected 7 ((size expected) - 1)
+  | (b head tail : bytes) (s e : u32) : bool -> match e - s with
+    | _ when e - s < size tail    -> false
+    | _ when occurs_at b head s 0 -> occurs_at b tail (e - size tail) 0
+    | _                           -> false
 
 // Whether a run that completed, from s to e, logged the events of a trace,
-// as in trace (start,note), in order and nothing else: the observer lists
-// them after logs, then main's value follows, as in logs start,note value
-// 5. A trace of no events claims a run that logged nothing.
+// as start,note, in order and nothing else: the observer lists them after
+// logs, then main's value follows, as in logs start,note value 5. A trace
+// of no events claims a run that logged nothing.
 let logged :=
-  | (b expected : bytes) (s e : u32) : bool -> (
-    let events  := trace_events expected;
+  | (b events : bytes) (s e : u32) : bool -> (
     let line    := slice_text b s e;
+    let logs_at := find_text line " logs " 0;
     let listing := match size events with
       | 0 -> " value "
       | _ -> check_join (check_join " logs " events) " value ";
-    let logs_at := find_text line " logs " 0;
-    let shown   := match size events with
-      | 0 -> logs_at = (size line)
-      | _ -> logs_at = (find_text line listing 0);
-    let ended := (find_text line listing 0) < (size line);
-    both (both (occurs_at line "entries " 0 0) ended) shown
+    let listed_at := find_text line listing 0;
+    let shown     := match size events with
+      | 0 -> logs_at = size line
+      | _ -> logs_at = listed_at;
+    both (both (occurs_at line "entries " 0 0) (listed_at < size line)) shown
   )
 
-// A run claim keeps the value or the trace that a run must show and,
+// What a run must show: main's value, as in value 2, or the events of its
+// trace, as in start,note.
+let run_shown := (
+  | main_value bytes
+  | log_entries bytes
+)
+
+// A run claim keeps the value or the trace, as in trace (start,note), and,
 // after a line break, the drops that it claims, as claims.lyr reads them.
 let shown_part :=
-  | (expected : bytes) : bytes -> slice_text expected 0 (find_text expected "\n" 0)
+  | (expected : bytes) : run_shown -> (
+    let shown := slice_text expected 0 (find_text expected "\n" 0);
+    match size shown with
+      | _ when occurs_at shown "value " 0 0 -> main_value shown
+      | _ -> log_entries (slice_text shown 7 (size shown - 1))
+  )
 
 let drops_part :=
   | (expected : bytes) : bytes -> (
     let lf := find_text expected "\n" 0;
-    match lf < (size expected) with
-      | false -> ""
-      | true  -> slice_text expected (lf + 1) (size expected)
+    match size expected - lf with
+      | 0 -> ""
+      | _ -> slice_text expected (lf + 1) (size expected)
   )
 
 // Whether the line from s to e lists the drops that a run claims, as in
@@ -66,52 +79,54 @@ let drops_part :=
 let shows_drops :=
   | (b claimed : bytes) (s e : u32) : bool -> match size claimed with
     | 0 -> true
-    | _ -> (find_text (slice_text b s e) (check_join claimed " ") 0) < (e - s)
+    | _ -> find_text (slice_text b s e) (check_join claimed " ") 0 < e - s
 
 // What a run that passes claims of the evaluator's line from s to e: a
 // run that completed, which starts with entries, and whose last words give
 // main's value, as in entries 0 body - drops - value 3, or whose log
 // entries are the events of its trace, and which drops what it claims.
+let run_shows :=
+  | (id expected b : bytes) (s e : u32) : bytes -> (
+    let _ := match shown_part expected with
+      | main_value shown   -> (
+        let valued := framed b "entries " (check_join " " shown) s e;
+        case_require id valued "the run does not give the claimed value"
+      )
+      | log_entries events -> (
+        let traced := logged b events s e;
+        case_require id traced "the run does not log the claimed trace"
+      );
+    let dropped := shows_drops b (drops_part expected) s e;
+    let _ := case_require id dropped "the run does not drop what its claim states";
+    ", execute pass"
+  )
+
 let run_required :=
   | (id : bytes) (run_claim (status, expected, _) : run_claim) (b : bytes) (s e : u32)
-    : bytes -> match check_same status "pass" 0 with
-    | false -> ""
-    | true  -> (
-      let shown := shown_part expected;
-      let _     := match occurs_at shown "value " 0 0 with
-        | true  -> (
-          let valued := framed b "entries " (check_join " " shown) s e;
-          case_require id valued "the run does not give the claimed value"
-        )
-        | false -> (
-          let traced := logged b shown s e;
-          case_require id traced "the run does not log the claimed trace"
-        );
-      let dropped := shows_drops b (drops_part expected) s e;
-      let _ := case_require id dropped "the run does not drop what its claim states";
-      ", execute pass"
-    )
+    : bytes -> match size status with
+    | _ when check_same status "pass" 0 -> run_shows id expected b s e
+    | _                                 -> ""
 
 // The events of a trace from i as the generated program prints log
 // entries, one event a line, joined: start,note as log start log note.
 let native_events :=
-  | (events listing : bytes) (i : u32) : bytes -> match i < (size events) with
-    | false -> listing
-    | true  -> (
+  | (events listing : bytes) (i : u32) : bytes -> match i with
+    | _ when i < size events -> (
       let comma := find_text events "," i;
       let entry := check_join (check_join "log " (slice_text events i comma)) " ";
       native_events events (check_join listing entry) (comma + 1)
     )
+    | _                      -> listing
 
 // Whether the native line from s to e begins with the log entries of a
 // trace, then heap, and reports success, as in log start log note heap 0
 // success value 5. Any other event before heap breaks the order.
 let native_logged :=
-  | (b expected : bytes) (s e : u32) : bool -> (
+  | (b events : bytes) (s e : u32) : bool -> (
     let line      := slice_text b s e;
-    let listing   := check_join (native_events (trace_events expected) "" 0) "heap ";
+    let listing   := check_join (native_events events "" 0) "heap ";
     let ordered   := occurs_at line listing 0 0;
-    let succeeded := (find_text line " success" (size listing)) < (size line);
+    let succeeded := find_text line " success" (size listing) < size line;
     both ordered succeeded
   )
 
@@ -119,29 +134,31 @@ let native_logged :=
 // events and heap requests, the generated program reported success and
 // then main's value, as in heap 0 success value 3, or its log entries
 // before heap are the events of its trace.
+let native_shows :=
+  | (id expected b : bytes) (s e : u32) : bytes -> (
+    let succeeded := match shown_part expected with
+      | main_value shown   -> framed b "" (check_join " success " shown) s e
+      | log_entries events -> native_logged b events s e;
+    let why := "the native run does not show what its claim states";
+    let _   := case_require id succeeded why;
+    ", native pass"
+  )
+
 let native_required :=
   | (id : bytes) (run_claim (_, expected, native) : run_claim) (b : bytes) (s e : u32)
-    : bytes -> match check_same native "pass" 0 with
-    | false -> ""
-    | true  -> (
-      let shown     := shown_part expected;
-      let succeeded := match occurs_at shown "value " 0 0 with
-        | true  -> framed b "" (check_join " success " shown) s e
-        | false -> native_logged b shown s e;
-      let why := "the native run does not show what its claim states";
-      let _   := case_require id succeeded why;
-      ", native pass"
-    )
+    : bytes -> match size native with
+    | _ when check_same native "pass" 0 -> native_shows id expected b s e
+    | _                                 -> ""
 
 // Where the evaluator's line from s and the native run's after it end,
 // once both follow the check.
 let run_ends :=
-  | (id : bytes) (accepted : bool) (b : bytes) (s n : u32) : (u32, u32) -> (
+  | (id : bytes) (state : unit_state) (b : bytes) (s n : u32) : (u32, u32) -> (
     let run_end    := line_end b s n;
-    let _          := case_require id ((run_end + 1) < n) "three observations";
+    let _          := case_require id (run_end + 1 < n) "three observations";
     let native_end := line_end b (run_end + 1) n;
-    let _          := ran_as_checked id accepted b s run_end;
-    let _          := ran_as_checked id accepted b (run_end + 1) native_end;
+    let _          := ran_as_checked id state b s run_end;
+    let _          := ran_as_checked id state b (run_end + 1) native_end;
     (run_end, native_end)
   )
 
