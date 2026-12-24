@@ -1,0 +1,211 @@
+// Values at build time, chapter 09: every comptime e of a unit is evaluated
+// before main runs, whether main reaches it or not. The group filter has
+// checked that e names no input of the program, and the checker that e
+// neither logs nor draws entropy, so e has one value for the whole program.
+//
+// e runs as any expression does. A failure that nothing in e handles, a
+// limit and a missing feature leave it without a value, and then nothing of
+// the unit runs. The observer says which, see report.lyr. All of a unit's
+// values together may take stage_steps of the steps of a run, whichever
+// request evaluates them, and leave main at least as many.
+let stage_steps := 20000
+
+// Evaluate the unit's comptime expressions in the order of their nodes, an
+// inner one before the one around it. into_tree also puts each value in the
+// place of its expression.
+let run_stages :=
+  | (b v : bytes) (into_tree : bool) : u32 -> (
+    let last  := load_word b 20;
+    let first := next_stage b syntax_node_base last;
+    let steps := run_step_limit - stage_steps;
+    let _     := store_word v 24 steps;
+    let _     := match into_tree with
+      | true  -> plain_inputs b syntax_node_base last
+      | false -> 0;
+    let _ := match first with
+      | 0 -> 0
+      | _ -> stage_values b v first last into_tree;
+    let _ := match first with
+      | 0 -> 0
+      | _ -> check_leaks v 0 (node_start b first);
+    match run_halted v with
+      | true  -> put (v, 3, 1)
+      | false -> (
+        let _ := store_word v 24 (load_word v 24 - steps);
+        let _ := store_word v 32 0;
+        store_word v 36 0
+      )
+  )
+
+let next_stage :=
+  | (b : bytes) (node last : u32) : u32 -> match true with
+    | _ when opposite (node < last)          -> 0
+    | _ when stage_mark b node = stage_value -> node
+    | _                                      -> next_stage b (node + 20) last
+
+let stage_values :=
+  | (b v : bytes) (node last : u32) (into_tree : bool) : u32 -> match node with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let value := stage_result b v (first_child b node);
+      let _     := match into_tree with
+        | true  -> write_value b v node value
+        | false -> keep_value v node value;
+      stage_values b v (next_stage b (node + 20) last) last into_tree
+    )
+
+// The value of an expression that sees the unit's declarations alone. The
+// program may use it many times, so it is no owner and no future.
+let stage_result :=
+  | (b v : bytes) (expression : u32) : u32 -> (
+    let at := node_start b expression;
+    let (floor, running, captures) := swap_frame v (run_binding_count v) 1 0;
+    let value  := evaluate b v expression take_consume;
+    let _      := swap_frame v floor running captures;
+    let shared := match true with
+      | _ when bears_resource v value -> false
+      | _                             -> opposite (holds_future v value);
+    match true with
+      | _ when value_kind v value = value_loan -> lacking v lacking_loan at
+      | _ when shared -> value
+      | _             -> lacking v lacking_expression at
+  )
+
+// Every use of comptime e reads the one value, which the table of
+// resolutions holds beside its node. Past the table's limit a use evaluates
+// e again, to the same value.
+let keep_value :=
+  | (v : bytes) (node value : u32) : u32 -> match load_word v 52 with
+    | 256 -> 0
+    | _   -> add_run_resolution v node value
+
+let stage_use :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let kept := resolved_declaration v node 0;
+    match kept with
+      | 0 -> evaluate b v (first_child b node) take_consume
+      | _ -> kept - 1
+  )
+
+// Request K gives the generator a tree without comptime: the node becomes
+// parentheses around a literal of the value, whose text joins the source.
+// The generator reads a number alone as a u32, so a number of another scalar,
+// or one that no written type gives a scalar, has no literal here, and
+// neither has a value that is no number and no truth value.
+let write_value :=
+  | (b v : bytes) (node value : u32) : u32 -> (
+    let at := node_start b node;
+    match value_kind v value with
+      | _ when run_halted v -> 0
+      | 1 when names_truth b syntax_node_base -> lacking v lacking_expression at
+      | 1 -> match value_first v value with
+        | 0 -> hold_literal b v node tree_name word_false "false"
+        | _ -> hold_literal b v node tree_name word_true  "true"
+      | 2 when value_second v value = word_u32 -> (
+        let number := value_first v value;
+        let digits := decimal_text number (alloc 10) 10;
+        hold_literal b v node tree_number (bits_of number 0) digits
+      )
+      | _                                      -> lacking v lacking_expression at
+  )
+
+// The type t of an input (x : comptime t) takes the place of comptime t, which
+// asks nothing of the program that the generator writes. A type is a leaf or
+// holds its parts, so its record moves and keeps the sibling of the old one.
+let plain_inputs :=
+  | (b : bytes) (node last : u32) : u32 -> match node < last with
+    | false -> 0
+    | true  -> (
+      let ty := first_child b node;
+      let _  := match stage_mark b node = stage_input with
+        | false -> 0
+        | true  -> (
+          let _ := store_word b node (load_word b ty);
+          let _ := store_word b (node + 4) (node_start b ty);
+          let _ := store_word b (node + 8) (node_end   b ty);
+          store_word b (node + 12) (first_child b ty)
+        );
+      plain_inputs b (node + 20) last
+    )
+
+let word_true  := 3
+
+let word_false := 4
+
+// Whether the unit binds true or false, which a literal would then not name.
+let names_truth :=
+  | (b : bytes) (node : u32) : bool -> (
+    let first := first_child b node;
+    let name  := match node_kind b node with
+      | 11 -> first
+      | 18 when braced b first -> next_sibling b first
+      | 18 -> first
+      | 22 -> first_child b first
+      | _  -> 0;
+    let word := match name with
+      | 0 -> 0
+      | _ -> word_code b name;
+    match true with
+      | _ when opposite (node < load_word b 20) -> false
+      | _ when word - word_true < 2             -> true
+      | _                                       -> names_truth b (node + 20)
+  )
+
+let bits_of :=
+  | (number bits : u32) : u32 -> match number with
+    | 0 -> bits
+    | _ -> bits_of (number / 2) (bits + 1)
+
+// The digits of a number, written from the end of a text of ten bytes.
+let decimal_text :=
+  | (number : u32) (digits : bytes) (i : u32) : bytes -> (
+    let _ := put (digits, i - 1, 48 + number % 10);
+    match number / 10 with
+      | 0 -> (
+        let text := alloc (11 - i);
+        copy_digits digits text (i - 1) 0
+      )
+      | _ -> decimal_text (number / 10) digits (i - 1)
+  )
+
+let copy_digits :=
+  | (digits text : bytes) (from i : u32) : bytes -> match i = size text with
+    | true  -> text
+    | false -> (
+      let _ := put (text, i, get (digits, from + i));
+      copy_digits digits text from (i + 1)
+    )
+
+let hold_literal :=
+  | (b v : bytes) (node kind fact : u32) (text : bytes) : u32 -> (
+    let start   := source_length b + 1;
+    let end     := start + size text;
+    let literal := load_word b 20;
+    let last    := syntax_node_base + syntax_node_limit * 20;
+    let at      := node_start b node;
+    match true with
+      | _ when syntax_source_limit < end -> exceeded v exceeded_values at
+      | _ when last < literal + 20       -> exceeded v exceeded_values at
+      | _ -> (
+        let _ := put (b, syntax_source_base + start - 1, 32);
+        let _ := append_source b text (syntax_source_base + start) 0;
+        let _ := store_word b 8 end;
+        let _ := store_word b 20 (literal + 20);
+        let _ := store_word b literal (kind + 65536 + fact * 16777216);
+        let _ := store_word b (literal + 4)  start;
+        let _ := store_word b (literal + 8)  end;
+        let _ := store_word b (literal + 12) 0;
+        let _ := store_word b (literal + 16) 0;
+        let _ := put (b, node + 3, 0);
+        store_word b (node + 12) literal
+      )
+  )
+
+let append_source :=
+  | (b text : bytes) (at i : u32) : u32 -> match i = size text with
+    | true  -> put (b, at + i, 0)
+    | false -> (
+      let _ := put (b, at + i, get (text, i));
+      append_source b text at (i + 1)
+    )

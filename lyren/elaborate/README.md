@@ -17,8 +17,9 @@ parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `names.lyr`,
 `blocks.lyr`, `kinds.lyr`, `expressions.lyr`, `groups.lyr` and
 `clauses.lyr`, then
 [integers.lyr](../syntax/integers.lyr), [modules.lyr](modules.lyr) and
-[link.lyr](link.lyr), which link the [modules](#modules) of a unit, and
-[parse.lyr](parse.lyr).
+[link.lyr](link.lyr), which link the [modules](#modules) of a unit,
+[phases.lyr](phases.lyr), which marks its
+[values at build time](stages.md), and [parse.lyr](parse.lyr).
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
 types, effects and ownership and writes a *checked image*. The second,
@@ -122,8 +123,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-201,100 bytes and 52,000 tokens, the settling filter 67,500 bytes
-and 18,300 tokens, and the parse filter 89,300 bytes and 24,900 tokens.
+202,500 bytes and 52,400 tokens, the settling filter 67,700 bytes
+and 18,400 tokens, and the parse filter 91,400 bytes and 25,600 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -196,7 +197,9 @@ arena.lyr gives that input. An operator in parentheses, as `(_ + _)`,
 becomes the clause that it stands for, whose inputs have the source around
 the operator as their names and whose clauses keep the operator as their
 detail, and a call of it with both inputs becomes the infix expression.
-This comes before the facts and the links.
+This comes before the facts and the links. The filter also turns `comptime e`
+into a group that `stage_mark` of arena.lyr tells apart, see
+[values at build time](stages.md).
 [integers.lyr](../syntax/integers.lyr) counts the bits, for the editor's
 hover too, and the checker compares them with the width of the type. An
 image starts with
@@ -391,7 +394,7 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision` or `operator` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous`, `productivity`, `region`, `decision`, `operator` or `stage` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic`, `visibility` or `region` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls`, `candidates`, `checks` or `loans` |
 
@@ -618,7 +621,8 @@ name in a pattern that is no constructor, scopes beyond one module and on local
 bindings, abstract types with default evidence, a constructor set used as
 a value, candidates that split after their first input, literal clauses,
 numeral patterns of a `fin`, a floating type or a loan, joining effects
-inside a group's result and running an overload set or a function of
+inside a group's result, an index or a table evaluated at build time and
+running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
 missing, although the parser reads several of them. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it

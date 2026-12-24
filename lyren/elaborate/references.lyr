@@ -215,10 +215,15 @@ let walk_node :=
   | (b e g : bytes) (node : u32) : u32 -> (
     let returned := place_of g node;
     match node_kind b node with
-      | 1 -> refer b e g node
+      | 1 -> (
+        let _ := stage_name b e g node;
+        refer b e g node
+      )
       | 6 when node_detail b node = 10 -> walk_arrow b e g (first_child b node)
       | 7 when labels_field b e node -> walk b e g (next_sibling b (first_child b node))
-      | 7  -> walk_apply b e g node returned
+      | 7 -> walk_apply b e g node returned
+      | 8 when stage_mark b node = stage_value ->
+        walk_stage b e g (first_child b node)
       | 8  -> (
         let _ := carry_place g (first_child b node) returned;
         walk_children b e g (first_child b node)
@@ -317,11 +322,13 @@ let walk_apply :=
       | _ when 0 < next_sibling b (next_sibling b head) -> false
       | _ when 0 < find_local b e head -> false
       | _                              -> referent b e head = 0;
-    let _ := detach_region b e head;
+    let _      := detach_region b e head;
+    let staged := staged_inputs b e g name;
     match constructor with
-      | 0 when delayed -> walk_arrow b e g head
-      | 0              -> walk_call b e g node name returned
-      | _              -> walk_constructed b e g (constructor - 1) head returned
+      | 0 when delayed    -> walk_arrow b e g head
+      | 0 when 0 < staged -> walk_staged b e g node name staged
+      | 0                 -> walk_call   b e g node name returned
+      | _                 -> walk_constructed b e g (constructor - 1) head returned
   )
 
 // A call of a member of the group whose calls are read records its graph,
@@ -404,8 +411,12 @@ let bind_inputs :=
         | _ when position = 0 -> 0
         | _ when explicit     -> position + 1
         | _                   -> position;
-      let _ := walk_input_type b e g pattern;
-      let _ := bind_payload b e g pattern sized;
+      let _    := walk_input_type b e g pattern;
+      let from := binding_count e;
+      let _    := bind_payload b e g pattern sized;
+      let _    := match stage_mark b (input_type b pattern) with
+        | 0 -> mark_bound e from bound_at_run
+        | _ -> mark_bound e from bound_at_build;
       bind_inputs b e g (next_sibling b pattern) next
     )
 
@@ -422,6 +433,7 @@ let walk_clauses :=
         | true  -> 1
         | false -> 0;
       let _ := carry_place g (clause_body b clause) first;
+      let _ := place_stage b e g list clause;
       let _ := bind_inputs b e g (first_child b patterns) first;
       let _ := walk_children b e g (next_sibling b patterns);
       let _ := pop_bindings e mark;

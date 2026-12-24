@@ -312,8 +312,8 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
 Next-dialect sources need four more filters. `lsp_parse` is the
 [parse filter](../elaborate/parse.lyr) after the nine parser sources and
 `integers.lyr` of the [syntax library](../syntax/),
-[modules.lyr](../elaborate/modules.lyr) and
-[link.lyr](../elaborate/link.lyr). `lsp_syntax` joins
+[modules.lyr](../elaborate/modules.lyr), [link.lyr](../elaborate/link.lyr)
+and [phases.lyr](../elaborate/phases.lyr). `lsp_syntax` joins
 `../syntax/arena.lyr`, `../elaborate/tree.lyr`, [query.lyr](query.lyr),
 [syntax.lyr](syntax.lyr), [error_tokens.lyr](error_tokens.lyr),
 [verdicts.lyr](verdicts.lyr), [outline.lyr](outline.lyr) and

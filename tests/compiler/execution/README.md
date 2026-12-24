@@ -70,7 +70,8 @@ pending, and a program without a row fails the replay.
 
   A row with a program but any other expectation fails the replay.
 - A case states its status and, once it ran, its `run`: `completed`,
-  `failed`, `invalid`, `unsupported` or `limit`. It may also name the
+  `failed`, `invalid`, `unsupported` or `limit`, with `comptime` before
+  it for a run that ended at build time. It may also name the
   `entries`, `body`, `drops` and `logs` of the run, its `failure` without
   the quotes of a text, and main's `value`. An empty field means the line
   has none. Log texts in these programs hold no space.
@@ -291,6 +292,14 @@ Each case changes one thing next to a row or another case.
 | [input_fields](cases/input_fields.lyr) | bound_fields | Nor does a field hide an input of its name: 1. Before: 7. |
 | [bound_numeral](cases/bound_numeral.lyr) | bound_width | Numeral patterns test a local octet that wrapped to 0, and a later local takes its name: 1 + 10. |
 | [bound_budget](cases/bound_budget.lyr) | call_budget | 64 locals read 5,120 times end with `limit 6`. |
+| [stage_failure](cases/stage_failure.lyr) | execution_shift | `comptime (at_least 0)` fails and has no value, so `main` never runs: `comptime failed "zero"` at the `fail`. |
+| [stage_unreached](cases/stage_unreached.lyr) | stage_failure | The same expression in a function that `main` never calls stops the build too. |
+| [stage_kept](cases/stage_kept.lyr) | stage_failure | The same function gives 7 for 7, so `main` holds it and has no effect. |
+| [stage_budget](cases/stage_budget.lyr) | call_budget | 1,728 calls of `once` at build time end with `comptime limit 6`. |
+| [stage_share](cases/stage_share.lyr) | stage_budget | 1,000 calls fit, and `main` still has the steps for 1,000 more. |
+| [stage_owner](cases/stage_owner.lyr) | stage_kept | A handle made at build time would have many owners: `comptime unsupported 1`. |
+| [stage_storage](cases/stage_storage.lyr) | stage_kept | A recursive constructor allocates, and no chapter says that a build may: `unsupported effects`. |
+| [stage_index](cases/stage_index.lyr) | stage_kept | An index that must be evaluated is `unsupported type`, since the checker runs nothing. |
 
 ## Controls
 
@@ -519,6 +528,8 @@ Each of these changes made the replay fail when its cases were added.
   option_none reported `value other`.
 - Printing a payload without its parentheses. Case option_nested then
   reports `value some some 255`.
+- Giving the values at build time 39,000 steps instead of 20,000. Case
+  stage_budget then completes.
 
 ## Run one program
 

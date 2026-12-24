@@ -48,9 +48,14 @@ so this unit does not carry them. Trimmed, it takes 84,800 bytes and
    functions as size-change graphs, has them closed and decides from
    their loops.
 
+The walk over the names also checks the phases of
+[values at build time](stages.md), where a violation
+is `rejected stage`.
+
 Request `G` prints `accepted` followed by each decided group, as in
 `accepted inductive nat total even,odd` or `accepted coinductive stream
-productive ones`, or the verdict with its detail and source offset. With
+productive ones`, and ` comptime` at the end for a unit with a `comptime`
+expression or input, or the verdict with its detail and source offset. With
 the source of TYP.REC.003 in
 [fields.lyr](../.x/tests/types/recursion/fields.lyr) saved as negative.lyr:
 

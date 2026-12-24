@@ -70,7 +70,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lyr), [greetings](evaluation/units/greetings.lyr), [options](evaluation/units/options.lyr), [failures](evaluation/units/failures.lyr), [rules](evaluation/units/rules.lyr), [functions](evaluation/units/functions.lyr), [texts](evaluation/units/texts.lyr), [maps](evaluation/units/maps.lyr), [records](evaluation/units/records.lyr), [owners](evaluation/units/owners.lyr), [products](evaluation/units/products.lyr) |
 | EFF.ROW | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [effects](../spec/28-computation.md#effects) | [Written rows](effects/rows/written.lyr) |
 | EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lyr) |
-| EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lyr), [quotation](effects/staging/quotation.lyr), [conversion](effects/staging/conversion.lyr), [initialization](effects/staging/initialization.lyr) |
+| EFF.STAGE | [Stages](../spec/09-types.md#stages) | [Values](effects/staging/values.lyr), [phases](effects/staging/phases.lyr), legacy [comptime](effects/staging/comptime.lyr), [quotation](effects/staging/quotation.lyr), [conversion](effects/staging/conversion.lyr), [initialization](effects/staging/initialization.lyr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lyr) |
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [handler values](../spec/28-computation.md#handler-values) | [Values](effects/handlers/values.lyr), legacy [operations](effects/handlers/operations.lyr), [resumption](effects/handlers/resumption.lyr) |
 | TYP.CONV | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [binding visibility](../spec/18-interfaces.md#binding-visibility), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [conversion](types/conversion/conversion.lyr) |
@@ -323,6 +323,10 @@ fails shows its exit status, never a verdict.
   arms leave a value of its subject uncovered is `coverage` at the match,
   so `missing_case` is coverage, as RUN.UNIT.009 observes. A rule without
   a word stays `pending` there.
+- The group filter runs first, so its line must hold instead when it rejects
+  the unit. A value of the running program where `comptime` needs a known
+  one is `stage` at that value, so `runtime_value` is stage, as
+  EFF.STAGE.018 and 019 observe.
 - Any other line is evidence, not a claim. An unsupported feature, an
   exhausted limit or a false rejection never earns a pass.
 
@@ -519,9 +523,10 @@ while read -r leaf <&3; do
     if printf 'accepted\n' | cmp -s - "$work/verdict"; then
       printf L | cat - "$work/image" | "$t/next_run" | "$t/next_observe" |
         paste -s -d ' ' - >> "$work/observed"
-      if ! "$work/collect" < "$work/image" > "$work/table"; then
+      printf K | cat - "$work/image" | "$t/next_run" > "$work/staged"
+      if ! "$work/collect" < "$work/staged" > "$work/table"; then
         head -n 1 "$work/table" >> "$work/observed"
-      elif printf V | cat - "$work/image" "$work/table" |
+      elif printf V | cat - "$work/staged" "$work/table" |
         "$work/generate" > "$work/program"; then
         cat "$g"/runtime{,_integers}.lyr "$work/program" | "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"

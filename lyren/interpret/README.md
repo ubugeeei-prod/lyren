@@ -52,17 +52,19 @@ between files. For the run filter, then join these files in this order.
     pipeline waits for it as a hidden local.
 16. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-17. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+17. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+    `main` and writes their values into a tree.
+18. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-18. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+19. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-19. [extents.lyr](../compiler/layout/extents.lyr) and
+20. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-20. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-21. [main.lyr](main.lyr) is the run filter.
+21. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+22. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -553,7 +555,9 @@ source offset, as in `invalid 2@318`.
 
 An invalid outcome means the checker accepted a unit it should have
 rejected. A missing feature and an exhausted limit never count as a
-completed run or a failure. Once a run raised a failure or ended, a
+completed run or a failure. An outcome or a failure of a
+[value at build time](stages.md) has the word `comptime` before
+it. Once a run raised a failure or ended, a
 missing feature that only reflects the value it did not give is no new
 outcome.
 
@@ -568,7 +572,7 @@ goes to the CLI diagnostics.
 
 | Code | Severity | Run |
 | --- | --- | --- |
-| N34 | Error | a failure reached main's caller, at the `fail` that raised it |
+| N34 | Error | a failure reached main's caller, at the `fail` that raised it, or left a `comptime` expression, as in `comptime failed with "zero"` |
 | N35 | Warning | unsupported, as in `Not evaluated yet: unsupported call` |
 | N36 | Warning | limit, as in `the evaluator's limit on steps was reached` |
 | N37 | Error | invalid, as in `The checker accepted a run that used a moved value` |
@@ -617,7 +621,7 @@ has halted reads one byte, which every evaluation does several times.
 Trimmed as the replays build them, the run filter takes 131,400 of the
 655,359 bytes and about 35,500 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 42,617 bytes and about 11,900 tokens. A written byte
+the lexer's text decoder, 43,117 bytes and about 12,000 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
