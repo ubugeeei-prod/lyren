@@ -37,9 +37,9 @@ let column :=
 
 let column_is :=
   | (b : bytes) (i : u32) (text : bytes) : bool ->
-    match stop b i - i = size text with
-      | true  -> equal_chunk b i text 0 (size text)
-      | false -> false
+    match stop b i - i - size text with
+      | 0 -> equal_chunk b i text 0 (size text)
+      | _ -> false
 
 // A task name may name a member before #, as in app#test. The flat name
 // of a nested package has + between its parts.
@@ -64,9 +64,9 @@ let name :=
   )
 
 let clipped :=
-  | (h n : u32) : u32 -> match n < length h with
-    | true  -> slice h 0 n
-    | false -> h
+  | (h n : u32) : u32 -> match n with
+    | _ when n < length h -> slice h 0 n
+    | _                   -> h
 
 // A field of the diagnostics request: its length as a word, then its bytes.
 let packet :=
@@ -76,13 +76,24 @@ let packet :=
     append (literal header) h
   )
 
-// The diagnostics filter renders JSON under lyren --ai and text otherwise.
-// The source and the detail are clipped before they are sent.
+// Who reads what a command writes. An agent runs lyren --ai and gets JSON.
+let audience := (
+  | person
+  | agent
+)
+
+let read_by :=
+  | (_ : u32) : audience -> match arg 1 with
+    | _ when is (arg 1) "--ai" -> agent
+    | _                        -> person
+
+// The source and the detail are clipped before the diagnostics filter gets
+// them.
 let diagnostic :=
   | (path source detail : u32) : u32 -> (
-    let mode := match ai 0 with
-      | true  -> literal "J"
-      | false -> literal "H";
+    let mode := match read_by 0 with
+      | person -> literal "H"
+      | agent  -> literal "J";
     let text   := packet (clipped source 655360);
     let limit  := boundary detail 73728;
     let body   := cat (packet path) text (packet (clipped detail limit));
@@ -99,9 +110,9 @@ let fatal :=
 // Native filters can fail after producing diagnostic bytes. Preserve the
 // original path and source when a command supplied them.
 let located :=
-  | (result path source : u32) : u32 -> match result < 2147483648 with
-    | true  -> result
-    | false -> rejected path source (result - 2147483648)
+  | (result path source : u32) : u32 -> match end_of result with
+    | finished text -> text
+    | stopped text  -> rejected path source text
 
 // A trap ends a tool before it writes a reason. If the fuel ran out, the
 // tool itself has said so on stderr.
@@ -148,9 +159,9 @@ let starts :=
 let source_file :=
   | (path : u32) : u32 -> (
     let fd    := host_open (0, 0, buffer path);
-    let first := match fd < 2147483648 with
-      | true  -> host_read (fd, 12, 1, scratch 0)
-      | false -> fd;
+    let first := match fd with
+      | _ when fd < 2147483648 -> host_read (fd, 12, 1, scratch 0)
+      | _                      -> fd;
     match true with
       | _ when first < 2147483648 -> read_fd fd
       | _ when first = 4294967294 -> unread "Missing source file "     path
@@ -168,9 +179,6 @@ let boundary :=
     | _ when record_byte h n - 128 < 64 -> boundary h (n - 1)
     | _                                 -> n
 
-let ai :=
-  | (_ : u32) : bool -> is (arg 1) "--ai"
-
 // Under lyren --linked a program that this command generates runs from a
 // file. That word comes before the command and after --ai.
 let run_place := (
@@ -179,14 +187,14 @@ let run_place := (
 )
 
 let first_word :=
-  | (_ : u32) : u32 -> match ai 0 with
-    | true  -> 2
-    | false -> 1
+  | (_ : u32) : u32 -> match read_by 0 with
+    | person -> 1
+    | agent  -> 2
 
 let program_place :=
-  | (_ : u32) : run_place -> match is (arg (first_word 0)) "--linked" with
-    | true  -> in_file
-    | false -> in_memory
+  | (_ : u32) : run_place -> match first_word 0 with
+    | _ when is (arg (first_word 0)) "--linked" -> in_file
+    | _                                         -> in_memory
 
 // Both words move the arguments of a command to the right.
 let option :=
@@ -205,29 +213,29 @@ let linked_file :=
     let place := append (literal ".work/linked/") (cache_key code 0 0);
     let path  := join (current_path 0) place;
     let _     := publish_code path code;
-    let _     := match ai 0 with
-      | true  -> log (cat (literal "{\"linked\":\"") place (literal "\"}\n"))
-      | false -> log (cat (literal "  Linked  ") path (lf 0));
+    let _     := match read_by 0 with
+      | person -> log (cat (literal "  Linked  ") path (lf 0))
+      | agent  -> log (cat (literal "{\"linked\":\"") place (literal "\"}\n"));
     path
   )
 
 let report_build :=
   | (path n : u32) (cached : bool) : u32 -> (
     let count := digits n;
-    match ai 0 with
-      | true  -> (
-        let _ := match cached with
-          | true  -> note "{\"build\":\"hit\",\"bytes\":"
-          | false -> note "{\"build\":\"miss\",\"bytes\":";
-        let _ := log count;
-        note "}\n"
-      )
-      | false -> (
+    match read_by 0 with
+      | person -> (
         let _ := match cached with
           | true  -> note "  Reused  "
           | false -> note "   Built  ";
         let _ := log path;
         let _ := log (append (literal "  ") count);
         note " bytes\n"
+      )
+      | agent  -> (
+        let _ := match cached with
+          | true  -> note "{\"build\":\"hit\",\"bytes\":"
+          | false -> note "{\"build\":\"miss\",\"bytes\":";
+        let _ := log count;
+        note "}\n"
       )
   )

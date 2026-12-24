@@ -171,9 +171,9 @@ let test_scope := (
 let scope_of :=
   | (targets : bytes) (count : u32) (lock : lock_choice) : test_scope ->
     match lock with
-      | unlocked -> match any_label targets count with
-        | false -> files_alone
-        | true  -> in_workspace (open_workspace 0)
+      | unlocked -> match count with
+        | _ when any_label targets count -> in_workspace (open_workspace 0)
+        | _                              -> files_alone
       | locked   -> (
         let (source, planned) := open_workspace 0;
         let planning (dir, graph, _, _) := planned;
@@ -184,9 +184,8 @@ let scope_of :=
 let any_label :=
   | (targets : bytes) (count : u32) : bool -> match count with
     | 0 -> false
-    | _ -> match label (load_word targets (count * 4 - 4)) with
-      | true  -> true
-      | false -> any_label targets (count - 1)
+    | _ when label (load_word targets (count * 4 - 4)) -> true
+    | _                                                -> any_label targets (count - 1)
 
 // Plan every label before any target runs, so an unknown one stops all.
 let plan_targets :=
@@ -203,9 +202,9 @@ let plan_targets :=
 let plan_target :=
   | (scope : test_scope) (target : u32) : u32 -> match scope with
     | files_alone -> 0
-    | in_workspace (_, planned) -> match label target with
-      | true  -> test_plan planned target
-      | false -> 0
+    | in_workspace (_, planned) -> match target with
+      | _ when label target -> test_plan planned target
+      | _                   -> 0
 
 // What every target of a request shares.
 let test_mode := new (test_scope, run_choice)
@@ -223,9 +222,9 @@ let run_plain :=
     | files_alone -> suite (0, 0, target)
     | in_workspace (source, planned) -> (
       let planning (dir, graph, _, _) := planned;
-      match label target with
-        | true  -> test (dir, source, plan, target)
-        | false -> suite (dir, graph, target)
+      match target with
+        | _ when label target -> test (dir, source, plan, target)
+        | _                   -> suite (dir, graph, target)
     )
 
 let run_profiled :=
@@ -233,9 +232,9 @@ let run_profiled :=
     | files_alone -> profile_file target
     | in_workspace (_, planned) -> (
       let planning (dir, _, _, _) := planned;
-      match label target with
-        | true  -> profile_label dir plan target
-        | false -> profile_file target
+      match target with
+        | _ when label target -> profile_label dir plan target
+        | _                   -> profile_file target
     )
 
 let test_lanes :=
@@ -302,9 +301,9 @@ let run_lanes :=
   )
 
 let start_lanes :=
-  | (run : lane_run) (lanes lane : u32) : u32 -> match lane = lanes with
-    | true  -> lanes
-    | false -> (
+  | (run : lane_run) (lanes lane : u32) : u32 -> match lanes - lane with
+    | 0 -> lanes
+    | _ -> (
       let _ := open_lane run lane;
       let _ := start_lane run lane lane;
       start_lanes run lanes (lane + 1)
@@ -336,12 +335,12 @@ let follow_lanes :=
         let _    := read_all reader byte 0 1;
         let lane := get (byte, 0);
         let code := end_lane run lane;
-        let open := match goes_on work code with
-          | true  -> next
-          | false -> count;
-        match open = count with
-          | true  -> follow_lanes run (running - 1) count (show_ready run shown)
-          | false -> (
+        let open := match next with
+          | _ when goes_on work code -> next
+          | _                        -> count;
+        match count - open with
+          | 0 -> follow_lanes run (running - 1) count (show_ready run shown)
+          | _ -> (
             let later := start_lane run lane open;
             follow_lanes run running later (show_ready run shown)
           )
@@ -464,9 +463,9 @@ let whole_lines :=
 
 // Name each failed target again and return how many there are.
 let show_failed :=
-  | (targets results : bytes) (count i : u32) : u32 -> match i = count with
-    | true  -> 0
-    | false -> match load_word results (i * 8) with
+  | (targets results : bytes) (count i : u32) : u32 -> match count - i with
+    | 0 -> 0
+    | _ -> match load_word results (i * 8) with
       | 1 -> show_failed targets results count (i + 1)
       | _ -> (
         let target := load_word targets (i * 4);
