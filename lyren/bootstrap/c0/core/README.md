@@ -49,7 +49,9 @@ Expect A followed by a newline. Discard partial output on failure.
 Typed clauses infer results in declaration order. Explicit signatures allow forward and recursive calls. See [revision 7](../../../.x/spec/s0/#uniform-definitions-in-revision-7) for nominal wrappers, aliases and examples.
 `link_modules` resolves [modules and imports](../../../.x/spec/s0/#modules-and-imports)
 between the lexer and the parser and removes their headers, so later
-passes see one unit. A unit without headers skips the pass.
+passes see one unit. A unit without headers skips the pass. In any other
+each top-level name takes a second row of the symbol table and each path one,
+and the pass adds about a sixth to the steps of the compiler.
 A [computed value](../../../.x/spec/s0/#computed-values) compiles to a function
 without inputs, which `computed` calls at each use. The
 [default of a field](../../../.x/spec/s0/#default-values-of-fields) is one without
@@ -91,9 +93,9 @@ Every limit above comes from the places in layout.lyr. The arena leaves no
 room to raise one of them alone, and the seed fixes its size. The file
 [layout_wide.lyr](layout_wide.lyr) divides it differently: 143,359
 source bytes and 36,998 tokens against 2,048 names and 47,900 instructions.
-The next dialect's filters check much, spell fewer than 1,000 names and
-emit little, so they run out of tokens and bytes first. Build that compiler from the
-same core and entry:
+The next dialect's filters check much, spell fewer than 1,000 names, declare
+fewer than 700 of them and emit little, so they run out of tokens and bytes
+first. Build that compiler from the same core and entry:
 
 ```bash
 cat {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \

@@ -20,11 +20,11 @@ suite shares the helpers of [replay.lyr](../inspection/replay.lyr) and
   `fib` 177 times, `2 * fib 11 - 1`, and a self tail-recursive loop
   enters once for its five steps.
 - **A real workload.** C0 instrumented while it compiles `scale.lyr`. It
-  has 166 functions, so the last 39 enter with long codes, and it writes
-  an image full of bytes from 128 up. Request `o` must give back exactly
-  the plain C0's image, and the report's total must equal the entries the
-  suite splits from the run itself. The listing keeps the totals and the
-  ten hotspots.
+  has far more than 127 functions, so most enter with long codes, and it
+  writes an image full of bytes from 128 up. Request `o` must give back
+  exactly the plain C0's image, and the report's total must equal the
+  entries the suite splits from the run itself. The listing keeps the
+  totals and the ten hotspots.
 - **Run limit.** A run of 2 MiB is read in full, one more byte is
   refused with `run limit`.
 - **Sessions.** The suite binds and links

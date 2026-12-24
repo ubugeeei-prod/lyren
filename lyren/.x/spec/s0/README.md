@@ -500,7 +500,7 @@ let main :=
 
 The program writes A. C0 reads one unit, so files are joined before it
 runs. A header `let env.module := env.path` names the module of the
-declarations before it and closes it. A later module says where each name
+declarations before it and closes it. Another module says where each name
 that it uses is from, in one of two ways.
 
 - `let env.path` imports the module. Its name is the last one of the path,
@@ -509,22 +509,36 @@ that it uses is from, in one of two ways.
 - `let env.path.(name, ...)` imports the names in the list, which the module
   then writes alone. A comma may follow the last one.
 
-Only a `{public}` declaration can be used, and one module can be imported in
-both ways. Imports stand at the top of their module, before every
-declaration. Only comments may precede them. Nothing of a closed module is in
-scope without an import, so a module can reuse any name that it does not
-import, and a closed module sees nothing of a later one. Importing a type
-does not bring its variants. Labels belong to their type and need no import.
+The modules can stand in any order and import from each other. A function
+that is used above its declaration needs its written result type there too.
+A name with any scope but `{self}` can be imported, and one without a scope
+has that scope. C0 knows no packages, so the
+[workspace build](../../../build/packages.md) checks that the scope reaches
+the module that imports. One module can be imported in both ways.
+
+An import list can have a scope too, as in `let {public} env.path.(name)`.
+Then the module passes the names on, and others import them from its own
+path as if it had declared them.
+
+Imports stand at the top of their module, before every declaration. Only
+comments may precede them. No name of a closed module is in scope without an
+import, so a module can reuse any name that it does not import. Importing a
+type does not bring its variants. Labels belong to their type and need no
+import. The last module needs no header, because no other one can then
+import from it. Its names are those of the unit, and the entry is what
+`main` means there, declared or imported.
 
 An import after a declaration is E10, and so is a malformed header. An
 unknown path is E19 at its last name, or at the first name of the list. An
-unknown name and one that is not public are E19 at the name. The name of a
-module that stands alone, with no dot after it, is E19 there, since a module
-is not a value. A name imported twice, or both imported and declared, is E15,
-and so is the name of a module. An empty list is E14, as is a reserved word
-in it or after a module's dot. A unit without headers is one module, as
-before. Modules leave no trace in the image, which is the one that distinct
-names give.
+unknown name is E19 at the name, and so is one with the scope `{self}` or
+one that modules only pass on to each other. The name of a module that
+stands alone, with no dot after it, is E19 there, since a module is not a
+value. A name imported twice is E15, and so is the name of a module. A name
+both imported and declared is E15 at the declaration, and a second header
+for one path is E15 at the last name of that path. An empty list is E14, as
+is a reserved word in it or after a module's dot. A unit without headers is
+one module. Modules leave no trace in the image, which is the one that
+distinct names give.
 
 ### Pipelines and operator precedence
 

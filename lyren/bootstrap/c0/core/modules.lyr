@@ -1,188 +1,205 @@
 // Modules of a joined unit. A header let env.module := env.path names the
-// module of the declarations before it and closes it. The next module names
-// what it uses from a closed one: let env.path.(names) imports names, and
+// module of the declarations before it and closes it. A module names what it
+// uses from a closed one: let env.path.(names) imports names, and
 // let env.path imports the module itself, whose names it then writes after
 // the last name of the path and a dot. So no name reaches a module that
 // does not say where it is from.
 //
 // The pass runs between the lexer and the parser and takes the headers out
-// of the tokens. Every declaration of a closed module moves to a row of its
-// own, its alias, and an import maps a name to an alias. Until the pass
-// ends, the row of a name holds at +8 the module that maps it, at +16 what
-// it maps to and at +12 its latest public alias. An alias holds at +12 the
-// previous one, at +16 the length of its module's path and at +20 where the
-// path starts. The name of an imported module maps to where its path
-// starts, which is below every row.
+// of the tokens. Every top-level name gets a row of its own, its alias, and
+// all aliases exist before the first import is read. So the modules can
+// stand in any order. Then each token moves once to its place, and there an
+// alias stands for a name that its module declares or imports. Until the
+// pass ends, the rows hold this:
+//
+//   a name    +8 the module that maps it, +12 its latest alias, +16 the
+//             alias or the module that it means there
+//   an alias  +0 its token, +8 its scope, +12 the previous alias of the
+//             name, +16 the previous one of the module, +20 the module. An
+//             import with a scope passes its names on. For each of them +4
+//             is the module it comes from instead of a length.
+//   a module  +8 one when a header closes it, +12 its latest alias, +16 the
+//             next module
+//
+// The row of a closed module is that of its path. The table keeps a path as
+// it keeps a name, and none is spelled like a name, since it has a dot.
 let link_modules :=
   | (b : bytes) : u32 -> match word b at_headers with
     | 0 -> 0
-    | _ -> clear_links b symbol_rows (link_from b token_rows token_rows 0 token_rows 1)
-
-// The names of the open module stay the names of the unit, for tools that
-// look one up by its spelling: +12 leads from the row to the alias.
-let clear_links :=
-  | (b : bytes) (row open : u32) : u32 -> match row - symbol_end with
-    | 0 -> 0
     | _ -> (
-      let to := word b (row + 16);
-      let _  := save b (row + 12) (match word b (row + 8) - open with
-        | 0 when is_label to -> to
-        | _                  -> 0);
-      let _ := save b (row + 8)  0;
-      let _ := save b (row + 16) 0;
-      let _ := save b (row + 20) 0;
-      clear_links b (row + 24) open
+      // The first module is the next one of a module that ends there.
+      let _     := declare_modules b token_rows 0 0 (at_headers - 16);
+      let first := open_module b (word b at_headers);
+      let root  := link_from b token_rows token_rows first;
+      let _     := save b at_main (main_alias b (word b at_main) root);
+      clear_links b symbol_rows root
     )
 
-// The last module is open: its declarations keep their rows, but where a
-// closed module has a local of the same name. The row stays the local's.
-let open_names :=
-  | (b : bytes) (base end module : u32) : u32 -> (
-    let _     := mark_names b token_rows base;
-    let entry := word b at_main;
-    let _     := match entry with
-      | 0 -> 0
-      | _ -> save b (entry + 20) 0;
-    let _ := declare_names b base end module (0, 0);
-    let _ := rename_tokens b base end module;
-    module
-  )
-
-// Mark each row that the closed modules still use, by a path that starts
-// where none can.
-let mark_names :=
-  | (b : bytes) (p end : u32) : u32 -> match end - p with
+// The entry is what the name main means in the root module. It has a scope
+// or none, but a module has 1 there.
+let main_alias :=
+  | (b : bytes) (name root : u32) : u32 -> match name with
     | 0 -> 0
-    | _ -> (
-      let name := word b p;
-      let _    := match true with
-        | _ when name < symbol_rows     -> 0
-        | _ when 0 < word b (name + 20) -> 0
-        | _                             -> save b (name + 20) 1;
-      mark_names b (p + 12) end
+    | _ when word b (name + 8) = root -> (
+      let meaning := word b (name + 16);
+      match word b (meaning + 8) with
+        | 1 -> 0
+        | _ -> meaning
     )
+    | _                               -> 0
 
-// Copy the token at from to its place to. The module starts at base, so it
-// has a declaration once to has left base.
-let link_from :=
-  | (b : bytes) (from to depth base module : u32) : u32 ->
-    match selects b from module with
-      | true  -> (
-        let _ := member_token b from to;
-        link_from b (from + 36) (to + 12) depth base module
-      )
-      | false -> match copy_token b from to module with
-        | 0  -> open_names b base to module
-        | 40 -> link_from b (from + 12) (to + 12) (depth + 1) base module
-        | 41 -> link_from b (from + 12) (to + 12) (depth - 1) base module
-        | 128 when depth = 0 -> match word b (from + 24) with
-          | 46 -> module_header b from to base module
-          | _  -> (
-            let _ := own_name b (from + 12) module;
-            link_from b (from + 12) (to + 12) depth base module
-          )
-        | _                  -> link_from b (from + 12) (to + 12) depth base module
+// Give every top-level name its alias. names is the latest alias of the
+// module that p is in, and last the module before it.
+let declare_modules :=
+  | (b : bytes) (p depth names last : u32) : u32 -> match kind_at b p with
+    | 0  -> (
+      let module := free_row b symbol_rows last_probe;
+      let _      := end_module b module names last;
+      save b (module + 16) last
+    )
+    | 40 -> declare_modules b (p + 12) (depth + 1) names last
+    | 41 -> declare_modules b (p + 12) (depth - 1) names last
+    | 128 when depth = 0 -> (
+      let (rest, known, module) := match word b (p + 24) with
+        | 46 -> declare_header b p names last
+        | _  -> declare b p names last;
+      declare_modules b rest 0 known module
+    )
+    | _                  -> declare_modules b (p + 12) depth names last
 
-// A declaration cannot take the name of an imported module.
-let own_name :=
-  | (b : bytes) (p module : u32) : u32 -> match names_module b (word b p) module with
-    | true  -> at_token b p 15
-    | false -> 0
-
-let names_module :=
-  | (b : bytes) (kind module : u32) : bool -> match last_mark < kind with
-    | false -> false
-    | true  -> match word b (kind + 8) = module with
-      | true  -> word b (kind + 16) < symbol_rows
-      | false -> false
-
-// Whether the token at p is an imported module's name before a dot. The
-// same name can label a field. Anywhere else a module is not a value.
-let selects :=
-  | (b : bytes) (p module : u32) : bool ->
-    match names_module b (word b p) module with
-      | false -> false
-      | true  -> match word b (p + 12) with
-        | 46  -> true
-        | 58  -> false
-        | 139 -> false
-        | _   -> at_token b p 19 = 0
-
-// Copy a module's name, the dot and one of its names as that name's alias.
-let member_token :=
-  | (b : bytes) (from to : u32) : u32 -> (
-    let start := word b (word b from + 16);
-    let place := from + 24;
-    let name  := word b place;
-    let alias := match last_mark < name with
-      | true  -> find_alias b (word b (name + 12)) place start (path_length b start 0)
-      | false -> at_token b place 14;
-    let at := word b (place + 8);
-    let _  := save b to alias;
-    let _  := save b (to + 4) name;
-    save b (to + 8) at
-  )
-
-// The length of the path of names and dots that starts at start.
-let path_length :=
-  | (b : bytes) (start n : u32) : u32 -> (
-    let c := get (b, start + n);
-    match true with
-      | _ when c = 46      -> path_length b start (n + 1)
-      | _ when c = 95      -> path_length b start (n + 1)
-      | _ when c - 97 < 26 -> path_length b start (n + 1)
-      | _ when c - 48 < 10 -> path_length b start (n + 1)
-      | _                  -> n
-  )
-
-// A label keeps the row of its name in the token's value, because labels
-// belong to types and not to a module.
-let copy_token :=
-  | (b : bytes) (from to module : u32) : u32 -> (
-    let kind  := word b from;
-    let value := match word b (from + 12) with
-      | 58  -> kind
-      | 139 -> kind
-      | _   -> word b (from + 4);
-    let name := linked b kind module;
-    let _    := save b to name;
-    let _    := save b (to + 4) (match name = kind with
-      | true  -> word b (from + 4)
-      | false -> value);
-    let _ := save b (to + 8) (word b (from + 8));
-    kind
-  )
-
-let linked :=
-  | (b : bytes) (kind module : u32) : u32 -> match last_mark < kind with
-    | false -> kind
-    | true  -> match word b (kind + 8) = module with
-      | false -> kind
-      | true  -> match word b (kind + 16) < symbol_rows with
-        | true  -> kind
-        | false -> word b (kind + 16)
-
-let module_header :=
-  | (b : bytes) (from to base module : u32) : u32 -> (
-    let next := path_end b (from + 24);
+// Read the header at p, and mark its let for link_from.
+let declare_header :=
+  | (b : bytes) (p names last : u32) : (u32, u32, u32) -> (
+    let _    := save b (p + 4) p;
+    let next := path_end b (p + 24);
     match word b next with
       | 139 -> (
-        let path := module_path b from next;
-        let last := path_end b (path + 12);
-        let (start, count) := path_span b path last;
-        let _ := save b at_module start;
-        let _ := declare_names b base to module (start, count);
-        let _ := rename_tokens b base to module;
-        link_from b last to 0 to (module + 1)
+        let env    := module_path b p next;
+        let rest   := path_end b (env + 12);
+        let module := path_row b env rest;
+        let _      := match word b (module + 8) with
+          | 0 -> save b (module + 8) 1
+          | _ -> at_token b (rest - 12) 15;
+        let _ := save b at_module (word b (env + 8));
+        let _ := end_module b module names last;
+        (rest, 0, module)
       )
-      | _ when base < to -> at_token b from 10
-      | _ -> (
-        let (start, count) := path_span b (from + 12) next;
-        let rest := match word b next with
-          | 46 -> import_names b (next + 24) start count module
-          | _  -> import_module b next start count module;
-        link_from b rest to 0 base module
+      | _ when own_alias b names -> (at_token b p 10, 0, 0)
+      | 46 -> (
+        let from  := path_row b (p + 12) next;
+        let scope := scope_word b (word b (p + 8));
+        (next, pass_on b (next + 24) from scope names, last)
       )
+      | _  -> (next, names, last)
+  )
+
+// Whether the latest alias of a module is a declaration. All those that pass
+// a name on come first.
+let own_alias :=
+  | (b : bytes) (names : u32) : bool -> match names with
+    | 0 -> false
+    | _ -> word b (names + 4) < 256
+
+// Give the names of the list at p that has a scope an alias each.
+let pass_on :=
+  | (b : bytes) (p from scope names : u32) : u32 -> match hides scope with
+    | true  -> names
+    | false -> (
+      let known := declare_name b p scope names;
+      let _     := match known = names with
+        | true  -> 0
+        | false -> save b (known + 4) from;
+      match word b (p + 12) with
+        | 44 -> pass_on b (p + 24) from scope known
+        | _  -> known
+    )
+
+// No scope means {self}.
+let hides :=
+  | 0 : bool          -> true
+  | 1718379891 : bool -> true
+  | (_ : u32) : bool  -> false
+
+let end_module :=
+  | (b : bytes) (module names last : u32) : u32 -> (
+    let _ := save b (module + 12) names;
+    let _ := own_names b names module;
+    save b (last + 16) module
+  )
+
+let own_names :=
+  | (b : bytes) (alias module : u32) : u32 -> match alias with
+    | 0 -> 0
+    | _ -> (
+      let _ := save b (alias + 20) module;
+      own_names b (word b (alias + 16)) module
+    )
+
+let declare :=
+  | (b : bytes) (p names last : u32) : (u32, u32, u32) -> (
+    let scope := scope_word b (word b (p + 8));
+    let known := declare_name b (p + 12) scope names;
+    let _     := save b at_cursor p;
+    match is_sum_decl b with
+      | true  -> (
+        let (rest, all) := declare_variants b (p + 48) 0 scope known;
+        (rest, all, last)
+      )
+      | false -> (p + 12, known, last)
+  )
+
+// The constructors of a sum stand after its bars outside their payloads.
+let declare_variants :=
+  | (b : bytes) (p depth scope names : u32) : (u32, u32) -> match word b p with
+    | 0                 -> (p, names)
+    | 40                -> declare_variants b (p + 12) (depth + 1) scope names
+    | 41 when depth = 0 -> (p + 12, names)
+    | 41                -> declare_variants b (p + 12) (depth - 1) scope names
+    | 124 when depth = 0 -> (
+      let known := declare_name b (p + 12) scope names;
+      declare_variants b (p + 24) 0 scope known
+    )
+    | _                  -> declare_variants b (p + 12) depth scope names
+
+// The parser rejects a keyword where it stands, and so it does the second of
+// two declarations, whose tokens get the same alias.
+let declare_name :=
+  | (b : bytes) (p scope names : u32) : u32 -> match last_mark < word b p with
+    | false -> names
+    | true  -> (
+      let name  := word b p;
+      let alias := free_row b name last_probe;
+      let _     := save b alias p;
+      let _     := save b (alias + 4) (word b (name + 4));
+      let _     := save b (alias + 8) scope;
+      let _     := save b (alias + 12) (word b (name + 12));
+      let _     := save b (alias + 16) names;
+
+      let _ := save b (name + 12) alias;
+      alias
+    )
+
+let free_row :=
+  | (b : bytes) (row left : u32) : u32 -> (
+    let next := match row + 24 = symbol_end with
+      | true  -> symbol_rows
+      | false -> row + 24;
+    match word b (next + 4) with
+      | 0               -> next
+      | _ when left = 0 -> reject 3 (word b row)
+      | _               -> free_row b next (left - 1)
+  )
+
+let {public} public_header :=
+  | (b : bytes) (at : u32) : bool -> scope_word b at = 1818391920
+
+// The first four bytes of the scope after the let at at, or zero.
+let scope_word :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let start := skip b (at + 3);
+    match get (b, start) with
+      | 123 -> word b (skip b (start + 1))
+      | _   -> 0
   )
 
 // Where the name of the closed module starts, after env.module := .
@@ -209,44 +226,7 @@ let spells_module :=
       | false -> false
     | _ -> false
 
-// A path's source from the name after env, and its length. Its last token
-// comes before end.
-let path_span :=
-  | (b : bytes) (env end : u32) : (u32, u32) -> (
-    let start := word b (env + 32);
-    let last  := end - 12;
-    (start, word b (last + 8) + word b (word b last + 4) - start)
-  )
-
-// The last name of the path stands for the module.
-let import_module :=
-  | (b : bytes) (next start count module : u32) : u32 -> (
-    let last  := next - 12;
-    let name  := word b last;
-    let known := match word b (name + 8) = module with
-      | true  -> at_token b last 15 = 0
-      | false -> closed_path b symbol_rows start count;
-    let _ := match known with
-      | true  -> map_name b name module start
-      | false -> at_token b last 19;
-    next
-  )
-
-// Whether a closed module with this path declares a name.
-let closed_path :=
-  | (b : bytes) (row start count : u32) : bool -> match row = symbol_end with
-    | true  -> false
-    | false -> (
-      let at     := word b (row + 20);
-      let length := word b (row + 16);
-      match true with
-        | _ when at = 0                -> closed_path b (row + 24) start count
-        | _ when length < count        -> closed_path b (row + 24) start count
-        | _ when count < length        -> closed_path b (row + 24) start count
-        | _ when same b start at count -> true
-        | _                            -> closed_path b (row + 24) start count
-    )
-
+// The token after the names and dots of a path.
 let path_end :=
   | (b : bytes) (p : u32) : u32 -> match word b p with
     | 46 -> match word b (p + 12) with
@@ -255,140 +235,221 @@ let path_end :=
       | _                                  -> at_token b (p + 12) 14
     | _  -> p
 
+// The row of the path from the token env to the last one before end.
+let path_row :=
+  | (b : bytes) (env end : u32) : u32 -> (
+    let last  := end - 12;
+    let start := word b (env + 8);
+    let after := word b (last + 8) + word b (word b last + 4);
+    intern b start (after - start) (path_hash b start after 1) 0
+  )
+
+let path_hash :=
+  | (b : bytes) (i end hash : u32) : u32 -> match i = end with
+    | true  -> hash
+    | false -> path_hash b (i + 1) end (hash * 37 + get (b, i))
+
+// Start with a module: its names mean their aliases, which now keep their
+// place in the source.
+let open_module :=
+  | (b : bytes) (module : u32) : u32 ->
+    open_names b (word b (module + 12)) module
+
+let open_names :=
+  | (b : bytes) (alias module : u32) : u32 -> match alias with
+    | 0 -> module
+    | _ -> (
+      let p := word b alias;
+      let _ := save b alias (word b (p + 8));
+      let _ := match own_alias b alias with
+        | true  -> map_name b (word b p) module alias
+        | false -> 0;
+      open_names b (word b (alias + 16)) module
+    )
+
+let map_name :=
+  | (b : bytes) (name module meaning : u32) : u32 -> (
+    let _ := save b (name + 8) module;
+    save b (name + 16) meaning
+  )
+
+// Move the tokens at from to their place to. The result is the module that
+// the unit ends in.
+let link_from :=
+  | (b : bytes) (from to module : u32) : u32 -> (
+    let _ := move_token b from to;
+    match kind_at b from with
+      | 0   -> module
+      | 256 -> link_from b (link_name b from to module) (to + 12) module
+      | 128 when word b (from + 4) = from -> (
+        let (rest, next) := link_header b from module;
+        link_from b rest to next
+      )
+      | _                                 -> link_from b (from + 12) (to + 12) module
+  )
+
+let move_token :=
+  | (b : bytes) (from to : u32) : u32 -> (
+    let _ := move_word b from to;
+    let _ := move_word b (from + 4) (to + 4);
+    move_word b (from + 8) (to + 8)
+  )
+
+let move_word :=
+  | (b : bytes) (from to : u32) : u32 -> (
+    let _ := put (b, to, get (b, from));
+    let _ := put (b, to + 1, get (b, from + 1));
+    let _ := put (b, to + 2, get (b, from + 2));
+    put (b, to + 3, get (b, from + 3))
+  )
+
+// The kind of the token at p. All names have the kind 256 here.
+let kind_at :=
+  | (b : bytes) (p : u32) : u32 -> match get (b, p + 2) with
+    | 0 -> get (b, p)
+    | _ -> 256
+
+// Give the name moved to to its meaning. The result is the token after it.
+let link_name :=
+  | (b : bytes) (from to module : u32) : u32 -> (
+    let name := word b from;
+    match word b (name + 8) = module with
+      | false -> from + 12
+      | true  -> link_meaning b from to name (word b (name + 16))
+  )
+
+// A module stands only before a dot and one of its names. Before a colon or
+// := the name can be a label, which belongs to a type and not to a module.
+// So the payload keeps the name's own row there.
+let link_meaning :=
+  | (b : bytes) (from to name meaning : u32) : u32 -> (
+    let closed := word b (meaning + 8) = 1;
+    match kind_at b (from + 12) with
+      | 58             -> link_label b from to name meaning
+      | 139            -> link_label b from to name meaning
+      | 46 when closed -> link_member b from to meaning
+      | _ when closed  -> at_token b from 19
+      | _ -> (
+        let _ := save b to meaning;
+        from + 12
+      )
+  )
+
+let link_label :=
+  | (b : bytes) (from to name meaning : u32) : u32 -> (
+    let _ := save b (to + 4) name;
+    let _ := match word b (meaning + 8) with
+      | 1 -> 0
+      | _ -> save b to meaning;
+    from + 12
+  )
+
+let link_member :=
+  | (b : bytes) (from to module : u32) : u32 -> (
+    let place := from + 24;
+    let _     := save b to (offered b place module);
+    let _     := move_word b (place + 8) (to + 8);
+    from + 36
+  )
+
+// What the name at p means in the module. It can be used elsewhere when it
+// has any scope but {self}, which is also the scope of a name without one.
+// Whether the scope reaches the module of p is a question of packages.
+let offered :=
+  | (b : bytes) (p module : u32) : u32 -> match last_mark < word b p with
+    | true  -> follow_alias b p module 255
+    | false -> at_token b p 14
+
+// Follow the modules that pass the name on to the one that declares it.
+let follow_alias :=
+  | (b : bytes) (p module left : u32) : u32 -> (
+    let alias := alias_in b (word b p) module;
+    let scope := match alias with
+      | 0 -> 0
+      | _ -> word b (alias + 8);
+    match true with
+      | _ when hides scope       -> at_token b p 19
+      | _ when own_alias b alias -> alias
+      | _ when left = 0          -> at_token b p 19
+      | _                        -> follow_alias b p (word b (alias + 4)) (left - 1)
+  )
+
+// The alias in the module of the name at row, or of the one whose alias is
+// there. Zero when the module does not offer it.
+let alias_in :=
+  | (b : bytes) (row module : u32) : u32 -> (
+    let alias := word b (row + 12);
+    match alias with
+      | 0 -> 0
+      | _ when word b (alias + 20) = module -> alias
+      | _                                   -> alias_in b alias module
+  )
+
+// Follow the header at from. The results are the token after it and the
+// module that goes on there. When a header ends the unit, no other module
+// follows the one that it closes.
+let link_header :=
+  | (b : bytes) (from module : u32) : (u32, u32) -> (
+    let next := path_end b (from + 24);
+    match word b next with
+      | 139 -> (
+        let rest   := path_end b (next + 24);
+        let follow := match word b rest with
+          | 0 -> module
+          | _ -> open_module b (word b (module + 16));
+        (rest, follow)
+      )
+      | 46  -> (
+        let path := path_row b (from + 12) next;
+        (import_names b (next + 24) path module, module)
+      )
+      | _   -> (
+        let path := path_row b (from + 12) next;
+        let _    := match word b (path + 8) with
+          | 0 -> at_token b (next - 12) 19
+          | _ -> import_name b (next - 12) path module;
+        (next, module)
+      )
+  )
+
 let import_names :=
-  | (b : bytes) (p start count module : u32) : u32 -> (
-    let name := word b p;
-    let _    := match last_mark < name with
-      | true  -> 0
-      | false -> at_token b p 14;
-    let alias := match word b (name + 8) = module with
-      | true  -> at_token b p 15
-      | false -> find_alias b (word b (name + 12)) p start count;
-    let _ := map_name b name module alias;
+  | (b : bytes) (p path module : u32) : u32 -> (
+    let _ := import_name b p (offered b p path) module;
     match word b (p + 12) with
       | 41 -> p + 24
       | 44 -> match word b (p + 24) with
         | 41 -> p + 36
-        | _  -> import_names b (p + 24) start count module
+        | _  -> import_names b (p + 24) path module
       | _  -> at_token b (p + 12) 10
   )
 
-let map_name :=
-  | (b : bytes) (name module alias : u32) : u32 -> (
-    let _ := save b (name + 8) module;
-    save b (name + 16) alias
-  )
-
-let find_alias :=
-  | (b : bytes) (alias p start count : u32) : u32 -> match alias with
-    | 0 -> at_token b p 19
-    | _ -> (
-      let hit := match word b (alias + 16) = count with
-        | true  -> same b start (word b (alias + 20)) count
-        | false -> false;
-      match hit with
-        | true  -> alias
-        | false -> find_alias b (word b (alias + 12)) p start count
-    )
-
-// Give an alias to each name that the tokens from p to end declare.
-let declare_names :=
-  | (b : bytes) (p end module : u32) (path : (u32, u32)) : u32 ->
-    match p = end with
-      | true  -> 0
-      | false -> match word b p with
-        | 128 -> (
-          let public := public_header b (word b (p + 8));
-          let _      := declare_name b (p + 12) module path public;
-          let _      := save b at_cursor p;
-          match is_sum_decl b with
-            | true  -> declare_variants b (p + 48) end module path public
-            | false -> declare_names b (after_body b (p + 12) end 0) end module path
-        )
-        | _   -> declare_names b (p + 12) end module path
-
-// The constructors of a sum stand after its bars outside their payloads.
-let declare_variants :=
-  | (b : bytes) (p end module : u32) (path : (u32, u32)) (public : bool) : u32 ->
-    match p < end with
-      | false -> 0
-      | true  -> match word b p with
-        | 40  -> declare_variants b (after_group b (p + 12) end) end module path public
-        | 41  -> declare_names b (p + 12) end module path
-        | 124 -> (
-          let _ := declare_name b (p + 12) module path public;
-          declare_variants b (p + 24) end module path public
-        )
-        | _   -> declare_variants b (p + 12) end module path public
-
-let after_group :=
-  | (b : bytes) (p end : u32) : u32 -> match p < end with
-    | false -> end
-    | true  -> match word b p with
-      | 40 -> after_group b (after_group b (p + 12) end) end
-      | 41 -> p + 12
-      | _  -> after_group b (p + 12) end
-
-let after_body :=
-  | (b : bytes) (p end depth : u32) : u32 -> match p = end with
-    | true  -> end
-    | false -> match word b p with
-      | 40                 -> after_body b (p + 12) end (depth + 1)
-      | 41                 -> after_body b (p + 12) end (depth - 1)
-      | 128 when depth = 0 -> p
-      | _                  -> after_body b (p + 12) end depth
-
-let {public} public_header :=
-  | (b : bytes) (at : u32) : bool -> (
-    let start := skip b (at + 3);
-    match get (b, start) with
-      | 123 -> word b (skip b (start + 1)) = 1818391920
-      | _   -> false
-  )
-
-// A keyword, an imported name and a second declaration keep their row. The
-// parser rejects each of them where it stands. The path of the open module
-// starts at zero, and its names keep their row when it has no mark.
-let declare_name :=
-  | (b : bytes) (p module : u32) (path : (u32, u32)) (public : bool) : u32 -> (
+// A name has one meaning in a module. The error stands at the declaration
+// when the module also declares the name.
+let import_name :=
+  | (b : bytes) (p meaning module : u32) : u32 -> (
     let name := word b p;
-    let (start, count) := path;
-    match true with
-      | _ when name < symbol_rows             -> 0
-      | _ when 1 < word b (name + 20)         -> 0
-      | _ when word b (name + 8) = module     -> 0
-      | _ when word b (name + 20) + start = 0 -> 0
-      | _ -> (
-        let alias := free_row b name last_probe;
-        let _     := save b alias (word b (p + 8));
-        let _     := save b (alias + 4) (word b (name + 4));
-        let _     := save b (alias + 16) count;
-        let _     := save b (alias + 20) start;
-        let _     := map_name b name module alias;
-        match public with
-          | false -> 0
-          | true  -> (
-            let _ := save b (alias + 12) (word b (name + 12));
-            save b (name + 12) alias
-          )
+    match word b (name + 8) = module with
+      | false -> map_name b name module meaning
+      | true  -> (
+        let known := word b (name + 16);
+        match word b (known + 20) = module with
+          | true  -> reject 15 (word b known)
+          | false -> at_token b p 15
       )
   )
 
-let free_row :=
-  | (b : bytes) (row left : u32) : u32 -> (
-    let next := match row + 24 = symbol_end with
-      | true  -> symbol_rows
-      | false -> row + 24;
-    match word b (next + 4) with
-      | 0               -> next
-      | _ when left = 0 -> reject 3 (word b row)
-      | _               -> free_row b next (left - 1)
-  )
-
-let rename_tokens :=
-  | (b : bytes) (p end module : u32) : u32 -> match p = end with
-    | true  -> 0
-    | false -> (
-      let _ := copy_token b p p module;
-      rename_tokens b (p + 12) end module
+// The names of the root module stay the names of the unit, for tools that
+// look one up by its spelling: +12 leads from the row to the alias.
+let clear_links :=
+  | (b : bytes) (row root : u32) : u32 -> match row - symbol_end with
+    | 0 -> 0
+    | _ -> (
+      let alias := match word b (row + 8) = root with
+        | true  -> word b (row + 16)
+        | false -> 0;
+      let _ := save b (row + 8)  0;
+      let _ := save b (row + 12) alias;
+      let _ := save b (row + 16) 0;
+      let _ := save b (row + 20) 0;
+      clear_links b (row + 24) root
     )

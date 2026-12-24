@@ -23,28 +23,28 @@ shipped or dropped separately.
 ## Example
 
 C0 compiles [scale.lyr](../../../tests/compiler/inspection/scale.lyr) to a
-1,344-byte image. `double` is called twice from `main` and `unused`
+1,604-byte image. `double` is called twice from `main` and `unused`
 never. `origins` writes this sidecar for the same unit.
 
 ```text
 lyren-inspect 1
 target b0
-image 1344 1201609172
-runtime 0 219
+image 1604 2750617721
+runtime 0 271
 subject 137 double
 span 133 175
-body 219 239
+body 271 291
 subject 181 unused
 span 177 219
 removed
 subject 225 main
-span 221 327
-body 239 268
+span 221 329
+body 291 320
 end
 ```
 
-`double` is declared in source bytes 133 up to 175, and records 219 up
-to 239 hold its code. The runtime holds the first 219 records. C0's
+`double` is declared in source bytes 133 up to 175, and records 271 up
+to 291 hold its code. The runtime holds the first 271 records. C0's
 reachability pass removed `unused`. That pass leaves a relocation entry
 for every record and sends a removed record to the next survivor, here
 the first record of `main`. Reading that entry would bind `unused` to
@@ -56,7 +56,7 @@ the line that holds a breakpoint, then the sidecar and the image.
 
 ```text
 $ { printf '181\n'; cat scale.sidecar scale.b0; } | lookup
-image 1344 1201609172
+image 1604 2750617721
 subject 181 unused
 span 177 219
 removed
@@ -201,13 +201,13 @@ For [shared.lyr](../../../tests/compiler/inspection/shared.lyr), `left`
 and `right` both call `step`. With both as roots:
 
 ```text
-image 1544 1032526676
-runtime 0 219 1095: left right
-range 219 238 95 step: left right
-range 238 258 100 left: left
-range 258 278 100 right: right
-union 1390
-shared 1190
+image 1804 1542462049
+runtime 0 271 1355: left right
+range 271 290 95 step: left right
+range 290 310 100 left: left
+range 310 330 100 right: right
+union 1650
+shared 1450
 unique left 100
 unique right 100
 ```
@@ -281,7 +281,7 @@ entry code, with no other `Write` and no branch into them. Every byte of
 the run then belongs to one code. For `scale.lyr`:
 
 ```text
-image 1444 598067
+image 1704 2504465579
 unit entries
 entries 3
 own 2
@@ -292,7 +292,7 @@ subject 181 unused
 span 177 219
 removed
 subject 225 main
-span 221 327
+span 221 329
 entered 1 of 3
 hot 2 of 3 double
 hot 1 of 3 main
@@ -328,22 +328,22 @@ as many functions would count the same way.
 ### Profile C0
 
 [Suite 50](../../../tests/compiler/profile/) profiles C0 while it
-compiles `scale.lyr`. C0 has 166 functions, so its last 39 enter with long
-codes, and its output is a B0 image full of bytes from 128 up. Request
-`o` gives back exactly the 1,344 bytes the plain C0 writes, and the
-profile counts 6,388 entries:
+compiles `scale.lyr`. C0 has far more than 127 functions, so most of them
+enter with long codes, and its output is a B0 image full of bytes from 128
+up. Request `o` gives back exactly the 1,604 bytes the plain C0 writes, and
+the profile counts 6,935 entries:
 
 ```text
-hot 2123 of 6388 word
-hot 1428 of 6388 save
-hot 545 of 6388 position
-hot 303 of 6388 pc
-hot 287 of 6388 emit
-hot 276 of 6388 peek
-hot 270 of 6388 patch
-hot 198 of 6388 take
-hot 165 of 6388 ins
-hot 164 of 6388 letter
+hot 2239 of 6935 word
+hot 1589 of 6935 save
+hot 545 of 6935 position
+hot 356 of 6935 pc
+hot 339 of 6935 emit
+hot 322 of 6935 patch
+hot 274 of 6935 peek
+hot 199 of 6935 ins
+hot 198 of 6935 take
+hot 164 of 6935 letter
 ```
 
 Instrumentation costs fuel and output. Each entry spends 2 more records,
