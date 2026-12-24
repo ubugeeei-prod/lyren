@@ -40,7 +40,8 @@ ok wraps
 1 passed, 1 failed
 ```
 
-A file suite names FILE as given, or the absolute path that a test task
+A file suite can [import](../build/packages.md#one-file) from the members of
+the workspace. It names FILE as given, or the absolute path that a test task
 reads. A label suite names its source relative to its package, as in
 `spec.lyr:295:7` for `//std:spec`, and counts lines within that file even
 though its libraries come first in the unit. After a failure the program
@@ -133,7 +134,8 @@ entries out of the first number and the place of its name. The ten
 functions entered most often have one. A file suite names FILE as given.
 A label suite names each file from the workspace root, as in
 `lyren/std/mem/rc.lyr:279:5` for `//std/mem:spec`, since its libraries can come
-from other packages.
+from other packages. A file suite that imports is refused here, so give its
+label.
 
 These are exact counts, not times. A loop in tail position counts one
 entry, as the [entry traces](../compiler/inspect/README.md#entry-traces)

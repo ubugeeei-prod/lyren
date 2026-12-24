@@ -125,6 +125,34 @@ from it. Only the own file of a suite stays open, because the code that runs
 its cases is added to it. That code imports from the module
 `env.deps.test.test_runtime`.
 
+### One file
+
+`lyren check`, `lyren types`, `lyren exec`, `lyren profile` and `lyren test`
+also take a file that no target names, and a [lint task](../lint/README.md)
+takes a rule. The imports of the file lead to the others. The workspace is the
+one around the file, or else the one around the current directory.
+
+```sh
+lyren exec lyren/fmt/fmt.lyr < lyren/build/single.lyr
+```
+
+The module of the file has the name that a build gives it. These rules differ
+from a build:
+
+- Every member counts as a direct dependency, whatever the configurations say.
+- A module needs the file `NAME.lyr` or `NAME/NAME.lyr`. One with variants has
+  neither, since a target chooses its variant. So a file that imports it
+  reports `E26`.
+- A file outside of every member belongs to the package that is called like the
+  first directory of its path in the workspace. In `tools/run.lyr`,
+  `env.package.words` is the file `tools/words.lyr`, and any file can import it
+  as `env.tools.words`.
+- No other file can import one outside of the workspace, or one with a name that
+  no module can have. It still imports from others.
+
+An error stands at its place in the file that it is about, which can be one of
+the imported files. `lyren types` prints the names of the given file alone.
+
 ## Library exports and aliases
 
 Put the scope after `let` on a top-level function, value, sum or `new` type.

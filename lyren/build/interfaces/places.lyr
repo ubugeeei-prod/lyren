@@ -1,0 +1,203 @@
+// A tool that reads the unit of a file reports places in the unit. The driver
+// sends the rows of the unit again, an empty line and what the tool wrote.
+
+// Find the file that a report such as E19@120 is about. Print its row, a tab
+// and the report with the place in that file.
+let {super} place_report :=
+  | (b : bytes) (root : u32) : u32 -> (
+    let _   := arrange b root;
+    let end := read_code b at_code;
+    let (at, rest) := read_offset 0;
+    let (p, inner) := unit_place b (load b 0) (header_size b) 0 at;
+    let _     := emit b (p + 24) (stop b (p + 24));
+    let _     := write 9;
+    let _     := emit b at_code end;
+    let limit := text_size b (load b (p + 9)) 0;
+    let _     := match inner < limit with
+      | true  -> decimal inner
+      | false -> decimal limit;
+    copy_rest rest
+  )
+
+// Each line of lyren types starts with a place, and none is about an import.
+// Keep those of the last file.
+let {super} place_facts :=
+  | (b : bytes) (root : u32) : u32 -> (
+    let _     := arrange b root;
+    let start := file_start b (load b 0) root (header_size b) + 1;
+    let gain  := growth b root (load b (root + 9)) 0;
+    facts_from start gain
+  )
+
+// The order that the unit has, without the checks that it has passed.
+let arrange :=
+  | (b : bytes) (root : u32) : u32 -> (
+    let _ := name_files b 12 module_paths;
+    order_files b root
+  )
+
+// The file starts at start in the unit, and its imports have gain more bytes
+// there than in the file.
+let facts_from :=
+  | (start gain : u32) : u32 -> (
+    let (at, x) := read_offset 0;
+    match x with
+      | 4294967295 -> 0
+      | _ -> (
+        let _ := match at < start with
+          | true  -> skip_line x
+          | false -> (
+            let _ := decimal (at - start - gain);
+            copy_line x
+          );
+        facts_from start gain
+      )
+  )
+
+// Keep the code of a report with its @ from i on. The driver sends no text
+// without one.
+let read_code :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    let _ := require (i < at_names);
+    let _ := put (b, i, x);
+    match x with
+      | 64 -> i + 1
+      | _  -> read_code b (i + 1)
+  )
+
+// The number and the byte behind it.
+let read_offset :=
+  | (n : u32) : (u32, u32) -> (
+    let x := read 0;
+    match x - 48 < 10 with
+      | true  -> read_offset (n * 10 + (x - 48))
+      | false -> (n, x)
+  )
+
+let copy_rest :=
+  | (x : u32) : u32 -> match x with
+    | 4294967295 -> 0
+    | _ -> (
+      let _ := write x;
+      copy_rest (read 0)
+    )
+
+let copy_line :=
+  | (x : u32) : u32 -> (
+    let _ := write x;
+    match x with
+      | 10 -> 0
+      | _  -> copy_line (read 0)
+  )
+
+let skip_line :=
+  | (x : u32) : u32 -> match x with
+    | 10 -> 0
+    | _  -> skip_line (read 0)
+
+// The memory header stands in front of the first LF.
+let header_size :=
+  | (b : bytes) : u32 -> match load b at_memory with
+    | 0 -> 0
+    | _ when load b at_memory < 10 -> 19
+    | _                            -> 20
+
+// Where the LF before the file q stands in the unit. The files from p on start
+// at at.
+let file_start :=
+  | (b : bytes) (p q at : u32) : u32 -> match p = q with
+    | true  -> at
+    | false -> file_start b (load b p) q (at + printed_size b p)
+
+// The file that holds the byte at of the unit, and the place in its source.
+// The files from p on start at start. before is the last one in front of them
+// that declares something, or 0.
+//
+// C0 often stops at the token behind a wrong one. It sees no header and no
+// import, so behind the end of a file it finds the first let of a later one. A
+// let is never wrong there. So such a report is about the end of before.
+let unit_place :=
+  | (b : bytes) (p start before at : u32) : (u32, u32) -> (
+    let from  := load b (p + 9);
+    let first := declared_from b from;
+    let rest  := load b p;
+    let next  := start + printed_size b p;
+    let known := match get (b, first) with
+      | 0 -> before
+      | _ -> p;
+    let here := match rest with
+      | 0 -> true
+      | _ -> at < next;
+    match here with
+      | false -> unit_place b rest next known at
+      | true  -> (
+        let place := match at < start + 1 with
+          | true  -> 0
+          | false -> source_place b p from (at - start - 1);
+        match before with
+          | _ when place < first - from -> (p, place)
+          | _ when first - from < place -> (p, place)
+          | 0 -> (p, place)
+          | _ -> (before, text_size b (load b (before + 9)) 0)
+      )
+  )
+
+// The first byte that belongs to a declaration, or the zero byte at the end.
+let declared_from :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let path := import_at b i;
+    match path with
+      | 0 -> skip b i
+      | _ -> declared_from b (import_end b (path_end b path))
+  )
+
+// What print_files writes for a closed file: an LF, the source with its paths
+// and the header behind it.
+let printed_size :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let start := load b (p + 9);
+    let path  := load b (p + 15);
+    let text  := text_size b start 0 + growth b p start 0;
+    1 + text + 23 + (stop b path - path)
+  )
+
+let text_size :=
+  | (b : bytes) (start n : u32) : u32 -> match get (b, start + n) with
+    | 0 -> n
+    | _ -> text_size b start (n + 1)
+
+// In the unit, the path of the package stands in place of the word package.
+// Count the bytes that the imports from i on gain by that.
+let growth :=
+  | (b : bytes) (p i n : u32) : u32 -> (
+    let path := import_at b i;
+    match path with
+      | 0 -> n
+      | _ -> (
+        let next := import_end b (path_end b path);
+        let gain := match is_word b path "package" with
+          | true  -> package_length b (load b (p + 15)) - 7
+          | false -> 0;
+        growth b p next (n + gain)
+      )
+  )
+
+// The place in the source of p for the place at in what print_file wrote for
+// it. The imports from i on have not been passed yet.
+let source_place :=
+  | (b : bytes) (p i at : u32) : u32 -> (
+    let path := import_at b i;
+    let word := path - load b (p + 9);
+    let next := import_end b (path_end b path);
+    match true with
+      | _ when path = 0  -> at
+      | _ when at < word -> at
+      | _ when is_word b path "package" -> (
+        let n := package_length b (load b (p + 15));
+        match at < word + n with
+          | true  -> word
+          | false -> source_place b p next (at + 7 - n)
+      )
+      | _                               -> source_place b p next at
+  )

@@ -401,7 +401,8 @@ run completed
 
 A dependent program is counted after its
 [specialization](../dependent/specialize.md), so its offsets are those of
-the specialized source.
+the specialized source. A program that [imports](../../build/packages.md#one-file)
+is counted with all its files, so its offsets are those of the joined unit.
 
 [session.lyr](session.lyr) runs every step for one program and its input:
 

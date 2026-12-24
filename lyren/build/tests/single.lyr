@@ -1,0 +1,116 @@
+// Commands that read one file, joined after copies.lyr. No target lists the
+// files that it imports, so its imports alone lead to them. The fixture is that
+// of modules.lyr.
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lyren";
+    let work   := arg 2;
+    let _      := member_cases driver (copy_fixture work "modules" "single member");
+    let _      := place_cases driver (copy_fixture work "modules" "single places") 0;
+    let _      := suite_cases driver (copy_fixture work "modules" "single suite");
+    let _      := outside_cases driver (copy_fixture work "modules" "single outside");
+    let _      := rule_cases driver (copy_fixture work "modules" "single rule");
+    let _      := large_cases driver (copy_fixture work "modules" "single large");
+    out (literal "File checks passed.\n")
+  )
+
+// run.lyr and printer.lyr import each other, and nothing is built before.
+// lyren types shows the names of the file alone, at their places in it.
+let member_cases :=
+  | (driver dir : u32) : u32 -> (
+    let _    := prints driver dir "\texec\tapp/run.lyr" "A";
+    let _    := prints driver (under dir "kit") "\texec\t../app/./run.lyr" "A";
+    let _    := prints driver dir "\tcheck\tapp/printer.lyr" "";
+    let _    := prints driver dir "\tcheck\tkit/shapes/round.lyr" "";
+    let rows := "117\tprint\tu32 -> u32\n156\tletter\tu32 -> u32\n";
+    let _    := prints driver dir "\ttypes\tapp/printer.lyr" rows;
+
+    // A target of a build chooses the variant of a module.
+    let reason := "app/host.lyr:3:17  error[E26] Name not visible here";
+    refuses driver dir "\tcheck\tapp/host.lyr" reason
+  )
+
+// An edit of a file that run.lyr leads to, and the report then. C0 stops at
+// the token behind an unknown name. Behind the end of a file that token is in
+// another file.
+let misplaced :=
+  | 0 -> (
+    "app/run.lyr", "step (last", "stop (last", "app/run.lyr:12:24  error[E19]"
+  )
+  | 1 -> (
+    "base/base.lyr", "step answer", "stop answer", "base/base.lyr:2:29  error[E19]"
+  )
+  | 2 -> ("base/base.lyr", "n + 1", "n + one", "base/base.lyr:5:28  error[E19]")
+  | _ -> (
+    "app/printer.lyr", "(letter 0)", "(letters 0)", "app/printer.lyr:5:31  error[E19]"
+  )
+
+let place_cases :=
+  | (driver dir : u32) (i : u32) : u32 -> match i with
+    | 4 -> prints driver dir "\texec\tapp/run.lyr" "A"
+    | _ -> (
+      let (leaf, old, new, reason) := misplaced i;
+      let path     := under dir leaf;
+      let original := file path;
+      let _        := edit dir leaf old new;
+      let _        := refuses driver dir "\tcheck\tapp/run.lyr" reason;
+      let _        := refuses driver dir "\texec\tapp/run.lyr"  reason;
+      let _        := refuses driver dir "\ttypes\tapp/run.lyr" reason;
+      let _        := save path original;
+      place_cases driver dir (i + 1)
+    )
+
+// A failed expectation has the line of the suite, not that of the unit.
+let suite_cases :=
+  | (driver dir : u32) : u32 -> (
+    let (suite, _) := answered driver dir "\ttest\tapp/spec.lyr" 0;
+    let _ := reports suite "2 passed\n";
+    let _ := edit dir "app/spec.lyr" "(next 5) to_be 61" "(next 5) to_be 60";
+    let (failed, _) := answered driver dir "\ttest\tapp/spec.lyr" 1;
+    reports failed "  app/spec.lyr:9:7  expected 60, actual 61\n"
+  )
+
+// Files of no package. One has a name that no module can have.
+let outside_cases :=
+  | (driver dir : u32) : u32 -> (
+    let _ := prints driver dir "\texec\ttools/first.lyr" ">";
+    prints driver dir "\texec\ttools-2/1.lyr" "H"
+  )
+
+// A rule of a lint task that imports a function of a member.
+let rule_cases :=
+  | (driver dir : u32) : u32 -> (
+    let names := "(b0, lint_rule, member, profile, task, workspace)";
+    let _     := edit dir ".config.lyr" "(b0, member, profile, workspace)" names;
+    let named := "let rule := lint_rule \".x/none.lyr\"\n\nlet {public} root";
+    let _     := edit dir ".config.lyr" "let {public} root" named;
+    let tasks := "\n  tasks    := [task (name := \"none\", action := rule)],\n)\n";
+    let _     := edit dir ".config.lyr" "\n)\n" tasks;
+    let _     := system_call "/bin/mkdir\t" (under dir ".x");
+    let rule  := file (literal "lyren/build/tests/rules/none.lyr");
+    let _     := save (under dir ".x/none.lyr") rule;
+    let _     := prints driver dir "\trun\tnone" "";
+    let _     := edit dir "kit/kit.lyr" "after n" "after m";
+    refuses driver dir "\trun\tnone" "kit/kit.lyr:7:35  error[E19]"
+  )
+
+// The plain C0 reads less than this module has.
+let large_cases :=
+  | (driver dir : u32) : u32 -> (
+    let path    := under dir "base/base.lyr";
+    let comment := append (literal "\n// ") (literal (filled (alloc 125000) 0));
+    let _       := save path (cat (file path) comment (lf 0));
+    let _       := prints driver dir "\texec\tapp/run.lyr" "A";
+    let _       := edit dir "base/base.lyr" "step answer" "stop answer";
+    refuses driver dir "\texec\tapp/run.lyr" "base/base.lyr:2:29  error[E19]"
+  )
+
+let filled :=
+  | (b : bytes) (i : u32) : bytes -> match i = size b with
+    | true  -> b
+    | false -> (
+      let _ := put (b, i, 45);
+      filled b (i + 1)
+    )

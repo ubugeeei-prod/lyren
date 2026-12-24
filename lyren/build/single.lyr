@@ -1,0 +1,380 @@
+// lyren check, types, exec and profile read one file, and a lint task reads
+// one rule. No plan lists what such a file imports. So the interface linker
+// names the modules that are missing, the packages of the workspace have their
+// files, and the linker joins them all in front of the file. The rules for
+// names are those of a build, see packages.md#modules.
+//
+// A single is the unit of the file, its rows for the linker and a table with
+// the path and the source of each row. Row 0 is the file. One that imports
+// nothing is its own unit and has no rows.
+let single := new (u32, u32, bytes)
+
+let unit_of :=
+  | (single (unit, _, _) : single) : u32 -> unit
+
+let alone :=
+  | (path source : u32) : single -> (
+    let files := alloc 8;
+    let _     := list_file files 0 path source;
+    single (source, 0, files)
+  )
+
+let list_file :=
+  | (files : bytes) (row path source : u32) : u32 -> (
+    let _ := ensure (row < 8192) "One file can import at most 8191 others.";
+    let _ := store_word files (row * 8) path;
+    store_word files (row * 8 + 4) source
+  )
+
+let single_unit :=
+  | (path source : u32) : single -> match spells_env (buffer source) 0 with
+    | false -> alone path source
+    | true  -> (
+      let (around, own) := home_of path source;
+      let files := alloc 65536;
+      let _     := list_file files 0 path source;
+      let rows  := gather around own files 0 1;
+      match rows with
+        | 0 -> alone path source
+        | _ -> single (ask_linker "S" rows files, rows, files)
+    )
+
+// Every import has env. in it, outside of comments and quotes. Most files do
+// not, and need no linker.
+let spells_env :=
+  | (b : bytes) (i : u32) : bool -> match get (b, i) with
+    | 0  -> false
+    | 34 -> spells_env b (quote_end b (i + 1))
+    | 47 when get (b, i + 1) = 47   -> spells_env b (line_end b i)
+    | 101 when get (b, i + 1) = 110 -> match equal_chunk b i "env." 0 4 with
+      | true  -> true
+      | false -> spells_env b (i + 1)
+    | _                             -> spells_env b (i + 1)
+
+let quote_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 34 -> i + 1
+    | 92 when 0 < get (b, i + 1) -> quote_end b (i + 2)
+    | _                          -> quote_end b (i + 1)
+
+// Where imports lead: the directory of a workspace, or 0, and its rows.
+let surroundings := new (u32, bytes)
+
+// The workspace is the one around the file, or else the one around the current
+// directory, where the file has no name. The second result is the row of the
+// file for the linker.
+let home_of :=
+  | (path source : u32) : (surroundings, u32) -> (
+    let here := current_path 0;
+    let full := match record_byte path 0 with
+      | 47 -> short_path path
+      | _  -> short_path (cat here (literal "/") path);
+    let (dir, _, rows, _) := find_root (parent_dir full) true;
+    match dir with
+      | 0 -> (
+        let (near, _, others, _) := find_root here true;
+        let row := unit_row 0 0 (literal "-.lyr") source;
+        (surroundings (near, buffer others), row)
+      )
+      | _ -> (
+        let owners := buffer rows;
+        let below  := slice full (length dir + 1) (length full);
+        (surroundings (dir, owners), own_row owners below source)
+      )
+  )
+
+// The path from the root on without a . or .. in it.
+let short_path :=
+  | (path : u32) : u32 -> (
+    let b     := buffer path;
+    let short := alloc (size b + 1);
+    let n     := copy_names short b 0 0;
+    slice (literal short) 0 n
+  )
+
+let copy_names :=
+  | (short b : bytes) (i to : u32) : u32 -> match get (b, i) with
+    | 0  -> to
+    | 47 -> copy_names short b (i + 1) to
+    | _  -> (
+      let end  := component_end b i;
+      let next := match true with
+        | _ when equal_name b i end "."  -> to
+        | _ when equal_name b i end ".." -> leaf_start short to - 1
+        | _ -> (
+          let _ := put (short, to, 47);
+          let _ := put_bytes short (to + 1) b i end;
+          to + 1 + (end - i)
+        );
+      copy_names short b end next
+    )
+
+let equal_name :=
+  | (b : bytes) (i end : u32) (text : bytes) : bool -> match end - i = size text with
+    | true  -> equal_chunk b i text 0 (size text)
+    | false -> false
+
+// A row has no edges, so the linker takes each import for a dependency.
+let unit_row :=
+  | (id owner leaf source : u32) : u32 -> (
+    let place := cat (literal "\t0\t%") owner (literal ":");
+    let head  := cat (digits id) place leaf;
+    let count := cat (lf 0) (digits (length source)) (lf 0);
+    cat head count source
+  )
+
+// The row of the file at the path below the workspace. It belongs to the
+// member with the deepest directory around it. Outside of every member its
+// path starts at the root, without the dot of a hidden directory there.
+let own_row :=
+  | (owners : bytes) (below source : u32) : u32 -> (
+    let path := buffer below;
+    let (at, depth) := member_around owners path 0 (0, 0);
+    let from := match depth with
+      | 0 when get (path, 0) = 46 -> 1
+      | 0 -> 0
+      | _ -> depth - 1;
+    let owner := match depth with
+      | 0 -> 0
+      | _ -> column owners at;
+    let leaf := match spells_module path from with
+      | true  -> slice below from (length below)
+      | false -> literal "-.lyr";
+    unit_row 0 owner leaf source
+  )
+
+// Where the name of that member stands, and one more than the bytes of the
+// path that lead to its directory. The rows of the members end with a line
+// that is empty or no row.
+let member_around :=
+  | (owners path : bytes) (i : u32) (best : (u32, u32)) : (u32, u32) ->
+    match get (owners, i) with
+    | 0  -> best
+    | 10 -> best
+    | _  -> (
+      let next := line_end owners i + 1;
+      match column_is owners i "member" with
+        | false -> member_around owners path next best
+        | true  -> (
+          let leaf  := stop owners i    + 1;
+          let place := stop owners leaf + 1;
+          let found := depth_in owners place path;
+          let (_, depth) := best;
+          match depth < found with
+            | true  -> member_around owners path next (leaf, found)
+            | false -> member_around owners path next best
+        )
+    )
+
+// Zero for a directory that is not around the path.
+let depth_in :=
+  | (owners : bytes) (place : u32) (path : bytes) : u32 -> (
+    let n := stop owners place - place;
+    match true with
+      | _ when column_is owners place "." -> 1
+      | _ when size path < n + 2          -> 0
+      | _ when get (path, n) = 47 -> match equal_chunk owners place path 0 n with
+        | true  -> n + 2
+        | false -> 0
+      | _                         -> 0
+  )
+
+// Whether each part of the path from i on can name a module. A dot ends the
+// last one.
+let spells_module :=
+  | (b : bytes) (i : u32) : bool -> (
+    let end := word_end b i;
+    match get (b, end) with
+      | _ when end = i              -> false
+      | _ when get (b, i) - 48 < 10 -> false
+      | 46 -> true
+      | 47 -> spells_module b (end + 1)
+      | _  -> false
+  )
+
+let word_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := get (b, i);
+    match true with
+      | _ when x - 97 < 26 -> word_end b (i + 1)
+      | _ when x - 48 < 10 -> word_end b (i + 1)
+      | _ when x = 95      -> word_end b (i + 1)
+      | _                  -> i
+  )
+
+// Put the files of missing modules in front of the rows until none is found.
+// The rows are 0 while the file imports nothing. The linker reports a module
+// that has no file.
+let gather :=
+  | (around : surroundings) (own : u32) (files : bytes) (rows count : u32) : u32 -> (
+    let all    := append rows own;
+    let wanted := ask_linker "?" all files;
+    let (more, next) := add_files around files (buffer wanted) 0 rows count;
+    match true with
+      | _ when length wanted + rows = 0 -> 0
+      | _ when next = count             -> all
+      | _                               -> gather around own files more next
+  )
+
+// Each line names a package and the path of a module below it. A file outside
+// of every package can also import from there, and then the name is empty.
+let add_files :=
+  | (around : surroundings) (files lines : bytes) (i rows count : u32)
+    : (u32, u32) -> match get (lines, i) with
+    | 0 -> (rows, count)
+    | _ -> (
+      let next   := line_end lines i + 1;
+      let owner  := column lines i;
+      let module := column lines (stop lines i + 1);
+      match find_module around owner module with
+        | no_module -> add_files around files lines next rows count
+        | module_file (shown, leaf, source) -> (
+          let _   := list_file files count shown source;
+          let row := unit_row count owner leaf source;
+          add_files around files lines next (append rows row) (count + 1)
+        )
+    )
+
+// The path of a file from the workspace on, the one below its package and
+// its source.
+let found_module := (
+  | module_file (u32, u32, u32)
+  | no_module
+)
+
+// The module text is in the file text.lyr or in text/text.lyr. A module with
+// variants has neither, since a target of a build chooses one.
+let find_module :=
+  | (around : surroundings) (owner module : u32) : found_module -> (
+    let surroundings (dir, owners) := around;
+    let key          := cat (literal "member\t") owner (literal "\t");
+    let folder_place := match true with
+      | _ when dir = 0          -> no_folder
+      | _ when length owner = 0 -> in_folder 0
+      | _                       -> folder_of owners (buffer key) 0;
+    match folder_place with
+      | no_folder -> no_module
+      | in_folder place -> (
+        let suffix := literal ".lyr";
+        let plain  := append module suffix;
+        match read_module dir place plain with
+          | module_file found -> module_file found
+          | no_module -> (
+            let nested := cat module (literal "/") (append (basename module) suffix);
+            read_module dir place nested
+          )
+      )
+  )
+
+let read_module :=
+  | (dir place leaf : u32) : found_module -> (
+    let shown  := append place leaf;
+    let path   := relative_path dir shown;
+    let source := match path with
+      | 0 -> 0
+      | _ -> optional path;
+    match source with
+      | 0 -> no_module
+      | _ -> module_file (shown, leaf, source)
+  )
+
+// What stands in front of a path below a member in one below the workspace.
+let member_folder := (
+  | in_folder u32
+  | no_folder
+)
+
+// The key is what a row starts with that names the owner.
+let folder_of :=
+  | (owners key : bytes) (i : u32) : member_folder -> match get (owners, i) with
+    | 0  -> no_folder
+    | 10 -> no_folder
+    | _ when equal_chunk owners i key 0 (size key - 1) -> (
+      let place := i + size key - 1;
+      match column_is owners place "." with
+        | true  -> in_folder 0
+        | false -> in_folder (append (column owners place) (literal "/"))
+    )
+    | _ -> folder_of owners key (line_end owners i + 1)
+
+// Send a request of interfaces/single.lyr or interfaces/places.lyr.
+let ask_linker :=
+  | (request : bytes) (rows : u32) (files : bytes) : u32 -> (
+    let data := append (literal request) rows;
+    match end_of (run_image (tool "interfaces") data) with
+      | finished text -> text
+      | stopped text  -> show_place files text
+  )
+
+// A report of the linker starts with the row of a file and a tab, and its
+// place is one in that file.
+let show_place :=
+  | (files : bytes) (text : u32) : u32 -> (
+    let b   := buffer text;
+    let tab := stop b 0;
+    match get (b, tab) with
+      | 9 -> (
+        let row    := 8 * read_count (slice text 0 tab) 0 0;
+        let detail := slice text (tab + 1) (length text);
+        fatal (load_word files row) (load_word files (row + 4)) detail
+      )
+      | _ -> rejected (load_word files 0) (load_word files 4) text
+  )
+
+// Another tool reports a place in the unit. The linker knows whose it is.
+let show_single :=
+  | (single (_, rows, files) : single) (detail : u32) : u32 -> (
+    let mapped := match rows with
+      | 0 -> false
+      | _ -> has_place (buffer detail) 0;
+    match mapped with
+      | false -> rejected (load_word files 0) (load_word files 4) detail
+      | true  -> (
+        let query := cat rows (lf 0) detail;
+        show_place files (ask_linker "@" query files)
+      )
+  )
+
+let has_place :=
+  | (b : bytes) (i : u32) : bool -> match get (b, i) with
+    | 0  -> false
+    | 64 -> true
+    | _  -> has_place b (i + 1)
+
+// What a tool answered about the unit, or its report shown in the file.
+let settled :=
+  | (one : single) (answer : u32) : u32 -> match end_of answer with
+    | finished text -> text
+    | stopped text  -> show_single one text
+
+// The rows of lyren types about the unit, but only those of the file itself.
+let single_types :=
+  | (one : single) : u32 -> (
+    let single (unit, rows, files) := one;
+    let facts := settled one (run_image (tool "types") unit);
+    match rows with
+      | 0 -> facts
+      | _ -> ask_linker "#" (cat rows (lf 0) facts) files
+  )
+
+// A file suite ends with the mark that names it in the report. Behind files
+// that it imports, the mark also has the line of the unit on which the suite
+// starts, twice, as the linker writes it for the label of a suite.
+let file_suite_input :=
+  | (path : u32) : u32 -> (
+    let source := source_file path;
+    let single (unit, rows, _) := single_unit path source;
+    let place := match rows with
+      | 0 -> 0
+      | _ -> (
+        let above := count_lines unit - count_lines source;
+        let field := append (literal "\t") (digits (above + 1));
+        cat field field (lf 0)
+      );
+    let mark := append (literal "\n\x01") path;
+    cat unit mark place
+  )
+
+let count_lines :=
+  | (h : u32) : u32 -> line_feeds (buffer h) 0 (length h) 0

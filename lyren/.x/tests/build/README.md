@@ -62,12 +62,13 @@ with the same tools. A failed control or scenario exits 1.
   builds, so this checks reproducibility and never counts as self-hosting.
 * **Second generation.** Each self-built tool image must equal the image
   of the first driver's pinned sources in `.x/workspace.lyr`. That holds
-  for 16 of the 21 packaged filters. Where the package lowers images with
+  for 14 of the 21 packaged filters. Where the package lowers images with
   its own filter, as on Linux, those images and the self-built compiler
   must lower to the installed executables. The `diagnostics`, `specialize`,
-  `configure`, `c0_wide` and `library` filters have no workspace target.
-  `//compiler:lib` is `library` with the limits of the plain C0, and its image
-  must equal that of its own pinned sources.
+  `configure`, `c0_wide`, `library`, `check` and `types` filters have no
+  workspace target. `//compiler:lib`, `//compiler:check` and `//compiler:types`
+  are the last three with the limits of the plain C0, and their images must
+  equal those of their own pinned sources.
 
 ## Provisional spellings
 

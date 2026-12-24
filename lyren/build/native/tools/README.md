@@ -30,8 +30,8 @@ line of the unit. After the prefix append these sources in order, relative to
 2. `native/tools/argv.lyr`, `native/tools/fields.lyr`, `native/tools/bridge.lyr`
 3. `native/linux.lyr`, `native/workspace_host.lyr`
 4. `tests/trace.lyr` for the fixture driver or `native/quiet.lyr` for packaging
-5. `component.lyr`, `workspace_graph.lyr`, `workspace.lyr`, `lint_tasks.lyr`,
-   `rules.lyr`
+5. `component.lyr`, `workspace_graph.lyr`, `workspace.lyr`, `single.lyr`,
+   `lint_tasks.lyr`, `rules.lyr`
 6. `packages.lyr`, `toolchain.lyr`, `cli/runtime.lyr`, `cli/next.lyr`, `cli/lanes.lyr`,
    `cli/profile.lyr`, the lint, fmt, docs and fuzz command modules,
    `build/new.lyr`, `build/commands.lyr` and `cli/main.lyr`
