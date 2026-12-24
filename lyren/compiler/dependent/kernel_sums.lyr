@@ -19,63 +19,36 @@ let env.package.dependent.substitution
 let env.package.dependent.substitution.(apply, convertible, instance)
 let env.package.dependent.terms.(below, fresh, input_binder, primitive_type, universe)
 
-let {super} parameters :=
-  | (b : bytes) (former : u32) -> get (b, former + 2)
+// Induction over a sum computes on a constructor alone: its method takes
+// the inputs of the constructor, each with the result at every component
+// that is of the sum.
+let {super} induct :=
+  | (b : bytes) (motives methods target : u32) : u32 -> (
+    let depth  := arena.enter b;
+    let item   := head_of b target;
+    let result := match tag_of b item with
+      | _ when arena.failed b -> 0
+      | 50 -> (
+        let former := first b item;
+        let method := method_for b motives (second b former) item methods;
+        let rule   := node b 51 0 motives methods 0;
+        let inputs := arguments b target - parameters b former;
+        let (fn, _, _) := run_method b rule method target inputs;
+        fn
+      )
+      | _  -> node b 51 0 motives methods target;
+    arena.leave b result
+  )
 
-let {super} same_group :=
-  | (b : bytes) (x y : u32) : bool -> match tag_of b y with
-    | 49 -> second b x = second b y
-    | _  -> false
-
-let oldest :=
-  | (b : bytes) (former : u32) -> first b (second b former)
-
-let {super} head_of :=
-  | (b : bytes) (term : u32) : u32 -> match tag_of b term with
-    | 10 -> head_of b (first b term)
-    | _  -> term
-
-let arguments :=
-  | (b : bytes) (term : u32) : u32 -> match tag_of b term with
-    | 10 -> 1 + arguments b (first b term)
-    | _  -> 0
-
-// The arguments of an element's type t a i after the parameters a.
-let {super} indices :=
-  | (b : bytes) (ty : u32) -> arguments b ty - parameters b (head_of b ty)
-
-// A term without its last n arguments, so t a from t a i.
-let {super} without :=
-  | (b : bytes) (term n : u32) : u32 -> match n with
-    | 0 -> term
-    | _ -> without b (first b term) (n - 1)
-
-// A head applied to the last n arguments of a term.
-let with_last :=
-  | (b : bytes) (head term n : u32) : u32 -> match n with
-    | 0 -> head
-    | _ -> apply b (with_last b head (first b term) (n - 1)) (second b term)
-
-// Another sum of the group at the parameters of the sum t a.
-let {super} relative :=
-  | (b : bytes) (own former : u32) -> with_last b former own (arguments b own)
-
-// A closed function type at the arguments of a term.
-let {super} type_at :=
-  | (b : bytes) (ty term : u32) : u32 -> match tag_of b term with
-    | 10 -> instance b (type_at b ty (first b term)) (second b term)
-    | _  -> ty
-
-// The type of a motive for the sum t a, given the type of t a: forall over
-// its indices i, then an element of t a i, to a universe.
-let sum_motive :=
-  | (b : bytes) (own family rank : u32) : u32 -> match tag_of b family with
-    | 11 -> (
-      let index := fresh b;
-      let rest  := sum_motive b (apply b own index) (instance b family index) rank;
-      node b 11 0 index (second b family) rest
-    )
-    | _  -> node b 11 0 (fresh b) own (universe b rank)
+// The methods follow the list of constructors and leave out those of a sum
+// without a motive.
+let method_for :=
+  | (b : bytes) (motives item wanted methods : u32) : u32 -> match item with
+    | 0 -> 0
+    | _ when item = wanted -> first b methods
+    | _ -> match motive_for b motives (first b item) with
+      | 0 -> method_for b motives (third b item) wanted methods
+      | _ -> method_for b motives (third b item) wanted (second b methods)
 
 // An induction has one motive for each sum that it runs over: links (53) of
 // the motive, the next link and the sum. Zero for a sum that has none.
@@ -85,19 +58,63 @@ let {super} motive_for :=
     | 53 -> motive_for b (second b motives) former
     | _  -> 0
 
-// What the motives give for an element of type t a i: p i element.
-let {super} goal_at :=
-  | (b : bytes) (motives ty element : u32) : u32 -> (
-    let motive := motive_for b motives (head_of b ty);
-    apply b (with_last b motive ty (indices b ty)) element
-  )
+// The method at the last n arguments of a constructor's application, with
+// the declared and the actual type after all of its arguments.
+let run_method :=
+  | (b : bytes) (rule method target n : u32) : (u32, u32, u32) -> match n with
+    | 0 -> (
+      let claim := second b (head_of b target);
+      let after := declared_after b claim (arguments b target);
+      (method, after, type_at b claim target)
+    )
+    | _ -> (
+      let (fn, declared, ty) := run_method b rule method (first b target) (n - 1);
+      let value  := second b target;
+      let given  := second b declared;
+      let filled := with_results b rule 0 given (second b ty) value (apply b fn value);
+      (filled, third b declared, instance b ty value)
+    )
 
-// A fresh key with the spelling, usage and braces of another one.
-let renewed :=
-  | (b : bytes) (old : u32) -> (
-    let key := node b 1 0 0 (second b old) (third b old);
-    let _   := arena.mark_braces b key (get (b, old + 2));
-    key
+// The declared type of a constructor after n arguments, whose keys stand for
+// them. It alone tells which components of an input are of the sum. For
+// some : a -> option a at a = option nat, the input is of an option as
+// well, yet of no component of the element.
+let declared_after :=
+  | (b : bytes) (ty n : u32) : u32 -> match n with
+    | 0 -> ty
+    | _ -> declared_after b (third b ty) (n - 1)
+
+// A closed function type at the arguments of a term.
+let {super} type_at :=
+  | (b : bytes) (ty term : u32) : u32 -> match tag_of b term with
+    | 10 -> instance b (type_at b ty (first b term)) (second b term)
+    | _  -> ty
+
+// A method applied to the results at the components of one input, in the order
+// of its hypotheses. A component r of type forall (z : e) -> s a j has the
+// result | (z : e) -> elim (r z), since each r z is a part of the element.
+let with_results :=
+  | (b : bytes) (rule scope declared ty value fn : u32) : u32 -> (
+    let head := motive_for b (first b rule) (head_of b declared);
+    match tag_of b declared with
+      | _ when 0 < head -> (
+        let result := induct b (first b rule) (second b rule) value;
+        apply b fn (bound_by b 12 scope result)
+      )
+      | 46 -> (
+        let start := substitution.project b value 0;
+        let end   := substitution.project b value 1;
+        let left  :=
+          with_results b rule scope (second b declared) (second b ty) start fn;
+        with_results b rule scope (third b declared) (instance b ty start) end left
+      )
+      | 11 -> (
+        let key   := renewed b (first b ty);
+        let inner := node b 30 0 key (second b ty) scope;
+        let part  := apply b value key;
+        with_results b rule inner (third b declared) (instance b ty key) part fn
+      )
+      | _  -> fn
   )
 
 // A term under a binder of one kind (11 or 12) for each cell (30) of a scope,
@@ -110,18 +127,108 @@ let bound_by :=
       bound_by b kind (third b scope) outer
     )
 
-// The declared type of a constructor after n arguments, whose keys stand for
-// them. It alone tells which components of an input are of the sum. For
-// some : a -> option a at a = option nat, the input is of an option as
-// well, yet of no component of the element.
-let declared_after :=
-  | (b : bytes) (ty n : u32) : u32 -> match n with
-    | 0 -> ty
-    | _ -> declared_after b (third b ty) (n - 1)
+// A fresh key with the spelling, usage and braces of another one.
+let renewed :=
+  | (b : bytes) (old : u32) : u32 -> (
+    let key := node b 1 0 0 (second b old) (third b old);
+    let _   := arena.mark_braces b key (get (b, old + 2));
+    key
+  )
+
+// Induction over the sums of a group (spec 12). Let the target x inhabit t a
+// i. The motive of each sum s must map every index j and every element of s a
+// j to one universe, whose level is all that its own type supplies here.
+// There must be one method, of the type that method_type gives, for each
+// constructor of a sum with a motive, in the order of the list. Then the term
+// inhabits p i x for the motive p of t. A constructor as target never gets
+// here, since it reduced.
+let {super} derive_induction :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let motives := first b term;
+    let ty      := kernel.derive b scope (third b term);
+    let former  := head_of b ty;
+    match motive_for b motives former with
+      | 0 -> invalid_evidence b
+      | _ -> (
+        let own := without b ty (indices b ty);
+        let _   := verify_motives b scope own motives;
+        let _   := verify_methods b scope motives own (second b former) (second b term);
+        goal_at b motives ty (third b term)
+      )
+  )
+
+// A term without its last n arguments, so t a from t a i.
+let {super} without :=
+  | (b : bytes) (term n : u32) : u32 -> match n with
+    | 0 -> term
+    | _ -> without b (first b term) (n - 1)
+
+// The arguments of an element's type t a i after the parameters a.
+let {super} indices :=
+  | (b : bytes) (ty : u32) : u32 -> arguments b ty - parameters b (head_of b ty)
+
+let verify_motives :=
+  | (b : bytes) (scope own motives : u32) : u32 -> match tag_of b motives with
+    | 0 -> 0
+    | 53 when same_group b (head_of b own) (third b motives) -> (
+      let family := kernel.derive b scope (first b motives);
+      let rank   := sort_rank b (last_codomain b family);
+      match convertible b family (motive_wanted b own (third b motives) rank) with
+        | true  -> verify_motives b scope own (second b motives)
+        | false -> invalid_evidence b
+    )
+    | _                                                      -> invalid_evidence b
+
+// The codomain of a function type after all of its inputs.
+let {super} last_codomain :=
+  | (b : bytes) (ty : u32) : u32 -> match tag_of b ty with
+    | 11 -> last_codomain b (third b ty)
+    | _  -> ty
+
+// The type of a motive for a sum of the group of t a.
+let {super} motive_wanted :=
+  | (b : bytes) (own former rank : u32) : u32 -> (
+    let element := relative b own former;
+    sum_motive b element (type_at b (first b former) element) rank
+  )
+
+// Another sum of the group at the parameters of the sum t a.
+let {super} relative :=
+  | (b : bytes) (own former : u32) : u32 -> with_last b former own (arguments b own)
+
+// A head applied to the last n arguments of a term.
+let with_last :=
+  | (b : bytes) (head term n : u32) : u32 -> match n with
+    | 0 -> head
+    | _ -> apply b (with_last b head (first b term) (n - 1)) (second b term)
+
+// The type of a motive for the sum t a, given the type of t a: forall over
+// its indices i, then an element of t a i, to a universe.
+let sum_motive :=
+  | (b : bytes) (own family rank : u32) : u32 -> match tag_of b family with
+    | 11 -> (
+      let index := fresh b;
+      let rest  := sum_motive b (apply b own index) (instance b family index) rank;
+      node b 11 0 index (second b family) rest
+    )
+    | _  -> node b 11 0 (fresh b) own (universe b rank)
+
+let verify_methods :=
+  | (b : bytes) (scope motives own item methods : u32) : u32 -> match item with
+    | 0 when methods = 0 -> 0
+    | 0 -> invalid_evidence b
+    | _ when motive_for b motives (first b item) = 0 ->
+      verify_methods b scope motives own (third b item) methods
+    | _ when tag_of b methods = 53 -> (
+      let claim := method_at b motives own item;
+      let _     := kernel.verify_value b scope (first b methods) claim;
+      verify_methods b scope motives own (third b item) (second b methods)
+    )
+    | _                            -> invalid_evidence b
 
 // The type of the method for a constructor c of the group of t a.
 let {super} method_at :=
-  | (b : bytes) (motives own item : u32) -> (
+  | (b : bytes) (motives own item : u32) : u32 -> (
     let n        := arguments b own;
     let value    := with_last b item own n;
     let ty       := second b item;
@@ -173,140 +280,12 @@ let with_hypotheses :=
       | _  -> goal
   )
 
-// Induction over a sum computes on a constructor alone: its method takes
-// the inputs of the constructor, each with the result at every component
-// that is of the sum.
-let {super} induct :=
-  | (b : bytes) (motives methods target : u32) : u32 -> (
-    let depth  := arena.enter b;
-    let item   := head_of b target;
-    let result := match tag_of b item with
-      | _ when arena.failed b -> 0
-      | 50 -> (
-        let former := first b item;
-        let method := method_for b motives (second b former) item methods;
-        let rule   := node b 51 0 motives methods 0;
-        let inputs := arguments b target - parameters b former;
-        let (fn, _, _) := run_method b rule method target inputs;
-        fn
-      )
-      | _  -> node b 51 0 motives methods target;
-    arena.leave b result
+// What the motives give for an element of type t a i: p i element.
+let {super} goal_at :=
+  | (b : bytes) (motives ty element : u32) : u32 -> (
+    let motive := motive_for b motives (head_of b ty);
+    apply b (with_last b motive ty (indices b ty)) element
   )
-
-// The methods follow the list of constructors and leave out those of a sum
-// without a motive.
-let method_for :=
-  | (b : bytes) (motives item wanted methods : u32) : u32 -> match item with
-    | 0 -> 0
-    | _ when item = wanted -> first b methods
-    | _ -> match motive_for b motives (first b item) with
-      | 0 -> method_for b motives (third b item) wanted methods
-      | _ -> method_for b motives (third b item) wanted (second b methods)
-
-// The method at the last n arguments of a constructor's application, with
-// the declared and the actual type after all of its arguments.
-let run_method :=
-  | (b : bytes) (rule method target n : u32) : (u32, u32, u32) -> match n with
-    | 0 -> (
-      let claim := second b (head_of b target);
-      let after := declared_after b claim (arguments b target);
-      (method, after, type_at b claim target)
-    )
-    | _ -> (
-      let (fn, declared, ty) := run_method b rule method (first b target) (n - 1);
-      let value  := second b target;
-      let given  := second b declared;
-      let filled := with_results b rule 0 given (second b ty) value (apply b fn value);
-      (filled, third b declared, instance b ty value)
-    )
-
-// A method applied to the results at the components of one input, in the order
-// of its hypotheses. A component r of type forall (z : e) -> s a j has the
-// result | (z : e) -> elim (r z), since each r z is a part of the element.
-let with_results :=
-  | (b : bytes) (rule scope declared ty value fn : u32) : u32 -> (
-    let head := motive_for b (first b rule) (head_of b declared);
-    match tag_of b declared with
-      | _ when 0 < head -> (
-        let result := induct b (first b rule) (second b rule) value;
-        apply b fn (bound_by b 12 scope result)
-      )
-      | 46 -> (
-        let start := substitution.project b value 0;
-        let end   := substitution.project b value 1;
-        let left  :=
-          with_results b rule scope (second b declared) (second b ty) start fn;
-        with_results b rule scope (third b declared) (instance b ty start) end left
-      )
-      | 11 -> (
-        let key   := renewed b (first b ty);
-        let inner := node b 30 0 key (second b ty) scope;
-        let part  := apply b value key;
-        with_results b rule inner (third b declared) (instance b ty key) part fn
-      )
-      | _  -> fn
-  )
-
-// The codomain of a function type after all of its inputs.
-let {super} last_codomain :=
-  | (b : bytes) (ty : u32) : u32 -> match tag_of b ty with
-    | 11 -> last_codomain b (third b ty)
-    | _  -> ty
-
-// Induction over the sums of a group (spec 12). Let the target x inhabit
-// t a i. The motive of each sum s must map every index j and every element
-// of s a j to one universe, whose level is all that its own type supplies
-// here. There must be one method, of the type above, for each constructor
-// of a sum with a motive, in the order of the list. Then the term inhabits
-// p i x for the motive p of t. A constructor as target never gets here,
-// since it reduced.
-let {super} derive_induction :=
-  | (b : bytes) (scope term : u32) : u32 -> (
-    let motives := first b term;
-    let ty      := kernel.derive b scope (third b term);
-    let former  := head_of b ty;
-    match motive_for b motives former with
-      | 0 -> invalid_evidence b
-      | _ -> (
-        let own := without b ty (indices b ty);
-        let _   := verify_motives b scope own motives;
-        let _   := verify_methods b scope motives own (second b former) (second b term);
-        goal_at b motives ty (third b term)
-      )
-  )
-
-let verify_motives :=
-  | (b : bytes) (scope own motives : u32) : u32 -> match tag_of b motives with
-    | 0 -> 0
-    | 53 when same_group b (head_of b own) (third b motives) -> (
-      let family := kernel.derive b scope (first b motives);
-      let rank   := sort_rank b (last_codomain b family);
-      match convertible b family (motive_wanted b own (third b motives) rank) with
-        | true  -> verify_motives b scope own (second b motives)
-        | false -> invalid_evidence b
-    )
-    | _                                                      -> invalid_evidence b
-
-// The type of a motive for a sum of the group of t a.
-let {super} motive_wanted :=
-  | (b : bytes) (own former rank : u32) : u32 -> (
-    let element := relative b own former;
-    sum_motive b element (type_at b (first b former) element) rank
-  )
-
-let verify_methods :=
-  | (b : bytes) (scope motives own item methods : u32) : u32 -> match item with
-    | 0 when methods = 0 -> 0
-    | 0 -> invalid_evidence b
-    | _ when motive_for b motives (first b item) = 0 ->
-      verify_methods b scope motives own (third b item) methods
-    | _ when tag_of b methods = 53 -> (
-      let claim := method_at b motives own item;
-      let _     := kernel.verify_value b scope (first b methods) claim;
-      verify_methods b scope motives own (third b item) (second b methods)
-    )
-    | _                            -> invalid_evidence b
 
 // A constructor is one of those that its sum lists. Only verify_constructors
 // marks them, in byte two, and prepare_evidence removes every older mark. So
@@ -315,6 +294,11 @@ let {super} derive_constructor :=
   | (b : bytes) (item : u32) : u32 -> match get (b, item + 2) with
     | 1 -> second b item
     | _ -> invalid_evidence b
+
+let occurs_twice :=
+  | (b : bytes) (former x y : u32) : u32 -> match occurrence b former x with
+    | 0 -> occurrence b former y
+    | _ -> x
 
 // The first occurrence of a group in a normal term, else zero. Only a sum
 // older than all of the group cannot mention it. Any other one counts as an
@@ -345,40 +329,32 @@ let occurrence :=
     arena.leave b found
   )
 
-let occurs_twice :=
-  | (b : bytes) (former x y : u32) : u32 -> match occurrence b former x with
-    | 0 -> occurrence b former y
-    | _ -> x
+let {super} parameters :=
+  | (b : bytes) (former : u32) : u32 -> get (b, former + 2)
+
+let {super} same_group :=
+  | (b : bytes) (x y : u32) : bool -> match tag_of b y with
+    | 49 -> second b x = second b y
+    | _  -> false
+
+let oldest :=
+  | (b : bytes) (former : u32) : u32 -> first b (second b former)
+
+let {super} head_of :=
+  | (b : bytes) (term : u32) : u32 -> match tag_of b term with
+    | 10 -> head_of b (first b term)
+    | _  -> term
+
+let arguments :=
+  | (b : bytes) (term : u32) : u32 -> match tag_of b term with
+    | 10 -> 1 + arguments b (first b term)
+    | _  -> 0
 
 let occurs_thrice :=
   | (b : bytes) (former term : u32) : u32 ->
     match occurs_twice b former (first b term) (second b term) with
       | 0 -> occurrence b former (third b term)
       | _ -> term
-
-// Strict positivity (spec 8) for the payloads of this stage. A sum of the
-// group at the parameters of the declaration can be a whole payload, a
-// component of a pair or the result of a function. Give the first occurrence
-// at any other place, as in the input of a function or an argument, or zero.
-let misplaced :=
-  | (b : bytes) (own ty : u32) : u32 -> match tag_of b ty with
-    | _ when same_group b (head_of b own) (head_of b ty) ->
-      beyond_indices b (relative b own (head_of b ty)) ty
-    | 46 -> match misplaced b own (second b ty) with
-      | 0 -> misplaced b own (third b ty)
-      | _ -> ty
-    | 11 -> match occurrence b (head_of b own) (second b ty) with
-      | 0 -> misplaced b own (third b ty)
-      | _ -> ty
-    | _  -> occurrence b (head_of b own) ty
-
-// Zero if a type is the sum t a at indices that do not mention its group.
-let beyond_indices :=
-  | (b : bytes) (own ty : u32) : u32 -> match tag_of b ty with
-    | _ when convertible b own ty -> 0
-    | 10 when occurrence b (head_of b own) (second b ty) = 0 ->
-      beyond_indices b own (first b ty)
-    | _                                                      -> ty
 
 // A declared sum (spec 12). Its family has a closed type that leads to a
 // universe and mentions neither its group nor a younger sum. It agrees in the
@@ -411,6 +387,23 @@ let verify_family :=
       verify_family b inner (third b family) (n - 1)
     )
     | _                                     -> invalid_evidence b
+
+// The level of the universe that a family leads to after its parameters. A
+// path in a type u carrier lives in type u, and a family can define paths
+// with an index as their end. So an index lives in that universe or a
+// smaller one, like the inputs of a constructor.
+let family_rank :=
+  | (b : bytes) (scope family : u32) : u32 -> match tag_of b family with
+    | 11 -> (
+      let domain := second b family;
+      let held   := sort_rank b (kernel.derive b scope domain);
+      let inner  := kernel.extend_scope b scope (first b family) domain;
+      let rank   := family_rank b inner (third b family);
+      match below b held rank with
+        | true  -> rank
+        | false -> invalid_evidence b
+    )
+    | _  -> sort_rank b family
 
 // Check the constructors of one sum in the list of its group. Those of
 // another sum are checked with that one.
@@ -449,23 +442,6 @@ let verify_opened :=
     )
     | _                                    -> invalid_evidence b
 
-// The level of the universe that a family leads to after its parameters. A
-// path in a type u carrier lives in type u, and a family can define paths
-// with an index as their end. So an index lives in that universe or a
-// smaller one, like the inputs of a constructor.
-let family_rank :=
-  | (b : bytes) (scope family : u32) : u32 -> match tag_of b family with
-    | 11 -> (
-      let domain := second b family;
-      let held   := sort_rank b (kernel.derive b scope domain);
-      let inner  := kernel.extend_scope b scope (first b family) domain;
-      let rank   := family_rank b inner (third b family);
-      match below b held rank with
-        | true  -> rank
-        | false -> invalid_evidence b
-    )
-    | _  -> sort_rank b family
-
 // The type of a constructor after its parameters is a function type that
 // must be well formed. It lives in the universe of the sum only if all of
 // its inputs live there or in a smaller one.
@@ -485,3 +461,27 @@ let {super} misfit :=
     | 11 -> second b ty
     | _ when head_of b ty = head_of b own -> beyond_indices b own ty
     | _                                   -> ty
+
+// Strict positivity (spec 8) for the payloads of this stage. A sum of the
+// group at the parameters of the declaration can be a whole payload, a
+// component of a pair or the result of a function. Give the first occurrence
+// at any other place, as in the input of a function or an argument, or zero.
+let misplaced :=
+  | (b : bytes) (own ty : u32) : u32 -> match tag_of b ty with
+    | _ when same_group b (head_of b own) (head_of b ty) ->
+      beyond_indices b (relative b own (head_of b ty)) ty
+    | 46 -> match misplaced b own (second b ty) with
+      | 0 -> misplaced b own (third b ty)
+      | _ -> ty
+    | 11 -> match occurrence b (head_of b own) (second b ty) with
+      | 0 -> misplaced b own (third b ty)
+      | _ -> ty
+    | _  -> occurrence b (head_of b own) ty
+
+// Zero if a type is the sum t a at indices that do not mention its group.
+let beyond_indices :=
+  | (b : bytes) (own ty : u32) : u32 -> match tag_of b ty with
+    | _ when convertible b own ty -> 0
+    | 10 when occurrence b (head_of b own) (second b ty) = 0 ->
+      beyond_indices b own (first b ty)
+    | _                                                      -> ty

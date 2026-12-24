@@ -18,62 +18,45 @@ let env.package.dependent.arena.(load32, store32)
 let env.package.dependent.solver.induction
 let env.package.dependent.solver.path
 
-let {super} word :=
-  | (b : bytes) (i : u32) : u32 -> load32 b ((6144 + i) * 4)
-
-let {super} set :=
-  | (b : bytes) (i n : u32) : u32 -> store32 b ((6144 + i) * 4) n
-
-// Refusals: 1 malformed, 2 premise not earlier, 3 unknown rule, 4 shape
-// without a reconstruction, 5 weight or premise count, 6 sort outside the
-// theory, such as wrapping words, 7 numeral beyond the kernel depth,
-// 8 text capacity.
-let {super} refuse :=
-  | (b : bytes) (reason : u32) : u32 -> match word b 5 with
-    | 0 -> set b 5 reason
-    | _ -> 0
-
 let {super} refused :=
   | (b : bytes) : bool -> 0 < word b 5
 
-// Source bytes start at 64 in the checker arena and end before the plan.
-let {super} put_byte :=
-  | (b : bytes) (c : u32) : u32 -> (
-    let at := word b 4;
-    match at < 24000 with
-      | true  -> (
-        let _ := put (b, 64 + at, c);
-        set b 4 (at + 1)
+let {super} word :=
+  | (b : bytes) (i : u32) : u32 -> load32 b ((6144 + i) * 4)
+
+// Theory 1 writes the natural prelude, theory 4 the path prelude.
+let {super} prelude :=
+  | (b : bytes) (theory i : u32) : u32 -> (
+    let line := match theory with
+      | 4 -> path_line i
+      | _ -> prelude_line i;
+    match size line with
+      | 0 -> 0
+      | _ -> (
+        let _ := put_text b line 0;
+        prelude b theory (i + 1)
       )
-      | false -> refuse b 8
   )
 
-let {super} put_text :=
-  | (b text : bytes) (i : u32) : u32 -> match i = size text with
-    | true  -> 0
-    | false -> (
-      let _ := put_byte b (get (text, i));
-      put_text b text (i + 1)
-    )
-
-let put_number :=
-  | (b : bytes) (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> put_number b (n / 10);
-    put_byte b (48 + n % 10)
-  )
-
-let {super} put_named :=
-  | (b text : bytes) (n : u32) : u32 -> (
-    let _ := put_text b text 0;
-    put_number b n
-  )
+// Paths are the checker's own. Each rule of a path certificate is one term
+// built from path induction, which the kernel checks with every
+// obligation. No definition identifies two proofs of one path.
+let path_line : u32 -> bytes :=
+  | 0 -> "let same := | {a : type 0} (x : a) : x = x -> refl\n"
+  | 1 -> "let symm := | {a : type 0} {x y : a} (h : x = y) : y = x ->\n"
+  | 2 -> " elim (| (z : a) (q : x = z) -> z = x) refl h\n"
+  | 3 -> "let trans := | {a : type 0} {x y : a} (h : x = y)\n"
+  | 4 -> " {z : a} (k : y = z) : x = z -> elim (| (w : a) (q : y = w) -> x = w) h k\n"
+  | 5 -> "let ap := | {a b : type 0} {f g : a -> b} (h : f = g)\n"
+  | 6 -> " {x y : a} (k : x = y) : f x = g y ->\n"
+  | 7 -> " elim (| (w : a -> b) (q : f = w) -> f x = w y)\n"
+  | 8 -> " (elim (| (z : a) (q : x = z) -> f x = f z) refl k) h\n"
+  | _ -> ""
 
 // Naturals are Church numerals and order is the least relation closed
 // under reflexivity and successor. Only these definitions give the goal
 // its meaning; every lemma below is checked as an ordinary term.
-let prelude_line :=
+let prelude_line : u32 -> bytes :=
   | 0  -> "let nat : type 1 := forall (a : type 0) (s : a -> a) (z : a) -> a\n"
   | 1  -> "let zero : nat := | (a : type 0) (s : a -> a) (z : a) : a -> z\n"
   | 2  -> "let suc : nat -> nat :=\n"
@@ -106,34 +89,37 @@ let prelude_line :=
   | 29 -> " q r (p r base step) step\n"
   | _  -> ""
 
-// Paths are the checker's own. Each rule of a path certificate is one term
-// built from path induction, which the kernel checks with every
-// obligation. No definition identifies two proofs of one path.
-let path_line :=
-  | 0 -> "let same := | {a : type 0} (x : a) : x = x -> refl\n"
-  | 1 -> "let symm := | {a : type 0} {x y : a} (h : x = y) : y = x ->\n"
-  | 2 -> " elim (| (z : a) (q : x = z) -> z = x) refl h\n"
-  | 3 -> "let trans := | {a : type 0} {x y : a} (h : x = y)\n"
-  | 4 -> " {z : a} (k : y = z) : x = z -> elim (| (w : a) (q : y = w) -> x = w) h k\n"
-  | 5 -> "let ap := | {a b : type 0} {f g : a -> b} (h : f = g)\n"
-  | 6 -> " {x y : a} (k : x = y) : f x = g y ->\n"
-  | 7 -> " elim (| (w : a -> b) (q : f = w) -> f x = w y)\n"
-  | 8 -> " (elim (| (z : a) (q : x = z) -> f x = f z) refl k) h\n"
-  | _ -> ""
+let {super} put_text :=
+  | (b text : bytes) (i : u32) : u32 -> match i = size text with
+    | true  -> 0
+    | false -> (
+      let _ := put_byte b (get (text, i));
+      put_text b text (i + 1)
+    )
 
-// Theory 1 writes the natural prelude, theory 4 the path prelude.
-let {super} prelude :=
-  | (b : bytes) (theory i : u32) : u32 -> (
-    let line := match theory with
-      | 4 -> path_line i
-      | _ -> prelude_line i;
-    match size line with
-      | 0 -> 0
-      | _ -> (
-        let _ := put_text b line 0;
-        prelude b theory (i + 1)
+// Source bytes start at 64 in the checker arena and end before the plan.
+let {super} put_byte :=
+  | (b : bytes) (c : u32) : u32 -> (
+    let at := word b 4;
+    match at < 24000 with
+      | true  -> (
+        let _ := put (b, 64 + at, c);
+        set b 4 (at + 1)
       )
+      | false -> refuse b 8
   )
+
+let {super} set :=
+  | (b : bytes) (i n : u32) : u32 -> store32 b ((6144 + i) * 4) n
+
+// Refusals: 1 malformed, 2 premise not earlier, 3 unknown rule, 4 shape
+// without a reconstruction, 5 weight or premise count, 6 sort outside the
+// theory, such as wrapping words, 7 numeral beyond the kernel depth,
+// 8 text capacity.
+let {super} refuse :=
+  | (b : bytes) (reason : u32) : u32 -> match word b 5 with
+    | 0 -> set b 5 reason
+    | _ -> 0
 
 // Numeral n is defined from its predecessor so each definition stays
 // shallow. The kernel normalizes it to n nested successors.
@@ -150,13 +136,19 @@ let {super} numerals :=
       numerals b (n + 1) last
     )
 
-// Theory 1 holds naturals, theory 4 elements and proofs of paths.
-let within :=
-  | (b : bytes) (sort_id : u32) : bool -> match word b 6 with
-    | 4 -> match sort_id with
-      | 5 -> true
-      | _ -> path.known_sort b sort_id
-    | _ -> sort_id = 1
+let {super} put_named :=
+  | (b text : bytes) (n : u32) : u32 -> (
+    let _ := put_text b text 0;
+    put_number b n
+  )
+
+let put_number :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> put_number b (n / 10);
+    put_byte b (48 + n % 10)
+  )
 
 // Print a prefix form from words of the given buffer in the theory of
 // the obligation. Return the next position, or zero after a refusal.
@@ -183,6 +175,32 @@ let {super} form :=
       | _                     -> refuse b 1
   )
 
+// Theory 1 holds naturals, theory 4 elements and proofs of paths.
+let within :=
+  | (b : bytes) (sort_id : u32) : bool -> match word b 6 with
+    | 4 -> match sort_id with
+      | 5 -> true
+      | _ -> path.known_sort b sort_id
+    | _ -> sort_id = 1
+
+// Comparisons print only in theory 1, whose prelude defines them.
+let relation :=
+  | (b head : bytes) (at limit : u32) : u32 -> match word b 6 with
+    | 1 -> pair b head (at + 1) limit
+    | _ -> refuse b 4
+
+let pair :=
+  | (b head : bytes) (at limit : u32) : u32 -> (
+    let _      := put_text b head 0;
+    let middle := form b at limit;
+    let _      := put_byte b 32;
+    let next   := match middle with
+      | 0 -> 0
+      | _ -> form b middle limit;
+    let _ := put_byte b 41;
+    next
+  )
+
 // Slots below 16 are variables of the session and the next 16 those of the
 // certificate. One of them can print as another.
 let put_slot :=
@@ -198,30 +216,12 @@ let put_slot :=
       | false -> refuse b 1
   )
 
-// Comparisons print only in theory 1, whose prelude defines them.
-let relation :=
-  | (b head : bytes) (at limit : u32) : u32 -> match word b 6 with
-    | 1 -> pair b head (at + 1) limit
-    | _ -> refuse b 4
-
 let constant :=
   | (b : bytes) (n at : u32) : u32 -> match true with
     | _ when 24 < n -> refuse b 7
     | _ -> (
       let _ := match n with
-        | 0 -> put_text  b "zero" 0
-        | _ -> put_named b "n"    n;
+        | 0 -> put_text b "zero" 0
+        | _ -> put_named b "n" n;
       at + 3
     )
-
-let pair :=
-  | (b head : bytes) (at limit : u32) : u32 -> (
-    let _      := put_text b head 0;
-    let middle := form b at limit;
-    let _      := put_byte b 32;
-    let next   := match middle with
-      | 0 -> 0
-      | _ -> form b middle limit;
-    let _ := put_byte b 41;
-    next
-  )
