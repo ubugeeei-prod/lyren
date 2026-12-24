@@ -128,7 +128,9 @@ and 1,104 range replacements.
 
 The `fmt_next` filter is the [syntax library](../syntax/), without the
 tree printer of observe.lyr, followed by the width pass of
-[width.lyr](width.lyr) and by [next.lyr](next.lyr). It parses the source
+[width.lyr](width.lyr) and by [next.lyr](next.lyr). Its first file,
+[memory.lyr](memory.lyr), asks for two MiB, which also give it the
+instructions that a source at the token limit takes. It parses the source
 and writes its
 [layout](../syntax/README.md#layout), which changes
 only whitespace between tokens and prints the [symbols](#symbols) in place
