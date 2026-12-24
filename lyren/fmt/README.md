@@ -313,8 +313,10 @@ payload of a constructor. Names are never resolved, so `(none)` and
 the lexer reads `raw` and a quote after it on the same line as one raw
 string, so `| (raw) "x" -> 0` would turn two inputs into one.
 
-The filter turns the two parentheses into spaces, which keeps every
-offset, and parses the source again before it lays out the tree. The
+The filter turns the two parentheses and the gaps inside them into spaces,
+which keeps every offset, and parses the source again before it lays out the
+tree. A line break in such a group goes with them. Without the parentheses the
+name behind it could start a step of a [block](../syntax/README.md#blocks). The
 widths and the aligned arrows therefore count the layout's own text, and
 a second pass finds nothing left to omit. A source without such a group
 is parsed once.

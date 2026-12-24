@@ -164,6 +164,8 @@ it writes. The filter before this rule kept every group, and with them
 respaced variants of the fixture put line breaks inside its groups: a
 filter that took a line break there for a comment kept the groups of a
 variant, and a second pass then removed them.
+The line breaks in the groups of `crossed` go with the parentheses. A filter that
+kept them wrote `y` as a step of the block around it, which broke the declaration.
 
 The symbols fixture spells each symbol of the source profile in ASCII,
 beside the arrow, a comment, strings, the hole of a string, names that
