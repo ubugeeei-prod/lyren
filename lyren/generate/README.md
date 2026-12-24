@@ -385,7 +385,8 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lyr) that this generator does not read yet,
-as `u64` or `await`, is unsupported `name` instead, never out of scope.
+as `u64` or `await`, is unsupported `name` instead, never out of scope, and
+so is an integer type of another width, as `u24`.
 A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 `instance`: the generator makes no instance of a function yet.
 
@@ -453,7 +454,7 @@ verdict.
 The arena takes 70,528 bytes beside the syntax arena in each filter.
 The generator's trimmed unit has 98,600 of the 655,359 input bytes and
 about 26,300 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 42,700 bytes and about 11,700 tokens with the
+reads, and the collect filter's 43,400 bytes and about 11,900 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
