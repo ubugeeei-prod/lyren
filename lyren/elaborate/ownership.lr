@@ -56,7 +56,7 @@ let use_binding :=
 // inside an argument's own call, which is checked deeper, has ended by
 // then, but another argument of the same call lives as long and
 // conflicts. lent lists the call's first loans so far, each binding plus
-// one, linked through the word 3 bytes after the loan byte. Return the
+// one, linked through the half 3 bytes after the loan byte. Return the
 // list with this place in front when this is its first loan.
 let lend_argument :=
   | (b e : bytes) (callee argument lent : u32) : u32 -> (
@@ -79,16 +79,14 @@ let lend_argument :=
       | _ when 0 < get (e, row) -> lent
       | _ -> (
         let _ := put (e, row, loan);
-        let _ := store_word e (row + 3) lent;
+        let _ := store_half e (row + 3) lent;
         found
       )
   )
 
 // A call's loans end when it returns, after its last argument, even if
-// its result keeps one. A result that holds a loan may keep any of them,
-// so word 52 counts each loan that such a call took of an owned binding
-// from the attempt floor on, see apply_call. The walk is a tail call, so
-// it nests no native frames.
+// its result keeps one. A result that holds a loan may keep any of them.
+// The walk is a tail call, so it nests no native frames.
 let end_loans :=
   | (e : bytes) (lent result : u32) : u32 -> match lent with
     | 0 -> result
@@ -96,9 +94,9 @@ let end_loans :=
       let row := binding_row (lent - 1) + 9;
       let _   := put (e, row, 0);
       let _   := match owned_loan e (lent - 1) result with
-        | true  -> store_word e 52 (load_word e 52 + 1)
+        | true  -> keep_loan e lent
         | false -> 0;
-      end_loans e (load_word e (row + 3)) result
+      end_loans e (load_half e (row + 3)) result
     )
 
 // Whether a type holds a loan: a ref or a mut, kind 8 or 9.
@@ -107,6 +105,69 @@ let holds_loan :=
     | true  -> true
     | false -> holds_kind e ty type_mut
 
+// Whether a result may keep the loan of a binding: the binding owns its
+// place and the result holds a loan.
+let owned_loan :=
+  | (e : bytes) (index result : u32) : bool ->
+    match type_kind e (resolve e (binding_type e index)) with
+      | 8 -> false
+      | 9 -> false
+      | _ -> holds_loan e result
+
+// A value may keep loans of several bindings. What drops one binding, the
+// end of a scope or a failure, drops every newer one too, so the newest of
+// them, counted from one, stands for all. Word 52 holds it for the value
+// being computed.
+let newer :=
+  | (left right : u32) : u32 -> match left < right with
+    | true  -> right
+    | false -> left
+
+let keep_loan :=
+  | (e : bytes) (newest : u32) : u32 -> store_word e 52 (newer (load_word e 52) newest)
+
+// Set the newest loan kept and return the one before. A value computed
+// apart starts from zero, and a value that a sequence drops takes its
+// loans with it.
+let swap_loans :=
+  | (e : bytes) (newest : u32) : u32 -> (
+    let kept := load_word e 52;
+    let _    := store_word e 52 newest;
+    kept
+  )
+
+// Whether a value of this type keeps no loan of what it was computed from:
+// a truth value, a number, a string or unit, or a nominal value, an
+// option, a cell, a box or a vec of one. Any other type may hold a loan,
+// as a function does in its captures. The walk is a loop on the steps.
+let loan_free :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t     := resolve e ty;
+    let kind  := type_kind e t;
+    let inner := match kind with
+      | 6  -> type_second e t
+      | 7  -> type_first  e t
+      | 15 -> type_first  e t
+      | 29 -> type_first  e t
+      | 30 -> type_first  e t
+      | _  -> 0;
+    match true with
+      | _ when kind < type_nominal -> true
+      | _ when kind - type_u64 < 8 -> true
+      | _ when kind - type_fin < 6 -> true
+      | _ when inner == 0          -> false
+      | _ when opposite (elaborate_step e 0) -> false
+      | _                                    -> loan_free e inner
+  )
+
+// Forget the loans that a value took to compute if its type holds none.
+let settle_loans :=
+  | (e : bytes) (kept ty : u32) : u32 -> match load_word e 52 == kept with
+    | true  -> 0
+    | false -> match loan_free e ty with
+      | true  -> store_word e 52 kept
+      | false -> 0
+
 // Bindings below the attempt floor were made before the innermost attempt
 // scope began, so a failure that the scope handles leaves them in place.
 // Without a scope the floor is zero. A declaration checked on its first
@@ -114,51 +175,70 @@ let holds_loan :=
 let attempt_floor :=
   | (e : bytes) : u32 -> load_word e 92
 
-// Whether a result may keep the loan of a binding that a failure raised
-// here drops: the binding owns its place, no attempt scope keeps it, and
-// the result holds a loan.
-let owned_loan :=
-  | (e : bytes) (index result : u32) : bool ->
-    match type_kind e (resolve e (binding_type e index)) with
-      | _ when index < attempt_floor e -> false
-      | 8 -> false
-      | 9 -> false
-      | _ -> holds_loan e result
+// A failure drops what the frames up to its handler own, the bindings from
+// the attempt floor on, so a payload that keeps a loan of one would escape
+// the cleanup, which chapter 21 rejects for ownership. A clause value or a
+// future that a local names runs where the local is used. A loan of what
+// it captures, below the deferral floor, is then for each use to judge, so
+// word 112 passes it to the local.
+let raise_loans :=
+  | (e : bytes) (newest at : u32) : u32 -> match true with
+    | _ when newest < attempt_floor e + 1 -> 0
+    | _ when newest < load_word e 108 + 1 ->
+      store_word e 112 (newer (load_word e 112) newest)
+    | _                                   -> reject_rule e rule_ownership at
 
-// A value that a sequence drops takes the loans it keeps with it, so the
-// count goes back to what it was before that value.
-let drop_loans :=
-  | (e : bytes) (kept : u32) : u32 -> store_word e 52 kept
+// Mark the bindings from i up to stop with the newest loan that the value
+// they are bound to may keep.
+let carry_loans :=
+  | (e : bytes) (i stop newest : u32) : u32 -> match i == stop with
+    | true  -> 0
+    | false -> (
+      let _ := store_half e (binding_row i + 10) newest;
+      carry_loans e (i + 1) stop newest
+    )
+
+// A use of a local gives a value with the loans that the local's value may
+// keep, and the use may run it, which raises what the value raises.
+let use_loans :=
+  | (e : bytes) (index at : u32) : u32 -> (
+    let row := binding_row index;
+    let _   := keep_loan e (load_half e (row + 10));
+    raise_loans e (load_half e (row + 14)) at
+  )
 
 // The code of the prelude word fail, which words.lr spells. The evaluator
 // names the same code in lyren/interpret/arena.lr.
 let word_fail := 15
 
 // Apply a callee to its arguments. fail x raises x past every frame up to
-// its handler. A failure drops what those frames own as it leaves them, the
-// bindings from the attempt floor on, so a payload that keeps a loan of one
-// would escape the cleanup, which chapter 21 rejects for ownership at the
-// payload. A payload that holds a loan keeps every such loan that a call
-// inside it took for a result that holds a loan, as same h does for
-// same : ref handle -> ref handle and grab h for grab : mut handle -> mut
-// handle, with h an owned input, unless a sequence dropped that result. A
-// clause value or a future made in an attempt scope runs there or never,
-// since the scope's value is discarded and no cell of functions can be
-// read, so its raise has the floor of the scope. One made outside may run
-// anywhere and has the floor where it was made. A loan of a loan input may
-// outlive the handler or not, which needs regions, so it passes unchecked.
-// The head is compared with the prelude words last, only for an arrow that
-// fails applied to such a payload.
+// its handler. A payload that holds a loan keeps every loan that a call
+// inside it took for a result that holds one, as same h does for same :
+// ref handle -> ref handle and grab h for grab : mut handle -> mut handle,
+// with h an owned input, unless a sequence dropped that result, and every
+// loan that a local in it carries. raise_loans tells whether the failure
+// drops what they borrow. A clause value or a future made in an attempt
+// scope runs there or never, since the scope's value is discarded and no
+// cell of functions can be read. A loan of a loan input may outlive the
+// handler or not, which needs regions, so it passes unchecked. The head is
+// compared with the prelude words last, only for an arrow that fails
+// applied to such a payload.
 let apply_call :=
   | (b e : bytes) (head callee payload : u32) : u32 -> (
-    let kept   := load_word e 52;
+    let kept   := swap_loans e 0;
     let result := apply_arguments b e callee payload 0;
+    let newest := swap_loans e kept;
+    let _      := keep_loan e newest;
+    let _      := settle_loans e kept result;
     match true with
+      | _ when newest == 0 -> result
       | _ when opposite (type_effects e callee == effect_fail) -> result
-      | _ when load_word e 52 == kept -> result
-      | _ when opposite (holds_loan e (type_first e callee)) -> result
-      | _ when opposite (prelude_head b e head word_fail)    -> result
-      | _ -> reject_rule e rule_ownership (node_start b payload)
+      | _ when opposite (holds_loan e (type_first e callee))   -> result
+      | _ when opposite (prelude_head b e head word_fail)      -> result
+      | _ -> (
+        let _ := raise_loans e newest (node_start b payload);
+        result
+      )
   )
 
 // A declared value is shared by every use. A noncopyable one can be

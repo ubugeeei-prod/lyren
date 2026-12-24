@@ -544,16 +544,30 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   handle`, `fail (same (same h))` and `fail (pick h g)`, while `fail h`
   moves `h` into the failure and `fail (size (same h))` raises a `u32`.
   An element that a sequence drops takes its loans with it, so
-  `fail (same h; r)` raises only `r`. A clause value or a future counts
-  as raised where it is made. One made inside an attempt scope runs there
-  or never: the scope's value is discarded, and this fragment cannot read
-  a function back from a cell. One made before the scope that calls it is
-  rejected as if it escaped. The payload's value is not traced to its
-  loans, so a local that holds one, as `k` in
-  `(let k := same h; fail k)`, passes unchecked, and so does the loan of
-  a loan input. [Ownership](../.x/tests/effects/failure/ownership.lr) and
+  `fail (same h; r)` raises only `r`. A local carries the loans that its
+  value may keep, and so does a name that an arm binds in a matched
+  value. So `(let k := same h; fail k)` is an ownership error at `k`. Of
+  several loans the newest binding they borrow from stands for all, since
+  whatever drops one binding drops the newer ones too. A value of a type
+  that holds no loan, as a number, carries none.
+
+  A clause value or a future counts as raised where it is made, unless it
+  is the value of a local, as in `let f := | () : u32 -> fail (same h)`.
+  Then it counts wherever the local is used, so `with attempt (f ())`
+  is accepted and `f ()` outside a scope is an ownership error at `f`,
+  even where the use only passes `f` on. Another name for `f` and a local
+  clause value that uses it carry the same loans. What the clause value
+  itself binds is dropped wherever it runs, so a loan of its own input is
+  rejected at the payload. One made inside an attempt scope runs there or
+  never: the scope's value is discarded, and this fragment cannot read a
+  function back from a cell.
+
+  Three loans pass unchecked: that of a loan input, one in a field of a
+  record that is itself the payload, and one in a future or among the
+  captures of a clause value that is itself the payload.
+  [Ownership](../.x/tests/effects/failure/ownership.lr) and
   [discards](../.x/tests/effects/failure/discards.lr) of EFF.FAIL hold
-  these cases, the limits pending.
+  these cases, the record pending.
 - **Guards.** Every guard is checked in every arm and clause, whatever
   the subject. It starts with no effects and must end with none. Each
   place bound before the guard is external to it: the candidate payload,

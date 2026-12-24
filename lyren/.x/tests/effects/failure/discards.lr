@@ -263,8 +263,7 @@ let caught_future := (
   ),
 )
 
-// f is only called inside the scope. The checker does not follow f from
-// where it is made to where it is called, so it rejects f's payload.
+// f is only called inside the scope, which leaves h in place.
 let clause_before := (
   id := "EFF.FAIL.089",
   source := raw """
@@ -284,7 +283,217 @@ let clause_before := (
       )
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     verdict := accept,
+  ),
+)
+
+// f raises its loan of h past leak, which drops h.
+let clause_outside := (
+  id := "EFF.FAIL.100",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 / fail -> (
+        let f := | () : u32 -> fail (same h);
+        with attempt (f ());
+        f () + 1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "f () + 1"),
+    message := "The second call raises the loan of h outside any scope.",
+  ),
+)
+
+// g is f under another name, called only inside the scope.
+let clause_renamed := (
+  id := "EFF.FAIL.101",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let caught :=
+      | (h : handle) : u32 -> (
+        let f := | () : u32 -> fail (same h);
+        let g := f;
+        with attempt (g ());
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A call of f drops x wherever it runs.
+let clause_own_local := (
+  id := "EFF.FAIL.102",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let caught :=
+      | (n : u32) : u32 -> (
+        let f := | (x : handle) : u32 -> fail (same x);
+        with attempt (f (handle n));
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 8, text := "(same x)"),
+    message := "The payload borrows x, which the call of f drops.",
+  ),
+)
+
+// g calls f, so a call of g raises the loan of h too.
+let clause_wrapped := (
+  id := "EFF.FAIL.103",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 / fail -> (
+        let f := | () : u32 -> fail (same h);
+        let g := | () : u32 -> f ();
+        g () + 1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "g () + 1"),
+    message := "The call of g raises the loan of h, which leak drops.",
+  ),
+)
+
+// A future runs where it is awaited.
+let future_before := (
+  id := "EFF.FAIL.104",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let caught :=
+      | (h : handle) : u32 / async -> (
+        let t := future (fail (same h));
+        with attempt (t.await);
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// run calls its input at once, so n is no value that runs later.
+let clause_run_now := (
+  id := "EFF.FAIL.105",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let run :=
+      | (f : () -> u32 / fail) : u32 / fail -> f ()
+
+    let leak :=
+      | (h : handle) : u32 / fail -> (
+        let n := run (| () : u32 -> fail (same h));
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 11, text := "(same h)"),
+    message := "run raises the loan of h, which leak drops.",
+  ),
+)
+
+// The scope inside f handles what g raises, so f raises nothing.
+let scope_in_clause := (
+  id := "EFF.FAIL.106",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let caught :=
+      | (h : handle) : u32 -> (
+        let f := | () : u32 -> (
+          let g := | () : u32 -> fail (same h);
+          with attempt (g ());
+          1
+        );
+        f ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// f owns nothing that it raises, but the scope drops h after the call.
+let clause_inner_owner := (
+  id := "EFF.FAIL.107",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let caught :=
+      | (n : u32) : u32 -> (
+        with attempt (
+          let h := handle n;
+          let f := | () : u32 -> fail (same h);
+          f ();
+          1
+        );
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 11, text := "f ();"),
+    message := "The call raises the loan of h, which the scope drops.",
   ),
 )
