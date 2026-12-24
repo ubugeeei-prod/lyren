@@ -44,6 +44,7 @@ behavior a line there:
 | The choice of registers | [refused.txt](../../../tests/compiler/coda/machine/README.md#wrong-allocators), with a mistake that the witness has to refuse |
 | An instruction of arm64 | [words.txt](../../../tests/compiler/coda/machine/README.md#instructions), and a case of the [model](../../../tests/compiler/coda/machine/processor.lyr) from the manual of the processor |
 | The lowering | [wrong.txt](../../../tests/compiler/coda/machine/README.md#wrong-lowerers), with a mistake that a run notices |
+| The [lifter](../../../coda/lift/README.md) | [runs.txt](../../../tests/compiler/coda/lift/README.md#tables), with a program of C0 whose image and module have to agree |
 
 A change of a rule starts in the page of the format and in the execution rules.
 Then change every producer, the verifier, the interpreter, the compiler and the

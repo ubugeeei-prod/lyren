@@ -1,0 +1,175 @@
+// The places where several ways through a function meet. The words on the
+// stack that are not the same on all of them become inputs of a block.
+let env.package.graph.cells
+
+let env.package.lift.room
+
+let env.package.lift.refusal
+
+let env.package.lift.functions
+
+let env.package.lift.values
+
+let env.package.lift.out
+
+let row :=
+  | (j : u32) : u32 -> room.join_rows + room.join_size * j
+
+let slots_of :=
+  | (j : u32) : u32 -> row j + 8
+
+let stack_of :=
+  | (j : u32) : u32 -> row j + 136
+
+let differs :=
+  | (j k : u32) : u32 -> row j + 392 + k
+
+let refuse :=
+  | (b : bytes) : u32 -> values.here b |> refusal.record b
+
+// What a record is for the walk: the start of a join, or nothing special.
+let {public} start := (
+  | join u32
+  | plain
+)
+
+let {public} start_at :=
+  | (b : bytes) (i : u32) : start -> match cells.load b (room.ways + 2 * i) with
+    | 0 -> plain
+    | _ -> join (cells.load b (room.ways + 2 * i) - 1)
+
+// The walk goes on at a record. Return its join, which has all its inputs
+// only after the first round.
+let {public} toward :=
+  | (b : bytes) (to : u32) : u32 -> match start_at b to with
+    | plain  -> match to with
+      | _ when to - values.here b - 1 < room_ahead b -> create b to
+      | _                                            -> refuse b
+    | join j -> match out.round_of b with
+      | out.measured -> compare b j
+      | out.written  -> j
+
+// The records of the function behind this one.
+let room_ahead :=
+  | (b : bytes) : u32 -> (
+    let n := cells.load b room.function;
+    functions.head b (n + 1) - 1 - values.here b
+  )
+
+let create :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let j := cells.load b room.joins;
+    let _ := match j with
+      | _ when j = room.most_joins -> refusal.too_large b
+      | _                          -> cells.store b room.joins (j + 1);
+    let n := values.height b;
+    let _ := cells.store b (room.ways + 2 * to) (j + 1);
+    let _ := cells.store b (row j + 4) n;
+    let _ := cells.copy b room.slots (room.slots + 2 * room.most_slots) (slots_of j);
+    let _ := cells.copy b room.stack (room.stack + 2 * n) (stack_of j);
+    let _ := no_difference b j n;
+    j
+  )
+
+let no_difference :=
+  | (b : bytes) (j k : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (b, differs j (k - 1), 0);
+      no_difference b j (k - 1)
+    )
+
+let compare :=
+  | (b : bytes) (j : u32) : u32 -> (
+    let n := values.height b;
+    let _ := match n with
+      | _ when n = cells.load b (row j + 4) -> compare_stack b j n
+      | _                                   -> refuse b;
+    let _ := compare_slots b j room.most_slots;
+    j
+  )
+
+let compare_stack :=
+  | (b : bytes) (j k : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let old := stack_of j + 2 * (k - 1) |> cells.load b;
+      let _   := match values.on_stack b (k - 1) |> values.are_same b old with
+        | true  -> 0
+        | false -> put (b, differs j (k - 1), 1);
+      compare_stack b j (k - 1)
+    )
+
+// A slot that is not the same on all ways is one that the code behind the
+// join does not read.
+let compare_slots :=
+  | (b : bytes) (j k : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let place := slots_of j + 2 * (k - 1);
+      let now   := room.slots + 2 * (k - 1) |> cells.load b;
+      let _     := match cells.load b place |> values.are_same b now with
+        | true  -> 0
+        | false -> cells.store b place values.nothing;
+      compare_slots b j (k - 1)
+    )
+
+// Begin the block of a join.
+let {public} open :=
+  | (b : bytes) (j : u32) : u32 -> (
+    let n := cells.load b (row j + 4);
+    let _ := cells.load b room.blocks |> cells.store b (row j);
+    let _ := cells.load b room.opened + 1 |> cells.store b room.opened;
+    let _ := inputs b j n 0 |> out.block b;
+    let _ := cells.store b room.depth 0;
+    let _ := cells.store b room.pending values.nothing;
+    let _ := cells.copy b (slots_of j) (slots_of j + 2 * room.most_slots) room.slots;
+    fill b j 0 n
+  )
+
+let inputs :=
+  | (b : bytes) (j k count : u32) : u32 -> match k with
+    | 0 -> count
+    | _ -> count + get (b, differs j (k - 1)) |> inputs b j (k - 1)
+
+let fill :=
+  | (b : bytes) (j k n : u32) : u32 -> match k with
+    | _ when k = n -> 0
+    | _ -> (
+      let v := match get (b, differs j k) with
+        | 0 -> cells.load b (stack_of j + 2 * k)
+        | _ -> values.define b;
+      let _ := values.push b v;
+      fill b j (k + 1) n
+    )
+
+// Give the constants that go to a join their numbers.
+let {public} ready :=
+  | (b : bytes) (j : u32) : u32 -> ready_from b j (values.height b)
+
+let ready_from :=
+  | (b : bytes) (j k : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let _ := match get (b, differs j (k - 1)) with
+        | 0 -> 0
+        | _ -> values.on_stack b (k - 1) |> out.ready b;
+      ready_from b j (k - 1)
+    )
+
+// Write the block of a join and what goes there.
+let {public} edge :=
+  | (b : bytes) (j : u32) : u32 -> (
+    let _ := cells.load b (row j) |> out.decimal b;
+    values.height b |> edge_from b j 0
+  )
+
+let edge_from :=
+  | (b : bytes) (j k n : u32) : u32 -> match k with
+    | _ when k = n -> 0
+    | _ -> (
+      let _ := match get (b, differs j k) with
+        | 0 -> 0
+        | _ -> values.on_stack b k |> out.value b;
+      edge_from b j (k + 1) n
+    )

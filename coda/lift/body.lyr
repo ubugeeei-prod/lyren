@@ -1,0 +1,445 @@
+// Walk through the records of one function and write it as blocks.
+let env.package.graph.cells
+
+let env.package.lift.room
+
+let env.package.lift.refusal
+
+let env.package.lift.image
+
+let env.package.lift.runtime
+
+let env.package.lift.functions
+
+let env.package.lift.values
+
+let env.package.lift.out
+
+let env.package.lift.joins
+
+let {public} function :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := cells.store b room.function n;
+    let _ := cells.store b room.joins    0;
+    let _ := out.set_round b out.measured;
+    let _ := walk b n;
+    let _ := out.set_round b out.written;
+    walk b n
+  )
+
+let walk :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let first := functions.head b n;
+    let stop  := functions.head b (n + 1);
+    let _     := cells.store4 b room.here     first;
+    let _     := cells.store  b room.segments 0;
+    let _     := cells.store  b room.opened   0;
+    let _     := values.reset b;
+    let _     := out.name b first;
+    let _     := functions.results b n |> out.types b;
+    let _     := out.say b ",\"blocks\":[";
+    let _     := functions.inputs b n |> enter b;
+    let _     := match calls_itself b first stop with
+      | false -> 0
+      | true  -> functions.inputs b n |> turn b;
+    let _ := functions.body b n |> records b stop;
+    let _ := match cells.load b room.joins with
+      | _ when cells.load b room.joins = cells.load b room.opened -> 0
+      | _ -> refusal.record b first;
+    out.say b "]}"
+  )
+
+// The records that count the frame begin the first segment.
+let enter :=
+  | (b : bytes) (inputs : u32) : u32 -> (
+    let _ := open b inputs;
+    let _ := fill b inputs;
+    let _ := run b 6;
+    out.plain b "enter"
+  )
+
+// Begin a block and its first segment.
+let open :=
+  | (b : bytes) (inputs : u32) : u32 -> (
+    let _ := out.block b inputs;
+    let _ := put (b, room.reach, 1);
+    segment b
+  )
+
+// Put the inputs of a block on the stack.
+let fill :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := values.define b |> values.push b;
+      fill b (n - 1)
+    )
+
+// A segment is a piece of the code that runs as a whole, unless it traps.
+// Its first instruction pays for all of its records.
+let segment :=
+  | (b : bytes) : u32 -> (
+    let k     := cells.load b room.segments;
+    let place := room.units + 4 * k;
+    let _     := match k with
+      | _ when k = room.most_segments -> refusal.too_large b
+      | _                             -> cells.store b room.segments (k + 1);
+    match out.round_of b with
+      | out.measured -> cells.store4 b place 0
+      | out.written  -> match cells.load4 b place with
+        | 0 -> 0
+        | _ -> cells.load4 b place |> out.amount b "spend"
+  )
+
+// Add records to the segment.
+let run :=
+  | (b : bytes) (n : u32) : u32 -> match out.round_of b with
+    | out.written  -> 0
+    | out.measured -> (
+      let place := room.units + 4 * cells.load b room.segments - 4;
+      cells.load4 b place + n |> cells.store4 b place
+    )
+
+let calls_itself :=
+  | (b : bytes) (first stop : u32) : bool -> finds_jump b (first + 6) stop first
+
+let finds_jump :=
+  | (b : bytes) (to stop i : u32) : bool -> match image.code_at b i with
+    | _ when i = stop                -> false
+    | 12 when image.operand b i = to -> true
+    | _                              -> finds_jump b to stop (i + 1)
+
+// No edge leads to the first block. So a function that calls itself at its
+// end goes on in another one, which takes the same inputs.
+let turn :=
+  | (b : bytes) (inputs : u32) : u32 -> (
+    let _ := repeat b inputs;
+    let _ := cells.store b room.depth 0;
+    let _ := open b inputs;
+    fill b inputs
+  )
+
+let repeat :=
+  | (b : bytes) (inputs : u32) : u32 -> (
+    let _ := match values.height b with
+      | _ when values.height b = inputs -> 0
+      | _                               -> refuse b;
+    let _ := ready b inputs;
+    let _ := out.ending b "jump";
+    let _ := out.say    b ",[1";
+    let _ := operands b inputs;
+    leave b "]]}"
+  )
+
+let refuse :=
+  | (b : bytes) : u32 -> values.here b |> refusal.record b
+
+// Give the constants among the last words on the stack their numbers.
+let ready :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := values.on_stack b (values.height b - n) |> out.ready b;
+      ready b (n - 1)
+    )
+
+let operands :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := values.on_stack b (values.height b - n) |> out.value b;
+      operands b (n - 1)
+    )
+
+// The code does not go on behind this block.
+let leave :=
+  | (b : bytes) (rest : bytes) : u32 -> (
+    let _ := put (b, room.reach, 0);
+    out.say b rest
+  )
+
+let records :=
+  | (b : bytes) (stop i : u32) : u32 -> match i with
+    | _ when i = stop -> 0
+    | _ -> (
+      let _ := cells.store4 b room.here i;
+      let _ := arrive b i;
+      match get (b, room.reach) with
+        | 0 -> records b stop (i + 1)
+        | _ -> image.nth b i |> step b i |> records b stop
+    )
+
+let arrive :=
+  | (b : bytes) (i : u32) : u32 -> match joins.start_at b i with
+    | joins.plain  -> 0
+    | joins.join j -> (
+      let _ := match get (b, room.reach) with
+        | 0 -> 0
+        | _ -> go_to b i;
+      let _ := joins.open b j;
+      let _ := put (b, room.reach, 1);
+      segment b
+    )
+
+let go_to :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let j := joins.toward b to;
+    let _ := joins.ready  b j;
+    let _ := out.ending b "jump";
+    let _ := out.say    b ",[";
+    let _ := joins.edge b j;
+    leave b "]]}"
+  )
+
+// Do what record i says. Return the record behind it.
+let step :=
+  | (b : bytes) (i : u32) (r : image.record) : u32 -> match r with
+    | image.number n -> match image.code_at b (i + 1) with
+      | 3 when n = 0 -> frame_ends b i
+      | _            -> values.literal b n |> values.push b |> one b i
+    | image.drop     -> values.pop b |> one b i
+    | image.copy     -> (
+      let v := values.pop b;
+      let _ := values.push b v;
+      values.push b v |> one b i
+    )
+    | image.swap     -> (
+      let y := values.pop b;
+      let x := values.pop b;
+      let _ := values.push b y;
+      values.push b x |> one b i
+    )
+    | image.compute op -> (
+      let y := values.pop b;
+      let x := values.pop b;
+      let _ := out.pair b (word_of op) x y;
+      values.define b |> values.push b |> one b i
+    )
+    | image.load    -> load b |> one b i
+    | image.store   -> store b |> one b i
+    | image.jump to -> (
+      let _ := run b 1;
+      let _ := jump b to;
+      i + 1
+    )
+    | image.unless to -> (
+      let _ := run b 1;
+      let _ := branch b to;
+      i + 1
+    )
+    | image.call to   -> (
+      let _ := runtime.routine_at to |> call b to;
+      i + 1
+    )
+    | image.back   -> (
+      let _ := run b 1;
+      let _ := back b;
+      i + 1
+    )
+    | image.input  -> (
+      let _ := run b 1;
+      let _ := out.plain b "read";
+      let _ := values.define b |> values.push b;
+      let _ := segment b;
+      i + 1
+    )
+    | image.output -> (
+      let _ := run b 1;
+      let v := values.pop b;
+      let _ := is_byte b v;
+      let _ := out.single b "write" v;
+      let _ := segment b;
+      i + 1
+    )
+    | image.halt   -> refuse b
+
+let one :=
+  | (b : bytes) (i _ : u32) : u32 -> (
+    let _ := run b 1;
+    i + 1
+  )
+
+let word_of :=
+  | (op : image.operation) : bytes -> match op with
+    | image.add   -> "add"
+    | image.sub   -> "sub"
+    | image.mul   -> "mul"
+    | image.div   -> "div_u"
+    | image.rem   -> "rem_u"
+    | image.equal -> "eq"
+    | image.less  -> "lt_u"
+
+// The records in front of a return count the frame down.
+let frame_ends :=
+  | (b : bytes) (i : u32) : u32 ->
+    match runtime.behind i |> runtime.follow b "0DL1NW" with
+      | runtime.nowhere  -> refuse b
+      | runtime.behind k -> (
+        let _ := run b 6;
+        let _ := out.plain b "leave";
+        k
+      )
+
+// C0 counts the frames at address 0. At address 2 it keeps a byte that it is
+// about to store until it knows the place. No bytes value of a program has
+// these addresses.
+let region := (
+  | the_frames
+  | the_pending
+  | the_arena
+)
+
+let region_of :=
+  | (b : bytes) (address : u32) : region -> match values.meaning_of b address with
+    | values.constant n -> match n with
+      | 0 -> the_frames
+      | 2 -> the_pending
+      | _ -> the_arena
+    | values.result     -> the_arena
+
+let load :=
+  | (b : bytes) : u32 -> (
+    let address := values.pop b;
+    match region_of b address with
+      | the_frames  -> (
+        let _ := out.plain b "frames";
+        values.define b |> values.push b
+      )
+      | the_pending -> match cells.load b room.pending with
+        | 65535 -> refuse b
+        | _     -> cells.load b room.pending |> values.push b
+      | the_arena   -> (
+        let _ := out.single b "load8" address;
+        values.define b |> values.push b
+      )
+  )
+
+let store :=
+  | (b : bytes) : u32 -> (
+    let v       := values.pop b;
+    let address := values.pop b;
+    let _       := is_byte b v;
+    match region_of b address with
+      | the_frames  -> refuse b
+      | the_pending -> cells.store b room.pending v
+      | the_arena   -> out.pair b "store8" address v
+  )
+
+// Trap if a value has more than eight bits, as Store and Write do.
+let is_byte :=
+  | (b : bytes) (v : u32) : u32 -> values.literal b 256 |> is_below b v
+
+let is_below :=
+  | (b : bytes) (x y : u32) : u32 -> (
+    let _ := out.pair b "lt_u" x y;
+    values.define b |> out.single b "check"
+  )
+
+let jump :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let n := cells.load b room.function;
+    match to with
+      | _ when runtime.is_trap to -> (
+        let _ := out.ending b "trap";
+        leave b "]}"
+      )
+      | _ when to = functions.body b n -> functions.inputs b n |> repeat b
+      | _                              -> go_to b to
+  )
+
+// The code goes on in a new block, or at the target if the word is 0.
+let branch :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let word := values.pop b;
+    match runtime.is_trap to with
+      | true  -> out.single b "check" word
+      | false -> (
+        let j := joins.toward b to;
+        let _ := joins.ready  b j;
+        let _ := out.ready  b word;
+        let _ := out.ending b "switch";
+        let _ := out.value  b word;
+        let _ := out.say    b ",[[0,";
+        let _ := joins.edge b j;
+        let _ := out.say b "]],[";
+        let _ := cells.load b room.blocks |> out.decimal b;
+        let _ := leave b "]]}";
+        open b 0
+      )
+  )
+
+let back :=
+  | (b : bytes) : u32 -> (
+    let n := cells.load b room.function |> functions.results b;
+    let _ := match n with
+      | _ when n = values.height b -> ready b n
+      | _                          -> refuse b;
+    let _ := out.ending b "return";
+    let _ := operands b n;
+    leave b "]}"
+  )
+
+let call :=
+  | (b : bytes) (to : u32) (r : runtime.routine) : u32 -> (
+    let _ := runtime.records_of r |> run b;
+    match r with
+      | runtime.store_slot -> (
+        let slot := values.pop b |> offset b;
+        values.pop b |> values.set_slot b slot
+      )
+      | runtime.load_slot  ->
+        values.pop b |> offset b |> values.in_slot b |> values.push b
+      | runtime.allocate   -> (
+        let n := values.pop b;
+        let _ := out.ready b n;
+        let _ := out.begin b "call";
+        let _ := out.say   b ",\"alloc\"";
+        let _ := out.value b n;
+        let _ := out.say   b "]";
+        let _ := values.define b |> values.push b;
+        values.push b n
+      )
+      | runtime.address    -> (
+        let index := values.pop b;
+        let _     := values.pop b |> is_below b index;
+        let base  := values.pop b;
+        let _     := out.pair b "add" base index;
+        values.define b |> values.push b
+      )
+      | runtime.store_word -> (
+        let address := values.pop b;
+        values.pop b |> out.pair b "store32" address
+      )
+      | runtime.load_word  -> (
+        let _ := values.pop b |> out.single b "load32";
+        values.define b |> values.push b
+      )
+      | runtime.write_word -> (
+        let word    := values.pop b;
+        let address := values.pop b;
+        let _       := out.pair b "store32" address word;
+        let _       := values.literal b 4 |> out.pair b "add" address;
+        values.define b |> values.push b
+      )
+      | runtime.function   -> functions.starting_at b (values.here b) to |> enter_call b
+  )
+
+let offset :=
+  | (b : bytes) (v : u32) : u32 -> match values.meaning_of b v with
+    | values.constant n -> n
+    | values.result     -> refuse b
+
+let enter_call :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let taken := functions.inputs b n;
+    let _     := ready b taken;
+    let _     := out.begin b "call";
+    let _     := out.say   b ",\"f";
+    let _     := functions.head b n |> out.decimal b;
+    let _     := out.say b "\"";
+    let _     := operands b taken;
+    let _     := out.say b "]";
+    let _     := values.drop b taken;
+    let _     := functions.results b n |> fill b;
+    segment b
+  )

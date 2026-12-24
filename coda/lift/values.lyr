@@ -1,0 +1,166 @@
+// The values of one function as the walk meets them. C0 keeps every local
+// in memory and moves it over a stack. Here the stack and the slots of the
+// frame hold the numbers of values, so a move leaves no trace.
+let env.package.graph.cells
+
+let env.package.lift.room
+
+let env.package.lift.refusal
+
+let {public} meaning := (
+  | constant u32
+  | result
+)
+
+// What a slot holds that nothing was stored in, or not the same on all ways.
+let {public} nothing := 65535
+
+// The block of a value that is no constant, since all of them can use it.
+let every    := 65535
+
+let no_block := 65534
+
+let row      :=
+  | (v : u32) : u32 -> room.rows + 8 * v
+
+let {public} reset :=
+  | (b : bytes) : u32 -> (
+    let _ := cells.store b room.depth   0;
+    let _ := cells.store b room.values  0;
+    let _ := cells.store b room.numbers 0;
+    let _ := cells.store b room.blocks  0;
+    let _ := cells.store b room.pending nothing;
+    forget b 0
+  )
+
+let forget :=
+  | (b : bytes) (k : u32) : u32 -> match k with
+    | _ when k = room.most_slots -> 0
+    | _ -> (
+      let _ := cells.store b (room.slots + 2 * k) nothing;
+      forget b (k + 1)
+    )
+
+let {public} here :=
+  | (b : bytes) : u32 -> cells.load4 b room.here
+
+let refuse :=
+  | (b : bytes) : u32 -> here b |> refusal.record b
+
+// A value that an instruction or a block defines, which has the next number
+// in the text.
+let {public} define :=
+  | (b : bytes) : u32 -> (
+    let v := fresh b;
+    let _ := number b v every;
+    v
+  )
+
+// A constant gets its number once an instruction uses it.
+let {public} literal :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let v := fresh b;
+    let _ := cells.store4 b (row v) n;
+    let _ := cells.store b (row v + 6) no_block;
+    v
+  )
+
+let fresh :=
+  | (b : bytes) : u32 -> (
+    let v := cells.load b room.values;
+    let _ := match v with
+      | _ when v = room.most_values -> refusal.too_large b
+      | _                           -> cells.store b room.values (v + 1);
+    v
+  )
+
+let number :=
+  | (b : bytes) (v block : u32) : u32 -> (
+    let n := cells.load b room.numbers;
+    let _ := cells.store b room.numbers (n + 1);
+    let _ := cells.store b (row v + 4) n;
+    cells.store b (row v + 6) block
+  )
+
+let {public} number_of :=
+  | (b : bytes) (v : u32) : u32 -> cells.load b (row v + 4)
+
+let {public} meaning_of :=
+  | (b : bytes) (v : u32) : meaning -> match cells.load b (row v + 6) with
+    | 65535 -> result
+    | _     -> constant (cells.load4 b (row v))
+
+let this_block :=
+  | (b : bytes) : u32 -> cells.load b room.blocks
+
+// Whether a constant has no number in this block yet.
+let {public} is_unwritten :=
+  | (b : bytes) (v : u32) : bool -> match cells.load b (row v + 6) with
+    | 65535 -> false
+    | _ when cells.load b (row v + 6) = this_block b -> false
+    | _                                              -> true
+
+let {public} place :=
+  | (b : bytes) (v : u32) : u32 -> this_block b |> number b v
+
+// Two constants with the same word are the same value.
+let {public} are_same :=
+  | (b : bytes) (x y : u32) : bool -> match x with
+    | _ when x = y       -> true
+    | _ when x = nothing -> false
+    | _ when y = nothing -> false
+    | _ -> match meaning_of b x with
+      | result     -> false
+      | constant n -> match meaning_of b y with
+        | result     -> false
+        | constant m -> n = m
+
+let {public} height :=
+  | (b : bytes) : u32 -> cells.load b room.depth
+
+let {public} on_stack :=
+  | (b : bytes) (k : u32) : u32 -> cells.load b (room.stack + 2 * k)
+
+let {public} push :=
+  | (b : bytes) (v : u32) : u32 -> (
+    let n := height b;
+    let _ := match n with
+      | _ when n = room.most_words -> refuse b
+      | _                          -> cells.store b (room.stack + 2 * n) v;
+    cells.store b room.depth (n + 1)
+  )
+
+let {public} pop :=
+  | (b : bytes) : u32 -> match height b with
+    | 0 -> refuse b
+    | _ -> (
+      let n := height b - 1;
+      let _ := cells.store b room.depth n;
+      on_stack b n
+    )
+
+let {public} drop :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := pop b;
+      drop b (n - 1)
+    )
+
+// The slot that a constant names by its offset in the frame.
+let slot :=
+  | (b : bytes) (offset : u32) : u32 -> match offset with
+    | _ when 0 < offset % 4               -> refuse b
+    | _ when offset / 4 < room.most_slots -> room.slots + offset / 2
+    | _                                   -> refuse b
+
+let {public} set_slot :=
+  | (b : bytes) (offset v : u32) : u32 -> cells.store b (slot b offset) v
+
+let {public} in_slot :=
+  | (b : bytes) (offset : u32) : u32 -> (
+    let v := slot b offset |> cells.load b;
+    match v with
+      | _ when v = nothing -> refuse b
+      | _                  -> v
+  )
