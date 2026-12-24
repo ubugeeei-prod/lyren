@@ -405,6 +405,22 @@ Each of these changes made the replay fail when it was tried.
 - Every call of a template takes its first instance: generic_same's
   `twice true` calls the text instance, whose match on a text is listed as
   `unsupported expression at match`.
+- Any letter stands for a type once the collect filter has compared a
+  signature with its clause: generic_foreign passes, although the checker
+  reads no such field.
+- A function of a cycle reads its inputs in its caller's instance:
+  generic_cycle is unsupported `instance` at the `a` of `step`.
+- A function that is no template reads its inputs there too: generic_plain is
+  unsupported `instance` at the `tree a` of `count`.
+- A parameter takes the type `u32` from a numeral without a note of it:
+  generic_guessed is rejected for type at `unwrap`, where the checker accepts
+  it.
+- A numeral at the start of a pipeline takes its type before the arguments
+  do: generic_piped is unsupported `instance` at `3 |> pick (u8 1)`.
+- The contents of a cell stand for a word, as those of an option do:
+  generic_cell is unsupported `instance` at `cell "b"`.
+- A loan gives a parameter its type: generic_loan passes, and so do two loans
+  from two regions, which the checker rejects.
 
 ## Run on Apple silicon
 

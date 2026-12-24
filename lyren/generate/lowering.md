@@ -46,7 +46,9 @@ value. Status 1 means it failed and already dropped what it held.
   first. A declared provider used as a value is its number. The input of a
   pipeline runs before the other arguments, and its operand and its type
   wait below them in two entries until the call takes it as the last one, so
-  a failure of the stage drops it.
+  a failure of the stage drops it. A numeral there runs nothing, so it takes
+  its turn and the type that the arguments before it give it, a `u8` in
+  `3 |> pick (u8 1)`.
 - **Unit.** `()` holds nothing, so its operand is zero, a unit input
   takes no parameter of the generated function and a unit argument
   passes none: `five ()` for `| () : u32 -> 5` calls `lr_five m`. A
@@ -212,6 +214,12 @@ value. Status 1 means it failed and already dropped what it held.
   instance owns, drops and fails as a function that writes its types does,
   so `first (sample ()) (leaf 3)` drops the leaf in `first`. A parameter
   that stands for unit takes no parameter of the generated function.
+  A numeral that no written type meets is a word here, while the checker may
+  take `same 3` as a `u8` from what surrounds it. So once a call gave a
+  parameter the type `u32`, two integer types that differ are unsupported
+  `expression` and no type error. A loan gives no parameter its type: the
+  type of a loan holds no region here, so two loans that the checker tells
+  apart in `(x : a) (y : a)` would pass as one type.
   A call that needs a further instance of a function while one of its
   instances is still being typed, as `grow (leaf n) (n - 1)` inside
   `grow : a -> u32 -> u32`, is unsupported recursion at that call: its types
