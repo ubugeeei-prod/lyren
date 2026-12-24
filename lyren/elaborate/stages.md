@@ -43,9 +43,9 @@ the type of an index.
   of the clauses around it.
 - A local of the program or a comptime input in `comptime e` is
   `unsupported expression`, although its value may be known. So is an
-  argument without `comptime` that is neither written out nor the name of
-  a known declaration: no chapter says whether a closed pure argument
-  counts as known.
+  argument without `comptime` that is no number, truth value or name of a
+  declaration that holds one: no chapter says whether a closed pure
+  argument counts as known.
 - `(scale 4) x` and `x |> scale 4` are calls of `scale` as `scale 4 x` is.
   A call gives every comptime input its argument, and the inputs after the
   last of them may wait, as in `let quadruple := scale 4`. Any other use of
@@ -59,7 +59,9 @@ the type of an index.
   ones a build admits.
 - `comptime f x` with several arguments is `unsupported type`.
 
-A generated table, as `comptime (make_table 256)`, needs array types,
-literals and indexing in the checker and the evaluator, an array literal
-that request `K` can write, constant data in the generator, its integer
-widths for elements that are no `u32`, and more steps than a build has now.
+[An array](arrays.md) is such a value too: `let table := comptime [1, f 2, 3]`
+evaluates its elements once, and `table[1]` reads one of them. `lyren build
+--next` refuses it. A native table needs an array literal that request `K`
+can write and constant data in the generator. A generated one, as
+`comptime (make_table 256)`, also needs an operation that fills an array and
+more steps than a build has now.
