@@ -15,6 +15,7 @@ library itself never allocates.
 | [forms.lyr](forms.lyr) | Prefix forms, laws and constructors |
 | [linear.lyr](linear.lyr) | Natural rows, evaluation and variable masks |
 | [numbers.lyr](numbers.lyr) | Exact integers below 2^176 and exact division |
+| [bounds.lyr](bounds.lyr) | Comparisons as rows of such numbers, replay of rules 2 and 11 |
 | [replay_rules.lyr](replay_rules.lyr) | Certificate rules with variables: laws, hypotheses, induction |
 | [replay.lyr](replay.lyr) | Independent certificate replay |
 | [search.lyr](search.lyr) | Candidates of at most two facts, budgets and countermodels |
@@ -44,7 +45,7 @@ limit, so it first passes through `.work/trim`, built the same way from
 indentation and whole-line comments.
 
 ```sh
-cat tono/{words,terms,forms,linear,numbers,replay_rules,replay}.lyr \
+cat tono/{words,terms,forms,linear,numbers,bounds,replay_rules,replay}.lyr \
   tono/{search,differences,paths,logic,solve,session,main}.lyr > .work/joined.lyr
 .work/trim < .work/joined.lyr > .work/solver.lyr
 "$M/compiler" < .work/solver.lyr > .work/solver.b0
@@ -123,7 +124,8 @@ can exhaust the frames of the runtime.
    conclusions use slots, which are the variables in declaration order.
    Slots 16 to 31 are the variables of induction cases. Rule 8 becomes a
    law applied to elements, rule 9 a bound hypothesis and rule 10 the
-   eliminator of the carrier.
+   eliminator of the carrier. Rule 11 needs lemmas about sums and products of
+   naturals and that a comparison holds or fails.
    The kernel must then check the term against the original goal.
 4. **Undo.** Between obligations of one scope the checker can keep a
    session's words and append to them. Commands 9 and 10 bracket the facts
@@ -228,6 +230,12 @@ Version 6 adds no command, sort or rule. With it a natural goal is also
 searched by [differences](#differences), if the mask permits rules 1 and 2.
 Versions 1 to 5 keep their answers and costs, so a host moves to version 6
 when it is ready for other costs.
+
+Version 7 takes natural constants up to 4,294,967,295. A larger number is a
+product or a sum of them, and [numbers](#numbers) of 176 bits hold its value.
+The version also adds [rule 11](#bounds-with-products) with bit 2,048 of the
+mask, so mask 4,094 permits every rule. A host can send such a certificate, but
+search does not find one yet and reads no constant of 2^28 or more.
 
 ## Sorts and functions
 
@@ -427,9 +435,10 @@ earlier nodes. The last node must conclude the goal.
 | 8 instance | none | The conclusion is the path of the law in the premise with one form for each listed variable |
 | 9 hypothesis | none | The conclusion is a path. It stays open |
 | 10 induction | slot of the variable, then a slot for each input of each constructor | Each premise proves the case of one constructor, in the order of their declaration |
+| 11 bounds with products | terms of four words | -1 minus the sum of the terms has no negative entry |
 
-Rules 8 to 10 need version 5. Slots 16 to 31 are variables of the
-certificate. The first use of such a slot fixes its sort. In rule 10 the
+Rules 8 to 10 need version 5 and rule 11 needs version 7. Slots 16 to 31 are
+variables of the certificate. The first use of such a slot fixes its sort. In rule 10 the
 inputs of a case are such variables. They are distinct, and neither the
 conclusion nor a hypothesis that stays open may use them. An instance needs
 a form for every listed variable, so a law that lists a variable without
@@ -439,6 +448,43 @@ Replay verdicts: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown
 rule, 4 foreign assumption, 5 failed rule check, 6 other goal,
 7 other signature and 8 a hypothesis or a certificate variable that is still
 open. An invalid certificate never falls back to search.
+
+### Bounds with products
+
+Rule 11 concludes one comparison of naturals from others. A comparison is a
+row E that is not negative: `x <= y` is the row y - x and `x < y` is y - x - 1.
+Each term of the parameters has a weight, the low word first, and two factors:
+
+| Factor | Row |
+| --- | --- |
+| 0 | the constant 1 |
+| 1 to 16 | the variable in slot 0 to 15 |
+| 17 | -E - 1, the negation of the conclusion |
+| 18 + i | premise i |
+
+Assume that the premises hold and the conclusion fails. Then no factor is
+negative, and neither is the sum of the terms, which are products of a weight
+and two factors. Replay multiplies them out. If -1 minus the sum has no
+negative entry, the sum is at most -1 for all values of the variables. So the
+conclusion holds. One rule serves these cases:
+
+| Case | Example | Terms |
+| --- | --- | --- |
+| Sum of bounds | `lo + i < n` from `lo + d <= n` and `i < d` | The negation and both premises |
+| Division | `i < n` from `4 * i < 4 * n` | Four times the negation and the premise |
+| Contradictory facts | anything from `i < n` and `n <= i` | Both premises, without the negation |
+| Product | `i * w + j < h * w` from `i < h` and `j < w` | The negation, w times the first premise and the second one |
+
+No entry has more than two variables. A product of three is refused, even if it
+would cancel later. A row has room for 32 entries: the constant, the variables
+and their products. A certificate beyond a limit fails with verdict 5.
+
+### Numbers
+
+An entry is an integer with a sign and a magnitude below 2^176. A result that
+needs more fails the rule with verdict 5 and is never cut off. Rule 2 computes
+with the same rows in every version, so its weights and sums do not end at 2^28
+and its forms may multiply two variables.
 
 ## Lyren kernel
 
@@ -589,7 +635,7 @@ of the contract lifts several of these limits in [steps](../lyren/.x/spec/13-sol
 the first of which is version 6. The [kernel adapter](#what-the-kernel-lacks)
 rebuilds fewer certificates than replay accepts.
 
-The solver is about 160 KB of source. Like the adapter it passes through
-the workspace's input filter, which leaves about 96 KB and 28,200 of the
+The solver is about 180 KB of source. Like the adapter it passes through
+the workspace's input filter, which leaves about 107 KB and 32,000 of the
 33,097 C0 tokens that a unit may have. A further theory will need a unit of
 its own behind the same wire format.

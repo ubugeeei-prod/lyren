@@ -42,8 +42,8 @@ From the repository root, with the client and solver built in `.work`:
 ```
 
 Build the client from `json`, `formula`, `logic`, `paths`, `problem`,
-`phases`, `forged`, `judge`, `wire` and `main` in that order, as described
-for the solver.
+`phases`, `forged`, `judge`, `wire_bounds`, `wire` and `main` in that order, as
+described for the solver.
 
 ## Observations
 
@@ -186,8 +186,16 @@ For chains they fix every word of a proof from three facts under version 6,
 stop the same search one step earlier and see that version 5 still finds no
 proof. A mismatch traps after the name of the case and the words that came.
 
+[wire_bounds.lyr](wire_bounds.lyr) replays one certificate with a product under
+version 7, the bound `i * w + j < h * w` of an index into a grid. Seven others
+change one thing each and must fail: a fact, the version, a weight, its high
+word, the number of terms, a factor and the number of parameters. Four more
+state a false goal such as `1 <= 0`, and each would pass a replay that leaves out
+one check. They need a number of 256 bits, a product of three variables or the
+fact `a + 1 < a`, which holds only for words that wrap.
+
 [parts.lyr](parts.lyr) follows three files of the library in a unit of its own.
 It checks what no session can show. An arena below the minimum is refused, and
-the [numbers](../../tono/numbers.lyr) keep the laws of arithmetic: sums and
+the [numbers](../../tono/README.md#numbers) keep the laws of arithmetic: sums and
 products of ten samples, exact quotients, the words of 3^100 and the refusal of
 2^176. A failure prints the name of the check to `DIR/parts-output`.
