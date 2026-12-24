@@ -37,15 +37,11 @@ let probe :=
     | _ when same id "layout_padding"   -> padding_tag 0
     | _ when same id "layout_nan"       -> nan_none 0
     | _ when same id "layout_inactive"  -> inactive_none 0
-    | _ when same id "layout_abi"       -> option_to_c 0
+    // The native option codec has no C type, so it never crosses alone.
+    | _ when same id "layout_abi"       -> c_answer (option (fin 254))
     | _ when same id "layout_packed"     ->
       shape_words sysv64 (packed (uint 8, uint 32))
-    | _ when same id "layout_packed_abi" -> (
-      let verdict := c_verdict sysv64 (packed (uint 8, uint 32));
-      match verdict with
-        | 0 -> "accept"
-        | _ -> "reject"
-    )
+    | _ when same id "layout_packed_abi" -> c_answer (packed (uint 8, uint 32))
     | _                                  -> ""
 
 // Where a pair keeps its niche: the field with the most spare codes, the
@@ -87,9 +83,9 @@ let drop_case :=
     )
 
 let marked :=
-  | (mask : bytes) (from stop : u32) : bytes -> match from = stop with
-    | true  -> mask
-    | false -> (
+  | (mask : bytes) (from stop : u32) : bytes -> match stop - from with
+    | 0 -> mask
+    | _ -> (
       let _ := put (mask, from, 1);
       marked mask (from + 1) stop
     )
@@ -190,9 +186,8 @@ let adjacent_rows :=
   )
 
 let replay_rows :=
-  | (rows : bytes) (i checked : u32) : u32 -> match i < size rows with
-    | false -> checked
-    | true  -> (
+  | (rows : bytes) (i checked : u32) : u32 -> match i with
+    | _ when i < size rows -> (
       let stop    := line_end rows i;
       let id      := string_field rows i stop "\"id\":\"";
       let wanted  := string_field rows i stop "\"expect\":\"";
@@ -214,6 +209,7 @@ let replay_rows :=
         );
       replay_rows rows (stop + 1) (checked + counted)
     )
+    | _                    -> checked
 
 let layers :=
   | (n depth : u32) : representation -> match depth with
@@ -260,16 +256,15 @@ let codec_holds :=
       )
 
 let domains_hold :=
-  | (b all : bytes) (n : u32) : bool -> match n = 255 with
-    | true  -> true
-    | false -> match codec_holds b all (layers n 2) n 0 with
-      | true  -> domains_hold b all (n + 1)
-      | false -> false
+  | (b all : bytes) (n : u32) : bool -> match n with
+    | 255 -> true
+    | _ when codec_holds b all (layers n 2) n 0 -> domains_hold b all (n + 1)
+    | _                                         -> false
 
 let query_equals :=
-  | (actual expected : u32) : u32 -> match actual = expected with
-    | true  -> 0
-    | false -> write 256
+  | (actual expected : u32) : u32 -> match actual - expected with
+    | 0 -> 0
+    | _ -> write 256
 
 // The layout engine's size, alignment and pair-field queries. The
 // five-digit niche sweep follows only when these agree.

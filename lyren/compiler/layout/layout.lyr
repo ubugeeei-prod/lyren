@@ -26,28 +26,31 @@ let representation := (
 
 let inhabited :=
   | (r : representation) : bool -> match r with
-    | option _     -> true
-    | fin n        -> 0 < n
-    | uint _       -> true
-    | boolean      -> true
-    | float _      -> true
-    | reference    -> true
-    | pointer      -> true
-    | box _        -> true
-    | uninit _     -> true
-    | atomic inner -> inhabited inner
-    | pair (first, second)   -> match inhabited first with
-      | true  -> inhabited second
-      | false -> false
-    | packed (first, second) -> match inhabited first with
-      | true  -> inhabited second
-      | false -> false
+    | option _             -> true
+    | fin n                -> 0 < n
+    | uint _               -> true
+    | boolean              -> true
+    | float _              -> true
+    | reference            -> true
+    | pointer              -> true
+    | box _                -> true
+    | uninit _             -> true
+    | atomic inner         -> inhabited inner
+    | pair (first, second) -> both_inhabited first second
+    | packed (first, second) -> both_inhabited first second
 
-// The second field starts at the first offset after the first one that
-// meets its alignment, or directly after it when the product is packed.
-let field_offset :=
-  | (t : layout_target) (first second : representation) (tight : bool) : u32 ->
-    field_start (layout_of t first) (layout_of t second) tight
+// A product has a value when each of its fields has one.
+let both_inhabited :=
+  | (first second : representation) : bool -> match true with
+    | _ when inhabited first -> inhabited second
+    | _                      -> false
+
+// The second field of a pair starts at the first offset after the first one
+// that meets its alignment. In a packed product it follows directly, at the
+// size of the first one.
+let pair_offset :=
+  | (t : layout_target) (first second : representation) : u32 ->
+    field_start (layout_of t first) (layout_of t second) false
 
 // Fields keep declaration order, each at its own alignment, or directly
 // after the previous field with alignment one when the product is packed.
@@ -102,97 +105,36 @@ let offset_of :=
   | (t : layout_target) (first second : representation) (field : u32) : u32 ->
     match field with
       | 0 -> 0
-      | _ -> field_offset t first second false
+      | _ -> pair_offset t first second
 
 // A declared witness claims that no live value of r holds code in the
 // scalar of width bytes at byte offset at, so that an enclosing sum could
 // use it. Accept only an always-initialized scalar whose live values never
-// hold the code. Verdicts: 0 accepts, 1 the code is a live value, 2 the
-// bytes lie in an atomic cell, 3 padding or storage inactive in some
-// value, 4 storage that need not be initialized, 5 no whole scalar.
-let spare_verdict :=
-  | (start spare code : u32) : u32 -> match true with
-    | _ when code < start         -> 1
-    | _ when code - start < spare -> 0
-    | _                           -> 1
+// hold the code.
+let witness := (
+  | accepted
+  | refused refusal
+)
 
-// A scalar representation is one scalar over all of its bytes.
-let scalar_verdict :=
-  | (whole : layout) (at width code : u32) : u32 -> (
-    let layout (extent, _, _, _, start, spare) := whole;
-    match at = 0 with
-      | false -> 5
-      | true  -> match width = extent with
-        | false -> 5
-        | true  -> spare_verdict start spare code
-  )
+// Some live value holds the code, or the bytes lie in an atomic cell, in
+// padding or storage that some value leaves inactive, in storage that need
+// not be initialized, or they are not one whole scalar.
+let refusal := (
+  | live_value
+  | atomic_cell
+  | inactive_storage
+  | unset_storage
+  | no_whole_scalar
+)
 
-let overlaps :=
-  | (at width start length : u32) : bool ->
-    match at < start + length with
-      | true  -> start < at + width
-      | false -> false
-
-// Without a tag, only the carrier of the payload's niche is initialized in
-// none. Part of the carrier is no whole scalar. With a tag, the payload
-// area is inactive in none and the bytes before it are padding.
-let option_verdict :=
-  | (t : layout_target) (payload : representation) (at width code : u32) : u32 -> (
-    let inner := layout_of t payload;
-    let (codec, _) := codec_of (inhabited payload) inner;
-    let layout (_, _, niche, carrier, start, spare) := inner;
-    let exact := match at = niche with
-      | true  -> width = carrier
-      | false -> false;
-    match codec with
-      | 0 -> 5
-      | 1 -> match exact with
-        | true  -> spare_verdict (start + 1) (spare - 1) code
-        | false -> match overlaps at width niche carrier with
-          | true  -> 5
-          | false -> 3
-      | _ -> match at with
-        | 0 -> match width = 1 with
-          | true  -> spare_verdict 2 254 code
-          | false -> 5
-        | _ -> 3
-  )
-
-// A witness inside one field is that field's witness. Bytes between and
-// after the fields are padding, and bytes across a field edge are no whole
-// scalar.
-let pair_verdict :=
-  | (t : layout_target) (first second : representation) (tight : bool)
-    (at : u32, width : u32, code : u32) : u32 -> (
-    let layout (head, _, _, _, _, _) := layout_of t first;
-    let layout (tail, _, _, _, _, _) := layout_of t second;
-    let offset  := field_offset t first second tight;
-    let stop    := at + width;
-    let in_head := stop < head + 1;
-    let in_tail := match at < offset with
-      | true  -> false
-      | false -> stop < offset + tail + 1;
-    let across := match overlaps at width 0 head with
-      | true  -> true
-      | false -> overlaps at width offset tail;
-    match true with
-      | _ when in_head -> witness_verdict t first at width code
-      | _ when in_tail -> witness_verdict t second (at - offset) width code
-      | _ when across  -> 5
-      | _              -> 3
-  )
-
-// A scalar representation is checked against its own layout.
 let witness_verdict :=
-  | (t : layout_target) (r : representation) (at width code : u32) : u32 -> (
+  | (t : layout_target) (r : representation) (at width code : u32) : witness -> (
     let whole := layout_of t r;
     let layout (extent, _, _, _, _, _) := whole;
-    let outside := match extent < at with
-      | true  -> true
-      | false -> extent - at < width;
-    match outside with
-      | true  -> 5
-      | false -> match r with
+    match at with
+      | _ when extent < at         -> refused no_whole_scalar
+      | _ when extent - at < width -> refused no_whole_scalar
+      | _ -> match r with
         | fin _        -> scalar_verdict whole at width code
         | uint _       -> scalar_verdict whole at width code
         | boolean      -> scalar_verdict whole at width code
@@ -200,55 +142,139 @@ let witness_verdict :=
         | reference    -> scalar_verdict whole at width code
         | pointer      -> scalar_verdict whole at width code
         | box _        -> scalar_verdict whole at width code
-        | uninit _     -> 4
-        | atomic _     -> 2
+        | uninit _     -> refused unset_storage
+        | atomic _     -> refused atomic_cell
         | option inner -> option_verdict t inner at width code
         | pair (first, second)   ->
-          pair_verdict t first second false (at, width, code)
+          product_verdict t first second (pair_offset t first second) (at, width, code)
         | packed (first, second) ->
-          pair_verdict t first second true (at, width, code)
+          product_verdict t first second (size_of t first) (at, width, code)
   )
+
+// A scalar representation is one scalar over all of its bytes.
+let scalar_verdict :=
+  | (whole : layout) (at width code : u32) : witness -> (
+    let layout (extent, _, _, _, start, spare) := whole;
+    match at with
+      | 0 when width = extent -> spare_verdict start spare code
+      | _                     -> refused no_whole_scalar
+  )
+
+let spare_verdict :=
+  | (start spare code : u32) : witness -> match code with
+    | _ when code < start         -> refused live_value
+    | _ when code - start < spare -> accepted
+    | _                           -> refused live_value
+
+// With a tag, the payload area is inactive in none and the bytes before it
+// are padding.
+let option_verdict :=
+  | (t : layout_target) (payload : representation) (at width code : u32)
+    : witness -> (
+    let inner := layout_of t payload;
+    let (codec, _) := codec_of (inhabited payload) inner;
+    match codec with
+      | 0 -> refused no_whole_scalar
+      | 1 -> carrier_verdict inner at width code
+      | _ -> match at with
+        | 0 when width = 1 -> spare_verdict 2 254 code
+        | 0                -> refused no_whole_scalar
+        | _                -> refused inactive_storage
+  )
+
+// Without a tag, only the carrier of the payload's niche is initialized in
+// none. Part of the carrier is no whole scalar.
+let carrier_verdict :=
+  | (inner : layout) (at width code : u32) : witness -> (
+    let layout (_, _, niche, carrier, start, spare) := inner;
+    match at - niche with
+      | 0 when width = carrier -> spare_verdict (start + 1) (spare - 1) code
+      | _ when overlaps at width niche carrier -> refused no_whole_scalar
+      | _                                      -> refused inactive_storage
+  )
+
+// A witness inside one field is that field's witness. The second field
+// starts at offset. Bytes between and after the fields are padding, and
+// bytes across a field edge are no whole scalar.
+let product_verdict :=
+  | (t : layout_target) (first second : representation) (offset : u32)
+    (at : u32, width : u32, code : u32) : witness -> (
+    let head  := size_of t first;
+    let tail  := size_of t second;
+    let inner := at - offset;
+    match at with
+      | _ when within at width 0 head      -> witness_verdict t first  at    width code
+      | _ when within at width offset tail -> witness_verdict t second inner width code
+      | _ when overlaps at width 0 head    -> refused no_whole_scalar
+      | _ when overlaps at width offset tail -> refused no_whole_scalar
+      | _                                    -> refused inactive_storage
+  )
+
+// Whether all of the width bytes from at on, or one of them, lie in the
+// length bytes from start on.
+let within :=
+  | (at width start length : u32) : bool -> match at with
+    | _ when at < start -> false
+    | _                 -> at + width < start + length + 1
+
+let overlaps :=
+  | (at width start length : u32) : bool -> match at with
+    | _ when at < start + length -> start < at + width
+    | _                          -> false
 
 // The first native C profile is sysv64. Fixed 8, 16, 32 and 64 bit
 // integers, f32, f64, thin pointers and C-layout records of those fields
 // cross a C boundary directly, and a pair already places its fields as such
-// a record. Verdicts: 0 crosses directly, 1 a native domain or codec needs
-// a foreign codec even at the same size, 2 ownership or sharing needs a
-// declared protocol, 3 the target needs a C profile of its own.
-let fixed_width :=
-  | (bits : u32) : bool -> match bits with
-    | 8  -> true
-    | 16 -> true
-    | 32 -> true
-    | 64 -> true
-    | _  -> false
+// a record.
+let crossing := (
+  | crosses
+  | needs binding
+)
 
-let first_refusal :=
-  | (x y : u32) : u32 -> match x with
-    | 0 -> y
-    | _ -> x
-
-let c_field :=
-  | (r : representation) : u32 -> match r with
-    | uint bits  -> match fixed_width bits with
-      | true  -> 0
-      | false -> 1
-    | float bits -> match bits with
-      | 32 -> 0
-      | 64 -> 0
-      | _  -> 1
-    | pointer    -> 0
-    | reference  -> 0
-    | fin _                -> 1
-    | boolean              -> 1
-    | option _             -> 1
-    | box _                -> 2
-    | uninit _             -> 2
-    | atomic _             -> 2
-    | packed _             -> 1
-    | pair (first, second) -> first_refusal (c_field first) (c_field second)
+// A native domain or codec needs a foreign codec even at the same size,
+// ownership or sharing needs a declared protocol, and a target may need a C
+// profile of its own.
+let binding := (
+  | foreign_codec
+  | declared_protocol
+  | target_profile
+)
 
 let c_verdict :=
-  | (t : layout_target) (r : representation) : u32 -> match t with
+  | (t : layout_target) (r : representation) : crossing -> match t with
     | sysv64 -> c_field r
-    | wasm32 -> 3
+    | wasm32 -> needs target_profile
+
+let c_field :=
+  | (r : representation) : crossing -> match r with
+    | uint bits            -> c_integer bits
+    | float bits           -> c_float   bits
+    | pointer              -> crosses
+    | reference            -> crosses
+    | fin _                -> needs foreign_codec
+    | boolean              -> needs foreign_codec
+    | option _             -> needs foreign_codec
+    | box _                -> needs declared_protocol
+    | uninit _             -> needs declared_protocol
+    | atomic _             -> needs declared_protocol
+    | packed _             -> needs foreign_codec
+    | pair (first, second) -> first_need (c_field first) (c_field second)
+
+let c_integer :=
+  | (bits : u32) : crossing -> match bits with
+    | 8  -> crosses
+    | 16 -> crosses
+    | 32 -> crosses
+    | 64 -> crosses
+    | _  -> needs foreign_codec
+
+let c_float :=
+  | (bits : u32) : crossing -> match bits with
+    | 32 -> crosses
+    | 64 -> crosses
+    | _  -> needs foreign_codec
+
+let first_need :=
+  | (x y : crossing) : crossing -> match x with
+    | crosses -> y
+    | needs _ -> x

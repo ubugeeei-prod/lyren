@@ -4,9 +4,9 @@
 
 let copy_into :=
   | (part b : bytes) (start i : u32) : bytes ->
-    match i = size part with
-      | true  -> part
-      | false -> (
+    match size part - i with
+      | 0 -> part
+      | _ -> (
         let _ := put (part, i, get (b, start + i));
         copy_into part b start (i + 1)
       )
@@ -17,9 +17,9 @@ let copy_out :=
 
 let place :=
   | (whole : bytes, part : bytes, at : u32, i : u32) : bytes ->
-    match i = size part with
-      | true  -> whole
-      | false -> (
+    match size part - i with
+      | 0 -> whole
+      | _ -> (
         let _ := put (whole, at + i, get (part, i));
         place (whole, part, at, i + 1)
       )
@@ -34,30 +34,29 @@ let decimal :=
   | (n : u32) : bytes -> (
     let last := alloc 1;
     let _    := put (last, 0, 48 + n % 10);
-    match n < 10 with
-      | true  -> last
-      | false -> joined (decimal (n / 10)) last
+    match n / 10 with
+      | 0 -> last
+      | _ -> joined (decimal (n / 10)) last
   )
 
 let print :=
-  | (text : bytes) (i : u32) : u32 -> match i = size text with
-    | true  -> 0
-    | false -> (
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
       let _ := write (get (text, i));
       print text (i + 1)
     )
 
 let same_at :=
-  | (b : bytes) (i : u32) (key : bytes) (j : u32) : bool -> match j = size key with
-    | true  -> true
-    | false -> match get (b, i + j) = get (key, j) with
-      | true  -> same_at b i key (j + 1)
-      | false -> false
+  | (b : bytes) (i : u32) (key : bytes) (j : u32) : bool -> match size key - j with
+    | 0 -> true
+    | _ when get (b, i + j) = get (key, j) -> same_at b i key (j + 1)
+    | _                                    -> false
 
 let same :=
-  | (x y : bytes) : bool -> match size x = size y with
-    | true  -> same_at x 0 y 0
-    | false -> false
+  | (x y : bytes) : bool -> match size x - size y with
+    | 0 -> same_at x 0 y 0
+    | _ -> false
 
 let line_end :=
   | (b : bytes) (i : u32) : u32 -> match true with
@@ -67,9 +66,9 @@ let line_end :=
 
 // The rows quote no character inside a string.
 let quote_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) = 34 with
-    | true  -> i
-    | false -> quote_end b (i + 1)
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 34 -> i
+    | _  -> quote_end b (i + 1)
 
 // The string after key within the row [i, stop). A missing key traps.
 let string_field :=
@@ -196,17 +195,21 @@ let uninit_niche :=
 let codec_verdict :=
   | (r : representation) (at width code : u32) : bytes ->
     match witness_verdict sysv64 r at width code with
-      | 0 -> "accept codec"
-      | _ -> "reject codec"
+      | accepted  -> "accept codec"
+      | refused _ -> "reject codec"
 
 let reason_words :=
-  | (verdict : u32) : bytes -> match verdict with
-    | 0 -> "accept"
-    | 1 -> "reject, a live value"
-    | 2 -> "reject, atomic cell"
-    | 3 -> "reject, padding or inactive storage"
-    | 4 -> "reject, uninitialized storage"
-    | _ -> "reject, no whole scalar"
+  | (verdict : witness) : bytes -> match verdict with
+    | accepted    -> "accept"
+    | refused why -> joined "reject, " (refusal_words why)
+
+let refusal_words :=
+  | (why : refusal) : bytes -> match why with
+    | live_value       -> "a live value"
+    | atomic_cell      -> "atomic cell"
+    | inactive_storage -> "padding or inactive storage"
+    | unset_storage    -> "uninitialized storage"
+    | no_whole_scalar  -> "no whole scalar"
 
 // The cell's byte would be the tag of an enclosing option.
 let atomic_tag :=
@@ -222,16 +225,17 @@ let nan_none :=
 
 let boundary_words :=
   | (t : layout_target) (r : representation) : bytes -> match c_verdict t r with
-    | 0 -> "crosses directly"
-    | 1 -> "needs a foreign codec"
-    | 2 -> "needs a declared protocol"
-    | _ -> "no C profile for the target"
+    | crosses    -> "crosses directly"
+    | needs what -> match what with
+      | foreign_codec     -> "needs a foreign codec"
+      | declared_protocol -> "needs a declared protocol"
+      | target_profile    -> "no C profile for the target"
 
-// The native option codec has no C type, so it never crosses alone.
-let option_to_c :=
-  | (_ : u32) : bytes -> match c_verdict sysv64 (option (fin 254)) with
-    | 0 -> "accept"
-    | _ -> "reject"
+// Whether r may cross to C on sysv64 without a binding.
+let c_answer :=
+  | (r : representation) : bytes -> match c_verdict sysv64 r with
+    | crosses -> "accept"
+    | needs _ -> "reject"
 
 // Size and alignment, then whether the representation crosses to C.
 let c_line :=
