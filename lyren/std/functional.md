@@ -123,14 +123,14 @@ let monoid :=
   | (a : type) -> (
     ..semigroup a,
     empty : a,
-    left : left_unit combine empty,
+    left  : left_unit combine empty,
     right : right_unit combine empty,
   )
 
 let group :=
   | (a : type) -> (
     ..monoid a,
-    undo : a -> a,
+    undo   : a -> a,
     undone : ∀ (x : a) -> combine (undo x) x = empty,
   )
 ```
@@ -152,7 +152,7 @@ let env.std.fold.gather
 let env.std.nat
 
 let item := (
-  name : str,
+  name  : str,
   price : nat,
   count : nat,
 )
@@ -205,8 +205,8 @@ let ranked :=
 let ranking :=
   | (a : type) -> (
     before : a -> a -> prop,
-    rank : ∀ (x y : a) -> ranked before x y,
-    trans : transitive before,
+    rank   : ∀ (x y : a) -> ranked before x y,
+    trans  : transitive before,
   )
 
 let order :=
@@ -260,9 +260,9 @@ folds run side by side in one pass, and the caller sees no pair of states.
 ```lyren
 let fold :=
   | (a b : type) -> (
-    state : type,
-    start : state,
-    step : state -> a -> state,
+    state  : type,
+    start  : state,
+    step   : state -> a -> state,
     finish : state -> b,
   )
 
@@ -270,7 +270,7 @@ let both : fold a b -> fold a c -> fold a (b, c) :=
   | f g -> (
     state := (f.state, g.state),
     start := (f.start, g.start),
-    step :=
+    step  :=
       | (s, t) x -> (f.step s x, g.step t x),
     finish :=
       | (s, t) -> (f.finish s, g.finish t),
@@ -302,7 +302,7 @@ let expr := (
 
 let value : expr -> nat :=
   | (number n)     -> n
-  | (add (x, y))   -> value x + value y
+  | (add   (x, y)) -> value x + value y
   | (times (x, y)) -> value x * value y
 
 let depth : expr -> nat :=
@@ -312,7 +312,7 @@ let depth : expr -> nat :=
     e |> expr.fold (
       number :=
         | _ -> 1,
-      add := deeper,
+      add   := deeper,
       times := deeper
     )
   )

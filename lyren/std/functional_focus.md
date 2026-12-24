@@ -13,7 +13,7 @@ let focus :=
 
 let address := (
   street : str,
-  city : str,
+  city   : str,
 )
 
 let person := (
@@ -22,7 +22,7 @@ let person := (
 )
 
 let company := (
-  name : str,
+  name  : str,
   staff : list person,
 )
 
@@ -66,7 +66,7 @@ are the ones of a functor:
 ```lyren
 let container :=
   | (f : type -> type) -> (
-    map : ∀ {a b : type} {e : effect} -> (a -> b / e) -> f a -> f b / e,
+    map   : ∀ {a b : type} {e : effect} -> (a -> b / e) -> f a -> f b / e,
     keeps : ∀ (xs : f a) -> map identity xs = xs,
     fuses : ∀ g h (xs : f a) -> map g (map h xs) = map (compose g h) xs,
   )
@@ -106,14 +106,14 @@ let lens :=
 
 let city_of : lens address str :=
   | a -> (
-    part := a.city,
+    part  := a.city,
     close :=
       | next -> (..a, city := next)
   )
 
 let lawful :=
   | (open : lens s a) -> (
-    returns : ∀ (whole : s) -> (open whole).close (open whole).part = whole,
+    returns  : ∀ (whole : s) -> (open whole).close (open whole).part = whole,
     replaces : ∀ whole x -> open ((open whole).close x) = (x, (open whole).close),
   )
 

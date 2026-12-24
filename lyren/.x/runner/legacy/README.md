@@ -35,12 +35,12 @@ source bytes and the observation that
 
 ```lyren
 let byte_wraps := (
-  id := "RUN.NUM.001",
-  legacy := (law := "R096", boundary := "U255"),
+  id      := "RUN.NUM.001",
+  legacy  := (law := "R096", boundary := "U255"),
   dialect := draft,
-  form := expr,
-  sha256 := "0bf28dad6f8a292292d53a89638b9f29263b35c6a36f8a32e9e4c357a49999e0",
-  source := raw """
+  form    := expr,
+  sha256  := "0bf28dad6f8a292292d53a89638b9f29263b35c6a36f8a32e9e4c357a49999e0",
+  source  := raw """
     (u8 255) + 1
     """,
   expect := (status := accepted, value := "0"),

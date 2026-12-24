@@ -361,7 +361,7 @@ becomes
 
 ```text
 let case := (
-  id := "X.001",
+  id     := "X.001",
   source := raw """
     | (x) -> z
     """,

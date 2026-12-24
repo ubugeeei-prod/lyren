@@ -320,17 +320,17 @@ change behavior when later specialized by the optimizer.
 
 ```lyren
 let convert :=
-  | (x : u32) : u32  -> x
+  | (x : u32)  : u32 -> x
   | (b : bool) : u32 -> 1
 
 let id :=
   | (u : level) (a : type u) (x : a) : a -> x
 
-let number := convert (u32 42)
+let number   := convert (u32 42)
 
 let selected := id 0 (bool -> u32) convert
 
-let flag := selected false
+let flag     := selected false
 ```
 
 The [shared checker](../../compiler/dependent/) checks both clauses,

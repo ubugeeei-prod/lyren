@@ -341,11 +341,11 @@ See [stage trees](../tests/inference/pipelines/stages.lyr),
 ## Products, sums and nominal identity
 
 ```lyren
-let byte := uint 8
+let byte    := uint 8
 
 let user_id := new u64
 
-let uid := user_id
+let uid     := user_id
 
 let option :=
   | a -> (

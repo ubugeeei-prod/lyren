@@ -17,7 +17,7 @@ let answer := u32 42
 let id :=
   | x -> x
 
-let word := u32
+let word    := u32
 
 let user_id := new u32
 

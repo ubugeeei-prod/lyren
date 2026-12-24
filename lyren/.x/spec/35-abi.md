@@ -81,12 +81,12 @@ export. Strings identify manifest values, never a lookup in the host.
 
 ```lyren
 let change_export := (
-  subject := change,
-  direction := "export",
-  symbol := "ly_change",
-  target := "x86_64-linux-none",
+  subject    := change,
+  direction  := "export",
+  symbol     := "ly_change",
+  target     := "x86_64-linux-none",
   convention := "sysv64",
-  failure := "infallible",
+  failure    := "infallible",
 )
 ```
 

@@ -298,7 +298,7 @@ Braces mark an implicit input, a level or a type, as in the
 let id :=
   | {u : level} {a : type u} (x : a) : a -> x
 
-let small := id nat
+let small  := id nat
 
 let larger := id (type 0)
 ```

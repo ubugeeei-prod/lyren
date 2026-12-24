@@ -324,7 +324,7 @@ let bounded :=
 
 let append_pair :=
   | (xs : mut (vector u8)) (a b : u8) -> (
-    let _ := (reserve 2 xs)?;
+    let _    := (reserve 2 xs)?;
     let tail := mut (spare xs);
     put a tail;
     put b tail;
