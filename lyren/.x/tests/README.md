@@ -151,7 +151,7 @@ replay still parses it.
 
 ```lyren
 let output := (
-  id := "INF.APP.010",
+  id     := "INF.APP.010",
   source := raw """
     let apply : (a -> b) -> a -> b :=
       | f x -> f x
@@ -163,11 +163,11 @@ let output := (
     let target : bool := apply pick 7
     """,
   check := (
-    status := pending,
+    status  := pending,
     context := "bool",
     verdict := reject,
-    rule := ambiguous_input,
-    at := (line := 8, text := "pick"),
+    rule    := ambiguous_input,
+    at      := (line := 8, text := "pick"),
     message := "Specify the input of pick. Both u8 and u32 remain possible.",
   ),
 )

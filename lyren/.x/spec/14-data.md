@@ -41,11 +41,11 @@ Use `&`, `|`, `^` and `~` for strict bit operations and `**` for power. Keep log
 Round literals directly to their destination. Strict binary32 and binary64 round after each operation, with nearest ties to even. Thus 16777217 rounds to 16777216 at `f32`. Preserve the sign of zero even in constant pools. Reciprocals can observe it. IEEE comparison with NaN differs from path reflexivity. A finite float converted back to a rational yields its stored binary value.
 
 ```lyren
-let x := f32 4097
+let x        := f32 4097
 
 let separate := x * x - 16785408
 
-let fused := fma x x (-16785408)
+let fused    := fma x x (-16785408)
 ```
 
 The exact product is 16785409. The separate result is zero and the fused result is one. A strict backend cannot silently contract, reassociate or reorder reductions. Relaxations require an explicit contract such as `fast f32`. See the [numeric profile](15-numeric.md).

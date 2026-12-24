@@ -149,15 +149,15 @@ of one entry. Names on the right denote checked library values.
 ```lyren
 let stream_contract := (
   subject := stream,
-  moves := ["buffer"],
+  moves   := ["buffer"],
 )
 
 let header_contract := (
-  subject := header,
-  layout := c_layout,
-  fields := (tag := 0, count := 4),
+  subject   := header,
+  layout    := c_layout,
+  fields    := (tag := 0, count := 4),
   alignment := 4,
-  size := 8,
+  size      := 8,
 )
 ```
 

@@ -267,7 +267,7 @@ let user_id := new u32
 
 let post_id := new u32
 
-let uid := user_id
+let uid     := user_id
 
 let raw :=
   | (user_id n : uid) -> n
@@ -367,7 +367,7 @@ this executable subset.
 ### Computed values
 
 ~~~lyren
-let base := 64
+let base   := 64
 
 let letter := base + 1
 
