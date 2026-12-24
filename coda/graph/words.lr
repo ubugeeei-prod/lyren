@@ -1,0 +1,143 @@
+// The words of the format. A word's number is its place in the list, and
+// the operations and the ends of a block come first, so the graph stores
+// these numbers. Entries take ten bytes and NUL fills them up.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let {public} first_comparison := 14
+
+let {public} first_type       := 27
+
+let {public} i32              := 27
+
+let {public} i64              := 28
+
+let {public} version          := 29
+
+let {public} exports          := 30
+
+let {public} functions        := 31
+
+let {public} name             := 32
+
+let {public} results          := 33
+
+let {public} blocks           := 34
+
+let {public} args             := 35
+
+let {public} body             := 36
+
+let {public} end              := 37
+
+let width := 10
+
+// The type that a single input has: an i64 for wrap, else an i32.
+let {public} single_type :=
+  | (op : u32) : u32 -> match op with
+    | 18 -> 1
+    | _  -> 0
+
+// How a block ends.
+let {public} ending := (
+  | return
+  | jump
+  | switch
+  | tail
+  | trap
+  | endless
+)
+
+let {public} ending_of :=
+  | (op : u32) : ending -> match op with
+    | 22 -> return
+    | 23 -> jump
+    | 24 -> switch
+    | 25 -> tail
+    | 26 -> trap
+    | _  -> endless
+
+// The form of an operation's cells, which code.lr documents.
+let {public} form := (
+  | literal
+  | pair
+  | single
+  | calling
+  | formless
+)
+
+let {public} form_of :=
+  | (op : u32) : form -> match op with
+    | 0              -> literal
+    | 21             -> calling
+    | _ when op < 18 -> pair
+    | _ when op < 21 -> single
+    | _              -> formless
+
+// Write the table once, since each byte literal takes new storage. A word
+// is found by the hash that text.lr takes of a string, through a table with
+// each word's number plus one.
+let {public} install :=
+  | (b : bytes) : u32 ->
+    spread b "const add sub mul div_u rem_u div_s rem_s and or xor " 0 0 0 0
+      |> spread b "shl shr_u shr_s eq ne lt_u lt_s wrap extend_u extend_s " 0 0 0
+      |> spread b "call return jump switch tail trap i32 i64 " 0 0 0
+      |> spread b "version exports functions name results blocks args body end " 0 0 0
+
+// Give each word that a space ends its entry. Return the next number.
+let spread :=
+  | (b text : bytes) (i k hash n : u32) : u32 -> match size text - i with
+    | 0 -> n
+    | _ -> (
+      let x := get (text, i);
+      match x with
+        | 32 -> (
+          let _ := enter b n hash;
+          spread b text (i + 1) 0 0 (n + 1)
+        )
+        | _  -> (
+          let _ := put (b, entry n + k, x);
+          spread b text (i + 1) (k + 1) (hash * 37 + x) n
+        )
+    )
+
+let entry :=
+  | (n : u32) : u32 -> places.vocabulary + n * width
+
+let slot :=
+  | (hash : u32) : u32 -> places.word_slots + hash % 256
+
+let enter :=
+  | (b : bytes) (n hash : u32) : u32 -> match get (b, slot hash) with
+    | 0 -> put (b, slot hash, n + 1)
+    | _ -> enter b n (hash + 1)
+
+// The number of the string that was read last, or one that no word has.
+let {public} find :=
+  | (b : bytes) : u32 -> cells.load b places.string_hash |> find_from b
+
+let find_from :=
+  | (b : bytes) (hash : u32) : u32 -> (
+    let n := get (b, slot hash);
+    match n with
+      | 0 -> no_word
+      | _ -> match cells.is_same b (entry (n - 1)) places.string with
+        | true  -> n - 1
+        | false -> find_from b (hash + 1)
+  )
+
+let no_word := 255
+
+let {public} print :=
+  | (b : bytes) (n : u32) : u32 -> print_from b (entry n)
+
+let print_from :=
+  | (b : bytes) (at : u32) : u32 -> match get (b, at) with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (b, at));
+      print_from b (at + 1)
+    )
+
+let env.module := env.coda.graph.words

@@ -1,0 +1,101 @@
+// The functions of a module by name. A row has the place of the spelling
+// and of the function's code in four bytes each, then a byte that says
+// whether it is declared and one that says whether it is exported.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.text
+
+let row :=
+  | (n : u32) : u32 -> places.rows + n * 16
+
+let {public} spelling :=
+  | (b : bytes) (n : u32) : u32 -> cells.load4 b (row n)
+
+let {public} code :=
+  | (b : bytes) (n : u32) : u32 -> cells.load4 b (row n + 4)
+
+let {public} set_code :=
+  | (b : bytes) (n at : u32) : u32 -> cells.store4 b (row n + 4) at
+
+let {public} is_exported :=
+  | (b : bytes) (n : u32) : bool -> get (b, row n + 9) == 1
+
+let {public} count :=
+  | (b : bytes) : u32 -> cells.load4 b places.name_count
+
+// Return the number of the name that was read last, which is new or known.
+// The factor scatters names that differ only in their last letters.
+let {public} intern :=
+  | (b : bytes) : u32 ->
+    cells.load b places.string_hash * 40503 % 65536 / 8 |> probe b
+
+let probe :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let slot := places.hashes + n % places.hash_room * 2;
+    match cells.load b slot with
+      | 0 -> insert b slot
+      | _ -> (
+        let known := cells.load b slot - 1;
+        match cells.is_same b (spelling b known) places.string with
+          | true  -> known
+          | false -> probe b (n + 1)
+      )
+  )
+
+let insert :=
+  | (b : bytes) (slot : u32) : u32 -> (
+    let n     := count b;
+    let start := places.spellings + cells.load4 b places.spelling_end;
+    let stop  := start + cells.load b places.string_size + 1;
+    let _     := match n == places.name_room with
+      | true  -> text.refuse b 9
+      | false -> 0;
+    let _ := match places.spelling_stop < stop with
+      | true  -> text.refuse b 9
+      | false -> 0;
+    let _ := cells.copy b places.string
+      (places.string + cells.load b places.string_size + 1) start;
+    let _ := cells.store4 b (row n) start;
+    let _ := cells.store4 b places.spelling_end (stop - places.spellings);
+    let _ := cells.store4 b places.name_count (n + 1);
+    let _ := cells.store b slot (n + 1);
+    n
+  )
+
+let {public} declare :=
+  | (b : bytes) (n at : u32) : u32 -> (
+    let _ := match get (b, row n + 8) with
+      | 0 -> put (b, row n + 8, 1)
+      | _ -> text.refuse b 5;
+    let _ := cells.store b places.declared (cells.load b places.declared + 1);
+    set_code b n at
+  )
+
+// Exports keep their order in a list of their own.
+let {public} export :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let k := cells.load b places.export_count;
+    let _ := match is_exported b n with
+      | true  -> text.refuse b 5
+      | false -> put (b, row n + 9, 1);
+    let _ := cells.store b (places.exports + 2 * k) n;
+    cells.store b places.export_count (k + 1)
+  )
+
+let {public} exported :=
+  | (b : bytes) (k : u32) : u32 -> cells.load b (places.exports + 2 * k)
+
+let {public} print :=
+  | (b : bytes) (n : u32) : u32 -> print_letters b (spelling b n)
+
+let print_letters :=
+  | (b : bytes) (at : u32) : u32 -> match get (b, at) with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (b, at));
+      print_letters b (at + 1)
+    )
+
+let env.module := env.coda.graph.names

@@ -57,9 +57,9 @@ Lyren code reaches it only at the boundaries that
 | Shift by the width or more | The failure edge | [chapter 30](../../lyren/.x/spec/30-execution.md#operation-preconditions) |
 | Any float operation | One result, one NaN pattern | [chapter 15](../../lyren/.x/spec/15-numeric.md#floating-semantics) |
 | Float to integer, not finite or out of range | The failure edge | chapter 15 |
-| Branch on something other than a Boolean | Does not verify | [semantics](../.x/spec/semantics.md#graph-extension) |
+| Switch on something other than an `i32` | Does not verify | [Wire v1](../graph/README.md#endings) |
 | Switch on a value without a case | The default. No default only if the type has no other value | F15 |
-| Load or store outside a live, aligned, permitted interval | Trap before anything changes | [semantics](../.x/spec/semantics.md#graph-extension) |
+| Load or store outside a live, aligned, permitted interval | Trap before anything changes | [semantics](../.x/spec/semantics.md#memory) |
 | Load of a byte that was never written | Trap, as above. With a state token the verifier usually refuses it | semantics |
 | Allocation without room | The failure edge | [chapter 21](../../lyren/.x/spec/21-resources.md#placement-and-costs) |
 | Second free, free of a borrowed slot | Does not verify | semantics |

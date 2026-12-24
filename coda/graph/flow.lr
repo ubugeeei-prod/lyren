@@ -1,0 +1,167 @@
+// The blocks of one function and which of them dominate others. A row has
+// the block's place and that of its ending in four bytes each, then in two
+// bytes each its number in postorder, its immediate dominator and its
+// first value. A block that the entry does not reach has the number zero.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.code
+
+let row :=
+  | (n : u32) : u32 -> places.blocks + n * 16
+
+let {public} start :=
+  | (b : bytes) (n : u32) : u32 -> cells.load4 b (row n)
+
+let {public} ending :=
+  | (b : bytes) (n : u32) : u32 -> cells.load4 b (row n + 4)
+
+let {public} order :=
+  | (b : bytes) (n : u32) : u32 -> cells.load b (row n + 8)
+
+let {public} parent :=
+  | (b : bytes) (n : u32) : u32 -> cells.load b (row n + 10)
+
+let {public} first_value :=
+  | (b : bytes) (n : u32) : u32 -> cells.load b (row n + 12)
+
+let {public} set_first_value :=
+  | (b : bytes) (n value : u32) : u32 -> cells.store b (row n + 12) value
+
+let set_order :=
+  | (b : bytes) (n value : u32) : u32 -> cells.store b (row n + 8) value
+
+let set_parent :=
+  | (b : bytes) (n value : u32) : u32 -> cells.store b (row n + 10) value
+
+// Find the blocks of a function. Return the place after it.
+let {public} survey :=
+  | (b : bytes) (function : u32) : u32 -> (
+    let at := code.blocks b function;
+    survey_from b (at + 2) 0 (cells.load b at)
+  )
+
+let survey_from :=
+  | (b : bytes) (at n count : u32) : u32 -> match n == count with
+    | true  -> at
+    | false -> (
+      let last := code.after_list b at |> code.ending b;
+      let _    := cells.store4 b (row n) at;
+      let _    := cells.store4 b (row n + 4) last;
+      let _    := set_order  b n 0;
+      let _    := set_parent b n no_block;
+      survey_from b (code.after_ending b last) (n + 1) count
+    )
+
+let no_block := 65535
+
+// Order the blocks and find their dominators. Every edge must lead to a
+// block other than the entry. Return the number of blocks that the entry
+// reaches.
+let {public} analyse :=
+  | (b : bytes) : u32 -> (
+    let _       := enter b 0 0;
+    let reached := visit b 1 0;
+    let _       := set_parent b 0 0;
+    let _       := settle b reached;
+    reached
+  )
+
+// A visit has the block, the number of its edges still to follow and the
+// place of the next one.
+let enter :=
+  | (b : bytes) (depth n : u32) : u32 -> (
+    let at := places.visits + 8 * depth;
+    let (edge, left) := ending b n |> code.first_edge b;
+    let _ := set_order b n no_block;
+    let _ := cells.store b at n;
+    follow b at edge left
+  )
+
+let follow :=
+  | (b : bytes) (at edge left : u32) : u32 -> (
+    let _ := cells.store b (at + 2) left;
+    cells.store4 b (at + 4) edge
+  )
+
+let visit :=
+  | (b : bytes) (depth numbered : u32) : u32 -> match depth with
+    | 0 -> numbered
+    | _ -> (
+      let at   := places.visits + 8 * (depth - 1);
+      let left := cells.load b (at + 2);
+      match left with
+        | 0 -> (
+          let n := cells.load b at;
+          let _ := cells.store b (places.sequence + 2 * numbered) n;
+          let _ := set_order b n (numbered + 1);
+          visit b (depth - 1) (numbered + 1)
+        )
+        | _ -> (
+          let edge   := cells.load4 b (at + 4);
+          let target := cells.load b edge;
+          let (following, rest) := code.next_edge b edge left;
+          let _ := follow b at following rest;
+          match order b target with
+            | 0 -> (
+              let _ := enter b depth target;
+              visit b (depth + 1) numbered
+            )
+            | _ -> visit b depth numbered
+        )
+    )
+
+// Block k of the reverse postorder, which starts with the entry.
+let {public} nth :=
+  | (b : bytes) (reached k : u32) : u32 ->
+    cells.load b (places.sequence + 2 * (reached - 1 - k))
+
+// Move every parent up until each edge comes from a block below it.
+let settle :=
+  | (b : bytes) (reached : u32) : u32 -> match sweep b reached 0 0 with
+    | 0 -> 0
+    | _ -> settle b reached
+
+let sweep :=
+  | (b : bytes) (reached k moves : u32) : u32 -> match k == reached with
+    | true  -> moves
+    | false -> (
+      let from := nth b reached k;
+      let (edge, left) := ending b from |> code.first_edge b;
+      let more := sweep_edges b from edge left moves;
+      sweep b reached (k + 1) more
+    )
+
+let sweep_edges :=
+  | (b : bytes) (from edge left moves : u32) : u32 -> match left with
+    | 0 -> moves
+    | _ -> (
+      let target := cells.load b edge;
+      let old    := parent b target;
+      let new    := match old == no_block with
+        | true  -> from
+        | false -> common b old from;
+      let _ := set_parent b target new;
+      let (following, rest) := code.next_edge b edge left;
+      let more := match new == old with
+        | true  -> moves
+        | false -> moves + 1;
+      sweep_edges b from following rest more
+    )
+
+// The closest block above both. Parents have higher numbers.
+let common :=
+  | (b : bytes) (left right : u32) : u32 -> match left == right with
+    | true  -> left
+    | false -> match order b left < order b right with
+      | true  -> common b (parent b left) right
+      | false -> common b left (parent b right)
+
+// Whether every path from the entry to block n passes through block over.
+let {public} dominates :=
+  | (b : bytes) (over n : u32) : bool -> match order b n < order b over with
+    | true  -> dominates b over (parent b n)
+    | false -> over == n
+
+let env.module := env.coda.graph.flow

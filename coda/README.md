@@ -85,6 +85,9 @@ every integer from -32768 through 32767 in Wasmtime.
 
 ## Wire format v0
 
+[Wire v1](graph/README.md) adds blocks, switches, tail calls and 64-bit words.
+It has a verifier so far. The tools on this page read version 0.
+
 ```json
 {"version":0,"exports":["double"],"functions":[
   {"name":"double","args":1,"body":[["add",0,0]],"ret":1}

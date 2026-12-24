@@ -1,0 +1,318 @@
+// Read a module of Wire v1 into the graph. The reader checks spelling and
+// form and writes cells. check.lr decides whether they mean anything.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.text
+
+let env.coda.graph.names
+
+let {public} module :=
+  | (b : bytes) : u32 -> (
+    let _ := words.install b;
+    let _ := cells.store4 b places.code_end places.code;
+    let _ := text.open b;
+    let _ := text.take b 123;
+    let _ := field b words.version;
+    let _ := match text.index b with
+      | 1 -> 0
+      | _ -> text.refuse b 4;
+    let _ := next_field b words.exports;
+    let _ := text.take b 91;
+    let _ := exports b;
+    let _ := next_field b words.functions;
+    let _ := text.take b 91;
+    let _ := functions b;
+    let _ := match names.count b == cells.load b places.declared with
+      | true  -> 0
+      | false -> text.refuse b 5;
+    let _ := text.take b 125;
+    match text.peek b with
+      | 256 -> 0
+      | _   -> text.refuse b 1
+  )
+
+// The fields of an object have a fixed order.
+let field :=
+  | (b : bytes) (word : u32) : u32 -> (
+    let _ := text.string b;
+    let _ := match words.find b == word with
+      | true  -> 0
+      | false -> text.refuse b 4;
+    text.take b 58
+  )
+
+let next_field :=
+  | (b : bytes) (word : u32) : u32 -> (
+    let _ := text.take b 44;
+    field b word
+  )
+
+let exports :=
+  | (b : bytes) : u32 -> (
+    let _ := text.string b;
+    let _ := names.intern b |> names.export b;
+    match text.after_item b with
+      | text.another  -> exports b
+      | text.finished -> 0
+  )
+
+let functions :=
+  | (b : bytes) : u32 -> (
+    let _ := function b;
+    match text.after_item b with
+      | text.another  -> functions b
+      | text.finished -> 0
+  )
+
+let append :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let at := cells.load4 b places.code_end;
+    let _  := match at == places.code_stop with
+      | true  -> text.refuse b 9
+      | false -> cells.store b at n;
+    cells.store4 b places.code_end (at + 2)
+  )
+
+// Leave a cell for a count that is known after its list.
+let open_list :=
+  | (b : bytes) : u32 -> (
+    let at := cells.load4 b places.code_end;
+    let _  := append b 0;
+    let _  := text.take b 91;
+    at
+  )
+
+let function :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 123;
+    let _ := field b words.name;
+    let _ := text.string b;
+    let n := names.intern b;
+    let _ := names.declare b n (cells.load4 b places.code_end);
+    let _ := append b n;
+    let _ := next_field b words.results;
+    let _ := types b;
+    let _ := next_field b words.blocks;
+    let _ := open_list b |> blocks b 0;
+    text.take b 125
+  )
+
+// A list of types may be empty.
+let types :=
+  | (b : bytes) : u32 -> (
+    let at := open_list b;
+    match text.peek b with
+      | 93 -> text.take b 93
+      | _  -> more_types b 0 at
+  )
+
+let more_types :=
+  | (b : bytes) (count at : u32) : u32 -> (
+    let _ := bounded b count;
+    let _ := type b |> append b;
+    let _ := cells.store b at (count + 1);
+    match text.after_item b with
+      | text.another  -> more_types b (count + 1) at
+      | text.finished -> 0
+  )
+
+let type :=
+  | (b : bytes) : u32 -> (
+    let _    := text.string b;
+    let word := words.find b - words.first_type;
+    match word < 2 with
+      | true  -> word
+      | false -> text.refuse b 8
+  )
+
+let bounded :=
+  | (b : bytes) (count : u32) : u32 -> match count with
+    | 128 -> text.refuse b 6
+    | _   -> 0
+
+let blocks :=
+  | (b : bytes) (count at : u32) : u32 -> (
+    let _ := match count == places.block_room with
+      | true  -> text.refuse b 9
+      | false -> 0;
+    let _ := block b;
+    let _ := cells.store b at (count + 1);
+    match text.after_item b with
+      | text.another  -> blocks b (count + 1) at
+      | text.finished -> 0
+  )
+
+let block :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 123;
+    let _ := field b words.args;
+    let _ := types b;
+    let _ := next_field b words.body;
+    let _ := text.take b 91;
+    let _ := match text.peek b with
+      | 93 -> text.take b 93
+      | _  -> body b;
+    let _ := next_field b words.end;
+    let _ := ending b;
+    text.take b 125
+  )
+
+let body :=
+  | (b : bytes) : u32 -> (
+    let _ := instruction b;
+    match text.after_item b with
+      | text.another  -> body b
+      | text.finished -> 0
+  )
+
+// The operation is a string at the start of a list.
+let operation :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 91;
+    let _ := text.string b;
+    words.find b
+  )
+
+let instruction :=
+  | (b : bytes) : u32 -> (
+    let op := operation b;
+    match words.form_of op with
+      | words.literal  -> constant b
+      | words.pair     -> (
+        let _ := append b op;
+        let _ := operand b;
+        let _ := operand b;
+        text.take b 93
+      )
+      | words.single   -> (
+        let _ := append b op;
+        let _ := operand b;
+        text.take b 93
+      )
+      | words.calling  -> calling b op
+      | words.formless -> text.refuse b 8
+  )
+
+let operand :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 44;
+    text.index b |> append b
+  )
+
+// The type of a literal stands in the upper byte of its operation, where
+// check.lr puts the type of every other one. An i64 is written as its low
+// and its high word.
+let constant :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 44;
+    let t := type b;
+    let _ := append b (t * 256);
+    let _ := literal_word b;
+    let _ := match t with
+      | 0 -> 0
+      | _ -> literal_word b;
+    text.take b 93
+  )
+
+let literal_word :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 44;
+    text.signed b |> append_word b
+  )
+
+let append_word :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := append b (n % 65536);
+    append b (n / 65536)
+  )
+
+let calling :=
+  | (b : bytes) (op : u32) : u32 -> (
+    let _ := append b op;
+    let _ := text.take b 44;
+    let _ := text.string b;
+    let _ := names.intern b |> append b;
+    inputs b
+  )
+
+// Operands up to the end of the list, after their count.
+let inputs :=
+  | (b : bytes) : u32 -> (
+    let at := cells.load4 b places.code_end;
+    let _  := append b 0;
+    more_inputs b 0 at
+  )
+
+let more_inputs :=
+  | (b : bytes) (count at : u32) : u32 -> match text.peek b with
+    | 93 -> (
+      let _ := cells.store b at count;
+      text.take b 93
+    )
+    | _  -> (
+      let _ := bounded b count;
+      let _ := operand b;
+      more_inputs b (count + 1) at
+    )
+
+let ending :=
+  | (b : bytes) : u32 -> (
+    let op := operation b;
+    let _  := append b op;
+    match words.ending_of op with
+      | words.return  -> inputs b
+      | words.jump    -> (
+        let _ := text.take b 44;
+        let _ := edge b;
+        text.take b 93
+      )
+      | words.switch  -> switch b
+      | words.tail    -> (
+        let _ := text.take b 44;
+        let _ := text.string b;
+        let _ := names.intern b |> append b;
+        inputs b
+      )
+      | words.trap    -> text.take   b 93
+      | words.endless -> text.refuse b 8
+  )
+
+// A list of the block and its inputs.
+let edge :=
+  | (b : bytes) : u32 -> (
+    let _ := text.take b 91;
+    let _ := text.index b |> append b;
+    inputs b
+  )
+
+let switch :=
+  | (b : bytes) : u32 -> (
+    let _ := operand b;
+    let _ := text.take b 44;
+    let _ := open_list b |> cases b 0;
+    let _ := text.take b 44;
+    let _ := edge b;
+    text.take b 93
+  )
+
+let cases :=
+  | (b : bytes) (count at : u32) : u32 -> (
+    let _ := match count with
+      | 1024 -> text.refuse b 9
+      | _    -> 0;
+    let _ := text.take b 91;
+    let _ := text.signed b |> append_word b;
+    let _ := text.take b 44;
+    let _ := text.index b |> append b;
+    let _ := inputs b;
+    let _ := cells.store b at (count + 1);
+    match text.after_item b with
+      | text.another  -> cases b (count + 1) at
+      | text.finished -> 0
+  )
+
+let env.module := env.coda.graph.reader

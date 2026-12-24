@@ -3,7 +3,7 @@
 [Plan](../optimizations.md) · [Columns and codes](../optimizations.md#how-to-read-a-row) · [Facts](facts.md) · [Rule](rule.md)
 
 Wire v0 has no memory. Every row here waits for loads, stores and the state
-tokens of the [graph rules](../.x/spec/semantics.md#graph-extension).
+tokens of the [graph rules](../.x/spec/semantics.md#memory).
 
 | # | Optimization | Found in | Needs | Promise in the original, and what replaces it | Today | Size |
 | --- | --- | --- | --- | --- | --- | --- |

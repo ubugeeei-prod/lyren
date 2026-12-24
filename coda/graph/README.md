@@ -1,0 +1,205 @@
+# Wire v1
+
+Wire v1 is Coda with control flow: blocks with inputs, branches over
+several cases, calls with several results, tail calls and 64-bit words.
+The [execution rules](../.x/spec/semantics.md#version-1) say what a module
+does. This page says which modules are valid and how each other one is
+refused. [Wire v0](../README.md#wire-format-v0) stays the format of the
+[incremental sessions](../native/session.md) and of the tools listed there.
+
+```json
+{"version":1,"exports":["sum"],"functions":[
+  {"name":"sum","results":["i32"],"blocks":[
+    {"args":["i32"],"body":[["const","i32",0]],"end":["jump",[1,0,1]]},
+    {"args":["i32","i32"],"body":[],"end":["switch",2,[[0,2]],[3]]},
+    {"args":[],"body":[],"end":["return",3]},
+    {"args":[],"body":[["add",3,2],["const","i32",-1],["add",2,5]],"end":["jump",[1,6,4]]}
+  ]}
+]}
+```
+
+[This module](../examples/sum.json) adds the numbers from its input down
+to one. Block 1 is the loop: it has the number that is left and the total.
+
+## Form
+
+The text is JSON with one closed schema. Fields stand in the order shown
+and none is optional, so a reader needs no more than one byte of
+lookahead. Numbers are integers without fraction or exponent. Strings hold
+no escapes, since no name needs one.
+
+- A name matches `^[a-z][a-z_0-9]{0,95}$`. Functions have distinct names.
+  Exports are a nonempty list of distinct functions of the module.
+- A function has a list of result types and at least one block. Its inputs
+  are the inputs of block 0, which no edge may lead to.
+- A block has a list of input types, a list of instructions and an ending.
+- A type is `i32` or `i64`: a word of 32 or 64 bits. No instruction has a
+  signed or an unsigned type. The operations that differ say which they mean.
+  Narrower numbers live in an `i32`.
+
+### Values
+
+Values are numbered from zero through the whole function in the order of
+the text: the inputs of block 0, the results of its instructions one after
+the other, the inputs of block 1, and so on. A call defines as many values
+as its function has results, and every other instruction one.
+
+An operand is the number of an earlier value. The value also has to be
+visible: it belongs to the same block or to one that dominates it, which
+means that every path from block 0 passes through it. A block that no path
+reaches is checked like any other, and sees only its own values. So blocks
+stand behind those that dominate them, and an operand is known to be
+computed whenever it is used.
+
+### Instructions
+
+| Instruction | Inputs | Result |
+| --- | --- | --- |
+| `["const","i32",n]` | | The word of n, from -2147483648 to 2147483647 |
+| `["const","i64",low,high]` | | The word with these halves, each written as for `i32` |
+| `["add",a,b]`, `sub`, `mul` | Two words of one type | The result modulo 2^32 or 2^64 |
+| `["div_u",a,b]`, `rem_u` | Two words of one type | Quotient and remainder of unsigned numbers |
+| `["div_s",a,b]`, `rem_s` | Two words of one type | The same for signed numbers, rounded toward zero |
+| `["and",a,b]`, `or`, `xor` | Two words of one type | The operation on each bit |
+| `["shl",a,b]`, `shr_u`, `shr_s` | Two words of one type | a shifted by b modulo the width. `shr_s` copies the sign bit |
+| `["eq",a,b]`, `ne`, `lt_u`, `lt_s` | Two words of one type | 1 or 0 as an `i32` |
+| `["wrap",a]` | An `i64` | Its low half as an `i32` |
+| `["extend_u",a]`, `extend_s` | An `i32` | The same unsigned or signed number as an `i64` |
+| `["call",f,a...]` | The inputs of f | The results of f |
+
+An `i64` is written as two halves because a JSON reader that keeps
+numbers in doubles would round it.
+
+### Endings
+
+| Ending | Effect |
+| --- | --- |
+| `["return",a...]` | Leave the function with its results |
+| `["jump",[block,a...]]` | Continue in the block with these inputs |
+| `["switch",a,[[n,block,a...]...],[block,a...]]` | Compare the `i32` a with each n and take that edge, or the last edge if none is equal |
+| `["tail",f,a...]` | Leave the function and call f in its place, which has the same results |
+| `["trap"]` | Stop the run |
+
+A switch has at least one case, and its cases ascend as signed numbers, so
+no two are equal. It always has the last edge, so there is no value
+without an edge. An unwanted value goes to a block that traps.
+
+## Nothing is undefined
+
+Every instruction of a valid module has one result or one trap for every
+input. Division traps for a divisor of zero and nowhere else: the smallest
+number divided by -1 is itself with the remainder zero, as
+[integer division](../../lyren/.x/spec/16-division.md) requires. A shift
+uses its count modulo the width. A producer whose language fails there puts
+a `switch` in front. There is no flag that promises something about an
+operation, no value that poisons others and no ending that claims it is
+never reached. The [rule for the optimizer](../optimizations/rule.md)
+lists what has no encoding and why.
+
+So a pass may use only what the module shows or what a checked fact says,
+and otherwise it keeps the check. Facts will be lists beside `results` and
+`blocks` that name functions and values by their numbers, so instructions
+need no new form. A reader must be able to check a fact again. It refuses
+a field that it does not know (P4), and so does this one, since no kind of
+fact is defined yet.
+
+A guess, such as one from a profile, is a `switch` that tests it. One edge
+leads to the version for the guess and the other to the ordinary code.
+
+## Refusals
+
+The verifier is silent for a valid module. Any other gets one line on
+standard output, then a trap.
+
+`lr build` has no target for it yet. Its linker keeps one table of names for
+a package, and these files are
+[modules](../../lyren/.x/spec/s0/README.md) with private names of their own.
+Join them in the order of the [table below](#files). On Linux, build `c0`
+and `lower` in a directory `$work` as the
+[backend page](../../lyren/compiler/backends/native/README.md) shows, then run
+from the root of the repository:
+
+```sh
+(cd coda/graph && cat places.lr cells.lr words.lr text.lr names.lr \
+  reader.lr code.lr flow.lr check.lr check_main.lr) > "$work/check.lr"
+"$work/c0" < "$work/check.lr" > "$work/check.b0"
+"$work/lower" < "$work/check.b0" > "$work/check"
+chmod 700 "$work/check"
+"$work/check" < coda/examples/sum.json
+```
+
+The reader checks the text first and stops at the first fault. The number
+after `@` counts the bytes before the one at which it stands.
+
+| Code | Reason |
+| --- | --- |
+| P1 | Malformed input |
+| P2 | A string that is not a name |
+| P3 | A number outside the signed 32-bit range |
+| P4 | A missing, unknown or misplaced field, or another version |
+| P5 | A second function or export of one name, or at the end a name without a function |
+| P6 | More than 128 types or operands in one list |
+| P7 | A block or value number above 65,535 |
+| P8 | An unknown type, instruction or ending |
+| P9 | A limit of the table below |
+
+Then the graph is checked, one function after the other. A refusal such
+as `G2@sum.3.1` names the function, the block and the instruction, where
+the ending counts as the instruction after the last one. The offsets of
+the text play no part, so passes can check their own output.
+
+| Code | Reason |
+| --- | --- |
+| G1 | An operand is not an earlier, visible value |
+| G2 | An input has another type than the place requires |
+| G3 | A return, an edge or a call has another number of inputs |
+| G4 | An edge leads to no block or to block 0 |
+| G5 | A case of a switch is not greater than the one before it |
+| G6 | A tail call to a function with other results |
+| G9 | More than 16,384 values |
+
+Within a function the targets of all edges come first (G4). After that the
+blocks are checked in order and their instructions in order. For each one
+the number of inputs is compared first, then each operand from left to
+right: its value, then its type. The second operand of a pair must have
+the type of the first. The cases of a switch are checked in order, each
+against the one before it (G5) and then as an edge.
+
+| Limit | |
+| --- | --- |
+| Functions, and names in all | 4,096 |
+| Bytes of all names, each with one more | 65,536 |
+| Blocks of a function | 4,096 |
+| Values of a function | 16,384 |
+| Cases of a switch | 1,024 |
+| Cells of a module | 120,000 |
+
+The graph stores numbers in cells of two bytes. [code.lr](code.lr) lists
+the cells of every form. The function in the example takes 45.
+
+A native tool may also spend its
+[budget of instructions](../../lyren/compiler/backends/native/README.md)
+before it is done. Then it ends with status 1 and prints nothing, which is
+no verdict about the module. Reading and checking take about 100,000 units
+of the five billion for each literal, so a module of 120,000 cells fits.
+
+## Files
+
+Each file but the last is a module `env.coda.graph.NAME`. A tool joins the
+ones it needs in this order.
+
+| File | Contents |
+| --- | --- |
+| [places.lr](places.lr) | Where a tool keeps a module, and so the limits |
+| [cells.lr](cells.lr) | Numbers of two and four bytes |
+| [words.lr](words.lr) | The words of the format and the operations |
+| [text.lr](text.lr) | JSON from standard input |
+| [names.lr](names.lr) | Functions by name |
+| [reader.lr](reader.lr) | The text of a module into cells |
+| [code.lr](code.lr) | Steps through the cells |
+| [flow.lr](flow.lr) | Blocks and dominators |
+| [check.lr](check.lr) | The rules of the graph |
+| [check_main.lr](check_main.lr) | The verifier |
+
+The [graph suite](../../tests/compiler/coda-graph/) has a case for each
+code and for both sides of each limit.

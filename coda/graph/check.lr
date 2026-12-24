@@ -1,0 +1,255 @@
+// The rules of the graph. A refusal names the rule and the place as
+// `G<rule>@<function>.<block>.<instruction>`. An ending counts as the
+// instruction after the last one.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.text
+
+let env.coda.graph.names
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let {public} module :=
+  | (b : bytes) : u32 -> functions b places.code
+
+let functions :=
+  | (b : bytes) (at : u32) : u32 -> match at == cells.load4 b places.code_end with
+    | true  -> 0
+    | false -> function b at |> functions b
+
+let refuse :=
+  | (b : bytes) (rule : u32) : u32 -> (
+    let _ := write 71;
+    let _ := text.decimal rule;
+    let _ := write 64;
+    let _ := cells.load b places.at_function |> names.print b;
+    let _ := write 46;
+    let _ := cells.load b places.at_block |> text.decimal;
+    let _ := write 46;
+    let _ := cells.load b places.at_index |> text.decimal;
+    let _ := write 10;
+    write 256
+  )
+
+// Check one function and return the place after it. The values keep their
+// types and blocks in the tables, and the operations get their types.
+let {public} function :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _     := cells.store b places.at_function (cells.load b at);
+    let count := code.blocks b at |> cells.load b;
+    let next  := flow.survey b at;
+    let _     := targets b 0 count;
+    let _     := flow.analyse b;
+    let _     := blocks b at 0 count 0;
+    next
+  )
+
+let stand :=
+  | (b : bytes) (n index : u32) : u32 -> (
+    let _ := cells.store b places.at_block n;
+    cells.store b places.at_index index
+  )
+
+// Every edge leads to a block other than the entry.
+let targets :=
+  | (b : bytes) (n count : u32) : u32 -> match n == count with
+    | true  -> 0
+    | false -> (
+      let (way, left) := flow.ending b n |> code.first_edge b;
+      let _ := edge_targets b n way left count;
+      targets b (n + 1) count
+    )
+
+let edge_targets :=
+  | (b : bytes) (n way left count : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> match cells.load b way - 1 < count - 1 with
+      | true  -> (
+        let (following, rest) := code.next_edge b way left;
+        edge_targets b n following rest count
+      )
+      | false -> (
+        let start := flow.start b n |> code.after_list b;
+        let _     := count_to b start (flow.ending b n) 0 |> stand b n;
+        refuse b 4
+      )
+
+let count_to :=
+  | (b : bytes) (at stop index : u32) : u32 -> match at == stop with
+    | true  -> index
+    | false -> count_to b (code.after b at) stop (index + 1)
+
+let blocks :=
+  | (b : bytes) (owner n count values : u32) : u32 -> match n == count with
+    | true  -> values
+    | false -> (
+      let at    := flow.start b n;
+      let _     := stand b n 0;
+      let _     := flow.set_first_value b n values;
+      let first := define_list b n at values;
+      let start := code.after_list b at;
+      let next  := body b owner n start (flow.ending b n) 0 first;
+      blocks b owner (n + 1) count next
+    )
+
+let body :=
+  | (b : bytes) (owner n at stop index values : u32) : u32 -> (
+    let _ := cells.store b places.at_index index;
+    match at == stop with
+      | true  -> (
+        let _ := ending b owner n at values;
+        values
+      )
+      | false -> instruction b n at values
+        |> body b owner n (code.after b at) stop (index + 1)
+  )
+
+let define :=
+  | (b : bytes) (n type value : u32) : u32 -> (
+    let _ := match value == places.value_room with
+      | true  -> refuse b 9
+      | false -> 0;
+    let _ := put (b, places.types + value, type);
+    let _ := cells.store b (places.homes + 2 * value) n;
+    value + 1
+  )
+
+// Define a value for each type of a list.
+let define_list :=
+  | (b : bytes) (n list values : u32) : u32 ->
+    define_types b n (list + 2) (code.after_list b list) values
+
+let define_types :=
+  | (b : bytes) (n at stop values : u32) : u32 -> match at == stop with
+    | true  -> values
+    | false -> define b n (cells.load b at) values
+      |> define_types b n (at + 2) stop
+
+// The type of an input that block n can see: an earlier value of the same
+// block, or one of a block that dominates it.
+let seen :=
+  | (b : bytes) (n values at : u32) : u32 -> (
+    let value := cells.load b at;
+    let _     := match value < values with
+      | true  -> (
+        let home := cells.load b (places.homes + 2 * value);
+        match true with
+          | _ when home == n               -> 0
+          | _ when flow.order b n == 0     -> refuse b 1
+          | _ when flow.order b home == 0  -> refuse b 1
+          | _ when flow.dominates b home n -> 0
+          | _                              -> refuse b 1
+      )
+      | false -> refuse b 1;
+    get (b, places.types + value)
+  )
+
+let expect :=
+  | (b : bytes) (n values type at : u32) : u32 -> match seen b n values at == type with
+    | true  -> 0
+    | false -> refuse b 2
+
+// Compare the inputs of a list with the types of another.
+let expect_list :=
+  | (b : bytes) (n values types at : u32) : u32 ->
+    match cells.load b at == cells.load b types with
+      | true  ->
+        expect_types b n values (types + 2) (at + 2) (code.after_list b at)
+      | false -> refuse b 3
+
+let expect_types :=
+  | (b : bytes) (n values types at stop : u32) : u32 -> match at == stop with
+    | true  -> 0
+    | false -> (
+      let _ := expect b n values (cells.load b types) at;
+      expect_types b n values (types + 2) (at + 2) stop
+    )
+
+let callee :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b (at + 2) |> names.code b
+
+// Return the number of values after the instruction.
+let instruction :=
+  | (b : bytes) (n at values : u32) : u32 -> (
+    let op := code.operation b at;
+    match words.form_of op with
+      | words.literal  -> define b n (code.type b at) values
+      | words.pair     -> (
+        let type := seen b n values (at + 2);
+        let _    := expect b n values type (at + 4);
+        let _    := put (b, at + 1, type);
+        match op < words.first_comparison with
+          | true  -> define b n type values
+          | false -> define b n 0    values
+      )
+      | words.single   -> (
+        let type := words.single_type op;
+        let _    := expect b n values type (at + 2);
+        let _    := put (b, at + 1, type);
+        define b n (1 - type) values
+      )
+      | words.calling  -> (
+        let target := callee b at;
+        let _      := expect_list b n values (code.inputs b target) (at + 4);
+        define_list b n (code.results b target) values
+      )
+      | words.formless -> values
+  )
+
+let ending :=
+  | (b : bytes) (owner n at values : u32) : u32 -> (
+    let results := code.results b owner;
+    match words.ending_of (code.operation b at) with
+      | words.return  -> expect_list b n values results (at + 2)
+      | words.jump    -> edge b n values (at + 2)
+      | words.switch  -> (
+        let _ := expect b n values 0 (at + 2);
+        cases b n values 0 (at + 6) (cells.load b (at + 4))
+      )
+      | words.tail    -> (
+        let target := callee b at;
+        let _      := expect_list b n values (code.inputs b target) (at + 4);
+        let given  := code.results b target;
+        match same_list b given results (code.after_list b given) with
+          | true  -> 0
+          | false -> refuse b 6
+      )
+      | words.trap    -> 0
+      | words.endless -> 0
+  )
+
+let edge :=
+  | (b : bytes) (n values at : u32) : u32 ->
+    expect_list b n values (cells.load b at |> flow.start b) (at + 2)
+
+// Cases ascend as signed numbers. Adding the sign bit gives them the order
+// of unsigned ones, and nothing may follow the largest.
+let cases :=
+  | (b : bytes) (n values least at left : u32) : u32 -> match left with
+    | 0 -> edge b n values at
+    | _ -> (
+      let key := cells.load4 b at + 2147483648;
+      let _   := match key < least with
+        | true  -> refuse b 5
+        | false -> 0;
+      let _ := edge b n values (at + 4);
+      let _ := match key with
+        | 4294967295 when 1 < left -> refuse b 5
+        | _                        -> 0;
+      cases b n values (key + 1) (code.after_edge b (at + 4)) (left - 1)
+    )
+
+let same_list :=
+  | (b : bytes) (left right stop : u32) : bool -> match left == stop with
+    | true  -> true
+    | false -> match cells.load b left == cells.load b right with
+      | true  -> same_list b (left + 2) (right + 2) stop
+      | false -> false
+
+let env.module := env.coda.graph.check
