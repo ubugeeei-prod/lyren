@@ -28,10 +28,10 @@ let unmeasured :=
 // Nested options and records take native frames, and aliases none.
 let layout_depth := 12
 
-// Each node of a type takes a step, and a name one more for every sixteen of
-// its bytes, which a lookup reads. So a type that names the one before it
-// twice, forty times over, stays without a layout instead of running on. The
-// smallest field takes a step, so no size leaves a word either.
+// Each node of a type takes a step. A name takes one more for every sixteen of
+// its bytes, which a lookup reads, and so does an application, whose numeral
+// may be as long as the source. So a type that names the one before it twice,
+// forty times over, stays without a layout instead of running on.
 let layout_step_limit := 40000
 
 // The register that counts them. A parse kept its own steps there, and a
@@ -42,9 +42,23 @@ let layout_step :=
   | (b : bytes) (node : u32) : bool -> (
     let length := match node_kind b node with
       | 1 -> node_end b node - node_start b node
+      | 7 -> node_end b node - node_start b node
       | _ -> 0;
     let taken := load_word b layout_steps + 1 + length / 16;
     store_word b layout_steps taken < layout_step_limit
+  )
+
+// The largest size that the walk gives, two to the 30. One more field, or the
+// next multiple of any alignment, then still fits a word. A larger type stays
+// without a layout, which no chapter asks for.
+let layout_extent_limit := 1073741824
+
+let measured :=
+  | (whole : layout) (known : u32) : (layout, u32) -> (
+    let layout (extent, _, _, _, _, _) := whole;
+    match layout_extent_limit < extent with
+      | true  -> unmeasured 0
+      | false -> (whole, known)
   )
 
 // How many steps the last query took. The native fuel of a filter lasts for
@@ -107,7 +121,10 @@ let applied_layout :=
       let (payload, known) := type_layout b t argument (depth - 1);
       match known with
         | 0 -> unmeasured 0
-        | _ -> (option_over (known = layout_inhabited) payload, layout_inhabited)
+        | _ -> (
+          let whole := option_over (known = layout_inhabited) payload;
+          measured whole layout_inhabited
+        )
     )
     | 9  -> reference_to b t argument
     | 10 -> reference_to b t argument
@@ -176,71 +193,129 @@ let thin :=
         | 9  -> true
         | 10 -> true
         | 11 -> thin b t (next_sibling b head)
+        | 38 -> true
+        | 39 -> true
         | 42 -> true
         | 49 -> true
         | 55 -> true
         | 56 -> true
+        | 57 -> true
         | _  -> (
           let (_, known) := word_layout_of (layout_word b head);
           0 < known
         )
   )
 
-// layout m t for a record t, whose modifier starts at modifier. Packed fields
-// have no padding, and those of layout c stand in declaration order at the
-// next multiple of their alignment, as chapter 35 places them. The order of
-// the fields under layout (align n) is as open as in a plain record.
+// layout m t, whose modifier starts at modifier. Packed fields have no
+// padding, and those of layout c stand in declaration order at the next
+// multiple of their alignment, as chapter 35 places them. layout (align n) t
+// leaves the fields where the form below it puts them. The order of a plain
+// record's fields is open, also under an alignment, so that has no size here.
 let placed_layout :=
   | (b t : bytes) (modifier depth : u32) : (layout, u32) -> (
     let form  := layout_modifier b modifier;
+    let inner := next_sibling b modifier;
     let first := match form with
-      | 1 -> written_fields b t (next_sibling b modifier)
-      | 2 -> written_fields b t (next_sibling b modifier)
+      | 1 -> written_fields b t inner
+      | 2 -> written_fields b t inner
       | _ -> 0;
-    match first with
-      | 0 -> unmeasured 0
+    match true with
+      | _ when layout_c < form ->
+        aligned_layout b t inner (aligned_bytes form 1) (depth - 1)
+      | _ when first = 0 -> unmeasured 0
       | _ -> fields_layout b t first (form = layout_packed) depth
         (bare_layout 0 1) layout_inhabited
   )
 
-// The n of (align n) from its code, see layout_modifier.
-let asked_alignment :=
-  | (code : u32) : u32 -> match code with
-    | 3 -> 1
-    | _ -> 2 * asked_alignment (code - 1)
-
-// Whether the fields of layout (align n) t need no more than n, which is a
-// power of two. No chapter says what a lower alignment than theirs means.
-// The largest one does not depend on their order.
-let aligns_fields :=
-  | (b t : bytes) (modifier depth : u32) : bool -> (
-    let bound := asked_alignment (layout_modifier b modifier);
-    let first := written_fields b t (next_sibling b modifier);
-    let (whole, known) := fields_layout b t first false depth (bare_layout 0 1) 1;
-    let layout (_, align, _, _, _, _) := whole;
-    match true with
-      | _ when first = 0 -> false
-      | _ when known = 0 -> false
-      | _                -> align < bound + 1
+// A type that has a layout, at a multiple of n bytes and filled up to one.
+let aligned_layout :=
+  | (b t : bytes) (inner n depth : u32) : (layout, u32) -> (
+    let (whole, known) := type_layout b t inner depth;
+    let layout (extent, needed, at, width, start, spare) := whole;
+    match n < needed with
+      | true  -> unmeasured 0
+      | false -> measured (closed (layout (extent, n, at, width, start, spare))) known
   )
+
+// The n of (align n) from its code, see layout_modifier, times value.
+let aligned_bytes :=
+  | (code value : u32) : u32 -> match code with
+    | 3 -> value
+    | _ -> aligned_bytes (code - 1) (value * 2)
+
+// Whether the alignment of a type is known, and the alignment. A packed record
+// has the alignment one and layout (align n) t has n, also where the size of a
+// field is open.
+let type_alignment :=
+  | (b t : bytes) (node depth : u32) : (bool, u32) -> (
+    let form := layout_modifier b (layout_form b t (layout_value b t node));
+    match form with
+      | 1 -> (true, 1)
+      | _ when layout_c < form -> (true, aligned_bytes form 1)
+      | _ -> (
+        let (whole, known) := type_layout b t node depth;
+        let layout (_, align, _, _, _, _) := whole;
+        (0 < known, align)
+      )
+  )
+
+// What an alignment of n bytes is for a type: enough, less than the type
+// needs, or unanswered where no chapter gives the type an alignment.
+let sufficiency := (
+  | suffices
+  | falls_short
+  | unanswered
+)
+
+// Whether n is enough for t in layout (align n) t, whose modifier starts at
+// modifier. A plain record needs what its fields do, in whatever order.
+let suffices_alignment :=
+  | (b t : bytes) (modifier depth : u32) : sufficiency -> (
+    let _     := store_word b layout_steps 0;
+    let n     := aligned_bytes (layout_modifier b modifier) 1;
+    let inner := next_sibling b modifier;
+    let first := written_fields b t inner;
+    match first with
+      | 0 -> suffices_type b t inner n depth
+      | _ -> suffices_fields b t first n depth suffices
+  )
+
+let suffices_type :=
+  | (b t : bytes) (node n depth : u32) : sufficiency -> (
+    let (known, needed) := type_alignment b t node depth;
+    match true with
+      | _ when opposite known -> unanswered
+      | _ when n < needed     -> falls_short
+      | _                     -> suffices
+  )
+
+// The fields from element on, after what those before them said. One that
+// needs more decides, also beside one without an answer.
+let suffices_fields :=
+  | (b t : bytes) (element n depth : u32) (seen : sufficiency) : sufficiency ->
+    match element with
+      | 0 -> seen
+      | _ -> match suffices_type b t (field_written b element) n depth with
+        | falls_short -> falls_short
+        | suffices    -> suffices_fields b t (next_sibling b element) n depth seen
+        | unanswered  -> suffices_fields b t (next_sibling b element) n depth unanswered
 
 // The fields from element on after those placed so far. A product is empty
 // when a field is.
 let fields_layout :=
   | (b t : bytes) (element : u32) (tight : bool) (depth : u32)
     (placed : layout) (known : u32) : (layout, u32) -> match element with
-    | 0 -> (closed placed, known)
+    | 0 -> measured (closed placed) known
     | _ -> (
       let (field, found) := type_layout b t (field_written b element) (depth - 1);
       let both := match known < found with
         | true  -> found
         | false -> known;
-      match found with
-        | 0 -> unmeasured 0
-        | _ -> (
-          let more := add_field placed field tight;
-          fields_layout b t (next_sibling b element) tight depth more both
-        )
+      let (more, fits) := measured (add_field placed field tight) both;
+      match true with
+        | _ when found = 0 -> unmeasured 0
+        | _ when fits = 0  -> unmeasured 0
+        | _ -> fields_layout b t (next_sibling b element) tight depth more fits
     )
 
 // The name and the type that a field writes, as in name : type := value.
@@ -312,11 +387,21 @@ let labeled_start :=
           )
       )
 
+// The modifier of the form that puts the fields of a type in their places,
+// which stands below any number of alignments, or zero without a form.
+let placing_form :=
+  | (b t : bytes) (node : u32) : u32 -> (
+    let modifier := layout_form b t (layout_value b t node);
+    match layout_c < layout_modifier b modifier with
+      | true  -> placing_form b t (next_sibling b modifier)
+      | false -> modifier
+  )
+
 // Where a field starts in a type that has a layout, and whether it is known.
-// The name follows the type. Only layout t gives its fields places.
+// The name follows the type.
 let field_offset :=
   | (b t : bytes) (written : u32) : (bool, u32) -> (
-    let modifier := next_sibling b (first_child b (layout_value b t written));
+    let modifier := placing_form b t written;
     let first    := written_fields b t (next_sibling b modifier);
     let name     := next_sibling b written;
     let tight    := layout_modifier b modifier = layout_packed;
@@ -325,21 +410,19 @@ let field_offset :=
   )
 
 // What a query gives for the type written at written, whether it is known,
-// and its number.
+// and its number. The settling filter has checked each form that a type names
+// before it answers a query of the type.
 let query_answer :=
   | (b t : bytes) (query written : u32) : (bool, u32) -> (
     let _ := store_word b layout_steps 0;
-    let (whole, known) := type_layout b t written layout_depth;
-    let layout (extent, align, _, _, _, _) := whole;
-    let modifier := layout_form b t (layout_value b t written);
-    let form     := layout_modifier b modifier;
     match query with
-      | 2 when layout_c < form -> (
-        let fits := aligns_fields b t modifier layout_depth;
-        (fits, asked_alignment form)
+      | 2 -> type_alignment b t written layout_depth
+      | _ -> (
+        let (whole, known) := type_layout b t written layout_depth;
+        let layout (extent, _, _, _, _, _) := whole;
+        match query with
+          | _ when known = 0 -> (false, 0)
+          | 1                -> (true, extent)
+          | _                -> field_offset b t written
       )
-      | _ when known = 0 -> (false, 0)
-      | 1                -> (true, extent)
-      | 2                -> (true, align)
-      | _                -> field_offset b t written
   )
