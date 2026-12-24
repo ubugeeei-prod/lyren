@@ -27,6 +27,7 @@ let code_load :=
           )
           | true  -> (
             let r := code_take b;
+            let _ := code_fs   b;
             let _ := code_two b 15 182;
             let _ := code_absolute b (code_number r) (code_arena b + address);
             code_push_byte b r
@@ -38,6 +39,7 @@ let code_load :=
         let _ := code_free b e;
         let r := code_take b;
         let n := 8 * code_number r + code_number (e % 65536);
+        let _ := code_fs b;
         let _ := code_three b 15 182 (128 + n);
         let _ := code_word b (code_arena b);
         code_push_byte b r
@@ -73,12 +75,9 @@ let code_store_at :=
     | true  -> (
       let place := code_arena b + address;
       let _     := match value < 65536 with
-        | true  -> (
-          let _ := code_one b 198;
-          let _ := code_absolute b 0 place;
-          code_one b (code_value b value % 256)
-        )
+        | true  -> code_set_byte b place (code_value b value % 256)
         | false -> (
+          let _ := code_fs b;
           let _ := code_two b 64 136;
           code_absolute b (code_number (value % 65536)) place
         );
@@ -92,6 +91,7 @@ let code_store_in :=
     let n := code_number r;
     let _ := code_versus b r (code_limit b);
     let _ := code_fail b at 3;
+    let _ := code_fs b;
     let _ := match value < 65536 with
       | true  -> (
         let _ := code_six b 198 (128 + n) (code_arena b);
@@ -184,10 +184,9 @@ let code_first_slot :=
     let _ := code_two b 117 8;
     let _ := code_one b (80 + n);
     let _ := code_call b at (elf_block 0 + 32);
-    let _ := code_two b 235 11;
-    let _ := code_four b 137 (69 + 8 * n) 0 198;
-    let _ := code_absolute b 0 (code_arena b + 1);
-    let _ := code_one b 0;
+    let _ := code_two b 235 (11 + 2 * get (b, code_threads));
+    let _ := code_memory b 137 n 5 0;
+    let _ := code_set_byte b (code_arena b + 1) 0;
     let _ := put (b, code_select, 255);
     let _ := code_free b (65536 + r);
     code_forget b
@@ -225,6 +224,7 @@ let code_field :=
     let _ := code_free b (65536 + e);
     let r := code_take b;
     let n := 8 * code_number r + code_number e;
+    let _ := code_fs b;
     let _ := code_six b 139 (128 + n) (code_arena b);
     code_push_register b r
   )
@@ -256,12 +256,14 @@ let code_move_frame :=
     match r with
       | 3 -> (
         let _ := code_three b 65 137 235;
-        let _ := code_three b 65 193 235;
-        let _ := code_three b 8  68  136;
+        let _ := code_four b 65 193 235 8;
+        let _ := code_fs b;
+        let _ := code_two b 68 136;
         code_absolute b 3 zero
       )
       | _ -> (
         let _ := code_two b 139 (197 + 8 * r);
+        let _ := code_fs b;
         let _ := code_one b 136;
         code_absolute b (4 + r) zero
       )
@@ -326,13 +328,30 @@ let code_enter :=
 
 // Trap unless this many return addresses fit.
 let code_depth :=
-  | (b : bytes) (at more : u32) : u32 ->
-    code_bound b at 72 129 252 (code_deepest + 8 * more) 2
+  | (b : bytes) (at more : u32) : u32 -> code_compare_stack b at more 2
+
+// The end of the return stack, or the place below which 1 to 3 more addresses
+// do not fit.
+let code_edge :=
+  | 0    -> code_returns
+  | more -> code_deepest + 8 * more
+
+// rsp is an address of the thread, so its edges are in the memory of the
+// thread. cmp rsp,fs:[edge]
+let code_compare_stack :=
+  | (b : bytes) (at more condition : u32) : u32 -> match get (b, code_threads) with
+    | 0 -> code_bound b at 72 129 252 (code_edge more) condition
+    | _ -> (
+      let _ := code_four b 100 72 59 36;
+      let _ := code_one b 37;
+      let _ := code_word b (code_edges + 8 * more);
+      code_fail b at condition
+    )
 
 let code_leave :=
   | (b : bytes) (at : u32) : u32 -> (
     let _ := code_rest b;
-    let _ := code_bound b at 72 129 252 code_returns 4;
+    let _ := code_compare_stack b at 0 4;
     code_one b 195
   )
 
