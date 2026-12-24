@@ -67,14 +67,11 @@ let default_layout :=
 // takes no other dot, so m.1.1.0 stays as it is.
 let layout_joins :=
   | (b : bytes) (number : u32) : bool -> (
-    let start  := token_start b number;
-    let hex    := source_byte b (start + 1) = 120;
-    let digits := match hex with
-      | true  -> start + 2
-      | false -> start;
-    match lex_digits_end b digits hex < token_end b number with
-      | true  -> false
-      | false -> lex_figure (source_byte b (token_start b (number + 2))) hex
+    let (radix, first) := lex_radix b (token_start b number);
+    let end := lex_digits_end b first radix;
+    match end with
+      | _ when end < token_end b number -> false
+      | _ -> lex_figure (source_byte b (token_start b (number + 2))) radix
   )
 
 // Preserve lexical boundaries after multiline strings and between
@@ -331,17 +328,27 @@ let layout_elements :=
       layout_elements b (next_sibling b element) indent
     )
 
-// The first token from i on whose trivia holds a comment, which starts
-// with the only slash (47) that trivia can hold, or else the end token.
-// With raw a string after the name raw counts too: both continue a line.
-let layout_comment_from :=
-  | (b : bytes) (i : u32) (raw : bool) : u32 -> match true with
-    | _ when token_kind b i = token_eof -> i
-    | _ when holds_byte b (token_end b (i - 1)) (token_start b i) 47 -> i
-    | _ when raw -> match after_raw b i with
-      | true  -> i
-      | false -> layout_comment_from b (i + 1) raw
-    | _          -> layout_comment_from b (i + 1) raw
+// Whether the trivia before token i holds a comment, which starts with the
+// only slash (47) that trivia can hold.
+let after_comment :=
+  | (b : bytes) (i : u32) : bool ->
+    holds_byte b (token_end b (i - 1)) (token_start b i) 47
+
+// The first token from i on after a comment, or else the end token.
+let layout_commented :=
+  | (b : bytes) (i : u32) : u32 -> match token_kind b i with
+    | 0 -> i
+    | _ when after_comment b i -> i
+    | _                        -> layout_commented b (i + 1)
+
+// The first token from i on that continues a line on a new one, after a
+// comment or as a string after the name raw, or else the end token.
+let layout_continuing :=
+  | (b : bytes) (i : u32) : u32 -> match token_kind b i with
+    | 0 -> i
+    | _ when after_comment b i -> i
+    | _ when after_raw b i     -> i
+    | _                        -> layout_continuing b (i + 1)
 
 // The latest line start and its first continuation determine the level.
 let layout_level :=
@@ -350,7 +357,7 @@ let layout_level :=
     let from    := started + 1;
     let next    := match started < load_word b layout_continued with
       | true  -> load_word b layout_continued
-      | false -> store_word b layout_continued (layout_comment_from b from true);
+      | false -> store_word b layout_continued (layout_continuing b from);
     match offset < token_start b next with
       | true  -> token_indent b started
       | false -> token_indent b started + 1
@@ -372,8 +379,7 @@ let layout_group :=
         let found := load_word b layout_comment_next;
         let next  := match found < first with
           | false -> found
-          | true  ->
-            store_word b layout_comment_next (layout_comment_from b first false);
+          | true  -> store_word b layout_comment_next (layout_commented b first);
         opposite (close < next)
       );
     match broken with

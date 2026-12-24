@@ -11,18 +11,18 @@ let lex_letter :=
     | _ when c - 65 < 26 -> true
     | _                  -> c = 95
 
-// A decimal digit, or with hex set a hex digit of either case.
+// A digit in radix 10 or 16, where a letter of either case is one.
 let lex_figure :=
-  | (c : u32) (hex : bool) : bool -> match true with
+  | (c radix : u32) : bool -> match radix with
     | _ when c - 48 < 10 -> true
-    | _ when c - 97 < 6  -> hex
-    | _ when c - 65 < 6  -> hex
-    | _                  -> false
+    | 10                 -> false
+    | _ when c - 97 < 6  -> true
+    | _                  -> c - 65 < 6
 
 let lex_line_end :=
-  | (b : bytes) (i n : u32) : u32 -> match i = n with
-    | true  -> n
-    | false -> match source_byte b i with
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | _ when i = n -> n
+    | _ -> match source_byte b i with
       | 10 -> i
       | _  -> lex_line_end b (i + 1) n
 
@@ -48,42 +48,48 @@ let lex_trivia :=
 // a byte outside valid UTF-8, which then lexes as an error token of its own.
 let lex_comment_end :=
   | (b : bytes) (i n : u32) : u32 -> (
-    let c   := source_byte b i;
-    let end := match c < 128 with
-      | true  -> i + 1
-      | false -> lex_sequence_end b i;
+    let c := source_byte b i;
     match c with
       | 10             -> i
       | 13             -> i
       | _ when i = n   -> n
-      | _ when end = i -> i
-      | _              -> lex_comment_end b end n
+      | _ when c < 128 -> lex_comment_end b (i + 1) n
+      | _ -> (
+        let end := lex_sequence_end b i;
+        match end with
+          | _ when end = i -> i
+          | _              -> lex_comment_end b end n
+      )
   )
 
 let lex_digits_end :=
-  | (b : bytes) (i : u32) (hex : bool) : u32 ->
-    match lex_figure (source_byte b i) hex with
-      | true  -> lex_digits_end b (i + 1) hex
-      | false -> i
+  | (b : bytes) (i radix : u32) : u32 -> match radix with
+    | _ when lex_figure (source_byte b i) radix -> lex_digits_end b (i + 1) radix
+    | _                                         -> i
+
+// The radix of the number at i and its first digit. 0x and a hex digit
+// start a number in radix 16.
+let lex_radix :=
+  | (b : bytes) (i : u32) : (u32, u32) -> match source_byte b (i + 1) with
+    | 120 when source_byte b i = 48 -> match i with
+      | _ when lex_figure (source_byte b (i + 2)) 16 -> (16, i + 2)
+      | _                                            -> (10, i)
+    | _                             -> (10, i)
 
 // Digits after a point belong to the number, as in 0.0, so 0..10 keeps its
 // dots, and the dot of pair.0 follows a name. An exponent may follow e or
-// E, or in hex, which 0x and a hex digit start, p or P.
+// E, or in hex p or P.
 let lex_number_end :=
   | (b : bytes) (i : u32) : u32 -> (
-    let hex := match source_byte b (i + 1) with
-      | 120 when source_byte b i = 48 -> lex_figure (source_byte b (i + 2)) true
-      | _                             -> false;
-    let whole := match hex with
-      | true  -> lex_digits_end b (i + 2) true
-      | false -> lex_digits_end b i false;
+    let (radix, first) := lex_radix b i;
+    let whole := lex_digits_end b first radix;
     let point := match source_byte b whole with
-      | 46 when lex_figure (source_byte b (whole + 1)) hex ->
-        lex_digits_end b (whole + 1) hex
-      | _                                                  -> whole;
-    let mark := match hex with
-      | true  -> 112
-      | false -> 101;
+      | 46 when lex_figure (source_byte b (whole + 1)) radix ->
+        lex_digits_end b (whole + 1) radix
+      | _                                                    -> whole;
+    let mark := match radix with
+      | 16 -> 112
+      | _  -> 101;
     let c := source_byte b point;
     match true with
       | _ when c = mark      -> lex_exponent_end b point
@@ -99,10 +105,10 @@ let lex_exponent_end :=
       | 43 -> i + 2
       | 45 -> i + 2
       | _  -> i + 1;
-    let stop := lex_digits_end b first false;
-    match first < stop with
-      | true  -> stop
-      | false -> i
+    let stop := lex_digits_end b first 10;
+    match stop with
+      | _ when stop = first -> i
+      | _                   -> stop
   )
 
 // A number keeps the exact spelling that lyren/syntax/numerals.lyr reads.
@@ -112,9 +118,9 @@ let lex_number :=
   | (b : bytes) (i : u32) : (u32, u32) -> (
     let stop := lex_number_end b i;
     let tail := lex_name_end   b stop;
-    match tail = stop with
-      | true  -> (token_number, stop)
-      | false -> (token_error, tail)
+    match tail with
+      | _ when tail = stop -> (token_number, stop)
+      | _                  -> (token_error, tail)
   )
 
 // Four ASCII codes as one little-endian word. Reading the word after a
@@ -161,10 +167,9 @@ let word_kind :=
     | 5 when word = word_exis -> match source_byte b (start + 4) with
       | 116 -> token_exist
       | _   -> token_name
-    | 6 when word = word_fora ->
-      match load_word b (syntax_source_base + start + 2) = word_rall with
-        | true  -> token_forall
-        | false -> token_name
+    | 6 when word = word_fora -> match start with
+      | _ when load_word b (syntax_source_base + start + 2) = word_rall -> token_forall
+      | _                                                               -> token_name
     | _                       -> token_name
 
 let lex_line_break :=
@@ -182,48 +187,64 @@ let hole_open := 24
 let lex_scalar_end :=
   | (b : bytes) (i : u32) : u32 -> (
     let end := lex_sequence_end b i;
-    match end = i with
-      | false -> end
-      | true  -> (
+    match end with
+      | _ when end = i -> (
         let _ := add_token b token_error (load_word b 36) (i + 1);
         store_word b 36 (i + 1)
       )
+      | _              -> end
   )
 
-// Read string text from i, or say where it failed. Text ends at the next
-// unescaped quote on its line, after any holes, and a line break or the end
-// of input leaves it open. With line set, i is on a line of a multiline
-// string, which ends before its line feed or at the end of input and holds
-// quotes and carriage returns as text. A hole reads the same in both, so a
-// string in it may carry a line on. Raw text has no escapes or holes.
+// How string text spells its bytes: cooked text has escapes and holes, and
+// raw text has neither.
+let text_spelling := (
+  | cooked
+  | raw
+)
+
+// Where string text ends. That of an ordinary string runs to the next
+// unescaped quote, and a line break or the end of input leaves it open. A
+// line of a multiline string runs to its line feed or to the end of input,
+// and holds quotes and carriage returns as text.
+let text_end := (
+  | to_quote
+  | to_line_feed
+)
+
+// Read string text from i, or say where it failed. A hole reads the same
+// for both ends, so a string in it may carry a line on.
 let lex_text :=
-  | (b : bytes) (i n : u32) (raw line : bool) : (u32, u32) -> (
+  | (b : bytes) (i n : u32) (text : text_spelling) (goal : text_end) : (u32, u32) -> (
     let c := source_byte b i;
     match c with
-      | _ when i = n   -> (lex_unquoted line, n)
-      | 10             -> (lex_unquoted line, i)
-      | 34 when line   -> lex_text b (i + 1) n raw line
-      | 34             -> (token_string, i + 1)
-      | 13 when line   -> lex_text b (i + 1) n raw line
-      | 13             -> (hole_open, i)
-      | _ when 127 < c -> lex_text b (lex_scalar_end b i) n raw line
-      | _ when raw     -> lex_text b (i + 1) n raw line
-      | 92             -> lex_text b (lex_escape_end b i n) n raw line
-      | 36 when source_byte b (i + 1) = 123 -> (
-        let (kind, end) := lex_interpolation b i n;
-        match kind = token_error with
-          | true  -> (token_error, end)
-          | false -> lex_text b end n raw line
-      )
-      | _                                   -> lex_text b (i + 1) n raw line
+      | _ when i = n -> (lex_unquoted goal, n)
+      | 10           -> (lex_unquoted goal, i)
+      | 34 -> match goal with
+        | to_quote     -> (token_string, i + 1)
+        | to_line_feed -> lex_text b (i + 1) n text goal
+      | 13 -> match goal with
+        | to_quote     -> (hole_open, i)
+        | to_line_feed -> lex_text b (i + 1) n text goal
+      | _ when 127 < c -> lex_text b (lex_scalar_end b i) n text goal
+      | 92 -> match text with
+        | cooked -> lex_text b (lex_escape_end b i n) n text goal
+        | raw    -> lex_text b (i + 1) n text goal
+      | 36 when source_byte b (i + 1) = 123 -> match text with
+        | cooked -> (
+          let (kind, end) := lex_interpolation b i n;
+          match kind with
+            | 4 -> (token_error, end)
+            | _ -> lex_text b end n text goal
+        )
+        | raw    -> lex_text b (i + 1) n text goal
+      | _                                   -> lex_text b (i + 1) n text goal
   )
 
-// The token of string text that stops at a line feed or at the end of input:
-// a line of a multiline string is whole there, an ordinary string open.
+// The token of string text that stops without a quote.
 let lex_unquoted :=
-  | (line : bool) : u32 -> match line with
-    | true  -> token_string
-    | false -> hole_open
+  | (goal : text_end) : u32 -> match goal with
+    | to_quote     -> hole_open
+    | to_line_feed -> token_string
 
 // Read the hole at i. Each nested hole takes a level of the parser's
 // nesting limit, which bounds the recursion.
@@ -241,9 +262,9 @@ let lex_interpolation :=
 // a string in it that the break leaves open. Braces nest, a quote opens an
 // embedded literal, and a name reads whole, so raw before a quote makes it raw.
 let lex_hole :=
-  | (b : bytes) (i n nested : u32) : (u32, u32) -> match i = n with
-    | true  -> (token_error, n)
-    | false -> (
+  | (b : bytes) (i n nested : u32) : (u32, u32) -> match i with
+    | _ when i = n -> (token_error, n)
+    | _ -> (
       let c := source_byte b i;
       match c with
         | 125 when nested = 0 -> (token_string, i + 1)
@@ -252,16 +273,16 @@ let lex_hole :=
         | 47 when source_byte b (i + 1) = 47 ->
           lex_hole b (lex_comment_end b i n) n nested
         | 34 -> (
-          let (kind, end) := lex_quote b i n false;
-          match kind = token_error with
-            | true  -> (token_error, end)
-            | false -> lex_hole b end n nested
+          let (kind, end) := lex_quote b i n cooked;
+          match kind with
+            | 4 -> (token_error, end)
+            | _ -> lex_hole b end n nested
         )
         | _ when lex_letter c     -> (
           let (kind, end) := lex_word b i (lex_name_end b (i + 1)) n;
-          match kind = token_error with
-            | true  -> (token_error, end)
-            | false -> lex_hole b end n nested
+          match kind with
+            | 4 -> (token_error, end)
+            | _ -> lex_hole b end n nested
         )
         | _ when lex_line_break c -> (hole_open, i)
         | _ when 127 < c -> lex_hole b (lex_scalar_end b i) n nested
@@ -298,32 +319,30 @@ let lex_after_run :=
     | _   -> lex_space c
 
 let lex_blank :=
-  | (b : bytes) (i stop : u32) : bool -> match i = stop with
-    | true  -> true
-    | false -> match lex_space (source_byte b i) with
-      | true  -> lex_blank b (i + 1) stop
-      | false -> false
+  | (b : bytes) (i stop : u32) : bool -> match i with
+    | _ when i = stop -> true
+    | _ when lex_space (source_byte b i) -> lex_blank b (i + 1) stop
+    | _                                  -> false
 
 let lex_prefixed :=
   | (b : bytes) (at prefix width : u32) : bool -> match width with
     | 0 -> true
-    | _ -> match source_byte b at = source_byte b prefix with
-      | true  -> lex_prefixed b (at + 1) (prefix + 1) (width - 1)
-      | false -> false
+    | _ when source_byte b at = source_byte b prefix ->
+      lex_prefixed b (at + 1) (prefix + 1) (width - 1)
+    | _                                              -> false
 
 // Every nonblank line from at to the closing line starts with the closing
 // line's indentation, byte for byte. A blank line may be shorter.
 let lex_dedented :=
-  | (b : bytes) (at close indent n : u32) : bool -> match at = close with
-    | true  -> true
-    | false -> (
+  | (b : bytes) (at close indent n : u32) : bool -> match at with
+    | _ when at = close -> true
+    | _ -> (
       let stop := lex_line_end b at n;
-      let kept := match lex_blank b at stop with
-        | true  -> true
-        | false -> lex_prefixed b at close (indent - close);
-      match kept with
-        | true  -> lex_dedented b (stop + 1) close indent n
-        | false -> false
+      match stop with
+        | _ when lex_blank b at stop -> lex_dedented b (stop + 1) close indent n
+        | _ when lex_prefixed b at close (indent - close) ->
+          lex_dedented b (stop + 1) close indent n
+        | _                                               -> false
     )
 
 // The offset after the escape at i, short of a line break, the end of
@@ -338,29 +357,33 @@ let lex_escape_end :=
       | _                       -> i + 2
   )
 
+// Whether the quotes from indent to run close a multiline string that width
+// quotes opened.
+let lex_closes :=
+  | (b : bytes) (indent run n width : u32) : bool -> match width with
+    | _ when run - indent = width -> match run with
+      | _ when run = n -> true
+      | _              -> lex_after_run (source_byte b run)
+    | _                           -> false
+
 // A multiline string ends on a line of spaces, tabs and exactly its opening
 // run. Too little indentation makes it one error token, and without a
 // closing line the rest of the input is one, so no line is read twice. A
 // failed hole ends the error token where it failed.
 let lex_block :=
-  | (b : bytes) (first line n width : u32) (raw : bool) : (u32, u32) -> (
+  | (b : bytes) (first line n width : u32) (text : text_spelling) : (u32, u32) -> (
     let indent := lex_indent_end b line;
     let run    := lex_quotes_end b indent;
-    let closed := match run - indent = width with
-      | false -> false
-      | true  -> match run = n with
-        | true  -> true
-        | false -> lex_after_run (source_byte b run);
-    match closed with
-      | true  -> match lex_dedented b first line indent n with
-        | true  -> (token_string, run)
-        | false -> (token_error,  run)
-      | false -> (
-        let (kind, stop) := lex_text b line n raw true;
-        match true with
-          | _ when kind = token_error -> (token_error, stop)
-          | _ when stop = n           -> (token_error, n)
-          | _                         -> lex_block b first (stop + 1) n width raw
+    match run with
+      | _ when lex_closes b indent run n width -> match run with
+        | _ when lex_dedented b first line indent n -> (token_string, run)
+        | _                                         -> (token_error,  run)
+      | _ -> (
+        let (kind, stop) := lex_text b line n text to_line_feed;
+        match kind with
+          | 4               -> (token_error, stop)
+          | _ when stop = n -> (token_error, n)
+          | _               -> lex_block b first (stop + 1) n width text
       )
   )
 
@@ -368,13 +391,13 @@ let lex_block :=
 // of three or more and a line break open a multiline string. Any other run
 // stays one error token instead of a guess at its contents.
 let lex_quote :=
-  | (b : bytes) (i n : u32) (raw : bool) : (u32, u32) -> (
+  | (b : bytes) (i n : u32) (text : text_spelling) : (u32, u32) -> (
     let opening := lex_quotes_end b i;
     let first   := lex_next_line  b opening;
     match true with
-      | _ when opening - i < 3 -> lex_text b (i + 1) n raw false
+      | _ when opening - i < 3 -> lex_text b (i + 1) n text to_quote
       | _ when first = opening -> (token_error, opening)
-      | _                      -> lex_block b first first n (opening - i) raw
+      | _                      -> lex_block b first first n (opening - i) text
   )
 
 // raw before a quote, after optional spaces and tabs, makes that string
@@ -387,7 +410,7 @@ let lex_word :=
       | 3 when word % 16777216 = word_raw -> (
         let quote := lex_indent_end b end;
         match source_byte b quote with
-          | 34 -> lex_quote b quote n true
+          | 34 -> lex_quote b quote n raw
           | _  -> (token_name, end)
       )
       | _                                 -> (word_kind b i length word, end)
@@ -429,9 +452,10 @@ let lex_single :=
 let lex_punctuation :=
   | (b : bytes) (i n : u32) : (u32, u32) -> (
     let c    := source_byte b i;
-    let pair := match i + 1 = n with
-      | true  -> 0
-      | false -> lex_pair c (source_byte b (i + 1));
+    let next := i + 1;
+    let pair := match next with
+      | _ when next = n -> 0
+      | _               -> lex_pair c (source_byte b next);
     match true with
       | _ when 0 < pair     -> (pair, i + 2)
       | _ when lex_single c -> (c,    i + 1)
@@ -467,9 +491,10 @@ let lex_sequence_end :=
   )
 
 let lex_continue :=
-  | (b : bytes) (i end value : u32) : u32 -> match i < end with
-    | false -> value
-    | true  -> lex_continue b (i + 1) end (value * 64 + (source_byte b i - 128))
+  | (b : bytes) (i end value : u32) : u32 -> match i with
+    | _ when i < end ->
+      lex_continue b (i + 1) end (value * 64 + (source_byte b i - 128))
+    | _              -> value
 
 // The scalar value of a valid sequence from start to end.
 let lex_scalar :=
@@ -530,17 +555,17 @@ let lex_alias :=
 // voicing marks U+3099 and U+309A. Each one extends the grapheme before it,
 // so e and U+0301 are one grapheme of two scalars.
 let lex_combining :=
-  | (x : u32) : bool -> match x - 768 < 112 with
-    | true  -> true
-    | false -> x - 12441 < 2
+  | (x : u32) : bool -> match x with
+    | _ when x - 768 < 112 -> true
+    | _                    -> x - 12441 < 2
 
 // Whether a valid sequence at i encodes a combining mark.
 let lex_mark :=
   | (b : bytes) (i : u32) : bool -> (
     let end := lex_sequence_end b i;
-    match end = i with
-      | true  -> false
-      | false -> lex_combining (lex_scalar b i end)
+    match end with
+      | _ when end = i -> false
+      | _              -> lex_combining (lex_scalar b i end)
   )
 
 // A name continues with letters, digits, underscores, the scalars that
@@ -589,7 +614,7 @@ let lex_token :=
     match true with
       | _ when lex_letter c -> lex_word b i (lex_name_end b (i + 1)) n
       | _ when c - 48 < 10  -> lex_number b i
-      | _ when c = 34       -> lex_quote b i n false
+      | _ when c = 34       -> lex_quote b i n cooked
       | _ when 127 < c      -> lex_unicode b i
       | _                   -> lex_punctuation b i n
   )
@@ -608,20 +633,20 @@ let lex_bom_end :=
 let lex_tokens :=
   | (b : bytes) (i n : u32) : u32 -> (
     let start := store_word b 36 (lex_trivia b (lex_bom_end b i) n);
-    match start < n with
-      | false -> add_token b token_eof n n
-      | true  -> (
+    match start with
+      | _ when start < n -> (
         let (found, end) := lex_token b start n;
         let rest := load_word b 36;
-        let kind := match true with
+        let kind := match found with
           | _ when start < rest      -> token_error
           | _ when found = hole_open -> token_error
           | _                        -> found;
-        let _ := match rest < end with
-          | true  -> add_token b kind rest end
-          | false -> 0;
-        match syntax_failed b with
-          | true  -> 0
-          | false -> lex_tokens b end n
+        let _ := match rest with
+          | _ when rest < end -> add_token b kind rest end
+          | _                 -> 0;
+        match syntax_failure b with
+          | 0 -> lex_tokens b end n
+          | _ -> 0
       )
+      | _                -> add_token b token_eof n n
   )
