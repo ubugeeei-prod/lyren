@@ -110,8 +110,8 @@ Evaluation only builds this description. The front end has already shown
 that the root reaches no stream I/O, and plain C0 binds no host import,
 so no process can start. A version follows the workspace tool pin rule,
 and an argument may be empty or contain spaces but no tab, line break,
-quote or backslash. A rejected value stops publication with C5. The
-planner does not read generate rows yet.
+quote or backslash. A rejected value stops publication with C5.
+[`lyren plan`](../../build/plan.md#print-the-whole-plan) prints the row.
 
 ## Host and target
 
@@ -267,5 +267,5 @@ them back without evaluating. Any edit evaluates and plans again.
 - Until requests carry a product target, the driver names the
   evaluating host as the target.
 - The prelude and the module share C0's limit of 122,879 bytes.
-- A generated target declares no inputs, and the planner rejects its row
-  as an unknown record until the build graph has generator nodes.
+- A generated target declares no inputs, no target can depend on it and
+  the planner refuses to build one (E8).

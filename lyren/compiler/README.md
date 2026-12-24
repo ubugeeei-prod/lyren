@@ -16,6 +16,7 @@ to ELF, use `lyren build //compiler:example --profile release`.
 | `//compiler:check` | [Check declarations](check_entry.lyr) without requiring `main` |
 | `//compiler:lib` | [Compile exports](library_entry.lyr) to entry indices and B0 |
 | `//compiler:dependent` | [Check dependent terms and universe levels](dependent/) |
+| `//compiler:specialize` | [Specialize a dependent program](dependent/specialize.md) to S0 |
 | `//compiler:types` | [Report checked occurrences](types.lyr) in a source fragment |
 | `//compiler:cost` | [Report effects and arena bounds](#effects-and-arena-cost) of each function |
 | `//compiler:fold` | [Fold constant expressions](opt/fold.lyr) in B0 |

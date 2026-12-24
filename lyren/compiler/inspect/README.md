@@ -155,15 +155,15 @@ own records.
 Both requests check everything and plan every site before the first
 output byte, and both write through one emitter. Request `s` runs it into
 the Adler-32 sums, so its identity is that of the image `i` writes. For
-`scale.lyr` the pass writes 1,424 bytes, and a breakpoint on `double`'s
+`scale.lyr` the pass writes 1,684 bytes, and a breakpoint on `double`'s
 one clause line answers
 
 ```text
-image 1424 1165236464
+image 1684 1031280939
 subject 137 double
 span 133 175
-inlined 228 247 225
-inlined 251 270 225
+inlined 280 299 225
+inlined 303 322 225
 removed
 ```
 
@@ -216,8 +216,8 @@ Bytes are records times five. The union counts every retained range
 once, so `step` adds 95 bytes, not 190, and lists both roots. Shared
 bytes are those of ranges with two or more roots, and each root's unique
 bytes those that only it retains. After the inlining pass each root
-holds a copy of `step`: shared bytes drop to the runtime's 1,095 and the
-union grows to 1,465. B0 images have no padding.
+holds a copy of `step`: shared bytes drop to the runtime's 1,355 and the
+union grows to 1,725. B0 images have no padding.
 
 The checks before the first output byte are the lookup's and the
 pass's layout check. A root that is no declared name is refused with
@@ -264,7 +264,7 @@ so a loop counts one entry however many steps it takes. In
 The instrumented image is another artifact with its own identity. Its
 sidecar moves each body behind the escape routine and the entry codes in
 front of it and grows it by its own code, so `double` becomes
-`body 235 257`. The routine belongs to the runtime line. The sidecar of
+`body 287 309`. The routine belongs to the runtime line. The sidecar of
 the uninstrumented image refuses the instrumented one with
 `rejected identity`. The pass refuses what the inlining pass refuses,
 `unexpected function layout` also when the runtime's last record could
@@ -423,7 +423,7 @@ then the run's status:
 
 ```text
 $ session tools tests/compiler/inspection/fib.lyr fib.out < /dev/null
-image 1759 3525846976
+image 2019 1781605083
 unit entries
 entries 179
 own 3

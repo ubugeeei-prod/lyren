@@ -115,7 +115,7 @@ Append these files in order, with LF between files.
 3. [expand.lyr](expand.lyr) checks arguments and expands at token boundaries.
 4. [filter.lyr](filter.lyr) checks the staged unit and owns main.
 
-The unit passes C0's former 81,919 source bytes, so run it through
+The unit exceeds the 122,879 source bytes that C0 reads, so run it through
 [bind_input.lyr](../../build/native/bind_input.lyr), which drops comments
 and needless spaces. Then compile with the current C0 and lower as an
 ordinary native program.

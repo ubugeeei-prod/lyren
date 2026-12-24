@@ -136,7 +136,7 @@ pushes LR on the B0 return stack and branches to the original records.
 That path traps at the same point as the original call.
 
 If the C0 core changes `word` or the helper, nothing matches and calls
-keep their ordinary form. Regenerate the chunks from records 219 to 292
+keep their ordinary form. Regenerate the chunks from records 271 to 344
 and 136 to 145 of `compiler.b0`.
 
 ### Straight-line segments

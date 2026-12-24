@@ -25,7 +25,7 @@ starts. Discard the output on any failure. Only run trusted programs.
 
 C0 reports a reason and zero-based byte offset. For example, `E11@36`
 means a type mismatch at byte 36 and `E22` means a missing entry point.
-See the [reason list](../bootstrap/c0/core/#scope). The driver switches
+See the [reason list](../bootstrap/c0/core/#output-and-diagnostics). The driver switches
 to stdout only after successful compilation. Linux reads up to 128 bytes
 per file syscall and writes one byte at a time. SIGPIPE can terminate the
 Linux process. Darwin buffers 16 KiB in

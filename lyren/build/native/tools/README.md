@@ -33,6 +33,8 @@ to `lyren/build/`.
    `cli/profile.lyr`, the lint, fmt, docs and fuzz command modules,
    `build/new.lyr`, `build/commands.lyr` and `cli/main.lyr`
 
+Paths with `cli/` or `build/` and the command modules are relative to `lyren/`.
+
 The combined listing exceeds the C0 input limit. Before binding, run the
 concatenation through [bind_input.lyr](../bind_input.lyr). It drops comments,
 spaces that separate no two tokens and the leading spaces outside of blocks
