@@ -162,8 +162,8 @@ printf C | cat - checked image | "$t/lsp_settle"
 printf R | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
-The trimmed group filter takes 78,600 of the wide compiler's 143,359 input
-bytes and 21,100 of its 36,998 tokens. A change to any of its files, the
+The trimmed group filter takes 78,600 of the wide compiler's 655,359 input
+bytes and 21,100 of its 163,838 tokens. A change to any of its files, the
 shared ones included, must stay within them, or the suite stops at
 `recursion tools exit 1`.
 

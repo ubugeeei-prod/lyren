@@ -58,7 +58,7 @@ without inputs, which `computed` calls at each use. The
 a name. `use_value` records which value uses which, and `settle_all` visits
 these rows once after the last definition to reject a cycle.
 The type of a [list](../../../.x/spec/s0/#lists) is the interned product of
-bytes and its item, moved by 2000000.
+bytes and its item, moved by `list_types`.
 `joined` gives the type that two values share when one holds an empty list.
 Operators follow [their precedence](../../../.x/spec/s0/#pipelines-and-operator-precedence)
 and a pipe passes its left value as the last input. `pipeline` compiles the
@@ -93,24 +93,27 @@ Frames do not escape a call.
 ## Units with more tokens
 
 Every limit above comes from the places in layout.lyr. The arena leaves no
-room to raise one of them alone, and the seed fixes its size. The file
-[layout_wide.lyr](layout_wide.lyr) divides it differently: 143,359
-source bytes and 36,998 tokens against 2,048 names and 47,900 instructions.
-The next dialect's filters check much, spell fewer than 1,000 names, declare
-fewer than 700 of them and emit little, so they run out of tokens and bytes
-first. Build that compiler from the same core and entry:
+room to raise one of them alone. The file [layout_wide.lyr](layout_wide.lyr)
+asks for 4 MiB of memory. It reads 655,359 source bytes and 163,838 tokens
+with the same 4,096 names. It emits up to 65,536 instructions, the most that
+a [B0 image](../../b0/) holds. The next dialect's filters check much and
+emit little, so they run out of tokens and bytes first. Build that compiler
+from the same core and entry. The seed refuses an image that asks for more
+than 1 MiB, so build the lowerer of this tree before it:
 
 ```bash
+native=../../../compiler/backends/native
+cat "$native"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
+chmod 700 "$work/lower"
 cat {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   b0_entry.lyr > "$work/c0_wide.lyr"
-"$work/c0" < "$work/c0_wide.lyr" | "$seed" > "$work/c0_wide"
+"$work/c0" < "$work/c0_wide.lyr" | "$work/lower" > "$work/c0_wide"
 ```
 
 It accepts the same language and writes the same image for a unit that both
 read. The workspace builder uses it for the editor's next-dialect filters
 and `fmt_next`, the conformance replay for its filters and the native
-suites through `compile_wide`. Give a new place a name in both files, and
-keep a unit with much code, such as the editor process, on layout.lyr.
+suites through `compile_wide`. Give a new place a name in both files.
 
 ## Output and diagnostics
 

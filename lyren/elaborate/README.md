@@ -94,7 +94,7 @@ reached later, so the split does not change which error a unit reports.
 Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
-which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
+which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
 125,300 bytes and 32,400 tokens, the settling filter 51,200 bytes
 and 14,000 tokens, and the parse filter 81,800 bytes and 22,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before

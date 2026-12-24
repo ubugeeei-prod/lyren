@@ -80,10 +80,11 @@ darwin_tools() {
         "$w/c0" < "$w/$tool.lyr" | "$w/lower" | cat > "$w/plain_$tool.o"
         mach "plain_$tool"
     done
-    # A process has buffers. The packer runs these three for every tool.
+    # A process has buffers. The packer runs these three for every tool. The
+    # header of layout_wide.lyr must stay at the top of its unit.
     for tool in bind bind_wide link; do
         printf 'Building %s\n' "$tool" >&2
-        cat "$n/process.lyr" "$w/$tool.lyr" | code |
+        cat "$w/$tool.lyr" "$n/process.lyr" | code |
             "$w/plain_bind" | "$w/plain_link" | cat > "$w/$tool.o"
         mach "$tool"
     done
