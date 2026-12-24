@@ -58,19 +58,20 @@ files. The second starts with the first six of them.
     and truth values and `¬`.
 15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [conversions.lyr](conversions.lyr) converts between integer types and
+16. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
+17. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-17. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-18. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-19. [declarations.lyr](declarations.lyr) checks clauses and declarations
+18. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+19. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+20. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-20. [records.lyr](records.lyr) checks record declarations with field
+21. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-21. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+22. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-22. [variants.lyr](variants.lyr) checks the patterns on a sum.
-23. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+23. [variants.lyr](variants.lyr) checks the patterns on a sum.
+24. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -97,7 +98,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-136,800 bytes and 35,500 tokens, the settling filter 51,700 bytes
+138,800 bytes and 36,000 tokens, the settling filter 52,000 bytes
 and 14,200 tokens, and the parse filter 81,400 bytes and 22,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -238,7 +239,8 @@ result `: b / e`. The variable takes no argument.
 An expression is a name, a number, a string, an application, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a bit operation
 `a & b`, `(a | b)`, `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a
-numeral, a comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`,
+numeral, a division `div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one
+that is not zero, a comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`,
 a disjunction `a ∨ b`, a negation `¬a`, the decision `decide_bool (a = b)`,
 `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a

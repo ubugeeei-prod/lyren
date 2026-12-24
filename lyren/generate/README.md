@@ -49,6 +49,7 @@ files follow in this order, one LF between files.
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of integers, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
 | | [integers.lyr](integers.lyr) gives a numeral the type it is checked against and lowers what integers beside `u32` need. |
+| | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of words. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -269,7 +270,8 @@ which runs `b` before `a`,
 and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
-`a >> 3` by a numeral below 32,
+`a >> 3` by a numeral below 32, `div a 3`, `mod a 3`, `quot a 3` and
+`rem a 3` of a `u32` by a numeral but 0,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
@@ -454,8 +456,8 @@ them generate and 120 run out of the native fuel of B0 code, without a
 verdict.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 104,012 of the 655,359 input bytes and
-about 27,800 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+The generator's trimmed unit has 106,113 of the 655,359 input bytes and
+about 28,300 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 44,309 bytes and about 12,200 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
@@ -479,7 +481,8 @@ inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, guarded
 arms of a sum, `decide`, an equality of anything but words and bools or as
 a value, an arm that moves an owned value from outside the match, reading a
-handle field through a loan without consuming the value, division,
+handle field through a loan without consuming the value, a division
+by anything but a numeral,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but integers and the other operators,

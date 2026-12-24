@@ -190,7 +190,14 @@ inputs, type parameters, sums, records and overload sets.
   call takes the type that the conversion names, and later values must
   agree with it. By law R126 no conversion is implicit. `widen x` of the
   [design example](../.x/spec/00-design.md) is no prelude name yet.
-- **Other operators.** Division, `%` and `**` are unsupported.
+- **Division.** `div`, `mod`, `quot` and `rem` take their operands by the
+  rule of `+` and give their type, by
+  [chapter 16](../.x/spec/16-division.md#failure-and-evidence). A zero
+  numeral as the divisor, also under a constructor as in `u8 0`, is a type
+  error, and any other one needs no check. Every other divisor is
+  unsupported: it needs evidence or a check that requests
+  `fail zero_divisor`. So are the names without two operands. `/` and `%`
+  on an integer are operator errors and unsupported otherwise, like `**`.
 - **Checked sums.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take their operands by the rule of `+`.
   [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a
