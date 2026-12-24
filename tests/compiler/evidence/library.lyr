@@ -3,6 +3,21 @@
 // tests/dependent/path, and both files precede every source of
 // tests/dependent/algebra. The helpers come from binders.lyr.
 
+// Fork like the binder replay so the later rows keep their arena.
+let verify_library :=
+  | (dir : bytes) : u32 -> (
+    let pid := checked (host_fork 0) "library fork";
+    match pid with
+      | 0 -> (
+        let cli := append_bytes dir "evidence-cli";
+        let _   := proof_cases dir cli 0;
+        let _   := proof_program dir cli "path/carry";
+        let _   := proof_program dir cli "algebra/regroup";
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "path proofs"
+  )
+
 // A rejection names its code and the text at the reported offset. A line
 // break after a name tells the last argument from an earlier use of it.
 let proof_verdict := (
@@ -10,7 +25,24 @@ let proof_verdict := (
   | refuted (bytes, bytes)
 )
 
-let proof_case :=
+let proof_cases :=
+  | (dir cli : bytes) (i : u32) : u32 -> match i with
+    | 10 -> 0
+    | _  -> (
+      let (name, verdict) := proof_case i;
+      let source := proof_unit name;
+      let status := cli_status dir cli "D" source;
+      let _      := match verdict with
+        | proved -> require_row name (status = 0)
+        | refuted (code, place) -> (
+          let _      := rejected_as dir name status code;
+          let offset := decimal_at (read_text (append_bytes dir "stdout")) 4 0;
+          require_row name (matches_at source offset place 0)
+        );
+      proof_cases dir cli (i + 1)
+    )
+
+let proof_case : u32 -> (bytes, proof_verdict) :=
   | 0 -> ("path/carry", proved)
   | 1 -> ("path/backward", refuted ("E37@", "w\n"))
   | 2 -> ("path/order",    refuted ("E37@", "h\n"))
@@ -35,23 +67,6 @@ let proof_unit :=
     append_bytes library (append_bytes "\n" (read_text source))
   )
 
-let proof_cases :=
-  | (dir cli : bytes) (i : u32) : u32 -> match i with
-    | 10 -> 0
-    | _  -> (
-      let (name, verdict) := proof_case i;
-      let source := proof_unit name;
-      let status := cli_status dir cli "D" source;
-      let _      := match verdict with
-        | proved -> require_row name (status = 0)
-        | refuted (code, place) -> (
-          let _      := rejected_as dir name status code;
-          let offset := decimal_at (read_text (append_bytes dir "stdout")) 4 0;
-          require_row name (matches_at source offset place 0)
-        );
-      proof_cases dir cli (i + 1)
-    )
-
 // An LF requests executable specialization. Every proof in the programs is
 // refl, so only the exchanged value is left.
 let proof_program :=
@@ -62,19 +77,4 @@ let proof_program :=
     let golden := read_text (append_bytes stem "_s0.lyr");
     let body   := read_text (append_bytes dir  "stdout");
     require (same_text body golden) "a proof reaches the S0 of a program"
-  )
-
-// Fork like the binder replay so the later rows keep their arena.
-let verify_library :=
-  | (dir : bytes) : u32 -> (
-    let pid := checked (host_fork 0) "library fork";
-    match pid with
-      | 0 -> (
-        let cli := append_bytes dir "evidence-cli";
-        let _   := proof_cases dir cli 0;
-        let _   := proof_program dir cli "path/carry";
-        let _   := proof_program dir cli "algebra/regroup";
-        process_exit 0
-      )
-      | _ -> expect_exit pid 0 "path proofs"
   )

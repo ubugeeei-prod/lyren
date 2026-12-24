@@ -3,33 +3,69 @@
 // CRC-32 values. Every entry must be stored, carry the fixed time, agree
 // between its local and central headers, hold exactly the generated file
 // and carry the CRC that the tool computes for it.
-let vsix_u16 :=
-  | (b : bytes) (p : u32) : u32 -> get (b, p) + get (b, p + 1) * 256
 
-let vsix_u32 :=
-  | (b : bytes) (p : u32) : u32 -> vsix_u16 b p + vsix_u16 b (p + 2) * 65536
+// Build both tools, check the CRC tool against published values and pack
+// the generated files twice. Another child reads the archive back.
+let vsix_package :=
+  | (dir buffer : bytes) : u32 -> (
+    let (packager_unit, crc_unit) := vsix_units dir buffer;
+    let packager := compile dir packager_unit "vsix-packager";
+    let crc_tool := compile dir crc_unit "vsix-crc-tool";
+    let _        := vsix_vectors dir crc_tool;
+    let frames   := vsix_frames dir;
+    let vsix     := scratch dir "lyren-goals.vsix";
+    let again    := scratch dir "lyren-goals.vsix.again";
+    let _        := run dir packager frames vsix  false 0;
+    let _        := run dir packager frames again false 0;
+    let _        := identical vsix again;
+    vsix_refusals dir packager
+  )
 
-let vsix_entry_name :=
-  | (0 : u32) -> "[Content_Types].xml"
-  | (1 : u32) -> "extension.vsixmanifest"
-  | (2 : u32) -> "extension/package.json"
-  | (3 : u32) -> "extension/extension.js"
-  | (4 : u32) -> "extension/worker.js"
-  | (_ : u32) -> "extension/goals.wasm"
+// The packager joins its memory, the byte helpers, the shared identity, the
+// CRC, the ZIP writer and the VSIX layout. The CRC tool takes the memory, the
+// helpers and the CRC.
+let vsix_units :=
+  | (dir buffer : bytes) : (bytes, bytes) -> (
+    let common   := scratch dir "vsix-common.lyr";
+    let memory   := companion_file "memory.lyr";
+    let _        := join buffer common memory "" "lyren/lsp/common.lyr";
+    let head     := scratch dir "vsix-head.lyr";
+    let identity := companion_file "identity.lyr";
+    let _        := join buffer head common identity (companion_file "crc.lyr");
+    let body     := scratch dir "vsix-body.lyr";
+    let zip      := companion_file "zip.lyr";
+    let _        := join buffer body head zip (companion_file "vsix.lyr");
+    let packager := scratch dir "vsix-packager.lyr";
+    let _        := join buffer packager body "" (companion_file "vsix_main.lyr");
+    let crc      := scratch dir "vsix-crc.lyr";
+    let tool     := "tests/compiler/evidence/crc_main.lyr";
+    let _        := join buffer crc common (companion_file "crc.lyr") tool;
+    (packager, crc)
+  )
 
-// Entries 2 to 5 are the files that the other companion parts wrote.
-let vsix_source :=
-  | (dir : bytes) (i : u32) : bytes -> match i with
-    | 2 -> append_bytes dir "package.json"
-    | 3 -> append_bytes dir "extension.js"
-    | 4 -> append_bytes dir "worker.js"
-    | _ -> append_bytes dir "goals.wasm"
+let vsix_vectors :=
+  | (dir tool : bytes) : u32 -> (
+    let fox := "The quick brown fox jumps over the lazy dog";
+    let _   := vsix_vector dir tool "123456789" "3421780262";
+    let _   := vsix_vector dir tool "" "0";
+    let _   := vsix_vector dir tool "a" "3904355907";
+    vsix_vector dir tool fox "1095738169"
+  )
 
-let vsix_frame :=
-  | (fd : u32) (buffer path : bytes) : u32 -> (
-    let count := append_bytes (digits (file_size path)) "\n";
-    let _     := write_part fd count 0 (size count);
-    source_part fd buffer path
+let vsix_vector :=
+  | (dir tool text expected : bytes) : u32 -> (
+    let input := append_bytes dir "vsix-vector";
+    let _     := save input text;
+    require_row expected (same_text (vsix_crc dir tool input) expected)
+  )
+
+// Run the CRC tool on a file and return its decimal output without LF.
+let vsix_crc :=
+  | (dir tool path : bytes) : bytes -> (
+    let output := append_bytes dir "vsix-crc";
+    let _      := run dir tool path output false 0;
+    let text   := read_text output;
+    slice text 0 (size text - 1)
   )
 
 let vsix_frames :=
@@ -45,34 +81,122 @@ let vsix_frames :=
     frames
   )
 
-// Run the CRC tool on a file and return its decimal output without LF.
-let vsix_crc :=
-  | (dir tool path : bytes) : bytes -> (
-    let output := append_bytes dir "vsix-crc";
-    let _      := run dir tool path output false 0;
-    let text   := read_text output;
-    slice text 0 (size text - 1)
+let vsix_frame :=
+  | (fd : u32) (buffer path : bytes) : u32 -> (
+    let count := append_bytes (digits (file_size path)) "\n";
+    let _     := write_part fd count 0 (size count);
+    source_part fd buffer path
   )
 
-let vsix_vector :=
-  | (dir tool text expected : bytes) : u32 -> (
-    let input := append_bytes dir "vsix-vector";
-    let _     := save input text;
-    require_row expected (same_text (vsix_crc dir tool input) expected)
+// Entries 2 to 5 are the files that the other companion parts wrote.
+let vsix_source :=
+  | (dir : bytes) (i : u32) : bytes -> match i with
+    | 2 -> append_bytes dir "package.json"
+    | 3 -> append_bytes dir "extension.js"
+    | 4 -> append_bytes dir "worker.js"
+    | _ -> append_bytes dir "goals.wasm"
+
+// Small frames: two bytes each for the three text files, then a module.
+let vsix_refusals :=
+  | (dir packager : bytes) : u32 -> (
+    let small    := "2\n{}2\n//2\n//8\n";
+    let header   := "\x00asm\x01\x00\x00\x00";
+    let version  := append_bytes small "\x00asm\x02\x00\x00\x00";
+    let trailing := append_bytes small (append_bytes header "!");
+    let _        := vsix_refusal dir packager "over budget" "2049\n";
+    let _        := vsix_refusal dir packager "no count"    "\n";
+    let _        := vsix_refusal dir packager "not wasm1"   version;
+    let _        := vsix_refusal dir packager "short" (append_bytes small "\x00asm");
+    vsix_refusal dir packager "trailing byte" trailing
   )
 
-let vsix_vectors :=
-  | (dir tool : bytes) : u32 -> (
-    let fox := "The quick brown fox jumps over the lazy dog";
-    let _   := vsix_vector dir tool "123456789" "3421780262";
-    let _   := vsix_vector dir tool "" "0";
-    let _   := vsix_vector dir tool "a" "3904355907";
-    vsix_vector dir tool fox "1095738169"
+// Each refused input exits 1 before the archive's first byte.
+let vsix_refusal :=
+  | (dir packager label frames : bytes) : u32 -> (
+    let input  := scratch dir "vsix-refused-frames";
+    let _      := save input frames;
+    let output := scratch dir "vsix-refused";
+    let _      := run dir packager input output false 1;
+    let _      := expect packager output "";
+    require_row label true
   )
+
+let vsix_read :=
+  | (dir : bytes) : u32 -> (
+    let crc_tool := scratch dir "vsix-crc-tool";
+    vsix_archive dir crc_tool (scratch dir "lyren-goals.vsix")
+  )
+
+// Read the archive from its end record: six entries, the directory right
+// after the last entry's data and nothing after the record.
+let vsix_archive :=
+  | (dir crc_tool vsix : bytes) : u32 -> (
+    let e         := file_size vsix - 22;
+    let record    := file_slice vsix e 22;
+    let directory := vsix_u32 record 16;
+    let length    := vsix_u32 record 12;
+    let _         := vsix_field "end signature" (vsix_u32 record 0)  101010256;
+    let _         := vsix_field "end disks"     (vsix_u32 record 4)  0;
+    let _         := vsix_field "entries"       (vsix_u16 record 8)  6;
+    let _         := vsix_field "total entries" (vsix_u16 record 10) 6;
+    let _         := vsix_field "directory end" (directory + length) e;
+    let _         := vsix_field "end comment" (vsix_u16 record 20) 0;
+    let central   := file_slice vsix directory length;
+    let data_end  := vsix_entries dir crc_tool vsix central 0 0 0;
+    vsix_field "data end" data_end directory
+  )
+
+let vsix_u32 :=
+  | (b : bytes) (p : u32) : u32 -> vsix_u16 b p + vsix_u16 b (p + 2) * 65536
+
+let vsix_u16 :=
+  | (b : bytes) (p : u32) : u32 -> get (b, p) + get (b, p + 1) * 256
 
 let vsix_field :=
   | (label : bytes) (actual expected : u32) : u32 ->
     require (actual = expected) (append_bytes "VSIX field " label)
+
+let vsix_entries :=
+  | (dir crc_tool vsix central : bytes) (i c o : u32) : u32 -> match i with
+    | 6 -> o
+    | _ -> (
+      let (next_c, next_o) := vsix_entry dir crc_tool vsix central i c o;
+      vsix_entries dir crc_tool vsix central (i + 1) next_c next_o
+    )
+
+// Check entry i at offset c of the central directory and its local header at
+// offset o of the archive, then return the next offsets.
+let vsix_entry :=
+  | (dir crc_tool vsix central : bytes) (i c o : u32) : (u32, u32) -> (
+    let name  := vsix_entry_name i;
+    let crc   := vsix_u32 central (c + 16);
+    let n     := vsix_u32 central (c + 20);
+    let _     := vsix_field "central signature" (vsix_u32 central c) 33639248;
+    let _     := vsix_field "made by" (vsix_u16 central (c + 4)) 20;
+    let _     := vsix_common central (c + 6) crc n (size name);
+    let _     := vsix_field "comment"      (vsix_u16 central (c + 32)) 0;
+    let _     := vsix_field "disk"         (vsix_u16 central (c + 34)) 0;
+    let _     := vsix_field "attributes"   (vsix_u16 central (c + 36)) 0;
+    let _     := vsix_field "external"     (vsix_u32 central (c + 38)) 0;
+    let _     := vsix_field "local offset" (vsix_u32 central (c + 42)) o;
+    let _     := vsix_named central (c + 46) name;
+    let local := file_slice vsix o (30 + size name);
+    let _     := vsix_field "local signature" (vsix_u32 local 0) 67324752;
+    let _     := vsix_common local 4 crc n (size name);
+    let _     := vsix_named local 30 name;
+    let entry := vsix_extract dir vsix (o + size local) n;
+    let _     := vsix_content dir entry i;
+    let _ := require_row name (same_text (vsix_crc dir crc_tool entry) (digits crc));
+    (c + 46 + size name, o + size local + n)
+  )
+
+let vsix_entry_name : u32 -> bytes :=
+  | 0 -> "[Content_Types].xml"
+  | 1 -> "extension.vsixmanifest"
+  | 2 -> "extension/package.json"
+  | 3 -> "extension/extension.js"
+  | 4 -> "extension/worker.js"
+  | _ -> "extension/goals.wasm"
 
 // Both headers repeat these fields: version 2.0, no flags, stored, the
 // fixed time and date, the CRC, equal sizes, the name length and no extra.
@@ -108,14 +232,6 @@ let vsix_extract :=
     path
   )
 
-// The text of a manifest, which starts as XML does.
-let manifest_text :=
-  | (entry : bytes) : bytes -> (
-    let text := read_text entry;
-    let _    := require_text "VSIX" text "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
-    text
-  )
-
 // The manifests are checked by their identity, the files byte for byte.
 let vsix_content :=
   | (dir entry : bytes) (i : u32) : u32 -> match i with
@@ -132,125 +248,10 @@ let vsix_content :=
     )
     | _ -> identical (vsix_source dir i) entry
 
-// Check entry i at offset c of the central directory and its local header at
-// offset o of the archive, then return the next offsets.
-let vsix_entry :=
-  | (dir crc_tool vsix central : bytes) (i c o : u32) : (u32, u32) -> (
-    let name  := vsix_entry_name i;
-    let crc   := vsix_u32 central (c + 16);
-    let n     := vsix_u32 central (c + 20);
-    let _     := vsix_field "central signature" (vsix_u32 central c) 33639248;
-    let _     := vsix_field "made by" (vsix_u16 central (c + 4)) 20;
-    let _     := vsix_common central (c + 6) crc n (size name);
-    let _     := vsix_field "comment"      (vsix_u16 central (c + 32)) 0;
-    let _     := vsix_field "disk"         (vsix_u16 central (c + 34)) 0;
-    let _     := vsix_field "attributes"   (vsix_u16 central (c + 36)) 0;
-    let _     := vsix_field "external"     (vsix_u32 central (c + 38)) 0;
-    let _     := vsix_field "local offset" (vsix_u32 central (c + 42)) o;
-    let _     := vsix_named central (c + 46) name;
-    let local := file_slice vsix o (30 + size name);
-    let _     := vsix_field "local signature" (vsix_u32 local 0) 67324752;
-    let _     := vsix_common local 4 crc n (size name);
-    let _     := vsix_named local 30 name;
-    let entry := vsix_extract dir vsix (o + size local) n;
-    let _     := vsix_content dir entry i;
-    let _ := require_row name (same_text (vsix_crc dir crc_tool entry) (digits crc));
-    (c + 46 + size name, o + size local + n)
-  )
-
-let vsix_entries :=
-  | (dir crc_tool vsix central : bytes) (i c o : u32) : u32 -> match i with
-    | 6 -> o
-    | _ -> (
-      let (next_c, next_o) := vsix_entry dir crc_tool vsix central i c o;
-      vsix_entries dir crc_tool vsix central (i + 1) next_c next_o
-    )
-
-// Read the archive from its end record: six entries, the directory right
-// after the last entry's data and nothing after the record.
-let vsix_archive :=
-  | (dir crc_tool vsix : bytes) : u32 -> (
-    let e         := file_size vsix - 22;
-    let record    := file_slice vsix e 22;
-    let directory := vsix_u32 record 16;
-    let length    := vsix_u32 record 12;
-    let _         := vsix_field "end signature" (vsix_u32 record 0)  101010256;
-    let _         := vsix_field "end disks"     (vsix_u32 record 4)  0;
-    let _         := vsix_field "entries"       (vsix_u16 record 8)  6;
-    let _         := vsix_field "total entries" (vsix_u16 record 10) 6;
-    let _         := vsix_field "directory end" (directory + length) e;
-    let _         := vsix_field "end comment" (vsix_u16 record 20) 0;
-    let central   := file_slice vsix directory length;
-    let data_end  := vsix_entries dir crc_tool vsix central 0 0 0;
-    vsix_field "data end" data_end directory
-  )
-
-// The packager joins its memory, the byte helpers, the shared identity, the
-// CRC, the ZIP writer and the VSIX layout. The CRC tool takes the memory, the
-// helpers and the CRC.
-let vsix_units :=
-  | (dir buffer : bytes) : (bytes, bytes) -> (
-    let common   := scratch dir "vsix-common.lyr";
-    let memory   := companion_file "memory.lyr";
-    let _        := join buffer common memory "" "lyren/lsp/common.lyr";
-    let head     := scratch dir "vsix-head.lyr";
-    let identity := companion_file "identity.lyr";
-    let _        := join buffer head common identity (companion_file "crc.lyr");
-    let body     := scratch dir "vsix-body.lyr";
-    let zip      := companion_file "zip.lyr";
-    let _        := join buffer body head zip (companion_file "vsix.lyr");
-    let packager := scratch dir "vsix-packager.lyr";
-    let _        := join buffer packager body "" (companion_file "vsix_main.lyr");
-    let crc      := scratch dir "vsix-crc.lyr";
-    let tool     := "tests/compiler/evidence/crc_main.lyr";
-    let _        := join buffer crc common (companion_file "crc.lyr") tool;
-    (packager, crc)
-  )
-
-// Each refused input exits 1 before the archive's first byte.
-let vsix_refusal :=
-  | (dir packager label frames : bytes) : u32 -> (
-    let input  := scratch dir "vsix-refused-frames";
-    let _      := save input frames;
-    let output := scratch dir "vsix-refused";
-    let _      := run dir packager input output false 1;
-    let _      := expect packager output "";
-    require_row label true
-  )
-
-// Small frames: two bytes each for the three text files, then a module.
-let vsix_refusals :=
-  | (dir packager : bytes) : u32 -> (
-    let small    := "2\n{}2\n//2\n//8\n";
-    let header   := "\x00asm\x01\x00\x00\x00";
-    let version  := append_bytes small "\x00asm\x02\x00\x00\x00";
-    let trailing := append_bytes small (append_bytes header "!");
-    let _        := vsix_refusal dir packager "over budget" "2049\n";
-    let _        := vsix_refusal dir packager "no count"    "\n";
-    let _        := vsix_refusal dir packager "not wasm1"   version;
-    let _        := vsix_refusal dir packager "short" (append_bytes small "\x00asm");
-    vsix_refusal dir packager "trailing byte" trailing
-  )
-
-// Build both tools, check the CRC tool against published values and pack
-// the generated files twice. Another child reads the archive back.
-let vsix_package :=
-  | (dir buffer : bytes) : u32 -> (
-    let (packager_unit, crc_unit) := vsix_units dir buffer;
-    let packager := compile dir packager_unit "vsix-packager";
-    let crc_tool := compile dir crc_unit "vsix-crc-tool";
-    let _        := vsix_vectors dir crc_tool;
-    let frames   := vsix_frames dir;
-    let vsix     := scratch dir "lyren-goals.vsix";
-    let again    := scratch dir "lyren-goals.vsix.again";
-    let _        := run dir packager frames vsix  false 0;
-    let _        := run dir packager frames again false 0;
-    let _        := identical vsix again;
-    vsix_refusals dir packager
-  )
-
-let vsix_read :=
-  | (dir : bytes) : u32 -> (
-    let crc_tool := scratch dir "vsix-crc-tool";
-    vsix_archive dir crc_tool (scratch dir "lyren-goals.vsix")
+// The text of a manifest, which starts as XML does.
+let manifest_text :=
+  | (entry : bytes) : bytes -> (
+    let text := read_text entry;
+    let _    := require_text "VSIX" text "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
+    text
   )

@@ -4,36 +4,46 @@
 // grammar selection and the symbols of the notation. Requests D and X
 // force dependent checking.
 
-// Adjacent numerals: an expected nat keeps any exact value, an argument
-// takes the type of its domain and nat never converts to u32. Without
-// an expected type a numeral is still a u32. An empty code accepts.
-let numeral_case :=
-  | 0 -> ("let big : nat := 4294967296", "")
-  | 1 -> ("let f := | (n : nat) : nat -> n\nlet t := f 7", "")
-  | 2 -> ("let small : u32 := 4294967296", "E30@")
-  | 3 -> ("let n : nat := 7\nlet w : u32 := n", "E38@")
-  | 4 -> ("let f := | (n : nat) -> n\nlet t : u32 := f 7", "E38@")
-  | _ -> ("let n := 7\nlet w : nat := n", "E38@")
+// Fork like the binder replay so the corpus keeps its arena.
+let verify_erasure :=
+  | (dir : bytes) : u32 -> (
+    let pid := checked (host_fork 0) "erasure fork";
+    match pid with
+      | 0 -> (
+        let _ := erasure_replay dir;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "erasure checks"
+  )
 
-let numeral_cases :=
-  | (dir cli : bytes) (i : u32) : u32 -> match i with
-    | 6 -> 0
-    | _ -> (
-      let (source, code) := numeral_case i;
-      let status := cli_status dir cli "D" source;
-      let _      := match size code with
-        | 0 -> (
-          let _ := require_row source (status = 0);
-          expect cli (append_bytes dir "stdout") "D"
-        )
-        | _ -> rejected_as dir source status code;
-      numeral_cases dir cli (i + 1)
-    )
+let erasure_replay :=
+  | (dir : bytes) : u32 -> (
+    let cli := append_bytes dir "evidence-cli";
+    let _   := preview_cases dir cli;
+    let _   := routing_cases dir cli;
+    let _   := symbol_cases dir cli;
+    let _   := inference_cases dir cli 0;
+    numeral_cases dir cli 0
+  )
+
+// The expanded preview shows a zero inferred through a call. The plain
+// type query still prints only written usages.
+let preview_cases :=
+  | (dir cli : bytes) : u32 -> (
+    let (chain, _) := inference_case 0;
+    let expanded := query_type dir cli "X" chain "\tf\t";
+    let shown    := "\xe2\x88\x80 (k @ 0 : nat) -> u32";
+    let _        := require (same_text expanded shown) "inferred zero not shown";
+    let (marked, _) := inference_case 1;
+    let plain   := query_type dir cli "T" marked "\ti\t";
+    let written := "\xe2\x88\x80 (n : nat) -> u32";
+    require (same_text plain written) "T shows an inferred zero"
+  )
 
 // Adjacent inference. A zero flows through a direct call, but not through
 // a function parameter or a declared signature, which publish their own
 // binders. A common input of two clauses is zero only if neither uses it.
-let inference_case :=
+let inference_case : u32 -> (bytes, bytes) :=
   | 0 -> ("let i := | (n : nat) -> 7\nlet f := | (k : nat) -> i k",     "")
   | 1 -> ("let i := | (n : nat) -> 7\nlet t := | (k @ 0 : nat) -> i k", "")
   | 2 -> (
@@ -54,6 +64,57 @@ let inference_case :=
     (append_bytes arms "let t := | (k @ 0 : nat) -> f k true", "E49@")
   )
 
+// Automatic requests: a `: nat` annotation alone selects the dependent
+// grammar, while a unit that binds nat itself keeps S0, as `level` does.
+let routing_cases :=
+  | (dir cli : bytes) : u32 -> (
+    let (chain, _) := inference_case 0;
+    let routed := query_type dir cli "T" chain "\tf\t";
+    let ty     := "\xe2\x88\x80 (k : nat) -> u32";
+    let _      := require (same_text routed ty) "nat not routed";
+    let bound  := "let nat := u32\n\nlet f := | (n : nat) : nat -> n";
+    let status := cli_status dir cli "A" bound;
+    let _      := require (status = 0) "bound nat rejected";
+    expect cli (append_bytes dir "stdout") "S"
+  )
+
+let symbol_cases :=
+  | (dir cli : bytes) : u32 -> (
+    let source := read_text "tests/dependent/notation.lyr";
+    let status := cli_status dir cli "A" source;
+    let _      := require (status = 0) "notation fixture rejected";
+    let _      := expect cli (append_bytes dir "stdout") "D";
+    notation_cases dir cli 0
+  )
+
+let notation_cases :=
+  | (dir cli : bytes) (i : u32) : u32 -> match i with
+    | 12 -> 0
+    | _  -> (
+      let (source, code) := notation_case i;
+      let status := cli_status dir cli "D" source;
+      let _      := rejected_as dir source status code;
+      notation_cases dir cli (i + 1)
+    )
+
+// Symbols select the dependent grammar like the words that they stand for.
+// The symbols of the notation that have no rule here, a symbol cut off by the
+// end of the source, a chain of equalities, = as the sign of a declaration, a
+// pipe without a stage, one split in two and one into a value fail.
+let notation_case : u32 -> (bytes, bytes) :=
+  | 0  -> ("let f := \xe2\x88\x83", "E30@9")
+  | 1  -> ("let f := \xe2\x88",     "E30@9")
+  | 2  -> ("let f := 1 = 1 = 1", "E31@15")
+  | 3  -> ("let f : type 0 = u32", "E31@20")
+  | 4  -> ("let f := 1 |>", "E31@13")
+  | 5  -> ("let f := 1 | > 2", "E31@11")
+  | 6  -> ("let f := 1 |> 2", "E36@9")
+  | 7  -> ("let f := 1 \xe2\x89\xa4 2", "E30@11")
+  | 8  -> ("let f := 1 \xe2\x89\xa5 2", "E30@11")
+  | 9  -> ("let f := true \xe2\x88\xa7 true", "E30@14")
+  | 10 -> ("let f := true \xe2\x88\xa8 true", "E30@14")
+  | _  -> ("let f := \xc2\xac true", "E30@9")
+
 let inference_cases :=
   | (dir cli : bytes) (i : u32) : u32 -> match i with
     | 6 -> 0
@@ -69,89 +130,28 @@ let inference_cases :=
       inference_cases dir cli (i + 1)
     )
 
-// The expanded preview shows a zero inferred through a call. The plain
-// type query still prints only written usages.
-let preview_cases :=
-  | (dir cli : bytes) : u32 -> (
-    let (chain, _) := inference_case 0;
-    let expanded := query_type dir cli "X" chain "\tf\t";
-    let shown    := "\xe2\x88\x80 (k @ 0 : nat) -> u32";
-    let _        := require (same_text expanded shown) "inferred zero not shown";
-    let (marked, _) := inference_case 1;
-    let plain   := query_type dir cli "T" marked "\ti\t";
-    let written := "\xe2\x88\x80 (n : nat) -> u32";
-    require (same_text plain written) "T shows an inferred zero"
-  )
-
-// Automatic requests: a `: nat` annotation alone selects the dependent
-// grammar, while a unit that binds nat itself keeps S0, as `level` does.
-let routing_cases :=
-  | (dir cli : bytes) : u32 -> (
-    let (chain, _) := inference_case 0;
-    let routed := query_type dir cli "T" chain "\tf\t";
-    let ty     := "\xe2\x88\x80 (k : nat) -> u32";
-    let _      := require (same_text routed ty) "nat not routed";
-    let bound  := "let nat := u32\n\nlet f := | (n : nat) : nat -> n";
-    let status := cli_status dir cli "A" bound;
-    let _      := require (status = 0) "bound nat rejected";
-    expect cli (append_bytes dir "stdout") "S"
-  )
-
-// Symbols select the dependent grammar like the words that they stand for.
-// The symbols of the notation that have no rule here, a symbol cut off by the
-// end of the source, a chain of equalities, = as the sign of a declaration, a
-// pipe without a stage, one split in two and one into a value fail.
-let notation_case :=
-  | 0  -> ("let f := \xe2\x88\x83", "E30@9")
-  | 1  -> ("let f := \xe2\x88",     "E30@9")
-  | 2  -> ("let f := 1 = 1 = 1", "E31@15")
-  | 3  -> ("let f : type 0 = u32", "E31@20")
-  | 4  -> ("let f := 1 |>", "E31@13")
-  | 5  -> ("let f := 1 | > 2", "E31@11")
-  | 6  -> ("let f := 1 |> 2", "E36@9")
-  | 7  -> ("let f := 1 \xe2\x89\xa4 2", "E30@11")
-  | 8  -> ("let f := 1 \xe2\x89\xa5 2", "E30@11")
-  | 9  -> ("let f := true \xe2\x88\xa7 true", "E30@14")
-  | 10 -> ("let f := true \xe2\x88\xa8 true", "E30@14")
-  | _  -> ("let f := \xc2\xac true", "E30@9")
-
-let notation_cases :=
+let numeral_cases :=
   | (dir cli : bytes) (i : u32) : u32 -> match i with
-    | 12 -> 0
-    | _  -> (
-      let (source, code) := notation_case i;
+    | 6 -> 0
+    | _ -> (
+      let (source, code) := numeral_case i;
       let status := cli_status dir cli "D" source;
-      let _      := rejected_as dir source status code;
-      notation_cases dir cli (i + 1)
+      let _      := match size code with
+        | 0 -> (
+          let _ := require_row source (status = 0);
+          expect cli (append_bytes dir "stdout") "D"
+        )
+        | _ -> rejected_as dir source status code;
+      numeral_cases dir cli (i + 1)
     )
 
-let symbol_cases :=
-  | (dir cli : bytes) : u32 -> (
-    let source := read_text "tests/dependent/notation.lyr";
-    let status := cli_status dir cli "A" source;
-    let _      := require (status = 0) "notation fixture rejected";
-    let _      := expect cli (append_bytes dir "stdout") "D";
-    notation_cases dir cli 0
-  )
-
-let erasure_replay :=
-  | (dir : bytes) : u32 -> (
-    let cli := append_bytes dir "evidence-cli";
-    let _   := preview_cases dir cli;
-    let _   := routing_cases dir cli;
-    let _   := symbol_cases dir cli;
-    let _   := inference_cases dir cli 0;
-    numeral_cases dir cli 0
-  )
-
-// Fork like the binder replay so the corpus keeps its arena.
-let verify_erasure :=
-  | (dir : bytes) : u32 -> (
-    let pid := checked (host_fork 0) "erasure fork";
-    match pid with
-      | 0 -> (
-        let _ := erasure_replay dir;
-        process_exit 0
-      )
-      | _ -> expect_exit pid 0 "erasure checks"
-  )
+// Adjacent numerals: an expected nat keeps any exact value, an argument
+// takes the type of its domain and nat never converts to u32. Without
+// an expected type a numeral is still a u32. An empty code accepts.
+let numeral_case : u32 -> (bytes, bytes) :=
+  | 0 -> ("let big : nat := 4294967296", "")
+  | 1 -> ("let f := | (n : nat) : nat -> n\nlet t := f 7", "")
+  | 2 -> ("let small : u32 := 4294967296", "E30@")
+  | 3 -> ("let n : nat := 7\nlet w : u32 := n", "E38@")
+  | 4 -> ("let f := | (n : nat) -> n\nlet t : u32 := f 7", "E38@")
+  | _ -> ("let n := 7\nlet w : nat := n", "E38@")
