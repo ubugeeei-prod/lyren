@@ -44,40 +44,38 @@ let copy_name :=
       copy_name b names (from + 1) (at + 1) (n - 1)
     )
 
-// The groups of one clause name share its declaration and its copy.
-let has_sibling :=
-  | (table : bytes) (n offset : u32) : bool -> match n with
-    | 0 -> false
-    | _ -> detail table (n - 1) 0 == offset
-
 let pool_end :=
   | (table : bytes) (n : u32) : u32 -> match n with
     | 0 -> 0
     | _ -> detail table (n - 1) 4 + detail table (n - 1) 3
 
 // A sidecar reader takes names of at most 255 bytes.
-let place_name :=
-  | (b table names : bytes) (n offset length : u32) : u32 ->
-    match has_sibling table n offset with
-      | true  -> detail table (n - 1) 4
-      | false -> (
-        let at := pool_end table n;
-        match true with
-          | _ when 255 < length -> refuse "origins: a name exceeds 255 bytes\n"
-          | _ when name_limit < at + length -> (
-            refuse "origins: names exceed 4096 bytes\n"
-          )
-          | _ -> (
-            let _ := copy_name b names offset at length;
-            at
-          )
+let copy_new_name :=
+  | (b table names : bytes) (n offset length : u32) : u32 -> (
+    let at := pool_end table n;
+    match true with
+      | _ when 255 < length -> refuse "origins: a name exceeds 255 bytes\n"
+      | _ when name_limit < at + length ->
+        refuse "origins: names exceed 4096 bytes\n"
+      | _ -> (
+        let _ := copy_name b names offset at length;
+        at
       )
+  )
+
+// The groups of one clause name share its declaration and its copy.
+let place_name :=
+  | (b table names : bytes) (n offset length : u32) : u32 -> match n with
+    | 0 -> copy_new_name b table names n offset length
+    | _ -> match detail table (n - 1) 0 - offset with
+      | 0 -> detail table (n - 1) 4
+      | _ -> copy_new_name b table names n offset length
 
 // The record count is filled in once the layout has been checked.
 let add_function :=
-  | (b table names : bytes) (start row n : u32) : u32 -> match n < function_limit with
-    | false -> refuse "origins: more than 512 functions\n"
-    | true  -> (
+  | (b table names : bytes) (start row n : u32) : u32 -> match function_limit - n with
+    | 0 -> refuse "origins: more than 512 functions\n"
+    | _ -> (
       let offset := word b (row + 8);
       let length := word b (word b row + 4);
       let at     := place_name b table names n offset length;
@@ -112,9 +110,9 @@ let add_declared :=
   )
 
 let word_end :=
-  | (b : bytes) (i : u32) : u32 -> match letter (get (b, i)) < 37 with
-    | true  -> word_end b (i + 1)
-    | false -> i
+  | (b : bytes) (i : u32) : u32 -> match true with
+    | _ when letter (get (b, i)) < 37 -> word_end b (i + 1)
+    | _                               -> i
 
 // Where the token at row ends in the source. C0 leaves the bytes of
 // names, keywords and numbers in place, so they are scanned again. It
@@ -132,9 +130,9 @@ let token_end :=
   )
 
 let fill_detail :=
-  | (table : bytes) (k stop i value : u32) : u32 -> match k == stop with
-    | true  -> 0
-    | false -> (
+  | (table : bytes) (k stop i value : u32) : u32 -> match stop - k with
+    | 0 -> 0
+    | _ -> (
       let _ := set_detail table k i value;
       fill_detail table (k + 1) stop i value
     )
@@ -142,9 +140,9 @@ let fill_detail :=
 // The functions from open up to n belong to the declaration that ends
 // with the token right before row p.
 let close_declaration :=
-  | (b table : bytes) (p open n : u32) : u32 -> match open == n with
-    | true  -> n
-    | false -> (
+  | (b table : bytes) (p open n : u32) : u32 -> match n - open with
+    | 0 -> n
+    | _ -> (
       let _ := fill_detail table open n 6 (token_end b (p - 12));
       n
     )
@@ -156,11 +154,11 @@ let close_declaration :=
 let walk :=
   | (b table names : bytes) (p depth n open : u32) : u32 -> (
     let token := word b p;
-    match true with
-      | _ when token == 0   -> close_declaration b table p open n
-      | _ when token == 40  -> walk b table names (p + 12) (depth + 1) n open
-      | _ when token == 41  -> walk b table names (p + 12) (depth - 1) n open
-      | _ when token == 128 -> match depth with
+    match token with
+      | 0   -> close_declaration b table p open n
+      | 40  -> walk b table names (p + 12) (depth + 1) n open
+      | 41  -> walk b table names (p + 12) (depth - 1) n open
+      | 128 -> match depth with
         | 0 -> (
           let _    := close_declaration b table p open n;
           let next := add_declared b table names p n;
@@ -168,51 +166,43 @@ let walk :=
           walk b table names (p + 24) 0 next n
         )
         | _ -> walk b table names (p + 12) depth n open
-      | _                   -> walk b table names (p + 12) depth n open
+      | _   -> walk b table names (p + 12) depth n open
   )
 
 let opcode_at :=
   | (b : bytes) (at : u32) : u32 -> get (b, instruction_rows + at * 5)
 
-// Whether a Return occurs from at up to stop.
-let returns_from :=
-  | (b : bytes) (at stop : u32) : bool -> match at == stop with
-    | true  -> false
-    | false -> match opcode_at b at == 15 with
-      | true  -> true
-      | false -> returns_from b (at + 1) stop
-
 let function_stop :=
-  | (table : bytes) (n k count : u32) : u32 -> match k + 1 == n with
-    | true  -> count
-    | false -> detail table (k + 1) 1
+  | (table : bytes) (n k count : u32) : u32 -> match n - k with
+    | 1 -> count
+    | _ -> detail table (k + 1) 1
+
+let refuse_layout :=
+  | (_ : u32) : u32 -> refuse "origins: unexpected function layout\n"
+
+// A function from at up to stop ends in its sole Return.
+let check_return :=
+  | (b : bytes) (at stop : u32) : u32 -> match opcode_at b at with
+    | 15 -> match stop - at with
+      | 1 -> 0
+      | _ -> refuse_layout 0
+    | _ when at + 1 < stop -> check_return b (at + 1) stop
+    | _                    -> refuse_layout 0
 
 // The functions must tile the code after the runtime in table order, each
 // ending in its sole Return. The reachability pass then keeps or removes
 // each one whole, so a single record count describes both images.
 let check_layout :=
-  | (b table : bytes) (n k expected count : u32) : u32 -> match k == n with
-    | true  -> 0
-    | false -> (
-      let start   := detail table k 1;
-      let stop    := function_stop table n k count;
-      let ordered := match start == expected with
-        | true  -> start < stop
-        | false -> false;
-      let closed := match ordered with
-        | true  -> opcode_at b (stop - 1) == 15
-        | false -> false;
-      let sole := match closed with
-        | true  -> match returns_from b start (stop - 1) with
-          | true  -> false
-          | false -> true
-        | false -> false;
-      match sole with
-        | false -> refuse "origins: unexpected function layout\n"
-        | true  -> (
-          let _ := set_detail table k 2 (stop - start);
-          check_layout b table n (k + 1) stop count
-        )
+  | (b table : bytes) (n k expected count : u32) : u32 -> match n - k with
+    | 0 -> 0
+    | _ -> (
+      let start := detail table k 1;
+      let stop  := function_stop table n k count;
+      let _     := match start - expected with
+        | 0 when start < stop -> check_return b start stop
+        | _                   -> refuse_layout 0;
+      let _ := set_detail table k 2 (stop - start);
+      check_layout b table n (k + 1) stop count
     )
 
 let print_pair :=
@@ -241,47 +231,43 @@ let print_subject :=
     print_pair (detail table k 5) (detail table k 6)
   )
 
-// Whether function k + 1 comes from the same declaration as function k.
-let next_is_sibling :=
-  | (table : bytes) (k : u32) : bool ->
-    detail table k 0 == detail table (k + 1) 0
-
 // The functions of the subject whose first function is k, up to the next
-// subject.
+// subject. Those of one subject come from the same declaration.
 let group_end :=
-  | (table : bytes) (n k : u32) : u32 -> match k + 1 == n with
-    | true  -> n
-    | false -> match next_is_sibling table k with
-      | true  -> group_end table n (k + 1)
-      | false -> k + 1
+  | (table : bytes) (n k : u32) : u32 -> match n - k with
+    | 1 -> n
+    | _ -> match detail table k 0 - detail table (k + 1) 0 with
+      | 0 -> group_end table n (k + 1)
+      | _ -> k + 1
 
-let survives :=
-  | (b : bytes) (start : u32) : bool -> get (b, live_rows + start) == 1
+// 1 when the reachability pass kept the function at start.
+let kept_bit :=
+  | (b : bytes) (start : u32) : u32 -> get (b, live_rows + start)
 
 // The surviving functions of a subject, in record order.
 let print_bodies :=
-  | (b table body : bytes) (k stop : u32) : u32 -> match k == stop with
-    | true  -> 0
-    | false -> (
+  | (b table body : bytes) (k stop : u32) : u32 -> match stop - k with
+    | 0 -> 0
+    | _ -> (
       let start := detail table k 1;
-      let _     := match survives b start with
-        | true  -> (
+      let _     := match kept_bit b start with
+        | 1 -> (
           let moved := word b (start * 4);
           let _     := print_text body;
           print_pair moved (moved + detail table k 2)
         )
-        | false -> 0;
+        | _ -> 0;
       print_bodies b table body (k + 1) stop
     )
 
 // Then one removed row for each function the reachability pass dropped.
 let print_removed :=
-  | (b table removed : bytes) (k stop : u32) : u32 -> match k == stop with
-    | true  -> 0
-    | false -> (
-      let _ := match survives b (detail table k 1) with
-        | true  -> 0
-        | false -> print_text removed;
+  | (b table removed : bytes) (k stop : u32) : u32 -> match stop - k with
+    | 0 -> 0
+    | _ -> (
+      let _ := match kept_bit b (detail table k 1) with
+        | 1 -> 0
+        | _ -> print_text removed;
       print_removed b table removed (k + 1) stop
     )
 
@@ -289,9 +275,9 @@ let print_removed :=
 // earlier clause group and kept a later one.
 let print_rows :=
   | (b table names : bytes) (words : (bytes, bytes, bytes, bytes)) (n k : u32) : u32 ->
-    match k == n with
-      | true  -> 0
-      | false -> (
+    match n - k with
+      | 0 -> 0
+      | _ -> (
         let (subject, span, body, removed) := words;
         let stop := group_end table n k;
         let _    := print_subject table names subject span k;
