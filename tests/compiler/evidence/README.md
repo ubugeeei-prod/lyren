@@ -198,6 +198,21 @@ Changing one byte of the module inside the archive fails the read.
 These are static checks. No editor or JavaScript engine runs here, so the
 companion's README lists the steps to try it in an editor.
 
+## Proofs about paths
+
+[library.lr](library.lr) puts [lyren/std/path.lr](../../../lyren/std/path.lr)
+and one LF before each source of [tests/dependent/path](../../dependent/path/)
+and checks it with request D. `carry` must check, and its specialized S0
+must equal `carry_s0.lr`, where no proof is left. The other sources must
+fail at the place that is wrong:
+
+| Source | Observation |
+| --- | --- |
+| `backward` | E37 at the value, since the proof leads the other way |
+| `order` | E37 at the second path, since the two do not meet |
+| `erased` | E49 at the binder of an `@ 0` path that transport uses |
+| `assumed` | E38, since transport along an assumed path does not reduce. Along a proof that is `refl` it does. |
+
 ## Memory rows
 
 [memory.lr](memory.lr) replays the
