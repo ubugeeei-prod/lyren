@@ -6,7 +6,7 @@
 to select the allocation provider. A scope can protect one expression or
 the remaining block. Both forms forward the final destination.
 
-```lr
+```lyren
 let tree :=
   | a -> (
     | leaf a
@@ -31,7 +31,7 @@ Restore the previous provider on every exit. For example, given two
 slots and a provider that permits repeated use, the following constructs
 two leaves in `r` with the previous provider restored between calls.
 
-```lr
+```lyren
 let local := alloc r
 let first := with local (leaf 1)
 let second := with local (leaf 2)
@@ -45,7 +45,7 @@ The handler supplies storage for requests issued during evaluation.
 It neither allocates a wrapper for the result nor relocates earlier
 allocations. In particular these expressions differ.
 
-```lr
+```lyren
 let x := leaf 42
 let y := with (alloc r) (x)
 ```

@@ -5,18 +5,18 @@
 Write a block of `///` comments immediately above a top-level `let`.
 Start both the comments and the declaration in column one.
 
-```lr
+```lyren
 /// Return the input without changing it.
 /// The argument is an unsigned word.
 let identity : u32 -> u32 =
   | x -> x
 ```
 
-Save this as `identity.lr` and run either command from the same directory.
+Save this as `identity.lyr` and run either command from the same directory.
 
 ```sh
-lr docs identity.lr > api.html
-lr docs < identity.lr > api.html
+lr docs identity.lyr > api.html
+lr docs < identity.lyr > api.html
 ```
 
 Open the resulting HTML locally. Entries follow source order and show the
@@ -31,7 +31,7 @@ the [next dialect](../.x/spec/10-elaboration.md#binding-update-and-equality)
 A long type may continue on indented lines and keeps their indentation.
 Trailing `//` comments and lines holding only a comment are left out.
 
-```lr
+```lyren
 /// Folding two literals agrees with the evaluator.
 let fold_literals :
   forall (a b : u8) ->
@@ -53,7 +53,7 @@ a clause on the line of `:=` to a line of its own, two spaces in, and the
 page shows its head there already. Later lines of such a head keep their
 indentation as written.
 
-```lr
+```lyren
 /// The checked sum of two words.
 let checked_add :=
   | (a : u32, b : u32) : checked_u32 -> (

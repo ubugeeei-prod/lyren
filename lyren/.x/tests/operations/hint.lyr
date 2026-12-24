@@ -1,0 +1,390 @@
+// rule: iter.size_hint (20-std-crosswalk.md, Iterator)
+// No row covers size_hint. The span [2, 7) has 5..5, its exact count,
+// and the even words of [1, 10) 0..9, since a filter may drop any item.
+// Each line then pulls every item to count them, a count that lies
+// between the bounds. Adjacent cases: pulled, empty, reversed and listed
+// sources, the scalars of "hello" with U+00E9 for its e, every stage that
+// keeps state before and after it ends, step 0, a take of an endless
+// cycle, a cycle of an empty span, sums and products that leave u32,
+// zips of uneven sides, a filter, a cycle and a held left item, an
+// enumeration near its last index, peekables before and after a peek,
+// also of an end and past a skip, and walks that check the bounds before
+// every pull of stages that keep state, down_from and a flat_map reversed
+// inside an expansion among them.
+
+let print_bound :=
+  | (upper : upper_bound) : u32 -> match upper with
+    | bounded most -> print_decimal most
+    | unbounded    -> print (bytes "none")
+
+let print_evidence :=
+  | (evidence : exactness) : u32 -> match evidence with
+    | exactly count -> (
+      let _ := print (bytes "exactly ");
+      print_decimal count
+    )
+    | not_exact     -> print (bytes "not exact")
+
+// The label, then lower..upper.
+let print_bounds :=
+  | (label : bytes) (hint (lower, upper) : hint) : u32 -> (
+    let _ := print (bytes "size_hint ");
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_decimal lower;
+    let _ := print (bytes "..");
+    print_bound upper
+  )
+
+// The bounds, then the exact count of exact.lyr.
+let print_hint :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print_bounds label (size_hint source);
+    let _ := print (bytes ", ");
+    print_evidence (exact_remaining source)
+  )
+
+// The hint, then the items from pulling them all.
+let hint_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print_hint label source;
+    let _ := print (bytes ", items ");
+    let _ := match count_items source with
+      | tallied total        -> print_decimal total
+      | count_failed failure -> print_failure failure;
+    write 10
+  )
+
+// The hint of a traversal too long to pull to its end.
+let uncounted_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print_hint label source;
+    print (bytes ", not counted\n")
+  )
+
+// Pull count times from the front and return the state after them.
+let pulled_times :=
+  | (count : u32) (source : traversal) : traversal -> match count with
+    | 0 -> source
+    | _ -> (
+      let step (_, _, rest) := next source;
+      pulled_times (count - 1) rest
+    )
+
+let listing :=
+  | (first second third : u32) : traversal -> (
+    let region := alloc 12;
+    let _ := write_word region 0 first;
+    let _ := write_word region 1 second;
+    let _ := write_word region 2 third;
+    each_word region
+  )
+
+// The scalars of a region that from_utf8 accepts, or none for one it
+// refuses.
+let scalars_of :=
+  | (region : bytes) : traversal -> match from_utf8 region with
+    | text_ok text -> text_chars text
+    | utf8_error _ -> span 0 0
+
+let source_hints :=
+  | (_ : u32) : u32 -> (
+    let five := span 2 7;
+    let _ := hint_line (bytes "[2,7)") five;
+    let _ := hint_line (bytes "[2,7) after 2 pulls") (pulled_times 2 five);
+    let _ := hint_line (bytes "[4,4)") (span 4 4);
+    let _ := hint_line (bytes "[7,3)") (span 7 3);
+    let _ := hint_line (bytes "30,10,25") (listing 30 10 25);
+    let _ := match reverse five with
+      | reversed back    -> hint_line (bytes "[2,7) reversed") back
+      | not_double_ended -> print (bytes "reverse refused\n");
+    let hello := scalars_of (bytes "h\xc3\xa9llo");
+    let _ := hint_line (bytes "chars of hello") hello;
+    let _ := hint_line (bytes "chars of hello after a pull") (pulled_times 1 hello);
+    let _ := match reverse hello with
+      | reversed back    -> hint_line (bytes "chars of hello reversed") back
+      | not_double_ended -> print (bytes "reverse refused\n");
+    hint_line (bytes "chars of an empty text") (scalars_of (bytes ""))
+  )
+
+let stage_hints :=
+  | (_ : u32) : u32 -> (
+    let evens := filter (multiple_of 2) (span 1 10);
+    let _ := hint_line (bytes "evens of [1,10)") evens;
+    let _ := hint_line (bytes "squares of [1,10)") (map squared (span 1 10));
+    let large := scaled 2147483648;
+    let _ := hint_line (bytes "filter_map of [0,4)") (filter_map large (span 0 4));
+    let _ := hint_line (bytes "map_while of [0,4)") (map_while large (span 0 4));
+    let _ := hint_line (bytes "scan of [1,5)") (scan append_digit 0 (span 1 5));
+    let _ := hint_line (bytes "take 3 of [0,10)") (take 3 (span 0 10));
+    let _ := hint_line (bytes "take 20 of [0,10)") (take 20 (span 0 10));
+    let _ := hint_line (bytes "take 0 of [0,10)") (take 0 (span 0 10));
+    let _ := hint_line (bytes "take 3 of the evens") (take 3 evens);
+    let _ := hint_line (bytes "skip 3 of [0,10)") (skip 3 (span 0 10));
+    let _ := hint_line (bytes "skip 20 of [0,10)") (skip 20 (span 0 10));
+    let _ := hint_line (bytes "skip 2 of the evens") (skip 2 evens);
+    let _ := hint_line (bytes "skip 3 of take 5") (skip 3 (take 5 (span 0 10)));
+    hint_line (bytes "take 5 of skip 8") (take 5 (skip 8 (span 0 10)))
+  )
+
+let chain_hints :=
+  | (_ : u32) : u32 -> (
+    let joined := chain (span 5 7) (span 0 3);
+    let _ := hint_line (bytes "chain of [0,3) and [5,7)") joined;
+    let mixed := chain (span 5 7) (filter (multiple_of 2) (span 0 6));
+    let _ := hint_line (bytes "chain of evens and [5,7)") mixed;
+    let switched := pulled_times 4 (chain (span 5 7) (span 0 3));
+    hint_line (bytes "chain after 4 pulls") switched
+  )
+
+let test_hints :=
+  | (_ : u32) : u32 -> (
+    let low := below 5;
+    let _ := hint_line (bytes "take_while of [2,9)") (take_while low (span 2 9));
+    let ended := pulled_times 4 (take_while low (span 2 9));
+    let _ := hint_line (bytes "take_while after 4 pulls") ended;
+    let _ := hint_line (bytes "skip_while of [2,9)") (skip_while low (span 2 9));
+    let started := pulled_times 4 (skip_while low (span 2 9));
+    hint_line (bytes "skip_while after 4 pulls") started
+  )
+
+// The hint of a step_by after pulls from the front, or its refusal.
+let stride_line :=
+  | (label : bytes) (count : u32) (result : strided) : u32 -> match result with
+    | striding strides -> hint_line label (pulled_times count strides)
+    | zero_stride      -> (
+      let _ := print label;
+      print (bytes ": zero stride\n")
+    )
+
+let stride_hints :=
+  | (_ : u32) : u32 -> (
+    let _ := stride_line (bytes "step_by 2 of [0,7)") 0 (step_by 2 (span 0 7));
+    let pairs := step_by 2 (span 0 8);
+    let _ := stride_line (bytes "step_by 2 of [0,8) after a pull") 1 pairs;
+    let evens := filter (multiple_of 2) (span 0 10);
+    let _ := stride_line (bytes "step_by 3 of the evens") 0 (step_by 3 evens);
+    stride_line (bytes "step_by 0 of [0,7)") 0 (step_by 0 (span 0 7))
+  )
+
+let expansion_hints :=
+  | (_ : u32) : u32 -> (
+    let twice := flat_map (repeated 2) (span 0 3);
+    let _ := hint_line (bytes "flat_map repeated 2 of [0,3)") twice;
+    let again := pulled_times 1 (flat_map (repeated 2) (span 0 3));
+    let _ := hint_line (bytes "flat_map repeated 2 after a pull") again;
+    let _ := hint_line (bytes "flat_map up_to of [1,4)") (flat_map up_to (span 1 4));
+    let started := pulled_times 1 (flat_map up_to (span 3 4));
+    let _ := hint_line (bytes "flat_map up_to of [3,4) after a pull") started;
+    let largest_first := flat_map down_from (span 1 4);
+    let _ := hint_line (bytes "flat_map down_from of [1,4)") largest_first;
+    let most := flat_map (repeated 4294967295) (span 0 2);
+    uncounted_line (bytes "flat_map repeated 4294967295 of [0,2)") most
+  )
+
+let cycle_hints :=
+  | (_ : u32) : u32 -> (
+    let _ := match cycle (span 0 3) with
+      | cycling_over round -> (
+        let _ := uncounted_line (bytes "cycle of [0,3)") round;
+        hint_line (bytes "take 7 of the cycle of [0,3)") (take 7 round)
+      )
+      | not_cyclable       -> print (bytes "cycle refused\n");
+    let _ := match cycle (filter (multiple_of 2) (span 1 9)) with
+      | cycling_over round -> uncounted_line (bytes "cycle of evens") round
+      | not_cyclable       -> print (bytes "cycle refused\n");
+    match cycle (span 4 4) with
+      | cycling_over round -> hint_line (bytes "cycle of [4,4)") round
+      | not_cyclable       -> print (bytes "cycle refused\n")
+  )
+
+// The bounds of a zip, an enumeration or a peekable, then the items its
+// pulls emit before the end.
+let counted_bounds_line :=
+  | (label : bytes) (bounds : hint) (count : u32) : u32 -> (
+    let _ := print_bounds label bounds;
+    let _ := print (bytes ", items ");
+    let _ := print_decimal count;
+    write 10
+  )
+
+let count_pairs :=
+  | (count : u32) (pairs : zipped) : u32 -> (
+    let pair_step (kind, _, _, rest) := next_pair pairs;
+    match kind with
+      | pair_done       -> count
+      | pair_skipped    -> count_pairs count rest
+      | pair_emitted    -> count_pairs (count + 1) rest
+      | pair_unmatched  -> count
+      | pair_overflowed -> count
+  )
+
+let count_indexed :=
+  | (count : u32) (numbered : enumerated) : u32 -> (
+    let index_step (kind, _, _, rest) := next_indexed numbered;
+    match kind with
+      | index_done       -> count
+      | index_skipped    -> count_indexed count rest
+      | index_emitted    -> count_indexed (count + 1) rest
+      | index_overflowed -> count
+      | index_exhausted  -> count
+  )
+
+let count_peeked :=
+  | (count : u32) (looked : peekable) : u32 -> (
+    let peek_step (kind, _, rest) := next_peeked looked;
+    match kind with
+      | done       -> count
+      | skipped    -> count_peeked count rest
+      | emitted    -> count_peeked (count + 1) rest
+      | overflowed -> count
+  )
+
+let zip_line :=
+  | (label : bytes) (pairs : zipped) : u32 -> (
+    let bounds := zip_hint pairs;
+    counted_bounds_line label bounds (count_pairs 0 pairs)
+  )
+
+let indexed_line :=
+  | (label : bytes) (numbered : enumerated) : u32 -> (
+    let bounds := enumerate_hint numbered;
+    counted_bounds_line label bounds (count_indexed 0 numbered)
+  )
+
+let peeked_line :=
+  | (label : bytes) (looked : peekable) : u32 -> (
+    let bounds := peeked_hint looked;
+    counted_bounds_line label bounds (count_peeked 0 looked)
+  )
+
+let zip_hints :=
+  | (_ : u32) : u32 -> (
+    let _ := zip_line (bytes "zip of [0,3) and [5,10)") (zip (span 5 10) (span 0 3));
+    let evens := filter (multiple_of 2) (span 0 10);
+    let _ := zip_line (bytes "zip of evens and [0,3)") (zip (span 0 3) evens);
+    let _ := match cycle (span 0 2) with
+      | cycling_over round -> (
+        let label := bytes "zip of [0,4) and a cycle";
+        let _ := zip_line label (zip round (span 0 4));
+        zip_line (bytes "zip of a cycle and [0,3)") (zip (span 0 3) round)
+      )
+      | not_cyclable       -> print (bytes "cycle refused\n");
+    let high := filter (at_least 2) (span 0 5);
+    let pair_step (_, _, _, holding_seven) := next_pair (zip high (span 7 9));
+    zip_line (bytes "zip holding 7") holding_seven
+  )
+
+let peek_hints :=
+  | (_ : u32) : u32 -> (
+    let _ := indexed_line (bytes "enumerate of [2,7)") (enumerate (span 2 7));
+    let late := enumerated (span 0 10, 4294967293);
+    let _ := indexed_line (bytes "enumerate at 4294967293") late;
+    let _ := peeked_line (bytes "peekable of [2,7)") (peekable_of (span 2 7));
+    let peek_step (_, _, peeked) := peek (peekable_of (span 2 7));
+    let _ := peeked_line (bytes "peekable of [2,7) after a peek") peeked;
+    let peek_step (_, _, at_end) := peek (peekable_of (span 4 4));
+    let _ := peeked_line (bytes "peekable of [4,4) after a peek") at_end;
+    let odd_first := peekable_of (filter (multiple_of 2) (span 1 6));
+    let peek_step (_, _, first_even) := peek odd_first;
+    peeked_line (bytes "peekable of evens after a peek") first_even
+  )
+
+// The reversal of source, or nothing when it has none.
+let reversal_of :=
+  | (source : traversal) : traversal -> match reverse source with
+    | reversed back    -> back
+    | not_double_ended -> span 0 0
+
+// The traversals whose bounds the walk checks, built afresh for each
+// pass, so that a stage that keeps state starts from its first item.
+let walked :=
+  | (which : u32) : traversal -> match which with
+    | 0  -> filter (multiple_of 2) (span 1 10)
+    | 1  -> take 3 (filter (multiple_of 2) (span 1 10))
+    | 2  -> skip 2 (filter (multiple_of 2) (span 0 10))
+    | 3  -> chain (span 5 7) (filter (multiple_of 2) (span 0 6))
+    | 4  -> take_while (below 5) (span 2 9)
+    | 5  -> skip_while (below 4) (span 2 7)
+    | 6  -> scan append_digit 0 (span 1 5)
+    | 7  -> flat_map up_to (span 1 4)
+    | 8  -> flat_map (repeated 2) (filter (multiple_of 2) (span 0 5))
+    | 9  -> map_while (scaled 2147483648) (span 0 4)
+    | 10 -> flat_map down_from (span 1 4)
+    | 11 -> reversal_of (pulled_times 2 (flat_map up_to (span 1 4)))
+    | _  -> filter_map (scaled 2147483648) (span 0 4)
+
+// Whether a hint bounds the items left.
+let bounds_hold :=
+  | (hint (lower, upper) : hint) (left : u32) : bool -> match left < lower with
+    | true  -> false
+    | false -> match upper with
+      | unbounded    -> true
+      | bounded most -> match most < left with
+        | true  -> false
+        | false -> true
+
+// Pull to the end, checking before every pull that the hint bounds the
+// items still to come, total less those emitted.
+let walk_from :=
+  | (count left : u32) (source : traversal) : u32 ->
+    match bounds_hold (size_hint source) left with
+      | false -> (
+        let _ := print (bytes "broken, pulls: ");
+        print_decimal count
+      )
+      | true  -> (
+        let step (kind, _, rest) := next source;
+        match kind with
+          | done       -> (
+            let _ := print (bytes "hold at every pull, pulls: ");
+            print_decimal count
+          )
+          | skipped    -> walk_from (count + 1) left rest
+          | emitted    -> walk_from (count + 1) (left - 1) rest
+          | overflowed -> print (bytes "overflow")
+      )
+
+let walk_line :=
+  | (label : bytes) (which : u32) : u32 -> (
+    let _ := print (bytes "bounds ");
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := match count_items (walked which) with
+      | tallied total  -> walk_from 1 total (walked which)
+      | count_failed _ -> print (bytes "count failed");
+    write 10
+  )
+
+let walks :=
+  | (_ : u32) : u32 -> (
+    let _ := walk_line (bytes "evens of [1,10)") 0;
+    let _ := walk_line (bytes "take 3 of the evens") 1;
+    let _ := walk_line (bytes "skip 2 of the evens of [0,10)") 2;
+    let _ := walk_line (bytes "chain of evens and [5,7)") 3;
+    let _ := walk_line (bytes "take_while of [2,9)") 4;
+    let _ := walk_line (bytes "skip_while of [2,7)") 5;
+    let _ := walk_line (bytes "scan of [1,5)") 6;
+    let _ := walk_line (bytes "flat_map up_to of [1,4)") 7;
+    let _ := walk_line (bytes "flat_map repeated 2 of evens") 8;
+    let _ := walk_line (bytes "map_while of [0,4)") 9;
+    let _ := walk_line (bytes "flat_map down_from of [1,4)") 10;
+    let _ := walk_line (bytes "reverse of up_to after two pulls") 11;
+    walk_line (bytes "filter_map of [0,4)") 12
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := source_hints 0;
+    let _ := stage_hints 0;
+    let _ := chain_hints 0;
+    let _ := test_hints 0;
+    let _ := stride_hints 0;
+    let _ := expansion_hints 0;
+    let _ := cycle_hints 0;
+    let _ := zip_hints 0;
+    let _ := peek_hints 0;
+    let longest := chain (span 0 10) (span 0 4294967295);
+    let _ := uncounted_line (bytes "chain of [0,4294967295) and [0,10)") longest;
+    walks 0
+  )

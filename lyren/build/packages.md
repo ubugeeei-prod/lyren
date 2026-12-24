@@ -54,7 +54,7 @@ lr pkg verify
 lr pkg lock
 cmp lyren.lock "$OLDPWD/lyren/build/tests/packages/lyren.lock"
 test "$(lr run check --frozen)" = A
-printf '\n' >> shared/constant.lr
+printf '\n' >> shared/constant.lyr
 if lr build //app:run --frozen; then exit 1; fi
 if lr pkg lock --frozen; then exit 1; fi
 cmp lyren.lock "$OLDPWD/lyren/build/tests/packages/lyren.lock"
@@ -89,7 +89,7 @@ let {public} reading := (
 ```
 
 Source files in the same package directory form a module. For a function
-in `compiler/check/terms.lr` the following scopes apply.
+in `compiler/check/terms.lyr` the following scopes apply.
 
 | Binding | Who can use the name |
 | --- | --- |
@@ -106,7 +106,7 @@ the name. The library header includes public functions in source order
 after explicit aliases, without duplicates. Scoped functions stay internal.
 A public value or type has no entry in the header. Consumers read it from
 source. A use of a name that no scope or dependency makes visible stops the
-build with its place, as in `E26 spec.lr:3:14 checked_u32 is not visible
+build with its place, as in `E26 spec.lyr:3:14 checked_u32 is not visible
 here`. The path is relative to the package.
 
 A package with no explicit scopes in the build plan keeps the legacy sharing
@@ -123,13 +123,13 @@ public names.
 ```lyren
 let constant := lib (
   name    := "constant",
-  source  := "constant.lr",
+  source  := "constant.lyr",
   aliases := [alias (name := "value", function := "answer")],
 )
 
 let facade := lib (
   name    := "facade",
-  source  := "facade.lr",
+  source  := "facade.lyr",
   deps    := [constant],
   exports := ["identity"],
   aliases := [alias (name := "result", function := "value")],
@@ -161,7 +161,7 @@ Run from [tests/packages](tests/packages) with the packed lr on PATH.
 
 ```
 lr build //shared:facade --frozen
-lr exec check.lr < .work/dev/shared/facade.b0lib
+lr exec check.lyr < .work/dev/shared/facade.b0lib
 lr run check --frozen
 ```
 
@@ -169,7 +169,7 @@ The first command builds a standalone B0 library. The second checks the
 public names, distinct in-range entry points, a live constant and removal
 of an unused function's sentinel. The last command exercises the alias
 from another package and writes A. In a disposable copy, replace result
-in app/main.lr with answer, value or unused. Each unguarded build of
+in app/main.lyr with answer, value or unused. Each unguarded build of
 //app:run must fail. Duplicating result in the facade export list must
 fail while reading the manifest.
 
@@ -184,7 +184,7 @@ checks. B0 is the only standalone library profile. The .b0lib format is
 3. One decimal B0 instruction index per name in the same order, then an empty line.
 4. A B0 image with its normal header and an inert startup stub.
 
-The [library entry driver](../compiler/library_entry.lr) (`//compiler:lib`) checks the whole unit and keeps only the functions
+The [library entry driver](../compiler/library_entry.lyr) (`//compiler:lib`) checks the whole unit and keeps only the functions
 reachable from those public roots. The executable path still starts at main.
 Consumers currently build from source. Loading a precompiled library as a
 dependency and exporting nominal types remain future work.

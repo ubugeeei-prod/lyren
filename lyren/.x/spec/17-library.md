@@ -24,7 +24,7 @@ Start completion at `env.`. A path describes where to find a binding. Availabili
 | `env.deps`, `env.workspace` | Resolved dependency interfaces and workspace context. Workspace membership grants no implicit import. |
 | `env.host`, `env.target` | Build machine and destination properties. Use `env.target.index_bits` for destination indexing. |
 
-```lr
+```lyren
 let env.(std, package, deps)
 
 let std.(
@@ -54,7 +54,7 @@ An alias preserves the original identity and access requirements. Re-exporting a
 
 Use [one traversal protocol](43-operations.md#one-traversal-protocol) across containers and generated sequences. Resolve `from` through an explicit operations argument, a unique applicable local dictionary or the defining origin. Diagnose ambiguity. Keep alternative orderings explicit. Users need only supply the primitive operations and evidence required by the derived functions.
 
-```lr
+```lyren
 let span := (lo : nat, hi : nat)
 
 let advance_span : span -> step span nat :=

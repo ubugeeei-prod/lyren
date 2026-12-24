@@ -1,9 +1,9 @@
 # Darwin ARM64 object generation
 
-Build `//compiler:darwin_arm64` from the [Mach-O writer](darwin_macho.lr),
-the [word reader leaf](darwin_word.lr), the
-[segment planner](darwin_segment.lr) and the
-[instruction emitter](darwin_arm64.lr). The program reads
+Build `//compiler:darwin_arm64` from the [Mach-O writer](darwin_macho.lyr),
+the [word reader leaf](darwin_word.lyr), the
+[segment planner](darwin_segment.lyr) and the
+[instruction emitter](darwin_arm64.lyr). The program reads
 one raw [B0 v1 image](../../../bootstrap/b0/) from stdin and writes a
 little-endian arm64 Mach-O relocatable object defining `_main`. Check the
 exit status before linking. Malformed input traps before the first output
@@ -22,9 +22,9 @@ Set `tools` to their absolute directory. Proceed only after each command succeed
 ```
 work=$(mktemp -d /private/tmp/lyren-arm64.XXXXXXXX)
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat darwin_macho.lr darwin_word.lr darwin_segment.lr darwin_arm64.lr \
-  > "$work/lower.lr"
-"$tools/compiler" < "$work/lower.lr" > "$work/lower.b0"
+cat darwin_macho.lyr darwin_word.lyr darwin_segment.lyr darwin_arm64.lyr \
+  > "$work/lower.lyr"
+"$tools/compiler" < "$work/lower.lyr" > "$work/lower.b0"
 "$tools/lower" < "$work/lower.b0" > "$work/lower.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/lower" "$work/lower.o"
@@ -71,7 +71,7 @@ dispatch loop. The backend needs no external code generator.
 ### Compact frame access
 
 The emitter recognizes the four current C0 byte-store sequences and the
-word load used by [the Linux backend](linux_x64.lr). A Jump, Zero or Call
+word load used by [the Linux backend](linux_x64.lyr). A Jump, Zero or Call
 target inside a candidate prevents fusion. Entry at its first record is
 safe. A small Const followed by Call can share a fuel check and omit MOVK.
 The saved return address still points immediately past the branch.
@@ -108,7 +108,7 @@ word. Even the largest permitted load ends below 1 MiB.
 
 ### Calls to the C0 word reader
 
-[darwin_word.lr](darwin_word.lr) holds the raw records of the C0 core's
+[darwin_word.lyr](darwin_word.lyr) holds the raw records of the C0 core's
 `word (b, p)` and of the index helper at record 136 that it calls four
 times. Before layout rewrites any opcode, the emitter finds the first
 Call whose target holds both. Every Call to that target then becomes BL
@@ -131,7 +131,7 @@ and 136 to 145 of `compiler.b0`.
 
 ### Straight-line segments
 
-[darwin_segment.lr](darwin_segment.lr) groups records that cannot write,
+[darwin_segment.lyr](darwin_segment.lyr) groups records that cannot write,
 read, branch, call or return. Every trap exits 1 without a diagnostic,
 so once nothing more can reach stdout, an earlier trap is
 indistinguishable from a later one. A segment therefore charges its fuel
@@ -171,11 +171,11 @@ byte-wise tail of the store leaf only for addresses 0 and 1.
 
 ## Focused checks
 
-[darwin_cases.lr](darwin_cases.lr) takes one ASCII selector and emits raw
+[darwin_cases.lyr](darwin_cases.lyr) takes one ASCII selector and emits raw
 B0. For example, run all 20 opcodes with one input byte.
 
 ```
-"$tools/compiler" < darwin_cases.lr > "$work/cases.b0"
+"$tools/compiler" < darwin_cases.lyr > "$work/cases.b0"
 "$work/lower" < "$work/cases.b0" > "$work/cases.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/cases" "$work/cases.o"
@@ -218,15 +218,15 @@ wc -c < "$work/bad.o"
 ```
 
 For a bootstrap check, lower and link `../../../bootstrap/c0/core/compiler.b0` as above.
-Feed `../../examples/example.lr` to the resulting compiler, lower and link its
-B0 output and expect `41 0a`. Then compile `"$work/lower.lr"` with that same
+Feed `../../examples/example.lyr` to the resulting compiler, lower and link its
+B0 output and expect `41 0a`. Then compile `"$work/lower.lyr"` with that same
 compiler. Lower its B0 with `"$work/lower"`, link the object and
 run the resulting backend on the same B0. Compare the two objects with
 `cmp`. They should be byte-identical.
 
 ### Frame fixtures and local comparison
 
-Append [darwin_frame_cases.lr](darwin_frame_cases.lr) to
+Append [darwin_frame_cases.lyr](darwin_frame_cases.lyr) to
 [the ordered core sources](../../../bootstrap/c0/core/) with a blank line
 between files. Compile the joined source with the native compiler above.
 Lower and link the resulting B0 as a generator. Feed the generator one
@@ -247,12 +247,12 @@ stdout and exit status separately.
 U through W call backward into the slot helpers. X through Z call
 forward. The backward cases trade one Dup for the initial Jump.
 
-Use [slot_cases.lr](slot_cases.lr) the same way with **binary** selectors
+Use [slot_cases.lyr](slot_cases.lyr) the same way with **binary** selectors
 0 through 16. Modes 0, 1, 4, 5, 8, 9, 10, 14 and 15 produce `58 01` and
 exit 0. The rest produce `58` and exit 1. These include frame and offset
 aliasing, stack peaks, wrapping addition and a Call into the load.
 
-Append [slots.lr](../../../../tests/compiler/darwin/slots.lr) to the same
+Append [slots.lyr](../../../../tests/compiler/darwin/slots.lyr) to the same
 compiler source as a separate generator. Use ASCII selectors. Each program
 writes X before the probe. A successful word comparison adds byte 01.
 
@@ -281,7 +281,7 @@ lowerer from both files as above. Feed each the same 79,754-byte
 `compiler.b0` and the same U fixture. Measure object bytes with `wc -c`
 before linking. Alternate the two linked programs for seven pairs, reversing
 order on each pair. Time each process with `/usr/bin/time -p`. Include
-startup and I/O. For C0, compile the ordered core plus `b0_entry.lr` and
+startup and I/O. For C0, compile the ordered core plus `b0_entry.lyr` and
 compare each output with `compiler.b0` using `cmp`. Require U to write X
 and exit successfully.
 

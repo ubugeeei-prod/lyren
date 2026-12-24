@@ -28,7 +28,7 @@ Use a shell which stops on errors and discard any output of a failed tool.
 Keep the standalone Darwin lowerer's declarations up to its plain B0
 entry. Append the host module and process entry in that order. The binder
 and driver use the same nine core files as Linux.
-Use the [binder input filter](native/bind_input.lr) only on the private
+Use the [binder input filter](native/bind_input.lyr) only on the private
 driver unit. It keeps the source within C0's 122,879-byte limit.
 
 ```
@@ -37,34 +37,34 @@ tools=$work
 core=lyren/bootstrap/c0/core
 native=lyren/compiler/backends/native
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  > "$work/core.lr"
-cat "$work/core.lr" "$native/process_entry.lr" > "$work/bind.lr"
-cat "$native"/{darwin_macho,darwin_word,darwin_segment}.lr > "$work/arm64.lr"
-sed '/^let main :/,$d' "$native/darwin_arm64.lr" >> "$work/arm64.lr"
-cat "$native/darwin_host.lr" >> "$work/arm64.lr"
+cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  > "$work/core.lyr"
+cat "$work/core.lyr" "$native/process_entry.lyr" > "$work/bind.lyr"
+cat "$native"/{darwin_macho,darwin_word,darwin_segment}.lyr > "$work/arm64.lyr"
+sed '/^let main :/,$d' "$native/darwin_arm64.lyr" >> "$work/arm64.lyr"
+cat "$native/darwin_host.lyr" >> "$work/arm64.lyr"
 # C0 reads at most 122,879 bytes, so the linker drops its comment lines.
-cat "$work/arm64.lr" "$native"/{darwin_threads,darwin_process}.lr |
-  sed '/^[[:space:]]*\/\//d' > "$work/link.lr"
-cat "$work/core.lr" "$native"/{linux_x64,process}.lr lyren/build/native.lr \
-  > "$work/driver.lr"
+cat "$work/arm64.lyr" "$native"/{darwin_threads,darwin_process}.lyr |
+  sed '/^[[:space:]]*\/\//d' > "$work/link.lyr"
+cat "$work/core.lyr" "$native"/{linux_x64,process}.lyr lyren/build/native.lyr \
+  > "$work/driver.lyr"
 
-PATH= "$tools/compiler" < lyren/build/native/bind_input.lr > "$work/trim.b0"
+PATH= "$tools/compiler" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
 PATH= "$tools/lower" < "$work/trim.b0" > "$work/trim.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/trim" "$work/trim.o"
-PATH= "$work/trim" < "$work/driver.lr" > "$work/lr.lr"
+PATH= "$work/trim" < "$work/driver.lyr" > "$work/lr.lyr"
 
-PATH= "$tools/compiler" < "$work/bind.lr" > "$work/bind.b0"
+PATH= "$tools/compiler" < "$work/bind.lyr" > "$work/bind.b0"
 PATH= "$tools/lower" < "$work/bind.b0" > "$work/bind.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/bind" "$work/bind.o"
-PATH= "$tools/compiler" < "$work/link.lr" > "$work/link.b0"
+PATH= "$tools/compiler" < "$work/link.lyr" > "$work/link.b0"
 PATH= "$tools/lower" < "$work/link.b0" > "$work/link.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/link" "$work/link.o"
 
-PATH= "$work/bind" < "$work/lr.lr" > "$work/lr.link"
+PATH= "$work/bind" < "$work/lr.lyr" > "$work/lr.link"
 PATH= "$work/link" < "$work/lr.link" > "$work/lr.o"
 otool -hrv "$work/lr.o"
 lr="$work/lr"
@@ -86,7 +86,7 @@ writes rejection details to its redirected output. Inspect that file
 on failure and stop before lowering.
 
 ```
-src=lyren/compiler/examples/example.lr
+src=lyren/compiler/examples/example.lyr
 PATH= "$tools/compiler" < "$src" > "$work/sample.b0"
 PATH= "$tools/lower" < "$work/sample.b0" > "$work/sample.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -101,15 +101,15 @@ Neither tool needs arguments. This optional step leaves the ordinary
 lowerer's input format and the resulting program's I/O unchanged.
 
 ```
-cat "$native/process.lr" "$work/core.lr" "$core/b0_entry.lr" \
-  > "$work/fast-c0.lr"
-cat "$native"/{process,darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lr \
-  > "$work/fast-lower.lr"
-"$work/bind" < "$work/fast-c0.lr" > "$work/fast-c0.link"
+cat "$native/process.lyr" "$work/core.lyr" "$core/b0_entry.lyr" \
+  > "$work/fast-c0.lyr"
+cat "$native"/{process,darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lyr \
+  > "$work/fast-lower.lyr"
+"$work/bind" < "$work/fast-c0.lyr" > "$work/fast-c0.link"
 "$work/link" < "$work/fast-c0.link" > "$work/fast-c0.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/fast-c0" "$work/fast-c0.o"
-"$work/bind" < "$work/fast-lower.lr" > "$work/fast-lower.link"
+"$work/bind" < "$work/fast-lower.lyr" > "$work/fast-lower.link"
 "$work/link" < "$work/fast-lower.link" > "$work/fast-lower.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/fast-lower" "$work/fast-lower.o"
@@ -126,25 +126,25 @@ Use unrelated stdin and a path with spaces. The Linux lowerer here is
 itself a Mac executable.
 
 ```
-PATH= "$work/bind" < "$work/lr.lr" > "$work/repeat.link"
+PATH= "$work/bind" < "$work/lr.lyr" > "$work/repeat.link"
 cmp "$work/lr.link" "$work/repeat.link"
 PATH= "$work/link" < "$work/repeat.link" > "$work/repeat.o"
 cmp "$work/lr.o" "$work/repeat.o"
-cat "$native/linux_x64.lr" "$native/lower_entry.lr" > "$work/elf.lr"
-"$tools/compiler" < "$work/elf.lr" > "$work/elf.b0"
+cat "$native/linux_x64.lyr" "$native/lower_entry.lyr" > "$work/elf.lyr"
+"$tools/compiler" < "$work/elf.lyr" > "$work/elf.b0"
 "$tools/lower" < "$work/elf.b0" > "$work/elf.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/elf" "$work/elf.o"
 "$work/elf" < "$work/sample.b0" > "$work/reference"
-cp "$src" "$work/a file.lr"
-env -i PATH= "$lr" check "$work/a file.lr" < "$lr" > "$work/out" 2> "$work/err"
+cp "$src" "$work/a file.lyr"
+env -i PATH= "$lr" check "$work/a file.lyr" < "$lr" > "$work/out" 2> "$work/err"
 test ! -s "$work/out"
 test ! -s "$work/err"
-env -i PATH= "$lr" build "$work/a file.lr" > "$work/out" 2> "$work/err"
+env -i PATH= "$lr" build "$work/a file.lyr" > "$work/out" 2> "$work/err"
 test ! -s "$work/err"
 cmp "$work/reference" "$work/out"
-printf 'let main : u32 -> u32 = | _ -> write 256' > "$work/trap.lr"
-env -i PATH= "$lr" check "$work/trap.lr"
+printf 'let main : u32 -> u32 = | _ -> write 256' > "$work/trap.lyr"
+env -i PATH= "$lr" check "$work/trap.lyr"
 ```
 
 Check the status and both streams. A directory exercises a read failure
@@ -153,9 +153,9 @@ The process linker must reject a plain image and a truncated table before
 writing any object bytes.
 
 ```
-printf 'let main : u32 -> u32 = | _ -> false' > "$work/bad.lr"
+printf 'let main : u32 -> u32 = | _ -> false' > "$work/bad.lyr"
 rc=0
-env -i PATH= "$lr" build "$work/bad.lr" > "$work/out" 2> "$work/err" || rc=$?
+env -i PATH= "$lr" build "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 1
 test ! -s "$work/out"
 printf 'E11@36\n' | cmp - "$work/err"
@@ -189,14 +189,14 @@ test "$rc" = 1
 test ! -s "$work/out"
 ```
 
-The [import probe](tests/native_process.lr) echoes binary input, checks
+The [import probe](tests/native_process.lyr) echoes binary input, checks
 repeated EOF, changes descriptors with pending bytes and exits with the
 byte count modulo 251. Try an empty first argument in place of `a` too.
 With only `bad_arg`, `bad_index` or `bad_fd` it must trap with status 1.
 
 ```
-cat "$native/process.lr" lyren/build/tests/native_process.lr > "$work/probe.lr"
-"$work/bind" < "$work/probe.lr" > "$work/probe.link"
+cat "$native/process.lyr" lyren/build/tests/native_process.lyr > "$work/probe.lyr"
+"$work/bind" < "$work/probe.lyr" > "$work/probe.link"
 "$work/link" < "$work/probe.link" > "$work/probe.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/probe" "$work/probe.o"
@@ -210,7 +210,7 @@ printf '<>' | cmp - "$work/err"
 
 ## Process boundary
 
-[darwin_process.lr](../compiler/backends/native/darwin_process.lr) consumes
+[darwin_process.lyr](../compiler/backends/native/darwin_process.lyr) consumes
 the same trusted process images as Linux. Each begins with a four-byte
 tag, little-endian u32 instruction indices in declaration order and one
 executable B0 image. Use the current binder for signature checks and
@@ -232,13 +232,13 @@ separate from these process tests.
 
 | Tag | Indices | Additional declarations |
 | --- | ---: | --- |
-| LRP1 | 5 | `process.lr` |
-| LRP2 | 15 | `host_process.lr` |
+| LRP1 | 5 | `process.lyr` |
+| LRP2 | 15 | `host_process.lyr` |
 | LRP3 | 16 | `host_monotonic` |
-| LRP4 | 20 | All of `report_process.lr`, including the clock |
-| LRP5 | 24 | LRP4 and all of `thread_process.lr`, Darwin only |
+| LRP4 | 20 | All of `report_process.lyr`, including the clock |
+| LRP5 | 24 | LRP4 and all of `thread_process.lyr`, Darwin only |
 
-[darwin_host.lr](../compiler/backends/native/darwin_host.lr) emits the extra
+[darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
 LRP2 and later use single-byte B0 streams. A Read leaves the next byte
 for `host_read` and a Write drains before fork or descriptor replacement.
@@ -276,11 +276,11 @@ file and process permissions and no timeout. Bind only trusted sources.
 ### Worker threads
 
 LRP5 runs scoped workers on POSIX threads. The routines live in
-[darwin_threads.lr](../compiler/backends/native/darwin_threads.lr) and
-the [fixture](../../tests/compiler/darwin/threads.lr) checks each rule.
+[darwin_threads.lyr](../compiler/backends/native/darwin_threads.lyr) and
+the [fixture](../../tests/compiler/darwin/threads.lyr) checks each rule.
 The Linux process linker rejects an LRP5 table before writing any byte.
 
-```lr
+```lyren
 let start_job :=
   | (job : u32) : u32 -> (
     let handle := host_spawn 0;
@@ -323,12 +323,12 @@ system utilities on PATH and the macOS command line tools.
 
 ```bash
 package=$(mktemp -d)
-cp "$work"/{bind,link,arm64.lr} "$package/"
-cat "$native"/{process,host_process,report_process}.lr \
-  lyren/build/native/records.lr .x/native_host.lr > "$package/api.lr"
-cat "$package/api.lr" .x/{workspace,darwin_sources,darwin_pack}.lr \
-  > "$package/pack.lr"
-"$package/bind" < "$package/pack.lr" > "$package/pack.lrp"
+cp "$work"/{bind,link,arm64.lyr} "$package/"
+cat "$native"/{process,host_process,report_process}.lyr \
+  lyren/build/native/records.lyr .x/native_host.lyr > "$package/api.lyr"
+cat "$package/api.lyr" .x/{workspace,darwin_sources,darwin_pack}.lyr \
+  > "$package/pack.lyr"
+"$package/bind" < "$package/pack.lyr" > "$package/pack.lrp"
 "$package/link" < "$package/pack.lrp" > "$package/pack.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$package/pack" "$package/pack.o"
@@ -338,11 +338,11 @@ env -i "$package/lr" run check
 cmp .work/dev/bootstrap/compiler.b0 "$core/compiler.b0"
 ```
 
-The [builder](../../.x/darwin_pack.lr) binds the compiler and lowerer as
+The [builder](../../.x/darwin_pack.lyr) binds the compiler and lowerer as
 buffered native processes. It reproduces the checked-in compiler image,
-then builds the [shared filters](../../.x/workspace.lr), editor, toolchain
+then builds the [shared filters](../../.x/workspace.lyr), editor, toolchain
 and workspace driver. Each filter is also a buffered LRP1 process, as on
-Linux, after the [input filter](native/bind_input.lr) keeps it within
+Linux, after the [input filter](native/bind_input.lyr) keeps it within
 C0's source limit. Plain lowering would read and write one byte per
 system call. `bind_wide` binds the next dialect's filters: it is `bind`
 with the [wide layout](../bootstrap/c0/core/README.md#units-with-more-tokens).
@@ -385,13 +385,13 @@ it at different places, and the bridge passes a part of the wave on to the
 neighbors. A run of the painter needs [worker threads](#worker-threads), because
 a process has fuel for a few hundred frames only.
 
-[test.lr](../../.x/lyre/test.lr) checks the wave, the output against a small
+[test.lyr](../../.x/lyre/test.lyr) checks the wave, the output against a small
 terminal and the picture at rest. Use `$native`, `$sdk` and `$work` with the
 binder and the linker from [Build lr](#build-lr).
 
 ```
-cat "$native"/{process,host_process,report_process,thread_process}.lr \
-  .x/lyre/{strings,picture,painter,test}.lr |
+cat "$native"/{process,host_process,report_process,thread_process}.lyr \
+  .x/lyre/{strings,picture,painter,test}.lyr |
   "$work/bind" | "$work/link" > "$work/lyre.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/lyre" "$work/lyre.o"
@@ -410,7 +410,7 @@ and the program's input to the [tool helper](native/tools/). The helper
 creates a private directory and waits for a child to link and run the
 program, then removes its object, staging file and executable. A forced
 shutdown may leave that directory.
-The [command shim](native/tools/darwin_sys.lr) changes directory and calls
+The [command shim](native/tools/darwin_sys.lyr) changes directory and calls
 `execv` with the selected path and original arguments.
 
 Run the [Darwin replay](../../tests/compiler/darwin/#workspace-commands)

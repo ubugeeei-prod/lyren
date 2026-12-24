@@ -2,9 +2,9 @@
 
 C0 checks these declarations in ordinary S0 programs. The checker,
 type queries, process binder and native compiler use the same implementation
-in [clauses.lr](../../bootstrap/c0/core/clauses.lr).
+in [clauses.lyr](../../bootstrap/c0/core/clauses.lyr).
 
-~~~lr
+~~~lyren
 let describe :=
   | (0 : u32) -> "zero"
   | (n : u32) -> "positive"
@@ -17,7 +17,7 @@ let main :=
 A row can also name a variant of a sum, with or without a pattern of its
 payload, or one of the two forms of a list.
 
-~~~lr
+~~~lyren
 let shape := (
   | small
   | circle u32
@@ -30,7 +30,7 @@ let area :=
   | ([x, ..rest] : [shape]) -> area x + area rest
 ~~~
 
-[report.lr](report.lr) is a separate executable consumer. It translates
+[report.lyr](report.lyr) is a separate executable consumer. It translates
 a C0 or clause diagnostic and the original input into a one-based byte
 location, explanation, source line and caret. Its reason table uses
 one-domain clauses. Its output routine selects text, decimal or EOF
@@ -111,13 +111,13 @@ E28 requests an unavailable result type.
 ## Reproduction
 
 Build C0 using the [bootstrap instructions](../../bootstrap/c0/core/).
-Compile [report.lr](report.lr) with C0, lower it with the native backend
+Compile [report.lyr](report.lyr) with C0, lower it with the native backend
 and feed it one diagnostic followed by the source. See the
 [expected display](../../../tests/compiler/clauses/unused.txt).
 
-Native replay checks [dispatch](../../../tests/compiler/clauses/dispatch.lr)
-against the [explicit implementation](../../../tests/compiler/clauses/direct.lr)
-byte for byte in B0 and ELF. The [checked program](../../../tests/compiler/clauses/checked.lr)
+Native replay checks [dispatch](../../../tests/compiler/clauses/dispatch.lyr)
+against the [explicit implementation](../../../tests/compiler/clauses/direct.lyr)
+byte for byte in B0 and ELF. The [checked program](../../../tests/compiler/clauses/checked.lyr)
 covers all 256 inputs, forward references, aliasing and 50,000 tail calls.
 The [negative manifest](../../../tests/compiler/clauses/rejections.txt)
 pins status 1 and the exact diagnostic for each invalid source.

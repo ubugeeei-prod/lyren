@@ -120,9 +120,9 @@ and `lower` in a directory `$work` as the
 from the root of the repository:
 
 ```sh
-(cd coda/graph && cat places.lr cells.lr words.lr text.lr names.lr \
-  reader.lr code.lr flow.lr check.lr check_main.lr) > "$work/check.lr"
-"$work/c0" < "$work/check.lr" > "$work/check.b0"
+(cd coda/graph && cat places.lyr cells.lyr words.lyr text.lyr names.lyr \
+  reader.lyr code.lyr flow.lyr check.lyr check_main.lyr) > "$work/check.lyr"
+"$work/c0" < "$work/check.lyr" > "$work/check.b0"
 "$work/lower" < "$work/check.b0" > "$work/check"
 chmod 700 "$work/check"
 "$work/check" < coda/examples/sum.json
@@ -174,7 +174,7 @@ against the one before it (G5) and then as an edge.
 | Cases of a switch | 1,024 |
 | Cells of a module | 120,000 |
 
-The graph stores numbers in cells of two bytes. [code.lr](code.lr) lists
+The graph stores numbers in cells of two bytes. [code.lyr](code.lyr) lists
 the cells of every form. The function in the example takes 45.
 
 A native tool may also spend its
@@ -185,7 +185,7 @@ of the five billion for each literal, so a module of 120,000 cells fits.
 
 ## Run a module
 
-The [reference interpreter](run.lr) defines what each instruction does. It
+The [reference interpreter](run.lyr) defines what each instruction does. It
 reads a line with the fuel, the name of an export and its inputs, then a
 module, which it verifies first. Inputs are signed decimal numbers, and an
 `i64` is written as its low and its high half.
@@ -218,7 +218,7 @@ and no answer.
 
 ## Compile a module
 
-[compile_main.lr](compile_main.lr) verifies a module and writes it as
+[compile_main.lyr](compile_main.lyr) verifies a module and writes it as
 WebAssembly. The output exports the same names, has no imports and no
 memory, and uses functions with several results and the tail calls of
 WebAssembly 3.
@@ -233,7 +233,7 @@ around it, since WebAssembly traps where the smallest number is divided
 by -1 and Coda does not. All other operations have an instruction that does
 the same.
 
-WebAssembly has no jump to any place, so [shape.lr](shape.lr) finds a
+WebAssembly has no jump to any place, so [shape.lyr](shape.lyr) finds a
 nesting for the blocks. A block that several forward edges reach is a join.
 It stands behind a `block` inside of the block that dominates it, and an
 edge to it leaves that `block`. A block with an edge from behind opens a
@@ -267,24 +267,24 @@ Each file is a module `env.coda.graph.NAME`, but for the three that end in
 
 | File | Contents |
 | --- | --- |
-| [places.lr](places.lr) | Where a tool keeps a module, and so the limits |
-| [cells.lr](cells.lr) | Numbers of two and four bytes |
-| [words.lr](words.lr) | The words of the format and the operations |
-| [text.lr](text.lr) | JSON from standard input |
-| [names.lr](names.lr) | Functions by name |
-| [reader.lr](reader.lr) | The text of a module into cells |
-| [code.lr](code.lr) | Steps through the cells |
-| [flow.lr](flow.lr) | Blocks and dominators |
-| [check.lr](check.lr) | The rules of the graph |
-| [number.lr](number.lr) | What each operation computes |
-| [request.lr](request.lr) | The line in front of a module that is run |
-| [run.lr](run.lr) | The interpreter |
-| [check_main.lr](check_main.lr) | The program that verifies |
-| [run_main.lr](run_main.lr) | The program that runs |
-| [shape.lr](shape.lr) | The nesting of blocks for WebAssembly |
-| [binary.lr](binary.lr) | Numbers in the binary format |
-| [wasm.lr](wasm.lr) | One function as WebAssembly |
-| [compile_main.lr](compile_main.lr) | The program that compiles |
+| [places.lyr](places.lyr) | Where a tool keeps a module, and so the limits |
+| [cells.lyr](cells.lyr) | Numbers of two and four bytes |
+| [words.lyr](words.lyr) | The words of the format and the operations |
+| [text.lyr](text.lyr) | JSON from standard input |
+| [names.lyr](names.lyr) | Functions by name |
+| [reader.lyr](reader.lyr) | The text of a module into cells |
+| [code.lyr](code.lyr) | Steps through the cells |
+| [flow.lyr](flow.lyr) | Blocks and dominators |
+| [check.lyr](check.lyr) | The rules of the graph |
+| [number.lyr](number.lyr) | What each operation computes |
+| [request.lyr](request.lyr) | The line in front of a module that is run |
+| [run.lyr](run.lyr) | The interpreter |
+| [check_main.lyr](check_main.lyr) | The program that verifies |
+| [run_main.lyr](run_main.lyr) | The program that runs |
+| [shape.lyr](shape.lyr) | The nesting of blocks for WebAssembly |
+| [binary.lyr](binary.lyr) | Numbers in the binary format |
+| [wasm.lyr](wasm.lyr) | One function as WebAssembly |
+| [compile_main.lyr](compile_main.lyr) | The program that compiles |
 
 The [graph suite](../../tests/compiler/coda-graph/) has a case for each
 code, for both sides of each limit and for each answer of the interpreter

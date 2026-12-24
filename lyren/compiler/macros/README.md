@@ -4,10 +4,10 @@ This is a provisional, opt-in source filter for #336. Its syntax applies
 only to the filter. The ordinary C0 grammar and language specification
 stay unchanged.
 
-The [page example](../../../tests/compiler/macros/page.lr) builds headings
+The [page example](../../../tests/compiler/macros/page.lyr) builds headings
 and status labels. Here is a complete fragment.
 
-~~~lr
+~~~lyren
 let heading! :=
   | (title : bytes, level : u32) : bytes ->
     ("<h", level, ">", title, "</h", level, ">\n")
@@ -18,18 +18,18 @@ let intro :=
 
 The filter emits this ordinary Lyren declaration.
 
-~~~lr
+~~~lyren
 let intro :=
   | (_ : u32) -> "<h2>Lyren</h2>\n"
 ~~~
 
 ## Select one scalar
 
-The [selection example](../../../tests/compiler/macros/selection.lr)
+The [selection example](../../../tests/compiler/macros/selection.lyr)
 chooses a delay and a Boolean at expansion time. The complete program
 prints `AB`. The following call produces the single atom `(10)`.
 
-~~~lr
+~~~lyren
 let delay! :=
   | (slow : bool, rounds : u32) : u32 -> (
     match slow with
@@ -50,11 +50,11 @@ Use the call where the residual language admits a parenthesized atom.
 
 ## Choose a label at runtime
 
-The [label example](../../../tests/compiler/macros/labels.lr) prints
+The [label example](../../../tests/compiler/macros/labels.lyr) prints
 `YN`. A label takes one Boolean parameter and matches that parameter
 against true and false, in either order. Both arms must be quoted bytes.
 
-~~~lr
+~~~lyren
 let status! :=
   | (enabled : bool) : bytes -> (
     match enabled with
@@ -104,18 +104,18 @@ to the ordinary C0 path. The dependent checker does not accept bytes.
 
 Concatenate the [C0 core](../../bootstrap/c0/core/) in this order.
 
-1. layout.lr, lexer.lr, modules.lr, image.lr, signatures.lr, expressions.lr
-2. variants.lr, emit.lr, clauses.lr
+1. layout.lyr, lexer.lyr, modules.lyr, image.lyr, signatures.lyr, expressions.lyr
+2. variants.lyr, emit.lyr, clauses.lyr
 
 Append these files in order, with LF between files.
 
-1. [templates.lr](templates.lr) parses the prefix and resolves holes.
-2. [render.lr](render.lr) stages an escaped atom or parenthesized match.
-3. [expand.lr](expand.lr) checks arguments and expands at token boundaries.
-4. [filter.lr](filter.lr) checks the staged unit and owns main.
+1. [templates.lyr](templates.lyr) parses the prefix and resolves holes.
+2. [render.lyr](render.lyr) stages an escaped atom or parenthesized match.
+3. [expand.lyr](expand.lyr) checks arguments and expands at token boundaries.
+4. [filter.lyr](filter.lyr) checks the staged unit and owns main.
 
 The unit passes C0's former 81,919 source bytes, so run it through
-[bind_input.lr](../../build/native/bind_input.lr), which drops indentation
+[bind_input.lyr](../../build/native/bind_input.lyr), which drops indentation
 and whole-line comments. Then compile with the current C0 and lower as an
 ordinary native program.
 No process imports are required. Feed a complete unit on stdin. On success
@@ -149,7 +149,7 @@ and diagnostic locations have an owner decision.
 ## Find an expansion origin
 
 For a byte position in expanded source, build a second native tool with
-[origin.lr](origin.lr) in place of filter.lr. Give it the decimal offset
+[origin.lyr](origin.lyr) in place of filter.lyr. Give it the decimal offset
 on the first line, followed by the exact original input to the filter.
 Count bytes from zero. End of file is a valid position.
 
@@ -186,18 +186,18 @@ bootstrap. It compares expanded and handwritten programs using the
 third-generation compiler and lowerer.
 
 For standalone replay, build the current process binder from the
-same core files followed by process_entry.lr in
+same core files followed by process_entry.lyr in
 [the native backend](../backends/native/). Build the test runner from
 the following concatenation.
 
-1. lyren/compiler/backends/native/{process,host_process,report_process}.lr
-2. lyren/build/native/host.lr
-3. tests/compiler/native/{run,elf}.lr
-4. tests/compiler/macros/{rejections,limits,replay,standalone}.lr
+1. lyren/compiler/backends/native/{process,host_process,report_process}.lyr
+2. lyren/build/native/host.lyr
+3. tests/compiler/native/{run,elf}.lyr
+4. tests/compiler/macros/{rejections,limits,replay,standalone}.lyr
 
 Bind the runner and check the LRP4 tag and twenty little-endian import
 indices preceding B0. Use the [Darwin process linker](../../build/native_darwin.md)
-or the Linux linker built from linux_x64.lr followed by linux_process.lr.
+or the Linux linker built from linux_x64.lyr followed by linux_process.lyr.
 
 ~~~text
 replay DIR EXPAND C0 LOWER object|elf
@@ -210,10 +210,10 @@ consumes plain B0. Success is silent with status zero.
 * In object mode the runner compares Darwin arm64 Mach-O objects and
   checks the header. Link DIR/page as an object with the usual arm64
   system linker and compare program stdout to tests/compiler/macros/page.txt.
-* In elf mode use the ordinary Linux lowerer from linux_x64.lr and
-  lower_entry.lr. The runner compares and inspects the ELFs, runs the
+* In elf mode use the ordinary Linux lowerer from linux_x64.lyr and
+  lower_entry.lyr. The runner compares and inspects the ELFs, runs the
   expanded page on Linux x86-64 and compares stdout to the same fixture.
 
-The [replay](../../../tests/compiler/macros/replay.lr) also checks exact
+The [replay](../../../tests/compiler/macros/replay.lyr) also checks exact
 source, repeatability, a second pass, byte-for-byte B0 equality, all byte
 values, overload selection, scope, type errors and resource boundaries.

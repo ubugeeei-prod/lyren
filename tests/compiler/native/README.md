@@ -44,22 +44,22 @@ N=lyren/compiler/backends/native
 H=lyren/build/native
 T=tests/compiler/native
 
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$BUILD/bind.lr"
-cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$BUILD/link.lr"
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
-    "$T/run.lr" "$T/elf.lr" "$T/bootstrap.lr" "$T/cases.lr" \
-    "$T/replay.lr" "$T/compiler.lr" "$T/hand.lr" "$T/layout.lr" "$T/clauses.lr" \
-    "$T/tooling.lr" "$T/models.lr" "$T"/../visibility/{cases,replay}.lr \
-    "$T/main.lr" > "$BUILD/native.lr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$BUILD/bind.lyr"
+cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$BUILD/link.lyr"
+cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+    "$T/run.lyr" "$T/elf.lyr" "$T/bootstrap.lyr" "$T/cases.lyr" \
+    "$T/replay.lyr" "$T/compiler.lyr" "$T/hand.lyr" "$T/layout.lyr" "$T/clauses.lyr" \
+    "$T/tooling.lyr" "$T/models.lyr" "$T"/../visibility/{cases,replay}.lyr \
+    "$T/main.lyr" > "$BUILD/native.lyr"
 
 "$LOWER0" < "$C/compiler.b0" > "$BUILD/c0"
 chmod 700 "$BUILD/c0"
-"$BUILD/c0" < "$BUILD/bind.lr" > "$BUILD/bind.b0"
-"$BUILD/c0" < "$BUILD/link.lr" > "$BUILD/link.b0"
+"$BUILD/c0" < "$BUILD/bind.lyr" > "$BUILD/bind.b0"
+"$BUILD/c0" < "$BUILD/link.lyr" > "$BUILD/link.b0"
 "$LOWER0" < "$BUILD/bind.b0" > "$BUILD/bind"
 "$LOWER0" < "$BUILD/link.b0" > "$BUILD/link"
 chmod 700 "$BUILD/bind" "$BUILD/link"
-"$BUILD/bind" < "$BUILD/native.lr" > "$BUILD/native.lrp"
+"$BUILD/bind" < "$BUILD/native.lyr" > "$BUILD/native.lrp"
 "$BUILD/link" < "$BUILD/native.lrp" > "$BUILD/native-replay"
 chmod 700 "$BUILD/native-replay"
 "$BUILD/native-replay" "$LOWER0" "$DIR"
@@ -67,7 +67,7 @@ chmod 700 "$BUILD/native-replay"
 
 All inputs to cat above end in LF. The binder emits LRP2, fifteen
 little-endian import indices and the B0 image. The matching linker
-resolves those imports. Compiling native.lr as an ordinary program leaves
+resolves those imports. Compiling native.lyr as an ordinary program leaves
 the host traps in place.
 
 On Apple silicon, use the native Mac compiler to build bind.b0 and link.b0
@@ -81,7 +81,7 @@ ELF. Executing that ELF and testing LRP2 process behavior requires Linux.
 The parent forks and waits for one phase at a time. Each child starts
 from the small parent arena. This keeps large image construction and
 byte comparisons within the per-process arena and instruction limits.
-Inspect the reported phase in main.lr and the retained files in DIR.
+Inspect the reported phase in main.lyr and the retained files in DIR.
 
 | Phase | Checks |
 | --- | --- |
@@ -103,7 +103,7 @@ Inspect the reported phase in main.lr and the retained files in DIR.
 | 38 | Check declaration visibility. |
 | 39 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 143,359 and 143,360 source bytes and 36,998 and 36,999 tokens. |
 
-The existing darwin_cases.lr and darwin_frame_cases.lr are portable B0
+The existing darwin_cases.lyr and darwin_frame_cases.lyr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux
 executables. The selector file records the last generated case. The
 fixed-budget fixtures X, Y and Z replace a self-jump and command-line

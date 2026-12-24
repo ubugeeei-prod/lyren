@@ -1,0 +1,152 @@
+// Replay every build acceptance scenario against the packaged driver.
+// Arguments: the tools directory containing lr, then a private directory
+// outside any workspace. Run from the repository root.
+let scenario_count := 23
+
+// The id and request of each row of build.jsonl, in file order.
+let scenario :=
+  | 0  -> ("ordinary",  "build")
+  | 1  -> ("root_name", "build")
+  | 2  -> ("no_root",   "build")
+  | 3  -> ("two_roots", "build")
+  | 4  -> ("host_target", "plan")
+  | 5  -> ("ambient",     "plan")
+  | 6  -> ("clock",       "plan")
+  | 7  -> ("random",      "plan")
+  | 8  -> ("network",     "plan")
+  | 9  -> ("spawn",       "plan")
+  | 10 -> ("tool",        "plan")
+  | 11 -> ("cycle",        "build")
+  | 12 -> ("helper_cycle", "build")
+  | 13 -> ("collision",    "build")
+  | 14 -> ("escape",       "build")
+  | 15 -> ("development", "build twice")
+  | 16 -> ("explicit_test", "test")
+  | 17 -> ("back_edge", "build")
+  | 18 -> ("absence",    "build twice")
+  | 19 -> ("reuse",      "build twice")
+  | 20 -> ("workers",    "build twice")
+  | 21 -> ("standalone", "build twice")
+  | 22 -> ("self_host", "rebuild driver and compiler twice")
+  | _  -> ("", "")
+
+// Apply the setup of scenario i and observe its request.
+let replay_scenario :=
+  | (state : replay) (i : u32) : verdict -> match i with
+    | 0  -> same_graph state "ordinary"
+    | 1  -> same_graph state "root_name"
+    | 2  -> rejected_root state "no_root"
+    | 3  -> rejected_root state "two_roots"
+    | 4  -> host_target state
+    | 5  -> rejected state "ambient" "ambient.valid" true no_side_effect
+    | 6  -> rejected state "clock"   "clock.valid"   true no_side_effect
+    | 7  -> rejected state "random"  "random.valid"  true no_side_effect
+    | 8  -> rejected state "network" "network.valid" true no_side_effect
+    | 9  -> rejected state "spawn"   "spawn.valid"   true spawned_file
+    | 10 -> pinned_tool state
+    | 11 -> rejected state "cycle"        "cycle.valid"        false no_side_effect
+    | 12 -> rejected state "helper_cycle" "helper_cycle.valid" false no_side_effect
+    | 13 -> rejected state "collision"    "collision.valid"    false no_side_effect
+    | 14 -> rejected state "escape"       "escape.valid"       false escaped_file
+    | 15 -> development state
+    | 16 -> explicit_test state
+    | 17 -> back_edge state
+    | 18 -> absence state
+    | 19 -> reuse state
+    | 20 -> workers state
+    | 21 -> standalone state
+    | _  -> self_host state
+
+// Read one quoted JSON string field from a row of build.jsonl.
+let field :=
+  | (h : u32) (b : bytes) (i end : u32) (key : bytes) : u32 -> (
+    let at    := find_text b i end key;
+    let _     := ensure (at < end) "Missing build scenario field.\n";
+    let start := at + (size key);
+    slice h start (quote_end b start)
+  )
+
+// The acceptance file is a fixed input. Require its ids and requests in
+// order, so an added or changed scenario cannot go unreplayed.
+let covered :=
+  | (h : u32) (b : bytes) (i n : u32) : u32 -> match get (b, i) with
+    | 0 -> n
+    | _ -> (
+      let end := line_end b i;
+      let (id, kind) := scenario n;
+      let same_id      := is (field h b i end "\"id\":\"") id;
+      let same_request := is (field h b i end "\"request\":\"") kind;
+      let _            := ensure same_id "Unexpected build scenario id.\n";
+      let _            := ensure same_request "Unexpected build scenario request.\n";
+      covered h b (next_line b end) (n + 1)
+    )
+
+// Show once how the driver handles the literal package example.
+let baseline_row :=
+  | (built planned check : run) : u32 -> (
+    let requests := cat (summary "build" built) (literal ", ") (summary "plan" planned);
+    let detail   := cat requests (literal ", ") (summary "check" check);
+    report "baseline" "observed" detail
+  )
+
+let tally := new (u32, u32, u32)
+
+let report :=
+  | (id : bytes) (status : bytes) (detail : u32) : u32 -> (
+    let row := cat (literal id) (literal "\t") (literal status);
+    out (cat row (literal "\t") (append detail (lf 0)))
+  )
+
+// Report a verdict and add it to the running counts.
+let counted :=
+  | (id : bytes) (result : verdict) (counts : tally) : tally -> (
+    let tally (passes, failures, gaps) := counts;
+    match result with
+      | passed detail -> (
+        let _ := report id "pass" detail;
+        tally (passes + 1, failures, gaps)
+      )
+      | failed detail -> (
+        let _ := report id "fail" detail;
+        tally (passes, failures + 1, gaps)
+      )
+      | unsupported detail -> (
+        let _ := report id "unsupported" detail;
+        tally (passes, failures, gaps + 1)
+      )
+  )
+
+let replay_all :=
+  | (state : replay) (i : u32) (counts : tally) : tally ->
+    match i = scenario_count with
+      | true  -> counts
+      | false -> (
+        let (id, _) := scenario i;
+        let next := counted id (replay_scenario state i) counts;
+        replay_all state (i + 1) next
+      )
+
+let main :=
+  | (_ : u32) -> (
+    let _       := initialize_driver 0;
+    let tools   := arg 1;
+    let work    := arg 2;
+    let _       := ensure (0 < work) "Expected the tools and a private directory.\n";
+    let rows    := file (literal "lyren/.x/tests/build.jsonl");
+    let count   := covered rows (buffer rows) 0 0;
+    let _       := ensure (count = scenario_count) "Unreplayed build scenarios.\n";
+    let root    := under work "build-scenarios";
+    let _       := system_call "mkdir\t" root;
+    let _       := controls tools root;
+    let _       := first_driver tools root;
+    let built   := request tools (fresh root "baseline.build") "--ai\tbuild";
+    let planned := request tools (fresh root "baseline.plan")  "--ai\tplan";
+    let check := request tools (fresh root "baseline.check") "--ai\tcheck\t.config.lyr";
+    let _     := baseline_row built planned check;
+    let state := replay (tools, root, built, planned);
+    let tally (passes, failures, gaps) := replay_all state 0 (tally (0, 0, 0));
+    let totals := cat (digits passes) (literal " passed, ") (digits failures);
+    let line   := cat totals (literal " failed, ") (digits gaps);
+    let _ := out (cat (literal "build scenarios: ") line (literal " unsupported\n"));
+    ensure (failures = 0) "Build scenarios failed.\n"
+  )

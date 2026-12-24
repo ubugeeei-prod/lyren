@@ -1,0 +1,550 @@
+let document_file :=
+  | (name : bytes) -> (
+    let base := literal "lyren/document/";
+    cat base (literal name) (literal "\t")
+  )
+
+let document_sources :=
+  | (_ : u32) -> (
+    let utf8   := literal "lyren/std/text/utf8.lyr\t";
+    let lexer  := cat utf8 (document_file "snapshot.lyr") (document_file "tokens.lyr");
+    let parser := append (document_file "recovery.lyr") (document_file "document.lyr");
+    cat lexer parser (document_file "format.lyr")
+  )
+
+// Reuse a single executable slot. Each invocation gets a fresh arena.
+// shards.lyr comes first and calls it, so its result type is written.
+let program :=
+  | (tools : u32, core : u32, tests : bytes) : u32 -> (
+    let files := append core (literal tests);
+    let _     := assemble tools "document-test" files;
+    under tools "document-test"
+  )
+
+// The same for a unit with more tokens than C0 reads, through c0_wide.
+let wide_program :=
+  | (tools core : u32) (tests : bytes) : u32 -> (
+    let files := append core (literal tests);
+    let _     := assemble_wide tools "document-test" files;
+    under tools "document-test"
+  )
+
+let check_layout :=
+  | (filter : u32) (fixture : bytes) -> (
+    let dir      := literal "tests/compiler/tooling/layout/";
+    let path     := append dir (literal fixture);
+    let expected := file path;
+    let actual   := must_run filter path 0;
+    ensure (same actual expected) "Document formatter changed S0 layout.\n"
+  )
+
+let reject_document :=
+  | (tools filter data : u32) -> (
+    let input := under tools "invalid-document";
+    let _     := save input data;
+    let code  := capture_in filter input 0;
+    let _     := ensure (code = 1) "Invalid document accepted.\n";
+    ensure (length (stream 1) = 0) "Partial document escaped.\n"
+  )
+
+let format_examples :=
+  | (filter : u32) -> (
+    let _      := check_layout filter "0.out";
+    let _      := check_layout filter "1.out";
+    let _      := check_layout filter "2.out";
+    let _      := check_layout filter "3.out";
+    let _      := check_layout filter "4.out";
+    let input  := literal "let a=1\nlet b = (a +\nlet c=3 // kept\n";
+    let want   := "let a = 1\nlet b = (a +\nlet c = 3 // kept\n";
+    let actual := run_filter filter input;
+    ensure (is actual want) "Recovery changed adjacent lines.\n"
+  )
+
+// The filter prints a tree, lays out tight arms, keeps a recovered source
+// byte for byte and reports a depth failure with only its reason and
+// offset.
+let syntax_filter :=
+  | (tools filter : u32) -> (
+    let tree  := run_filter filter (literal "T| x -> x |> f | y -> y");
+    let want  := "parsed\n(clauses (clause (x) (|> x f)) (clause (y) y))\n";
+    let _     := ensure (is tree want) "Syntax filter changed the pipe tree.\n";
+    let arms  := run_filter filter (literal "Fmatch x with|a->0|b->1");
+    let laid  := "match x with\n  | a -> 0\n  | b -> 1\n";
+    let _     := ensure (is arms laid) "Syntax filter changed the arm layout.\n";
+    let kept  := run_filter filter (literal "F| x -> x | y");
+    let _     := ensure (is kept "| x -> x | y") "Syntax filter changed a recovery.\n";
+    let input := under tools "deep-syntax";
+    let _     := save input (literal "T((((((((((((((((((((x))))))))))))))))))))");
+    let code  := capture_in filter input 0;
+    let _     := ensure (code = 1) "Syntax filter accepted 20 nested groups.\n";
+    ensure (is (stream 1) "L4@16\n") "Syntax filter misreported its depth.\n"
+  )
+
+// Whole next-dialect sources for the syntax tests.
+let dependent_fixture :=
+  | (0  : u32) -> "curried.lyr"
+  | (1  : u32) -> "evidence.lyr"
+  | (2  : u32) -> "family.lyr"
+  | (3  : u32) -> "identity.lyr"
+  | (4  : u32) -> "levels.lyr"
+  | (5  : u32) -> "overloads.lyr"
+  | (6  : u32) -> "proof.lyr"
+  | (7  : u32) -> "rank_two.lyr"
+  | (8  : u32) -> "s0_names.lyr"
+  | (9  : u32) -> "substitution.lyr"
+  | (10 : u32) -> "usage.lyr"
+  | (_  : u32) -> ""
+
+// Join the fixtures with a NUL byte after each one.
+let dependent_sources :=
+  | (i joined : u32) : u32 -> match size (dependent_fixture i) with
+    | 0 -> joined
+    | _ -> (
+      let path := append (literal "tests/dependent/") (literal (dependent_fixture i));
+      let next := cat joined (file path) (literal "\x00");
+      dependent_sources (i + 1) next
+    )
+
+// The binder and binding cases, then in another process the written
+// layouts, which print no tree, and in a third every dependent fixture as
+// a whole source, which must parse and settle.
+let syntax_sources_suite :=
+  | (tools formatted layouts : u32) -> (
+    let sources  := program (tools, formatted, "tests/compiler/syntax/sources.lyr");
+    let seen     := must_run sources 0 0;
+    let _        := out seen;
+    let _        := ensure (is seen "sources: 25 cases\n") "Syntax sources changed.\n";
+    let settling := syntax_settling 0;
+    let aligned  := program (tools, settling, "tests/compiler/syntax/aligned.lyr");
+    let laid     := must_run aligned 0 0;
+    let _        := out laid;
+    let written  := "aligned: 39 layouts at a fixed point\n";
+    let _        := ensure (is laid written) "Syntax written layouts changed.\n";
+    let input    := under tools "syntax-sources";
+    let _        := save input (dependent_sources 0 0);
+    let fixtures := program (tools, layouts, "tests/compiler/syntax/fixtures.lyr");
+    let settled  := must_run fixtures input 0;
+    let want     := literal "fixtures: 11 files at a fixed point\n";
+    let _        := out settled;
+    ensure (same settled want) "Syntax source layouts changed.\n"
+  )
+
+// The IEEE bits of numerals, the agreement of the lexer and numerals.lyr on
+// drawn numerals, then numerals in the fixed decimal form. None of them
+// parses, so their units take the arena, its tokens and the lexer without
+// the rest of the parser, and only the bits replay, which reads rows, takes
+// rewrite.lyr and rows.lyr.
+let syntax_numerals_suite :=
+  | (tools : u32) -> (
+    let arena :=
+      append (next_syntax_path "arena.lyr\t") (next_syntax_path "tokens.lyr\t");
+    let lexer     := append arena (next_syntax_path "lexer.lyr\t");
+    let buffered  := append lexer (next_syntax_path "output.lyr\t");
+    let checked   := append buffered (literal "tests/compiler/syntax/checks.lyr\t");
+    let readable  := append checked  (literal "tests/compiler/syntax/rewrite.lyr\t");
+    let replayed  := append readable (literal "tests/compiler/syntax/rows.lyr\t");
+    let integers  := next_syntax_path "integers.lyr\t";
+    let exact     := append integers (next_syntax_path "numerals.lyr\t");
+    let numerals  := append replayed exact;
+    let bits      := program (tools, numerals, "tests/compiler/syntax/bits.lyr");
+    let read_bits := must_run bits (literal "lyren/.x/tests/bits.jsonl") 0;
+    let vectors := literal "bits: 11 literal vectors, 36 cases and 23 in other modes, ";
+    let widths  := literal "binary16 to binary128, 151 powers of one half, ";
+    let signed  := literal "1000 signed integers in drawn modes, in decimal or hex, ";
+    let flagged := append signed (literal "all with their flags\n");
+    let oracles := cat vectors widths flagged;
+    let _       := out read_bits;
+    let _       := ensure (same read_bits oracles) "Numeral bits changed.\n";
+    let valued  := append checked exact;
+    let agree   := program (tools, valued, "tests/compiler/syntax/agree.lyr");
+    let agreed  := must_run agree 0 0;
+    let drawn   := literal "agree: 2000 drawn sources, 308 number tokens with bits, ";
+    let suffixed := append drawn (literal "217 suffixed numerals without\n");
+    let hex := literal "agree: 1000 drawn after 0x, 249 hex number tokens with bits, ";
+    let refused  := append suffixed (append hex (literal "751 without\n"));
+    let _        := out agreed;
+    let _        := ensure (same agreed refused) "Numeral agreement changed.\n";
+    let fixed    := append valued (literal "lyren/syntax/decimal.lyr\t");
+    let decimals := program (tools, fixed, "tests/compiler/syntax/decimals.lyr");
+    let rounded  := must_run decimals 0 0;
+    let cases    := literal "decimals: 28 cases and 10 in other modes, 1000 drawn, ";
+    let _        := out rounded;
+    let past     := append cases (literal "421 past their precision\n");
+    let ranged   := literal "integers: 40 cases, 400 drawn, 104 in range\n";
+    let both     := append past ranged;
+    ensure (same rounded both) "Fixed decimal and integer numerals changed.\n"
+  )
+
+// The summary that a syntax program prints, kept beside it as leaf. Each
+// byte of a literal costs this unit C0 instructions, of which it has few.
+let syntax_summary :=
+  | (leaf : bytes) : u32 ->
+    file (append (literal "tests/compiler/syntax/") (literal leaf))
+
+// Token spans of literals, names and malformed input, listed and stressed
+// in two processes, the contents of string literals and the numerals, read
+// without the layout or the tree printer, then the layouts of those
+// lexical forms.
+let syntax_tokens_suite :=
+  | (tools formatted : u32) -> (
+    let parser    := next_parser (next_syntax_path "arena.lyr\t");
+    let buffered  := append parser (next_syntax_path "output.lyr\t");
+    let checked   := append buffered (literal "tests/compiler/syntax/checks.lyr\t");
+    let tokens    := program (tools, checked, "tests/compiler/syntax/tokens.lyr");
+    let listed    := run_filter tokens (literal "c");
+    let seen      := append listed (run_filter tokens (literal "s"));
+    let _         := out seen;
+    let lexes     := syntax_summary "tokens.out";
+    let _         := ensure (same seen lexes) "Syntax tokens changed.\n";
+    let decoded   := append checked (literal "lyren/syntax/text.lyr\t");
+    let contents  := program (tools, decoded, "tests/compiler/syntax/contents.lyr");
+    let texts     := must_run contents 0 0;
+    let _         := out texts;
+    let decodes   := syntax_summary "contents.out";
+    let _         := ensure (same texts decodes) "Literal contents changed.\n";
+    let between   := append decoded (next_syntax_path "fragments.lyr\t");
+    let fragments := program (tools, between, "tests/compiler/syntax/fragments.lyr");
+    let pieces    := must_run fragments 0 0;
+    let _         := out pieces;
+    let renders   := syntax_summary "fragments.out";
+    let _         := ensure (same pieces renders) "Literal fragments changed.\n";
+    let _         := syntax_numerals_suite tools;
+    let lexical   := program (tools, formatted, "tests/compiler/syntax/lexical.lyr");
+    let forms     := must_run lexical 0 0;
+    let lines     := program (tools, formatted, "tests/compiler/syntax/lines.lyr");
+    let laid      := append forms (must_run lines 0 0);
+    let shown     := "lexical: 26 layouts at a fixed point, a grapheme of 2 scalars\n";
+    let fixed     :=
+      append (literal shown) (literal "lines: 28 layouts at a fixed point\n");
+    let _ := out laid;
+    ensure (same laid fixed) "Lexical layouts changed.\n"
+  )
+
+// Constructor results, then rows of effects, each in a process of its own.
+// The rows print trees without the layout, which aligned.lyr checks.
+let syntax_constructors_suite :=
+  | (tools formatted : u32) -> (
+    let path        := "tests/compiler/syntax/constructors.lyr";
+    let seen        := must_run (program (tools, formatted, path)) 0 0;
+    let want        := literal "constructors: 18 cases at a fixed point\n";
+    let _           := out seen;
+    let _           := ensure (same seen want) "Syntax constructors changed.\n";
+    let unlaid      := syntax_unlaid 0;
+    let effect_rows := program (tools, unlaid, "tests/compiler/syntax/effects.lyr");
+    let rowed       := must_run effect_rows 0 0;
+    let _           := out rowed;
+    let effects     := literal "effects: 16 cases, 8188 effects in one row\n";
+    ensure (same rowed effects) "Syntax effect rows changed.\n"
+  )
+
+// Bracket literals, indices and spreads, then the postfix ? and the infix
+// operators, then the expressions in the holes of strings, each with their
+// layouts in a process of its own.
+let syntax_brackets_suite :=
+  | (tools formatted : u32) -> (
+    let brackets := program (tools, formatted, "tests/compiler/syntax/brackets.lyr");
+    let seen     := must_run brackets 0 0;
+    let want     := literal "brackets: 29 cases at a fixed point\n";
+    let _        := out seen;
+    let _        := ensure (same seen want) "Syntax brackets changed.\n";
+    let infix    := program (tools, formatted, "tests/compiler/syntax/operators.lyr");
+    let ranked   := must_run infix 0 0;
+    let _        := out ranked;
+    let ranks    := literal "operators: 13 cases at a fixed point\n";
+    let _        := ensure (same ranked ranks) "Syntax operators changed.\n";
+    let holes    := program (tools, formatted, "tests/compiler/syntax/holes.lyr");
+    let held     := must_run holes 0 0;
+    let _        := out held;
+    ensure (same held (syntax_summary "holes.out")) "Syntax holes changed.\n"
+  )
+
+// The parser, its output buffer and its layout without the tree printer,
+// then the shared checks and the comparisons of a layout with its source.
+let syntax_reparsed :=
+  | (_ : u32) : u32 -> (
+    let laid    := append (next_buffered 0) (next_layout 0);
+    let checked := append laid    (literal "tests/compiler/syntax/checks.lyr\t");
+    let formats := append checked (literal "tests/compiler/syntax/format.lyr\t");
+    let kept    := append formats (literal "tests/compiler/syntax/kept.lyr\t");
+    append kept (literal "tests/compiler/syntax/reparsed.lyr\t")
+  )
+
+// Then the levels and the settling check, for the programs that settle
+// layouts and print no tree. aligned.lyr writes its layouts and reads no
+// rows, so it takes this list alone.
+let syntax_settling :=
+  | (_ : u32) : u32 -> (
+    let reparsed := syntax_reparsed 0;
+    let levels   := append reparsed (literal "tests/compiler/syntax/levels.lyr\t");
+    append levels (literal "tests/compiler/syntax/laid.lyr\t")
+  )
+
+// Then the reader of rows on standard input, which takes the byte scans
+// of rewrite.lyr: relaid.lyr reads rows after syntax_reparsed, and the other
+// programs that settle layouts after syntax_settling.
+let syntax_rows :=
+  | (list : u32) : u32 -> (
+    let rewrites := append list (literal "tests/compiler/syntax/rewrite.lyr\t");
+    append rewrites (literal "tests/compiler/syntax/rows.lyr\t")
+  )
+
+// layouts.lyr, settled.lyr and corpora.lyr settle the rows that they read.
+let syntax_printless :=
+  | (_ : u32) : u32 -> syntax_rows (syntax_settling 0)
+
+let syntax_rewrites :=
+  | (_ : u32) -> (
+    let observed := append (next_buffered 0) (next_syntax_path "observe.lyr\t");
+    let checked  := append observed (literal "tests/compiler/syntax/checks.lyr\t");
+    append checked (literal "tests/compiler/syntax/rewrite.lyr\t")
+  )
+
+// The bars replay compares trees only, so its unit carries the parser and
+// the observation without the layout or format.lyr, and only it renames.
+// layouts.lyr lays the same rows out in a process of its own, and relaid.lyr
+// rewrites them with breaks.lyr in another, both without the printer.
+let syntax_bars_suite :=
+  | (tools : u32) -> (
+    let rewrites     := syntax_rewrites 0;
+    let breaks       := literal "tests/compiler/syntax/breaks.lyr\t";
+    let broken       := append rewrites breaks;
+    let renaming     := append broken   (literal "tests/compiler/syntax/rename.lyr\t");
+    let unformatted  := append renaming (literal "tests/compiler/syntax/rows.lyr\t");
+    let bars_input   := literal "lyren/.x/tests/bars.jsonl";
+    let replay       := program (tools, unformatted, "tests/compiler/syntax/bars.lyr");
+    let _            := out (must_run replay bars_input 0);
+    let printless    := syntax_printless 0;
+    let layouts      := "tests/compiler/syntax/layouts.lyr";
+    let bars_layouts := wide_program tools printless layouts;
+    let _            := out (must_run bars_layouts bars_input 0);
+    let rewritten    := append (syntax_rows (syntax_reparsed 0)) breaks;
+    let relaid       := program (tools, rewritten, "tests/compiler/syntax/relaid.lyr");
+    out (must_run relaid bars_input 0)
+  )
+
+// The replay requests of count shards of the list from the line at at.
+let shard_run :=
+  | (conformance : u32) (shards : (u32, bytes)) (at count : u32) : u32 ->
+    match count with
+      | 0 -> literal ""
+      | _ -> (
+        let (list, text) := shards;
+        let shard    := shard_path list text at;
+        let requests := conformance_cases conformance (literal "R") shard;
+        let next     := line_end text at + 1;
+        append requests (shard_run conformance shards next (count - 1))
+      )
+
+// The replay requests of count shards from line first of the list, as one
+// input.
+let shard_requests :=
+  | (conformance first count : u32) : u32 -> (
+    let list := shard_list 0;
+    let text := buffer list;
+    shard_run conformance (list, text) (shard_line text 0 first) count
+  )
+
+let shard_corpus :=
+  | (corpus_program conformance : u32) (shards : (u32, u32)) (line : bytes) -> (
+    let (first, count) := shards;
+    let seen := run_filter corpus_program (shard_requests conformance first count);
+    let _    := out seen;
+    ensure (is seen line) "Shard corpus changed.\n"
+  )
+
+// Every next-dialect case of the usage, erasure, rank, runtime index,
+// binding, relation, name, term, identity, usage inference and view shards
+// settles or, where it is rejected at parse, recovers. The program prints
+// no tree. The reader of case data writes the requests of the shards. The
+// two rank shards and the runtime index shard after them share a process.
+// Like the three erasure shards, the two usage inference shards and the
+// three view shards, they hold 22 rows. The three binding shards and the
+// relation, name and term shards after them share another.
+let syntax_corpora_suite :=
+  | (tools conformance : u32) -> (
+    let corpora        := "tests/compiler/syntax/corpora.lyr";
+    let corpus_program := wide_program tools (syntax_printless 0) corpora;
+    let binder_line    := "corpora: 16 next rows settle, 3 rejected at parse\n";
+    let _       := shard_corpus corpus_program conformance (usage_shard, 2) binder_line;
+    let settled := "corpora: 22 next rows settle, 0 rejected at parse\n";
+    let _       := shard_corpus corpus_program conformance (erasure_shard, 3) settled;
+    let _       := shard_corpus corpus_program conformance (rank_shard,    3) settled;
+    let bound   := "corpora: 54 next rows settle, 3 rejected at parse\n";
+    let _       := shard_corpus corpus_program conformance (binding_shard, 6) bound;
+    let origins := "corpora: 6 next rows settle, 0 rejected at parse\n";
+    let _       := shard_corpus corpus_program conformance (identity_shard, 1) origins;
+    let usage   := (inferred_usage_shard, 2);
+    let _       := shard_corpus corpus_program conformance usage settled;
+    shard_corpus corpus_program conformance (view_shard, 3) settled
+  )
+
+// The parser, its output buffer and its observation without the layout,
+// then the shared helpers, for the programs that only compare trees.
+let syntax_unlaid :=
+  | (_ : u32) : u32 -> (
+    let rewrites := syntax_rewrites 0;
+    let treed    := append rewrites (literal "tests/compiler/syntax/trees.lyr\t");
+    append treed (literal "tests/compiler/syntax/rows.lyr\t")
+  )
+
+// settled.lyr lays out the rows of a corpus whose trees a program without
+// the layout pinned. It prints no tree.
+let syntax_settled :=
+  | (tools corpus : u32) (want : bytes) -> (
+    let printless := syntax_printless 0;
+    let settler   := wide_program tools printless "tests/compiler/syntax/settled.lyr";
+    let seen      := must_run settler corpus 0;
+    let _         := out seen;
+    ensure (is seen want) "Syntax layouts of a corpus changed.\n"
+  )
+
+// The handler rows and their neighbors in separate processes, so neither
+// unit holds the other's table. Both move line breaks with breaks.lyr and
+// compare trees without the layout. settled.lyr lays the rows out, and
+// aligned.lyr the neighbors.
+let syntax_handlers_suite :=
+  | (tools : u32) -> (
+    let breaks    := literal "tests/compiler/syntax/breaks.lyr\t";
+    let steady    := literal "tests/compiler/syntax/steady.lyr\t";
+    let replayed  := cat (syntax_unlaid 0) breaks steady;
+    let handlers  := program (tools, replayed, "tests/compiler/syntax/handlers.lyr");
+    let targets   := literal "lyren/.x/tests/placement/handlers.jsonl";
+    let scoped    := must_run handlers targets 0;
+    let _         := out scoped;
+    let rows_line := "handlers: 10 rows, 1 recovered\n";
+    let _         := ensure (is scoped rows_line) "Handler scopes changed.\n";
+    let laid   := "settled: 9 rows at a fixed point, 1 recovered and never laid out\n";
+    let _      := syntax_settled tools targets laid;
+    let scopes := program (tools, replayed, "tests/compiler/syntax/scopes.lyr");
+    let near   := must_run scopes 0 0;
+    let _      := out near;
+    let near_line := "scopes: 18 handler neighbors\n";
+    ensure (is near near_line) "Handler neighbors changed.\n"
+  )
+
+// Units laid out around the declarations that did not parse, against
+// written layouts, and expressions that have none.
+let syntax_broken_suite :=
+  | (tools : u32) -> (
+    let path  := "tests/compiler/syntax/broken.lyr";
+    let seen  := must_run (wide_program tools (syntax_settling 0) path) 0 0;
+    let _     := out seen;
+    let units := literal "broken: 14 units at a fixed point, ";
+    let want  := append units (literal "4 expressions never laid out\n");
+    ensure (same seen want) "Layouts around broken declarations changed.\n"
+  )
+
+// The limits in four processes, then sources drawn from expression
+// pieces, which check the invariants of every parse on inputs that no
+// case lists, alone and between two declarations. The drawn sources print
+// no tree, so their unit leaves out observe.lyr.
+let syntax_limits_suite :=
+  | (tools checked : u32) -> (
+    let limits    := program (tools, checked, "tests/compiler/syntax/limits.lyr");
+    let _         := out (run_filter limits (literal "n"));
+    let _         := out (run_filter limits (literal "s"));
+    let _         := out (run_filter limits (literal "t"));
+    let _         := out (run_filter limits (literal "h"));
+    let laid      := append (next_buffered 0) (next_layout 0);
+    let unprinted := append laid      (literal "tests/compiler/syntax/checks.lyr\t");
+    let kept      := append unprinted (literal "tests/compiler/syntax/kept.lyr\t");
+    let levels    := append kept      (literal "tests/compiler/syntax/levels.lyr\t");
+    let drawn     := wide_program tools levels "tests/compiler/syntax/drawn.lyr";
+    let seen      := run_filter drawn (literal "e");
+    let _         := out seen;
+    let counted   := literal "drawn: 1000 sources, 379 complete and laid out, ";
+    let limited   := literal "30 at the depth limit\n";
+    let want      := cat counted (literal "591 recovered, ") limited;
+    let _         := ensure (same seen want) "Drawn sources changed.\n";
+    let around    := run_filter drawn (literal "u");
+    let _         := out around;
+    let units     := "drawn: 300 units, 184 laid out around a broken declaration\n";
+    ensure (is around units) "Drawn units changed.\n"
+  )
+
+// The bars replay, its layouts and rewrites in separate processes, the
+// handler scopes, broken units, the limits in four processes and drawn
+// sources in two, whole
+// sources, token spans, brackets, constructor results, the layouts of the
+// conformance shards and the filter, all built from the same library.
+// Only the units that move line breaks take breaks.lyr.
+let syntax_suite :=
+  | (tools : u32) -> (
+    let library   := next_syntax_inputs 0;
+    let checked   := append library  (literal "tests/compiler/syntax/checks.lyr\t");
+    let rewrites  := append checked  (literal "tests/compiler/syntax/rewrite.lyr\t");
+    let treed     := append rewrites (literal "tests/compiler/syntax/trees.lyr\t");
+    let format    := literal "tests/compiler/syntax/format.lyr\t";
+    let settle    := literal "tests/compiler/syntax/settle.lyr\t";
+    let layouts   := cat treed format settle;
+    let trees     := append checked (literal "tests/compiler/syntax/trees.lyr\t");
+    let formatted := cat trees format settle;
+    let _         := syntax_bars_suite tools;
+    let _         := conformance_suite tools;
+    let unlaid    := syntax_unlaid 0;
+    let edits     := program (tools, unlaid, "tests/compiler/syntax/edits.lyr");
+    let edited    := must_run edits 0 0;
+    let _         := out edited;
+    let restored  := "edits: 3 inner closers deleted, recovered and restored\n";
+    let _         := ensure (is edited restored) "Syntax edits changed.\n";
+    let _         := syntax_handlers_suite tools;
+    let _         := syntax_broken_suite   tools;
+    let _         := syntax_limits_suite tools checked;
+    let _         := syntax_sources_suite tools formatted layouts;
+    let _         := syntax_tokens_suite       tools formatted;
+    let _         := syntax_brackets_suite     tools formatted;
+    let _         := syntax_constructors_suite tools formatted;
+    let runner    := cat (under tools "suite-runner") (literal "\t") tools;
+    let _         := out (must_run (append runner (literal "\tcorpora")) 0 0);
+    syntax_filter tools (program (tools, library, "lyren/syntax/main.lyr"))
+  )
+
+// The conformance suite leaves too little of the 1 MiB arena for the
+// corpora, so they run in a second process, with the reader of case data
+// that the suite built.
+let main :=
+  | (_ : u32) -> (
+    let _     := initialize_driver 0;
+    let tools := arg 1;
+    match is (arg 2) "corpora" with
+      | true  -> syntax_corpora_suite tools (under tools "case-check")
+      | false -> document_suite tools
+  )
+
+let document_suite :=
+  | (tools : u32) : u32 -> (
+    let core     := document_sources 0;
+    let runtime  := literal "lyren/test/test_runtime.lyr\t";
+    let tests    := append core runtime;
+    let compare  := literal "tests/compiler/document/compare.lyr\t";
+    let edits    := append tests compare;
+    let matrix   := program (tools, edits, "tests/compiler/document/matrix.lyr");
+    let _        := out (must_run matrix 0 0);
+    let ranges   := program (tools, edits, "tests/compiler/document/ranges.lyr");
+    let _        := out (run_filter ranges (literal "e"));
+    let _        := out (run_filter ranges (literal "r"));
+    let formats  := program (tools, edits, "tests/compiler/document/formats.lyr");
+    let _        := out (must_run formats 0 0);
+    let checks   := literal "tests/compiler/document/checks.lyr\t";
+    let direct   := append tests checks;
+    let cases    := program (tools, direct, "tests/compiler/document/cases.lyr");
+    let _        := out (must_run cases 0 0);
+    let model    := cat core (literal "lyren/test/model.lyr\t") runtime;
+    let fixtures := append model checks;
+    let lines    := program (tools, fixtures, "tests/compiler/document/lines.lyr");
+    let records  := literal "tests/compiler/document/lines.jsonl";
+    let _        := out (must_run lines records 0);
+    let bounds   := append direct compare;
+    let limits   := program (tools, bounds, "tests/compiler/document/limits.lyr");
+    let _        := out (run_filter limits (literal "c"));
+    let _        := out (run_filter limits (literal "d"));
+    let _        := out (run_filter limits (literal "e"));
+    let _        := out (run_filter limits (literal "l"));
+    let _        := out (run_filter limits (literal "p"));
+    let _        := out (run_filter limits (literal "s"));
+    let filter   := program (tools, core, "tests/compiler/document/filter.lyr");
+    let _        := reject_document tools filter (literal "let a=1\n\xff");
+    let _        := reject_document tools filter (literal (alloc 65536));
+    let _        := format_examples filter;
+    syntax_suite tools
+  )

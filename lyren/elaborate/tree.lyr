@@ -1,0 +1,135 @@
+// The checker, the evaluator and the code generator read the tree the
+// parse filter wrote instead of parsing, so no such unit carries the
+// parser. Append this file to lyren/syntax/arena.lyr. An image has a
+// header, the source and the node records, which load at the addresses
+// they had in the parser's arena.
+//
+//   0   the bytes "LTI4"
+//   4   the parser's codes of its first thirty-five kinds, one byte each
+//   39  source length, root node, repairs and the end of the node records
+//   55  the source, then the node records
+//
+// The kinds below mirror lyren/syntax/expressions.lyr. The parse filter
+// writes the parser's own codes up to the hole, the last kind a reader
+// reads, so a renumbered kind fails the load instead of misreading a
+// tree. Only the kinds that some reader names are declared, since every
+// reader unit carries them: 4 error, 5 missing, 13 clause, 14
+// patterns, 17 match, 20 root, 21 usage, 23 alternative, 27 prefix and 28
+// to 35 have no name here. The generator declares 28, the scope, itself.
+let tree_name        := 1
+
+let tree_number      := 2
+
+let tree_text        := 3
+
+let tree_infix       := 6
+
+let tree_apply       := 7
+
+let tree_group       := 8
+
+let tree_tuple       := 9
+
+let tree_sequence    := 10
+
+let tree_ascription  := 11
+
+let tree_clauses     := 12
+
+let tree_result      := 15
+
+let tree_guard       := 16
+
+let tree_declaration := 18
+
+let tree_signature   := 19
+
+let tree_binding     := 22
+
+let tree_sum         := 24
+
+let tree_assignment  := 25
+
+let tree_select      := 26
+
+let tree_prefix      := 27
+
+// The parser's helpers that the checker shares, as in lyren/syntax.
+let packed :=
+  | (first second third fourth : u32) : u32 -> (
+    let low  := first + second * 256;
+    let high := third + fourth * 256;
+    low + high * 65536
+  )
+
+let opposite :=
+  | (value : bool) : bool -> match value with
+    | true  -> false
+    | false -> true
+
+// Whether a node has this kind and detail. A group's detail is the bracket
+// that opens it, and an infix node's its operator.
+let node_with :=
+  | (b : bytes) (node kind detail : u32) : bool -> match node_kind b node = kind with
+    | true  -> node_detail b node = detail
+    | false -> false
+
+let syntax_complete :=
+  | (b : bytes) : bool -> repairs b = 0
+
+let read_image_word :=
+  | (_ : u32) : u32 -> (
+    let low  := read 0 + read 0 * 256;
+    let high := read 0 + read 0 * 256;
+    low + high * 65536
+  )
+
+// The magic bytes and each kind in order, read one byte at a time.
+let image_matches :=
+  | (i : u32) : bool -> match i = 39 with
+    | true  -> true
+    | false -> (
+      let expected := match i < 4 with
+        | true  -> get ("LTI4", i)
+        | false -> i - 3;
+      match read 0 = expected with
+        | true  -> image_matches (i + 1)
+        | false -> false
+    )
+
+let read_image_bytes :=
+  | (b : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := put (b, i, read 0);
+      read_image_bytes b (i + 1) stop
+    )
+
+// Load an image into the arena and return its root. A malformed image
+// returns zero, which every consumer treats as no tree.
+let load_tree :=
+  | (b : bytes) : u32 -> (
+    let matches  := image_matches 0;
+    let length   := read_image_word 0;
+    let root     := read_image_word 0;
+    let repaired := read_image_word 0;
+    let last     := read_image_word 0;
+    let limit    := syntax_node_base + syntax_node_limit * 20;
+    let bounded  := match true with
+      | _ when opposite matches             -> false
+      | _ when syntax_source_limit < length -> false
+      | _ when limit < last                 -> false
+      | _ when root < syntax_node_base      -> false
+      | _                                   -> root < last;
+    match bounded with
+      | false -> 0
+      | true  -> (
+        let _ := read_image_bytes b syntax_source_base (syntax_source_base + length);
+        let _ := put (b, syntax_source_base + length, 0);
+        let _ := store_word b 8  length;
+        let _ := store_word b 20 last;
+        let _ := store_word b 32 repaired;
+        let _ := read_image_bytes b syntax_node_base last;
+        root
+      )
+  )

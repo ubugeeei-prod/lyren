@@ -29,68 +29,68 @@ as covered. Cases from tests/cases keep their IDs and observations as
 
 | Family | Owner | Inputs |
 | --- | --- | --- |
-| RUN.EGC | [Grapheme model](models.md#grapheme-model) | [Edges](operations/unicode/edges.lr), [Hangul](operations/unicode/hangul.lr), [Joining](operations/unicode/joining.lr), [Emoji](operations/unicode/emoji.lr), [Flags](operations/unicode/flags.lr), [Contexts](operations/unicode/contexts.lr) |
-| INF.TEXT | [Text operations](../spec/14-data.md#text-operations) | [Units](operations/unicode/units.lr), [Clusters](operations/unicode/clusters.lr), [Comparison](operations/unicode/comparison.lr), [Canonical](operations/unicode/canonical.lr), [Ranges](operations/unicode/ranges.lr), [Proofs](operations/unicode/proofs.lr), [Domains](operations/unicode/domains.lr) |
-| RUN.LAW | [Operator models](models.md#operator-models) | [Rotate](inference/operators/rotate.lr), [Swap](inference/operators/swap.lr), [Empty](inference/operators/empty.lr), [Merge](inference/operators/merge.lr), [Evidence](inference/operators/evidence.lr) |
-| INF.OP | [Operators as functions](../spec/02-language.md#operators-as-functions) | [Functions](inference/operators/functions.lr), [Adapters](inference/operators/adapters.lr) |
-| RUN.VEC | [Storage models](models.md#storage-models) | [Growth](operations/storage/growth.lr), [Limits](operations/storage/limits.lr), [Publication](operations/storage/publish.lr), [Rollback](operations/storage/rollback.lr) |
-| INF.VEC | [Collection storage](../spec/43-operations.md#collection-storage) | [Access](operations/storage/access.lr), [Guards](operations/storage/guards.lr), [Room](operations/storage/room.lr) |
-| RUN.ITER | [Traversal models](models.md#traversal-models) | [Loans](operations/traversal/loans.lr), [Polls](operations/traversal/polls.lr), [Tiles](operations/traversal/tiles.lr) |
-| INF.ITER | [Traversal operations](../spec/43-operations.md#one-traversal-protocol) | [Contracts](operations/traversal/contracts.lr), [Policies](operations/traversal/policies.lr) |
+| RUN.EGC | [Grapheme model](models.md#grapheme-model) | [Edges](operations/unicode/edges.lyr), [Hangul](operations/unicode/hangul.lyr), [Joining](operations/unicode/joining.lyr), [Emoji](operations/unicode/emoji.lyr), [Flags](operations/unicode/flags.lyr), [Contexts](operations/unicode/contexts.lyr) |
+| INF.TEXT | [Text operations](../spec/14-data.md#text-operations) | [Units](operations/unicode/units.lyr), [Clusters](operations/unicode/clusters.lyr), [Comparison](operations/unicode/comparison.lyr), [Canonical](operations/unicode/canonical.lyr), [Ranges](operations/unicode/ranges.lyr), [Proofs](operations/unicode/proofs.lyr), [Domains](operations/unicode/domains.lyr) |
+| RUN.LAW | [Operator models](models.md#operator-models) | [Rotate](inference/operators/rotate.lyr), [Swap](inference/operators/swap.lyr), [Empty](inference/operators/empty.lyr), [Merge](inference/operators/merge.lyr), [Evidence](inference/operators/evidence.lyr) |
+| INF.OP | [Operators as functions](../spec/02-language.md#operators-as-functions) | [Functions](inference/operators/functions.lyr), [Adapters](inference/operators/adapters.lyr) |
+| RUN.VEC | [Storage models](models.md#storage-models) | [Growth](operations/storage/growth.lyr), [Limits](operations/storage/limits.lyr), [Publication](operations/storage/publish.lyr), [Rollback](operations/storage/rollback.lyr) |
+| INF.VEC | [Collection storage](../spec/43-operations.md#collection-storage) | [Access](operations/storage/access.lyr), [Guards](operations/storage/guards.lyr), [Room](operations/storage/room.lyr) |
+| RUN.ITER | [Traversal models](models.md#traversal-models) | [Loans](operations/traversal/loans.lyr), [Polls](operations/traversal/polls.lyr), [Tiles](operations/traversal/tiles.lyr) |
+| INF.ITER | [Traversal operations](../spec/43-operations.md#one-traversal-protocol) | [Contracts](operations/traversal/contracts.lyr), [Policies](operations/traversal/policies.lyr) |
 | EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/) |
-| EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lr), [propagation](effects/failure/propagation.lr), [identity](effects/failure/identity.lr), [selection](effects/failure/selection.lr), [scopes](effects/failure/scopes.lr), [values](effects/failure/values.lr), [boundaries](effects/failure/boundaries.lr), [ownership](effects/failure/ownership.lr), [discards](effects/failure/discards.lr) |
-| SYN.PIPE | [Stage boundaries](../spec/02-language.md#stage-boundaries-and-partial-application) | [Trees and recovery](inference/pipelines/stages.lr) |
-| INF.PIPE | [Pipeline evaluation](../spec/02-language.md#checking-and-evaluation) | [Inputs](inference/pipelines/inputs.lr), [Effects](inference/pipelines/effects.lr) |
-| SYN.PROJ | [Projection syntax](../spec/02-language.md#projections-and-pipelines) | [Trees](syntax/inputs/projections.lr) |
-| INF.PROJ | [Projection checking](../spec/02-language.md#projections-and-pipelines) | [Receivers](inference/patterns/projections.lr), [record fields](inference/patterns/records.lr), [lending](inference/patterns/lending.lr) |
-| SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lr) |
-| SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lr), [annotations](syntax/inputs/components.lr) |
-| SYN.BIND | [Binding, update and equality](../spec/10-elaboration.md#binding-update-and-equality) | [Paths](syntax/bindings/paths.lr), [fields](syntax/bindings/fields.lr), [updates](syntax/bindings/updates.lr) |
-| INF.PAT | [Pattern annotations](../spec/04-typed-clauses.md#pattern-annotations) | [Components](inference/patterns/components.lr), [contexts and previews](inference/patterns/contexts.lr) |
-| MEM.RES | [Resource boundaries](../spec/31-cost.md#resource-boundaries) | [No root](ownership/resources/none.lr), [Owner A](ownership/resources/own_a.lr), [Owner B](ownership/resources/own_b.lr), [Weak A](ownership/resources/weak_a.lr), [Frames](ownership/resources/frames.lr), [Reuse](ownership/resources/reuse.lr) |
-| INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lr), [constraints](inference/application/constraints.lr), [boundaries](inference/application/boundaries.lr) |
-| INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lr), [recovery](inference/constructors/recovery.lr), [constraints](inference/constructors/constraints.lr) |
-| INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lr), [squares](inference/indices/squares.lr), [systems](inference/indices/systems.lr), [symbolic](inference/indices/symbolic.lr), [retention](inference/indices/retention.lr) |
-| INF.RANK | [Higher-rank parameters](../spec/10-elaboration.md#higher-rank-parameters) | [Domains](inference/rank/domains.lr), [conflicts](inference/rank/conflicts.lr) |
-| INF.NAME | [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Shorthand](inference/names/shorthand.lr), [clauses](inference/names/clauses.lr) |
-| MEM.PROJ | [Field projection functions](../spec/26-destruction.md#field-projection-functions) | [Receivers](ownership/projections/receivers.lr), [Places](ownership/projections/places.lr), [Defaults](ownership/projections/defaults.lr) |
-| MEM.FACT | [Evidence across mutation](../spec/26-destruction.md#evidence-across-mutation) | [Stores](ownership/evidence/stores.lr), [Places](ownership/evidence/places.lr), [Joins](ownership/evidence/joins.lr), [Guards](ownership/evidence/guards.lr) |
-| MEM.ALLOC | [Placement and costs](../spec/21-resources.md#placement-and-costs), [placement](../spec/25-placement.md) | [Storage](ownership/allocation/storage.lr), legacy [regions](ownership/allocation/regions.lr), [pins](ownership/allocation/pins.lr), [futures](ownership/allocation/futures.lr) |
-| MEM.CHECK | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [external boundaries](../spec/35-abi.md), [model checks](../spec/23-provenance.md) | Legacy [machine](ownership/validation/machine.lr), [boundaries](ownership/validation/boundaries.lr), [models](ownership/validation/models.lr) |
-| MEM.OWN | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | [Uses](ownership/owners/uses.lr), legacy [moves](ownership/owners/moves.lr), [closures](ownership/owners/closures.lr), [cleanup](ownership/owners/cleanup.lr) |
-| MEM.BORROW | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | Legacy [borrows](ownership/borrows/borrows.lr) |
-| MEM.RAW | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory) | [Unsafe](ownership/raw/unsafe.lr), legacy [pointers](ownership/raw/pointers.lr), [representation](ownership/raw/representation.lr) |
-| ABI.LINK | [External boundaries](../spec/35-abi.md#binding-and-target-selection) | [Symbols](abi/link/symbols.lr), [fields](abi/link/fields.lr), [gaps](abi/link/gaps.lr) |
-| SYN.GRAMMAR | [Operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes), [editing and conformance](../spec/32-toolchain.md#editing-and-conformance) | Legacy [scope](syntax/grammars/scope.lr), [expansion](syntax/grammars/expansion.lr), [parsing](syntax/grammars/parsing.lr), [runtime](syntax/grammars/runtime.lr) |
-| SYN.OP | [Tokens and source spans](../spec/03-syntax.md#tokens-and-source-spans), [operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes) | Legacy [names](syntax/operators/names.lr), [precedence](syntax/operators/precedence.lr), [resolution](syntax/operators/resolution.lr) |
-| SYN.LIT | [Literal elaboration](../spec/14-data.md#literal-elaboration), [text representations](../spec/14-data.md#text-representations), [quotation and interpolation](../spec/14-data.md#quotation-and-interpolation) | [Holes](syntax/literals/holes.lr), [fin](syntax/literals/fin.lr), [multiline strings](syntax/literals/blocks.lr), legacy [numerals](syntax/literals/numerals.lr), [values](syntax/literals/values.lr), [ranges](syntax/literals/ranges.lr), [bytes](syntax/literals/bytes.lr), [characters](syntax/literals/characters.lr), [text](syntax/literals/text.lr), [escapes](syntax/literals/escapes.lr), [interpolation](syntax/literals/interpolation.lr), [quotes](syntax/literals/quotes.lr), [scalars](syntax/literals/scalars.lr), [signed](syntax/literals/signed.lr), [unsigned](syntax/literals/unsigned.lr), byte escapes [00–1f](syntax/literals/byte_escapes_00_1f.lr), [20–3f](syntax/literals/byte_escapes_20_3f.lr), [40–5f](syntax/literals/byte_escapes_40_5f.lr), [60–7f](syntax/literals/byte_escapes_60_7f.lr), [80–9f](syntax/literals/byte_escapes_80_9f.lr), [a0–bf](syntax/literals/byte_escapes_a0_bf.lr), [c0–df](syntax/literals/byte_escapes_c0_df.lr), [e0–fe](syntax/literals/byte_escapes_e0_fe.lr) |
-| RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic), [floating semantics](../spec/15-numeric.md#floating-semantics), [integer division](../spec/16-division.md#arithmetic) | [Fixed widths](evaluation/numbers/fixed.lr), [floating types](evaluation/numbers/float_types.lr), [other widths](evaluation/numbers/widths_arbitrary.lr), [checked sums](evaluation/numbers/sums.lr), [operators](evaluation/numbers/operators.lr), [comparisons](evaluation/numbers/comparisons.lr), [payloads](evaluation/numbers/payloads.lr), [bits](evaluation/numbers/bits.lr), legacy [addition](evaluation/numbers/addition.lr), [division](evaluation/numbers/division.lr), [widths](evaluation/numbers/widths.lr), [exact](evaluation/numbers/exact.lr), [floats](evaluation/numbers/floats.lr), [approximation](evaluation/numbers/approximation.lr), [constructions](evaluation/numbers/constructions.lr), [negative by negative](evaluation/numbers/negative_by_negative.lr), [negative by positive](evaluation/numbers/negative_by_positive.lr), [zero by nonzero](evaluation/numbers/zero_by_nonzero.lr), [positive by negative](evaluation/numbers/positive_by_negative.lr), [positive by positive](evaluation/numbers/positive_by_positive.lr), byte successors [00–1f](evaluation/numbers/byte_successors_00_1f.lr), [20–3f](evaluation/numbers/byte_successors_20_3f.lr), [40–5f](evaluation/numbers/byte_successors_40_5f.lr), [60–7f](evaluation/numbers/byte_successors_60_7f.lr), [80–9f](evaluation/numbers/byte_successors_80_9f.lr), [a0–bf](evaluation/numbers/byte_successors_a0_bf.lr), [c0–df](evaluation/numbers/byte_successors_c0_df.lr), [e0–fe](evaluation/numbers/byte_successors_e0_fe.lr) |
-| RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lr), [budgets](evaluation/costs/budgets.lr) |
-| RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Connectives](evaluation/terms/connectives.lr), legacy [sharing](evaluation/terms/sharing.lr), [order](evaluation/terms/order.lr), [clauses](evaluation/terms/clauses.lr), [application](evaluation/terms/application.lr) |
-| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr), [options](evaluation/units/options.lr), [failures](evaluation/units/failures.lr), [rules](evaluation/units/rules.lr), [functions](evaluation/units/functions.lr), [texts](evaluation/units/texts.lr), [maps](evaluation/units/maps.lr), [records](evaluation/units/records.lr), [owners](evaluation/units/owners.lr) |
-| EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lr) |
-| EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [quotation](effects/staging/quotation.lr), [conversion](effects/staging/conversion.lr), [initialization](effects/staging/initialization.lr) |
-| EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lr) |
-| EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [handler values](../spec/28-computation.md#handler-values) | [Values](effects/handlers/values.lr), legacy [operations](effects/handlers/operations.lr), [resumption](effects/handlers/resumption.lr) |
-| TYP.CONV | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [binding visibility](../spec/18-interfaces.md#binding-visibility), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [conversion](types/conversion/conversion.lr) |
-| TYP.LAYOUT | [Validity, layout and optimization 1](../spec/24-layout.md), [places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [draft 0.15, 8.11](../book/language-design.html) | [Packed](types/layout/packed.lr) |
-| TYP.SLICE | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [storage operations](../spec/43-operations.md#storage-text-and-services) | [Operations](types/slice/operations.lr) |
-| TYP.PROOF | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [checked transport](../spec/27-transport.md) | Legacy [proofs](types/proofs/proofs.lr) |
-| TYP.SPEC | [Higher kinds and dictionaries](../spec/09-types.md#higher-kinds-and-dictionaries) | Legacy [specialization](types/specialization/specialization.lr), [dictionaries](types/specialization/dictionaries.lr) |
-| TYP.PROD | [Labels, spread and assignment](../spec/02-language.md#labels-spread-and-assignment), [products](../spec/07-defaults.md#products) | Legacy [labels](types/products/labels.lr), [defaults](types/products/defaults.lr), [spreads](types/products/spreads.lr), [assignment](types/products/assignment.lr) |
-| TYP.MATCH | [Grouping and evaluation](../spec/02-language.md#grouping-and-evaluation), [labels](../spec/02-language.md#labels-spread-and-assignment) | [Options](types/matches/options.lr), [records](types/matches/records.lr), [Booleans](types/matches/booleans.lr), [integers](types/matches/integers.lr), [declared sums](types/matches/sums.lr), [their payloads](types/matches/payloads.lr) |
-| TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
-| TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
-| TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lr) |
-| TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lr) |
-| TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Origins](types/identity/origins.lr) |
-| INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lr), [calls](inference/usage/calls.lr) |
-| INF.VIEW | [Borrowed views](../spec/10-elaboration.md#borrowed-views) | [Built-ins](inference/views/builtins.lr), [projections](inference/views/projections.lr), [certificates](inference/views/certificates.lr) |
-| PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr), [deductions](evidence/relations/deductions.lr), [guards](evidence/relations/guards.lr) |
-| PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lr) |
-| PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lr) |
-| PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lr), [induction](evidence/sums/induction.lr) |
-| LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lr) |
+| EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lyr), [propagation](effects/failure/propagation.lyr), [identity](effects/failure/identity.lyr), [selection](effects/failure/selection.lyr), [scopes](effects/failure/scopes.lyr), [values](effects/failure/values.lyr), [boundaries](effects/failure/boundaries.lyr), [ownership](effects/failure/ownership.lyr), [discards](effects/failure/discards.lyr) |
+| SYN.PIPE | [Stage boundaries](../spec/02-language.md#stage-boundaries-and-partial-application) | [Trees and recovery](inference/pipelines/stages.lyr) |
+| INF.PIPE | [Pipeline evaluation](../spec/02-language.md#checking-and-evaluation) | [Inputs](inference/pipelines/inputs.lyr), [Effects](inference/pipelines/effects.lyr) |
+| SYN.PROJ | [Projection syntax](../spec/02-language.md#projections-and-pipelines) | [Trees](syntax/inputs/projections.lyr) |
+| INF.PROJ | [Projection checking](../spec/02-language.md#projections-and-pipelines) | [Receivers](inference/patterns/projections.lyr), [record fields](inference/patterns/records.lyr), [lending](inference/patterns/lending.lyr) |
+| SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lyr) |
+| SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lyr), [annotations](syntax/inputs/components.lyr) |
+| SYN.BIND | [Binding, update and equality](../spec/10-elaboration.md#binding-update-and-equality) | [Paths](syntax/bindings/paths.lyr), [fields](syntax/bindings/fields.lyr), [updates](syntax/bindings/updates.lyr) |
+| INF.PAT | [Pattern annotations](../spec/04-typed-clauses.md#pattern-annotations) | [Components](inference/patterns/components.lyr), [contexts and previews](inference/patterns/contexts.lyr) |
+| MEM.RES | [Resource boundaries](../spec/31-cost.md#resource-boundaries) | [No root](ownership/resources/none.lyr), [Owner A](ownership/resources/own_a.lyr), [Owner B](ownership/resources/own_b.lyr), [Weak A](ownership/resources/weak_a.lyr), [Frames](ownership/resources/frames.lyr), [Reuse](ownership/resources/reuse.lyr) |
+| INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lyr), [constraints](inference/application/constraints.lyr), [boundaries](inference/application/boundaries.lyr) |
+| INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lyr), [recovery](inference/constructors/recovery.lyr), [constraints](inference/constructors/constraints.lyr) |
+| INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lyr), [squares](inference/indices/squares.lyr), [systems](inference/indices/systems.lyr), [symbolic](inference/indices/symbolic.lyr), [retention](inference/indices/retention.lyr) |
+| INF.RANK | [Higher-rank parameters](../spec/10-elaboration.md#higher-rank-parameters) | [Domains](inference/rank/domains.lyr), [conflicts](inference/rank/conflicts.lyr) |
+| INF.NAME | [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Shorthand](inference/names/shorthand.lyr), [clauses](inference/names/clauses.lyr) |
+| MEM.PROJ | [Field projection functions](../spec/26-destruction.md#field-projection-functions) | [Receivers](ownership/projections/receivers.lyr), [Places](ownership/projections/places.lyr), [Defaults](ownership/projections/defaults.lyr) |
+| MEM.FACT | [Evidence across mutation](../spec/26-destruction.md#evidence-across-mutation) | [Stores](ownership/evidence/stores.lyr), [Places](ownership/evidence/places.lyr), [Joins](ownership/evidence/joins.lyr), [Guards](ownership/evidence/guards.lyr) |
+| MEM.ALLOC | [Placement and costs](../spec/21-resources.md#placement-and-costs), [placement](../spec/25-placement.md) | [Storage](ownership/allocation/storage.lyr), legacy [regions](ownership/allocation/regions.lyr), [pins](ownership/allocation/pins.lyr), [futures](ownership/allocation/futures.lyr) |
+| MEM.CHECK | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [external boundaries](../spec/35-abi.md), [model checks](../spec/23-provenance.md) | Legacy [machine](ownership/validation/machine.lyr), [boundaries](ownership/validation/boundaries.lyr), [models](ownership/validation/models.lyr) |
+| MEM.OWN | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | [Uses](ownership/owners/uses.lyr), legacy [moves](ownership/owners/moves.lyr), [closures](ownership/owners/closures.lyr), [cleanup](ownership/owners/cleanup.lyr) |
+| MEM.BORROW | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | Legacy [borrows](ownership/borrows/borrows.lyr) |
+| MEM.RAW | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory) | [Unsafe](ownership/raw/unsafe.lyr), legacy [pointers](ownership/raw/pointers.lyr), [representation](ownership/raw/representation.lyr) |
+| ABI.LINK | [External boundaries](../spec/35-abi.md#binding-and-target-selection) | [Symbols](abi/link/symbols.lyr), [fields](abi/link/fields.lyr), [gaps](abi/link/gaps.lyr) |
+| SYN.GRAMMAR | [Operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes), [editing and conformance](../spec/32-toolchain.md#editing-and-conformance) | Legacy [scope](syntax/grammars/scope.lyr), [expansion](syntax/grammars/expansion.lyr), [parsing](syntax/grammars/parsing.lyr), [runtime](syntax/grammars/runtime.lyr) |
+| SYN.OP | [Tokens and source spans](../spec/03-syntax.md#tokens-and-source-spans), [operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes) | Legacy [names](syntax/operators/names.lyr), [precedence](syntax/operators/precedence.lyr), [resolution](syntax/operators/resolution.lyr) |
+| SYN.LIT | [Literal elaboration](../spec/14-data.md#literal-elaboration), [text representations](../spec/14-data.md#text-representations), [quotation and interpolation](../spec/14-data.md#quotation-and-interpolation) | [Holes](syntax/literals/holes.lyr), [fin](syntax/literals/fin.lyr), [multiline strings](syntax/literals/blocks.lyr), legacy [numerals](syntax/literals/numerals.lyr), [values](syntax/literals/values.lyr), [ranges](syntax/literals/ranges.lyr), [bytes](syntax/literals/bytes.lyr), [characters](syntax/literals/characters.lyr), [text](syntax/literals/text.lyr), [escapes](syntax/literals/escapes.lyr), [interpolation](syntax/literals/interpolation.lyr), [quotes](syntax/literals/quotes.lyr), [scalars](syntax/literals/scalars.lyr), [signed](syntax/literals/signed.lyr), [unsigned](syntax/literals/unsigned.lyr), byte escapes [00–1f](syntax/literals/byte_escapes_00_1f.lyr), [20–3f](syntax/literals/byte_escapes_20_3f.lyr), [40–5f](syntax/literals/byte_escapes_40_5f.lyr), [60–7f](syntax/literals/byte_escapes_60_7f.lyr), [80–9f](syntax/literals/byte_escapes_80_9f.lyr), [a0–bf](syntax/literals/byte_escapes_a0_bf.lyr), [c0–df](syntax/literals/byte_escapes_c0_df.lyr), [e0–fe](syntax/literals/byte_escapes_e0_fe.lyr) |
+| RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic), [floating semantics](../spec/15-numeric.md#floating-semantics), [integer division](../spec/16-division.md#arithmetic) | [Fixed widths](evaluation/numbers/fixed.lyr), [floating types](evaluation/numbers/float_types.lyr), [other widths](evaluation/numbers/widths_arbitrary.lyr), [checked sums](evaluation/numbers/sums.lyr), [operators](evaluation/numbers/operators.lyr), [comparisons](evaluation/numbers/comparisons.lyr), [payloads](evaluation/numbers/payloads.lyr), [bits](evaluation/numbers/bits.lyr), legacy [addition](evaluation/numbers/addition.lyr), [division](evaluation/numbers/division.lyr), [widths](evaluation/numbers/widths.lyr), [exact](evaluation/numbers/exact.lyr), [floats](evaluation/numbers/floats.lyr), [approximation](evaluation/numbers/approximation.lyr), [constructions](evaluation/numbers/constructions.lyr), [negative by negative](evaluation/numbers/negative_by_negative.lyr), [negative by positive](evaluation/numbers/negative_by_positive.lyr), [zero by nonzero](evaluation/numbers/zero_by_nonzero.lyr), [positive by negative](evaluation/numbers/positive_by_negative.lyr), [positive by positive](evaluation/numbers/positive_by_positive.lyr), byte successors [00–1f](evaluation/numbers/byte_successors_00_1f.lyr), [20–3f](evaluation/numbers/byte_successors_20_3f.lyr), [40–5f](evaluation/numbers/byte_successors_40_5f.lyr), [60–7f](evaluation/numbers/byte_successors_60_7f.lyr), [80–9f](evaluation/numbers/byte_successors_80_9f.lyr), [a0–bf](evaluation/numbers/byte_successors_a0_bf.lyr), [c0–df](evaluation/numbers/byte_successors_c0_df.lyr), [e0–fe](evaluation/numbers/byte_successors_e0_fe.lyr) |
+| RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lyr), [budgets](evaluation/costs/budgets.lyr) |
+| RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Connectives](evaluation/terms/connectives.lyr), legacy [sharing](evaluation/terms/sharing.lyr), [order](evaluation/terms/order.lyr), [clauses](evaluation/terms/clauses.lyr), [application](evaluation/terms/application.lyr) |
+| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lyr), [greetings](evaluation/units/greetings.lyr), [options](evaluation/units/options.lyr), [failures](evaluation/units/failures.lyr), [rules](evaluation/units/rules.lyr), [functions](evaluation/units/functions.lyr), [texts](evaluation/units/texts.lyr), [maps](evaluation/units/maps.lyr), [records](evaluation/units/records.lyr), [owners](evaluation/units/owners.lyr) |
+| EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lyr) |
+| EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lyr), [quotation](effects/staging/quotation.lyr), [conversion](effects/staging/conversion.lyr), [initialization](effects/staging/initialization.lyr) |
+| EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lyr) |
+| EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [handler values](../spec/28-computation.md#handler-values) | [Values](effects/handlers/values.lyr), legacy [operations](effects/handlers/operations.lyr), [resumption](effects/handlers/resumption.lyr) |
+| TYP.CONV | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [binding visibility](../spec/18-interfaces.md#binding-visibility), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [conversion](types/conversion/conversion.lyr) |
+| TYP.LAYOUT | [Validity, layout and optimization 1](../spec/24-layout.md), [places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [draft 0.15, 8.11](../book/language-design.html) | [Packed](types/layout/packed.lyr) |
+| TYP.SLICE | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory), [storage operations](../spec/43-operations.md#storage-text-and-services) | [Operations](types/slice/operations.lyr) |
+| TYP.PROOF | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [checked transport](../spec/27-transport.md) | Legacy [proofs](types/proofs/proofs.lyr) |
+| TYP.SPEC | [Higher kinds and dictionaries](../spec/09-types.md#higher-kinds-and-dictionaries) | Legacy [specialization](types/specialization/specialization.lyr), [dictionaries](types/specialization/dictionaries.lyr) |
+| TYP.PROD | [Labels, spread and assignment](../spec/02-language.md#labels-spread-and-assignment), [products](../spec/07-defaults.md#products) | Legacy [labels](types/products/labels.lyr), [defaults](types/products/defaults.lyr), [spreads](types/products/spreads.lyr), [assignment](types/products/assignment.lyr) |
+| TYP.MATCH | [Grouping and evaluation](../spec/02-language.md#grouping-and-evaluation), [labels](../spec/02-language.md#labels-spread-and-assignment) | [Options](types/matches/options.lyr), [records](types/matches/records.lyr), [Booleans](types/matches/booleans.lyr), [integers](types/matches/integers.lyr), [declared sums](types/matches/sums.lyr), [their payloads](types/matches/payloads.lyr) |
+| TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lyr), [rejections](types/usage/rejections.lyr) |
+| TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lyr), [evidence](types/erasure/evidence.lyr), [interfaces](types/erasure/interfaces.lyr) |
+| TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lyr) |
+| TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lyr) |
+| TYP.IDENT | [Binding and identity](../spec/10-elaboration.md#binding-and-identity) | [Origins](types/identity/origins.lyr) |
+| INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lyr), [calls](inference/usage/calls.lyr) |
+| INF.VIEW | [Borrowed views](../spec/10-elaboration.md#borrowed-views) | [Built-ins](inference/views/builtins.lyr), [projections](inference/views/projections.lyr), [certificates](inference/views/certificates.lyr) |
+| PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lyr), [deductions](evidence/relations/deductions.lyr), [guards](evidence/relations/guards.lyr) |
+| PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lyr) |
+| PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lyr) |
+| PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lyr), [induction](evidence/sums/induction.lyr) |
+| LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lyr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -106,8 +106,8 @@ against the current chapter, including any later overrides.
 ```bash
 git grep -n -E '^#{1,3} ' -- 'lyren/.x/spec/[0-9]*.md'
 git grep -n '^| D' -- lyren/.x/spec/37-decisions.md
-git grep -n 'pending' -- 'lyren/.x/tests/inference/*/*.lr' 'lyren/.x/tests/ownership/*/*.lr' \
-  'lyren/.x/tests/effects/*/*.lr' 'lyren/.x/tests/types/*/*.lr' 'tests/compiler/*/rows.txt'
+git grep -n 'pending' -- 'lyren/.x/tests/inference/*/*.lyr' 'lyren/.x/tests/ownership/*/*.lyr' \
+  'lyren/.x/tests/effects/*/*.lyr' 'lyren/.x/tests/types/*/*.lyr' 'tests/compiler/*/rows.txt'
 ```
 
 The chapter number is a reading order. D numbers identify historical
@@ -123,15 +123,15 @@ point. Count its obligations separately from the number of samples.
 
 Keep a family's shards in `<domain>/<family>/`, where the domain is the
 word after its code above, such as `inference/application/` for INF.APP.
-Name each shard for what its cases share, such as `boundaries.lr`. A
+Name each shard for what its cases share, such as `boundaries.lyr`. A
 file name carries no ID, verdict or serial, so moving a case between
 shards never changes its ID.
 
 ## Authoring
 
 Use the next-dialect products in
-[constraints.lr](inference/application/constraints.lr). Each source is
-self-contained. The [reader](../runner/ir.lr) parses [phase claims](../runner/claims.lr) without running its
+[constraints.lyr](inference/application/constraints.lyr). Each source is
+self-contained. The [reader](../runner/ir.lyr) parses [phase claims](../runner/claims.lyr) without running its
 declarations. Raw multiline strings preserve embedded escapes. Use a
 longer delimiter around an embedded triple quote. Keep invalid UTF-8 as
 a byte fixture in the [binary-safe corpus](../../../tests/README.md).
@@ -149,7 +149,7 @@ source, and the shard's comments define it, as for INF.USE. No adapter
 supplies an environment, so no checker sees that source either, but the
 replay still parses it.
 
-```lr
+```lyren
 let output := (
   id := "INF.APP.010",
   source := raw """
@@ -226,10 +226,10 @@ it, and a native run only where [compiled code](#compiled-code) does.
 Other checks, runs and editor observations stay `pending` until an
 adapter observes them. Neither a pending nor a missing phase earns a pass.
 
-[cases.lr](../runner/cases.lr) is the only reader of case data,
-[lists.lr](../runner/lists.lr) adds request `U`,
-[runs.lr](../runner/runs.lr) the claims of a run, and
-[pairs.lr](../runner/pairs.lr) completes it with the requests that pair
+[cases.lyr](../runner/cases.lyr) is the only reader of case data,
+[lists.lyr](../runner/lists.lyr) adds request `U`,
+[runs.lyr](../runner/runs.lyr) the claims of a run, and
+[pairs.lyr](../runner/pairs.lyr) completes it with the requests that pair
 cases with observations. It reads
 each shard with the lexer alone and checks every case before any replay:
 the ID is DOMAIN.FAMILY.NNN in the family of the shard's first case, each
@@ -237,7 +237,7 @@ the ID is DOMAIN.FAMILY.NNN in the family of the shard's first case, each
 one shard, request `U` reads the lists of all shards, requires each ID
 once and counts the claims of each phase, pending ones included, and
 request `R` writes what an adapter must observe. The
-[replay](../runner/replay.lr) reads those requests with the parser,
+[replay](../runner/replay.lyr) reads those requests with the parser,
 compares trees and checks models. A recovered source's first missing node
 must lie just after the text of its finding, past spaces and tabs at
 most. An error token prints no offset, so a recovery without a missing
@@ -273,7 +273,7 @@ fails shows its exit status, never a verdict.
   no other type and no `zero` list.
 - A rejection must print the word of its rule at an offset within the
   text of its `at`, as in `rejected scope@13`. The checker's
-  [report.lr](../../elaborate/report.lr) names the words. A name that
+  [report.lyr](../../elaborate/report.lyr) names the words. A name that
   neither the unit nor the prelude gives a meaning is `scope`, so
   `unbound_name` is scope, as INF.NAME.004 observes, and so are
   `private_name`, `duplicate_name` and `misplaced_import`, as LIB.MOD.004,
@@ -425,7 +425,7 @@ as TYP.ERASE.012 does.
 
 ## Reproduce
 
-The [document runner](../../../tests/compiler/document/shards.lr) includes these
+The [document runner](../../../tests/compiler/document/shards.lyr) includes these
 checks in the Linux bootstrap job. For focused runs on Linux x86-64
 use Bash from the repository root with an executable private directory.
 The trim step processes host code only. The next dialect's parse filter,
@@ -437,35 +437,35 @@ work=$(mktemp -d)
 seed=lyren/bootstrap/b0/mlir/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-"$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
+"$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
 c=lyren/bootstrap/c0/core
-cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  "$c/b0_entry.lr" | "$work/c0" | "$seed" > "$work/c0_wide"
+cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+  "$c/b0_entry.lyr" | "$work/c0" | "$seed" > "$work/c0_wide"
 chmod 700 "$work/trim" "$work/c0_wide"
-lexer=(lyren/syntax/{arena,tokens,lexer}.lr)
-common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lr)
-helpers=(tests/compiler/syntax/{checks,trees}.lr)
-cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr \
-  lyren/.x/runner/{ir,claims,cases,lists,runs,pairs}.lr |
+lexer=(lyren/syntax/{arena,tokens,lexer}.lyr)
+common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lyr)
+helpers=(tests/compiler/syntax/{checks,trees}.lyr)
+cat "${lexer[@]}" lyren/syntax/{output,text}.lyr tests/compiler/syntax/checks.lyr \
+  lyren/.x/runner/{ir,claims,cases,lists,runs,pairs}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/cases"
 cat "${common[@]}" "${helpers[@]}" \
-  lyren/.x/runner/{ir,graphemes,operators,storage,resources,replay}.lr |
+  lyren/.x/runner/{ir,graphemes,operators,storage,resources,replay}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
-cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
+cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
 e=lyren/elaborate
 g=lyren/generate
-cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report}.lr \
-  lyren/syntax/{text,fragments}.lr "$g/collect.lr" |
+cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report}.lyr \
+  lyren/syntax/{text,fragments}.lyr "$g/collect.lyr" |
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
-cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report,emit}.lr \
-  "$g"/{expressions,applications,handlers,functions,regions,boxes,matches,comparisons,bits,main}.lr |
+cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report,emit}.lyr \
+  "$g"/{expressions,applications,handlers,functions,regions,boxes,matches,comparisons,bits,main}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
-cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lr \
-  "$d"/{paths,pairs,sums,check,facts,display}.lr \
-  "$d"/{specialize,executable}.lr |
+cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
+  "$d"/{paths,pairs,sums,check,facts,display}.lyr \
+  "$d"/{specialize,executable}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,collect,generate,dependent}
 "$work/matrix"
@@ -492,7 +492,7 @@ while read -r leaf <&3; do
         head -n 1 "$work/table" >> "$work/observed"
       elif printf V | cat - "$work/image" "$work/table" |
         "$work/generate" > "$work/program"; then
-        cat "$g/runtime.lr" "$work/program" | "$work/c0" | "$seed" > "$work/native"
+        cat "$g/runtime.lyr" "$work/program" | "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"
         "$work/native" | paste -s -d ' ' - >> "$work/observed"
       else

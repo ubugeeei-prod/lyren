@@ -1,0 +1,100 @@
+// The library driver reads export names, one per line, then the source.
+// It writes each export's decimal entry point on a line of its own, an
+// empty line and the B0 image.
+let library_data :=
+  | (dir driver src names : bytes) : bytes -> (
+    let input  := append_bytes dir "exports";
+    let output := append_bytes dir "library";
+    let _      := save input (append_bytes names src);
+    let _      := run dir driver input output false 0;
+    fixture output
+  )
+
+// A decimal export entry point ending in LF, and the offset after it.
+let export_pc :=
+  | (b : bytes) (i n : u32) : (u32, u32) -> (
+    let x := get (b, i);
+    match x with
+      | 10 -> (n, i + 1)
+      | _  -> (
+        let digit := x - 48;
+        let _     := require (digit < 10) "export index";
+        export_pc b (i + 1) (10 * n + digit)
+      )
+  )
+
+let execute_image :=
+  | (dir image expected : bytes) : u32 -> (
+    let input := append_bytes dir "library.b0";
+    let exe   := append_bytes dir "library-test";
+    let _     := save input image;
+    let _     := build dir (append_bytes dir "lower3") input exe;
+    observe dir exe "" 0 expected
+  )
+
+// The entry stub of a B0 image, which drops its input and halts.
+let entry_stub :=
+  | (b : bytes) : u32 -> (
+    let _    := require (get (b, 4) = 12) "library jump";
+    let stub := word b 5 + 4;
+    let _    := require (get (b, 4 + 5 * stub) = 2) "entry drop";
+    stub
+  )
+
+// The rows of one type are one exported function. The stub calls it with
+// 7, which no row names.
+let exported_rows :=
+  | (dir one : bytes) : u32 -> (
+    let (rows, end) := export_pc one 0 0;
+    let size_b0 := size one - (end + 1);
+    let b       := field (alloc size_b0) one (end + 1) 0;
+    let stub    := entry_stub b;
+    let _       := record (b, stub, 14, rows);
+    let _       := record (b, stub + 1, 2, 0);
+    execute_image dir b "\x03"
+  )
+
+// Patch the library's entry stub to call each export in turn. right
+// writes 2 and left writes 1.
+let exported_calls :=
+  | (dir both : bytes) : u32 -> (
+    let (right, next) := export_pc both 0 0;
+    let (left, end) := export_pc both next 0;
+    let _       := require (get (both, end) = 10) "two exports";
+    let size_b0 := size both - (end + 1);
+    let b       := field (alloc size_b0) both (end + 1) 0;
+    let _       := execute_image dir b "";
+    let stub    := entry_stub b;
+    let _       := record (b, stub, 14, right);
+    let _       := record (b, stub + 1, 2, 0);
+    let _       := execute_image dir b "\x02";
+    let _       := record (b, stub, 14, left);
+    execute_image dir b "\x01"
+  )
+
+let library_contract :=
+  | (dir : bytes) : u32 -> (
+    let unit   := append_bytes dir "library.lyr";
+    let core   := core_path dir;
+    let entry  := "lyren/compiler/library_entry.lyr";
+    let _      := join (alloc 32768) unit core "" entry;
+    let driver := compile dir unit "library-tool";
+    let body   := fixture "tests/compiler/tooling/exports.lyr";
+    let src    := append_bytes "\n\n" body;
+    let blank  := library_data dir driver src "";
+    let one    := library_data dir driver src "right\n";
+    let both   := library_data dir driver src "right\nleft\n";
+    let _      := require (size blank < size one)  "unused functions";
+    let _      := require (size one   < size both) "second export";
+    let _      := require (get (blank, 0) = 10) "empty exports";
+    let empty  := field (alloc (size blank - 1)) blank 1 0;
+    let _      := execute_image dir empty "";
+    let _      := exported_calls dir both;
+    let _      := exported_rows dir (library_data dir driver src "rows\n");
+    let _      := observe dir driver (append_bytes "either\n"     src) 1 "E26@0\n";
+    let _      := observe dir driver (append_bytes "absent\n"     src) 1 "E26@0\n";
+    let _      := observe dir driver (append_bytes "123\n"        src) 1 "E26@0\n";
+    let _      := observe dir driver (append_bytes "left right\n" src) 1 "E26@4\n";
+    let _      := observe dir driver (append_bytes "let\n"        src) 1 "E26@0\n";
+    observe dir driver (append_bytes "two\n" src) 1 "E26@0\n"
+  )

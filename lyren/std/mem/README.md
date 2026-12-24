@@ -4,7 +4,7 @@ Sharing of storage. Raw addresses are in [ptr](../ptr/README.md).
 
 ## Counted sharing
 
-[rc.lr](rc.lr) models `rc a` of [chapter 21](../../.x/spec/21-resources.md#sharing-and-asynchronous-work)
+[rc.lyr](rc.lyr) models `rc a` of [chapter 21](../../.x/spec/21-resources.md#sharing-and-asynchronous-work)
 for word payloads in a caller's region, as plain S0 outside the manifest.
 `rc_table_in region limit` lays out 16-byte records after a limit word, or
 returns `rc_table_refused` below 4 bytes or at limit 0. `rc_new table x`

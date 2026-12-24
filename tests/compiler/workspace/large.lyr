@@ -1,0 +1,312 @@
+// Exercise the real benchmark with no cpio dependency. Only accept the
+// generated order and names. Never take an output path from the archive.
+let member_name :=
+  | 0 -> literal "app"
+  | 1 -> literal "left"
+  | 2 -> literal "right"
+  | 3 -> literal "shared"
+  | i -> (
+    let n  := i - 4;
+    let id := alloc 3;
+    let _  := put (id, 0, 97 + n / 100);
+    let _  := put (id, 1, 48 + n / 10 % 10);
+    let _  := put (id, 2, 48 + n % 10);
+    literal id
+  )
+
+let directories :=
+  | (dir i args : u32) : u32 -> (
+    let next := cat args (literal "\t") (member_name i);
+    match (i + 1) % 50 with
+      | 0 -> (
+        let _ := must_run next 0 dir;
+        match i with
+          | 999 -> 0
+          | _   -> directories dir (i + 1) (literal "/bin/mkdir")
+      )
+      | _ -> directories dir (i + 1) next
+  )
+
+// Portable ASCII headers have a six-digit name length including NUL
+// and an eleven-digit content length. Both are octal. No padding follows
+// the name or contents. No fixture field exceeds 32767 bytes.
+let field :=
+  | (b : bytes) (i end n : u32) : u32 -> match i = end with
+    | true  -> n
+    | false -> (
+      let digit := get (b, i) - 48;
+      match true with
+        | _ when 4095 < n  -> fail "Oversized workspace entry.\n"
+        | _ when digit < 8 -> field b (i + 1) end (n * 8 + digit)
+        | _                -> fail "Bad workspace header.\n"
+    )
+
+let unpack_file :=
+  | (b : bytes) (archive pos dir name : u32) -> (
+    let start := pos + 76;
+    let count := field b (pos + 59) (pos + 65) 0;
+    let n     := field b (pos + 65) start 0;
+    let data  := start + count;
+    let found := slice archive start (data - 1);
+    let _     := ensure (same found name) "Unexpected workspace member.\n";
+    let _     := ensure (get (b, data - 1) = 0) "Unterminated path.\n";
+    let _     := save (join dir name) (slice archive data (data + n));
+    data + n
+  )
+
+let unpack_members :=
+  | (b : bytes) (archive pos dir i : u32) : u32 -> match i with
+    | 1000 -> (
+      let trailer := slice archive (pos + 76) (length archive);
+      ensure (is trailer "TRAILER!!!\x00") "Missing workspace trailer.\n"
+    )
+    | _    -> (
+      let id     := member_name i;
+      let config := under id ".config.lyr";
+      let next   := unpack_file b archive pos dir config;
+      let source := match i with
+        | 0 -> under id "main.lyr"
+        | _ -> under id "lib.lyr";
+      let end := unpack_file b archive next dir source;
+      unpack_members b archive end dir (i + 1)
+    )
+
+let workspace_archive :=
+  | (driver work : u32) (quantity : bytes) -> (
+    let count := under work "member-count";
+    let _     := save count (literal quantity);
+    let args  := append driver (literal "\texec\t.x/bench/workspace.lyr");
+    must_run args count 0
+  )
+
+let large_workspace :=
+  | (driver work : u32) (name : bytes) -> (
+    let archive := workspace_archive driver work "1000\n";
+    let dir     := under work name;
+    let _       := system_call "/bin/mkdir\t" dir;
+    let _       := directories dir 0 (literal "/bin/mkdir");
+    let b       := buffer archive;
+    let next    := unpack_file b archive 0 dir (literal ".config.lyr");
+    let _       := unpack_members b archive next dir 0;
+    dir
+  )
+
+let contains_message :=
+  | (b : bytes) (i : u32) (text : bytes) (j : u32) : bool -> match true with
+    | _ when j = size text      -> true
+    | _ when size b < i + j + 1 -> false
+    | _ when get (b, i + j) = get (text, j) -> contains_message b i text (j + 1)
+    | _                                     -> contains_message b (i + 1) text 0
+
+let run_case :=
+  | (dir argv code : u32) (expected detail : bytes) -> (
+    let status := capture_in argv 0 dir;
+    let err    := stream 2;
+    let _      := match status = code with
+      | true  -> 0
+      | false -> (
+        let _ := log err;
+        fail "Unexpected large workspace status.\n"
+      );
+    let _     := ensure (is (stream 1) expected) "Wrong program output.\n";
+    let found := contains_message (buffer err) 0 detail 0;
+    ensure found "Unexpected large workspace diagnostic.\n"
+  )
+
+let unrelated_edit :=
+  | (dir build test artifact : u32) -> (
+    let _     := run_case dir build 0 ""  "Built";
+    let _     := run_case dir test  0 "A" "Reused";
+    let first := file artifact;
+    let leaf  := literal "let leaf :=\n  | (n : u32) -> n + 1\n";
+    let _     := save (under dir "a00/lib.lyr") leaf;
+    let _     := run_case dir build 0 "" "Reused";
+    ensure (same (file artifact) first) "Unrelated edit changed output.\n"
+  )
+
+// Double a short comment until the definition starts in the second
+// transfer window. Keep every line short enough for the lint traversal.
+let source_prefix :=
+  | (text : u32) : u32 -> match length text < 32768 with
+    | true  -> source_prefix (append text text)
+    | false -> text
+
+let shared_edit :=
+  | (dir build test artifact : u32) -> (
+    let key    := append artifact (literal ".key");
+    let shared := under dir "shared/lib.lyr";
+    let row    := "// Shared dependency before the definition in the second window.\n";
+    let prefix := source_prefix (literal row);
+    let edited := append prefix (literal "let base : u32 -> u32 =\n  | _ -> 33\n");
+    let _      := save shared edited;
+    let _      := run_case dir test 0 "C" "Built";
+    let good   := file artifact;
+    let stamp  := file key;
+    let bad    := append prefix (literal "let base : u32 -> u32 =\n  | _ -> true\n");
+    let _      := save shared bad;
+    let _      := run_case dir build 1 "" "E11";
+    let _      := ensure (same (file artifact) good) "E11 replaced the artifact.\n";
+    let _      := ensure (same (file key) stamp) "E11 replaced the key.\n";
+    let _      := save shared edited;
+    run_case dir test 0 "C" "Reused"
+  )
+
+// Replace just the import line so the benchmark can also run a lint task.
+let style_task :=
+  | (dir driver : u32) -> (
+    let root    := under dir ".config.lyr";
+    let config  := file root;
+    let body    := slice config (line_end (buffer config) 0) (length config);
+    let imports := literal "let env.workspace.schema.(workspace, member, profile, ";
+    let schema  := append imports (literal "backend, task, action)");
+    let task    := "\nlet style : task = (\n  action = action.lint,\n)\n";
+    let _       := save root (cat schema body (literal task));
+    append driver (literal "\trun\tstyle")
+  )
+
+// Install the checkout's line rule and a lint task that runs it.
+let lines_task :=
+  | (dir driver : u32) -> (
+    let rules := under dir ".x/lint";
+    let _     := system_call "/bin/mkdir\t-p\t" rules;
+    let _     := save (under rules "lines.lyr") (file (literal ".x/lint/lines.lyr"));
+    let root  := under dir ".config.lyr";
+    let head  := literal "\nlet lines : task = (\n  action = action.lint,\n";
+    let rule  := literal "  rule = \".x/lint/lines.lyr\",\n)\n";
+    let _     := save root (cat (file root) head rule);
+    append driver (literal "\trun\tlines")
+  )
+
+// Run a lint task that must fail and return its diagnostics.
+let failed_lint :=
+  | (dir argv : u32) : bytes -> (
+    let status := capture_in argv 0 dir;
+    let _      := ensure (status = 1) "Expected lint findings.\n";
+    let _      := ensure (is (stream 1) "") "Unexpected lint output.\n";
+    buffer (stream 2)
+  )
+
+// A thousand member declarations require more than 666 lines. The built-in
+// linter has no line limit, so the style task reports only the error in
+// the last member. The line rule from the checkout reports the root.
+let oversized_root :=
+  | (dir driver : u32) -> (
+    let last   := under dir "j95/lib.lyr";
+    let _      := save last (append (file last) (literal "let second := 0\n"));
+    let errors := failed_lint dir (style_task dir driver);
+    let leaf   := contains_message errors 0 "j95/lib.lyr:3:1  warning[L4]" 0;
+    let _      := ensure leaf "Skipped the last workspace member.\n";
+    let _      := match contains_message errors 0 "warning[L7]" 0 with
+      | true  -> fail "The built-in linter limited the root.\n"
+      | false -> 0;
+    let lines := failed_lint dir (lines_task dir driver);
+    let root  := contains_message lines 0 ".config.lyr:667:1  warning[L7]" 0;
+    let _     := ensure root "Missing root length diagnostic.\n";
+    let stamp := under dir ".work/lint.key";
+    ensure (optional stamp = 0) "Failed lint published keys.\n"
+  )
+
+let extra_libraries :=
+  | (_ : u32) -> (
+    let first  := "\nlet x1 : library = (\n  source = \"lib.lyr\",\n)\n";
+    let second := "\nlet x2 : library = (\n  source = \"lib.lyr\",\n)\n";
+    append (literal first) (literal second)
+  )
+
+// Two more libraries in each of 600 unrelated manifests exceed what one
+// batch reader's arena holds. Listing tasks reads every member manifest
+// without the planner's size limit, so the walk must resume in a new
+// reader. More rewrites would exhaust this program's own arena.
+let heavy_members :=
+  | (dir driver more i : u32) : u32 -> match i with
+    | 604 -> run_case dir (append driver (literal "\ttasks")) 0 "" ""
+    | _   -> (
+      let path := join dir (under (member_name i) ".config.lyr");
+      let _    := save path (append (file path) more);
+      heavy_members dir driver more (i + 1)
+    )
+
+let heavy_graph :=
+  | (driver work : u32) -> (
+    let dir := large_workspace driver work "heavy workspace";
+    heavy_members dir driver (extra_libraries 0) 4
+  )
+
+// Keep all 2,001 inputs for successful cold and warm lint. The first 250
+// members each get six more targets beside their original one.
+let extra_targets :=
+  | (dir config i : u32) : u32 -> match i with
+    | 6 -> config
+    | _ -> (
+      let name   := append (literal "extra_") (member_name (i + 4));
+      let path   := append name (literal ".lyr");
+      let _      := save (join dir path) (literal "let value := 1\n");
+      let header := cat (literal "\nlet ") name (literal " : library = (\n");
+      let source := cat (literal "  source = \"") path (literal "\",\n)\n");
+      extra_targets dir (cat config header source) (i + 1)
+    )
+
+let expand_members :=
+  | (dir i : u32) : u32 -> match i with
+    | 250 -> 0
+    | _   -> (
+      let package := join dir (member_name i);
+      let path    := under package ".config.lyr";
+      let _       := save path (extra_targets package (file path) 0);
+      expand_members dir (i + 1)
+    )
+
+let cached_style :=
+  | (dir driver work : u32) -> (
+    let archive := workspace_archive driver work "250\n";
+    let _       := unpack_file (buffer archive) archive 0 dir (literal ".config.lyr");
+    let _       := expand_members dir 0;
+    let style   := style_task dir driver;
+    let _       := run_case dir style 0 "" "Run";
+    let stamp   := under dir ".work/lint.key";
+    let keys    := file stamp;
+    let _       := ensure (length keys = 2001 * 16) "Incomplete lint cache.\n";
+    let _       := run_case dir style 0 "" "Run";
+    let last    := under dir "c45/extra_a05.lyr";
+    let _       := save last (append (file last) (literal "let second := 0\n"));
+    let _       := run_case dir style 1 "" "L4";
+    ensure (same (file stamp) keys) "Failed lint changed the keys.\n"
+  )
+
+// Keep the archive and the generated targets in separate invocation arenas.
+let full_graph :=
+  | (driver work : u32) -> (
+    let dir      := large_workspace driver work "large workspace";
+    let build    := append driver (literal "\tbuild\t//app:main");
+    let test     := append driver (literal "\ttest\t//app:main");
+    let artifact := under dir ".work/dev/app/main.b0";
+    let _        := unrelated_edit dir build test artifact;
+    let _        := shared_edit dir build test artifact;
+    oversized_root dir driver
+  )
+
+// Run each graph in a forked child, so each tree has its own arena.
+let isolated :=
+  | (driver work : u32) (heavy : bool) -> (
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := match heavy with
+          | true  -> heavy_graph driver work
+          | false -> full_graph driver work;
+        process_exit 0
+      )
+      | _ -> ensure (io_result (host_wait pid) = 0) "Workspace check failed.\n"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lr";
+    let work   := arg 2;
+    let _      := isolated driver work false;
+    let _      := isolated driver work true;
+    let dir    := under work "large workspace";
+    let _      := cached_style dir driver work;
+    out (literal "1000-member workspace passed.\n")
+  )

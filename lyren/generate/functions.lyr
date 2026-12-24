@@ -1,0 +1,485 @@
+// Functions and the unit. Each function is first typed by lowering it
+// without output, a callee on its first call. Then every function is
+// lowered again in declaration order with output. Both passes take the
+// same path, so they reach the same types and verdicts.
+let function_type :=
+  | (g b : bytes) (index at : u32) : u32 -> match declared_state g index with
+    | 2 -> declared_meaning g index
+    | 1 -> recursive_type g b index at
+    | _ -> type_function g b index
+
+// A call of a function whose lowering is still running. The function
+// being lowered may call itself when its clause writes its result type,
+// as in | (n : u32) : tree u32 -> body. Other recursion, such as two
+// functions that call each other, is not read yet.
+let recursive_type :=
+  | (g b : bytes) (index at : u32) : u32 -> (
+    let result  := sibling_of b (child_of b (first_child b (declared_value g index)));
+    let allowed := match load_word g 92 = index + 1 with
+      | true  -> node_kind b result = tree_result
+      | false -> false;
+    match allowed with
+      | false -> lacking g lacking_recursion at
+      | true  -> (
+        let _ := store_word g 96 1;
+        value_type g b (child_of b result) lacking_input
+      )
+  )
+
+// A callee typed on its first call nests inside its caller, so the
+// nesting is bounded with a limit verdict.
+let type_function :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let quiet    := load_word g 44;
+    let nested   := load_word g 60 + 1;
+    let recursed := load_word g 96;
+    let at       := node_start b (declared_name g index);
+    match generate_nesting_limit < nested with
+      | true  -> exceeded g exceeded_nesting at
+      | false -> (
+        let _     := store_word g 44 1;
+        let _     := store_word g 60 nested;
+        let _     := store_word g 96 0;
+        let ty    := lower_function g b index;
+        let typed := match load_word g 96 with
+          | 0 -> ty
+          | _ -> settle g b index 2;
+        let _ := store_word g 96 recursed;
+        let _ := store_word g 60 (nested - 1);
+        let _ := store_word g 44 quiet;
+        typed
+      )
+  )
+
+// Each pass of a function that calls itself reads, at those calls, the
+// first requests and the result's regions that the previous pass found.
+// Lower it again until they stop changing, counting this pass in passes.
+// A first request changes once and regions only grow, so a few settle.
+let settle :=
+  | (g b : bytes) (index passes : u32) : u32 -> (
+    let requests := declared_field g index 1;
+    let served   := declared_field g index 2;
+    let regions  := declared_field g index 3;
+    let ty       := lower_function g b index;
+    let at       := node_start b (declared_name g index);
+    let same     := match true with
+      | _ when opposite (requests = declared_field g index 1) -> false
+      | _ when opposite (served = declared_field g index 2)   -> false
+      | _ -> regions = declared_field g index 3;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when same                -> ty
+      | _ when passes = 40         -> exceeded g exceeded_steps at
+      | _                          -> settle g b index (passes + 1)
+  )
+
+// A function starts with fresh floors, no variables and no open groups.
+// The caller's registers come back afterwards, so a callee typed in the
+// middle of its caller leaves the caller where it stopped.
+let lower_function :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let locals    := local_floor g;
+    let unwinding := unwind_floor g;
+    let variables := load_word g 36;
+    let groups    := load_word g 40;
+    let installed := load_word g 68;
+    let requests  := load_word g 72;
+    let served    := load_word g 76;
+    let base      := load_word g 80;
+    let regions   := load_word g 84;
+    let opened    := load_word g 88;
+    let lowering  := load_word g 92;
+    let marked    := load_word g 100;
+    let checked   := load_word g 112;
+    let _         := store_word g 24 (local_count  g);
+    let _         := store_word g 32 (unwind_count g);
+    let _         := clear_registers g 36 44;
+    let _         := clear_registers g 68 80;
+    let _         := store_word g 80 (base + 64);
+    let _         := store_word g 84 region_ambient;
+    let _         := store_word g 88 0;
+    let _         := store_word g 92 (index + 1);
+    let _         := declare_state g index 1;
+    let ty        := function_body g b index;
+    let _         := declare_meaning g index kind_function ty;
+    let _         := declare_fields g index (load_word g 72) (load_word g 76);
+    let _         := declare_state g index 2;
+    let _         := store_word g 24  locals;
+    let _         := store_word g 32  unwinding;
+    let _         := store_word g 36  variables;
+    let _         := store_word g 40  groups;
+    let _         := store_word g 68  installed;
+    let _         := store_word g 72  requests;
+    let _         := store_word g 76  served;
+    let _         := store_word g 80  base;
+    let _         := store_word g 84  regions;
+    let _         := store_word g 88  opened;
+    let _         := store_word g 92  lowering;
+    let _         := store_word g 100 marked;
+    let _         := store_word g 112 checked;
+    ty
+  )
+
+// The result type that a function's signature writes after its inputs,
+// which the collect filter checked against them, or zero without one.
+let signed_result :=
+  | (g b : bytes) (index pattern : u32) : u32 -> (
+    let signature := next_sibling b (declared_name g index);
+    let result    := result_part b (first_child b signature) pattern;
+    match node_kind b signature = tree_signature with
+      | false -> 0
+      | true  -> written_type g b result lacking_input
+  )
+
+let result_part :=
+  | (b : bytes) (ty pattern : u32) : u32 -> match pattern with
+    | 0 -> ty
+    | _ -> result_part b (next_sibling b (first_child b ty)) (next_sibling b pattern)
+
+// One clause is read, with typed inputs or none: | (x : t) -> body. A
+// written result type, as in | (x : t) : r -> body, or the result that a
+// signature writes, is the function's type, and the body is checked
+// against it as checked_type checks a value. Register 112 holds it
+// meanwhile, so a match that is the body checks each arm against it, as
+// the checker does.
+let function_body :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let clause   := first_child b (declared_value g index);
+    let patterns := first_child b clause;
+    let result   := next_sibling b patterns;
+    let stated   := node_kind b result = tree_result;
+    let body     := match stated with
+      | true  -> next_sibling b result
+      | false -> result;
+    let at := node_start b clause;
+    match true with
+      | _ when 0 < next_sibling b clause     -> lacking g lacking_input at
+      | _ when node_kind b body = tree_guard -> lacking g lacking_input at
+      | _ -> (
+        let written := match stated with
+          | true  -> value_type g b (child_of b result) lacking_input
+          | false -> signed_result g b index (first_child b patterns);
+        let _  := store_word g 112 written;
+        let ty := emit_function g b index (first_child b patterns) body;
+        match true with
+          | _ when written = 0         -> ty
+          | _ when generation_failed g -> 0
+          | _                          -> checked_type g b body ty written
+      )
+  )
+
+// Inputs become the parameters v1, v2 and so on of the generated
+// function, bound as locals. A unit input binds nothing and takes no
+// parameter, and an option takes two, its tag and its payload. Return the
+// count of parameters.
+let bind_inputs :=
+  | (g b : bytes) (pattern count : u32) : u32 -> match pattern with
+    | 0 -> count
+    | _ -> (
+      let (name, ty) := input_type g b pattern;
+      let words := words_of ty;
+      let _     := match words with
+        | 0 -> 0
+        | _ -> bind_input g b pattern name ty (count + 1);
+      bind_inputs g b (next_sibling b pattern) (count + words)
+    )
+
+// An owned input belongs to the callee, which drops it on every exit
+// where it still holds it. Only a provider and an owned input reach
+// providers: a word, a bool, a text and an option of a word, whose payload is the
+// next parameter, reach none.
+let bind_input :=
+  | (g b : bytes) (pattern name ty number : u32) : u32 -> (
+    let at    := node_start b pattern;
+    let entry := match owned ty with
+      | true  -> push_unwind g unwind_drop number at
+      | false -> 0;
+    let plain := match owned ty with
+      | true  -> false
+      | false -> opposite (ty = type_provider);
+    let regions := match plain with
+      | true  -> 0
+      | false -> region_bit (15 + number);
+    let _ := match number < input_region_limit + 1 with
+      | true  -> set_region g number regions
+      | false -> lacking g lacking_input at;
+    let _ := match ty = type_option with
+      | true  -> set_region g (number + 1) 0
+      | false -> 0;
+    push_local g name ty number entry at
+  )
+
+let emit_parameters :=
+  | (g : bytes) (number count : u32) : u32 -> match number < count with
+    | false -> 0
+    | true  -> (
+      let _ := match number with
+        | 0 -> emit_text g " (v1"
+        | _ -> emit_text g " v";
+      let _ := match number with
+        | 0 -> 0
+        | _ -> emit_decimal g (number + 1);
+      let _ := match number + 1 = count with
+        | true  -> emit_text g " : u32)"
+        | false -> 0;
+      emit_parameters g (number + 1) count
+    )
+
+// An owned input still held when the body is done is dropped then, after
+// the value of the body is computed, the last input first.
+let drop_inputs :=
+  | (g : bytes) (top floor at : u32) : u32 -> match floor < top with
+    | false -> 0
+    | true  -> (
+      let index := top - 1;
+      let _     := match local_entry g index with
+        | 0 -> 0
+        | _ -> emit_statement g unwind_drop (local_operand g index) at;
+      drop_inputs g index floor at
+    )
+
+// Close the groups above base, innermost first.
+let close_groups :=
+  | (g : bytes) (open base : u32) : u32 -> match base < open with
+    | false -> 0
+    | true  -> (
+      let _ := emit_byte g 10;
+      let _ := emit_spaces g (2 + open * 4);
+      let _ := emit_byte g 41;
+      close_groups g (open - 1) base
+    )
+
+// Every generated function takes the machine and returns its status and
+// its value. Status 1 means the function failed and dropped what it held.
+// A body that is a match may return the selected arm's pair as it is, so
+// register 100 names its first arm. A handler's result cannot leave a
+// function yet.
+let emit_function :=
+  | (g b : bytes) (index first body : u32) : u32 -> (
+    let floor  := local_count g;
+    let _      := emit_text g "\nlet lr_";
+    let _      := emit_spelling g b (declared_name g index);
+    let _      := emit_text g " :=\n  | (m : bytes)";
+    let inputs := bind_inputs g b first 0;
+    let _      := emit_parameters g 0 inputs;
+    let _      := store_word g 36 inputs;
+    let _      := emit_text g " : (u32, u32) -> (";
+    let _      := store_word g 100 (child_of b (sibling_of b (child_of b body)));
+    let (ty, operand) := lower g b body;
+    let _ := declare_regions g index (region_of g operand);
+    let _ := drop_inputs g (local_count g) floor (node_start b body);
+    let _ := store_word g 20 floor;
+    let _ := store_word g 28 (unwind_floor g);
+    let _ := finish_group g b ty operand 0;
+    let _ := emit_text g "\n  )\n";
+    match is_result ty with
+      | true  -> lacking g lacking_handler (node_start b body)
+      | false -> ty
+  )
+
+let type_functions :=
+  | (g b : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let _ := match true with
+        | _ when generation_failed g -> 0
+        | _ when opposite (declared_kind g index = kind_function) -> 0
+        | _ when 0 < declared_state g index -> 0
+        | _                                 -> type_function g b index;
+      type_functions g b (index + 1)
+    )
+
+let lower_functions :=
+  | (g b : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let _ := match declared_kind g index = kind_function with
+        | true  -> lower_function g b index
+        | false -> 0;
+      lower_functions g b (index + 1)
+    )
+
+let names_main :=
+  | (b : bytes) (name : u32) : bool -> match name_module b name with
+    | 0 -> spelled b name 4 (packed 109 97 105 110) 0
+    | _ -> false
+
+let find_main :=
+  | (g b : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> match names_main b (declared_name g index) with
+      | true  -> index + 1
+      | false -> find_main g b (index + 1)
+
+let emit_providers :=
+  | (g b : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let _ := match declared_kind g index = kind_provider with
+        | false -> 0
+        | true  -> (
+          let _ := emit_text g "\n    let _ := provider_add m ";
+          let _ := emit_decimal g (declared_field g index 1);
+          let _ := emit_text g " \"";
+          let _ := emit_spelling g b (declared_name g index);
+          let _ := emit_text g "\" ";
+          let _ := emit_decimal g (declared_field g index 2);
+          emit_byte g 59
+        );
+      emit_providers g b (index + 1)
+    )
+
+// The entry creates the machine with the heap as provider zero, adds the
+// declared providers, runs main and lets the runtime check the slots and
+// report the outcome. A reported value follows it.
+let emit_main :=
+  | (g b : bytes) (result_type : u32) (reported : bool) : u32 -> (
+    let held := match owned result_type with
+      | true  -> 1
+      | false -> 0;
+    let _ := emit_text g "\nlet main :=\n  | (_ : u32) -> (";
+    let _ := emit_text g "\n    let m := machine_new 0;";
+    let _ := emit_providers g b 0;
+    let _ := emit_text g "\n    let (outcome, result) := lr_main m;";
+    let _ := match reported with
+      | true  -> emit_report g result_type
+      | false -> (
+        let _ := emit_text g "\n    machine_finish m outcome result ";
+        emit_decimal g held
+      );
+    emit_text g "\n  )\n"
+  )
+
+// After a success the program prints main's value as the reference
+// evaluator reports it: a word in decimal, a bool as true or false, unit
+// as (), text between quotes and an option as its constructor applies.
+let emit_report :=
+  | (g : bytes) (result_type : u32) : u32 -> (
+    let _ := emit_text g "\n    let _ := machine_finish m outcome result 0;";
+    match true with
+      | _ when result_type = type_unit   -> emit_text g "\n    report_unit outcome"
+      | _ when result_type = type_bool   ->
+        emit_text g "\n    report_bool outcome result"
+      | _ when result_type = type_option ->
+        emit_text g "\n    report_option outcome result"
+      | _ when is_text result_type ->
+        emit_text g "\n    report_text m outcome result"
+      | _                          -> emit_text g "\n    report_word outcome result"
+  )
+
+// A reported value must be a word, a bool, unit, text or an option of a
+// word.
+let reportable :=
+  | (reported : bool) (ty : u32) : bool -> match true with
+    | _ when opposite reported -> true
+    | _ when ty = type_word    -> true
+    | _ when ty = type_bool    -> true
+    | _ when ty = type_option  -> true
+    | _ when is_text ty        -> true
+    | _                        -> ty = type_unit
+
+// The entry is a function main.
+let emit_entry :=
+  | (g b : bytes) (reported : bool) : u32 -> (
+    let found := find_main g b 0;
+    let kind  := match found with
+      | 0 -> 0
+      | _ -> declared_kind g (found - 1);
+    match true with
+      | _ when generation_failed g             -> 0
+      | _ when opposite (kind = kind_function) -> lacking g lacking_entry 0
+      | _                                      -> enter_main g b (found - 1) reported
+  )
+
+// main takes no input or the one unit input, and the build restriction
+// must admit what it reaches.
+let enter_main :=
+  | (g b : bytes) (index : u32) (reported : bool) : u32 -> (
+    let inputs := child_of b (child_of b (first_child b (declared_value g index)));
+    let unit   := match inputs with
+      | 0 -> true
+      | _ -> match unit_group b inputs with
+        | true  -> next_sibling b inputs = 0
+        | false -> false;
+    let ty        := declared_meaning g index;
+    let forbidden := restricted g index;
+    match true with
+      | _ when opposite unit -> lacking g lacking_entry (node_start b inputs)
+      | _ when opposite (reportable reported ty) ->
+        lacking g lacking_entry (node_start b (declared_name g index))
+      | _ when 0 < forbidden -> refuse g violated_effect (forbidden - 1)
+      | _                    -> emit_main g b ty reported
+  )
+
+// The first request main reaches that the build restriction forbids, as
+// offset plus one, or zero. Under no_alloc that is any slot request, and
+// under no_heap one that no installed provider serves, so the heap would.
+let restricted :=
+  | (g : bytes) (index : u32) : u32 -> match load_word g 64 with
+    | 2 -> declared_field g index 1
+    | 1 -> declared_field g index 2
+    | _ -> 0
+
+// The table that the collect filter wrote after the image, see collect.lyr.
+// Its records, buckets and texts load where the collect filter kept them.
+// A table that does not start with "LTD2" or whose counts exceed the
+// limits is no table. Its links are not checked, as an image's are not.
+let load_declarations :=
+  | (g : bytes) : bool -> (
+    let magic     := read_image_word 0;
+    let count     := read_image_word 0;
+    let providers := read_image_word 0;
+    let fits      := match true with
+      | _ when opposite (magic = packed 76 84 68 50) -> false
+      | _ when generate_declaration_limit < count    -> false
+      | _                                            -> providers < 16;
+    match fits with
+      | false -> false
+      | true  -> (
+        let records := declaration_record count;
+        let _       := read_image_bytes g generate_declaration_base records;
+        let _       := read_image_bytes g generate_bucket_base generate_local_base;
+        let _       := store_word g 16 count;
+        let _       := store_word g 56 providers;
+        let texts   := read_image_word 0;
+        let used    := read_image_word 0;
+        load_texts g texts used
+      )
+  )
+
+let load_texts :=
+  | (g : bytes) (count used : u32) : bool -> match true with
+    | _ when generate_text_limit < count   -> false
+    | _ when generate_text_capacity < used -> false
+    | _ -> (
+      let records := generate_text_base + count * 12;
+      let _       := read_image_bytes g generate_text_base records;
+      let _ := read_image_bytes g generate_text_bytes (generate_text_bytes + used);
+      let _ := store_word g 116 count;
+      let _ := store_word g 120 used;
+      true
+    )
+
+// Generate a parsed unit, whose program prints main's value after the
+// outcome when reported. A recovered tree is unsupported unless a scope
+// lacks its body. Return the verdict, zero when the whole program was
+// generated.
+let generate_unit :=
+  | (g b : bytes) (root restriction : u32) (reported : bool) : u32 -> (
+    let _ := clear_registers g 0 generate_declaration_base;
+    let _ := clear_registers g generate_bucket_base generate_local_base;
+    let _ := store_word g 64 restriction;
+    let _ := match true with
+      | _ when root = 0 -> lacking g lacking_tree 0
+      | _ when opposite (syntax_complete b)   -> recovered_unit g b
+      | _ when node_detail b root = 0         -> lacking g lacking_tree 0
+      | _ when opposite (load_declarations g) -> lacking g lacking_tree 0
+      | _ -> (
+        let _ := type_functions g b 0;
+        let _ := emit_text g "// Generated from a next-dialect unit.\n";
+        let _ := lower_functions g b 0;
+        let _ := emit_bit_helpers g;
+        emit_entry g b reported
+      );
+    generation_verdict g
+  )

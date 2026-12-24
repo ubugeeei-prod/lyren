@@ -1,0 +1,624 @@
+// Run lr fmt as a user does, with the package's own driver and filters.
+// The arguments are the tools directory and a private work directory.
+// Expected layouts were written from the rules in lyren/syntax/README.md.
+
+// Run lr with arguments that end in a path. The output stays in the
+// capture streams.
+let fmt_run :=
+  | (lr : u32) (flags : bytes) (path : u32) : u32 ->
+    capture_in (cat lr (literal flags) path) 0 0
+
+// The command must succeed without a word on stderr. Return its output.
+let fmt_output :=
+  | (lr : u32) (flags : bytes) (path : u32) : u32 -> (
+    let code    := fmt_run lr flags path;
+    let printed := stream 1;
+    let errors  := stream 2;
+    let quiet   := length errors = 0;
+    match code with
+      | 0 when quiet -> printed
+      | _ -> (
+        let _ := log (append path (lf 0));
+        let _ := log errors;
+        fail "lr fmt failed.\n"
+      )
+  )
+
+let fmt_next :=
+  | (lr path : u32) : u32 -> fmt_output lr "\tfmt\t--next\t" path
+
+let fmt_expect :=
+  | (printed want : u32) : u32 -> match same printed want with
+    | true  -> 0
+    | false -> (
+      let _ := log printed;
+      fail "lr fmt printed an unexpected layout.\n"
+    )
+
+// A refusal exits with 1, prints nothing on stdout and explains itself in
+// one line on stderr.
+let fmt_refuse :=
+  | (lr args : u32) (message : bytes) : u32 ->
+    fmt_refused lr args (literal message)
+
+let fmt_refused :=
+  | (lr args message : u32) : u32 -> (
+    let code    := capture_in (append lr args) 0 0;
+    let printed := stream 1;
+    let errors  := stream 2;
+    let _       := ensure (code = 1) "lr fmt did not fail.\n";
+    let _       := ensure (length printed = 0) "lr fmt printed partial text.\n";
+    match same errors message with
+      | true  -> 0
+      | false -> (
+        let _ := log errors;
+        fail "lr fmt explained a refusal differently.\n"
+      )
+  )
+
+// buffer adds one byte after the text, so stop before it.
+let fmt_crlf_into :=
+  | (text target : bytes) (i at : u32) : u32 -> match i + 1 < size text with
+    | false -> at
+    | true  -> (
+      let c     := get (text, i);
+      let moved := match c with
+        | 10 -> (
+          let _ := put (target, at, 13);
+          at + 1
+        )
+        | _  -> at;
+      let _ := put (target, moved, c);
+      fmt_crlf_into text target (i + 1) (moved + 1)
+    )
+
+// Replace each LF with CRLF.
+let fmt_crlf :=
+  | (text : u32) : u32 -> (
+    let target := alloc (length text * 2);
+    let end    := fmt_crlf_into (buffer text) target 0 0;
+    slice (literal target) 0 end
+  )
+
+let fmt_fill :=
+  | (text : bytes) (i : u32) : u32 -> match i < size text with
+    | false -> i
+    | true  -> (
+      let _ := put (text, i, 32);
+      fmt_fill text (i + 1)
+    )
+
+let fmt_spaces :=
+  | (count : u32) : u32 -> (
+    let text := alloc count;
+    let _    := fmt_fill text 0;
+    literal text
+  )
+
+// A fixture lays out as its .out file shows, again and with CRLF. A second
+// pass over the layout gives the same bytes. The flags select the dialect.
+let fmt_fixture_as :=
+  | (lr work : u32) (name flags : bytes) : u32 -> (
+    let base   := append (literal "tests/compiler/fmt/") (literal name);
+    let source := append base (literal ".lyr");
+    let laid   := append base (literal ".out");
+    let want   := file laid;
+    let _      := fmt_expect (fmt_output lr flags source) want;
+    let _      := fmt_expect (fmt_output lr flags laid)   want;
+    let crlf   := under work "fmt-crlf.lyr";
+    let _      := save crlf (fmt_crlf (file source));
+    fmt_expect (fmt_output lr flags crlf) (fmt_crlf want)
+  )
+
+let fmt_fixture :=
+  | (lr work : u32) (name : bytes) : u32 ->
+    fmt_fixture_as lr work name "\tfmt\t--next\t"
+
+// A blank line after a comment stays, so lr docs finds the same
+// documented declarations before and after formatting.
+let fmt_attached :=
+  | (lr : u32) : u32 -> (
+    let source := literal "tests/compiler/fmt/attached.lyr";
+    let laid   := literal "tests/compiler/fmt/attached.out";
+    let want   := file laid;
+    let _      := fmt_expect (fmt_next lr source) want;
+    let _      := fmt_expect (fmt_next lr laid)   want;
+    let before := fmt_output lr "\tdocs\t" source;
+    let after  := fmt_output lr "\tdocs\t" laid;
+    ensure (same before after) "Formatting changed the documentation.\n"
+  )
+
+// The source lays out as want, and want to itself.
+let fmt_recovers :=
+  | (lr work : u32) (text want : bytes) : u32 -> (
+    let path := under work "fmt-kept.lyr";
+    let _    := save path (literal text);
+    let _    := fmt_expect (fmt_next lr path) (literal want);
+    let _    := save path (literal want);
+    fmt_expect (fmt_next lr path) (literal want)
+  )
+
+let fmt_kept :=
+  | (lr work : u32) (text : bytes) : u32 -> fmt_recovers lr work text text
+
+// A declaration that did not parse keeps its bytes and those before it,
+// and the complete declarations around it are laid out. The last one keeps
+// the text after it too, so a source that ends inside it gains no line
+// break. A recovered expression comes back as read.
+let fmt_recovered :=
+  | (lr work : u32) : u32 -> (
+    let source := literal "tests/compiler/fmt/recovered.lyr";
+    let laid   := literal "tests/compiler/fmt/recovered.out";
+    let want   := file laid;
+    let _      := fmt_expect (fmt_next lr source) want;
+    let _      := fmt_expect (fmt_next lr laid)   want;
+    let junk   := "let f := (a +\nlet g:=1\nlet h := 2 )\nlet i:=| (x)->x";
+    let around := "let f := (a +\n\nlet g := 1\nlet h := 2 )\n\nlet i :=\n  | x -> x\n";
+    let _      := fmt_recovers lr work junk around;
+    let tail   := "let g := 1\nlet f := | (x) -> (a +";
+    let _      := fmt_recovers lr work "let g:=1\nlet f := | (x) -> (a +" tail;
+    let _      := fmt_kept lr work "let a := \x00";
+    let _      := fmt_kept lr work "| x -> x | y";
+    let _      := fmt_kept lr work "new u8 with";
+    let _      := fmt_kept lr work "x \xff y";
+    // An S0 declaration written with = does not parse as the next dialect.
+    let legacy := literal "tests/compiler/tooling/layout/0.in";
+    fmt_expect (fmt_next lr legacy) (file legacy)
+  )
+
+// A source one byte past the limit fails with no output, and so does
+// one nested too deep. The largest source and the next run still succeed.
+let fmt_limits :=
+  | (lr work : u32) : u32 -> (
+    let path    := under work "fmt-limit.lyr";
+    let over    := append (literal "\tfmt\t--next\t") path;
+    let _       := save path (fmt_spaces 65536);
+    let _       := fmt_refuse lr over "lr: Next-dialect source limit at byte 65535\n";
+    let largest := fmt_spaces 65535;
+    let _       := save path largest;
+    let _       := fmt_expect (fmt_next lr path) largest;
+    let _       := save path (literal "((((((((((((((((((((x))))))))))))))))))))");
+    let _       := fmt_refuse lr over "lr: Next-dialect depth limit at byte 16\n";
+    let laid    := literal "tests/compiler/fmt/sample.out";
+    fmt_expect (fmt_next lr laid) (file laid)
+  )
+
+// Copy part into text at an offset and return the offset after it.
+let fmt_put_text :=
+  | (text part : bytes) (at i : u32) : u32 -> match i < size part with
+    | false -> at + i
+    | true  -> (
+      let _ := put (text, at + i, get (part, i));
+      fmt_put_text text part at (i + 1)
+    )
+
+let fmt_sequence :=
+  | (text : bytes) (at element wide : u32) : u32 -> match element = 2099 with
+    | true  -> at
+    | false -> (
+      let name := match element < wide with
+        | true  -> "ab;"
+        | false -> "a;";
+      fmt_sequence text (fmt_put_text text name at 0) (element + 1) wide
+    )
+
+// Fourteen groups put each of the 2,099 elements of the sequence inside on
+// its own line, 28 spaces in: 31 bytes for a; and 32 for ab;. With the
+// opening and closing lines and the last a, the layout takes 65,519 bytes
+// plus one for each wide element.
+let fmt_nested :=
+  | (wide : u32) : u32 -> (
+    let text   := alloc (4227 + wide);
+    let opened := fmt_put_text text "((((((((((((((" 0 0;
+    let listed := fmt_sequence text opened 0 wide;
+    let _      := fmt_put_text text "a))))))))))))))" listed 0;
+    literal text
+  )
+
+// A layout may take as many bytes as a source, 65,535, so it can always be
+// formatted again. One more byte fails with no output.
+let fmt_layout_limit :=
+  | (lr work : u32) : u32 -> (
+    let path    := under work "fmt-layout.lyr";
+    let _       := save path (fmt_nested 16);
+    let largest := fmt_next lr path;
+    let _       := ensure (length largest = 65535) "Wrong largest layout.\n";
+    let _       := save path largest;
+    let _       := fmt_expect (fmt_next lr path) largest;
+    let _       := save path (fmt_nested 17);
+    let over    := append (literal "\tfmt\t--next\t") path;
+    fmt_refuse lr over "lr: Next-dialect layout exceeds 65535 bytes\n"
+  )
+
+// A multiline string whose closing line indents with a tab moves like any
+// other. The lexer found that indentation before each other nonblank
+// line, so spaces take its place there, and a blank line keeps its bytes.
+let fmt_tabbed :=
+  | (lr work : u32) : u32 -> (
+    let path := under work "fmt-tabbed.lyr";
+    let _    := save path (literal "let s := \"\"\"\n\ta\n\t  b\n\n\t\"\"\"\n");
+    let want := literal "let s := \"\"\"\n  a\n    b\n\n  \"\"\"\n";
+    let _    := fmt_expect (fmt_next lr path) want;
+    let _    := save path want;
+    fmt_expect (fmt_next lr path) want
+  )
+
+let fmt_repeat :=
+  | (text part : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> fmt_repeat text part (fmt_put_text text part at 0) (count - 1)
+
+// A top-level multiline string of count lines at the margin, which its
+// layout moves two spaces in.
+let fmt_marginal :=
+  | (count : u32) : u32 -> (
+    let text   := alloc (17 + count * 2);
+    let opened := fmt_put_text text "let x := \"\"\"\n" 0 0;
+    let listed := fmt_repeat text "a\n" opened count;
+    let _      := fmt_put_text text "\"\"\"\n" listed 0;
+    literal text
+  )
+
+// Moving a multiline string may take a layout past 65,535 bytes although
+// the layout before the move fits. The largest such layout still formats
+// to itself, and one more line fails with no output.
+let fmt_moved_limit :=
+  | (lr work : u32) : u32 -> (
+    let path    := under work "fmt-moved.lyr";
+    let _       := save path (fmt_marginal 16379);
+    let largest := fmt_next lr path;
+    let _       := ensure (length largest = 65535) "Wrong largest moved string.\n";
+    let _       := save path largest;
+    let _       := fmt_expect (fmt_next lr path) largest;
+    let _       := save path (fmt_marginal 16380);
+    let over    := append (literal "\tfmt\t--next\t") path;
+    fmt_refuse lr over "lr: Next-dialect layout exceeds 65535 bytes\n"
+  )
+
+// Five thousand short groups on one line make each break measure most of
+// the line again. The width pass stops at its step budget instead of
+// running out of fuel, and the layout still formats to itself.
+let fmt_crowded :=
+  | (lr work : u32) : u32 -> (
+    let text   := alloc 20011;
+    let opened := fmt_put_text text "let x := f" 0 0;
+    let listed := fmt_repeat text " (a)" opened 5000;
+    let _      := put (text, listed, 10);
+    let path   := under work "fmt-crowded.lyr";
+    let _      := save path (literal text);
+    let once   := fmt_next lr path;
+    let _      := save path once;
+    fmt_expect (fmt_next lr path) once
+  )
+
+// Twenty thousand comment lines lead the declaration after one whose first
+// clause leaves its let line. S0 lr fmt puts the whole block back at the
+// margin once, when that declaration starts, so it finishes within its fuel
+// and the layout formats to itself. A filter that looked ahead from each
+// comment for the next declaration ran out of fuel and printed nothing.
+let fmt_s0_comments :=
+  | (lr work : u32) : u32 -> (
+    let text   := alloc 60035;
+    let opened := fmt_put_text text "let f := | x -> (\n  x\n)\n" 0 0;
+    let listed := fmt_repeat text "//\n" opened 20000;
+    let _      := fmt_put_text text "let g := 1\n" listed 0;
+    let path   := under work "fmt-comments.lyr";
+    let _      := save path (literal text);
+    let once   := fmt_output lr "\tfmt\t" path;
+    let _      := save path once;
+    fmt_expect (fmt_output lr "\tfmt\t" path) once
+  )
+
+let fmt_usage :=
+  | (lr args : u32) : u32 ->
+    fmt_refuse lr args "lr: Expected lr fmt [--next] FILE.\n"
+
+// Only --next before the file selects the next dialect, never the contents
+// of the file: the S0 formatter lays the sample out by its own rules, which
+// read || as two bars. A flag after the file, a missing file or another
+// argument fails instead.
+let fmt_dialects :=
+  | (lr : u32) : u32 -> (
+    let source := literal "tests/compiler/fmt/sample.lyr";
+    let laid   := file (literal "tests/compiler/fmt/sample.s0");
+    let _      := fmt_expect (fmt_output lr "\tfmt\t" source) laid;
+    let _      := fmt_usage lr (cat (literal "\tfmt\t") source (literal "\t--next"));
+    let _      := fmt_usage lr (literal "\tfmt\t--next");
+    let _      := fmt_usage lr (cat (literal "\tfmt\t--next\t") source (literal "\tx"));
+    let usage  := literal "Usage: lr fmt [--next] FILE\nWrite the formatted source ";
+    let rest   := literal "to stdout without changing the file. S0 is the default. ";
+    let flag   := literal "--next formats the next dialect.\n";
+    fmt_expect (fmt_output lr "\thelp\t" (literal "fmt")) (cat usage rest flag)
+  )
+
+// A file that does not exist fails in either dialect before any filter
+// runs, naming its path. An empty file formats to nothing.
+let fmt_missing :=
+  | (lr work : u32) : u32 -> (
+    let path  := under work "fmt-missing.lyr";
+    let want  := cat (literal "lr: Missing source file ") path (lf 0);
+    let _     := fmt_refused lr (append (literal "\tfmt\t--next\t") path) want;
+    let _     := fmt_refused lr (append (literal "\tfmt\t") path) want;
+    let empty := under work "fmt-empty.lyr";
+    let _     := save empty (literal "");
+    fmt_expect (fmt_next lr empty) (literal "")
+  )
+
+// The S0 path keeps its layout for every legacy fixture.
+let fmt_legacy :=
+  | (lr i : u32) : u32 -> match i with
+    | 7 -> 0
+    | _ -> (
+      let base    := append (literal "tests/compiler/tooling/layout/") (digits i);
+      let printed := fmt_output lr "\tfmt\t" (append base (literal ".in"));
+      let _       := fmt_expect printed (file (append base (literal ".out")));
+      fmt_legacy lr (i + 1)
+    )
+
+// Representative sources: the acceptance programs, the specification
+// fragments, the next-dialect test cases, the formatter's own sources and
+// the sources of its tests and fixtures, whatever their dialect. Every
+// suite below tests/compiler that keeps its cases in a cases directory
+// contributes them, and so do the accepted and rejected typed clauses,
+// which 04-typed-clauses.md asks to format and parse again, and every
+// example of the conformance corpus.
+let corpus_list :=
+  | (_ : u32) : u32 -> (
+    let git     := literal "/usr/bin/git\tls-files\t-z\t--\t";
+    let specs   := literal "lyren/.x/tests/*.lyr\tlyren/.x/spec/*.lyr\t";
+    let tools   := literal "lyren/syntax/*.lyr\tlyren/fmt/*.lyr\ttests/cases/*.lyr\t";
+    let clauses := literal "tests/compiler/clauses/*.lyr\ttests/compiler/fmt/*.lyr\t";
+    let cases   := literal "tests/compiler/*/cases/*.lyr\ttests/dependent/*.lyr";
+    must_run (cat (append git specs) (append tools clauses) cases) 0 0
+  )
+
+// A second lr fmt --next must print the first result unchanged. The copy
+// is a scratch file of variants.lyr.
+let fmt_again :=
+  | (lr path once : u32) (copy : fmt_scratch) : u32 -> (
+    let fmt_scratch (copied, _) := copy;
+    let _ := fmt_store copy once;
+    match same (fmt_next lr copied) once with
+      | true  -> 0
+      | false -> (
+        let _ := log (append path (lf 0));
+        fail "A second lr fmt --next changed the layout.\n"
+      )
+  )
+
+// Every source goes through lr fmt --next twice, and the second pass must
+// print the first unchanged. The checker then judges the first pass
+// against its source without the layout pass. It holds a source, its
+// layout and both trees in one arena, so larger sources take only the
+// second pass.
+let corpus_file :=
+  | (lr checker path : u32) (copy : fmt_scratch) : u32 -> (
+    let source := file path;
+    let once   := fmt_next lr path;
+    let _      := fmt_again lr path once copy;
+    match fmt_checked_size < length source with
+      | true  -> literal "large\n"
+      | false -> (
+        let zero   := literal "\x00";
+        let fields := cat path zero source;
+        run_filter checker (cat fields zero (append once zero))
+      )
+  )
+
+let corpus_stop :=
+  | (list : bytes) (i : u32) : u32 -> match get (list, i) with
+    | 0 -> i
+    | _ -> corpus_stop list (i + 1)
+
+// The tally's slot for the checker's verdict, large when the checker never
+// read the source, or refused when lr fmt --next stopped at a limit.
+let corpus_slot :=
+  | (verdict : u32) : u32 -> match true with
+    | _ when is verdict "laid out\n"  -> 0
+    | _ when is verdict "recovered\n" -> 1
+    | _ when is verdict "kept\n"      -> 2
+    | _ when is verdict "large\n"     -> 3
+    | _ when is verdict "refused\n"   -> 4
+    | _ -> fail "The checker printed an unknown verdict.\n"
+
+// The runner's arena is never freed, and each source fills it with its
+// text, its layouts and the checker's input, so a forked child judges each
+// source and exits with 64 plus its verdict's slot, or with 69 for a source
+// that it skipped. No failure exits that way: fail exits with 1, and a
+// command that cannot start with 127. The parent keeps only the list of
+// paths and the tally, however many sources there are.
+let corpus_exit :=
+  | (verdict : u32) : u32 -> process_exit (64 + corpus_slot verdict)
+
+let corpus_skipped := 69
+
+// Wait for the child that judged a source and count its verdict. A child
+// that failed has already explained itself on stderr.
+let corpus_count :=
+  | (pid : u32) (counts : bytes) : u32 -> (
+    let status := io_result (host_wait pid);
+    let slot   := status / 256 - 64;
+    let judged := match status % 128 = 0 with
+      | true  -> slot < 6
+      | false -> false;
+    let _ := ensure judged "A formatter check failed.\n";
+    match slot with
+      | 5 -> 0
+      | _ -> store_word counts (slot * 4) (load_word counts (slot * 4) + 1)
+  )
+
+let corpus_tally :=
+  | (counts : bytes) (slot : u32) (label : bytes) : u32 ->
+    append (digits (load_word counts slot)) (literal label)
+
+// Run the checker on a path, a source and a layout, and require the line
+// it prints and whether it succeeds.
+let fmt_judged :=
+  | (checker work : u32) (source laid : bytes) (want : bytes) (ok : bool) : u32 -> (
+    let path    := under work "fmt-judged.in";
+    let fields  := cat (literal "control\x00") (literal source) (literal "\x00");
+    let _       := save path (cat fields (literal laid) (literal "\x00"));
+    let code    := capture_in checker path 0;
+    let verdict := stream 1;
+    let _       := stream 2;
+    let exited  := match ok with
+      | true  -> code = 0
+      | false -> 0 < code;
+    let _ := ensure exited "The checker exited unexpectedly.\n";
+    ensure (is verdict want) "The checker judged a control differently.\n"
+  )
+
+// A group of one input may give way to its name and lose its two
+// parentheses, but a group of two names may not, and neither may the
+// parentheses of a comment.
+let fmt_input_controls :=
+  | (checker work : u32) (changed : bytes) : u32 -> (
+    let source := "let f := | (x) -> x // (c)";
+    let laid   := "let f :=\n  | x -> x // (c)\n";
+    let _      := fmt_judged checker work source laid "laid out\n" true;
+    let lost   := "let f :=\n  | x -> x // c)\n";
+    let _      := fmt_judged checker work source lost changed false;
+    let pair   := "let f := | (x y) -> x";
+    let tree   := "fmt FAIL control tree changed\n";
+    fmt_judged checker work pair "let f :=\n  | x y -> x\n" tree false
+  )
+
+// The lines of a multiline string may move together, which keeps its
+// value, but neither one line alone nor its closing quotes alone.
+let fmt_string_controls :=
+  | (checker work : u32) (changed : bytes) : u32 -> (
+    let source  := "let s := f \"\"\"\n      a\n        b\n      \"\"\"";
+    let moved   := "let s := f \"\"\"\n  a\n    b\n  \"\"\"\n";
+    let _       := fmt_judged checker work source moved "laid out\n" true;
+    let line    := "let s := f \"\"\"\n  a\n  b\n  \"\"\"\n";
+    let _       := fmt_judged checker work source line changed false;
+    let closing := "let s := f \"\"\"\n      a\n        b\n  \"\"\"\n";
+    fmt_judged checker work source closing changed false
+  )
+
+// The complete declarations of a recovered unit may move, but neither a
+// byte of a broken one nor the spaces before it, and an expression that did
+// not parse keeps every byte.
+let fmt_recovery_controls :=
+  | (checker work : u32) : u32 -> (
+    let source  := "let g:=1\nlet f := (a";
+    let kept    := "let g := 1\nlet f := (a";
+    let _       := fmt_judged checker work source kept "recovered\n" true;
+    let changed := "fmt FAIL control a broken declaration changed\n";
+    let inside  := "let g := 1\nlet f := ( a";
+    let _       := fmt_judged checker work source inside changed false;
+    let before  := "let g := 1\n\nlet f := (a";
+    let _       := fmt_judged checker work source before changed  false;
+    let _       := fmt_judged checker work "(a"   "(a"   "kept\n" true;
+    let moved   := "fmt FAIL control recovered source changed\n";
+    fmt_judged checker work "(a" "( a" moved false
+  )
+
+// The checker reads tokens and comments with the lexer. R215's multiline
+// string ends its file, and its layout adds the final line break, which
+// is no byte of the string. A layout that changes a byte of a comment
+// fails.
+let fmt_checker_controls :=
+  | (checker work : u32) : u32 -> (
+    let string  := "\"\"\"\n    a\n      b\n    \"\"\"";
+    let ended   := "\"\"\"\n    a\n      b\n    \"\"\"\n";
+    let _       := fmt_judged checker work string ended "laid out\n" true;
+    let changed := "fmt FAIL control a token, comment or literal changed\n";
+    let spaced  := "let t := 1 // c  d\n";
+    let _       := fmt_judged checker work "let t := 1 // c d" spaced changed false;
+    let _       := fmt_string_controls checker work changed;
+    let _       := fmt_recovery_controls checker work;
+    fmt_input_controls checker work changed
+  )
+
+let corpus :=
+  | (lr checker work : u32) : u32 -> (
+    let names     := corpus_list 0;
+    let counts    := alloc 20;
+    let pids      := alloc 16;
+    let copies    := fmt_once_lanes work;
+    let _         := corpus_scan lr checker names copies (buffer names) counts pids 0 0;
+    let laid      := corpus_tally counts 0  " laid out, ";
+    let recovered := corpus_tally counts 4  " recovered, ";
+    let kept      := corpus_tally counts 8  " kept, ";
+    let large     := corpus_tally counts 12 " over 24 KiB\n";
+    let _         := ensure (0 < load_word counts 0) "No source was laid out.\n";
+    let _         := ensure (0 < load_word counts 4) "No source was recovered.\n";
+    let tally     := cat laid recovered (append kept large);
+    out (append (literal "fmt: sources at a fixed point, ") tally)
+  )
+
+// A pass over the corpus forks lr for every source. Native fuel is a
+// register that a fork copies, and the arena keeps every buffer. After
+// 5479c730 grew the corpus, the one process exited without a word in the
+// variants, as a process does when either runs out. Each pass runs in a
+// child forked once the fixtures are done, and both start from what is
+// left then.
+let fmt_waited :=
+  | (pid : u32) : u32 -> (
+    let status := io_result (host_wait pid);
+    ensure (status = 0) "A pass over the formatter corpus failed.\n"
+  )
+
+// The next-dialect fixtures, each with its layout and a CRLF copy.
+let fmt_next_fixtures :=
+  | (lr work : u32) : u32 -> (
+    let _ := fmt_fixture lr work "sample";
+    let _ := fmt_fixture lr work "wide";
+    let _ := fmt_fixture lr work "records";
+    let _ := fmt_fixture lr work "locals";
+    let _ := fmt_fixture lr work "columns";
+    let _ := fmt_fixture lr work "constructors";
+    let _ := fmt_fixture lr work "inputs";
+    let _ := fmt_fixture lr work "strings";
+    let _ := fmt_fixture lr work "expressions";
+    fmt_tabbed lr work
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _        := initialize_driver 0;
+    let tools    := arg 1;
+    let work     := arg 2;
+    let lr       := under tools "lr";
+    let _        := fmt_next_fixtures lr work;
+    let _        := fmt_attached lr;
+    let _        := fmt_recovered    lr work;
+    let _        := fmt_limits       lr work;
+    let _        := fmt_layout_limit lr work;
+    let _        := fmt_moved_limit  lr work;
+    let _        := fmt_crowded      lr work;
+    let _        := fmt_dialects lr;
+    let _        := fmt_missing lr work;
+    let _        := fmt_legacy  lr 0;
+    let _        := fmt_fixture_as lr work "bodies" "\tfmt\t";
+    let _        := fmt_s0_comments lr work;
+    let fixtures := literal "fmt: sample, width, records, locals, columns, ";
+    let later    := literal "constructors, inputs, strings, expressions, tabs, ";
+    let laid     := append fixtures later;
+    let checked  := append laid (literal "attachment, recovery, limits, ");
+    let rest    := literal "dialects, missing files, S0 layouts, bodies and comments\n";
+    let _       := out (append checked rest);
+    let syntax  := next_syntax_inputs 0;
+    let checks  := append syntax (literal "tests/compiler/fmt/check.lyr");
+    let _       := assemble_wide tools "fmt-check" checks;
+    let respace := append syntax (literal "tests/compiler/fmt/respace.lyr");
+    let _       := assemble tools "fmt-respace" respace;
+    let checker := under tools "fmt-check";
+    let _       := fmt_checker_controls checker work;
+    let spacer  := under tools "fmt-respace";
+    let first   := io_result (host_fork 0);
+    let _       := match first with
+      | 0 -> (
+        let _ := corpus lr checker work;
+        process_exit 0
+      )
+      | _ -> fmt_waited first;
+    let second := io_result (host_fork 0);
+    match second with
+      | 0 -> (
+        let _ := variants lr checker spacer work;
+        process_exit 0
+      )
+      | _ -> fmt_waited second
+  )

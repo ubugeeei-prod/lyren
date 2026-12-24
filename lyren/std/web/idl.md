@@ -1,6 +1,6 @@
 # Web IDL bindings for a small DOM client
 
-Concatenate `idl_scan.lr`, `idl_read.lr`, `idl_emit.lr`, then `idl.lr`.
+Concatenate `idl_scan.lyr`, `idl_read.lyr`, `idl_emit.lyr`, then `idl.lyr`.
 Insert one extra LF between files to separate top-level declarations.
 Compile once with standalone C0. The executable reads one ASCII Web IDL
 unit from stdin (up to 16,384 bytes). On success it writes a Lyren source
@@ -50,9 +50,9 @@ The two spellings of a no-result operation produce identical bindings.
 
 ## Select individual accesses
 
-For a client that only writes a label, replace the final `idl.lr` with
-[idl_select.lr](idl_select.lr) and the
-[client's selection](text_bindings.lr).
+For a client that only writes a label, replace the final `idl.lyr` with
+[idl_select.lyr](idl_select.lyr) and the
+[client's selection](text_bindings.lyr).
 Compile it and feed it the same Web IDL. This selection is explicit.
 
 Use `begin_projection 0` to read and check all declarations, including
@@ -65,8 +65,8 @@ with an `IDL selection` diagnostic before any binding is written.
 
 ## Inspect the live wrappers
 
-Append [idl_reach.lr](idl_reach.lr) to the nine C0 core sources in
-[compiler order](../../../tests/compiler/core.lr). Compile this filter
+Append [idl_reach.lyr](idl_reach.lyr) to the nine C0 core sources in
+[compiler order](../../../tests/compiler/core.lyr). Compile this filter
 with C0. Feed it an assembled executable source including bindings, host
 and client. Reserve the `dom_` function prefix for generated wrappers.
 
@@ -84,15 +84,15 @@ The [web-link command](../../build/web/) runs both passes and checks the
 final set of calls. To inspect the intermediate source, follow the steps
 below with the same compiler and input files.
 
-For a first build without a selection, replace `idl.lr` with
-[idl_probe.lr](idl_probe.lr). Feed it the complete projected IDL.
+For a first build without a selection, replace `idl.lyr` with
+[idl_probe.lyr](idl_probe.lyr). Feed it the complete projected IDL.
 The probe emits every declared wrapper with the same signature as the
 final binding. Each access traps. No host function is needed at this
 stage. Combine these declarations with the client and run the reachability
 filter on that source. Supply any other helpers the client uses.
 
-After `idl_select.lr`, append [idl_manifest.lr](idl_manifest.lr) and
-[idl_live.lr](idl_live.lr) in place of the client's explicit selection.
+After `idl_select.lyr`, append [idl_manifest.lyr](idl_manifest.lyr) and
+[idl_live.lyr](idl_live.lyr) in place of the client's explicit selection.
 Give the resulting executable the filter output, one extra LF, then the
 original Web IDL. An empty selection starts with just LF. The input
 accepts up to 64 names, each up to 63 bytes before LF.
@@ -111,7 +111,7 @@ that still names a dropped wrapper will fail this final check.
 ### Keep signatures for unused helpers
 
 When two entry points share a library, build the same generator with
-[idl_client.lr](idl_client.lr) in place of `idl_live.lr`. Keep the input
+[idl_client.lyr](idl_client.lyr) in place of `idl_live.lyr`. Keep the input
 unchanged. The output retains every declared signature. Only selected
 accesses name host hooks. Each other access has a trapping body, including
 the unused half of a writable attribute.
@@ -122,7 +122,7 @@ Discard the unit on a mismatch. Repeat both passes when changing the
 client, host or IDL. Compile only the source that passed this check.
 The generator alone cannot establish that a manifest is current.
 
-The [search fixture](../../../tests/compiler/web/idl/unused.lr) adds a
+The [search fixture](../../../tests/compiler/web/idl/unused.lyr) adds a
 helper for editing the input and focusing the row. The test checks that
 C0 emits identical B0 with and without that helper. It also omits the
 live input getter from a stale manifest and checks that the final list
@@ -135,7 +135,7 @@ Finish a selection with `emit_projection api` for shared hooks or
 Both generate the same typed client interface. The ordinary generator
 uses the shared hooks.
 
-The [search handler](search_target.lr) uses direct hooks because it
+The [search handler](search_target.lyr) uses direct hooks because it
 reads hundreds of labels per event. Each hook name is the generated
 binding name with a `host_` prefix. Its first parameter is the raw u32
 handle. Omit the member name argument. For example, the getter calls
@@ -156,16 +156,16 @@ These are distinct nominal types. The caller supplies the initial document.
 
 * `dom_document_get_element_by_id (document, id)` returns `dom_lookup`,
   either `dom_missing` or `dom_found element`.
-* `dom_input_get_value input` returns bytes. The [search selection](search_bindings.lr)
+* `dom_input_get_value input` returns bytes. The [search selection](search_bindings.lyr)
   reads the input and card text, writes the count and sets link visibility.
   It omits the input setter and focus operation declared in the
   [input projection](../../../tests/compiler/web/idl/search.webidl).
 * `dom_input_get_checked input` reads a Boolean. A writable checkbox
   accepts `dom_input_set_checked (input, true)`. The
-  [toggle example](../../../tests/compiler/web/idl/toggle_app.lr)
+  [toggle example](../../../tests/compiler/web/idl/toggle_app.lyr)
   needs no text hook. The host must supply a live checkbox handle.
   The input type alone does not identify the control’s HTML subtype.
-* The [lab selection](lab_bindings.lr) uses
+* The [lab selection](lab_bindings.lyr) uses
   `dom_text_area_get_value` for edits and `dom_text_area_get_default_value`
   for the original example. Both return bytes. Reset can write the live
   value. There is no setter for the default in this selection. The output
@@ -210,32 +210,32 @@ transport failure while writing can truncate a successful translation.
 Fixtures live in [tests/compiler/web/idl](../../../tests/compiler/web/idl/).
 From the repository root, pass `ui.webidl` and `reordered.webidl` separately
 through the generator. Compare both results byte for byte to
-`ui.expected.lr`. Join the fresh output, `host.lr` and `app.lr` with an
+`ui.expected.lyr`. Join the fresh output, `host.lyr` and `app.lyr` with an
 extra LF between files. Compile the result with C0 and the native lowerer.
 The executable takes empty stdin and prints `MENTBU` followed by LF.
-For `plain.webidl`, join the result with just `plain_app.lr` and expect
+For `plain.webidl`, join the result with just `plain_app.lyr` and expect
 `tC!` followed by LF.
 
 In `rejections.txt` each odd line is one complete stdin without the LF.
 The next line, including LF, is the entire expected stdout with status 1.
 This checks late errors after valid declarations as well as syntax errors,
-unsafe names and unsupported features. Replace `app.lr` with the negative
-consumers named in `replay.lr` to check the generated API at compile time.
+unsafe names and unsupported features. Replace `app.lyr` with the negative
+consumers named in `replay.lyr` to check the generated API at compile time.
 
 For automated Linux x86-64 replay, concatenate these sources in order.
 Paths are relative to the repository root.
 
 ~~~text
-lyren/compiler/backends/native/process.lr
-lyren/compiler/backends/native/host_process.lr
-lyren/build/native/host.lr
-tests/compiler/core.lr
-tests/compiler/native/run.lr
-tests/compiler/native/elf.lr
-tests/compiler/native/bootstrap.lr
-tests/compiler/web/idl/replay.lr
-tests/compiler/web/idl/selection.lr
-tests/compiler/web/idl/reach.lr
+lyren/compiler/backends/native/process.lyr
+lyren/compiler/backends/native/host_process.lyr
+lyren/build/native/host.lyr
+tests/compiler/core.lyr
+tests/compiler/native/run.lyr
+tests/compiler/native/elf.lyr
+tests/compiler/native/bootstrap.lyr
+tests/compiler/web/idl/replay.lyr
+tests/compiler/web/idl/selection.lyr
+tests/compiler/web/idl/reach.lyr
 ~~~
 
 Use the [native binder and linker](../../../tests/compiler/native/#build)

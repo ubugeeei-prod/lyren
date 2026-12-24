@@ -1,0 +1,409 @@
+// Types are 16-byte records: the kind, then three words. An arrow holds
+// its domain, its result and the effects of the call that saturates it.
+// A nominal type holds its declaration, its representation and its list
+// of constructors, candidate records that hold an arrow and the next
+// candidate. An overload set has no type of its own: a name of one has
+// its candidates, one per first input's head, and a call selects one.
+// unify.lyr compares types and candidates.lyr selects. The settling filter,
+// see settle.lyr, reads this file too.
+// The scalar types sit at fixed addresses at the start of the table, the
+// first five and then the later ones from str on, and each is its own
+// representation.
+let type_bool      := 1
+
+let type_u32       := 2
+
+let type_string    := 3
+
+let type_unit      := 4
+
+let type_u8        := 5
+
+let type_nominal   := 6
+
+let type_option    := 7
+
+let type_ref       := 8
+
+let type_mut       := 9
+
+let type_arrow     := 10
+
+let type_meta      := 11
+
+let type_candidate := 12
+
+// The binding of an effect binder {e : effect} has this type. Its first
+// word is the variable, counted from one.
+let type_effect_variable := 13
+
+// A future holds the type of its result and, like an arrow, the effects
+// that awaiting it runs.
+let type_future := 14
+
+// A cell holds the type of its contents, which a write through a shared
+// loan replaces.
+let type_cell := 15
+
+let prim :=
+  | (kind : u32) : u32 -> elaborate_type_base + (kind - 1) * 16
+
+// A str borrows text and a string owns it. The str record follows the
+// five scalars, so the other kinds keep their numbers. Records and their
+// fields take kinds 16 and 17, see records.lyr.
+let type_str := 18
+
+let type_u64 := 19
+
+// The other integer types follow in the order of their prelude words: i8,
+// i16, u16, i32, i64, i128 and u128.
+let type_i8   := 20
+
+let type_u128 := 26
+
+// An explicit packed layout of the type in its first word, as in
+// layout packed header. Its second word is that type's representation.
+let type_packed := 27
+
+// A slice borrows a contiguous initialized range of its element type,
+// which the record's first word holds.
+let type_slice := 28
+
+// A box owns one allocation, a vec owns its elements, a provider grants
+// slots and a handler selects one for a scope.
+let type_box      := 29
+
+let type_vec      := 30
+
+let type_provider := 31
+
+let type_alloc    := 32
+
+// Kind 33 is the result of an attempt scope, see effects.lyr. A raw pointer
+// ptr a only reads and ptr_mut a also writes. The permission is part of the
+// type, so a shared pointer never widens to a write.
+let type_ptr     := 34
+
+let type_ptr_mut := 35
+
+// fin n, the naturals below the number in the record's first word.
+let type_fin := 36
+
+// The four standard floating formats, binary16 to binary128.
+let type_f16  := 37
+
+let type_f32  := 38
+
+let type_f64  := 39
+
+let type_f128 := 40
+
+// An integer type of a width that no prelude word names, as u24 or i7. Its
+// first word is the width, plus integer_signed if it has a sign.
+let type_integer   := 41
+
+let integer_signed := 65536
+
+// A type parameter, which chapter 10 introduces for an unbound letter in
+// a signature: its name, the parameter introduced before it in the same
+// signature and the unknown that the latest use instantiated it with.
+let type_parameter := 42
+
+let float_type :=
+  | (e : bytes) (t : u32) : bool -> type_kind e t - type_f16 < 4
+
+// The record of a scalar from str on.
+let later_scalar :=
+  | (kind : u32) : u32 -> prim (kind - 12)
+
+let type_kind :=
+  | (e : bytes) (t : u32) : u32 -> get (e, t)
+
+let type_first :=
+  | (e : bytes) (t : u32) : u32 -> load_word e (t + 4)
+
+let type_second :=
+  | (e : bytes) (t : u32) : u32 -> load_word e (t + 8)
+
+let type_effects :=
+  | (e : bytes) (t : u32) : u32 -> load_word e (t + 12)
+
+// The constructors of a nominal type, zero without clauses, or
+// constructors_open while the clauses are being checked.
+let constructors_of :=
+  | (e : bytes) (t : u32) : u32 -> load_word e (t + 12)
+
+let constructors_open := 1
+
+// Two types share a head when their kinds agree, and nominal types, kind
+// 6, also their declaration. An unknown type, 11, shares none.
+let same_head :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let l    := resolve e left;
+    let r    := resolve e right;
+    let kind := type_kind e l;
+    match kind with
+      | _ when opposite (kind = type_kind e r) -> false
+      | 6  -> type_first  e l = type_first  e r
+      | 43 -> type_second e l = type_second e r
+      | 41 -> type_first  e l = type_first  e r
+      | 11 -> false
+      | _  -> true
+  )
+
+// The constructor whose input has the head of this type, or zero. Inputs
+// compare by kind, and nominal inputs by their declaration.
+let constructor_for :=
+  | (e : bytes) (constructor ty : u32) : u32 -> match constructor with
+    | 0 -> 0
+    | _ when same_head e (type_first e (type_first e constructor)) ty -> constructor
+    | _ -> constructor_for e (type_second e constructor) ty
+
+let new_type :=
+  | (e : bytes) (kind first second third at : u32) : u32 -> (
+    let t := load_word e 12;
+    match true with
+      | _ when elaborate_failed e       -> 0
+      | _ when load_word e 116 < t + 16 -> exhausted e limit_types at
+      | _ -> (
+        let _ := store_word e 12 (t + 16);
+        let _ := store_word e t kind;
+        let _ := store_word e (t + 4)  first;
+        let _ := store_word e (t + 8)  second;
+        let _ := store_word e (t + 12) third;
+        t
+      )
+  )
+
+// A scalar outside the fixed table, which is its own representation too.
+let new_scalar :=
+  | (e : bytes) (kind first at : u32) : u32 -> (
+    let t := new_type e kind first 0 0 at;
+    match t with
+      | 0 -> 0
+      | _ -> (
+        let _ := store_word e (t + 8) t;
+        t
+      )
+  )
+
+// Install the scalar types of the kinds from kind to last in order. Each
+// takes the next record and is its own representation, so the second word
+// of its record holds its own address.
+let install_scalars :=
+  | (e : bytes) (kind last : u32) : u32 -> match last < kind with
+    | true  -> 0
+    | false -> (
+      let _ := new_type e kind 0 (load_word e 12) 0 0;
+      install_scalars e (kind + 1) last
+    )
+
+let elaborate_begin :=
+  | (e : bytes) : u32 -> (
+    let _ := elaborate_reset e;
+    let _ := install_scalars e type_bool type_u8;
+    install_scalars e type_str type_u128
+  )
+
+let fresh_meta :=
+  | (e : bytes) (at : u32) : u32 -> new_type e type_meta 0 0 0 at
+
+// Follow solved metavariables to the type they stand for.
+let resolve :=
+  | (e : bytes) (t : u32) : u32 -> match true with
+    | _ when t = 0 -> 0
+    | _ when opposite (type_kind e t = type_meta) -> t
+    | _ when type_first e t = 0 -> t
+    | _                         -> resolve e (type_first e t)
+
+// Copying needs a capability. Scalars, shared loans and functions copy,
+// and an option, kind 7, when its payload does. A nominal type, 6, an
+// exclusive loan, 9, an unsolved type, 11, a future, 14, which has one
+// owner, a cell, 15, whose copy would split its state, and a type
+// parameter, 42, which may stand for any of them, never copy.
+let copyable :=
+  | (e : bytes) (t : u32) : bool -> (
+    let r := resolve e t;
+    match type_kind e r with
+      | 7  -> copyable e (type_first e r)
+      | 27 -> copyable e (type_first e r)
+      | 6  -> false
+      | 9  -> false
+      | 11 -> false
+      | 14 -> false
+      | 15 -> false
+      | 29 -> false
+      | 30 -> false
+      | 42 -> false
+      | 43 -> false
+      | _  -> true
+  )
+
+// Whether a value of this type holds a type of the given kind, directly,
+// in an option, kind 7, or as a nominal representation, 6: a cell, which
+// threads would share, or an unknown, which generalization would leave
+// open. An unknown also stays open in the result of a function, 10, after
+// any number of inputs, while a function holds no cell of its own. A type
+// has one part to look into at most, so the walk is a loop on the step
+// budget: a function of 64 inputs is no deeper than one.
+let holds_kind :=
+  | (e : bytes) (ty kind : u32) : bool -> (
+    let r     := resolve e ty;
+    let found := type_kind e r;
+    let inner := match found with
+      | 7  -> type_first  e r
+      | 6  -> type_second e r
+      | 27 -> type_first  e r
+      | 10 when opposite (kind = type_cell) -> type_second e r
+      | 29 -> type_first  e r
+      | 30 -> type_first  e r
+      | 43 -> type_first  e r
+      | _  -> 0;
+    match true with
+      | _ when found = kind -> true
+      | _ when inner = 0    -> false
+      | _ -> match elaborate_step e 0 with
+        | true  -> holds_kind e inner kind
+        | false -> false
+  )
+
+// Whether the first word of a type of this kind holds a type that a use
+// instantiates: options, loans, arrows, futures, cells, slices, boxes,
+// vecs, results and raw pointers. Nominal types, records and packed
+// layouts are closed.
+let holds_part :=
+  | (kind : u32) : bool -> match kind with
+    | 7  -> true
+    | 8  -> true
+    | 9  -> true
+    | 10 -> true
+    | 14 -> true
+    | 15 -> true
+    | 28 -> true
+    | 29 -> true
+    | 30 -> true
+    | 33 -> true
+    | 34 -> true
+    | 35 -> true
+    | 43 -> true
+    | 44 -> true
+    | _  -> false
+
+// The width of an integer type, plus integer_signed if it has a sign, or
+// zero for any other type.
+let integer_form :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 5  -> 8
+    | 22 -> 16
+    | 2  -> 32
+    | 19 -> 64
+    | 26 -> 128
+    | 20 -> integer_signed + 8
+    | 21 -> integer_signed + 16
+    | 23 -> integer_signed + 32
+    | 24 -> integer_signed + 64
+    | 25 -> integer_signed + 128
+    | 41 -> type_first e t
+    | _  -> 0
+
+let integer_type :=
+  | (e : bytes) (t : u32) : bool -> 0 < integer_form e t
+
+// A record type holds its first field, see records.lyr. A field holds its
+// element in the tree, its type and the next field, and its second byte
+// keeps the effects of its initializer.
+let type_record := 16
+
+let type_field  := 17
+
+let field_element :=
+  | (e : bytes) (field : u32) : u32 -> type_first e field
+
+// The first field of the record that a nominal type holds, or zero. The
+// type is resolved, and only a record declaration makes a record type.
+let fields_of :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let record := match type_kind e ty = type_nominal with
+      | true  -> type_second e ty
+      | false -> 0;
+    match type_kind e record = type_record with
+      | true  -> type_first e record
+      | false -> 0
+  )
+
+let field_type :=
+  | (e : bytes) (field : u32) : u32 -> type_second e field
+
+let next_field :=
+  | (e : bytes) (field : u32) : u32 -> load_word e (field + 12)
+
+// A declared sum, see sums.lyr, holds its argument, or zero without a
+// parameter, and the index of its declaration. The declaration's own type
+// is the sum applied to its parameter. Its third word holds the first
+// constructor, counted from one, times four, plus one of the shapes below.
+let type_sum := 43
+
+// The payload (a, b) of a constructor, which is no type of its own here.
+let type_pair := 44
+
+// Declaration kinds beside the five in declarations.lyr. Until its sum is
+// checked, a constructor's type is the index of that sum.
+let kind_sum         := 6
+
+let kind_constructor := 7
+
+// Chapter 25 makes a directly recursive sum a unique owning handle, and
+// each of its payloads requests one slot. It does not say which member of
+// a mutual group holds the handle, nor whether a function field that gives
+// the sum needs one, so those sums stay open: they can be named and
+// matched, and constructing a payload is unsupported.
+let sum_inline := 0
+
+let sum_handle := 1
+
+let sum_open   := 2
+
+let sum_record :=
+  | (e : bytes) (index : u32) : u32 -> type_effects e (declaration_type e index)
+
+let sum_shape :=
+  | (e : bytes) (index : u32) : u32 -> sum_record e index % 4
+
+// The sum of a checked constructor: its arrow's result, or its type.
+let constructor_sum :=
+  | (e : bytes) (constructor : u32) : u32 -> (
+    let ty := declaration_type e constructor;
+    match type_kind e ty with
+      | 10 -> type_second e (type_second e ty)
+      | _  -> type_second e ty
+  )
+
+// A type with every type parameter in it replaced by argument. Unlike
+// instantiate it makes no unknown, so its records can be given back.
+let with_argument :=
+  | (e : bytes) (ty argument at : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match true with
+      | _ when kind = type_parameter      -> argument
+      | _ when opposite (holds_part kind) -> t
+      | _ when type_first e t = 0         -> t
+      | _ when opposite (descend e at)    -> 0
+      | _ -> (
+        let first  := with_argument e (type_first e t) argument at;
+        let second := match kind with
+          | 10 -> with_argument e (type_second e t) argument at
+          | 44 -> with_argument e (type_second e t) argument at
+          | _  -> type_second e t;
+        ascend e (new_type e kind first second (type_effects e t) at)
+      )
+  )
+
+// The payload of a constructor of the sum type t, or zero without one.
+let payload_type :=
+  | (e : bytes) (constructor t at : u32) : u32 -> (
+    let ty := declaration_type e constructor;
+    match type_kind e ty with
+      | 10 -> with_argument e (type_first e ty) (type_first e t) at
+      | _  -> 0
+  )

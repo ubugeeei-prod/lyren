@@ -13,74 +13,74 @@ the filters below on a file.
 The checker does not parse. The parse filter writes a tree image, and
 the checker loads it, so its unit carries only the parser's arena, not
 its registers and token table. Build the parse filter from the six
-parser sources `arena.lr`, `tokens.lr`, `lexer.lr`, `expressions.lr`,
-`groups.lr` and `clauses.lr`, then
-[integers.lr](../syntax/integers.lr), [link.lr](link.lr), which links
-the [modules](#modules) of a unit, and [parse.lr](parse.lr).
+parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `expressions.lyr`,
+`groups.lyr` and `clauses.lyr`, then
+[integers.lyr](../syntax/integers.lyr), [link.lyr](link.lyr), which links
+the [modules](#modules) of a unit, and [parse.lyr](parse.lyr).
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
 types, effects and ownership and writes a *checked image*. The second,
 the settling filter, reads that image with the tree image, makes the
 checks that need only finished types and prints the verdict.
 
-For the first, concatenate `lyren/syntax/arena.lr`,
-[tree.lr](tree.lr), then these files in this order with one LF between
+For the first, concatenate `lyren/syntax/arena.lyr`,
+[tree.lyr](tree.lyr), then these files in this order with one LF between
 files. The second starts with the first six of them.
 
-1. [arena.lr](arena.lr) holds the registers, tables, limits and verdicts
+1. [arena.lyr](arena.lyr) holds the registers, tables, limits and verdicts
    that the [group filter](#recursive-groups) shares, and the checks that
    the settling filter makes, as the sum `unsettled`.
-2. [words.lr](words.lr) names the codes of the prelude words and compares
+2. [words.lyr](words.lyr) names the codes of the prelude words and compares
    names. The [reference evaluator](../interpret/) shares it. The words
    are spelled once, as the table `install_prelude` of
-   [parse.lr](parse.lr), so a new prelude word is one more entry, and its
+   [parse.lyr](parse.lyr), so a new prelude word is one more entry, and its
    code is its place in the table.
-3. [print.lr](print.lr) writes text, decimals and words. The evaluator
+3. [print.lyr](print.lyr) writes text, decimals and words. The evaluator
    and the guard replay share it.
-4. [types.lr](types.lr) builds and reads type records.
-5. [nodes.lr](nodes.lr) reads numerals, patterns and records in a tree,
+4. [types.lyr](types.lyr) builds and reads type records.
+5. [nodes.lyr](nodes.lyr) reads numerals, patterns and records in a tree,
    which needs no type.
-6. [masks.lr](masks.lr) holds effect sets.
-7. [unify.lr](unify.lr) copies and unifies types.
-8. [candidates.lr](candidates.lr) selects a candidate of an overload set
+6. [masks.lyr](masks.lyr) holds effect sets.
+7. [unify.lyr](unify.lyr) copies and unifies types.
+8. [candidates.lyr](candidates.lyr) selects a candidate of an overload set
    by the head of its input.
-9. [literals.lr](literals.lr) decides which numerals a scalar type holds.
-10. [scope.lr](scope.lr) finds declarations and locals.
-11. [ownership.lr](ownership.lr) decides how a use treats a place, lends
+9. [literals.lyr](literals.lyr) decides which numerals a scalar type holds.
+10. [scope.lyr](scope.lyr) finds declarations and locals.
+11. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
     places to calls and keeps the moved states that match arms start from.
-12. [effects.lr](effects.lr) solves effect variables per call, unifies
+12. [effects.lyr](effects.lyr) solves effect variables per call, unifies
     effects and checks handler scopes.
-13. [expressions.lr](expressions.lr) checks names, applications, groups,
+13. [expressions.lyr](expressions.lyr) checks names, applications, groups,
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
-14. [operators.lr](operators.lr) checks the infix operators on integers
+14. [operators.lyr](operators.lyr) checks the infix operators on integers
     and truth values and `!`.
-15. [bits.lr](bits.lr) checks the shifts, `~` and what `&`, `|` and `^` ask
+15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [guards.lr](guards.lr) checks match arms, their patterns and guards.
-17. [forms.lr](forms.lr) reads the type that a tree denotes.
-18. [declarations.lr](declarations.lr) checks clauses and declarations
+16. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+17. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+18. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-19. [records.lr](records.lr) checks record declarations with field
+19. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-20. [sums.lr](sums.lr) checks declared sums, their constructors and what
+20. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-21. [variants.lr](variants.lr) checks the patterns on a sum.
-22. [main.lr](main.lr) is the filter. It checks the `default` calls and
+21. [variants.lyr](variants.lyr) checks the patterns on a sum.
+22. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
-The settling filter goes on after masks.lr with these files.
+The settling filter goes on after masks.lyr with these files.
 
-1. [report.lr](report.lr) prints a verdict.
-2. [residues.lr](residues.lr) decides whether two numerals have one value.
-3. [escapes.lr](escapes.lr) reads what a text literal denotes or, when it
+1. [report.lyr](report.lyr) prints a verdict.
+2. [residues.lyr](residues.lyr) decides whether two numerals have one value.
+3. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
    is quoted, spells.
-4. [coverage.lr](coverage.lr) checks that the arms of a match cover their
+4. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
    subject and that each is reachable.
-5. [external.lr](external.lr) checks an external binding's metadata
+5. [external.lyr](external.lyr) checks an external binding's metadata
    record.
-6. [settle.lr](settle.lr) is the filter. It loads both images and makes
+6. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
    the checks in the order in which the checker left them.
 
 A rule belongs in the settling filter when it only reads types that the
@@ -91,7 +91,7 @@ check that fails gives the verdict, also over a verdict that the checker
 reached later, so the split does not change which error a unit reports.
 
 Trim each unit with
-[bind_input.lr](../build/native/bind_input.lr) before compiling, as the
+[bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
 119,800 bytes and 31,000 tokens, the settling filter 49,800 bytes
@@ -100,7 +100,7 @@ The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker the checked
-image `LTC1`, which [settle.lr](settle.lr) describes. The settling filter
+image `LTC1`, which [settle.lyr](settle.lyr) describes. The settling filter
 reads the checked image, then the tree image. Its request `C` prints
 `accepted` or the verdict and its source offset. Its request `E` writes,
 for a unit that `C` accepts, the resolutions that the reference evaluator
@@ -110,7 +110,7 @@ entry it runs, as little-endian words. Any other unit makes `E` write
 nothing and trap.
 
 ```text
-$ printf I | cat - lyren/.x/tests/guards/log.lr | parse > log.image
+$ printf I | cat - lyren/.x/tests/guards/log.lyr | parse > log.image
 $ printf C | cat - log.image | elaborate > log.checked
 $ printf C | cat - log.checked log.image | settle
 rejected effect@407
@@ -120,13 +120,13 @@ rejected effect@407
 
 A boot builds every filter of this library and of the
 [reference evaluator](../interpret/) and puts them in `workspace-tools`
-beside `lr`. [workspace.lr](../../.x/workspace.lr) holds the one list of
+beside `lr`. [workspace.lyr](../../.x/workspace.lyr) holds the one list of
 their files, in `next_editor_spec`, so no other page repeats it. For one
 source, from the repository root:
 
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
-printf I | cat - lyren/.x/tests/guards/fallback.lr | "$t/lsp_parse" > image
+printf I | cat - lyren/.x/tests/guards/fallback.lyr | "$t/lsp_parse" > image
 printf G | cat - image | "$t/next_groups"
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"
@@ -135,13 +135,13 @@ printf L | cat - image | "$t/next_run" | "$t/next_observe"
 
 To try a change without a boot, join the files of the changed filter with
 one LF between files, trim the unit with
-[bind_input.lr](../build/native/bind_input.lr), compile it with the wide
+[bind_input.lyr](../build/native/bind_input.lyr), compile it with the wide
 compiler, lower it and link it.
 
 ### Images
 
 An image holds a header, the source and the node records, which load at
-the addresses they had in the parser's arena. [tree.lr](tree.lr) names
+the addresses they had in the parser's arena. [tree.lyr](tree.lyr) names
 the node kinds that its readers use, and the image carries the parser's
 own codes for its first thirty-five kinds, up to the hole, the last one
 that a reader reads, so a renumbered kind fails the load instead of
@@ -150,8 +150,8 @@ The parse filter also writes facts that need no type into the node
 records, so each is computed once and its code takes no room in the
 readers: the code of the prelude word that a name spells, how many bits
 the value of a numeral has, and whether a negated one is a power of two,
-as `node_fact` in [arena.lr](../syntax/arena.lr) describes.
-[integers.lr](../syntax/integers.lr) counts the bits, for the editor's
+as `node_fact` in [arena.lyr](../syntax/arena.lyr) describes.
+[integers.lyr](../syntax/integers.lyr) counts the bits, for the editor's
 hover too, and the checker compares them with the width of the type. An
 image starts with
 `LTI4`, and a reader rejects the `LTI3` images that lack these facts.
@@ -295,7 +295,7 @@ ends with a verdict. A call walks its arguments in a tail call and ends
 their loans after the last one, so an argument takes no frame of its
 own. Before that, eight nested checks of calls of 21 arguments each
 trapped without a verdict, and so did one call of 236 arguments
-([wide_readers](../../tests/compiler/destruction/cases/wide_readers.lr)).
+([wide_readers](../../tests/compiler/destruction/cases/wide_readers.lyr)).
 Binding a clause's inputs still takes a frame for each input: a clause
 of 236 inputs ends with a verdict at the top level, and one of 244 traps.
 
@@ -387,7 +387,7 @@ does. A header `let env.module := env.path` names the module of the
 declarations before it and closes it. A later module says where each name
 is from:
 
-```lr
+```lyren
 let {public} env.builtin.(none, option, some)
 
 let {public} or_one : option u32 -> u32 :=
@@ -427,7 +427,7 @@ it, holds the number of the module that declares it, so the group filter,
 the checker, the evaluator and the generator compare that number with the
 spelling when they look a declaration up and need no other rule. Headers
 and imports that link are no longer in the tree, `option.or_one` is one
-name, and a unit without either has the image it had. [link.lr](link.lr)
+name, and a unit without either has the image it had. [link.lyr](link.lyr)
 describes the table it uses.
 
 These are rejected for `scope`: a name that its module does not give, at
@@ -438,7 +438,7 @@ unit has is the missing feature `import`, since the unit cannot tell
 whether that module exists, and so are an empty list, a rename as
 `(local := name)` and an import with any scope but `{public}`. A unit holds
 at most 126 closed modules, and a header past them is unsupported too.
-[LIB.MOD](../.x/tests/library/modules/imports.lr) shows each rule. The
+[LIB.MOD](../.x/tests/library/modules/imports.lyr) shows each rule. The
 pass hashes the names that each closed module gives. Importing 480 of
 1,200 names takes 1.47 of the 5 billion units of native fuel, 1.26 of
 them for the parse and the 1,200 declarations.

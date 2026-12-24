@@ -1,0 +1,108 @@
+// A numeral in the fixed decimal form decimal p s, after
+// lyren/syntax/numerals.lyr, whose exact reading, rounding modes, flags and
+// integers it shares.
+//
+// The coefficient of the numeral from start to end in the fixed decimal
+// form decimal p s of lyren/.x/spec/15-numeric.md: the value times 10^s
+// rounded once in mode from the exact value, so to nearest even 9.995 at
+// decimal 3 2 is 1000, and written in decimal into out, with a minus only
+// before a nonzero negative c, since the form has no signed zero. Return
+// true with numeral_inexact when rounding changed the value, false with
+// numeral_overflow when abs(c) reaches 10^p after rounding, writing
+// nothing, or false with no flag for a malformed numeral, p outside 1 to
+// 38, s above p, another mode or a numeral past the bounds here.
+let numeral_decimal :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end precision scale mode : u32) : (bool, u32) -> (
+    let (fits, sign, tn, td) := numeral_read b out work start end scale;
+    let (n, d, t, r, dd, q) := work;
+    match true with
+      | _ when 37 < precision - 1             -> (false, 0)
+      | _ when precision < scale              -> (false, 0)
+      | _ when numeral_toward_negative < mode -> (false, 0)
+      | _ when fits -> numeral_coefficient out n d t r dd q sign tn td precision mode
+      | _           -> (false, 0)
+  )
+
+// q := floor(n / d), leaving the remainder in r. Return the bytes top that
+// cover n, d, every shifted d, which stays below 2^(ln + 1), and 10^38,
+// below 2^127, and whether the division was exact.
+let numeral_quotient :=
+  | (n d t r q : bytes) (tn td : u32) : (u32, bool) -> (
+    let ln   := numeral_length n tn;
+    let ld   := numeral_length d td;
+    let wide := match ln < ld with
+      | true  -> ld
+      | false -> ln;
+    let top := match wide < 128 with
+      | true  -> numeral_room 128
+      | false -> numeral_room wide;
+    let high := match ld < ln + 1 with
+      | true  -> ln - ld + 1
+      | false -> 0;
+    let _ := numeral_shift r n 0 top;
+    let _ := numeral_divide r d t q high top;
+    (top, numeral_length r top = 0)
+  )
+
+// q := n / d rounded in mode, then compared with 10^precision, which dd
+// holds.
+let numeral_coefficient :=
+  | (out n d t r dd q : bytes) (sign : bool) (tn td precision mode : u32)
+    : (bool, u32) -> (
+    let (top, exact) := numeral_quotient n d t r q tn td;
+    let _     := numeral_round r d t q sign exact mode top;
+    let _     := numeral_clear dd 0 top;
+    let _     := put (dd, 0, 1);
+    let _     := numeral_power dd precision top;
+    let flags := match exact with
+      | true  -> 0
+      | false -> numeral_inexact;
+    match numeral_compare q dd top with
+      | 0 -> numeral_spell out q t sign top flags
+      | _ -> (false, numeral_overflow)
+  )
+
+// Write x in decimal, after a minus when sign is set and x is not zero.
+// Dividing x by ten leaves its digits in t, the lowest first.
+let numeral_spell :=
+  | (out x t : bytes) (sign : bool) (top flags : u32) : (bool, u32) -> (
+    let zero  := numeral_length x top = 0;
+    let count := numeral_tenths x t 0 top;
+    let _     := match sign with
+      | true  -> match zero with
+        | true  -> 0
+        | false -> numeral_put out 45
+      | false -> 0;
+    let _ := numeral_emit out t count;
+    (true, flags)
+  )
+
+// Move the digits of x into t until x is zero, at least one. Return how
+// many there are.
+let numeral_tenths :=
+  | (x t : bytes) (count top : u32) : u32 -> (
+    let _ := put (t, count, numeral_tenth x top 0);
+    match numeral_length x top with
+      | 0 -> count + 1
+      | _ -> numeral_tenths x t (count + 1) top
+  )
+
+// x := x / 10 from byte i - 1 down. Return the remainder.
+let numeral_tenth :=
+  | (x : bytes) (i rest : u32) : u32 -> match i with
+    | 0 -> rest
+    | _ -> (
+      let v := rest * 256 + get (x, i - 1);
+      let _ := put (x, i - 1, v / 10);
+      numeral_tenth x (i - 1) (v % 10)
+    )
+
+// Write the count digits of t, the highest first.
+let numeral_emit :=
+  | (out t : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := numeral_put out (48 + get (t, count - 1));
+      numeral_emit out t (count - 1)
+    )

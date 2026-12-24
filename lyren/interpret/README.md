@@ -14,41 +14,41 @@ filter wrote. It is two filters, each one C0 unit, so that running a
 unit and reporting what it did each have room within C0's limits: the
 run filter `interpret` runs the unit and writes what it observed as a
 trace, and the observer filter `observe` prints that trace in one line.
-For either, concatenate `lyren/syntax/arena.lr`, then `tree.lr`,
-`words.lr` and `print.lr` from [lyren/elaborate](../elaborate/), then
-[arena.lr](arena.lr), which holds the registers, tables, limits,
+For either, concatenate `lyren/syntax/arena.lyr`, then `tree.lyr`,
+`words.lyr` and `print.lyr` from [lyren/elaborate](../elaborate/), then
+[arena.lyr](arena.lyr), which holds the registers, tables, limits,
 outcomes, events and value records that both filters read, with one LF
 between files. For the run filter, then join these files in this order.
 
-1. [values.lr](values.lr) makes values, resources, captures and texts
+1. [values.lyr](values.lyr) makes values, resources, captures and texts
    with the values of their holes, and wraps integers.
-2. [evaluate.lr](evaluate.lr) evaluates names, calls and groups in frames
+2. [evaluate.lyr](evaluate.lyr) evaluates names, calls and groups in frames
    of bindings.
-3. [guards.lr](guards.lr) runs matches and their guards, selects the
+3. [guards.lyr](guards.lyr) runs matches and their guards, selects the
    clause that an argument takes, through the guards of its group, and
    reads the width that a written type names.
-4. [numerals.lr](numerals.lr) tests a numeral pattern against a number and
+4. [numerals.lyr](numerals.lyr) tests a numeral pattern against a number and
    reads the integer scalar that a name spells.
-5. [records.lr](records.lr) constructs nominal values, through their
+5. [records.lyr](records.lyr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
-6. [handlers.lr](handlers.lr) runs a handler scope, `with attempt (e)`.
-7. [operators.lr](operators.lr) runs the operators on integers and truth
+6. [handlers.lyr](handlers.lyr) runs a handler scope, `with attempt (e)`.
+7. [operators.lyr](operators.lyr) runs the operators on integers and truth
    values.
-8. [overflow.lr](overflow.lr) runs `checked.add`, `overflowing.add` and
+8. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
    `saturating.add`.
-9. [bits.lr](bits.lr) runs the bit operations and the shifts.
-10. [locals.lr](locals.lr) runs sequences, binds their locals and drops
+9. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
+10. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end.
-11. [sums.lr](sums.lr) constructs values of declared sums, binds their
+11. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
     payloads in patterns and takes fields out of what a match consumes.
-12. [run.lr](run.lr) calls `main` and checks that nothing leaked.
-13. [main.lr](main.lr) is the run filter.
+12. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+13. [main.lyr](main.lyr) is the run filter.
 
-For the observer, join [text.lr](../syntax/text.lr) and
-[fragments.lr](../syntax/fragments.lr) of lyren/syntax, which decode a
-literal as the lexer reads it, then [observe.lr](observe.lr), which
-reports a run in one line, and [report.lr](report.lr), the observer
+For the observer, join [text.lyr](../syntax/text.lyr) and
+[fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
+literal as the lexer reads it, then [observe.lyr](observe.lyr), which
+reports a run in one line, and [report.lyr](report.lyr), the observer
 filter.
 
 Request `R` runs the unit in the image that follows it, and request `L`
@@ -63,8 +63,8 @@ the input and hold at most 256 records, or nothing runs.
 
 The run filter writes the request, the tree it loaded and the trace:
 the arena's registers, declarations, events and value records, as
-`trace_region` in arena.lr lays them out. The observer reads them back
-at the same places, so both filters must come from the same arena.lr. It
+`trace_region` in arena.lyr lays them out. The observer reads them back
+at the same places, so both filters must come from the same arena.lyr. It
 prints as the request asks, and `unsupported tree` when the run filter
 had no tree or resolutions to run, which it shows by writing the request
 alone. Requests `P` and `N` print [reports for lr](#reports-for-lr).
@@ -73,7 +73,7 @@ their tables hold prints nothing, as an unknown request does in either
 filter.
 
 ```text
-$ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
+$ printf I | cat - lyren/.x/tests/guards/fallback.lyr | parse > fallback.image
 $ printf C | cat - fallback.image | elaborate
 accepted
 $ printf R | cat - fallback.image | interpret | observe
@@ -187,7 +187,7 @@ The checker rejects a move under a pending loan, and the evaluator, run
 anyway as suite 48 does, stops at the same place:
 
 ```text
-$ printf I | cat - tests/compiler/destruction/cases/idle_reserve.lr | parse > idle_reserve.image
+$ printf I | cat - tests/compiler/destruction/cases/idle_reserve.lyr | parse > idle_reserve.image
 $ printf C | cat - idle_reserve.image | elaborate
 rejected ownership@324
 $ printf D | cat - idle_reserve.image | interpret | observe
@@ -304,7 +304,7 @@ each of its holes. The holes run once each, left to right, as
 orders them, and read their places through shared loans, so a hole never
 moves or drops what it names. The observer renders the text: it decodes
 each fragment between the holes with the lexer's
-[fragments.lr](../syntax/fragments.lr), as the checker reads the
+[fragments.lyr](../syntax/fragments.lyr), as the checker reads the
 literal, so escapes decode, a multiline literal loses its framing line
 breaks and its closing indentation, and a raw literal keeps every byte.
 A number renders in decimal and a text through its own literal and holes.
@@ -318,7 +318,7 @@ only when their bytes do: `"a\nb"` prints as written, while `"a\\nb"`
 and `raw "a\nb"` both print `"a\\nb"`. A log entry prints the same
 spelling without quotes.
 
-```lr
+```lyren
 let title :=
   | (rule : str) (line : u32) -> """
     rule ${rule}
@@ -332,7 +332,7 @@ let main :=
 The run gives `value "rule width\n  at line 88"`: each content line lost
 the four spaces of the closing line and kept the rest, so the second one
 starts with two. This is RUN.UNIT.018 of the
-[text cases](../.x/tests/evaluation/units/texts.lr).
+[text cases](../.x/tests/evaluation/units/texts.lyr).
 
 A text renders at most 65,536 bytes and holds texts in its holes at most
 16 deep, so a run that nests a text in itself cannot make the observer
@@ -466,7 +466,7 @@ a sequence discards its result, so the scope gives the payload, which
 the discard drops in the running frame, as dropping `ok v` or `err x`
 drops `v` or `x`. A kept result or another handler is unsupported 1.
 
-```lr
+```lyren
 let handle := new u32
 
 let reason := new u32

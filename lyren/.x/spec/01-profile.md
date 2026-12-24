@@ -47,8 +47,8 @@ need adapters. Never count a parsed record or skipped target as a pass.
   target x86_64-linux-none, ABI sysv64, little endian, 64-bit pointers and
   an empty feature list. Demand kind 1. Check framing and payload digest
   only. The single byte I is a stand-in for a section codec.
-* [Board arithmetic](../tests/board_model.lr) is executable in S0. Run
-  `lr exec lyren/.x/tests/board_model.lr` from the repository root.
+* [Board arithmetic](../tests/board_model.lyr) is executable in S0. Run
+  `lr exec lyren/.x/tests/board_model.lyr` from the repository root.
   Require success and the digits `1001001001000`. This checks finite
   bounds and vector examples. Board startup still needs emulator and
   physical target evidence.
@@ -64,33 +64,33 @@ cold and warm builds. A type soundness claim additionally requires the
 ## Executable representation and ordering models
 
 From the repository root run each S0 model with lr exec and check exit
-success and exact output. The [CLI suite](../../build/tests/executable.lr)
+success and exact output. The [CLI suite](../../build/tests/executable.lyr)
 checks all five reference calculations on each workspace replay. The compiler
 still needs independent layout probes, concurrency replay and code audits.
 
-* [orders.lr](../tests/orders.lr) emits
+* [orders.lyr](../tests/orders.lyr) emits
   `110011010111111011111000011000100001100011001`.
   Read five columns in relaxed, acquire, release, acq_rel, seq_cst order.
   Rows cover load, store, RMW, fence and the five success orders of CAS
   against every failure order. One denotes a legal combination.
-* [niches.lr](../tests/niches.lr) emits `12121`. The first four digits
+* [niches.lyr](../tests/niches.lyr) emits `12121`. The first four digits
   check sizes at (domain, option depth) pairs (254,2), (254,3), (255,1)
   and (256,1). The last digit checks the two-layer codec for every byte
   and domain from 2 through 254 inclusive. Reject a zero verdict.
-* [authority.lr](../tests/authority.lr) emits `100001111`. Six one-byte
+* [authority.lyr](../tests/authority.lyr) emits `100001111`. Six one-byte
   access decisions cover reused addresses, initialized prefixes, permission
   and bounds. Three small peak calculations check retained storage.
   This finite model has no general arithmetic or interpreter guarantees.
-* [judgments.lr](../tests/judgments.lr) emits
+* [judgments.lyr](../tests/judgments.lyr) emits
   `100000010000000000000000000000000010002`. The first three digits
   cover literal boundaries and wrapping. Then all nine addition and
   27 choice premise tuples in lexicographic order, using zero for
   rejection, one for octet and two for truth.
-* [resolution.lr](../tests/resolution.lr) emits `0000012103440144`.
+* [resolution.lyr](../tests/resolution.lyr) emits `0000012103440144`.
   Enumerate direct then transitive domains (empty, v1, v2, both).
   Zero means failure and digits one through four encode 11, 12, 21, 22.
   This exercises the duplicate-first objective on two versions only.
-* [compatibility.lr](../tests/compatibility.lr) emits
+* [compatibility.lyr](../tests/compatibility.lyr) emits
   `1111111100001011012112222012222`. The first 16 digits check both
   refinement implications at one input and outcome. The next nine
   combine pairs of verdicts. The last six map a verdict and an addition

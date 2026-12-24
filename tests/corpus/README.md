@@ -11,8 +11,8 @@ Build from the repository root using the native C0 and lowerer described
 in [the bootstrap guide](../../lyren/bootstrap/c0/core/).
 
 ```
-cat lyren/lsp/{common,json}.lr tests/corpus/{numbers,float,literals,adapter}.lr > "$work/adapter.lr"
-"$work/c0" < "$work/adapter.lr" > "$work/adapter.b0"
+cat lyren/lsp/{common,json}.lyr tests/corpus/{numbers,float,literals,adapter}.lyr > "$work/adapter.lyr"
+"$work/c0" < "$work/adapter.lyr" > "$work/adapter.b0"
 "$seed" < "$work/adapter.b0" > "$work/literals"
 chmod 700 "$work/literals"
 printf '%s\n' '{"source_b64":"KHU4IDApICsgMQ=="}' | "$work/literals"
@@ -24,9 +24,9 @@ of 1. The [process contract](../README.md) describes the other fields.
 Integer operations use decimal digit arrays. Floating-point conversion
 normalizes a decimal ratio, rounds to binary64 with ties to even, and
 rounds that result to binary32 when requested. This preserves the
-two conversions of the initial adapter. [Boundary tests](edges.lr)
+two conversions of the initial adapter. [Boundary tests](edges.lyr)
 include normal and subnormal numbers, ties, overflow, signed zero and
-division errors. Replace adapter.lr with edges.lr and compare the
+division errors. Replace adapter.lyr with edges.lyr and compare the
 program output with [edges.jsonl](edges.jsonl) to run them separately.
 
 ## Native conformance runner
@@ -42,20 +42,20 @@ c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 "$seed" < "$c/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
-cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$n/process_entry.lr" | "$work/c0" | "$seed" > "$work/bind"
-cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
-"$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
+cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | "$work/c0" | "$seed" > "$work/bind"
+cat "$n"/{linux_x64,linux_process}.lyr | "$work/c0" | "$seed" > "$work/link"
+"$work/c0" < lyren/build/native/bind_input.lyr | "$seed" > "$work/trim"
 chmod 700 "$work/bind" "$work/link" "$work/trim"
-cat "$n"/{process,host_process}.lr lyren/build/native/host.lr \
-  lyren/lsp/{common,json}.lr .x/audit.lr tests/corpus/{compare,request,verify}.lr \
-  lyren/.x/runner/legacy/{cases,ids,rows}.lr tests/corpus/run.lr |
+cat "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
+  lyren/lsp/{common,json}.lyr .x/audit.lyr tests/corpus/{compare,request,verify}.lyr \
+  lyren/.x/runner/legacy/{cases,ids,rows}.lyr tests/corpus/run.lyr |
   "$work/trim" | "$work/bind" | "$work/link" > "$work/runner"
 chmod 700 "$work/runner"
 "$work/runner" "$work" --verify
 ```
 
 C0 reads at most 122,879 bytes, so the
-[input filter](../../lyren/build/native/bind_input.lr) first drops the
+[input filter](../../lyren/build/native/bind_input.lyr) first drops the
 unit's indentation and whole-line comments. Every line break stays, so
 C0's diagnostics still name the right lines.
 
@@ -72,14 +72,14 @@ response and stderr. The time limit defaults to ten seconds per case.
 Set `--timeout SECONDS` before the adapter command to override it.
 
 Manifest records may use up to 4,096 bytes. The runner bounds each source
-and response at 65,536 bytes. The [JSON reader](../../lyren/lsp/json.lr)
+and response at 65,536 bytes. The [JSON reader](../../lyren/lsp/json.lyr)
 checks nesting, duplicate keys, UTF-8 and trailing input. Each reply is
 decoded in a separate process so a malformed reply counts as a single
 error. The [protocol](../README.md) describes filtering and exit codes.
 
 ## Compiler adapter
 
-[compiler.lr](compiler.lr) answers check observations with one of two
+[compiler.lyr](compiler.lyr) answers check observations with one of two
 pipelines. Every other observation and every scenario, whose setup is
 prose, returns unsupported. Report the two pipelines separately.
 
@@ -103,8 +103,8 @@ feature and a limit are unsupported. Expressions are unsupported.
 
 ```
 n=lyren/compiler/backends/native
-cat "$n"/{process,host_process}.lr lyren/build/native/host.lr \
-  lyren/lsp/{common,json}.lr tests/corpus/compiler.lr |
+cat "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
+  lyren/lsp/{common,json}.lyr tests/corpus/compiler.lyr |
   "$work/bind" | "$work/link" > "$work/compiler"
 chmod 700 "$work/compiler"
 "$work/runner" "$work" --adapter "$work/compiler" dependent "$work/lr" "$work"

@@ -1,0 +1,161 @@
+// Linux LRP2. Standard error is selected once before forking. Child
+// programs get separate files for stdout and stderr, even for failures.
+let fail :=
+  | (message : bytes) : u32 -> (
+    let sent    := transfer false 2 message 0;
+    let newline := write 10;
+    process_exit 1
+  )
+
+let checked :=
+  | (path : bytes) (n : u32) -> match host_error n with
+    | true  -> fail (join path " errno " (digits (0 - n)))
+    | false -> n
+
+let path_arg :=
+  | (index : u32) -> (
+    let (n, path) := argument index;
+    let valid := match checked "argv" n with
+      | 0 -> fail "empty path"
+      | _ when n = size path -> 0
+      | _                    -> fail "short argv";
+    path
+  )
+
+let save :=
+  | (path data : bytes) ->
+    match checked path (write_file path data) = size data with
+      | true  -> 0
+      | false -> fail (append_bytes "short write " path)
+
+// read_file probes EOF even at capacity zero.
+let run :=
+  | (dir exe input output : bytes) (executable : bool) (code : u32) -> (
+    let error  := append_bytes dir "stderr";
+    let pid    := spawn (arg (exe, no_args)) input output error executable;
+    let status := expect_exit exe (wait_process pid) code;
+    let n      := read_file error (alloc 0);
+    match n = 0 - 27 with
+      | true  -> fail (append_bytes exe " wrote to stderr")
+      | false -> checked error n
+  )
+
+let observe :=
+  | (dir exe input : bytes) (code : u32) (answer : bytes) -> (
+    let output := append_bytes dir "stdout";
+    let done   := run dir exe input output false code;
+    let buf    := alloc (size answer);
+    let n      := read_file output buf;
+    match n = 0 - 27 with
+      | true  -> fail (append_bytes exe " wrote excess stdout")
+      | false -> expect_bytes buf answer (checked output n)
+  )
+
+let copy_part :=
+  | (dst src : bytes) (n : u32) : bytes -> match n with
+    | 0 -> dst
+    | _ -> (
+      let saved := put (dst, n - 1, get (src, n - 1));
+      copy_part dst src (n - 1)
+    )
+
+let source_file :=
+  | (path : bytes) -> (
+    let buf := alloc 122880;
+    let n   := checked path (read_file path buf);
+    copy_part (alloc n) buf n
+  )
+
+// Reproduce the types entry's compiler unit with one extra LF.
+let prepare :=
+  | (dir seed compiler reporter : bytes) -> (
+    let core     := source_file (core_path dir);
+    let entry    := source_file "lyren/compiler/types.lyr";
+    let source   := append_bytes dir "types.lyr";
+    let image    := append_bytes dir "types.b0";
+    let initial  := "lyren/bootstrap/c0/core/compiler.b0";
+    let saved    := save source (join core "\n" entry);
+    let lowered  := run dir seed     initial compiler true  0;
+    let compiled := run dir compiler source  image    false 0;
+    run dir seed image reporter true 0
+  )
+
+// Case 00 retains its image. Compare both alternate declarations before
+// lowering them, so a matching runtime byte cannot hide a codegen change.
+let case_image :=
+  | (dir : bytes) (id : u32) -> match id with
+    | 0 -> append_bytes dir "shared.b0"
+    | _ -> append_bytes dir "case.b0"
+
+let compare_call :=
+  | (dir image : bytes) (id : u32) ->
+    match id - 1 < 2 with
+      | false -> 0
+      | true  -> match checked image (compare_files (case_image dir 0) image) with
+        | 0 -> 0
+        | _ -> fail "B0 differs from shared inputs"
+
+let native :=
+  | (dir seed compiler source : bytes) (id : u32)
+      (input : bytes) (code : u32) (answer : bytes) -> (
+    let image    := case_image dir id;
+    let exe      := append_bytes dir "case";
+    let data     := append_bytes dir "stdin";
+    let compiled := run dir compiler source image false 0;
+    let compared := compare_call dir image id;
+    let lowered  := run dir seed image exe true 0;
+    let saved    := save data input;
+    observe dir exe data code answer
+  )
+
+let exercise :=
+  | (dir seed compiler reporter : bytes) (id : u32) -> (
+    let (text, kind, answer) := sample id;
+    let source := append_bytes dir "case.lyr";
+    let saved  := save source text;
+    match kind with
+      | execute (data, code) -> native dir seed compiler source id data code answer
+      | reject               -> observe dir compiler source 1    answer
+      | query code           -> observe dir reporter source code answer
+  )
+
+let step_name :=
+  | (step : u32) -> match step with
+    | 0 -> "building c0 and types"
+    | _ -> append_bytes "curry case " (digits (step - 1))
+
+// Each worker has a private arena. Reap it before reusing scratch paths.
+let stages :=
+  | (dir seed compiler reporter : bytes) (step : u32) : u32 ->
+    match case_count < step with
+      | true  -> 0
+      | false -> (
+        let pid := host_fork 0;
+        match pid with
+          | 0 -> match step with
+            | 0 -> process_exit (prepare dir seed compiler reporter)
+            | _ -> process_exit (exercise dir seed compiler reporter (step - 1))
+          | _ -> (
+            let done := expect_exit (step_name step) (wait_process pid) 0;
+            stages dir seed compiler reporter (step + 1)
+          )
+      )
+
+let replay :=
+  | (seed dir : bytes) -> (
+    let compiler := append_bytes dir "c0";
+    let reporter := append_bytes dir "types";
+    let done     := stages dir seed compiler reporter 0;
+    let message  := "curry replay passed\n";
+    match transfer false 1 message 0 = size message with
+      | true  -> 0
+      | false -> fail "cannot write stdout"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let stderr := select_output 2;
+    match argc 0 with
+      | 3 -> replay (path_arg 1) (append_bytes (path_arg 2) "/")
+      | _ -> fail "usage: curry-replay LOWER0 DIR"
+  )

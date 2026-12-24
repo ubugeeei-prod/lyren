@@ -16,7 +16,7 @@ inserts λ. The server offers 29 symbols without running the checker.
 This input aid does not change which tokens the compiler accepts.
 
 The server lints each snapshot with the built-in linter. It checks a file
-named `.config.lr` as `lr check` does. A text that begins with
+named `.config.lyr` as `lr check` does. A text that begins with
 `let env.workspace.schema.` is a first-boot manifest for the
 [dedicated reader](../build/README.md#first-boot-manifests). Any other one
 is an ordinary [configuration module](../compiler/build/), which the
@@ -47,7 +47,7 @@ spelling. Hover shows the `///` block that [lr docs](../build/docs.md)
 reads above a declaration, so the comment of `pick` below appears at its
 declaration and at every call. Binders have no documentation.
 
-```lr
+```lyren
 let word : type 0 := u32
 
 /// Pick a word.
@@ -119,7 +119,7 @@ A client that sets `dialect` to `"next"` in its `initializationOptions`
 edits [next-dialect](../syntax/) sources in that session. The server
 never infers the dialect from a source. Without the option it keeps the
 grammar selection above, and any other value leaves the session
-uninitialized with InvalidParams. A `.config.lr` file keeps the
+uninitialized with InvalidParams. A `.config.lyr` file keeps the
 configuration checks above.
 
 The [syntax library](../syntax/) parses each snapshot. Every missing
@@ -200,7 +200,7 @@ once to nearest, ties to even, from the exact decimal value: one line for
 each of binary16, binary32, binary64 and binary128, with the bits in hex
 and `exact` or `inexact` and any underflow or overflow. So `0.1` shows
 `binary32 3dcccccd inexact`, and `65520` shows `binary16 7c00 inexact,
-overflow`. A width that numerals.lr cannot read is left out. A numeral it
+overflow`. A width that numerals.lyr cannot read is left out. A numeral it
 reads at no width, as one of more than 380 digits, answers `null`.
 
 A last line names the fixed integers of 8, 16, 32 and 64 bits that hold
@@ -284,34 +284,34 @@ records and 64 levels of nesting. A snapshot holds at most 128 KiB of
 UTF-8 text. An edit batch exceeding that bound leaves the snapshot
 unchanged. These limits keep the parser and two edit buffers in 1 MiB.
 
-Both S0 filters start with `common.lr`. Join files with newlines.
+Both S0 filters start with `common.lyr`. Join files with newlines.
 They share UTF-16 coordinates, hover ranges and snapshot framing.
 
-* For the router append `../compiler/dependent/dialect.lr`, `response.lr`,
-  `json.lr`, `docs.lr`, `tool_reply.lr`, `hints.lr`, `next.lr`
-  and `server.lr`.
+* For the router append `../compiler/dependent/dialect.lyr`, `response.lyr`,
+  `json.lyr`, `docs.lyr`, `tool_reply.lyr`, `hints.lyr`, `next.lyr`
+  and `server.lyr`.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
   It also renders formatter replies and every hover from tool rows.
-  `docs.lr` reads the `///` block above a declaration as text,
-  `hints.lr` keeps the rows of lets without a type and `next.lr`
+  `docs.lyr` reads the `///` block above a declaration as text,
+  `hints.lyr` keeps the rows of lets without a type and `next.lyr`
   routes the requests of a next-dialect session. The joined router
   exceeds the 81,919 bytes that C0 once read, so drop indentation and
-  comment lines first with [bind_input.lr](../build/native/bind_input.lr),
+  comment lines first with [bind_input.lyr](../build/native/bind_input.lyr),
   as the workspace builder does.
-* Append `response.lr`, the [checker sources][checker] and `render.lr` for diagnostics
+* Append `response.lyr`, the [checker sources][checker] and `render.lyr` for diagnostics
   and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.
 
 Next-dialect sources need four more filters. `lsp_parse` is the
-[parse filter](../elaborate/parse.lr) after the six parser sources and
-`integers.lr` of the [syntax library](../syntax/) and
-[link.lr](../elaborate/link.lr). `lsp_syntax` joins
-`../syntax/arena.lr`, `../elaborate/tree.lr`, [query.lr](query.lr),
-[syntax.lr](syntax.lr), [verdicts.lr](verdicts.lr),
-[outline.lr](outline.lr) and [fixes.lr](fixes.lr), so it loads the tree
+[parse filter](../elaborate/parse.lyr) after the six parser sources and
+`integers.lyr` of the [syntax library](../syntax/) and
+[link.lyr](../elaborate/link.lyr). `lsp_syntax` joins
+`../syntax/arena.lyr`, `../elaborate/tree.lyr`, [query.lyr](query.lyr),
+[syntax.lyr](syntax.lyr), [verdicts.lyr](verdicts.lyr),
+[outline.lyr](outline.lyr) and [fixes.lyr](fixes.lyr), so it loads the tree
 image that `lsp_parse` writes and never parses. `lsp_hover` joins the
-same first three files, `../syntax/text.lr`, `../syntax/integers.lr`,
-`../syntax/numerals.lr`, `../syntax/decimal.lr` and [literals.lr](literals.lr). query.lr holds
+same first three files, `../syntax/text.lyr`, `../syntax/integers.lyr`,
+`../syntax/numerals.lyr`, `../syntax/decimal.lyr` and [literals.lyr](literals.lyr). query.lyr holds
 what both share: the reply envelope, UTF-16 positions and the search for
 the node at an offset. Each filter defines the result of its own
 requests. `lsp_check` and `lsp_settle` are the
@@ -336,7 +336,7 @@ Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0,
 configuration or dependent checker respectively. For operation 7 the host
 reads the first bytes of the text: a first-boot manifest goes to `config`,
-and any other module follows `configure.lr` into `configure`, whose
+and any other module follows `configure.lyr` into `configure`, whose
 rejection offset the host then counts from the module, an offset in the
 prelude counting as 0. Operation 14 carries a standalone
 suite. The host keeps lint and optional template diagnostics for suites

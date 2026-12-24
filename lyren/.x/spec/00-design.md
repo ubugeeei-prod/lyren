@@ -27,7 +27,7 @@ The guard supplies both bounds facts. A checked implementation should read two b
 
 A local binding shares the result of one evaluation. A nullary closure can start a new computation on each call. Pattern matching and function clauses share the same arm syntax. Effects, usage and borrowing are part of the inferred interface. The goal is to inspect omitted information at the source location, including unresolved constraints.
 
-The [formal fragments](core.lr) use typed terms indexed by their result sort. The separate [contract examples](contracts.lr) describe path usage, operation bounds and disjoint memory ranges. The round-trip statement is a goal. Checking a finite model does not establish a general theorem.
+The [formal fragments](core.lyr) use typed terms indexed by their result sort. The separate [contract examples](contracts.lyr) describe path usage, operation bounds and disjoint memory ranges. The round-trip statement is a goal. Checking a finite model does not establish a general theorem.
 
 ## Toolchain
 
@@ -47,7 +47,7 @@ The [document library](../../document/) splits text into lines and reuses identi
 
 Track which results each query actually reads, including unsuccessful lookups. Reevaluate when a dependency changes, stop propagation at unchanged results and commit new dependency edges only with a completed result. A proof body change can leave machine code intact when the proof is opaque and erased. A changed theorem, transparent computation, layout or inlining choice may still invalidate clients.
 
-The [build model](../../../tests/build_model.lr) compares incremental and fresh results under several cache limits. The [compatibility model](../../../tests/compat.lr) classifies API and ABI changes. Both simulate policy. They are independent of the [Coda prototype](../../../coda/README.md), which emits actual Wasm.
+The [build model](../../../tests/build_model.lyr) compares incremental and fresh results under several cache limits. The [compatibility model](../../../tests/compat.lyr) classifies API and ABI changes. Both simulate policy. They are independent of the [Coda prototype](../../../coda/README.md), which emits actual Wasm.
 
 ## Distribution and compatibility
 

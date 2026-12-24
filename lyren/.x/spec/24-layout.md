@@ -125,4 +125,4 @@ measurements. Compare matched packed and explicit-tag kernels on identical
 inputs, checking code bytes, working set, cycles and tail latency separately.
 
 See [acceptance scenarios](../tests/layout.jsonl) and the
-[finite codec model](../tests/niches.lr).
+[finite codec model](../tests/niches.lyr).

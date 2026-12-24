@@ -8,7 +8,7 @@ internal milestones, with one source language and no mode switch.
 
 ## Direct construction
 
-```lr
+```lyren
 let retry_count := new u8 with
   | ()       -> 3
   | (n : u8) -> n
@@ -81,7 +81,7 @@ See [acceptance observations](../tests/defaults/products.jsonl).
 
 ## Generic default
 
-```lr
+```lyren
 let env.std.default.(default)
 
 let a : retry_count := default ()
@@ -123,5 +123,5 @@ An accepted checker verdict alone does not establish runtime cost.
 For records, use the indicated labeled fields. Check each observation independently
 of diagnostic wording. Compare direct and specialized calls after
 erasure, including effect traces and allocations. The [older cases](../../../tests/cases.jsonl) are historical.
-R165 used shorthand. See [explicit fields](../../../tests/compiler/defaults/cases/ordered.lr)
-and [positional rejection](../../../tests/compiler/defaults/cases/bare_names.lr).
+R165 used shorthand. See [explicit fields](../../../tests/compiler/defaults/cases/ordered.lyr)
+and [positional rejection](../../../tests/compiler/defaults/cases/bare_names.lyr).

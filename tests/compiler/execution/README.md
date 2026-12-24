@@ -6,7 +6,7 @@ Pending rows do not establish compiler support. The bootstrap trap in
 
 ## Operation preconditions
 
-Suite 47 compiles and runs [obligations.lr](obligations.lr) against
+Suite 47 compiles and runs [obligations.lyr](obligations.lyr) against
 [obligations.txt](obligations.txt). Each row gives one outcome of evidence
 checking. Columns represent a mandatory proof, a closed pure boundary,
 a permitted failure and a local handler. D means direct execution, R
@@ -25,11 +25,11 @@ Suite 47 runs the [execution scenarios](../../../lyren/.x/tests/execution.jsonl)
 in the [reference evaluator](../../../lyren/interpret/), the interpreter
 that [checked execution](../../../lyren/.x/spec/30-execution.md#integrated-mode)
 describes, for the fragment of the
-[next-dialect checker](../../../lyren/elaborate/). [replay.lr](replay.lr)
+[next-dialect checker](../../../lyren/elaborate/). [replay.lyr](replay.lyr)
 builds five programs: the parse filter, the checker's two filters, the
 evaluator's filter and a comparator made of the parser, the guard
-replay's [rows.lr](../guards/rows.lr) and [check.lr](check.lr). Each unit
-goes through `bind_input.lr`, which drops indentation and whole-line
+replay's [rows.lyr](../guards/rows.lyr) and [check.lyr](check.lyr). Each unit
+goes through `bind_input.lyr`, which drops indentation and whole-line
 comments.
 
 For every [scenario program](../../../lyren/.x/tests/execution/interpret/)
@@ -78,7 +78,7 @@ Three rows have a program here. In `execution_shift` a checked operation
 in the next dialect, `checked_count : option u32 -> u32 / fail`, receives
 `none`, an input outside its contract, and the run delivers the failure
 it declares. The fragment has no shift operator: the
-[native program](../../../lyren/.x/tests/execution/shift.lr) checks the
+[native program](../../../lyren/.x/tests/execution/shift.lyr) checks the
 shift itself. In `panic_free_unwrap` a match takes the payload out of
 any `option u32` without an arm for `none`, which the checker rejects
 for coverage at the match, so no partial extraction can run. Its
@@ -103,173 +103,173 @@ Each case changes one thing next to a row or another case.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
-| [valid_input](cases/valid_input.lr) | execution_shift | An input inside the contract gives the value, and the failing arm never runs. |
-| [sequence_stop](cases/sequence_stop.lr) | execution_shift | The log before a failure stays, and the log after it never runs. |
-| [sequence_complete](cases/sequence_complete.lr) | sequence_stop | Without the failure both logs run in order. |
-| [argument_failure](cases/argument_failure.lr) | sequence_stop | The callee whose argument fails never starts. The failing frame drops its handle first, then main drops the argument it gave. |
-| [argument_order](cases/argument_order.lr) | argument_failure | Both arguments run, left to right, before the call. |
-| [arm_failure](cases/arm_failure.lr) | execution_shift | A committed arm fails, and the arm's owner drops the payload in its frame. |
-| [unselected_failure](cases/unselected_failure.lr) | arm_failure | Only the selected arm runs, so the arm that would fail never does. |
-| [typed_failure](cases/typed_failure.lr) | execution_shift | A nominal failure value is dropped once, after main. |
-| [record_failure](cases/record_failure.lr) | argument_failure | A failing initializer leaves the record unmade, and its frame drops the earlier field. |
-| [log_argument](cases/log_argument.lr) | sequence_stop | An operation whose argument fails never happens. |
-| [cell_write](cases/cell_write.lr) | argument_failure | A cell made for a write whose contents fail is dropped by its maker. |
-| [capture](cases/capture.lr) | argument_order | A clause value uses an input of its surroundings, captured where it is made. |
-| [capture_binder](cases/capture_binder.lr) | capture | An arm's binder is a place it can capture too. |
-| [capture_escape](cases/capture_escape.lr) | capture | A returned clause value keeps its capture after its maker's frame is gone. |
-| [capture_caller](cases/capture_caller.lr) | capture_escape | The caller's local of the same name only becomes the argument. |
-| [capture_shadow](cases/capture_shadow.lr) | capture_escape | The clause's own input shadows its capture. |
-| [capture_hidden_owner](cases/capture_hidden_owner.lr) | capture_shadow | An arm's binder `h` hides the maker's input `h`, a handle, which stays with the maker: `drops check`. |
-| [capture_input_owner](cases/capture_input_owner.lr) | capture_hidden_owner | The clause value's own input `f` hides the maker's handle `f` in its one clause, so the handle stays with the maker: `drops hold`. |
-| [capture_nested](cases/capture_nested.lr) | capture_escape | A clause made inside a running clause captures what that one captured. |
-| [future_capture](cases/future_capture.lr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
-| [capture_unused](cases/capture_unused.lr) | capture | A handle the clause never names stays with its frame, which drops it. |
-| [capture_resource](cases/capture_resource.lr) | capture_unused | A clause that consumes a handle of its surroundings owns it from where it is made, so the frame that drops the never-called clause, `ignore`'s, drops the handle. |
-| [capture_future](cases/capture_future.lr) | capture_resource | A clause that awaits a future of its surroundings owns it, so the second call finds it moved: `invalid 1`, where sharing it once let the call await it again. The checker accepts it. |
-| [partial_once](cases/partial_once.lr) | argument_order | A partial application runs its supplied argument once, though it is called twice. |
-| [partial_clause](cases/partial_clause.lr) | partial_once | A clause value can be applied partially too. |
-| [partial_chain](cases/partial_chain.lr) | partial_once | A partial application of a partial application keeps both arguments in order. |
-| [partial_failure](cases/partial_failure.lr) | argument_failure | A supplied argument that fails makes no partial application, and its caller never starts. |
-| [partial_resource](cases/partial_resource.lr) | capture_resource | A partial application owns the handle it supplied, and the call's frame drops it. |
-| [over_order](cases/over_order.lr) | argument_order | Arguments left over apply to the call's value, after its body ran. |
-| [lookup_cost](cases/lookup_cost.lr) | argument_order | 1,110 calls beside 200 unused declarations stay inside the step budget, since a lookup compares one name bucket. |
-| [depth_within](cases/depth_within.lr) | argument_order | A chain of 28 nested calls runs inside the depth limit. |
-| [depth_calls](cases/depth_calls.lr) | depth_within | A chain of 34 ends with `limit 7`, where it used to run out of B0's native frames and print nothing. |
-| [depth_records](cases/depth_records.lr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
-| [call_values](cases/call_values.lr) | lookup_cost | 5,555 calls fit in the 4,096 value records, since a callee and a discarded unit are shared. |
-| [call_budget](cases/call_budget.lr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
-| [capture_budget](cases/capture_budget.lr) | call_budget | Placing ten owned captures by their first uses in a long body spends the steps: `limit 6` where the clause value starts, with no owner left half moved. |
-| [capture_view](cases/capture_view.lr) | capture_resource | A clause that names a view of a handle keeps it, since nothing can consume a loan, and the owner's frame drops the handle once. |
-| [capture_dangling](cases/capture_dangling.lr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker accepts it. |
-| [view_subject](cases/view_subject.lr) | capture_view | A captured view as a match subject gives a loan, and the match drops nothing. |
-| [future_view](cases/future_view.lr) | future_capture | A future keeps a view too, and lends it only when awaited, after its maker's log. |
-| [cell_view](cases/cell_view.lr) | cell_write | A clause writes through its view of a cell, and the old handle drops in the call that runs the clause. |
-| [partial_view](cases/partial_view.lr) | partial_resource | A partial application keeps a lent argument as a view, so the later call drops nothing. |
-| [partial_dangling](cases/partial_dangling.lr) | partial_view | A returned partial application keeps its view after the owner dropped the handle: `invalid 5`. |
-| [partial_option](cases/partial_option.lr) | partial_dangling | The view lends an option whose handle the owner dropped with it: `invalid 5` at the read. |
-| [partial_cell](cases/partial_cell.lr) | partial_option | The same with a cell that holds the handle: `invalid 5`. |
-| [option_wide](cases/option_wide.lr) | add_wide | An option prints as its constructor applies, with its `u64` payload in decimal: `value some 5000000000`. Before: `value other`. |
-| [option_nested](cases/option_nested.lr) | option_wide | A payload that is itself `some` prints in parentheses: `value some (some 255)`. |
-| [option_none](cases/option_none.lr) | option_wide | `none`, typed by its function's result: `value none`. |
-| [loan_return](cases/loan_return.lr) | view_subject | A function returns its `ref` input, and the loan is an argument again. Only the owner drops the handle. |
-| [loan_subject](cases/loan_subject.lr) | loan_return | A returned loan as a match subject keeps its binder a view. |
-| [loan_temporary](cases/loan_temporary.lr) | loan_return | A loan of a temporary outlives the callee's frame, which dropped it: `invalid 5` at the next argument. The checker accepts it. |
-| [loan_stored](cases/loan_stored.lr) | loan_return | An option that would keep a loan stays `unsupported 3`. |
-| [loan_cell](cases/loan_cell.lr) | cell_view | `cell.set` writes through a returned loan of a cell. |
-| [capture_temporary](cases/capture_temporary.lr) | capture_view | A clause value keeps a view of a lent temporary, which the callee's frame drops. |
-| [partial_temporary](cases/partial_temporary.lr) | partial_view | A partial application owns a lent temporary until the call, whose frame drops it. |
-| [capture_lend](cases/capture_lend.lr) | capture_resource | A clause that only lends an owner's handle to a `ref` input keeps a view, and the owner's frame drops the handle. |
-| [lend_then_move](cases/lend_then_move.lr) | capture_lend | The owner still holds the handle after the clause ran, and moves it on. |
-| [lend_escape](cases/lend_escape.lr) | capture_lend | A returned lending clause reads the handle its maker's frame dropped: `invalid 5`. The checker accepts it. |
-| [lend_shadow](cases/lend_shadow.lr) | capture_lend | The clause's input spells the callee, so it stays `unsupported 5`. |
-| [lend_match](cases/lend_match.lr) | capture_lend | An arm's pattern inside the body could bind the callee, so it stays `unsupported 5`. |
-| [lend_cell](cases/lend_cell.lr) | cell_view | A clause writes an owner's cell through `cell.set`, which only lends it. |
-| [future_lend](cases/future_lend.lr) | future_view | A future that only lends an owner's handle is awaited while the handle lives. |
-| [lend_nested](cases/lend_nested.lr) | capture_lend | A use five expressions deep is beyond the walk: `unsupported 5`. |
-| [capture_kept_reader](cases/capture_kept_reader.lr) | capture_lend | A clause value that reads `h` goes to `reserve` beside `h` for a `mut` input, so the call never starts: `invalid 6`. The checker accepts it. |
-| [capture_unnamed_reader](cases/capture_unnamed_reader.lr) | capture_kept_reader | The clause value captures `h` but never names it, so it keeps no reader, and `reserve` runs: `value 5`. |
-| [future_kept_reader](cases/future_kept_reader.lr) | future_lend | `bump h` while the future that reads `h` is pending: `invalid 6` at the call. The checker accepts it. |
-| [future_awaited_reader](cases/future_awaited_reader.lr) | future_kept_reader | Awaited first, the future keeps no reader, and `bump h` runs: `value 1`. |
-| [future_moved_reader](cases/future_moved_reader.lr) | future_kept_reader | `close h` moves `h` while the future that reads it is pending: `invalid 6` at that `h`. |
-| [future_awaited_move](cases/future_awaited_move.lr) | future_moved_reader | Awaited first, the future lets `close h` take `h`: `value 1`. |
-| [result_awaited](cases/result_awaited.lr) | future_awaited_reader | The future's call of `size`, whose result is written `u8`, gives an octet, and after the await `bump h` runs: `value 201`. Before: `unsupported 1`. |
-| [result_pending](cases/result_pending.lr) | future_kept_reader | The same sum in the other order calls `bump h` while the future reads `h`: `invalid 6` at the call. |
-| [lend_frames](cases/lend_frames.lr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
-| [capture_consume](cases/capture_consume.lr) | capture_resource | A called clause moves its owned handle into `use`. |
-| [capture_twice](cases/capture_twice.lr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker accepts it. |
-| [capture_owner_escape](cases/capture_owner_escape.lr) | capture_consume | A returned clause takes its maker's handle along, so the maker drops nothing. |
-| [future_own](cases/future_own.lr) | future_lend | A future owns the handle its body consumes, and awaiting it moves the handle on. |
-| [future_unawaited](cases/future_unawaited.lr) | future_own | An unstarted future still owns its handle and drops it when it is dropped. |
-| [capture_two_owners](cases/capture_two_owners.lr) | capture_consume | Two owners move in, bound and first used in one order, and `both` takes them out of their captures. |
-| [capture_reversed_owners](cases/capture_reversed_owners.lr) | capture_two_owners | The body first uses the owner bound second. Both move in, in the order of their first uses, and `discard`'s frame drops the clause value unrun. |
-| [capture_lend_consume](cases/capture_lend_consume.lr) | capture_consume | One consuming use among lending ones moves the handle into the clause. |
-| [future_once](cases/future_once.lr) | capture_future | A clause that owns a future of its surroundings awaits it once. |
-| [add_order](cases/add_order.lr) | argument_order | An addition runs its left operand first, and `u8` 200 + 60 wraps to 4. |
-| [add_wrap32](cases/add_wrap32.lr) | add_order | The largest `u32` plus one is 0. |
-| [add_wide](cases/add_wide.lr) | add_wrap32 | Two `u64` numbers whose sum passes 2^32 carry into the high word: `value 5000000000`. Before: `unsupported 1`. |
-| [add_wide_chain](cases/add_wide_chain.lr) | add_wide | A second addition carries again from a sum that has a high word already: `value 12000000000`. |
-| [add_wide_capture](cases/add_wide_capture.lr) | add_wide | A clause value adds to the `u64` it captured, whose binder is written `u64`: `value 5000000000`. |
-| [add_wide_constant](cases/add_wide_constant.lr) | add_wide | A top-level numeral typed `u64` carries that width into the addition: `value 5000000000`. |
-| [add_chain](cases/add_chain.lr) | add_order | Addition associates left, and each octet sum wraps. |
-| [add_input](cases/add_input.lr) | add_order | `x + 1` for an input written `x : u8` wraps 255 + 1 to 0. |
-| [add_capture](cases/add_capture.lr) | add_input | A capture of that input adds as an octet too. |
-| [add_alias](cases/add_alias.lr) | add_input | The alias `meters` unfolds to u32, so the largest u32 plus one is 0. |
-| [add_alias_octet](cases/add_alias_octet.lr) | add_alias | Two aliases unfold to u8, so 255 + 1 is 0, not 256. |
-| [add_result](cases/add_result.lr) | add_input | A call of a function whose result is written `u8` adds as an octet. |
-| [add_signature](cases/add_signature.lr) | add_input | A declared value whose signature is `u8` adds as an octet. |
-| [partial_owned_twice](cases/partial_owned_twice.lr) | partial_resource | A second call of an owning partial application finds its handle moved: `invalid 1`. The checker accepts it. |
-| [partial_unapplied](cases/partial_unapplied.lr) | partial_resource | A never-applied owning partial application drops its handle when it is dropped. |
-| [set_order](cases/set_order.lr) | argument_order | An overload set's argument runs first, then its value, a seconds handle, selects the seconds candidate, which runs and gives 2. |
-| [set_failure](cases/set_failure.lr) | argument_failure | A failing argument of a set ends the call before any candidate is selected. |
-| [set_widths](cases/set_widths.lr) | set_order | `u8 7` carries its width, so of a u8 and a u32 candidate only the u8 one takes it, as the checker chose by the type: 1. |
-| [set_relayed](cases/set_relayed.lr) | set_widths | A numeral that `relay`'s input `x : u8` types takes that width there, so only the u8 candidate may take it: `value 1`. Before: `unsupported 2`. |
-| [set_numeral](cases/set_numeral.lr) | set_widths | A numeral selects the one candidate whose input is a number. |
-| [set_alias](cases/set_alias.lr) | set_order | An alias of meters in a candidate's input takes a meters handle and no seconds handle. |
-| [set_option](cases/set_option.lr) | set_numeral | `none` selects the option candidate over the Boolean one. |
-| [set_constant](cases/set_constant.lr) | set_numeral | `let big : u32 := 256` carries the width its signature writes, so `widen big` runs the `u32` clause: `value 2`. Before: `unsupported 2`. |
-| [set_constant_octet](cases/set_constant_octet.lr) | set_constant | Typed `u8`, the same numeral constant runs the `u8` clause: `value 1`. |
-| [set_result](cases/set_result.lr) | set_constant | The numeral of a clause whose result is written `u32` carries that width, so `widen (size ())` runs the `u32` clause: `value 2`. Before: `unsupported 2`. |
-| [set_function](cases/set_function.lr) | set_option | A function selects the candidate whose input is an arrow. |
-| [set_closure](cases/set_closure.lr) | set_order | A clause value of two candidates is a set too. |
-| [set_modes](cases/set_modes.lr) | set_order | Candidates that lend and take their argument unlike stay `unsupported 2`, before the argument runs. |
-| [set_constructor](cases/set_constructor.lr) | set_option | A constructor clause is selected as a candidate is, so `none` selects the clause that takes an option. |
-| [set_depth](cases/set_depth.lr) | depth_within | A chain of 28 sets selects the u32 candidate at every level and gives the leaf's value. |
-| [set_frames](cases/set_frames.lr) | depth_calls | A chain of 34 sets ends with `limit 7`: selecting at the deepest level stays within B0's native frames. |
-| [group_hit](cases/group_hit.lr) | set_order | Two clauses of one head are one function: the first one's guard runs once and holds, and its body takes the handle. |
-| [group_fallback](cases/group_fallback.lr) | group_hit | The guard fails and destroys nothing, so the next clause finds the handle intact under its own binder. |
-| [group_order](cases/group_order.lr) | group_fallback | Two guards run in source order until one holds: two entries and the second clause's 2. |
-| [group_apart](cases/group_apart.lr) | group_fallback | A group's clauses on either side of another head's clause still form one group. |
-| [group_constructor](cases/group_constructor.lr) | set_constructor | Constructor clauses of one head run their guards the same way. |
-| [group_value](cases/group_value.lr) | set_closure | A clause value of one head is a group too. |
-| [group_widths](cases/group_widths.lr) | set_widths | A u8 group beside a u32 candidate: `u8 5` takes only the group, whose guard runs once and holds: 1. |
-| [group_depth](cases/group_depth.lr) | set_depth | A chain of 12 groups whose guard calls the next group holds at every level. |
-| [group_frames](cases/group_frames.lr) | set_frames | A chain of 34 such groups ends with `limit 7`, since a guard takes a level of its own. |
-| [group_implicit](cases/group_implicit.lr) | group_hit | A lone clause whose first input is `{e : effect}` is a group of its own and runs. |
-| [capture_set](cases/capture_set.lr) | capture_consume | A clause value hands its maker's handle to a set whose clauses all take their input, so it owns the handle, and the set's frame drops it. |
-| [capture_set_modes](cases/capture_set_modes.lr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
-| [sum_frames](cases/sum_frames.lr) | depth_within | A sum of 7 levels passed down a chain of 28 functions ends with `limit 7`: its levels reserve native frames for the walks of it. Before, the filter ran out of them and printed nothing. |
-| [add_set_result](cases/add_set_result.lr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |
-| [add_group_result](cases/add_group_result.lr) | add_set_result | Both clauses of a group write `u8`: the first guard fails, the second clause gives 255, and the sum is 0. |
-| [add_set_mixed](cases/add_set_mixed.lr) | add_set_result | Candidates that write `u8`, `u8` and `u32` leave the width of the call unwritten, but the hours candidate's `u32 255` carries its width: 256. |
-| [add_local_call](cases/add_local_call.lr) | add_input | `f (u8 255) + 1` for an input written `f : u8 -> u8` adds as an octet: 0. |
-| [add_local_wide](cases/add_local_wide.lr) | add_local_call | For `f : u8 -> u32` the arrow's result decides: 256. |
-| [add_local_curried](cases/add_local_curried.lr) | add_local_call | For `f : u8 -> u8 -> u8` with both arguments supplied, the second arrow's result: 0. |
-| [add_local_effects](cases/add_local_effects.lr) | add_local_call | For `f : u8 -> u8 / log`, past the effect: the callback logs `called`, and the sum is 0. |
-| [add_local_untyped](cases/add_local_untyped.lr) | add_local_call | A match binder bound to a function has no type written after it, but its result `u8 200` and each sum carry the width: `(200 + 100) + 250` is 38 in octets. |
-| [add_relayed](cases/add_relayed.lr) | add_local_untyped | That binder's result for a bare numeral, which its context types, takes the width that the result type of the clause the call ran writes: 0. Before: `unsupported 1`. |
-| [add_match](cases/add_match.lr) | add_local_untyped | No width is written for a match, but the arm that runs gives `u8 255`, which carries it: 0. |
-| [add_sequence](cases/add_sequence.lr) | add_match | A sequence's last element `u8 255` carries its width: the addition logs `first`, then gives 0. |
-| [result_arm](cases/result_arm.lr) | add_result | A numeral that a clause whose result is written `u8` gives carries that width into an arm's binder: 200 + 100 is 44. Before: `unsupported 1`. |
-| [result_overload](cases/result_overload.lr) | result_arm | The clause that the `u64` argument selects writes `u64`, not the first clause's `u8`: `value 5000000000`. |
-| [input_relay](cases/input_relay.lr) | add_relayed | The clause writes no result type, but its input `x : u8` gives the numeral it passes back its width: 255 + 1 is 0. Before: `unsupported 1`. |
-| [input_wide](cases/input_wide.lr) | input_relay | An input written `u64` gives the numeral 4000000000 its width, so the sum carries: `value 5000000000`. Before: `unsupported 1`. |
-| [input_partial](cases/input_partial.lr) | input_relay | A numeral that a partial application supplied takes its input's width when the call that completes it runs: 200 + 100 is 44. Before: `unsupported 1`. |
-| [less_order](cases/less_order.lr) | add_order | Both operands run, left to right, before they are compared. |
-| [less_shown_right](cases/less_shown_right.lr) | less_order | A left operand that carries no width takes the one that the right operand shows. |
-| [less_unshown](cases/less_unshown.lr) | less_shown_right | Neither operand shows a width: `unsupported 1`, never a guess. |
-| [future_skipped](cases/future_skipped.lr) | future_own | An awaited future whose `&&` skips the operand that consumes its captured handle drops the handle as its run ends. |
-| [bits_widths](cases/bits_widths.lr) | add_wide | `&`, `\|`, `^`, `~`, `<<` and, unsigned, `>>` at every width that the evaluator runs, against Python's integers. |
-| [bound_value](cases/bound_value.lr) | sequence_complete | `let x := u32 3; x + 1` gives 4. Before: `unsupported 1`, as for every `bound_` case below. |
-| [bound_width](cases/bound_width.lr) | bound_value | The `u8` that the local writes gives 255 its width: 255 + 1 is 0. |
-| [bound_wide](cases/bound_wide.lr) | bound_width | A local written `u128` is `unsupported 1` at its type, never truncated. |
-| [bound_initializer](cases/bound_initializer.lr) | bound_value | Each initializer sees the binding before its own: 3, then 4, then 8. |
-| [bound_once](cases/bound_once.lr) | argument_order | Two initializers log once each, in order, though `x` is read twice. |
-| [bound_scope](cases/bound_scope.lr) | bound_initializer | An inner `x` ends with its sequence, so the outer one is read after it: 6. |
-| [bound_failure](cases/bound_failure.lr) | argument_failure | A failing initializer binds nothing, and `main` drops the local before it. |
-| [bound_loan](cases/bound_loan.lr) | bound_value | A local that binds a loan views the handle, which its owner drops once. |
-| [bound_dangling](cases/bound_dangling.lr) | bound_loan | A local that views a dropped temporary is `invalid 5` at its first use. The checker accepts it. |
-| [bound_unread](cases/bound_unread.lr) | bound_dangling | Without that use the run completes. |
-| [bound_capture](cases/bound_capture.lr) | capture | A clause value keeps the `n` it was made with, not a later `n`: 4 + 9. |
-| [bound_inside](cases/bound_inside.lr) | capture_lend | The lending walk goes past a local inside the clause value, so it still lends `h`. |
-| [bound_hiding](cases/bound_hiding.lr) | bound_inside | A local inside that takes the owner's name leaves the use untold: `unsupported 5`. |
-| [bound_beside](cases/bound_beside.lr) | bound_hiding | The same beside a `mut` input: `unsupported 5`, not a false conflict. |
-| [bound_future](cases/bound_future.lr) | capture_future | A pending future in a local keeps its loan of `h`, so `bump h` is `invalid 6`. The checker accepts it. |
-| [bound_cancelled](cases/bound_cancelled.lr) | bound_future | `let _ := f;` ends that future and its loan, so `bump h` runs. |
-| [bound_guard](cases/bound_guard.lr) | bound_value | Two guards read an owner and a number bound before the match. |
-| [bound_fields](cases/bound_fields.lr) | record_failure | In `size (width := 7, height := width)` the second field reads the local `width`: 1. |
-| [input_fields](cases/input_fields.lr) | bound_fields | Nor does a field hide an input of its name: 1. Before: 7. |
-| [bound_numeral](cases/bound_numeral.lr) | bound_width | Numeral patterns test a local octet that wrapped to 0, and a later local takes its name: 1 + 10. |
-| [bound_budget](cases/bound_budget.lr) | call_budget | 64 locals read 5,120 times end with `limit 6`. |
+| [valid_input](cases/valid_input.lyr) | execution_shift | An input inside the contract gives the value, and the failing arm never runs. |
+| [sequence_stop](cases/sequence_stop.lyr) | execution_shift | The log before a failure stays, and the log after it never runs. |
+| [sequence_complete](cases/sequence_complete.lyr) | sequence_stop | Without the failure both logs run in order. |
+| [argument_failure](cases/argument_failure.lyr) | sequence_stop | The callee whose argument fails never starts. The failing frame drops its handle first, then main drops the argument it gave. |
+| [argument_order](cases/argument_order.lyr) | argument_failure | Both arguments run, left to right, before the call. |
+| [arm_failure](cases/arm_failure.lyr) | execution_shift | A committed arm fails, and the arm's owner drops the payload in its frame. |
+| [unselected_failure](cases/unselected_failure.lyr) | arm_failure | Only the selected arm runs, so the arm that would fail never does. |
+| [typed_failure](cases/typed_failure.lyr) | execution_shift | A nominal failure value is dropped once, after main. |
+| [record_failure](cases/record_failure.lyr) | argument_failure | A failing initializer leaves the record unmade, and its frame drops the earlier field. |
+| [log_argument](cases/log_argument.lyr) | sequence_stop | An operation whose argument fails never happens. |
+| [cell_write](cases/cell_write.lyr) | argument_failure | A cell made for a write whose contents fail is dropped by its maker. |
+| [capture](cases/capture.lyr) | argument_order | A clause value uses an input of its surroundings, captured where it is made. |
+| [capture_binder](cases/capture_binder.lyr) | capture | An arm's binder is a place it can capture too. |
+| [capture_escape](cases/capture_escape.lyr) | capture | A returned clause value keeps its capture after its maker's frame is gone. |
+| [capture_caller](cases/capture_caller.lyr) | capture_escape | The caller's local of the same name only becomes the argument. |
+| [capture_shadow](cases/capture_shadow.lyr) | capture_escape | The clause's own input shadows its capture. |
+| [capture_hidden_owner](cases/capture_hidden_owner.lyr) | capture_shadow | An arm's binder `h` hides the maker's input `h`, a handle, which stays with the maker: `drops check`. |
+| [capture_input_owner](cases/capture_input_owner.lyr) | capture_hidden_owner | The clause value's own input `f` hides the maker's handle `f` in its one clause, so the handle stays with the maker: `drops hold`. |
+| [capture_nested](cases/capture_nested.lyr) | capture_escape | A clause made inside a running clause captures what that one captured. |
+| [future_capture](cases/future_capture.lyr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
+| [capture_unused](cases/capture_unused.lyr) | capture | A handle the clause never names stays with its frame, which drops it. |
+| [capture_resource](cases/capture_resource.lyr) | capture_unused | A clause that consumes a handle of its surroundings owns it from where it is made, so the frame that drops the never-called clause, `ignore`'s, drops the handle. |
+| [capture_future](cases/capture_future.lyr) | capture_resource | A clause that awaits a future of its surroundings owns it, so the second call finds it moved: `invalid 1`, where sharing it once let the call await it again. The checker accepts it. |
+| [partial_once](cases/partial_once.lyr) | argument_order | A partial application runs its supplied argument once, though it is called twice. |
+| [partial_clause](cases/partial_clause.lyr) | partial_once | A clause value can be applied partially too. |
+| [partial_chain](cases/partial_chain.lyr) | partial_once | A partial application of a partial application keeps both arguments in order. |
+| [partial_failure](cases/partial_failure.lyr) | argument_failure | A supplied argument that fails makes no partial application, and its caller never starts. |
+| [partial_resource](cases/partial_resource.lyr) | capture_resource | A partial application owns the handle it supplied, and the call's frame drops it. |
+| [over_order](cases/over_order.lyr) | argument_order | Arguments left over apply to the call's value, after its body ran. |
+| [lookup_cost](cases/lookup_cost.lyr) | argument_order | 1,110 calls beside 200 unused declarations stay inside the step budget, since a lookup compares one name bucket. |
+| [depth_within](cases/depth_within.lyr) | argument_order | A chain of 28 nested calls runs inside the depth limit. |
+| [depth_calls](cases/depth_calls.lyr) | depth_within | A chain of 34 ends with `limit 7`, where it used to run out of B0's native frames and print nothing. |
+| [depth_records](cases/depth_records.lyr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
+| [call_values](cases/call_values.lyr) | lookup_cost | 5,555 calls fit in the 4,096 value records, since a callee and a discarded unit are shared. |
+| [call_budget](cases/call_budget.lyr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
+| [capture_budget](cases/capture_budget.lyr) | call_budget | Placing ten owned captures by their first uses in a long body spends the steps: `limit 6` where the clause value starts, with no owner left half moved. |
+| [capture_view](cases/capture_view.lyr) | capture_resource | A clause that names a view of a handle keeps it, since nothing can consume a loan, and the owner's frame drops the handle once. |
+| [capture_dangling](cases/capture_dangling.lyr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker accepts it. |
+| [view_subject](cases/view_subject.lyr) | capture_view | A captured view as a match subject gives a loan, and the match drops nothing. |
+| [future_view](cases/future_view.lyr) | future_capture | A future keeps a view too, and lends it only when awaited, after its maker's log. |
+| [cell_view](cases/cell_view.lyr) | cell_write | A clause writes through its view of a cell, and the old handle drops in the call that runs the clause. |
+| [partial_view](cases/partial_view.lyr) | partial_resource | A partial application keeps a lent argument as a view, so the later call drops nothing. |
+| [partial_dangling](cases/partial_dangling.lyr) | partial_view | A returned partial application keeps its view after the owner dropped the handle: `invalid 5`. |
+| [partial_option](cases/partial_option.lyr) | partial_dangling | The view lends an option whose handle the owner dropped with it: `invalid 5` at the read. |
+| [partial_cell](cases/partial_cell.lyr) | partial_option | The same with a cell that holds the handle: `invalid 5`. |
+| [option_wide](cases/option_wide.lyr) | add_wide | An option prints as its constructor applies, with its `u64` payload in decimal: `value some 5000000000`. Before: `value other`. |
+| [option_nested](cases/option_nested.lyr) | option_wide | A payload that is itself `some` prints in parentheses: `value some (some 255)`. |
+| [option_none](cases/option_none.lyr) | option_wide | `none`, typed by its function's result: `value none`. |
+| [loan_return](cases/loan_return.lyr) | view_subject | A function returns its `ref` input, and the loan is an argument again. Only the owner drops the handle. |
+| [loan_subject](cases/loan_subject.lyr) | loan_return | A returned loan as a match subject keeps its binder a view. |
+| [loan_temporary](cases/loan_temporary.lyr) | loan_return | A loan of a temporary outlives the callee's frame, which dropped it: `invalid 5` at the next argument. The checker accepts it. |
+| [loan_stored](cases/loan_stored.lyr) | loan_return | An option that would keep a loan stays `unsupported 3`. |
+| [loan_cell](cases/loan_cell.lyr) | cell_view | `cell.set` writes through a returned loan of a cell. |
+| [capture_temporary](cases/capture_temporary.lyr) | capture_view | A clause value keeps a view of a lent temporary, which the callee's frame drops. |
+| [partial_temporary](cases/partial_temporary.lyr) | partial_view | A partial application owns a lent temporary until the call, whose frame drops it. |
+| [capture_lend](cases/capture_lend.lyr) | capture_resource | A clause that only lends an owner's handle to a `ref` input keeps a view, and the owner's frame drops the handle. |
+| [lend_then_move](cases/lend_then_move.lyr) | capture_lend | The owner still holds the handle after the clause ran, and moves it on. |
+| [lend_escape](cases/lend_escape.lyr) | capture_lend | A returned lending clause reads the handle its maker's frame dropped: `invalid 5`. The checker accepts it. |
+| [lend_shadow](cases/lend_shadow.lyr) | capture_lend | The clause's input spells the callee, so it stays `unsupported 5`. |
+| [lend_match](cases/lend_match.lyr) | capture_lend | An arm's pattern inside the body could bind the callee, so it stays `unsupported 5`. |
+| [lend_cell](cases/lend_cell.lyr) | cell_view | A clause writes an owner's cell through `cell.set`, which only lends it. |
+| [future_lend](cases/future_lend.lyr) | future_view | A future that only lends an owner's handle is awaited while the handle lives. |
+| [lend_nested](cases/lend_nested.lyr) | capture_lend | A use five expressions deep is beyond the walk: `unsupported 5`. |
+| [capture_kept_reader](cases/capture_kept_reader.lyr) | capture_lend | A clause value that reads `h` goes to `reserve` beside `h` for a `mut` input, so the call never starts: `invalid 6`. The checker accepts it. |
+| [capture_unnamed_reader](cases/capture_unnamed_reader.lyr) | capture_kept_reader | The clause value captures `h` but never names it, so it keeps no reader, and `reserve` runs: `value 5`. |
+| [future_kept_reader](cases/future_kept_reader.lyr) | future_lend | `bump h` while the future that reads `h` is pending: `invalid 6` at the call. The checker accepts it. |
+| [future_awaited_reader](cases/future_awaited_reader.lyr) | future_kept_reader | Awaited first, the future keeps no reader, and `bump h` runs: `value 1`. |
+| [future_moved_reader](cases/future_moved_reader.lyr) | future_kept_reader | `close h` moves `h` while the future that reads it is pending: `invalid 6` at that `h`. |
+| [future_awaited_move](cases/future_awaited_move.lyr) | future_moved_reader | Awaited first, the future lets `close h` take `h`: `value 1`. |
+| [result_awaited](cases/result_awaited.lyr) | future_awaited_reader | The future's call of `size`, whose result is written `u8`, gives an octet, and after the await `bump h` runs: `value 201`. Before: `unsupported 1`. |
+| [result_pending](cases/result_pending.lyr) | future_kept_reader | The same sum in the other order calls `bump h` while the future reads `h`: `invalid 6` at the call. |
+| [lend_frames](cases/lend_frames.lyr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
+| [capture_consume](cases/capture_consume.lyr) | capture_resource | A called clause moves its owned handle into `use`. |
+| [capture_twice](cases/capture_twice.lyr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker accepts it. |
+| [capture_owner_escape](cases/capture_owner_escape.lyr) | capture_consume | A returned clause takes its maker's handle along, so the maker drops nothing. |
+| [future_own](cases/future_own.lyr) | future_lend | A future owns the handle its body consumes, and awaiting it moves the handle on. |
+| [future_unawaited](cases/future_unawaited.lyr) | future_own | An unstarted future still owns its handle and drops it when it is dropped. |
+| [capture_two_owners](cases/capture_two_owners.lyr) | capture_consume | Two owners move in, bound and first used in one order, and `both` takes them out of their captures. |
+| [capture_reversed_owners](cases/capture_reversed_owners.lyr) | capture_two_owners | The body first uses the owner bound second. Both move in, in the order of their first uses, and `discard`'s frame drops the clause value unrun. |
+| [capture_lend_consume](cases/capture_lend_consume.lyr) | capture_consume | One consuming use among lending ones moves the handle into the clause. |
+| [future_once](cases/future_once.lyr) | capture_future | A clause that owns a future of its surroundings awaits it once. |
+| [add_order](cases/add_order.lyr) | argument_order | An addition runs its left operand first, and `u8` 200 + 60 wraps to 4. |
+| [add_wrap32](cases/add_wrap32.lyr) | add_order | The largest `u32` plus one is 0. |
+| [add_wide](cases/add_wide.lyr) | add_wrap32 | Two `u64` numbers whose sum passes 2^32 carry into the high word: `value 5000000000`. Before: `unsupported 1`. |
+| [add_wide_chain](cases/add_wide_chain.lyr) | add_wide | A second addition carries again from a sum that has a high word already: `value 12000000000`. |
+| [add_wide_capture](cases/add_wide_capture.lyr) | add_wide | A clause value adds to the `u64` it captured, whose binder is written `u64`: `value 5000000000`. |
+| [add_wide_constant](cases/add_wide_constant.lyr) | add_wide | A top-level numeral typed `u64` carries that width into the addition: `value 5000000000`. |
+| [add_chain](cases/add_chain.lyr) | add_order | Addition associates left, and each octet sum wraps. |
+| [add_input](cases/add_input.lyr) | add_order | `x + 1` for an input written `x : u8` wraps 255 + 1 to 0. |
+| [add_capture](cases/add_capture.lyr) | add_input | A capture of that input adds as an octet too. |
+| [add_alias](cases/add_alias.lyr) | add_input | The alias `meters` unfolds to u32, so the largest u32 plus one is 0. |
+| [add_alias_octet](cases/add_alias_octet.lyr) | add_alias | Two aliases unfold to u8, so 255 + 1 is 0, not 256. |
+| [add_result](cases/add_result.lyr) | add_input | A call of a function whose result is written `u8` adds as an octet. |
+| [add_signature](cases/add_signature.lyr) | add_input | A declared value whose signature is `u8` adds as an octet. |
+| [partial_owned_twice](cases/partial_owned_twice.lyr) | partial_resource | A second call of an owning partial application finds its handle moved: `invalid 1`. The checker accepts it. |
+| [partial_unapplied](cases/partial_unapplied.lyr) | partial_resource | A never-applied owning partial application drops its handle when it is dropped. |
+| [set_order](cases/set_order.lyr) | argument_order | An overload set's argument runs first, then its value, a seconds handle, selects the seconds candidate, which runs and gives 2. |
+| [set_failure](cases/set_failure.lyr) | argument_failure | A failing argument of a set ends the call before any candidate is selected. |
+| [set_widths](cases/set_widths.lyr) | set_order | `u8 7` carries its width, so of a u8 and a u32 candidate only the u8 one takes it, as the checker chose by the type: 1. |
+| [set_relayed](cases/set_relayed.lyr) | set_widths | A numeral that `relay`'s input `x : u8` types takes that width there, so only the u8 candidate may take it: `value 1`. Before: `unsupported 2`. |
+| [set_numeral](cases/set_numeral.lyr) | set_widths | A numeral selects the one candidate whose input is a number. |
+| [set_alias](cases/set_alias.lyr) | set_order | An alias of meters in a candidate's input takes a meters handle and no seconds handle. |
+| [set_option](cases/set_option.lyr) | set_numeral | `none` selects the option candidate over the Boolean one. |
+| [set_constant](cases/set_constant.lyr) | set_numeral | `let big : u32 := 256` carries the width its signature writes, so `widen big` runs the `u32` clause: `value 2`. Before: `unsupported 2`. |
+| [set_constant_octet](cases/set_constant_octet.lyr) | set_constant | Typed `u8`, the same numeral constant runs the `u8` clause: `value 1`. |
+| [set_result](cases/set_result.lyr) | set_constant | The numeral of a clause whose result is written `u32` carries that width, so `widen (size ())` runs the `u32` clause: `value 2`. Before: `unsupported 2`. |
+| [set_function](cases/set_function.lyr) | set_option | A function selects the candidate whose input is an arrow. |
+| [set_closure](cases/set_closure.lyr) | set_order | A clause value of two candidates is a set too. |
+| [set_modes](cases/set_modes.lyr) | set_order | Candidates that lend and take their argument unlike stay `unsupported 2`, before the argument runs. |
+| [set_constructor](cases/set_constructor.lyr) | set_option | A constructor clause is selected as a candidate is, so `none` selects the clause that takes an option. |
+| [set_depth](cases/set_depth.lyr) | depth_within | A chain of 28 sets selects the u32 candidate at every level and gives the leaf's value. |
+| [set_frames](cases/set_frames.lyr) | depth_calls | A chain of 34 sets ends with `limit 7`: selecting at the deepest level stays within B0's native frames. |
+| [group_hit](cases/group_hit.lyr) | set_order | Two clauses of one head are one function: the first one's guard runs once and holds, and its body takes the handle. |
+| [group_fallback](cases/group_fallback.lyr) | group_hit | The guard fails and destroys nothing, so the next clause finds the handle intact under its own binder. |
+| [group_order](cases/group_order.lyr) | group_fallback | Two guards run in source order until one holds: two entries and the second clause's 2. |
+| [group_apart](cases/group_apart.lyr) | group_fallback | A group's clauses on either side of another head's clause still form one group. |
+| [group_constructor](cases/group_constructor.lyr) | set_constructor | Constructor clauses of one head run their guards the same way. |
+| [group_value](cases/group_value.lyr) | set_closure | A clause value of one head is a group too. |
+| [group_widths](cases/group_widths.lyr) | set_widths | A u8 group beside a u32 candidate: `u8 5` takes only the group, whose guard runs once and holds: 1. |
+| [group_depth](cases/group_depth.lyr) | set_depth | A chain of 12 groups whose guard calls the next group holds at every level. |
+| [group_frames](cases/group_frames.lyr) | set_frames | A chain of 34 such groups ends with `limit 7`, since a guard takes a level of its own. |
+| [group_implicit](cases/group_implicit.lyr) | group_hit | A lone clause whose first input is `{e : effect}` is a group of its own and runs. |
+| [capture_set](cases/capture_set.lyr) | capture_consume | A clause value hands its maker's handle to a set whose clauses all take their input, so it owns the handle, and the set's frame drops it. |
+| [capture_set_modes](cases/capture_set_modes.lyr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
+| [sum_frames](cases/sum_frames.lyr) | depth_within | A sum of 7 levels passed down a chain of 28 functions ends with `limit 7`: its levels reserve native frames for the walks of it. Before, the filter ran out of them and printed nothing. |
+| [add_set_result](cases/add_set_result.lyr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |
+| [add_group_result](cases/add_group_result.lyr) | add_set_result | Both clauses of a group write `u8`: the first guard fails, the second clause gives 255, and the sum is 0. |
+| [add_set_mixed](cases/add_set_mixed.lyr) | add_set_result | Candidates that write `u8`, `u8` and `u32` leave the width of the call unwritten, but the hours candidate's `u32 255` carries its width: 256. |
+| [add_local_call](cases/add_local_call.lyr) | add_input | `f (u8 255) + 1` for an input written `f : u8 -> u8` adds as an octet: 0. |
+| [add_local_wide](cases/add_local_wide.lyr) | add_local_call | For `f : u8 -> u32` the arrow's result decides: 256. |
+| [add_local_curried](cases/add_local_curried.lyr) | add_local_call | For `f : u8 -> u8 -> u8` with both arguments supplied, the second arrow's result: 0. |
+| [add_local_effects](cases/add_local_effects.lyr) | add_local_call | For `f : u8 -> u8 / log`, past the effect: the callback logs `called`, and the sum is 0. |
+| [add_local_untyped](cases/add_local_untyped.lyr) | add_local_call | A match binder bound to a function has no type written after it, but its result `u8 200` and each sum carry the width: `(200 + 100) + 250` is 38 in octets. |
+| [add_relayed](cases/add_relayed.lyr) | add_local_untyped | That binder's result for a bare numeral, which its context types, takes the width that the result type of the clause the call ran writes: 0. Before: `unsupported 1`. |
+| [add_match](cases/add_match.lyr) | add_local_untyped | No width is written for a match, but the arm that runs gives `u8 255`, which carries it: 0. |
+| [add_sequence](cases/add_sequence.lyr) | add_match | A sequence's last element `u8 255` carries its width: the addition logs `first`, then gives 0. |
+| [result_arm](cases/result_arm.lyr) | add_result | A numeral that a clause whose result is written `u8` gives carries that width into an arm's binder: 200 + 100 is 44. Before: `unsupported 1`. |
+| [result_overload](cases/result_overload.lyr) | result_arm | The clause that the `u64` argument selects writes `u64`, not the first clause's `u8`: `value 5000000000`. |
+| [input_relay](cases/input_relay.lyr) | add_relayed | The clause writes no result type, but its input `x : u8` gives the numeral it passes back its width: 255 + 1 is 0. Before: `unsupported 1`. |
+| [input_wide](cases/input_wide.lyr) | input_relay | An input written `u64` gives the numeral 4000000000 its width, so the sum carries: `value 5000000000`. Before: `unsupported 1`. |
+| [input_partial](cases/input_partial.lyr) | input_relay | A numeral that a partial application supplied takes its input's width when the call that completes it runs: 200 + 100 is 44. Before: `unsupported 1`. |
+| [less_order](cases/less_order.lyr) | add_order | Both operands run, left to right, before they are compared. |
+| [less_shown_right](cases/less_shown_right.lyr) | less_order | A left operand that carries no width takes the one that the right operand shows. |
+| [less_unshown](cases/less_unshown.lyr) | less_shown_right | Neither operand shows a width: `unsupported 1`, never a guess. |
+| [future_skipped](cases/future_skipped.lyr) | future_own | An awaited future whose `&&` skips the operand that consumes its captured handle drops the handle as its run ends. |
+| [bits_widths](cases/bits_widths.lyr) | add_wide | `&`, `\|`, `^`, `~`, `<<` and, unsigned, `>>` at every width that the evaluator runs, against Python's integers. |
+| [bound_value](cases/bound_value.lyr) | sequence_complete | `let x := u32 3; x + 1` gives 4. Before: `unsupported 1`, as for every `bound_` case below. |
+| [bound_width](cases/bound_width.lyr) | bound_value | The `u8` that the local writes gives 255 its width: 255 + 1 is 0. |
+| [bound_wide](cases/bound_wide.lyr) | bound_width | A local written `u128` is `unsupported 1` at its type, never truncated. |
+| [bound_initializer](cases/bound_initializer.lyr) | bound_value | Each initializer sees the binding before its own: 3, then 4, then 8. |
+| [bound_once](cases/bound_once.lyr) | argument_order | Two initializers log once each, in order, though `x` is read twice. |
+| [bound_scope](cases/bound_scope.lyr) | bound_initializer | An inner `x` ends with its sequence, so the outer one is read after it: 6. |
+| [bound_failure](cases/bound_failure.lyr) | argument_failure | A failing initializer binds nothing, and `main` drops the local before it. |
+| [bound_loan](cases/bound_loan.lyr) | bound_value | A local that binds a loan views the handle, which its owner drops once. |
+| [bound_dangling](cases/bound_dangling.lyr) | bound_loan | A local that views a dropped temporary is `invalid 5` at its first use. The checker accepts it. |
+| [bound_unread](cases/bound_unread.lyr) | bound_dangling | Without that use the run completes. |
+| [bound_capture](cases/bound_capture.lyr) | capture | A clause value keeps the `n` it was made with, not a later `n`: 4 + 9. |
+| [bound_inside](cases/bound_inside.lyr) | capture_lend | The lending walk goes past a local inside the clause value, so it still lends `h`. |
+| [bound_hiding](cases/bound_hiding.lyr) | bound_inside | A local inside that takes the owner's name leaves the use untold: `unsupported 5`. |
+| [bound_beside](cases/bound_beside.lyr) | bound_hiding | The same beside a `mut` input: `unsupported 5`, not a false conflict. |
+| [bound_future](cases/bound_future.lyr) | capture_future | A pending future in a local keeps its loan of `h`, so `bump h` is `invalid 6`. The checker accepts it. |
+| [bound_cancelled](cases/bound_cancelled.lyr) | bound_future | `let _ := f;` ends that future and its loan, so `bump h` runs. |
+| [bound_guard](cases/bound_guard.lyr) | bound_value | Two guards read an owner and a number bound before the match. |
+| [bound_fields](cases/bound_fields.lyr) | record_failure | In `size (width := 7, height := width)` the second field reads the local `width`: 1. |
+| [input_fields](cases/input_fields.lyr) | bound_fields | Nor does a field hide an input of its name: 1. Before: 7. |
+| [bound_numeral](cases/bound_numeral.lyr) | bound_width | Numeral patterns test a local octet that wrapped to 0, and a later local takes its name: 1 + 10. |
+| [bound_budget](cases/bound_budget.lyr) | call_budget | 64 locals read 5,120 times end with `limit 6`. |
 
 ## Controls
 
@@ -506,7 +506,7 @@ on one program.
 
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
-printf I | cat - tests/compiler/execution/cases/sequence_stop.lr | "$t/lsp_parse" > image
+printf I | cat - tests/compiler/execution/cases/sequence_stop.lyr | "$t/lsp_parse" > image
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"
 printf L | cat - image | "$t/next_run" | "$t/next_observe"

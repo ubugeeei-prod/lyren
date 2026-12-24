@@ -1,0 +1,608 @@
+// The references of each declaration, found with the checker's scope
+// rules: a local wins over a declaration, and a declaration over the
+// prelude. Clause inputs, arm patterns and local bindings bring locals into
+// scope, so a name they shadow never counts as a reference.
+//
+// The same walk reads the calls of a recursive function group when
+// register 28 holds one: a call of a member records its size-change graph,
+// unless a lazy field in the place its function returns guards it, and
+// any other use of a member is an escape. A corecursive group's uses
+// outside that place consume what it yields, see termination.lyr. In this
+// filter a binding's type word holds its size: zero when its value has no
+// known relation to an input of the function being read, else that input's
+// position plus one, doubled, plus one when the value is strictly smaller.
+// The last two passes read the interface of a public binding, which
+// recursion.lyr checks before the groups.
+let pass_references := 0
+
+let pass_calls      := 1
+
+let pass_interface  := 2
+
+let pass_sealed     := 3
+
+let size_of :=
+  | (e : bytes) (index : u32) : u32 -> binding_type e index
+
+let strictly_smaller :=
+  | (sized : u32) : u32 -> match sized with
+    | 0 -> 0
+    | _ -> sized / 2 * 2 + 1
+
+// Record that the declaration being read refers to target, once per
+// declaration. A constructor stands for the sum that declares it.
+let refer_to :=
+  | (e g : bytes) (target at : u32) : u32 -> (
+    let declared := match form_of g target = form_constructor with
+      | true  -> declaring_sum g target
+      | false -> target;
+    let source := load_word g 16;
+    let mark   := group_mark_base + declared * 2;
+    let count  := load_word g 0;
+    match true with
+      | _ when half_word g mark = source + 1 -> 0
+      | _ when count = group_reference_limit -> exhausted e limit_references at
+      | _ -> (
+        let _ := set_half_word g mark (source + 1);
+        let _ := set_half_word g (group_reference_base + count * 2) declared;
+        store_word g 0 (count + 1)
+      )
+  )
+
+// The declaration a name refers to, plus one, or zero for a local, a
+// prelude word or any other node.
+let referent :=
+  | (b e : bytes) (node : u32) : u32 -> match node_kind b node = tree_name with
+    | false -> 0
+    | true  -> match find_local b e node with
+      | 0 -> find_declaration b e node
+      | _ -> 0
+
+// The function of the group whose calls are being read that a name
+// refers to, plus one, or zero.
+let member_named :=
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let found := referent b e node;
+    let root  := load_word g 32;
+    match true with
+      | _ when opposite (load_word g 28 = pass_calls) -> 0
+      | _ when found = 0 -> 0
+      | _ when opposite (form_of g (found - 1) = form_function) -> 0
+      | _ when in_group g (found - 1) root -> found
+      | _                                  -> 0
+  )
+
+// Keep the first use of a member that keeps its group from being
+// certified, see termination.lyr.
+let keep_failure :=
+  | (g : bytes) (node : u32) : u32 -> match load_word g 40 with
+    | 0 -> store_word g 40 node
+    | _ -> 0
+
+// While calls are read, a use of a member that is no call lets the
+// function escape.
+let refer :=
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let found    := referent b e node;
+    let escaping := 0 < member_named b e g node;
+    let pass     := load_word g 28;
+    match true with
+      | _ when escaping          -> keep_failure g node
+      | _ when pass = pass_calls -> refer_value b e g node found
+      | _ when found = 0         -> 0
+      | _ when pass_calls < pass -> refer_outside e g (found - 1) (node_start b node)
+      | _                        -> refer_to e g (found - 1) (node_start b node)
+  )
+
+let bind_name :=
+  | (b e : bytes) (node sized : u32) : u32 -> match wildcard b node with
+    | true  -> 0
+    | false -> push_binding b e node sized
+
+// Whether a pattern's name is a constructor: one that a sum of the unit
+// declares, or a constructor of the prelude, which none of the unit's
+// names shadows.
+let constructs :=
+  | (b e g : bytes) (first : u32) : bool -> (
+    let found   := referent b e first;
+    let word    := word_code b first;
+    let prelude := match true with
+      | _ when word = 0 -> false
+      | _ when word < 5 -> find_local b e first = 0
+      | _               -> false;
+    match found with
+      | 0 -> prelude
+      | _ -> form_of g (found - 1) = form_constructor
+  )
+
+// Whether a declaration belongs to a coinductive group of types.
+let coinductive_member :=
+  | (g : bytes) (index : u32) : bool -> (
+    let root := component_of g index;
+    match root with
+      | 0 -> false
+      | _ -> group_status g (root - 1) = group_coinductive
+  )
+
+// Decomposing a value strictly shrinks it, unless its constructor belongs
+// to a coinductive group, whose values may go on forever.
+let payload_size :=
+  | (b e g : bytes) (constructor sized : u32) : u32 -> (
+    let found   := referent b e constructor;
+    let endless := match found with
+      | 0 -> false
+      | _ -> coinductive_member g (declaring_sum g (found - 1));
+    match endless with
+      | true  -> 0
+      | false -> strictly_smaller sized
+  )
+
+// Bind the names that a pattern introduces, in an arm, a clause's inputs
+// or a local binding alike: a name, the members of a group or a product,
+// the left side of an ascription and a usage's name. A constructor, as
+// cons in some (cons (h, t)) or succ in | (succ n) -> ..., binds nothing
+// and refers to its sum, and the payloads it binds are smaller than the
+// value it decomposes. A labeled part, as left := l, binds the pattern
+// after its label, since the label names a field.
+let bind_payload :=
+  | (b e g : bytes) (pattern sized : u32) : u32 -> (
+    let head := first_child b pattern;
+    match node_kind b pattern with
+      | 1  -> match constructs b e g pattern with
+        | true  -> refer b e g pattern
+        | false -> bind_name b e pattern sized
+      | 7  -> match constructs b e g head with
+        | true  -> (
+          let _     := refer b e g head;
+          let inner := payload_size b e g head sized;
+          bind_payloads b e g (next_sibling b head) inner
+        )
+        | false -> bind_payloads b e g head sized
+      | 11 -> bind_written b e g head sized
+      | 21 -> bind_written b e g head sized
+      | 25 -> bind_payload b e g (next_sibling b head) sized
+      | _  -> bind_payloads b e g head sized
+  )
+
+// A name with a written type or a usage is bound even when a constructor
+// is spelled the same, as cons is in (cons : (u32, lazy stream) -> stream).
+let bind_written :=
+  | (b e g : bytes) (left sized : u32) : u32 -> match node_kind b left with
+    | 1 -> bind_name b e left sized
+    | _ -> bind_payload b e g left sized
+
+let bind_payloads :=
+  | (b e g : bytes) (pattern sized : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let _ := bind_payload b e g pattern sized;
+      bind_payloads b e g (next_sibling b pattern) sized
+    )
+
+// The size of an expression that names a local, possibly in parentheses.
+// Anything else, a rebuilt value or a call's result among them, has none.
+let size_at :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let inner := alone b node;
+    let found := find_local b e inner;
+    match true with
+      | _ when opposite (node_kind b inner = tree_name) -> 0
+      | _ when found = 0 -> 0
+      | _                -> size_of e (found - 1)
+  )
+
+// Walk an expression, a type or a declaration's value and record its
+// references. Every walk takes a step and a level of depth first.
+let walk :=
+  | (b e g : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let at := node_start b node;
+      match elaborate_step e at with
+        | false -> 0
+        | true  -> match descend e at with
+          | false -> 0
+          | true  -> ascend e (walk_node b e g node)
+    )
+
+// A group, the end of a sequence and each arm of a match carry the place
+// that the function whose calls are read returns, see termination.lyr.
+let walk_node :=
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let returned := place_of g node;
+    match node_kind b node with
+      | 1  -> refer b e g node
+      | 6  -> walk_pipeline b e g node returned
+      | 7  -> walk_apply    b e g node returned
+      | 8  -> (
+        let _ := carry_place g (first_child b node) returned;
+        walk_children b e g (first_child b node)
+      )
+      | 10 -> walk_sequence b e g (first_child b node) (binding_count e) returned
+      | 11 -> walk_ascription b e g node
+      | 12 -> walk_clauses b e g node (first_child b node)
+      | 17 -> walk_match b e g node returned
+      | 24 -> walk_alternatives b e g (first_child b node)
+      | 25 -> walk_assignment b e g node
+      | 26 -> walk b e g (first_child b node)
+      | _  -> walk_children b e g (first_child b node)
+  )
+
+// An interface reads no binder inside a type, as (n : u32) -> array u8 n,
+// whose name scopes over the rest and may shadow a declaration.
+let walk_ascription :=
+  | (b e g : bytes) (node : u32) : u32 -> match pass_calls < load_word g 28 with
+    | true  -> unsupported e missing_visibility (node_start b node)
+    | false -> walk_children b e g (first_child b node)
+
+let walk_children :=
+  | (b e g : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let _ := walk b e g node;
+      walk_children b e g (next_sibling b node)
+    )
+
+// Application takes one argument after another, so (f m) n calls f with
+// m and n, and ((f m) n) k with m, n and k. Parentheses around the callee,
+// as in (f) m n, change nothing. A constructor in the place returned
+// delays its lazy fields.
+let walk_apply :=
+  | (b e g : bytes) (node returned : u32) : u32 -> (
+    let head        := first_child b node;
+    let name        := alone b (first_child b (held_call b node));
+    let constructor := match returned with
+      | 0 -> 0
+      | _ -> delaying_constructor b e g head;
+    match constructor with
+      | 0 -> walk_call b e g node node name returned 0
+      | _ -> walk_constructed b e g (constructor - 1) head returned
+  )
+
+// x |> f a applies f a to x, the left value last, so a pipeline into a
+// member is one call of it with x after the arguments of f a.
+let walk_pipeline :=
+  | (b e g : bytes) (node returned : u32) : u32 -> (
+    let left  := first_child b node;
+    let right := alone b (next_sibling b left);
+    match true with
+      | _ when opposite (node_detail b node = 12) -> walk_children b e g left
+      | _ when node_kind b right = tree_apply     ->
+        walk_call b e g node right (first_child b (held_call b right)) returned left
+      | _ -> walk_call b e g node 0 right returned left
+  )
+
+// A call of a member of the group whose calls are read records its graph,
+// unless a lazy field delays it, and its arguments are walked as usual.
+let walk_call :=
+  | (b e g : bytes) (node call name returned last : u32) : u32 -> (
+    let callee := member_named b e g name;
+    match callee with
+      | 0 -> walk_children b e g (first_child b node)
+      | _ -> (
+        let _ := record_call b e g node call name (callee - 1) returned last;
+        let _ := walk b e g last;
+        walk_levels b e g call
+      )
+  )
+
+// The arguments of a call and of each application it holds, the innermost
+// first. Each level takes a level of depth, as a walk of it would.
+let walk_levels :=
+  | (b e g : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let inner := inner_call b node;
+      let _     := match inner with
+        | 0 -> 0
+        | _ -> match descend e (node_start b inner) with
+          | false -> 0
+          | true  -> ascend e (walk_levels b e g inner);
+      walk_children b e g (next_sibling b (first_child b node))
+    )
+
+// A local binding scopes over the rest of its sequence: its value and
+// type first, then its names, which its pattern binds as an arm's pattern
+// binds a subject. A name keeps the size of a value that names a local,
+// and each part of a product the size of the value's part in its position.
+let walk_sequence :=
+  | (b e g : bytes) (element mark returned : u32) : u32 -> match element with
+    | 0 -> pop_bindings e mark
+    | _ -> (
+      let patterns := first_child b element;
+      let next     := next_sibling b element;
+      let _        := match next with
+        | 0 -> carry_place g element returned
+        | _ -> 0;
+      let _ := match node_kind b element = tree_binding with
+        | true  -> (
+          let _ := walk_children b e g (next_sibling b patterns);
+          bind_arm b e g (first_child b patterns) (last_child b patterns)
+        )
+        | false -> walk b e g element;
+      walk_sequence b e g next mark returned
+    )
+
+let last_child :=
+  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
+    | 0 -> node
+    | _ -> last_child b (next_sibling b node)
+
+// The type of a typed input, which may name an earlier input.
+let walk_input_type :=
+  | (b e g : bytes) (pattern : u32) : u32 -> (
+    let inner := first_child b pattern;
+    let typed := match node_kind b pattern = tree_group with
+      | true  -> node_kind b inner = tree_ascription
+      | false -> false;
+    match typed with
+      | true  -> walk b e g (next_sibling b (first_child b inner))
+      | false -> 0
+  )
+
+// Inputs come into scope from left to right. Those of a function whose
+// calls are read have the size of their position, counted from one, and a
+// constructor in an input decomposes it, as succ does in (succ n), so n is
+// smaller. An implicit input such as {e : effect} takes no argument and
+// has no size.
+let bind_inputs :=
+  | (b e g : bytes) (pattern position : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let explicit := opposite (node_with b pattern tree_group 123);
+      let sized    := match true with
+        | _ when position = 0 -> 0
+        | _ when explicit     -> position * 2
+        | _                   -> 0;
+      let next := match true with
+        | _ when position = 0 -> 0
+        | _ when explicit     -> position + 1
+        | _                   -> position;
+      let _ := walk_input_type b e g pattern;
+      let _ := bind_payload b e g pattern sized;
+      bind_inputs b e g (next_sibling b pattern) next
+    )
+
+// Each clause binds its inputs for its result type, guard and body. Only
+// the clauses of the function whose calls are read give their inputs a
+// size, and their bodies are the place it returns.
+let walk_clauses :=
+  | (b e g : bytes) (list clause : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let mark     := binding_count e;
+      let patterns := first_child b clause;
+      let first    := match list = load_word g 36 with
+        | true  -> 1
+        | false -> 0;
+      let _ := carry_place g (clause_body b clause) first;
+      let _ := bind_inputs b e g (first_child b patterns) first;
+      let _ := walk_children b e g (next_sibling b patterns);
+      let _ := pop_bindings e mark;
+      walk_clauses b e g list (next_sibling b clause)
+    )
+
+// An arm's constructor refers to its sum, and its payload patterns bind
+// values smaller than the subject. A lone name binds the whole subject.
+// The parts of a product pattern bind those of a product subject, as
+// (succ p, q) does in match (m, n) with, so p is smaller than m, and as
+// (p, q) binds m and n in let (p, q) := (m, n).
+let bind_arm :=
+  | (b e g : bytes) (first subject : u32) : u32 -> (
+    let rest    := next_sibling b first;
+    let sized   := size_at b e subject;
+    let parts   := product_parts b first;
+    let against := product_parts b subject;
+    match true with
+      | _ when constructs b e g first -> (
+        let _ := refer b e g first;
+        bind_payloads b e g rest (payload_size b e g first sized)
+      )
+      | _ when parts = 0   -> bind_payloads b e g first sized
+      | _ when against = 0 -> bind_payloads b e g first sized
+      | _                  -> bind_parts    b e g parts against
+  )
+
+// Each part of a product pattern has the size of the subject's part in
+// the same position. A part that the subject lacks has none. Each part
+// takes a step, as arena.lyr asks of every loop.
+let bind_parts :=
+  | (b e g : bytes) (pattern part : u32) : u32 -> match true with
+    | _ when pattern = 0 -> 0
+    | _ when opposite (elaborate_step e (node_start b pattern)) -> 0
+    | _ -> (
+      let _ := bind_payload b e g pattern (size_at b e part);
+      bind_parts b e g (next_sibling b pattern) (next_sibling b part)
+    )
+
+let walk_arms :=
+  | (b e g : bytes) (arm subject returned : u32) : u32 -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let mark     := binding_count e;
+      let patterns := first_child b arm;
+      let _        := carry_place g (last_child b patterns) returned;
+      let _        := bind_arm b e g (first_child b patterns) subject;
+      let _        := walk_children b e g (next_sibling b patterns);
+      let _        := pop_bindings e mark;
+      walk_arms b e g (next_sibling b arm) subject returned
+    )
+
+let walk_match :=
+  | (b e g : bytes) (node returned : u32) : u32 -> (
+    let subject := first_child b node;
+    let _       := walk b e g subject;
+    let arms    := first_child b (next_sibling b subject);
+    walk_arms b e g arms subject returned
+  )
+
+// A constructor's payload is a list of types after its name. A result it
+// states must be the family that declares it with its parameters kept, as
+// chapter 08 requires, so a constructor of tree cannot state nat. That
+// family is no reference, while its arguments are.
+let walk_alternatives :=
+  | (b e g : bytes) (alternative : u32) : u32 -> match alternative with
+    | 0 -> 0
+    | _ -> (
+      let header    := first_child b alternative;
+      let result    := stated_result b alternative;
+      let head      := type_head b result;
+      let own       := referent b e head = load_word g 16 + 1;
+      let offending := match true with
+        | _ when result = 0 -> 0
+        | _ when own        -> changed_parameter b e g head result
+        | _                 -> result;
+      let _ := match true with
+        | _ when offending = 0 -> 0
+        | _ when load_word g 28 = pass_references ->
+          reject_rule e rule_type (node_start b offending)
+        | _                                       -> 0;
+      let _ := walk_payload b e g (next_sibling b (first_child b header));
+      let _ := walk_children b e g (next_sibling b head);
+      walk_alternatives b e g (next_sibling b alternative)
+    )
+
+// A family's parameters are the type parameters that its clause binds, as
+// a in | a -> ( ... ), and a result that a constructor states keeps them
+// when its first arguments name them in order, as tree a does. Arguments
+// after them are indices, which may refine the result. Return the first
+// argument that changes a parameter, the result when it lacks one, or
+// zero.
+let changed_parameter :=
+  | (b e g : bytes) (head result : u32) : u32 -> (
+    let clause    := only_clause b (declaration_value e (load_word g 16));
+    let arguments := match head = result with
+      | true  -> 0
+      | false -> next_sibling b head;
+    match clause with
+      | 0 -> 0
+      | _ -> kept_parameters b (first_child b (first_child b clause)) arguments result
+  )
+
+let kept_parameters :=
+  | (b : bytes) (pattern argument result : u32) : u32 -> (
+    let name := parameter_name b pattern;
+    let rest := next_sibling b argument;
+    match true with
+      | _ when name = 0     -> 0
+      | _ when argument = 0 -> result
+      | _ when same_name b name argument ->
+        kept_parameters b (next_sibling b pattern) rest result
+      | _                                -> argument
+  )
+
+// The type of a part of a payload or of a record field: the type after
+// its label, as tree in left : tree, or the part itself when it has none.
+let part_type :=
+  | (b : bytes) (part : u32) : u32 -> (
+    let place := field_place b part;
+    match node_kind b place = tree_ascription with
+      | true  -> next_sibling b (first_child b place)
+      | false -> place
+  )
+
+// The label of such a part, as left in left : tree, or the part itself
+// when it has none.
+let part_label :=
+  | (b : bytes) (part : u32) : u32 -> (
+    let place := field_place b part;
+    match node_kind b place = tree_ascription with
+      | true  -> first_child b place
+      | false -> place
+  )
+
+// A payload's parts, as in node (left : tree, right : tree). A label
+// names a field, never a declaration, so the parts are read like the
+// fields of a record: each type, then its label, which the later parts
+// of the payload may name.
+let walk_payload :=
+  | (b e g : bytes) (payload : u32) : u32 -> (
+    let mark  := binding_count e;
+    let parts := first_part b payload;
+    let _     := walk_parts b e g parts;
+    let _     := match parts = payload with
+      | true  -> 0
+      | false -> walk_parts b e g (next_sibling b payload);
+    pop_bindings e mark
+  )
+
+let walk_parts :=
+  | (b e g : bytes) (part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let _ := walk b e g (part_type b part);
+      let _ := match node_kind b part = tree_ascription with
+        | true  -> bind_name b e (first_child b part) 0
+        | false -> 0;
+      walk_parts b e g (next_sibling b part)
+    )
+
+// The label of a field or a named argument names no declaration, and a
+// field's stated type does. The place of an update in a sequence, role 2,
+// is an ordinary use.
+let walk_assignment :=
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let place  := first_child b node;
+    let stated := node_kind b place = tree_ascription;
+    let _      := match true with
+      | _ when node_detail b node = 2 -> walk b e g place
+      | _ when stated -> walk b e g (next_sibling b (first_child b place))
+      | _             -> 0;
+    walk b e g (next_sibling b place)
+  )
+
+// A record declaration's fields come into scope in order, so an
+// initializer reads only the fields before it.
+let walk_fields :=
+  | (b e g : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let assigned := node_kind b element = tree_assignment;
+      let place    := field_place b element;
+      let stated   := node_kind b place = tree_ascription;
+      let label    := match stated with
+        | true  -> first_child b place
+        | false -> place;
+      let _ := match stated with
+        | true  -> walk b e g (next_sibling b label)
+        | false -> 0;
+      let _ := match assigned with
+        | true  -> walk b e g (next_sibling b place)
+        | false -> 0;
+      let _ := bind_name b e label 0;
+      walk_fields b e g (next_sibling b element)
+    )
+
+// Record the references of one declaration, its signature included. A
+// constructor's references are its sum's, and an import has none.
+let read_references :=
+  | (b e g : bytes) (index : u32) : u32 -> (
+    let label     := declaration_name  e index;
+    let value     := declaration_value e index;
+    let signature := match form_of g index with
+      | 3 -> 0
+      | _ -> declaration_signature b label;
+    let mark := binding_count e;
+    let _    := store_word g 16 index;
+    let _    := set_row_word g index 8 (load_word g 0);
+    let _    := match signature with
+      | 0 -> 0
+      | _ -> walk b e g (first_child b signature);
+    let _ := match form_of g index with
+      | 3 -> 0
+      | 5 -> walk_fields b e g (record_first b value)
+      | 7 -> 0
+      | _ -> walk b e g value;
+    let _ := pop_bindings e mark;
+    set_row_word g index 12 (load_word g 0)
+  )
+
+let read_all_references :=
+  | (b e g : bytes) (index : u32) : u32 -> match index < declaration_count e with
+    | false -> 0
+    | true  -> match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let _ := read_references b e g index;
+        read_all_references b e g (index + 1)
+      )

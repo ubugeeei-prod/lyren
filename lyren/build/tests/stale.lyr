@@ -1,0 +1,112 @@
+// Check lr build without a label. It hashes the sources, the old product
+// and the new product of every target. That can take more fuel than one
+// process has, and a process without fuel ends without a message. Each case
+// continues in the same copy of the fixture lyren/build/tests/stale.
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lr";
+    let dir    := under (arg 2) "stale";
+    let _      := system_call "/bin/cp\t-R\tlyren/build/tests/stale\t" dir;
+    let _      := system_call "/bin/mkdir\t-p\t" (under dir ".work/dev/many");
+    let _      := stale_case driver dir;
+    let _      := failed_case driver dir;
+    let _      := stopped_case driver dir;
+    out (literal "Stale build checks passed.\n")
+  )
+
+// Give a target an old product of so many megabytes and a key that does not
+// match it.
+let spoil :=
+  | (dir : u32) (product megabytes : bytes) : u32 -> (
+    let path := under (under dir ".work/dev/many") product;
+    let _    := save (append path (literal ".key")) (literal "stale");
+    let copy := "/bin/dd\tif=/dev/zero\tbs=1000000\tstatus=none\tcount=";
+    let args := append (literal copy) (literal megabytes);
+    must_run (cat args (literal "\tof=") path) 0 0
+  )
+
+// Build every target and return what lr reports.
+let built :=
+  | (driver dir expected : u32) : bytes -> (
+    let status := capture_in (append driver (literal "\tbuild")) 0 dir;
+    let err    := stream 2;
+    let _      := match status = expected with
+      | true  -> 0
+      | false -> (
+        let _ := log err;
+        fail "Unexpected status of a build of every target.\n"
+      );
+    buffer err
+  )
+
+// The first offset of text in b from i on, or size b without one.
+let text_at :=
+  | (b text : bytes) (i : u32) : u32 -> match i with
+    | _ when size b < i + size text             -> size b
+    | _ when equal_chunk b i text 0 (size text) -> i
+    | _                                         -> text_at b text (i + 1)
+
+// Expect text after offset i and return the offset after it.
+let after :=
+  | (b text : bytes) (i : u32) : u32 -> (
+    let at := text_at b text i;
+    let _  := match at < size b with
+      | true  -> 0
+      | false -> (
+        let _ := log (cat (literal "Expected: ") (literal text) (literal "\n"));
+        let _ := log (literal b);
+        fail "Missing report of a target.\n"
+      );
+    at + size text
+  )
+
+let lacks :=
+  | (b text : bytes) (i : u32) : u32 -> match text_at b text i = size b with
+    | true  -> 0
+    | false -> (
+      let _ := log (literal b);
+      fail "Unexpected report of a target.\n"
+    )
+
+// Three products of three megabytes take more fuel than one process has.
+// All are built in graph order, and the next build reuses them.
+let stale_case :=
+  | (driver dir : u32) : u32 -> (
+    let _      := spoil dir "first.b0"  "3";
+    let _      := spoil dir "second.b0" "3";
+    let _      := spoil dir "third.b0"  "3";
+    let report := built driver dir 0;
+    let first  := after report "many/first.b0 "  (after report "Built " 0);
+    let second := after report "many/second.b0 " (after report "Built " first);
+    let _      := after report "many/third.b0 "  (after report "Built " second);
+    let reused := built driver dir 0;
+    let _      := after reused "many/third.b0 " 0;
+    lacks reused "Built" 0
+  )
+
+// An error of the second target is reported once and ends the build.
+let failed_case :=
+  | (driver dir : u32) : u32 -> (
+    let path   := under dir "many/other.lyr";
+    let source := file path;
+    let _      := save path (literal "let main :=\n  | (_ : u32) -> missing\n");
+    let report := built driver dir 1;
+    let first  := after report "many/first.b0 " 0;
+    let error  := after report "E19" first;
+    let _      := lacks report "E19"     error;
+    let _      := lacks report "Stopped" 0;
+    let _      := lacks report "many/third.b0" 0;
+    save path source
+  )
+
+// No process has fuel for a product of this size. lr names the target.
+let stopped_case :=
+  | (driver dir : u32) : u32 -> (
+    let _      := spoil dir "second.b0" "16";
+    let report := built driver dir 1;
+    let first  := after report "many/first.b0 " 0;
+    let _      := after report "Stopped while building //many:second." first;
+    lacks report "many/third.b0" 0
+  )

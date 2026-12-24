@@ -1,0 +1,485 @@
+// Numerals in the fixed decimal form decimal p s through numeral_decimal
+// of lyren/syntax/numerals.lyr. Each case gives the literal, p and s, the
+// coefficient written and its flags. numeric_decimal of
+// lyren/.x/tests/numeric.jsonl rounds 9.995 at decimal 3 2 to the even
+// 1000, which no coefficient of three digits holds, so it overflows.
+let decimals_case :=
+  | (i : u32) : (bytes, bytes, u32, u32, bytes, u32) -> match i with
+    | 0  -> ("numeric_decimal", "9.995", 3, 2, "", numeral_overflow)
+    | 1  -> ("tie_down", "9.985", 3, 2, "998", numeral_inexact)
+    | 2  -> ("tie_up",    "9.975", 3, 2, "998", numeral_inexact)
+    | 3  -> ("below_tie", "9.994", 3, 2, "999", numeral_inexact)
+    | 4  -> ("exact", "9.99", 3, 2, "999", 0)
+    | 5  -> ("negative_overflow", "-9.995", 3, 2, "", numeral_overflow)
+    | 6  -> ("negative", "-9.99", 3, 2, "-999", 0)
+    | 7  -> ("zero_tie", "0.005", 3, 2, "0", numeral_inexact)
+    | 8  -> ("unsigned_zero", "-0.004", 3, 2, "0", numeral_inexact)
+    | 9  -> ("negative_zero", "-0", 3, 0, "0", 0)
+    | 10 -> ("odd_tie", "0.015", 3, 2, "2", numeral_inexact)
+    | 11 -> ("exact_overflow", "1000", 3, 0, "", numeral_overflow)
+    | 12 -> ("largest",  "999", 3, 0, "999",  0)
+    | 13 -> ("exponent", "1e2", 4, 1, "1000", 0)
+    | 14 -> ("negative_exponent", "1.25e-2", 3, 3, "12", numeral_inexact)
+    | _  -> decimals_wide i
+
+// The widest form, decimal 38 s, a value far below one step, and the forms
+// and numerals that have no coefficient, then a numeral read after them.
+let decimals_wide :=
+  | (i : u32) : (bytes, bytes, u32, u32, bytes, u32) -> match i with
+    | 15 -> ("nines", "99999999999999999999999999999999999999", 38, 0,
+      "99999999999999999999999999999999999999", 0)
+    | 16 -> ("power", "1e38", 38, 0, "", numeral_overflow)
+    | 17 -> ("scale", "0.1", 38, 38, "10000000000000000000000000000000000000", 0)
+    | 18 -> ("tiny", "1e-380", 1, 0, "0", numeral_inexact)
+    | 19 -> ("no_precision",   "1",     0,  0, "", 0)
+    | 20 -> ("wide_precision", "1",     39, 0, "", 0)
+    | 21 -> ("scale_past",     "1",     2,  3, "", 0)
+    | 22 -> ("malformed",      "1.2.3", 3,  0, "", 0)
+    | 23 -> ("bare_exponent",  "1e",    3,  0, "", 0)
+    | 24 -> ("after_failure", "2.5", 2, 0, "2", numeral_inexact)
+    | _  -> decimals_hex i
+
+// Hex numerals take the same form: hex 1.8 is 1.5 and 2^-3 is 0.125,
+// while 2^-4, 0.0625, ties at two decimals to the even 0.06.
+let decimals_hex :=
+  | (i : u32) : (bytes, bytes, u32, u32, bytes, u32) -> match i with
+    | 25 -> ("hex_point", "0x1.8",  3, 2, "150", 0)
+    | 26 -> ("hex_power", "0x1p-3", 3, 3, "125", 0)
+    | 27 -> ("hex_tie", "0x1p-4", 2, 2, "6", numeral_inexact)
+    | _  -> ("", "", 0, 0, "", 0)
+
+let decimals_place :=
+  | (b text : bytes) (i : u32) : u32 -> match i < size text with
+    | false -> i
+    | true  -> (
+      let _ := put (b, syntax_source_base + i, get (text, i));
+      decimals_place b text (i + 1)
+    )
+
+// Whether out holds exactly the bytes of text after its header.
+let decimals_holds :=
+  | (out text : bytes) (i : u32) : bool -> match i = size text with
+    | true  -> load_word out 0 = 8 + i
+    | false -> match 8 + i < load_word out 0 with
+      | false -> false
+      | true  -> match get (out, 8 + i) = get (text, i) with
+        | true  -> decimals_holds out text (i + 1)
+        | false -> false
+
+let decimals_show :=
+  | (id : bytes) (out : bytes) (flags : u32) : u32 -> (
+    let _ := check_put "syntax FAIL ";
+    let _ := check_put id;
+    let _ := check_put "\n  actual   ";
+    let _ := check_span out 8 (load_word out 0);
+    let _ := check_put " flags ";
+    let _ := write (48 + flags);
+    let _ := write 10;
+    write 256
+  )
+
+// Convert literal at decimal p s in mode: the coefficient written must be
+// want, with nothing written when want is empty, and the flags flags.
+let decimals_check :=
+  | (id b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (literal want : bytes) (precision scale mode flags : u32) : u32 -> (
+    let _   := decimals_place b literal 0;
+    let end := size literal;
+    let (converted, raised) := numeral_decimal b out work 0 end precision scale mode;
+    let written := match converted with
+      | true  -> 0 < size want
+      | false -> size want = 0;
+    let agreed := match raised = flags with
+      | true  -> decimals_holds out want 0
+      | false -> false;
+    match written with
+      | true  -> match agreed with
+        | true  -> 0
+        | false -> decimals_show id out raised
+      | false -> decimals_show id out raised
+  )
+
+let decimals_cases :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (i : u32) : u32 -> (
+    let (id, literal, precision, scale, want, flags) := decimals_case i;
+    let even := numeral_nearest_even;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let _ := decimals_check id b out work literal want precision scale even flags;
+        decimals_cases b out work (i + 1)
+      )
+  )
+
+// The other modes at decimal 3 2 or 2 0: toward zero 9.995 is 999, no
+// overflow, while toward positive infinity 9.991 overflows and -9.991
+// gives -999. Away from zero the ties 0.005 and -0.005 give 1 and -1 and
+// 2.5 gives 3, and toward positive infinity -0.001 gives 0 without a
+// minus. Another mode gives no coefficient.
+let decimals_mode_case :=
+  | (i : u32) : (bytes, bytes, u32, u32, u32, bytes, u32) -> match i with
+    | 0 -> ("zero_no_overflow", "9.995", numeral_toward_zero, 3, 2, "999",
+      numeral_inexact)
+    | 1 -> ("up_overflow", "9.991", numeral_toward_positive, 3, 2, "",
+      numeral_overflow)
+    | 2 -> ("negative_up", "-9.991", numeral_toward_positive, 3, 2, "-999",
+      numeral_inexact)
+    | 3 -> ("negative_down", "-9.991", numeral_toward_negative, 3, 2, "",
+      numeral_overflow)
+    | 4 -> ("away_tie", "0.005", numeral_nearest_away, 3, 2, "1", numeral_inexact)
+    | 5 -> ("negative_away", "-0.005", numeral_nearest_away, 3, 2, "-1",
+      numeral_inexact)
+    | 6 -> ("away_whole", "2.5", numeral_nearest_away, 2, 0, "3", numeral_inexact)
+    | 7 -> ("up_to_zero", "-0.001", numeral_toward_positive, 3, 2, "0",
+      numeral_inexact)
+    | 8 -> ("exact_in_mode", "1.25", numeral_toward_negative, 3, 2, "125", 0)
+    | 9 -> ("no_mode", "1", 5, 3, 0, "", 0)
+    | _ -> ("", "", 0, 0, 0, "", 0)
+
+let decimals_mode_cases :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (i : u32) : u32 -> (
+    let (id, literal, mode, precision, scale, want, flags) := decimals_mode_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let _ := decimals_check id b out work literal want precision scale mode flags;
+        decimals_mode_cases b out work (i + 1)
+      )
+  )
+
+// The oracle below works in u32 apart from numerals.lyr: a drawn numeral m
+// 10^-f with m of up to six digits and f up to 3, at decimal p s with p up
+// to 6 and s up to 3, scales to m 10^(s - f), below 2^32, or divides by
+// 10^(f - s) with a remainder that it rounds in mode, as a magnitude of
+// the drawn sign.
+let decimals_ten :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | _ -> 10 * decimals_ten (k - 1)
+
+let decimals_oracle :=
+  | (m f s mode : u32) (negative : bool) : (u32, bool) -> match f < s + 1 with
+    | true  -> (m * decimals_ten (s - f), false)
+    | false -> (
+      let divisor := decimals_ten (f - s);
+      let q       := m / divisor;
+      let rest    := m % divisor;
+      let half    := divisor / 2;
+      let outward := match negative with
+        | true  -> mode = numeral_toward_negative
+        | false -> mode = numeral_toward_positive;
+      let up := match true with
+        | _ when rest = 0 -> 0
+        | _ when mode = numeral_nearest_even -> match true with
+          | _ when half < rest -> 1
+          | _ when rest = half -> q % 2
+          | _                  -> 0
+        | _ when mode = numeral_nearest_away -> match rest < half with
+          | true  -> 0
+          | false -> 1
+        | _ when outward -> 1
+        | _              -> 0;
+      (q + up, 0 < rest)
+    )
+
+let decimals_width :=
+  | (m count : u32) : u32 -> match m < 10 with
+    | true  -> count
+    | false -> decimals_width (m / 10) (count + 1)
+
+// Write the count lowest decimal digits of m, the highest first, from
+// offset first of the source. Return what is left of m.
+let decimals_fill :=
+  | (b : bytes) (m first count : u32) : u32 -> match count with
+    | 0 -> m
+    | _ -> (
+      let _ := put (b, syntax_source_base + first + (count - 1), 48 + m % 10);
+      decimals_fill b (m / 10) first (count - 1)
+    )
+
+// Spell m with f digits after a point, and a minus first when negative,
+// as the source. Return its length.
+let decimals_spell :=
+  | (b : bytes) (m f : u32) (negative : bool) : u32 -> (
+    let digits := decimals_width m 1;
+    let shown  := match digits < f + 1 with
+      | true  -> f + 1
+      | false -> digits;
+    let sign := match negative with
+      | true  -> 1
+      | false -> 0;
+    let point := match f with
+      | 0 -> 0
+      | _ -> 1;
+    let whole := shown - f;
+    let rest  := decimals_fill b m (sign + whole + point) f;
+    let _     := decimals_fill b rest sign whole;
+    let _     := match negative with
+      | true  -> put (b, syntax_source_base, 45)
+      | false -> 0;
+    let _ := match f with
+      | 0 -> 0
+      | _ -> put (b, syntax_source_base + sign + whole, 46);
+    sign + shown + point
+  )
+
+// The decimal of n, the highest digit first, after the header of x.
+let decimals_number :=
+  | (x : bytes) (n : u32) : u32 -> match n < 10 with
+    | true  -> numeral_put x (48 + n)
+    | false -> (
+      let _ := decimals_number x (n / 10);
+      numeral_put x (48 + n % 10)
+    )
+
+// The text the oracle expects in expect: a minus before a nonzero negative
+// coefficient, then its digits.
+let decimals_expect :=
+  | (expect : bytes) (c : u32) (negative : bool) : u32 -> (
+    let _ := store_word expect 0 8;
+    let _ := match negative with
+      | true  -> match c with
+        | 0 -> 0
+        | _ -> numeral_put expect 45
+      | false -> 0;
+    decimals_number expect c
+  )
+
+let decimals_same :=
+  | (out expect : bytes) (i : u32) : bool -> match i = load_word expect 0 with
+    | true  -> i = load_word out 0
+    | false -> match i < load_word out 0 with
+      | false -> false
+      | true  -> match get (out, i) = get (expect, i) with
+        | true  -> decimals_same out expect (i + 1)
+        | false -> false
+
+// Draw count numerals and forms with the ZX81 generator and check each
+// against the oracle. Return how many overflowed. Messages appear only on
+// the failing path, since string literals allocate when they are evaluated.
+let decimals_rounds :=
+  | (b out expect : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (count state over : u32) : u32 -> match count with
+    | 0 -> over
+    | _ -> (
+      let high      := (state * 75 + 74) % 65537;
+      let low       := (high  * 75 + 74) % 65537;
+      let shape     := (low   * 75 + 74) % 65537;
+      let digits    := 1 + shape / 192 % 6;
+      let m         := (high % 1000 * 1000 + low % 1000) % decimals_ten digits;
+      let f         := shape % 4;
+      let precision := 1 + shape / 4 % 6;
+      let drawn     := shape / 24 % 4;
+      let scale     := match precision < drawn with
+        | true  -> precision
+        | false -> drawn;
+      let negative := shape / 96 % 2 = 1;
+      let mode     := high / 1000 % 5;
+      let end      := decimals_spell b m f negative;
+      let (converted, raised) := numeral_decimal b out work 0 end precision scale mode;
+      let (c, inexact) := decimals_oracle m f scale mode negative;
+      let overflows := decimals_ten precision < c + 1;
+      let _         := decimals_expect expect c negative;
+      let flags     := match true with
+        | _ when overflows -> numeral_overflow
+        | _ when inexact   -> numeral_inexact
+        | _                -> 0;
+      let written := match converted with
+        | true  -> match overflows with
+          | true  -> false
+          | false -> decimals_same out expect 8
+        | false -> match overflows with
+          | true  -> load_word out 0 = 8
+          | false -> false;
+      let agreed := match raised = flags with
+        | true  -> written
+        | false -> false;
+      let _ := match agreed with
+        | true  -> 0
+        | false -> decimals_fail b end;
+      let more := match overflows with
+        | true  -> over + 1
+        | false -> over;
+      decimals_rounds b out expect work (count - 1) shape more
+    )
+
+let decimals_fail :=
+  | (b : bytes) (end : u32) : u32 -> (
+    let _ := check_span b syntax_source_base (syntax_source_base + end);
+    let _ := write 10;
+    check_fail "decimals" "numerals.lyr and the oracle disagree"
+  )
+
+// Integers at fixed widths through numeral_integer. R192 reads -128 at a
+// signed width of 8, past which 128 and -129 lie, and numeric_signed's
+// signed width 1 holds -1 and 0 alone. An unsigned width takes no negative
+// value but -0, and 2.0 and 100e-2 are integers while 1.5 and 1e-1 are not.
+// A width of 0 or 65536 and a malformed numeral decide nothing.
+let decimals_integer_case :=
+  | (i : u32) : (bytes, bytes, u32, bool, u32) -> match i with
+    | 0  -> ("signed_low",   "-128", 8, true, numeral_in_range)
+    | 1  -> ("signed_past",  "128",  8, true, numeral_out_of_range)
+    | 2  -> ("signed_high",  "127",  8, true, numeral_in_range)
+    | 3  -> ("signed_below", "-129", 8, true, numeral_out_of_range)
+    | 4  -> ("one_bit_low",  "-1",   1, true, numeral_in_range)
+    | 5  -> ("one_bit_zero", "0",    1, true, numeral_in_range)
+    | 6  -> ("one_bit_one",  "1",    1, true, numeral_out_of_range)
+    | 7  -> ("one_bit_two",  "-2",   1, true, numeral_out_of_range)
+    | 8  -> ("octet", "255", 8, false, numeral_in_range)
+    | 9  -> ("octet_past", "256", 8, false, numeral_out_of_range)
+    | 10 -> ("unsigned_negative", "-1",  8, false, numeral_out_of_range)
+    | 11 -> ("unsigned_zero",     "-0",  8, false, numeral_in_range)
+    | 12 -> ("exact_point",       "2.0", 8, true,  numeral_in_range)
+    | 13 -> ("scaled",         "100e-2", 8, false, numeral_in_range)
+    | 14 -> ("fraction",       "1.5",    8, true,  numeral_fractional)
+    | 15 -> ("small_fraction", "1e-1",   8, false, numeral_fractional)
+    | 16 -> ("word",        "4294967295",  32, false, numeral_in_range)
+    | 17 -> ("word_past",   "4294967296",  32, false, numeral_out_of_range)
+    | 18 -> ("signed_word", "-2147483648", 32, true,  numeral_in_range)
+    | 19 -> ("signed_word_past", "2147483648", 32, true, numeral_out_of_range)
+    | 20 -> ("widest", "-1e77", 65535, true, numeral_in_range)
+    | 21 -> ("no_width",    "1",     0,     false, numeral_unread)
+    | 22 -> ("too_wide",    "1",     65536, false, numeral_unread)
+    | 23 -> ("past_bounds", "1e78",  257,   false, numeral_unread)
+    | 24 -> ("malformed",   "1.2.3", 8,     false, numeral_unread)
+    | _  -> decimals_hex_integer i
+
+// Hex integers: 0xff fills an octet that 0x100 passes, -0x80 is the
+// lowest signed octet, hex 1.8 is no integer, and 0x1p4, 16, fits five
+// bits while 0x1p5, 32, does not.
+let decimals_hex_integer :=
+  | (i : u32) : (bytes, bytes, u32, bool, u32) -> match i with
+    | 25 -> ("hex_octet",      "0xff",  8, false, numeral_in_range)
+    | 26 -> ("hex_octet_past", "0x100", 8, false, numeral_out_of_range)
+    | 27 -> ("hex_signed_low", "-0x80", 8, true,  numeral_in_range)
+    | 28 -> ("hex_fraction",   "0x1.8", 8, true,  numeral_fractional)
+    | 29 -> ("hex_power", "0x1p4", 5, false, numeral_in_range)
+    | 30 -> ("hex_power_past", "0x1p5", 5, false, numeral_out_of_range)
+    | _  -> decimals_long_integer i
+
+// Large integers: 10^77 has 256 bits, and 10^78, which is not multiplied
+// up, is still out of range there. -2^65534 is the lowest value of a signed
+// width of 65535. An exponent of any length tells zero, an integer and a
+// fraction apart, and steps multiplies twenty digits up in several steps.
+let decimals_long_integer :=
+  | (i : u32) : (bytes, bytes, u32, bool, u32) -> match i with
+    | 31 -> ("long_unsigned", "1e77", 256, false, numeral_in_range)
+    | 32 -> ("long_signed",   "1e77", 256, true,  numeral_out_of_range)
+    | 33 -> ("long_past",     "1e78", 256, false, numeral_out_of_range)
+    | 34 -> ("long_low",   "-0x1p65534", 65535, true, numeral_in_range)
+    | 35 -> ("long_below", "-0x3p65533", 65535, true, numeral_out_of_range)
+    | 36 -> ("huge_zero", "0.0e99999999999999999999", 1, true, numeral_in_range)
+    | 37 -> ("huge",  "1e99999999999999999999",      128, false, numeral_out_of_range)
+    | 38 -> ("tiny",  "10e-99999999999999999999",    8,   false, numeral_fractional)
+    | 39 -> ("steps", "000018446744073709.551616e6", 65,  false, numeral_in_range)
+    | _  -> ("", "", 0, false, 0)
+
+let decimals_integer_fail :=
+  | (id : bytes) (found : u32) : u32 -> (
+    let _ := check_put "syntax FAIL ";
+    let _ := check_put id;
+    let _ := check_put " found ";
+    let _ := write (48 + found);
+    let _ := write 10;
+    write 256
+  )
+
+let decimals_integer_cases :=
+  | (b x : bytes) (i : u32) : u32 -> (
+    let (id, literal, width, signed, want) := decimals_integer_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let _     := decimals_place b literal 0;
+        let found := numeral_integer b x 0 (size literal) width signed;
+        let _     := match found = want with
+          | true  -> 0
+          | false -> decimals_integer_fail id found;
+        decimals_integer_cases b x (i + 1)
+      )
+  )
+
+let decimals_two :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | _ -> 2 * decimals_two (k - 1)
+
+// The oracle in u32: zero fits every width; otherwise a value fits a signed
+// width below 2^(width - 1), or at it when negative, and an unsigned one
+// when it is not negative and below 2^width.
+let decimals_fits_width :=
+  | (v width : u32) (negative signed : bool) : bool -> match true with
+    | _ when v = 0    -> true
+    | _ when signed   -> (
+      let limit := decimals_two (width - 1);
+      match negative with
+        | true  -> v < limit + 1
+        | false -> v < limit
+    )
+    | _ when negative -> false
+    | _ when width = 32 -> true
+    | _                 -> v < decimals_two width
+
+// Draw count integers with a sign, a width of 1 to 32 and a signedness, a
+// magnitude below 2^(width + 1) so that many sit near a bound, and check
+// each against the oracle. Return how many fit. Each conversion costs about
+// half a millisecond of the native fuel, which the decimals share.
+let decimals_integers :=
+  | (b x : bytes) (count state held : u32) : u32 -> match count with
+    | 0 -> held
+    | _ -> (
+      let high     := (state * 75 + 74) % 65537;
+      let low      := (high  * 75 + 74) % 65537;
+      let shape    := (low   * 75 + 74) % 65537;
+      let width    := 1 + shape % 32;
+      let signed   := shape / 32 % 2 = 1;
+      let negative := shape / 64 % 2 = 1;
+      let drawn    := high % 65536 * 65536 + low % 65536;
+      let v        := match width < 31 with
+        | true  -> drawn % decimals_two (width + 1)
+        | false -> drawn;
+      let end   := decimals_spell b v 0 negative;
+      let found := numeral_integer b x 0 end width signed;
+      let want  := match decimals_fits_width v width negative signed with
+        | true  -> numeral_in_range
+        | false -> numeral_out_of_range;
+      let _ := match found = want with
+        | true  -> 0
+        | false -> decimals_fail b end;
+      let more := match want = numeral_in_range with
+        | true  -> held + 1
+        | false -> held;
+      decimals_integers b x (count - 1) shape more
+    )
+
+let decimals_count :=
+  | (out : bytes) (n : u32) : u32 -> (
+    let _ := reset_output out;
+    let _ := emit_decimal out n;
+    check_span out output_start (load_word out 0)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b        := alloc syntax_arena_size;
+    let out      := alloc 64;
+    let expect   := alloc 64;
+    let work     := numeral_work 0;
+    let cases    := decimals_cases b out work 0;
+    let _        := check_require "decimals" (cases = 28) "expected 28 cases";
+    let modes    := decimals_mode_cases b out work 0;
+    let _        := check_require "decimals" (modes = 10) "expected 10 mode cases";
+    let over     := decimals_rounds b out expect work 1000 1 0;
+    let _        := check_put "decimals: 28 cases and 10 in other modes, 1000 drawn, ";
+    let _        := decimals_count out over;
+    let _        := check_put " past their precision\n";
+    let x        := numeral_buffer 0;
+    let integers := decimals_integer_cases b x 0;
+    let _        := check_require "integers" (integers = 40) "expected 40 cases";
+    let held     := decimals_integers b x 400 7 0;
+    let _        := check_put "integers: 40 cases, 400 drawn, ";
+    let _        := decimals_count out held;
+    check_put " in range\n"
+  )

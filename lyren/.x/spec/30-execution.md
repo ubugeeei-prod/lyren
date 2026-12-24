@@ -82,7 +82,7 @@ division and operations that already return failure as data, including
 
 ### Indexing
 
-```lr
+```lyren
 let byte_at :=
   | {n @ 0 : nat} (xs : ref (array u8 n)) (i : fin n) : u8 ->
     xs[i]

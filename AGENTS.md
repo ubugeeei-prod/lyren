@@ -46,7 +46,7 @@ start with handoff. Each skill can also be selected by name.
 | What should the full language mean? | [Profile map](lyren/.x/spec/01-profile.md) and the corresponding normative chapter |
 | What does this stage accept? | [Stage contracts](lyren/.x/spec/contracts.md), the actual entry point and a minimal run on this revision |
 | What should a test observe? | Its contract and an independent example. See [dialect rules](tests/README.md#which-dialect-to-use). |
-| What actually ran? | [Workspace tasks](.config.lr), the [CI job](.github/workflows/check.yml), its selected runner, exit status and output |
+| What actually ran? | [Workspace tasks](.config.lyr), the [CI job](.github/workflows/check.yml), its selected runner, exit status and output |
 | What should I work on next? | [Handoff](.github/START_HERE.md), current issues and recent changes to those paths |
 
 Keep the target, the executable subset and historical fixtures distinct.

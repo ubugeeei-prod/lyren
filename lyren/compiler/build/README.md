@@ -8,24 +8,24 @@ The workspace driver evaluates member modules this way, as described in
 
 | File | Role |
 | --- | --- |
-| [root.lr](root.lr) | C0 mode: select the root by type and print its entry |
-| [host.lr](host.lr) | Comptime host: read the request, publish package rows |
-| [workspace.lr](workspace.lr) | Comptime host: publish a workspace's rows |
+| [root.lyr](root.lyr) | C0 mode: select the root by type and print its entry |
+| [host.lyr](host.lyr) | Comptime host: read the request, publish package rows |
+| [workspace.lyr](workspace.lyr) | Comptime host: publish a workspace's rows |
 
 ## Evaluate a module
 
-Join `lyren/std/build/build.lr`, `host.lr`, `workspace.lr` and the
+Join `lyren/std/build/build.lyr`, `host.lyr`, `workspace.lyr` and the
 module, each of the first three closed by a [header](../../.x/spec/s0/#modules-and-imports)
 such as `let env.module := env.std.build`. The paths of the other two are
 `env.compiler.build.host` and `env.compiler.build.workspace`. One LF stands
 between all of them.
 The module sees only what it imports from these paths. Build the front
 end from the nine [C0 core sources](../../bootstrap/c0/core/) followed by
-`root.lr`.
+`root.lyr`.
 The front end checks the whole unit with C0 and runs nothing in it.
 
 ```
-configure < unit.lr > entry.lr
+configure < unit.lyr > entry.lyr
 ```
 
 On success it prints the headers that close the module and import from
@@ -34,7 +34,7 @@ compile the result with C0 and run it with the pinned request on stdin.
 The request line holds the package name, the evaluating host and the
 product target, separated by tabs.
 
-```lr
+```lyren
 let env.module := env.configuration
 
 let env.configuration.(project)
@@ -52,22 +52,22 @@ For a root that is a function of `arch` the last line is
 `publish pinned_root_request (project (requested_arch pinned_root_request))`.
 
 The program writes one record per line. For the
-[package example](../../../tests/compiler/build/modules/literal.lr)
+[package example](../../../tests/compiler/build/modules/literal.lyr)
 and the request `demo`, `arm64`, `arm64` they are
 
 ```text
 package	demo	s0_7
-library	core	core.lr
-binary	app	main.lr
+library	core	core.lyr
+binary	app	main.lyr
 depends	app	//demo:core
 ```
 
 The planner reads these rows unchanged. The
-[configuration suite](../../../tests/compiler/build/ordinary.lr) pins them
+[configuration suite](../../../tests/compiler/build/ordinary.lyr) pins them
 and plans `//demo:app` from them. It is member 32 of the
-[native replay](../../../tests/compiler/suites.lr). One of its
-[programs](../../../tests/compiler/build/modules/rules.lr) publishes a
-workspace for each rule of `workspace.lr`, and
+[native replay](../../../tests/compiler/suites.lyr). One of its
+[programs](../../../tests/compiler/build/modules/rules.lyr) publishes a
+workspace for each rule of `workspace.lyr`, and
 [rules.txt](../../../tests/compiler/build/modules/rules.txt) lists what the
 host answers.
 
@@ -90,14 +90,14 @@ publish, and the suite compares them.
 A library publishes its aliases and then its exports: one row per name,
 after the library row and before its depends rows, with the public name and
 the function that it stands for. In the
-[shared member](../../build/tests/packages/shared/.config.lr) of that fixture
+[shared member](../../build/tests/packages/shared/.config.lyr) of that fixture
 constant publishes answer as value, and facade forwards value as result.
 
 ```text
 package	shared	s0_7
-library	constant	constant.lr
+library	constant	constant.lyr
 export	constant	value	answer
-library	facade	facade.lr
+library	facade	facade.lyr
 export	facade	result	value
 export	facade	identity	identity
 depends	facade	//shared:constant
@@ -111,10 +111,10 @@ The build checks that each function exists and that the library can see it.
 
 A generated target publishes one row with its name, output, tool, exact
 version and each argument, separated by tabs. The
-[tool example](../../../tests/compiler/build/modules/tool.lr) publishes
+[tool example](../../../tests/compiler/build/modules/tool.lyr) publishes
 
 ```text
-generate	parser	parser.lr	gen	1.2	--grammar	lang.g
+generate	parser	parser.lyr	gen	1.2	--grammar	lang.g
 ```
 
 Evaluation only builds this description. The front end has already shown
@@ -130,9 +130,9 @@ Each architecture field is `x86_64` or `arm64`. Any other request stops
 with C1 before the module runs. The evaluating host and the product
 target are separate fields. A root that is a function of `arch` receives
 the target, without regard to the machine that plans it. Only the selected arm of a
-match runs. The [target example](../../../tests/compiler/build/modules/target.lr)
-publishes `start_arm64.lr` for the request `demo`, `x86_64`, `arm64` and
-`start_x86_64.lr` when the pair is reversed.
+match runs. The [target example](../../../tests/compiler/build/modules/target.lyr)
+publishes `start_arm64.lyr` for the request `demo`, `x86_64`, `arm64` and
+`start_x86_64.lyr` when the pair is reversed.
 
 ## Root selection
 
@@ -146,7 +146,7 @@ inside the package. Values of other types, such as `target`, never compete.
 The front end reads the types from C0's symbol table after a full check,
 then reads the scope on each candidate binding.
 
-```lr
+```lyren
 let env.std.build.(package)
 
 let {public} project := package ()
@@ -176,7 +176,7 @@ fuel after about two seconds on Apple silicon.
 In C0 a module can reach the outside world only through stream I/O or
 the trusted host imports of the
 [native backend](../backends/native/), which only the process binder
-links. The [effect cases](../../../tests/compiler/build/effects.lr) join
+links. The [effect cases](../../../tests/compiler/build/effects.lyr) join
 the real import files before a module and expect C14 at the primitive
 that a helper reaches.
 
@@ -196,15 +196,15 @@ is rejected for every request.
 
 ## In the workspace driver
 
-`lr` evaluates a member's `.config.lr` this way unless the file begins
+`lr` evaluates a member's `.config.lyr` this way unless the file begins
 with `let env.workspace.schema.`, which marks a manifest for the
 first-boot reader. The choice reads only those bytes, so a module that
 fails its check is never read as a manifest. Workspace discovery
 evaluates each ordinary module on its way up for the request `package`,
 `HOST`, `HOST`. A module whose rows begin with a workspace row is the
 root, and any other passes like a package manifest. The package installs
-the front end as `configure` and the prelude, `lyren/std/build/build.lr`
-followed by `host.lr` and `workspace.lr`, as `configure.lr`.
+the front end as `configure` and the prelude, `lyren/std/build/build.lyr`
+followed by `host.lyr` and `workspace.lyr`, as `configure.lyr`.
 
 A workspace root publishes these rows. The planner reads the rows before
 the first empty line like the reader's. The tool pins follow, in the
@@ -236,7 +236,7 @@ with a tab and the features exactly as the reader writes them for a
 manifest's profile with the same fields, such as
 `-simd,-relaxed-simd,-threads,-shared-everything-threads,-acquire-release-atomics`
 after forbidding simd and threads. The host repeats the steps of the
-reader's [feature policy](../../build/manifest.lr) in the same order, so
+reader's [feature policy](../../build/manifest.lyr) in the same order, so
 both forms plan and validate alike. Change the two together until the
 first-boot reader retires. The row of a `linux_x64` profile with a linker
 ends with that program and its arguments, each after a tab.
@@ -260,7 +260,7 @@ driver runs the program on the request `MEMBER`, `HOST`, `HOST` and adds
 the rows to the workspace graph. From there the planner and the action
 cache treat them like the reader's rows. A member's module that returns a
 workspace is an error. After a rejection nothing runs and nothing is
-published. `lr check .config.lr` runs only the check.
+published. `lr check .config.lyr` runs only the check.
 
 The rows are cached in `.work/.config/MEMBER` under a key over the module
 source, the front end, C0, the prelude and the host. A warm build reads

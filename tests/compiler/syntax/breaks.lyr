@@ -1,0 +1,55 @@
+// Rewrites that move line breaks in the code of a source, for the tests
+// that check a tree does not depend on them. Each reads the scan state of
+// rewrite.lyr, so literals and comments keep every byte.
+let rewrite_spaces :=
+  | (source replacement target : bytes) (i at state : u32) : u32 ->
+    match i < size source with
+      | false -> at
+      | true  -> (
+        let c        := get (source, i);
+        let next     := rewrite_state source i state;
+        let replaced := match state with
+          | 0 -> c = 32
+          | _ -> false;
+        match replaced with
+          | true  -> (
+            let moved := copy_into target replacement at 0;
+            rewrite_spaces source replacement target (i + 1) moved next
+          )
+          | false -> (
+            let _ := put (target, at, c);
+            rewrite_spaces source replacement target (i + 1) (at + 1) next
+          )
+      )
+
+// Replace every space in code with the given text.
+let respaced :=
+  | (source replacement : bytes) : bytes -> (
+    let room   := size source * (size replacement + 1);
+    let target := alloc room;
+    let length := rewrite_spaces source replacement target 0 0 0;
+    rewrite_exact target length
+  )
+
+let rewrite_boundaries :=
+  | (b source target : bytes) (i previous at : u32) : u32 -> (
+    let start := token_start b i;
+    let gap   := rewrite_span source target previous start at;
+    match token_kind b i = token_eof with
+      | true  -> gap
+      | false -> (
+        let _      := put (target, gap, 10);
+        let end    := token_end b i;
+        let copied := rewrite_span source target start end (gap + 1);
+        rewrite_boundaries b source target (i + 1) end copied
+      )
+  )
+
+// Put a line break before every token of the last parse and keep the
+// trivia before it. This reads the token table, so parse source first.
+let broken_lines :=
+  | (b source : bytes) : bytes -> (
+    let target := alloc (size source * 2);
+    let length := rewrite_boundaries b source target 0 0 0;
+    rewrite_exact target length
+  )

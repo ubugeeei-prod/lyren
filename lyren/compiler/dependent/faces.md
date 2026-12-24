@@ -1,10 +1,10 @@
 # The face lattice
 
 A face says where a cube is defined, as in `i = 0 ∨ (j = 1 ∧ k = 0)`.
-[faces.lr](faces.lr) computes with the faces of the
+[faces.lyr](faces.lyr) computes with the faces of the
 [cubical core](../../.x/spec/12-kernel.md#cubical-core). The checker has no
 dimensions yet, so only the tests link this library. It needs the records of
-[arena.lr](arena.lr) and nothing else.
+[arena.lyr](arena.lyr) and nothing else.
 
 | Function | Result |
 | --- | --- |

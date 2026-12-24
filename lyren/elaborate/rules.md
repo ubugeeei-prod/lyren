@@ -50,8 +50,8 @@ rule by rule. Anything else that parses is unsupported, not rejected.
 
   The checker does not compare an import with an export of the same
   symbol, and it checks no layout or requested offset.
-  [ABI.LINK](../.x/tests/abi/link/fields.lr) shows each rule, and its
-  [gaps](../.x/tests/abi/link/gaps.lr) keep what is unsupported.
+  [ABI.LINK](../.x/tests/abi/link/fields.lyr) shows each rule, and its
+  [gaps](../.x/tests/abi/link/gaps.lyr) keep what is unsupported.
 - **Types.** Arguments, arm results and annotations unify. A clause
   result annotation fixes the type before its body is checked, so the
   body is checked against it. A match checked against a type, as such a
@@ -122,7 +122,7 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   other type is unsupported. The
   [reference evaluator](../interpret/operators.md) runs these at up
   to 64 bits, so `u8 255 + u8 1` returns 0, as row judgments_wrap says,
-  and [RUN.NUM.645](../.x/tests/evaluation/numbers/operators.lr) wraps
+  and [RUN.NUM.645](../.x/tests/evaluation/numbers/operators.lyr) wraps
   `i8 (-128) - 1` to 127.
 - **Comparisons.** `<`, `>`, `<=` and `>=` take their operands by the
   same rule and give a `bool`. An order of truth values, texts or
@@ -442,7 +442,7 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   with a pattern of its own, such as `limit := some n`, which coverage
   would have to check field by field, and a subject that is no record, a
   loan of one or still unknown, as
-  [TYP.MATCH](../.x/tests/types/matches/records.lr) shows.
+  [TYP.MATCH](../.x/tests/types/matches/records.lyr) shows.
 - **Projections.** `p.name` gives the field `name` of the record that `p`
   holds, also through a `ref` or `mut` loan of it, as
   [chapter 26](../.x/spec/26-destruction.md#field-projection-functions)
@@ -459,7 +459,7 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   a field that does not copy read by value, which would move out alone,
   and a field for a `mut` input, which would lend its own place: both
   need places inside a record, as
-  [INF.PROJ](../.x/tests/inference/patterns/records.lr) shows.
+  [INF.PROJ](../.x/tests/inference/patterns/records.lyr) shows.
 - **Generic default.** `default ()` takes unit and constructs the type
   its context fixes. The target must be a nominal type with a unit
   operation: a unit entry, or for a record the empty input when every
@@ -523,8 +523,8 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   hold an effect variable is unsupported too, since the variable may
   stand for failures that the result would tell apart. A place moved
   inside the scope counts as moved after it, as
-  [EFF.FAIL](../.x/tests/effects/failure/discards.lr) and
-  [EFF.HANDLE](../.x/tests/effects/handlers/values.lr) show.
+  [EFF.FAIL](../.x/tests/effects/failure/discards.lyr) and
+  [EFF.HANDLE](../.x/tests/effects/handlers/values.lyr) show.
 - **Ownership.** A nominal value, an option of one, an exclusive loan
   and an unsolved type never copy. A consuming use moves the place, and
   any later use of it is rejected. A `ref` input lends its argument, a
@@ -535,7 +535,7 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   subject. Arms are alternatives: each starts from the moved states
   before the match, and afterwards a place counts as moved if any arm
   moved it. A declared value can be lent but never moved out.
-  [MEM.OWN](../.x/tests/ownership/owners/uses.lr) shows the moves and
+  [MEM.OWN](../.x/tests/ownership/owners/uses.lyr) shows the moves and
   the loans below.
 - **Borrow-checking boundary.** The call checks below cover a fragment of
   the [target algorithm](../.x/spec/26-destruction.md#borrow-checking).
@@ -588,9 +588,9 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   of a temporary, one in a field of a record that is itself the payload,
   and one in a future or among the captures of a clause value that is
   itself the payload.
-  [Ownership](../.x/tests/effects/failure/ownership.lr),
-  [discards](../.x/tests/effects/failure/discards.lr) and
-  [boundaries](../.x/tests/effects/failure/boundaries.lr) of EFF.FAIL hold
+  [Ownership](../.x/tests/effects/failure/ownership.lyr),
+  [discards](../.x/tests/effects/failure/discards.lyr) and
+  [boundaries](../.x/tests/effects/failure/boundaries.lyr) of EFF.FAIL hold
   these cases, the temporary and the record pending.
 - **Guards.** Every guard is checked in every arm and clause, whatever
   the subject. It starts with no effects and must end with none. Each
@@ -611,7 +611,7 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   `(n = 0) ∧ ready` is a type error at `ready`, which `ready = true`
   would state. `=` binds loosest, so `n = 0 ∧ ready` equates `n` with
   `0 ∧ ready`. The body does not see the path that its guard decided yet.
-  [PRF.REL](../.x/tests/evidence/relations/guards.lr) shows each case.
+  [PRF.REL](../.x/tests/evidence/relations/guards.lyr) shows each case.
 - **Numeral patterns.** A numeral matches the one value it names of an
   integer type, also under `some`. It must fit the type as a numeral
   checked against it does, so `256` at `u8`, `(-1)` at `u32` and `1.5` are
@@ -624,7 +624,7 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   unsupported: chapter 04 makes such a clause of a function an error, but
   no chapter speaks of an arm. So is a numeral at a floating type, a `fin`,
   a loan or a type still unknown.
-  [TYP.MATCH](../.x/tests/types/matches/integers.lr) and the
+  [TYP.MATCH](../.x/tests/types/matches/integers.lyr) and the
   [judgment replay](../../tests/compiler/judgments/README.md#adjacent-cases)
   show each case.
 - **Coverage.** An unguarded arm covers its pattern and a guarded arm
@@ -635,7 +635,7 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   `0` and `1` for a `u1`, and any other type a name. So `some (some n)`,
   `some none` and `none` cover `option (option u8)`, while `some none`
   and `none` alone leave `some (some _)` uncovered, a coverage error at
-  the match, as [TYP.MATCH](../.x/tests/types/matches/options.lr)
+  the match, as [TYP.MATCH](../.x/tests/types/matches/options.lyr)
   shows. `none` under `some` is the constructor, never a binder, and
   while a local has the name `none` or `some`, a pattern that spells it is
   unsupported. On a sum, or an option of one, the check splits the subject

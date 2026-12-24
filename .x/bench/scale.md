@@ -1,11 +1,11 @@
 # Synthetic invalidation probe
 
-Run [scale.lr](scale.lr) with one decimal size and LF on standard input.
+Run [scale.lyr](scale.lyr) with one decimal size and LF on standard input.
 It accepts 1000, 10000 or 100000. For example, from the workspace root
 with lr on PATH, run this command.
 
 ```
-printf '10000\n' | lr exec .x/bench/scale.lr
+printf '10000\n' | lr exec .x/bench/scale.lyr
 ```
 
 Expected output

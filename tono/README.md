@@ -10,20 +10,20 @@ library itself never allocates.
 
 | File | Responsibility |
 | --- | --- |
-| [words.lr](words.lr) | Little-endian words, exact signed arithmetic, arena layout |
-| [terms.lr](terms.lr) | Signature, sorts, typed term graph, facts, scopes, prefix forms |
-| [linear.lr](linear.lr) | Natural rows, evaluation and variable masks |
-| [replay.lr](replay.lr) | Independent certificate replay |
-| [search.lr](search.lr) | Stable search, budgets and countermodels |
-| [paths.lr](paths.lr) | Points, congruence closure and the proofs of paths |
-| [logic.lr](logic.lr) | Constructive propositions and Kripke countermodels |
-| [solve.lr](solve.lr) | Laws, induction, goal dispatch and the result cache |
-| [session.lr](session.lr) | Session wire format |
-| [main.lr](main.lr) | Batch process interface |
+| [words.lyr](words.lyr) | Little-endian words, exact signed arithmetic, arena layout |
+| [terms.lyr](terms.lyr) | Signature, sorts, typed term graph, facts, scopes, prefix forms |
+| [linear.lyr](linear.lyr) | Natural rows, evaluation and variable masks |
+| [replay.lyr](replay.lyr) | Independent certificate replay |
+| [search.lyr](search.lyr) | Stable search, budgets and countermodels |
+| [paths.lyr](paths.lyr) | Points, congruence closure and the proofs of paths |
+| [logic.lyr](logic.lyr) | Constructive propositions and Kripke countermodels |
+| [solve.lyr](solve.lyr) | Laws, induction, goal dispatch and the result cache |
+| [session.lyr](session.lyr) | Session wire format |
+| [main.lyr](main.lyr) | Batch process interface |
 
 Each file reads only the files above it, so every prefix of the table
-compiles on its own. terms.lr checks path forms with the other term
-kinds, without reaching path search, and solve.lr follows every search
+compiles on its own. terms.lyr checks path forms with the other term
+kinds, without reaching path search, and solve.lyr follows every search
 that it chooses between.
 
 Replay shares only the problem interpretation with search: typed forms,
@@ -36,14 +36,14 @@ On Apple silicon, join the library and the process entry, then compile,
 lower and link as for any C0 unit. M names the directory holding the
 native compiler and lowerer. The joined source is near C0's former 81,919-byte
 limit, so it first passes through `.work/trim`, built the same way from
-[bind_input.lr](../lyren/build/native/bind_input.lr), which drops
+[bind_input.lyr](../lyren/build/native/bind_input.lyr), which drops
 indentation and whole-line comments.
 
 ```sh
-cat tono/{words,terms,linear,replay,search,paths,logic,solve,session,main}.lr \
-  > .work/joined.lr
-.work/trim < .work/joined.lr > .work/solver.lr
-"$M/compiler" < .work/solver.lr > .work/solver.b0
+cat tono/{words,terms,linear,replay,search,paths,logic,solve,session,main}.lyr \
+  > .work/joined.lyr
+.work/trim < .work/joined.lyr > .work/solver.lyr
+"$M/compiler" < .work/solver.lyr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" \
@@ -56,8 +56,8 @@ same unit with the seed and drives it through the
 
 ## Package
 
-[.config.lr](.config.lr) declares each file of the table as a library
-and main.lr as the binary `solver`. A library lists only the libraries
+[.config.lyr](.config.lyr) declares each file of the table as a library
+and main.lyr as the binary `solver`. A library lists only the libraries
 it reads that none of its other dependencies reach, so search lists
 replay alone. Those dependencies and theirs hold every file that the
 library reads, so each library compiles with them alone. In a
@@ -66,8 +66,8 @@ image that the recipe above lowers, and `lr build //tono:session`
 writes a B0 library whose header names `run_session`. The repository
 root does not list the member yet, so build Tono here with the recipe.
 
-Another package reaches Tono only through `run_session` in session.lr
-and `word_at` and `set_word` in words.lr, the three functions marked
+Another package reaches Tono only through `run_session` in session.lyr
+and `word_at` and `set_word` in words.lyr, the three functions marked
 `{public}`. It needs direct dependencies on `imported ("tono", "session")`
 and `imported ("tono", "words")`. Any other name of the library, such as
 `open_arena`, fails that package's build with E26.
@@ -247,7 +247,7 @@ declared before it. Declare every constructor before the first goal that
 needs induction: a proof has one case for each constructor in scope.
 Popping a scope removes the constructors declared since the push.
 
-[solve.lr](solve.lr) searches in this order:
+[solve.lyr](solve.lyr) searches in this order:
 
 1. It closes the path facts as [paths](#paths) describes.
 2. Then it tries each law, in scope order, on each application among the
@@ -288,7 +288,7 @@ constructors.
 
 ## Paths
 
-A path goal goes to [paths.lr](paths.lr), which closes the path facts
+A path goal goes to [paths.lyr](paths.lyr), which closes the path facts
 under congruence. Its points are the distinct subterms of the goal and
 the facts, at most 126 of them, numbered in reading order. Search first
 joins the sides of each fact in scope order. Then it visits the points in
@@ -315,7 +315,7 @@ and answers 3 with reason 3.
 
 ## Constructive propositions
 
-A goal that is not a comparison goes to [logic.lr](logic.lr). Truth
+A goal that is not a comparison goes to [logic.lyr](logic.lyr). Truth
 tables are never used, because they accept `not (not p)` as proof of p.
 Instead the theory searches Kripke models: frame 0 has one world, frame 1
 a chain of two, frame 2 a chain of three and frame 3 a root below two
@@ -391,7 +391,7 @@ open. An invalid certificate never falls back to search.
 
 ## Lyren kernel
 
-The [kernel adapter](../lyren/compiler/dependent/solver.lr) reads the
+The [kernel adapter](../lyren/compiler/dependent/solver.lyr) reads the
 same frames. For each replay command it states the original goal under
 its variables and facts in the dependent checker's language, rebuilds
 the certificate as a term and runs the existing checker, whose recheck

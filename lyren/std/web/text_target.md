@@ -1,27 +1,27 @@
 # A single text target
 
-The [letter preview](../../.x/examples/letter_view.lr) selects a
+The [letter preview](../../.x/examples/letter_view.lyr) selects a
 chapter from the same checked Japanese guide as the static page. It
 prefixes the first sample with the chapter title as a Lyren comment.
-The [adapter](text_target.lr) implements the two selected Web IDL hooks
-over the existing byte interface. The [book generator](../../book/preview.lr)
+The [adapter](text_target.lyr) implements the two selected Web IDL hooks
+over the existing byte interface. The [book generator](../../book/preview.lyr)
 adds a native selector and an offline browser connection.
 
 ## Build
 
-1. Build the [Web IDL generator](idl.md) with [idl_select.lr](idl_select.lr)
-   and [text_bindings.lr](text_bindings.lr) as the last two files.
+1. Build the [Web IDL generator](idl.md) with [idl_select.lyr](idl_select.lyr)
+   and [text_bindings.lyr](text_bindings.lyr) as the last two files.
    Supply [ui.webidl](../../../tests/compiler/web/idl/ui.webidl) on stdin.
 2. Follow the [guide instructions](../doc/README.md#run-the-examples-readers-see)
    through template expansion. Keep the checked guide as a library.
-3. Append the generated bindings, the letter preview, [text.lr](text.lr)
-   and `text_target.lr`
+3. Append the generated bindings, the letter preview, [text.lyr](text.lyr)
+   and `text_target.lyr`
    in order. Compile with C0. Pass the B0 through
-   [constant folding](../../compiler/opt/fold.lr) and lower with
+   [constant folding](../../compiler/opt/fold.lyr) and lower with
    [the WebAssembly 1.0 entry](../../compiler/backends/wasm/).
    Check each process status before using its output.
 4. To package the interactive edition, take a fresh copy of the expanded
-   library from step 2. Append `module.lr`, `connection.lr` and `preview.lr`
+   library from step 2. Append `module.lyr`, `connection.lyr` and `preview.lyr`
    from [book tooling](../../book/), in that order. Build this
    unit as a native program. Supply the trusted Wasm from step 3 on stdin
    and save stdout as HTML. The packager checks the
@@ -53,6 +53,6 @@ for each selection. Share the compiled module across instances.
 
 This protocol supports exactly one lookup and one assignment to a present
 target. It cannot carry arbitrary JS objects or multiple DOM mutations.
-The [native replay](../../../tests/compiler/doc/view.lr) checks both
+The [native replay](../../../tests/compiler/doc/view.lyr) checks both
 Japanese outputs, missing and invalid inputs and repeatable Wasm bytes.
 It does not execute the Wasm in a browser.

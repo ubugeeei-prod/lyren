@@ -9,11 +9,11 @@ By default it writes checked ASCII Lyren on stdout for C0. Pass
 
 Concatenate the following paths relative to `lyren/` in order.
 
-1. `compiler/backends/native/{process,host_process,report_process}.lr`
-2. `build/native/records.lr`
-3. `build/templates/stage.lr`
-4. `book/module.lr`
-5. `build/web/link.lr`
+1. `compiler/backends/native/{process,host_process,report_process}.lyr`
+2. `build/native/records.lyr`
+3. `build/templates/stage.lyr`
+4. `book/module.lyr`
+5. `build/web/link.lyr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.
 Link the LRP4 image and install `web-link` in a private tool
@@ -31,12 +31,12 @@ Keep that directory and the input files stable during a build.
 ## Try a search client
 
 Start at the repository root. Supply an empty regular file as
-`empty.lr` for this example. The fixture uses a native host that prints
+`empty.lyr` for this example. The fixture uses a native host that prints
 one byte per setter call.
 
 ~~~text
-/absolute/path/web-link empty.lr tests/compiler/web/idl/search.webidl
-                        tests/compiler/web/idl/search_app.lr
+/absolute/path/web-link empty.lyr tests/compiler/web/idl/search.webidl
+                        tests/compiler/web/idl/search_app.lyr
 ~~~
 
 Pass all three paths in one invocation. Compile the output with C0
@@ -69,14 +69,15 @@ offsets in its own input. Discard stdout on failure.
 
 In the same directory install [macro-check](../templates/#emit-a-folded-program)
 with its `--emit-b0` tools. Build the
-[WebAssembly backend](../../compiler/backends/wasm/) from `lower.lr`
-followed by `wasm1.lr`. Install it as `wasm/wasm1`.
+[WebAssembly backend](../../compiler/backends/wasm/) from `lower.lyr`
+followed by `wasm1.lyr`. Install it as `wasm/wasm1`.
 
 For the [rule search handler](../../std/web/search_target.md), pass
 the assembled prefix and client with the reviewed direct bindings.
 
 ~~~text
-/absolute/path/web-link --wasm base.lr search.webidl client.lr reviewed.lr > search.wasm
+/absolute/path/web-link --wasm base.lyr search.webidl client.lyr reviewed.lyr \
+  > search.wasm
 ~~~
 
 After both reachability checks, the driver sends the same S0 unit to

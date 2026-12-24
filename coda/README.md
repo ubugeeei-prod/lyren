@@ -34,7 +34,7 @@ module is reached.
 
 ## Run a module
 
-The [reference interpreter](native/evaluate.lr) defines what each
+The [reference interpreter](native/evaluate.lyr) defines what each
 instruction does. It reads a request line and then a module, which it
 verifies first.
 
@@ -65,12 +65,12 @@ and the emitted Wasm on the same requests.
 
 ## Read and verify
 
-[wire.lr](wire.lr) holds the scalar helpers shared with the native
+[wire.lyr](wire.lyr) holds the scalar helpers shared with the native
 sessions. It accepts exactly integral decimal or exponent forms and
 never rounds fractions to integers. The B0 arena imposes the input
 size cap in addition to the Wire v0 limits below.
 
-[verify.lr](verify.lr) decodes escaped ASCII names in place and rejects
+[verify.lyr](verify.lyr) decodes escaped ASCII names in place and rejects
 duplicate fields. It checks even unexported functions. Each symbol
 records one arity shared by all calls and its declaration. The number
 of distinct names must equal the number of unique declarations. When
@@ -79,8 +79,8 @@ arity needed by its operands and checks it when the object closes.
 This supports arbitrary field order and mutually recursive declarations.
 
 The example's `main` returns 18 for input 4. The [RPN front
-end](native/rpn.lr) lowers reverse Polish notation. The [WASI
-checks](../.x/wasi_tests.lr) run both paths for x squared plus two on
+end](native/rpn.lyr) lowers reverse Polish notation. The [WASI
+checks](../.x/wasi_tests.lyr) run both paths for x squared plus two on
 every integer from -32768 through 32767 in Wasmtime.
 
 ## Wire format v0

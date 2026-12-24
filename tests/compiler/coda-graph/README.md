@@ -13,7 +13,7 @@ the [example](../../../coda/examples/sum.json) of the format. EDIT is `-`,
 or `OLD => NEW` to replace the first OLD in its text. An OLD that the text
 does not have fails the suite. ANSWER is `valid` or the whole refusal.
 
-For the module `limit`, EDIT is a request to [limits.lr](limits.lr), which
+For the module `limit`, EDIT is a request to [limits.lyr](limits.lyr), which
 writes a module of that size. Each limit has a line for the largest module
 that fits and one for the next larger one.
 
@@ -28,8 +28,8 @@ that fits and one for the next larger one.
 
 A refusal tells little unless the same module without the fault is valid,
 so each module has a line of its own with `-`. To see whether the suite
-notices a wrong rule, change one in [check.lr](../../../coda/graph/check.lr)
-or [flow.lr](../../../coda/graph/flow.lr) and run it again. A line has to
+notices a wrong rule, change one in [check.lyr](../../../coda/graph/check.lyr)
+or [flow.lyr](../../../coda/graph/flow.lyr) and run it again. A line has to
 fail.
 
 [compile.txt](compile.txt) has the same form for the
@@ -48,7 +48,7 @@ each round and two after it.
 [numbers.json](numbers.json) has 469 results of the operations. They come
 from Python, whose integers have no width, and cover the smallest and the
 largest numbers, shifts by the width and halves with a carry.
-[numbers.lr](numbers.lr) computes each row with the code that the
+[numbers.lyr](numbers.lyr) computes each row with the code that the
 interpreter uses. As a control the suite changes one result, and the
 program has to name that row.
 
@@ -63,7 +63,7 @@ way answers instead:
 | `limit` | The run is too long or too deep for the engine |
 | `unsupported ...` | The compiler prints this line |
 
-[rows.lr](rows.lr) turns the table of numbers into a module, with
+[rows.lyr](rows.lyr) turns the table of numbers into a module, with
 [rows.txt](rows.txt) as its form. Its function `main` computes every row and
 compares the results itself. So the interpreter and the compiled code are
 held to the results of Python too. The module `numbers` has the table, and
@@ -71,7 +71,7 @@ held to the results of Python too. The module `numbers` has the table, and
 
 ## Generated modules
 
-[grow.lr](grow.lr) writes a random module and a request for it. It takes a
+[grow.lyr](grow.lyr) writes a random module and a request for it. It takes a
 kind and a seed, and the same two always give the same module. Every run
 of such a module ends, since each block that a loop can come back to takes
 one from a budget. The interpreter and the compiled code have to agree on

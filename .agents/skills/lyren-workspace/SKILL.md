@@ -26,7 +26,7 @@ The launcher takes task names. For a CLI subcommand use the packed driver.
 ```bash
 lr=$(cat .work/boot-path)
 "$lr" tasks
-"$lr" check --dependent tests/dependent/evidence.lr
+"$lr" check --dependent tests/dependent/evidence.lyr
 ```
 
 - An explicit LR environment variable overrides the recorded path. Check
@@ -36,7 +36,7 @@ lr=$(cat .work/boot-path)
 - Use `./x dev` for SHA-256 checkouts. Use `./x dev --full` to run
   `mlir-translate` directly. On Apple silicon check Xcode command line
   tools. Normal boot needs no MLIR installation. A Linux target artifact cannot run on macOS.
-- Inspect [task definitions](../../../.config.lr). The check group runs lint,
+- Inspect [task definitions](../../../.config.lyr). The check group runs lint,
   a bootstrap build, smoke and selected suites. For a CLI, parser or LSP
   regression use the bootstrap job in [checks](../../../.github/workflows/check.yml).
   For reproducibility run the check job. For compiler suites use native.

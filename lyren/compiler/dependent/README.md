@@ -4,9 +4,9 @@ From the repository root, use the checker directly or build its standalone
 entry point. These commands require a driver packed from this revision.
 
 ```
-lr check tests/dependent/identity.lr
-lr --ai check --dependent tests/dependent/substitution.lr
-lr check tests/dependent/overloads.lr
+lr check tests/dependent/identity.lyr
+lr --ai check --dependent tests/dependent/substitution.lyr
+lr check tests/dependent/overloads.lyr
 lr test //editor:overloads
 lr build //compiler:dependent
 ```
@@ -18,57 +18,57 @@ share its parser and checker. Start with the [examples](polymorphism.md).
 
 ## Checker source order
 
-The [compiler manifest](../.config.lr) assembles `//compiler:dependent_core`
+The [compiler manifest](../.config.lyr) assembles `//compiler:dependent_core`
 in this order. Each file shares the same arena.
 
-1. [arena.lr](arena.lr) holds the registers, the first error and the records.
-2. [syntax.lr](syntax.lr) contains the lexer, parser and natural numbers.
-3. [terms.lr](terms.lr) resolves names, records types, compares levels
+1. [arena.lyr](arena.lyr) holds the registers, the first error and the records.
+2. [syntax.lyr](syntax.lyr) contains the lexer, parser and natural numbers.
+3. [terms.lyr](terms.lyr) resolves names, records types, compares levels
    and reads implicit inputs off an argument's type.
-4. [substitution.lr](substitution.lr) instantiates binders, reduces applications
+4. [substitution.lyr](substitution.lyr) instantiates binders, reduces applications
    and checks conversion. Substitution keys are neutral identities. Opening a
    binder creates a fresh identity even for repeated partial applications.
-5. [kernel.lr](kernel.lr) derives types from closed normal values and
+5. [kernel.lyr](kernel.lyr) derives types from closed normal values and
    rechecks arguments and results of transparent calls in their lexical scopes.
    It shares substitution and conversion with the checker. Its rules for
-   declared sums are in [kernel_sums.lr](kernel_sums.lr), the next file.
-6. [paths.lr](paths.lr) reads `x = y` and types [path and elim](paths.md).
-7. [pairs.lr](pairs.lr) types [dependent pairs](pairs.md) and projections,
-   then [sums.lr](sums.lr) declares [sums](sums.md) and types induction.
-8. [check.lr](check.lr) selects clauses, checks arguments, usage and
+   declared sums are in [kernel_sums.lyr](kernel_sums.lyr), the next file.
+6. [paths.lyr](paths.lyr) reads `x = y` and types [path and elim](paths.md).
+7. [pairs.lyr](pairs.lyr) types [dependent pairs](pairs.md) and projections,
+   then [sums.lyr](sums.lyr) declares [sums](sums.md) and types induction.
+8. [check.lyr](check.lyr) selects clauses, checks arguments, usage and
    declarations, then submits every definition to the kernel, including
    both overload arms.
-9. [facts.lr](facts.lr) iterates checked occurrences and holds what the
+9. [facts.lyr](facts.lyr) iterates checked occurrences and holds what the
    entries add: reading a request into the arena and the standalone
    error trap. The solver's kernel adapter stops before this file.
 
-[display.lr](display.lr) renders normal forms and diagnostic details as the
+[display.lyr](display.lyr) renders normal forms and diagnostic details as the
 separate `//compiler:display` library. Only units that print types link it.
-Append [main.lr](main.lr) for the standalone checker. For
-[specialization](specialize.md), append `specialize.lr` and
-`specialize_main.lr`. The [editor](../../lsp/README.md) router selects the
-grammar with [dialect.lr](dialect.lr). The renderer uses `common.lr`,
-`response.lr`, the checker, `display.lr` and `render.lr`. The overload test
-joins `dialect.lr`, the checker and `overload_tests.lr`. It locates the selected
+Append [main.lyr](main.lyr) for the standalone checker. For
+[specialization](specialize.md), append `specialize.lyr` and
+`specialize_main.lyr`. The [editor](../../lsp/README.md) router selects the
+grammar with [dialect.lyr](dialect.lyr). The renderer uses `common.lyr`,
+`response.lyr`, the checker, `display.lyr` and `render.lyr`. The overload test
+joins `dialect.lyr`, the checker and `overload_tests.lyr`. It locates the selected
 function through the same checked occurrences used by hover. The [goal
-reporter](#goals-at-a-cursor) joins `dialect.lr`, the checker, `display.lr`,
-`goals.lr` and `goals_main.lr`. No tool links [faces.lr](faces.lr) yet, the
+reporter](#goals-at-a-cursor) joins `dialect.lyr`, the checker, `display.lyr`,
+`goals.lyr` and `goals_main.lyr`. No tool links [faces.lyr](faces.lyr) yet, the
 [face lattice](faces.md) of the cubical core.
 
-The packaged [CLI entry](executable.lr) links `dialect.lr`, the checker sources
-above, `display.lr` and `specialize.lr`. It reads a single request byte followed
+The packaged [CLI entry](executable.lyr) links `dialect.lyr`, the checker sources
+above, `display.lyr` and `specialize.lyr`. It reads a single request byte followed
 by raw source. A selects the grammar automatically, D forces dependent checking
 and T requests checked occurrences. X forces dependent checking and requests the
 expanded preview of those occurrences. An LF requests executable specialization.
 For workspace builds the first file separator supplies that LF, so the first
 source byte is at offset zero. Only this entry prints a rejection as a line of
 its own and the expanded preview, so it defines both printers itself. The
-renderer and the goal reporter link `display.lr` without them, which spares each
+renderer and the goal reporter link `display.lyr` without them, which spares each
 67 tokens and leaves their images unchanged.
 
 These units sit at the limits of C0. The overload test compiles the
 dialect scan, the checker and its own cases as one unit, so the checker
-leaves rendering to `display.lr`. The CLI and editor filters and the
+leaves rendering to `display.lyr`. The CLI and editor filters and the
 overload test exceed C0's former 81,919 source bytes, so the Linux and Darwin
 builders drop indentation and whole-line comments first, which leaves
 the image unchanged. `lr build` filters any larger unit the same way, so
@@ -77,9 +77,9 @@ targets. The standalone checker and the specializer still fit as plain
 sources.
 
 C0 also stops at 33,097 tokens per unit, and trimming removes none. The
-tightest units are the solver's kernel adapter, which joins `arena.lr`
-through `check.lr` with the `solver*.lr` files, and the goal reporter.
-The [resource report](../../../.x/resources.lr) also fails a packaged
+tightest units are the solver's kernel adapter, which joins `arena.lyr`
+through `check.lyr` with the `solver*.lyr` files, and the goal reporter.
+The [resource report](../../../.x/resources.lyr) also fails a packaged
 tool above 32,585 tokens, which bounds the editor's `lsp_render` and the
 CLI's `specialize` filter. Count all of them before growing the core. A
 curried call such as `level b 0 0` costs fewer tokens than the product
@@ -115,7 +115,7 @@ Add `--ai` before `check` for one JSON object per diagnostic.
 ## Selecting a grammar
 
 Ordinary `lr check`, `lr types` and editor snapshots use the same
-[token scan](dialect.lr). The scan skips line comments, escaped
+[token scan](dialect.lyr). The scan skips line comments, escaped
 quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
 annotation, `forall (` or `∀ (`. S0 has no `@` or braces, so either one selects
 dependent checking at once. S0 has no `nat` or `usage` type either, so
@@ -123,10 +123,10 @@ dependent checking at once. S0 has no `nat` or `usage` type either, so
 names, including forward references. For example, `let level := u32`
 keeps `: level` an S0 annotation and a function called `type` can still
 take a number. Binding any of `level`, `nat` or `usage` keeps all three
-annotations in S0, as in the [contract fragment](../../.x/spec/contracts.lr)
+annotations in S0, as in the [contract fragment](../../.x/spec/contracts.lyr)
 that defines `usage`.
 A ranked annotation such as `: type 0` selects dependent checking even in
-mixed input. See [S0 names](../../../tests/dependent/s0_names.lr).
+mixed input. See [S0 names](../../../tests/dependent/s0_names.lyr).
 
 A later typed clause can belong to either grammar. The scan keeps that
 choice open until it has seen the rest of the unit. Literal patterns,
@@ -148,13 +148,13 @@ Unmarked fragments keep S0 semantics. Use `--dependent` to check one
 explicitly as a dependent fragment. The choice applies to the entire
 unit and a rejection ends the check. The two fragments do not combine
 S0 arithmetic or execution with dependent terms. A file named
-`.config.lr` uses the manifest reader.
+`.config.lyr` uses the manifest reader.
 
 `lr types` and hover publish occurrences only after every declaration
-checks. The [proof example](../../../tests/dependent/proof.lr) instantiates
+checks. The [proof example](../../../tests/dependent/proof.lyr) instantiates
 a polymorphic identity at `p n`. Changing the index of the witness
-[breaks the result](../../../tests/dependent/reject/proof.lr). A separate
-[negative example](../../../tests/dependent/reject/result.lr) checks the
+[breaks the result](../../../tests/dependent/reject/proof.lyr). A separate
+[negative example](../../../tests/dependent/reject/result.lyr) checks the
 outer signature even when the body satisfies its local annotation.
 Path types, `refl` and `elim` are the only proof [primitives](paths.md).
 
@@ -227,7 +227,7 @@ Use `(u + 1)` for a successor and `max u v` for a maximum, as in
 For example, the following declarations exercise grouped parameters,
 type-valued functions, partial application and a value-dependent domain.
 
-```lr
+```lyren
 let first :=
   | (u : level) (a b : type u) (x : a) (y : b) : a -> x
 
@@ -255,7 +255,7 @@ binds one input per quantifier and premise. A law of a relation is a
 function from its carrier and relation to such a type, a schema over the
 levels of both. Applying the law gives the premise or result it states.
 
-```lr
+```lyren
 let symmetric :=
   | (v u : level) (a : type v) (r : a -> a -> type u) : type (max v u) ->
     ∀ (x y : a) -> r x y -> r y x
@@ -279,7 +279,7 @@ does. A wrong proof fails where its term stops fitting: E37 at an
 argument outside its domain, such as a second `h` where `trans x y x`
 needs `r y x`, E38 at a body that proves another proposition, and E32 at
 a name that the statement does not bind, as in a proof of reflexivity
-from symmetry and transitivity alone. The [deduction cases](../../.x/tests/evidence/relations/deductions.lr)
+from symmetry and transitivity alone. The [deduction cases](../../.x/tests/evidence/relations/deductions.lyr)
 check these and apply the laws to implication on `type 0` and to Leibniz
 equality on `u32`, deducing `same 2 3` from `same 1 2` and `same 1 3`.
 The fragment has no `prop`, so a relation takes its values in `type u`.
@@ -290,7 +290,7 @@ Without recursion there is no induction. Each `forall` needs a type.
 Braces mark an implicit input, a level or a type, as in the
 [motivating example](../../.x/spec/11-levels.md) of universe schemas:
 
-```lr
+```lyren
 let id :=
   | {u : level} {a : type u} (x : a) : a -> x
 
@@ -379,7 +379,7 @@ writes a usage after each binder name, in clause inputs and in `forall`
 domains. Braces mark implicit binders. The prelude supplies `nat` and
 `usage` in `type 0` after every lexical and global name.
 
-```lr
+```lyren
 let ignore := | (n @ 0 : nat) -> 7
 
 let forward := | (k @ 0 : nat) -> ignore k
@@ -446,15 +446,15 @@ an overload set or generating a type test.
 ## Goals at a cursor
 
 An editor can ask what the checker knows at a cursor: the binders in
-scope and the type it expects there. In the [proof example](../../../tests/dependent/proof.lr)
+scope and the type it expects there. In the [proof example](../../../tests/dependent/proof.lyr)
 a cursor on `witness` in `identity (p n) witness` has the hypotheses
 `p : (u32) -> type 0`, `n : u32` and `witness : (p n)`. Its goal is
 `(p n)`, the domain of `identity` instantiated at `p n`.
 
-Build the reporter like the CLI filter. Join `dialect.lr`, the checker
-sources, `display.lr`, `goals.lr` and `goals_main.lr` with one LF between
+Build the reporter like the CLI filter. Join `dialect.lyr`, the checker
+sources, `display.lyr`, `goals.lyr` and `goals_main.lyr` with one LF between
 files, drop indentation and whole-line comments with
-[bind_input.lr](../../build/native/bind_input.lr) and compile with C0. Its
+[bind_input.lyr](../../build/native/bind_input.lyr) and compile with C0. Its
 input is the cursor as a little-endian u32 byte offset, then the source.
 It selects the grammar as `lr check` does, checks a dependent unit without
 running it and writes one line of JSON. The line is wrapped here.
@@ -474,7 +474,7 @@ running it and writes one line of JSON. The line is wrapped here.
   byte offset, and for a mismatch the expected type and the type found.
 - `name` is the checked name whose spelling contains the cursor or ends
   at it, with the type the checker gave it, as in hover.
-- `context` comes from the checker itself. While it checks, `check.lr`
+- `context` comes from the checker itself. While it checks, `check.lyr`
   keeps the binder or term checked in context that starts last at or
   before the cursor, the scope it was checked in and the type expected
   there. In a declaration's header the declaration name stands in. `kind`
@@ -521,7 +521,7 @@ feeds, with spaces, clears the registers, the global buckets and the
 probe as the solver bridge does, and checks again up to the end of the
 cursor's declaration. Offsets and lines stay where they were.
 
-```lr
+```lyren
 let a : type 0 := 7
 
 let b := | (x : u32) : u32 -> x
@@ -629,11 +629,11 @@ for the limits of this check.
 | 49 | Body does not use an input as its written usage requires |
 | 58 | A payload mentions its sum outside a strictly positive place |
 
-The [native CLI tests](../../build/tests/diagnostics.lr) check the four
+The [native CLI tests](../../build/tests/diagnostics.lyr) check the four
 [examples](../../../tests/dependent/) and reject 17 invalid terms in
 both human and JSON modes. They cover specialization, variable capture,
 types returned by functions, symbolic universes and numeric levels beyond
-a machine word. The [packaged checker tests](../../build/tests/check.lr)
+a machine word. The [packaged checker tests](../../build/tests/check.lyr)
 also exercise ordinary checks, native packages and incremental LSP edits.
 The [level replay](../../../tests/compiler/levels/README.md) checks each
 [level case](../../.x/tests/types/levels/README.md) that this fragment

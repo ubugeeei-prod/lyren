@@ -1,14 +1,14 @@
 # Adapter programs
 
 These [operation programs](README.md) exercise the adapters of the
-[traversal library](../../../std/iter/): reverse.lr, skips.lr,
-peek.lr, parts.lr, scans.lr, flat.lr, partial.lr, cycle.lr, compare.lr,
-picks.lr, ends.lr, rposition.lr and hint.lr. Each joins the library and
+[traversal library](../../../std/iter/): reverse.lyr, skips.lyr,
+peek.lyr, parts.lyr, scans.lyr, flat.lyr, partial.lyr, cycle.lyr, compare.lyr,
+picks.lyr, ends.lyr, rposition.lyr and hint.lyr. Each joins the library and
 the adapter files it names below, and [README.md](README.md) gives its
-row and how the [CLI suite](../../../build/tests/executable.lr) checks
+row and how the [CLI suite](../../../build/tests/executable.lyr) checks
 it.
 
-reverse.lr joins [reverse.lr](../../../std/iter/reverse.lr) after
+reverse.lyr joins [reverse.lyr](../../../std/iter/reverse.lyr) after
 the library and collects each reversal. The span [2, 7) gives 6 down to
 2; its even squares give 36, 16, 4 in the six pulls of a counted stage
 under the filter; a second reverse restores 2 to 6; a span pulled twice
@@ -54,7 +54,7 @@ chain that puts the input first fails the five chain laws, a reversed
 step_by that drops nothing first fails step_by 4, and a reversed
 flat_map that keeps up_to the three laws of up_to.
 
-skips.lr joins zip.lr, exact.lr, reverse.lr and ends.lr after the
+skips.lyr joins zip.lyr, exact.lyr, reverse.lyr and ends.lyr after the
 library and collects each adapter with a counted stage under it, so the
 pulls are those of its input. skip 2 of [2, 7) collects 4, 5, 6 after
 six pulls, skip 0 everything and skip 9 nothing; over the even words of
@@ -78,7 +78,7 @@ again, as Rust's fuse promises, so `fuse` returns its traversal. A
 take_while that polls its input again after its end emits 2 of 1, 5,
 2, 9 after the end and is not fused.
 
-The peek program joins [peek.lr](../../../std/iter/peek.lr) after
+The peek program joins [peek.lyr](../../../std/iter/peek.lyr) after
 the library and counts pulls with a stage under the peekable. The runs of 1, 1, 2, 2, 2, 3 are 1x2 2x3 3x1 after
 seven pulls, one per word and one for the end, so no held word is pulled
 again; an empty span has no run, and 10000 zero words are one run of
@@ -91,7 +91,7 @@ leaves 3 held as `kept`, and the next pull returns it after three source
 pulls. Controls: a peek that does not hold its step changes seven lines,
 and a next_if that takes failing items changes the two run lines.
 
-parts.lr joins zip.lr after the library. reduce appends the digits of
+parts.lyr joins zip.lyr after the library. reduce appends the digits of
 [1, 5) as 1234 from the first item, subtracts 3 and 2 from 20 to 15,
 gives none for an empty span and 7 for a single item, fails with a sink
 overflow at 6 after 429496729, and with an item overflow at 2. partition
@@ -106,7 +106,7 @@ that starts from 0 changes three lines, a partition that counts a
 failing item on the passing side traps, and an unzip that stores the
 left item on both sides changes three lines.
 
-scans.lr joins the same files as skips.lr and counts the input's pulls
+scans.lyr joins the same files as skips.lyr and counts the input's pulls
 in the same way. map_while of a scale by 10^9 over [1, 6) collects 1 to
 4 times 10^9 and ends at 5 after five pulls, where map fails with an
 item overflow at 5; collecting it again pulls nothing. map_while of
@@ -121,13 +121,13 @@ step_by 5 of two items the first, and over the evens of [1, 13) step 2
 gives 2, 6, 10; step_by 0 is refused as `zero stride`. Exact lengths:
 map_while and scan only after their end (0); step_by 2 of seven items 4,
 step_by 3 of ten 4, and 3 after the first pull; a filter loses it. A
-step_by of a span reverses and has ends, as reverse.lr and ends.lr
+step_by of a span reverses and has ends, as reverse.lyr and ends.lyr
 check; a step_by of a filter, map_while and scan do neither. Controls:
 a scan that keeps no running result changes six lines, a map_while that
 fails instead of ending three, and a step_by that drops n items between
 emissions five.
 
-flat.lr joins the same files as skips.lr and counts the input's pulls
+flat.lyr joins the same files as skips.lyr and counts the input's pulls
 in the same way. up_to over the rows [1, 4), the book's
 `iter.flat_map (| n -> iter.range 0 n) rows`, collects 0, 0, 1, 0, 1, 2
 after four pulls. Over 3, 0, 2 the empty expansion of 0 is a skip
@@ -164,7 +164,7 @@ emits each expansion last first five; a reversal that drops the words
 left of the current expansion changes four lines, one that keeps up_to
 seven, and one that gives those words first one.
 
-partial.lr joins the same files and counts the input's pulls in the
+partial.lyr joins the same files and counts the input's pulls in the
 same way. A word_map stands for `u32 -> option u32` there: filter_map of
 a scale by 2^31 over [0, 4) keeps 0 and 2147483648 and drops 2 and 3
 after five pulls, where map fails at 2 and map_while ends at 2 after
@@ -190,7 +190,7 @@ keeps the exact count one, and ends that refuse it one; a find_map that
 returns the item instead of its transform changes four, and one that
 stops at the first transform that leaves u32 six.
 
-cycle.lr joins the same files as skips.lr and counts the pulls of the
+cycle.lyr joins the same files as skips.lyr and counts the pulls of the
 input under the cycle. A take of 7 over the cycle of [0, 3) collects
 0, 1, 2, 0, 1, 2, 0 after nine pulls, since each end at 3 is one pull
 and starting again at 0 another within the same pull of the cycle. The
@@ -206,7 +206,7 @@ ends. A take of 100000 counts 100000 in constant depth. Controls: a
 cycle that starts again at 0 instead of its own start changes three
 lines, and one that starts an empty input again two.
 
-compare.lr joins reverse.lr after the library and counts the pulls of
+compare.lyr joins reverse.lyr after the library and counts the pulls of
 each side under its own counted stage. [1, 4) equals itself after four
 pulls of each, is less than [1, 5), whose fourth pull emits 4, and
 greater than [1, 3) after three pulls each. 1, 5, 2 against 1, 4, 9 is
@@ -234,7 +234,7 @@ accepts greater and an ne that answers eq change four lines each, an
 is_sorted_by_key that ignores its key three, and an eq that accepts
 less and an le that accepts only equal one each.
 
-picks.lr joins reverse.lr after the library and counts every pull of
+picks.lyr joins reverse.lyr after the library and counts every pull of
 each consumer with a counted stage outermost. Over [2, 7), last and max
 give 6 and min 2 after all six pulls, nth 2 gives 4 after three, the
 position of the first item of at least 5 is 3 after four, all below 10
@@ -263,8 +263,8 @@ bytes a pull traps before its last line, a max_by_key keeping the first
 of equal keys changes three lines, and a min_by_key keeping the last of
 them two.
 
-ends.lr joins the text library of chars.lr and then
-[ends.lr](../../../std/iter/ends.lr), and prints every pull with its
+ends.lyr joins the text library of chars.lyr and then
+[ends.lyr](../../../std/iter/ends.lyr), and prints every pull with its
 end: `f` or `b`, then the item, `~` for a skip, `!` and the word for an
 overflow, or `-` for done. Pulls from both ends of [2, 7) meet at 4 and
 then both ends are done, and back pulls alone give 6 down to 2. The even
@@ -326,8 +326,8 @@ chain whose back never leaves other changes six, one whose front never
 switches three, and one whose front ignores a back already in the
 input one.
 
-rposition.lr joins the files of skips.lr and then
-[rposition.lr](../../../std/iter/rposition.lr), and counts every
+rposition.lyr joins the files of skips.lyr and then
+[rposition.lyr](../../../std/iter/rposition.lyr), and counts every
 pull with a counted stage outermost. Over [2, 7) the last item of at
 least 5 is 6, at index 4 after one back pull, where position finds 5 at
 index 3 after four. The last item below 3 is 2, at index 0 after five
@@ -348,9 +348,9 @@ back pulls of [0, 200000) find 0 in constant depth. Controls: an index
 not shifted by one changes ten lines, one not counted down seven, a
 search from the front ten, and a miss that answers the index two.
 
-hint.lr joins the text library of chars.lr, then zip.lr, exact.lr,
-peek.lr, enumerate.lr and [hint.lr](../../../std/iter/hint.lr).
-Each line prints the hint, the exact count of exact.lr and the items
+hint.lyr joins the text library of chars.lyr, then zip.lyr, exact.lyr,
+peek.lyr, enumerate.lyr and [hint.lyr](../../../std/iter/hint.lyr).
+Each line prints the hint, the exact count of exact.lyr and the items
 that pulling the traversal to its end counts, which lie between the
 bounds. Spans, a listing and a reversed span have their count as both
 bounds, also after two pulls.

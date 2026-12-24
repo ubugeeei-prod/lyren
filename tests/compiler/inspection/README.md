@@ -2,35 +2,35 @@
 
 Suite 42 runs the [inspection scenarios](../../../lyren/.x/tests/inspection.jsonl)
 through the [inspection tools](../../../lyren/compiler/inspect/).
-[main.lr](main.lr) builds every tool of `lyren/compiler/inspect` and a
+[main.lyr](main.lyr) builds every tool of `lyren/compiler/inspect` and a
 checksum probe with the suite's C0, which also compiles the fixtures. Each case
 runs a tool on a prepared input, checks the exit status, an empty stderr
 and the answer's shape, and adds the case's name, standard output and
 status to a listing. Seven groups of cases each run in a process forked
 from the small starting arena: the checksum, the C0 builds
-([replay.lr](replay.lr)), the inlining pass ([inline.lr](inline.lr)), C0
-inlined by the pass, the bounded trace ([trace.lr](trace.lr)), the size
-view ([size.lr](size.lr)) and the entry trace ([profile.lr](profile.lr)).
-The entry trace helpers in [entries.lr](entries.lr) are shared with
+([replay.lyr](replay.lyr)), the inlining pass ([inline.lyr](inline.lyr)), C0
+inlined by the pass, the bounded trace ([trace.lyr](trace.lyr)), the size
+view ([size.lyr](size.lyr)) and the entry trace ([profile.lyr](profile.lyr)).
+The entry trace helpers in [entries.lyr](entries.lyr) are shared with
 suite 50.
 
 | Fixture | Program |
 | --- | --- |
-| [scale.lr](scale.lr) | `double` called twice, `unused` never; prints `@` |
-| [scale_edit.lr](scale_edit.lr) | One constant changed: the same image length, other bytes |
-| [kept.lr](kept.lr) | `main` calls `unused`, which therefore stays |
-| [overload.lr](overload.lr) | Two clause groups of `width`; C0 drops the first |
-| [clamp.lr](clamp.lr) | A branching function called twice; prints `94` |
-| [trace_fill.lr](trace_fill.lr) | Fills bounded traces past, exactly to and without capacity |
-| [trace_grow.lr](trace_grow.lr) | Recorders that allocate or write when full |
-| [shared.lr](shared.lr) | `left` and `right` both call `step`; prints `A!` |
-| [escape.lr](escape.lr) | Writes 127, 128, 200, 255 and LF through `emit` |
-| [fib.lr](fib.lr) | `fib 10`, 177 calls, and a tail-recursive loop; prints `55` |
-| [trap.lr](trap.lr) | Writes `A`, then traps dividing by zero |
+| [scale.lyr](scale.lyr) | `double` called twice, `unused` never; prints `@` |
+| [scale_edit.lyr](scale_edit.lyr) | One constant changed: the same image length, other bytes |
+| [kept.lyr](kept.lyr) | `main` calls `unused`, which therefore stays |
+| [overload.lyr](overload.lyr) | Two clause groups of `width`; C0 drops the first |
+| [clamp.lyr](clamp.lyr) | A branching function called twice; prints `94` |
+| [trace_fill.lyr](trace_fill.lyr) | Fills bounded traces past, exactly to and without capacity |
+| [trace_grow.lyr](trace_grow.lyr) | Recorders that allocate or write when full |
+| [shared.lyr](shared.lyr) | `left` and `right` both call `step`; prints `A!` |
+| [escape.lyr](escape.lyr) | Writes 127, 128, 200, 255 and LF through `emit` |
+| [fib.lyr](fib.lyr) | `fib 10`, 177 calls, and a tail-recursive loop; prints `55` |
+| [trap.lyr](trap.lyr) | Writes `A`, then traps dividing by zero |
 
 The cases cover these observations.
 
-- **Checksum.** [adler_main.lr](adler_main.lr) must print the Adler-32
+- **Checksum.** [adler_main.lyr](adler_main.lyr) must print the Adler-32
   values of no input, `abc` and the published example `Wikipedia`, and
   the closed form of 5,000 bytes of 255.
 - **Without metadata.** Every C0 image and every inlined image runs as a
@@ -55,8 +55,8 @@ The cases cover these observations.
   six lost, each line with its denominator. A full trace loses nothing
   more than the extra events, a trace without room loses all, and a loss
   count at its top stays there. The cost report built from
-  `lyren/compiler/cost.lr` lists `trace.record` with no effect and no
-  allocation, while it lists the recorders of `trace_grow.lr` with
+  `lyren/compiler/cost.lyr` lists `trace.record` with no effect and no
+  allocation, while it lists the recorders of `trace_grow.lyr` with
   `{alloc}` and `{write}`.
 - **Sharing.** With `left` and `right` as roots, `step` lists both roots
   and the union counts it once. The suite computes the expected union and
@@ -95,6 +95,6 @@ range and offset there comes from the tools.
 
 On Darwin, build the runner as CI does, with the binder and the Darwin
 process linker, and replace `build` in a private copy of
-`tests/compiler/native/run.lr` so that it lowers to a Mach-O object and
+`tests/compiler/native/run.lyr` so that it lowers to a Mach-O object and
 calls `/usr/bin/ld`. Put `c3` and `lower3` in the directory you pass as
 the second argument.

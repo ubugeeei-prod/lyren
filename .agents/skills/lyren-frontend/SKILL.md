@@ -10,7 +10,7 @@ Start at the repository root. Follow [project instructions](../../../AGENTS.md).
 1. Isolate one minimal source and its expected type or behavior. Identify
    the actual reader. [S0](../../../lyren/.x/spec/s0/), the
    [dependent checker](../../../lyren/compiler/dependent/) and the next dialect
-   have distinct entry points. A shared .lr extension cannot choose one.
+   have distinct entry points. A shared .lyr extension cannot choose one.
 2. Inspect [syntax](../../../lyren/syntax/) token spans and tree first. The filter
    takes T for a tree or F for layout. Test a broken sibling, recovery and
    whitespace changes with [syntax replay](../../../tests/compiler/syntax/).
@@ -20,8 +20,8 @@ Start at the repository root. Follow [project instructions](../../../AGENTS.md).
    The parse filter takes I and returns a binary image. Pass C followed
    by those exact bytes to elaborate. Keep images in files, since shell
    variables cannot preserve NUL. Never feed a printed tree to the loader.
-   Check image tags and limits in both [writer](../../../lyren/elaborate/parse.lr)
-   and [reader](../../../lyren/elaborate/tree.lr) when changing syntax nodes.
+   Check image tags and limits in both [writer](../../../lyren/elaborate/parse.lyr)
+   and [reader](../../../lyren/elaborate/tree.lyr) when changing syntax nodes.
 4. Trace prelude names, scope, unification, expressions, effects, patterns
    and declarations in that order as needed. Compare a supported valid use,
    an invalid near-neighbor and an incomplete or unsupported fragment.

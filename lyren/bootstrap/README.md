@@ -11,7 +11,7 @@ That compiler reads Lyren from stdin and writes B0 records on stdout.
 3. [Build standalone tools](../compiler/standalone/) and reproduce
    `lyrenc` and `lyren-check` from source with the direct compiler.
 
-The [bootstrap package](.config.lr), a module of
+The [bootstrap package](.config.lyr), a module of
 [env.std.build](../std/build/), exposes `//bootstrap:core` and
 `//bootstrap:compiler`. core lists the C0 functions that other packages
 call as its exports. The [compiler package](../compiler/) owns the
@@ -47,10 +47,10 @@ that switches the last consumer.
 | --- | --- | --- |
 | #34 | lyren/.x/book/language-design.html | Offline navigation, anchors and searchable rule index without embedded scripts |
 
-The [replay driver](../../.x/replay.lr) owns the two working directories,
+The [replay driver](../../.x/replay.lyr) owns the two working directories,
 distinct environments, subprocess status and output checks (#28).
-It launches processes through the [native host](../../.x/native_host.lr).
-The [corpus checks](../../.x/corpus.lr) run the build, compatibility and
+It launches processes through the [native host](../../.x/native_host.lyr).
+The [corpus checks](../../.x/corpus.lyr) run the build, compatibility and
 finite models as native Lyren programs.
 
 Track the remaining host dependencies in #233. The driver, editor and test

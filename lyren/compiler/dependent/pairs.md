@@ -2,9 +2,9 @@
 
 A pair type `(x : a, b x)` lets the type of the second component depend on
 the first. [Chapter 12](../../.x/spec/12-kernel.md#dependent-pairs) gives the
-contract that [pairs.lr](pairs.lr) and the [kernel](kernel.lr) implement.
+contract that [pairs.lyr](pairs.lyr) and the [kernel](kernel.lyr) implement.
 
-```lr
+```lyren
 let singleton :=
   | (n : nat) : type 0 -> (m : nat, n = m)
 
@@ -42,5 +42,5 @@ let witness :=
 A projection is the transparent call of `| (q : (x : a, b x)) -> q.0` or
 `q.1`. The kernel therefore checks the component that the result drops, by
 the rule that covers every call. [The mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
-107 to 121 break each premise. The [cases](../../.x/tests/evidence/pairs/dependent.lr)
+107 to 121 break each premise. The [cases](../../.x/tests/evidence/pairs/dependent.lyr)
 pin what the checker accepts.

@@ -1,16 +1,16 @@
 # Literal contents and fragments
 
 Two files of the [syntax library](README.md) read the text of a string
-literal from its token span. [text.lr](text.lr) reads the contents of a
-literal without holes, and [fragments.lr](fragments.lr), after text.lr,
+literal from its token span. [text.lyr](text.lyr) reads the contents of a
+literal without holes, and [fragments.lyr](fragments.lyr), after text.lyr,
 the text between the holes of one. Neither needs more than
-[arena.lr](arena.lr), so a unit that holds a tree image but no parser can
+[arena.lyr](arena.lyr), so a unit that holds a tree image but no parser can
 append them. [The literal tests](../../tests/compiler/syntax/literals.md)
 check both.
 
 ## Contents
 
-`syntax_contents b out start end` in [text.lr](text.lr) writes the
+`syntax_contents b out start end` in [text.lyr](text.lyr) writes the
 contents of the string token from `start` to `end` into `out`, after its
 eight-byte header, and returns whether the literal has contents there.
 
@@ -50,10 +50,10 @@ some of them empty. The tree keeps each hole as a child of its string,
 spanning `${` to just after its closing brace, so a fragment runs from
 the start of the literal or the end of a hole to the start of the next
 hole or the end of the literal. `syntax_fragment b out start end from
-stop` in [fragments.lr](fragments.lr) appends the text of the fragment
+stop` in [fragments.lyr](fragments.lyr) appends the text of the fragment
 from `from` to `stop` of the string token from `start` to `end` to `out`.
 
-```lr
+```lyren
 let title :=
   | (id : str) (name : str) (law : str) -> """
     ${id}: ${name}
@@ -89,7 +89,7 @@ the unit if `title` takes `220` in place of its first text.
   bounds. `fragment_full` at `from` says that `out` cannot hold the text
   and `fragment_bounds` at `from` that the bounds leave the literal. So
   `"${x}\q"` fails its second fragment with `fragment_escape` at 5, where
-  text.lr only says that the literal has no contents.
+  text.lyr only says that the literal has no contents.
 - A raw string has no holes, so its one fragment is the whole literal.
 - Each loop calls only itself and reads each byte once, so a fragment of
   10,000 U+00E9 or 3,000 lines decodes in constant call depth.

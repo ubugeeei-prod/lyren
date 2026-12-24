@@ -7,11 +7,11 @@ runs. A single-body checker verdict cannot establish interface stability.
 
 Suite 49 checks the [inference scenarios](../../../lyren/.x/tests/inference.jsonl)
 of [deterministic inference and exported overloads](../../../lyren/.x/spec/42-inference.md)
-as a user would. [replay.lr](replay.lr) builds the parse filter, the
+as a user would. [replay.lyr](replay.lyr) builds the parse filter, the
 [group filter](../../../lyren/elaborate/README.md#recursive-groups), the
 next-dialect checker's two filters and a comparator made of the parser, the
-shared row reading of [rows.lr](../guards/rows.lr) and
-[check.lr](check.lr). Each unit goes through `bind_input.lr`, which drops
+shared row reading of [rows.lyr](../guards/rows.lyr) and
+[check.lyr](check.lyr). Each unit goes through `bind_input.lyr`, which drops
 indentation and whole-line comments.
 
 For every [scenario program](../../../lyren/.x/tests/inference/) and
@@ -39,7 +39,7 @@ line reads `rejected` before it, or `limit` for E39:
 inference_partial rejected E42@273 at input 1. Candidates are ∀ (y : u32) -> u32 | ∀ (b : bool) -> u32.
 ```
 
-[replay.lr](replay.lr) names the programs of each pipeline, and each line
+[replay.lyr](replay.lyr) names the programs of each pipeline, and each line
 shows its own verdicts, so the results of the two checkers are never
 merged. Rows inference_partial and inference_arrow and cases
 full_application and arrow_mismatch take the dependent pipeline. Through
@@ -59,7 +59,7 @@ which candidates the dependent checker offered.
 An accepted row shows the checker's selection through types: in
 inference_head the two candidates have different results, and only the
 meters candidate's fits the caller's annotation. The cases that
-[replay.lr](replay.lr) lists as running go on to the
+[replay.lyr](replay.lyr) lists as running go on to the
 [reference evaluator](../../../lyren/interpret/) with request `R` once
 the checker accepts them, and its observation follows the verdict. The
 evaluator reads no selection of the checker's: the argument's value
@@ -110,125 +110,125 @@ a rejection.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
-| [seconds](cases/seconds.lr) | inference_head | A seconds input selects the other candidate. |
-| [annotated_result](cases/annotated_result.lr) | inference_head | A bool annotation on the meters call is a type error at the call, not another selection. |
-| [candidate_effects](cases/candidate_effects.lr) | inference_head | A pure signature admits the pure candidate although the other one logs. |
-| [logged_candidate](cases/logged_candidate.lr) | inference_head | Selecting the logging candidate adds its log, which a pure signature rejects. |
-| [same_head](cases/same_head.lr) | inference_alias | Two meters clauses: the second is unreachable, a coverage error. |
-| [nominal_alias](cases/nominal_alias.lr) | inference_alias | An alias of meters keeps its identity, so it splits nothing either. |
-| [scalar_alias](cases/scalar_alias.lr) | inference_alias | An alias of u32 is u32 as an input's type, and `word 21` makes a u32. |
-| [alias_split](cases/alias_split.lr) | inference_alias | Aliases of bool and u32 split as the scalars do, and `word 3` selects the u32 candidate. |
-| [alias_range](cases/alias_range.lr) | inference_annotated | `byte 256` for an alias of u8 is the type error of `u8 256`. |
-| [numeral](cases/numeral.lr) | inference_range | A bare 256 between u8 and u32 is ambiguous, although only u32 holds it. |
-| [numeral_ambiguity](cases/numeral_ambiguity.lr) | inference_range | So is a bare 7, which both hold: genuinely ambiguous, where `u8 7` would choose. |
-| [wide_choice](cases/wide_choice.lr) | inference_range | A typed `big : u64` selects the u64 candidate, which holds 256. |
-| [wide_unmatched](cases/wide_unmatched.lr) | inference_range | A u64 argument selects neither a u8 nor a u32 candidate: a type error, never a widening. |
-| [wide_bound](cases/wide_bound.lr) | inference_range | `18446744073709551615` is the largest u64. |
-| [wide_numeral](cases/wide_numeral.lr) | inference_range | `4294967296`, one past the largest u32, is a u64. |
-| [wide_beyond](cases/wide_beyond.lr) | inference_range | No u64 holds `18446744073709551616`: a type error. |
-| [wide_run](cases/wide_run.lr) | inference_range | Runs: the checker selects the u64 candidate, and the evaluator runs it, value 2, never giving the u8 candidate's 1. |
-| [wide_constructor](cases/wide_constructor.lr) | inference_annotated | `u64 256` chooses the u64 candidate explicitly, as `u8 256` chooses the u8 one, and a u64 holds 256. |
-| [wide_argument](cases/wide_argument.lr) | inference_range | `u16 3` selects neither a u8 nor a u32 candidate: a type error, never a widening. |
-| [odd_argument](cases/odd_argument.lr) | inference_range | The call `u24 3` names a fixed width 24 scalar, which selects neither a u8 nor a u32 candidate: a type error, never a widening. |
-| [signed_numeral](cases/signed_numeral.lr) | inference_range | `-1` is a numeral, so it cannot split u8 from i8 by range: ambiguous, although only i8 holds it. |
-| [signed_choice](cases/signed_choice.lr) | inference_annotated | `i8 (-1)` chooses the i8 candidate explicitly. |
-| [wide_alias](cases/wide_alias.lr) | inference_alias | `let wide := u128` is a transparent alias, so `wide 3` is a u128. |
-| [odd_alias](cases/odd_alias.lr) | inference_alias | `let odd := u24` is a transparent alias of a fixed width 24 scalar. |
-| [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
-| [single_numeric](cases/single_numeric.lr) | inference_result | A bare numeral selects the one numeric input. |
-| [numeral_choice](cases/numeral_choice.lr) | inference_result | Runs: that input's u8 makes `pick 7` need no `u8 7`, and the evaluator runs the u8 candidate, `value 2`, where the bool one gives 1. |
-| [unknown_argument](cases/unknown_argument.lr) | inference_result | An input whose type is unknown selects nothing. |
-| [set_argument](cases/set_argument.lr) | inference_result | Neither does a set passed to a set: it has no head, and no input type is known to choose one of its candidates. Ambiguous, never a type error. |
-| [bare](cases/bare.lr) | inference_partial | Naming a set without an input or an expected domain is ambiguous. |
-| [several_inputs](cases/several_inputs.lr) | inference_partial | Candidates that split at their second input are unsupported here, so the dependent checker decides the row. |
-| [first_split](cases/first_split.lr) | inference_partial | Candidates of two inputs whose first inputs, u8 and bool, differ split there: `combine true 5` selects the bool candidate. |
-| [first_split_partial](cases/first_split_partial.lr) | inference_partial | `combine true` alone selects it, so it is a `u32 -> u32`. |
-| [first_split_second](cases/first_split_second.lr) | inference_partial | The selected candidate's second input is a u32, so `false` there is a type error. |
-| [first_split_range](cases/first_split_range.lr) | inference_partial | A numeral at the first input selects the one numeric candidate, and 256 is out of the u8 range. |
-| [first_split_arrow](cases/first_split_arrow.lr) | inference_arrow | An expected `bool -> u32 -> u32` chooses the bool candidate before any application. |
-| [repeated_first](cases/repeated_first.lr) | inference_partial | A clause of two inputs that repeats a first head could only split later: unsupported, never a coverage error. |
-| [split_run](cases/split_run.lr) | inference_partial | Runs: `combine true 5` selects the bool candidate in the evaluator too, `value 5`, where the u8 candidate gives 1. |
-| [written_arrow](cases/written_arrow.lr) | inference_arrow | A written `meters -> u32` supplies the input that splits the set, so its domain chooses the meters candidate. |
-| [expected_domain](cases/expected_domain.lr) | inference_arrow | So does an input that expects `meters -> u32` when the set is passed to it. |
-| [chosen_by_result](cases/chosen_by_result.lr) | inference_arrow | And a result annotation `(seconds -> bool)`, which chooses the seconds candidate. |
-| [chosen_result](cases/chosen_result.lr) | inference_arrow | `meters -> bool` chooses the meters candidate by its domain, whose u32 result is then a type error. |
-| [chosen_group](cases/chosen_group.lr) | inference_arrow | `u8 -> u32` chooses the u8 candidate, the group of a guarded clause and its fallback, checked as one function. |
-| [chosen_group_result](cases/chosen_group_result.lr) | inference_arrow | `u8 -> bool` chooses the same group by its domain, whose u32 result is then a type error. |
-| [chosen_effects](cases/chosen_effects.lr) | inference_arrow | A pure `meters -> u32` chooses a meters candidate that logs: an effect error. |
-| [unmatched_domain](cases/unmatched_domain.lr) | inference_arrow | No candidate takes the bool of `bool -> u32`, so none is left: a type error, never another candidate. |
-| [unchosen_value](cases/unchosen_value.lr) | inference_arrow | The candidates are functions and a written u32 is none: a type error. |
-| [unmatched_argument](cases/unmatched_argument.lr) | inference_arrow | Passing the set to an input of type `bool -> u32` is a type error at the set too. |
-| [unknown_expected](cases/unknown_expected.lr) | inference_arrow | The written `option (meters -> u32)` meets the result of `some` before its argument is checked, so `describe` is checked against `meters -> u32`, which chooses the meters candidate: accepted, as in full Lyren. |
-| [chosen_call](cases/chosen_call.lr) | inference_arrow | Runs: the checker accepts a call of the chosen candidate, and the meters handle selects it in the evaluator too, `value 1`. |
-| [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator runs the seconds candidate, `value 2`, rather than give the meters candidate's 1. |
-| [dependent_alias](cases/dependent_alias.lr) | inference_alias | Dependent: the same u32 and `word` clauses overlap, E40, as the next-dialect checker's coverage error says. |
-| [opaque_result](cases/opaque_result.lr) | inference_result | Dependent: an input of opaque type matches neither candidate, E43, although the bool result fits one: a result type does not choose. |
-| [unknown_result](cases/unknown_result.lr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
-| [mismatched_result](cases/mismatched_result.lr) | inference_result | A result of another type stays a type error. |
-| [generic_value](cases/generic_value.lr) | inference_result | `let v := none` used at option u32 and option bool: full Lyren generalizes v, which this checker cannot, so the first use is unsupported `generic`, never a rejection at the first use's type. |
-| [typed_value](cases/typed_value.lr) | inference_result | With `: option u32` written, v holds no unknown and both uses copy it. |
-| [unused_generic](cases/unused_generic.lr) | inference_result | The same binding alone checks: only a use needs an instantiation. |
-| [generic_result](cases/generic_result.lr) | inference_result | `let f := \| (x : u32) -> none` used at option u32 and option bool: f's result keeps an unknown, so the first use is unsupported `generic`, never a type error at the second. |
-| [typed_result](cases/typed_result.lr) | inference_result | With `: option u32` written, f holds no unknown and both uses check. |
-| [cell_result](cases/cell_result.lr) | inference_result | A function whose result is a cell holds no cell itself, so a top-level value of its type needs no `sync`. |
-| [wide_result](cases/wide_result.lr) | inference_result | The unknown result behind fifty inputs, more than the depth limit, is found by a loop: unsupported `generic`, never `limit depth`. |
-| [type_parameter](cases/type_parameter.lr) | inference_result | The unbound `a` of `same : a -> a` is an implicit type parameter by chapter 10, which this checker lacks: unsupported `generic`, never a scope error. |
-| [parameter_apply](cases/parameter_apply.lr) | inference_result | So is the generic `apply` of conformance case INF.APP.017: the check stops at `a`, before the set. |
-| [last_letter](cases/last_letter.lr) | inference_result | `z`, the last letter, is a parameter too. |
-| [long_type_name](cases/long_type_name.lr) | inference_result | `item` is no shorthand: a scope error. |
-| [upper_letter](cases/upper_letter.lr) | inference_result | Nor is `T`, outside `a` to `z`: a scope error. |
-| [value_letter](cases/value_letter.lr) | inference_result | An unbound `a` as a value is a scope error: only a signature introduces a parameter. |
-| [declared_letter](cases/declared_letter.lr) | inference_result | A declared `a` resolves first and introduces no parameter: accepted. |
-| [nat_input](cases/nat_input.lr) | inference_result | `nat`, a type of full Lyren that INF.APP.014 writes, is outside this prelude: unsupported `type`, never a scope error. |
-| [declared_nat](cases/declared_nat.lr) | inference_result | A unit that declares `nat` itself gives it that meaning: accepted. |
-| [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
-| [many_candidates](cases/many_candidates.lr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
-| [full_application](cases/full_application.lr) | inference_partial | Dependent: with the second input supplied, `combine 1 true` selects the bool group. |
-| [arrow_mismatch](cases/arrow_mismatch.lr) | inference_arrow | Dependent: `bool -> bool` still selects the bool group by its domain, and the u32 result then fails it, E38. |
-| [public_heads](cases/public_heads.lr) | inference_export | With meters public too, every name in the set's interface is public, and both filters accept it. |
-| [private_helper](cases/private_helper.lr) | inference_export | Runs: a public function calls a private helper in its body, and the evaluator finds `main` behind its scope, `value 7`. |
-| [private_result](cases/private_result.lr) | inference_export | A result annotation naming the private meters is a scope error too. |
-| [written_signature](cases/written_signature.lr) | inference_export | So is a written type `meters -> u32`. |
-| [public_alias](cases/public_alias.lr) | inference_export | A public alias of the private meters would expose meters: a scope error. |
-| [sealed_nominal](cases/sealed_nominal.lr) | inference_export | A public nominal type over a private one may seal it, which nothing reads yet: unsupported, never a rejection. |
-| [inferred_result](cases/inferred_result.lr) | inference_export | A public clause without a result annotation has an inferred interface: unsupported. |
-| [package_scope](cases/package_scope.lr) | inference_export | `{package}` names an audience beyond one module: unsupported at the scope. |
-| [self_scope](cases/self_scope.lr) | inference_export | `{self}` is the scope of a binding without one. |
-| [scope_word](cases/scope_word.lr) | inference_export | A declaration named `public` leaves `{public}` the public scope. |
-| [type_binder](cases/type_binder.lr) | inference_export | The binder `n` in a written type shadows the private `n`: unsupported, never a rejection for naming it. |
-| [two_owners](cases/two_owners.lr) | inference_import | Two declarations named `describe` each own a set: the group filter rejects the second for `scope`, never one set of both. |
-| [two_imports](cases/two_imports.lr) | inference_import | `describe` from two unrelated owners stops at the first import as unsupported `import`, since no module but env.std.default is in this fragment. |
-| [lone_guard](cases/lone_guard.lr) | inference_guard | A function of one guarded clause covers no input: a coverage error at the guard. |
-| [always_guard](cases/always_guard.lr) | inference_guard | So is `when true`: a guard that always holds still covers nothing. |
-| [guard_fallback](cases/guard_fallback.lr) | inference_guard | An unguarded u8 clause after the guarded one completes the u8 group, so the set is accepted. |
-| [guard_unreachable](cases/guard_unreachable.lr) | inference_guard | After an unguarded u8 clause, a guarded u8 clause could never be selected: a coverage error. |
-| [both_guarded](cases/both_guarded.lr) | inference_guard | Two guarded u8 clauses form one group that nothing completes: a coverage error at the last guard. |
-| [guard_type](cases/guard_type.lr) | inference_guard | A guard is a Boolean, checked before coverage: `when x` for a u8 `x` is a type error. |
-| [guard_effect](cases/guard_effect.lr) | inference_guard | A guard is pure: one that calls a logging function is an effect error. |
-| [guarded_body](cases/guarded_body.lr) | inference_guard | The body after a guard checks against the clause's `u32` annotation, so `true` is a type error. |
-| [group_function](cases/group_function.lr) | inference_guard | Clauses of one head are one ordinary function, so it is a value of its own and takes `pick 5`. |
-| [group_result](cases/group_result.lr) | inference_guard | Being one function, a group whose clauses return bool and a numeral is a type error. |
-| [group_effects](cases/group_effects.lr) | inference_guard | A fallback that logs after a pure guarded clause joins its log into the group's effects, since a call may run either clause. |
-| [group_pure_call](cases/group_pure_call.lr) | inference_guard | So a pure caller of that group is an effect error at its signature. |
-| [group_logged_call](cases/group_logged_call.lr) | inference_guard | A caller whose signature admits log accepts it. |
-| [group_first_logs](cases/group_first_logs.lr) | inference_guard | The join keeps the log of a guarded first clause before a pure fallback: a pure caller is still an effect error. |
-| [group_pure_signature](cases/group_pure_signature.lr) | inference_guard | A pure written type on the group itself does not fit the joined log. |
-| [group_inner_effects](cases/group_inner_effects.lr) | inference_guard | Functions in the clauses' results whose effects differ are not joined here: unsupported, never accepted. |
-| [group_apart](cases/group_apart.lr) | inference_guard | A bool clause between the u8 clauses leaves them one group, completed by the last. |
-| [group_call](cases/group_call.lr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator runs the group as one function: the guard runs once, `entries 1`, and holds, `value 1`. |
-| [fallback_run](cases/fallback_run.lr) | inference_guard | Runs: the group whose fallback logs, its guard false, runs the guard once, `entries 1`, and then the fallback, `value 2`. |
-| [long_group](cases/long_group.lr) | inference_guard | The candidate limit counts clauses: one group of 32, 31 of them guarded, checks. |
-| [longer_group](cases/longer_group.lr) | inference_guard | A 33rd clause ends the check with `limit candidates`, although the clauses form one group. |
-| [hole_render](cases/hole_render.lr) | holes | Chapter 14 infers a hole's expression like any other, and 1 is a `u32`, which renders in decimal as R220's sum does: accepted. |
-| [hole_scope](cases/hole_scope.lr) | holes | An unknown name in a hole is a scope error. |
-| [hole_later](cases/hole_later.lr) | holes | Every hole is checked, so the second one's unknown name rejects the literal. |
-| [hole_type](cases/hole_type.lr) | holes | `f true` in a hole is a type error at `true`. |
-| [hole_nested](cases/hole_nested.lr) | holes | A string in a hole has holes of its own, checked in turn. |
-| [hole_escape](cases/hole_escape.lr) | holes | The escape `\q` before the hole is a literal error first. |
-| [hole_twice](cases/hole_twice.lr) | holes | A hole reads its places through shared loans, so `h` in two holes is no use after a move. A handle has no rendering in this fragment: unsupported, not an ownership error. |
-| [hole_deep](cases/hole_deep.lr) | holes | Holes nested 15 deep, as deep as the parser reads them, are checked to the innermost one, whose unknown name is a scope error. |
-| [hole_ambiguous](cases/hole_ambiguous.lr) | holes | A hole expects no type, so `pick 1` between u8 and u32 candidates is ambiguous there as anywhere else. |
-| [hole_chosen](cases/hole_chosen.lr) | holes | `pick true` in a hole chooses the bool candidate, whose `u32` result renders: accepted. |
+| [seconds](cases/seconds.lyr) | inference_head | A seconds input selects the other candidate. |
+| [annotated_result](cases/annotated_result.lyr) | inference_head | A bool annotation on the meters call is a type error at the call, not another selection. |
+| [candidate_effects](cases/candidate_effects.lyr) | inference_head | A pure signature admits the pure candidate although the other one logs. |
+| [logged_candidate](cases/logged_candidate.lyr) | inference_head | Selecting the logging candidate adds its log, which a pure signature rejects. |
+| [same_head](cases/same_head.lyr) | inference_alias | Two meters clauses: the second is unreachable, a coverage error. |
+| [nominal_alias](cases/nominal_alias.lyr) | inference_alias | An alias of meters keeps its identity, so it splits nothing either. |
+| [scalar_alias](cases/scalar_alias.lyr) | inference_alias | An alias of u32 is u32 as an input's type, and `word 21` makes a u32. |
+| [alias_split](cases/alias_split.lyr) | inference_alias | Aliases of bool and u32 split as the scalars do, and `word 3` selects the u32 candidate. |
+| [alias_range](cases/alias_range.lyr) | inference_annotated | `byte 256` for an alias of u8 is the type error of `u8 256`. |
+| [numeral](cases/numeral.lyr) | inference_range | A bare 256 between u8 and u32 is ambiguous, although only u32 holds it. |
+| [numeral_ambiguity](cases/numeral_ambiguity.lyr) | inference_range | So is a bare 7, which both hold: genuinely ambiguous, where `u8 7` would choose. |
+| [wide_choice](cases/wide_choice.lyr) | inference_range | A typed `big : u64` selects the u64 candidate, which holds 256. |
+| [wide_unmatched](cases/wide_unmatched.lyr) | inference_range | A u64 argument selects neither a u8 nor a u32 candidate: a type error, never a widening. |
+| [wide_bound](cases/wide_bound.lyr) | inference_range | `18446744073709551615` is the largest u64. |
+| [wide_numeral](cases/wide_numeral.lyr) | inference_range | `4294967296`, one past the largest u32, is a u64. |
+| [wide_beyond](cases/wide_beyond.lyr) | inference_range | No u64 holds `18446744073709551616`: a type error. |
+| [wide_run](cases/wide_run.lyr) | inference_range | Runs: the checker selects the u64 candidate, and the evaluator runs it, value 2, never giving the u8 candidate's 1. |
+| [wide_constructor](cases/wide_constructor.lyr) | inference_annotated | `u64 256` chooses the u64 candidate explicitly, as `u8 256` chooses the u8 one, and a u64 holds 256. |
+| [wide_argument](cases/wide_argument.lyr) | inference_range | `u16 3` selects neither a u8 nor a u32 candidate: a type error, never a widening. |
+| [odd_argument](cases/odd_argument.lyr) | inference_range | The call `u24 3` names a fixed width 24 scalar, which selects neither a u8 nor a u32 candidate: a type error, never a widening. |
+| [signed_numeral](cases/signed_numeral.lyr) | inference_range | `-1` is a numeral, so it cannot split u8 from i8 by range: ambiguous, although only i8 holds it. |
+| [signed_choice](cases/signed_choice.lyr) | inference_annotated | `i8 (-1)` chooses the i8 candidate explicitly. |
+| [wide_alias](cases/wide_alias.lyr) | inference_alias | `let wide := u128` is a transparent alias, so `wide 3` is a u128. |
+| [odd_alias](cases/odd_alias.lyr) | inference_alias | `let odd := u24` is a transparent alias of a fixed width 24 scalar. |
+| [in_range](cases/in_range.lyr) | inference_annotated | `u8 255` fits the candidate it chooses. |
+| [single_numeric](cases/single_numeric.lyr) | inference_result | A bare numeral selects the one numeric input. |
+| [numeral_choice](cases/numeral_choice.lyr) | inference_result | Runs: that input's u8 makes `pick 7` need no `u8 7`, and the evaluator runs the u8 candidate, `value 2`, where the bool one gives 1. |
+| [unknown_argument](cases/unknown_argument.lyr) | inference_result | An input whose type is unknown selects nothing. |
+| [set_argument](cases/set_argument.lyr) | inference_result | Neither does a set passed to a set: it has no head, and no input type is known to choose one of its candidates. Ambiguous, never a type error. |
+| [bare](cases/bare.lyr) | inference_partial | Naming a set without an input or an expected domain is ambiguous. |
+| [several_inputs](cases/several_inputs.lyr) | inference_partial | Candidates that split at their second input are unsupported here, so the dependent checker decides the row. |
+| [first_split](cases/first_split.lyr) | inference_partial | Candidates of two inputs whose first inputs, u8 and bool, differ split there: `combine true 5` selects the bool candidate. |
+| [first_split_partial](cases/first_split_partial.lyr) | inference_partial | `combine true` alone selects it, so it is a `u32 -> u32`. |
+| [first_split_second](cases/first_split_second.lyr) | inference_partial | The selected candidate's second input is a u32, so `false` there is a type error. |
+| [first_split_range](cases/first_split_range.lyr) | inference_partial | A numeral at the first input selects the one numeric candidate, and 256 is out of the u8 range. |
+| [first_split_arrow](cases/first_split_arrow.lyr) | inference_arrow | An expected `bool -> u32 -> u32` chooses the bool candidate before any application. |
+| [repeated_first](cases/repeated_first.lyr) | inference_partial | A clause of two inputs that repeats a first head could only split later: unsupported, never a coverage error. |
+| [split_run](cases/split_run.lyr) | inference_partial | Runs: `combine true 5` selects the bool candidate in the evaluator too, `value 5`, where the u8 candidate gives 1. |
+| [written_arrow](cases/written_arrow.lyr) | inference_arrow | A written `meters -> u32` supplies the input that splits the set, so its domain chooses the meters candidate. |
+| [expected_domain](cases/expected_domain.lyr) | inference_arrow | So does an input that expects `meters -> u32` when the set is passed to it. |
+| [chosen_by_result](cases/chosen_by_result.lyr) | inference_arrow | And a result annotation `(seconds -> bool)`, which chooses the seconds candidate. |
+| [chosen_result](cases/chosen_result.lyr) | inference_arrow | `meters -> bool` chooses the meters candidate by its domain, whose u32 result is then a type error. |
+| [chosen_group](cases/chosen_group.lyr) | inference_arrow | `u8 -> u32` chooses the u8 candidate, the group of a guarded clause and its fallback, checked as one function. |
+| [chosen_group_result](cases/chosen_group_result.lyr) | inference_arrow | `u8 -> bool` chooses the same group by its domain, whose u32 result is then a type error. |
+| [chosen_effects](cases/chosen_effects.lyr) | inference_arrow | A pure `meters -> u32` chooses a meters candidate that logs: an effect error. |
+| [unmatched_domain](cases/unmatched_domain.lyr) | inference_arrow | No candidate takes the bool of `bool -> u32`, so none is left: a type error, never another candidate. |
+| [unchosen_value](cases/unchosen_value.lyr) | inference_arrow | The candidates are functions and a written u32 is none: a type error. |
+| [unmatched_argument](cases/unmatched_argument.lyr) | inference_arrow | Passing the set to an input of type `bool -> u32` is a type error at the set too. |
+| [unknown_expected](cases/unknown_expected.lyr) | inference_arrow | The written `option (meters -> u32)` meets the result of `some` before its argument is checked, so `describe` is checked against `meters -> u32`, which chooses the meters candidate: accepted, as in full Lyren. |
+| [chosen_call](cases/chosen_call.lyr) | inference_arrow | Runs: the checker accepts a call of the chosen candidate, and the meters handle selects it in the evaluator too, `value 1`. |
+| [dispatch](cases/dispatch.lyr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator runs the seconds candidate, `value 2`, rather than give the meters candidate's 1. |
+| [dependent_alias](cases/dependent_alias.lyr) | inference_alias | Dependent: the same u32 and `word` clauses overlap, E40, as the next-dialect checker's coverage error says. |
+| [opaque_result](cases/opaque_result.lyr) | inference_result | Dependent: an input of opaque type matches neither candidate, E43, although the bool result fits one: a result type does not choose. |
+| [unknown_result](cases/unknown_result.lyr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
+| [mismatched_result](cases/mismatched_result.lyr) | inference_result | A result of another type stays a type error. |
+| [generic_value](cases/generic_value.lyr) | inference_result | `let v := none` used at option u32 and option bool: full Lyren generalizes v, which this checker cannot, so the first use is unsupported `generic`, never a rejection at the first use's type. |
+| [typed_value](cases/typed_value.lyr) | inference_result | With `: option u32` written, v holds no unknown and both uses copy it. |
+| [unused_generic](cases/unused_generic.lyr) | inference_result | The same binding alone checks: only a use needs an instantiation. |
+| [generic_result](cases/generic_result.lyr) | inference_result | `let f := \| (x : u32) -> none` used at option u32 and option bool: f's result keeps an unknown, so the first use is unsupported `generic`, never a type error at the second. |
+| [typed_result](cases/typed_result.lyr) | inference_result | With `: option u32` written, f holds no unknown and both uses check. |
+| [cell_result](cases/cell_result.lyr) | inference_result | A function whose result is a cell holds no cell itself, so a top-level value of its type needs no `sync`. |
+| [wide_result](cases/wide_result.lyr) | inference_result | The unknown result behind fifty inputs, more than the depth limit, is found by a loop: unsupported `generic`, never `limit depth`. |
+| [type_parameter](cases/type_parameter.lyr) | inference_result | The unbound `a` of `same : a -> a` is an implicit type parameter by chapter 10, which this checker lacks: unsupported `generic`, never a scope error. |
+| [parameter_apply](cases/parameter_apply.lyr) | inference_result | So is the generic `apply` of conformance case INF.APP.017: the check stops at `a`, before the set. |
+| [last_letter](cases/last_letter.lyr) | inference_result | `z`, the last letter, is a parameter too. |
+| [long_type_name](cases/long_type_name.lyr) | inference_result | `item` is no shorthand: a scope error. |
+| [upper_letter](cases/upper_letter.lyr) | inference_result | Nor is `T`, outside `a` to `z`: a scope error. |
+| [value_letter](cases/value_letter.lyr) | inference_result | An unbound `a` as a value is a scope error: only a signature introduces a parameter. |
+| [declared_letter](cases/declared_letter.lyr) | inference_result | A declared `a` resolves first and introduces no parameter: accepted. |
+| [nat_input](cases/nat_input.lyr) | inference_result | `nat`, a type of full Lyren that INF.APP.014 writes, is outside this prelude: unsupported `type`, never a scope error. |
+| [declared_nat](cases/declared_nat.lyr) | inference_result | A unit that declares `nat` itself gives it that meaning: accepted. |
+| [most_candidates](cases/most_candidates.lyr) | inference_head | A set holds 32 candidates, and the last one is selected. |
+| [many_candidates](cases/many_candidates.lyr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
+| [full_application](cases/full_application.lyr) | inference_partial | Dependent: with the second input supplied, `combine 1 true` selects the bool group. |
+| [arrow_mismatch](cases/arrow_mismatch.lyr) | inference_arrow | Dependent: `bool -> bool` still selects the bool group by its domain, and the u32 result then fails it, E38. |
+| [public_heads](cases/public_heads.lyr) | inference_export | With meters public too, every name in the set's interface is public, and both filters accept it. |
+| [private_helper](cases/private_helper.lyr) | inference_export | Runs: a public function calls a private helper in its body, and the evaluator finds `main` behind its scope, `value 7`. |
+| [private_result](cases/private_result.lyr) | inference_export | A result annotation naming the private meters is a scope error too. |
+| [written_signature](cases/written_signature.lyr) | inference_export | So is a written type `meters -> u32`. |
+| [public_alias](cases/public_alias.lyr) | inference_export | A public alias of the private meters would expose meters: a scope error. |
+| [sealed_nominal](cases/sealed_nominal.lyr) | inference_export | A public nominal type over a private one may seal it, which nothing reads yet: unsupported, never a rejection. |
+| [inferred_result](cases/inferred_result.lyr) | inference_export | A public clause without a result annotation has an inferred interface: unsupported. |
+| [package_scope](cases/package_scope.lyr) | inference_export | `{package}` names an audience beyond one module: unsupported at the scope. |
+| [self_scope](cases/self_scope.lyr) | inference_export | `{self}` is the scope of a binding without one. |
+| [scope_word](cases/scope_word.lyr) | inference_export | A declaration named `public` leaves `{public}` the public scope. |
+| [type_binder](cases/type_binder.lyr) | inference_export | The binder `n` in a written type shadows the private `n`: unsupported, never a rejection for naming it. |
+| [two_owners](cases/two_owners.lyr) | inference_import | Two declarations named `describe` each own a set: the group filter rejects the second for `scope`, never one set of both. |
+| [two_imports](cases/two_imports.lyr) | inference_import | `describe` from two unrelated owners stops at the first import as unsupported `import`, since no module but env.std.default is in this fragment. |
+| [lone_guard](cases/lone_guard.lyr) | inference_guard | A function of one guarded clause covers no input: a coverage error at the guard. |
+| [always_guard](cases/always_guard.lyr) | inference_guard | So is `when true`: a guard that always holds still covers nothing. |
+| [guard_fallback](cases/guard_fallback.lyr) | inference_guard | An unguarded u8 clause after the guarded one completes the u8 group, so the set is accepted. |
+| [guard_unreachable](cases/guard_unreachable.lyr) | inference_guard | After an unguarded u8 clause, a guarded u8 clause could never be selected: a coverage error. |
+| [both_guarded](cases/both_guarded.lyr) | inference_guard | Two guarded u8 clauses form one group that nothing completes: a coverage error at the last guard. |
+| [guard_type](cases/guard_type.lyr) | inference_guard | A guard is a Boolean, checked before coverage: `when x` for a u8 `x` is a type error. |
+| [guard_effect](cases/guard_effect.lyr) | inference_guard | A guard is pure: one that calls a logging function is an effect error. |
+| [guarded_body](cases/guarded_body.lyr) | inference_guard | The body after a guard checks against the clause's `u32` annotation, so `true` is a type error. |
+| [group_function](cases/group_function.lyr) | inference_guard | Clauses of one head are one ordinary function, so it is a value of its own and takes `pick 5`. |
+| [group_result](cases/group_result.lyr) | inference_guard | Being one function, a group whose clauses return bool and a numeral is a type error. |
+| [group_effects](cases/group_effects.lyr) | inference_guard | A fallback that logs after a pure guarded clause joins its log into the group's effects, since a call may run either clause. |
+| [group_pure_call](cases/group_pure_call.lyr) | inference_guard | So a pure caller of that group is an effect error at its signature. |
+| [group_logged_call](cases/group_logged_call.lyr) | inference_guard | A caller whose signature admits log accepts it. |
+| [group_first_logs](cases/group_first_logs.lyr) | inference_guard | The join keeps the log of a guarded first clause before a pure fallback: a pure caller is still an effect error. |
+| [group_pure_signature](cases/group_pure_signature.lyr) | inference_guard | A pure written type on the group itself does not fit the joined log. |
+| [group_inner_effects](cases/group_inner_effects.lyr) | inference_guard | Functions in the clauses' results whose effects differ are not joined here: unsupported, never accepted. |
+| [group_apart](cases/group_apart.lyr) | inference_guard | A bool clause between the u8 clauses leaves them one group, completed by the last. |
+| [group_call](cases/group_call.lyr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator runs the group as one function: the guard runs once, `entries 1`, and holds, `value 1`. |
+| [fallback_run](cases/fallback_run.lyr) | inference_guard | Runs: the group whose fallback logs, its guard false, runs the guard once, `entries 1`, and then the fallback, `value 2`. |
+| [long_group](cases/long_group.lyr) | inference_guard | The candidate limit counts clauses: one group of 32, 31 of them guarded, checks. |
+| [longer_group](cases/longer_group.lyr) | inference_guard | A 33rd clause ends the check with `limit candidates`, although the clauses form one group. |
+| [hole_render](cases/hole_render.lyr) | holes | Chapter 14 infers a hole's expression like any other, and 1 is a `u32`, which renders in decimal as R220's sum does: accepted. |
+| [hole_scope](cases/hole_scope.lyr) | holes | An unknown name in a hole is a scope error. |
+| [hole_later](cases/hole_later.lyr) | holes | Every hole is checked, so the second one's unknown name rejects the literal. |
+| [hole_type](cases/hole_type.lyr) | holes | `f true` in a hole is a type error at `true`. |
+| [hole_nested](cases/hole_nested.lyr) | holes | A string in a hole has holes of its own, checked in turn. |
+| [hole_escape](cases/hole_escape.lyr) | holes | The escape `\q` before the hole is a literal error first. |
+| [hole_twice](cases/hole_twice.lyr) | holes | A hole reads its places through shared loans, so `h` in two holes is no use after a move. A handle has no rendering in this fragment: unsupported, not an ownership error. |
+| [hole_deep](cases/hole_deep.lyr) | holes | Holes nested 15 deep, as deep as the parser reads them, are checked to the innermost one, whose unknown name is a scope error. |
+| [hole_ambiguous](cases/hole_ambiguous.lyr) | holes | A hole expects no type, so `pick 1` between u8 and u32 candidates is ambiguous there as anywhere else. |
+| [hole_chosen](cases/hole_chosen.lyr) | holes | `pick true` in a hole chooses the bool candidate, whose `u32` result renders: accepted. |
 
 The hole cases sit next to chapter 14's rule that a hole holds an
 expression with ordinary inference rather than next to a row of
@@ -329,7 +329,7 @@ on one program.
 
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
-printf I | cat - lyren/.x/tests/inference/inference_result.lr | "$t/lsp_parse" > image
+printf I | cat - lyren/.x/tests/inference/inference_result.lyr | "$t/lsp_parse" > image
 printf G | cat - image | "$t/next_groups"
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"

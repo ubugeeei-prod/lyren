@@ -5,12 +5,12 @@
 checks accept. S0 stays the default, and nothing infers the dialect.
 
 ```text
-$ lr exec --next hello.lr
+$ lr exec --next hello.lyr
 hello next, 5
 two\nlines
 value retries 3
-$ lr check --next type.lr
-type.lr:4:7  error[N30] Rejected by the type check
+$ lr check --next type.lyr
+type.lyr:4:7  error[N30] Rejected by the type check
   | let n : bool := f 1
   |       ^
 ```
@@ -33,4 +33,4 @@ value. The program reads no input.
 N1 to N33 are the [codes of the editor](../lsp/README.md#next-dialect-sources),
 and the evaluator gives [the others](../interpret/README.md#reports-for-lr).
 [transcript.txt](../../tests/next/transcript.txt) records each kind.
-[lr/next.lr](../lr/next.lr) joins the filters.
+[lr/next.lyr](../lr/next.lyr) joins the filters.

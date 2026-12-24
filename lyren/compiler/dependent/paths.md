@@ -7,7 +7,7 @@ one way to use a proof.
 Conversion alone decides whether [`refl`](../../.x/spec/09-types.md#propositions-and-equality)
 inhabits it.
 
-```lr
+```lyren
 let id :=
   | (n : nat) : nat -> n
 
@@ -40,7 +40,7 @@ let id_path :=
   value, even of an `@ 0` input. A proof is an ordinary value: an `@ 0`
   proof cannot be returned.
 
-The [kernel](kernel.lr) derives `type u` for a path type from its carrier's
+The [kernel](kernel.lyr) derives `type u` for a path type from its carrier's
 universe and `x = x` for `refl`, and checks every endpoint against the
 carrier. A checker that gave `refl` its expected type would still be caught.
 
@@ -50,7 +50,7 @@ carrier. A checker that gave `refl` its expected type would still be caught.
 `elim p` takes a motive `p : ∀ (z : a) -> x = z -> type v` and is
 the function `| (d : p x refl) {z : a} (h : x = z) : p z h`.
 
-```lr
+```lyren
 let carry :=
   | (f : nat -> type 0) (x y : nat) (h : x = y) (w : f x) : f y ->
     elim (| (z : nat) (q : x = z) -> f z) w h
@@ -73,7 +73,7 @@ let carry :=
   there has reduced to `refl` and every induction to its method. An
   induction that stays is rejected (E47).
 
-[lyren/std/proof/path.lr](../../std/proof/README.md#proofs-about-paths) builds transport,
+[lyren/std/proof/path.lyr](../../std/proof/README.md#proofs-about-paths) builds transport,
 symmetry, transitivity and congruence on `elim`.
 
 The kernel's rule has three premises: the path has a path type, the motive
@@ -81,7 +81,7 @@ has the type above for that carrier and start, and the method inhabits
 `p x refl`. Every use passes through a transparent call, so the kernel also
 checks an induction that has already reduced, with its path still a
 variable. The [mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
-93 to 106 break each premise. The [cases](../../.x/tests/evidence/paths/induction.lr)
+93 to 106 break each premise. The [cases](../../.x/tests/evidence/paths/induction.lyr)
 pin what the checker accepts.
 
 ## Limits

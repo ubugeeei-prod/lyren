@@ -16,7 +16,7 @@ Name each library whose functions or results a target uses, as in
 
 ## Fixed storage
 
-[storage.lr](storage.lr) implements the vector and slice operations of
+[storage.lyr](storage.lyr) implements the vector and slice operations of
 [43-operations.md](../../.x/spec/43-operations.md#storage-text-and-services)
 for words in a caller's region. Nothing in it allocates, and no vector
 grows.
@@ -38,7 +38,7 @@ and suffix is a property of their ranges only. The
 [operations programs](../../.x/tests/operations/README.md) check
 operations_push and operations_split.
 
-[deque.lr](deque.lr) keeps a double-ended queue of words in a caller's
+[deque.lyr](deque.lyr) keeps a double-ended queue of words in a caller's
 region the same way: the index of the front item, the count, then a ring
 of size / 4 - 2 slots. `deque_in region` returns `deque_ready`, or
 `deque_too_small` below eight bytes. `push_back x d` and `push_front x d`
@@ -51,7 +51,7 @@ the order of both ends across the end of the ring.
 
 ## Ordered maps and sets
 
-[ordered.lr](ordered.lr) implements map.get, map.insert and
+[ordered.lyr](ordered.lyr) implements map.get, map.insert and
 set.contains of
 [43-operations.md](../../.x/spec/43-operations.md#storage-text-and-services)
 for word keys in a caller's region.
@@ -78,9 +78,9 @@ resident key and releasing the input key are not observable here. The
 [map program](../../.x/tests/operations/README.md) checks both containers
 and compares a 60-entry map with a table indexed by key.
 
-[hashed.lr](hashed.lr) keeps a `hashed_map` of word keys with an
+[hashed.lyr](hashed.lyr) keeps a `hashed_map` of word keys with an
 explicit hash and returns the `map_lookup` and `map_insertion` of
-ordered.lr. `hashed_in hash region` takes a `word_hash`: `multiplicative
+ordered.lyr. `hashed_in hash region` takes a `word_hash`: `multiplicative
 m` sends a key to (key × m, wrapping) mod the slot count. Equal keys
 always hash alike, word equality is lawful, and nothing comes from
 entropy, so the hashed-collection requirements of 43-operations.md hold

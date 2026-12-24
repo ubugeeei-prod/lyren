@@ -6,7 +6,7 @@ on a writable filesystem that permits execution. Keep stdin, stdout and
 stderr open. LRP2 uses direct paths and an empty environment.
 
 The runner builds C0 from `lyren/bootstrap/c0/core/compiler.b0`, uses C0
-to compile the core source plus LF plus `lyren/compiler/types.lr`, and
+to compile the core source plus LF plus `lyren/compiler/types.lyr`, and
 lowers that image to a native `types` executable. Both seed invocations
 read B0 on stdin and create an executable from stdout. Each fixture goes
 to `types` as source on stdin. No entry point is required in a fixture.
@@ -14,14 +14,14 @@ to `types` as source on stdin. No entry point is required in a fixture.
 Success prints `native type facts passed` and exits 0. Wrong argument
 count exits 2. Other failures exit 1. A worker runs one case at a time,
 so its stdin and arena are private. On failure, check the case number on
-stderr and inspect `DIR/fragment.lr`, `DIR/types.out` and `DIR/tool.err`.
-Build artifacts are `c0`, `types.lr`, `types.b0` and `types` under `DIR`.
+stderr and inspect `DIR/fragment.lyr`, `DIR/types.out` and `DIR/tool.err`.
+Build artifacts are `c0`, `types.lyr`, `types.b0` and `types` under `DIR`.
 An exec error, signal or nonempty child stderr always fails the run.
 
 ## Cases
 
-[Fixtures](cases.lr) specify the results independently of the compiler.
-[The shared checker](check.lr) compares the exit status and every output
+[Fixtures](cases.lyr) specify the results independently of the compiler.
+[The shared checker](check.lyr) compares the exit status and every output
 byte through EOF. Successful rows have a decimal zero-based source byte
 offset, name and type separated by tabs and terminated by LF. Rejection
 requires exit 1 and exactly one specified diagnostic including its offset
@@ -63,10 +63,10 @@ N=lyren/compiler/backends/native
 T=tests/compiler/typefacts
 mkdir -p .work/typefacts
 D=$(mktemp -d .work/typefacts/run.XXXXXX)
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
-cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
-    "$T/cases.lr" "$T/check.lr" "$T/replay.lr" > "$D/replay.lr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
+cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$D/link.lyr"
+cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+    "$T/cases.lyr" "$T/check.lyr" "$T/replay.lyr" > "$D/replay.lyr"
 ```
 
 Only the runner needs the process binder and linker. The host library's
@@ -75,12 +75,12 @@ own replay entry is a separate program.
 ```sh
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
-"$D/c0" < "$D/bind.lr" > "$D/bind.b0"
-"$D/c0" < "$D/link.lr" > "$D/link.b0"
+"$D/c0" < "$D/bind.lyr" > "$D/bind.b0"
+"$D/c0" < "$D/link.lyr" > "$D/link.b0"
 "$LOWER0" < "$D/bind.b0" > "$D/bind"
 "$LOWER0" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
-"$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
+"$D/bind" < "$D/replay.lyr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
 chmod 700 "$D/replay"
 mkdir "$D/run"
@@ -100,20 +100,20 @@ SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \
     -lSystem -o "$D/c0" "$D/c0.o"
 
-{ cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr; echo; cat lyren/compiler/types.lr; } > "$D/types.lr"
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
-    "$T/cases.lr" "$T/check.lr" "$T/probe.lr" > "$D/probe.lr"
-cat "$N/linux_x64.lr" "$N/lower_entry.lr" > "$D/lower0.lr"
+{ cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr; echo; cat lyren/compiler/types.lyr; } > "$D/types.lyr"
+cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+    "$T/cases.lyr" "$T/check.lyr" "$T/probe.lyr" > "$D/probe.lyr"
+cat "$N/linux_x64.lyr" "$N/lower_entry.lyr" > "$D/lower0.lyr"
 
 for P in types probe bind link lower0; do
-    "$D/c0" < "$D/$P.lr" > "$D/$P.b0"
+    "$D/c0" < "$D/$P.lyr" > "$D/$P.b0"
     "$MAC_LOWER" < "$D/$P.b0" > "$D/$P.o"
     /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \
         -lSystem -o "$D/$P" "$D/$P.o"
 done
 ```
 
-[The probe](probe.lr) uses ordinary C0 streams. Send `s<ID>` and LF to
+[The probe](probe.lyr) uses ordinary C0 streams. Send `s<ID>` and LF to
 get the exact source. Send `c<ID>`, LF, the decimal exit code, LF and
 the complete stdout to verify it. A match exits 0 silently. A mismatch
 exits 1 and reports the status or first different output byte on stdout.
@@ -121,9 +121,9 @@ In zsh or bash, run all 34 cases as follows.
 
 ```sh
 for i in {1..34}; do
-    printf 's%s\n' "$i" | "$D/probe" > "$D/$i.lr"
+    printf 's%s\n' "$i" | "$D/probe" > "$D/$i.lyr"
     rc=0
-    "$D/types" < "$D/$i.lr" > "$D/$i.out" 2> "$D/$i.err" || rc=$?
+    "$D/types" < "$D/$i.lyr" > "$D/$i.out" 2> "$D/$i.err" || rc=$?
     test ! -s "$D/$i.err"
     { printf 'c%s\n%s\n' "$i" "$rc"; cat "$D/$i.out"; } | "$D/probe"
 done
@@ -141,7 +141,7 @@ test "$rc" = 1
 Cross-generate the Linux executables with the native Darwin tools.
 
 ```sh
-"$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
+"$D/bind" < "$D/replay.lyr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
 "$D/lower0" < "$C/compiler.b0" > "$D/c0.elf"
 "$D/lower0" < "$D/types.b0" > "$D/types.elf"

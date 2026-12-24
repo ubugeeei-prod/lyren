@@ -101,7 +101,7 @@ pointer arithmetic, resizing, explicit free or persistent state.
 ## Examples for the complete S0 compiler
 
 Each row adds a function body or expression to the definitions in
-[examples.lr](examples.lr). The rejection column names the exact boundary.
+[examples.lyr](examples.lyr). The rejection column names the exact boundary.
 
 | Valid | Result | Reject |
 | --- | --- | --- |
@@ -164,7 +164,7 @@ The annotation applies to the complete initializer, including wildcard
 positions. The compiler checks nominal identity and product structure
 before introducing any of the names.
 
-~~~lr
+~~~lyren
 let example : (u32, bool) -> u32 =
   | input -> (
     let (n, ready) : (u32, bool) = input;
@@ -185,7 +185,7 @@ the original subject. A later arm may match the same literal unless a
 previous unguarded arm has already handled it. A final unguarded wildcard
 is still mandatory.
 
-~~~lr
+~~~lyren
 let classify : (u32, bool) -> u32 =
   | (status, ready) -> match status with
     | 0 when ready -> 1
@@ -195,7 +195,7 @@ let classify : (u32, bool) -> u32 =
 
 ## Uniform definitions in revision 7
 
-~~~lr
+~~~lyren
 let base := 33
 
 let double :=
@@ -215,7 +215,7 @@ its result is available reports E28. Keep an explicit signature for
 recursion and forward calls. A name can also stand for
 [a computed value](#computed-values). Local bindings evaluate once.
 
-~~~lr
+~~~lyren
 let user_id := new u32
 
 let post_id := new u32
@@ -247,7 +247,7 @@ separate legacy parser. Exact tool pins still require the named version.
 
 ### Explicit clause results
 
-~~~lr
+~~~lyren
 let choose :=
   | (ok : bool, value : u32) : u32 -> match ok with
     | true -> value
@@ -262,7 +262,7 @@ body determines the result before its first use.
 
 ### Clauses that name a shape
 
-~~~lr
+~~~lyren
 let shape := (
   | small
   | circle u32
@@ -294,7 +294,7 @@ for rows of several types.
 
 ### Currying and products
 
-~~~lr
+~~~lyren
 let add :=
   | (x y : u32) : u32 -> x + y
 
@@ -319,7 +319,7 @@ this executable subset.
 
 ### Computed values
 
-~~~lr
+~~~lyren
 let base := 64
 
 let letter := base + 1
@@ -359,7 +359,7 @@ Nothing at all on the right is E27.
 
 ### Labeled products
 
-~~~lr
+~~~lyren
 let point := new (x : u32, y : u32)
 
 let across :=
@@ -393,7 +393,7 @@ in the image, which is the one that the positional product gives.
 
 ### Default values of fields
 
-~~~lr
+~~~lyren
 let shape := new (
   wide : u32 := 60,
   tall : u32 := 3 + low,
@@ -427,7 +427,7 @@ there, as in `shape both`, has all its fields.
 
 ### Lists
 
-~~~lr
+~~~lyren
 let sum :=
   | (items : [u32]) : u32 -> match items with
     | []          -> 0
@@ -464,7 +464,7 @@ at most 60 words.
 
 ### Modules and imports
 
-~~~lr
+~~~lyren
 let {public} double := | (x : u32) -> x + x
 
 let hidden := 1
@@ -509,7 +509,7 @@ names give.
 
 ### Pipelines and operator precedence
 
-~~~lr
+~~~lyren
 let scale :=
   | (factor x : u32) : u32 -> factor * x
 

@@ -1,0 +1,665 @@
+// Next-dialect diagnostics for the editor. Append this file to
+// lyren/syntax/arena.lyr and lyren/elaborate/tree.lyr. The host runs the
+// parse filter (lyren/elaborate/parse.lyr) on the snapshot first, so this
+// unit loads a tree image and never parses.
+//
+// Request I carries the image. Request F carries a count of at most 32,
+// that many bytes of the parse filter's failure output and then the
+// snapshot text. The filter writes the items of a publishDiagnostics
+// array, separated by commas, and nothing for a complete tree. In
+// lowercase each request writes the same items as rows for lr, one
+// N<code>@<offset>, a space and the message per line.
+//
+// The items wait in a buffer until the walk ends. A malformed image or
+// failure therefore yields one stop item and never a partial list. Its
+// first 812 bytes are registers:
+//
+//   0   next write position
+//   4   one once an item no longer fits
+//   8   items written
+//   12  source offset, line and UTF-16 column of the last position
+//   24  nodes visited
+//   28  one when the items are rows for lr
+//   32  for each depth up to the height limit, the last group the walk
+//       entered there, its line and the UTF-16 column of its opening token
+let editor_groups       := 32
+
+let editor_output_start := 812
+
+let editor_output_size  := 98304
+
+let editor_item_limit   := 200
+
+let reset_items :=
+  | (out : bytes) : u32 -> (
+    let _ := store_word out 4  0;
+    let _ := store_word out 8  0;
+    let _ := store_word out 12 0;
+    let _ := store_word out 16 0;
+    let _ := store_word out 20 0;
+    let _ := store_word out 24 0;
+    store_word out 0 editor_output_start
+  )
+
+let put_byte :=
+  | (out : bytes) (c : u32) : u32 -> (
+    let at := load_word out 0;
+    match at < size out with
+      | true  -> (
+        let _ := put (out, at, c);
+        store_word out 0 (at + 1)
+      )
+      | false -> store_word out 4 1
+  )
+
+let put_text :=
+  | (out text : bytes) (i : u32) : u32 -> match i < size text with
+    | false -> 0
+    | true  -> (
+      let _ := put_byte out (get (text, i));
+      put_text out text (i + 1)
+    )
+
+let put_decimal :=
+  | (out : bytes) (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> put_decimal out (n / 10);
+    put_byte out (48 + n % 10)
+  )
+
+let put_span :=
+  | (out b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := put_byte out (source_byte b i);
+      put_span out b (i + 1) end
+    )
+
+// Items come in source order, so the walk reads each source byte once.
+// An earlier offset starts over from the beginning, and no offset counts
+// past the end of the source.
+let locate :=
+  | (out b : bytes) (offset : u32) : (u32, u32) -> (
+    let target := match source_length b < offset with
+      | true  -> source_length b
+      | false -> offset;
+    let from := load_word out 12;
+    let (reached, line, column) := match target < from with
+      | true  -> advance b 0 target 0 0
+      | false -> advance b from target (load_word out 16) (load_word out 20);
+    let _ := store_word out 12 reached;
+    let _ := store_word out 16 line;
+    let _ := store_word out 20 column;
+    (line, column)
+  )
+
+let put_point :=
+  | (out : bytes) (line column : u32) : u32 -> (
+    let _ := put_text out "{\"line\":" 0;
+    let _ := put_decimal out line;
+    let _ := put_text out ",\"character\":" 0;
+    let _ := put_decimal out column;
+    put_byte out 125
+  )
+
+let put_position :=
+  | (out b : bytes) (offset : u32) : u32 -> (
+    let (line, column) := locate out b offset;
+    put_point out line column
+  )
+
+// Write an item up to its message. The caller writes the message as the
+// content of a JSON string and closes it with item_end.
+let item_start :=
+  | (out b : bytes) (code start end : u32) : u32 -> (
+    let count := load_word out 8;
+    let _     := store_word out 8 (count + 1);
+    match form_of out with
+      | json_items -> object_start out b (code, start, end) count
+      | row_items  -> row_start out code start
+  )
+
+let object_start :=
+  | (out b : bytes) ((code, start, end) : (u32, u32, u32)) (count : u32) : u32 -> (
+    let _ := match count with
+      | 0 -> 0
+      | _ -> put_byte out 44;
+    let _ := put_text out "{\"range\":{\"start\":" 0;
+    let _ := put_position out b start;
+    let _ := put_text out ",\"end\":" 0;
+    let _ := put_position out b end;
+    let _ := put_text out "},\"source\":\"lr\",\"severity\":" 0;
+    let _ := put_decimal out (code_severity code);
+    let _ := put_text out ",\"code\":\"N" 0;
+    let _ := put_decimal out code;
+    put_text out "\",\"message\":\"" 0
+  )
+
+let item_end :=
+  | (out : bytes) : u32 -> match form_of out with
+    | json_items -> put_text out "\"}" 0
+    | row_items  -> put_byte out 10
+
+let item :=
+  | (out b : bytes) (code start end : u32) (message : bytes) : u32 -> (
+    let _ := item_start out b code start end;
+    let _ := put_text out message 0;
+    item_end out
+  )
+
+let item_room :=
+  | (out : bytes) : bool -> load_word out 8 < editor_item_limit
+
+// A missing node names what it lacks. Its parent tells where it was
+// expected, such as a group's opening token or a binding's with.
+let missing_message :=
+  | (b : bytes) (node parent : u32) : bytes -> (
+    let context := node_kind b parent;
+    let leading := first_child b parent = node;
+    match node_detail b node with
+      | 1  -> match context with
+        | 23 -> "Expected a constructor after |"
+        | _  -> "Expected a clause header after |"
+      | 2  -> "Expected -> after the clause header"
+      | 3  -> match context with
+        | 22 -> "Expected ; and the expression that the binding scopes over"
+        | 28 -> "Expected a body in parentheses after the handler"
+        | _  -> "Expected a clause body after ->"
+      | 4  -> match true with
+        | _ when context = 17 -> "Expected a subject after match"
+        | _ when context = 35 -> "Expected an expression in the hole"
+        | _ when context = 11 -> match leading with
+          | true  -> "Expected an operand"
+          | false -> "Expected a type after :"
+        | _                   -> "Expected an operand"
+      | 5  -> match node_detail b parent with
+        | 123 -> "Expected } to close the braces"
+        | 91  -> "Expected ] to close the brackets"
+        | _   -> "Expected ) to close the group"
+      | 6  -> "Expected with after the match subject"
+      | 7  -> "Expected | and a clause after with"
+      | 8  -> match context with
+        | 26 -> "Expected a name after ."
+        | _  -> "Expected a name after let"
+      | 9  -> "Expected := before the value"
+      | 10 -> value_message b parent
+      | 11 -> "Expected 0, 1 or a name after @"
+      | 12 -> "Expected , after the only field of a product"
+      | 13 -> "Expected ; after the update"
+      | 14 -> "Expected a handler after with"
+      | _  -> "Expected more source here"
+  )
+
+// The code of a missing node: its detail from 1 to 13, N16 for a missing
+// handler, whose detail 14 is the code of an unexpected token, and N19 for
+// a kind that the editor does not name yet, apart from N15 and N20 on.
+let missing_code :=
+  | (detail : u32) : u32 -> match true with
+    | _ when detail < 14 -> detail
+    | _ when detail = 14 -> 16
+    | _                  -> 19
+
+let value_message :=
+  | (b : bytes) (parent : u32) : bytes -> match node_kind b parent with
+    | 19 -> "Expected a type after :"
+    | 20 -> "Expected a declaration or an expression"
+    | 22 -> match node_detail b parent with
+      | 7 -> "Expected a value after with"
+      | _ -> "Expected a value after :="
+    | _  -> "Expected a value after :="
+
+// Preorder enters a group before anything inside it is reported, so the
+// position of its opening token keeps the walk's count moving forward.
+let enter_group :=
+  | (out b : bytes) (node depth : u32) : u32 -> (
+    let (line, column) := locate out b (node_start b node);
+    let slot := editor_groups + depth * 12;
+    let _    := store_word out slot node;
+    let _    := store_word out (slot + 4) line;
+    store_word out (slot + 8) column
+  )
+
+// A group keeps its opening token as its detail: (, [ or {.
+let opening_message :=
+  | (b : bytes) (group : u32) : bytes -> match node_detail b group with
+    | 123 -> "The braces open here"
+    | 91  -> "The brackets open here"
+    | _   -> "The group opens here"
+
+// The line and column of an opening token that a message points back to.
+let opening := (
+  | no_opening
+  | opened_at (u32, u32)
+)
+
+let opening_of :=
+  | (out : bytes) (parent depth : u32) : opening -> (
+    let slot := editor_groups + (depth - 1) * 12;
+    match form_of out with
+      | row_items  -> no_opening
+      | json_items -> match depth with
+        | 0 -> no_opening
+        | _ when load_word out slot = parent ->
+          opened_at (load_word out (slot + 4), load_word out (slot + 8))
+        | _                                  -> no_opening
+  )
+
+// A missing close points back to the opening token of its group, which
+// the walk entered one level up. A row for lr stays plain, and so does an
+// item without that group, as at the root of a malformed image. Only the
+// renderer knows the document URI: it writes the URI in place of byte 1,
+// and drops what bytes 2 and 3 enclose for a long URI.
+let report_unclosed :=
+  | (out b : bytes) (at parent depth : u32) (message : bytes) : u32 ->
+    match opening_of out parent depth with
+      | no_opening -> item out b 5 at at message
+      | opened_at (line, column) -> (
+        let _ := item_start out b 5 at at;
+        let _ := put_text out message 0;
+        let _ := put_text out "\"\x02,\"relatedInformation\":[{\"location\":{" 0;
+        let _ := put_text out "\"uri\":\x01,\"range\":{\"start\":" 0;
+        let _ := put_point out line column;
+        let _ := put_text out ",\"end\":" 0;
+        let _ := put_point out line (column + 1);
+        let _ := put_text out "}},\"message\":\"" 0;
+        let _ := put_text out (opening_message b parent) 0;
+        put_text out "\"}]\x03}" 0
+      )
+
+let report_missing :=
+  | (out b : bytes) (node parent depth : u32) : u32 -> (
+    let at      := node_start b node;
+    let message := missing_message b node parent;
+    match node_detail b node with
+      | 5 -> report_unclosed out b at parent depth message
+      | _ -> item out b (missing_code (node_detail b node)) at at message
+  )
+
+// The first byte from i on that is not a quote, or end.
+let quotes_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> end
+    | false -> match source_byte b i with
+      | 34 -> quotes_end b (i + 1) end
+      | _  -> i
+
+let indent_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> end
+    | false -> match source_byte b i with
+      | 9  -> indent_end b (i + 1) end
+      | 32 -> indent_end b (i + 1) end
+      | _  -> i
+
+let line_start :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match source_byte b (i - 1) with
+      | 10 -> i
+      | 13 -> i
+      | _  -> line_start b (i - 1)
+
+let spells_raw :=
+  | (b : bytes) (i : u32) : bool -> match source_byte b i = 114 with
+    | false -> false
+    | true  -> match source_byte b (i + 1) = 97 with
+      | false -> false
+      | true  -> source_byte b (i + 2) = 119
+
+// The quote that opens a string token: its first byte, or the first one
+// after the prefix raw and any spaces and tabs. A token without one is no
+// string, which end stands for.
+let opening_quote :=
+  | (b : bytes) (start end : u32) : u32 -> match true with
+    | _ when source_byte b start = 34 -> start
+    | _ when spells_raw b start -> (
+      let quote := indent_end b (start + 3) end;
+      match quote < end with
+        | false -> end
+        | true  -> match source_byte b quote with
+          | 34 -> quote
+          | _  -> end
+    )
+    | _                         -> end
+
+// Whether the last line of a token, up to end, holds only spaces, tabs and
+// exactly width quotes: the closing line of a multiline string.
+let closing_line :=
+  | (b : bytes) (end width : u32) : bool -> (
+    let indent := indent_end b (line_start b end) end;
+    let run    := quotes_end b indent end;
+    match run = end with
+      | true  -> run - indent = width
+      | false -> false
+  )
+
+// The lexer keeps a string it cannot finish as one error token, from its
+// raw prefix or its first quote. One quote opens a string that a line
+// break or the end of input cuts short. A run of three or more and a line
+// break open a multiline string up to a closing line: without one the
+// token runs to the end of input, and with a line indented less than the
+// closing quotes it ends there. Any other run of three is a token alone.
+let string_message :=
+  | (b : bytes) (quote end : u32) : bytes -> (
+    let run   := quotes_end b quote end;
+    let width := run - quote;
+    match true with
+      | _ when width < 3 -> "Unterminated string"
+      | _ when run = end ->
+        "Three or more quotes open a multiline string only before a line break"
+      | _ when closing_line b end width ->
+        "A line of the multiline string is indented less than its closing quotes"
+      | _                               -> "Unterminated multiline string"
+  )
+
+// The last digits of n in uppercase hexadecimal.
+let put_hex :=
+  | (out : bytes) (n digits : u32) : u32 -> (
+    let _ := match digits < 2 with
+      | true  -> 0
+      | false -> put_hex out (n / 16) (digits - 1);
+    let digit := n % 16;
+    match digit < 10 with
+      | true  -> put_byte out (48 + digit)
+      | false -> put_byte out (55 + digit)
+  )
+
+let put_code_point :=
+  | (out : bytes) (value : u32) : u32 -> (
+    let _      := put_text out "Unsupported character U+" 0;
+    let digits := match true with
+      | _ when value < 65536   -> 4
+      | _ when value < 1048576 -> 5
+      | _                      -> 6;
+    put_hex out value digits
+  )
+
+// The value of a sequence that the lexer has checked, from the bits of
+// its lead and then six from each continuation byte.
+let scalar_at :=
+  | (b : bytes) (i end value : u32) : u32 -> match i < end with
+    | false -> value
+    | true  -> scalar_at b (i + 1) end (value * 64 + (source_byte b i - 128))
+
+// A byte the lexer cannot read alone: printable ASCII names itself, a
+// backslash in its JSON escape for the editor, any other ASCII byte its
+// code point and a byte that starts no UTF-8 sequence its value.
+let put_byte_message :=
+  | (out : bytes) (c : u32) : u32 -> match true with
+    | _ when 127 < c -> (
+      let _ := put_text out "Invalid UTF-8 byte 0x" 0;
+      put_hex out c 2
+    )
+    | _ when c = 92  -> (
+      let _ := put_text out "Unsupported character \\" 0;
+      match form_of out with
+        | json_items -> put_byte out c
+        | row_items  -> 0
+    )
+    | _ when c = 34  -> put_code_point out c
+    | _ when c - 33 < 94 -> (
+      let _ := put_text out "Unsupported character " 0;
+      put_byte out c
+    )
+    | _                  -> put_code_point out c
+
+// Any other error token is one character outside names and aliases. A
+// scalar names its code point, so a no-break space or a bidirectional
+// control shows what the eye cannot.
+let put_unsupported :=
+  | (out b : bytes) (start end : u32) : u32 -> (
+    let lead := source_byte b start;
+    match end - start with
+      | 1 -> put_byte_message out lead
+      | 2 -> put_code_point out (scalar_at b (start + 1) end (lead - 192))
+      | 3 -> put_code_point out (scalar_at b (start + 1) end (lead - 224))
+      | 4 -> put_code_point out (scalar_at b (start + 1) end (lead - 240))
+      | _ -> put_text out "Unsupported character" 0
+  )
+
+// A short token can appear in the message when it needs no JSON escape.
+let plain_token :=
+  | (b : bytes) (i end : u32) : bool -> match i = end with
+    | true  -> true
+    | false -> (
+      let c       := source_byte b i;
+      let escaped := match c with
+        | 34 -> true
+        | 92 -> true
+        | _  -> false;
+      match true with
+        | _ when escaped     -> false
+        | _ when c - 33 < 94 -> plain_token b (i + 1) end
+        | _                  -> false
+    )
+
+// An error node spans the token that could not continue the list. The
+// operand after it is its child, so the walk still reports what follows.
+let report_error :=
+  | (out b : bytes) (node : u32) : u32 -> (
+    let start   := node_start b node;
+    let end     := node_end   b node;
+    let spelled := match end - start - 1 < 16 with
+      | true  -> plain_token b start end
+      | false -> false;
+    match node_detail b node with
+      | 4 -> (
+        let quote := opening_quote b start end;
+        match quote < end with
+          | true  -> item out b 15 start end (string_message b quote end)
+          | false -> (
+            let _ := item_start out b 15 start end;
+            let _ := put_unsupported out b start end;
+            item_end out
+          )
+      )
+      | _ -> (
+        let _ := item_start out b 14 start end;
+        let _ := put_text out "Unexpected token" 0;
+        let _ := match spelled with
+          | true  -> (
+            let _ := put_byte out 32;
+            put_span out b start end
+          )
+          | false -> 0;
+        item_end out
+      )
+  )
+
+// Brackets, kind 29 in lyren/syntax/expressions.lyr, open a group of their
+// own kind, so that no reader takes [7] for (7).
+let report :=
+  | (out b : bytes) (node parent depth : u32) : u32 -> match item_room out with
+    | false -> 0
+    | true  -> match node_kind b node with
+      | 4  -> report_error out b node
+      | 5  -> report_missing out b node parent depth
+      | 8  -> enter_group out b node depth
+      | 29 -> enter_group out b node depth
+      | _  -> 0
+
+let visit :=
+  | (out : bytes) : u32 -> store_word out 24 (load_word out 24 + 1)
+
+// Visit the tree in preorder, which is source order. The image comes from
+// the parse filter. Still, a link off the record grid, more visits than
+// the node limit or a level past the height limit stops the walk instead
+// of trapping.
+let walk :=
+  | (out b : bytes) (node parent depth : u32) : bool -> match true with
+    | _ when opposite (tree_record b node) -> false
+    | _ when syntax_height_limit < depth   -> false
+    | _ when syntax_node_limit < visit out -> false
+    | _ -> (
+      let _ := report out b node parent depth;
+      walk_children out b (first_child b node) node (depth + 1)
+    )
+
+let walk_children :=
+  | (out b : bytes) (node parent depth : u32) : bool -> match node with
+    | 0 -> true
+    | _ -> match walk out b node parent depth with
+      | false -> false
+      | true  -> walk_children out b (next_sibling b node) parent depth
+
+// Replace whatever the walk wrote with one item at the start.
+let stopped :=
+  | (out b : bytes) : u32 -> (
+    let _ := reset_items out;
+    item out b 20 0 0 "The next-dialect parser stopped without a result"
+  )
+
+// A recovered tree always shows at least one item: an image that claims
+// repairs the walk cannot find is no acceptance either.
+let image_items :=
+  | (out b : bytes) (root : u32) : u32 -> match true with
+    | _ when root = 0          -> stopped out b
+    | _ when syntax_complete b -> 0
+    | _ -> match walk out b root 0 0 with
+      | false -> stopped out b
+      | true  -> match load_word out 8 with
+        | 0 -> stopped out b
+        | _ -> 0
+
+let limit_message :=
+  | (reason : u32) : bytes -> match reason with
+    | 1 -> "The next-dialect parser reads at most 65,535 bytes"
+    | 2 -> "The next-dialect parser reads at most 16,384 tokens"
+    | 3 -> "The syntax tree holds at most 24,576 nodes"
+    | 4 -> "Nesting exceeds the parser's 32 levels"
+    | 5 -> "More than 1,024 syntax errors"
+    | 6 -> "The parser ran out of steps"
+    | 7 -> "The syntax tree is deeper than 64 levels"
+    | _ -> "The syntax output limit was reached"
+
+let failure_digits :=
+  | (text : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> match get (text, i) - 48 < 10 with
+      | true  -> failure_digits text (i + 1) end
+      | false -> i
+
+let failure_number :=
+  | (text : bytes) (i end n : u32) : u32 -> match i < end with
+    | false -> n
+    | true  -> (
+      let digit := get (text, i) - 48;
+      failure_number text (i + 1) end (n * 10 + digit)
+    )
+
+// The parse filter writes L, the reason, @, the source offset and LF. A
+// reason has one digit and an offset at most six, so neither overflows.
+let failure_shaped :=
+  | (text : bytes) (n offset_end : u32) : bool -> (
+    let lead := match n < 4 with
+      | true  -> false
+      | false -> get (text, 0) = 76;
+    let reason := match lead with
+      | true  -> get (text, 1) - 49 < 8
+      | false -> false;
+    let separated := match reason with
+      | true  -> get (text, 2) = 64
+      | false -> false;
+    let counted := match separated with
+      | true  -> offset_end - 3 - 1 < 6
+      | false -> false;
+    match counted with
+      | false -> false
+      | true  -> match n - offset_end with
+        | 0 -> true
+        | 1 -> get (text, offset_end) = 10
+        | _ -> false
+  )
+
+let read_into :=
+  | (text : bytes) (i n : u32) : u32 -> match i < n with
+    | false -> i
+    | true  -> (
+      let c := read 0;
+      match c < 256 with
+        | false -> i
+        | true  -> (
+          let _ := put (text, i, c);
+          read_into text (i + 1) n
+        )
+    )
+
+// Keep at most the bytes the parser could read. A failure offset never
+// lies beyond them.
+let read_rest :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match true with
+      | _ when c = 4294967295          -> i
+      | _ when i = syntax_source_limit -> i
+      | _ -> (
+        let _ := put (b, syntax_source_base + i, c);
+        read_rest b (i + 1)
+      )
+  )
+
+// A limit fails the whole parse at one offset. Output that is not such a
+// failure, as after a native trap, stops at the start instead.
+let failure_items :=
+  | (out b : bytes) : u32 -> (
+    let n := read 0;
+    let _ := match n < 33 with
+      | true  -> 0
+      | false -> write 256;
+    let text       := alloc 32;
+    let count      := read_into text 0 n;
+    let length     := read_rest b 0;
+    let _          := store_word b 8 length;
+    let _          := put (b, syntax_source_base + length, 0);
+    let offset_end := failure_digits text 3 count;
+    match failure_shaped text count offset_end with
+      | false -> stopped out b
+      | true  -> (
+        let reason := get (text, 1) - 48;
+        let offset := failure_number text 3 offset_end 0;
+        item out b (20 + reason) offset offset (limit_message reason)
+      )
+  )
+
+let write_items :=
+  | (out : bytes) (i : u32) : u32 -> match i < load_word out 0 with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (out, i));
+      write_items out (i + 1)
+    )
+
+let diagnostics_reply :=
+  | (b : bytes) (request : u32) : u32 -> (
+    let out := alloc editor_output_size;
+    let _   := reset_items out;
+    let _   := store_word out 28 (request / 96);
+    let _   := match request with
+      | 70  -> failure_items out b
+      | 102 -> failure_items out b
+      | 73  -> image_items out b (load_tree b)
+      | 105 -> image_items out b (load_tree b)
+      | 86  -> verdict_items out b
+      | 118 -> verdict_items out b
+      | _   -> write 256;
+    let _ := match load_word out 4 with
+      | 0 -> 0
+      | _ -> stopped out b;
+    write_items out editor_output_start
+  )
+
+// Requests F, I and V write diagnostics, V in verdicts.lyr. Outline
+// requests A, P, R and S, in outline.lyr, write a whole reply. Hover,
+// request H, is lsp_hover's.
+let main :=
+  | (_ : u32) -> (
+    let request := read 0;
+    let b       := alloc syntax_arena_size;
+    match request with
+      | 65 -> query_reply b request
+      | 80 -> query_reply b request
+      | 82 -> query_reply b request
+      | 83 -> query_reply b request
+      | _  -> diagnostics_reply b request
+  )

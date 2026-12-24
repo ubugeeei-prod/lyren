@@ -74,7 +74,7 @@ the checked header layout in [interfaces](18-interfaces.md) and a pure
 function change from header to header, the following metadata selects an
 export. Strings identify manifest values, never a lookup in the host.
 
-```lr
+```lyren
 let change_export := (
   subject := change,
   direction := "export",

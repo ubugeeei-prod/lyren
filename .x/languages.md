@@ -1,6 +1,6 @@
 # Tracked source languages
 
-Compile [languages.lr](languages.lr) alone with C0 and the native filter
+Compile [languages.lyr](languages.lyr) alone with C0 and the native filter
 lowerer. From the repository root, with the executable in a private directory,
 run these commands in order. Check each exit status before using its output.
 
@@ -10,8 +10,8 @@ git ls-tree -rlz HEAD > "$work/tree"
 ```
 
 Insert the table after a blank line in the job summary or README. Each regular
-blob counts once per tracked path. The filter includes every `.lr` (including
-`.config.lr`), MLIR, Rust, JavaScript (`.mjs` and `.js`), Python, Shell, Go
+blob counts once per tracked path. The filter includes every `.lyr` (including
+`.config.lyr`), MLIR, Rust, JavaScript (`.mjs` and `.js`), Python, Shell, Go
 and Zig. It excludes exactly `tests/bench/mix.{rs,go,zig}`. Paths stay raw
 and NUL-delimited. Neither checkout sizes nor Linguist affect the result.
 
@@ -28,7 +28,7 @@ output. A complete prefix is indistinguishable from a shorter tree.
 
 ## Native checks
 
-Compile [cases.lr](../tests/compiler/languages/cases.lr) separately as a
+Compile [cases.lyr](../tests/compiler/languages/cases.lyr) separately as a
 filter. With empty stdin it emits the input for [mixed.txt][mixed]. Feed it
 ASCII `1` for [limit.txt][limit]. Pipe each result through `languages` and
 compare stdout byte for byte. Empty input to `languages` gives just the header

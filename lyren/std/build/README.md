@@ -1,7 +1,7 @@
 # env.std.build
 
-A `.config.lr` describes one package or one workspace as data.
-[build.lr](build.lr) defines the values that it writes down. Each name is an
+A `.config.lyr` describes one package or one workspace as data.
+[build.lyr](build.lyr) defines the values that it writes down. Each name is an
 ordinary type or constructor, and a module imports each one that it uses at
 its top. Nothing is in scope without an import. An unknown field, a missing
 one or a value of the wrong type is a check error at its place. The
@@ -10,15 +10,15 @@ publishes it to the build.
 
 ## Packages
 
-```lr
+```lyren
 let env.std.build.(binary, lib, package)
 
-let core := lib (name := "core", source := "core.lr")
+let core := lib (name := "core", source := "core.lyr")
 
 let {public} project := package (
   targets := [
     core,
-    binary (name := "app", source := "main.lr", deps := [core]),
+    binary (name := "app", source := "main.lyr", deps := [core]),
   ],
 )
 ```
@@ -49,21 +49,21 @@ A `{public}` function of a library's own source is visible to other packages
 without an entry. `exports` lists functions that the library forwards from a
 direct dependency, and `aliases` gives a function another public name. The
 build refuses a name that the library cannot see. The
-[shared module](../../../tests/compiler/build/modules/shared.lr) of the
+[shared module](../../../tests/compiler/build/modules/shared.lyr) of the
 configuration suite uses both.
 
-```lr
+```lyren
 let env.std.build.(alias, lib, package)
 
 let constant := lib (
   name    := "constant",
-  source  := "constant.lr",
+  source  := "constant.lyr",
   aliases := [alias (name := "value", function := "answer")],
 )
 
 let facade := lib (
   name    := "facade",
-  source  := "facade.lr",
+  source  := "facade.lyr",
   deps    := [constant],
   exports := ["identity"],
   aliases := [alias (name := "result", function := "value")],
@@ -75,14 +75,14 @@ let {public} project := package (targets := [constant, facade],)
 ### Nested packages
 
 `packages` names the packages below this one. Each lies in the directory of
-its name and has its own `.config.lr`.
+its name and has its own `.config.lyr`.
 
-```lr
+```lyren
 let {public} std := package (packages := ["num", "text"],)
 ```
 
 If the workspace lists this package as `std`, its library `division` in
-`num/.config.lr` is `//std/num:division`. A nested package can have nested
+`num/.config.lyr` is `//std/num:division`. A nested package can have nested
 packages of its own. `{super}` names of a package are visible in every
 package of the same outermost one.
 
@@ -91,13 +91,13 @@ package of the same outermost one.
 A module whose value depends on the machine that runs the product is a
 function of `arch`, which is `x86_64` or `arm64`.
 
-```lr
+```lyren
 let env.std.build.(arch, arm64, binary, package, x86_64)
 
 let start_source :=
   | (product : arch) : bytes -> match product with
-    | arm64  -> "start_arm64.lr"
-    | x86_64 -> "start_x86_64.lr"
+    | arm64  -> "start_arm64.lyr"
+    | x86_64 -> "start_x86_64.lyr"
 
 let {public} project :=
   | (product : arch) ->
@@ -106,7 +106,7 @@ let {public} project :=
 
 ## Workspaces
 
-```lr
+```lyren
 let env.std.build.(build, lint, member, native, profile, task, tool, workspace)
 
 let dev      := profile (name := "dev", backend := native)
@@ -146,7 +146,7 @@ are
 | Action | Effect |
 | --- | --- |
 | `lint` | Run the built-in linter on the workspace |
-| `lint_rule ".x/lint/tabs.lr"` | Run a rule program below `.x/` instead |
+| `lint_rule ".x/lint/tabs.lyr"` | Run a rule program below `.x/` instead |
 | `build (target := "//app:main", profile := dev)` | Build a target with a profile |
 | `test "//app:main"` | Build and run a target, or run a suite file below the root |
 | `run ["printf", "%s", "text"]` | Run a program with exactly these arguments, without a shell |
@@ -174,8 +174,8 @@ tasks of those names do.
 `linux_x64 ()` uses the built-in linker. A profile can name another one, a
 program and its arguments:
 
-```lr
-let link    := ["lr", "exec", "tools/link driver.lr"]
+```lyren
+let link    := ["lr", "exec", "tools/link driver.lyr"]
 
 let release := profile (name := "release", backend := linux_x64 (linker := link))
 ```
@@ -190,7 +190,7 @@ forbids, by the names of a manifest's
 [features](../../build/wasm.md#target-features), and leaves every other one
 to the backend. `wasip2 ()` decides none.
 
-```lr
+```lyren
 let scalar := [forbid "simd", forbid "threads"]
 
 let wasi   := profile (name := "wasip1", backend := wasip1 (features := scalar))
@@ -205,7 +205,7 @@ root before any row.
 
 ### Tasks of a member
 
-```lr
+```lyren
 let env.std.build.(build, member, native, profile, task, test, workspace)
 
 let dev := profile (name := "dev", backend := native)

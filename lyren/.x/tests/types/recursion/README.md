@@ -12,22 +12,22 @@ cases that share a rule.
 
 | Shard | Rule |
 | --- | --- |
-| [fields.lr](fields.lr) | A field names the group strictly positively, never in a domain. |
-| [aliases.lr](aliases.lr) | A transparent alias that names the group belongs to it. |
-| [summaries.lr](summaries.lr) | A type may hold the group only at a parameter that it keeps strictly positive. |
-| [parameters.lr](parameters.lr) | Each parameter has its own summary, for the first four of a family over types. |
-| [mutual.lr](mutual.lr) | Positivity holds over the entire group, and one that also holds code is unsupported. |
-| [records.lr](records.lr) | Record fields, initializers and nominal representations are checked like payloads. |
-| [results.lr](results.lr) | A stated result is the declaring family, whose indices hide no occurrence. |
-| [descent.lr](descent.lr) | A total group shrinks a decomposed input on every loop. |
-| [products.lr](products.lr) | A let binds as an arm does, and a product pattern's parts keep the sizes of the parts in their positions. |
-| [conditions.lr](conditions.lr) | A guard after `when` and an operand are code, and their calls count. |
-| [graphs.lr](graphs.lr) | Size-change graphs compose, and every idempotent loop shrinks its diagonal. |
-| [requests.lr](requests.lr) | Only a total request or a value forbids diverge, and an escape is never certified. |
-| [guards.lr](guards.lr) | A corecursive call waits under a lazy field until the next observation. |
-| [constructions.lr](constructions.lr) | A construction delays its lazy fields, labeled or not, in a sum, a record or a nominal type. |
-| [consumers.lr](consumers.lr) | A use outside the place returned consumes the stream. |
-| [storage.lr](storage.lr) | Building a payload of a recursive sum requests storage, which no signature may hide. |
+| [fields.lyr](fields.lyr) | A field names the group strictly positively, never in a domain. |
+| [aliases.lyr](aliases.lyr) | A transparent alias that names the group belongs to it. |
+| [summaries.lyr](summaries.lyr) | A type may hold the group only at a parameter that it keeps strictly positive. |
+| [parameters.lyr](parameters.lyr) | Each parameter has its own summary, for the first four of a family over types. |
+| [mutual.lyr](mutual.lyr) | Positivity holds over the entire group, and one that also holds code is unsupported. |
+| [records.lyr](records.lyr) | Record fields, initializers and nominal representations are checked like payloads. |
+| [results.lyr](results.lyr) | A stated result is the declaring family, whose indices hide no occurrence. |
+| [descent.lyr](descent.lyr) | A total group shrinks a decomposed input on every loop. |
+| [products.lyr](products.lyr) | A let binds as an arm does, and a product pattern's parts keep the sizes of the parts in their positions. |
+| [conditions.lyr](conditions.lyr) | A guard after `when` and an operand are code, and their calls count. |
+| [graphs.lyr](graphs.lyr) | Size-change graphs compose, and every idempotent loop shrinks its diagonal. |
+| [requests.lyr](requests.lyr) | Only a total request or a value forbids diverge, and an escape is never certified. |
+| [guards.lyr](guards.lyr) | A corecursive call waits under a lazy field until the next observation. |
+| [constructions.lyr](constructions.lyr) | A construction delays its lazy fields, labeled or not, in a sum, a record or a nominal type. |
+| [consumers.lyr](consumers.lyr) | A use outside the place returned consumes the stream. |
+| [storage.lyr](storage.lyr) | Building a payload of a recursive sum requests storage, which no signature may hide. |
 
 ## Reading a case
 
@@ -70,5 +70,5 @@ names what the checker still lacks.
 Take the next unused serial, TYP.REC.222 at this revision. Put the case
 after the scenario that it stands next to, in the shard of its rule, and
 raise `recursion_count` in the
-[replay](../../../../../tests/compiler/recursion/replay.lr). A new shard
+[replay](../../../../../tests/compiler/recursion/replay.lyr). A new shard
 joins `recursion_shards` there.

@@ -7,7 +7,7 @@ failed parent request. The reuse case assumes a reusable arena handler. The
 escape case returns a handler borrowing a block-local arena. Rejection
 rules describe semantic observations independently of diagnostic prose.
 
-[tree.lr](tree.lr) holds the declarations of
+[tree.lyr](tree.lyr) holds the declarations of
 [construction in place](../../spec/25-placement.md). The
 [placement replay](../../../../tests/compiler/placement/README.md) adds
 the providers `r` and `s`, takes a row's `expr` from

@@ -37,18 +37,18 @@ D=$(mktemp -d .work/wasm/run.XXXXXX)
 
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
-cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
-"$D/c0" < "$D/bind.lr" > "$D/bind.b0"
-"$D/c0" < "$D/link.lr" > "$D/link.b0"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
+cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$D/link.lyr"
+"$D/c0" < "$D/bind.lyr" > "$D/bind.b0"
+"$D/c0" < "$D/link.lyr" > "$D/link.b0"
 "$LOWER0" < "$D/bind.b0" > "$D/bind"
 "$LOWER0" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
 
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
-    "$T/cases.lr" "$T/executions.lr" "$T/sequences.lr" "$T/profiles.lr" \
-    "$T/replay.lr" > "$D/replay.lr"
-"$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
+cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
+    "$T/cases.lyr" "$T/executions.lyr" "$T/sequences.lyr" "$T/profiles.lyr" \
+    "$T/replay.lyr" > "$D/replay.lyr"
+"$D/bind" < "$D/replay.lyr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
 chmod 700 "$D/replay"
 mkdir "$D/run"
@@ -57,7 +57,7 @@ mkdir "$D/run"
 
 The binder produces LRP2 with 15 import indices followed by B0. The
 process linker resolves those imports. Ordinary C0 compilation of
-`replay.lr` would leave traps in the host entry points. No other test
+`replay.lyr` would leave traps in the host entry points. No other test
 harness or host self-test entry belongs in this translation unit.
 
 ## Cases
@@ -69,7 +69,7 @@ harness or host self-test entry belongs in this translation unit.
 | 16–17 | One Halt and 65,536 Halts, both enabled by default |
 | 18–19 | Signed 1 MiB guard and Load at 1,048,576 and 1,048,575. Native and both modules in the engine trap and halt respectively with empty output |
 | 20 | Jump, Zero and Call to PC 65,535 in a full table |
-| 21 | Compile tree.lr, run it natively and in the engine for byte 0x41 and compare two full emissions per target |
+| 21 | Compile tree.lyr, run it natively and in the engine for byte 0x41 and compare two full emissions per target |
 | 22–33 | All original malformed inputs including dead instructions and 65,537 records |
 | 34–43 | Short and corrupt magic, partial records, high operands, bad final target and one excess byte |
 | 44–47 | Exact policy rows for wasm1, wasip1, wasip2 and wasip3 |
@@ -86,17 +86,17 @@ harness or host self-test entry belongs in this translation unit.
 | 119–122 | A leave entered by Jump, whose Return finds no address, a leave without its Return that must stay record by record, and a leave at depths 4,093 and 4,094 |
 | 123–124 | Constants on both sides of every signed LEB width, positive and negative, written as four bytes each, and a Jump, Call and Zero to targets 8,192, 63, 8,191 and 64 in an 8,195-record image |
 | 125–139 | Fuel runs in the engine: the programs of cases 76, 88, 97 and 103 with a budget on each side of every Write and the Halt |
-| 140 | Compile [calls.lr](calls.lr) with C0: a pair and three result words, a bytes argument, three arguments, a self tail call, recursion, a sum result, bool results of mutually recursive calls, calls as the arguments of a call, a bytes result and 50 nested frames. It writes `ABC{DEF?HIJYN@K(` natively and as both modules in the engine, and both modules pass the static reader |
+| 140 | Compile [calls.lyr](calls.lyr) with C0: a pair and three result words, a bytes argument, three arguments, a self tail call, recursion, a sum result, bool results of mutually recursive calls, calls as the arguments of a call, a bytes result and 50 nested frames. It writes `ABC{DEF?HIJYN@K(` natively and as both modules in the engine, and both modules pass the static reader |
 | 141 | A Jump past the Const that does a whole call into its Call, with another offset pushed: the Call stays an ordinary Call and reads that offset |
 
-[Cases](cases.lr) build the fixtures and independently classify B0 before
-either emitter sees it. [Executions](executions.lr) hold the execution
+[Cases](cases.lyr) build the fixtures and independently classify B0 before
+either emitter sees it. [Executions](executions.lyr) hold the execution
 cases.
 Malformed B0 must cause exit 1 with empty stdout and stderr on both
 targets. Signals and launch errors fail the test. Malformed fixtures never
 reach the seed.
 
-[The streaming reader](module.lr) runs in the probe, as on Darwin
+[The streaming reader](module.lyr) runs in the probe, as on Darwin
 below: the replay sends `w` or `i`, the image's length, LF, the image
 and the module, and requires exit 0 with no output. The reader checks
 the module header, section order and lengths, canonical unsigned LEBs,
@@ -105,7 +105,7 @@ every element index, every body length and instruction sequence, WASI
 iovec data and exact EOF. It decodes each signed immediate against the
 B0 operand and rejects any encoding with a redundant last byte, and each
 direct call's index as a canonical unsigned LEB. The guard check belongs
-to the address helper itself. [sequences.lr](sequences.lr) spells C0's
+to the address helper itself. [sequences.lyr](sequences.lyr) spells C0's
 word load and store from the pieces that the calling convention names
 and both frame steps. The fixtures place them, and the reader expects
 the slot helper or frame step body exactly where one starts, a whole
@@ -117,7 +117,7 @@ assertions deliberately pin this emitter's encoding. A change to another
 valid encoding may require updating expectations. Only the probe links
 the reader, so the replay's unit stays well within what C0 reads.
 
-[Profile tests](profiles.lr) cover all four selectors. Preview 2 and 3
+[Profile tests](profiles.lyr) cover all four selectors. Preview 2 and 3
 use the same Preview 1 core before external adaptation. This suite checks
 the two core binaries and planning. It does not package components.
 
@@ -127,7 +127,7 @@ Cases 18, 19, 21, 76 to 124, 140 and 141 run each program three ways: natively
 through `LOWER0`, and as the wasm1 module and the WASI command in the
 reference engine. All three must give the status and output that the
 case states from the B0 draft. Halt is status 0 and a trap status 1. The
-execution cases in [executions.lr](executions.lr) centre on Call and Return: values
+execution cases in [executions.lyr](executions.lyr) centre on Call and Return: values
 left on the operand stack, nested and recursive calls, returns past the
 image or with no saved address, both 4,096-entry stacks, and C0's slot
 helpers, their direct and whole calls and frame steps at each boundary
@@ -135,10 +135,10 @@ of their single-function lowering. Both modules of every execution case
 also pass the static reader, which knows where a slot helper or frame
 step starts.
 
-The engine is the C0 unit [engine_state.lr](engine_state.lr),
-[engine_run.lr](engine_run.lr), [engine_wide.lr](engine_wide.lr),
-[engine_calls.lr](engine_calls.lr), [engine_module.lr](engine_module.lr)
-and [engine_entry.lr](engine_entry.lr) joined with LF. It shares no code
+The engine is the C0 unit [engine_state.lyr](engine_state.lyr),
+[engine_run.lyr](engine_run.lyr), [engine_wide.lyr](engine_wide.lyr),
+[engine_calls.lyr](engine_calls.lyr), [engine_module.lyr](engine_module.lyr)
+and [engine_entry.lyr](engine_entry.lyr) joined with LF. It shares no code
 with the emitters and knows nothing about B0 or Coda. It decodes MVP
 modules with i32 and i64 code, one table, one memory, mutable globals and
 the env or WASI Preview 1 byte imports, then calls the `run` or `_start`
@@ -189,7 +189,7 @@ fixed.
 ## Native Apple silicon checks
 
 Use `H`, `C`, `N` and `T` as above, a new scratch directory and the supplied
-`MAC_C0` and `MAC_LOWER` executables. [probe.lr](probe.lr) replaces the
+`MAC_C0` and `MAC_LOWER` executables. [probe.lyr](probe.lyr) replaces the
 Linux entry and uses ordinary stdin/stdout. C0 drops unreachable imports.
 
 ```sh
@@ -198,16 +198,16 @@ mkdir -p .work/wasm
 D=$(mktemp -d .work/wasm/mac.XXXXXX)
 W=lyren/compiler/backends/wasm
 SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" "$T/cases.lr" \
-    "$T/executions.lr" "$T/sequences.lr" "$T/module.lr" "$T/profiles.lr" \
-    "$T/probe.lr" > "$D/probe.lr"
-{ cat "$W/lower.lr"; echo; cat "$W/wasm1.lr"; } > "$D/wasm1.lr"
-{ cat "$W/lower.lr"; echo; cat "$W/wasi1.lr"; } > "$D/wasi1.lr"
-cat lyren/build/manifest.lr lyren/build/config.lr lyren/build/config_entry.lr > "$D/config.lr"
-cat lyren/build/plan.lr > "$D/plan.lr"
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
-cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
-for f in state run calls module entry; do cat "$T/engine_$f.lr"; echo; done > "$D/engine.lr"
+cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" "$T/cases.lyr" \
+    "$T/executions.lyr" "$T/sequences.lyr" "$T/module.lyr" "$T/profiles.lyr" \
+    "$T/probe.lyr" > "$D/probe.lyr"
+{ cat "$W/lower.lyr"; echo; cat "$W/wasm1.lyr"; } > "$D/wasm1.lyr"
+{ cat "$W/lower.lyr"; echo; cat "$W/wasi1.lyr"; } > "$D/wasi1.lyr"
+cat lyren/build/manifest.lyr lyren/build/config.lyr lyren/build/config_entry.lyr > "$D/config.lyr"
+cat lyren/build/plan.lyr > "$D/plan.lyr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
+cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$D/link.lyr"
+for f in state run calls module entry; do cat "$T/engine_$f.lyr"; echo; done > "$D/engine.lyr"
 ```
 
 Run this build command sequence for each of `probe`, `wasm1`, `wasi1`,
@@ -216,7 +216,7 @@ name.
 
 ```sh
 P=probe
-"$MAC_C0" < "$D/$P.lr" > "$D/$P.b0"
+"$MAC_C0" < "$D/$P.lyr" > "$D/$P.b0"
 "$MAC_LOWER" < "$D/$P.b0" > "$D/$P.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \
     -lSystem -o "$D/$P" "$D/$P.o"
@@ -264,21 +264,21 @@ printf 'n78\n' | "$D/probe" > "$D/input"
 ```
 
 For case 21 compile the returned path with `MAC_C0`, and for case 140
-compile `tests/compiler/wasm/calls.lr`, which must write `ABC{DEF?HIJYN@K(`
+compile `tests/compiler/wasm/calls.lyr`, which must write `ABC{DEF?HIJYN@K(`
 and halt every way. For 18, 19, 21 and 140,
 use the Darwin lower and link commands on the fixture B0 and run with
 empty stdin. Run execution cases the same way with their input and check
 with `vID`. For 22–43 check exit 1 and both empty streams directly.
-For 72–75 append the rows of `.config.lr`, `lyren/bootstrap/.config.lr`
-and `lyren/compiler/.config.lr` in that order to the request line, then
+For 72–75 append the rows of `.config.lyr`, `lyren/bootstrap/.config.lyr`
+and `lyren/compiler/.config.lyr` in that order to the request line, then
 substitute `plan` for `config` in the check. `config` reads a file that
 begins with `let env.workspace.schema.`. Evaluate any other file as a
 [module](../../../lyren/compiler/build/#evaluate-a-module) for its member
-name, `x86_64` and `x86_64`, with `lyren/std/build/build.lr`,
-`lyren/compiler/build/host.lr` and `lyren/compiler/build/workspace.lr`
+name, `x86_64` and `x86_64`, with `lyren/std/build/build.lyr`,
+`lyren/compiler/build/host.lyr` and `lyren/compiler/build/workspace.lyr`
 before it. The root is evaluated for `package`, and only its rows before
 the first empty line belong to the graph.
 
-For cross-generation use the Linux concatenation command for `replay.lr`
+For cross-generation use the Linux concatenation command for `replay.lyr`
 and the Darwin builds of `bind` and `link` above. Verify the LRP2 prefix
 and the static x86-64 ELF with `file`. Run the result only on Linux.

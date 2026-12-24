@@ -23,7 +23,8 @@ The host owns conversion. Search proposes evidence and the checker decides.
   [solver replay](../../../tests/compiler/solver/) via the native job. Use its
   phase, frames, wire cases and kernel input to isolate the first mismatch.
   Read [the independent client](../../../tests/solver/) and
-  [kernel adapter](../../../lyren/compiler/dependent/solver.lr) before updating outputs.
+  [kernel adapter](../../../lyren/compiler/dependent/solver.lyr) before updating
+  outputs.
 - For dependent checking, compare the positive and negative controls in
   [elaboration tests](../../../tests/elaboration/). Keep trusted assumptions,
   admitted goals and unverified transformations visible. Document which

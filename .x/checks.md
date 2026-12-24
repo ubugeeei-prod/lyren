@@ -5,7 +5,7 @@ the [Darwin workspace guide](../lyren/build/native_darwin.md#workspace-integrati
 
 The [native replay](../tests/compiler/native/) starts with the fixed Linux lowerer.
 The Coda and document checks run in Lyren. Rust is optional for the
-[benchmark comparison](compare.lr).
+[benchmark comparison](compare.lyr).
 
 Build the native workspace driver on Linux x86-64 in a trusted checkout
 with Bash, procfs and GNU coreutils. Keep the private `workspace-tools`
@@ -17,11 +17,11 @@ Rust. This driver supports repository tasks, local builds,
 work=$(mktemp -d)
 n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core seed=lyren/bootstrap/b0/mlir/linux0.static
 "$seed" < "$c/compiler.b0" > "$work/c0" && chmod 700 "$work/c0"
-cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$n/process_entry.lr" | "$work/c0" | "$seed" > "$work/bind"
-cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
+cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" | "$work/c0" | "$seed" > "$work/bind"
+cat "$n"/{linux_x64,linux_process}.lyr | "$work/c0" | "$seed" > "$work/link"
 chmod 700 "$work/bind" "$work/link"
-cat "$n"/{process,host_process,report_process}.lr lyren/build/native/records.lr \
-  .x/{native_host,report,corpus,replay,standalone,compare,resources,probes}.lr |
+cat "$n"/{process,host_process,report_process}.lyr lyren/build/native/records.lyr \
+  .x/{native_host,report,corpus,replay,standalone,compare,resources,probes}.lyr |
   "$work/bind" | "$work/link" > "$work/probes"
 chmod 700 "$work/probes"
 "$work/probes" pack "$work"

@@ -8,33 +8,33 @@ caller with its own `main`. Use a private build directory D.
 ```
 P=coda/native
 Q=tests/compiler/coda-native
-cat coda/wire.lr "$P/session_wire.lr" \
-  "$P"/{index,order,instructions,module,session_verify}.lr \
-  "$P"/{session_cache,session_module,session,session_edit}.lr > "$D/lib.lr"
-cat "$D/lib.lr" "$P/session_replace.lr" > "$D/checks.lr"
-cat "$D/checks.lr" "$Q/lifecycle_fixtures.lr" > "$D/lifecycle.lr"
-cat "$D/lifecycle.lr" "$Q/session.lr" > "$D/unit.lr"
-cat "$D/lifecycle.lr" "$Q/session_reuse.lr" > "$D/reuse.lr"
-cat "$D/checks.lr" "$Q/session_bounds.lr" > "$D/bounds.lr"
-cat "$D/checks.lr" "$Q/session_capacity.lr" > "$D/capacity.lr"
-cat "$D/checks.lr" "$Q/edit_fixtures.lr" > "$D/editing.lr"
-cat "$D/editing.lr" "$Q/edit_paths.lr" > "$D/paths.lr"
-cat "$D/paths.lr" "$Q/session_edits.lr" > "$D/edits.lr"
-cat "$D/paths.lr" "$Q/session_shifts.lr" > "$D/shifts.lr"
-cat "$D/paths.lr" "$Q/session_bodies.lr" > "$D/bodies.lr"
-cat "$D/editing.lr" "$Q/session_moves.lr" > "$D/moves.lr"
-cat "$D/checks.lr" "$Q/session_limits.lr" > "$D/large.lr"
-cat "$D/checks.lr" "$Q/session_probe.lr" > "$D/probe.lr"
+cat coda/wire.lyr "$P/session_wire.lyr" \
+  "$P"/{index,order,instructions,module,session_verify}.lyr \
+  "$P"/{session_cache,session_module,session,session_edit}.lyr > "$D/lib.lyr"
+cat "$D/lib.lyr" "$P/session_replace.lyr" > "$D/checks.lyr"
+cat "$D/checks.lyr" "$Q/lifecycle_fixtures.lyr" > "$D/lifecycle.lyr"
+cat "$D/lifecycle.lyr" "$Q/session.lyr" > "$D/unit.lyr"
+cat "$D/lifecycle.lyr" "$Q/session_reuse.lyr" > "$D/reuse.lyr"
+cat "$D/checks.lyr" "$Q/session_bounds.lyr" > "$D/bounds.lyr"
+cat "$D/checks.lyr" "$Q/session_capacity.lyr" > "$D/capacity.lyr"
+cat "$D/checks.lyr" "$Q/edit_fixtures.lyr" > "$D/editing.lyr"
+cat "$D/editing.lyr" "$Q/edit_paths.lyr" > "$D/paths.lyr"
+cat "$D/paths.lyr" "$Q/session_edits.lyr" > "$D/edits.lyr"
+cat "$D/paths.lyr" "$Q/session_shifts.lyr" > "$D/shifts.lyr"
+cat "$D/paths.lyr" "$Q/session_bodies.lyr" > "$D/bodies.lyr"
+cat "$D/editing.lyr" "$Q/session_moves.lyr" > "$D/moves.lyr"
+cat "$D/checks.lyr" "$Q/session_limits.lyr" > "$D/large.lyr"
+cat "$D/checks.lyr" "$Q/session_probe.lyr" > "$D/probe.lyr"
 ```
 
-Suites that share helpers keep them in fixture files between checks.lr
+Suites that share helpers keep them in fixture files between checks.lyr
 and their entry, so that each unit stays within the C0 source limit.
 
-[coda.lr](../../.x/coda.lr) holds the same lists. Append
-`session_replace.lr` only to call `session_replace`. C0 once read
+[coda.lyr](../../.x/coda.lyr) holds the same lists. Append
+`session_replace.lyr` only to call `session_replace`. C0 once read
 at most 81,919 source bytes, and the timed benchmark only fits without it.
 Keep the [standalone compiler](README.md) unchanged. Leave out
-`verify.lr` and `main.lr` in session builds. The one-shot verifier traps on
+`verify.lyr` and `main.lyr` in session builds. The one-shot verifier traps on
 a rejected module. The recoverable reader supplies the same symbol layout
 and `intern` for the shared indexer. The session needs no host imports.
 
@@ -103,7 +103,7 @@ rebuilt and every live function reused, without rescanning.
 
 ## Editing one function in place
 
-[session_edit.lr](session_edit.lr) handles a settled reset whose input
+[session_edit.lyr](session_edit.lyr) handles a settled reset whose input
 differs from the model inside one function object. The comparison that
 looks for an unchanged source also finds the first difference. The
 enclosing function object must contain every difference, so the input
@@ -165,7 +165,7 @@ These limits are separate from recoverable Wire rejection.
 
 ## Native checks
 
-The Linux bootstrap job runs [coda_sessions.lr](../../.x/coda_sessions.lr)
+The Linux bootstrap job runs [coda_sessions.lyr](../../.x/coda_sessions.lyr)
 as its own native program. It compiles each check as an ordinary C0 unit
 and requires empty stdout and stderr. A failed assertion exits 1 after
 printing `P`, its case number, `@` and the observed value. Run the three
@@ -188,7 +188,7 @@ cmp coda/examples/poly.wasm "$D/session.wasm"
 printf '{}' | "$D/probe"
 ```
 
-The lifecycle and reuse suites share lifecycle_fixtures.lr, which holds
+The lifecycle and reuse suites share lifecycle_fixtures.lyr, which holds
 small polynomial modules and hand-encoded Wasm, including the changed
 arithmetic opcode and shifted call index. The lifecycle suite covers
 snapshots, rollback after invalid edits, unknown and injected functions
@@ -202,7 +202,7 @@ to capacity, so a longer replacement must fail and an equally long one
 must fit.
 
 The edit, shift and body suites take the base module from
-edit_fixtures.lr and the comparison from edit_paths.lr. They reset each
+edit_fixtures.lyr and the comparison from edit_paths.lyr. They reset each
 edit twice from the same cold start, the second time after a rejected
 update has discarded staging. Status, module bytes and all four counters
 must agree with and without eviction. Only a full build rewrites the
@@ -249,7 +249,7 @@ to both programs. Those cases cover verifier rules, number forms, escapes,
 renumbering, collisions and LEB boundaries. When the compiler accepts an
 input of at most 108,000 bytes, the probe must emit the same Wasm. Every
 other input must yield just `R`, including larger ones that the compiler
-accepts in its 819,200-byte buffer. [coda.lr](../../.x/coda.lr)
+accepts in its 819,200-byte buffer. [coda.lyr](../../.x/coda.lyr)
 lists the sources of both generators. They are ordinary C0 units. `G`
 and a two-digit ID select a case. The Wire generator also reads
 poly.json to EOF. Build the [standalone compiler](README.md) as

@@ -7,10 +7,10 @@ The expected files are fixed test inputs. Do not regenerate them on replay.
 
 | Last source | Expected stdout |
 | --- | --- |
-| [intro.lr](../../../lyren/.x/examples/intro.lr) | [intro.html](intro.html) |
-| [escape.lr](escape.lr) | [escape.html](escape.html) |
-| [reject.lr](reject.lr) | [reject.txt](reject.txt) |
-| [large.lr](large.lr) | 1,376,498 bytes in 8,208 lines |
+| [intro.lyr](../../../lyren/.x/examples/intro.lyr) | [intro.html](intro.html) |
+| [escape.lyr](escape.lyr) | [escape.html](escape.html) |
+| [reject.lyr](reject.lyr) | [reject.txt](reject.txt) |
+| [large.lyr](large.lyr) | 1,376,498 bytes in 8,208 lines |
 
 The introduction links forward and back. Its example prints one byte,
 ASCII A. The second page keeps distinct IDs for identical chapter titles
@@ -25,8 +25,8 @@ entity string per escape would exceed the C0 arena.
 
 ## API pages
 
-The same replay compiles [lr docs](../../../lyren/docs/docs.lr) and runs
-it on [signatures.lr](signatures.lr). Require status 0 and the bytes of
+The same replay compiles [lr docs](../../../lyren/docs/docs.lyr) and runs
+it on [signatures.lyr](signatures.lyr). Require status 0 and the bytes of
 [signatures.html](signatures.html). The fixture covers types that span
 lines, `==` and `<=` in a type, next-dialect paths before `:=`, comments
 inside a signature, a scope, typed clause heads after `:=` and three
@@ -48,15 +48,15 @@ per line through another function would trap after part of the page.
 
 ## Type boundaries
 
-Concatenate only `lyren/std/doc/document.lr` and the named fixture,
+Concatenate only `lyren/std/doc/document.lyr` and the named fixture,
 without a separator or process imports. Run C0 directly. Require status 1
 and exactly the indicated diagnostic with LF. Never lower these outputs.
 
 | Fixture | Diagnostic |
 | --- | --- |
-| [misplaced_heading.lr](types/misplaced_heading.lr) | E11@990 |
-| [raw_language.lr](types/raw_language.lr) | E11@933 |
-| [raw_link.lr](types/raw_link.lr) | E11@927 |
+| [misplaced_heading.lyr](types/misplaced_heading.lyr) | E11@990 |
+| [raw_language.lyr](types/raw_language.lyr) | E11@933 |
+| [raw_link.lyr](types/raw_link.lyr) | E11@927 |
 
 ## Source filter boundaries
 

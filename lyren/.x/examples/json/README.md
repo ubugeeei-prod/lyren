@@ -4,7 +4,7 @@
 数値は計算せずに読み取ります。`1.00E+02` は 8 バイトです。
 整数に変換すると、末尾のゼロや指数の書き方が失われます。
 
-[`json_scalar`](scalars.lr) に元のバイト列と開始位置を渡すと、
+[`json_scalar`](scalars.lyr) に元のバイト列と開始位置を渡すと、
 成功時には字句の直後の位置を `token_end` で返します。
 たとえば `01` の先頭から読むと `0` だけが数値です。
 続く `1` が区切りとして正しいかは、呼び出し側で調べます。
@@ -16,7 +16,7 @@
 
 ## 配列の要素を数える
 
-[`parse_json`](collections.lr) は値を一つ読み、末尾まで調べます。
+[`parse_json`](collections.lyr) は値を一つ読み、末尾まで調べます。
 配列なら `array_size`、それ以外の値なら `other_json`、
 失敗したら `invalid_json` を返します。本文の長さは呼び出し側で
 制限します。
@@ -33,7 +33,7 @@
 
 ## 文字列を表示する
 
-検査を通った入力だけを [表示用の関数](quoted.lr) に渡します。
+検査を通った入力だけを [表示用の関数](quoted.lyr) に渡します。
 たとえば `"\u3042\/\u000a"` は `"あ/\n"` になります。
 スラッシュの前のバックスラッシュは省けます。
 改行は 2 文字の `\n` として残します。
@@ -41,7 +41,7 @@
 
 ## 同じキーを二度書いたら
 
-[`display_json`](display.lr) に `{"a":1.20,"a":-0}` を渡してみます。
+[`display_json`](display.lyr) に `{"a":1.20,"a":-0}` を渡してみます。
 結果の `object` には、入力と同じ順に二つの組が並びます。
 どちらのキーも `"a"` です。値の `number` にはそれぞれ
 `"1.20"` と `"-0"` が入ります。文字列の値には `text`、
@@ -58,23 +58,23 @@
 次の順に連結して C0 でコンパイルし、ネイティブで実行します。
 すべての検査に通ると `A` が出力されます。
 
-1. [UTF-8](../../../std/text/utf8.lr)
-2. [字句の読み取り](scalars.lr)
-3. [配列とオブジェクト](collections.lr)
-4. [検査用の関数](../../../../tests/compiler/json/expect.lr)
-5. [字句の検査](../../../../tests/compiler/json/scalars.lr)
-6. [区切りの検査](../../../../tests/compiler/json/collections.lr)
+1. [UTF-8](../../../std/text/utf8.lyr)
+2. [字句の読み取り](scalars.lyr)
+3. [配列とオブジェクト](collections.lyr)
+4. [検査用の関数](../../../../tests/compiler/json/expect.lyr)
+5. [字句の検査](../../../../tests/compiler/json/scalars.lyr)
+6. [区切りの検査](../../../../tests/compiler/json/collections.lyr)
 
 文字列の表示を試すには、1〜4 の後に次の順で連結します。
 成功すると `Q` が出力されます。
 
-1. [バッファ](../../../std/doc/buffer.lr)
-2. [表示用の関数](quoted.lr)
-3. [エスケープと文字の境界](../../../../tests/compiler/json/quoted.lr)
+1. [バッファ](../../../std/doc/buffer.lyr)
+2. [表示用の関数](quoted.lyr)
+3. [エスケープと文字の境界](../../../../tests/compiler/json/quoted.lyr)
 
 木全体を試すには、最後の「エスケープと文字の境界」を
-[木の表示](display.lr) と
-[表示の検査](../../../../tests/compiler/json/display.lr) に置き換えます。
+[木の表示](display.lyr) と
+[表示の検査](../../../../tests/compiler/json/display.lyr) に置き換えます。
 `A` から `F` までの一文字を一回ずつ、
 別々のプロセスで標準入力に渡します。
 成功すると毎回 `A` が出ます。
@@ -88,10 +88,10 @@
 でつなぎます。クライアントは次の順に連結し、
 [文書フィルター](../../../std/doc/) を通します。
 
-1. `lyren/std/web/` の `text.lr`、`frame.lr`、`lab_target.lr`
-2. `lyren/std/doc/buffer.lr` と [エラーの表示](diagnostic.lr)
-3. [文字列](quoted.lr)、[木の表示](display.lr)、[応答](reply.lr)
-4. [入力の選択と結果の反映](event.lr)
+1. `lyren/std/web/` の `text.lyr`、`frame.lyr`、`lab_target.lyr`
+2. `lyren/std/doc/buffer.lyr` と [エラーの表示](diagnostic.lyr)
+3. [文字列](quoted.lyr)、[木の表示](display.lyr)、[応答](reply.lyr)
+4. [入力の選択と結果の反映](event.lyr)
 
 最終結果を C0 でコンパイルし、定数畳み込みを行ってから
 ネイティブまたは Wasm に変換します。

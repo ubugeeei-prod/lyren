@@ -1,7 +1,7 @@
 # 実習 F　固定長キューの動きを追う
 
 [設計草案の実習 F](../../book/language-design.html#partF1) にある
-入出力の例を、[Lyren のモデル](model.lr) で動かします。
+入出力の例を、[Lyren のモデル](model.lyr) で動かします。
 実機の割り込みやデバイスへのアクセスはありません。
 
 一周ごとに、受信を一度、次に送信を一度試みます。
@@ -16,10 +16,10 @@
 
 ## Run the model
 
-Compile `model.lr` followed by this entry with the
+Compile `model.lyr` followed by this entry with the
 [native compiler](../../../bootstrap/c0/core/).
 
-~~~lr
+~~~lyren
 let main :=
   | (_ : u32) -> match simulate "abcdefghijk" 10 with
     | invalid_input -> write 256
@@ -34,18 +34,18 @@ idle count, final round number and a trace. Each row holds the numbers
 of received and sent bytes and whether both tasks were blocked. The
 final round has no row. Empty input stops on round one.
 
-The [native tests](../../../../tests/compiler/queue/schedules.lr) derive
+The [native tests](../../../../tests/compiler/queue/schedules.lyr) derive
 per-round counts from elapsed time and available space. They cover every
 length and delay with a repeating alphabet, plus separate boundary cases.
 
 ## Inspect the Japanese trace
 
-Combine [the bounded buffer](../../../std/doc/buffer.lr), `model.lr`,
-`input.lr`, `trace.lr` and the [print entry](../../../../tests/compiler/queue/print.lr).
-Apply the [document source filter](../../../std/doc/) before C0.
-Send up to 4096 bytes on stdin. The first line is the printable input.
-Separate it from the delay with LF. Use decimal digits with optional
-surrounding spaces or tabs. An empty second line means zero. Later
+Combine [the bounded buffer](../../../std/doc/buffer.lyr), `model.lyr`,
+`input.lyr`, `trace.lyr` and the
+[print entry](../../../../tests/compiler/queue/print.lyr). Apply the
+[document source filter](../../../std/doc/) before C0. Send up to 4096 bytes on stdin.
+The first line is the printable input. Separate it from the delay with LF. Use decimal
+digits with optional surrounding spaces or tabs. An empty second line means zero. Later
 lines are ignored. Other spellings accepted by JavaScript conversion,
 such as hexadecimal or exponential notation, are outside this exercise.
 
@@ -61,16 +61,17 @@ Use [lab.webidl](../../../../tests/compiler/web/idl/lab.webidl) with the
 For each pass, combine these sources and apply the document filter,
 then the [template expander](../../../compiler/macros/).
 
-1. [status.lr](status.lr), then `lyren/std/text/utf8.lr` and the probe or final bindings
-2. `text.lr`, `frame.lr` and `lab_target.lr` from `lyren/std/web/`
-3. `lyren/std/doc/buffer.lr`, then `model.lr`, `input.lr` and `trace.lr`
-4. [event.lr](event.lr)
+1. [status.lyr](status.lyr), then `lyren/std/text/utf8.lyr` and the probe or final
+   bindings
+2. `text.lyr`, `frame.lyr` and `lab_target.lyr` from `lyren/std/web/`
+3. `lyren/std/doc/buffer.lyr`, then `model.lyr`, `input.lyr` and `trace.lyr`
+4. [event.lyr](event.lyr)
 
 The static page and the handler both call `queue_class!(ok)` with the
 validity of the simulation they display. Expansion keeps the Boolean
 test in the caller so changing the input can change the class.
 The replay checks the discovered bindings against
-[the explicit selection](../../../std/web/lab_bindings.lr).
+[the explicit selection](../../../std/web/lab_bindings.lyr).
 Only the second pass supplies the program for C0. Fold the resulting
 B0 image before native or Wasm lowering.
 

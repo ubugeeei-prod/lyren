@@ -6,7 +6,7 @@ results come from these models, and its
 
 ## Grapheme model
 
-The [reference scanner](../runner/graphemes.lr) implements the
+The [reference scanner](../runner/graphemes.lyr) implements the
 [default extended boundary rules](../spec/14-data.md#traversal-and-chunking)
 for sequences drawn from the representatives below. Each target has
 `model := grapheme` and an ordered product `items` of up to 64 names.
@@ -41,7 +41,7 @@ view, `ok a` a literal ASCII a and `error n` the failing byte offset.
 
 [Chapter 02](../spec/02-language.md#laws-and-optimization) separates the
 selected operation, a checked equation and permission to change execution.
-The [interpreter](../runner/operators.lr) takes a table, subject, action
+The [interpreter](../runner/operators.lyr) takes a table, subject, action
 and schedule in that order. A number from 0 through 15 identifies a pure
 binary operation on bits. Read its bits from low to high for inputs
 (0,0), (0,1), (1,0), (1,1). For example 6 denotes XOR and 8 denotes AND.
@@ -60,7 +60,7 @@ proofs. INF.OP tracks source checking and execution separately.
 
 ## Storage models
 
-The [storage interpreter](../runner/storage.lr) replays bounded observations
+The [storage interpreter](../runner/storage.lyr) replays bounded observations
 of [collection storage](../spec/43-operations.md#collection-storage). Each
 source gives one target product. Decimal fields have at most four digits.
 Invalid initial states and trailing events fail the harness.
@@ -86,7 +86,7 @@ Keep the earlier fixed-capacity word operation as its own execution test.
 ## Traversal models
 
 The [traversal contract](../spec/43-operations.md#one-traversal-protocol)
-owns the rules. The [finite evaluator](../runner/resources.lr) reads
+owns the rules. The [finite evaluator](../runner/resources.lyr) reads
 ordered products, independently of the compiler's iterator lowering.
 
 * `pull` starts ready with an exact remaining count. Each event names a
@@ -102,8 +102,8 @@ ordered products, independently of the compiler's iterator lowering.
   partition. A positive width is required even for an empty input.
   These arithmetic checks cannot certify hardware support or actual loads.
 
-The [type cases](operations/traversal/contracts.lr) and
-[policy cases](operations/traversal/policies.lr) use target signatures
+The [type cases](operations/traversal/contracts.lyr) and
+[policy cases](operations/traversal/policies.lyr) use target signatures
 with only the stated capabilities. Pending checker observations never
 earn model credit. Existing word traversal tests stay in
 [operation programs](operations/README.md).
@@ -111,7 +111,7 @@ earn model credit. Existing word traversal tests stay in
 ## Scope model
 
 [EFF.BATCH](effects/batch/) checks [scope arbitration](../spec/29-concurrency.md#scope-arbitration).
-The [batch evaluator](../runner/resources.lr) receives two reports already
+The [batch evaluator](../runner/resources.lyr) receives two reports already
 available at one boundary. Each is pending, ready, caught (an error as
 data) or failed (an escaping request). Signal is quiet, deadline, cancel
 or both. The eight mode and signal pairs each cover all 16 report pairs.
@@ -128,7 +128,7 @@ The model assumes each unused payload has a valid discharge and all
 required cleanup completes. It does not execute tasks or establish
 progress, synchronization or compiler support.
 
-[Shape](effects/batch/shapes.lr) and [composition](effects/batch/composition.lr)
+[Shape](effects/batch/shapes.lyr) and [composition](effects/batch/composition.lyr)
 cases separately track typing, evaluation and ownership. The existing
 [timeline cases](concurrency.jsonl) cover events arriving in different
 batches, including late cancellation. Keep the batch shards split by
@@ -136,7 +136,7 @@ cleanup outcome so observation replay fits the bootstrap arena.
 
 ## Resource models
 
-For `model := (status, value)`, the [reference evaluator](../runner/resources.lr)
+For `model := (status, value)`, the [reference evaluator](../runner/resources.lyr)
 reads a closed input product from the parsed tokens. It checks the result
 on every replay. No compiler check is claimed. The input is data for
 the [boundary rules](../spec/31-cost.md#resource-boundaries). A model pass

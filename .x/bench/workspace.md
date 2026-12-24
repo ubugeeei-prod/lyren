@@ -1,6 +1,6 @@
 # Real workspace scale probe
 
-[workspace.lr](workspace.lr) emits a deterministic portable ASCII cpio
+[workspace.lyr](workspace.lyr) emits a deterministic portable ASCII cpio
 archive on stdout. It accepts one decimal member count from 10 through
 1000 with LF and EOF. Intermediate sizes support bisection. Leading zeros,
 extra bytes and out-of-range counts trap before any archive bytes are sent.
@@ -19,16 +19,16 @@ temporary directory for each size. Apple's tar reads cpio and creates the
 member directories. Keep the archive and checksums outside the workspace.
 
 ```
-lr check .x/bench/workspace.lr
-lr lint .x/bench/workspace.lr
+lr check .x/bench/workspace.lyr
+lr lint .x/bench/workspace.lyr
 n=10
 d=$(mktemp -d)
 mkdir "$d/tree"
-printf '%s\n' "$n" | lr exec .x/bench/workspace.lr > "$d/input.cpio"
-printf '%s\n' "$n" | lr exec .x/bench/workspace.lr | cmp - "$d/input.cpio"
+printf '%s\n' "$n" | lr exec .x/bench/workspace.lyr > "$d/input.cpio"
+printf '%s\n' "$n" | lr exec .x/bench/workspace.lyr | cmp - "$d/input.cpio"
 /usr/bin/tar -xf "$d/input.cpio" -C "$d/tree"
 cd "$d/tree"
-grep -c ':member=' .config.lr
+grep -c ':member=' .config.lyr
 find . -type f | wc -l
 du -sk .
 TIMEFMT='%*E real %M peak'
@@ -52,7 +52,7 @@ shasum -a 256 .work/dev/app/* > ../cold
 Change only a00. Expect `Reused` and both checksums unchanged.
 
 ```
-printf 'let leaf : u32 -> u32 =\n  | n -> n + 1\n' > a00/lib.lr
+printf 'let leaf : u32 -> u32 =\n  | n -> n + 1\n' > a00/lib.lyr
 time lr build //app:main
 shasum -a 256 -c ../cold
 ```
@@ -61,7 +61,7 @@ Change only shared. Expect `Built` and `C` because both calls now return
 one more. Save the new artifact and key digests.
 
 ```
-printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lr
+printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lyr
 time lr build //app:main
 lr test //app:main
 shasum -a 256 .work/dev/app/* > ../edited
@@ -71,11 +71,11 @@ Introduce a type error in shared. Require exit 1 and E11. Both previous
 files should survive unchanged. Restore the good input and expect `Reused`.
 
 ```
-printf 'let base : u32 -> u32 =\n  | _ -> true\n' > shared/lib.lr
+printf 'let base : u32 -> u32 =\n  | _ -> true\n' > shared/lib.lyr
 time lr build //app:main
 echo $?
 shasum -a 256 -c ../edited
-printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lr
+printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lyr
 time lr build //app:main
 ```
 
@@ -117,10 +117,10 @@ time. Cold builds used fresh extractions. The next build used the same
 tree. Both used the generator's original member names.
 
 The last column isolates the configuration reader. In a separate copy
-of the root `.config.lr`, rename both the binding and path of each
+of the root `.config.lyr`, rename both the binding and path of each
 unrelated library in order, from `a00`, `a01`, … to `p000`, `p001`, …
 through `p995` at 1000. Leave the other four members unchanged. Run
-`lr check .config.lr` on that copy. This keeps the shared prefix that
+`lr check .config.lyr` on that copy. This keeps the shared prefix that
 triggered the independent failure at 925.
 
 | Members | Cold build | Unchanged | Config check with longer names |
@@ -151,7 +151,7 @@ One run per case on Darwin 25.6.0 arm64, macOS 26.6.2, zsh 5.9.2,
 checkout `86bf2da665e7`. The supplied packed lr208c had SHA-256
 `7e136c8f2ddb98480b27bf8884a4cd71a9e0d13a77ce30d365a17c2614ce07b2`.
 The generated dev profile uses B0 so the CLI can report a real cache hit.
-[Darwin native builds](../../lyren/build/workspace.lr) always relink.
+[Darwin native builds](../../lyren/build/workspace.lyr) always relink.
 
 Each cell gives wall seconds / peak RSS in KiB from zsh time for one
 `lr build //app:main` process. Cold means an absent .work directory.
@@ -189,7 +189,7 @@ retained during bisection, so these are separate from the cold samples.
 
 This boundary depends on the graph, spellings and packed tools. In a
 preliminary variant with leaves named p000, p001 and so on, even
-`lr check .config.lr` exhausted fuel at 925 members and passed at 924.
+`lr check .config.lyr` exhausted fuel at 925 members and passed at 924.
 The shorter names keep the root readable at all three requested sizes.
 
 At 1000, the native Darwin build of the configuration reader accepted
@@ -200,13 +200,13 @@ timed packed CLI builds.
 
 The 1000-member cold build exited 1 with `lr: Fuel` before producing an
 artifact. Replaying the 51,269-byte input through
-[plan.lr](../../lyren/build/plan.lr) alone reproduced Fuel. That historical driver
+[plan.lyr](../../lyren/build/plan.lyr) alone reproduced Fuel. That historical driver
 allowed 5 billion instructions per invocation. The request fits the
 planner's 65,534-byte input limit.
 For that replay, prefix the root records and each package's records in
 member order with `!//app:main\tdev\n` (literal tab and LF). Use the
 [manifest reader](../../lyren/build/README.md#inspect-a-manifest) for each
-file and feed the result to `lr exec lyren/build/plan.lr` at the repo root.
+file and feed the result to `lr exec lyren/build/plan.lyr` at the repo root.
 At 10 members the records also matched `lr pkg list` byte for byte.
 
 Two independent boundary checks help distinguish bad inputs from fuel
@@ -216,7 +216,7 @@ exhaustion.
   values should produce archives. Also try `010`, a missing LF and a
   second line. Each must exit nonzero with empty stdout.
 * In a fresh 10-member tree, append spaces with
-  `printf '%32264s' '' >> .config.lr`. Verify 32767 bytes with
-  `wc -c .config.lr` and run `lr build //app:main`. This succeeded.
-  Append one LF with `printf '\n' >> .config.lr` and repeat. At 32768
+  `printf '%32264s' '' >> .config.lyr`. Verify 32767 bytes with
+  `wc -c .config.lyr` and run `lr build //app:main`. This succeeded.
+  Append one LF with `printf '\n' >> .config.lyr` and repeat. At 32768
   bytes the build exited 1 with C1.

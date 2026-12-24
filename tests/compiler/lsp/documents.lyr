@@ -1,0 +1,141 @@
+// Source snippets here are already JSON-escaped. The URI and text travel
+// as separate records so a non-ASCII URI tests both byte counts.
+let document :=
+  | (method : bytes, uri : bytes, id : bytes) -> (
+    let start  := literal "{\"jsonrpc\":\"2.0\",";
+    let prefix := cat start (literal id) (literal "\"method\":\"textDocument/");
+    let params := literal "\",\"params\":{\"textDocument\":{\"uri\":\"";
+    let call   := cat prefix (literal method) params;
+    cat call (literal uri) (literal "\"")
+  )
+
+let open_document :=
+  | (c : client) (uri version : bytes) (text : u32) -> (
+    let head := document ("didOpen", uri, "");
+    let info := cat head (literal ",\"version\":") (literal version);
+    let body := cat (literal ",\"text\":\"") text (literal "\"}}}");
+    submit c (append info body)
+  )
+
+let change :=
+  | (c : client) (uri : bytes) (version changes : u32) -> (
+    let head := document ("didChange", uri, "");
+    let info := cat head (literal ",\"version\":") (number version);
+    let body := cat (literal "},\"contentChanges\":[") changes (literal "]}}");
+    submit c (append info body)
+  )
+
+let replacement :=
+  | (text : bytes) -> cat (literal "{\"text\":\"") (literal text) (literal "\"}")
+
+let point :=
+  | (line : u32, col : u32) -> (
+    let start := cat (literal "{\"line\":") (number line) (literal ",\"character\":");
+    cat start (number col) (literal "}")
+  )
+
+let span :=
+  | (start : u32, end : u32) -> (
+    let head := cat (literal "{\"start\":") start (literal ",\"end\":");
+    cat head end (literal "}")
+  )
+
+let patch :=
+  | (start end : u32) (text : bytes) -> (
+    let head :=
+      cat (literal "{\"range\":") (span (start, end)) (literal ",\"text\":\"");
+    cat head (literal text) (literal "\"}")
+  )
+
+let batch :=
+  | (first : u32, second : u32) -> cat first (literal ",") second
+
+let close_document :=
+  | (c : client) (uri : bytes) -> (
+    let head   := document ("didClose", uri, "");
+    let _      := submit c (append head (literal "}}}"));
+    let rpc    := literal "{\"jsonrpc\":\"2.0\",";
+    let clear  := literal "\"method\":\"textDocument/publishDiagnostics\"";
+    let params := literal ",\"params\":{\"uri\":\"";
+    let body   := cat params (literal uri) (literal "\",\"diagnostics\":[]}}");
+    exact (receive c) (cat rpc clear body)
+  )
+
+let format_document :=
+  | (c : client) (uri : bytes) -> (
+    let head := document ("formatting", uri, "\"id\":\"format\",");
+    let _    := submit c (append head (literal "}}}"));
+    receive c
+  )
+
+let two_functions :=
+  | (_ : u32) -> "let f : u32 -> u32 = | _ -> 0\\nlet g : u32 -> u32 = | _ -> 1"
+
+let wire_protocol :=
+  | (path : bytes) -> (
+    let c        := initialized path;
+    let ready    := literal "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}";
+    let _        := submit c ready;
+    let uri      := "file:///\xe7\xb7\xa8\xe9\x9b\x86.lyr";
+    let broken   := literal "let f : u32 -> u32 = | _ -> (";
+    let _        := open_document c uri "1" broken;
+    let rejected := receive c;
+    let _        := contains rejected uri;
+    let _        := contains rejected "\"severity\":1";
+    let _        := change c uri 2 (replacement (two_functions 0));
+    let lint     := receive c;
+    let _        := contains lint uri;
+    let _        := contains lint "\"code\":\"L4\"";
+    let _        := contains (format_document c uri) "0\\n\\nlet g";
+    let insert   := patch (point (1, 0)) (point (1, 0)) "\\n";
+    let _        := change c uri 3 insert;
+    let clean    := receive c;
+    let _        := contains clean uri;
+    let _        := contains clean "\"version\":3,\"diagnostics\":[]";
+    let _        := close_document c uri;
+    let shutdown := "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}";
+    let stopped  := request (c, shutdown);
+    let _ := exact stopped (literal "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":null}");
+    notify_exit c 0
+  )
+
+let atomic_changes :=
+  | (path : bytes) -> (
+    let c        := initialized path;
+    let prefix   := literal "// a\xf0\x9f\x98\x83b\\r\\n// c\\rd\\n";
+    let text     := append prefix (literal (two_functions 0));
+    let _        := open_document c "x" "7" text;
+    let _        := contains (receive c) "\"version\":7";
+    let _        := change c "x" 7 (replacement "stale");
+    let outside  := patch (point (0, 0)) (point (0, 4)) "x";
+    let rejected := batch (replacement "new", outside);
+    let _        := change c "x" 8 rejected;
+    let split    := patch (point (0, 5)) (point (0, 6)) "bad";
+    let _        := change c "x" 8 split;
+    let emoji    := patch (point (0, 4)) (point (0, 6)) "xyz";
+    let lines    := patch (point (0, 7)) (point (2, 1)) "!";
+    let _        := change c "x" 8 (batch (emoji, lines));
+    let _        := contains (receive c) "\"version\":8";
+    let edit     := format_document c "x";
+    let _        := contains edit "// axyz!";
+    let _        := contains edit "\"end\":{\"line\":2,\"character\":29}";
+    finish c 0
+  )
+
+let independent_documents :=
+  | (path : bytes) -> (
+    let c      := initialized path;
+    let config := "file:///.config.lyr";
+    let _      := open_document c "t" "-3" (literal "env.test (\\n)");
+    let _      := contains (receive c) "\"version\":-3,\"diagnostics\":[]";
+    // Without the schema projection the text is a configuration module,
+    // which C0 rejects as lr check does (E10).
+    let _ := open_document c config "1" (literal "invalid");
+    let _ := contains (receive c) "\"severity\":1,\"code\":\"E";
+    let _ := contains (format_document c "t") "\"result\":";
+    let _ := close_document c "t";
+    let _ := contains (format_document c "t")    "-32602";
+    let _ := contains (format_document c config) "\"result\":";
+    let _ := close_document c config;
+    finish c 0
+  )

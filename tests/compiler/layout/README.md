@@ -1,8 +1,8 @@
 # Layout probes
 
-Suite 36 of the [native replay](../native/) runs [replay.lr](replay.lr).
+Suite 36 of the [native replay](../native/) runs [replay.lyr](replay.lyr).
 It joins the [layout engine and its reader](../../../lyren/compiler/layout/)
-with [probes.lr](probes.lr), compiles the unit with the suite's wide
+with [probes.lyr](probes.lyr), compiles the unit with the suite's wide
 compiler and runs it twice. Each run must exit 0 with empty stderr.
 
 With [layout.jsonl](../../../lyren/.x/tests/layout.jsonl) on stdin, the
@@ -72,7 +72,7 @@ zero of a wasm32 reference, half of the carrier of `option reference` and
 the padding after the fin of a pair.
 
 With empty stdin, the probes compute the five digits of the independent
-[codec model](../../../lyren/.x/tests/niches.lr) with the engine instead:
+[codec model](../../../lyren/.x/tests/niches.lyr) with the engine instead:
 the sizes at (254, 2), (254, 3), (255, 1) and (256, 1) layers, then whether
 every byte of `option (option (fin n))` reads as the model's codes for
 every n from 2 through 254. The suite compiles and runs the model itself

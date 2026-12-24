@@ -2,7 +2,7 @@
 
 Suite 51 runs Coda modules in every way the repository has and compares
 the results. Three programs from [coda](../../../coda/) take part: the
-verifier, the [reference interpreter](../../../coda/native/evaluate.lr) and
+verifier, the [reference interpreter](../../../coda/native/evaluate.lyr) and
 the Wasm compiler. The emitted Wasm runs in the
 [engine of the Wasm suite](../wasm/README.md#execution-in-the-reference-engine),
 which shares no code with Coda.

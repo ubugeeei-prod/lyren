@@ -1,6 +1,6 @@
 # Coda session benchmark
 
-The [native report](native.lr) builds this benchmark after the process
+The [native report](native.lyr) builds this benchmark after the process
 comparison on each main build. It records two JSON lines in
 `reports/coda.jsonl` and appends them to `native.md`. The benchmark
 uses the [native session library](../../coda/native/session.md) and
@@ -11,27 +11,27 @@ takes no arguments or input.
 Use Bash from the repository root. Follow [Run the
 checks](../checks.md) through the build of `bind` and
 `link` in a private directory named by `work`. The binder uses the current
-compiler sources through `clauses.lr` followed by `process_entry.lr`.
-The linker uses `linux_x64.lr` followed by `linux_process.lr`.
+compiler sources through `clauses.lyr` followed by `process_entry.lyr`.
+The linker uses `linux_x64.lyr` followed by `linux_process.lyr`.
 
 ```bash
 set -e
 n=lyren/compiler/backends/native
 p=coda/native
-cat coda/wire.lr "$p/session_wire.lr" \
-  "$p"/{index,order,instructions,module,session_verify}.lr \
-  "$p"/{session_cache,session_module,session,session_edit}.lr \
-  .x/bench/{coda_workload,coda_report}.lr > "$work/common.lr"
-cat "$n"/{process,host_process,report_process}.lr \
-  "$work/common.lr" .x/bench/coda.lr > "$work/coda.lr"
-"$work/bind" < "$work/coda.lr" > "$work/coda.lrp"
+cat coda/wire.lyr "$p/session_wire.lyr" \
+  "$p"/{index,order,instructions,module,session_verify}.lyr \
+  "$p"/{session_cache,session_module,session,session_edit}.lyr \
+  .x/bench/{coda_workload,coda_report}.lyr > "$work/common.lyr"
+cat "$n"/{process,host_process,report_process}.lyr \
+  "$work/common.lyr" .x/bench/coda.lyr > "$work/coda.lyr"
+"$work/bind" < "$work/coda.lyr" > "$work/coda.lrp"
 test "$(head -c 4 "$work/coda.lrp")" = LRP4
 "$work/link" < "$work/coda.lrp" > "$work/coda"
 chmod 700 "$work/coda"
 "$work/coda" > "$work/coda.jsonl"
 ```
 
-[coda.lr](../coda.lr) holds the same file order for the report.
+[coda.lyr](../coda.lyr) holds the same file order for the report.
 Use the three import files alone as the prefix. The general report
 driver also defines `same`, which conflicts with the Wire library.
 
@@ -144,12 +144,12 @@ stops the run before either report is printed.
 
 ## Untimed native checks
 
-The [session suite](../coda_sessions.lr) in the bootstrap job builds
+The [session suite](../coda_sessions.lyr) in the bootstrap job builds
 the check entry with the same common source and no process imports.
 
 ```bash
-cat "$work/common.lr" .x/bench/coda_check.lr > "$work/check.lr"
-"$work/c0" < "$work/check.lr" > "$work/check.b0"
+cat "$work/common.lyr" .x/bench/coda_check.lyr > "$work/check.lyr"
+"$work/c0" < "$work/check.lyr" > "$work/check.b0"
 "$seed" < "$work/check.b0" > "$work/check"
 chmod 700 "$work/check"
 printf 'S\004' | "$work/check"

@@ -1,0 +1,646 @@
+// The reference evaluator runs a unit the checker accepted. One run owns
+// one arena beside the syntax arena: registers, then the declaration
+// table and its name buckets, the binding, event, resource, value and
+// resolution tables. Every table has a limit that ends the run with an
+// outcome, so a failed run publishes nothing.
+//
+//   0   outcome, a byte: 0 while running, then invalid, unsupported or limit
+//   1   a byte that turns 1 once evaluation halts, at a raise or an outcome
+//   2   a byte: the levels reserved for walks of nested values
+//   4   the broken obligation, the missing feature or the exceeded limit
+//   8   source offset of the outcome
+//   12  next free value record
+//   16  binding count
+//   20  frame floor: a lookup sees only bindings at or above it
+//   24  steps taken
+//   28  nesting depth
+//   32  event count
+//   36  resource count
+//   40  declaration whose call is running, plus one
+//   44  declaration count
+//   48  the value main gave
+//   52  resolutions read from the checker
+//   56  the failure that fail raised, while it unwinds to its handler
+//   60  source offset of that fail
+//   64  the captures the running frame sees after its own bindings
+let run_declaration_limit := 1024
+
+let run_binding_limit     := 512
+
+let run_event_limit       := 512
+
+let run_resource_limit    := 2048
+
+let run_value_limit       := 4096
+
+// Native B0 code runs on a fixed fuel of B0 records and stops without a
+// line once it is spent. It lasts between 70,000 and 80,000 steps of calls
+// or matches, so 40,000 steps end a run with a limit and leave about half
+// of it, which covers loading the image.
+let run_step_limit       := 40000
+
+let run_depth_limit      := 31
+
+let run_bucket_count     := 1024
+
+let run_declaration_base := 68
+
+let run_bucket_base      := 16452
+
+let run_binding_base     := 20548
+
+let run_event_base       := 28740
+
+let run_resource_base    := 34884
+
+let run_value_base       := 36932
+
+let run_resolution_limit := 256
+
+let run_resolution_base  := 102468
+
+let run_arena_size       := 104516
+
+// Outcomes. A completed run has none. An invalid run broke an ownership
+// obligation that the checker should have ruled out. A missing feature
+// or an exhausted limit never counts as a completed run.
+let outcome_invalid     := 1
+
+let outcome_unsupported := 2
+
+let outcome_limit       := 3
+
+let broken_moved        := 1
+
+let broken_dropped      := 2
+
+let broken_leaked       := 3
+
+let broken_uncovered    := 4
+
+// A view used after the resource it lends was dropped: the loan outlived
+// what it lent.
+let broken_dangling := 5
+
+// A loan conflict: a call that would start with an exclusive loan of a
+// resource that another of its inputs holds too, or a move of a resource
+// that a loan pending for a call that has not started holds.
+let broken_conflict    := 6
+
+let lacking_expression := 1
+
+let lacking_call       := 2
+
+// A loan that another value would keep: a field, a payload, contents, a
+// representation or main's value.
+let lacking_loan  := 3
+
+let lacking_entry := 4
+
+// A clause value or a future that names an owner of a resource of its
+// surroundings, or a place that holds a future, or a partial application
+// that would keep one. Keeping an owner needs to know whether the body
+// lends or consumes it, which only the checker decides.
+let lacking_capture       := 5
+
+let exceeded_declarations := 1
+
+let exceeded_bindings     := 2
+
+let exceeded_events       := 3
+
+let exceeded_resources    := 4
+
+let exceeded_values       := 5
+
+let exceeded_steps        := 6
+
+let exceeded_depth        := 7
+
+// The prelude words that only the evaluator compares with, by the codes
+// that lyren/elaborate/words.lyr lists.
+let word_some   := 1
+
+let word_u32    := 6
+
+let word_option := 8
+
+let word_mut    := 10
+
+let word_log    := 12
+
+let word_fail   := 15
+
+let word_u8     := 18
+
+let word_u64    := 28
+
+let word_await  := 21
+
+let word_set    := 23
+
+// The type former of a natural below a bound, as in fin 4.
+let word_fin := 56
+
+// The type former of a floating format, as in float 32, before the names
+// f32 and f64.
+let word_float := 57
+
+// An integer scalar of at most 64 bits without a prelude word, as u24 or
+// i7, has this code plus its bits, and other_signed more if it has a sign.
+// One of more bits has the code word_wide, of no bits, so a number written
+// at such a type is unsupported there. No prelude word has these codes.
+let word_other   := 1024
+
+let other_signed := 512
+
+let word_wide    := 255
+
+// The bits of the integer scalar that a prelude word names, or zero for
+// any other word: 8 for u8 and i8, words 18 and 33, 16 for i16 and u16,
+// 32 for u32 and i32, 64 for u64 and i64, 128 for i128 and u128.
+let word_bits :=
+  | (word : u32) : u32 -> match word with
+    | 18 -> 8
+    | 33 -> 8
+    | 34 -> 16
+    | 35 -> 16
+    | 6  -> 32
+    | 36 -> 32
+    | 28 -> 64
+    | 37 -> 64
+    | 38 -> 128
+    | 39 -> 128
+    | _ when word < word_other -> 0
+    | _                        -> word % other_signed
+
+// Whether the word names a signed integer scalar: i8 to i128 are the
+// words from 33 to 38, except u16 at 35.
+let signed_word :=
+  | (word : u32) : bool -> match word with
+    | 35 -> false
+    | _ when word < word_other + other_signed -> word - 33 < 6
+    | _                                       -> true
+
+// Whether the evaluator runs numbers of the scalar that the word names. It
+// keeps 64 bits of each, so u128 and i128 are not run yet, and no other
+// word, of no bits, is a scalar.
+let kept_word :=
+  | (word : u32) : bool -> word_bits word - 1 < 64
+
+// A frame is three registers: its floor, the declaration whose call runs,
+// plus one, and the captures it sees. Set them and give the ones they
+// replace, which the caller sets again once the frame ends.
+let swap_frame :=
+  | (v : bytes) (floor running captures : u32) : (u32, u32, u32) -> (
+    let previous := (load_word v 20, load_word v 40, load_word v 64);
+    let _        := store_word v 20 floor;
+    let _        := store_word v 40 running;
+    let _        := store_word v 64 captures;
+    previous
+  )
+
+let outcome :=
+  | (v : bytes) : u32 -> get (v, 0)
+
+let outcome_detail :=
+  | (v : bytes) : u32 -> load_word v 4
+
+let outcome_offset :=
+  | (v : bytes) : u32 -> load_word v 8
+
+let run_failed :=
+  | (v : bytes) : bool -> 0 < outcome v
+
+// Every evaluation asks whether the run has halted, so one byte answers.
+let run_halted :=
+  | (v : bytes) : bool -> get (v, 1) = 1
+
+let halt :=
+  | (v : bytes) : u32 -> put (v, 1, 1)
+
+// Keep the first outcome. Later code only unwinds.
+let run_fail :=
+  | (v : bytes) (kind detail at : u32) : u32 -> match run_failed v with
+    | true  -> 0
+    | false -> (
+      let _ := store_word v 4 detail;
+      let _ := store_word v 8 at;
+      let _ := put (v, 0, kind);
+      let _ := halt v;
+      0
+    )
+
+// A failure that fail raised, or zero. It unwinds to the nearest attempt
+// scope, see handlers.lyr, or to main's caller: evaluation stops, and each
+// frame it leaves drops what its owners still hold. It is a declared
+// failure, not an outcome, so an invalid drop or a leak found while it
+// unwinds still ends the run as invalid.
+let raised :=
+  | (v : bytes) : u32 -> load_word v 56
+
+let raised_offset :=
+  | (v : bytes) : u32 -> load_word v 60
+
+// Evaluate nothing more once a failure is raised or the run has ended.
+let raise :=
+  | (v : bytes) (failure at : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> (
+      let _ := store_word v 60 at;
+      let _ := store_word v 56 failure;
+      let _ := halt v;
+      0
+    )
+
+let broken :=
+  | (v : bytes) (obligation at : u32) : u32 -> run_fail v outcome_invalid obligation at
+
+// A halted evaluation gives no value, and a missing feature found in its
+// place is no new observation.
+let lacking :=
+  | (v : bytes) (feature at : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> run_fail v outcome_unsupported feature at
+
+let exceeded :=
+  | (v : bytes) (limit at : u32) : u32 -> run_fail v outcome_limit limit at
+
+// Every evaluation takes a step and descends one level, so a defect or a
+// runaway program ends with a limit instead of a hang or a native trap.
+// B0 code has 255 native frames. A call takes seven of them per level,
+// and a construction counts as a level of its own, since a record
+// initializer that constructs another record takes nine, so 31 levels and
+// their callers stay within them. The levels that nested values reserve
+// come off that, see reserve_levels.
+let run_enter :=
+  | (v : bytes) (at : u32) : bool -> (
+    let taken := load_word v 24 + 1;
+    let depth := load_word v 28;
+    let _     := store_word v 24 taken;
+    match true with
+      | _ when run_halted v -> false
+      | _ when run_step_limit < taken -> (
+        let _ := exceeded v exceeded_steps at;
+        false
+      )
+      | _ when run_depth_limit < depth + get (v, 2) + 1 -> (
+        let _ := exceeded v exceeded_depth at;
+        false
+      )
+      | _ -> (
+        let _ := store_word v 28 (depth + 1);
+        true
+      )
+  )
+
+// Charge the run n steps, as a lookup does for each name it compares and
+// a scan of the source for each byte it reads. The next run_enter stops
+// a run whose steps passed the limit.
+let take_steps :=
+  | (v : bytes) (n : u32) : u32 -> store_word v 24 (load_word v 24 + n)
+
+let run_leave :=
+  | (v : bytes) (result : u32) : u32 -> (
+    let _ := store_word v 28 (load_word v 28 - 1);
+    result
+  )
+
+// Declarations are 16-byte records: the name node, the value node, the
+// next declaration whose name falls in the same bucket, plus one, so zero
+// ends a chain, and the value that every use of the declaration shares
+// once it is made, or zero.
+let run_declaration_row :=
+  | (index : u32) : u32 -> run_declaration_base + index * 16
+
+let run_declaration_count :=
+  | (v : bytes) : u32 -> load_word v 44
+
+let run_declaration_name :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (run_declaration_row index)
+
+let run_declaration_value :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (run_declaration_row index + 4)
+
+let run_declaration_next :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (run_declaration_row index + 8)
+
+let run_declaration_shared :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (run_declaration_row index + 12)
+
+let share_declaration :=
+  | (v : bytes) (index value : u32) : u32 ->
+    store_word v (run_declaration_row index + 12) value
+
+// Declaration names hash into buckets, as the checker's do, so a lookup
+// compares spellings only within one chain.
+let run_name_hash :=
+  | (b : bytes) (i stop hash : u32) : u32 -> match i < stop with
+    | false -> hash % run_bucket_count
+    | true  -> run_name_hash b (i + 1) stop (hash * 31 + source_byte b i)
+
+let run_bucket_row :=
+  | (b : bytes) (name : u32) : u32 ->
+    run_bucket_base + run_name_hash b (node_start b name) (node_end b name) 0 * 4
+
+// Link a new declaration at the head of its bucket.
+let add_run_declaration :=
+  | (b v : bytes) (name value at : u32) : u32 -> (
+    let index := run_declaration_count v;
+    match index < run_declaration_limit with
+      | false -> exceeded v exceeded_declarations at
+      | true  -> (
+        let row    := run_declaration_row index;
+        let bucket := run_bucket_row b name;
+        let _      := store_word v row name;
+        let _      := store_word v (row + 4) value;
+        let _      := store_word v (row + 8) (load_word v bucket);
+        let _      := store_word v bucket (index + 1);
+        store_word v 44 (index + 1)
+      )
+  )
+
+// Resolutions are 8-byte records that the checker wrote: a default call's
+// node and the nominal declaration whose unit entry it runs.
+let run_resolution_row :=
+  | (index : u32) : u32 -> run_resolution_base + index * 8
+
+let add_run_resolution :=
+  | (v : bytes) (node index : u32) : u32 -> (
+    let count := load_word v 52;
+    let row   := run_resolution_row count;
+    let _     := store_word v row node;
+    let _     := store_word v (row + 4) index;
+    store_word v 52 (count + 1)
+  )
+
+// The declaration a call resolved to, plus one, or zero.
+let resolved_declaration :=
+  | (v : bytes) (node i : u32) : u32 -> match i = load_word v 52 with
+    | true  -> 0
+    | false -> match load_word v (run_resolution_row i) = node with
+      | true  -> load_word v (run_resolution_row i + 4) + 1
+      | false -> resolved_declaration v node (i + 1)
+
+// Bindings are 16-byte records on a stack: the name node, the value and
+// the state. An owner drops its value when its scope ends. A view only
+// lends it, as a loan argument and a candidate payload do. A hidden
+// binding has no name, as the subject of a match.
+let held_owner := 1
+
+let held_view  := 2
+
+let held_moved := 3
+
+// A temporary lent to a ref or mut input: the call's frame owns it and
+// drops it when the call ends, yet the input only lends it.
+let held_lent := 4
+
+// An owner that the clause value or future being made consumes, so it
+// moves into that value's capture.
+let held_moving := 5
+
+// An argument lent from a place to a call that has not started. Its loan
+// lasts as long as that call, and it becomes a view once the call starts.
+let held_pending := 6
+
+let run_binding_row :=
+  | (index : u32) : u32 -> run_binding_base + index * 16
+
+let run_binding_count :=
+  | (v : bytes) : u32 -> load_word v 16
+
+let run_binding_name :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (run_binding_row index)
+
+let run_binding_value :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (run_binding_row index + 4)
+
+let run_binding_state :=
+  | (v : bytes) (index : u32) : u32 -> get (v, run_binding_row index + 8)
+
+let set_held :=
+  | (v : bytes) (index state : u32) : u32 -> put (v, run_binding_row index + 8, state)
+
+let bind_value :=
+  | (v : bytes) (name value state at : u32) : u32 -> (
+    let index := run_binding_count v;
+    match index < run_binding_limit with
+      | false -> exceeded v exceeded_bindings at
+      | true  -> (
+        let row := run_binding_row index;
+        let _   := store_word v row name;
+        let _   := store_word v (row + 4) value;
+        let _   := store_word v (row + 8) state;
+        let _   := store_word v 16 (index + 1);
+        index
+      )
+  )
+
+// Events are 12-byte records observed from outside the program: the kind,
+// a node and a detail. A guard entry names its slot, a selected arm or
+// clause the name that gives its body its value, see head_name, a drop
+// the value it destroyed and the running declaration, and a log entry its
+// string.
+let event_guard := 1
+
+let event_arm   := 2
+
+let event_drop  := 3
+
+let event_log   := 4
+
+let event_row :=
+  | (index : u32) : u32 -> run_event_base + index * 12
+
+let event_count :=
+  | (v : bytes) : u32 -> load_word v 32
+
+let event_kind :=
+  | (v : bytes) (index : u32) : u32 -> get (v, event_row index)
+
+let event_node :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (event_row index + 4)
+
+let event_detail :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (event_row index + 8)
+
+let observe :=
+  | (v : bytes) (kind node detail at : u32) : u32 -> (
+    let index := event_count v;
+    match index < run_event_limit with
+      | false -> exceeded v exceeded_events at
+      | true  -> (
+        let row := event_row index;
+        let _   := store_word v row kind;
+        let _   := store_word v (row + 4) node;
+        let _   := store_word v (row + 8) detail;
+        store_word v 32 (index + 1)
+      )
+  )
+
+// Each value of a nominal type is a resource with one state byte: live
+// once made and dropped once destroyed.
+let resource_live    := 1
+
+let resource_dropped := 2
+
+let resource_state :=
+  | (v : bytes) (resource : u32) : u32 -> get (v, run_resource_base + resource)
+
+let set_resource :=
+  | (v : bytes) (resource state : u32) : u32 ->
+    put (v, run_resource_base + resource, state)
+
+let make_resource :=
+  | (v : bytes) (at : u32) : u32 -> (
+    let resource := load_word v 36;
+    match resource < run_resource_limit with
+      | false -> exceeded v exceeded_resources at
+      | true  -> (
+        let _ := set_resource v resource resource_live;
+        let _ := store_word v 36 (resource + 1);
+        resource
+      )
+  )
+
+let run_reset :=
+  | (v : bytes) : u32 -> (
+    let _ := clear_run v 0 run_binding_base;
+    let _ := clear_run v run_resource_base run_value_base;
+    store_word v 12 run_value_base
+  )
+
+let clear_run :=
+  | (v : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := store_word v i 0;
+      clear_run v (i + 4) stop
+    )
+
+// Values are 16-byte records: the kind, then three words. A nominal value
+// holds its declaration, its representation and its resource. A function
+// is a declaration with clauses, and a prelude value one of some, log,
+// fail, future, cell, cell.set, u32 and u8.
+let value_bool := 1
+
+// A number holds the low word of its value, the prelude word of its
+// scalar and the high word. A numeral alone has no scalar yet, zero, until
+// a constructor or a written type gives it one. The two words hold the
+// value in two's complement, which a signed scalar extends with copies of
+// its sign bit and an unsigned one with zeros, so i8 (-1) holds 4294967295
+// twice and u8 255 holds 255 and 0.
+let value_u32 := 2
+
+// A string holds its literal and the first record of its holes' values,
+// or zero. Each such record holds the value of a hole and the next one.
+let value_string      := 3
+
+let value_hole        := 21
+
+let value_unit        := 4
+
+let value_nominal     := 5
+
+let value_none        := 6
+
+let value_some        := 7
+
+let value_function    := 8
+
+let value_prelude     := 9
+
+let value_constructor := 10
+
+// A clause value holds its clauses and the captures it took where it was
+// made.
+let value_closure := 11
+
+// A future holds the computation it retains, unevaluated, and its
+// captures. The kind fills the first byte of a record's first word, and
+// .await sets the second byte of a future's to 1, see future_ran: once it
+// has run, a future keeps no loan, though its places may still share it.
+let value_future := 12
+
+// A cell holds its contents, which a write replaces in place, so every
+// loan of the cell sees the write.
+let value_cell := 13
+
+// A capture holds the name of a place where a clause value or a future
+// was made, the value that place shares with it and the next, older
+// capture. A place already moved shares no value.
+let value_capture := 16
+
+// An owned capture holds what an owner held when the clause value or the
+// future that consumes it was made, as the checker moves it then, until
+// the body moves it out or the value is dropped: then it holds zero.
+let value_owned := 20
+
+// A partial application holds its callee, a function or a clause value,
+// and the arguments it supplied. Each supplied argument holds its value,
+// the next one, in source order, and the state of its binding: an owner,
+// or a view of a place lent to the call.
+let value_partial  := 17
+
+let value_supplied := 18
+
+// A loan taken as a value, as a function gives that returns its ref
+// input. It holds the value it lends and drops nothing. A binding of it
+// is a view of that value.
+let value_loan := 19
+
+// A value of a declared sum holds its constructor's declaration, its
+// payload, or zero without one, and its height, see sums.lyr. A pair
+// payload holds its two parts and the greater height of them. A part that
+// a match moved out holds zero.
+let value_sum  := 22
+
+let value_pair := 23
+
+// A halted evaluation gives zero, which is no value: it has no kind and
+// holds nothing to drop.
+let value_kind :=
+  | (v : bytes) (value : u32) : u32 -> match value with
+    | 0 -> 0
+    | _ -> get (v, value)
+
+let value_first :=
+  | (v : bytes) (value : u32) : u32 -> load_word v (value + 4)
+
+let value_second :=
+  | (v : bytes) (value : u32) : u32 -> load_word v (value + 8)
+
+let value_third :=
+  | (v : bytes) (value : u32) : u32 -> load_word v (value + 12)
+
+// A number keeps its low word first and its high word third, and reads
+// and prints both in 16-bit halves, so no product leaves a word. This is
+// the low half of a word.
+let low_half :=
+  | (word : u32) : u32 -> word - word / 65536 * 65536
+
+// The requests that run a unit: R, L, D, P and N, which run it alike and
+// differ in what the observer prints.
+let run_request :=
+  | (request : u32) : bool -> match request with
+    | 82 -> true
+    | 76 -> true
+    | 68 -> true
+    | 80 -> true
+    | 78 -> true
+    | _  -> false
+
+// The trace of a run is the part of this arena that its observation
+// reads, in this layout: the registers, the declarations, the events and
+// the value records, regions 0 to 3. The run filter writes them after the
+// tree, and the observer, built from this file too, reads each one back
+// where the run kept it. Region k is the span from start to stop.
+let trace_regions := 4
+
+let trace_region :=
+  | (v : bytes) (k : u32) : (u32, u32) -> match k with
+    | 0 -> (0, run_declaration_base)
+    | 1 -> (run_declaration_base, run_declaration_row (run_declaration_count v))
+    | 2 -> (run_event_base, event_row (event_count v))
+    | _ -> (run_value_base, load_word v 12)

@@ -20,8 +20,8 @@ executables and a new process for every command.
 | Command | Baseline median | Candidate median |
 | --- | ---: | ---: |
 | `--help` | 7 | 6 |
-| `check lyren/compiler/examples/example.lr` | 25 | 17 |
-| `check lyren/bootstrap/c0/core/compiler.lr` | 3,228 | 2,145 |
+| `check lyren/compiler/examples/example.lyr` | 25 | 17 |
+| `check lyren/bootstrap/c0/core/compiler.lyr` | 3,228 | 2,145 |
 | `build //bootstrap:compiler` cold | 5,059 | 3,387 |
 | Same build unchanged | 420 | 281 |
 | `run check` warm | 949 | 633 |
@@ -71,7 +71,7 @@ to 249,611 bytes. On this workspace the compiler check took 2,146 ms,
 the cold and unchanged builds 3,377 and 280 ms, and warm `run check`
 631 ms in one additional pass.
 
-Same-length edits to `example.lr` changed the test output from A to C,
+Same-length edits to `example.lyr` changed the test output from A to C,
 then triggered E19 for an unknown identifier. Both CLIs returned the
 same JSON diagnostic. An additional probe reached slot 61 and rejected
 one more binding with E16. A boxed product containing a byte literal
@@ -80,7 +80,7 @@ and full-width words produced identical output on both CLIs.
 ## Native checker
 
 On 2026-12-21 the [opt-in package](../../lyren/build/README.md#package-lr-with-a-native-checker)
-roughly halved the time for `lr check compiler.lr` on macOS 26.6.2 arm64.
+roughly halved the time for `lr check compiler.lyr` on macOS 26.6.2 arm64.
 Both drivers used the same 270,823-byte archive built from the change on
 top of `86bf2da`, rustc 1.98.1, edition 2021, `-O --cfg lr_packed -C strip=symbols`.
 The native package added `--cfg lr_native_check` and pinned the linked
@@ -88,16 +88,16 @@ checker. The native compiler reproduced `compiler.b0` byte for byte.
 
 | Arguments | Status | VM median (ms) | Native median (ms) |
 | --- | ---: | ---: | ---: |
-| `check compiler.lr` | 0 | 2,047 | 1,010 |
-| `check example.lr` | 0 | 16 | 13 |
-| `check bad.lr` | 1 | 12 | 11 |
-| `--ai check bad.lr` | 1 | 12 | 11 |
-| `--ai check late.lr` | 1 | 2,380 | 1,346 |
+| `check compiler.lyr` | 0 | 2,047 | 1,010 |
+| `check example.lyr` | 0 | 16 | 13 |
+| `check bad.lyr` | 1 | 12 | 11 |
+| `--ai check bad.lyr` | 1 | 12 | 11 |
+| `--ai check late.lyr` | 1 | 2,380 | 1,346 |
 
 Use copies of the [C0 sources](../../lyren/bootstrap/c0/core/) in a private
-directory. `bad.lr` contains exactly `let main : u32 -> u32 = | _ -> false`
+directory. `bad.lyr` contains exactly `let main : u32 -> u32 = | _ -> false`
 without a newline. Append LF, `let late : u32 -> u32 = | _ -> false` and LF
-to the 44,800-byte compiler source for `late.lr`. The two E11 diagnostics
+to the 44,800-byte compiler source for `late.lyr`. The two E11 diagnostics
 report offsets 36 and 44,838 respectively.
 
 Each row used two warmup pairs followed by nine measured pairs, starting
@@ -118,7 +118,7 @@ single-file checking on this Mac only.
 The earlier trace put ten config invocations at 159 ms per unchanged
 build. Discovery and graph assembly each read the root, then assembly
 read eight members. On the later packed baseline `lr208c`, three initial
-runs gave medians of 44 ms for `check .config.lr`, 77 ms for
+runs gave medians of 44 ms for `check .config.lyr`, 77 ms for
 `toolchain verify` and 271 ms for the unchanged compiler build. These
 are separate process timings and include startup.
 
@@ -165,7 +165,7 @@ Switching back reproduced the original entries exactly.
 The integrated driver with manifest caching and a separate help unit used
 the arm64 emitter from [#220](https://github.com/ubugeeei-prod/lyren/pull/220).
 On the same M2 Max, five successive fresh invocations of the optional
-native package checking `lyren/bootstrap/c0/core/compiler.lr` took 551,
+native package checking `lyren/bootstrap/c0/core/compiler.lyr` took 551,
 192, 192, 193 and 191 ms in wall time. This includes the first process
 after linking. The stripped driver and checker occupied 1,739,792 and
 330,808 bytes respectively, compared with 1,409,488 for the VM package.

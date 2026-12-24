@@ -1,0 +1,215 @@
+// Run in the private staging directory produced by stage_driver.
+let report :=
+  | (message : bytes) (status : u32) : u32 -> (
+    let _ := transfer false 2 message 0;
+    let _ := write 10;
+    process_exit status
+  )
+
+let require :=
+  | (ok : bool) (message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> report message 1
+
+let checked_arg :=
+  | (i : u32) : bytes -> (
+    let (n, s) := argument i;
+    let valid := require (n = size s) "cannot read argv";
+    s
+  )
+
+let expect_file :=
+  | (path expected : bytes) : u32 -> (
+    let n      := size expected;
+    let buf    := alloc n;
+    let length := require (read_file path buf = n) path;
+    require (equal_prefix buf expected n) path
+  )
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> decimal (n / 10);
+    write (48 + n % 10)
+  )
+
+// Report step, kind and value on stderr and exit 1.
+let unexpected :=
+  | (step kind : bytes) (value : u32) : u32 -> (
+    let _ := transfer false 2 step 0;
+    let _ := transfer false 2 kind 0;
+    let _ := decimal value;
+    let _ := write 10;
+    process_exit 1
+  )
+
+let expect_exit :=
+  | (pid code : u32) (step : bytes) : u32 -> match wait_process pid with
+    | exited actual -> match actual = code with
+      | true  -> 0
+      | false -> unexpected step " exited " actual
+    | signaled sig  -> unexpected step " signal " sig
+    | failed errno  -> unexpected step " errno "  errno
+
+let expect_missing :=
+  | (pid : u32) : u32 -> match wait_process pid with
+    | failed errno -> require (errno = 2) "expected ENOENT"
+    | exited _     -> report "missing path gave an exit code" 1
+    | signaled _   -> report "missing path gave a signal"     1
+
+let command :=
+  | (exe verb file : bytes) : argv -> (
+    let tail := arg (file, no_args);
+    arg (exe, arg (verb, tail))
+  )
+
+// Copy bytes through cat and compare files. A short read buffer, a
+// missing input or program and an argument with an embedded NUL fail.
+let check_io :=
+  | (dir input output error : bytes) : u32 -> (
+    let data      := "A\x00\xff\n";
+    let saved     := require (write_file input data = 4) input;
+    let small     := read_file input (alloc 3);
+    let bounded   := require (small = 0 - 27) "short read buffer";
+    let cat       := arg ("/bin/cat", no_args);
+    let pid       := spawn cat input output error false;
+    let done      := expect_exit pid 0 "cat";
+    let copied    := expect_file output data;
+    let quiet     := expect_file error (alloc 0);
+    let same      := require (compare_files input  output        = 0) "cat copy";
+    let different := require (compare_files input  error         = 1) "cat length";
+    let changed   := require (write_file    output "A\x00\xfe\n" = 4) output;
+    let mismatch  := require (compare_files input  output        = 1) "cat content";
+    let missing   := append_bytes dir "/replay-missing";
+    let absent    := expect_missing (spawn cat missing output error false);
+    let unknown   := arg (missing, no_args);
+    let unstarted := expect_missing (spawn unknown input output error false);
+    let bad       := arg ("/bin/cat\x00ignored", no_args);
+    let rejected  := spawn bad input output error false;
+    require (rejected = 0 - 22) "embedded NUL in argv"
+  )
+
+// Exercise argv with shell metacharacters and a trailing empty argument.
+// The child exits 127 deliberately after writing to both descriptors.
+let check_child :=
+  | (input output error : bytes) : u32 -> (
+    let tail  := arg ("a * $b", arg (alloc 0, no_args));
+    let args  := arg (checked_arg 0, arg ("--child", tail));
+    let child := spawn args input output error false;
+    let done  := expect_exit child 127 "explicit argv";
+    let out   := expect_file output "a * $b";
+    expect_file error "child\n"
+  )
+
+let child_probe :=
+  | (_ : u32) : u32 -> (
+    let empty  := require (arg_is (3, alloc 0)) "lost empty argument";
+    let echoed := transfer false 1 (checked_arg 2) 0;
+    report "child" 127
+  )
+
+let spaces :=
+  | (s : bytes) (n : u32) : bytes -> match n with
+    | 0 -> s
+    | _ -> (
+      let _ := put (s, n - 1, 32);
+      spaces s (n - 1)
+    )
+
+// Pad a broken program with spaces to n bytes. The checker must report the
+// error at its shifted offset and write nothing to stdout.
+let reject_at :=
+  | (check : argv) (source output error : bytes) (n : u32) (expected : bytes) : u32 -> (
+    let bad      := "let main : u32 -> u32 = | _ -> false";
+    let pad      := n - size bad;
+    let data     := append_bytes (spaces (alloc pad) pad) bad;
+    let saved    := require (write_file source data = n) source;
+    let rejected := spawn check "/dev/null" output error false;
+    let status   := expect_exit rejected 1 "invalid check";
+    let empty    := expect_file output (alloc 0);
+    expect_file error expected
+  )
+
+let check_driver :=
+  | (lr source output error : bytes) : u32 -> (
+    let check    := command lr "check" source;
+    let good     := "let main : u32 -> u32 = | _ -> write 256";
+    let saved    := require (write_file source good = size good) source;
+    let accepted := spawn check source output error false;
+    let ok       := expect_exit accepted 0 "lr check";
+    let silent   := expect_file output (alloc 0);
+    let clean    := expect_file error  (alloc 0);
+    let short    := reject_at check source output error 36  "E11@36\n";
+    let before   := reject_at check source output error 127 "E11@127\n";
+    let full     := reject_at check source output error 128 "E11@128\n";
+    reject_at check source output error 129 "E11@129\n"
+  )
+
+let build_tool :=
+  | (lr source exe error : bytes) : u32 -> (
+    let args  := command lr "build" source;
+    let child := spawn args "/dev/null" exe error true;
+    let done  := expect_exit child 0 exe;
+    expect_file error (alloc 0)
+  )
+
+// Bind source, link the table and require the original executable's bytes.
+let reproduce :=
+  | (bind link source table error original rebuilt : bytes) : u32 -> (
+    let first  := spawn (arg (bind, no_args)) source table error false;
+    let bound  := expect_exit first 0 bind;
+    let quiet  := expect_file error (alloc 0);
+    let second := spawn (arg (link, no_args)) table rebuilt error true;
+    let linked := expect_exit second 0 link;
+    let clean  := expect_file error (alloc 0);
+    require (compare_files original rebuilt = 0) rebuilt
+  )
+
+// lr builds its own binder and linker. Reproduce both the LRP1 driver
+// and this LRP2 host byte for byte, including their ELF headers.
+let fixed_point :=
+  | (dir lr error : bytes) : bytes -> (
+    let bind    := append_bytes dir "/replay-bind";
+    let link    := append_bytes dir "/replay-link";
+    let source  := append_bytes dir "/single file.lyr";
+    let table   := append_bytes dir "/replay-scratch.lrp";
+    let rebuilt := append_bytes dir "/replay-lr";
+    let host    := append_bytes dir "/replay.lyr";
+    let again   := append_bytes dir "/replay-again";
+    let binder  := build_tool lr (append_bytes dir "/bind.lyr") bind error;
+    let linker  := build_tool lr (append_bytes dir "/link.lyr") link error;
+    let driver  := reproduce bind link source table error lr rebuilt;
+    let replay  := reproduce bind link host table error (checked_arg 0) again;
+    rebuilt
+  )
+
+let self_test :=
+  | (dir : bytes) : u32 -> (
+    let input   := append_bytes dir "/replay input.lyr";
+    let output  := append_bytes dir "/replay.out";
+    let error   := append_bytes dir "/replay.err";
+    let lr      := append_bytes dir "/lr";
+    let io      := check_io dir input output error;
+    let child   := check_child input output error;
+    let rebuilt := fixed_point dir lr error;
+    let checked := check_driver rebuilt input output error;
+    let success := "native replay passed\n";
+    let shown   := transfer false 1 success 0;
+    require (shown = size success) "stdout"
+  )
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _ := select_output 2;
+    match argc 0 with
+      | 3 when arg_is (1, "self-test") -> self_test (checked_arg 2)
+      | 4 when arg_is (1, "--child")   -> child_probe 0
+      | 4 when arg_is (1, "compare")   -> (
+        let result := compare_files (checked_arg 2) (checked_arg 3);
+        match host_error result with
+          | true  -> report "comparison I/O error" 2
+          | false -> process_exit result
+      )
+      | _ -> report "usage: replay self-test DIR | replay compare LEFT RIGHT" 2
+  )

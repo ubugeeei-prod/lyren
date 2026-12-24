@@ -5,16 +5,16 @@ See the [native runs](../../tests/compiler/document/README.md) for the Mac
 build, input fixtures and Linux binding order. The library needs no host calls.
 Concatenate these files in order, followed by one consumer with `main`.
 
-1. [lyren/std/text/utf8.lr](../std/text/utf8.lr)
-2. [snapshot.lr](snapshot.lr)
-3. [tokens.lr](tokens.lr)
-4. [recovery.lr](recovery.lr)
-5. [document.lr](document.lr)
-6. [format.lr](format.lr)
+1. [lyren/std/text/utf8.lyr](../std/text/utf8.lyr)
+2. [snapshot.lyr](snapshot.lyr)
+3. [tokens.lyr](tokens.lyr)
+4. [recovery.lyr](recovery.lyr)
+5. [document.lyr](document.lyr)
+6. [format.lyr](format.lyr)
 
 ## Package
 
-[.config.lr](.config.lr) declares a typed package with one library for each
+[.config.lyr](.config.lyr) declares a typed package with one library for each
 of the last five files. A build joins every library after its dependencies.
 
 | Library | Depends on | Public functions |
@@ -40,7 +40,7 @@ so the status names, the token kinds and the `revision` type stay inside
 this directory as well. Naming one of them from another package fails
 with E26, as a private helper does, and so does forwarding one.
 
-The [suite](spec.lr) checks the contracts below through these functions.
+The [suite](spec.lyr) checks the contracts below through these functions.
 Run `lr test //document:spec` in a workspace that lists this directory and
 lyren/std as members. The repository root does not list this package yet.
 
@@ -50,7 +50,7 @@ Keep one slot for each revision that readers can still observe. Use a distinct
 scratch slot for the next revision. This example keeps the broken text in
 `old` and publishes a repaired revision only after a successful edit.
 
-```lr
+```lyren
 let main :=
   | (_ : u32) -> (
     let old := new_snapshot (128, 8);
@@ -68,7 +68,7 @@ let main :=
 ```
 
 The example writes `1`. The following calls return `accepted` (zero) on success.
-Use the status names in [snapshot.lr](snapshot.lr) to distinguish failures.
+Use the status names in [snapshot.lyr](snapshot.lyr) to distinguish failures.
 
 * `document (dst, text, number)` validates and copies UTF-8 into a fresh
   lineage. Pass zero for the default version.
@@ -135,7 +135,7 @@ negative, fractional and out-of-domain protocol numbers before conversion.
   for the complete result.
 * `format doc` returns fresh UTF-8. Only plain ASCII assignments with no
   holes can change. Triple quotes and block comment openers protect the
-  entire document. The separate [S0 layout pass](../fmt/fmt.lr) handles
+  entire document. The separate [S0 layout pass](../fmt/fmt.lyr) handles
   typed clauses and sums.
 
 ## Cost and limits
@@ -170,7 +170,7 @@ line, then up to the first equal one. Each later equal line continues after
 the old line that its predecessor adopted, so m equal replaced lines cost
 O(m) visits in total. `adoption_cost doc` reports the units that the
 build of a revision spent, one per visited line and one per compared byte.
-[Mode e of the limits test](../../tests/compiler/document/limits.lr) checks
+[Mode e of the limits test](../../tests/compiler/document/limits.lyr) checks
 that replacing m empty lines with themselves costs exactly `5 * m - 2` units
 for m from 512 to 4,096.
 

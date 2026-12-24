@@ -14,7 +14,7 @@ The next dialect exposes three checked operations in `env.std.ptr`.
 For a pointer `p` to a four-byte `u32` at address 4096 with eight bytes
 remaining, each expression derives a pointer at 4100.
 
-```lr
+```lyren
 let env.std.ptr.(address, offset, with_address, map_address)
 
 let next := offset p 1
@@ -96,7 +96,7 @@ checked operation must refuse an invalid request before access. Unchecked
 caller obligations do not imply a runtime trap.
 
 [Suite 40](../../../tests/compiler/provenance/) replays the
-[S0 programs](../tests/provenance/). Its [typed case](../tests/provenance/typed.lr)
+[S0 programs](../tests/provenance/). Its [typed case](../tests/provenance/typed.lyr)
 uses an explicit stride and a specialized transform. Generic callback
 execution remains a next-dialect obligation. Test an effectful transform
 with a counter on both success and refusal. Each must increment once.

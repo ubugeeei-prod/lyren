@@ -1,9 +1,9 @@
 # Container replay
 
-[replay.lr](replay.lr) runs every row of
+[replay.lyr](replay.lyr) runs every row of
 [containers.jsonl](../containers.jsonl) through the
-[container library](../../../std/artifact/container.lr). The
-[CLI suite](../../../build/tests/executable.lr) joins the library and the
+[container library](../../../std/artifact/container.lyr). The
+[CLI suite](../../../build/tests/executable.lyr) joins the library and the
 program, builds them as a release product and runs it once. Its output
 must equal [replay.out](replay.out), whose last line says that all 16
 rows agree with their expectation.
@@ -52,8 +52,8 @@ and 15 rows agree.
 
 On Apple silicon, build `lr` and the workspace package as in
 [the Darwin guide](../../../build/native_darwin.md#workspace-integration),
-then bind the CLI suite after the package's `api.lr` and
-[.x/workspace.lr](../../../../.x/workspace.lr). Run it with the package's
+then bind the CLI suite after the package's `api.lyr` and
+[.x/workspace.lyr](../../../../.x/workspace.lyr). Run it with the package's
 `workspace-tools` directory and an empty work directory. It prints
 `Checked executable builds passed.` A replay of the native program takes
 about 12 ms.
@@ -63,5 +63,5 @@ about 12 ms.
 The vectors check framing and one digest per file. They do not exercise
 the 1 GiB file limit, which exceeds C0's arena, nor a section codec, a
 skipped kind's digest or a target with features. The
-[std suite](../../../std/spec.lr) covers the other faults and the
+[std suite](../../../std/spec.lyr) covers the other faults and the
 descriptor's canonical form.

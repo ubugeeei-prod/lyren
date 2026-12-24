@@ -5,7 +5,7 @@
 ## WebAssembly profiles
 
 Run lr build //app:main --profile wasip1 in a new project. All four
-profiles use the .wasm suffix. Select by the profile binding in .config.lr.
+profiles use the .wasm suffix. Select by the profile binding in .config.lyr.
 
 | Name | Output | Required host |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Component profiles require two explicit action.exec tasks without dependencies.
 For example, provide a compatible Preview 1 command adapter file for Preview 2
 and install wasm-tools on the build host, then add these declarations.
 
-~~~lr
+~~~lyren
 let adapt_wasip2 : task = (
   action = action.exec,
   argv = ["wasm-tools", "component", "new", "--adapt", "wasi_snapshot_preview1.command.wasm"],
@@ -33,7 +33,7 @@ let component_wit : task = (
 A [typed root](../std/build/#workspaces) lists the same two tasks as
 values, and a build selects them by these names too:
 
-~~~lr
+~~~lyren
 let component_wit := task (
   name   := "component_wit",
   action := run ["wasm-tools", "component", "wit"],
@@ -54,7 +54,7 @@ A profile may constrain the WebAssembly proposals available to its emitter
 and adapters. The generated wasip1 profile starts with scalar, single-threaded
 code. For example, declare a second profile for a host with SIMD support.
 
-~~~lr
+~~~lyren
 let vector_host : profile = (
   backend = backend.wasip1,
   features = (
@@ -91,7 +91,7 @@ backend with `permit` and `forbid`, ending with `backend_defaults`, and
 publishes the same plan as a manifest with the same fields. In the root
 function, these lines state the first three fields of the example above.
 
-~~~lr
+~~~lyren
 let single_threaded := forbid ("relaxed_simd", forbid ("threads", backend_defaults));
 
 let vector_host := profile ("vector_host", wasip1 (permit ("simd", single_threaded)));
@@ -102,7 +102,7 @@ It is optional for MVP and Preview 1. The driver appends a single
 --features argument and sends the final binary to the validator on stdin.
 A failed validation prevents publication.
 
-~~~lr
+~~~lyren
 let validate_wasm : task = (
   action = action.exec,
   argv = ["wasm-tools", "validate"],

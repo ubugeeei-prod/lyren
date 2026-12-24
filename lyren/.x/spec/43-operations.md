@@ -45,7 +45,7 @@ one advance operation under `env.std.iter`. Use ordinary applications,
 effects. No loop syntax, method search or implicit choice of executor.
 For example, with an owned input and a copyable flag,
 
-```lr
+```lyren
 let env.std.iter.(from, filter, map, take, collect)
 
 let names :=
@@ -273,7 +273,7 @@ An exclusive writer can temporarily own a second, unpublished prefix.
 Storage policy changes where slots come from. It leaves element ownership,
 iteration order and the meaning of insertion alone.
 
-```lr
+```lyren
 let env.std.vector.(fixed, try_push, push, reserve, spare, put, finish)
 
 let bounded :=

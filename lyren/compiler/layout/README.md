@@ -1,13 +1,13 @@
 # Native layouts
 
-[layout.lr](layout.lr) computes native profile 1 layouts of closed
+[layout.lyr](layout.lyr) computes native profile 1 layouts of closed
 representation types under the rules in
 [24-layout.md](../../.x/spec/24-layout.md). It is plain S0, so C0 compiles
 it into any program that appends it. No front end produces these types
 yet. Callers build them with the constructors, which spell the types as
 the specification does:
 
-```lr
+```lyren
 let probe := option (option (fin 254))
 ```
 
@@ -65,7 +65,7 @@ Option declares none before some. `option_codec` chooses its encoding and
    The payload follows at its own alignment and the size rounds up to it.
    Tag codes from 2 on are spare.
 
-[read.lr](read.lr) reads foreign bytes before any typed value exists.
+[read.lyr](read.lyr) reads foreign bytes before any typed value exists.
 `read_masked (target, r, bytes, mask)` takes a mask of the same length
 that marks each initialized byte. An empty mask means that every byte is
 initialized, and `read_value (target, r, bytes)` passes one. The buffer
@@ -113,7 +113,7 @@ sharing protocol. Wasm32 has no C profile here.
 
 The [layout suite](../../../tests/compiler/layout/) probes the engine on
 the [acceptance scenarios](../../.x/tests/layout.jsonl) and on the
-[finite codec model](../../.x/tests/niches.lr).
+[finite codec model](../../.x/tests/niches.lyr).
 
 ## Limits
 

@@ -25,9 +25,9 @@ Build the resulting units as standalone executables named unit and rpn.
 ```
 P=coda/native
 D=$(mktemp -d)
-cat coda/wire.lr coda/verify.lr \
-  "$P"/{index,order,instructions,module,main}.lr > "$D/unit.lr"
-cat coda/wire.lr "$P/rpn.lr" > "$D/rpn.lr"
+cat coda/wire.lyr coda/verify.lyr \
+  "$P"/{index,order,instructions,module,main}.lyr > "$D/unit.lyr"
+cat coda/wire.lyr "$P/rpn.lyr" > "$D/rpn.lyr"
 ```
 
 ## Check the output

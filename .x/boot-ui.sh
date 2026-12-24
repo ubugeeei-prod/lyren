@@ -1,5 +1,5 @@
 # Show ./x boot as five strings. The names of the actions come from boot.sh
-# and darwin_pack.lr.
+# and darwin_pack.lyr.
 source .x/ui.sh || return 1
 
 current=-1 active= linked=0 reused=0

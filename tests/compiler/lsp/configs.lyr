@@ -1,0 +1,79 @@
+// Configuration files over the wire, as a program of its own: lsp_tests
+// sits at C0's instruction limit. Join the four-file process prefix,
+// client.lyr, documents.lyr and this file, and pass the absolute tool
+// directory.
+
+// The notification for version 1 of uri with these items.
+let published :=
+  | (uri : bytes) (items : u32) -> (
+    let rpc   := literal "{\"jsonrpc\":\"2.0\",";
+    let head  := append rpc (literal "\"method\":\"textDocument/publishDiagnostics\"");
+    let named := cat (literal ",\"params\":{\"uri\":\"") (literal uri) (literal "\"");
+    let list  := literal ",\"version\":1,\"diagnostics\":[";
+    cat head named (cat list items (literal "]}}"))
+  )
+
+// The item of a rejection at a line and byte column, with its code and the
+// checker's own line as the message.
+let rejection :=
+  | (code : bytes) (line character offset : bytes) -> (
+    let row    := cat (literal "{\"line\":") (literal line) (literal ",\"character\":");
+    let place  := cat row (literal character) (literal "}");
+    let range  := cat (literal "{\"range\":{\"start\":") place (literal ",\"end\":");
+    let fields := literal "},\"source\":\"lr\",\"severity\":1,\"code\":\"";
+    let message := cat (literal code) (literal "\",\"message\":\"Byte ") (literal code);
+    let at      := cat (literal "@") (literal offset) (literal "\"}");
+    cat (cat range place fields) message at
+  )
+
+// Open uri with text and compare the whole notification.
+let checked_config :=
+  | (c : client) (uri : bytes) (text items : u32) -> (
+    let _ := open_document c uri "1" text;
+    exact (receive c) (published uri items)
+  )
+
+// A .config.lyr gets the diagnostics of lr check. A text that begins with
+// the schema projection goes to the first-boot reader. Any other one goes
+// to the configuration front end after the packaged prelude, which runs
+// nothing in it, and its offsets count from the module. The first two
+// rejections are those of lyren/build/tests/check/module.txt and
+// config.txt. A module without a public root is C12 at its end, and one
+// whose root reaches the writes of publish, which it imports from the
+// prelude, is C14 at 0.
+let configuration_files :=
+  | (path : bytes) -> (
+    let c        := initialized path;
+    let names    := literal "let env.std.build.(package)\\n\\n";
+    let root     := append names (literal "let {public} project := ");
+    let empty    := literal "package ()\\n";
+    let _        := checked_config c "file:///a/.config.lyr" (append root empty) 0;
+    let bad      := literal "let bad = nope";
+    let syntax   := rejection "E10" "0" "8" "8";
+    let _        := checked_config c "file:///b/.config.lyr" bad syntax;
+    let manifest := literal "let env.workspace.schema.(nope)";
+    let reader   := rejection "C9" "0" "26" "26";
+    let _        := checked_config c "file:///c/.config.lyr" manifest reader;
+    let hidden   := cat names (literal "let project := ") empty;
+    let no_root  := rejection "C12" "3" "0" "55";
+    let _        := checked_config c "file:///d/.config.lyr" hidden no_root;
+    let types    := literal "let env.std.build.(arm64, package)\\n\\n";
+    let host     := literal "let env.compiler.build.host.(publish, request)\\n\\n";
+    let made     := literal "let own := request (package := \\\"\\\", ";
+    let own      := append made (literal "target := arm64)\\n\\n");
+    let head     := literal "let {public} project := (\\n";
+    let call     := literal "  let _ := publish own (package ());\\n";
+    let last     := literal "  package ()\\n)\\n";
+    let body     := cat (append types host) (append own head) (append call last);
+    let prelude  := rejection "C14" "0" "0" "0";
+    let _        := checked_config c "file:///e/.config.lyr" body prelude;
+    finish c 0
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let _ := io_ensure (argc 0 = 2) "Usage: lsp_config_tests /absolute/tool/dir\n";
+    let _ := configuration_files (tool (arg 1, "lsp"));
+    out (literal "Configuration LSP tests passed.\n")
+  )

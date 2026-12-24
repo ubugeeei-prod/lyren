@@ -17,11 +17,11 @@ subset [actually ships](../../../lyren/std/). An inventory entry can be a plan.
    operations put the data input last. Check derived operations against
    the primitive contract. Avoid adding a keyword for a library operation.
 2. For an S0 library follow the nested package of its subject, as
-   [num](../../../lyren/std/num/.config.lr).
+   [num](../../../lyren/std/num/.config.lyr).
    Mark the intended names `{public}` at their bindings, wire the
-   dependency of [the suite](../../../lyren/std/.config.lr) and add a
+   dependency of [the suite](../../../lyren/std/.config.lyr) and add a
    focused positive and negative case to
-   [spec.lr](../../../lyren/std/spec.lr).
+   [spec.lyr](../../../lyren/std/spec.lyr).
    Preserve the stage's syntax and explicit dependency boundaries.
 3. Choose domain controls. For integer division check signs, extrema,
    zero and stale evidence against [division cases](../../../lyren/.x/tests/division/).

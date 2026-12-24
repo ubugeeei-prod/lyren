@@ -1,0 +1,182 @@
+// Build the page from this checkout with the suite's C0, its native
+// lowerer and the shared wasm1 emitter. The compiler module is the
+// checked-in C0 image itself, so the page runs exactly that compiler.
+let playground_file :=
+  | (leaf : bytes) -> append_bytes "lyren/playground/" leaf
+
+let scratch_file :=
+  | (dir leaf : bytes) -> append_bytes dir leaf
+
+let c0_image :=
+  | (dir unit name : bytes) -> (
+    let image := scratch_file dir (append_bytes name ".b0");
+    let _     := run dir (scratch_file dir "c3") unit image false 0;
+    image
+  )
+
+// Two buffers of one size for comparing files. The harness's identical
+// takes a new pair from the arena on every call, which the suite cannot
+// afford for every module.
+let spare_pair := new (bytes, bytes)
+
+let same_file :=
+  | (spare : spare_pair) (reference actual : bytes) -> (
+    let spare_pair (left, right) := spare;
+    let expected := checked (open_file reference 0 0) reference;
+    let observed := checked (open_file actual    0 0) actual;
+    let compared := compare_chunks expected observed left right;
+    let _        := checked (host_close observed) actual;
+    let _        := checked (host_close expected) reference;
+    require (compared = 0) actual
+  )
+
+// Two emissions of the same image must agree byte for byte.
+let wasm_module :=
+  | (dir image name : bytes) (spare : spare_pair) -> (
+    let emitter := scratch_file dir "wasm/wasm1";
+    let first   := scratch_file dir (append_bytes name ".wasm");
+    let again   := scratch_file dir (append_bytes name "-again.wasm");
+    let _       := run dir emitter image first false 0;
+    let _       := run dir emitter image again false 0;
+    let _       := same_file spare first again;
+    first
+  )
+
+let backend_unit :=
+  | (dir buf : bytes) -> (
+    let unit  := scratch_file dir "playground-backend.lyr";
+    let lower := "lyren/compiler/backends/wasm/lower.lyr";
+    let _     := join buf unit lower "" "lyren/compiler/backends/wasm/wasm1.lyr";
+    unit
+  )
+
+let locator_unit :=
+  | (dir buf : bytes) -> (
+    let unit    := scratch_file dir "playground-locate.lyr";
+    let utf8    := "lyren/std/text/utf8.lyr";
+    let library := "lyren/std/doc/buffer.lyr";
+    let _       := join buf unit utf8 library (playground_file "locate.lyr");
+    unit
+  )
+
+// The page unit starts with the document library and the shared limits.
+// The order matches the README. Each join adds one LF between files.
+let generator_unit :=
+  | (dir buf : bytes) -> (
+    let documents := scratch_file dir "playground-documents.lyr";
+    let document  := "lyren/std/doc/document.lyr";
+    let checks    := "lyren/std/doc/check.lyr";
+    let _         := join buf documents "lyren/std/text/utf8.lyr" document checks;
+    let prefix    := scratch_file dir "playground-markup.lyr";
+    let html      := "lyren/std/doc/html.lyr";
+    let _         := join buf prefix documents html (playground_file "limits.lyr");
+    let library   := scratch_file dir "playground-library.lyr";
+    let module    := "lyren/book/module.lyr";
+    let catalog   := playground_file "catalog.lyr";
+    let _         := join buf library prefix module catalog;
+    let reader    := scratch_file dir "playground-reader.lyr";
+    let inputs    := playground_file "inputs.lyr";
+    let _         := join buf reader library inputs (playground_file "reference.lyr");
+    let unit      := scratch_file dir "playground-page.lyr";
+    let _         := join buf unit reader "" (playground_file "page.lyr");
+    unit
+  )
+
+// Compile a script unit and run it twice. It reads no input, and the two
+// frames must agree.
+let script_frame :=
+  | (dir unit name : bytes) -> (
+    let writer := compile dir unit name;
+    let frame  := scratch_file dir (append_bytes name ".html");
+    let again  := scratch_file dir (append_bytes name "-again.html");
+    let _      := run dir writer "/dev/null" frame false 0;
+    let _      := run dir writer "/dev/null" again false 0;
+    let _      := identical frame again;
+    frame
+  )
+
+// Both script units start with the limits and the plain writer.
+let script_base :=
+  | (dir buf : bytes) -> (
+    let base   := scratch_file dir "playground-writer.lyr";
+    let limits := playground_file "limits.lyr";
+    let _      := join buf base limits "" (playground_file "emit.lyr");
+    base
+  )
+
+let worker_frame :=
+  | (dir buf : bytes) -> (
+    let unit      := scratch_file dir "playground-worker.lyr";
+    let worker    := playground_file "worker.lyr";
+    let main_file := playground_file "worker_main.lyr";
+    let _         := join buf unit (script_base dir buf) worker main_file;
+    script_frame dir unit "playground-worker"
+  )
+
+// The page script also carries the editor and sharing code.
+let page_script_frame :=
+  | (dir buf : bytes) -> (
+    let editor  := scratch_file dir "playground-editor.lyr";
+    let sharing := playground_file "sharing.lyr";
+    let _       := join buf editor (script_base dir buf) "" sharing;
+    let unit    := scratch_file dir "playground-script.lyr";
+    let script  := playground_file "script.lyr";
+    let _       := join buf unit editor script (playground_file "scripts.lyr");
+    script_frame dir unit "playground-script"
+  )
+
+// The lr check titles and hints, printed by the same message table.
+let code_table :=
+  | (dir buf : bytes) -> (
+    let unit     := scratch_file dir "playground-codes.lyr";
+    let common   := "lyren/lsp/common.lyr";
+    let messages := "lyren/build/messages.lyr";
+    let _        := join buf unit common messages (playground_file "codes.lyr");
+    let printer  := compile dir unit "playground-codes";
+    let table    := scratch_file dir "playground-codes.txt";
+    let _        := run dir printer "/dev/null" table false 0;
+    table
+  )
+
+let layout_unit :=
+  | (dir buf : bytes) -> (
+    let unit   := scratch_file dir "playground-layout.lyr";
+    let tables := scratch_file dir "playground-tables.lyr";
+    let _      := join buf tables "lyren/std/text/utf8.lyr" "" "lyren/fmt/table.lyr";
+    let _      := join buf unit tables "lyren/fmt/align.lyr" "lyren/fmt/fmt.lyr";
+    unit
+  )
+
+let share_unit :=
+  | (dir buf : bytes) -> (
+    let unit    := scratch_file dir "playground-share.lyr";
+    let utf8    := "lyren/std/text/utf8.lyr";
+    let library := "lyren/std/doc/buffer.lyr";
+    let _       := join buf unit utf8 library (playground_file "share.lyr");
+    unit
+  )
+
+// Paths of the seven embedded modules in page order.
+let page_modules := new (bytes, bytes, bytes, bytes, bytes, bytes, bytes)
+
+let playground_modules :=
+  | (dir buf : bytes) (spare : spare_pair) -> (
+    let c0         := "lyren/bootstrap/c0/core/compiler.b0";
+    let compiled   := wasm_module dir c0 "compiler" spare;
+    let lowering   := c0_image dir (backend_unit dir buf) "playground-backend";
+    let backend    := wasm_module dir lowering "backend" spare;
+    let locating   := c0_image dir (locator_unit dir buf) "playground-locate";
+    let locator    := wasm_module dir locating "locate" spare;
+    let summary    := playground_file "inspect.lyr";
+    let inspecting := c0_image dir summary "playground-inspect";
+    let inspector  := wasm_module dir inspecting "inspect" spare;
+    let sharing    := c0_image dir (share_unit dir buf) "playground-share";
+    let sharer     := wasm_module dir sharing "share" spare;
+    let linting    := c0_image dir "lyren/lint/lint.lyr" "playground-lint";
+    let linter     := wasm_module dir linting "lint" spare;
+    let laying     := c0_image dir (layout_unit dir buf) "playground-layout";
+    let formatter  := wasm_module dir laying "format" spare;
+    page_modules (
+      compiled, backend, locator, inspector, sharer, linter, formatter
+    )
+  )

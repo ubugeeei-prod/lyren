@@ -1,17 +1,17 @@
 # Addresses and origins
 
-[origin.lr](origin.lr) separates numeric addresses from access authority
+[origin.lyr](origin.lyr) separates numeric addresses from access authority
 as [23-provenance.md](../../.x/spec/23-provenance.md) requires. It is
 plain S0, so C0 compiles it into any program that prepends it together
-with [loan.lr](loan.lr), which holds views and shared loans. Each calls
-the other. [foreign.lr](foreign.lr) adds foreign calls and callbacks and
-[device.lr](device.lr) device registers after them.
+with [loan.lyr](loan.lyr), which holds views and shared loans. Each calls
+the other. [foreign.lyr](foreign.lyr) adds foreign calls and callbacks and
+[device.lyr](device.lyr) device registers after them.
 
 In this S0 model, `offset p count width` receives the byte stride explicitly.
 The [next dialect](../../.x/spec/23-provenance.md#one-derivation-rule)
 infers it for `offset p count`. For a known transform `f`, specialize
 `map_address p f` as `with_address p (f (address p))` with `p` already
-bound. See the [executable example](../../.x/tests/provenance/typed.lr).
+bound. See the [executable example](../../.x/tests/provenance/typed.lyr).
 S0 has no generic callback entry here.
 
 - An address is a `u32`. Arithmetic on it, such as tagging and untagging
@@ -29,7 +29,7 @@ S0 has no generic callback entry here.
 - A `pool` hands out slots of one size from storage that is a C0 region.
   Its creator names its identity and the address of its first byte.
 
-```lr
+```lyren
 let main :=
   | (_ : u32) -> (
     let heap := create_pool 1 4096 4 8;
@@ -104,7 +104,7 @@ even an unchecked load inside the pool's storage.
 
 ## Foreign calls and callbacks
 
-[foreign.lr](foreign.lr) follows origin.lr. Foreign code sees only
+[foreign.lyr](foreign.lyr) follows origin.lyr. Foreign code sees only
 numbers. The caller keeps a loan for the call and passes `foreign_view`
 the number that comes back. It derives the number from that loan and
 forms a view of the expected elements there, so the answer must lie in

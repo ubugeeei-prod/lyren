@@ -1,0 +1,279 @@
+// I followed by the byte of a case produces a framed interfaces request.
+// O and the same byte produce the exact expected stdout. Uppercase cases
+// succeed. Digits and lowercase cases must exit 1 before emitting any
+// source.
+let send :=
+  | (text : bytes, i : u32) : u32 -> match i = size text with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      send (text, i + 1)
+    )
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> decimal (n / 10);
+    write (48 + n % 10)
+  )
+
+let print :=
+  | (text : bytes) -> send (text, 0)
+  | (n : u32)      -> decimal n
+
+// Expected source units have a leading LF and no metadata. Spell out
+// the expected headers and every change to the source at the call site.
+let unit :=
+  | (input : bool) (row prefix body : bytes) -> (
+    let _ := match input with
+      | true  -> (
+        let _ := print row;
+        let _ := write 10;
+        print (size prefix + size body)
+      )
+      | false -> 0;
+    let _ := write 10;
+    let _ := print prefix;
+    print body
+  )
+
+let library :=
+  | (input : bool, row : bytes, expected : bytes, first : bytes, second : bytes) -> (
+    let _ := match input with
+      | true  -> write 76
+      | false -> print expected;
+    unit input row first second
+  )
+
+let answer :=
+  | (_ : u32) -> "answer :=\n  | (x : u32) -> x + 1\n"
+
+let call :=
+  | (_ : u32) -> "main :=\n  | (_ : u32) -> write (answer 64)\n"
+
+let client :=
+  | (input : bool, mark : bytes, row : bytes, prefix : bytes) -> (
+    let source := "B1\t7\t%a/b/c/source.lyr";
+    let _      := unit input source mark (answer 0);
+    unit input row prefix (call 0)
+  )
+
+let public_library :=
+  | (input : bool) -> (
+    let first := "// let {super}\nlet {public} pub :=\n  | (x : u32) -> x\n";
+
+    let second := "\nlet {package} env : u32 -> u32 =\n  | x -> pub x\n";
+    library (input, "1\t7\t%source.lyr", "pub\n\npub\n\n", first, second)
+  )
+
+let combined_library :=
+  | (input : bool) -> (
+    let row    := "1\t7\talias=zeta\talpha=alpha\t%lib.lyr";
+    let header := "alias\nalpha\nzeta\n\nzeta\nalpha\nzeta\n\n";
+    let first  := "let {public} zeta : u32 -> u32 =\n  | x -> x\n";
+    let second := "\nlet {public} alpha :=\n  | (x : u32) -> x + 1\n";
+    library (input, row, header, first, second)
+  )
+
+// A manifest alias named package applies to the call only.
+let alias_use :=
+  | (input : bool) -> (
+    let _    := unit input "B1\t7\tpackage=answer\t%a.lyr" "let " (answer 0);
+    let mark := "// package\n";
+
+    let body := match input with
+      | true  -> "let {env.package} main :=\n  | (_ : u32) -> package 0\n"
+      | false -> "let {env.package} main :=\n  | (_ : u32) -> answer 0\n";
+    unit input "2\t8\t@1\t%b.lyr" mark body
+  )
+
+let facade :=
+  | (input marked : bool) -> (
+    let (origin, mark, row) := match marked with
+      | true  -> (
+        "B1\t7\t%lib.lyr", "let {public} ", "2\t8\t@1\tresult=answer\t%api.lyr"
+      )
+      | false -> ("B1\t7\tvalue=answer", "let ", "2\t8\t@1\tresult=value");
+    let _    := unit input origin mark (answer 0);
+    let _    := unit input row "" "let identity :=\n  | (x : u32) -> x\n";
+    let body := match input with
+      | true  -> "let main :=\n  | (_ : u32) -> write (result 64)\n"
+      | false -> "let main :=\n  | (_ : u32) -> write (answer 64)\n";
+    unit input "3\t9\t@2\t%main.lyr" "" body
+  )
+
+let quoted_mark :=
+  | (input : bool) -> (
+    let text := "let text :=\n  | (_ : u32) -> \"\\\"let {super}\\\"\"\n";
+    let _    := unit
+      input "B1\t7\t%a/source.lyr" text "let answer := | (x : u32) -> x + 1";
+    unit input "2\t7\t@1\t%b/main.lyr" "// let {public}\nlet " (call 0)
+  )
+
+// Neither target's exports should leak into the other's library header.
+let root_library :=
+  | (input : bool) -> (
+    let _ := match input with
+      | true  -> write 76
+      | false -> print "super\npackage\n\nsuper\npackage\n\n";
+    let _      := unit input "1\t7\t%a.lyr" "let {public} " (answer 0);
+    let first  := "let {public} super :=\n  | (x : u32) -> answer x\n";
+    let second := "\nlet {public} package :=\n  | (x : u32) -> super x\n";
+    unit input "2\t8\t@1\t%b.lyr" first second
+  )
+
+// A client in another package writes the value that its dependency
+// binds with mark.
+let value_client :=
+  | (input : bool) (mark : bytes) -> (
+    let _      := unit input "B1\t7\t%lib.lyr" mark "value := 65\n";
+    let reader := "let main :=\n  | (_ : u32) -> write value\n";
+    unit input "2\t8\t@1\t%main.lyr" "" reader
+  )
+
+// A sum that its dependency binds with mark, and a client that builds and
+// matches it.
+let sum_client :=
+  | (input : bool) (mark row : bytes) -> (
+    let body   := "let {public} other :=\n  | (n : u32) -> n\n";
+    let sum    := "state := (\n  | idle\n  | busy u32\n)\n\n";
+    let _      := unit input "B1\t7\t%a/lib.lyr" mark (concat sum body);
+    let head   := "let main :=\n  | (_ : u32) -> match busy 65 with\n";
+    let reader := concat head "    | idle   -> 0\n    | busy n -> write n\n";
+    unit input row "" reader
+  )
+
+let concat :=
+  | (first second : bytes) : bytes -> (
+    let joined := alloc (size first + size second);
+    let _      := copy joined 0 first 0;
+    let _      := copy joined (size first) second 0;
+    joined
+  )
+
+let copy :=
+  | (to : bytes) (at : u32) (from : bytes) (i : u32) : u32 ->
+    match i = size from with
+      | true  -> at
+      | false -> (
+        let _ := put (to, at + i, get (from, i));
+        copy to at from (i + 1)
+      )
+
+let positives :=
+  | (input : bool) (id : u32) -> match id with
+    | 65 -> public_library input
+    | 66 -> combined_library input
+    | 67 -> client (input, "let {public} ", "2\t8\t@1\t%a/main.lyr", "let ")
+    | 68 -> client (input, "let ", "2\t7\t@1\t%a/b/c/main.lyr", "let {public} ")
+    | 69 -> client (input, "let {package} ",     "2\t7\t@1\t%main.lyr",       "let ")
+    | 70 -> client (input, "let {super}\n",      "2\t7\t@1\t%a/b/d/main.lyr", "let ")
+    | 71 -> client (input, "let {super.super} ", "2\t7\t@1\t%a/main.lyr",     "let ")
+    | 72 -> client (input, "let {env.package.a.b} ", "2\t7\t@1\t%a/b/main.lyr", "let ")
+    | 73 -> client (input, "let {env.package} ", "2\t7\t@1\t%other/main.lyr", "let ")
+    | 74 -> client (input, "let ", "2\t7\t@1\t%main.lyr", "let ")
+    | 75 -> facade input false
+    | 76 -> alias_use input
+    | 77 -> (
+      let header := "value\n\nanswer\n\n";
+      library (input, "1\t7\tvalue=answer", header, "let ", answer 0)
+    )
+    | 78 -> facade input true
+    | 79 -> quoted_mark input
+    | 80 -> library (input, "1\t7\t%a.lyr", "\n\n", "let {package} ", answer 0)
+    | 81 -> root_library input
+    | 82 -> client (input, "  let\t{package}\r\n", "2\t7\t@1\t%a.lyr", "let ")
+    | 83 -> client (input, "let {public} ", "2\t7\t@1\t%other/main.lyr", "let ")
+    | 84 -> value_client input "let {public} "
+    | 85 -> sum_client input "let {public} " "2\t8\t@1\t%main.lyr"
+    | 86 -> sum_client input "let {super} "  "2\t7\t@1\t%b/main.lyr"
+    | _  -> write 256
+
+let indirect :=
+  | (_ : u32) -> (
+    let _ := unit true "B1\t7\t%lib.lyr" "let {public} " (answer 0);
+    let _ := unit true "2\t8\t@1\t%api.lyr" "" "// no re-export\n";
+
+    unit true "3\t9\t@2\t%main.lyr" "let " (call 0)
+  )
+
+let collision :=
+  | (_ : u32) -> (
+    let first := "let {public} answer :=\n  | (x : u32) -> x\n";
+    let other := "\nlet {public} other :=\n  | (x : u32) -> x\n";
+    unit true "L1\t7\tanswer=other\t%a.lyr" first other
+  )
+
+let bad_mark :=
+  | 109 -> "let {super.super.super.super} "
+  | 110 -> "let {env.package.a.x} "
+  | 111 -> "let {env.package.a.} "
+  | 112 -> "let {unknown} "
+  | 113 -> "#pub\nlet "
+  | 114 -> "let {public} {public} "
+  | 115 -> "let {package extra} "
+  | 116 -> "let {public "
+  | 117 -> "let {superx} "
+  | 118 -> "let {public} 42 "
+  | 119 -> "let {super.other} "
+  | _   -> ""
+
+// The first name that a client cannot see, and where it stands.
+let hidden :=
+  | (path place name : bytes) : u32 -> (
+    let _ := print "E26 ";
+    let _ := print path;
+    let _ := print place;
+    let _ := print name;
+    print " is not visible here\n"
+  )
+
+let refusals :=
+  | 48  -> hidden "main.lyr"         ":2:24 " "busy"
+  | 49  -> hidden "c/main.lyr"       ":2:24 " "busy"
+  | 97  -> hidden "a/b/main.lyr"     ":2:25 " "answer"
+  | 98  -> hidden "a/b/c/d/main.lyr" ":2:25 " "answer"
+  | 99  -> hidden "a/bb/main.lyr"    ":2:25 " "answer"
+  | 100 -> hidden "b/main.lyr"       ":2:25 " "answer"
+  | 101 -> hidden "a/main.lyr"       ":2:25 " "answer"
+  | 102 -> hidden "a/b/c/main.lyr"   ":2:25 " "answer"
+  | 103 -> hidden "main.lyr"         ":2:25 " "answer"
+  | 104 -> hidden "main.lyr"         ":2:25 " "answer"
+  | 121 -> hidden "main.lyr"         ":2:24 " "value"
+  | _   -> print "E26\n"
+
+let negatives :=
+  | 48  -> sum_client true "let " "2\t8\t@1\t%main.lyr"
+  | 49  -> sum_client true "let {env.package.a} " "2\t7\t@1\t%c/main.lyr"
+  | 97  -> client (true, "let ", "2\t7\t@1\t%a/b/main.lyr",     "let {public} ")
+  | 98  -> client (true, "let ", "2\t7\t@1\t%a/b/c/d/main.lyr", "let {public} ")
+  | 99  -> client (true, "let {super}\n", "2\t7\t@1\t%a/bb/main.lyr", "let ")
+  | 100 -> client (true, "let {super.super} ", "2\t7\t@1\t%b/main.lyr", "let ")
+  | 101 -> client (true, "let {env.package.a.b} ", "2\t7\t@1\t%a/main.lyr", "let ")
+  | 102 -> client (true, "let {package} ", "2\t8\t@1\t%a/b/c/main.lyr", "let ")
+  | 103 -> client (true, "let {public} ", "2\t8\t%main.lyr", "let ")
+  | 104 -> indirect 0
+  | 105 -> unit true "L1\t7\tapi=answer\t%a.lyr" "let {package} " (answer 0)
+  | 106 -> unit true "L1\t7\tanswer=answer\t%a/b.lyr" "let {super}\n" (answer 0)
+  | 107 -> collision 0
+  | 108 -> unit true "L1\t7\t%a.lyr" "let {super}\n" (answer 0)
+  | 120 -> unit true "L1\t7\t%a.lyr" "let {public} " "// no declaration\n"
+  | 121 -> value_client true "let "
+  | 122 -> (
+    let open := "let f :=\n  | (x : u32) -> (\n    let {public} ";
+    unit true "L1\t7\t%a.lyr" open "n := x;\n    n\n  )\n"
+  )
+  | id  -> unit true "L1\t7\t%a/b/c/source.lyr" (bad_mark id) (answer 0)
+
+let main :=
+  | (_ : u32) -> (
+    let mode := read 0;
+    let id   := read 0;
+    match id - 65 < 26 with
+      | true  -> positives (mode = 73) id
+      | false -> match mode with
+        | 73 -> negatives id
+        | 79 -> refusals id
+        | _  -> write 256
+  )

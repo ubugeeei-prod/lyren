@@ -1,7 +1,7 @@
 # Computation programs
 
 These programs realize rows of [computation.jsonl](../computation.jsonl)
-with the native toolchain. The [CLI suite](../../../build/tests/executable.lr)
+with the native toolchain. The [CLI suite](../../../build/tests/executable.lyr)
 builds each one with `--profile release` as the `app` member of an
 `lr new` project. It checks the exit status and both output streams, or
 the row that the [cost query](../../../compiler/README.md#effects-and-arena-cost)
@@ -9,9 +9,9 @@ prints for a function.
 
 | ID | Program | Observation |
 | --- | --- | --- |
-| computation_strict | [strict.lr](strict.lr) | Exit 0 with `ABABCABD` on stdout. |
-| computation_row | [rows.lr](rows.lr) | `answer` row `{write}`, 0 requests, 0 bytes |
-| computation_count | [rows.lr](rows.lr) | `pair_cells` row `{alloc}`, 2 requests, 2 bytes |
+| computation_strict | [strict.lyr](strict.lyr) | Exit 0 with `ABABCABD` on stdout. |
+| computation_row | [rows.lyr](rows.lyr) | `answer` row `{write}`, 0 requests, 0 bytes |
+| computation_count | [rows.lyr](rows.lyr) | `pair_cells` row `{alloc}`, 2 requests, 2 bytes |
 
 ## Strict prefixes
 

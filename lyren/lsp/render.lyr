@@ -1,0 +1,380 @@
+// Allocate JSON field names once per batch. The arena retains every
+// evaluated byte literal until the complete response has been sent.
+let range_fields :=
+  | (_ : u32) : (bytes, bytes, bytes, bytes) ->
+    (
+      "{\"range\":{\"start\":",
+      ",\"end\":",
+      "},\"source\":\"lr\",\"severity\":",
+      ",\"code\":"
+    )
+
+let severity : (bytes, u32, u32, u32, u32, u32, (bytes, bytes, bytes, bytes)) -> u32 :=
+  | (b, p, end, line, priority, initial, (start_key, end_key, info_key, code_key)) -> (
+    let comma := match initial with
+      | 0 -> write 44
+      | _ -> 0;
+    let open   := emit start_key;
+    let a      := coordinate b p end line 0;
+    let next   := emit end_key;
+    let c      := coordinate b p end line 0;
+    let info   := emit info_key;
+    let number := decimal priority;
+    emit code_key
+  )
+
+let positive :=
+  | (b : bytes) (i end n : u32) : u32 -> match i < end with
+    | false -> n
+    | true  -> (
+      let d := get (b, i) - 48;
+      match d < 10 with
+        | false -> n
+        | true  -> positive b (i + 1) end (n * 10 + d)
+    )
+
+let checker :=
+  | (b : bytes) (n m : u32) : u32 -> (
+    let end    := 410000 + m;
+    let at     := find b 410000 end 64;
+    let space  := find b 410000 at  32;
+    let offset := positive b (at + 1) end 0;
+    let safe   := match offset < n with
+      | true  -> offset
+      | false -> n;
+    let header := severity (b, 270004, 270004 + safe, 0, 1, 1, range_fields 0);
+    let code   := match space < at with
+      | true  -> quote b (space + 1) (at - space - 1)
+      | false -> emit (bytes "\"check\"");
+    let text    := emit (bytes ",\"message\":");
+    let message := quote b 410000 m;
+    write 125
+  )
+
+// The editor runs only the built-in linter, never a repository rule.
+let lint_titles :=
+  | (_ : u32) : (bytes, bytes, bytes, bytes, bytes, bytes) -> (
+    "Reduce nested parentheses",
+    "Reduce nested matches",
+    "Start each arm on a new line",
+    bytes "Separate top-level declarations with a blank line",
+    "File exceeds the lint input limit",
+    "Code exceeds 88 byte columns"
+  )
+
+let lint_title :=
+  | (code : u32) (titles : (bytes, bytes, bytes, bytes, bytes, bytes)) -> (
+    let (parens, matches, arm, blank, limit, width) := titles;
+    match code with
+      | 49 -> parens
+      | 50 -> matches
+      | 51 -> arm
+      | 52 -> blank
+      | 54 -> width
+      | _  -> limit
+  )
+
+let line_start :=
+  | (b : bytes) (p end count : u32) : u32 -> match count with
+    | 0              -> p
+    | _ when p = end -> p
+    | _ -> (
+      let newline := line_break b p end;
+      match newline with
+        | 0 -> line_start b (p + 1) end count
+        | _ -> line_start b (p + newline) end (count - 1)
+    )
+
+// The linter emits sorted findings. Reuse the previous line start.
+let lint_rows :=
+  | (b : bytes) (i end src limit previous count initial : u32)
+    (fields : (bytes, bytes, bytes, bytes))
+    (titles : (bytes, bytes, bytes, bytes, bytes, bytes)) : u32 -> match count with
+    | 200            -> 0
+    | _ when i = end -> 0
+    | _ -> (
+      let at    := find b i end 64;
+      let colon := find b (at    + 1) end 58;
+      let lf    := find b (colon + 1) end 10;
+      let valid := require (lf < end);
+      let line  := positive b (at    + 1) colon 0 - 1;
+      let col   := positive b (colon + 1) lf    0 - 1;
+      let start := line_start b src limit (line - previous);
+      let head  := severity (b, start, start + col, line, 2, initial, fields);
+      let code  := quote b i (at - i);
+      let msg   := emit (bytes ",\"message\":");
+      let title := lint_title (get (b, i + 1)) titles;
+      let text  := quote title 0 (size title);
+      let close := write 125;
+      lint_rows b (lf + 1) end start limit line (count + 1) 0 fields titles
+    )
+
+// The first byte below 4 from p, which JSON text never holds unescaped.
+let marker :=
+  | (b : bytes) (p end : u32) : u32 -> match p < end with
+    | false -> end
+    | true  -> match get (b, p) < 4 with
+      | true  -> p
+      | false -> marker b (p + 1) end
+
+// lsp_syntax encloses related information in bytes 2 and 3 and marks the
+// document URI there with byte 1. The enclosed part stays when related
+// is true, and shown tells whether the bytes up to the next mark do.
+let with_uri :=
+  | (b : bytes) (i end uri_size : u32) (related shown : bool) : u32 -> (
+    let at     := marker b i end;
+    let copied := match shown with
+      | true  -> send (b, i, at - i)
+      | false -> 0;
+    match at < end with
+      | false -> copied
+      | true  -> (
+        let mark := get (b, at);
+        let uri  := match mark with
+          | 1 when shown -> quote b 1 uri_size
+          | _            -> 0;
+        let next := match mark with
+          | 2 -> related
+          | 3 -> true
+          | _ -> shown;
+        with_uri b (at + 1) end uri_size related next
+      )
+  )
+
+// Operation 15 publishes related information unless the URI is over
+// 4,096 bytes, so 200 items never repeat a long URI. Operation 18 serves
+// a client that does not accept related information.
+let syntax_items :=
+  | (b : bytes) (op uri_size m : u32) : u32 -> (
+    let related := match op with
+      | 15 -> uri_size < 4097
+      | _  -> false;
+    with_uri b 410000 (410000 + m) uri_size related true
+  )
+
+let publish :=
+  | (b : bytes) (op uri_size n m : u32) : u32 -> (
+    let head := emit
+      "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\"";
+    let params := emit ",\"params\":{\"uri\":";
+    let uri    := quote b 1 uri_size;
+    match op with
+      | 9 -> emit (bytes ",\"diagnostics\":[]}}")
+      | _ -> (
+        let stamp   := emit (bytes ",\"version\":");
+        let version := word b 270000;
+        let encoded := match version < 2147483648 with
+          | true  -> decimal version
+          | false -> (let sign := write 45; decimal (0 - version));
+        let items := emit (bytes ",\"diagnostics\":[");
+        // lsp_syntax already wrote the items of a next-dialect source.
+        let syntax := match op with
+          | 15 -> true
+          | 18 -> true
+          | _  -> false;
+        let (src, initial) := match m with
+          | 0 when op = 8 -> filter_snapshot b n
+          | 0             -> (270004, 1)
+          | _ when syntax -> (
+            let copied := syntax_items b op uri_size m;
+            (270004, 0)
+          )
+          | _             -> (let err := checker b n m; (270004, 0));
+        let bytes_left := read_word 0;
+        let cap        := match bytes_left < 8192 with
+          | true  -> bytes_left
+          | false -> 8192;
+        let end      := receive b 680000 cap;
+        let warnings := lint_rows
+          b 680000 end src (src + n) 0 0 initial (range_fields 0) (lint_titles 0);
+        emit (bytes "]}}")
+      )
+  )
+
+// The URI and version have already been sent. Reuse the packet buffer
+// as the checker's arena and keep the source at 64 for lint coordinates.
+let clear_header :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 64 -> 0
+    | _  -> (
+      let cleared := put (b, i, 0);
+      clear_header b (i + 1)
+    )
+
+let check_snapshot :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let reset  := clear_header b 0;
+    let copied := move b 270004 64 n;
+    check_declarations b n
+  )
+
+let filter_snapshot :=
+  | (b : bytes) (n : u32) : (u32, u32) -> (
+    let result := check_snapshot b n;
+    match failed b with
+      | false -> (64, 1)
+      | true  -> (
+        let offset  := 64 + word b 32;
+        let header  := severity (b, 64, offset, 0, 1, 1, range_fields 0);
+        let prefix  := emit (bytes "\"E");
+        let reason  := word b 28;
+        let code    := decimal reason;
+        let message := emit (bytes "\",\"message\":");
+        let (title, hint) := dependent_advice reason;
+        let open   := write 34;
+        let label  := escaped title 0 (size title);
+        let period := match true with
+          | _ when reason - 37 < 2 -> 0
+          | _ when reason - 42 < 2 -> 0
+          | _                      -> write 46;
+        let details := mismatch b;
+        let gap     := write 32;
+        let help    := escaped hint 0 (size hint);
+        let close   := emit (bytes "\"}");
+        (64, 0)
+      )
+  )
+
+// The checker binds a local to the key of its binder, or to a level over
+// that key, and the key keeps the binder's parsed name in its third field
+// (check.lyr, telescope). Return that name if it has the spelling of p.
+let local_binder :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let value := third b p;
+    let key   := match get (b, value) with
+      | 15 -> first b value
+      | _  -> value;
+    let binder  := third b key;
+    let n       := first b p;
+    let neutral := match get (b, key) with
+      | 1 -> first b key = 0
+      | _ -> false;
+    let named := match neutral with
+      | true  -> first b binder = n
+      | false -> false;
+    let spelled := match named with
+      | true  -> equal b (64 + at_pos b binder) b (64 + at_pos b p) n
+      | false -> false;
+    match spelled with
+      | true  -> binder
+      | false -> 0
+  )
+
+// The parsed name that introduces p: a declaration or binder, or the
+// binder of the local that p uses, with the clause a use selected.
+let introduction :=
+  | (b : bytes) (p : u32) : (u32, u32) -> (
+    let (origin, selected) := origin_of b p;
+    match origin with
+      | 0 -> (local_binder b p, 0)
+      | _ -> (origin, selected)
+  )
+
+// After the fields of lr types come the offset of the name that
+// introduces p, a declaration or a binder, and the clause a use selected
+// or zero. A name with two signatures then lists each one in a column.
+let binding_row :=
+  | (b : bytes) (p start n ty : u32) : u32 -> (
+    let pool := type_symbols 0;
+    let (declared, selected) := introduction b p;
+    let _ := type_fields b pool start n ty;
+    let _ := write 9;
+    let _ := match declared with
+      | 0 -> 0
+      | _ -> decimal (at_pos b declared);
+    let _ := write 9;
+    let _ := decimal selected;
+    let _ := match get (b, ty) with
+      | 29 -> (
+        let _ := write 9;
+        let _ := display_type b pool (first b ty);
+        let _ := write 9;
+        display_type b pool (second b ty)
+      )
+      | _  -> 0;
+    write 10
+  )
+
+// Hover and lr types consume exactly the occurrences admitted by the
+// checker. The router renders the row of the one under the cursor.
+let hover_row :=
+  | (b : bytes) (cursor last : u32) : u32 -> (
+    let (p, start, n, ty) := next_fact b last;
+    match true with
+      | _ when p = 0              -> 0
+      | _ when cursor < start     -> 0
+      | _ when cursor < start + n -> binding_row b p start n ty
+      | _                         -> hover_row b cursor p
+  )
+
+let reference_row :=
+  | (b : bytes) (start n : u32) : u32 -> (
+    let _ := decimal start;
+    let _ := write 9;
+    let _ := send (b, 64 + start, n);
+    write 10
+  )
+
+// Facts come in source order. Keep each one with the given origin, except
+// `left_out`, as a row of its offset and name.
+let origin_rows :=
+  | (b : bytes) (origin left_out last : u32) : u32 -> (
+    let (q, start, n, _) := next_fact b last;
+    match q with
+      | 0 -> 0
+      | _ -> (
+        let (introduced, _) := introduction b q;
+        let _ := match true with
+          | _ when q = left_out        -> 0
+          | _ when introduced = origin -> reference_row b start n
+          | _                          -> 0;
+        origin_rows b origin left_out q
+      )
+  )
+
+// References and highlights list every occurrence introduced by the same
+// name as the one under the cursor. References may leave out that name.
+let reference_rows :=
+  | (b : bytes) (cursor last : u32) (include : bool) : u32 -> (
+    let (p, start, n, _) := next_fact b last;
+    match true with
+      | _ when p = 0          -> 0
+      | _ when cursor < start -> 0
+      | _ when cursor < start + n -> (
+        let (origin, _) := introduction b p;
+        let left_out := match include with
+          | true  -> 0
+          | false -> origin;
+        match origin with
+          | 0 -> 0
+          | _ -> origin_rows b origin left_out 0
+      )
+      | _                         -> reference_rows b cursor p include
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let op := byte 0;
+    render (alloc 964096) op
+  )
+
+let render :=
+  | (b : bytes) (op : u32) : u32 -> match op with
+    // A query carries the cursor word and the snapshot, but no request ID.
+    // Inlay hints read the row of every occurrence.
+    | 13 -> (
+      let (cursor, flags) := hover_cursor 0;
+      let count := packet b 270000 131076;
+      let _     := require (3 < count);
+      let _     := check_snapshot b (count - 4);
+      match query_kind flags with
+        | 2 -> reference_rows b cursor 0 (15 < flags)
+        | 3 -> reference_rows b cursor 0 true
+        | 4 -> write_facts b
+        | _ -> hover_row b cursor 0
+    )
+    | _  -> (
+      let (uri, n) := response_input b op;
+      let m := packet b 410000 262144;
+      publish b op uri n m
+    )

@@ -1,6 +1,6 @@
 # Text IR emitter
 
-Compile [lower.lr](lower.lr) with the checked-in C0 image. The resulting B0
+Compile [lower.lyr](lower.lyr) with the checked-in C0 image. The resulting B0
 program reads one whole B0 image on stdin and writes textual LLVM IR on
 stdout. No LLVM library, compiler or linker is required to produce the text.
 Keep output only on success. Invalid B0 framing, opcodes and operands,

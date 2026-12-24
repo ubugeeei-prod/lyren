@@ -1,8 +1,8 @@
 # Formatter tests
 
-[runner.lr](runner.lr) runs `lr fmt` the way a user does, with the
+[runner.lyr](runner.lyr) runs `lr fmt` the way a user does, with the
 driver and filters of the package. The Linux bootstrap job stages it
-from the [workspace fixtures](../../../lyren/build/tests/workspace.lr).
+from the [workspace fixtures](../../../lyren/build/tests/workspace.lyr).
 Each expected layout was written from the
 [layout rules](../../../lyren/syntax/README.md#layout), the
 [width rules](../../../lyren/fmt/README.md#line-width) and the
@@ -11,29 +11,29 @@ formatter ran.
 
 | Check | Input | Expected |
 | --- | --- | --- |
-| Sample | [sample.lr](sample.lr), its layout and a CRLF copy | [sample.out](sample.out), the same again, and CRLF |
-| Width | [wide.lr](wide.lr), its layout and a CRLF copy | [wide.out](wide.out), the same again, and CRLF |
-| Records | [records.lr](records.lr), its layout and a CRLF copy | [records.out](records.out), the same again, and CRLF |
-| Locals | [locals.lr](locals.lr), its layout and a CRLF copy | [locals.out](locals.out), the same again, and CRLF |
-| Columns | [columns.lr](columns.lr), its layout and a CRLF copy | [columns.out](columns.out), the same again, and CRLF |
-| Constructors | [constructors.lr](constructors.lr), its layout and a CRLF copy | [constructors.out](constructors.out), the same again, and CRLF |
-| Inputs | [inputs.lr](inputs.lr), its layout and a CRLF copy | [inputs.out](inputs.out), the same again, and CRLF |
-| Strings | [strings.lr](strings.lr), its layout and a CRLF copy | [strings.out](strings.out), the same again, and CRLF |
-| Expressions | [expressions.lr](expressions.lr), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
+| Sample | [sample.lyr](sample.lyr), its layout and a CRLF copy | [sample.out](sample.out), the same again, and CRLF |
+| Width | [wide.lyr](wide.lyr), its layout and a CRLF copy | [wide.out](wide.out), the same again, and CRLF |
+| Records | [records.lyr](records.lyr), its layout and a CRLF copy | [records.out](records.out), the same again, and CRLF |
+| Locals | [locals.lyr](locals.lyr), its layout and a CRLF copy | [locals.out](locals.out), the same again, and CRLF |
+| Columns | [columns.lyr](columns.lyr), its layout and a CRLF copy | [columns.out](columns.out), the same again, and CRLF |
+| Constructors | [constructors.lyr](constructors.lyr), its layout and a CRLF copy | [constructors.out](constructors.out), the same again, and CRLF |
+| Inputs | [inputs.lyr](inputs.lyr), its layout and a CRLF copy | [inputs.out](inputs.out), the same again, and CRLF |
+| Strings | [strings.lyr](strings.lyr), its layout and a CRLF copy | [strings.out](strings.out), the same again, and CRLF |
+| Expressions | [expressions.lyr](expressions.lyr), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
 | Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
-| Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
-| Recovery | [recovered.lr](recovered.lr), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
+| Attachment | [attached.lyr](attached.lyr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
+| Recovery | [recovered.lyr](recovered.lyr), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
 | Kept | A unit of one broken declaration, three broken expressions and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
 | Depth limit | 20 nested groups | `lr: Next-dialect depth limit at byte 16` |
 | Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
 | Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
 | Crowded line | `let x := f` and 5,000 groups `(a)` on one line | A layout within the width pass's step budget that formats to itself |
-| Dialect | [sample.lr](sample.lr) without `--next`, and `lr help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
+| Dialect | [sample.lyr](sample.lyr) without `--next`, and `lr help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
 | Arguments | `--next` after the file, no file, an extra argument | `lr: Expected lr fmt [--next] FILE.` |
 | Missing file | A path that does not exist, with and without `--next`, then an empty file | `lr: Missing source file PATH`, then nothing |
 | S0 | The six [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
-| S0 bodies | [bodies.lr](bodies.lr), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
+| S0 bodies | [bodies.lyr](bodies.lyr), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
 | S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, without `--next` | A layout within fuel that formats to itself |
 
 A limit or a refused argument exits with status 1, prints nothing on
@@ -174,7 +174,7 @@ the let line read like sibling clauses and a body closed at the margin.
 
 ## Representative sources
 
-The runner also formats every tracked `.lr` file below `lyren/.x/tests`,
+The runner also formats every tracked `.lyr` file below `lyren/.x/tests`,
 `lyren/.x/spec`, `lyren/syntax`, `lyren/fmt`, `tests/dependent`, this
 directory, whose fixtures thus take the respaced variants below too, the
 `cases` directory of each suite in `tests/compiler`, such as the guard,
@@ -184,7 +184,7 @@ default and recursion cases, the accepted and rejected typed clauses of
 and every example of [tests/cases](../../cases/), whichever dialect each
 one keeps. A second
 `lr fmt --next` over each result
-must print it unchanged. [check.lr](check.lr), built after the syntax
+must print it unchanged. [check.lyr](check.lyr), built after the syntax
 library, then judges the first result without the layout pass:
 
 - The formatted text must parse to the same tree before name resolution,
@@ -208,7 +208,7 @@ library, then judges the first result without the layout pass:
 The checker keeps the parse arena, its input, both trees, the kept bytes
 of the source and the broken declarations in one 983,040-byte arena, so sources over 24 KiB
 only take the second pass. It once read strings and comments with the
-scanner of [rewrite.lr](../syntax/rewrite.lr), which ends a string at
+scanner of [rewrite.lyr](../syntax/rewrite.lyr), which ends a string at
 its line break: the closing quotes of R215, a multiline string at the
 end of its file, then opened a string that took the layout's final line
 break as one of its bytes, and the indentation inside a multiline string
@@ -235,8 +235,8 @@ library itself, parse as the next dialect and lay out like it.
 
 ## Respaced variants
 
-[variants.lr](variants.lr) formats each of these sources once more after
-[respace.lr](respace.lr) rewrites the spaces between its tokens, as the
+[variants.lyr](variants.lyr) formats each of these sources once more after
+[respace.lyr](respace.lyr) rewrites the spaces between its tokens, as the
 next-dialect lexer reads them, outside comments. Literals of every form,
 multiline strings and strings with holes included, keep their bytes. The
 sources take six rewrites in turn:
@@ -255,9 +255,9 @@ where the sources themselves rarely have one. The renamed operands make
 more lines pass 88 columns, so the width pass breaks more of them, and
 [05-bars.md](../../../lyren/.x/spec/05-bars.md#editor-contract) asks
 that renaming operands keep their association. Sources over 24 KiB,
-which respace.lr does not hold, have no variant.
+which respace.lyr does not hold, have no variant.
 
-Each variant must either lay out at a fixed point that check.lr accepts
+Each variant must either lay out at a fixed point that check.lyr accepts
 or be refused at the source or the layout limit. A variant keeps the
 tokens of a source that formats, so no other limit applies. The checker
 skips a variant whose path, text and layout would exceed its 80 KiB
@@ -283,7 +283,7 @@ these faults passes every other check here and fails on a variant:
 ## Run on Apple silicon
 
 Build a [package](../../../lyren/build/native_darwin.md#workspace-integration),
-then build check.lr and respace.lr each after the `lyren/syntax`
+then build check.lyr and respace.lyr each after the `lyren/syntax`
 sources, like any C0 unit. The runner's `main` assembles both with
 the Linux filter, so replace it with one that takes their paths as the
 third and fourth arguments. On Apple silicon both scans over 547 sources

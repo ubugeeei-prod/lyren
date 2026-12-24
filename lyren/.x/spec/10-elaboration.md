@@ -11,7 +11,7 @@ from the target. No edition number or release date is implied.
 
 ## Binding and identity
 
-```lr
+```lyren
 let answer := u32 42
 
 let id :=
@@ -112,7 +112,7 @@ an ordinary runtime computation on dynamic inputs. `decide_bool p`
 projects the tag. No implicit proposition-to-Boolean conversion applies
 outside a guard. Never run search at runtime to choose the procedure.
 
-```lr
+```lyren
 let is_zero :=
   | (n : nat) when n = 0 -> true
   | _                    -> false
@@ -141,7 +141,7 @@ elements. Its laws are independent of the algorithm used to decide it.
 These definitions use ordinary terms. The names below describe the
 library design, without adding keywords or a second equality primitive.
 
-```lr
+```lyren
 let reflexive :=
   | r -> ∀ x -> r x x
 
@@ -290,7 +290,7 @@ its binders. Reject escaping rigid names. Respect universe levels even at
 higher rank. No self-typed universe or unrestricted impredicative inference
 is needed.
 
-```lr
+```lyren
 let poly := {a : type 0} -> a -> a
 
 let use : poly -> (u32, bool) :=
@@ -415,7 +415,7 @@ when obtaining it required effects. No special unpacking form is needed.
 For example, the caller supplies a length reader and an operation that
 returns exactly the requested number of bytes on success.
 
-```lr
+```lyren
 let packet :=
   | (read : unit -> nat / io)
     (take : (k : nat) -> array u8 k / io)
@@ -452,7 +452,7 @@ let packet :=
 
 The example specifies successful shape and sequencing. A concrete reader
 must also expose any short-read, allocation or other failure policy.
-See [the test pairs](../tests/types/indices/reads.lr).
+See [the test pairs](../tests/types/indices/reads.lyr).
 
 ## Proof boundary
 
@@ -523,7 +523,7 @@ A [usage annotation](04-typed-clauses.md#usage-annotations) follows its name.
 renaming or inserting implicit arguments. A zero is neither a default
 value nor a requirement that the argument be known at compile time.
 
-```lr
+```lyren
 let at :=
   | {n @ 0 : nat} (xs : ref (array u8 n)) (i : nat) {h @ 0 : i < n} : u8 ->
     xs[i]

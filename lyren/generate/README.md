@@ -27,30 +27,30 @@ Generation runs in two filters, since one unit would not fit C0: the
 collect filter reads the image and writes the table of the unit's
 declarations, and the generator reads the image and that table and
 writes the program. Both units start with the same files:
-`lyren/syntax/arena.lr`, `lyren/elaborate/tree.lr`,
-[arena.lr](arena.lr), which holds the registers, tables, limits and
-verdicts, [declarations.lr](declarations.lr), which finds names and
+`lyren/syntax/arena.lyr`, `lyren/elaborate/tree.lyr`,
+[arena.lyr](arena.lyr), which holds the registers, tables, limits and
+verdicts, [declarations.lyr](declarations.lyr), which finds names and
 reads written types, literals and the prelude's words, and
-[report.lr](report.lr), which writes the output and a verdict. These
+[report.lyr](report.lyr), which writes the output and a verdict. These
 files follow in this order, one LF between files.
 
 | Collect filter | Generator |
 | --- | --- |
-| [lyren/syntax/text.lr](../syntax/text.lr) and [fragments.lr](../syntax/fragments.lr) decode a literal's fragments. | [emit.lr](emit.lr) writes the output, a text as an S0 literal, and counts frame words. |
-| [collect.lr](collect.lr) collects names, reads sums, constructors, their fields and providers, decodes the literals, writes the table and is the filter. | |
-| | [expressions.lr](expressions.lr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
-| | [applications.lr](applications.lr) lowers constructors, options, calls, `u32` and `alloc.in`, and installs and restores providers. |
-| | [handlers.lr](handlers.lr) lowers handler values, scopes and bindings with a handler, and discards their results. |
-| | [functions.lr](functions.lr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
-| | [regions.lr](regions.lr) tracks which providers a value reaches and opens and closes local providers. |
-| | [boxes.lr](boxes.lr) lowers `box e` and the direct initializer `box.init e`. |
-| | [matches.lr](matches.lr) lowers matches on a word, a bool, an option or a sum, read in place or consumed, one group per arm. |
-| | [comparisons.lr](comparisons.lr) lowers `<`, `>`, `<=` and `>=` of words, `&&`, `\|\|` and `!`. |
-| | [bits.lr](bits.lr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
-| | [main.lr](main.lr) is the filter. |
+| [lyren/syntax/text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr) decode a literal's fragments. | [emit.lyr](emit.lyr) writes the output, a text as an S0 literal, and counts frame words. |
+| [collect.lyr](collect.lyr) collects names, reads sums, constructors, their fields and providers, decodes the literals, writes the table and is the filter. | |
+| | [expressions.lyr](expressions.lyr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
+| | [applications.lyr](applications.lyr) lowers constructors, options, calls, `u32` and `alloc.in`, and installs and restores providers. |
+| | [handlers.lyr](handlers.lyr) lowers handler values, scopes and bindings with a handler, and discards their results. |
+| | [functions.lyr](functions.lyr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
+| | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
+| | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
+| | [matches.lyr](matches.lyr) lowers matches on a word, a bool, an option or a sum, read in place or consumed, one group per arm. |
+| | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of words, `&&`, `\|\|` and `!`. |
+| | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
+| | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
-tokens from both units with [bind_input.lr](../build/native/bind_input.lr)
+tokens from both units with [bind_input.lyr](../build/native/bind_input.lyr)
 as the workspace builder does. The collect filter reads an image on
 standard input and writes the table: the bytes `LTD2`, the numbers of
 declarations and of declared providers as words, the declaration
@@ -65,20 +65,20 @@ one filter. The request names the build restriction: `G` none, `H`
 `no_heap`, `A` `no_alloc`. `V` has none, and its program also prints
 main's value after the outcome, see [Values](#values). A malformed image
 or table is an unsupported tree, and a table's links are not checked,
-as an image's are not. Join [runtime.lr](runtime.lr) and the program
+as an image's are not. Join [runtime.lyr](runtime.lyr) and the program
 with one LF and compile the result with C0.
 
 ```text
-$ printf I | cat - unit.lr | parse > unit.image
+$ printf I | cat - unit.lyr | parse > unit.image
 $ collect < unit.image > unit.table
-$ printf G | cat - unit.image unit.table | generate > program.lr
+$ printf G | cat - unit.image unit.table | generate > program.lyr
 ```
 
 ## Example
 
 The chapter's tree, with a counting arena of three slots:
 
-```lr
+```lyren
 let tree :=
   | a -> (
     | leaf a
@@ -99,7 +99,7 @@ requests its slot, and a failed request drops the fields it held right to
 left. A comment names the constructor of each request, so the layout and
 tag codes that `slot_place` takes need no lookup.
 
-```lr
+```lyren
 let lr_sample :=
   | (m : bytes) : (u32, u32) -> (
     // leaf
@@ -137,7 +137,7 @@ two slots it prints `r+1`, `r+2`, `r!N`, `r-2`, `r-1`, `heap 0` and
 
 A function that writes its result type may call itself:
 
-```lr
+```lyren
 let build :=
   | (n : u32) : tree u32 -> match n with
     | 3 -> leaf 3
@@ -155,7 +155,7 @@ The [next-dialect checker](../elaborate/) and the
 [reference evaluator](../interpret/) read a program whose `main` takes
 unit. The same image runs natively:
 
-```lr
+```lyren
 let add :=
   | (a : u32) (b : u32) : u32 -> a + b
 
@@ -175,7 +175,7 @@ $ printf V | cat - add_call.image add_call.table | generate > add_call.s0
 A unit input binds nothing and takes no parameter, so `lr_main` takes
 the machine alone. Request `V` ends the entry with a report:
 
-```lr
+```lyren
 let main :=
   | (_ : u32) -> (
     let m := machine_new 0;
@@ -194,11 +194,11 @@ only after a success. A value of another type has no report yet, so `V`
 leaves such an entry unsupported. Requests `G`, `H` and `A` print no
 value, and the programs they give are the same as before `V` existed.
 
-The evaluator's [panic-free fallback](../.x/tests/execution/interpret/panic_free_fallback.lr)
+The evaluator's [panic-free fallback](../.x/tests/execution/interpret/panic_free_fallback.lyr)
 matches an option of a word, and its `payload none` reports `value 0`
 natively too. An option is a value, never a slot:
 
-```lr
+```lyren
 let lr_payload :=
   | (m : bytes) (v1 v2 : u32) : (u32, u32) -> (
     match v1 with
@@ -284,7 +284,7 @@ names a constructor of the sum with a pattern for each field, or is a
 final `_`. A word field's name binds a copy. A handle field's name takes
 the field, so the match consumes its subject, as `mirror` does:
 
-```lr
+```lyren
 let mirror :=
   | (t : tree u32) : tree u32 -> match t with
     | leaf x -> leaf x
@@ -377,7 +377,7 @@ it scopes over, stays an unsupported tree.
 A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
-[prelude](../elaborate/words.lr) that this generator does not read yet,
+[prelude](../elaborate/words.lyr) that this generator does not read yet,
 as `u8` or `await`, is unsupported `name` instead, never out of scope.
 
 | Verdict | Detail |
@@ -447,7 +447,7 @@ tokens, so the next feature had no room. The parser's node builders,
 which took 1,626 bytes and 525 tokens of each, stay out of the syntax
 arena that both join, and so do the registers and the token table of a
 parse in progress, 1,917 bytes and 565 tokens, which live in
-lyren/syntax/tokens.lr. The second filter reads the image again: on
+lyren/syntax/tokens.lyr. The second filter reads the image again: on
 darwin-01 a unit of 240 functions, a 77,824-byte image, took 0.07 s to
 collect and 0.15 s to generate, as long as one filter took for both.
 While it still parsed its input, before the trim dropped spaces between

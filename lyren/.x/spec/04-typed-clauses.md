@@ -86,7 +86,7 @@ When generating a definition, omit inferable annotations. Use
 signature is needed, put it on the binding and check the same bare patterns
 against it. This keeps the input shape visible in both forms.
 
-```lr
+```lyren
 let first : u8 -> u8 -> u8 :=
   | x y -> x
 
@@ -108,7 +108,7 @@ coalesce typed groups by comparing type text, or use type information
 to choose the parse. Formatting twice must give the same bytes.
 
 Keep `| -> body` distinct from `| () -> body`. The latter matches one
-unit input. See the [input trees](../tests/syntax/inputs/arity.lr).
+unit input. See the [input trees](../tests/syntax/inputs/arity.lyr).
 
 Ordinary application consumes one binder and substitutes the argument
 in the remaining type. When the codomain ignores its input, this gives
@@ -140,7 +140,7 @@ in function clauses, callbacks, match arms and binding patterns. A pattern
 must still be legal at its site. Use the enclosing grammar to identify a
 pattern before resolving names or consulting the expected type.
 
-```lr
+```lyren
 let project : (u8, u32) -> u8 :=
   | (x, y) -> x
 
@@ -162,7 +162,7 @@ In a **type**, `(x : u8, y : u32)` declares two labeled fields. In a
 **pattern** the same tokens annotate two positional binders. Only an
 explicit field assignment selects a label in a pattern.
 
-```lr
+```lyren
 let read_left : (left : u8, right : u32) -> u8 :=
   | (left := (x : u8), right := y) -> x
 ```
@@ -191,9 +191,9 @@ expected type or silently turn successive arguments into one product.
    source rewrite. Keep dependencies, implicit binders, nominal identity
    and scope intact. Never distribute a nominal type as its representation.
 
-See [syntax trees](../tests/syntax/inputs/components.lr),
-[component checks](../tests/inference/patterns/components.lr) and
-[contexts and previews](../tests/inference/patterns/contexts.lr).
+See [syntax trees](../tests/syntax/inputs/components.lyr),
+[component checks](../tests/inference/patterns/components.lyr) and
+[contexts and previews](../tests/inference/patterns/contexts.lyr).
 
 ## Usage annotations
 
@@ -208,7 +208,7 @@ and dependent function domains. Braces select implicit arguments.
 | `(x @ 1 : a)` | `{x @ 1 : a}` | Consume exactly once |
 | `(x @ q : a)` | `{x @ q : a}` | Use the bound quantity q |
 
-```lr
+```lyren
 let apply :=
   | {q : usage} (f : (v @ q : a) -> b) (x @ q : a) -> f x
 
@@ -318,7 +318,7 @@ change behavior when later specialized by the optimizer.
 
 ## Checked subset
 
-```lr
+```lyren
 let convert :=
   | (x : u32) : u32  -> x
   | (b : bool) : u32 -> 1
@@ -350,7 +350,7 @@ have only one value type, `u32`, in this fragment.
 
 Ordinary `lr check`, `lr types` and LSP snapshots recognize a second typed
 clause or an anonymous typed lambda. A single S0 clause and ordinary
-match arms keep their existing grammar. See the [fixture](../../../tests/dependent/overloads.lr)
+match arms keep their existing grammar. See the [fixture](../../../tests/dependent/overloads.lyr)
 and run `lr test //editor:overloads` for positive and negative checks.
 See [inference and exported overloads](42-inference.md) for full-language
 rules. Constructor matrices, nominal heads, guards, wider numeric types,

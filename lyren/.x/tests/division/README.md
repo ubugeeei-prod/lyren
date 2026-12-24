@@ -1,32 +1,32 @@
 # Integer division programs
 
 These programs realize rows of [division.jsonl](../division.jsonl) with
-the native toolchain. The [CLI suite](../../../build/tests/division.lr)
+the native toolchain. The [CLI suite](../../../build/tests/division.lyr)
 makes each program the `app` member of an `lr new` project and lets the
 driver build it twice: with `--profile release` as a native product,
 and as a B0 image. The suite lowers that image with the host's emitter
-as built and after the [fold pass](../../../compiler/opt/fold.lr). It
+as built and after the [fold pass](../../../compiler/opt/fold.lyr). It
 checks the exit status, stdout and an empty stderr of all three on the
 host target: Linux x86-64 in CI and arm64 Mach-O on Apple silicon.
 
-Every library program is compiled after [io.lr](io.lr), which reads
+Every library program is compiled after [io.lyr](io.lyr), which reads
 and prints decimals.
 
 | Rows | Program | stdin | stdout |
 | --- | --- | --- | --- |
 | all six `seed_*` | `write (expr)` for the row's `expr` | none | one byte, or exit 1 for `trap` |
-| all eight `pair_*` | [pairs.lr](pairs.lr) | the row's type, `x` and `y` | the row's `expect` verbatim |
-| exhaustive | [exhaustive.lr](exhaustive.lr) | `i1` to `i8`, `u1` to `u8` | `int 8: 65280 pairs, 256 zero divisors and 256 words` |
-| boundaries | [boundaries.lr](boundaries.lr) | none | `int 9 to 32: 336 boundary pairs and 96 literals` and the `uint` line |
-| widths | [widths.lr](widths.lr) | `i1`, `u32`, `i0`, `u33` | `1`, `32`, then exit 1 with nothing written |
-| `caught` | [pairs.lr](pairs.lr) | `u32 7 0`, adjacent `u32 7 3` | `zero_divisor`, `[2, 1, 2, 1]` |
-| `over` | [pairs.lr](pairs.lr) | `i8 -128 -1`, `i8 -128 2`, `i8 127 -1` | `[-128, 0, -128, 0]`, `[-64, 0, -64, 0]`, `[-127, 0, -127, 0]` |
-| `order` | [order.lr](order.lr) | `7 3`, `3 7`, `7 0` | `LR2`, `LR0`, `LRzero_divisor` |
-| `stale` | [stale.lr](stale.lr) | byte 0, byte 7 | `2 zero_divisor`, `2 1` |
-| | [stale_reject.lr](stale_reject.lr) | | `lr check` E11 |
-| `pure` | [pure.lr](pure.lr) | `9 2`, `9 0` | `4`, `0` |
-| | [pure_reject.lr](pure_reject.lr) | | `lr check` E11 |
-| `guard` | [guard.lr](guard.lr) | byte 3, byte 0 | `B`, `Z` |
+| all eight `pair_*` | [pairs.lyr](pairs.lyr) | the row's type, `x` and `y` | the row's `expect` verbatim |
+| exhaustive | [exhaustive.lyr](exhaustive.lyr) | `i1` to `i8`, `u1` to `u8` | `int 8: 65280 pairs, 256 zero divisors and 256 words` |
+| boundaries | [boundaries.lyr](boundaries.lyr) | none | `int 9 to 32: 336 boundary pairs and 96 literals` and the `uint` line |
+| widths | [widths.lyr](widths.lyr) | `i1`, `u32`, `i0`, `u33` | `1`, `32`, then exit 1 with nothing written |
+| `caught` | [pairs.lyr](pairs.lyr) | `u32 7 0`, adjacent `u32 7 3` | `zero_divisor`, `[2, 1, 2, 1]` |
+| `over` | [pairs.lyr](pairs.lyr) | `i8 -128 -1`, `i8 -128 2`, `i8 127 -1` | `[-128, 0, -128, 0]`, `[-64, 0, -64, 0]`, `[-127, 0, -127, 0]` |
+| `order` | [order.lyr](order.lyr) | `7 3`, `3 7`, `7 0` | `LR2`, `LR0`, `LRzero_divisor` |
+| `stale` | [stale.lyr](stale.lyr) | byte 0, byte 7 | `2 zero_divisor`, `2 1` |
+| | [stale_reject.lyr](stale_reject.lyr) | | `lr check` E11 |
+| `pure` | [pure.lyr](pure.lyr) | `9 2`, `9 0` | `4`, `0` |
+| | [pure_reject.lyr](pure_reject.lyr) | | `lr check` E11 |
+| `guard` | [guard.lyr](guard.lyr) | byte 3, byte 0 | `B`, `Z` |
 | | | | `lr types`: `quot` is `integer -> u32 -> divisor -> u32` |
 
 ## S0 rows
@@ -47,8 +47,8 @@ the comparison cannot pass vacuously.
 ## Pair rows
 
 The suite reads every row with an `x` field from the JSONL file and
-compiles [pairs.lr](pairs.lr) after the
-[division library](../../../std/num/division.lr). It passes the row's
+compiles [pairs.lyr](pairs.lyr) after the
+[division library](../../../std/num/division.lyr). It passes the row's
 `type`, `x` and `y` to the program, for example `i8 -7 3`, and requires
 the row's `expect` text, here `[-3, 2, -2, -1]`. The program elaborates
 each operand with `literal_word`, so `-128` fits `i8` and `128` prints
@@ -82,7 +82,7 @@ pass that changes a result.
 ## Wide formats
 
 Widths 9 through 32 are too wide to exhaust. For each of them
-[boundaries.lr](boundaries.lr) checks 14 signed and 7 unsigned pairs
+[boundaries.lyr](boundaries.lyr) checks 14 signed and 7 unsigned pairs
 of boundary words against closed forms of the definitions over M, the
 weight of the top bit. The minimum -M over -1 must give -M and
 remainder 0 for both pairs, the maximum over the minimum must floor to
@@ -91,7 +91,7 @@ over M must give 1 and M - 1. Width 32 is the one where 2M wraps to
 zero in a word. Every literal edge is checked too: -M and M - 1 fit,
 M and -(M + 1) do not, U fits and -1 and U + 1 do not.
 
-[widths.lr](widths.lr) makes `int w` or `uint w` from stdin. Widths 1
+[widths.lyr](widths.lyr) makes `int w` or `uint w` from stdin. Widths 1
 and 32 work, while 0 and 33 trap before any operand is read.
 
 ## Evidence rows
@@ -118,7 +118,7 @@ with an ordinary match where full Lyren would use `attempt`.
   test there. Native code still traps on a zero B0 division, which only
   a forged `divisor 0` can reach.
 
-The suite also runs `//compiler:cost` on the library before guard.lr.
+The suite also runs `//compiler:cost` on the library before guard.lyr.
 `check_divisor`, `div`, `mod`, `quot`, `rem`, `int` and `uint` must each
 report no effect, no allocation request and no arena bytes. The
 library traps on an impossible width or word by a zero division, since

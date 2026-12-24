@@ -1,0 +1,63 @@
+// Compare chapter 19 byte for byte. Only the LF inserted between
+// adjacent sections belongs to the static renderer.
+let same_chapter :=
+  | (draft page boundary : bytes) (i j : u32) : u32 -> match true with
+    | _ when i = size draft -> require (j = size page) "Extra rule text"
+    | _ when j = size page  -> fail "Incomplete rule chapter"
+    | _ when get (draft, i) = get (page, j) ->
+      same_chapter draft page boundary (i + 1) (j + 1)
+    | _ when get (page, j) = 10 -> (
+      let _ := require (9 < i) "Unexpected leading LF";
+      let _ := require (prefix_at draft boundary (i - 10) 0) "Unexpected rule LF";
+      let _ := require (prefix_at page "\n<section" j 0) "Expected section";
+      same_chapter draft page boundary i (j + 1)
+    )
+    | _                         -> unexpected "Rule chapter" " differs at byte " i
+
+let rule_id :=
+  | (index id : bytes) (start i : u32) : bytes -> match i = size id with
+    | true  -> id
+    | false -> (
+      let _ := put (id, i, get (index, start + i));
+      rule_id index id start (i + 1)
+    )
+
+// The spec generator checks each ID and its ordinal. Match every link
+// with both the destination and the ID printed above the Japanese example.
+let compare_rule_ids :=
+  | (index page : bytes) (i j count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let link    := "href=\"language-design.html#";
+      let start   := find_text index link i + size link;
+      let id      := rule_id index (alloc 4) start 0;
+      let _       := require (get (index, start + 4) = 34) "Rule link length";
+      let anchor  := "<div class=\"rule\" id=\"";
+      let at      := find_text page anchor j + size anchor;
+      let visible := append_bytes id "\"><h3><em>";
+      let title   := append_bytes visible (append_bytes id "</em>");
+      let _       := require (prefix_at page title at 0) (append_bytes "Expected " id);
+      compare_rule_ids index page (start + 4) (at + size title) (count - 1)
+    )
+
+// Use the catalog shared with the Mini importer and the same page range
+// as the Japanese reader. Pages 322 through 394 have 72 boundaries.
+let verify_rule_page :=
+  | (dir buf draft page : bytes) -> (
+    let base      := append_bytes dir "book-catalog.lyr";
+    let unit      := append_bytes dir "spec-page.lyr";
+    let _         := join buf unit base "" "lyren/book/rules.lyr";
+    let generator := compile dir unit "spec-page";
+    let path      := append_bytes dir "rules.html";
+    let _         := run dir generator "lyren/.x/spec/index.json" path false 0;
+    let index     := alloc 65536;
+    let _         := checked (read_file path index) path;
+    let pages     := append_bytes dir "page-range";
+    let before    := retained_pages dir pages draft;
+    let after     := retained_pages dir pages page;
+    let _         := require (size after = size before + 72) "Rule separators";
+    let _         := same_chapter before after "</section><section" 0 0;
+    let count     := occurrences after "<div class=\"rule\" id=\"" 0 (size after) 0;
+    let _         := require (count = 269) "Rule anchor count";
+    compare_rule_ids index after 0 0 269
+  )

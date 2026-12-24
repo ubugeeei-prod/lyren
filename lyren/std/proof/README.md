@@ -4,7 +4,7 @@ Proofs that a program can pass on as values.
 
 ## Proofs about paths
 
-[path.lr](path.lr) holds the first proofs for the
+[path.lyr](path.lyr) holds the first proofs for the
 [dependent checker](../../compiler/dependent/paths.md). The package build
 skips it. Each one is an ordinary function over `elim`, so the kernel has
 no rule for it.
@@ -20,13 +20,13 @@ no rule for it.
 
 `transport (cong f h) w` takes a value `w` of `f x` to `f y`, so a proof
 about two numbers changes the type of a value that they index. The
-[example](../../../tests/dependent/path/carry.lr) reads a reply to one
+[example](../../../tests/dependent/path/carry.lyr) reads a reply to one
 version of a protocol as a reply to another. The fragment has no imports,
 so put the library before the program:
 
 ```sh
-cat lyren/std/proof/path.lr tests/dependent/path/carry.lr > unit.lr
-lr check --dependent unit.lr
+cat lyren/std/proof/path.lyr tests/dependent/path/carry.lyr > unit.lyr
+lr check --dependent unit.lyr
 ```
 
 Along `refl` each function reduces to its input. A path is used once and

@@ -1,6 +1,6 @@
 # Native S0 language checks
 
-The [suite runner](../suites.lr) starts these checks in the bootstrap
+The [suite runner](../suites.lyr) starts these checks in the bootstrap
 directory after verifying the third-generation compiler and lowerer.
 The runner forks for every case to isolate the arena and fuel budget.
 
@@ -8,7 +8,7 @@ The runner forks for every case to isolate the arena and fuel budget.
   the bytes of equivalent B0 images and the identity of staged and
   direct ELF files. The repeated inputs exercise match order and effects.
 - Cases 43–48 require a clean compilation and exit 1 with empty output.
-  [A second run](traps.lr) distinguishes division by zero, address and
+  [A second run](traps.lyr) distinguishes division by zero, address and
   byte violations. Only the expected class of x86-64 guards targets the
   success stub in the scratch copy. The initial run uses the original ELF.
 - Cases 49–199 compare both compilers with the expected diagnostic and

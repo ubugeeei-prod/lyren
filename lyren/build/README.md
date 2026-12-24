@@ -1,14 +1,14 @@
 # Workspace configuration
 
-The root [.config.lr](../../.config.lr) is an ordinary module of
+The root [.config.lyr](../../.config.lyr) is an ordinary module of
 [env.std.build](../std/build/#workspaces). Its workspace value lists the
 members, the pinned driver, the named build profiles and the tasks. Each
-package has a .config.lr beside its sources.
+package has a .config.lyr beside its sources.
 A package imports only its declared dependencies. The [bootstrap
-package](../bootstrap/.config.lr) defines `//bootstrap:core` and
+package](../bootstrap/.config.lyr) defines `//bootstrap:core` and
 `//bootstrap:compiler`. The [compiler package](../compiler/#current-compiler)
 imports the core for its checker, library entry point and native compiler.
-The [driver package](.config.lr) owns `//driver:pack`.
+The [driver package](.config.lyr) owns `//driver:pack`.
 
 ## Package modules
 
@@ -17,28 +17,28 @@ Use an ordinary Lyren module for a new package. The driver supplies
 a `package`. The workspace member supplies the package name.
 The module imports every name that it uses from the library, and its
 imports come first. A name that it does not import is E19.
-For example, the [formatter](../fmt/.config.lr) has one executable, which
+For example, the [formatter](../fmt/.config.lyr) has one executable, which
 reads two libraries.
 
-```lr
+```lyren
 let env.std.build.(binary, lib, package)
 
-let table := lib (name := "table", source := "table.lr")
+let table := lib (name := "table", source := "table.lyr")
 
-let align := lib (name := "align", source := "align.lr", deps := [table])
+let align := lib (name := "align", source := "align.lyr", deps := [table])
 
 let {public} project := package (
   targets := [
     table,
     align,
-    binary (name := "fmt", source := "fmt.lr", deps := [align]),
+    binary (name := "fmt", source := "fmt.lyr", deps := [align]),
   ],
 )
 ```
 
-For a larger example, [this package](.config.lr) builds the manifest
+For a larger example, [this package](.config.lyr) builds the manifest
 readers against one decoder. Its interfaces binary has a direct dependency
-on [its input reader](interfaces/input.lr). The reader uses `{super}` for
+on [its input reader](interfaces/input.lyr). The reader uses `{super}` for
 functions used by the parent module. Its unmarked helpers stay private to
 the child module. A dependency orders the sources, and [binding scopes](packages.md#library-exports-and-aliases)
 control which names the consumer can use.
@@ -80,7 +80,7 @@ labeled products and dependency lists. It accepts up to 32767 ASCII bytes
 and plain strings without spaces or escapes. General expressions, filesystem
 access and external packages are unavailable in this subset.
 
-A member's `.config.lr` can instead be an ordinary module of
+A member's `.config.lyr` can instead be an ordinary module of
 [env.std.build](../std/build/). Every member file that does not begin
 with `let env.workspace.schema.` goes to the
 [configuration evaluator](../compiler/build/#in-the-workspace-driver),
@@ -116,15 +116,15 @@ work=$(mktemp -d)
 seed=lyren/bootstrap/b0/mlir/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-cat lyren/build/manifest.lr lyren/build/config.lr lyren/build/config_entry.lr \
-  > "$work/config.lr"
-"$work/c0" < "$work/config.lr" > "$work/config.b0"
+cat lyren/build/manifest.lyr lyren/build/config.lyr lyren/build/config_entry.lyr \
+  > "$work/config.lyr"
+"$work/c0" < "$work/config.lyr" > "$work/config.b0"
 "$seed" < "$work/config.b0" > "$work/config"
 chmod 700 "$work/config"
 "$work/config" < tests/compiler/workspace/data/root.txt
 ```
 
-The [schema](manifest.lr) and [reader](config.lr) validate all declarations
+The [schema](manifest.lyr) and [reader](config.lyr) validate all declarations
 before emitting tab-separated records. Diagnostics include a zero-based
 source byte offset after the at sign.
 
@@ -144,7 +144,7 @@ source byte offset after the at sign.
 | C14 | The root of an ordinary module reaches stream I/O |
 
 A workspace command reads its uncached member manifests with one
-[batch reader](manifests_entry.lr) process. Each input frame is a
+[batch reader](manifests_entry.lyr) process. Each input frame is a
 manifest's decimal byte count, LF and contents. Each reply is that
 manifest's records followed by an empty line. A rejected manifest ends
 the output with the same diagnostic as the single reader.
@@ -165,14 +165,14 @@ use N for host selection. The CLI resolves N to E or M (Darwin arm64)
 before a build or task runs.
 
 For B and E, compile [the C0 core](../bootstrap/c0/core/),
-[the Linux emitter](../compiler/backends/native/linux_x64.lr) and
-[build_entry.lr](build_entry.lr) in that order, with LF between files.
+[the Linux emitter](../compiler/backends/native/linux_x64.lyr) and
+[build_entry.lyr](build_entry.lyr) in that order, with LF between files.
 Feed this driver the selector line and the contents of
 each planned source file separated by LF. Use only files from the member
 directories. The workspace test supplies these from a fixed source set.
 Use the workspace CLI below for library linkage and file access.
 
-The [native workspace replay](../../tests/compiler/workspace/build.lr)
+The [native workspace replay](../../tests/compiler/workspace/build.lyr)
 rebuilds the checked-in compiler from the root and member configurations.
 It executes the dev and release formatters and compares their output and
 entire ELF files.
@@ -189,7 +189,7 @@ names a program. Each subsequent quoted string is a single argument,
 including embedded spaces. There is no interpolation or implicit shell.
 A lint task can name a [repository rule](../lint/README.md) from `.x` in `rule`.
 
-For an execution plan compile manifest.lr, config.lr and tasks.lr in
+For an execution plan compile manifest.lyr, config.lyr and tasks.lyr in
 that order. Supply the task name, LF and the root manifest. An empty
 name lists tasks. A first pass detects cycles (C10) in the selected
 dependencies. A second pass emits each task once, dependencies first,
@@ -230,7 +230,7 @@ beside it. The driver links the platform process imports and CLI sources
 together. It cannot be built as an ordinary S0 binary target.
 
 At the repository root, `./x` lists tasks and `./x check` runs the check
-group. The root `.config.lr` lists every command in its workspace value.
+group. The root `.config.lyr` lists every command in its workspace value.
 Evaluating the module does not run those tasks. `lr run NAME` visits each
 task that NAME waits for from left to right before running the task's own
 action. It visits a shared dependency once. A group only waits for its
@@ -285,16 +285,16 @@ top-level declarations without compiling the file. See
 ## Check type families and overloaded clauses
 
 ```
-lr check tests/dependent/identity.lr
-lr types tests/dependent/proof.lr
-lr check tests/dependent/overloads.lr
-lr --ai check tests/dependent/reject/argument.lr
+lr check tests/dependent/identity.lyr
+lr types tests/dependent/proof.lyr
+lr check tests/dependent/overloads.lyr
+lr --ai check tests/dependent/reject/argument.lyr
 ```
 
 The last command reports E37 at the argument `false`. The CLI and LSP
 [select a grammar](../compiler/dependent/#selecting-a-grammar) before
 checking. Use `lr check --dependent FILE` to force dependent checking of a
-fragment without a marker. Use plain `lr check .config.lr` for manifests.
+fragment without a marker. Use plain `lr check .config.lyr` for manifests.
 Neither source checker executes the file.
 
 For an executable, the workspace driver selects the same grammar after
@@ -304,7 +304,7 @@ invoking the selected backend. The executable cache key covers the scanner
 and specializer together. Library exports and test suites retain their
 own input formats.
 
-Try `lr exec tests/dependent/specialize/partial.lr` for a silent identity
+Try `lr exec tests/dependent/specialize/partial.lyr` for a silent identity
 program. The [examples](../compiler/dependent/polymorphism.md) run the same
 way. The entry point has type `u32 -> u32`. A checked fragment without
 an entry point gives E45 on execution. Workspace interface validation
@@ -324,7 +324,7 @@ checker. Manifest and dependent checks use separate filters.
 The checker receives the source on stdin in an empty environment. Success
 means exit 0 and empty output. A rejection is exit 1 with a single
 `E<code>@<offset>` line on stdout. A mismatch, unexpected stderr, trap
-or malformed reply fails the command. The [offline checks](tests/check.lr)
+or malformed reply fails the command. The [offline checks](tests/check.lyr)
 verify human and JSON diagnostics against fixed expectations and repeat
 the failure cases with a decoy on PATH.
 
@@ -335,21 +335,21 @@ cross-compilation profiles. Choose `minimal` for a native development
 profile, the same example and tests. Both support `lr run check`.
 
 The minimal template writes a [typed workspace](../std/build/#workspaces).
-Its root `.config.lr` and `app/.config.lr` are ordinary modules of
+Its root `.config.lyr` and `app/.config.lyr` are ordinary modules of
 env.std.build, and the root's value lists the tasks `check`, `lint`,
 `build` and `test`. `lr run check --explain` prints the same plan for
 both templates. The app template still writes manifests.
 
 For scripts use `lr new demo` or `lr new demo --template minimal`.
 Use `lr init demo` in an existing
-directory. Both commands create `app/main.lr` for `//app:main` and refuse
+directory. Both commands create `app/main.lyr` for `//app:main` and refuse
 to overwrite existing files. From the project directory, run
 
 ~~~
 lr build //app:main
 .work/dev/app/main
 lr test //app:main
-lr test tests/example.lr
+lr test tests/example.lyr
 lr run check
 ~~~
 
@@ -358,7 +358,7 @@ workspace's `dev` binding. Existing manifests retain their declared
 backends. New manifests use the following binding for both direct builds
 and the generated build task.
 
-~~~lr
+~~~lyren
 let dev : profile = (
   backend = backend.native,
 )
@@ -384,7 +384,7 @@ lowers binaries and suites to native code before execution. Use a B0
 profile when building a library.
 
 On Darwin arm64, C0 emits B0 in memory. The standalone
-`lyren/compiler/backends/native/darwin_arm64.lr` unit reads it and emits a
+`lyren/compiler/backends/native/darwin_arm64.lyr` unit reads it and emits a
 relocatable arm64 Mach-O object defining `_main`. The CLI writes `main.o`,
 and the [tool helper](native/tools/) links it with `/usr/bin/ld`, or the
 linker that `LYREN_LD` names by absolute path, for arm64
@@ -407,11 +407,11 @@ A [typed root](../std/build/#workspaces) lists the same pins as values,
 such as `[tool (name := "cc", version := "2.1-rc3")]`, and they work as
 described below.
 
-~~~lr
+~~~lyren
 let env.workspace.schema.(workspace, tool, task, action)
 
 let demo : workspace = (
-  extension = "lr",
+  extension = "lyr",
   repository = "local/demo",
 )
 
@@ -480,8 +480,8 @@ invocation reads the new workspace.
 
 ### Replay the native workspace
 
-On Linux x86-64 the [workspace suite](tests/workspace.lr) builds the driver,
-then starts the [LSP client](../../tests/compiler/lsp/main.lr) and the
+On Linux x86-64 the [workspace suite](tests/workspace.lyr) builds the driver,
+then starts the [LSP client](../../tests/compiler/lsp/main.lyr) and the
 [toolchain replay](../../tests/compiler/tools/). Both exercise the installed
 commands in fresh directories. The probe checks argument boundaries, selected
 versions, PATH order and the bytes a child receives on stdin.
@@ -496,7 +496,7 @@ CLI outside it and use the same executable for all three runs. Time
 stdout and all three B0 files between runs. The second run should report
 three hits and still execute the example and both suites.
 
-In `lyren/bootstrap/c0/core/lexer.lr`, change `hi * 65536` to
+In `lyren/bootstrap/c0/core/lexer.lyr`, change `hi * 65536` to
 `65536 * hi` in `word`. Run the check again. This same-length edit should
 change the compiler image while preserving stdout and both other images.
 Only `//bootstrap:compiler` should rebuild.
@@ -507,8 +507,8 @@ A profile whose backend is `linux_x64 ()` uses the built-in standalone ELF
 emitter. The `linker` field replaces the native lowering and the final
 link with a program of the project:
 
-```lr
-let link   := ["lr", "exec", "native driver.lr"]
+```lyren
+let link   := ["lr", "exec", "native driver.lyr"]
 
 let custom := profile (name := "custom", backend := linux_x64 (linker := link))
 
@@ -519,9 +519,9 @@ let {public} demo := workspace (
 )
 ```
 
-For this example, concatenate [linux_x64.lr](../compiler/backends/native/linux_x64.lr)
-and [lower_entry.lr](../compiler/backends/native/lower_entry.lr) with a newline
-between them into `native driver.lr` at the workspace root. Run
+For this example, concatenate [linux_x64.lyr](../compiler/backends/native/linux_x64.lyr)
+and [lower_entry.lyr](../compiler/backends/native/lower_entry.lyr) with a newline
+between them into `native driver.lyr` at the workspace root. Run
 `lr build //app:main --profile custom` in a scaffolded project.
 
 The list is the program and its arguments. The CLI runs it like the `run`
@@ -540,14 +540,14 @@ backends. The planner hands the command only to the CLI's extended plan.
 
 The program runs on every build. A launch error, nonzero status or rejected
 output stops publication before the CLI writes the executable or cache key.
-The [focused replay](tests/linker.lr) runs in the native Linux x86-64 WASI
+The [focused replay](tests/linker.lyr) runs in the native Linux x86-64 WASI
 test driver. First [build the report driver](../../.x/checks.md)
 from the repository root through the `probes pack` step. In that same Bash
 session, use the staged driver and a fresh private directory.
 
 ~~~bash
-cat "$n"/{process,host_process,report_process}.lr lyren/build/native/records.lr \
-  .x/native_host.lr .x/test_shell.lr lyren/build/tests/linker.lr .x/wasi_tests.lr |
+cat "$n"/{process,host_process,report_process}.lyr lyren/build/native/records.lyr \
+  .x/native_host.lyr .x/test_shell.lyr lyren/build/tests/linker.lyr .x/wasi_tests.lyr |
   "$work/bind" | "$work/link" > "$work/wasi"
 chmod 700 "$work/wasi"
 "$work/wasi" "$work/lr" "$(mktemp -d)" --linker-only
@@ -598,11 +598,11 @@ source that lr cannot read is one of them, and its message names the path.
 
 Build the renderer in this order.
 
-1. [common.lr](../lsp/common.lr) reads packets, escapes JSON and supplies
+1. [common.lyr](../lsp/common.lyr) reads packets, escapes JSON and supplies
    the dependent messages shared with the editor.
-2. [messages.lr](messages.lr) maps compiler, configuration, lint and test
+2. [messages.lyr](messages.lyr) maps compiler, configuration, lint and test
    codes to titles and hints.
-3. [diagnostics.lr](diagnostics.lr) locates the source span and renders
+3. [diagnostics.lyr](diagnostics.lyr) locates the source span and renders
    the message and any type details as text or JSON.
 
 The renderer reads H or J followed by path, source and diagnostic packets. Each
@@ -611,14 +611,14 @@ packet begins with its byte count as a little-endian u32.
 ## Workspace suites
 
 Declare a suite with `suite` in a package module, as the
-[standard library](../std/.config.lr) does, or import suite from
+[standard library](../std/.config.lyr) does, or import suite from
 env.workspace.schema in a first-boot manifest. Give the suite a source
 file containing an env.test block and ordinary library dependencies.
 Run lr test //std:spec for a working example. The test
 runtime, suite translator, resolved dependencies and source all contribute
 to the cache key. A binary cannot depend on a suite. With native dev,
 label suites use the same output paths as binaries. File suites such as
-`lr test tests/example.lr` and the generated test task compile under
+`lr test tests/example.lyr` and the generated test task compile under
 `.work/dev/.suites/`. Outside a workspace, lr lowers the file suite to a
 temporary native program. Either way the suite's [report](../test/)
 goes to stdout and names each failed expectation by file, line and
@@ -632,11 +632,12 @@ and [inspect the resulting library](packages.md#inspect-a-standalone-artifact).
 
 ## Embedded tool archive
 
-The [archive replay](../../tests/compiler/archive/runner.lr) tests the
-[encoder](pack.lr) and an independent [decoder](../../tests/compiler/archive/expand.lr).
-The installed driver reads no archive. Its filters are already native.
+The [archive replay](../../tests/compiler/archive/runner.lyr) tests the
+[encoder](pack.lyr) and an independent
+[decoder](../../tests/compiler/archive/expand.lyr). The installed driver reads no
+archive. Its filters are already native.
 
-The [test catalog](../../tests/compiler/archive/catalog.lr) starts with
+The [test catalog](../../tests/compiler/archive/catalog.lyr) starts with
 `4c 52 41 07`. Tags 20 through 155 encode constants 0 through 135.
 Tag 156 encodes consecutive zero-operand instructions 17 and 3.
 Tag 157 encodes 256. Tags 158 and 159 use the next byte plus 16 as

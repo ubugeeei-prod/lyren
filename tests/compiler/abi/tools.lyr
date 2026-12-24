@@ -1,0 +1,150 @@
+// Suite 44's builders, joined before replay.lyr, which uses them: the
+// probe programs of the C profile modules and their inputs, the test
+// binder, the peers writer and the test linker, then how a subject is
+// bound, lowered, linked with its peers and run.
+//
+// One scratch buffer serves every copy. C0 never frees its 983,040-byte
+// arena, and exhausting it exits 1 without a message, so a 64 KiB buffer
+// per step would end the suite silently before its fifteenth step.
+let unit_file :=
+  | (unit : bytes) : u32 -> checked (open_file unit 577 384) unit
+
+// A probe program: modules of lyren/compiler/backends/native, then its own
+// files of tests/compiler/abi, which form one module, compiled as abi-name.
+let probe_program :=
+  | (dir buffer modules files name : bytes) : bytes -> (
+    let program := append_bytes "abi-" name;
+    compile dir (joined_unit dir buffer modules files program) program
+  )
+
+// Join the modules, each closed, then the files. Both are lists of names
+// separated by spaces.
+let joined_unit :=
+  | (dir buffer modules files name : bytes) : bytes -> (
+    let unit := append_bytes dir (append_bytes name ".lyr");
+    let fd   := unit_file unit;
+    let _    := module_parts fd buffer "lyren/compiler/backends/native/" modules 0;
+    let _    := source_parts fd buffer "tests/compiler/abi/" files 0;
+    let _    := checked (host_close fd) unit;
+    unit
+  )
+
+let probe_path :=
+  | (name : bytes) : bytes -> source_path "tests/compiler/abi/" name
+
+// The rows, a NUL byte, then the seed ELF built for x86_64-linux-none.
+let object_input :=
+  | (dir buffer : bytes) : bytes -> (
+    let input := append_bytes dir "abi-objects.in";
+    let fd    := unit_file input;
+    let _     := source_part fd buffer "lyren/.x/tests/abi.jsonl";
+    let _     := write_part fd "\x00" 0 1;
+    let _     := source_part fd buffer "lyren/bootstrap/b0/mlir/linux0.static";
+    let _     := checked (host_close fd) input;
+    input
+  )
+
+// The test binder: the C0 core sources with export_entry.lyr, which writes
+// change's B0 index before the image.
+let export_binder :=
+  | (dir buffer : bytes) : bytes -> (
+    let unit  := append_bytes dir "abi-export.lyr";
+    let entry := "tests/compiler/abi/export_entry.lyr";
+    let _     := join buffer unit (core_path dir) (alloc 0) entry;
+    compile dir unit "abi-export"
+  )
+
+// The peers' writer: the callers, then peers.lyr, which writes them and the
+// providers.
+let peer_writer :=
+  | (dir buffer : bytes) : bytes -> probe_program dir buffer "" "callers peers" "peers"
+
+// The test linker: the modules with adapter.lyr, which links an ELF with
+// SysV peers through a subject's export or import adapter.
+let adapter_linker :=
+  | (dir buffer : bytes) : bytes -> (
+    let lowering := "abi abi/calls abi/x64 ";
+    let adapters := "abi/x64/exports abi/x64/pack abi/x64/imports";
+    let modules  := append_bytes lowering adapters;
+    probe_program dir buffer modules "adapter" "adapter"
+  )
+
+// The suite's directory, the scratch buffer, the test binder, the peers
+// program and the test linker.
+let abi_tools := new (bytes, bytes, bytes, bytes, bytes)
+
+// Compile a program through the test binder and lower its image with the
+// backend under test. The binder's output starts with seven words, the
+// subject's index, the widths of its input and result and the indices of
+// inner, callback, callback_code and inner_release, which outlive the
+// buffer as their own copy.
+let bound_source :=
+  | (tools : abi_tools) (name source : bytes) : (bytes, bytes) -> (
+    let abi_tools (dir, buffer, binder, _, _) := tools;
+    let bound_path := append_bytes dir (append_bytes name ".bound");
+    let _          := run dir binder source bound_path false 0;
+    let n          := checked (read_file bound_path buffer) bound_path;
+    let _          := require (28 < n) bound_path;
+    let image      := append_bytes dir (append_bytes name ".b0");
+    let fd         := unit_file image;
+    let _          := write_part fd buffer 28 n;
+    let _          := checked (host_close fd) image;
+    let elf        := append_bytes dir (append_bytes name ".elf");
+    let _          := build dir (append_bytes dir "lower3") image elf;
+    (slice buffer 0 28, elf)
+  )
+
+// A program of tests/compiler/abi on its own.
+let bound_elf :=
+  | (tools : abi_tools) (name : bytes) : (bytes, bytes) ->
+    bound_source tools name (probe_path name)
+
+// A program of tests/compiler/abi joined after the modules that it uses.
+let library_elf :=
+  | (tools : abi_tools) (name modules : bytes) : (bytes, bytes) -> (
+    let abi_tools (dir, buffer, _, _, _) := tools;
+    let unit := joined_unit dir buffer modules name (append_bytes "abi-" name);
+    bound_source tools name unit
+  )
+
+// Write the peers for a mode, a subject and a parameter, then link those
+// three bytes, the binder's seven words, the peers and the ELF into an
+// executable, run it and observe its status and stdout.
+let linked_run :=
+  | (tools : abi_tools) (built : (bytes, bytes)) (link : (u32, u32, u32)) (name : bytes)
+    (status : u32) (output : bytes) : u32 -> (
+    let abi_tools (dir, buffer, _, peers, linker) := tools;
+    let (words, elf) := built;
+    let (mode, subject, parameter) := link;
+    let leading := alloc 3;
+    let _       := put (leading, 0, mode);
+    let _       := put (leading, 1, subject);
+    let _       := put (leading, 2, parameter);
+    let asked   := append_bytes dir "abi-peers.in";
+    let _       := save asked leading;
+    let written := append_bytes dir "abi-peers.out";
+    let _       := run dir peers asked written false 0;
+    let input   := append_bytes dir "abi-adapter.in";
+    let fd      := unit_file input;
+    let _       := write_part fd leading 0 3;
+    let _       := write_part fd words   0 28;
+    let _       := source_part fd buffer written;
+    let _       := source_part fd buffer elf;
+    let _       := checked (host_close fd) input;
+    let exe     := append_bytes dir name;
+    let _       := run dir linker input exe true 0;
+    observe dir exe (alloc 0) status output
+  )
+
+// A SysV caller of the subject's export adapter: status 0 when it sees the
+// expected value, 3 when it does not.
+let export_run :=
+  | (tools : abi_tools) (built : (bytes, bytes)) (subject expected : u32) (name : bytes)
+    (status : u32) : u32 ->
+    linked_run tools built (101, subject, expected) name status (alloc 0)
+
+// A SysV provider behind the subject's import adapter, adding increment.
+let import_run :=
+  | (tools : abi_tools) (built : (bytes, bytes)) (subject increment : u32)
+    (name output : bytes) : u32 ->
+    linked_run tools built (105, subject, increment) name 0 output

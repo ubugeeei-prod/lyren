@@ -91,7 +91,7 @@ requires reusable captures and a reusable handler. Each invocation still
 has its own one-shot continuation. Reject a handler that outlives a loan
 in its environment, even if it has never been installed.
 
-```lr
+```lyren
 let local := alloc r
 let one := with local (leaf 42)
 let two := (

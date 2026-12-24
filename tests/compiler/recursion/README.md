@@ -2,12 +2,12 @@
 
 Suite 43 checks the [recursion cases](../../../lyren/.x/tests/types/recursion/)
 of [recursive groups and productivity](../../../lyren/.x/spec/08-recursion.md)
-as a user would. [replay.lr](replay.lr) builds the parse filter, the
+as a user would. [replay.lyr](replay.lyr) builds the parse filter, the
 [group filter](../../../lyren/elaborate/recursion.md), the next-dialect
 checker's two filters and the [reference evaluator](../../../lyren/interpret/)'s
-filter. Each unit goes through `bind_input.lr`, which drops indentation,
+filter. Each unit goes through `bind_input.lyr`, which drops indentation,
 whole-line comments and the spaces that separate no two tokens.
-[reader.lr](reader.lr) then reads each shard of the family as data, in
+[reader.lyr](reader.lyr) then reads each shard of the family as data, in
 the order of the family README.
 
 For every case with a source, the suite writes the source to a file, its
@@ -151,11 +151,11 @@ Each of these changes made the replay fail.
 Run the [packed filters](../../../lyren/elaborate/README.md#run-the-filters-by-hand)
 on one case. Its source is the content of `source := raw """`, without the
 four spaces of indentation that the shard adds to each line, here in
-`runtime.lr`.
+`runtime.lyr`.
 
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
-printf I | cat - runtime.lr | "$t/lsp_parse" > image
+printf I | cat - runtime.lyr | "$t/lsp_parse" > image
 printf G | cat - image | "$t/next_groups"
 printf C | cat - image | "$t/lsp_check" > checked
 printf C | cat - checked image | "$t/lsp_settle"

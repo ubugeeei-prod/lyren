@@ -1,0 +1,150 @@
+// The kernel's rules for declared sums, a part of the trusted base like
+// kernel.lyr, which calls them. sums.lyr reads and declares a sum with
+// constructor_type, sum_motive, method_type and misplaced from here.
+
+// The type of a constructor: its sum t, or a -> t with a payload type a.
+let constructor_type :=
+  | (b : bytes) (item : u32) : u32 -> match second b item with
+    | 0 -> first b item
+    | _ -> node b 11 0 (fresh b) (second b item) (first b item)
+
+let sum_motive :=
+  | (b : bytes) (former rank : u32) -> node b 11 0 (fresh b) former (universe b rank)
+
+// The type of the method for a constructor c of a sum t at a motive p: p c,
+// or forall (y : a) -> p r -> ... -> p (c y) with a payload type a, where each r
+// is a component of y that is of type t.
+let method_type :=
+  | (b : bytes) (motive item : u32) -> match second b item with
+    | 0 -> apply b motive item
+    | _ -> (
+      let ty    := second b item;
+      let value := fresh b;
+      let goal  := apply b motive (node b 10 0 item value 0);
+      node b 11 0 value ty (over_results b motive (first b item) ty value goal)
+    )
+
+let over_results :=
+  | (b : bytes) (motive former ty value goal : u32) : u32 -> match tag_of b ty with
+    | _ when ty = former -> node b 11 0 (fresh b) (apply b motive value) goal
+    | 46 -> (
+      let start := project b value 0;
+      let fiber := instance b ty start;
+      let rest  := over_results b motive former fiber (project b value 1) goal;
+      over_results b motive former (second b ty) start rest
+    )
+    | _  -> goal
+
+// Induction over a sum (spec 12). Let the target x inhabit a sum t. The
+// motive p must map every element of t to one universe, whose level is all
+// that its own type supplies here. There must be one method for each
+// constructor, in order, each of the type above. Then the term inhabits
+// p x. A constructor as target never gets here, since it reduced.
+let derive_induction :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let motive := first b term;
+    let target := third b term;
+    let former := derive b scope target;
+    let family := derive b scope motive;
+    let rank   := sort_rank b (third b family);
+    match tag_of b former with
+      | 49 when convertible b family (sum_motive b former rank) -> (
+        let _ := verify_methods b scope motive (second b former) (second b term);
+        apply b motive target
+      )
+      | _                                                       -> invalid_evidence b
+  )
+
+let verify_methods :=
+  | (b : bytes) (scope motive item methods : u32) : u32 -> match item with
+    | 0 when methods = 0 -> 0
+    | 0 -> invalid_evidence b
+    | _ when tag_of b methods = 53 -> (
+      let _ := verify_value b scope (first b methods) (method_type b motive item);
+      verify_methods b scope motive (third b item) (second b methods)
+    )
+    | _                            -> invalid_evidence b
+
+// Any other place than the sum's own list holds no constructor of it.
+let derive_constructor :=
+  | (b : bytes) (item wanted : u32) : u32 -> match item with
+    | 0 -> invalid_evidence b
+    | _ when item = wanted -> constructor_type b item
+    | _                    -> derive_constructor b (third b item) wanted
+
+// The first occurrence of a sum in a normal term, else zero. An earlier
+// sum cannot mention it. A later one counts as an occurrence, and so does
+// a tag that no payload holds. The index of a projection reads as a leaf.
+let occurrence :=
+  | (b : bytes) (former term : u32) : u32 -> match tag_of b term with
+    | _ when term = former     -> term
+    | _ when tag_of b term < 9 -> 0
+    | _ when primitive_type (tag_of b term) -> 0
+    | 49 when term < former                 -> 0
+    | 50 -> occurrence b former (first b term)
+    | 10 -> occurs_twice b former (first b term) (second b term)
+    | 48 -> occurrence b former (first b term)
+    | 53 -> occurs_twice b former (first  b term) (second b term)
+    | 11 -> occurs_twice b former (second b term) (third  b term)
+    | 12 -> occurs_twice b former (second b term) (third  b term)
+    | 46 -> occurs_twice b former (second b term) (third  b term)
+    | 36 -> occurs_thrice b former term
+    | 39 -> occurs_thrice b former term
+    | 47 -> occurs_thrice b former term
+    | 51 -> occurs_thrice b former term
+    | _  -> term
+
+let occurs_twice :=
+  | (b : bytes) (former x y : u32) : u32 -> match occurrence b former x with
+    | 0 -> occurrence b former y
+    | _ -> x
+
+let occurs_thrice :=
+  | (b : bytes) (former term : u32) : u32 ->
+    match occurs_twice b former (first b term) (second b term) with
+      | 0 -> occurrence b former (third b term)
+      | _ -> term
+
+// Strict positivity (spec 8) for the payloads of this stage. The sum can
+// be the whole payload or a component of a pair. Give its first occurrence
+// at any other place, as in a function or an argument, or zero.
+let misplaced :=
+  | (b : bytes) (former ty : u32) : u32 -> match tag_of b ty with
+    | _ when ty = former -> 0
+    | 46 -> match misplaced b former (second b ty) with
+      | 0 -> misplaced b former (third b ty)
+      | _ -> ty
+    | _  -> occurrence b former ty
+
+// A declared sum (spec 12) lives in the universe it states. Each payload
+// must be a type of that universe or a smaller one, in no scope, and must
+// keep the sum strictly positive. A sum without a constructor is unfinished.
+let verify_sum :=
+  | (b : bytes) (former : u32) : u32 -> (
+    let rank := verify_rank b 0 (sort_rank b (first b former));
+    match second b former with
+      | 0 -> invalid_evidence b
+      | _ -> verify_constructors b former rank (second b former)
+  )
+
+let verify_constructors :=
+  | (b : bytes) (former rank item : u32) : u32 -> match item with
+    | 0               -> 0
+    | _ when failed b -> 0
+    | _ -> (
+      let _ := verify_payload b former rank (second b item);
+      match tag_of b item with
+        | 50 when first b item = former ->
+          verify_constructors b former rank (third b item)
+        | _                             -> invalid_evidence b
+    )
+
+let verify_payload :=
+  | (b : bytes) (former rank ty : u32) : u32 -> match ty with
+    | 0 -> 0
+    | _ -> (
+      let held := sort_rank b (derive b 0 ty);
+      match misplaced b former ty with
+        | 0 when below b held rank -> 0
+        | _                        -> invalid_evidence b
+    )

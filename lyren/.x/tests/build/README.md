@@ -34,14 +34,14 @@ with the same tools. A failed control or scenario exits 1.
 * **Generators.** The tool case pins `touch` 1.0 with `tool` and
   `generated` from env.std.build. A private `LR_HOME` holds a copy of
   `/usr/bin/touch` at that pin, so only running the generator creates
-  `generated.lr`.
+  `generated.lyr`.
 * **Planning.** The trace driver writes one `#plan` row per planner run.
   A scenario that needs this observation is unsupported with the quiet
   driver.
 * **Development trees.** While a second build runs, `.x` denies all
   access, so any read of the development tree fails.
 * **Host effects.** A module declares the host imports it needs with the
-  signatures of `host_process.lr` and `report_process.lr`. Their bodies
+  signatures of `host_process.lyr` and `report_process.lyr`. Their bodies
   trap in plain C0. A helper reads HOME or `/dev/urandom`, reads the
   clock, or forks `curl` or a generator. The adjacent valid case declares
   the same helper, but its root never reaches it.
@@ -59,7 +59,7 @@ with the same tools. A failed control or scenario exits 1.
   first-boot members with the dedicated reader, so this checks
   reproducibility and never counts as self-hosting.
 * **Second generation.** Each self-built tool image must equal the image
-  of the first driver's pinned sources in `.x/workspace.lr`. That holds
+  of the first driver's pinned sources in `.x/workspace.lyr`. That holds
   for 19 of the 24 packaged filters. Where the package lowers images with
   its own filter, as on Linux, those images and the self-built compiler
   must lower to the installed executables. The `build`, `diagnostics`,
@@ -81,23 +81,23 @@ the spelling here when the driver and build library settle it.
 | Workspace root | `workspace (members := [member (name := "package", path := "project")],)` |
 
 Negative scenarios gate each spelling with an adjacent valid case.
-Positive scenarios gate it with `lr check .config.lr`. An unknown spelling
+Positive scenarios gate it with `lr check .config.lyr`. An unknown spelling
 therefore makes a scenario unsupported, never passed or failed.
 
 ## Run it
 
-On Linux x86-64 the [workspace fixtures](../../../build/tests/workspace.lr)
-stage [stage.lr](stage.lr), which stages this replay with the trace
+On Linux x86-64 the [workspace fixtures](../../../build/tests/workspace.lyr)
+stage [stage.lyr](stage.lyr), which stages this replay with the trace
 driver. On Apple silicon, build the
 [workspace package](../../../build/native_darwin.md#workspace-integration)
 into `package`, then from the repository root run
 
 ```bash
-cat "$package/api.lr" .x/workspace.lr \
-  lyren/.x/tests/build/{observe,scenarios,twice,self_host}.lr \
-  lyren/.x/tests/build/{first_driver,generations,controls,main}.lr \
-  > "$package/scenarios.lr"
-"$package/bind" < "$package/scenarios.lr" > "$package/scenarios.lrp"
+cat "$package/api.lyr" .x/workspace.lyr \
+  lyren/.x/tests/build/{observe,scenarios,twice,self_host}.lyr \
+  lyren/.x/tests/build/{first_driver,generations,controls,main}.lyr \
+  > "$package/scenarios.lyr"
+"$package/bind" < "$package/scenarios.lyr" > "$package/scenarios.lrp"
 "$package/link" < "$package/scenarios.lrp" > "$package/scenarios.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$package/scenarios" "$package/scenarios.o"

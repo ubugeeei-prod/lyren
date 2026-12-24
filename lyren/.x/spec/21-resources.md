@@ -19,7 +19,7 @@ An update to region r has effect `state r`. Hide it at a function boundary only 
 
 ### Typed failure composition
 
-```lr
+```lyren
 let combine :=
   | (read : unit -> result u8 u16 / io)
     (parse : u8 -> result u8 u32) -> (
@@ -48,7 +48,7 @@ type. It cannot inhabit a pure proof or install an unchecked assumption.
 **Propagation.** Check one postfix question mark as the following match
 with fresh binders and the standard resolved operations. Local names cannot redirect the expansion.
 
-```lr
+```lyren
 match input with
   | ok value -> value
   | err cause -> fail cause

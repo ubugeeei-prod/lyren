@@ -1,0 +1,428 @@
+// lr fmt --next runs this filter after the lyren/syntax sources and
+// width.lyr. It reads next-dialect source on standard input and writes its
+// layout, with the lines that pass 88 columns broken where the tree
+// allows, records one field per line, local groups kept and multiline
+// strings moved with the lines that open them. Text that did not parse
+// completely is never rewritten: a declaration with a missing or error node
+// keeps its bytes, and a recovered expression comes back as read. A limit
+// writes one line that names it, then traps, so no partial text escapes.
+
+// Store at most the source limit and read one byte past it. The rest of
+// an oversized input is never read or stored.
+let read_source_bytes :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match true with
+      | _ when c = 4294967295          -> i
+      | _ when i = syntax_source_limit -> i + 1
+      | _ -> (
+        let _ := put (b, syntax_source_base + i, c);
+        read_source_bytes b (i + 1)
+      )
+  )
+
+let write_bytes :=
+  | (text : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (text, i));
+      write_bytes text (i + 1) end
+    )
+
+let write_text :=
+  | (text : bytes) : u32 -> write_bytes text 0 (size text)
+
+// The parser limits of lyren/syntax/README.md by failure reason. Reason 7
+// is the tree height. The parser fails with no other reason.
+let limit_text :=
+  | 1 -> "Next-dialect source limit at byte "
+  | 2 -> "Next-dialect token limit at byte "
+  | 3 -> "Next-dialect node limit at byte "
+  | 4 -> "Next-dialect depth limit at byte "
+  | 5 -> "Next-dialect repair limit at byte "
+  | 6 -> "Next-dialect step limit at byte "
+  | _ -> "Next-dialect height limit at byte "
+
+// A parser limit names the source offset where the parse stopped, which
+// out spells in decimal.
+let report_limit :=
+  | (out : bytes) (reason at : u32) : u32 -> (
+    let _ := reset_output out;
+    let _ := emit_decimal out at;
+    let _ := write_text (limit_text reason);
+    let _ := write_bytes out output_start (load_word out 0);
+    let _ := write 10;
+    write 256
+  )
+
+// A group keeps its opening delimiter as its detail. Braces hold named
+// arguments instead of components.
+let fmt_parenthesized :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node = tree_group with
+    | true  -> node_detail b node = 40
+    | false -> false
+
+// A component with a label: a field and its type, or a field assigned a
+// value or a default.
+let fmt_labeled :=
+  | (b : bytes) (component : u32) : bool -> match component with
+    | 0 -> true
+    | _ -> (
+      let kind := node_kind b component;
+      let rest := next_sibling b component;
+      match true with
+        | _ when kind = tree_ascription -> fmt_labeled b rest
+        | _ when kind = tree_assignment -> fmt_labeled b rest
+        | _                             -> false
+    )
+
+// Whether a group in parentheses holds a product of two or more labeled
+// components.
+let fmt_record :=
+  | (b : bytes) (group : u32) : bool -> (
+    let content := first_child b group;
+    match true with
+      | _ when opposite (fmt_parenthesized b group) -> false
+      | _ when content = 0 -> false
+      | _ when node_kind b content = tree_tuple -> (
+        let first := first_child b content;
+        match next_sibling b first with
+          | 0 -> false
+          | _ -> fmt_labeled b first
+      )
+      | _                                       -> false
+  )
+
+// The word that packed computes from the letters of new, as the lexer
+// packs raw into word_raw.
+let fmt_word_new := 7824750
+
+// Whether a node spells the three letters that word packs, which only a
+// name does. A literal to compare with would allocate on every call.
+let fmt_word :=
+  | (b : bytes) (node word : u32) : bool -> (
+    let start   := node_start b node;
+    let letters := load_word b (syntax_source_base + start) % 16777216;
+    match node_end b node - start = 3 with
+      | true  -> letters = word
+      | false -> false
+  )
+
+// The record that a declaration's value spells, alone or as the one
+// argument of new, or 0.
+let fmt_record_of :=
+  | (b : bytes) (value : u32) : u32 -> match true with
+    | _ when fmt_record b value -> value
+    | _ when node_kind b value = tree_apply -> (
+      let name     := first_child b value;
+      let argument := next_sibling b name;
+      match true with
+        | _ when opposite (fmt_word b name fmt_word_new) -> 0
+        | _ when 0 < next_sibling b argument             -> 0
+        | _ when fmt_record b argument -> argument
+        | _                            -> 0
+    )
+    | _                                     -> 0
+
+// Each field of a record on one line starts a line one level in, and the
+// closing parenthesis returns to the margin.
+let fmt_fields :=
+  | (b : bytes) (record : u32) : u32 -> match record with
+    | 0 -> 0
+    | _ -> (
+      let close := token_at b (node_end b record - 1) 0 (token_count b);
+      match starts_line (token_layout b close) with
+        | true  -> 0
+        | false -> (
+          let _ := fmt_lines b (first_child b (first_child b record)) 1;
+          set_layout b close layout_line 0
+        )
+    )
+
+// Whether the gap from i to end holds a blank line before its first
+// comment. The gap holds only whitespace and line comments.
+let fmt_blank_gap :=
+  | (b : bytes) (i end breaks : u32) : bool -> match true with
+    | _ when 1 < breaks -> true
+    | _ when i < end    -> match source_byte b i with
+      | 10 -> fmt_blank_gap b (i + 1) end (breaks + 1)
+      | 47 -> false
+      | _  -> fmt_blank_gap b (i + 1) end breaks
+    | _                 -> false
+
+// After the first element of a sequence, an element whose source has a
+// blank line before it keeps one, so related locals keep their groups.
+// Any number of blank lines become one, and a comment that follows the
+// blank line stays with the element below it.
+let fmt_groups :=
+  | (b : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let first := first_token b element;
+      let _     := match true with
+        | _ when opposite (starts_line (token_layout b first)) -> 0
+        | _ when fmt_blank_gap b (token_end b (first - 1)) (token_start b first) 0 ->
+          put (b, token_row first + 1, layout_blank)
+        | _                                                                        -> 0;
+      fmt_groups b (next_sibling b element)
+    )
+
+// A string keeps every byte, and the nodes of the expressions in its holes
+// lie inside its one token.
+let fmt_locals :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let kind     := node_kind b node;
+      let elements := first_child b node;
+      let _        := match true with
+        | _ when kind = tree_string   -> 0
+        | _ when kind = tree_sequence -> (
+          let _ := fmt_groups b (next_sibling b elements);
+          fmt_locals b elements
+        )
+        | _                           -> fmt_locals b elements;
+      fmt_locals b (next_sibling b node)
+    )
+
+// A group in parentheses that holds one identifier and no comment, as the
+// input (x) of a clause. A quantifier glyph is a name to the parser too,
+// but never a binder. Inside the group the gaps hold only whitespace and
+// comments, so a slash starts one. The name raw keeps its group: the lexer
+// reads raw and a quote after it on its line as one raw string, so
+// | (raw) "x" -> would lose an input.
+let fmt_bare_input :=
+  | (b : bytes) (item : u32) : bool -> (
+    let name := first_child b item;
+    match true with
+      | _ when opposite (fmt_parenthesized b item)        -> false
+      | _ when opposite (node_kind b name = tree_name)    -> false
+      | _ when opposite (node_detail b name = token_name) -> false
+      | _ when fmt_word b name word_raw -> false
+      | _ when next_sibling b name = 0  ->
+        opposite (holds_byte b (node_start b item) (node_end b item) 47)
+      | _                               -> false
+  )
+
+// A pattern holds a group of one name as the input (x) of a clause, as a
+// component of a product ((x), y), as the pattern of an annotation
+// ((x) : u8) or as the value of a labeled component (left := (x)). Unwrap
+// each, and look into the products, annotations and labels of patterns,
+// also inside a group in parentheses. A group that holds a group keeps
+// both, so one pass leaves no group of one name behind.
+let fmt_pattern :=
+  | (b : bytes) (node count : u32) : u32 -> (
+    let kind  := node_kind b node;
+    let inner := first_child b node;
+    match true with
+      | _ when node = 0 -> count
+      // A group of one name becomes the name: its parentheses turn into
+      // spaces, so every offset stays, and the group counts.
+      | _ when fmt_bare_input b node    -> (
+        let _ := put (b, syntax_source_base + node_start b node, 32);
+        let _ := put (b, syntax_source_base + (node_end b node - 1), 32);
+        count + 1
+      )
+      | _ when fmt_parenthesized b node -> match node_kind b inner = tree_group with
+        | true  -> count
+        | false -> fmt_pattern b inner count
+      | _ when kind = tree_tuple      -> fmt_patterns b inner count
+      | _ when kind = tree_ascription -> fmt_pattern  b inner count
+      | _ when kind = tree_assignment -> fmt_pattern b (next_sibling b inner) count
+      | _                             -> count
+  )
+
+let fmt_patterns :=
+  | (b : bytes) (node count : u32) : u32 -> match node with
+    | 0 -> count
+    | _ -> fmt_patterns b (next_sibling b node) (fmt_pattern b node count)
+
+// Visit every clause and local binding outside strings, whose holes lie
+// inside their one token, and unwrap the groups in their patterns. A local
+// binding unwraps its pattern only if it binds one. Several, as in
+// let (f) x := ..., keep their groups, since only the first names what the
+// binding defines.
+let fmt_inputs :=
+  | (b : bytes) (node count : u32) : u32 -> match node with
+    | 0 -> count
+    | _ -> (
+      let kind     := node_kind b node;
+      let patterns := first_child b node;
+      let inner    := match true with
+        | _ when kind = tree_string  -> count
+        | _ when kind = tree_clause  ->
+          fmt_inputs b patterns (fmt_patterns b (first_child b patterns) count)
+        | _ when kind = tree_binding -> (
+          let single := first_child b patterns;
+          let bound  := match next_sibling b single with
+            | 0 -> fmt_pattern b single count
+            | _ -> count;
+          fmt_inputs b patterns bound
+        )
+        | _                          -> fmt_inputs b patterns count;
+      fmt_inputs b (next_sibling b node) inner
+    )
+
+// The same in each declaration that parsed completely.
+let fmt_unit_inputs :=
+  | (b : bytes) (declaration count : u32) : u32 -> match declaration with
+    | 0 -> count
+    | _ -> (
+      let inner := match node_repaired b declaration with
+        | true  -> count
+        | false -> fmt_inputs b (first_child b declaration) count;
+      fmt_unit_inputs b (next_sibling b declaration) inner
+    )
+
+// 04-typed-clauses.md spells an input by application, so | (x) (y) -> x
+// becomes | x y -> x, and omits the other groups of one name in patterns.
+// A header reads each input as one atom, a binding each pattern, and a
+// group each component as an expression, so the name parses where its
+// group did, and the source parses again to the tree without those
+// groups. A source without one keeps its first parse.
+let fmt_canonical :=
+  | (b : bytes) (root length : u32) : u32 -> (
+    let first := first_child b root;
+    let count := match true with
+      | _ when node_detail b root = 1 -> fmt_unit_inputs b first 0
+      | _ when syntax_complete b      -> fmt_inputs b first 0
+      | _                             -> 0;
+    match count with
+      | 0 -> root
+      | _ -> syntax_parse b length
+  )
+
+// Write the bytes of a multiline string from i to end into out, with each
+// nonblank line after a line feed losing the spaces of its closing line
+// and gaining target spaces instead. The lexer found those spaces before
+// every other nonblank line, and blank lines, which become empty in its
+// value, keep their bytes, so the value stays.
+let fmt_block :=
+  | (b out : bytes) (i end spaces target : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let c    := source_byte b i;
+      let _    := emit out c;
+      let next := i + 1;
+      // Only a nonblank line that a line feed starts moves.
+      let stays := match c = 10 with
+        | true  -> lex_blank b next (lex_line_end b next end)
+        | false -> true;
+      match stays with
+        | true  -> fmt_block b out next end spaces target
+        | false -> (
+          let _ := layout_spaces out target;
+          fmt_block b out (next + spaces) end spaces target
+        )
+    )
+
+// Write the layout that b holds as source into out from token i, after the
+// gap that starts at previous. A multiline string goes with the line that
+// opens it: its closing quotes go one level past that line's indentation
+// and its other lines follow them. A line starts after a line break in a
+// gap, so indent is the indentation of the last line a string did not
+// start. The lexer writes no layout byte of a token row, and token i of the
+// layout is token i of the source, so the rows still mark the kept tokens,
+// whose strings stay where they are.
+let fmt_strings :=
+  | (b out : bytes) (i previous indent : u32) : u32 -> (
+    let start := token_start b i;
+    let end   := token_end   b i;
+    // Only spaces follow the last line feed of a gap.
+    let level  := start - fmt_resume b previous start (start - indent);
+    let close  := fmt_resume b start end start;
+    let quotes := lex_indent_end b close;
+    let _      := emit_span out b previous start;
+    // As in fmt_column_after, a multiline string is a string whose last
+    // line holds only its closing quotes after their indentation. Any other
+    // token keeps its bytes.
+    let moves := match token_layout b i = layout_kept with
+      | true  -> false
+      | false -> lex_quotes_end b quotes = end;
+    let _ := match moves with
+      | true  -> fmt_block b out start end (quotes - close) (level + 2)
+      | false -> emit_span out b start end;
+    match token_kind b i = token_eof with
+      | true  -> 0
+      | false -> fmt_strings b out (i + 1) end level
+  )
+
+// Copy the layout from i in out to the source of b, which then holds the
+// layout's length bytes as read.
+let fmt_copy_layout :=
+  | (b out : bytes) (i length : u32) : u32 -> match i < length with
+    | false -> syntax_reset b length
+    | true  -> (
+      let _ := put (b, syntax_source_base + i, get (out, output_start + i));
+      fmt_copy_layout b out (i + 1) length
+    )
+
+// The layout keeps every string as read. Read it as source again and write
+// it with the multiline strings moved, unless either text outgrows the
+// buffer: the overflow flag of the first stays set. A layout may take no
+// more bytes than a source, syntax_source_limit, so every layout can be
+// read, formatted and checked again. One past that has no source offset to
+// name.
+let fmt_rewrite :=
+  | (b out : bytes) : u32 -> (
+    let length := output_length out;
+    let _      := fmt_copy_layout b out 0 length;
+    let _      := lex_tokens b 0 length;
+    let _      := store_word out 0 output_start;
+    let _      := fmt_strings b out 0 0 0;
+    match output_overflowed out with
+      | false -> write_bytes out output_start (load_word out 0)
+      | true  -> (
+        let _ := write_text "Next-dialect layout exceeds 65535 bytes\n";
+        write 256
+      )
+  )
+
+// Like the constructors of a sum, the fields of a record that a top-level
+// declaration spells start a line each, whatever its width. Adjust the rows
+// of each declaration that parsed completely.
+let fmt_declarations :=
+  | (b : bytes) (declaration : u32) : u32 -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let first := first_child b declaration;
+      let _     := match node_repaired b declaration with
+        | true  -> 0
+        | false -> (
+          let _ := fmt_fields b (fmt_record_of b (last_child b first));
+          let _ := fmt_locals b first;
+          fmt_children b first
+        );
+      fmt_declarations b (next_sibling b declaration)
+    )
+
+// A recovered expression has no layout and comes back as read.
+let lay_out :=
+  | (b out : bytes) (root length : u32) : u32 -> match syntax_lays_out b root with
+    | false -> write_bytes b syntax_source_base (syntax_source_base + length)
+    | true  -> (
+      let _     := syntax_lay_out b root;
+      let _     := store_word b fmt_fitting 0;
+      let _     := store_word b fmt_left    fmt_steps;
+      let first := first_child b root;
+      let _     := match node_detail b root with
+        | 1 -> fmt_declarations b first
+        | _ -> (
+          let _ := fmt_locals b first;
+          fmt_children b first
+        );
+      let _ := syntax_write b out;
+      fmt_rewrite b out
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc syntax_arena_size;
+    // The layout buffer keeps its write position and overflow flag first.
+    let out    := alloc (output_start + syntax_source_limit);
+    let length := read_source_bytes b 0;
+    let root   := syntax_parse b length;
+    match syntax_failed b with
+      | true  -> report_limit out (syntax_failure b) (load_word b 4)
+      | false -> lay_out b out (fmt_canonical b root length) length
+  )

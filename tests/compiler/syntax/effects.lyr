@@ -1,0 +1,139 @@
+// Rows of effects. A slash on a function result names the operations that
+// a call can request, and lyren/.x/spec/21-resources.md writes several of
+// them with commas: path -> result string io_error / fs.read, alloc,
+// fail oom. Each located tree was written from rule 18 of
+// lyren/syntax/README.md before the parser ran: a signature and the
+// result of a clause or a constructor read a comma after the effect of a
+// slash as the next effect, even inside a group, and one effect keeps its
+// plain tree. Between the elements of a group the comma still separates
+// components, as in the console record of the book, a value divides and
+// takes no row, and a guard ends at the comma. The book's read_text, with
+// a body and its row on a line of its own, reads as one declaration, and
+// a row missing its first effect or the type after its arrow recovers.
+// aligned.lyr pins layouts of the complete forms, so this unit carries no
+// layout. A row of many effects stays one flat node up to the token limit,
+// and the arena parses again after it. Rows are parsed only: the checker
+// still reports them unsupported.
+let effects_case :=
+  | (i : u32) : (bytes, bytes, bool, bytes) -> match i with
+    | 0  -> ("spec", effects_spec 0, true, check_join
+      "(unit (let read_text (: (-> path (/ (app result string io_error)"
+      " (effects (. fs read) alloc (app fail oom))))) read))")
+    | 1  -> ("single", "let report : nat -> unit / stdout := print", true,
+      "(unit (let report (: (-> nat (/ unit stdout))) print))")
+    | 2  -> ("result", "| (p : path) : string / fs.read, alloc -> p", true,
+      check_join "(clauses (clause ((group (: p path)))"
+      " (: (/ string (effects (. fs read) alloc))) p))")
+    | 3  -> ("local", "(let f : a -> b / x, y := g; f)", true,
+      "(group (seq (let (f) (: (-> a (/ b (effects x y)))) g) f))")
+    | 4  -> ("arrow", "let f : a -> b / x, y -> c := g", true,
+      "(unit (let f (: (-> a (-> (/ b (effects x y)) c))) g))")
+    | 5  -> ("console", effects_console 0, true, check_join (check_join
+      "(unit (let console (group (tuple (: poll (-> unit (/ event device)))"
+      " (: try_write (-> u8 (/ bool device)))")
+      " (: idle (-> unit (/ unit device))) ,))))")
+    | 6  -> ("grouped", "let f : (a -> b / x, y) -> c := g", true,
+      "(unit (let f (: (-> (group (tuple (-> a (/ b x)) y)) c)) g))")
+    | 7  -> ("callback", "(| x : u8 / a, b -> x)", true,
+      "(group (clauses (clause (x) (: (/ u8 (effects a b))) x)))")
+    | 8  -> ("constructor", "let t := ( | c : t / x, y | d )", true,
+      "(unit (let t (group (sum ((c) (: (/ t (effects x y)))) (d)))))")
+    | 9  -> ("value", "let v := a / b, c", false,
+      "(unit (let v (/ a b) (error , c)))")
+    | 10 -> ("guard", "match v with | x when a / b, c -> 0", false, check_join
+      "(match v (clauses (clause (x) (when (/ a b)) (missing arrow@27)"
+      " (missing body@27)))) (error , c) (error -> 0)")
+    | 11 -> ("open", "let f : a / x, := g", false,
+      "(unit (let f (: (/ a (effects x (missing operand@14)))) g))")
+    | 12 -> ("bar", "| x : u8 / a, b | y -> 0", false, check_join
+      "(clauses (clause (x) (: (/ u8 (effects a b))) (missing arrow@15)"
+      " (missing body@15)) (clause (y) 0))")
+    | 13 -> ("declaration", effects_reading 0, true, check_join (check_join
+      "(unit (let read_text (: (-> path (/ (app result string io_error)"
+      " (effects (. fs read) alloc (app fail oom))))) (clauses (clause (p)")
+      " (group (seq (let (file) (? (app open p))) (app read_all file)))))))")
+    | 14 -> ("leading", "let f : a / , y := g", false,
+      "(unit (let f (: (/ a (effects (missing operand@11) y))) g))")
+    | 15 -> ("ended", "let f : a / x, y -> := g", false,
+      "(unit (let f (: (-> (/ a (effects x y)) (missing operand@19))) g))")
+    | _  -> ("", "", false, "")
+
+// The book's read_text with a body, its row on a line of its own as the
+// book breaks it: line breaks never select a parse.
+let effects_reading :=
+  | (_ : u32) : bytes -> (
+    let head := "let read_text : path -> result string io_error\n";
+    let row  := check_join head "  / fs.read, alloc, fail oom :=\n  | p -> (\n";
+    check_join row "    let file := open p?;\n    read_all file\n  )\n"
+  )
+
+// The excerpt of a function type in lyren/.x/spec/21-resources.md and the
+// book, as a declaration.
+let effects_spec :=
+  | (_ : u32) : bytes -> check_join
+    "let read_text : path -> result string io_error / fs.read, alloc, fail oom"
+    " := read"
+
+// The console record of the book's small operating system, written with :=.
+let effects_console :=
+  | (_ : u32) : bytes -> (
+    let head   := "let console := (\n  poll : unit -> event / device,\n";
+    let fields := check_join head "  try_write : u8 -> bool / device,\n";
+    check_join fields "  idle : unit -> unit / device,\n)"
+  )
+
+let effects_cases :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, source, complete, want) := effects_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let seen := parsed_tree id b out source complete observe_located;
+        let _    := match check_same seen want 0 with
+          | true  -> 0
+          | false -> show_tree id seen want;
+        effects_cases b out (i + 1)
+      )
+  )
+
+let effects_repeat :=
+  | (text : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> effects_repeat text (copy_into text ", e" at 0) (count - 1)
+
+// let f : a / e, e, ..., e := g with count effects has 2 * count + 7
+// tokens, counting the end token, so 8,188 effects fit in 16,384 tokens.
+let effects_row :=
+  | (count : u32) : bytes -> (
+    let text := alloc (count * 3 + 15);
+    let at   := copy_into text "let f : a / e" 0 0;
+    let _    := copy_into text " := g" (effects_repeat text at (count - 1)) 0;
+    text
+  )
+
+// The row is one node under its slash, so the tree is as tall for 8,188
+// effects as for two: unit, let, signature, slash, effects and a name.
+let effects_limit :=
+  | (b out : bytes) : u32 -> (
+    let root   := syntax_parse_text b (effects_row 8188);
+    let _      := check_require "row" (0 < root) "rejected 8,188 effects";
+    let _      := check_require "row" (syntax_complete b) "recovered 8,188 effects";
+    let _      := check_require "row" (node_height b root = 6) "row is not flat";
+    let past   := syntax_parse_text b (effects_row 8189);
+    let _      := check_require "row" (past = 0) "accepted 8,189 effects";
+    let reason := syntax_failure b;
+    let _      := check_require "row" (reason = failed_tokens) "wrong reason";
+    let again  := parsed_tree "row" b out "let f : a / x, y := g" true observe_spelled;
+    let want   := "(unit (let f (: (/ a (effects x y))) g))";
+    check_require "row" (check_same again want 0) "no tree after the limit"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b     := alloc syntax_arena_size;
+    let out   := alloc 4096;
+    let cases := effects_cases b out 0;
+    let _     := check_require "effects" (cases = 16) "expected 16 cases";
+    let _     := effects_limit b out;
+    check_put "effects: 16 cases, 8188 effects in one row\n"
+  )

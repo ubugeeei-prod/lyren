@@ -1,11 +1,11 @@
 # C boundary records
 
-[abi.lr](../abi.lr) applies C profile 1 of
+[abi.lyr](../abi.lyr) applies C profile 1 of
 [35-abi.md](../../../../.x/spec/35-abi.md#native) to records on the two
 named native targets. The files in this directory apply the rest of the
 profile. Each is an S0 module named after its path:
 
-```lr
+```lyren
 let env.compiler.backends.native.abi
 
 let env.compiler.backends.native.abi.records
@@ -18,7 +18,7 @@ each after those that it imports, and closes each with its
 No front end produces records or contracts yet. Callers build them with
 the constructors.
 
-```lr
+```lyren
 let header :=
   | (_ : u32) : abi.members ->
     abi.member ("tag", abi.unsigned 8,
@@ -55,7 +55,7 @@ limit.
 
 ## Contracts
 
-[records.lr](records.lr) holds the contract and image checks below,
+[records.lyr](records.lyr) holds the contract and image checks below,
 which only programs that read records need; the adapters need the layout
 alone. `records.check (members, laid, contract)` compares an
 [interface contract](../../../../.x/spec/18-interfaces.md#interface-contracts)
@@ -85,7 +85,7 @@ native call slot. Zero the padding before exporting a serialized image.
 
 ## Calls
 
-[calls.lr](calls.lr) lowers signatures. `calls.lower (target, result,
+[calls.lyr](calls.lyr) lowers signatures. `calls.lower (target, result,
 params)` decides where each argument and the result of a C call live. A
 parameter or result is a scalar or a record, and a scalar is laid out as
 a record of one member. Each value becomes pieces: bytes `[from, from +
@@ -156,7 +156,7 @@ The recursion over parameters is bounded by that limit.
 
 ## Spans
 
-[spans.lr](spans.lr) checks foreign spans. A span crosses as an address,
+[spans.lyr](spans.lyr) checks foreign spans. A span crosses as an address,
 then a length in elements, each an unsigned integer of the target's
 width, held as a high and a low word in `spans.wide`. `spans.lift
 (target, element, regions, permission, address, length)` checks the
@@ -182,9 +182,9 @@ its descriptor.
 
 A fallible function returns a signed i32 status, zero for success, and
 takes a final output pointer when a payload exists. `calls.lower_status
-(target, payload, params)` in calls.lr lowers that signature, so the
+(target, payload, params)` in calls.lyr lowers that signature, so the
 pointer counts toward the parameter limit and takes the next home after
-the last parameter. [status.lr](status.lr) handles the slot in both
+the last parameter. [status.lyr](status.lyr) handles the slot in both
 directions:
 
 | Direction | Success | Failure |
@@ -194,11 +194,11 @@ directions:
 
 ## C strings
 
-A C string has an explicit encoding, `abi.utf8` or `abi.raw` of abi.lr,
+A C string has an explicit encoding, `abi.utf8` or `abi.raw` of abi.lyr,
 an accessible length that includes its terminator, and a policy for zero
 bytes inside it, as
 [36-freestanding.md](../../../../.x/spec/36-freestanding.md#one-foreign-contract)
-asks. [strings.lr](strings.lr) checks both directions. Every scan stops
+asks. [strings.lyr](strings.lyr) checks both directions. Every scan stops
 at its image's length, so no byte past the accessible ones is read. A
 binding names a C string with `calls.string_param`; the export adapter
 copies exactly the accessible bytes into the arena, and the Lyren
@@ -227,7 +227,7 @@ read. Length-bearing spans remain the preferred crossing.
 ## Callbacks with a registered lifetime
 
 A callback that Lyren code keeps beyond the call that passed it has a
-registered lifetime. [callbacks.lr](callbacks.lr) keeps such callbacks
+registered lifetime. [callbacks.lyr](callbacks.lyr) keeps such callbacks
 in a registry, a table of 28-byte slots in the arena from
 `callbacks.create slots`. `callbacks.register (registry, code, context)`
 takes the first vacant slot and gives `callbacks.registered (slot,
@@ -260,7 +260,7 @@ constant work except registration, which scans the slots once.
 ## Owned spans
 
 An owned span from C moves to the receiver only when the receiver
-succeeds. [transfers.lr](transfers.lr) records one: `transfers.offer
+succeeds. [transfers.lyr](transfers.lyr) records one: `transfers.offer
 (address, length, context, release)`, the words that the export adapter
 passes after the copy, gives a `transfers.span`, a 36-byte record in the
 arena, offered until the receiver decides.
@@ -298,7 +298,7 @@ refused with `transfers.nothing_passed`.
 
 ## Peer declarations
 
-[peers.lr](peers.lr) checks a declaration of a peer function against the
+[peers.lyr](peers.lyr) checks a declaration of a peer function against the
 peer table of
 [36-freestanding.md](../../../../.x/spec/36-freestanding.md#one-foreign-contract)
 before anything binds it. A `peers.function` names its convention, how
@@ -319,7 +319,7 @@ at the limit, so its depth stays bounded.
 
 ## Binding selection
 
-[selection.lr](selection.lr) resolves bindings as the binding section of
+[selection.lyr](selection.lyr) resolves bindings as the binding section of
 [35-abi.md](../../../../.x/spec/35-abi.md#binding-and-target-selection)
 asks. A `selection.binding` holds a subject's name, a direction, a
 symbol, a target, a convention, an error protocol, a result and
@@ -362,12 +362,12 @@ definition.
 
 ## Adapters on x86-64
 
-[x64.lr](x64.lr) holds the B0 machine, the instruction helpers and the
-words of a signature, and [x64/exports.lr](x64/exports.lr) the export
+[x64.lyr](x64.lyr) holds the B0 machine, the instruction helpers and the
+words of a signature, and [x64/exports.lyr](x64/exports.lyr) the export
 adapters. `exports.emit (result, params, entry, base, out)` emits
 machine code that receives a SysV call as `calls.lower` decided it and
 runs a function of a static image from the ordinary lowerer in
-[linux_x64.lr](../linux_x64.lr), whose first block is at `entry`. `base`
+[linux_x64.lyr](../linux_x64.lyr), whose first block is at `entry`. `base`
 is where the adapter is loaded. Each member of each parameter, then of
 the result, is one word of the function's flattened argument or result,
 in declaration order. An eight-byte member, an integer or an address, is
@@ -447,10 +447,10 @@ for a signature `calls.lower` refuses, or `x64.unsupported` for more
 than 32 result words.
 
 `imports.emit (result, params, callee, out)` in
-[x64/imports.lr](x64/imports.lr) emits the other direction: a B0 call of
+[x64/imports.lyr](x64/imports.lyr) emits the other direction: a B0 call of
 the function that stands for a foreign one, with its first block
 redirected to the adapter, calls the C function at `callee`.
-[x64/pack.lr](x64/pack.lr) places its argument words. The B0 code,
+[x64/pack.lyr](x64/pack.lyr) places its argument words. The B0 code,
 entered at the process entry or through an export adapter, leaves rsp
 16-byte aligned.
 
@@ -533,7 +533,7 @@ a double as two words and a float as one, since S0 has no floating type.
 ## Objects
 
 A binding names its target and convention, and its objects must match
-them before linking. In [objects.lr](objects.lr), `objects.offer
+them before linking. In [objects.lyr](objects.lyr), `objects.offer
 (target, object)` reads only the file header, in header order:
 
 | Field | x86_64-linux-none, sysv64 | thumbv7m-none-eabi, aapcs32-base |

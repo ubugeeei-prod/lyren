@@ -1,0 +1,557 @@
+// The IEEE bits of a numeral, after lyren/syntax/integers.lyr. The numeral
+// reads as an exact signed rational: an optional minus, digits with at
+// most one point and an optional exponent after e or E, or after 0x hex
+// digits and an optional binary exponent after p or P. It is converted
+// once to binary16, binary32, binary64 or binary128 in the rounding mode
+// the caller names, which for a literal is to nearest with
+// ties to even, keeping subnormals and the sign of zero. Past the largest
+// finite value it rounds to infinity to nearest or when the mode rounds
+// its magnitude up, and to the largest finite value otherwise. The
+// conversion also reports the flags of lyren/.x/spec/15-numeric.md:
+// inexact when the value is not exactly representable, overflow when it
+// rounds past the largest finite value, and underflow when it is inexact
+// and tiny after rounding, below the smallest normal value once rounded
+// in the same mode to the format's precision with an unbounded exponent.
+// An exact subnormal raises no flag. lyren/syntax/decimal.lyr converts the
+// same exact value once to the coefficient of a fixed decimal p s.
+//
+// The arithmetic works on unsigned integers of numeral_bytes bytes, least
+// significant byte first. A numeral that needs more precision than that,
+// more than 380 digits or an exponent past 380, or in hex more than 311
+// digits or a power of two that may take n or d to 2^1264, has no bits:
+// numeral_bits returns false and writes nothing, never a rounded guess.
+// out keeps its write position in its first word and an overflow flag in
+// its second, as lyren/syntax/output.lyr does, so the text starts at byte 8.
+//
+// Each operation takes top, the number of low bytes that can hold the
+// values it sees, and never reads or writes a byte above it, so 0.1 costs
+// a few bytes per step instead of all of numeral_bytes.
+let numeral_bytes := 160
+
+// The flags, one bit each, so a conversion reports their sum.
+let numeral_inexact   := 1
+
+let numeral_underflow := 2
+
+let numeral_overflow  := 4
+
+// The rounding modes, which every conversion takes explicitly: to nearest
+// with ties to even or away from zero, toward zero, toward positive
+// infinity and toward negative infinity.
+let numeral_nearest_even    := 0
+
+let numeral_nearest_away    := 1
+
+let numeral_toward_zero     := 2
+
+let numeral_toward_positive := 3
+
+let numeral_toward_negative := 4
+
+let numeral_nearest :=
+  | (mode : u32) : bool -> mode < numeral_toward_zero
+
+// Whether mode rounds a magnitude of this sign away from zero, as toward
+// positive infinity does for a positive value.
+let numeral_outward :=
+  | (sign : bool) (mode : u32) : bool -> match sign with
+    | true  -> mode = numeral_toward_negative
+    | false -> mode = numeral_toward_positive
+
+// The bytes that hold any integer below 10^k, as 10^k < 2^(4k), and
+// never more than numeral_bytes.
+let numeral_span :=
+  | (k : u32) : u32 -> match k / 2 + 2 < numeral_bytes with
+    | true  -> k / 2 + 2
+    | false -> numeral_bytes
+
+// The six integers that numeral_bits works in: the numerator, the
+// denominator, a shifted copy, the remainder, the scaled denominator and
+// the quotient. A caller allocates them once, so converting any number of
+// numerals allocates nothing more.
+let numeral_work :=
+  | (_ : u32) : (bytes, bytes, bytes, bytes, bytes, bytes) -> (
+    let n  := alloc numeral_bytes;
+    let d  := alloc numeral_bytes;
+    let t  := alloc numeral_bytes;
+    let r  := alloc numeral_bytes;
+    let dd := alloc numeral_bytes;
+    (n, d, t, r, dd, alloc numeral_bytes)
+  )
+
+// The byte of x at i - back, or zero below the first byte.
+let numeral_at :=
+  | (x : bytes) (i back : u32) : u32 -> match i < back with
+    | true  -> 0
+    | false -> get (x, i - back)
+
+// dst := src shifted left by k bits. The caller keeps the result within
+// top bytes.
+let numeral_shift :=
+  | (dst src : bytes) (k top : u32) : u32 -> (
+    let part := k % 8;
+    let up   := numeral_pow2 part;
+    let down := numeral_pow2 (8 - part);
+    numeral_shifted dst src 0 (k / 8) up down top
+  )
+
+// Each byte of dst takes the high bits of one source byte, multiplied up,
+// and the low bits of the one below, divided down.
+let numeral_shifted :=
+  | (dst src : bytes) (i whole up down top : u32) : u32 -> match i < top with
+    | false -> 0
+    | true  -> (
+      let high := numeral_at src i whole * up;
+      let low  := numeral_at src i (whole + 1) / down;
+      let _    := put (dst, i, (high + low) % 256);
+      numeral_shifted dst src (i + 1) whole up down top
+    )
+
+// 0 when x < y, 1 when equal, 2 when x > y, from byte i - 1 down.
+let numeral_compare :=
+  | (x y : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 1
+    | _ -> (
+      let a := get (x, i - 1);
+      let c := get (y, i - 1);
+      match true with
+        | _ when a < c -> 0
+        | _ when c < a -> 2
+        | _            -> numeral_compare x y (i - 1)
+    )
+
+// x := x - y for y at most x.
+let numeral_subtract :=
+  | (x y : bytes) (i borrow top : u32) : u32 -> match i < top with
+    | false -> borrow
+    | true  -> (
+      let a := get (x, i);
+      let c := get (y, i) + borrow;
+      match c < a + 1 with
+        | true  -> (
+          let _ := put (x, i, a - c);
+          numeral_subtract x y (i + 1) 0 top
+        )
+        | false -> (
+          let _ := put (x, i, a + 256 - c);
+          numeral_subtract x y (i + 1) 1 top
+        )
+    )
+
+let numeral_bit :=
+  | (x : bytes) (j : u32) : bool -> (
+    let v   := get (x, j / 8);
+    let bit := numeral_pow2 (j % 8);
+    v / bit % 2 = 1
+  )
+
+// x := x * 10^k, six digits at a time.
+let numeral_power :=
+  | (x : bytes) (k top : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let chunk := match k < 6 with
+        | true  -> k
+        | false -> 6;
+      let _ := numeral_scale x 0 (numeral_ten chunk) 0 top;
+      numeral_power x (k - chunk) top
+    )
+
+// x := x * 2^k, sixteen bits at a time.
+let numeral_double :=
+  | (x : bytes) (k top : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let chunk := match k < 16 with
+        | true  -> k
+        | false -> 16;
+      let _ := numeral_scale x 0 (numeral_pow2 chunk) 0 top;
+      numeral_double x (k - chunk) top
+    )
+
+// Read digits in radix 10 or 16 from i into n, with at most one point.
+// Return where they stop, how many digits there were and how many follow
+// the point. Reading stops after 381 decimal or 311 hex digits, which
+// numeral_bytes still hold, so n never overflows.
+let numeral_mantissa :=
+  | (b n : bytes) (i end digits fraction radix : u32) (point : bool)
+    : (u32, u32, u32) -> match i < end with
+    | false -> (i, digits, fraction)
+    | true  -> (
+      let c     := source_byte b i;
+      let v     := numeral_figure c radix;
+      let after := match point with
+        | true  -> fraction + 1
+        | false -> fraction;
+      let most := match radix with
+        | 16 -> 310
+        | _  -> 380;
+      match true with
+        | _ when most < digits -> (i, digits, fraction)
+        | _ when v < radix     -> (
+          let _ := numeral_scale n 0 radix v (numeral_span (digits + 1));
+          numeral_mantissa b n (i + 1) end (digits + 1) after radix point
+        )
+        | _ when c = 46 -> match point with
+          | true  -> (i, digits, fraction)
+          | false -> numeral_mantissa b n (i + 1) end digits fraction radix true
+        | _             -> (i, digits, fraction)
+    )
+
+// Bits of the format: exponent bits and the significand with its hidden
+// bit, or zero for a width that has no format.
+let numeral_format :=
+  | (width : u32) : (u32, u32) -> match width with
+    | 16  -> (5, 11)
+    | 32  -> (8, 24)
+    | 64  -> (11, 53)
+    | 128 -> (15, 113)
+    | _   -> (0, 0)
+
+// q := floor(r / d) for a quotient below 2^(j + 1), leaving the remainder
+// in r. t holds each shifted divisor.
+let numeral_divide :=
+  | (r d t q : bytes) (j top : u32) : u32 -> (
+    let _ := numeral_shift t d j top;
+    let _ := match numeral_compare r t top with
+      | 0 -> 0
+      | _ -> (
+        let _ := numeral_subtract r t 0 0 top;
+        numeral_flip q j true
+      );
+    match j with
+      | 0 -> 0
+      | _ -> numeral_divide r d t q (j - 1) top
+  )
+
+// Write the bits from the top as lowercase hex, four to a digit.
+let numeral_hex :=
+  | (out x : bytes) (digit : u32) : u32 -> match digit with
+    | 0 -> 0
+    | _ -> (
+      let k     := digit - 1;
+      let pair  := get (x, k / 2);
+      let shift := numeral_pow2 (k % 2 * 4);
+      let v     := pair / shift % 16;
+      let c     := match v < 10 with
+        | true  -> 48 + v
+        | false -> 87 + v;
+      let _ := numeral_put out c;
+      numeral_hex out x k
+    )
+
+// Append byte c to out, or set its overflow flag once it is full.
+let numeral_put :=
+  | (out : bytes) (c : u32) : u32 -> (
+    let at := load_word out 0;
+    match at < size out with
+      | true  -> (
+        let _ := put (out, at, c);
+        store_word out 0 (at + 1)
+      )
+      | false -> store_word out 4 1
+  )
+
+// Set the bits of the exponent field from bit `from`.
+let numeral_field :=
+  | (x : bytes) (value from count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := match value % 2 with
+        | 1 -> numeral_flip x from true
+        | _ -> 0;
+      numeral_field x (value / 2) (from + 1) (count - 1)
+    )
+
+// Encode a sign, a biased exponent and a fraction below 2^(p - 1), and
+// pass on the flags of the conversion.
+let numeral_encode :=
+  | (out q : bytes) (sign : bool) (biased w p width flags : u32) : (bool, u32) -> (
+    let _ := numeral_field q biased (p - 1) w;
+    let _ := match sign with
+      | true  -> numeral_flip q (width - 1) true
+      | false -> 0;
+    let _ := numeral_hex out q (width / 4);
+    (true, flags)
+  )
+
+// Round q, the quotient with remainder r over d, in mode. q and r are
+// magnitudes, so a direction moves q up only on its own side of zero, and
+// an exact quotient stays.
+let numeral_round :=
+  | (r d t q : bytes) (sign exact : bool) (mode top : u32) : u32 -> (
+    let _    := numeral_shift t r 1 top;
+    let half := numeral_compare t d top;
+    let up   := match true with
+      | _ when exact -> false
+      | _ when mode = numeral_nearest_even -> match half with
+        | 2 -> true
+        | 1 -> numeral_bit q 0
+        | _ -> false
+      | _ when mode = numeral_nearest_away -> 0 < half
+      | _                                  -> numeral_outward sign mode;
+    match up with
+      | true  -> numeral_scale q 0 1 1 top
+      | false -> 0
+  )
+
+// The bytes that hold bits bits with room for one more.
+let numeral_room :=
+  | (bits : u32) : u32 -> match (bits + 16) / 8 < numeral_bytes with
+    | true  -> (bits + 16) / 8
+    | false -> numeral_bytes
+
+// The value n / d, positive, in the format of w exponent bits and p
+// significand bits, where n and d fit spans of tn and td bytes, rounded in
+// mode. o offsets every binary exponent so it stays unsigned.
+let numeral_finish :=
+  | (out n d t r dd q : bytes) (sign : bool) (tn td w p width mode : u32)
+    : (bool, u32) -> (
+    let o     := 65536;
+    let ln    := numeral_length n tn;
+    let ld    := numeral_length d td;
+    let wider := match ld < ln with
+      | true  -> numeral_room ln
+      | false -> numeral_room ld;
+    let below := match ld < ln with
+      | true  -> (
+        let _ := numeral_shift t d (ln - ld) wider;
+        numeral_compare n t wider
+      )
+      | false -> (
+        let _ := numeral_shift t n (ld - ln) wider;
+        numeral_compare t d wider
+      );
+    let e2 := match below with
+      | 0 -> o + ln - ld - 1
+      | _ -> o + ln - ld;
+    let emin := o + 2 - numeral_pow2 (w - 1);
+    let emax := o + numeral_pow2 (w - 1) - 1;
+    let ec   := match e2 < emin with
+      | true  -> emin
+      | false -> e2;
+    let top     := o + p - 1;
+    let shift_n := match ec < top with
+      | true  -> top - ec
+      | false -> 0;
+    let shift_d := match top < ec with
+      | true  -> ec - top
+      | false -> 0;
+    let room := numeral_bytes * 8 - 8;
+    let high := ld + shift_d + p;
+    let fits := match ln + shift_n < room with
+      | true  -> high < room
+      | false -> false;
+    let span := match ln + shift_n < high with
+      | true  -> numeral_room high
+      | false -> numeral_room (ln + shift_n);
+    let small := e2 < emin;
+    match true with
+      | _ when emax < e2 -> numeral_overflowed out q sign w p width mode
+      | _ when fits -> (
+        let _ := numeral_shift r  n shift_n span;
+        let _ := numeral_shift dd d shift_d span;
+        numeral_place out r dd t q sign small ec emin emax w p width span mode
+      )
+      | _           -> (false, 0)
+  )
+
+// A finite value that rounds past the largest finite one in mode, with its
+// sign, encoded in x, whose first 16 bytes it clears: infinity to nearest
+// or when the mode rounds the magnitude up, else the largest finite value.
+// Either way it overflows inexactly.
+let numeral_overflowed :=
+  | (out x : bytes) (sign : bool) (w p width mode : u32) : (bool, u32) -> (
+    let _        := numeral_clear x 0 16;
+    let flags    := numeral_overflow + numeral_inexact;
+    let infinite := match numeral_nearest mode with
+      | true  -> true
+      | false -> numeral_outward sign mode;
+    match infinite with
+      | true  -> numeral_encode out x sign (numeral_pow2 w - 1) w p width flags
+      | false -> (
+        let _ := numeral_ones x 0 (p - 1);
+        numeral_encode out x sign (numeral_pow2 w - 2) w p width flags
+      )
+  )
+
+// Set count bits of x from bit j, all of them clear.
+let numeral_ones :=
+  | (x : bytes) (j count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := numeral_flip x j true;
+      numeral_ones x (j + 1) (count - 1)
+    )
+
+// Divide, round in mode, and encode a normal, subnormal or overflowed
+// result. q starts at zero. small says the value lies below the smallest
+// normal one; ec is then the exponent of that normal value, so q counts
+// subnormal steps.
+let numeral_place :=
+  | (out r d t q : bytes) (sign small : bool)
+    (ec emin emax w p width span mode : u32) : (bool, u32) -> (
+    let _       := numeral_divide r d t q (p + 1) span;
+    let exact   := numeral_length r span = 0;
+    let _       := numeral_round r d t q sign exact mode span;
+    let carried := numeral_length q span = p + 1;
+    let _       := match carried with
+      | true  -> (
+        let _ := numeral_clear q 0 span;
+        numeral_flip q (p - 1) true
+      )
+      | false -> 0;
+    let exponent := match carried with
+      | true  -> ec + 1
+      | false -> ec;
+    let normal := numeral_length q span = p;
+    let _      := match normal with
+      | true  -> numeral_flip q (p - 1) false
+      | false -> 0;
+    let biased := match normal with
+      | true  -> exponent - emin + 1
+      | false -> 0;
+    let tiny := match small with
+      | false -> false
+      | true  -> match normal with
+        | false -> true
+        | true  -> numeral_short r d t mode span;
+    let flags := match true with
+      | _ when exact -> 0
+      | _ when tiny  -> numeral_underflow + numeral_inexact
+      | _            -> numeral_inexact;
+    match emax < exponent with
+      | true  -> numeral_overflowed out q sign w p width mode
+      | false -> numeral_encode out q sign biased w p width flags
+  )
+
+// A small value that rounds up from the largest subnormal to the smallest
+// normal one: q was all ones and r / d not zero. Rounded in the same mode
+// to p bits with an unbounded exponent, whose steps are half as wide, it
+// stays below that normal value, so it is still tiny, when r / d is below
+// three quarters to nearest, that is when 2 (2r - d) < d, and at most a
+// half when the mode rounds outward. r is free after rounding.
+let numeral_short :=
+  | (r d t : bytes) (mode top : u32) : bool -> (
+    let _ := numeral_shift t r 1 top;
+    match numeral_nearest mode with
+      | false -> numeral_compare t d top < 2
+      | true  -> (
+        let _ := numeral_subtract t d 0 0 top;
+        let _ := numeral_shift r t 1 top;
+        numeral_compare r d top = 0
+      )
+  )
+
+// Write the bits of the numeral from start to end in the format of width,
+// 16, 32, 64 or 128, rounded in mode, as hex into out, working in the
+// integers of work. Return whether it has bits, with the sum of its flags,
+// or false for a numeral that is malformed or needs more precision than
+// numeral_bytes allow, and for another width or mode.
+let numeral_bits :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end width mode : u32) : (bool, u32) -> (
+    let (fits, sign, tn, td) := numeral_read b out work start end 0;
+    let (n, d, t, r, dd, q) := work;
+    let (w, p) := numeral_format width;
+    match fits with
+      | false -> (false, 0)
+      | true  -> match true with
+        | _ when w = 0 -> (false, 0)
+        | _ when numeral_toward_negative < mode -> (false, 0)
+        | _ when numeral_length n tn = 0 -> numeral_encode out n sign 0 w p width 0
+        | _ -> numeral_finish out n d t r dd q sign tn td w p width mode
+  )
+
+// Read the numeral from start to end, times 10^shift, as the exact
+// rational n / d of the integers of work, and empty out. n takes the
+// digits and d starts at one; the power of ten that the point, the
+// exponent and the shift leave multiplies one of them, and in hex 10^shift
+// multiplies n and the power of two that the point and the exponent leave
+// one of them. Return whether the numeral is well formed within the
+// bounds, its sign and the byte spans of n and d.
+let numeral_read :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end shift : u32) : (bool, bool, u32, u32) -> (
+    let (n, d, _, _, _, q) := work;
+    let _     := store_word out 0 8;
+    let _     := store_word out 4 0;
+    let _     := numeral_clear n 0 numeral_bytes;
+    let _     := numeral_clear d 0 numeral_bytes;
+    let _     := numeral_clear q 0 numeral_bytes;
+    let sign  := source_byte b start = 45;
+    let first := match sign with
+      | true  -> start + 1
+      | false -> start;
+    let hex := match source_byte b first with
+      | 48 when first + 2 < end -> source_byte b (first + 1) = 120
+      | _                       -> false;
+    let (radix, digit) := match hex with
+      | true  -> (16, first + 2)
+      | false -> (10, first);
+    let (stop, digits, fraction) := numeral_mantissa b n digit end 0 0 radix false;
+    let (last, power, negative) := numeral_exponent b stop end hex;
+    let (up, down) := match negative with
+      | true  -> (0, power)
+      | false -> (power, 0);
+    let formed := match digits = 0 with
+      | true  -> false
+      | false -> last = end;
+    let (fits, tn, td) := match formed with
+      | false -> (false, 1, 1)
+      | true  -> match hex with
+        | true  -> numeral_twos n d digits shift up (fraction * 4 + down)
+        | false -> numeral_ratio n d digits (up + shift) (fraction + down);
+    (fits, sign, tn, td)
+  )
+
+// Scale n, which has digits digits, by 10^up over 10^down, multiplying n
+// or d by what is left of either power, unless n would pass 380 digits or
+// d 10^380. Return whether it fits and the spans of n and d.
+let numeral_ratio :=
+  | (n d : bytes) (digits up down : u32) : (bool, u32, u32) -> (
+    let fits := match 380 < digits + up with
+      | true  -> false
+      | false -> down < 381;
+    let _  := put (d, 0, 1);
+    let tn := match down < up with
+      | true  -> numeral_span (digits + up - down)
+      | false -> numeral_span digits;
+    let td := match up < down with
+      | true  -> numeral_span (down - up + 1)
+      | false -> 1;
+    let _ := match fits with
+      | false -> 0
+      | true  -> match down < up with
+        | true  -> numeral_power n (up - down) tn
+        | false -> numeral_power d (down - up) td;
+    (fits, tn, td)
+  )
+
+// Scale n, which has digits hex digits, by 10^shift and by 2^up over
+// 2^down, multiplying n or d by what is left of the power of two, unless
+// n or d could reach 2^1264. Return whether it fits and their spans.
+let numeral_twos :=
+  | (n d : bytes) (digits shift up down : u32) : (bool, u32, u32) -> (
+    let left := match down < up with
+      | true  -> up - down
+      | false -> 0;
+    let right := match up < down with
+      | true  -> down - up
+      | false -> 0;
+    let bits := (digits + shift) * 4 + left;
+    let fits := match bits < 1264 with
+      | true  -> right < 1264
+      | false -> false;
+    let tn := numeral_room bits;
+    let td := numeral_room right;
+    let _  := put (d, 0, 1);
+    let _  := match fits with
+      | false -> 0
+      | true  -> (
+        let _ := numeral_power  n shift tn;
+        let _ := numeral_double n left  tn;
+        numeral_double d right td
+      );
+    (fits, tn, td)
+  )

@@ -5,8 +5,8 @@ what follows.
 
 ## Operations with laws
 
-[algebra.lr](algebra.lr) is the first module of the
-[functional library](../functional.md#laws). It follows path.lr. A law is a
+[algebra.lyr](algebra.lyr) is the first module of the
+[functional library](../functional.md#laws). It follows path.lyr. A law is a
 type, and a structure is an operation next to the proofs of its laws.
 
 | Name | Meaning |
@@ -23,7 +23,7 @@ type, and a structure is an operation next to the proofs of its laws.
 A proof by calculation is a pipeline. Each stage names the next term and the
 reason:
 
-```lr
+```lyren
 let units_agree :=
   | {u : level} {a : type u} {f : a -> a -> a} {e : a} (left : left_unit f e) {i : a}
     (right : right_unit f i) : e = i ->
@@ -32,14 +32,14 @@ let units_agree :=
       |> to i (left i)
 ```
 
-[undo.lr](../../../tests/dependent/algebra/undo.lr) has a chain of five stages.
-In [regroup.lr](../../../tests/dependent/algebra/regroup.lr) a law changes the
+[undo.lyr](../../../tests/dependent/algebra/undo.lyr) has a chain of five stages.
+In [regroup.lyr](../../../tests/dependent/algebra/regroup.lyr) a law changes the
 type of a value, and the compiled program holds no trace of the proof:
 
 ```sh
-cat lyren/std/proof/path.lr lyren/std/algebra/algebra.lr \
-  tests/dependent/algebra/regroup.lr > unit.lr
-lr check --dependent unit.lr
+cat lyren/std/proof/path.lyr lyren/std/algebra/algebra.lyr \
+  tests/dependent/algebra/regroup.lyr > unit.lyr
+lr check --dependent unit.lyr
 ```
 
 - **Pairs, not records.** The fragment has no records yet, so the parts have
@@ -47,5 +47,5 @@ lr check --dependent unit.lr
 - **No function composition.** `| x -> f x` does not convert to `f` here, so
   composition is no checked monoid.
 - **Long chains are expensive.** The checker stops without a verdict when its
-  fuel runs out. path.lr, algebra.lr and undo.lr together use half of it. So
+  fuel runs out. path.lyr, algebra.lyr and undo.lyr together use half of it. So
   keep a unit to a few long chains.

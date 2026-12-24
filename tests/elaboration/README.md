@@ -4,28 +4,28 @@ The [next-dialect contract](../../lyren/.x/spec/10-elaboration.md) has two test 
 
 ## Running now
 
-The [packaged CLI suite](../../lyren/build/tests/check.lr) runs these files
+The [packaged CLI suite](../../lyren/build/tests/check.lyr) runs these files
 through `lr check --dependent` and `lr --ai check --dependent`. It checks
 status, silence on acceptance and presence of a diagnostic on rejection.
 The same source can be replayed directly, for example
-`lr check --dependent tests/dependent/evidence.lr`.
+`lr check --dependent tests/dependent/evidence.lyr`.
 
 | Input | Expected result |
 | --- | --- |
-| [evidence](../dependent/evidence.lr) | Accept identity at two types, alias conversion under an abstract family and selection by input domain. |
-| [rank two](../dependent/rank_two.lr) | Use one universally quantified argument at u32 and bool in the same body. |
-| [monomorphic argument](../dependent/reject/monomorphic.lr) | Reject an argument restricted to u32 even if the consumer only uses that instance. |
-| [opaque index](../dependent/reject/opaque_index.lr) | Reject replacing an arbitrary index with seven. |
-| [alias split](../dependent/reject/alias_split.lr) | Reject treating a transparent alias as a disjoint overload head. |
-| [unknown domain](../dependent/reject/unknown_domain.lr) | Reject dispatch on a generic value, even with a single concrete caller. |
-| [unused arm](../dependent/reject/unused_arm.lr) | Reject the unused clause that promises a type but returns a Boolean value. |
+| [evidence](../dependent/evidence.lyr) | Accept identity at two types, alias conversion under an abstract family and selection by input domain. |
+| [rank two](../dependent/rank_two.lyr) | Use one universally quantified argument at u32 and bool in the same body. |
+| [monomorphic argument](../dependent/reject/monomorphic.lyr) | Reject an argument restricted to u32 even if the consumer only uses that instance. |
+| [opaque index](../dependent/reject/opaque_index.lyr) | Reject replacing an arbitrary index with seven. |
+| [alias split](../dependent/reject/alias_split.lyr) | Reject treating a transparent alias as a disjoint overload head. |
+| [unknown domain](../dependent/reject/unknown_domain.lyr) | Reject dispatch on a generic value, even with a single concrete caller. |
+| [unused arm](../dependent/reject/unused_arm.lyr) | Reject the unused clause that promises a type but returns a Boolean value. |
 
 ## Cases moved to the conformance tree
 
 The rows of the former cases.jsonl are conformance cases with their IDs
 as `legacy`. The eight rows of [binding and identity](../../lyren/.x/spec/10-elaboration.md#binding-and-identity),
 from `alias` to `migrated_head`, are TYP.IDENT.001 to 008 in the
-[identity shard](../../lyren/.x/tests/types/identity/origins.lr). Their
+[identity shard](../../lyren/.x/tests/types/identity/origins.lyr). Their
 `property` notes are its comments. The two rows of the earlier full
 language say `dialect := draft`, which no adapter reads, and the three
 declarations alone claim their `identity`, a new nominal origin
@@ -36,17 +36,17 @@ clients, `legacy_identity` and `migrated_identity`, must still fail.
 
 The rows of [omitted names](../../lyren/.x/spec/10-elaboration.md#which-names-can-be-omitted),
 from `latin` to `later`, are now INF.NAME.001 to 012 in the
-[name shard](../../lyren/.x/tests/inference/names/shorthand.lr), and the
+[name shard](../../lyren/.x/tests/inference/names/shorthand.lyr), and the
 rows of the [steps to an explicit term](../../lyren/.x/spec/10-elaboration.md#from-source-to-an-explicit-term),
 from `inferred` to `escape`, are TYP.TERM.001 to 013 in the
-[term shard](../../lyren/.x/tests/types/terms/steps.lr), with their former
+[term shard](../../lyren/.x/tests/types/terms/steps.lyr), with their former
 IDs as `legacy`. Each claims the check of its unit, and each rejection a
 rule and place.
 
 ## Runtime indices
 
 The cases of the [runtime index rules](../../lyren/.x/spec/10-elaboration.md#runtime-indices)
-are [TYP.INDEX](../../lyren/.x/tests/types/indices/reads.lr). They replace
+are [TYP.INDEX](../../lyren/.x/tests/types/indices/reads.lyr). They replace
 the `runtime_` rows of the former cases.jsonl, keep those IDs as `legacy` and
 name the rule that each rejection breaks.
 
@@ -62,7 +62,7 @@ adjustment is the case's `observation`, and each rejection names a rule,
 a place and, as its message, the row's failed obligation. A missing
 checker feature, broken setup or parser failure is unsupported. All are
 pending, and all are required for publication, beyond the internal
-built-in milestone of [builtins.lr](../../lyren/.x/tests/inference/views/builtins.lr).
+built-in milestone of [builtins.lyr](../../lyren/.x/tests/inference/views/builtins.lyr).
 
 ## Higher-rank parameters
 
@@ -94,7 +94,7 @@ execution, which type checking alone cannot establish.
 ## Decidable guards and relation laws
 
 The `relation_` rows are now PRF.REL.001 to 010 in the
-[relation shard](../../lyren/.x/tests/evidence/relations/laws.lr), with
+[relation shard](../../lyren/.x/tests/evidence/relations/laws.lyr), with
 their former IDs as `legacy`. They use the
 [law schemas](../../lyren/.x/spec/10-elaboration.md#partial-and-full-equality)
 as prelude assumptions, and the shard's comments keep the conditions of

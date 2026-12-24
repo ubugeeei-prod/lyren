@@ -1,0 +1,316 @@
+// Suite 46 replays the level cases of lyren/.x/tests/types/levels through
+// the CLI filter of the dependent checker. reader.lyr reads each shard as
+// data. A case with a source goes to the filter with request byte T, and
+// the verdict printed must be the one that the case expects. A pending case
+// has no source and is listed without a run. binders.lyr supplies the
+// helpers that run the filter.
+
+// The CLI filter of the acceptance rows: the grammar scan, the trimmed
+// checker core, the specializer and the CLI entry. The arena never frees,
+// so the build and every case share one buffer and keep only the slices
+// they read.
+let level_cli :=
+  | (dir buffer : bytes) : bytes -> (
+    let core  := dependent_core dir buffer;
+    let entry := append_bytes dir "levels-entry.lyr";
+    let pass  := dependent_file "specialize.lyr";
+    let _     := join buffer entry pass "" (dependent_file "executable.lyr");
+    let unit  := append_bytes dir "levels-unit.lyr";
+    let _     := join buffer unit (dependent_file "dialect.lyr") core entry;
+    compile dir unit "levels-cli"
+  )
+
+// Read a shard or a reply through the shared buffer.
+let level_file :=
+  | (path buffer : bytes) : bytes ->
+    slice_of buffer 0 (checked (read_file path buffer) path)
+
+// The end of the name at start, or of the single byte there.
+let level_name_end :=
+  | (text : bytes) (start i : u32) : u32 -> match true with
+    | _ when i = size text -> i
+    | _ when level_name_byte (get (text, i)) -> level_name_end text start (i + 1)
+    | _ when i = start -> i + 1
+    | _                -> i
+
+let level_digits_end :=
+  | (text : bytes) (i : u32) : u32 -> match i < size text with
+    | false -> i
+    | true  -> match get (text, i) - 48 < 10 with
+      | true  -> level_digits_end text (i + 1)
+      | false -> i
+
+// The source at a diagnostic's offset: the name there, another single
+// byte, or nothing at the end of the program.
+let level_source_at :=
+  | (program : bytes) (offset : u32) : bytes ->
+    slice_of program offset (level_name_end program offset offset)
+
+// E39 reports a source, arena or depth limit. Such a check is incomplete,
+// so its verdict is blocked and never a rejection.
+let level_outcome :=
+  | (code : bytes) : bytes -> match same_text code "E39" with
+    | true  -> "blocked "
+    | false -> "rejected "
+
+// How the listing words a verdict that a diagnostic gives: blocked or
+// rejected, the code, the source at its offset and the line, the end of
+// the line at the end of the program, and any message after a colon.
+let level_diagnosed :=
+  | (outcome code : bytes) (level_place (line, spelled) : level_place)
+    (message : bytes) : bytes -> (
+    let target := match size spelled with
+      | 0 -> " at the end of line "
+      | _ -> append_bytes " at " (append_bytes spelled " on line ");
+    let head    := append_bytes outcome (append_bytes code target);
+    let located := append_bytes head (digits line);
+    match size message with
+      | 0 -> located
+      | _ -> append_bytes located (append_bytes ": " message)
+  )
+
+// The verdict that a case expects, in the same words.
+let level_wanted :=
+  | (level_finding (verdict, inferred, rule, place, message) : level_finding) : bytes ->
+    match true with
+      | _ when same_text verdict "accept" -> append_bytes "accepted: " inferred
+      | _ when same_text verdict "reject" ->
+        level_diagnosed "rejected " rule place message
+      | _ -> level_diagnosed "blocked " rule place message
+
+// The message after a diagnostic's offset, which a space separates from
+// it, or nothing when the checker gives none.
+let level_message :=
+  | (reply : bytes) (after stop : u32) : bytes -> match after = stop with
+    | true  -> alloc 0
+    | false -> (
+      let _ := require (get (reply, after) = 32) "not a checker diagnostic";
+      slice_of reply (after + 1) stop
+    )
+
+// A failed check reads E<code>@<offset> and a message to the end of its
+// line. Keep the code, the line and source at the offset and the message,
+// so the verdict pins which rule or limit stopped the check and where.
+let level_failure :=
+  | (reply program : bytes) : bytes -> (
+    let _       := require (0 < size reply) "a failure without a diagnostic";
+    let _       := require (matches_at reply 0 "E" 0) "not a checker diagnostic";
+    let sign    := key_end reply 0 (size reply) "@";
+    let _       := require (2 < sign) "a diagnostic without a code";
+    let code    := slice_of reply 0 (sign - 1);
+    let offset  := decimal_at reply sign 0;
+    let _       := require (offset < size program + 1) "an offset past the program";
+    let after   := level_digits_end reply sign;
+    let message := level_message reply after (row_end reply after);
+    let line    := level_line_at program offset 1;
+    let place   := level_place (line, level_source_at program offset);
+    level_diagnosed (level_outcome code) code place message
+  )
+
+// The type printed for the program's last declaration: the fact whose
+// offset is its name. Each fact line reads <offset>, a tab, the name, a
+// tab and the type.
+let level_interface :=
+  | (reply program : bytes) : bytes -> (
+    let declared := level_last_name program;
+    let label    := append_bytes "\n" (append_bytes (digits declared) "\t");
+    let facts    := append_bytes "\n" (slice_of reply 1 (size reply));
+    let fact     := key_end facts 0 (size facts) label;
+    let _        := require (0 < fact) "no fact for the last declaration";
+    let printed  := key_end facts fact (size facts) "\t";
+    slice_of facts printed (row_end facts printed)
+  )
+
+// Acceptance prints D, then the checked occurrences, and exits 0. The
+// verdict keeps the type of the program's last declaration, the interface
+// a client sees. A rejection or a limit exits 1 after one diagnostic. A
+// trap, any other exit or output on stderr is no verdict.
+let level_verdict :=
+  | (dir cli program buffer : bytes) : bytes -> (
+    let status := cli_status dir cli "T" program;
+    let _      := expect cli (append_bytes dir "stderr") "";
+    let reply  := level_file (append_bytes dir "stdout") buffer;
+    match status with
+      | 0 -> (
+        let _ := require (0 < size reply) "accepted without D";
+        let _ := require (matches_at reply 0 "D" 0) "accepted without D";
+        append_bytes "accepted: " (level_interface reply program)
+      )
+      | 1 -> level_failure reply program
+      | _ -> (
+        let _ := unexpected cli " exit " status;
+        ""
+      )
+  )
+
+let level_require_case :=
+  | (id : bytes) (ok : bool) (what : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> (
+      let _ := show id;
+      let _ := show " ";
+      fail what
+    )
+
+// The legacy ids taken so far: from byte 2 a line break, then each id
+// followed by one. The first two bytes hold where the last one ends.
+let level_taken :=
+  | (n : u32) : bytes -> (
+    let taken := alloc n;
+    let _     := put (taken, 2, 10);
+    let _     := put (taken, 0, 3);
+    taken
+  )
+
+// Take a legacy id that no earlier case holds.
+let level_claim :=
+  | (taken id legacy : bytes) : u32 -> (
+    let end   := half taken 0;
+    let entry := append_bytes legacy "\n";
+    let free  := key_end taken 2 end (append_bytes "\n" entry) = 0;
+    let room  := end + size entry < size taken;
+    let _     := level_require_case id free "repeats a legacy id";
+    let _     := level_require_case id room "leaves no room for its legacy id";
+    let stop  := copy_into taken end entry 0;
+    let _     := put (taken, 0, stop % 256);
+    put (taken, 1, stop / 256)
+  )
+
+// Each serial and each legacy id names one case. A case that stands next
+// to a scenario follows it, so its neighbor is already marked. marks holds
+// one byte per serial, 2 for a scenario and 1 for any other case, and
+// starts as zero like all fresh storage.
+let level_register :=
+  | (marks taken : bytes) (id legacy neighbor : bytes) : u32 -> (
+    let serial   := level_serial id;
+    let scenario := size neighbor = 0;
+    let _        := level_require_case id (get (marks, serial) = 0) "repeats a serial";
+    let _        := match scenario with
+      | true  -> 0
+      | false -> (
+        let next_to := get (marks, level_serial neighbor);
+        level_require_case id (next_to = 2) "stands next to no earlier scenario"
+      );
+    let _ := match size legacy with
+      | 0 -> 0
+      | _ -> level_claim taken id legacy;
+    let mark := match scenario with
+      | true  -> 2
+      | false -> 1;
+    put (marks, serial, mark)
+  )
+
+// A case as the listing names it: the id, then the legacy id if any.
+let level_label :=
+  | (id legacy : bytes) : bytes -> match size legacy with
+    | 0 -> id
+    | _ -> append_bytes id (append_bytes " " legacy)
+
+// A verdict other than the expected one stops the suite and shows both.
+let level_compare :=
+  | (label wanted said : bytes) : u32 -> match same_text said wanted with
+    | true  -> 0
+    | false -> (
+      let _ := show label;
+      let _ := show "\n  expected: ";
+      let _ := show wanted;
+      let _ := show "\n  observed: ";
+      fail said
+    )
+
+// One line of the listing: the case and its verdict.
+let level_list :=
+  | (fd : u32) (label said : bytes) : u32 -> (
+    let _ := write_part fd label 0 (size label);
+    let _ := write_part fd " " 0 1;
+    let _ := write_part fd said 0 (size said);
+    write_part fd "\n" 0 1
+  )
+
+// Check a case with a source against its expected verdict, and list a
+// pending one as it stands.
+let level_replay :=
+  | (dir cli buffer marks taken : bytes) (fd : u32)
+    (level_case (id, legacy, neighbor, source, wanted) : level_case) : u32 -> (
+    let _ := level_register marks taken id legacy neighbor;
+    let level_expected (status, context, found) := wanted;
+    let label := level_label id legacy;
+    let said  := match size source with
+      | 0 -> "pending"
+      | _ -> (
+        let verdict := level_verdict dir cli source buffer;
+        let _       := level_compare label (level_wanted found) verdict;
+        verdict
+      );
+    level_list fd label said
+  )
+
+// Replay each case of a shard from its cursor on. Return the number of
+// cases replayed so far.
+let level_cases :=
+  | (dir cli buffer marks taken : bytes) (r : level_reader) (fd count : u32) : u32 ->
+    match level_more r with
+      | false -> count
+      | true  -> (
+        let _ := level_replay dir cli buffer marks taken fd (level_read r);
+        level_cases dir cli buffer marks taken r fd (count + 1)
+      )
+
+// The family's shards in the order of the listing. Each case follows the
+// scenario that it stands next to.
+let level_shard :=
+  | (0  : u32) -> "universes"
+  | (1  : u32) -> "formation"
+  | (2  : u32) -> "maxima"
+  | (3  : u32) -> "constraints"
+  | (4  : u32) -> "eligible"
+  | (5  : u32) -> "instances"
+  | (6  : u32) -> "implicit"
+  | (7  : u32) -> "named"
+  | (8  : u32) -> "runtime"
+  | (9  : u32) -> "prefix"
+  | (10 : u32) -> "boundary"
+  | (11 : u32) -> "reflexivity"
+  | (_  : u32) -> ""
+
+let level_shards :=
+  | (dir cli buffer marks taken : bytes) (fd shard count : u32) : u32 -> (
+    let leaf := level_shard shard;
+    match size leaf with
+      | 0 -> count
+      | _ -> (
+        let folder := "lyren/.x/tests/types/levels/";
+        let path   := append_bytes folder (append_bytes leaf ".lyr");
+        let r      := level_reader (path, level_file path buffer, alloc 2);
+        let n      := level_cases dir cli buffer marks taken r fd count;
+        level_shards dir cli buffer marks taken fd (shard + 1) n
+      )
+  )
+
+// Every serial from i to count names a case, so none is missing.
+let level_complete :=
+  | (marks : bytes) (i count : u32) : u32 -> match true with
+    | _ when count < i          -> 0
+    | _ when 0 < get (marks, i) -> level_complete marks (i + 1) count
+    | _                         -> fail (append_bytes "no case has serial " (digits i))
+
+// The family's cases run from TYP.LEVEL.001 to this serial.
+let level_count := 117
+
+let main :=
+  | (_ : u32) -> (
+    let _       := select_output 2;
+    let _       := require (argc 0 = 3) "usage: levels LOWER0 DIR";
+    let dir     := append_bytes (path_arg 2) "/";
+    let buffer  := alloc 65536;
+    let cli     := level_cli dir buffer;
+    let listing := append_bytes dir "levels-listing";
+    let fd      := checked (open_file listing 577 384) listing;
+    let marks   := alloc 1000;
+    let count   := level_shards dir cli buffer marks (level_taken 2048) fd 0 0;
+    let _       := checked (host_close fd) listing;
+    let _       := require (count = level_count) "the level family has another count";
+    let _       := level_complete marks 1 count;
+    let _       := show (digits count);
+    show " level cases gave their expected verdicts\n"
+  )

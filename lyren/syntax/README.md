@@ -8,33 +8,33 @@ operator. Broken input keeps zero-width missing nodes and its intact
 siblings. S0, C0 and the [dependent checker](../compiler/dependent/)
 keep their own parsers.
 
-Join sources in this order with one LF between files. Append [main.lr](main.lr)
+Join sources in this order with one LF between files. Append [main.lyr](main.lyr)
 for the filter. Pass units over 122,879 bytes through
-[bind_input.lr](../build/native/bind_input.lr) before compiling with C0.
+[bind_input.lyr](../build/native/bind_input.lyr) before compiling with C0.
 
-1. [arena.lr](arena.lr) lays out the arena and reads its source and
+1. [arena.lyr](arena.lyr) lays out the arena and reads its source and
    node table, all that a reader of a finished tree image needs.
-2. [tokens.lr](tokens.lr) holds the failure and depth registers, the
+2. [tokens.lyr](tokens.lyr) holds the failure and depth registers, the
    token table and their limits, which only a parse in progress uses.
-3. [lexer.lr](lexer.lr) splits the source into tokens.
-4. [expressions.lr](expressions.lr) reads operands, operators and selections.
-5. [groups.lr](groups.lr) reads groups, projections and effect rows,
+3. [lexer.lyr](lexer.lyr) splits the source into tokens.
+4. [expressions.lyr](expressions.lyr) reads operands, operators and selections.
+5. [groups.lyr](groups.lyr) reads groups, projections and effect rows,
    and holds the node builders, the repair count and the loop budget,
    which only a parser needs.
-6. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
-7. [output.lr](output.lr) holds the output buffer that the next two write.
-8. [observe.lr](observe.lr) prints a tree as an S-expression.
-9. [layout.lr](layout.lr) formats a source.
-10. [declarations.lr](declarations.lr) keeps the declarations that did not parse.
+6. [clauses.lyr](clauses.lyr) reads clause lists, matches and declarations.
+7. [output.lyr](output.lyr) holds the output buffer that the next two write.
+8. [observe.lyr](observe.lyr) prints a tree as an S-expression.
+9. [layout.lyr](layout.lyr) formats a source.
+10. [declarations.lyr](declarations.lyr) keeps the declarations that did not parse.
 
-A unit that prints no tree can leave out observe.lr, about 7 KB.
+A unit that prints no tree can leave out observe.lyr, about 7 KB.
 
-[text.lr](text.lr) reads the [contents](#literal-contents) of a string
-literal, [fragments.lr](fragments.lr), after text.lr, the text between its
-holes, [integers.lr](integers.lr) the integer that a numeral names,
-[numerals.lr](numerals.lr), after integers.lr, its
-[IEEE bits](#numeral-bits), and [decimal.lr](decimal.lr), after both, its
-coefficient in a fixed decimal form. Each needs only arena.lr, so a unit
+[text.lyr](text.lyr) reads the [contents](#literal-contents) of a string
+literal, [fragments.lyr](fragments.lyr), after text.lyr, the text between its
+holes, [integers.lyr](integers.lyr) the integer that a numeral names,
+[numerals.lyr](numerals.lyr), after integers.lyr, its
+[IEEE bits](#numeral-bits), and [decimal.lyr](decimal.lyr), after both, its
+coefficient in a fixed decimal form. Each needs only arena.lyr, so a unit
 that holds a tree image but no parser can append it too.
 
 The filter reads a request byte, then the source, on standard input.
@@ -114,7 +114,7 @@ the rest of it, up to its quote or closing line, is one more error token,
 so `"a<ff>b" c` is `"a<ff>`, `b"` and the name `c`, and the closing line
 of a multiline string never opens another. A backslash never takes a
 byte above 127, so the scalar after it is checked whole: `"\é"` stays a
-string, whose escape text.lr rejects, and `"\<ff>"` ends an error token.
+string, whose escape text.lyr rejects, and `"\<ff>"` ends an error token.
 Whitespace and `//` line comments separate tokens. A comment ends before
 a byte outside valid UTF-8, which is one error token, so malformed input
 in a comment never parses as a complete tree, and lexing resumes there
@@ -529,13 +529,13 @@ reaches the token limit near 52 KB.
 
 ## Literal contents
 
-[literals.md](literals.md) describes how [text.lr](text.lr) decodes the
-contents of a string literal and how [fragments.lr](fragments.lr) decodes
+[literals.md](literals.md) describes how [text.lyr](text.lyr) decodes the
+contents of a string literal and how [fragments.lyr](fragments.lyr) decodes
 the text around its holes, with the reason and offset of a failure.
 
 ## Numeral bits
 
-`numeral_bits b out work start end width mode` in [numerals.lr](numerals.lr)
+`numeral_bits b out work start end width mode` in [numerals.lyr](numerals.lyr)
 reads the source from `start` to `end` as an exact signed rational: an
 optional minus, digits with at most one point and an optional exponent
 after `e` or `E` with an optional sign, or after `0x` hex digits with at
@@ -595,7 +595,7 @@ those integers, such as `1e-380` in binary128, a malformed numeral or
 another width returns false and leaves `out` empty. So the work per
 numeral is bounded and never a rounded guess.
 
-`numeral_decimal b out work start end p s mode` in [decimal.lr](decimal.lr)
+`numeral_decimal b out work start end p s mode` in [decimal.lyr](decimal.lyr)
 reads the same exact
 value into the fixed decimal form `decimal p s` of the
 [numeric profile](../.x/spec/15-numeric.md#decimal-and-storage): the
@@ -610,14 +610,14 @@ cannot hold, while 9.985 rounds to 998 and 9.995 toward zero to 999. p
 outside 1 to 38, s above p, another mode, a malformed numeral or one past
 the bounds above returns false with no flag.
 
-`numeral_integer b x start end width signed` in [integers.lr](integers.lr)
+`numeral_integer b x start end width signed` in [integers.lyr](integers.lyr)
 checks a literal at a fixed integer width the way [the data chapter](../.x/spec/14-data.md)
 does: the sign counts before the range and nothing is truncated. It
 returns `numeral_in_range` or `numeral_out_of_range`, so R192's -128 is
 in range at a signed width of 8 while 128 is not, and a signed width of 1
 holds only -1 and 0. A value with a fraction is `numeral_fractional`,
 while 2.0 is an integer. `numeral_size` finds the bits, for the
-[parse filter](../elaborate/parse.lr) too, without a division: exactly in
+[parse filter](../elaborate/parse.lyr) too, without a division: exactly in
 hex, and in decimal for up to 380 digits, 77 of them from the exponent. A
 larger integer has over 256 bits, so past that width it is
 `numeral_unread`, as the [numeric profile](../.x/spec/15-numeric.md) has
@@ -627,7 +627,7 @@ numeral and a width outside 1 to 65535.
 ## Not yet
 
 Declared precedence graphs and ranges with `..` are missing, and only
-the editor's hover asks for IEEE bits. lexer.lr is two lines short of
+the editor's hover asks for IEEE bits. lexer.lyr is two lines short of
 the 666-line limit, so the next lexical form, such as a character
 literal, needs a second lexer file, which every parser unit list then
 names. The tree keeps a string with lines or the raw prefix as one leaf,
@@ -658,7 +658,7 @@ reads, and a row of effects travels unchecked. The editor reports a scope's
 missing body with the message for a clause body and an open bracket as an
 open parenthesis. The specification ranks no range operator yet, so a byte
 range such as `s[i..j]` keeps its dots as an error. The `cleanup` case
-[INF.USE.012](../.x/tests/inference/usage/contracts.lr), written before the
+[INF.USE.012](../.x/tests/inference/usage/contracts.lyr), written before the
 handler rules, spells `let _ := with defer (finish x);`, which rule 13
 reads as a scope around `finish x`. Its callback reading needs
 `with (defer (finish x));`, and the case awaits that decision.
