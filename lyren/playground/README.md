@@ -12,7 +12,7 @@ WebAssembly and runs them in a worker.
 | inspect | [inspect.lyr](inspect.lyr) | Summarize the image and module that Run built |
 | share | [share.lyr](share.lyr) | Encode and decode a shared address |
 | lint | [lint.lyr](../lint/lint.lyr) itself | Lint: the source lint's L1 to L6 |
-| format | [table.lyr](../fmt/table.lyr), [align.lyr](../fmt/align.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
+| format | [table.lyr](../fmt/table.lyr), [align.lyr](../fmt/align.lyr), [steps.lyr](../fmt/steps.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -266,7 +266,7 @@ Linux in the native job.
   example template match their file and input after unescaping, with no
   raw angle bracket. Every control and the stated limits precede the
   modules.
-* The code list has one row for each of the 38 C0 codes, from E1 to E57,
+* The code list has one row for each of the 39 C0 codes, from E1 to E65,
   then L1 to L6, with the message table's titles and hints escaped as
   text.
 * A page built around one small module decodes, block by block, to that

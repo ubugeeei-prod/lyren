@@ -75,9 +75,9 @@ from [literal conformance](../../../tests/README.md#which-dialect-to-use).
 A [sequence](02-language.md#grouping-and-evaluation) that stands on lines of
 its own needs no parentheses and no semicolons. The columns then say what the
 signs say, and nothing else. A block is another spelling of the explicit form,
-with the same tree, types and machine code. The next dialect
-[reads blocks](../../syntax/README.md#blocks). S0 does not yet and needs the
-signs.
+with the same tree, types and machine code. The
+[next dialect](../../syntax/README.md#blocks) and [S0](s0/blocks.md) both read
+blocks.
 
 ```text
 let count :=
@@ -238,12 +238,13 @@ stands at the column of the list, which is an error as well.
 
 ### Order of work
 
-1. S0 reads `()` and `a; b`. Functions and builtins that only act return `()`.
-2. C0 reads blocks. The examples above are
+1. S0 reads `()`, `a; b` and blocks. The examples above are
    [tests of the next dialect](../../../tests/compiler/syntax/blocks.md)
-   beside their explicit forms and become tests of S0, where both forms give
-   the same image. The [editor contract](05-bars.md#editor-contract) puts each
+   beside their explicit forms. In S0 both forms of a
+   [program](../../../tests/compiler/semantics/programs/blocks.lyr) give the
+   same image. The [editor contract](05-bars.md#editor-contract) puts each
    token on a line of its own at column 0, where no block opens.
+2. Functions and builtins of S0 that only act return `()`.
 3. The formatter prints a group of several lines behind `->` or `:=` as a
    block and leaves groups on one line alone. It converts the tree. Today it
    keeps the form that a source has.

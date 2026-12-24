@@ -116,8 +116,8 @@ Append these files in order, with LF between files.
 4. [filter.lyr](filter.lyr) checks the staged unit and owns main.
 
 The unit passes C0's former 81,919 source bytes, so run it through
-[bind_input.lyr](../../build/native/bind_input.lyr), which drops indentation
-and whole-line comments. Then compile with the current C0 and lower as an
+[bind_input.lyr](../../build/native/bind_input.lyr), which drops comments
+and needless spaces. Then compile with the current C0 and lower as an
 ordinary native program.
 No process imports are required. Feed a complete unit on stdin. On success
 pass stdout to the usual check, compile or bind step. With templates present

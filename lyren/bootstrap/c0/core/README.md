@@ -7,7 +7,7 @@ functions, including forward calls between expressions and clauses.
 | Source | Responsibility |
 | --- | --- |
 | [layout.lyr](layout.lyr) | Where C0 keeps its state, and with it the limits of a unit |
-| [lexer.lyr](lexer.lyr) | Arena access, source offsets, diagnostics and tokenization |
+| [lexer.lyr](lexer.lyr) | Arena access, source offsets, diagnostics, tokenization and the signs of blocks |
 | [modules.lyr](modules.lyr) | Modules of a joined unit and their imports |
 | [image.lyr](image.lyr) | B0 instructions, frame slots and runtime support |
 | [signatures.lyr](signatures.lyr) | Types, function headers and local bindings |
@@ -21,13 +21,15 @@ functions, including forward calls between expressions and clauses.
 Append [b0_entry.lyr](b0_entry.lyr) to the core to translate [S0](../../../.x/spec/s0/)
 to a B0 image. From this directory in Bash on Linux x86-64, translate the
 [initial image](compiler.b0) with the [fixed lowerer](../../b0/mlir/).
-Compare two successive generations and execute the example.
+Compare two successive generations and execute the example. With its comments the
+core is longer than a program that C0 reads, so drop the lines that hold nothing
+else.
 
 ```
 set -e
 work=$(mktemp -d)
 seed=../../b0/mlir/linux0.static
-cat {layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr b0_entry.lyr > "$work/c0.lyr"
+sed '/^[[:space:]]*\/\//d' {layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr b0_entry.lyr > "$work/c0.lyr"
 "$seed" < compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < "$work/c0.lyr" > "$work/c0.b0"
@@ -65,6 +67,11 @@ and a pipe passes its left value as the last input. `pipeline` compiles the
 left side first and leaves its type in `at_piped` for the call that takes it.
 `block` compiles the steps of a [sequence](../../../.x/spec/s0/#unit-and-sequences)
 in a loop, so they do not count as depth. The type `()` is 5 and has no words.
+A [block](../../../.x/spec/s0/blocks.md) leaves the signs of a sequence out. The
+lexer draws them into its rows while it reads: a `;` where a step begins and a
+`)` where the block ends, both at the end of the line before, and a `(` with the
+second step, at the first token of the block. No later stage knows of blocks.
+A body of one step gets no signs, so its image is that of the step alone.
 The compiler checks u32, bool, bytes, (), nested products with
 scalar or nominal fields, local bindings, unsigned operations and exhaustive
 boolean and nominal matches. All arms must produce the same type. After an arrow the
@@ -111,7 +118,7 @@ asks for more than 1 MiB, so build the lowerer of this tree before it:
 native=../../../compiler/backends/native
 cat "$native"/{linux_x64,lower_entry}.lyr | "$work/c0" | "$seed" > "$work/lower"
 chmod 700 "$work/lower"
-cat {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+sed '/^[[:space:]]*\/\//d' {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   b0_entry.lyr > "$work/c0_wide.lyr"
 "$work/c0" < "$work/c0_wide.lyr" | "$work/lower" > "$work/c0_wide"
 ```
@@ -137,8 +144,10 @@ size. Reason 8 is a `==` and reason 9 a `=` where a binding needs `:=`.
 Reasons 10–22 cover expected token, type mismatch, product shape, type name,
 identifier, duplicate declaration, frame size, shadowing, arm, unknown name,
 depth, expression and missing entry. Reasons 23–25 cover variant count, arm
-name and duplicate arm. Reason 30 is a step of a sequence that does not give
-`()`. Parser positions refer to the current lookahead. A size error may report
+name and duplicate arm. Reason 64 is a step of a sequence that does not give
+`()`, and reason 65 a line of a block that stands at the column of no step.
+The dependent stage has 30 to 49.
+Parser positions refer to the current lookahead. A size error may report
 offset zero.
 
 ## Origin of the starting image
@@ -176,7 +185,7 @@ cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" \
 "$BUILD/link" < "$BUILD/differential.lrp" > "$BUILD/differential"
 chmod 700 "$BUILD/differential"
 work=$(mktemp -d)
-cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$C/b0_entry.lyr" > "$work/compiler.lyr"
+sed '/^[[:space:]]*\/\//d' "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$C/b0_entry.lyr" > "$work/compiler.lyr"
 "$BUILD/differential" "$work" "$BUILD/c0" "$LOWER0" 0 64 1
 ```
 
