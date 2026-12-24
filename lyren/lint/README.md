@@ -99,7 +99,7 @@ number, an at sign, a one-based line and a one-based byte column.
 | L1 | Fourth nested parenthesis in an expression |
 | L2 | Fourth nested match at increasing indentation |
 | L3 | Inline match arm or sum constructor |
-| L4 | Missing blank line between top-level declarations, except between two imports |
+| L4 | Missing blank line between top-level declarations, except between two imports, with or without a scope |
 | L5 | Source larger than 65535 bytes |
 | L6 | Code past byte column 88 (opt in per file) |
 
