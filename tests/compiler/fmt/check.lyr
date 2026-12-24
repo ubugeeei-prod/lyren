@@ -28,9 +28,9 @@ let check_list_room := 8192
 let check_mismatch := 4294967295
 
 let check_write :=
-  | (text : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> 0
-    | true  -> (
+  | (text : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
       let _ := write (get (text, i));
       check_write text (i + 1) end
     )
@@ -59,8 +59,8 @@ let check_require :=
 let check_read :=
   | (input : bytes) (i : u32) : u32 -> (
     let c := read 0;
-    match true with
-      | _ when c = 4294967295 -> i
+    match c with
+      | 4294967295            -> i
       | _ when i = size input -> check_fail input 0 "input exceeds 81920 bytes"
       | _ -> (
         let _ := put (input, i, c);
@@ -70,16 +70,16 @@ let check_read :=
 
 // The end of the field that starts at i, at its NUL.
 let check_field :=
-  | (input : bytes) (i total : u32) : u32 -> match i < total with
-    | false -> check_fail input 0 "missing NUL"
-    | true  -> match get (input, i) with
+  | (input : bytes) (i total : u32) : u32 -> match total - i with
+    | 0 -> check_fail input 0 "missing NUL"
+    | _ -> match get (input, i) with
       | 0 -> i
       | _ -> check_field input (i + 1) total
 
 let check_load :=
-  | (b input : bytes) (i end at : u32) : u32 -> match i < end with
-    | false -> at
-    | true  -> (
+  | (b input : bytes) (i end at : u32) : u32 -> match end - i with
+    | 0 -> at
+    | _ -> (
       let _ := put (b, syntax_source_base + at, get (input, i));
       check_load b input (i + 1) end (at + 1)
     )
@@ -97,34 +97,42 @@ let check_paren :=
 // comments in order, as the lexer reads them, so a multiline string or a
 // hole keeps every byte too. Whitespace between tokens is layout, and a
 // comment keeps every byte but its line break, which follows the line
-// breaks of the whole source. Write each byte into kept from at, or
-// compare it there when not writing. A parenthesis of the source that the
-// layout lacks is passed over, since a group of one input may go. Any
-// other mismatch, or a byte past the end of kept, gives check_mismatch.
+// breaks of the whole source. The walk over the source records them, and
+// the walk over its layout compares its own with those.
+let kept_walk := (
+  | recording
+  | comparing
+)
+
+// Put a byte into kept at an offset, or compare it there, and return the
+// offset after it. A parenthesis of the source that the layout lacks is
+// passed over, since a group of one input may go. Any other mismatch, or a
+// byte past the end of kept, gives check_mismatch.
 let check_keep :=
-  | (kept : bytes) (writing : bool) (at c : u32) : u32 -> match true with
-    | _ when writing -> (
+  | (kept : bytes) (walk : kept_walk) (at c : u32) : u32 -> match walk with
+    | recording -> (
       let _ := put (kept, at, c);
       at + 1
     )
-    | _ when opposite (at < size kept)    -> check_mismatch
-    | _ when get (kept, at) = c           -> at + 1
-    | _ when check_paren (get (kept, at)) -> check_keep kept writing (at + 1) c
-    | _                                   -> check_mismatch
+    | comparing -> match at with
+      | _ when opposite (at < size kept)    -> check_mismatch
+      | _ when get (kept, at) = c           -> at + 1
+      | _ when check_paren (get (kept, at)) -> check_keep kept walk (at + 1) c
+      | _                                   -> check_mismatch
 
 let check_span :=
-  | (b kept : bytes) (writing : bool) (i end at : u32) : u32 -> match i < end with
-    | false -> at
-    | true  -> (
-      let next := check_keep kept writing at (source_byte b i);
-      check_span b kept writing (i + 1) end next
+  | (b kept : bytes) (walk : kept_walk) (i end at : u32) : u32 -> match end - i with
+    | 0 -> at
+    | _ -> (
+      let next := check_keep kept walk at (source_byte b i);
+      check_span b kept walk (i + 1) end next
     )
 
 // The offset after the spaces and tabs from i, short of end.
 let check_indent_end :=
-  | (b : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> end
-    | true  -> match source_byte b i with
+  | (b : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> end
+    | _ -> match source_byte b i with
       | 9  -> check_indent_end b (i + 1) end
       | 32 -> check_indent_end b (i + 1) end
       | _  -> i
@@ -134,13 +142,13 @@ let check_indent_end :=
 let check_least :=
   | (b : bytes) (i end least : u32) : u32 -> (
     let feed := lex_line_end b i end;
-    match feed < end with
-      | false -> least
-      | true  -> (
+    match end - feed with
+      | 0 -> least
+      | _ -> (
         let line   := feed + 1;
         let stop   := lex_line_end b line end;
         let indent := check_indent_end b line stop - line;
-        let fewer  := match true with
+        let fewer  := match indent with
           | _ when lex_blank b line stop -> least
           | _ when indent < least        -> indent
           | _                            -> least;
@@ -157,35 +165,33 @@ let check_least :=
 // formatter moves every line of a multiline string together, so they
 // keep the indentation of each line relative to the others.
 let check_text :=
-  | (b kept : bytes) (writing : bool) (i end least at : u32) : u32 ->
-    match i < end with
-      | false -> at
-      | true  -> (
+  | (b kept : bytes) (walk : kept_walk) (i end least at : u32) : u32 ->
+    match end - i with
+      | 0 -> at
+      | _ -> (
         let c    := source_byte b i;
         let next := i + 1;
-        let skip := match c = 10 with
-          | true  -> match lex_blank b next (lex_line_end b next end) with
-            | true  -> 0
-            | false -> least
-          | false -> 0;
-        let kept_at := check_keep kept writing at c;
-        check_text b kept writing (next + skip) end least kept_at
+        let skip := match c with
+          | 10 when opposite (lex_blank b next (lex_line_end b next end)) -> least
+          | _                                                             -> 0;
+        let kept_at := check_keep kept walk at c;
+        check_text b kept walk (next + skip) end least kept_at
       )
 
 // A gap holds only whitespace and line comments, so a slash starts a
 // comment, which runs to its line break.
 let check_gap :=
-  | (b kept : bytes) (writing : bool) (i end at : u32) : u32 -> match i < end with
-    | false -> at
-    | true  -> match source_byte b i with
+  | (b kept : bytes) (walk : kept_walk) (i end at : u32) : u32 -> match end - i with
+    | 0 -> at
+    | _ -> match source_byte b i with
       | 47 -> (
         let stop := lex_line_end b i end;
-        let last := match source_byte b (stop - 1) = 13 with
-          | true  -> stop - 1
-          | false -> stop;
-        check_gap b kept writing stop end (check_span b kept writing i last at)
+        let last := match source_byte b (stop - 1) with
+          | 13 -> stop - 1
+          | _  -> stop;
+        check_gap b kept walk stop end (check_span b kept walk i last at)
       )
-      | _  -> check_gap b kept writing (i + 1) end at
+      | _  -> check_gap b kept walk (i + 1) end at
 
 // The formatter prints a mathematical symbol for its ASCII spelling, so a
 // token that spells one in either way is kept as one byte, its kind in the
@@ -202,56 +208,56 @@ let check_symbol :=
     | _  -> 0
 
 let check_tokens :=
-  | (b kept : bytes) (writing : bool) (i previous at : u32) : u32 -> (
+  | (b kept : bytes) (walk : kept_walk) (i previous at : u32) : u32 -> (
     let start := token_start b i;
-    let after := check_gap b kept writing previous start at;
-    match token_kind b i = token_eof with
-      | true  -> after
-      | false -> (
+    let after := check_gap b kept walk previous start at;
+    match token_kind b i with
+      | 0 -> after
+      | _ -> (
         let end    := token_end b i;
         let symbol := check_symbol b i;
         let next   := match symbol with
           | 0 -> (
             let least := check_least b start end (end - start);
-            check_text b kept writing start end least after
+            check_text b kept walk start end least after
           )
-          | _ -> check_keep kept writing after symbol;
-        check_tokens b kept writing (i + 1) end next
+          | _ -> check_keep kept walk after symbol;
+        check_tokens b kept walk (i + 1) end next
       )
   )
 
 // A leading byte order mark is trivia to the lexer, and the layout writes
 // it first, so it is kept too.
 let check_kept :=
-  | (b kept : bytes) (writing : bool) : u32 -> (
+  | (b kept : bytes) (walk : kept_walk) : u32 -> (
     let mark := lex_bom_end b 0;
-    check_tokens b kept writing 0 mark (check_span b kept writing 0 mark 0)
+    check_tokens b kept walk 0 mark (check_span b kept walk 0 mark 0)
   )
 
+// Whether the parts of the input from i to i_end and from j to j_end hold
+// the same bytes.
 let check_same_region :=
-  | (text : bytes) (i i_end j : u32) : bool -> match i < i_end with
-    | false -> true
-    | true  -> match get (text, i) = get (text, j) with
-      | true  -> check_same_region text (i + 1) i_end (j + 1)
-      | false -> false
+  | (input : bytes) (i i_end j j_end : u32) : bool -> match i_end - i - (j_end - j) with
+    | 0 -> check_same_span input input i i_end j
+    | _ -> false
 
 // Whether left from i to end equals right from j.
 let check_same_span :=
-  | (left right : bytes) (i end j : u32) : bool -> match i < end with
-    | false -> true
-    | true  -> match get (left, i) = get (right, j) with
-      | true  -> check_same_span left right (i + 1) end (j + 1)
-      | false -> false
+  | (left right : bytes) (i end j : u32) : bool -> match end - i with
+    | 0 -> true
+    | _ when get (left, i) = get (right, j) ->
+      check_same_span left right (i + 1) end (j + 1)
+    | _                                     -> false
 
 // The end of the atom that starts at i: a space or a parenthesis ends it.
 let check_atom_end :=
-  | (tree : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> i
-    | true  -> match get (tree, i) with
+  | (tree : bytes) (i end : u32) : u32 -> match i with
+    | _ when i < end -> match get (tree, i) with
       | 32 -> i
       | 40 -> i
       | 41 -> i
       | _  -> check_atom_end tree (i + 1) end
+    | _              -> i
 
 // Where the printed tree holds (group n) at i for one atom n, the offset
 // of its closing parenthesis, else 0. The atom starts 7 bytes in.
@@ -259,7 +265,7 @@ let check_group_atom :=
   | (tree : bytes) (i end : u32) : u32 -> (
     let atom := i + 7;
     let stop := check_atom_end tree atom end;
-    match true with
+    match stop with
       | _ when opposite (atom + 1 < end) -> 0
       | _ when opposite (check_same_span tree "(group " i atom 0) -> 0
       | _ when stop = atom           -> 0
@@ -274,8 +280,8 @@ let check_resume :=
   | (left right : bytes) (i stop j j_end : u32) : u32 -> (
     let atom   := i + 7;
     let resume := j + (stop - atom);
-    match true with
-      | _ when stop = 0 -> check_mismatch
+    match stop with
+      | 0 -> check_mismatch
       | _ when opposite (resume < j_end)              -> check_mismatch
       | _ when check_same_span left right atom stop j -> resume
       | _                                             -> check_mismatch
@@ -283,18 +289,17 @@ let check_resume :=
 
 // Count the parentheses from i to end.
 let check_parens :=
-  | (text : bytes) (i end count : u32) : u32 -> match i < end with
-    | false -> count
-    | true  -> match check_paren (get (text, i)) with
-      | true  -> check_parens text (i + 1) end (count + 1)
-      | false -> check_parens text (i + 1) end count
+  | (text : bytes) (i end count : u32) : u32 -> match end - i with
+    | 0 -> count
+    | _ when check_paren (get (text, i)) -> check_parens text (i + 1) end (count + 1)
+    | _                                  -> check_parens text (i + 1) end count
 
 // The offset after the spaces and tabs of a printed tree from i, short of
 // end.
 let check_blanks_end :=
-  | (tree : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> end
-    | true  -> match get (tree, i) with
+  | (tree : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> end
+    | _ -> match get (tree, i) with
       | 9  -> check_blanks_end tree (i + 1) end
       | 32 -> check_blanks_end tree (i + 1) end
       | _  -> i
@@ -312,33 +317,31 @@ let check_next :=
 // the atom n alone, as when a group of one input gives way to its name.
 // Count those groups, or give check_mismatch once the trees differ otherwise.
 let check_dropped :=
-  | (left right : bytes) (i i_end j j_end dropped : u32) : u32 -> match i < i_end with
-    | false -> match j = j_end with
-      | true  -> dropped
-      | false -> check_mismatch
-    | true  -> match true with
-      | _ when j = j_end -> check_mismatch
-      | _ when get (left, i) = get (right, j) -> (
-        let next := check_next left i i_end;
-        check_dropped left right next i_end (check_next right j j_end) j_end dropped
-      )
-      | _ -> (
-        let stop   := check_group_atom left i i_end;
-        let resume := check_resume left right i stop j j_end;
-        let after  := stop + 1;
-        match resume = check_mismatch with
-          | true  -> check_mismatch
-          | false -> check_dropped left right after i_end resume j_end (dropped + 1)
-      )
+  | (left right : bytes) (i i_end j j_end dropped : u32) : u32 -> match i_end - i with
+    | 0 when j = j_end -> dropped
+    | 0                -> check_mismatch
+    | _ when j = j_end -> check_mismatch
+    | _ when get (left, i) = get (right, j) -> (
+      let next := check_next left i i_end;
+      check_dropped left right next i_end (check_next right j j_end) j_end dropped
+    )
+    | _ -> (
+      let stop   := check_group_atom left i i_end;
+      let resume := check_resume left right i stop j j_end;
+      let after  := stop + 1;
+      match resume with
+        | _ when resume = check_mismatch -> check_mismatch
+        | _ -> check_dropped left right after i_end resume j_end (dropped + 1)
+    )
 
 // Observe the tree of the last parse. Overflow fails the check rather
 // than comparing a truncated tree.
 let check_observe :=
   | (b out input : bytes) (root path_end : u32) : u32 -> (
-    let _ := syntax_observe b out observe_spelled root;
-    match output_overflowed out with
-      | true  -> check_fail input path_end "tree exceeds the buffer"
-      | false -> load_word out 0
+    let _     := syntax_observe b out observe_spelled root;
+    let whole := opposite (output_overflowed out);
+    let _     := check_require input path_end whole "tree exceeds the buffer";
+    load_word out 0
   )
 
 // The formatted text parses to the same tree, with the same missing and
@@ -351,15 +354,15 @@ let check_layout :=
   | (b input : bytes) (root path_end source_end output_end : u32) : u32 -> (
     let source_room := source_end - path_end;
     let first       := alloc check_tree_room;
-    let second      := alloc (match source_room < check_tree_room with
-      | true  -> check_tree_room
-      | false -> source_room);
+    let second      := alloc (match source_room with
+      | _ when source_room < check_tree_room -> check_tree_room
+      | _                                    -> source_room);
     let first_end := check_observe b first input root path_end;
-    let length    := check_kept b second true;
+    let length    := check_kept b second recording;
     let again     := check_parse b input (source_end + 1) output_end;
     let parsed    := opposite (syntax_failed b);
     let _         := check_require input path_end parsed "formatted text hit a limit";
-    let in_order  := check_kept b second false = length;
+    let in_order  := check_kept b second comparing = length;
     let source_parens := check_parens second 0 length 0;
     let second_end    := check_observe b second input again path_end;
     let start         := output_start;
@@ -367,9 +370,9 @@ let check_layout :=
     let same_tree     := opposite (dropped = check_mismatch);
     let _             := check_require input path_end same_tree "tree changed";
     let layout_parens := check_parens input (source_end + 1) output_end 0;
-    let same_bytes    := match in_order with
-      | true  -> source_parens - layout_parens = dropped * 2
-      | false -> false;
+    let same_bytes    := match source_parens - layout_parens - dropped * 2 with
+      | 0 -> in_order
+      | _ -> false;
     let changed := "a token, comment or literal changed";
     let _       := check_require input path_end same_bytes changed;
     again
@@ -380,52 +383,61 @@ let check_laid_out :=
     let _        := check_layout b input root path_end source_end output_end;
     let complete := syntax_complete b;
     let _        := check_require input path_end complete "formatted text recovered";
-    let narrow   := check_lines b 0 0 0 false;
+    let narrow   := check_lines b 0 0 0 single;
     let _        := check_require input path_end narrow "alignment passes 88 columns";
     check_line "laid out"
   )
 
 // Two spaces between two tokens of a line are the work of the alignment, which
-// takes no line past 88 columns. Read the lines of the last parse from token i
-// on, where line is the start of the line, previous the end of the token before
-// and padded whether the line has such a gap.
+// takes no line past 88 columns. A line is padded once it has such a gap.
+let line_gaps := (
+  | single
+  | padded
+)
+
+// Read the lines of the last parse from token i on, where line is the start of
+// the line, previous the end of the token before and so_far the gaps of the
+// line up to there.
 let check_lines :=
-  | (b : bytes) (i line previous : u32) (padded : bool) : bool -> (
+  | (b : bytes) (i line previous : u32) (so_far : line_gaps) : bool -> (
     let start := token_start b i;
     let end   := token_end   b i;
     let feed  := check_line_start b previous start line;
-    let gap   := match true with
-      | _ when line < feed          -> false
-      | _ when previous + 1 < start -> true
-      | _                           -> padded;
+    let gaps  := match start with
+      | _ when line < feed          -> single
+      | _ when previous + 1 < start -> padded
+      | _                           -> so_far;
     let stop := lex_line_end b start end;
     let next := check_line_start b start end feed;
-    let more := match feed < next with
-      | true  -> false
-      | false -> gap;
+    let more := match next - feed with
+      | 0 -> gaps
+      | _ -> single;
     match token_kind b i with
       | 0 -> true
-      | _ when gap -> match check_narrow b feed stop with
-        | true  -> check_lines b (i + 1) next end more
-        | false -> false
-      | _          -> check_lines b (i + 1) next end more
+      | _ when check_fits b gaps feed stop -> check_lines b (i + 1) next end more
+      | _                                  -> false
   )
+
+let check_fits :=
+  | (b : bytes) (gaps : line_gaps) (i end : u32) : bool -> match gaps with
+    | single -> true
+    | padded -> check_narrow b i end
 
 // Where the line that end is in starts, or line if none starts from i on.
 let check_line_start :=
   | (b : bytes) (i end line : u32) : u32 -> (
     let feed := lex_line_end b i end;
-    match feed < end with
-      | true  -> check_line_start b (feed + 1) end (feed + 1)
-      | false -> line
+    match end - feed with
+      | 0 -> line
+      | _ -> check_line_start b (feed + 1) end (feed + 1)
   )
 
 // Whether the bytes from i to end take 88 columns at most. A character outside
 // ASCII takes fewer columns than bytes, so this counts none of its line.
 let check_narrow :=
-  | (b : bytes) (i end : u32) : bool -> match end - i < 89 with
-    | true  -> true
-    | false -> opposite (check_ascii b i end)
+  | (b : bytes) (i end : u32) : bool -> match end - i with
+    | _ when end - i < 89 -> true
+    | _                   -> opposite (check_ascii b i end)
 
 let check_ascii :=
   | (b : bytes) (i end : u32) : bool -> match i with
@@ -435,7 +447,7 @@ let check_ascii :=
 
 // Whether a node, or any node below it, is missing or an error.
 let check_repaired :=
-  | (b : bytes) (node : u32) : bool -> match true with
+  | (b : bytes) (node : u32) : bool -> match node with
     | _ when node_kind b node = tree_error   -> true
     | _ when node_kind b node = tree_missing -> true
     | _                                      -> check_below b (first_child b node)
@@ -443,9 +455,8 @@ let check_repaired :=
 let check_below :=
   | (b : bytes) (node : u32) : bool -> match node with
     | 0 -> false
-    | _ -> match check_repaired b node with
-      | true  -> true
-      | false -> check_below b (next_sibling b node)
+    | _ when check_repaired b node -> true
+    | _                            -> check_below b (next_sibling b node)
 
 // Record the bytes that each declaration that did not parse must keep, as
 // two words from at: from the end of the declaration before it, or the
@@ -459,32 +470,30 @@ let check_broken :=
       let end  := match next with
         | 0 -> source_length b
         | _ -> node_end b node;
-      let after := match check_repaired b node with
-        | false -> at
-        | true  -> (
+      let after := match node with
+        | _ when check_repaired b node -> (
           let _ := store_word list at from;
           let _ := store_word list (at + 4) end;
           at + 8
-        );
+        )
+        | _                            -> at;
       check_broken b list next end after
     )
 
 // Whether the regions of both lists hold the same bytes, one by one.
 let check_regions :=
   | (left right input : bytes) (at end source output : u32) : bool ->
-    match at < end with
-      | false -> true
-      | true  -> (
-        let from  := load_word left at;
-        let to    := load_word left (at + 4);
-        let moved := load_word right at;
-        let start := source + from;
-        let same  := match to - from = load_word right (at + 4) - moved with
-          | true  -> check_same_region input start (source + to) (output + moved)
-          | false -> false;
-        match same with
-          | true  -> check_regions left right input (at + 8) end source output
-          | false -> false
+    match end - at with
+      | 0 -> true
+      | _ -> (
+        let i     := source + load_word left at;
+        let i_end := source + load_word left (at + 4);
+        let j     := output + load_word right at;
+        let j_end := output + load_word right (at + 4);
+        match at with
+          | _ when check_same_region input i i_end j j_end ->
+            check_regions left right input (at + 8) end source output
+          | _                                              -> false
       )
 
 // A recovered unit: the complete declarations are laid out, and the others
@@ -495,9 +504,9 @@ let check_recovered :=
     let right := alloc check_list_room;
     let end   := check_broken b left (first_child b root) 0 0;
     let again := check_layout b input root path_end source_end output_end;
-    let same  := match check_broken b right (first_child b again) 0 0 = end with
-      | true  -> check_regions left right input 0 end (path_end + 1) (source_end + 1)
-      | false -> false;
+    let same  := match check_broken b right (first_child b again) 0 0 - end with
+      | 0 -> check_regions left right input 0 end (path_end + 1) (source_end + 1)
+      | _ -> false;
     let _ := check_require input path_end same "a broken declaration changed";
     check_line "recovered"
   )
@@ -506,12 +515,10 @@ let check_recovered :=
 // read.
 let check_unchanged :=
   | (input : bytes) (path_end source_end output_end : u32) : u32 -> (
-    let source_size := source_end - (path_end + 1);
-    let output_size := output_end - (source_end + 1);
-    let equal       := match source_size = output_size with
-      | true  -> check_same_region input (path_end + 1) source_end (source_end + 1)
-      | false -> false;
-    let _ := check_require input path_end equal "recovered source changed";
+    let source := path_end + 1;
+    let output := source_end + 1;
+    let same   := check_same_region input source source_end output output_end;
+    let _      := check_require input path_end same "recovered source changed";
     check_line "kept"
   )
 
@@ -525,7 +532,7 @@ let main :=
     let _    := check_require input path_end (output_end + 1 = total) "extra field";
     let b    := alloc syntax_arena_size;
     let root := check_parse b input (path_end + 1) source_end;
-    match true with
+    match root with
       | _ when syntax_failed b   -> check_fail input path_end "source hit a limit"
       | _ when syntax_complete b ->
         check_laid_out b input root path_end source_end output_end
