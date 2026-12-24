@@ -17,10 +17,14 @@ let next_word :=
     (start, after, after)
   )
 
-let word_is :=
-  | (text : bytes) (p stop : u32) (literal : bytes) : (bool, u32) -> (
+// The position after the next word, which must spell the literal.
+let expect_word :=
+  | (text ctx : bytes) (p stop : u32) (literal : bytes) : u32 -> (
     let (start, after, _) := next_word text p stop;
-    (keyword text start after literal, after)
+    let _ := match after with
+      | _ when keyword text start after literal -> 0
+      | _                                       -> unsupported ctx;
+    after
   )
 
 // Sorts of the row, three words each from word 96: 0 with the span of a
@@ -69,9 +73,8 @@ let parse_sort :=
         let (_, closed, _) := next_word text inner stop;
         (closed, grouped)
       )
-      | 1 -> match keyword text start after "element" with
-        | true  -> (after, 4)
-        | false -> (after, sort_number text ctx commands 0 0 start (after - start))
+      | 1 when keyword text start after "element" -> (after, 4)
+      | 1 -> (after, sort_number text ctx commands 0 0 start (after - start))
       | _ -> (after, unsupported ctx);
     let (arrow, body) := token_kind text (skip_spaces text left_end stop) stop;
     match arrow with
@@ -94,9 +97,7 @@ let declare_symbols :=
         let _   := store_word ctx 5 sort_id;
         let _   := declare_names text ctx commands colon after;
         let _   := store_word ctx 5 row;
-        match unequal_end text next stop with
-          | true  -> unsupported ctx
-          | false -> 0
+        whole_form text ctx next stop 0
       )
   )
 
@@ -131,13 +132,12 @@ let declare_constructors :=
       | 0 -> i
       | _ -> (
         let (start, stop) := string_span text (array_item text names end i) end;
-        let known := find_name text ctx start (stop - start) 0;
-        let _     := match known < load_word ctx 3 with
-          | true  -> (
+        let _ := match find_name text ctx start (stop - start) 0 with
+          | declared known -> (
             let _ := emit ctx commands 18;
             emit ctx commands (name_word ctx known 2)
           )
-          | false -> unsupported ctx;
+          | undeclared     -> unsupported ctx;
         declare_constructors text ctx commands names end (i + 1)
       )
 
@@ -164,9 +164,7 @@ let parse_groups :=
       )
       | 10 -> (
         let (next, value) := parse_path text ctx commands after stop;
-        match unequal_end text next stop with
-          | true  -> unsupported ctx
-          | false -> value
+        whole_form text ctx next stop value
       )
       | _  -> unsupported ctx
   )
@@ -219,21 +217,21 @@ let applied_class :=
 // The classes form a model when every application has the value that the
 // first application of equal parts has.
 let functional :=
-  | (ctx model : bytes) (n : u32) : bool -> match true with
+  | (ctx model : bytes) (n : u32) : bool -> match n with
     | _ when n = load_word model 0            -> true
     | _ when differs (model_word model n 0) 5 -> functional ctx model (n + 1)
     | _ -> (
       let first := applied_class
         ctx model (part_class model n 1) (part_class model n 2) 0;
-      match first = model_word model n 3 with
-        | true  -> functional ctx model (n + 1)
-        | false -> false
+      match first - model_word model n 3 with
+        | 0 -> functional ctx model (n + 1)
+        | _ -> false
     )
 
 let load_classes :=
-  | (results model : bytes) (at i count : u32) : u32 -> match i = count with
-    | true  -> count
-    | false -> (
+  | (results model : bytes) (at i count : u32) : u32 -> match i with
+    | _ when i = count -> count
+    | _ -> (
       let _ := store_word model i (load_word results (at + i));
       load_classes results model at (i + 1) count
     )
@@ -254,10 +252,9 @@ let parse_side :=
 
 let side_name :=
   | (text ctx commands : bytes) (start after : u32) : u32 -> match mode ctx with
-    | 2 -> (
-      let i := find_name text ctx start (after - start) 0;
-      slot_class ctx commands i 0
-    )
+    | 2 -> match find_name text ctx start (after - start) 0 with
+      | declared i -> slot_class ctx commands i 0
+      | undeclared -> undefined ctx
     | _ -> name_value text ctx commands start after
 
 let side_inputs :=
@@ -271,9 +268,9 @@ let side_inputs :=
           | 0 -> 0
           | 1 -> emit_term ctx commands 15 head input 0 2
           | _ -> applied_class ctx commands head input 0;
-        match supported ctx with
-          | true  -> side_inputs text ctx commands next stop value
-          | false -> (next, 0)
+        match next with
+          | _ when supported ctx -> side_inputs text ctx commands next stop value
+          | _                    -> (next, 0)
       )
   )
 
@@ -289,29 +286,26 @@ let path_relation :=
 // `path a b` starting at p. Return the position after b and the value.
 let parse_path :=
   | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
-    let (is_path, after) := word_is text p stop "path";
+    let after := expect_word text ctx p stop "path";
     let (x_end, x) := parse_side text ctx commands after stop;
     let (y_end, y) := parse_side text ctx commands x_end stop;
-    match is_path with
-      | true  -> (y_end, path_relation ctx commands 14 x y)
-      | false -> (y_end, unsupported ctx)
+    (y_end, path_relation ctx commands 14 x y)
   )
 
 // A typed fact declares its proof in the declaration pass and states the
 // path it inhabits as the fact.
 let typed_fact :=
   | (text ctx commands : bytes) (name name_end p stop : u32) : u32 -> (
-    let (next, value) := parse_path text ctx commands p stop;
-    let fresh := find_name text ctx name (name_end - name) 0;
-    let known := fresh < (load_word ctx 3);
+    let length := name_end - name;
+    let (_, value) := parse_path text ctx commands p stop;
     match mode ctx with
-      | 0 -> match known with
-        | true  -> unsupported ctx
-        | false -> (
+      | 0 -> match find_name text ctx name length 0 with
+        | declared _ -> unsupported ctx
+        | undeclared -> (
           let _ := store_word ctx 4 1;
           let (_, inhabited) := parse_path text ctx commands p stop;
           let _ := store_word ctx 4 0;
-          declare_proof ctx commands name (name_end - name) inhabited
+          declare_proof ctx commands name length inhabited
         )
       | _ -> value
   )
@@ -320,9 +314,9 @@ let declare_proof :=
   | (ctx commands : bytes) (start length inhabited : u32) : u32 -> (
     let i  := load_word ctx 3;
     let at := 16 + (i * 4);
-    match i < 16 with
-      | false -> unsupported ctx
-      | true  -> (
+    match i with
+      | 16 -> unsupported ctx
+      | _  -> (
         let t := emit_term ctx commands 14 inhabited 0 0 1;
         let _ := store_word ctx at start;
         let _ := store_word ctx (at + 1) length;
@@ -337,40 +331,29 @@ let conversion :=
   | (text ctx commands : bytes) (a a_end p stop : u32) : u32 -> (
     let x := side_name text ctx commands a a_end;
     let (y_end, y) := parse_side text ctx commands p stop;
-    let (are, after_are) := word_is text y_end stop "are";
-    let (defined, after_defined) := word_is text after_are stop "definitionally";
-    let (equal, finish) := word_is text after_defined stop "equal";
-    let whole := match are with
-      | true  -> match defined with
-        | true  -> equal
-        | false -> false
-      | false -> false;
-    match true with
-      | _ when unequal_end text finish stop -> unsupported ctx
-      | _ when whole -> path_relation ctx commands 15 x y
-      | _            -> unsupported ctx
+    let after_are     := expect_word text ctx y_end stop "are";
+    let after_defined := expect_word text ctx after_are stop "definitionally";
+    let finish        := expect_word text ctx after_defined stop "equal";
+    whole_form text ctx finish stop (path_relation ctx commands 15 x y)
   )
-
-let unequal_end :=
-  | (text : bytes) (p stop : u32) : bool -> differs (skip_spaces text p stop) stop
 
 let parse_abstract :=
   | (text ctx commands : bytes) (p stop : u32) : u32 -> (
     let (name, name_end, _) := next_word text p stop;
     let (_, colon_end) := token_kind text (skip_spaces text name_end stop) stop;
-    let (joined, after_and) := word_is text name_end stop "and";
+    let (and_start, and_end, _) := next_word text name_end stop;
     let colon := match colon_end with
       | 0 -> false
       | _ -> (get (text, (colon_end - 1))) = 58;
-    match true with
-      | _ when get (text, p) = 226 -> parse_law text ctx commands p stop
+    match get (text, p) with
+      | 226 -> parse_law text ctx commands p stop
       | _ when keyword text name name_end "path" -> (
         let (next, value) := parse_path text ctx commands p stop;
-        match unequal_end text next stop with
-          | true  -> unsupported ctx
-          | false -> value
+        whole_form text ctx next stop value
       )
-      | _ when colon  -> typed_fact text ctx commands name name_end colon_end stop
-      | _ when joined -> conversion text ctx commands name name_end after_and stop
-      | _             -> unsupported ctx
+      | _ when colon ->
+        typed_fact text ctx commands name name_end colon_end stop
+      | _ when keyword text and_start and_end "and" ->
+        conversion text ctx commands name name_end and_end stop
+      | _                                           -> unsupported ctx
   )
