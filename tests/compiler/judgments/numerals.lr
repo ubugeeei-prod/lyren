@@ -9,17 +9,17 @@
 // it. Its model compares digit strings and never computes a value: an
 // integer fits a type when its digits without leading zeros are fewer
 // than the largest value's, or as many and not greater at the first
-// difference. A dot makes a fraction, which no integer type holds and
-// nothing rounds. Without an expected type a numeral is a u32 when it
-// fits one. Full Lyren keeps the exact value of any other, which this
-// fragment cannot, so it is unsupported.
+// difference. A numeral with a point is an integer when every digit after
+// the point is zero. Without an expected type a numeral is a u32 when it
+// fits one. Full Lyren keeps the exact value of
+// any other, which this fragment cannot, so it is unsupported.
 let numeral_spellings :=
   | (_ : u32) : bytes -> (
     let octets := "0 00 9 10 99 100 249 250 254 255 0255 256 00256 260 300 999 ";
     let words := "65535 65536 999999999 1000000000 4294967290 4294967294 ";
     let edges := "4294967295 04294967295 4294967296 4294967299 4294967300 ";
     let beyond := "4295967295 5294967295 9999999999 10000000000 18446744073709551616 ";
-    let fractions := "0.0 1.5 255.0 4294967295.0";
+    let fractions := "0.0 1.5 2.0 255.0 4294967295.0";
     let integers := append_bytes (octets, append_bytes (words, edges));
     append_bytes (integers, append_bytes (beyond, fractions))
   )
@@ -46,12 +46,21 @@ let not_greater :=
         | false -> digit < limit
     )
 
-let fraction :=
-  | (spelling : bytes) (i : u32) : bool -> match i == (size spelling) with
-    | true  -> false
+// The offset of the point, or the size when the spelling has none.
+let point_at :=
+  | (spelling : bytes) (i : u32) : u32 -> match i == (size spelling) with
+    | true -> i
     | false -> match get (spelling, i) with
-      | 46 -> true
-      | _  -> fraction spelling (i + 1)
+      | 46 -> i
+      | _ -> point_at spelling (i + 1)
+
+// Whether every digit after a point is zero.
+let point_zero :=
+  | (spelling : bytes) (i : u32) : bool -> match i == (size spelling) with
+    | true -> true
+    | false -> match get (spelling, i) with
+      | 48 -> point_zero spelling (i + 1)
+      | _ -> false
 
 // Whether a spelling names an integer that the written type, or u32
 // without one, holds.
@@ -60,13 +69,18 @@ let numeral_fits :=
     let largest := match size written with
       | 2 -> "255"
       | _ -> "4294967295";
+    let end := point_at spelling 0;
     let start := significant spelling 0;
-    let length := (size spelling) - start;
+    let length := end - start;
+    let whole := match end < (size spelling) with
+      | true -> point_zero spelling (end + 1)
+      | false -> true;
     match true with
-      | _ when fraction spelling 0 -> false
-      | _ when length < (size largest) -> true
-      | _ when (size largest) < length -> false
-      | _ -> not_greater spelling largest start 0
+      | _ when whole -> match true with
+          | _ when length < (size largest) -> true
+          | _ when (size largest) < length -> false
+          | _ -> not_greater spelling largest start 0
+      | _ -> false
   )
 
 // A program of each form and where its numeral starts: form 0 is

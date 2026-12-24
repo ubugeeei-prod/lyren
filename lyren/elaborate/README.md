@@ -49,8 +49,8 @@ and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does. Trimmed, the filter takes 77,147 of C0's 81,919
-input bytes and 20,689 of its 21,999 tokens, and the parse filter 59,113
-bytes and 16,943 tokens. Its tokens bind first: the [resource report](../../.x/coverage.md)
+input bytes and 20,689 of its 21,999 tokens, and the parse filter 58,812
+bytes and 16,851 tokens. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -183,7 +183,9 @@ not a type error.
   digit and records how many bits the value has, so a numeral of any
   length is checked exactly at these widths and never truncated. A hex numeral, as `0xff` or
   `0x1.8p+1`, which is 3, is an integer when no one bit falls below its
-  point, and fits when its bits fit the type's width. Elsewhere it is a `u32`, and a
+  point, and fits when its bits fit the type's width. So is a decimal
+  numeral whose digits below the point, once its exponent moves it, are
+  zeros, as `2.0`, `1e2` and `1.5e1`. Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296`, `-1` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
   and this fragment has no such type. A minus before anything else, as
@@ -619,9 +621,7 @@ with default evidence, a constructor set used as a value, candidates
 that split after their first input, literal clauses, joining effects
 inside a group's result and running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
-missing, although the parser reads several of them. A decimal numeral with a point
-or an exponent that spells an integer, such as `2.0` or `1e2`, is
-rejected like a fraction. A numeral without an expected type is a
+missing, although the parser reads several of them. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
 defaults the literal. Nor do arms join their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
