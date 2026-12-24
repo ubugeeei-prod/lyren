@@ -1,14 +1,5 @@
 // Images that name their memory in the last byte of the magic. A Halt follows
 // each access, so a check that is missing ends with exit 0.
-let sized_image :=
-  | (mib count : u32) : bytes -> (
-    let b := blank_image (4 + count * 5);
-    let _ := put (b, 3, mib);
-    b
-  )
-
-let byte_count :=
-  | (mib : u32) : u32 -> mib * 1048576
 
 // Write the byte at an address.
 let load_image :=
@@ -17,6 +8,13 @@ let load_image :=
     let _ := record (b, 0, 1,  at);
     let _ := record (b, 1, 16, 0);
     let _ := record (b, 2, 19, 0);
+    b
+  )
+
+let sized_image :=
+  | (mib count : u32) : bytes -> (
+    let b := blank_image (4 + count * 5);
+    let _ := put (b, 3, mib);
     b
   )
 
@@ -33,11 +31,36 @@ let store_image :=
     b
   )
 
+// Give a slice of memory to an import, which takes some numbers before it. All
+// of them are zero. So a slice in range is a file name that is empty, or a
+// transfer of no bytes. The linker replaces the records of the imports, each of
+// which is a constant zero like the numbers.
+let slice_image :=
+  | (mib import count address length : u32) : bytes -> (
+    let imports := imports_up_to import;
+    let first   := imports + 1;
+    let b       := sized_image mib (first + count + 4);
+    let _       := record (b, 0, 12, first);
+    let call    := zeros b 1 (first + count);
+    let _       := record (b, call, 1, address);
+    let _       := record (b, call + 1, 1,  length);
+    let _       := record (b, call + 2, 14, import);
+    append_bytes (import_table imports) b
+  )
+
 // LRP4 has 21 imports and LRP5 has 25, the last four for workers.
 let imports_up_to :=
   | (import : u32) : u32 -> match true with
     | _ when import < 22 -> 21
     | _                  -> 25
+
+let zeros :=
+  | (b : bytes) (i stop : u32) : u32 -> match stop - i with
+    | 0 -> i
+    | _ -> (
+      let _ := record (b, i, 1, 0);
+      zeros b (i + 1) stop
+    )
 
 // The tag and the entries of the imports. Import n is record n.
 let import_table :=
@@ -60,23 +83,6 @@ let import_rows :=
       let _ := put (b, 4 * n, n);
       import_rows b (n - 1)
     )
-
-// Give a slice of memory to an import, which takes some numbers before it. All
-// of them are zero. So a slice in range is a file name that is empty, or a
-// transfer of no bytes. The linker replaces the records of the imports, each of
-// which is a constant zero like the numbers.
-let slice_image :=
-  | (mib import count address length : u32) : bytes -> (
-    let imports := imports_up_to import;
-    let first   := imports + 1;
-    let b       := sized_image mib (first + count + 4);
-    let _       := record (b, 0, 12, first);
-    let call    := zeros b 1 (first + count);
-    let _       := record (b, call, 1, address);
-    let _       := record (b, call + 1, 1,  length);
-    let _       := record (b, call + 2, 14, import);
-    append_bytes (import_table imports) b
-  )
 
 // What a worker does before it reads the last byte. It fills one of its stacks
 // up to an entry, or it returns without a call.
@@ -110,6 +116,9 @@ let worker_image :=
     let _       := record (b, at + 11, 14, 5);
     append_bytes (import_table imports) b
   )
+
+let byte_count :=
+  | (mib : u32) : u32 -> mib * 1048576
 
 // Three records exit with the last byte and the fourth returns. Return the
 // record at which the worker starts. Counting takes two words more than it
@@ -157,11 +166,3 @@ let pushed_words :=
     let _ := record (b, at + 9, 12, at + 1);
     at
   )
-
-let zeros :=
-  | (b : bytes) (i stop : u32) : u32 -> match stop - i with
-    | 0 -> i
-    | _ -> (
-      let _ := record (b, i, 1, 0);
-      zeros b (i + 1) stop
-    )
