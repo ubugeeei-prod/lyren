@@ -4,60 +4,60 @@
 // inside a surrogate pair, which invalidates edits but gives no hover.
 let offset :=
   | (b : bytes) (i end line col : u32) : u32 -> match true with
-    | _ when end < i -> 0
+    | _ when end < i         -> 0
     | _ when line + col == 0 -> i
-    | _ when i == end -> 0
-    | _ -> (
+    | _ when i == end        -> 0
+    | _                      -> (
       let advance = line_break b i end;
-      let x = get (b, i);
+      let x       = get (b, i);
       match line with
-        | 0 when 0 < advance -> 0
+        | 0 when 0 < advance   -> 0
         | 0 when col < units x -> 0
-        | 0 -> offset b (i + stride x) end 0 (col - units x)
-        | _ when advance == 0 -> offset b (i + 1) end line col
-        | _ -> offset b (i + advance) end (line - 1) col
+        | 0                    -> offset b (i + stride x) end 0 (col - units x)
+        | _ when advance == 0  -> offset b (i + 1) end line col
+        | _                    -> offset b (i + advance) end (line - 1) col
     )
 
 let position : (bytes, u32, u32, u32) -> u32 =
   | (b, src, end, pos) -> (
     let line = unsigned b (field b pos (bytes "line"));
-    let col = unsigned b (field b pos (bytes "character"));
+    let col  = unsigned b (field b pos (bytes "character"));
     match true with
       | _ when 2147483647 < line -> 4294967295
-      | _ when 2147483647 < col -> 4294967295
-      | _ -> offset b src end line col
+      | _ when 2147483647 < col  -> 4294967295
+      | _                        -> offset b src end line col
   )
 
 let patch :=
   | (b : bytes) (src end dst range replacement : u32) : u32 -> (
-    let start = position (b, src, end, field b range (bytes "start"));
-    let stop = position (b, src, end, field b range (bytes "end"));
-    let valid = require (0 < start);
-    let ordered = require (start < stop + 1);
+    let start        = position (b, src, end, field b range (bytes "start"));
+    let stop         = position (b, src, end, field b range (bytes "end"));
+    let valid        = require (0 < start);
+    let ordered      = require (start < stop + 1);
     let bounded_stop = require (stop < end + 1);
-    let n = length b replacement;
-    let new_size = start - src + n + (end - stop);
-    let bounded = require (new_size < 131073);
-    let head = move b src dst (start - src);
-    let middle = move b (start_at b replacement + 1) head n;
+    let n            = length b replacement;
+    let new_size     = start - src + n + (end - stop);
+    let bounded      = require (new_size < 131073);
+    let head         = move b src dst (start - src);
+    let middle       = move b (start_at b replacement + 1) head n;
     move b stop middle (end - stop)
   )
 
 let replace :=
   | (b : bytes) (dst item : u32) : u32 -> (
-    let n = length b item;
+    let n       = length b item;
     let bounded = require (n < 131073);
     move b (start_at b item + 1) dst n
   )
 
 let changes :=
   | (b : bytes) (src end dst item last : u32) : (u32, u32) -> match item == last with
-    | true -> (src, end)
+    | true  -> (src, end)
     | false -> (
-      let text = field b item (bytes "text");
+      let text  = field b item (bytes "text");
       let valid = require (kind (b, text) == 34);
       let range = field b item (bytes "range");
-      let next = match range with
+      let next  = match range with
         | 0 -> replace b dst text
         | _ -> patch b src end dst range text;
       changes b dst next src (following b item) last
@@ -65,75 +65,75 @@ let changes :=
 
 let trailing_space :=
   | (b : bytes) (i end : u32) : bool -> match i == end with
-    | true -> true
+    | true  -> true
     | false -> match get (b, i) with
       | 10 -> true
       | 13 -> true
       | 32 -> trailing_space b (i + 1) end
-      | 9 -> trailing_space b (i + 1) end
-      | _ -> false
+      | 9  -> trailing_space b (i + 1) end
+      | _  -> false
 
 let suite_at :=
   | (b : bytes) (i end : u32) (marker : bytes) (leading : bool) : bool ->
     match i == end with
-    | true -> false
+    | true  -> false
     | false -> (
       let x = get (b, i);
       match x with
-        | 10 -> suite_at b (i + 1) end marker true
-        | 13 -> suite_at b (i + 1) end marker true
-        | 32 -> suite_at b (i + 1) end marker leading
-        | 9 -> suite_at b (i + 1) end marker leading
+        | 10             -> suite_at b (i + 1) end marker true
+        | 13             -> suite_at b (i + 1) end marker true
+        | 32             -> suite_at b (i + 1) end marker leading
+        | 9              -> suite_at b (i + 1) end marker leading
         | _ when leading -> (
-          let n = size marker;
+          let n     = size marker;
           let found = match n < end - i + 1 with
             | false -> false
-            | true -> equal b i marker 0 n;
+            | true  -> equal b i marker 0 n;
           let exact = match found with
-            | true -> trailing_space b (i + n) end
+            | true  -> trailing_space b (i + n) end
             | false -> false;
           match exact with
-            | true -> true
+            | true  -> true
             | false -> suite_at b (i + 1) end marker false
         )
-        | _ -> suite_at b (i + 1) end marker false
+        | _              -> suite_at b (i + 1) end marker false
     )
 
 let config_uri :=
   | (b : bytes) (uri : u32) : bool -> (
-    let n = length b uri;
+    let n      = length b uri;
     let suffix = bytes ".config.lr";
-    let end = start_at b uri + 1 + n;
-    let start = end - size suffix;
+    let end    = start_at b uri + 1 + n;
+    let start  = end - size suffix;
     match true with
-      | _ when n < size suffix -> false
-      | _ when n == size suffix -> equal b (end - n) suffix 0 n
+      | _ when n < size suffix          -> false
+      | _ when n == size suffix         -> equal b (end - n) suffix 0 n
       | _ when get (b, start - 1) == 47 -> equal b start suffix 0 (size suffix)
-      | _ -> false
+      | _                               -> false
   )
 
 let snapshot : (bytes, u32, u32, u32, u32) -> u32 =
   | (b, uri, version, src, end) -> (
     let check = match true with
-      | _ when config_uri b uri -> 7
-      | _ when next_source b uri -> next_operation b
-      | _ when dependent_source b src end -> 8
+      | _ when config_uri b uri                             -> 7
+      | _ when next_source b uri                            -> next_operation b
+      | _ when dependent_source b src end                   -> 8
       | _ when suite_at b src end (bytes "env.test (") true -> 14
-      | _ -> 6;
+      | _                                                   -> 6;
     let action = write check;
-    let stamp = write_word version;
+    let stamp  = write_word version;
     send (b, src, end - src)
   )
 
 let change :=
   | (b : bytes) (uri items version n : u32) : u32 -> (
-    let valid = require (kind (b, items) == 91);
-    let last = following b items;
+    let valid    = require (kind (b, items) == 91);
+    let last     = following b items;
     let nonempty = require (items + 12 < last);
     let previous = word b 519996;
     match previous + 2147483648 < version + 2147483648 with
       | false -> 0
-      | true -> (
+      | true  -> (
         let edited := changes b 520000 (519996 + n) 651072 (items + 12) last;
         snapshot (b, uri, version, edited)
       )
@@ -145,8 +145,8 @@ let identifier :=
     let n = length b id;
     match kind (b, id) with
       | 34 -> quote b (p + 1) n
-      | 0 -> emit (bytes "null")
-      | _ -> (let valid = integer b id; send (b, p, n))
+      | 0  -> emit (bytes "null")
+      | _  -> (let valid = integer b id; send (b, p, n))
   )
 
 let envelope :=
@@ -157,21 +157,21 @@ let envelope :=
 
 let failure :=
   | (b : bytes) (state id code : u32) (message : bytes) : u32 -> (
-    let action = write state;
-    let header = envelope b id;
+    let action     = write state;
+    let header     = envelope b id;
     let field_name = emit (bytes ",\"error\":{\"code\":-");
-    let num = decimal code;
-    let label = emit (bytes ",\"message\":");
-    let text = quote message 0 (size message);
+    let num        = decimal code;
+    let label      = emit (bytes ",\"message\":");
+    let text       = quote message 0 (size message);
     emit (bytes "}}")
   )
 
 let success :=
   | (b : bytes) (state id : u32) (result : bytes) : u32 -> (
-    let action = write state;
-    let header = envelope b id;
+    let action     = write state;
+    let header     = envelope b id;
     let field_name = emit (bytes ",\"result\":");
-    let value = emit result;
+    let value      = emit result;
     write 125
   )
 
@@ -188,8 +188,8 @@ let invalid_position :=
 let document_method :=
   | (b : bytes) (method : u32) (name : bytes) : bool -> (
     let prefix := "textDocument/";
-    let at := start_at b method + 1;
-    let sized := match kind (b, method) with
+    let at     := start_at b method + 1;
+    let sized  := match kind (b, method) with
       | 34 -> length b method == size prefix + size name
       | _  -> false;
     let named := match sized with
@@ -225,8 +225,8 @@ let initialize :=
   | (b : bytes) (id params : u32) -> (
     let options := field b params (bytes "initializationOptions");
     let dialect := field b options (bytes "dialect");
-    let next := matches b dialect (bytes "next");
-    let known := match kind (b, dialect) with
+    let next    := matches b dialect (bytes "next");
+    let known   := match kind (b, dialect) with
       | 0   -> true
       | 110 -> true
       | _   -> next;
@@ -237,18 +237,18 @@ let initialize :=
 
 let capabilities :=
   | (b : bytes) (id params options : u32) (next : bool) : u32 -> (
-    let caps := field b params (bytes "capabilities");
-    let doc := field b caps (bytes "textDocument");
-    let info := field b doc (bytes "hover");
-    let formats := field b info (bytes "contentFormat");
+    let caps      := field b params (bytes "capabilities");
+    let doc       := field b caps (bytes "textDocument");
+    let info      := field b doc (bytes "hover");
+    let formats   := field b info (bytes "contentFormat");
     let preferred := match kind (b, formats) with
       | 91 when formats + 12 < following b formats ->
         matches b (formats + 12) (bytes "markdown")
-      | _ -> false;
-    let hinted := kind (b, field b options (bytes "inlayHints")) == 116;
+      | _                                          -> false;
+    let hinted    := kind (b, field b options (bytes "inlayHints")) == 116;
     let published := field b doc (bytes "publishDiagnostics");
-    let related := field b published (bytes "relatedInformation");
-    let accepted := kind (b, related) == 116;
+    let related   := field b published (bytes "relatedInformation");
+    let accepted  := kind (b, related) == 116;
     let _ := write (session_state preferred hinted next accepted);
     let _ := envelope b id;
     let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
@@ -283,24 +283,24 @@ let hint_request :=
 let mnemonic :=
   | (b : bytes) (i n : u32) : u32 ->
     match true with
-      | _ when i == 520000 -> 0
-      | _ when 10 < n -> 0
-      | _ when get (b, i - 1) == 92 -> i
+      | _ when i == 520000              -> 0
+      | _ when 10 < n                   -> 0
+      | _ when get (b, i - 1) == 92     -> i
       | _ when get (b, i - 1) - 97 < 26 -> mnemonic b (i - 1) (n + 1)
-      | _ -> 0
+      | _                               -> 0
 
 let symbols :=
   | (
-    b : bytes, start : u32, n : u32, line : u32, col : u32,
+    b     : bytes, start : u32, n : u32, line : u32, col : u32,
     table : bytes, i : u32, comma : u32
   ) : u32 ->
     match i < size table with
       | false -> comma
-      | true -> (
-        let name := i + 4;
-        let end := find table name (size table) 32;
+      | true  -> (
+        let name  := i + 4;
+        let end   := find table name (size table) 32;
         let width := end - name;
-        let ok := match width < n with
+        let ok    := match width < n with
           | true  -> false
           | false -> equal b start table name n;
         let found := match ok with
@@ -329,22 +329,22 @@ let symbols :=
 
 let math_reply :=
   | (b : bytes) (id params end : u32) -> (
-    let pos := field b params (bytes "position");
+    let pos    := field b params (bytes "position");
     let cursor := position (b, 520000, end, pos);
     match cursor with
       | 4294967295 -> invalid_position b id
-      | 0 -> success b 1 id (bytes "[]")
-      | _ -> (
+      | 0          -> success b 1 id (bytes "[]")
+      | _          -> (
         let start := mnemonic b cursor 0;
         match start with
           | 0 -> success b 1 id (bytes "[]")
           | _ -> (
             let line := unsigned b (field b pos (bytes "line"));
-            let col := unsigned b (field b pos (bytes "character"));
+            let col  := unsigned b (field b pos (bytes "character"));
             let _ := write 1;
             let _ := envelope b id;
             let _ := emit ",\"result\":[";
-            let n := cursor - start;
+            let n  := cursor - start;
             let t0 := "00acneg 2227and 2228or 2200forall 2203exists 2208in";
             let c0 := symbols (b, start, n, line, col, t0, 0, 0);
             let t1 := "2209notin 2192to 21d2implies 21d4iff 2260ne 2264le";
@@ -369,10 +369,10 @@ let query_flags :=
   | (b : bytes) (params asked : u32) : u32 -> (
     let markdown := match asked with
       | 0 when markdown_state b -> 1
-      | _ -> 0;
-    let context := field b params (bytes "context");
+      | _                       -> 0;
+    let context     := field b params (bytes "context");
     let declaration := field b context (bytes "includeDeclaration");
-    let include := match kind (b, declaration) with
+    let include     := match kind (b, declaration) with
       | 116 -> 16
       | _   -> 0;
     markdown + asked * 2 + include
@@ -385,10 +385,10 @@ let query :=
   | (b : bytes) (id params end uri asked : u32) : u32 -> (
     let cursor := position (b, 520000, end, field b params (bytes "position"));
     match cursor with
-      | 4294967295 -> invalid_position b id
-      | 0 -> success b 1 id (bytes "null")
+      | 4294967295           -> invalid_position b id
+      | 0                    -> success b 1 id (bytes "null")
       | _ when cursor == end -> success b 1 id (bytes "null")
-      | _ -> (
+      | _                    -> (
         let op := match dependent_source b 520000 end with
           | true  -> 13
           | false -> 12;
@@ -412,9 +412,9 @@ let hint_query :=
   | (b : bytes) (id params end : u32) : u32 -> (
     let range := field b params (bytes "range");
     let start := field b range (bytes "start");
-    let stop := field b range (bytes "end");
+    let stop  := field b range (bytes "end");
     let first := unsigned b (field b start (bytes "line"));
-    let last := unsigned b (field b stop (bytes "line"));
+    let last  := unsigned b (field b stop (bytes "line"));
     let valid := match first < 2147483648 with
       | true  -> last < 2147483648
       | false -> false;
@@ -442,7 +442,7 @@ let query_kind_of :=
     | _ when document_method b method "definition"        -> 1
     | _ when document_method b method "references"        -> 2
     | _ when document_method b method "documentHighlight" -> 3
-    | _                                                       -> 4
+    | _                                                   -> 4
 
 let fact_request :=
   | (b : bytes) (method : u32) : bool -> match query_kind_of b method < 4 with
@@ -455,7 +455,7 @@ let unanswered :=
   | (b : bytes) (uri method : u32) : bool -> match true with
     | _ when next_source b uri -> fact_request b method
     | _ when config_uri b uri  -> fact_request b method
-    | _                           -> false
+    | _                        -> false
 
 // Each dialect has its formatter: operation 10 runs fmt, and operation 17
 // runs fmt_next, the filter of lr fmt --next.
@@ -469,11 +469,11 @@ let format_request :=
 
 let event :=
   | (b : bytes) (method id params file uri : u32) : u32 -> (
-    let n = packet b 519996 131076;
+    let n       = packet b 519996 131076;
     let version = field b file (bytes "version");
-    let text = field b file (bytes "text");
+    let text    = field b file (bytes "text");
     match true with
-      | _ when 0 < id -> match n with
+      | _ when 0 < id                               -> match n with
         | 0 -> failure b 1 id 32602 (bytes "Document is not open")
         | _ when document_method b method "completion" ->
           math_reply b id params (519996 + n)
@@ -486,33 +486,33 @@ let event :=
           query b id params (519996 + n) uri (query_kind_of b method)
         | _ when hint_request b method -> hint_query b id params (519996 + n)
         | _ -> format_request b uri id
-      | _ when document_method b method "didClose" -> write 9
-      | _ when document_method b method "didOpen" -> (
+      | _ when document_method b method "didClose"  -> write 9
+      | _ when document_method b method "didOpen"   -> (
         let absent = require (n == 0);
-        let valid = require (kind (b, text) == 34);
+        let valid  = require (kind (b, text) == 34);
         snapshot (b, uri, integer b version, 520000, replace b 520000 text)
       )
       | _ when document_method b method "didChange" -> (
         let present = require (3 < n);
-        let items = field b params (bytes "contentChanges");
+        let items   = field b params (bytes "contentChanges");
         change b uri items (integer b version) n
       )
-      | _ -> 0
+      | _                                           -> 0
   )
 
 let document : (bytes, u32, u32, u32, u32) -> u32 =
   | (b, phase, method, id, params) -> (
     let file = field b params (bytes "textDocument");
-    let uri = field b file (bytes "uri");
+    let uri  = field b file (bytes "uri");
     match kind (b, uri) with
-      | 34 -> match phase with
+      | 34            -> match phase with
         | 0 -> (
           let action = write 5;
           send (b, start_at b uri + 1, length b uri)
         )
         | _ -> event b method id params file uri
       | _ when 0 < id -> failure b 1 id 32602 (bytes "Missing document URI")
-      | _ -> 0
+      | _             -> 0
   )
 
 let request : (bytes, u32, u32, u32, u32, u32) -> u32 =
@@ -520,7 +520,7 @@ let request : (bytes, u32, u32, u32, u32, u32) -> u32 =
     let init = matches b method (bytes "initialize");
     match state with
       | 0 -> match init with
-        | true -> initialize b id params
+        | true  -> initialize b id params
         | false -> failure b state id 32002 (bytes "Server not initialized")
       | 2 -> invalid_request b state id
       | _ when init -> invalid_request b state id
@@ -539,29 +539,29 @@ let request : (bytes, u32, u32, u32, u32, u32) -> u32 =
 
 let valid_id :=
   | (b : bytes) (id : u32) : bool -> match kind (b, id) with
-    | 0 -> true
+    | 0  -> true
     | 34 -> true
     | 45 -> true
-    | _ -> kind (b, id) - 48 < 10
+    | _  -> kind (b, id) - 48 < 10
 
 let route :=
   | (b : bytes) (state phase root : u32) : u32 -> (
     let version = field b root (bytes "jsonrpc");
-    let method = field b root (bytes "method");
-    let params = field b root (bytes "params");
-    let id = field b root (bytes "id");
-    let valid = match valid_id b id with
+    let method  = field b root (bytes "method");
+    let params  = field b root (bytes "params");
+    let id      = field b root (bytes "id");
+    let valid   = match valid_id b id with
       | false -> false
-      | true -> matches b version (bytes "2.0");
+      | true  -> matches b version (bytes "2.0");
     match valid with
       | false -> invalid_request b state 0
-      | true -> match kind (b, method) with
-        | 0 -> match true with
+      | true  -> match kind (b, method) with
+        | 0  -> match true with
           | _ when 0 < field b root (bytes "result") -> 0
-          | _ when 0 < field b root (bytes "error") -> 0
-          | _ -> invalid_request b state 0
+          | _ when 0 < field b root (bytes "error")  -> 0
+          | _                                        -> invalid_request b state 0
         | 34 -> dispatch b state phase method id params
-        | _ -> invalid_request b state 0
+        | _  -> invalid_request b state 0
   )
 
 let dispatch :=
@@ -570,8 +570,8 @@ let dispatch :=
       | _ when matches b method (bytes "exit") -> match state with
         | 2 -> write 3
         | _ -> write 4
-      | _ when state == 1 -> document (b, phase, method, 0, params)
-      | _ -> 0
+      | _ when state == 1                      -> document (b, phase, method, 0, params)
+      | _                                      -> 0
     | _ -> request (b, state, phase, method, id, params)
 
 let route_request :=
@@ -579,13 +579,13 @@ let route_request :=
     let phase := byte 0;
     match phase with
       | 255 -> failure b state 0 32700 (bytes "Parse error")
-      | _ -> (
+      | _   -> (
         let n = read_word 0;
         match n < 262145 with
           | false ->
             failure b state 0 32600 (bytes "Message exceeds the server limit")
-          | true -> (
-            let end = receive b 1 n;
+          | true  -> (
+            let end  = receive b 1 n;
             let root = json b n;
             route b state phase root
           )
@@ -616,7 +616,7 @@ let tool_reply :=
           | 4 -> hint_reply b n left id
           | _ -> hover_rows b cursor n left id
       )
-      | _ -> (
+      | _  -> (
         let m := packet b 410000 262144;
         let _ := response b id;
         format_result b op n m
@@ -628,12 +628,12 @@ let tool_reply :=
 // queries here for their JSON-RPC replies.
 let main :=
   | (_ : u32) -> (
-    let b := alloc 790000;
+    let b   := alloc 790000;
     let tag := byte 0;
     match tag with
-      | 10 -> tool_reply b tag
-      | 11 -> tool_reply b tag
-      | 12 -> tool_reply b tag
+      | 10                   -> tool_reply b tag
+      | 11                   -> tool_reply b tag
+      | 12                   -> tool_reply b tag
       | _ when tag - 16 < 16 -> (let _ := put (b, 0, tag - 16); route_request b 1)
-      | _ -> route_request b tag
+      | _                    -> route_request b tag
   )
