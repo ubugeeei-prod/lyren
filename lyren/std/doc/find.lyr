@@ -1,49 +1,11 @@
-// Fold ASCII for IDs and technical names. Valid UTF-8 is self-synchronizing,
-// so matching the remaining bytes exactly cannot start inside a scalar.
-let search_byte :=
-  | (byte : u32) -> match byte with
-    | _ when byte - 65 < 26 -> byte + 32
-    | _                     -> byte
-
 // Keep the length of the longest proper prefix that is also a suffix at
 // each position. The input limit lets one byte hold every fallback length.
 let {public} max_query_bytes := 256
 
-let advance_match :=
-  | (needle fallback : bytes) (matched byte : u32) : u32 -> match matched with
-    | _ when get (needle, matched) = byte -> matched + 1
-    | 0 -> 0
-    | _ -> advance_match needle fallback (get (fallback, matched - 1)) byte
-
-let prepare_match :=
-  | (source needle fallback : bytes) (i matched : u32) : u32 -> match i with
-    | _ when i = size source -> 0
-    | _ -> (
-      let byte := search_byte (get (source, i));
-      let _    := put (needle, i, byte);
-      let next := match i with
-        | 0 -> 0
-        | _ -> advance_match needle fallback matched byte;
-      let _ := put (fallback, i, next);
-      prepare_match source needle fallback (i + 1) next
-    )
-
-let {public} search_term := (
+let {public} search_term     := (
   | no_query
   | substring (bytes, bytes, bytes)
 )
-
-// Most positions have no pending match. A direct lookup advances that
-// state for either spelling of an ASCII letter or the exact UTF-8 byte.
-let first_steps :=
-  | (first : u32) -> (
-    let table := alloc 256;
-    let _     := put (table, first, 1);
-    let _     := match first with
-      | _ when first - 97 < 26 -> put (table, first - 32, 1)
-      | _                      -> 0;
-    table
-  )
 
 let {public} search_for :=
   | (source : bytes) -> match size source with
@@ -58,6 +20,51 @@ let {public} search_for :=
       let _        := prepare_match source needle fallback 0 0;
       substring (needle, fallback, first_steps (get (needle, 0)))
     )
+
+let prepare_match :=
+  | (source needle fallback : bytes) (i matched : u32) : u32 -> match i with
+    | _ when i = size source -> 0
+    | _ -> (
+      let byte := search_byte (get (source, i));
+      let _    := put (needle, i, byte);
+      let next := match i with
+        | 0 -> 0
+        | _ -> advance_match needle fallback matched byte;
+      let _ := put (fallback, i, next);
+      prepare_match source needle fallback (i + 1) next
+    )
+
+// Fold ASCII for IDs and technical names. Valid UTF-8 is self-synchronizing,
+// so matching the remaining bytes exactly cannot start inside a scalar.
+let search_byte :=
+  | (byte : u32) : u32 -> match byte with
+    | _ when byte - 65 < 26 -> byte + 32
+    | _                     -> byte
+
+let advance_match :=
+  | (needle fallback : bytes) (matched byte : u32) : u32 -> match matched with
+    | _ when get (needle, matched) = byte -> matched + 1
+    | 0 -> 0
+    | _ -> advance_match needle fallback (get (fallback, matched - 1)) byte
+
+// Most positions have no pending match. A direct lookup advances that
+// state for either spelling of an ASCII letter or the exact UTF-8 byte.
+let first_steps :=
+  | (first : u32) : bytes -> (
+    let table := alloc 256;
+    let _     := put (table, first, 1);
+    let _     := match first with
+      | _ when first - 97 < 26 -> put (table, first - 32, 1)
+      | _                      -> 0;
+    table
+  )
+
+let {public} matches_label :=
+  | (term : search_term) (label : bytes) -> match term with
+    | no_query -> false
+    | substring (needle, fallback, first) -> match size needle with
+      | 1 -> find_start first label 0 < size label
+      | _ -> scan_label needle fallback first label 0 0
 
 // With no prefix pending the search needs only the first-byte table.
 // Return the label length if no remaining byte starts a match.
@@ -83,10 +90,3 @@ let scan_label :=
       let next := advance_match needle fallback matched byte;
       scan_label needle fallback first label (i + 1) next
     )
-
-let {public} matches_label :=
-  | (term : search_term) (label : bytes) -> match term with
-    | no_query -> false
-    | substring (needle, fallback, first) -> match size needle with
-      | 1 -> find_start first label 0 < size label
-      | _ -> scan_label needle fallback first label 0 0

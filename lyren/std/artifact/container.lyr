@@ -48,16 +48,10 @@ let {public} admission := (
   | digest_mismatch
 )
 
-// The index entry of kind 1 met so far, by its byte offset.
-let interface_entry := (
-  | not_seen
-  | seen_at u32
-)
-
-// The cursor after an entry's payload, or why the entry is invalid.
-let entry_step := (
-  | entry_ok u32
-  | entry_fault container_fault
+// The canonical target descriptor, or none for invalid fields.
+let {public} target_descriptor_result := (
+  | canonical bytes
+  | not_canonical
 )
 
 let container_header_size  := 48
@@ -72,11 +66,32 @@ let container_max_section := 268435456
 
 let container_max_bytes   := 1073741824
 
-let le_u16 :=
-  | (artifact : bytes) (at : u32) : u32 -> (
-    let low := get (artifact, at);
-    low + get (artifact, at + 1) * 256
+// Check the header, then the target, then the index and payload layout.
+// target is the provider's 32-byte digest of the canonical target
+// descriptor.
+let {public} read_container :=
+  | (artifact : bytes) (target : bytes) : container_read -> (
+    let total := size artifact;
+    match true with
+      | _ when container_max_bytes < total        -> rejected oversized_file
+      | _ when total < container_header_size      -> rejected short_header
+      | _ when not_magic artifact                 -> rejected wrong_magic
+      | _ when words_differ (le_u16 artifact 4) 1 -> rejected other_major
+      | _ when bad_section_count (le_u32 artifact 40) -> rejected section_count
+      | _ when words_differ (le_u32 artifact 44) 0    -> rejected reserved_word
+      | _ when other_target artifact target           -> target_miss
+      | _                                             -> scan_index artifact
   )
+
+// The bytes LYRA read as a little-endian word, so the check allocates
+// no literal.
+let not_magic :=
+  | (artifact : bytes) : bool -> words_differ (le_u32 artifact 0) 1095915852
+
+let words_differ :=
+  | (left right : u32) : bool -> match left with
+    | _ when left = right -> false
+    | _                   -> true
 
 let le_u32 :=
   | (artifact : bytes) (at : u32) : u32 -> (
@@ -84,14 +99,27 @@ let le_u32 :=
     low + le_u16 artifact (at + 2) * 65536
   )
 
-// The high word of a u64 field. The field fits in u32 when this is zero.
-let high_word :=
-  | (artifact : bytes) (at : u32) : u32 -> le_u32 artifact (at + 4)
+let le_u16 :=
+  | (artifact : bytes) (at : u32) : u32 -> (
+    let low := get (artifact, at);
+    low + get (artifact, at + 1) * 256
+  )
 
-let words_differ :=
-  | (left right : u32) : bool -> match left with
-    | _ when left = right -> false
-    | _                   -> true
+let bad_section_count :=
+  | (0 : u32) : bool        -> true
+  | (sections : u32) : bool -> container_max_sections < sections
+
+// A target identity of any other length matches nothing.
+let other_target :=
+  | (artifact : bytes) (target : bytes) : bool -> match size target with
+    | 32 when holds_bytes artifact 8 target -> false
+    | _                                     -> true
+
+// Whether artifact holds expected at offset at. The caller has checked
+// that the range lies inside the artifact.
+let holds_bytes :=
+  | (artifact : bytes) (at : u32) (expected : bytes) : bool ->
+    container_bytes_from artifact at expected 0
 
 let container_bytes_from :=
   | (artifact : bytes) (at : u32) (expected : bytes) (i : u32) : bool -> match i with
@@ -100,26 +128,79 @@ let container_bytes_from :=
       container_bytes_from artifact at expected (i + 1)
     | _                                                 -> false
 
-// Whether artifact holds expected at offset at. The caller has checked
-// that the range lies inside the artifact.
-let holds_bytes :=
-  | (artifact : bytes) (at : u32) (expected : bytes) : bool ->
-    container_bytes_from artifact at expected 0
+// The index entry of kind 1 met so far, by its byte offset.
+let interface_entry := (
+  | not_seen
+  | seen_at u32
+)
 
-// The bytes LYRA read as a little-endian word, so the check allocates
-// no literal.
-let not_magic :=
-  | (artifact : bytes) : bool -> words_differ (le_u32 artifact 0) 1095915852
+// From 1 through 4096 entries end the index below 2^19.
+let scan_index :=
+  | (artifact : bytes) : container_read -> (
+    let sections := le_u32 artifact 40;
+    let first    := container_header_size + sections * container_entry_size;
+    match first with
+      | _ when size artifact < first -> rejected short_index
+      | _ -> scan_entries artifact sections 0 0 first not_seen
+  )
 
-// A target identity of any other length matches nothing.
-let other_target :=
-  | (artifact : bytes) (target : bytes) : bool -> match size target with
-    | 32 when holds_bytes artifact 8 target -> false
-    | _                                     -> true
+// The cursor after an entry's payload, or why the entry is invalid.
+let entry_step := (
+  | entry_ok u32
+  | entry_fault container_fault
+)
 
-let bad_section_count :=
-  | (0 : u32) : bool        -> true
-  | (sections : u32) : bool -> container_max_sections < sections
+let scan_entries :=
+  | (artifact : bytes) (sections entry previous cursor : u32) (seen : interface_entry)
+    : container_read -> match entry with
+      | _ when entry = sections -> finish_index artifact cursor seen
+      | _ -> (
+        let at    := container_header_size + entry * container_entry_size;
+        let kind  := le_u32 artifact at;
+        let noted := note_interface seen kind at;
+        match check_entry artifact at entry previous cursor with
+          | entry_ok next     ->
+            scan_entries artifact sections (entry + 1) kind next noted
+          | entry_fault fault -> rejected fault
+      )
+
+let finish_index :=
+  | (artifact : bytes) (cursor : u32) (seen : interface_entry)
+    : container_read -> match cursor with
+      | _ when words_differ cursor (size artifact) -> rejected trailing_bytes
+      | _ -> match seen with
+        | not_seen   -> rejected missing_interface
+        | seen_at at -> (
+          let offset := le_u32 artifact (at + 8);
+          let stored := le_u32 artifact (at + 16);
+          framed (container_section (artifact, offset, stored, at + 32))
+        )
+
+let note_interface :=
+  | (seen : interface_entry) (kind at : u32) : interface_entry -> match kind with
+    | 1 -> seen_at at
+    | _ -> seen
+
+// Check the entry at byte offset at, whose payload must start at cursor.
+// Every earlier payload ends at or before cursor, and cursor does not
+// exceed the artifact, so the remaining length cannot wrap.
+let check_entry :=
+  | (artifact : bytes) (at entry previous cursor : u32) : entry_step -> (
+    let kind      := le_u32 artifact at;
+    let flags     := le_u32 artifact (at + 4);
+    let stored    := le_u32 artifact (at + 16);
+    let remaining := size artifact - cursor;
+    match true with
+      | _ when 1 < flags -> entry_fault reserved_flags
+      | _ when out_of_order entry previous kind -> entry_fault kind_order
+      | _ when unknown_required_kind kind flags -> entry_fault unknown_required
+      | _ when lengths_differ artifact at       -> entry_fault compressed
+      | _ when section_too_large artifact at    -> entry_fault oversized_section
+      | _ when misplaced artifact at cursor     -> entry_fault misplaced_payload
+      | _ when remaining < stored               -> entry_fault short_payload
+      | _ when bad_interface_entry kind flags stored -> entry_fault bad_interface
+      | _                                            -> entry_ok (cursor + stored)
+  )
 
 // Kinds strictly increase from the first entry on.
 let out_of_order :=
@@ -147,6 +228,10 @@ let lengths_differ :=
       | _                                         -> true
   )
 
+// The high word of a u64 field. The field fits in u32 when this is zero.
+let high_word :=
+  | (artifact : bytes) (at : u32) : u32 -> le_u32 artifact (at + 4)
+
 let section_too_large :=
   | (artifact : bytes) (at : u32) : bool -> match high_word artifact (at + 16) with
     | 0 -> container_max_section < le_u32 artifact (at + 16)
@@ -166,85 +251,6 @@ let bad_interface_entry :=
       | 0 -> true
       | _ -> stored = 0
     | _ -> false
-
-// Check the entry at byte offset at, whose payload must start at cursor.
-// Every earlier payload ends at or before cursor, and cursor does not
-// exceed the artifact, so the remaining length cannot wrap.
-let check_entry :=
-  | (artifact : bytes) (at entry previous cursor : u32) : entry_step -> (
-    let kind      := le_u32 artifact at;
-    let flags     := le_u32 artifact (at + 4);
-    let stored    := le_u32 artifact (at + 16);
-    let remaining := size artifact - cursor;
-    match true with
-      | _ when 1 < flags -> entry_fault reserved_flags
-      | _ when out_of_order entry previous kind -> entry_fault kind_order
-      | _ when unknown_required_kind kind flags -> entry_fault unknown_required
-      | _ when lengths_differ artifact at       -> entry_fault compressed
-      | _ when section_too_large artifact at    -> entry_fault oversized_section
-      | _ when misplaced artifact at cursor     -> entry_fault misplaced_payload
-      | _ when remaining < stored               -> entry_fault short_payload
-      | _ when bad_interface_entry kind flags stored -> entry_fault bad_interface
-      | _                                            -> entry_ok (cursor + stored)
-  )
-
-let note_interface :=
-  | (seen : interface_entry) (kind at : u32) : interface_entry -> match kind with
-    | 1 -> seen_at at
-    | _ -> seen
-
-let finish_index :=
-  | (artifact : bytes) (cursor : u32) (seen : interface_entry)
-    : container_read -> match cursor with
-      | _ when words_differ cursor (size artifact) -> rejected trailing_bytes
-      | _ -> match seen with
-        | not_seen   -> rejected missing_interface
-        | seen_at at -> (
-          let offset := le_u32 artifact (at + 8);
-          let stored := le_u32 artifact (at + 16);
-          framed (container_section (artifact, offset, stored, at + 32))
-        )
-
-let scan_entries :=
-  | (artifact : bytes) (sections entry previous cursor : u32) (seen : interface_entry)
-    : container_read -> match entry with
-      | _ when entry = sections -> finish_index artifact cursor seen
-      | _ -> (
-        let at    := container_header_size + entry * container_entry_size;
-        let kind  := le_u32 artifact at;
-        let noted := note_interface seen kind at;
-        match check_entry artifact at entry previous cursor with
-          | entry_ok next     ->
-            scan_entries artifact sections (entry + 1) kind next noted
-          | entry_fault fault -> rejected fault
-      )
-
-// From 1 through 4096 entries end the index below 2^19.
-let scan_index :=
-  | (artifact : bytes) : container_read -> (
-    let sections := le_u32 artifact 40;
-    let first    := container_header_size + sections * container_entry_size;
-    match first with
-      | _ when size artifact < first -> rejected short_index
-      | _ -> scan_entries artifact sections 0 0 first not_seen
-  )
-
-// Check the header, then the target, then the index and payload layout.
-// target is the provider's 32-byte digest of the canonical target
-// descriptor.
-let {public} read_container :=
-  | (artifact : bytes) (target : bytes) : container_read -> (
-    let total := size artifact;
-    match true with
-      | _ when container_max_bytes < total        -> rejected oversized_file
-      | _ when total < container_header_size      -> rejected short_header
-      | _ when not_magic artifact                 -> rejected wrong_magic
-      | _ when words_differ (le_u16 artifact 4) 1 -> rejected other_major
-      | _ when bad_section_count (le_u32 artifact 40) -> rejected section_count
-      | _ when words_differ (le_u32 artifact 44) 0    -> rejected reserved_word
-      | _ when other_target artifact target           -> target_miss
-      | _                                             -> scan_index artifact
-  )
 
 // A stable name for each fault, for reports and replays.
 let {public} fault_name :=
@@ -276,107 +282,6 @@ let {public} admit :=
       admitted (verified_section (artifact, offset, stored))
     | _                                             -> digest_mismatch
 
-// The canonical target descriptor, or none for invalid fields.
-let {public} target_descriptor_result := (
-  | canonical bytes
-  | not_canonical
-)
-
-// Printable ASCII other than space and comma.
-let name_byte :=
-  | (code : u32) : bool -> match code with
-    | 44               -> false
-    | _ when code < 33 -> false
-    | _                -> code < 127
-
-let plain_from :=
-  | (name : bytes) (i : u32) : bool -> match i with
-    | _ when i = size name              -> true
-    | _ when get (name, i) |> name_byte -> plain_from name (i + 1)
-    | _                                 -> false
-
-// An empty name or one with a byte outside name_byte.
-let bad_name :=
-  | (name : bytes) : bool -> match size name with
-    | 0 -> true
-    | _ when plain_from name 0 -> false
-    | _                        -> true
-
-// Whether the name at [left, left_end) of text sorts strictly before the
-// name at [right, right_end), comparing bytes.
-let name_before :=
-  | (text : bytes) (left left_end right right_end : u32) : bool ->
-    match left with
-      | _ when left = left_end   -> right < right_end
-      | _ when right = right_end -> false
-      | _ when get (text, left) = get (text, right) ->
-        name_before text (left + 1) left_end (right + 1) right_end
-      | _ -> get (text, left) < get (text, right)
-
-// Whether the feature name at [start, i) is nonempty and sorts after the
-// previous one at [previous, previous_end).
-let next_feature :=
-  | (features : bytes) (previous previous_end start i : u32) : bool ->
-    match start with
-      | _ when start < i -> name_before features previous previous_end start i
-      | _                -> false
-
-// Scan the feature list from i, where the current name starts at start.
-// The first name follows the empty span at 0, which sorts before any
-// nonempty name.
-let features_from :=
-  | (features : bytes) (previous previous_end start i : u32)
-    : bool -> match i with
-      | _ when i = size features ->
-        next_feature features previous previous_end start i
-      | _ when get (features, i) |> name_byte ->
-        features_from features previous previous_end start (i + 1)
-      | _ when get (features, i) = 44 -> match i with
-        | _ when next_feature features previous previous_end start i ->
-          features_from features start i (i + 1) (i + 1)
-        | _                                                          -> false
-      | _                             -> false
-
-// Feature names separated by single commas in strictly increasing byte
-// order, or no features at all.
-let bad_features :=
-  | (features : bytes) : bool -> match size features with
-    | 0 -> false
-    | _ when features_from features 0 0 0 0 -> false
-    | _                                     -> true
-
-let decimal_width :=
-  | (n : u32) : u32 -> match n with
-    | _ when n < 10 -> 1
-    | _             -> 1 + decimal_width (n / 10)
-
-// Write n in decimal into the bytes just before stop.
-let put_decimal :=
-  | (out : bytes) (stop n : u32) : u32 -> (
-    let _ := put (out, stop - 1, 48 + n % 10);
-    match n with
-      | _ when n < 10 -> stop
-      | _             -> put_decimal out (stop - 1) (n / 10)
-  )
-
-let copy_from :=
-  | (out : bytes) (at : u32) (source : bytes) (i : u32) : u32 ->
-    match i with
-      | _ when i = size source -> at
-      | _ -> (
-        let _ := put (out, at + i, get (source, i));
-        copy_from out at source (i + 1)
-      )
-
-// Copy part and an LF to out at offset at. Return the offset after them.
-let put_field :=
-  | (out : bytes) (at : u32) (part : bytes) : u32 -> (
-    let _    := copy_from out at part 0;
-    let stop := at + size part;
-    let _    := put (out, stop, 10);
-    stop + 1
-  )
-
 // The UTF-8 bytes a provider hashes into a target identity: the triple,
 // ABI profile, endianness, decimal pointer width and the comma-separated
 // sorted features, each followed by LF. An empty or noncanonical name, a
@@ -402,3 +307,98 @@ let {public} target_descriptor :=
         let _         := put_field out (width_end + 1) features;
         canonical out
       )
+
+// An empty name or one with a byte outside name_byte.
+let bad_name :=
+  | (name : bytes) : bool -> match size name with
+    | 0 -> true
+    | _ when plain_from name 0 -> false
+    | _                        -> true
+
+let plain_from :=
+  | (name : bytes) (i : u32) : bool -> match i with
+    | _ when i = size name              -> true
+    | _ when get (name, i) |> name_byte -> plain_from name (i + 1)
+    | _                                 -> false
+
+// Printable ASCII other than space and comma.
+let name_byte :=
+  | (code : u32) : bool -> match code with
+    | 44               -> false
+    | _ when code < 33 -> false
+    | _                -> code < 127
+
+// Feature names separated by single commas in strictly increasing byte
+// order, or no features at all.
+let bad_features :=
+  | (features : bytes) : bool -> match size features with
+    | 0 -> false
+    | _ when features_from features 0 0 0 0 -> false
+    | _                                     -> true
+
+// Scan the feature list from i, where the current name starts at start.
+// The first name follows the empty span at 0, which sorts before any
+// nonempty name.
+let features_from :=
+  | (features : bytes) (previous previous_end start i : u32)
+    : bool -> match i with
+      | _ when i = size features ->
+        next_feature features previous previous_end start i
+      | _ when get (features, i) |> name_byte ->
+        features_from features previous previous_end start (i + 1)
+      | _ when get (features, i) = 44 -> match i with
+        | _ when next_feature features previous previous_end start i ->
+          features_from features start i (i + 1) (i + 1)
+        | _                                                          -> false
+      | _                             -> false
+
+// Whether the feature name at [start, i) is nonempty and sorts after the
+// previous one at [previous, previous_end).
+let next_feature :=
+  | (features : bytes) (previous previous_end start i : u32) : bool ->
+    match start with
+      | _ when start < i -> name_before features previous previous_end start i
+      | _                -> false
+
+// Whether the name at [left, left_end) of text sorts strictly before the
+// name at [right, right_end), comparing bytes.
+let name_before :=
+  | (text : bytes) (left left_end right right_end : u32) : bool ->
+    match left with
+      | _ when left = left_end   -> right < right_end
+      | _ when right = right_end -> false
+      | _ when get (text, left) = get (text, right) ->
+        name_before text (left + 1) left_end (right + 1) right_end
+      | _ -> get (text, left) < get (text, right)
+
+let decimal_width :=
+  | (n : u32) : u32 -> match n with
+    | _ when n < 10 -> 1
+    | _             -> 1 + decimal_width (n / 10)
+
+// Copy part and an LF to out at offset at. Return the offset after them.
+let put_field :=
+  | (out : bytes) (at : u32) (part : bytes) : u32 -> (
+    let _    := copy_from out at part 0;
+    let stop := at + size part;
+    let _    := put (out, stop, 10);
+    stop + 1
+  )
+
+let copy_from :=
+  | (out : bytes) (at : u32) (source : bytes) (i : u32) : u32 ->
+    match i with
+      | _ when i = size source -> at
+      | _ -> (
+        let _ := put (out, at + i, get (source, i));
+        copy_from out at source (i + 1)
+      )
+
+// Write n in decimal into the bytes just before stop.
+let put_decimal :=
+  | (out : bytes) (stop n : u32) : u32 -> (
+    let _ := put (out, stop - 1, 48 + n % 10);
+    match n with
+      | _ when n < 10 -> stop
+      | _             -> put_decimal out (stop - 1) (n / 10)
+  )
