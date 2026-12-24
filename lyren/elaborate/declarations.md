@@ -122,6 +122,23 @@ hold inside them.
   clauses under a generic signature or inside a generic function are
   unsupported `generic`, since a use would have to instantiate every
   candidate.
+- **Effect parameters.** An unbound letter after a slash introduces an
+  effect parameter in the same places, as `e` in
+  `map : (a -> b / e) -> option a -> option b / e`. It stands for all the
+  effects that a function passed there has. The body may do what the
+  signature writes and what the functions with that letter do, so it may
+  call `f`, and a `log` of its own is an effect error. Each use has a row of
+  its own, so `map` with a pure function is pure and `map log` logs. So has a
+  recursive use under a signature. Two functions with one letter share the
+  row, which holds the effects of both. A parameter that only the result
+  names holds for every row. The body has to give a function without other
+  effects there, and the effects of a call of it stay open, which no guard
+  admits. A letter has one role in a signature: one that is a type and an
+  effect, or a region and either, is a type error at its second role, and so
+  is one that names a declaration or a value. A longer name, as in
+  `/ noise`, is unsupported `effects`, and so is a new letter in any place
+  where a type parameter is unsupported. Several clauses may stand under a
+  signature whose parameters are all effects.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry

@@ -423,7 +423,8 @@ inputs, type parameters, sums, records and overload sets.
   it. Effects named beside a variable are not part of what the variable
   stands for, so a function with `/ log, e` never fits where pure is
   expected.
-- **Effect variables.** A variable is rigid in the clause that binds it.
+- **Effect variables.** A variable is rigid in the clause that binds it, and
+  an [effect parameter](declarations.md) in its whole declaration.
   Each use of a function has variables of its own, as
   [chapter 10](../.x/spec/10-elaboration.md#check-a-known-domain) asks of
   omitted parameters, so a call solves two uses of `run` among its arguments

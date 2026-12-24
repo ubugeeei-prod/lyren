@@ -209,6 +209,8 @@ for longer names and value indices.
   In `type u` the eligible name is a level parameter. A constructor variable
   such as `f` in `f a` needs a uniquely determined kind. Do not invent
   a dependent family from example outputs.
+- An eligible unbound name in the place of an effect, as `e` in `a -> b / e`,
+  introduces an effect parameter, as `{e : effect}` does, for a whole row.
 - Share occurrences within one signature. Reject incompatible roles.
   Introduce dependencies before dependents and otherwise follow first
   occurrence. Scope the synthesized binders over that declaration. Each
