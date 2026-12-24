@@ -82,6 +82,12 @@ module, and one that has both must stop with `E59`. Then each edit that leaves a
 import or a scope without its module or name must stop the build with `E26` at
 that place. Both programs share [copies.lyr](copies.lyr).
 
+[single.lyr](single.lyr) runs as its own program on the same workspace, before
+anything is built there. It gives `lyren check`, `lyren types`, `lyren exec`
+and `lyren test` one file and a lint task one rule. Their imports must lead to
+the other files, and an error must stand at its place in the file that it is
+about. One of the imported files is larger than the plain C0 reads.
+
 [darwin_units.lyr](darwin_units.lyr) compiles on Linux what a boot on Apple
 silicon binds, because no Mac runs in CI. It reads the
 [list of the boot](../../../.x/darwin_units.lyr), so each unit has the text that

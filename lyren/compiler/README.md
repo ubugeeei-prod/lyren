@@ -63,9 +63,12 @@ and payload constructors include the input and result types. A nullary
 constructor has its parent type. Type names, keywords and wildcards do
 not have rows of their own.
 
+A file can [import](../build/packages.md#one-file) from others. The rows are
+those of the file alone, with the offsets in it.
+
 The [LSP](../lsp/) queries the same unit for the open snapshot and
-converts byte offsets to UTF-16 positions. C0 currently accepts at most
-122,879 bytes of non-NUL ASCII source and resolves only the supplied fragment.
+converts byte offsets to UTF-16 positions. The packaged filter accepts at most
+655,359 bytes of non-NUL ASCII source and resolves only what it reads.
 
 ## Effects and arena cost
 

@@ -96,53 +96,75 @@ let tasks :=
       | _                               -> walk false plans 0
   )
 
-// The tool helper validates the checker's reply. It is empty for an
-// accepted source and E<code>@<offset> for a rejection. Add the Byte
-// prefix expected by the diagnostic renderer so it can locate the error.
-let check_reply :=
-  | (path source reply : u32) : u32 -> match length reply with
-    | 0 -> 0
-    | _ -> fatal path source (append (literal "Byte ") reply)
-
 // Resolve the checker beside this executable. Neither the project nor
-// PATH may supply a missing checker.
+// PATH may supply a missing checker. The tool helper validates its reply, which
+// is empty for an accepted unit and E<code>@<offset> for a rejection.
 let check_unit :=
-  | (path source : u32) -> (
+  | (one : single) : u32 -> (
     let dir   := driver_directory 0;
     let _     := ensure (entry_kind dir = 1) "Untrusted lyren package directory.";
     let exe   := entry_path dir (literal "lyren-check");
     let valid := entry_kind exe = 2;
     let _     := ensure valid "Missing or untrusted packaged lyren-check.";
-    check_reply path source (check_program exe source)
+    let reply := check_program exe (unit_of one);
+    match length reply with
+      | 0 -> 0
+      | _ -> show_single one reply
   )
 
 // The shared Lyren filter returns S only before any checking. A failed
-// dependent check is terminal, including in a native S0 package. A
-// .config.lyr is checked and compiled but never run.
+// dependent check is terminal, including in a native S0 package. The filter
+// knows no modules, so it reads the file without what this one imports.
+let specialized :=
+  | (mode : bytes) (path source : u32) : u32 ->
+    invoke ("specialize", append (literal mode) source, path, source)
+
+// A .config.lyr is checked and compiled but never run.
 let check_source :=
   | (path : u32) (mode : bytes) : u32 -> (
     let source := source_file path;
     match is (basename path) ".config.lyr" with
       | true  -> located (module_program source) path source
       | false -> (
-        let request := append (literal mode) source;
-        let reply   := invoke ("specialize", request, path, source);
+        let reply := specialized mode path source;
         match true with
           | _ when matches reply "D" -> 0
-          | _ when matches reply "S" -> check_unit path source
+          | _ when matches reply "S" -> check_unit (single_unit path source)
           | _                        -> fail "Invalid checker response."
       )
   )
 
 let source_types :=
   | (path : u32) : u32 -> (
-    let source  := source_file path;
-    let request := append (literal "T") source;
-    let reply   := invoke ("specialize", request, path, source);
+    let source := source_file path;
+    let reply  := specialized "T" path source;
     match true with
-      | _ when matches reply "S"        -> out (analyze "types" path source)
+      | _ when matches reply "S"        -> out (single_types (single_unit path source))
       | _ when record_byte reply 0 = 68 -> out (slice reply 1 (length reply))
       | _                               -> fail "Invalid type query response."
+  )
+
+// The S0 unit of a program, which for a dependent one is what main needs.
+let program_unit :=
+  | (path : u32) : single -> (
+    let source  := source_file path;
+    let program := checked_source (specialized "\n" path source) source;
+    match program = source with
+      | true  -> single_unit path source
+      | false -> alone path program
+  )
+
+// The program of a unit and its image, for a command that runs it. The linker
+// finds no place in the shorter text of a unit that is too large for C0.
+let compiled :=
+  | (one : single) : (u32, u32) -> (
+    let single (unit, _, files) := one;
+    let path  := load_word files 0;
+    let text  := c0_text unit;
+    let image := match text = unit with
+      | true  -> settled one (run_image (tool "c0_wide") unit)
+      | false -> c0_unit path text;
+    (text, short_image path image)
   )
 
 // Libraries carry an export table and test suites need their own expansion.

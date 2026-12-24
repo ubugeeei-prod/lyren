@@ -1,0 +1,154 @@
+// One file that the user names, as in lyren check FILE. No plan lists what it
+// imports. So the driver asks for the modules that are still missing, adds
+// their files in front and asks again. The named file is the last row.
+//
+// The rows have the package 0 and no dependencies, because every import of
+// such a file is one.
+
+// Print the package of each missing module, a tab and the path of the module
+// below the package. A module outside of every package has only its path.
+let {super} print_wanted :=
+  | (b : bytes) (root : u32) : u32 ->
+    list_missing b 12 root (name_files b 12 module_paths)
+
+// Behind the last file, a record without a source stands for each missing
+// module. So none is printed twice. Free memory starts at to.
+let list_missing :=
+  | (b : bytes) (p last to : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> (
+      let (end, free) := missing_in b p (load b (p + 9)) last to;
+      list_missing b (load b p) end free
+    )
+
+let missing_in :=
+  | (b : bytes) (p i last to : u32) : (u32, u32) -> (
+    let path := import_at b i;
+    match path with
+      | 0 -> (last, to)
+      | _ -> (
+        let end  := path_end b path;
+        let next := import_end b end;
+        match file_at b p path end 12 with
+          | 0 -> missing_in b p next to (add_missing b p path end last to)
+          | _ -> missing_in b p next last to
+      )
+  )
+
+// Write a record for the module that p imports by the path from i to end. Its
+// source is the zero byte behind its own path. Return the place after it.
+let add_missing :=
+  | (b : bytes) (p i end last to : u32) : u32 -> (
+    let start := to + 24;
+    let own   := load b (p + 15);
+    let after := match is_word b i "package" with
+      | true  -> (
+        let head := write_range b own (own + package_length b own) start;
+        write_range b (i + 7) end head
+      )
+      | false -> write_range b i end start;
+    let _ := put (b, after, 10);
+    let _ := store b (to + 9) (after + 1);
+    let _ := store b (to + 15) start;
+    let _ := store b last to;
+    let _ := print_missing b start after;
+    after + 2
+  )
+
+let write_range :=
+  | (b : bytes) (i end to : u32) : u32 -> match i = end with
+    | true  -> to
+    | false -> (
+      let _ := put (b, to, get (b, i));
+      write_range b (i + 1) end (to + 1)
+    )
+
+// The path of a package alone names the module that is called like it.
+let print_missing :=
+  | (b : bytes) (start end : u32) : u32 -> (
+    let own  := start + package_length b start;
+    let name := match true with
+      | _ when is_word b start "deps" -> start + 5
+      | _ when is_word b start "std"  -> start
+      | _                             -> end;
+    let first := match true with
+      | _ when name = end -> start
+      | _ when own < end  -> own + 1
+      | _                 -> name;
+    let _ := emit_name b name;
+    let _ := write 9;
+    let _ := print_steps b first end;
+    write 10
+  )
+
+let print_steps :=
+  | (b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let x := get (b, i);
+      let _ := match x with
+        | 46 -> write 47
+        | _  -> write x;
+      print_steps b (i + 1) end
+    )
+
+let {super} join_file :=
+  | (b : bytes) (root : u32) : u32 -> (
+    let _    := check_modules b;
+    let mode := order_files b root;
+    let _    := print_memory b;
+    print_files b mode (load b 0)
+  )
+
+// A function that is used before its file needs a written result type. So put
+// every file behind those that it imports, as far as they do not import each
+// other. Field 6 links the files in the new order from the record at 0 on.
+//
+// Return the mode in which print_files leaves the last file open. The path of
+// the named file can hold a word that C0 reserves. So it gets a header only if
+// another file imports it.
+let {super} order_files :=
+  | (b : bytes) (root : u32) : u32 -> (
+    let last := place_file b 0 root;
+    let _    := store b (last + 6) 0;
+    let _    := relink b 0;
+    match load b (root + 3) with
+      | 2 -> 66
+      | _ -> 84
+  )
+
+// Field 3 is 1 for a file that has a place and 2 once it is imported again.
+// Return the last file so far.
+let place_file :=
+  | (b : bytes) (last p : u32) : u32 -> match load b (p + 3) with
+    | 0 -> (
+      let _      := store b (p + 3) 1;
+      let before := place_imports b last p (load b (p + 9));
+      let _      := store b (before + 6) p;
+      p
+    )
+    | _ -> (
+      let _ := store b (p + 3) 2;
+      last
+    )
+
+let place_imports :=
+  | (b : bytes) (last p i : u32) : u32 -> (
+    let path := import_at b i;
+    match path with
+      | 0 -> last
+      | _ -> (
+        let end  := path_end b path;
+        let from := file_at b p path end 12;
+        place_imports b (place_file b last from) p (import_end b end)
+      )
+  )
+
+let relink :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let next := load b (p + 6);
+    let _    := store b p next;
+    match next with
+      | 0 -> 0
+      | _ -> relink b next
+  )

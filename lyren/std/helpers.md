@@ -40,7 +40,9 @@ of `lyren/build/native/host.lyr`, and `under`, `append`, `cat` and `slice` of
    in the `deps` of the target, in the order of the imports. Both `lyren build`
    and [join.sh](../../.x/join.sh) then join the unit in the same order, and a
    [replay](../.x/tests/build/README.md#observations) checks that their images
-   are equal.
+   are equal. A script that runs with `lyren exec` and the rule of a lint task
+   need no target, since lyren [follows their
+   imports](../build/packages.md#one-file).
 2. A suite that compiles the tool by its path needs the modules too. Use
    `compile_program` of the
    [native harness](../../tests/compiler/native/bootstrap.lyr) for a tool of

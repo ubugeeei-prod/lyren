@@ -38,8 +38,10 @@ let {public} project := package (
 
 For a larger example, [this package](.config.lyr) builds its task reader
 and its help text from one [list of commands](command_names.lyr). Its
-interfaces binary depends on the [two forms of a unit](interfaces/modules.lyr)
-and, through [what both read alike](interfaces/scan.lyr), on [its input
+interfaces binary depends on the [two forms of a unit](interfaces/modules.lyr),
+on what a command for [one file](interfaces/single.lyr) and [its
+places](interfaces/places.lyr) need and, through [what all of them read
+alike](interfaces/scan.lyr), on [its input
 reader](interfaces/input.lyr). The reader uses `{super}` for functions used
 by the parent module. Its unmarked helpers stay private to the child module.
 A dependency orders the sources, and [binding
@@ -141,9 +143,11 @@ lyren drops those comments only from a unit above 655,359 bytes. The place of a
 diagnostic then refers to the shorter lines.
 
 `lyren build`, `lyren test`, `lyren exec` and `lyren profile` share these
-limits. `lyren check` and `lyren types` read one file with those of the plain C0:
-122,879 bytes, 33,097 tokens and 51,136 instructions. So do the
-[templates](templates/) and the [configuration](../compiler/build/). The
+limits. `lyren check` and `lyren types` read the unit of
+[one file](packages.md#one-file) with those of C0, so up to 655,359 bytes with
+all comments. The [templates](templates/) and the
+[configuration](../compiler/build/) have the limits of the plain C0: 122,879
+bytes, 33,097 tokens and 51,136 instructions. The
 [limit checks](tests/limits.lyr) build a target on both sides of each limit.
 
 ## Tasks

@@ -41,8 +41,9 @@ built-in linter. A title holds 1 to 120 printable ASCII bytes and a hint
 1 to 200. The task fails when any file has a finding, as with the
 built-in linter.
 
-[tabs.lyr](../build/tests/rules/tabs.lyr) reports every TAB byte. A rule that
-is not for all files looks at the path first, as the two rules of this
+A rule can [import](../build/packages.md#one-file) from the members of the
+workspace. [tabs.lyr](../build/tests/rules/tabs.lyr) reports every TAB byte. One
+that is not for all files looks at the path first, as the two rules of this
 repository do: the [line rule](../../.x/lint/lines.lyr) reports L7, and the
 [width rule](../../.x/lint/code_width.lyr) reports L8. The `lint_file_length`
 and `lint_code_width` tasks both run under `lyren run check`. Try a rule on one
