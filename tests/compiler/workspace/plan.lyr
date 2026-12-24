@@ -10,18 +10,13 @@ let member :=
   | 8 -> ("editor", "lyren/lsp",   "\ts0_7\n")
   | _ -> ("std",    "lyren/std",   "\ts0_7\n")
 
-// The five packages nested in std, in the order of its child rows.
-let nested :=
-  | 0 -> "artifact"
-  | 1 -> "collections"
-  | 2 -> "io"
-  | 3 -> "num"
-  | _ -> "text"
+// The packages nested in std, in the order of its child rows.
+let nested := ["artifact", "collections", "io", "num", "random", "sync", "text"]
 
 let child_rows :=
-  | (i : u32) : bytes -> match i with
-    | 5 -> ""
-    | _ -> concat "child\t" (nested i) (append_bytes "\n" (child_rows (i + 1)))
+  | (names : [bytes]) : bytes -> match names with
+    | []             -> ""
+    | [name, ..rest] -> concat "child\t" name (append_bytes "\n" (child_rows rest))
 
 // The arena of a process never frees. A child reads each package and leaves
 // only its rows, so a group can visit every member of the workspace.
@@ -60,7 +55,7 @@ let packages :=
     match i with
       | 10 -> (
         let _ := require (has_at graph "profile\t" at 0) "member count";
-        nested_packages dir config (nested_members graph 0) 0
+        nested_packages dir config (nested_members graph nested) nested
       )
       | _  -> (
         let (name, path, edition) := member i;
@@ -79,7 +74,7 @@ let packages :=
 let declared :=
   | (records : bytes) (i : u32) : bytes -> match i with
     | 9 -> (
-      let children := child_rows 0;
+      let children := child_rows nested;
       let rest     := size records - size children;
       let _        := require (has_at records children rest 0) "nested packages";
       field (alloc rest) records 0 0
@@ -87,23 +82,22 @@ let declared :=
     | _ -> records
 
 let nested_members :=
-  | (graph : bytes) (i : u32) : bytes -> match i with
-    | 5 -> graph
-    | _ -> (
-      let name := nested i;
-      let key  := concat "member\tstd/" name "\tlyren/std/";
-      nested_members (append_bytes graph (concat key name "\n")) (i + 1)
+  | (graph : bytes) (names : [bytes]) : bytes -> match names with
+    | [] -> graph
+    | [name, ..rest] -> (
+      let key := concat "member\tstd/" name "\tlyren/std/";
+      nested_members (append_bytes graph (concat key name "\n")) rest
     )
 
 let nested_packages :=
-  | (dir config graph : bytes) (i : u32) : bytes -> match i with
-    | 5 -> graph
-    | _ -> (
-      let name    := append_bytes "std/" (nested i);
+  | (dir config graph : bytes) (names : [bytes]) : bytes -> match names with
+    | [] -> graph
+    | [leaf, ..rest] -> (
+      let name    := append_bytes "std/" leaf;
       let records := member_rows dir config name (concat "lyren/" name "/.config.lyr");
       let header  := concat "package\t" name "\ts0_7\n";
       let _       := require (has_at records header 0 0) name;
-      nested_packages dir config (append_bytes graph records) (i + 1)
+      nested_packages dir config (append_bytes graph records) rest
     )
 
 // The root is an ordinary module whose value is a workspace. The driver
@@ -142,7 +136,7 @@ let replaced_tasks :=
     let listed := field (alloc (size rows - start)) rows start 0;
     let plan   := append_bytes "check\n" listed;
     let _      := observe dir tasks plan 0 (case_data "check");
-    let suites := "std#collections\nstd#io\nstd#std\n";
+    let suites := "std#collections\nstd#io\nstd#random\nstd#std\nstd#sync\n";
     let names  := concat "check\n" check_steps suites;
     observe dir tasks (append_bytes "\n" listed) 0 names
   )
