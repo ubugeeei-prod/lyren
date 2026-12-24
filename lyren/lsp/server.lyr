@@ -123,7 +123,7 @@ let config_uri :=
     let suffix := bytes ".config.lyr";
     let end    := start_at b uri + 1 + n;
     let start  := end - size suffix;
-    match true with
+    match n with
       | _ when n < size suffix         -> false
       | _ when n = size suffix         -> equal b (end - n) suffix 0 n
       | _ when get (b, start - 1) = 47 -> equal b start suffix 0 (size suffix)
@@ -294,11 +294,11 @@ let hint_request :=
 // Each entry holds a four-digit JSON Unicode escape and an ASCII name.
 // Only scan as far back as the longest mnemonic.
 let mnemonic :=
-  | (b : bytes) (i n : u32) : u32 ->
-    match true with
-      | _ when i = 520000          -> 0
-      | _ when 10 < n              -> 0
-      | _ when get (b, i - 1) = 92 -> i
+  | (b : bytes) (i n : u32) : u32 -> match i with
+    | 520000        -> 0
+    | _ when 10 < n -> 0
+    | _ -> match get (b, i - 1) with
+      | 92 -> i
       | _ when get (b, i - 1) - 97 < 26 -> mnemonic b (i - 1) (n + 1)
       | _                               -> 0
 
@@ -448,7 +448,7 @@ let hint_query :=
 // The four queries about the name under the cursor, numbered as their
 // kind, or 4 for any other method.
 let query_kind_of :=
-  | (b : bytes) (method : u32) : u32 -> match true with
+  | (b : bytes) (method : u32) : u32 -> match method with
     | _ when document_method b method "hover"             -> 0
     | _ when document_method b method "definition"        -> 1
     | _ when document_method b method "references"        -> 2
@@ -484,8 +484,21 @@ let event :=
     let n       := packet b 519996 131076;
     let version := field b file (bytes "version");
     let text    := field b file (bytes "text");
-    match true with
-      | _ when 0 < id -> match n with
+    match id with
+      | 0 -> match method with
+        | _ when document_method b method "didClose"  -> write 9
+        | _ when document_method b method "didOpen"   -> (
+          let absent := require (n = 0);
+          let valid  := require (kind (b, text) = 34);
+          snapshot (b, uri, integer b version, 520000, replace b 520000 text)
+        )
+        | _ when document_method b method "didChange" -> (
+          let present := require (3 < n);
+          let items   := field b params (bytes "contentChanges");
+          change b uri items (integer b version) n
+        )
+        | _                                           -> 0
+      | _ -> match n with
         | 0 -> failure b 1 id 32602 (bytes "Document is not open")
         | _ when document_method b method "completion" ->
           math_reply b id params (519996 + n)
@@ -498,18 +511,6 @@ let event :=
           query b id params (519996 + n) uri (query_kind_of b method)
         | _ when hint_request b method -> hint_query b id params (519996 + n)
         | _                            -> format_request b uri id
-      | _ when document_method b method "didClose"  -> write 9
-      | _ when document_method b method "didOpen"   -> (
-        let absent := require (n = 0);
-        let valid  := require (kind (b, text) = 34);
-        snapshot (b, uri, integer b version, 520000, replace b 520000 text)
-      )
-      | _ when document_method b method "didChange" -> (
-        let present := require (3 < n);
-        let items   := field b params (bytes "contentChanges");
-        change b uri items (integer b version) n
-      )
-      | _                                           -> 0
   )
 
 let document : (bytes, u32, u32, u32, u32) -> u32 :=
@@ -578,12 +579,12 @@ let route :=
 
 let dispatch :=
   | (b : bytes) (state phase method id params : u32) : u32 -> match id with
-    | 0 -> match true with
+    | 0 -> match state with
       | _ when matches b method (bytes "exit") -> match state with
         | 2 -> write 3
         | _ -> write 4
-      | _ when state = 1 -> document (b, phase, method, 0, params)
-      | _                -> 0
+      | 1 -> document (b, phase, method, 0, params)
+      | _ -> 0
     | _ -> request (b, state, phase, method, id, params)
 
 let route_request :=
