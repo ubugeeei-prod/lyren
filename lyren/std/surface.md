@@ -278,7 +278,7 @@ only they need: `proofs`, `effects`, `eta` and `quotients`.
 | Module | Holds | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `path` | Proofs of equality and how to join them | Library: [for the dependent checker](README.md#proofs-about-paths) | `proofs` | none | small |
-| `algebra` | Laws, monoids and groups as values | None | `dictionaries`, `proofs` | none | medium |
+| `algebra` | Laws, monoids and groups as values | Library: [for the dependent checker](README.md#operations-with-laws) | `dictionaries`, `proofs` | none | medium |
 | `fold` | Summaries that share one pass | None | `dictionaries`, `closures` | caller's | small |
 | `focus` | Paths to the parts of nested data | None | `effects`, `closures` | caller's | medium |
 | `parser` | Parsers for text and bytes | Tool: [next-dialect parser](../syntax/README.md) | `failure`, `views`, `closures` | caller's | medium |

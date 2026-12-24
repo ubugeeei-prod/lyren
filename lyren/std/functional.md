@@ -16,10 +16,11 @@ fit together. It does not port names.
   love it for, and what takes its place here.
 
 Each example has a mark. **Checked** means that `lr check --dependent`
-accepts it today, after the [proofs about paths](README.md#proofs-about-paths)
-and the checked examples above it. **Target** means target notation. The
-formatter lays it out, but the next-dialect checker cannot read all of it
-yet. A target example shows a plan and proves nothing.
+accepts it today. These examples are in the library, as
+[operations with laws](README.md#operations-with-laws) after the
+[proofs about paths](README.md#proofs-about-paths). **Target** means target
+notation. The formatter lays it out, but the next-dialect checker cannot read
+all of it yet. A target example shows a plan and proves nothing.
 
 ## Six ideas
 
@@ -64,17 +65,18 @@ let right_unit :=
 
 A proof by calculation is a pipeline. `start x` begins a chain, and
 `to y reason` names the next term and says why it equals the last one. The
-result is a proof that both ends are equal. This proof shows that a value
-that changes nothing on the left is the empty value.
+result is a proof that both ends are equal. This one shows that an operation
+has one unit at most. A left unit `e` and a right unit `i` are the same.
 
-**Target**
+**Checked**
 
 ```lr
-let empty_unique :=
-  | (m : monoid a) (e : a) (left : left_unit m.combine e) : e = m.empty ->
+let units_agree :=
+  | {u : level} {a : type u} {f : a -> a -> a} {e : a} (left : left_unit f e) {i : a}
+    (right : right_unit f i) : e = i ->
     start e
-      |> to (m.combine e m.empty) (symm (m.right e))
-      |> to m.empty (left m.empty)
+      |> to (f e i) (symm (right e))
+      |> to i (left i)
 ```
 
 `start` and `to` are two ordinary functions over `refl` and `trans`. The
@@ -581,8 +583,8 @@ more:
 
 | Module | Holds | Needs | Step | Today |
 | --- | --- | --- | --- | --- |
-| `path` | `symm`, `trans`, `cong`, `start`, `to` | `base`, `proofs` | 6 | [Library](README.md#proofs-about-paths) for the dependent checker, without `start` and `to` |
-| `algebra` | laws, `semigroup`, `monoid`, `group` and what follows from them | `dictionaries`, `proofs` | 6 | The examples marked **Checked** |
+| `path` | `symm`, `trans`, `cong`, `start`, `to` | `base`, `proofs` | 6 | [Library](README.md#proofs-about-paths) for the dependent checker |
+| `algebra` | laws, `semigroup`, `monoid`, `group` and what follows from them | `dictionaries`, `proofs` | 6 | [Library](README.md#operations-with-laws) for the dependent checker, without `group` |
 | `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | None |
 | `fold` | `gather`, `fold`, `both`, `run`, `count` | `dictionaries`, `closures` | 6 | None |
 | `focus` | `focus`, `container`, `lens` | `effects`, `closures` | 6 | None |
@@ -595,8 +597,8 @@ more:
 
 What works on 2026-12-24:
 
-- **Checked.** Laws, structures as dependent pairs and proofs by joining
-  paths, for any type and level. The fragment has no recursion, so no law
+- **Checked.** Laws, structures as dependent pairs and proofs by
+  calculation, for any type and level. The fragment has no recursion, so no law
   about `nat` or `list` can be proved in it yet.
 - **Read, not checked.** The termination rules accept `gather` and `value` as
   written with written input types. The next checker stops there with
