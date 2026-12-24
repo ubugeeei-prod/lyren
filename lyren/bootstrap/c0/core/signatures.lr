@@ -71,9 +71,8 @@ let interned :=
   | (t : u32) : bool -> t - product_rows < product_room
 
 // A list is a tag word and the address of a record, zero for the empty
-// list, with the words of the first item and the rest. The record has the
-// words of the product of bytes and the item, so the list type is the
-// offset of that product plus 2000000.
+// list, with the words of the first item and the rest. The list type is the
+// offset of the interned product of bytes and the item plus 2000000.
 let {public} is_list :=
   | (t : u32) : bool -> t - 2000000 < 1000000
 
@@ -86,8 +85,9 @@ let {public} list_item :=
     | _ when is_list t -> word b (t - 2000000 + 4)
     | _                -> 0
 
+// The width of a type is not known where a list in it holds it.
 let list_record :=
-  | (b : bytes) (t : u32) : u32 -> word b (t - 2000000 + 8)
+  | (b : bytes) (t : u32) : u32 -> 2 + width (b, list_item b t)
 
 // 1 u32, 2 bytes, 3 bool. Products intern ordered children, not widths.
 // Add 1000000 to a pair offset for successive inputs with that layout.
@@ -159,22 +159,40 @@ let is_field :=
 // Whether a label and its mark come next: a colon in a type, := in a value
 // or a pattern.
 let label_waits :=
-  | (b : bytes) (mark : u32) : bool -> match is_label (peek b) with
-    | true  -> word b (position b + 12) == mark
-    | false -> false
+  | (b : bytes) (mark : u32) : bool -> label_at b (position b) mark
+
+let label_at :=
+  | (b : bytes) (p mark : u32) : bool -> match true with
+    | _ when is_label (word b p) -> word b (p + 12) == mark
+    | _                          -> false
+
+// The label that comes next, or zero. Linking modules leaves the name that
+// a label has in the module of its type in the token.
+let next_label :=
+  | (b : bytes) (mark : u32) : u32 -> match true with
+    | _ when label_waits b mark -> (
+      let resolved := word b (position b + 4);
+      match resolved with
+        | 0 -> peek b
+        | _ -> resolved
+    )
+    | _                         -> 0
 
 // Take a label with its mark. Zero is a positional component.
 let field_label :=
-  | (b : bytes) (mark : u32) : u32 -> match label_waits b mark with
-    | true  -> (
-      let owner  = word b (position b + 4);
-      let name   = take b;
-      let assign = take b;
-      match owner with
-        | 0 -> name
-        | _ -> owner
-    )
-    | false -> 0
+  | (b : bytes) (mark : u32) : u32 -> (
+    let label := next_label b mark;
+    let _     := match label with
+      | 0 -> 0
+      | _ -> (let _ := take b; take b);
+    label
+  )
+
+// The label of a component's type, or zero.
+let label_of :=
+  | (b : bytes) (t : u32) : u32 -> match true with
+    | _ when is_field b t -> word b t
+    | _                   -> 0
 
 let has_label :=
   | (b : bytes) (name t : u32) : bool -> match simple_type t with
@@ -200,7 +218,7 @@ let components :=
     let place = position b;
     let name  = field_label b mark;
     let t     = match mark with
-      | 58 -> ty b
+      | 58 -> field_type b name
       | _  -> expr b depth false;
     let item = match name with
       | 0 -> t
@@ -235,8 +253,10 @@ let ty : bytes -> u32 =
       | false -> match k with
         | 91 -> (
           let _    := take b;
-          let item := ty b;
-          let _    := expect b 93;
+          let item := match true with
+            | _ when peek b == word b at_open -> 1073741824 + take b
+            | _                               -> ty b;
+          let _ := expect b 93;
           list_type b item
         )
         | _ when k - 131 < 3 -> take b - 130
@@ -426,74 +446,6 @@ let bind :=
     let used   = save b at_slot next;
     slot
   )
-
-// The last binding can capture the remaining product.
-let pattern_more :=
-  | (b : bytes) (p depth : u32) : bool -> match word b p with
-    | 0  -> false
-    | 40 -> pattern_more b (p + 12) (depth + 1)
-    | 41 -> match depth with
-      | 0 -> false
-      | _ -> pattern_more b (p + 12) (depth - 1)
-    | _ when 0 < depth -> pattern_more b (p + 12) depth
-    | 44               -> true
-    | _                -> word b (p + 12) == 44
-
-// A field's pattern names its label, in the order of the type.
-let component :=
-  | (b : bytes) (t : u32) : u32 -> match is_field b t with
-    | false -> pattern (b, t)
-    | true  -> (
-      let place = position b;
-      match field_label b 139 == word b t with
-        | true  -> pattern (b, word b (t + 4))
-        | false -> at_token b place 11
-    )
-
-let pattern_items :=
-  | (b : bytes) (t : u32) : u32 -> (
-    let valid = match simple_type t with
-      | true  -> fail b 11
-      | false -> 0;
-    match is_field b t with
-      | true  -> (
-        let last = component b t;
-        match peek b with
-          | 44 -> take b
-          | _  -> 0
-      )
-      | false -> (
-        let head  = component b (word b t);
-        let comma = expect b 44;
-        let right = word b (t + 4);
-        match true with
-          | _ when label_waits b 139             -> pattern_items b right
-          | _ when pattern_more b (position b) 0 -> pattern_items b right
-          | _                                    -> pattern (b, right)
-      )
-  )
-
-let pattern : (bytes, u32) -> u32 =
-  | (b, t) -> match peek b == 40 with
-    | false -> (
-      let id = take b;
-      match true with
-        | _ when id < symbol_rows -> bind b id t
-        | _ when word b (id + 8) == 4294967293 -> (
-          let exact = equal_type b (word b (id + 12)) t;
-          match wrapped t with
-            | true  -> pattern (b, word b (t - 1073741824 + 16))
-            | false -> fail b 11
-        )
-        | _                                    -> bind b id t
-    )
-    | true  -> (
-      let open  = take b;
-      let items = match is_field b t with
-        | true  -> (let only = component b t; expect b 44)
-        | false -> pattern_items b t;
-      expect b 41
-    )
 
 // Values are pushed left to right, then popped into slots in reverse.
 let store_range :=

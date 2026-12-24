@@ -174,7 +174,7 @@ let variable :=
           let repr = match wrapped t with
             | true  -> word b (t - 1073741824 + 16)
             | false -> fail b 21;
-          let checked = equal_type b (atom b depth false) repr;
+          let _ := build_payload b (t - 1073741824) repr depth;
           t
         )
         | _          -> invoke (b, id, word b (id + 8), depth, tail)
@@ -196,9 +196,9 @@ let computed :=
   | (b : bytes) (id depth : u32) (tail : bool) : u32 -> (
     let t := word b (id + 12);
     let _ := match true with
+      | _ when id == word b at_function -> at_token b (position b - 12) 29
       | _ when t == 0 -> at_token b (position b - 12) 28
-      | _ when id == word b at_function -> at_token b (position b - 12) 28
-      | _                               -> direct b id;
+      | _             -> use_value b id (position b - 12);
     match partial t with
       | true  -> invoke (b, word b (t + 4), word b (t + 28), depth, tail)
       | false -> t
@@ -255,19 +255,27 @@ let group :=
     result
   )
 
-// The items of a list, each as wide as any other, wait on the stack until
-// the closing bracket. An item of another type is E11 at its first token.
+// The items of a list, each as wide as any other, wait on the stack for the
+// list behind them: the empty one, or the value of a last ..rest. An item of
+// another type is E11 at its first token.
 let list_items :=
   | (b : bytes) (depth item n : u32) : u32 -> match peek b with
-    | 93 -> (
+    | 93  -> (
       let _ := take b;
       let _ := lit b 0;
       let _ := lit b 0;
-      let t := list_type b item;
-      let _ := list_cells b (list_record b t) n;
-      t
+      list_end b (list_type b item) n
     )
-    | _  -> (
+    | 149 -> (
+      let _     := take b;
+      let place := position b;
+      let t     := joined b (list_type b item) (expr b depth false);
+      let _     := match t with
+        | 0 -> at_token b place 11
+        | _ -> expect b 93;
+      list_end b t n
+    )
+    | _   -> (
       let place := position b;
       let t     := expr b depth false;
       let next  := match n with
@@ -281,6 +289,12 @@ let list_items :=
         | _  -> expect b 44;
       list_items b depth next (n + 1)
     )
+
+let list_end :=
+  | (b : bytes) (t n : u32) : u32 -> (
+    let _ := list_cells b (list_record b t) n;
+    t
+  )
 
 // Put each item in front of the list above it.
 let list_cells :=
@@ -459,11 +473,7 @@ let definitions : bytes -> u32 =
       match clause_cursor b p id with
         | 0 -> (let skipped = skip_body b 0; definitions b)
         | _ -> (
-          let cursor  = save b at_cursor (word b (p + 4));
-          let active  = save b at_function id;
-          let start   = save b (id + 16) (pc b);
-          let fixed   = link (b, word b (id + 20), start);
-          let reset   = restore b binding_rows 0;
+          let opened  = open_function b id (word b (p + 4));
           let args    = definition_inputs b p id;
           let enter   = frame b 5;
           let reentry = save b at_reentry (pc b);
@@ -477,6 +487,18 @@ let definitions : bytes -> u32 =
           definitions b
         )
     )
+
+// Start a function: the calls that wait for it lead here, and its source
+// begins in an empty scope.
+let open_function :=
+  | (b : bytes) (id cursor : u32) : u32 -> (
+    let _     := save b at_cursor   cursor;
+    let _     := save b at_function id;
+    let start := save b (id + 16) (pc b);
+    let _     := link (b, word b (id + 20), start);
+    let _     := save b (id + 20) 0;
+    restore b binding_rows 0
+  )
 
 // Bind a definition's inputs and take its arrow. A value has neither.
 let definition_inputs :=
@@ -513,6 +535,10 @@ let {public} analyze :=
     let boundary     = save b at_runtime_end (pc b);
     let reset        = save b at_cursor token_rows;
     let functions    = definitions b;
+    let end          = position b;
+    let values       = default_values b (word b at_defaults);
+    let settled      = settle_all b (word b at_uses);
+    let resume       = save b at_cursor end;
     let target       = match executable with
       | true  -> patch b call (word b (entry_point b + 16))
       | false -> 0;
