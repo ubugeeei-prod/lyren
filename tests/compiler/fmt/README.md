@@ -249,6 +249,9 @@ syntax library, then judges the first result without the layout pass:
   every byte from the end of the one before it to its own end, or to the
   end of the file for the last one.
 - A recovered expression must come back byte for byte.
+- [Alignment](../../../lyren/fmt/README.md#alignment) takes no line past 88
+  columns. Two spaces between two tokens of a line are its work, so a line of
+  ASCII code in a complete layout that has them must end at column 88 or before.
 
 The checker keeps the parse arena, its input, both trees, the kept bytes
 of the source and the broken declarations in one 983,040-byte arena, so sources over 24 KiB
@@ -271,7 +274,9 @@ of the strings fixture. For recovery, `let g:=1` above `let f := (a` may
 become `let g := 1`, but a space inside the group or a blank line before
 `let f` must fail with `a broken declaration changed`, and `(a` alone may
 not change at all. For symbols, `a && !b` may become `a ∧ ¬b` and never
-`a ∨ !b`, and `&&` in a comment stays.
+`a ∨ !b`, and `&&` in a comment stays. For widths, an arm of 87 columns may
+stand above an arm with a longer pattern, but not with both arrows in one
+column, which would take it to 89.
 The runner prints the tally. When this was written it read
 `fmt: sources at a fixed point, 1216 laid out, 110 recovered, 0 kept, 1 over 24 KiB`.
 The recovered sources declare with `=`, as S0 and older drafts do, which
