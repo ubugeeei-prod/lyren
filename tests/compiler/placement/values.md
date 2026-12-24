@@ -281,6 +281,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | divide_value | `div` alone, which no call completes. | unsupported name at `div` |
 | divide_truth | `div (u32 7) true`. | rejected type at `true` |
 | divide_failure | `div x y` by an input that is 0, while a box is held. | `heap+7 heap-7`, heap 1, fail zero_divisor |
+| float_relation | `ieee.equal` of two numbers. | unsupported expression at `ieee` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at

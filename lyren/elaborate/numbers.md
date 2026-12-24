@@ -109,6 +109,14 @@ names it.
   runs them at every width. A member counts by its own spelling, so an
   import that renames `sub` does not change `checked.sub`. `sub` and `mul`
   are no prelude words and stay free as names.
+- **Comparisons of floating numbers.** `ieee.equal x y` and
+  `bits.equal x y` give a `bool` for two numbers of one floating type, by
+  the rule of `+`. [Chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
+  keeps both apart from the path `x = y`, which stays unsupported on
+  floating numbers. The [reference evaluator](../interpret/floats.md#equality)
+  runs them. No chapter gives them a meaning at another type, so there they
+  are unsupported, and so is a call without both operands. `equal` alone is a
+  scope error.
 - **Integer widths.** `u24` or `i7` names a type and its constructor, as
   `u8` does, unless the unit declares that name. A width of zero or above
   65535 is a type error at the name, and one that starts with a zero, as
