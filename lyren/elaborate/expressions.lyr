@@ -119,7 +119,7 @@ let local_scope :=
     let ty    := synth_sequence b e (first_child b node) (node_detail b node) expected;
     let kind  := type_kind e (resolve e ty);
     let bound := mark < binding_count e;
-    let _     := pop_bindings e mark;
+    let _     := leave_names b e mark;
     match true with
       | _ when opposite bound      -> ty
       | _ when kind < type_nominal -> ty
@@ -144,13 +144,11 @@ let runs_later :=
 // type. Several names, mut e (word 10) and with (detail 7) are unsupported.
 let bind_local :=
   | (b e : bytes) (binding : u32) : u32 -> (
-    let floor     := load_word e 108;
-    let raised    := load_word e 112;
     let patterns  := first_child b binding;
     let name      := first_child b patterns;
     let value     := declaration_body b patterns;
     let signature := declaration_signature b patterns;
-    let kept      := swap_loans e 0;
+    let _         := note b e step_opens;
     let plain     := match true with
       | _ when node_detail b binding = 7               -> false
       | _ when 0 < next_sibling b name                 -> false
@@ -159,36 +157,20 @@ let bind_local :=
         opposite (word_code b (first_child b value) = 10)
       | _ when 0 < signature -> true
       | _                    -> opposite (numeral_node b (unwrapped b value));
-    let deferred := runs_later b e value;
-    let _        := match deferred with
+    let later := match runs_later b e value with
       | true  -> (
-        let _ := store_word e 108 (binding_count e);
-        store_word e 112 0
+        let _ := note b e step_defers;
+        1
       )
       | false -> 0;
     let ty := match true with
       | _ when opposite plain -> unsupported e missing_expression (node_start b binding)
       | _ when signature = 0  -> synth b e value use_consume
       | _ -> checked_as b e value (type_of_tree b e (first_child b signature));
-    let _      := settle_loans e 0 ty;
-    let newest := swap_loans e kept;
-    let later  := match deferred with
-      | true  -> (
-        let found := load_word e 112;
-        let _     := store_word e 108 floor;
-        let _     := store_word e 112 raised;
-        found
-      )
-      | false -> 0;
+    let _ := leave b e row_local name (ty * 2 + later);
     match wildcard b name with
       | true  -> ty
-      | false -> (
-        let index := push_binding b e name ty;
-        let row   := binding_row index;
-        let _     := store_half e (row + 10) newest;
-        let _     := store_half e (row + 14) later;
-        index
-      )
+      | false -> push_binding b e name ty
   )
 
 // Each element runs in order and the last one gives the value, checked
@@ -200,12 +182,12 @@ let bind_local :=
 let synth_sequence :=
   | (b e : bytes) (element trailing expected : u32) : u32 -> (
     let next := next_sibling b element;
-    let kept := load_word e 52;
     let ty   := match true with
       | _ when node_kind b element = tree_binding -> bind_local b e element
       | _ when 0 < next + trailing -> (
+        let _       := note b e step_opens;
         let dropped := synth b e element use_discard;
-        let _       := swap_loans e kept;
+        let _       := note b e step_drops;
         dropped
       )
       | _ when expected = 0 -> synth b e element use_consume
@@ -329,8 +311,7 @@ let synth_name :=
     match found with
       | 0 -> synth_global b e node how
       | _ -> (
-        let _ := use_binding e (found - 1) how (node_start b node);
-        let _ := use_loans e (found - 1) (node_start b node);
+        let _ := leave b e row_uses node (found * 4 - 4 + how);
         binding_type e (found - 1)
       )
   )
@@ -404,7 +385,10 @@ let apply_argument :=
     match type_kind e f with
       | _ when elaborate_failed e -> 0
       | 12 -> apply_candidate b e f argument
-      | 10 when pass_argument b e (type_first e f) argument -> pass_arrow e f
+      | 10 when pass_argument b e (type_first e f) argument -> (
+        let _ := lend_place b e (type_first e f) argument;
+        pass_arrow e f
+      )
       | _ when node_start b argument < node_start b head    ->
         reject_rule e rule_type (node_start b head)
       | _ -> reject_rule e rule_type (node_start b argument)
@@ -417,28 +401,25 @@ let pass_arrow :=
     type_second e arrow
   )
 
-// Apply a callee to the arguments up to stop, or to all of them for zero.
-// An argument's loan lasts while the later ones and the call are checked.
-// lent collects the call's first loans, which end_loans ends after the last
-// argument, so the walk is a tail call and a long list of arguments nests
-// no frames. It ends at the first verdict, so arguments linked into a ring
-// stop at the type error of the first one too many.
+// Apply a callee to the arguments up to stop, or to all of them for zero. The
+// walk is a tail call, so a long list of arguments nests no frames. It ends at
+// the first verdict, so arguments linked into a ring stop at the type error of
+// the first one too many.
 let apply_arguments :=
-  | (b e : bytes) (head callee argument stop lent : u32) : (u32, u32) ->
-    match true with
-      | _ when argument = stop    -> (callee, lent)
-      | _ when elaborate_failed e -> (0, lent)
-      | _ -> (
-        let result := apply_argument b e head callee argument;
-        let more   := lend_argument b e callee argument lent;
-        apply_arguments b e head result (next_sibling b argument) stop more
-      )
+  | (b e : bytes) (head callee argument stop : u32) : u32 -> match true with
+    | _ when argument = stop    -> callee
+    | _ when elaborate_failed e -> 0
+    | _ -> apply_arguments b e head (apply_argument b e head callee argument)
+      (next_sibling b argument) stop
 
-let apply_all :=
-  | (b e : bytes) (head callee argument : u32) : u32 -> (
-    let (result, lent) := apply_arguments b e head callee argument 0 0;
-    end_loans e lent result
-  )
+// A declared value is shared by every use. A noncopyable one can be
+// lent but never moved out. Which verdict that is depends on the payloads of
+// every sum in its type, which the settling filter walks, see settle.lyr.
+let use_declared :=
+  | (e : bytes) (ty how at : u32) : u32 -> match true with
+    | _ when how = use_shared -> 0
+    | _ when copyable e ty    -> 0
+    | _                       -> elaborate_fail e verdict_uncopied ty at
 
 // An argument selects a constructor as it selects a candidate of an
 // overload set, so retry_count 256 fails at u8 and never reaches the unit
@@ -654,7 +635,7 @@ let synth_apply :=
       | _ -> (
         let _     := store_word e 64 top;
         let value := construct b e nominal argument;
-        apply_all b e head value (next_sibling b argument)
+        apply_arguments b e head value (next_sibling b argument) 0
       );
     let _ := store_word e 60 top;
     let _ := store_word e 64 base;

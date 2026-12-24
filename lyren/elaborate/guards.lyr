@@ -17,7 +17,7 @@ let bind_payload :=
     | _ when opposite (denoted_name b binder = binder) ->
       unsupported e missing_pattern (node_start b binder)
     | _ when wildcard b binder -> 0
-    | _                        -> push_binding b e binder ty
+    | _                        -> bind_name b e binder ty
 
 // Expect the subject to be an option and return its payload type. A
 // known option needs no new type records.
@@ -95,7 +95,7 @@ let check_numeral :=
       | _ when kind - 8 < 2     -> unsupported e missing_pattern at
       | _ when kind = type_meta -> unsupported e missing_pattern at
       | _ when integer_type e t -> (
-        let _ := defer b e (reads_numeral numeral) 0;
+        let _ := leave b e row_numeral numeral 0;
         match kind with
           | _ when numeral_fits b e numeral t -> 0
           | _                                 -> reject_rule e rule_type at
@@ -118,6 +118,7 @@ let check_guard :=
     let saved_effects := own_effects e;
     let saved_floor   := guard_floor e;
     let _             := store_word e 24 (binding_count e);
+    let _             := note b e step_guard;
     let entered       := descend_by e 3 at;
     let _             := match entered with
       | true  -> (
@@ -132,6 +133,7 @@ let check_guard :=
       | _                                           -> 0;
     let _ := restore_effects e saved_effects;
     let _ := store_word e 24 saved_floor;
+    let _ := note b e step_guarded;
     next_sibling b slot
   )
 
@@ -168,64 +170,46 @@ let check_guarded :=
 
 // Check each arm in turn. Its body checks against the result that earlier
 // arms fixed, so after an arm of u8 1 a numeral checks as an octet and a
-// text literal after an arm of str borrows. After each arm, add its moves
-// to the union row and restore the states from before the match for the
-// next arm. An arm takes no function of its own, so a match nested in an
-// arm costs the native frames that the depth limit allows for: an arm
-// linked back to its own match ends with limit depth. Each arm starts past
-// the one before it, after which is one past, so arms linked into a ring,
-// which only a crafted image holds, end as an unsupported tree at the
-// first arm met again instead of running out of native fuel.
+// text literal after an arm of str borrows. The settling filter starts each
+// arm from the places as they were before the match. An arm takes no
+// function of its own, so a match nested in an arm costs the native frames
+// that the depth limit allows for: an arm linked back to its own match ends
+// with limit depth. Each arm starts past the one before it, after which is
+// one past, so arms linked into a ring, which only a crafted image holds, end
+// as an unsupported tree at the first arm met again instead of running out of
+// native fuel.
 let check_arms :=
-  | (b e : bytes) (clause subject result snapshot width lent after : u32) : u32 ->
-    match clause with
-      | 0 -> 0
-      | _ when node_start b clause < after ->
-        unsupported e missing_complete_tree (node_start b clause)
-      | _ -> (
-        let from     := scope_floor e;
-        let patterns := first_child b clause;
-        let slot     := next_sibling b patterns;
-        let mark     := binding_count e;
-        let _        := check_pattern b e patterns subject;
-        let _        := carry_loans e mark (binding_count e) lent;
-        let _        := match node_kind b slot = tree_result with
-          | true  -> unsupported e missing_pattern (node_start b slot)
-          | false -> 0;
-        let _   := check_guarded b e slot result;
-        let _   := pop_bindings e mark;
-        let end := from + width;
-        let _   := copy_states e (snapshot + width) from from end states_merge;
-        let _   := copy_states e snapshot from from end states_restore;
-        check_arms b e (next_sibling b clause) subject result snapshot width
-          lent (node_start b clause + 1)
-      )
+  | (b e : bytes) (clause subject result after : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ when node_start b clause < after ->
+      unsupported e missing_complete_tree (node_start b clause)
+    | _ -> (
+      let patterns := first_child b clause;
+      let slot     := next_sibling b patterns;
+      let mark     := binding_count e;
+      let _        := check_pattern b e patterns subject;
+      let _        := note b e step_carries;
+      let _        := match node_kind b slot = tree_result with
+        | true  -> unsupported e missing_pattern (node_start b slot)
+        | false -> 0;
+      let _ := check_guarded b e slot result;
+      let _ := pop_bindings e mark;
+      let _ := note b e step_arm;
+      check_arms b e (next_sibling b clause) subject result (node_start b clause + 1)
+    )
 
-// The subject is evaluated once and the match owns it. Each arm sees the
-// moved states from before the match and checks against the result: the
-// expected type, so : u8 reaches the first arm too, or a fresh unknown.
-// The settling filter decides whether the arms cover the subject, see
-// coverage.lyr.
+// The subject is evaluated once and the match owns it. Each arm checks
+// against the result: the expected type, so : u8 reaches the first arm too,
+// or a fresh unknown. The settling filter decides whether the arms cover the
+// subject, see coverage.lyr.
 let check_match :=
   | (b e : bytes) (node result : u32) : u32 -> (
-    let at           := node_start b node;
     let subject_node := first_child b node;
-    let arms         := next_sibling b subject_node;
-    let kept         := swap_loans e 0;
+    let first        := first_child b (next_sibling b subject_node);
+    let _            := note b e step_opens;
     let subject      := synth b e subject_node use_consume;
-    let lent         := swap_loans e kept;
-    let from         := scope_floor e;
-    let width        := binding_count e - from;
-    let snapshot     := open_snapshot b e at;
-    match snapshot with
-      | 0 -> 0
-      | _ -> (
-        let first := first_child b arms;
-        let _     := check_arms b e first subject result snapshot width lent 0;
-        let union := snapshot + width;
-        let _     := copy_states e union from from (from + width) states_restore;
-        let _     := close_snapshot e snapshot;
-        let _     := defer b e (covers_subject node) subject;
-        result
-      )
+    let _            := leave b e row_match node 0;
+    let _            := check_arms b e first subject result 0;
+    let _            := leave b e row_covers node subject;
+    result
   )

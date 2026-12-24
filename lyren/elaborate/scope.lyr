@@ -64,36 +64,8 @@ let ungiven :=
     | true  -> unresolved b node
     | false -> false
 
-// The first name of an import list that no module gives or that the module
-// already has, or zero. An element local := exported writes two names.
-let first_unresolved :=
-  | (b : bytes) (element : u32) : u32 -> (
-    let name     := first_child b element;
-    let exported := next_sibling b name;
-    match node_kind b element with
-      | _ when element = 0            -> 0
-      | 1 when unresolved b element   -> element
-      | 25 when unresolved b exported -> exported
-      | 25 when unresolved b name     -> name
-      | _                             -> first_unresolved b (next_sibling b element)
-  )
-
 let selects :=
   | (b : bytes) (node : u32) : bool -> node_kind b node = tree_select
-
-// The path env.std.default, as the nested selections the parser builds.
-let default_path :=
-  | (b : bytes) (path : u32) : bool -> match selects b path with
-    | false -> false
-    | true  -> (
-      let parent := first_child b path;
-      let root   := first_child b parent;
-      match true with
-        | _ when opposite (selects b parent)            -> false
-        | _ when opposite (word_code b root = word_env) -> false
-        | _ when opposite (word_code b (next_sibling b root) = word_std) -> false
-        | _ -> word_code b (next_sibling b parent) = word_default
-    )
 
 let import_names :=
   | (b e : bytes) (select name : u32) : u32 -> match name with
@@ -104,34 +76,14 @@ let import_names :=
     )
     | _ -> unsupported e missing_import (node_start b name)
 
-// The imports and headers that link.lyr could not link. One that stands
-// after a declaration, or that names a module or a name twice or a name
-// that its module does not give, is rejected. The one module outside the
-// unit is env.std.default, as in let env.std.default.(default), and such an
-// import declares the name, with the selection as its value. A rename of it
-// and other paths are missing.
+// An import that link.lyr could not link declares its names, with the
+// selection as their value. check_import finds out what is wrong with one:
+// that of imports.lyr at once, and that of declarations.lyr later.
 let collect_import :=
   | (b e : bytes) (select : u32) : u32 -> (
-    let path          := first_child b select;
-    let group         := next_sibling b path;
-    let parenthesized := node_with b group tree_group 40;
-    let first         := first_child b group;
-    let names         := match node_kind b first = tree_tuple with
-      | true  -> first_child b first
-      | false -> first;
-    let wrong := match parenthesized with
-      | true  -> first_unresolved b names
-      | false -> 0;
-    let known := match parenthesized with
-      | true  -> default_path b path
-      | false -> false;
-    match true with
-      | _ when node_detail b select = module_unresolved ->
-        reject_rule e rule_scope (node_start b select)
-      | _ when 0 < wrong      -> reject_rule e rule_scope (node_start b wrong)
-      | _ when opposite known -> unsupported e missing_import (node_start b select)
-      | _ when first = 0      -> unsupported e missing_import (node_start b group)
-      | _                     -> import_names b e select first
+    let group := next_sibling b (first_child b select);
+    let _     := check_import b e select;
+    import_names b e select (first_child b group)
   )
 
 // An import declares a name inside its own selection, as default in

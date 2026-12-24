@@ -11,11 +11,11 @@ returns a stream, is productive. It checks the
 [binding scopes](README.md#binding-scopes) first. A unit goes on
 to the checker only once the filter accepts it. Concatenate
 `lyren/syntax/arena.lyr`, `tree.lyr`, `words.lyr`, `print.lyr`, `arena.lyr`,
-`scope.lyr` and `report.lyr`, which give it the checker's declaration
-table, scope rules, limits and verdicts without any type, then these
-files and [recursion.lyr](recursion.lyr) for the filter. The checker's
-effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 82,700 bytes and
+`scope.lyr`, `imports.lyr` and `report.lyr`, which give it the checker's
+declaration table, scope rules, limits and verdicts without any type, then
+these files and [recursion.lyr](recursion.lyr) for the filter. The
+checker's effect sets, trail and default resolutions stay in its own files,
+so this unit does not carry them. Trimmed, it takes 82,600 bytes and
 22,300 tokens of the 163,838 that the wide compiler reads.
 
 1. [groups.lyr](groups.lyr) holds the filter's arena and reads what each

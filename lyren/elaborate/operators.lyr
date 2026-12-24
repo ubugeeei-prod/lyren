@@ -18,32 +18,13 @@ let synth_infix :=
       | connective -> synth_logical b e left
       | bitwise    -> synth_joined  b e node
       | shifting   -> synth_shift   b e node
-      | foreign    -> match node_detail b node with
-        | 13 -> reject_rule e rule_operator (operator_start b left)
-        | 14 -> reject_rule e rule_operator (operator_start b left)
-        | _  -> unsupported e missing_expression at
+      | foreign    -> (
+        let _ := match node_detail b node - 13 < 2 with
+          | true  -> leave b e row_operator left 0
+          | false -> 0;
+        unsupported e missing_expression at
+      )
   )
-
-// Where the operator after an operand starts: past blanks and comments.
-let operator_start :=
-  | (b : bytes) (left : u32) : u32 ->
-    past_blanks b (node_end b left) (node_start b (next_sibling b left))
-
-let past_blanks :=
-  | (b : bytes) (at end : u32) : u32 -> (
-    let byte := source_byte b at;
-    match byte with
-      | _ when opposite (at < end) -> end
-      | 47               -> past_blanks b (past_line b at end) end
-      | _ when byte < 33 -> past_blanks b (at + 1) end
-      | _                -> at
-  )
-
-let past_line :=
-  | (b : bytes) (at end : u32) : u32 -> match source_byte b at with
-    | _ when opposite (at < end) -> end
-    | 10 -> at
-    | _  -> past_line b (at + 1) end
 
 // What two operands of one type are for: a number computed from them, their
 // order or their bits, or the statement that they are equal.
@@ -334,16 +315,13 @@ let synth_decision :=
 
 let decide_purely :=
   | (b e : bytes) (argument : u32) : u32 -> (
-    let at     := node_start b argument;
-    let from   := scope_floor e;
-    let states := open_snapshot b e at;
-    let saved  := own_effects e;
-    let floor  := enter_capture e;
-    let found  := match states with
-      | 0 -> faulty
-      | _ -> check_condition b e argument;
-    let _  := store_word e 88 floor;
-    let ty := match found with
+    let at    := node_start b argument;
+    let saved := own_effects e;
+    let floor := enter_capture e;
+    let _     := leave b e row_decides argument 0;
+    let found := check_condition b e argument;
+    let _     := store_word e 88 floor;
+    let ty    := match found with
       | proposition -> prim type_bool
       | boolean     -> unsupported e missing_expression at
       | faulty      -> 0;
@@ -351,20 +329,10 @@ let decide_purely :=
       | _ when elaborate_failed e -> 0
       | _ when 0 < effects e + effect_variable_of e ->
         unsupported e missing_effect_set at
-      | _ when moved_since e states from from (binding_count e) ->
-        unsupported e missing_expression at
-      | _ -> close_snapshot e states;
+      | _ -> leave b e row_decided argument 0;
     let _ := restore_effects e saved;
     ty
   )
-
-// Whether a binding of [i, end) has moved since its state was saved.
-let moved_since :=
-  | (e : bytes) (row from i end : u32) : bool -> match i = end with
-    | true  -> false
-    | false -> match get (e, row + (i - from)) = get (e, binding_row i + 8) with
-      | true  -> moved_since e row from (i + 1) end
-      | false -> true
 
 // A truth value, a number, a text or unit is no proposition, a type error.
 // An order may form one, as i < n does in chapter 10, and so may anything

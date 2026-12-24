@@ -1,0 +1,214 @@
+// Checks that only give a verdict, which the settling filter makes as it
+// replays the trail of the checker, see replay.lyr. Each reads the types as
+// they were where the checker left it, or only the tree.
+
+// A shift count must be a numeral below the width. The image keeps the bits
+// of a numeral and not its value. They decide every count for a width that is
+// a power of two. For another width a count of as many bits as the width less
+// one is read from its decimal digits.
+let count_fits :=
+  | (b e : bytes) (written width : u32) : u32 -> (
+    let count    := unwrapped b written;
+    let at       := node_start b written;
+    let number   := unsigned_number b count;
+    let bits     := number_size b number;
+    let room     := bits_of (width - 1) 0;
+    let negative := match node_kind b count = tree_number with
+      | true  -> false
+      | false -> 0 < bits;
+    match true with
+      | _ when opposite (numeral_node b count) ->
+        unsupported e missing_expression at
+      | _ when negative    -> reject_rule e rule_type at
+      | _ when bits < room -> 0
+      | _ when room < bits -> reject_rule e rule_type at
+      | _ when bits = bits_of width 0 - 1     -> 0
+      | _ when opposite (plain_word b number) ->
+        unsupported e missing_expression at
+      | _ when digits_of b number < width     -> 0
+      | _                                     -> reject_rule e rule_type at
+  )
+
+// The bits of n up to its highest one, added to count.
+let bits_of :=
+  | (n count : u32) : u32 -> match n with
+    | 0 -> count
+    | _ -> bits_of (n / 2) (count + 1)
+
+// Where the operator after an operand starts: past blanks and comments. An
+// operator of the first dialect, == or !=, is rejected there.
+let foreign_operator :=
+  | (b e : bytes) (left : u32) : u32 -> (
+    let end := node_start b (next_sibling b left);
+    reject_rule e rule_operator (past_blanks b (node_end b left) end)
+  )
+
+let past_blanks :=
+  | (b : bytes) (at end : u32) : u32 -> (
+    let byte := source_byte b at;
+    match byte with
+      | _ when opposite (at < end) -> end
+      | 47               -> past_blanks b (past_line b at end) end
+      | _ when byte < 33 -> past_blanks b (at + 1) end
+      | _                -> at
+  )
+
+let past_line :=
+  | (b : bytes) (at end : u32) : u32 -> match source_byte b at with
+    | _ when opposite (at < end) -> end
+    | 10 -> at
+    | _  -> past_line b (at + 1) end
+
+// Whether the unit declares a sum. The group filter then decides which
+// recursive functions end, since only a constructor's payload is smaller
+// than an input, so the checker leaves a total signature to it.
+let declares_sums :=
+  | (e : bytes) : bool ->
+    declaration_kind e (declaration_count e - 1) = kind_constructor
+
+// The first explicit input from pattern on, or zero.
+let explicit_from :=
+  | (b : bytes) (pattern : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when braced b pattern -> explicit_from b (next_sibling b pattern)
+    | _                       -> pattern
+
+// The arrow that a call with one argument per explicit input saturates,
+// or zero for a declaration without inputs.
+let saturated_arrow :=
+  | (b e : bytes) (pattern ty : u32) : u32 -> (
+    let input := explicit_from b pattern;
+    let later := match input with
+      | 0 -> 0
+      | _ -> explicit_from b (next_sibling b input);
+    let arrow := resolve e ty;
+    match true with
+      | _ when input = 0 -> 0
+      | _ when later = 0 -> arrow
+      | _                -> saturated_arrow b e later (type_second e arrow)
+  )
+
+// A recursive declaration whose written type admits no divergence must end,
+// which its signature then promises in vain.
+let admits_recursion :=
+  | (b e : bytes) (index written : u32) : u32 -> match true with
+    | _ when declares_sums e -> 0
+    | _ when admits_diverge b e index written -> 0
+    | _ -> (
+      let signature := declaration_signature b (declaration_name e index);
+      reject_rule e rule_effect (node_start b signature)
+    )
+
+// Termination of a recursive group is never certified here. Without a sum
+// in the unit no input shrinks structurally, so the group's written
+// signature must admit diverge. With one, the group filter, which runs
+// first, has certified the group or rejected it.
+let admits_diverge :=
+  | (b e : bytes) (index written : u32) : bool -> (
+    let value := declaration_value e index;
+    let first := match node_kind b value = tree_clauses with
+      | true  -> first_child b (first_child b (first_child b value))
+      | false -> 0;
+    let arrow := saturated_arrow b e first written;
+    match arrow with
+      | 0 -> false
+      | _ -> mask_has (effect_bits (type_effects e arrow)) effect_diverge
+  )
+
+// The value of a scope whose provider ends with it may hold none of its
+// storage. A box that the scope made, a record above base with the mark of
+// its arena, escapes the arena's region. A number, a truth value or unit
+// holds no storage. Any other value may hold some, as the box that a
+// function returns, and a discarded box ends with the arena in an order
+// that no chapter gives, so both are unsupported.
+let check_region :=
+  | (e : bytes) (ty base how at : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let made := match kind with
+      | 29 when base < t + 1 -> type_second e t
+      | _                    -> 0;
+    let inner := match kind with
+      | 6 -> type_second e t
+      | 7 -> type_first  e t
+      | _ -> 0;
+    match true with
+      | _ when kind = type_string  -> unsupported e missing_region at
+      | _ when kind < type_nominal -> 0
+      | _ when integer_type e t    -> 0
+      | _ when kind - type_fin < 6 -> 0
+      | _ when inner + made = 0    -> unsupported e missing_region at
+      | _ when inner = 0 -> match how = use_discard with
+        | true  -> unsupported e missing_region at
+        | false -> reject_rule e rule_region at
+      | _ when opposite (elaborate_step e at) -> 0
+      | _                                     -> check_region e inner base how at
+  )
+
+// What storage_within in effects.lyr left: the type, how the scope's value is
+// used and where the type table ended as the scope began.
+let check_storage :=
+  | (e : bytes) (at about : u32) : u32 -> (
+    let base := elaborate_type_base + about % 8192 * 16;
+    check_region e (about / 8192 % 131072) base (about / 1073741824 * use_discard) at
+  )
+
+// Whether the names of bindings in [mark, i) all differ.
+let bound_once :=
+  | (b e : bytes) (mark i : u32) : u32 -> match i = mark with
+    | true  -> 0
+    | false -> (
+      let name := binding_name e (i - 1);
+      match bound_among b e name mark (i - 1) with
+        | true  -> unsupported e missing_pattern (node_start b name)
+        | false -> bound_once b e mark (i - 1)
+    )
+
+let bound_among :=
+  | (b e : bytes) (name mark i : u32) : bool -> match i = mark with
+    | true  -> false
+    | false -> match same_name b name (binding_name e (i - 1)) with
+      | true  -> true
+      | false -> bound_among b e name mark (i - 1)
+
+// A name that neither the unit nor the prelude gives a meaning, as a type
+// or as a value, is a scope error. Naming a prelude word from bytes on, as
+// nat, array or level, or, as a value, a type parameter is unsupported
+// instead. A word that is only a member, as read in ptr.read or add in
+// checked.add, means nothing alone, and neither does ok or err as a type or
+// result or never as a value. newest is the type parameter bound last.
+let check_unknown :=
+  | (b e : bytes) (node newest : u32) : u32 -> (
+    let at   := node_start b node;
+    let code := word_code b node;
+    match true with
+      | _ when 0 < find_parameter b e node newest ->
+        unsupported e missing_expression at
+      | _ when code < word_bytes      -> reject_rule e rule_scope at
+      | _ when code = word_add        -> reject_rule e rule_scope at
+      | _ when code - word_read < 4   -> reject_rule e rule_scope at
+      | _ when code - word_result < 4 -> reject_rule e rule_scope at
+      | _                             -> unsupported e missing_type_form at
+  )
+
+// The clause of a sum binds one plain name. More parameters, one with a sort
+// and a stated result are not read here.
+let check_parameter :=
+  | (b e : bytes) (clause : u32) : u32 -> (
+    let patterns := first_child b clause;
+    let name     := first_child b patterns;
+    let more     := next_sibling b name;
+    let slot     := next_sibling b patterns;
+    match true with
+      | _ when name = 0 -> unsupported e missing_binder_type (node_start b clause)
+      | _ when 0 < more -> unsupported e missing_generic     (node_start b more)
+      | _ when opposite (node_kind b name = tree_name) ->
+        unsupported e missing_binder_type (node_start b name)
+      | _ when 0 < word_code b name ->
+        unsupported e missing_binder_type (node_start b name)
+      | _ when node_kind b slot = tree_result ->
+        unsupported e missing_binder_type (node_start b slot)
+      | _ when node_kind b slot = tree_guard  ->
+        unsupported e missing_binder_type (node_start b slot)
+      | _                                     -> 0
+  )

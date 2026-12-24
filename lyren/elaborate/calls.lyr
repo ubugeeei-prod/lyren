@@ -1,0 +1,130 @@
+// Calls and what they leave to the trail, see trail.lyr. The rows keep the
+// order in which a program computes: the arguments of a call from left to
+// right, or for a pipeline its input before the rest.
+
+// The code of the prelude word fail, which words.lyr spells. The evaluator
+// names the same code in lyren/interpret/arena.lyr.
+let word_fail := 15
+
+// Apply a callee to its arguments, whose loans end with the call. fail x
+// raises x, see raise_payload. input is what a pipeline checks before the
+// rest, or zero.
+let apply_call :=
+  | (b e : bytes) (head callee payload input : u32) : u32 -> (
+    let _      := note b e step_opens;
+    let result := match input with
+      | 0 -> apply_arguments b e head callee payload 0
+      | _ -> apply_input b e head callee payload input;
+    let _ := match prelude_head b e head word_fail with
+      | true  -> leave b e row_raises payload callee
+      | false -> 0;
+    let _ := leave b e row_ends payload result;
+    result
+  )
+
+// Leave the loan of an argument to the trail if the input takes a ref or a
+// mut, also one that the argument itself told. It lasts to the end of the
+// call. The step tells the kind of the loan and the depth of the call. One of
+// a bare local shares the row of its use.
+let lend_place :=
+  | (b e : bytes) (domain argument : u32) : u32 -> (
+    let loan := type_kind e (resolve e domain) - type_ref;
+    let step := step_lends + load_word e 40 * 2 + loan;
+    let used := load_word b (trail_row (load_word e 44 - 1));
+    match true with
+      | _ when 1 < loan -> 0
+      | _ when used = row_uses * trail_node + argument -> note b e step
+      | _ -> leave b e row_lends argument step
+  )
+
+// The input of a pipeline x |> f a runs before f and a, so what it moves or
+// borrows comes before their uses. Which names either side has tells when
+// that matters: with a local on both sides the input is checked first,
+// against the input that f takes after a. Otherwise the call f a x is
+// checked as it is written, which lets a fix the type of a numeral in x.
+// Give the input in the first case, or zero. The parser makes a node after
+// those below it, so the stage's nodes follow those of the input.
+let earlier_input :=
+  | (b e : bytes) (call : u32) : u32 -> (
+    let input := piped_input b call;
+    let stage := node_start b (first_child b call);
+    let given := unwrapped b input;
+    let chain := match node_kind b given = tree_apply with
+      | true  -> 0 < piped_input b given
+      | false -> false;
+    match true with
+      | _ when input = 0 -> 0
+      | _ when nameless b e (call - 20) stage -> 0
+      | _ when chain -> input
+      | _ when nameless b e input (node_start b input) -> 0
+      | _                                              -> input
+  )
+
+// Whether no node from this one back to the offset first names a local.
+let nameless :=
+  | (b e : bytes) (node first : u32) : bool -> match true with
+    | _ when node < syntax_node_base           -> true
+    | _ when node_start b node < first         -> true
+    | _ when opposite (elaborate_step e first) -> false
+    | _ when opposite (node_kind b node = tree_name) ->
+      nameless b e (node - 20) first
+    | _ when 0 < find_local b e node -> false
+    | _                              -> nameless b e (node - 20) first
+
+// A pipeline whose input is checked first needs a stage whose type is known
+// before any use, a name, perhaps with arguments. Any other is unsupported.
+let synth_piped :=
+  | (b e : bytes) (call input expected : u32) : u32 -> (
+    let head     := first_child b call;
+    let argument := next_sibling b head;
+    let local    := find_local b e head;
+    let callee   := match true with
+      | _ when opposite (node_kind b head = tree_name) -> 0
+      | _ when names_default b e head            -> 0
+      | _ when prelude_head b e head word_future -> 0
+      | _ when 0 < constructing_type b e head    -> 0
+      | _ when local = 0 -> synth b e head use_shared
+      | _                -> binding_type e (local - 1);
+    let _ := store_word e 64 (load_word e 60);
+    let _ := match expected with
+      | 0 -> false
+      | _ -> meet_result b e callee argument expected 64;
+    match callee with
+      | 0 -> unsupported e missing_expression (node_start b head)
+      | _ -> apply_call b e head callee argument input
+  )
+
+// Check the input against the last input that the callee takes, then the
+// uses of the callee and of its written arguments, which come before the
+// input in the call. So the trail has the uses and the loan of the input
+// first.
+let apply_input :=
+  | (b e : bytes) (head callee argument input : u32) : u32 -> (
+    let arrow := resolve e (type_after b e callee argument input);
+    let taken := type_first e arrow;
+    let at    := node_start b head;
+    let _     := match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (type_kind e arrow = type_arrow) ->
+        unsupported e missing_expression at
+      | _ when pass_argument b e taken input -> lend_place b e taken input
+      | _                                    -> reject_rule e rule_type at;
+    let _ := match find_local b e head with
+      | 0 -> 0
+      | _ -> synth b e head use_shared;
+    let _ := apply_arguments b e head callee argument input;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> pass_arrow e arrow
+  )
+
+// The type of a callee after the arguments up to stop, which its arrows
+// tell, or zero where they do not.
+let type_after :=
+  | (b e : bytes) (callee argument stop : u32) : u32 -> (
+    let f := resolve e callee;
+    match true with
+      | _ when argument = stop -> f
+      | _ when opposite (type_kind e f = type_arrow) -> 0
+      | _ -> type_after b e (type_second e f) (next_sibling b argument) stop
+  )

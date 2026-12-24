@@ -21,7 +21,7 @@ let bind_effect :=
     let _        := store_word e 56 variable;
     let ty       := new_type e type_effect_variable variable 0 0 (node_start b binder);
     match word_code b sort = word_effect with
-      | true  -> push_binding b e binder ty
+      | true  -> bind_name b e binder ty
       | false -> unsupported e missing_binder_type (node_start b sort)
   )
 
@@ -42,7 +42,7 @@ let bind_input :=
   | (b e : bytes) (name ty : u32) : u32 -> (
     let _ := match wildcard b name with
       | true  -> 0
-      | false -> push_binding b e name ty;
+      | false -> bind_name b e name ty;
     ty
   )
 
@@ -207,7 +207,7 @@ let check_clause :=
     let _    := match expected with
       | 0 -> 0
       | _ -> resolve_defaults b e kind_nominal calls;
-    let _ := pop_bindings e mark;
+    let _ := leave_names b e mark;
     let _ := match inner with
       | 0 -> 0
       | _ -> store_word e (inner + 12) word;
@@ -397,64 +397,24 @@ let written_type :=
     ty
   )
 
-// The first explicit input from pattern on, or zero.
-let explicit_from :=
-  | (b : bytes) (pattern : u32) : u32 -> match pattern with
-    | 0 -> 0
-    | _ when braced b pattern -> explicit_from b (next_sibling b pattern)
-    | _                       -> pattern
-
-// The arrow that a call with one argument per explicit input saturates,
-// or zero for a declaration without inputs.
-let saturated_arrow :=
-  | (b e : bytes) (pattern ty : u32) : u32 -> (
-    let input := explicit_from b pattern;
-    let later := match input with
-      | 0 -> 0
-      | _ -> explicit_from b (next_sibling b input);
-    let arrow := resolve e ty;
-    match true with
-      | _ when input = 0 -> 0
-      | _ when later = 0 -> arrow
-      | _                -> saturated_arrow b e later (type_second e arrow)
-  )
-
-// Termination of a recursive group is never certified here. Without a sum
-// in the unit no input shrinks structurally, so the group's written
-// signature must admit diverge. With one, the group filter, which runs
-// first, has certified the group or rejected it.
-let admits_diverge :=
-  | (b e : bytes) (index written : u32) : bool -> (
-    let value := declaration_value e index;
-    let first := match node_kind b value = tree_clauses with
-      | true  -> first_child b (first_child b (first_child b value))
-      | false -> 0;
-    let arrow := saturated_arrow b e first written;
-    match arrow with
-      | 0 -> false
-      | _ -> mask_has (effect_bits (type_effects e arrow)) effect_diverge
-  )
-
 // A written signature is the type every use sees, so the declaration must
 // fit it: its effects within the written ones and its inputs accepting at
 // least what the signature passes.
 let check_signature :=
   | (b e : bytes) (index found written : u32) : u32 -> (
-    let at        := node_start b (declaration_signature b (declaration_name e index));
-    let recursive := declaration_state e index = 3;
-    let fits      := match written with
+    let at   := node_start b (declaration_signature b (declaration_name e index));
+    let fits := match written with
       | 0 -> true
       | _ -> unify e written found;
-    let total := match true with
-      | _ when opposite recursive -> false
-      | _ when declares_sums e    -> false
-      | _                         -> opposite (admits_diverge b e index written);
     match true with
       | _ when written = 0        -> found
       | _ when elaborate_failed e -> 0
-      | _ when fits -> match total with
-        | true  -> reject_rule e rule_effect at
-        | false -> written
+      | _ when fits -> match declaration_state e index with
+        | 3 -> (
+          let _ := leave b e row_certifies index written;
+          written
+        )
+        | _ -> written
       | _ when same_shape e written found -> signature_error e written found at
       | _                                 -> reject_rule e rule_type at
   )
@@ -477,7 +437,7 @@ let check_fresh :=
     let introduces       := load_word e 124;
     let calls            := resolution_count e;
     let clause           := load_word e 80;
-    let kept             := swap_loans e 0;
+    let _                := note b e step_enters;
     let _                := store_word e 20 bindings;
     let _                := store_word e 24 outside_guard;
     let _                := store_word e 64 saved_top;
@@ -496,7 +456,7 @@ let check_fresh :=
     let _  := store_word e 120 saved_parameters;
     let _  := store_word e 124 introduces;
     let _  := store_word e 80 clause;
-    let _  := swap_loans e kept;
+    let _  := note b e step_leaves;
     let _  := match declaration_state e index with
       | 3 -> store_word e 76 (load_word e 76 - 1)
       | _ -> 0;
@@ -571,6 +531,10 @@ let declaration_value_type :=
       | _ -> ty
   )
 
+// The settling filter finds what is wrong with an import, see imports.lyr.
+let check_import :=
+  | (b e : bytes) (select : u32) : u32 -> leave b e row_import select 0
+
 let check_all :=
   | (b e : bytes) (index : u32) : u32 -> match index < declaration_count e with
     | false -> 0
@@ -592,6 +556,7 @@ let elaborate_unit :=
       | _ when opposite (syntax_complete b) -> unsupported e missing_complete_tree 0
       | _ when node_detail b root = 0       -> unsupported e missing_expression    0
       | _ -> (
+        let _ := leave b e 0 0 0;
         let _ := collect_declarations b e (first_child b root);
         let _ := collect_constructors b e 0 (declaration_count e);
         let _ := store_word e 40 checker_frames;
