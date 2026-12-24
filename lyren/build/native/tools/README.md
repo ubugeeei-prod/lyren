@@ -28,9 +28,9 @@ For the driver append these sources in order, relative to `lyren/build/`.
 3. `native/linux.lr`, `native/workspace_host.lr`
 4. `tests/trace.lr` for the fixture driver or `native/quiet.lr` for packaging
 5. `component.lr`, `workspace_graph.lr`, `workspace.lr`
-6. `packages.lr`, `toolchain.lr`, `lr/runtime.lr`, `lr/next.lr`, `lr/lanes.lr`, the lint, fmt,
-   docs and fuzz command modules, `build/new.lr`, `build/commands.lr` and
-   `lr/main.lr`
+6. `packages.lr`, `toolchain.lr`, `lr/runtime.lr`, `lr/next.lr`, `lr/lanes.lr`,
+   `lr/profile.lr`, the lint, fmt, docs and fuzz command modules,
+   `build/new.lr`, `build/commands.lr` and `lr/main.lr`
 
 The combined listing exceeds the C0 input limit. Before binding, run the
 concatenation through [bind_input.lr](../bind_input.lr). It drops leading
