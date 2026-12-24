@@ -1,0 +1,94 @@
+// lr check --next FILE and lr exec --next FILE send a next-dialect source
+// through the packaged filters. lsp_parse writes its tree image,
+// next_groups checks scopes and recursion, and lsp_check types, effects
+// and ownership. An accepted unit runs in the reference evaluator, whose
+// two filters are next_run and next_observe.
+//
+// A finding is a row, N<code>@<offset>, a space and its message, which the
+// diagnostics filter places in the source. lsp_syntax writes the rows of
+// the first three filters, with the words and codes that the editor shows,
+// and next_observe those of a run.
+let check_next :=
+  | (path : u32) : u32 -> (
+    let _ := accepted_source path;
+    0
+  )
+
+// Print the log entries and main's value, then why the run stopped, if it
+// did. The checker resolves the default calls that the evaluator runs.
+let exec_next :=
+  | (path : u32) : u32 -> (
+    let (source, image) := accepted_source path;
+    let resolved := execute ("lsp_check", append (literal "E") image);
+    match ask "next_run" "P" (append image resolved) with
+      | stopped _ -> fail "The evaluator stopped without a result."
+      | finished trace -> (
+        let _    := out (execute ("next_observe", trace));
+        let rest := slice trace 1 (length trace);
+        let rows := execute ("next_observe", append (literal "N") rest);
+        match length rows with
+          | 0 -> 0
+          | _ -> explain path source rows
+      )
+  )
+
+// The source and its tree image, once both checks accept it. A finding
+// ends lr.
+let accepted_source :=
+  | (path : u32) : (u32, u32) -> (
+    let _      := ensure (0 < path) "Expected a source file after --next.";
+    let _      := ensure (option 4 == 0) "Expected one source file after --next.";
+    let source := source_file path;
+    let image  := match ask "lsp_parse" "I" source with
+      | finished tree -> tree
+      | stopped line  -> explain path source (framed "f" line source);
+    let _ := accept path source image (ask "next_groups" "G" image);
+    let _ := accept path source image (ask "lsp_check"   "C" image);
+    (source, image)
+  )
+
+let ask :=
+  | (unit request : bytes) (input : u32) : filter_end ->
+    end_of (run_image (tool unit) (append (literal request) input))
+
+// Only next_groups writes more than the word: the groups that it decided.
+// A filter that stopped without a line gave no verdict.
+let accept :=
+  | (path source image : u32) (verdict : filter_end) : u32 -> match verdict with
+    | stopped _     -> explain path source (framed "v" 0 image)
+    | finished line -> match true with
+      | _ when starts line "accepted" -> 0
+      | _                             -> explain path source (framed "v" line image)
+
+// lsp_syntax reads a line of at most 32 bytes after its length.
+let framed :=
+  | (request : bytes) (line input : u32) : u32 -> (
+    let short := clipped line 32;
+    let count := alloc 1;
+    let _     := put (count, 0, length short);
+    let head  := cat (literal request) (literal count) short;
+    execute ("lsp_syntax", append head input)
+  )
+
+// Show the rows and end lr with the status of the first one.
+let explain :=
+  | (path source rows : u32) : u32 -> match length rows with
+    | 0 -> fail "The next-dialect tools gave no verdict."
+    | _ -> (
+      let _ := diagnostic path source (append (literal "\x02") rows);
+      process_exit (row_status (record_byte rows 1) (record_byte rows 2))
+    )
+
+// 1 for a rejected source or a failed run, 2 for what the tools do not
+// support yet, N31 and N35, and 3 for a limit: N21 to N28 of the parser,
+// N32 of the checker and N36 of the evaluator.
+let row_status :=
+  | (tens ones : u32) : u32 -> match tens with
+    | 50 when ones - 49 < 8 -> 3
+    | 51 -> match ones with
+      | 49 -> 2
+      | 50 -> 3
+      | 53 -> 2
+      | 54 -> 3
+      | _  -> 1
+    | _  -> 1

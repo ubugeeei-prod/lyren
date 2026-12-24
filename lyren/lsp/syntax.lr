@@ -6,7 +6,9 @@
 // Request I carries the image. Request F carries a count of at most 32,
 // that many bytes of the parse filter's failure output and then the
 // snapshot text. The filter writes the items of a publishDiagnostics
-// array, separated by commas, and nothing for a complete tree.
+// array, separated by commas, and nothing for a complete tree. In
+// lowercase each request writes the same items as rows for lr, one
+// N<code>@<offset>, a space and the message per line.
 //
 // The items wait in a buffer until the walk ends. A malformed image or
 // failure therefore yields one stop item and never a partial list. Its
@@ -17,6 +19,7 @@
 //   8   items written
 //   12  source offset, line and UTF-16 column of the last position
 //   24  nodes visited
+//   28  one when the items are rows for lr
 //   32  for each depth up to the height limit, the last group the walk
 //       entered there, its line and the UTF-16 column of its opening token
 let editor_groups       := 32
@@ -112,7 +115,14 @@ let item_start :=
   | (out b : bytes) (code start end : u32) : u32 -> (
     let count := load_word out 8;
     let _     := store_word out 8 (count + 1);
-    let _     := match count with
+    match form_of out with
+      | json_items -> object_start out b (code, start, end) count
+      | row_items  -> row_start out code start
+  )
+
+let object_start :=
+  | (out b : bytes) ((code, start, end) : (u32, u32, u32)) (count : u32) : u32 -> (
+    let _ := match count with
       | 0 -> 0
       | _ -> put_byte out 44;
     let _ := put_text out "{\"range\":{\"start\":" 0;
@@ -127,10 +137,9 @@ let item_start :=
   )
 
 let item_end :=
-  | (out : bytes) : u32 -> (
-    let _ := put_byte out 34;
-    put_byte out 125
-  )
+  | (out : bytes) : u32 -> match form_of out with
+    | json_items -> put_text out "\"}" 0
+    | row_items  -> put_byte out 10
 
 let item :=
   | (out b : bytes) (code start end : u32) (message : bytes) : u32 -> (
@@ -218,39 +227,45 @@ let opening_message :=
     | 91  -> "The brackets open here"
     | _   -> "The group opens here"
 
-// A missing close points back to the opening token of its group, which
-// the walk entered one level up. Without that group, as at the root of
-// a malformed image, the item stays plain. Only the renderer knows the
-// document URI: it writes the URI in place of byte 1, and bytes 2 and 3
-// enclose the related information that it drops for a long URI.
-let report_unclosed :=
-  | (out b : bytes) (at parent depth : u32) (message : bytes) : u32 -> (
-    let _       := item_start out b 5 at at;
-    let _       := put_text out message 0;
-    let _       := put_byte out 34;
-    let slot    := editor_groups + (depth - 1) * 12;
-    let entered := match depth with
-      | 0 -> false
-      | _ -> load_word out slot == parent;
-    let _ := match entered with
-      | false -> 0
-      | true  -> (
-        let line   := load_word out (slot + 4);
-        let column := load_word out (slot + 8);
-        let _      := put_byte out 2;
-        let _      := put_text out ",\"relatedInformation\":[{\"location\":{\"uri\":" 0;
-        let _      := put_byte out 1;
-        let _      := put_text out ",\"range\":{\"start\":" 0;
-        let _      := put_point out line column;
-        let _      := put_text out ",\"end\":" 0;
-        let _      := put_point out line (column + 1);
-        let _      := put_text out "}},\"message\":\"" 0;
-        let _      := put_text out (opening_message b parent) 0;
-        let _      := put_text out "\"}]" 0;
-        put_byte out 3
-      );
-    put_byte out 125
+// The line and column of an opening token that a message points back to.
+let opening := (
+  | no_opening
+  | opened_at (u32, u32)
+)
+
+let opening_of :=
+  | (out : bytes) (parent depth : u32) : opening -> (
+    let slot := editor_groups + (depth - 1) * 12;
+    match form_of out with
+      | row_items  -> no_opening
+      | json_items -> match depth with
+        | 0 -> no_opening
+        | _ when load_word out slot == parent ->
+          opened_at (load_word out (slot + 4), load_word out (slot + 8))
+        | _                                   -> no_opening
   )
+
+// A missing close points back to the opening token of its group, which
+// the walk entered one level up. A row for lr stays plain, and so does an
+// item without that group, as at the root of a malformed image. Only the
+// renderer knows the document URI: it writes the URI in place of byte 1,
+// and drops what bytes 2 and 3 enclose for a long URI.
+let report_unclosed :=
+  | (out b : bytes) (at parent depth : u32) (message : bytes) : u32 ->
+    match opening_of out parent depth with
+      | no_opening -> item out b 5 at at message
+      | opened_at (line, column) -> (
+        let _ := item_start out b 5 at at;
+        let _ := put_text out message 0;
+        let _ := put_text out "\"\x02,\"relatedInformation\":[{\"location\":{" 0;
+        let _ := put_text out "\"uri\":\x01,\"range\":{\"start\":" 0;
+        let _ := put_point out line column;
+        let _ := put_text out ",\"end\":" 0;
+        let _ := put_point out line (column + 1);
+        let _ := put_text out "}},\"message\":\"" 0;
+        let _ := put_text out (opening_message b parent) 0;
+        put_text out "\"}]\x03}" 0
+      )
 
 let report_missing :=
   | (out b : bytes) (node parent depth : u32) : u32 -> (
@@ -368,15 +383,20 @@ let scalar_at :=
     | true  -> scalar_at b (i + 1) end (value * 64 + (source_byte b i - 128))
 
 // A byte the lexer cannot read alone: printable ASCII names itself, a
-// backslash in its JSON escape, any other ASCII byte its code point and
-// a byte that starts no UTF-8 sequence its value.
+// backslash in its JSON escape for the editor, any other ASCII byte its
+// code point and a byte that starts no UTF-8 sequence its value.
 let put_byte_message :=
   | (out : bytes) (c : u32) : u32 -> match true with
     | _ when 127 < c     -> (
       let _ := put_text out "Invalid UTF-8 byte 0x" 0;
       put_hex out c 2
     )
-    | _ when c == 92     -> put_text out "Unsupported character \\\\" 0
+    | _ when c == 92     -> (
+      let _ := put_text out "Unsupported character \\" 0;
+      match form_of out with
+        | json_items -> put_byte out c
+        | row_items  -> 0
+    )
     | _ when c == 34     -> put_code_point out c
     | _ when c - 33 < 94 -> (
       let _ := put_text out "Unsupported character " 0;
@@ -614,11 +634,15 @@ let diagnostics_reply :=
   | (b : bytes) (request : u32) : u32 -> (
     let out := alloc editor_output_size;
     let _   := reset_items out;
+    let _   := store_word out 28 (request / 96);
     let _   := match request with
-      | 70 -> failure_items out b
-      | 73 -> image_items out b (load_tree b)
-      | 86 -> verdict_items out b
-      | _  -> write 256;
+      | 70  -> failure_items out b
+      | 102 -> failure_items out b
+      | 73  -> image_items out b (load_tree b)
+      | 105 -> image_items out b (load_tree b)
+      | 86  -> verdict_items out b
+      | 118 -> verdict_items out b
+      | _   -> write 256;
     let _ := match load_word out 4 with
       | 0 -> 0
       | _ -> stopped out b;

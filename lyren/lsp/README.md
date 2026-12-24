@@ -145,6 +145,9 @@ the checker never rejects one.
 | N32 | Warning | A [checker limit](../elaborate/README.md#limits-and-cost) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap |
 
+`lr check --next` shows the same items with the same codes, as errors or
+warnings.
+
 A missing `)`, `]` or `}` also carries related information at the token
 that opened its group, which may lie lines before the end of the group.
 Each names its own closer, so `a[1` and `[2, 3` lack `]`, which

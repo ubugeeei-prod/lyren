@@ -1,0 +1,36 @@
+# Check and run the next dialect
+
+`lr check --next FILE` checks a source of the
+[next dialect](../syntax/), and `lr exec --next FILE` runs one that the
+checks accept. S0 stays the default, and nothing infers the dialect.
+
+```text
+$ lr exec --next hello.lr
+hello next, 5
+two\nlines
+value retries 3
+$ lr check --next type.lr
+type.lr:4:7  error[N30] Rejected by the type check
+  | let n : bool := f 1
+  |       ^
+```
+
+The [parse filter](../elaborate/), the
+[group filter](../elaborate/recursion.md) and the checker read the
+source in turn, and the first finding ends the command. A broken source
+shows each of its syntax errors. `lr exec --next` then runs `main` in the
+[reference evaluator](../interpret/) without compiling it. Each entry of
+`log` takes a line, spelled as in a literal, and the last line is main's
+value. The program reads no input.
+
+| Exit status | Meaning | Codes |
+| --- | --- | --- |
+| 0 | accepted, and the run completed | |
+| 1 | rejected, or a failure reached the caller of `main` | N1 to N20, N30, N33, N34, N37 |
+| 2 | not supported yet by the checker or the evaluator | N31, N35 |
+| 3 | a limit of the parser, the checker or the evaluator | N21 to N28, N32, N36 |
+
+N1 to N33 are the [codes of the editor](../lsp/README.md#next-dialect-sources),
+and the evaluator gives [the others](../interpret/README.md#reports-for-lr).
+[transcript.txt](../../tests/next/transcript.txt) records each kind.
+[lr/next.lr](../lr/next.lr) joins the filters.

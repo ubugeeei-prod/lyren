@@ -61,6 +61,10 @@ The [compiler adapter](corpus/README.md#compiler-adapter) checks expression
 and module fragments with `lr check --dependent`. Other observations remain
 unsupported.
 
+See [next](next/) for the sources that `lr check --next` and
+`lr exec --next` run in the CLI harness, with a
+[transcript](next/transcript.txt) of their output and exit statuses.
+
 See [elaboration cases](elaboration/) for the separate next-dialect suite
 and its executable dependent-checker controls.
 

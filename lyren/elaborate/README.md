@@ -7,6 +7,9 @@ types, options, shared and exclusive loans, effects and ownership. S0,
 C0 and the [dependent checker](../compiler/dependent/) keep their own
 rules.
 
+[lr check --next](../build/next.md) runs
+the filters below on a file.
+
 The checker does not parse. The parse filter writes a tree image, and
 the checker loads it, so its unit carries only the parser's arena, not
 its registers and token table. Build the parse filter from the six
