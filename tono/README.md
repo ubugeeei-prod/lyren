@@ -341,7 +341,8 @@ is one candidate, in the order (0, 1), (0, 2), ..., (1, 2). Its first
 multiplier runs from 1 to 8 and its second is the least that leaves
 E - w1 P1 - w2 P2 without a negative entry. With n facts a natural goal
 has n + 1 + n (n - 1) / 2 candidates, so from `i < j` and `j <= n` the
-proof of `i < n` costs four steps.
+proof of `i < n` costs four steps. A pair that leaves some entry negative for
+all multipliers is refused before any of them is tried, at the same cost.
 
 The completion order only changes the order in which allowed attempts
 are evaluated. Order 1 evaluates them last first. Both report the
