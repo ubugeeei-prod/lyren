@@ -27,17 +27,16 @@ let vsix_source :=
 
 let vsix_frame :=
   | (fd : u32) (buffer path : bytes) : u32 -> (
-    let n     := checked (read_file path buffer) path;
-    let count := append_bytes (digits n) "\n";
+    let count := append_bytes (digits (file_size path)) "\n";
     let _     := write_part fd count 0 (size count);
-    write_part fd buffer 0 n
+    source_part fd buffer path
   )
 
 let vsix_frames :=
   | (dir : bytes) : bytes -> (
     let frames := append_bytes dir "vsix-frames";
     let fd     := checked (open_file frames 577 384) frames;
-    let buffer := alloc 524288;
+    let buffer := alloc 65536;
     let _      := vsix_frame fd buffer (vsix_source dir 2);
     let _      := vsix_frame fd buffer (vsix_source dir 3);
     let _      := vsix_frame fd buffer (vsix_source dir 4);
@@ -98,10 +97,14 @@ let vsix_named :=
 // Write one entry's data to a file of its own.
 let vsix_extract :=
   | (dir vsix : bytes) (start n : u32) : bytes -> (
-    let path := append_bytes dir "vsix-entry";
-    let fd   := checked (open_file path 577 384) path;
-    let _    := write_part fd vsix start (start + n);
-    let _    := checked (host_close fd) path;
+    let path  := append_bytes dir "vsix-entry";
+    let from  := checked (open_file vsix 0   0)   vsix;
+    let to    := checked (open_file path 577 384) path;
+    let chunk := alloc 4096;
+    let _     := pass_bytes vsix from 0  chunk start;
+    let _     := pass_bytes vsix from to chunk n;
+    let _     := checked (host_close from) vsix;
+    let _     := checked (host_close to)   path;
     path
   )
 
@@ -122,62 +125,67 @@ let vsix_content :=
     )
     | false -> identical (vsix_source dir i) entry
 
-// Check entry i at central offset c and its local header at offset o, then
-// return the next central and local offsets.
+// Check entry i at offset c of the central directory and its local header at
+// offset o of the archive, then return the next offsets.
 let vsix_entry :=
-  | (dir crc_tool vsix : bytes) (i c o : u32) : (u32, u32) -> (
+  | (dir crc_tool vsix central : bytes) (i c o : u32) : (u32, u32) -> (
     let name  := vsix_entry_name i;
-    let crc   := vsix_u32 vsix (c + 16);
-    let n     := vsix_u32 vsix (c + 20);
-    let _     := vsix_field "central signature" (vsix_u32 vsix c) 33639248;
-    let _     := vsix_field "made by" (vsix_u16 vsix (c + 4)) 20;
-    let _     := vsix_common vsix (c + 6) crc n (size name);
-    let _     := vsix_field "comment"      (vsix_u16 vsix (c + 32)) 0;
-    let _     := vsix_field "disk"         (vsix_u16 vsix (c + 34)) 0;
-    let _     := vsix_field "attributes"   (vsix_u16 vsix (c + 36)) 0;
-    let _     := vsix_field "external"     (vsix_u32 vsix (c + 38)) 0;
-    let _     := vsix_field "local offset" (vsix_u32 vsix (c + 42)) o;
-    let _     := vsix_named vsix (c + 46) name;
-    let _     := vsix_field "local signature" (vsix_u32 vsix o) 67324752;
-    let _     := vsix_common vsix (o + 4) crc n (size name);
-    let _     := vsix_named vsix (o + 30) name;
-    let entry := vsix_extract dir vsix (o + 30 + size name) n;
+    let crc   := vsix_u32 central (c + 16);
+    let n     := vsix_u32 central (c + 20);
+    let _     := vsix_field "central signature" (vsix_u32 central c) 33639248;
+    let _     := vsix_field "made by" (vsix_u16 central (c + 4)) 20;
+    let _     := vsix_common central (c + 6) crc n (size name);
+    let _     := vsix_field "comment"      (vsix_u16 central (c + 32)) 0;
+    let _     := vsix_field "disk"         (vsix_u16 central (c + 34)) 0;
+    let _     := vsix_field "attributes"   (vsix_u16 central (c + 36)) 0;
+    let _     := vsix_field "external"     (vsix_u32 central (c + 38)) 0;
+    let _     := vsix_field "local offset" (vsix_u32 central (c + 42)) o;
+    let _     := vsix_named central (c + 46) name;
+    let local := file_slice vsix o (30 + size name);
+    let _     := vsix_field "local signature" (vsix_u32 local 0) 67324752;
+    let _     := vsix_common local 4 crc n (size name);
+    let _     := vsix_named local 30 name;
+    let entry := vsix_extract dir vsix (o + size local) n;
     let _     := vsix_content dir entry i;
     let _ := require_row name (same_text (vsix_crc dir crc_tool entry) (digits crc));
-    (c + 46 + size name, o + 30 + (size name + n))
+    (c + 46 + size name, o + size local + n)
   )
 
 let vsix_entries :=
-  | (dir crc_tool vsix : bytes) (i c o : u32) : u32 -> match i with
+  | (dir crc_tool vsix central : bytes) (i c o : u32) : u32 -> match i with
     | 6 -> o
     | _ -> (
-      let (next_central, next_local) := vsix_entry dir crc_tool vsix i c o;
-      vsix_entries dir crc_tool vsix (i + 1) next_central next_local
+      let (next_c, next_o) := vsix_entry dir crc_tool vsix central i c o;
+      vsix_entries dir crc_tool vsix central (i + 1) next_c next_o
     )
 
 // Read the archive from its end record: six entries, the directory right
 // after the last entry's data and nothing after the record.
 let vsix_archive :=
-  | (dir crc_tool path : bytes) : u32 -> (
-    let vsix      := alloc 655360;
-    let total     := checked (read_file path vsix) path;
-    let e         := total - 22;
-    let directory := vsix_u32 vsix (e + 16);
-    let _         := vsix_field "end signature" (vsix_u32 vsix e) 101010256;
-    let _         := vsix_field "end disks"     (vsix_u32 vsix (e + 4))  0;
-    let _         := vsix_field "entries"       (vsix_u16 vsix (e + 8))  6;
-    let _         := vsix_field "total entries" (vsix_u16 vsix (e + 10)) 6;
-    let _         := vsix_field "directory end" (directory + vsix_u32 vsix (e + 12)) e;
-    let _         := vsix_field "end comment" (vsix_u16 vsix (e + 20)) 0;
-    let data_end  := vsix_entries dir crc_tool vsix 0 directory 0;
+  | (dir crc_tool vsix : bytes) : u32 -> (
+    let e         := file_size vsix - 22;
+    let record    := file_slice vsix e 22;
+    let directory := vsix_u32 record 16;
+    let length    := vsix_u32 record 12;
+    let _         := vsix_field "end signature" (vsix_u32 record 0)  101010256;
+    let _         := vsix_field "end disks"     (vsix_u32 record 4)  0;
+    let _         := vsix_field "entries"       (vsix_u16 record 8)  6;
+    let _         := vsix_field "total entries" (vsix_u16 record 10) 6;
+    let _         := vsix_field "directory end" (directory + length) e;
+    let _         := vsix_field "end comment" (vsix_u16 record 20) 0;
+    let central   := file_slice vsix directory length;
+    let data_end  := vsix_entries dir crc_tool vsix central 0 0 0;
     vsix_field "data end" data_end directory
   )
 
-// The packager joins the byte helpers, the shared identity, the CRC, the
-// ZIP writer and the VSIX layout. The CRC tool reuses crc.lyr alone.
+// The packager joins its memory, the byte helpers, the shared identity, the
+// CRC, the ZIP writer and the VSIX layout. The CRC tool takes the memory, the
+// helpers and the CRC.
 let vsix_units :=
   | (dir buffer : bytes) : (bytes, bytes) -> (
-    let common   := "lyren/lsp/common.lyr";
+    let common   := scratch dir "vsix-common.lyr";
+    let memory   := companion_file "memory.lyr";
+    let _        := join buffer common memory "" "lyren/lsp/common.lyr";
     let head     := scratch dir "vsix-head.lyr";
     let identity := companion_file "identity.lyr";
     let _        := join buffer head common identity (companion_file "crc.lyr");
@@ -218,8 +226,7 @@ let vsix_refusals :=
   )
 
 // Build both tools, check the CRC tool against published values and pack
-// the generated files twice. Another child reads the archive back, since
-// the frames and the archive each need half of the arena.
+// the generated files twice. Another child reads the archive back.
 let vsix_package :=
   | (dir buffer : bytes) : u32 -> (
     let (packager_unit, crc_unit) := vsix_units dir buffer;
