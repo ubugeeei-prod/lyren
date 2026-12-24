@@ -14,6 +14,16 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   `let {public} parse := ...`, comes before the name and changes no
   lookup, since every name is visible to the whole unit. The group filter
   checks what it asks of the binding's interface.
+- **External bindings.** A record declaration whose first three fields
+  are `subject`, `direction` and `symbol`, in that order, is the metadata
+  record of [chapter 35](../.x/spec/35-abi.md#binding-and-target-selection),
+  since the language has no other syntax for one. Any other record stays
+  ordinary. The symbol must be a quoted literal that spells a nonempty
+  ASCII C identifier, otherwise the check rejects its type at the value.
+  A raw or multiline literal, an escape and a hole may spell one too, so
+  they are unsupported. The direction, target, convention, failure policy
+  and subject are not checked yet, nor are duplicate symbols:
+  [ABI.LINK](../.x/tests/abi/link/gaps.lr) keeps their counterexamples.
 - **Types.** Arguments, arm results and annotations unify. A clause
   result annotation fixes the type before its body is checked, so the
   body is checked against it. A match checked against a type, as such a

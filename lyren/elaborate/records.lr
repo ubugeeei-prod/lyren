@@ -156,6 +156,7 @@ let record_type :=
     let first := record_fields b e (record_elements b value) mark;
     let _ := fields_kept b e mark;
     let _ := pop_bindings e mark;
+    let _ := check_external b e value;
     let at := node_start b value;
     let record := new_type e type_record first 0 0 at;
     new_type e type_nominal index record 0 at
@@ -383,3 +384,84 @@ let resolve_defaults :=
       let _ := resolve_default b e kind (resolution_row i);
       resolve_defaults b e kind (i + 1)
     )
+
+// External bindings. A record declaration whose first three fields are
+// subject, direction and symbol is the metadata record of chapter 35. The
+// symbol names a C function, so it is a plain text literal that spells an
+// ASCII C identifier. The other fields are not checked yet.
+let spells :=
+  | (b text : bytes) (start i : u32) : bool -> match i == (size text) with
+    | true  -> true
+    | false -> match (source_byte b (start + i)) == (get (text, i)) with
+      | true  -> spells b text start (i + 1)
+      | false -> false
+
+// Whether an element initializes the field that text spells.
+let labels :=
+  | (b : bytes) (element : u32) (text : bytes) : bool -> (
+    let name := field_name b element;
+    let start := node_start b name;
+    match true with
+      | _ when name == 0 -> false
+      | _ when ((node_end b name) - start) == (size text) -> spells b text start 0
+      | _ -> false
+  )
+
+// Whether the source from i up to end holds letters, digits and
+// underscores only. No byte below 128 is part of a longer scalar.
+let identifier_bytes :=
+  | (b : bytes) (i end : u32) : bool -> match i == end with
+    | true  -> true
+    | false -> (
+      let c := source_byte b i;
+      let word := match true with
+        | _ when c == 95 -> true
+        | _ when (c - 48) < 10 -> true
+        | _ when (c - 65) < 26 -> true
+        | _ -> (c - 97) < 26;
+      match word with
+        | true  -> identifier_bytes b (i + 1) end
+        | false -> false
+    )
+
+// The first byte of a backslash from i up to end, or end.
+let backslash_from :=
+  | (b : bytes) (i end : u32) : u32 -> match true with
+    | _ when i == end -> end
+    | _ when (source_byte b i) == 92 -> i
+    | _ -> backslash_from b (i + 1) end
+
+// Check the value of a symbol field. Only a quoted literal is read: the
+// raw and multiline forms, an escape and a hole may still spell an
+// identifier, so they are unsupported instead of wrong.
+let check_symbol :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    let first := start + 1;
+    let last := (node_end b node) - 1;
+    match true with
+      | _ when opposite ((node_kind b node) == tree_text) ->
+        reject_rule e rule_type start
+      | _ when 0 < (first_child b node) -> unsupported e missing_expression start
+      | _ when opposite ((source_byte b start) == 34) ->
+        unsupported e missing_expression start
+      | _ when (source_byte b first) == 34 -> reject_rule e rule_type start
+      | _ when (backslash_from b first last) < last ->
+        unsupported e missing_expression start
+      | _ when ((source_byte b first) - 48) < 10 -> reject_rule e rule_type start
+      | _ when identifier_bytes b first last -> 0
+      | _ -> reject_rule e rule_type start
+  )
+
+let check_external :=
+  | (b e : bytes) (value : u32) : u32 -> (
+    let subject := record_elements b value;
+    let direction := next_sibling b subject;
+    let symbol := next_sibling b direction;
+    match true with
+      | _ when symbol == 0 -> 0
+      | _ when opposite (labels b subject "subject") -> 0
+      | _ when opposite (labels b direction "direction") -> 0
+      | _ when opposite (labels b symbol "symbol") -> 0
+      | _ -> check_symbol b e (unwrapped b (field_initializer b symbol))
+  )

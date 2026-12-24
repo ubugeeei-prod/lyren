@@ -45,6 +45,7 @@ files.
 12. [records.lr](records.lr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
+    It also checks the symbol of an external binding's metadata record.
 
 Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`

@@ -3,9 +3,9 @@
 Start with the [task loop](../../../.agents/skills/lyren-conformance/SKILL.md).
 The [specification](../spec/README.md) owns the rules. A case
 owns its input and expected observations. Replay owns the measured result.
-The status in each phase of a case records the required adapter coverage
-at this revision. A claimed pass must be reproduced. A phase that a case
-leaves out is inapplicable. A pending phase needs an adapter. Neither earns a pass.
+A phase's status records the adapter coverage required at this revision. A
+claimed pass must be reproduced. A pending phase needs an adapter and one
+that a case leaves out is inapplicable, so neither earns a pass.
 
 ## Where to add a case
 
@@ -18,13 +18,12 @@ that the document runner replays, in order.
 
 This index covers selected syntax, inference, checking, effect and
 resource rules. Older fixtures and JSONL manifests still feed other
-suites. Before retiring one, compare its source bytes, context, phase and
+suites. Before retiring one, compare its source, context, phase and
 expected observations. Preserve distinct obligations even when two
-examples share a program, and keep each historical ID as the `legacy` of
-its case. Resolve conflicting expectations against the rule before
-counting either as covered. Cases from tests/cases keep their IDs and
-observations as [legacy cases](../runner/legacy/README.md), read by their
-own reader.
+examples share a program, and keep each old ID as its case's `legacy`.
+Resolve conflicting expectations against the rule before counting either
+as covered. Cases from tests/cases keep their IDs and observations as
+[legacy cases](../runner/legacy/README.md), read by their own reader.
 
 ## Finding work
 
@@ -61,6 +60,7 @@ own reader.
 | MEM.OWN | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | [Uses](ownership/owners/uses.lr), legacy [moves](ownership/owners/moves.lr), [closures](ownership/owners/closures.lr), [cleanup](ownership/owners/cleanup.lr) |
 | MEM.BORROW | [Usage and lifetime](../spec/21-resources.md#usage-and-lifetime) | Legacy [borrows](ownership/borrows/borrows.lr) |
 | MEM.RAW | [Places, bits and raw memory](../spec/21-resources.md#places-bits-and-raw-memory) | Legacy [pointers](ownership/raw/pointers.lr), [representation](ownership/raw/representation.lr) |
+| ABI.LINK | [External boundaries](../spec/35-abi.md#binding-and-target-selection) | [Symbols](abi/link/symbols.lr), [gaps](abi/link/gaps.lr) |
 | SYN.GRAMMAR | [Operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes), [editing and conformance](../spec/32-toolchain.md#editing-and-conformance) | Legacy [scope](syntax/grammars/scope.lr), [expansion](syntax/grammars/expansion.lr), [parsing](syntax/grammars/parsing.lr), [runtime](syntax/grammars/runtime.lr) |
 | SYN.OP | [Tokens and source spans](../spec/03-syntax.md#tokens-and-source-spans), [operators and extension scopes](../spec/02-language.md#operators-and-extension-scopes) | Legacy [names](syntax/operators/names.lr), [precedence](syntax/operators/precedence.lr), [resolution](syntax/operators/resolution.lr) |
 | SYN.LIT | [Literal elaboration](../spec/14-data.md#literal-elaboration), [text representations](../spec/14-data.md#text-representations), [quotation and interpolation](../spec/14-data.md#quotation-and-interpolation) | [Holes](syntax/literals/holes.lr), [multiline strings](syntax/literals/blocks.lr), legacy [numerals](syntax/literals/numerals.lr), [values](syntax/literals/values.lr), [ranges](syntax/literals/ranges.lr), [bytes](syntax/literals/bytes.lr), [characters](syntax/literals/characters.lr), [text](syntax/literals/text.lr), [escapes](syntax/literals/escapes.lr), [interpolation](syntax/literals/interpolation.lr), [quotes](syntax/literals/quotes.lr), [scalars](syntax/literals/scalars.lr), [signed](syntax/literals/signed.lr), [unsigned](syntax/literals/unsigned.lr), byte escapes [00–1f](syntax/literals/byte_escapes_00_1f.lr), [20–3f](syntax/literals/byte_escapes_20_3f.lr), [40–5f](syntax/literals/byte_escapes_40_5f.lr), [60–7f](syntax/literals/byte_escapes_60_7f.lr), [80–9f](syntax/literals/byte_escapes_80_9f.lr), [a0–bf](syntax/literals/byte_escapes_a0_bf.lr), [c0–df](syntax/literals/byte_escapes_c0_df.lr), [e0–fe](syntax/literals/byte_escapes_e0_fe.lr) |
