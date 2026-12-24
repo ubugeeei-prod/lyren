@@ -301,20 +301,36 @@ from an edge of the control flow, never from the body of a callee.
   of them, so `[view x, view y][0]` holds both loans. In the result of a call each part holds what its own type leaves
   room for. A use of the whole value uses the loans of each part, and a read
   of `p.left` is a use of p.
+- **Temporaries.** A value that may be copied and has no name, as `n + 1` in
+  `same (n + 1)` or the numeral in `same 1`, is a temporary of the body or
+  the attempt scope that computes it. A name may keep a loan of it until that
+  body or scope ends. Neither the value of the body nor a failure that leaves
+  it may, since no storage is extended for a loan. The initializer of a
+  top-level value is such a body too. The value itself and a
+  [text literal](14-data.md#text-representations) live as long as the
+  program.
+- **Captures.** A function value [owns a place](28-computation.md) that its
+  body consumes. What the body lends of that place before is then its own, so
+  the value may leave the scope of the place. If the body only reads a part
+  that may be copied, as in `| () -> v.count` or `| () -> v[0]`, the value
+  lends v in the scope of v and leaves it with a copy of the part. An index
+  that is no numeral may select any element, so it reads all of v. A copy is a
+  new place, so a value whose calls give a loan of the part may not leave.
 - **Parts that a pattern leaves.** `_` leaves a part in the subject of a
   match, which drops it after the arm. The drop of a pending future uses its
   loans, so they last through the arm. A mere loan has no later use.
 - **Failures.** Each call that may fail, and each `x?` whose `x` may hold an
   error, has an edge to the end of the attempt scope that handles the
   failure, or out of the function. The edge carries the moves and the ended
-  loans of that point, and it drops what was bound since the scope began. An
-  arm that always fails has no edge to the code after its match, so it
-  neither moves a place nor ends a loan there.
+  loans of that point, and it drops what was bound or computed since the
+  scope began. An arm that always fails has no edge to the code after its
+  match, so it neither moves a place nor ends a loan there.
   After `with attempt (shut x; fail e)` x is gone. The same holds for the
   right operand of `∧` and `∨`, which one of two paths runs.
 - **Raised values.** What `fail` or `x?` raises keeps its loans whatever its
   type is, also as a text, a function, a future or a record. The edge drops
-  every owner on its way, so the raised value holds no loan of one.
+  every owner and every temporary on its way, so the raised value holds no
+  loan of one.
 
 [Paths](../tests/ownership/borrows/paths.lyr),
 [results](../tests/ownership/borrows/results.lyr),
@@ -322,8 +338,10 @@ from an edge of the control flow, never from the body of a callee.
 [tasks](../tests/ownership/borrows/tasks.lyr),
 [parts](../tests/ownership/borrows/parts.lyr),
 [elements](../tests/ownership/borrows/elements.lyr),
-[parts of results](../tests/ownership/borrows/passed.lyr) and
-[raised values](../tests/effects/failure/boundaries.lyr) show each case.
+[parts of results](../tests/ownership/borrows/passed.lyr),
+[bodies](../tests/ownership/borrows/bodies.lyr),
+[raised values](../tests/effects/failure/payloads.lyr) and
+[captures](../tests/effects/failure/captures.lyr) show each case.
 
 ### Evidence across mutation
 

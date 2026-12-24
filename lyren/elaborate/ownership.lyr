@@ -207,28 +207,44 @@ let newer :=
 // What drops one binding, the end of a scope or a failure, drops every newer
 // one too, so of the owners that the loans from row i on borrow from the
 // newest, counted from one, stands for all: first of those that a portion of
-// the value surely holds, then of the doubtful ones. A loan input owns no place.
+// the value surely holds, then of the doubtful ones.
 let newest_owners :=
   | (e : bytes) (i sure perhaps : u32) (out : portion) : (u32, u32) ->
     match i < loan_count e with
       | false -> (sure, perhaps)
       | true  -> (
         let (comes, flags) := taken_out (loan_flags e i) out;
-        let place := loan_place e i;
-        let owner := match true with
-          | _ when 0 < loan_holder e i      -> 0
-          | _ when opposite comes           -> 0
-          | _ when mask_has flags loan_slot -> place
-          | _ when place - 1 < binding_count e ->
-            match type_kind e (resolve e (binding_type e (place - 1))) with
-              | 8 -> 0
-              | 9 -> 0
-              | _ -> place
-          | _                                  -> 0;
+        let owner := match comes with
+          | true  -> lent_owner e i
+          | false -> 0;
         match mask_has flags loan_doubtful with
           | true  -> newest_owners e (i + 1) sure (newer perhaps owner) out
           | false -> newest_owners e (i + 1) (newer sure owner) perhaps out
       )
+
+// The binding, counted from one, that ends with what the loan of row i
+// borrows from, or zero. A loan input owns no place, and a part that copies
+// leaves with the value that reads it. A temporary that no name holds a loan of
+// yet is newer than every binding.
+let lent_owner :=
+  | (e : bytes) (i : u32) : u32 -> match loan_holder e i with
+    | 0 -> match sort_of (loan_place e i) with
+      | name_place n     -> name_owner e i n
+      | read_place _     -> 0
+      | computed_place n -> match n with
+        | 0 -> binding_count e + 1
+        | _ -> n
+      | no_place -> 0
+    | _ -> 0
+
+let name_owner :=
+  | (e : bytes) (i name : u32) : u32 -> match true with
+    | _ when opposite (name - 1 < binding_count e) -> 0
+    | _ when mask_has (loan_flags e i) loan_slot   -> name
+    | _ -> match type_kind e (resolve e (binding_type e (name - 1))) with
+      | 8 -> 0
+      | 9 -> 0
+      | _ -> name
 
 // Bindings below the attempt floor were made before the innermost attempt
 // scope began, so a failure that the scope handles leaves them in place.
@@ -242,22 +258,25 @@ let attempt_floor :=
 // the cleanup, which chapter 21 rejects for ownership. A clause value or a
 // future that a local names runs where the local is used. A loan of what
 // it captures, below the deferral floor, is then for each use to judge, so
-// word 112 passes it to the local.
+// word 112 passes it to the local. raised is twice the newest binding, counted
+// from one, and one more if its loan is beyond doubt.
 let raise_loans :=
-  | (e : bytes) (newest at : u32) : u32 -> match true with
-    | _ when newest < attempt_floor e + 1 -> 0
-    | _ when newest < load_word e 108 + 1 ->
-      store_word e 112 (newer (load_word e 112) newest)
-    | _                                   -> reject_rule e rule_ownership at
+  | (e : bytes) (raised at : u32) : u32 -> (
+    let owner := raised / 2;
+    match true with
+      | _ when owner < attempt_floor e + 1 -> 0
+      | _ when owner < load_word e 108 + 1 ->
+        store_word e 112 (newer (load_word e 112) raised)
+      | _                                  -> loan_conflict e (raised % 2 = 0) at
+  )
 
-// A failure carries a portion of the value whose rows start at base.
+// A failure carries a portion of the value whose rows start at base. The loans
+// beyond doubt come first, since a rejection says more than an unsupported use.
 let raise_value :=
   | (e : bytes) (base at : u32) (out : portion) : u32 -> (
     let (sure, perhaps) := newest_owners e base 0 0 out;
-    let _ := raise_loans e sure at;
-    match perhaps < attempt_floor e + 1 with
-      | true  -> 0
-      | false -> loan_conflict e true at
+    let _ := raise_loans e (sure * 2 + 1) at;
+    raise_loans e (perhaps * 2) at
   )
 
 // A use of a local gives a value with the loans that the local's value may
@@ -306,7 +325,7 @@ let apply_call :=
     let result := end_loans e lent made;
     match true with
       | _ when opposite (effect_bits (type_effects e callee) = effect_fail) -> result
-      | _ when opposite (prelude_head b e head word_fail) -> result
+      | _ when opposite (prelude_head b e (unwrapped b head) word_fail)     -> result
       | _ -> (
         let _ := match loan_free e (type_first e callee) with
           | true  -> 0

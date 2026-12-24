@@ -1,0 +1,458 @@
+// EFF.FAIL - chapter 21, Typed failure composition, and chapter 26, Borrow
+// checking. The loans that a payload may hold, by its type: in a field of a
+// record, in an option, a result, a sum or a cell, of a place and of a
+// temporary. The failure drops both. Each source is a whole unit.
+
+// v holds the loan of a temporary, which does not outlive leak.
+let held_temporary := (
+  id := "EFF.FAIL.112",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let leak :=
+      | (r : ref handle) : u32 -> (
+        let v := same_count (size r);
+        fail v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "v"),
+    message := "The payload borrows a temporary, which leak drops.",
+  ),
+)
+
+// The scope handles the failure where v is still in place.
+let temporary_outside := (
+  id := "EFF.FAIL.113",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let caught :=
+      | (r : ref handle) : u32 -> (
+        let v := same_count (size r);
+        with attempt (fail v);
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The failure drops the temporary before the scope sees the payload.
+let temporary_inside := (
+  id := "EFF.FAIL.114",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let leak :=
+      | (r : ref handle) : u32 -> (
+        with attempt (fail (same_count (size r)));
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 11, text := "(same_count ("),
+    message := "The payload borrows a temporary of the attempt scope.",
+  ),
+)
+
+// A selection from a new record gives the loan of the temporary on.
+let temporary_field := (
+  id := "EFF.FAIL.180",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let tally := (
+      seen  : ref u32,
+      count : u32,
+    )
+
+    let leak :=
+      | (r : ref handle) : u32 -> (
+        let v := tally (seen := same_count (size r), count := 1,);
+        let w := v.seen;
+        fail w
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 18, text := "w"),
+    message := "w borrows the temporary of v.seen, which leak drops.",
+  ),
+)
+
+// The record itself is a temporary too.
+let selected_temporary := (
+  id := "EFF.FAIL.181",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let tally := (
+      seen  : ref u32,
+      count : u32,
+    )
+
+    let leak :=
+      | (r : ref handle) : u32 ->
+        fail (tally (seen := same_count (size r), count := 1,)).seen
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 16, text := "(tally ("),
+    message := "The payload borrows a temporary, which leak drops.",
+  ),
+)
+
+// A numeral that a call borrows is a temporary like any other number.
+let numeral_loan := (
+  id := "EFF.FAIL.182",
+  source := raw """
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let leak :=
+      | () : u32 -> fail (same_count 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 5, text := "(same_count"),
+    message := "The payload borrows a temporary, which leak drops.",
+  ),
+)
+
+// A top-level value lives as long as the program.
+let constant_loan := (
+  id := "EFF.FAIL.183",
+  source := raw """
+    let one : u32 := 1
+
+    let same_count :=
+      | (n : ref u32) : ref u32 -> n
+
+    let leak :=
+      | () : u32 -> fail (same_count one)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The loan is in a record in a record in an option.
+let nested_loan := (
+  id := "EFF.FAIL.115",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let view := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let outer := (
+      inner : view,
+      last  : u32,
+    )
+
+    let leak :=
+      | (h : handle) : u32 -> (
+        let v := view (whole := same h, count := 1,);
+        fail (some (outer (inner := v, last := 1,)))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 19, text := "(some ("),
+    message := "The payload borrows h in a field of a field, and leak drops h.",
+  ),
+)
+
+// The loan is in a record in a sum.
+let sum_payload := (
+  id := "EFF.FAIL.184",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let view := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let shape :=
+      | a -> (
+        | leaf a
+        | empty
+      )
+
+    let leak :=
+      | (h : handle) : u32 -> fail (leaf (view (whole := same h, count := 1,)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 18, text := "(leaf ("),
+    message := "The payload borrows h in the record of a leaf, and leak drops h.",
+  ),
+)
+
+// The type of made says that an ok holds a record with a loan.
+let result_payload := (
+  id := "EFF.FAIL.185",
+  source := raw """
+    let handle := new u32
+
+    let view   := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let made :=
+      | (h : ref handle) : result view u32 -> err 1
+
+    let leak :=
+      | (h : handle) : u32 -> fail (made h)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "(made h)"),
+    message := "The payload may borrow h in the record of an ok, and leak drops h.",
+  ),
+)
+
+// A cell keeps what it is made of.
+let cell_payload := (
+  id := "EFF.FAIL.186",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 -> fail (cell (same h))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "(cell ("),
+    message := "The payload borrows h in a cell, and leak drops h.",
+  ),
+)
+
+// A record of numbers holds no loan of what they were computed from.
+let number_record := (
+  id := "EFF.FAIL.116",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let size :=
+      | (h : ref handle) : u32 -> 1
+
+    let extent := (
+      width : u32,
+      count : u32,
+    )
+
+    let measured :=
+      | (h : handle) : u32 -> (
+        let v := extent (width := size (same h), count := 1,);
+        fail v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// Each stage passes the loan of h on, and the last one raises it.
+let piped_payload := (
+  id := "EFF.FAIL.118",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 ->
+        h
+          |> same
+          |> fail
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 8, text := "h"),
+    message := "The payload borrows h, which leak drops.",
+  ),
+)
+
+// fail in a group is still fail.
+let grouped_fail := (
+  id := "EFF.FAIL.187",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 -> (fail) (same h)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "(same h)"),
+    message := "The payload borrows h, which leak drops.",
+  ),
+)
+
+// x? fails with what err carries, here a record with a loan.
+let marked_payload := (
+  id := "EFF.FAIL.188",
+  source := raw """
+    let handle := new u32
+
+    let view   := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let look :=
+      | (h : ref handle) : result u32 view -> err (view (whole := h, count := 1,))
+
+    let leak :=
+      | (h : handle) : u32 -> look h?
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 12, text := "look h?"),
+    message := "The error borrows h in its field whole, and leak drops h.",
+  ),
+)
+
+// The scope that handles the error leaves h in place.
+let marked_in_scope := (
+  id := "EFF.FAIL.189",
+  source := raw """
+    let handle := new u32
+
+    let view   := (
+      whole : ref handle,
+      count : u32,
+    )
+
+    let look :=
+      | (h : ref handle) : result u32 view -> err (view (whole := h, count := 1,))
+
+    let caught :=
+      | (h : handle) : u32 -> (
+        with attempt (look h?);
+        2
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The sum is a temporary of leak, and the error borrows it.
+let marked_temporary := (
+  id := "EFF.FAIL.190",
+  source := raw """
+    let refuse :=
+      | (n : ref u32) : result u32 (ref u32) -> err n
+
+    let leak :=
+      | (n : u32) : u32 -> refuse (n + 1)?
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 5, text := "refuse (n + 1)?"),
+    message := "The error borrows a temporary, which leak drops.",
+  ),
+)
