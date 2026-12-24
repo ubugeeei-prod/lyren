@@ -156,7 +156,7 @@ let {public} project := package ()
 | --- | --- |
 | C12 | No exported root. The offset is the end of the unit. |
 | C13 | More than one exported root. The offset names the second. |
-| C14 | The root reaches a stream read or write. The offset names the function. |
+| C14 | The root reaches a stream read or write. The offset names the declaration. |
 
 ## Effects
 
