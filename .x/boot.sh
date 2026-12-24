@@ -25,15 +25,14 @@ cat "$n"/{process,host_process,report_process}.lr lyren/build/native/records.lr 
     .x/native_host.lr > "$w/api.lr"
 
 mach() {
-    /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+    "$linker" -arch arm64 -platform_version macos 13.0 13.0 \
         -syslibroot "$sdk" -lSystem -o "$w/$1" "$w/$1.o"
 }
 
 # Only reuse a complete, local installation built with these exact tools.
 previous=
 darwin_cache() {
-    local driver prior linker LC_ALL=C
-    linker=$(/usr/bin/xcrun --find ld)
+    local driver prior LC_ALL=C
     {
         printf '%s\n' "$sdk" "$linker"
         /usr/bin/xcrun --sdk macosx --show-sdk-version
@@ -92,6 +91,8 @@ case $(uname -s)-$(uname -m) in
         sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
         seed=lyren/bootstrap/b0/native/darwin-arm64.o
         (cd "${seed%/*}" && /usr/bin/shasum -a 256 -c darwin.sha256 >/dev/null)
+        # LYREN_LD names another linker by absolute path.
+        linker=${LYREN_LD:-$(/usr/bin/xcrun --find ld)}
         darwin_cache
         if [[ -n $previous ]]; then
             echo 'Reusing native toolchain' >&2

@@ -18,6 +18,13 @@ if [ "${1-}" = dev ]; then
     exec nix --extra-experimental-features "$features" develop "$flake" "$@"
 fi
 
+# Link this workspace with mold where it supports Mach-O, from 3.1 on.
+if [ -z "${LYREN_LD+set}" ] && LYREN_LD=$(command -v ld64.mold); then
+    export LYREN_LD
+else
+    [ -n "${LYREN_LD-}" ] || unset LYREN_LD
+fi
+
 if [ "${1-}" = boot ]; then
     [ "$#" -eq 1 ] || { echo 'Usage: ./x boot' >&2; exit 2; }
     exec bash .x/boot.sh

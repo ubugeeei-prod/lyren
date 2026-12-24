@@ -2,7 +2,7 @@ let checker_hash :=
   | (_ : u32) -> ("/usr/bin/openssl\x00dgst\x00-sha256\x00", 65)
 
 // The driver reserves fd 3 for helper diagnostics. Keep it out of every
-// external command. Only printenv needs the two permitted inherited values.
+// external command. Only printenv and the linker inherit it.
 let inspect :=
   | (request : u32) (inherit : bool) -> (
     let dst := io_result (host_memfd "query\x00");
@@ -128,15 +128,15 @@ let link_object :=
     let object := append program (literal ".o");
     let staged := append program (literal ".link");
     let _ := macho_path object 1;
-    let ld := "/usr/bin/ld\x00-arch\x00arm64\x00-platform_version\x00macos\x00";
-    let flags :=
-      cat (literal ld) (literal "13.0\x0013.0\x00-syslibroot\x00") (sdk_dir 0);
+    let host := "\x00-arch\x00arm64\x00-platform_version\x00macos\x0013.0\x0013.0";
+    let ld := cat (linker_path 0) (literal host) (literal "\x00-syslibroot\x00");
+    let flags := append ld (sdk_dir 0);
     let files := separate staged object;
     let args := cat flags (literal "\x00-lSystem\x00-o\x00") files;
     let (linked, _) := inspect args true;
     let _ := match linked with
       | 0 -> macho_path staged 2
-      | _ -> invalid staged "The system linker failed.";
+      | _ -> invalid staged "The linker failed.";
     let cmd := append (literal "/bin/mv\x00-f\x00") (separate staged program);
     let (moved, _) := inspect cmd false;
     match moved with
@@ -200,6 +200,32 @@ let link_and_run :=
     let _ := host_exec (buffer program);
     process_exit 127
   )
+
+// LYREN_LD replaces Apple's linker with one that takes the same arguments.
+// Unset and empty mean the default. Any other value must be absolute and
+// free of control bytes, because it enters argv and a cache key.
+let linker_path :=
+  | (_ : u32) : u32 -> (
+    let path := inherited "LYREN_LD=";
+    let chosen := match path with
+      | 0 -> 0
+      | _ -> length path;
+    match chosen with
+      | 0 -> literal "/usr/bin/ld"
+      | _ -> (
+        let b := buffer path;
+        let valid := match get (b, 0) == 47 with
+          | true  -> sdk_end b 0 == chosen
+          | false -> false;
+        match valid with
+          | true  -> path
+          | false -> failure (literal "Expected an absolute path in LYREN_LD.")
+      )
+  )
+
+// What operation 47 reports for the key of a linked program.
+let linker_identity :=
+  | (_ : u32) : u32 -> separate (sdk_dir 0) (linker_path 0)
 
 // xcrun prints one absolute path. Reject control bytes and allow one
 // trailing LF before the path enters the linker's argv.

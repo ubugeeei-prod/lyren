@@ -98,7 +98,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 43 | Verify the pinned checker, then validate its status and diagnostic. |
 | 45 | Link PROGRAM.o for the active SDK between two Mach-O checks, then publish. |
 | 46 | Link a lowered Darwin program privately, run it and remove it. |
-| 47 | Print the active SDK path that operation 45 links against. |
+| 47 | Print the active SDK path and the linker path that operation 45 uses. |
 | 48 | Check an ordinary `.config.lr` and compile its evaluation program. |
 | 49 | Run `lr new` or `lr init` with inherited streams. |
 | 50 | Resolve the manifest's tool pins, or list the store and bundled lr. |
@@ -126,16 +126,18 @@ Operation 43 prints nothing for an accepted source and the checker's
 `E<code>@<offset>` line without its LF for a rejection. Operation 45
 takes the absolute PROGRAM path. It asks xcrun for the SDK path and
 refuses one that is not absolute or holds a control byte. Before linking,
-PROGRAM.o must be an arm64 Mach-O object. `/usr/bin/ld` runs with the
-inherited environment. Afterwards PROGRAM.link must be an arm64
+PROGRAM.o must be an arm64 Mach-O object. The linker runs with the
+inherited environment. It is `/usr/bin/ld`, or the absolute path in
+`LYREN_LD` when that is set and not empty. Afterwards PROGRAM.link must be an arm64
 executable, and only then does `/bin/mv -f` replace PROGRAM. Linux
-helpers refuse it. Operation 47 prints the same checked SDK path without
-LF. The driver keys a Darwin product by it, so another SDK relinks.
+helpers refuse it. Operation 47 prints the same checked SDK path, NUL and
+the linker path. The driver keys a Darwin product by them, so another SDK
+or linker relinks.
 
 Operation 46 reads a little-endian object length, the object and the
 program's input on stdin. It writes the object into a new directory from
 `mktemp -d /private/tmp/lr.XXXXXXXX`. A child performs the operation 45
-checks around `/usr/bin/ld` and execs the program on the remaining input,
+checks around the linker and execs the program on the remaining input,
 with the response as stdout and without fd 3. The parent then removes the
 three known files and the directory and exits with the program's status.
 A link failure reaches the driver on fd 3. A failing program is a result
