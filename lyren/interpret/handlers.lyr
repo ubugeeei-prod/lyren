@@ -2,16 +2,14 @@
 // of failure, protects its body as chapter 21 asks: a failure raised in it
 // ends the body at once, each frame the failure leaves drops what its
 // owners still hold, and the scope gives err of the failure's payload, as
-// a body that completes gives ok of its value. The checker supports such
-// a scope only where a sequence discards its result, so here the scope
-// gives that payload, which the discard drops in the running frame, as
-// dropping ok v or err x drops v or x. Any other handler is unsupported.
+// a body that completes gives ok of its value. Where a sequence discards
+// the result, the scope gives v or x itself, since dropping ok v or err x
+// drops v or x. Any other handler is unsupported.
 let tree_scope := 28
 
 // An element of a sequence, discarded when another follows it or a
-// trailing semicolon ends it. A discarded scope runs its handler, and any
-// other element evaluates as it is, so a scope whose result is kept is
-// unsupported, as the checker reports it.
+// trailing semicolon ends it. A discarded scope makes no result, and any
+// other element evaluates as it is.
 let sequence_element :=
   | (b v : bytes) (element later trailing : u32) : u32 -> (
     let discarded := match later with
@@ -21,15 +19,15 @@ let sequence_element :=
       | true  -> discarded
       | false -> false;
     match true with
-      | _ when handled -> attempted b v element
+      | _ when handled -> attempted b v element false
       | _ when node_kind b element = tree_binding -> evaluate_local b v element
       | _                                         -> evaluate b v element take_consume
   )
 
 // with h (body) when h is the prelude's attempt, which it is unless a local
-// or a declaration takes the name.
+// or a declaration takes the name. A result that is kept is built.
 let attempted :=
-  | (b v : bytes) (scope : u32) : u32 -> (
+  | (b v : bytes) (scope : u32) (kept : bool) : u32 -> (
     let handler := first_child b scope;
     let prelude := match true with
       | _ when opposite (word_code b handler = word_attempt) -> false
@@ -37,20 +35,29 @@ let attempted :=
       | _                              -> lookup_declaration b v handler = 0;
     match prelude with
       | false -> lacking v lacking_expression (node_start b scope)
-      | true  -> caught v (evaluate b v (next_sibling b handler) take_consume)
+      | true  -> caught v (evaluate b v (next_sibling b handler) take_consume) kept
+        (node_start b scope)
   )
 
 // What a protected body gave: its value, or the failure that it raised,
 // which the scope catches, so the run goes on after the scope. An outcome
 // found while the body ran ends the run all the same.
 let caught :=
-  | (v : bytes) (value : u32) : u32 -> match true with
-    | _ when run_failed v -> 0
-    | _ when raised v = 0 -> value
-    | _ -> (
-      let failure := raised v;
-      let _       := store_word v 56 0;
-      let _       := store_word v 60 0;
-      let _       := put (v, 1, 0);
-      failure
-    )
+  | (v : bytes) (value : u32) (kept : bool) (at : u32) : u32 -> (
+    let failure := raised v;
+    let _       := match failure with
+      | 0 -> 0
+      | _ when run_failed v -> 0
+      | _ -> (
+        let _ := store_word v 56 0;
+        let _ := store_word v 60 0;
+        put (v, 1, 0)
+      );
+    match true with
+      | _ when run_failed v  -> 0
+      | _ when opposite kept -> match failure with
+        | 0 -> value
+        | _ -> failure
+      | _ when failure = 0   -> made_result v word_ok  value   at
+      | _                    -> made_result v word_err failure at
+  )
