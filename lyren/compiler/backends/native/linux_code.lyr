@@ -55,9 +55,13 @@ let code_held   := 655707
 
 let code_clock  := 655708
 
-let code_blocks := 655712
+// 1 in a program with workers. All its threads run the same code, but each has
+// the memory and the stacks at a distance of its own, which FS holds.
+let code_threads := 655709
 
-let code_queue  := 655716
+let code_blocks  := 655712
+
+let code_queue   := 655716
 
 // For each slot of a frame the register that took it last.
 let code_holders := 655780
@@ -65,13 +69,16 @@ let code_holders := 655780
 let code_room    := 655844
 
 // Addresses of the program. The return stack ends in one page of slack,
-// which the calls below it use. Its lowest words keep the first rsp and a
-// byte for streams. Two pages behind it buffer the streams of a filter.
+// which the calls below it use. Its lowest words keep the first rsp, a byte
+// for streams and, with workers, what code_edge says for the thread. Two pages
+// behind the stack buffer the streams of a filter.
 let code_operands := 17825792
 
 let code_saved    := 17842176
 
 let code_byte     := 17842184
+
+let code_edges    := 17842192
 
 let code_deepest  := 17846272
 
@@ -89,7 +96,7 @@ let code_save :=
   )
 
 // Count n bytes and return whether to write them. One record of the image
-// takes fewer than 156 bytes.
+// takes at most 167 bytes.
 let code_more :=
   | (b : bytes) (n : u32) : u32 -> (
     let _ := put (b, code_cursor, get (b, code_cursor) + n);
@@ -176,14 +183,36 @@ let code_number :=
     | true  -> r
     | false -> r + 3
 
+// The prefix of an instruction that touches the memory of a thread.
+let code_fs :=
+  | (b : bytes) : u32 -> match get (b, code_threads) with
+    | 0 -> 0
+    | _ -> code_one b 100
+
 // An instruction with an operand at the distance d from ebx (3) or ebp (5).
 let code_memory :=
+  | (b : bytes) (op n base d : u32) : u32 -> (
+    let _ := code_fs b;
+    code_address b op n base d
+  )
+
+// The same without an access, for lea (141).
+let code_address :=
   | (b : bytes) (op n base d : u32) : u32 -> match d + 128 < 256 with
     | true  -> code_three b op (64 + 8 * n + base) (d % 256)
     | false -> code_six b op (128 + 8 * n + base) d
 
 let code_absolute :=
   | (b : bytes) (n address : u32) : u32 -> code_six b (8 * n + 4) 37 address
+
+// Move the byte x to an address.
+let code_set_byte :=
+  | (b : bytes) (address x : u32) : u32 -> (
+    let _ := code_fs b;
+    let _ := code_one b 198;
+    let _ := code_absolute b 0 address;
+    code_one b x
+  )
 
 let code_arena :=
   | (b : bytes) : u32 -> elf_base (get (b, 3))
@@ -401,9 +430,7 @@ let code_put_select :=
       | 255 -> 0
       | _   -> (
         let _ := put (b, code_select, 255);
-        let _ := code_one b 198;
-        let _ := code_absolute b 0 (code_arena b + 1);
-        code_one b k
+        code_set_byte b (code_arena b + 1) k
       )
   )
 
@@ -420,7 +447,7 @@ let code_rest :=
     match top with
       | 128 -> 0
       | _   -> (
-        let _ := code_memory b 141 3 3 ((top - 128) * 4);
+        let _ := code_address b 141 3 3 ((top - 128) * 4);
         put (b, code_base, 128) + put (b, code_top, 128)
       )
   )
@@ -443,7 +470,7 @@ let code_offset :=
     let r := code_register b e;
     let _ := code_free b (65536 + r);
     let d := code_take b;
-    let _ := code_memory b 141 (code_number d) (code_number r) n;
+    let _ := code_address b 141 (code_number d) (code_number r) n;
     code_push_register b d
   )
 

@@ -33,9 +33,11 @@ calls.
 A native program that has spent its budget writes one line to stderr, such
 as `demo: Out of fuel`, and exits 1. The name is the last part of `argv[0]`.
 Other traps print nothing. On Linux r8 holds the fuel, and only a failed
-charge makes it negative. `elf_report` checks that after every trap and
+charge makes it negative. `code_report` in
+[linux_segments.lyr](linux_segments.lyr) checks that after every trap and
 writes the line in one `writev` call. The [compact
-programs](#compact-linux-programs) below carry the report. The programs of lower_entry.lyr stay silent, because the checked-in
+programs](#compact-linux-programs) below carry the report. The programs of
+lower_entry.lyr stay silent, because the checked-in
 [Linux seed](../../../bootstrap/b0/mlir/#linux-x86-64) is an image of that
 emitter.
 
@@ -129,6 +131,9 @@ The image, the state and the code of a program have these properties.
 - **Calls.** B0 calls are machine calls, and `rsp` is the return stack, with
   one page of slack behind its 4,096 entries for system calls. Linux gives
   the stack of the process, whose address the entry saves.
+- **Threads.** Each access to the memory or the stacks of the program goes
+  through `code_fs`. In a program with workers it writes a prefix that adds
+  the distance of the thread's own copy. Other programs pay nothing.
 - **Addresses.** The generator runs twice. The first run finds the address of
   each segment, the second one writes. A record that nothing reaches gets no
   code. The routines take blocks of 64 bytes: seven before the code, the

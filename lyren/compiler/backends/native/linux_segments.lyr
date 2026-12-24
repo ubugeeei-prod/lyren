@@ -188,7 +188,7 @@ let code_records :=
     | true  -> at
     | false -> (
       let width := code_record b at i;
-      let next  := match get (b, code_cursor) < 100 with
+      let next  := match get (b, code_cursor) < 80 with
         | true  -> at
         | false -> code_flush b at;
       code_records b (i + width) stop next
@@ -351,9 +351,8 @@ let code_checks_index :=
         | _                                                -> slots = 252 * 257
     )
 
-// Find every address. The code starts behind eight blocks of routines, and
-// the blocks of further routines follow it. The state has its place behind
-// 65,536 records, and a longer image would lie in it.
+// Find every address. The code starts behind eight blocks of routines. The state
+// has its place behind 65,536 records, and a longer image would lie in it.
 let code_plan :=
   | (b : bytes) (count : u32) : u32 -> (
     let _ := match count < 65537 with
@@ -366,17 +365,8 @@ let code_plan :=
     let end    := code_run b count 0;
     let blocks := (end - elf_block 0 + 63) / 64;
     let _      := code_save b code_blocks blocks;
-    let _      := code_routines b (code_places + 4 * count) (elf_block blocks) 64;
     end
   )
-
-let code_routines :=
-  | (b : bytes) (p at left : u32) : u32 -> match left with
-    | 0 -> 0
-    | _ -> (
-      let _ := code_save b p at;
-      code_routines b (p + 4) (at + 64) (left - 1)
-    )
 
 // Write what code_plan placed, then fill the last block.
 let code_program :=
@@ -402,65 +392,124 @@ let code_header :=
     elf_repeat 24 0
   )
 
+// The prefix of code_fs in front of an instruction of a routine.
+let code_prefix :=
+  | (b : bytes) : u32 -> match get (b, code_threads) with
+    | 0 -> 0
+    | _ -> elf_one 100
+
 // The first two blocks: find the frame again after byte 0 changed, and store
 // a word into the first slot of frame zero as the helper of C0 does.
 let code_frame_routines :=
-  | (mib : u32) : u32 -> (
-    let zero := elf_base mib;
+  | (b : bytes) : u32 -> (
+    let zero := code_arena b;
     // movzx ebp,[zero] / shl ebp,8 / add ebp,zero / ret
-    let byte  := elf_two 15 182 + elf_two 44 37 + elf_word zero;
+    let byte  := code_prefix b + elf_two 15 182 + elf_two 44 37 + elf_word zero;
     let scale := elf_three 193 229 8;
     let base  := elf_two 129 197 + elf_word zero + elf_one 195;
     let _     := elf_pad (byte + scale + base) 32;
     // push rax, rcx and rdx / mov edx,[rsp+32] / mov [zero+1],0 / xor ecx,ecx
     let keep  := elf_three 80 81 82;
     let value := elf_two 139 84 + elf_two 36 32;
-    let first := elf_three 198 4 37 + elf_word (zero + 1) + elf_one 0;
-    let count := elf_two 49 201;
+    let clear := code_prefix b + elf_three 198 4 37 + elf_word (zero + 1);
+    let first := clear + elf_one 0 + elf_two 49 201;
     // next: movzx eax,[zero] / shl eax,8 / movzx r11d,[zero+1] / add eax,r11d
-    let frame := elf_two 15 182 + elf_two 4 37 + elf_word zero;
+    let frame := code_prefix b + elf_two 15 182 + elf_two 4 37 + elf_word zero;
     let page  := elf_three 193 224 8;
-    let slot  := elf_three 68 15 182 + elf_two 28 37 + elf_word (zero + 1);
+    let load  := code_prefix b + elf_three 68 15 182 + elf_two 28 37;
+    let slot  := load + elf_word (zero + 1);
     let place := elf_three 68 1 216;
     // add eax,ecx / mov [rax+zero],dl / shr edx,8 / inc ecx / cmp ecx,4
     // jne next / pop all / call the first routine / ret 8
-    let store := elf_two 1 200 + elf_two 136 144 + elf_word zero;
+    let store := elf_two 1 200 + code_prefix b + elf_two 136 144 + elf_word zero;
     let next  := elf_three 193 234 8 + elf_two 255 193 + elf_three 131 249 4;
     let body  := frame + page + slot + (place + store + next);
     let again := elf_two 117 (254 - body);
-    let head  := keep + value + (first + count) + (body + again);
+    let head  := keep + value + first + (body + again);
     let done  := elf_three 90 89 88;
     let used  := 32 + head + done + 5;
     let call  := elf_immediate 232 (0 - used);
     elf_pad (head + done + call + elf_three 194 8 0) 96
   )
 
-// The entry of the program. Streams start with empty buffers.
+// The entry of the program. Streams start with empty buffers. The first
+// thread has the memory of the program at the distance zero.
 let code_begin :=
-  | (mib : u32) : u32 -> (
+  | (b : bytes) : u32 -> (
+    let mib      := get (b, 3);
     let keep     := elf_two 72 137 + elf_two 36 37 + elf_word code_saved;
     let operands := elf_immediate 187 code_operands;
     let returns  := elf_immediate 188 code_returns;
-    let frame    := elf_immediate 189 (elf_base mib);
+    let frame    := elf_immediate 189 (code_arena b);
     let trap     := elf_one 65 + elf_immediate 186 code_trap;
     let high     := mib + (10757 * mib + 61952 * mib / 65536) / 65536;
     let fuel     := elf_two 73 184 + (elf_word (705032704 * mib) + elf_word high);
     let empty    := elf_three 69 49 228 + elf_three 69 49 246;
     let used     := keep + operands + (returns + frame) + (trap + fuel + empty);
-    // The block after the next one holds the code.
-    elf_pad (used + elf_immediate 233 (128 - used - 5)) 64
+    // The block after the next one holds the code. With workers the next one
+    // goes on with the preparations.
+    let next := match get (b, code_threads) with
+      | 0 -> elf_immediate 233 (128 - used - 5)
+      | _ -> 0;
+    elf_pad (used + next) 64
   )
 
 // mov rsp,[saved]: the machine stack of the process, with its arguments.
 let code_process_stack :=
-  | (_ : u32) : u32 -> elf_two 72 139 + elf_two 36 37 + elf_word code_saved
+  | (b : bytes) : u32 ->
+    code_prefix b + elf_two 72 139 + elf_two 36 37 + elf_word code_saved
 
 // Trap, Halt and the entry, 64 bytes at the end of the header.
 let code_exits :=
-  | (report : u32) : u32 -> (
-    let stack := code_process_stack 0;
+  | (b : bytes) (report : u32) : u32 -> (
+    let stack := code_process_stack b;
     let trap  := elf_immediate 233 (report - (code_trap + stack + 5));
     let _     := elf_pad (stack + trap) 16;
-    let _     := elf_exit_code 0;
+    let _     := elf_pad (elf_immediate 191 0 + code_stop b) 16;
     elf_pad (elf_immediate 233 (elf_block 6 - (code_trap + 37))) 32
   )
+
+// End with the status in edi. With workers a routine in the third block waits
+// for them first. Both ways take seven bytes.
+let code_stop :=
+  | (b : bytes) : u32 -> match get (b, code_threads) with
+    | 0 -> elf_immediate 184 60 + elf_two 15 5
+    | _ -> elf_jump (elf_block 2)
+
+// Every trap ends here with status 1. Only a failed charge leaves r8
+// negative. Then write one line in one call: the last part of argv[0] and
+// the message. rsp is the machine stack of the process, where argc is.
+let code_report :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let message := ": Out of fuel\n";
+    // test r8,r8 / jns exit / mov rsi,[rsp+8] / test rsi,rsi / jz exit
+    let fuel := elf_three 77 133 192 + elf_two 121 65;
+    let name := elf_three 72 139 180 + elf_one 36 + elf_word 8;
+    let none := elf_three 72 133 246 + elf_two 116 52;
+    // mov rcx,rsi / next: mov al,[rcx] / inc rcx / cmp al,'/'
+    // cmove rsi,rcx / test al,al / jnz next / sub rcx,rsi / dec ecx
+    let scan   := code_text "\x48\x89\xf1\x8a\x01\x48\xff\xc1\x3c\x2f";
+    let slash  := code_text "\x48\x0f\x44\xf1\x84\xc0\x75\xf1";
+    let length := code_text "\x48\x29\xf1\xff\xc9";
+    // Push both parts as iovec records, the last field first. writev (2).
+    let last  := elf_two 106 (size message) + elf_immediate 104 (at + 96);
+    let first := elf_two 81 86 + elf_three 72 137 230;
+    let fd    := elf_immediate 191 2 + elf_immediate 186 2;
+    let call  := elf_immediate 184 20 + elf_two 15 5;
+    let exit  := elf_immediate 191 1 + code_stop b;
+    let part  := fuel + name + none + (scan + slash + length);
+    let line  := last + first + (fd + call);
+    let _     := elf_pad (part + line + exit) 96;
+    96 + code_text message
+  )
+
+let code_text :=
+  | (s : bytes) : u32 -> code_text_from s 0
+
+let code_text_from :=
+  | (s : bytes) (i : u32) : u32 -> match i = size s with
+    | true  -> i
+    | false -> (
+      let _ := write (get (s, i));
+      code_text_from s (i + 1)
+    )
