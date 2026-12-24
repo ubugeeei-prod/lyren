@@ -95,6 +95,13 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   returns 0, as row judgments_wrap says, and an `i8` sum of 127 and 1
   returns -128, as [RUN.NUM.541](../.x/tests/evaluation/numbers/fixed.lr)
   says.
+- **Checked sums.** `checked.add x y`, `overflowing.add x y` and
+  `saturating.add x y` take their operands by the rule of `+`.
+  [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a
+  result, the second for an overflow flag and the third to clamp. For
+  operands of type `t` this fragment gives them the types `option t`,
+  `bool` and `t`. A call needs both operands, so `checked.add x` is
+  unsupported.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
