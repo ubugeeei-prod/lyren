@@ -12,35 +12,47 @@ let value := (
   | truth bool
 )
 
-let leaf : u32 -> term :=
-  | i -> match i < 2 with
-    | true  -> literal i
-    | false -> match i = 2 with
-      | true  -> literal 127
-      | false -> match i < 5 with
-        | true  -> literal (252 + i)
-        | false -> boolean (i = 6)
+// Four octets, the first number above them and both truth values.
+let leaf :=
+  | (2 : u32) : term -> literal 127
+  | 3                -> literal 255
+  | 4                -> literal 256
+  | 5                -> boolean false
+  | 6                -> boolean true
+  | i                -> literal i
 
-// Sort codes: 0 invalid, 1 octet, 2 truth.
-let infer : term -> u32 :=
+let sort := (
+  | octets
+  | truths
+  | ill_typed
+)
+
+let infer : term -> sort :=
   | expr -> match expr with
-    | literal n -> match n < 256 with
-      | true  -> 1
-      | false -> 0
-    | boolean _ -> 2
-    | addition (a, b) -> match (infer a) = 1 with
-      | false -> 0
-      | true  -> match (infer b) = 1 with
-        | true  -> 1
-        | false -> 0
-    | select (guard, a, b) -> match (infer guard) = 2 with
-      | false -> 0
-      | true  -> (
-        let t := infer a;
-        match t = (infer b) with
-          | true  -> t
-          | false -> 0
-      )
+    | literal n -> match n with
+      | _ when n < 256 -> octets
+      | _              -> ill_typed
+    | boolean _ -> truths
+    | addition (a, b) -> octets_only (agreed (infer a) (infer b))
+    | select (guard, a, b) -> match infer guard with
+      | truths    -> agreed (infer a) (infer b)
+      | octets    -> ill_typed
+      | ill_typed -> ill_typed
+
+// The sort that two terms have in common.
+let agreed :=
+  | (a b : sort) : sort -> match a with
+    | octets    -> octets_only b
+    | truths    -> truths_only b
+    | ill_typed -> ill_typed
+
+let octets_only :=
+  | (octets : sort) : sort -> octets
+  | _                      -> ill_typed
+
+let truths_only :=
+  | (truths : sort) : sort -> truths
+  | _                      -> ill_typed
 
 let byte_sum :=
   | (x y : u32) : u32 -> (x + y) % 256
@@ -61,132 +73,121 @@ let evaluate : term -> value :=
         | false -> evaluate b
       | octet _ -> octet (write 256)
 
+// Count a typed term, whose value must have its sort.
 let check : term -> u32 :=
-  | expr -> (
-    let sort := infer expr;
-    match sort = 0 with
-      | true  -> 0
-      | false -> match evaluate expr with
-        | truth _ -> match sort = 2 with
-          | true  -> 1
-          | false -> write 256
-        | octet n -> match sort with
-          | _ when 1 < sort -> write 256
-          | _ when n < 256  -> 1
-          | _               -> write 256
-  )
+  | expr -> match infer expr with
+    | ill_typed -> 0
+    | truths    -> match evaluate expr with
+      | truth _ -> 1
+      | octet _ -> write 256
+    | octets    -> match evaluate expr with
+      | truth _ -> write 256
+      | octet n -> 1 + same (n / 256) 0
 
+// 7 leaves, 49 additions and 343 selections.
 let tree : u32 -> term :=
-  | i -> match i < 7 with
-    | true  -> leaf i
-    | false -> match i < 56 with
-      | true  -> addition (leaf ((i - 7) / 7), leaf (i % 7))
-      | false -> (
-        let index := i - 56;
-        select (leaf (index / 49), leaf ((index / 7) % 7), leaf (index % 7))
-      )
-
-let trees :=
-  | (i accepted : u32) : u32 -> match i = 399 with
-    | true  -> accepted
-    | false -> trees (i + 1) (accepted + (check (tree i)))
-
-let sums : u32 -> u32 :=
-  | i -> match i = 65536 with
-    | true  -> i
-    | false -> (
-      let a        := i / 256;
-      let b        := i % 256;
-      let total    := a + b;
-      let expected := match total < 256 with
-        | true  -> total
-        | false -> total - 256;
-      match (byte_sum a b) = expected with
-        | true  -> sums (i + 1)
-        | false -> write 256
+  | i -> match i with
+    | _ when i < 7  -> leaf i
+    | _ when i < 56 -> addition (leaf ((i - 7) / 7), leaf (i % 7))
+    | _ -> (
+      let index := i - 56;
+      select (leaf (index / 49), leaf (index / 7 % 7), leaf (index % 7))
     )
 
+let trees :=
+  | (i accepted : u32) : u32 -> match i with
+    | 399 -> accepted
+    | _   -> trees (i + 1) (accepted + check (tree i))
+
+// Stop unless the model and an independent count agree.
+let same :=
+  | (actual expected : u32) : u32 -> match actual with
+    | _ when actual = expected -> 0
+    | _                        -> write 256
+
+let sums :=
+  | (65536 : u32) : u32 -> 65536
+  | i -> (
+    let a        := i / 256;
+    let b        := i % 256;
+    let total    := a + b;
+    let expected := match total with
+      | _ when total < 256 -> total
+      | _                  -> total - 256;
+    let _ := same (byte_sum a b) expected;
+    sums (i + 1)
+  )
+
 let apart : ((u32, u32), u32, u32) -> bool :=
-  | ((a, n), b, m) -> match (n * m) = 0 with
-    | true  -> true
-    | false -> match b < (a + n) with
-      | true  -> (b + m) < (a + 1)
-      | false -> true
+  | ((a, n), b, m) -> match n * m with
+    | 0                -> true
+    | _ when b < a + n -> b + m < a + 1
+    | _                -> true
 
 // Enumerate each element of the first range independently.
 let disjoint : ((u32, u32), u32, u32) -> bool :=
-  | ((a, n), b, m) -> match n = 0 with
-    | true  -> true
-    | false -> match (a - b) < m with
-      | true  -> false
-      | false -> disjoint ((a + 1, n - 1), b, m)
+  | ((a, n), b, m) -> match n with
+    | 0                -> true
+    | _ when a - b < m -> false
+    | _                -> disjoint ((a + 1, n - 1), b, m)
 
 let bit : bool -> u32 :=
-  | x -> match x with
-    | true  -> 1
-    | false -> 0
+  | true  -> 1
+  | false -> 0
 
-let ranges : u32 -> u32 :=
-  | i -> match i = 10000 with
-    | true  -> i
-    | false -> (
-      let pair := ((i / 1000, (i / 100) % 10), (i / 10) % 10, i % 10);
-      match (bit (apart pair)) = (bit (disjoint pair)) with
-        | true  -> ranges (i + 1)
-        | false -> write 256
-    )
+let ranges :=
+  | (10000 : u32) : u32 -> 10000
+  | i -> (
+    let pair := ((i / 1000, i / 100 % 10), i / 10 % 10, i % 10);
+    let _    := same (bit (apart pair)) (bit (disjoint pair));
+    ranges (i + 1)
+  )
 
 let permits :=
-  | (copy drop count : u32) : u32 -> match count = 0 with
-    | true  -> drop
-    | false -> match count = 1 with
-      | true  -> 1
-      | false -> copy
+  | (copy drop count : u32) : u32 -> match count with
+    | 0 -> drop
+    | 1 -> 1
+    | _ -> copy
 
-let usage : u32 -> u32 :=
-  | i -> match i = 36 with
-    | true  -> i
-    | false -> (
-      let copy      := i / 18;
-      let drop      := (i / 9) % 2;
-      let l         := (i / 3) % 3;
-      let r         := i % 3;
-      let total     := l + r;
-      let saturated := match total < 2 with
-        | true  -> total
-        | false -> 2;
-      let actual     := permits copy drop saturated;
-      let bound      := 1 + (copy * 4);
-      let sequential := (bit ((total + drop) = 0)) + (bit (bound < total));
-      let both       := (permits copy drop l) * (permits copy drop r);
-      let branches   := (bit ((l + drop) = 0)) + (bit ((r + drop) = 0));
-      let over       := (bit (bound < l)) + (bit (bound < r));
-      match actual = (bit (sequential = 0)) with
-        | false -> write 256
-        | true  -> match both = (bit ((branches + over) = 0)) with
-          | false -> write 256
-          | true  -> usage (i + 1)
-    )
+let usage :=
+  | (36 : u32) : u32 -> 36
+  | i -> (
+    let copy      := i / 18;
+    let drop      := i / 9 % 2;
+    let l         := i / 3 % 3;
+    let r         := i % 3;
+    let total     := l + r;
+    let saturated := match total with
+      | _ when total < 2 -> total
+      | _                -> 2;
+    let actual     := permits copy drop saturated;
+    let bound      := 1 + copy * 4;
+    let sequential := bit (total + drop = 0) + bit (bound < total);
+    let _          := same actual (bit (sequential = 0));
+    let both       := permits copy drop l * permits copy drop r;
+    let branches   := bit (l + drop = 0) + bit (r + drop = 0);
+    let over       := bit (bound < l) + bit (bound < r);
+    let _          := same both (bit (branches + over = 0));
+    usage (i + 1)
+  )
 
 let decimal : u32 -> u32 :=
   | n -> (
-    let prefix := match n < 10 with
-      | true  -> 0
-      | false -> decimal (n / 10);
-    let digit := write (48 + (n % 10));
-    0
+    let _ := match n with
+      | _ when n < 10 -> 0
+      | _             -> decimal (n / 10);
+    write (48 + n % 10)
   )
 
 let report : u32 -> u32 :=
-  | n -> (let out := decimal n; write 10)
+  | n -> (let _ := decimal n; write 10)
 
 let main : u32 -> u32 :=
   | _ -> (
     let accepted := trees 0 0;
-    let guard    := match accepted = 62 with
-      | true  -> report accepted
-      | false -> write 256;
-    let pairs     := report (sums   0);
-    let intervals := report (ranges 0);
+    let _        := same accepted 62;
+    let _        := report accepted;
+    let _        := report (sums   0);
+    let _        := report (ranges 0);
     report (usage 0)
   )
