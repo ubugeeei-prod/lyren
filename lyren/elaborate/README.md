@@ -611,11 +611,12 @@ filter links them and what it refuses.
 
 ## Not yet
 
-Effect rows of several variables, recursion without a signature, type
-parameters of several clauses without a pattern, of clause values and of values
-other than functions, copy and drop obligations on a parameter, the group filter's
-certificates in the checker, reading a cell, the obligation `sync`, written future
-types, a kept `attempt` of several failure types, handler values outside a scope, a
+Effect rows of several variables, recursion without a signature, parameters of a
+[higher kind](declarations.md#higher-kinds), type parameters of several clauses
+without a pattern, of clause values and of values other than functions, copy and
+drop obligations on a parameter, the group filter's certificates in the checker,
+reading a cell, the obligation `sync`, written future types, a kept `attempt` of
+several failure types, handler values outside a scope, a
 task in any value but a product, the regions of providers, the sequence form
 `let _ := with h;` of any handler but `unsafe`, randomness, usage
 annotations, linear values, one-shot clause values, destructors, products
