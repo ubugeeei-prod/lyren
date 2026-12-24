@@ -37,7 +37,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | INF.VEC | [Collection storage](../spec/43-operations.md#collection-storage) | [Access](operations/storage/access.lyr), [Guards](operations/storage/guards.lyr), [Room](operations/storage/room.lyr) |
 | RUN.ITER | [Traversal models](models.md#traversal-models) | [Loans](operations/traversal/loans.lyr), [Polls](operations/traversal/polls.lyr), [Tiles](operations/traversal/tiles.lyr) |
 | INF.ITER | [Traversal operations](../spec/43-operations.md#one-traversal-protocol) | [Contracts](operations/traversal/contracts.lyr), [Policies](operations/traversal/policies.lyr) |
-| EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/) |
+| EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/), [awaited](effects/batch/awaited.lyr) |
 | EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lyr), [propagation](effects/failure/propagation.lyr), [identity](effects/failure/identity.lyr), [selection](effects/failure/selection.lyr), [scopes](effects/failure/scopes.lyr), [values](effects/failure/values.lyr), [boundaries](effects/failure/boundaries.lyr), [ownership](effects/failure/ownership.lyr), [discards](effects/failure/discards.lyr), [kept](effects/failure/kept.lyr), [postfix](effects/failure/postfix.lyr) |
 | SYN.PIPE | [Stage boundaries](../spec/02-language.md#stage-boundaries-and-partial-application) | [Trees and recovery](inference/pipelines/stages.lyr) |
 | INF.PIPE | [Pipeline evaluation](../spec/02-language.md#checking-and-evaluation) | [Inputs](inference/pipelines/inputs.lyr), [Effects](inference/pipelines/effects.lyr), [Order](inference/pipelines/order.lyr) |
@@ -67,7 +67,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic), [floating semantics](../spec/15-numeric.md#floating-semantics), [integer division](../spec/16-division.md#arithmetic) | [Fixed widths](evaluation/numbers/fixed.lyr), [floating types](evaluation/numbers/float_types.lyr), [rounding](evaluation/numbers/rounding.lyr), [float operators](evaluation/numbers/float_operators.lyr), [other widths](evaluation/numbers/widths_arbitrary.lyr), [checked sums](evaluation/numbers/sums.lyr), [their differences and products](evaluation/numbers/bounded.lyr), [operators](evaluation/numbers/operators.lyr), [comparisons](evaluation/numbers/comparisons.lyr), [equality](evaluation/numbers/equality.lyr), [payloads](evaluation/numbers/payloads.lyr), [bits](evaluation/numbers/bits.lyr), [conversions](evaluation/numbers/conversions.lyr), legacy [addition](evaluation/numbers/addition.lyr), [division](evaluation/numbers/division.lyr), [widths](evaluation/numbers/widths.lyr), [exact](evaluation/numbers/exact.lyr), [floats](evaluation/numbers/floats.lyr), [approximation](evaluation/numbers/approximation.lyr), [constructions](evaluation/numbers/constructions.lyr), [negative by negative](evaluation/numbers/negative_by_negative.lyr), [negative by positive](evaluation/numbers/negative_by_positive.lyr), [zero by nonzero](evaluation/numbers/zero_by_nonzero.lyr), [positive by negative](evaluation/numbers/positive_by_negative.lyr), [positive by positive](evaluation/numbers/positive_by_positive.lyr), byte successors [00–1f](evaluation/numbers/byte_successors_00_1f.lyr), [20–3f](evaluation/numbers/byte_successors_20_3f.lyr), [40–5f](evaluation/numbers/byte_successors_40_5f.lyr), [60–7f](evaluation/numbers/byte_successors_60_7f.lyr), [80–9f](evaluation/numbers/byte_successors_80_9f.lyr), [a0–bf](evaluation/numbers/byte_successors_a0_bf.lyr), [c0–df](evaluation/numbers/byte_successors_c0_df.lyr), [e0–fe](evaluation/numbers/byte_successors_e0_fe.lyr) |
 | RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lyr), [budgets](evaluation/costs/budgets.lyr) |
 | RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Connectives](evaluation/terms/connectives.lyr), legacy [sharing](evaluation/terms/sharing.lyr), [order](evaluation/terms/order.lyr), [clauses](evaluation/terms/clauses.lyr), [application](evaluation/terms/application.lyr) |
-| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lyr), [greetings](evaluation/units/greetings.lyr), [options](evaluation/units/options.lyr), [failures](evaluation/units/failures.lyr), [rules](evaluation/units/rules.lyr), [functions](evaluation/units/functions.lyr), [texts](evaluation/units/texts.lyr), [maps](evaluation/units/maps.lyr), [records](evaluation/units/records.lyr), [owners](evaluation/units/owners.lyr), [products](evaluation/units/products.lyr) |
+| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lyr), [greetings](evaluation/units/greetings.lyr), [options](evaluation/units/options.lyr), [failures](evaluation/units/failures.lyr), [rules](evaluation/units/rules.lyr), [functions](evaluation/units/functions.lyr), [texts](evaluation/units/texts.lyr), [maps](evaluation/units/maps.lyr), [records](evaluation/units/records.lyr), [owners](evaluation/units/owners.lyr), [products](evaluation/units/products.lyr), [scopes](evaluation/units/scopes.lyr) |
 | EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lyr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lyr), [quotation](effects/staging/quotation.lyr), [conversion](effects/staging/conversion.lyr), [initialization](effects/staging/initialization.lyr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lyr) |
@@ -289,7 +289,10 @@ fails shows its exit status, never a verdict.
   INF.NAME.018 and 019 observe. An input that does not fit the written
   signature is `type` at that input, as INF.NAME.031 and INF.PAT.028
   observe, and `missing_awaitable` is type at the `.await` of a value that
-  is no future, as INF.PROJ.011 observes. A postfix `?` after a value that
+  is no future, as INF.PROJ.011 observes. A race without a child is `type` at
+  the call and one whose children give different types at the child that
+  differs, so `empty_race` and `race_domain` are type, as EFF.BATCH.252 and 256
+  observe. A postfix `?` after a value that
   is no result is `type` at the operand, so `expected_result` is type, as
   EFF.FAIL.015 and INF.PIPE.015 observe. A label that a record does not
   declare, in a projection or a pattern, and a field of a scalar are
@@ -306,8 +309,9 @@ fails shows its exit status, never a verdict.
   `operator_domain` is type at an operator that takes no such input, as
   INF.OP.019 observes. A use of a place that an earlier use moved is `ownership` at
   that use, so `use_after_move` is ownership, as INF.PROJ.020 and
-  TYP.MATCH.019 observe, and so is `moved_input`, where the pipeline moved
-  the place, as INF.PIPE.011 observes, and a loan that overlaps an
+  TYP.MATCH.019 observe, and so are `moved_input`, where the pipeline moved
+  the place, as INF.PIPE.011 observes, and `moved_future`, where a scope took
+  the future, as EFF.BATCH.263 and 264 observe, and a loan that overlaps an
   exclusive loan of the same call, so `overlapping_loans` is ownership, as
   INF.PROJ.025 observes. A failure payload that keeps a loan of the frame
   it leaves is `ownership` at the payload, so `escaping_loan` is

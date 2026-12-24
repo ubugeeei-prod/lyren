@@ -1,0 +1,317 @@
+// RUN.UNIT - 29, Scope arbitration: what a run of join and race shows. No child
+// here waits for an event, so each one that runs completes in its turn. A scope
+// starts its children in input order and drops what it does not deliver in that
+// order too. logs lists what the children logged, drops the declaration whose
+// frame dropped each value and destroys the declaration of each value.
+
+// The children run at .await, after what the function did before it.
+let joined_in_order := (
+  id := "RUN.UNIT.054",
+  source := raw """
+    let main :=
+      | () -> (
+        let jobs := join (future (log "a"; 1), future (log "b"; 2));
+        log "start";
+        let _ := jobs.await;
+        ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("start", "a", "b"), native := pending),
+)
+
+// Each result stands where its future stood, and a match takes them apart.
+let joined_values := (
+  id := "RUN.UNIT.055",
+  source := raw """
+    let main :=
+      | () -> match (join (future (u8 7), future true)).await with
+        | (n, true)  -> n + 1
+        | (_, false) -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "8", native := pending),
+)
+
+// The first child reports before the second one starts, so the second never logs.
+let raced_first := (
+  id := "RUN.UNIT.056",
+  source := raw """
+    let main :=
+      | () -> (
+        let _ := (race (future (log "a"; 1), future (log "b"; 2))).await;
+        ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("a",), native := pending),
+)
+
+// The results are one product, whose last component drops first.
+let joined_owners := (
+  id := "RUN.UNIT.057",
+  source := raw """
+    let left  := new u32
+
+    let right := new u32
+
+    let main :=
+      | () -> (
+        let _ := (join (future (left 1), future (right 2))).await;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main", "main"),
+    destroys := ("right", "left"),
+    native := pending,
+  ),
+)
+
+// The third child fails. The scope drops the two results that it holds and then what
+// the last child captured, which never starts.
+let failed_join := (
+  id := "RUN.UNIT.058",
+  source := raw """
+    let left  := new u32
+
+    let right := new u32
+
+    let last  := new u32
+
+    let close :=
+      | (h : last) -> u8 4
+
+    let run :=
+      | (x : result u8 u8) (h : last) -> with attempt (
+        (join (future (left 1), future (right 2), future (x?), future (close h))).await
+      )
+
+    let main :=
+      | () -> match run (err 9) (last 3) with
+        | ok _  -> 0
+        | err n -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("run", "run", "run"),
+    destroys := ("left", "right", "last"),
+    native := pending,
+  ),
+)
+
+// The winner closes its own handle. The losers never start, and the scope drops what
+// they captured from the first to the last.
+let raced_losers := (
+  id := "RUN.UNIT.059",
+  source := raw """
+    let first  := new u32
+
+    let second := new u32
+
+    let third  := new u32
+
+    let close_first :=
+      | (h : first) -> 1
+
+    let close_second :=
+      | (h : second) -> 2
+
+    let close_third :=
+      | (h : third) -> 3
+
+    let main :=
+      | () -> (
+        let a    := first 1;
+        let b    := second 2;
+        let c    := third 3;
+        let jobs := (
+          future (close_first a),
+          future (close_second b),
+          future (close_third c),
+        );
+        (race jobs).await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("close_first", "main", "main"),
+    destroys := ("first", "second", "third"),
+    native := pending,
+  ),
+)
+
+// A failure is a terminal report too, so it wins the race, and the loser gives up its
+// handle before the handler sees the failure.
+let failed_race := (
+  id := "RUN.UNIT.060",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) -> 2
+
+    let run :=
+      | (x : result u32 u8) (h : handle) ->
+        with attempt ((race (future (x?), future (close h))).await)
+
+    let main :=
+      | () -> run (err 9) (handle 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 9",
+    drops := ("run",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)
+
+// A scope that nothing awaits drops its children like any product, the last one first.
+let unawaited_scope := (
+  id := "RUN.UNIT.061",
+  source := raw """
+    let first  := new u32
+
+    let second := new u32
+
+    let close_first :=
+      | (h : first) -> 1
+
+    let close_second :=
+      | (h : second) -> 2
+
+    let main :=
+      | () -> (
+        let a := first 1;
+        let b := second 2;
+        let _ := join (future (close_first a), future (close_second b));
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main", "main"),
+    destroys := ("second", "first"),
+    native := pending,
+  ),
+)
+
+// The inner scope ends with its own loser before the outer one drops the third child.
+let nested_race := (
+  id := "RUN.UNIT.062",
+  source := raw """
+    let first  := new u32
+
+    let second := new u32
+
+    let third  := new u32
+
+    let close_first :=
+      | (h : first) -> 1
+
+    let close_second :=
+      | (h : second) -> 2
+
+    let close_third :=
+      | (h : third) -> 3
+
+    let main :=
+      | () -> (
+        let a     := first 1;
+        let b     := second 2;
+        let c     := third 3;
+        let inner := race (future (close_first a), future (close_second b));
+        (race (inner, future (close_third c))).await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("close_first", "main", "main"),
+    destroys := ("first", "second", "third"),
+    native := pending,
+  ),
+)
+
+// The loser reads h. The race consumed it, so h may change afterwards.
+let loser_gives_loan_back := (
+  id := "RUN.UNIT.063",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) -> 7
+
+    let bump :=
+      | (h : mut handle) -> ()
+
+    let main :=
+      | () -> (
+        let h := handle 1;
+        let n := match future (size h) with
+          | late -> (race (future 1, late)).await;
+        bump h;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("main",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)

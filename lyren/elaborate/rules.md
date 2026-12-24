@@ -260,6 +260,17 @@ inputs, type parameters, sums, records and overload sets.
   Its moves happen when it is made, since a future owns its captures. A
   future has one owner and never copies. `.await` consumes it and adds
   `async` and its latent effects.
+- **Scopes of futures.** `join` and `race` take one product of futures, as in
+  `join (f, g)`, `join (f,)` or `jobs |> join`, and give a future, as
+  [chapter 29](../.x/spec/29-concurrency.md#inputs-and-effects) says. Making
+  a scope runs no child, so it has no effect, and it consumes every future of
+  its product. Awaiting it has the effects of all children, also of those that
+  lose a race. `join` gives the product of their results, each at the place of
+  its child, and unit for `join ()`. `race` gives one of the results, so its
+  children have one type. A child of another type is a type error there, and
+  so is `race ()`, which has no winner, at the call. A component that is no
+  future is a type error at it. `join` or `race` as a value of its own and a
+  product with labels are unsupported.
 - **Cells.** A cell owns its contents and never copies. `cell.set`
   needs only a shared loan, yet it replaces the contents, so it adds
   `state`: shared access does not make interior mutation pure, see
