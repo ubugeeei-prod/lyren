@@ -79,18 +79,13 @@ let token_scalar :=
       | _ -> 0
   )
 
-// A space or a deletion for a character the eye may not see, by
-// invisible_action in query.lyr.
-let say_invisible :=
-  | (b uri state cursor : bytes) (start end c action : u32) : u32 -> (
-    let (verb, tail, text) := match action with
-      | 1 -> ("Replace U+", " with a space", " ")
-      | _ -> ("Delete U+", "", "");
+// The title of a fix for one character, around its code point.
+let title_scalar :=
+  | (state verb : bytes) (c : u32) (tail : bytes) : u32 -> (
     let _ := fix_opening state;
     let _ := say_text verb 0;
     let _ := say_hex c 4;
-    let _ := say_text tail 0;
-    fix_edit b uri state cursor start end text
+    say_text tail 0
   )
 
 // Unicode relates the fullwidth forms U+FF01 to U+FF5E to the ASCII
@@ -118,18 +113,15 @@ let twin_text :=
 let say_twin :=
   | (b uri state cursor : bytes) (start end c twin : u32) : u32 -> (
     let text := twin_text twin;
-    let _    := fix_opening state;
-    let _    := say_text "Replace U+" 0;
-    let _    := say_hex c 4;
-    let _    := say_text " with " 0;
-    let _    := say_text text     0;
+    let _    := title_scalar state "Replace U+" c " with ";
+    let _    := say_text text 0;
     fix_edit b uri state cursor start end text
   )
 
 let say_part :=
-  | (text : bytes) (i end : u32) : u32 -> match i < end with
-    | false -> 0
-    | true  -> (
+  | (text : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
       let _ := write (get (text, i));
       say_part text (i + 1) end
     )
@@ -149,57 +141,69 @@ let invalid_fix :=
     let c   := match node_detail b node with
       | 4 -> token_scalar b at end
       | _ -> 0;
-    let action := invisible_action c;
-    let twin   := ascii_twin c;
-    match true with
-      | _ when c = 0      -> 0
-      | _ when 0 < action -> say_invisible b uri state cursor at end c action
-      | _ when 0 < twin   -> say_twin b uri state cursor at end c twin
-      | _                 -> 0
+    match appearance_of c with
+      | blank_space     -> (
+        let _ := title_scalar state "Replace U+" c " with a space";
+        fix_edit b uri state cursor at end " "
+      )
+      | format_control  -> (
+        let _ := title_scalar state "Delete U+" c "";
+        fix_edit b uri state cursor at end ""
+      )
+      | other_character -> (
+        let twin := ascii_twin c;
+        match twin with
+          | 0 -> 0
+          | _ -> say_twin b uri state cursor at end c twin
+      )
   )
 
 // Offer a fix for a node that starts inside the range, at most 64 of them.
 let offer :=
   | (b uri state cursor : bytes) (node parent : u32) : u32 -> (
-    let at     := node_start b node;
-    let inside := match load_word state 0 < at + 1 with
-      | true  -> at < load_word state 4 + 1
-      | false -> false;
-    match true with
-      | _ when opposite inside                -> 0
+    let at := node_start b node;
+    match node_kind b node with
+      | _ when at < load_word state 0         -> 0
+      | _ when load_word state 4 < at         -> 0
       | _ when fix_limit = load_word state 12 -> 0
-      | _ -> match node_kind b node with
-        | 5 -> missing_fix b uri state cursor node parent at
-        | 4 -> invalid_fix b uri state cursor node at
-        | _ -> 0
+      | 5 -> missing_fix b uri state cursor node parent at
+      | 4 -> invalid_fix b uri state cursor node at
+      | _ -> 0
   )
 
-// Walk the tree in preorder, which is source order, as the diagnostics
-// do. The first pass only checks every link, so the second can write
-// fixes without stopping halfway through a reply.
+// The first pass only checks every link, so the second can write fixes
+// without stopping halfway through a reply.
+let fix_pass := (
+  | checking
+  | writing
+)
+
+// Walk the tree in preorder, which is source order, as the diagnostics do.
 let fix_walk :=
-  | (b uri state cursor : bytes) (node parent depth : u32) (emit : bool) : bool ->
-    match true with
-      | _ when opposite (tree_record b node)         -> false
-      | _ when syntax_height_limit < depth           -> false
-      | _ when syntax_node_limit < count_visit state -> false
+  | (b uri state cursor : bytes) (node parent depth : u32) (pass : fix_pass)
+    : tree_walk ->
+    match node with
+      | _ when opposite (tree_record b node)         -> broken_walk
+      | _ when syntax_height_limit < depth           -> broken_walk
+      | _ when syntax_node_limit < count_visit state -> broken_walk
       | _ -> (
-        let _ := match emit with
-          | true  -> offer b uri state cursor node parent
-          | false -> 0;
+        let _ := match pass with
+          | checking -> 0
+          | writing  -> offer b uri state cursor node parent;
         let first := first_child b node;
-        fix_children b uri state cursor first node (depth + 1) emit
+        fix_children b uri state cursor first node (depth + 1) pass
       )
 
 let fix_children :=
-  | (b uri state cursor : bytes) (node parent depth : u32) (emit : bool) : bool ->
+  | (b uri state cursor : bytes) (node parent depth : u32) (pass : fix_pass)
+    : tree_walk ->
     match node with
-      | 0 -> true
-      | _ -> match fix_walk b uri state cursor node parent depth emit with
-        | false -> false
-        | true  -> (
+      | 0 -> complete_walk
+      | _ -> match fix_walk b uri state cursor node parent depth pass with
+        | broken_walk   -> broken_walk
+        | complete_walk -> (
           let after := next_sibling b node;
-          fix_children b uri state cursor after parent depth emit
+          fix_children b uri state cursor after parent depth pass
         )
 
 // A decimal ended by a tab, with the bytes of the packet left after it.
@@ -208,8 +212,8 @@ let read_number :=
     | 0 -> (value, 0)
     | _ -> (
       let c := read 0;
-      match true with
-        | _ when c = 9       -> (value, left - 1)
+      match c with
+        | 9 -> (value, left - 1)
         | _ when c - 48 < 10 -> read_number (left - 1) (value * 10 + (c - 48))
         | _                  -> (write 256, 0)
     )
@@ -229,25 +233,25 @@ let fix_reply :=
     let (start, after_start) := read_number left 0;
     let (stop, after_stop) := read_number after_start 0;
     let uri  := alloc 4096;
-    let fits := after_stop < 4097;
-    let kept := match fits with
-      | true  -> read_into uri 0 after_stop
-      | false -> drain after_stop;
-    let root  := load_tree b;
-    let state := alloc fix_state;
-    let _     := store_word state 0 start;
-    let _     := store_word state 4 stop;
-    let _     := store_word state 8 kept;
-    let valid := match root with
-      | 0 -> false
-      | _ -> fix_walk b uri state (alloc 12) root 0 0 false;
-    match true with
-      | _ when opposite valid -> say_text "null" 0
-      | _ when opposite fits  -> say_text "[]"   0
-      | _ -> (
-        let _ := store_word state 16 0;
-        let _ := write 91;
-        let _ := fix_walk b uri state (alloc 12) root 0 0 true;
-        write 93
-      )
+    let kept := match after_stop with
+      | _ when 4096 < after_stop -> drain after_stop
+      | _                        -> read_into uri 0 after_stop;
+    let root   := load_tree b;
+    let state  := alloc fix_state;
+    let _      := store_word state 0 start;
+    let _      := store_word state 4 stop;
+    let _      := store_word state 8 kept;
+    let walked := match root with
+      | 0 -> broken_walk
+      | _ -> fix_walk b uri state (alloc 12) root 0 0 checking;
+    match walked with
+      | broken_walk   -> say_text "null" 0
+      | complete_walk -> match after_stop with
+        | _ when 4096 < after_stop -> say_text "[]" 0
+        | _ -> (
+          let _ := store_word state 16 0;
+          let _ := write 91;
+          let _ := fix_walk b uri state (alloc 12) root 0 0 writing;
+          write 93
+        )
   )
