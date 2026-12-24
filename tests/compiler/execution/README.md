@@ -320,6 +320,7 @@ Each case changes one thing next to a row or another case.
 | [box_levels](cases/box_levels.lyr) | depth_records | Boxes nest at most 16 deep, and a cell between two of them hides none: the 17th ends with `limit 7`. |
 | [partial_levels](cases/partial_levels.lyr) | box_levels | Partial applications that own one another are levels too: the 17th ends with `limit 7`. Before, 120 of them ran out of native frames and printed nothing. |
 | [partial_wide](cases/partial_wide.lyr) | partial_levels | The arguments that a partial application keeps take no level: 12 of 20 arguments each run. Before, they ran out of native frames and printed nothing. |
+| [box_float](cases/box_float.lyr) | float_literals | The numeral in `box 0.1` takes no width from `box f32`: `unsupported 1`, where the run gave `box other`. |
 
 ## Controls
 
@@ -568,6 +569,8 @@ Each of these changes made the replay fail when its cases were added.
   does. RUN.STORE.041 and 044 then end `invalid 1`, and 042 and 043
   `invalid 3`.
 - Passing `attempt` as such a scope. RUN.STORE.045 then ends `invalid 3`.
+- Asking no box for a number without a type in it. Case box_float then
+  gives `box other`.
 - Not restoring the surrounding provider after an `alloc` scope.
   RUN.STORE.006, 007 and 011 then fail with `oom`.
 - Before options printed, cases option_wide, option_nested and
