@@ -424,6 +424,10 @@ follows the name `raw`, which the layout keeps on a line of its own.
   past the line that opened it, and the closing delimiter starts a line
   at that line's level. Inner groups break in turn while their lines
   still pass the limit.
+- The value behind a `:=` breaks before a group in front of it. A pattern
+  such as `(first, second)` and a type such as `(list route, list name)` stay
+  whole unless the line passes the limit without them. The scope of a
+  declaration, such as `{public}`, never breaks.
 - A multiline string breaks no line of its own. The line that opens one
   ends at its first line break and the line that closes one starts after
   its last, where its [closing quotes](#multiline-strings) will be, and
