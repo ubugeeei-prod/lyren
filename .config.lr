@@ -1,73 +1,61 @@
-let env.std.build.(
-  add_backend, add_group, add_package, add_profile, add_step, add_step_after, add_task,
-  add_tool, b0, backend_defaults, build_target, forbid, lint_rule, lint_workspace,
-  linux_x64, llvm_ir, members, no_members, no_profiles, no_tasks, no_tools, profile,
-  profiles, request, task, tasks, test_target, tool, wasip1, wasip2, wasip3, wasm1,
-  workspace,
+let env.std.build.(member, profile, task, tool, workspace)
+
+let env.std.build.(build, lint, lint_rule, test)
+
+let env.std.build.(b0, forbid, linux_x64, llvm_ir, wasip1, wasip2, wasip3, wasm1)
+
+let dev    := profile (name := "dev", backend := b0)
+
+let scalar := [forbid "simd", forbid "threads"]
+
+// lint applies the built-in rules, and the next two tasks the repository's
+// own. stage builds the bootstrap compiler, and smoke tests the example
+// after it. check waits for all of them in this order.
+let compiler := build (target := "//bootstrap:compiler", profile := dev)
+
+let stage    := task (name := "stage", action := compiler)
+
+let example  := test "//compiler:example"
+
+let steps    := [
+  task (name := "lint",             action := lint),
+  task (name := "lint_code_width",  action := lint_rule ".x/lint/code_width.lr"),
+  task (name := "lint_file_length", action := lint_rule ".x/lint/lines.lr"),
+  stage,
+  task (name := "smoke",      action := example, after := [stage]),
+  task (name := "assertions", action := test "tests/example-suite.lr"),
+  task (name := "std_tests",  action := test "//std:spec"),
+]
+
+let check := task (name := "check", after := steps)
+
+// The Lyren repository: its packages, the pinned driver, the build profiles
+// and the tasks that lr run can start.
+let {public} lyren := workspace (
+  members := [
+    member (name := "bootstrap",     path := "lyren/bootstrap"),
+    member (name := "compiler",      path := "lyren/compiler"),
+    member (name := "formatter",     path := "lyren/fmt"),
+    member (name := "linter",        path := "lyren/lint"),
+    member (name := "test",          path := "lyren/test"),
+    member (name := "documentation", path := "lyren/docs"),
+    member (name := "coda",          path := "coda"),
+    member (name := "driver",        path := "lyren/build"),
+    member (name := "editor",        path := "lyren/lsp"),
+    member (name := "std",           path := "lyren/std"),
+  ],
+  tools := [tool (name := "lr", version := "s0_7")],
+
+  // release builds standalone Linux x86-64 executables. The wasip1 modules
+  // stay scalar and single-threaded.
+  profiles := [
+    dev,
+    profile (name := "release", backend := linux_x64),
+    profile (name := "wasm1",   backend := wasm1 ()),
+    profile (name := "wasip1",  backend := wasip1 (features := scalar)),
+    profile (name := "wasip2",  backend := wasip2 ()),
+    profile (name := "wasip3",  backend := wasip3 ()),
+    profile (name := "llvm_ir", backend := llvm_ir),
+  ],
+  tasks := [check, ..steps],
 )
-
-// The Lyren repository: its packages, the pinned driver, the named build
-// profiles and the tasks that lr run can start. lr tasks lists exactly
-// those tasks in this order, and lr run check runs each step of check
-// once, in the order the check task lists them.
-let {public} lyren :=
-  | (_ : request) -> (
-    let dev := profile ("dev", b0);
-    workspace (
-      members  := repository_packages 0,
-      tools    := no_tools |> add_tool (tool ("lr", "s0_7")),
-      profiles := repository_profiles dev,
-      tasks    := repository_tasks    dev,
-    )
-  )
-
-// The packages in the order that lr reads them. Each member is the
-// package in that directory below the root and owns no tasks.
-let repository_packages :=
-  | (_ : u32) : members ->
-    no_members
-      |> add_package "bootstrap" "lyren/bootstrap"
-      |> add_package "compiler" "lyren/compiler"
-      |> add_package "formatter" "lyren/fmt"
-      |> add_package "linter" "lyren/lint"
-      |> add_package "test" "lyren/test"
-      |> add_package "documentation" "lyren/docs"
-      |> add_package "coda" "coda"
-      |> add_package "driver" "lyren/build"
-      |> add_package "editor" "lyren/lsp"
-      |> add_package "std" "lyren/std"
-
-// dev builds B0 images and release standalone Linux x86-64 executables.
-// The wasip1 profile forbids simd and threads, so its modules stay scalar
-// and single-threaded.
-let repository_profiles :=
-  | (dev : profile) : profiles -> (
-    let scalar := forbid ("simd", forbid ("threads", backend_defaults));
-    no_profiles
-      |> add_profile dev
-      |> add_backend "release" linux_x64
-      |> add_backend "wasm1" (wasm1 backend_defaults)
-      |> add_backend "wasip1" (wasip1 scalar)
-      |> add_backend "wasip2" (wasip2 backend_defaults)
-      |> add_backend "wasip3" (wasip3 backend_defaults)
-      |> add_backend "llvm_ir" llvm_ir
-  )
-
-// lint applies the built-in rules to the workspace, and the next two tasks
-// apply the repository's rules for code width and file length. stage
-// builds the bootstrap compiler with dev, and smoke tests the example
-// after it. check waits for every other task, in the order listed.
-let repository_tasks :=
-  | (dev : profile) : tasks -> (
-    let compiler := build_target ("//bootstrap:compiler", dev);
-    let stage    := task ("stage", compiler, no_tasks);
-    no_tasks
-      |> add_step "lint" lint_workspace
-      |> add_step "lint_code_width" (lint_rule ".x/lint/code_width.lr")
-      |> add_step "lint_file_length" (lint_rule ".x/lint/lines.lr")
-      |> add_task stage
-      |> add_step_after stage "smoke" (test_target "//compiler:example")
-      |> add_step "assertions" (test_target "tests/example-suite.lr")
-      |> add_step "std_tests" (test_target "//std:spec")
-      |> add_group "check"
-  )

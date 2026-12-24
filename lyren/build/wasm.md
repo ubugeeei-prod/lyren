@@ -31,8 +31,14 @@ let component_wit : task = (
 ~~~
 
 A [typed root](../std/build/#workspaces) lists the same two tasks as
-values, such as `task ("component_wit", run_program wit, no_tasks)` with
-`wit` the argument list above, and selects them by these names too.
+values, and a build selects them by these names too:
+
+~~~lr
+let component_wit := task (
+  name   := "component_wit",
+  action := run ["wasm-tools", "component", "wit"],
+)
+~~~
 
 For Preview 3 provide an adapt_wasip3 task that converts a Preview 1
 command on stdin to a Preview 3 component on stdout. No Preview 3 adapter
@@ -87,6 +93,7 @@ function, these lines state the first three fields of the example above.
 
 ~~~lr
 let single_threaded := forbid ("relaxed_simd", forbid ("threads", backend_defaults));
+
 let vector_host := profile ("vector_host", wasip1 (permit ("simd", single_threaded)));
 ~~~
 

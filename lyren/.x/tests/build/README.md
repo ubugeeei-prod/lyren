@@ -78,7 +78,7 @@ the spelling here when the driver and build library settle it.
 | Explicit output | `placed (target, path)` |
 | Existence | `source_exists path` |
 | Config helper import | `let env.package.MODULE.(name)` |
-| Workspace root | `workspace (more_members (member "project", no_members))` |
+| Workspace root | `workspace (members := [member (name := "package", path := "project")],)` |
 
 Negative scenarios gate each spelling with an adjacent valid case.
 Positive scenarios gate it with `lr check .config.lr`. An unknown spelling

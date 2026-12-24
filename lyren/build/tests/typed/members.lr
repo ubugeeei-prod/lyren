@@ -1,32 +1,36 @@
-let env.std.build.(
-  b0, build_target, group, lint_workspace, member, more_members, more_profiles,
-  more_tasks, no_members, no_profiles, no_tasks, no_tools, profile, request, task,
-  test_target, workspace,
-)
+let env.std.build.(b0, build, lint, member, profile, task, test, workspace)
 
 // The package fixture's root with tasks that its members own. lr run
 // app#check builds //app:run and then runs it, and lr run -r build builds
 // //app:run and then the facade library of shared, in member order. The
 // root's ci waits for its own lint, app's check and shared's build: each
 // after row names a task where the workspace lists its value.
-let {public} packages :=
-  | (_ : request) -> (
-    let dev   := profile ("dev", b0);
-    let lint  := task ("lint", lint_workspace, no_tasks);
-    let build := task ("build", build_target ("//app:run", dev), no_tasks);
+let dev          := profile (name := "dev", backend := b0)
 
-    let check := task ("check", test_target "//app:run", more_tasks (build, no_tasks));
+let build_run    := build (target := "//app:run", profile := dev)
 
-    let app := member ("app", "app", more_tasks (build, more_tasks (check, no_tasks)));
-    let facade := task ("build", build_target ("//shared:facade", dev), no_tasks);
+let build_facade := build (target := "//shared:facade", profile := dev)
 
-    let shared := member ("shared", "shared", more_tasks (facade, no_tasks));
-    let waits  := more_tasks (check, more_tasks (facade, no_tasks));
-    let ci     := task ("ci", group, more_tasks (lint, waits));
-    workspace (
-      members  := more_members (app, more_members (shared, no_members)),
-      tools    := no_tools,
-      profiles := more_profiles (dev, no_profiles),
-      tasks    := more_tasks (lint, more_tasks (ci, no_tasks)),
-    )
-  )
+let lint_all     := task (name := "lint",  action := lint)
+
+let app_build    := task (name := "build", action := build_run)
+
+let shared_build := task (name := "build", action := build_facade)
+
+let app_check := task (
+  name   := "check",
+  action := test "//app:run",
+  after  := [app_build],
+)
+
+let {public} packages := workspace (
+  members := [
+    member (name := "app",    path := "app", tasks := [app_build, app_check]),
+    member (name := "shared", path := "shared", tasks := [shared_build]),
+  ],
+  profiles := [dev],
+  tasks    := [
+    lint_all,
+    task (name := "ci", after := [lint_all, app_check, shared_build]),
+  ],
+)

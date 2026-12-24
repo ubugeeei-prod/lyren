@@ -1,5 +1,30 @@
 // Project name on stdin. Emit a sequence of path LF contents NUL records.
-// Validate the full name before writing the first path.
+// Validate the full name before writing the first path. A file is a list of
+// its lines, in which % stands for the project's name.
+
+// portable adds profiles for bytecode, other machines and WebAssembly.
+let template := (
+  | minimal
+  | portable
+)
+
+let main :=
+  | (_ : u32) : u32 -> (
+    // A leading NUL selects the minimal template. argv cannot contain NUL.
+    let first := read 0;
+    let (chosen, start) := match first with
+      | 0 -> (minimal, read 0)
+      | _ -> (portable, first);
+    let buffer := alloc 64;
+    let own    := prefix (buffer, read_name buffer 0 start);
+    let _      := file own ".config.lr" (root_lines chosen);
+    let _      := file own "app/.config.lr"   package_lines;
+    let _      := file own "app/main.lr"      program_lines;
+    let _      := file own "tests/example.lr" suite_lines;
+    let _      := file own "README.md" (readme_lines chosen);
+    file own ".gitignore" [".work/"]
+  )
+
 let lowercase :=
   | (x : u32) : bool -> x - 97 < 26
 
@@ -34,194 +59,160 @@ let read_name :=
       | _  -> write 256
   )
 
-// A binding spells each - of the name as _.
-let copy :=
-  | (b : bytes) (i n : u32) (binding : bool) : u32 -> match i == n with
-    | true  -> 0
-    | false -> (
-      let x    := get (b, i);
-      let code := match x with
-        | 45 -> match binding with
-          | true  -> 95
-          | false -> x
-        | _  -> x;
-      let _ := write code;
-      copy b (i + 1) n binding
+// The bytes of b before n.
+let prefix :=
+  | (b : bytes, n : u32) : bytes -> copied b (alloc n) 0
+
+let copied :=
+  | (b own : bytes) (i : u32) : bytes -> match i with
+    | _ when i == size own -> own
+    | _ -> (
+      let _ := put (own, i, get (b, i));
+      copied b own (i + 1)
     )
 
-let text :=
-  | (s : bytes) : u32 -> copy s 0 (size s) false
-
-// The app template keeps a first-boot manifest.
-let workspace_file :=
-  | (b : bytes) (n : u32) : u32 -> (
-    let path   := text ".config.lr\n";
-    let schema := text (
-      "let env.workspace.schema.(workspace, member, profile, backend, task, action)\n\n"
-    );
-    let start := text "let ";
-    let name  := copy b 0 n true;
-    let root  := text (
-      "_workspace : workspace = (\n  extension = \"lr\",\n  repository = \"local/"
-    );
-    let project  := copy b 0 n false;
-    let close    := text "\",\n)\n\n";
-    let app      := text "let app : member = (\n  path = \"app\",\n)\n\n";
-    let dev      := text "let dev : profile = (\n  backend = backend.native,\n)\n\n";
-    let profiles := extra_profiles 0;
-    let lint     := text "let lint : task = (\n  action = action.lint,\n)\n\n";
-    let build    := text (
-      "let build : task = (\n  action = action.build,\n  target = \"//app:main\",\n  profile = dev,\n)\n\n"
-    );
-    let test := text (
-      "let test : task = (\n  action = action.test,\n  target = \"tests/example.lr\",\n)\n\n"
-    );
-    let check := text (
-      "let check : task = (\n  action = action.group,\n  deps = [lint, build, test],\n)\n"
-    );
+let file :=
+  | (own path : bytes) (lines : [bytes]) : u32 -> (
+    let _ := print own path 0;
+    let _ := write 10;
+    let _ := print_lines own lines;
     write 0
   )
 
-let extra_profiles :=
-  | (_ : u32) : u32 -> (
-    let release := text "let release : profile = (\n  backend = backend.native,\n)\n\n";
-    let portable := text "let b0 : profile = (\n  backend = backend.b0,\n)\n\n";
-    let mac      := text (
-      "let darwin_arm64 : profile = (\n  backend = backend.darwin_arm64,\n)\n\n"
-    );
-    let linux := text (
-      "let linux_x64 : profile = (\n  backend = backend.linux_x64,\n)\n\n"
-    );
-    let wasm := text "let wasm1 : profile = (\n  backend = backend.wasm1,\n)\n\n";
-    let wasi := text (
-      "let wasip1 : profile = (\n  backend = backend.wasip1,\n  features = (\n    simd = false,\n    threads = false,\n  ),\n)\n\n"
-    );
-    let p2 := text "let wasip2 : profile = (\n  backend = backend.wasip2,\n)\n\n";
-    let p3 := text "let wasip3 : profile = (\n  backend = backend.wasip3,\n)\n\n";
-    0
-  )
+let print_lines :=
+  | (own : bytes) (lines : [bytes]) : u32 -> match lines with
+    | [] -> 0
+    | [line, ..rest] -> (
+      let _ := print own line 0;
+      let _ := write 10;
+      print_lines own rest
+    )
 
-let package_file :=
-  | (_ : u32) : u32 -> (
-    let path        := text "app/.config.lr\n";
-    let schema      := text "let env.workspace.schema.(package, edition, binary)\n\n";
-    let package     := text "let app : package = (\n  edition = edition.s0_7,\n)\n\n";
-    let main_target := text "let main : binary = (\n  source = \"main.lr\",\n)\n";
-    write 0
-  )
+let print :=
+  | (own line : bytes) (i : u32) : u32 -> match i with
+    | _ when i == size line -> 0
+    | _ -> (
+      let code := get (line, i);
+      let _    := match code with
+        | 37 -> print "" own 0
+        | _  -> write code;
+      print own line (i + 1)
+    )
 
-// The minimal template's root is an ordinary module of env.std.build. Its
-// workspace value lists every task that lr run can start and the order of
-// each task's steps, so nothing is registered by a binding's name.
-let typed_workspace :=
-  | (b : bytes) (n : u32) : u32 -> (
-    let path     := text ".config.lr\n";
-    let imports  := text "let env.std.build.(\n";
-    let adding   := text "  add_group, add_package, add_profile, add_step, ";
-    let building := text "build_target, lint_workspace,\n";
-    let empty    := text "  native, no_members, no_profiles, no_tasks, no_tools, ";
-    let types    := text "profile, request,\n  test_target, workspace,\n)\n\n";
-    let start    := text "// The workspace of ";
+let root_lines :=
+  | (chosen : template) : [bytes] -> match chosen with
+    | minimal  -> minimal_root
+    | portable -> portable_root
 
-    let project := copy b 0 n false;
-    let about   := text ".\n// It lists the app package, the dev profile and ";
+let minimal_root : [bytes] := [
+  "let env.std.build.(",
+  "  build, lint, member, native, profile, task, test, workspace,",
+  ")",
+  "",
+  "// The workspace of %: its app package, one profile and the tasks that",
+  "// lr run can start. lr run check runs the steps in their order.",
+  "let dev     := profile (name := \"dev\", backend := native)",
+  "",
+  ..root_end [
+    "  profiles := [dev],",
+    "  tasks    := [task (name := \"check\", after := steps), ..steps],",
+  ]
+]
 
-    let listed := text "the tasks that lr run can\n// start. ";
+let portable_root : [bytes] := [
+  "let env.std.build.(",
+  "  b0, build, darwin_arm64, forbid, lint, linux_x64, member, native, profile,",
+  "  task, test, wasip1, wasip2, wasip3, wasm1, workspace,",
+  ")",
+  "",
+  "// The workspace of %: its app package, the profiles and the tasks that",
+  "// lr run can start. lr run check runs the steps in their order.",
+  "let scalar  := [forbid \"simd\", forbid \"threads\"]",
+  "",
+  "let dev     := profile (name := \"dev\", backend := native)",
+  "",
+  ..root_end portable_profiles
+]
 
-    let order    := text "lr tasks lists lint, build, test and check, ";
-    let runs     := text "and lr run check runs\n";
-    let once     := text "// the other three in this order, each once.\n";
-    let root     := text "let {public} root :=\n  | (_ : request) -> (\n";
-    let dev      := text "    let dev := profile (\"dev\", native);\n";
-    let value    := text "    workspace (\n";
-    let members  := text "      members  := no_members ";
-    let app      := text "|> add_package \"app\" \"app\",\n";
-    let tools    := text "      tools    := no_tools,\n";
-    let profiles := text "      profiles := no_profiles |> add_profile dev,\n";
-    let tasks    := text "      tasks    := no_tasks\n";
-    let lint     := text "        |> add_step \"lint\" lint_workspace\n";
-    let build    := text "        |> add_step \"build\" ";
-    let built    := text "(build_target (\"//app:main\", dev))\n";
-    let test     := text "        |> add_step \"test\" ";
-    let tested   := text "(test_target \"tests/example.lr\")\n";
-    let check    := text "        |> add_group \"check\",\n";
-    let end      := text "    )\n  )\n";
-    write 0
-  )
+let portable_profiles : [bytes] := [
+  "  profiles := [",
+  "    dev,",
+  "    profile (name := \"release\",      backend := native),",
+  "    profile (name := \"b0\",           backend := b0),",
+  "    profile (name := \"darwin_arm64\", backend := darwin_arm64),",
+  "    profile (name := \"linux_x64\",    backend := linux_x64),",
+  "    profile (name := \"wasm1\",        backend := wasm1 ()),",
+  "    profile (name := \"wasip1\",       backend := wasip1 (features := scalar)),",
+  "    profile (name := \"wasip2\",       backend := wasip2 ()),",
+  "    profile (name := \"wasip3\",       backend := wasip3 ()),",
+  "  ],",
+  "  tasks := [task (name := \"check\", after := steps), ..steps],",
+]
 
-let typed_package :=
-  | (_ : u32) : u32 -> (
-    let path    := text "app/.config.lr\n";
-    let imports := text "let env.std.build.(binary, no_targets, only, ";
-    let rest    := text "package, request, s0_7)\n\n";
-    let about   := text "// The app package: the binary //app:main, ";
+let root_end :=
+  | (settings : [bytes]) : [bytes] -> [
+      "let product := build (target := \"//app:main\", profile := dev)",
+      "",
+      "let steps   := [",
+      "  task (name := \"lint\",  action := lint),",
+      "  task (name := \"build\", action := product),",
+      "  task (name := \"test\",  action := test \"tests/example.lr\"),",
+      "]",
+      "",
+      "let {public} root := workspace (",
+      "  members  := [member (name := \"app\", path := \"app\")],",
+      ..joined settings [")"]
+    ]
 
-    let source := text "built from main.lr.\n";
-    let root   := text "let {public} app :=\n  | (_ : request) -> (\n";
-    let entry  := text "    let entry := binary (\"main\", ";
-    let built  := text "\"main.lr\", no_targets);\n";
-    let value  := text "    package (s0_7, only entry)\n  )\n";
-    write 0
-  )
+let joined :=
+  | (lines after : [bytes]) : [bytes] -> match lines with
+    | []             -> after
+    | [line, ..rest] -> [line, ..joined rest after]
 
-let main_file :=
-  | (b : bytes) (n : u32) : u32 -> (
-    let path      := text "app/main.lr\n";
-    let signature := text "let greet :=\n";
-    let head := text "  | (s : bytes, i : u32) : u32 -> match i == (size s) with\n";
-    let done := text "    | true  -> write 10\n";
-    let body := text (
-      "    | false -> (\n      let _ := write (get (s, i));\n      greet (s, i + 1)\n    )\n\n"
-    );
-    let entry   := text "let main :=\n  | (_ : u32) -> greet (\"Hello, ";
-    let project := copy b 0 n false;
-    let end     := text "!\", 0)\n";
-    write 0
-  )
+let package_lines : [bytes] := [
+  "let env.std.build.(binary, package)",
+  "",
+  "// The app package: the binary //app:main, built from main.lr.",
+  "let {public} app := package (",
+  "  targets := [binary (name := \"main\", source := \"main.lr\")],",
+  ")",
+]
 
-let suite_file :=
-  | (_ : u32) : u32 -> (
-    let path      := text "tests/example.lr\n";
-    let header    := text "env.test (\n  let env.test.(expect, to_be);\n\n";
-    let title     := text "  | it \"adds two numbers\"\n";
-    let assertion := text "    | expect (20 + 22) to_be 42\n)\n";
-    write 0
-  )
+let program_lines : [bytes] := [
+  "let main :=",
+  "  | (_ : u32) -> greet \"Hello, %!\" 0",
+  "",
+  "// Write the bytes of text from i on and then a line feed.",
+  "let greet :=",
+  "  | (text : bytes) (i : u32) : u32 -> match i with",
+  "    | _ when i == size text -> write 10",
+  "    | _ -> (",
+  "      let _ := write (get (text, i));",
+  "      greet text (i + 1)",
+  "    )",
+]
 
-let main :=
-  | (_ : u32) : u32 -> (
-    let b := alloc 64;
+let suite_lines : [bytes] := [
+  "env.test (",
+  "  let env.test.(expect, to_be);",
+  "",
+  "  | it \"adds two numbers\"",
+  "    | expect (20 + 22) to_be 42",
+  ")",
+]
 
-    // A leading NUL selects the native-only template. argv cannot contain NUL.
-    let first   := read 0;
-    let minimal := first == 0;
-    let start   := match minimal with
-      | true  -> read 0
-      | false -> first;
-    let n         := read_name b 0 start;
-    let workspace := match minimal with
-      | true  -> typed_workspace b n
-      | false -> workspace_file b n;
-    let package := match minimal with
-      | true  -> typed_package 0
-      | false -> package_file 0;
-    let entry    := main_file b n;
-    let suite    := suite_file 0;
-    let readme   := text "README.md\n# ";
-    let project  := copy b 0 n false;
-    let intro    := text "\n\nRun ";
-    let commands := text "lr run check to lint, build and test the workspace.\n";
-    let example  := text (
-      "Run lr build //app:main and then .work/dev/app/main on Darwin arm64 or Linux x86-64.\n"
-    );
-    let test := text (
-      "Run lr test //app:main to build and run the native greeting, or lr test tests/example.lr to run the suite.\n"
-    );
-    let portable := match minimal with
-      | true  -> 0
-      | false -> text "Use lr build //app:main --profile b0 for bytecode.\n";
+let readme_lines :=
+  | (chosen : template) : [bytes] -> [
+      "# %",
+      "",
+      "Run lr run check to lint, build and test the workspace.",
+      "Run lr build //app:main and then .work/dev/app/main on Darwin arm64 or",
+      "Linux x86-64. Run lr test //app:main to build and run the native greeting,",
+      "or lr test tests/example.lr to run the suite.",
+      ..bytecode_lines chosen
+    ]
 
-    let end    := write 0;
-    let ignore := text ".gitignore\n.work/\n";
-    write 0
-  )
+let bytecode_lines :=
+  | (chosen : template) : [bytes] -> match chosen with
+    | minimal  -> []
+    | portable -> ["Use lr build //app:main --profile b0 for bytecode."]

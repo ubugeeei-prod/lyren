@@ -56,6 +56,10 @@ configuration without targets passes. Running declared development
 targets against the product is not supported yet, so such a
 configuration fails with an explicit message rather than passing.
 
+The driver lists a [nested package](../std/build/#nested-packages) as a
+member whose name holds its parents, so the planner reads the label
+`//std/num:division` like any other.
+
 ## Print the whole plan
 
 `lr plan` sends the request line `@plan` and prints one row per target of

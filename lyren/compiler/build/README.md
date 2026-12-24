@@ -38,14 +38,18 @@ product target, separated by tabs.
 let env.module := env.configuration
 
 let env.configuration.(project)
+
 let env.compiler.build.host.(pinned_request, publish)
 
 let main :=
   | (_ : u32) -> (
     let pinned_root_request := pinned_request 0;
-    publish pinned_root_request (project pinned_root_request)
+    publish pinned_root_request project
   )
 ```
+
+For a root that is a function of `arch` the last line is
+`publish pinned_root_request (project (requested_arch pinned_root_request))`.
 
 The program writes the same records as the dedicated reader. For the
 [package example](../../../tests/compiler/build/modules/literal.lr)
@@ -70,9 +74,9 @@ the package lists, with the same name, source, dependencies and exports.
 A different value under a listed name, an unlisted target or a binary
 dependency stops publication with C8, like the dedicated reader.
 Otherwise the planner would resolve the label to another graph than the
-one the module built. An `imported` dependency publishes the label of
+one the module built. An `external` dependency publishes the label of
 its own package, such as `//shared:facade`, and the planner resolves it
-across packages. A package that lists an imported target stops with C5.
+across packages. A package that lists an external target stops with C5.
 
 The [app module](../../../tests/compiler/build/modules/app.lr) describes
 the app member of the CLI's
@@ -82,10 +86,10 @@ plan for `//app:run` from either source.
 
 ## Exports
 
-An `exported` library publishes its exports as the reader publishes a
-library's `exports` list: one row per name, after the library row and
-before its depends rows, with the public name and the function that it
-stands for. The [shared module](../../../tests/compiler/build/modules/shared.lr)
+A library publishes its aliases and then its exports as the reader
+publishes a library's `exports` list: one row per name, after the library
+row and before its depends rows, with the public name and the function that
+it stands for. The [shared module](../../../tests/compiler/build/modules/shared.lr)
 describes the other member of that fixture. constant publishes answer as
 value, and facade forwards value as result.
 
@@ -127,32 +131,28 @@ planner does not read generate rows yet.
 
 Each architecture field is `x86_64` or `arm64`. Any other request stops
 with C1 before the module runs. The evaluating host and the product
-target are separate fields, so a module can select by `target_arch`
-without regard to the machine that plans it. Only the selected arm of a
+target are separate fields. A root that is a function of `arch` receives
+the target, without regard to the machine that plans it. Only the selected arm of a
 match runs. The [target example](../../../tests/compiler/build/modules/target.lr)
 publishes `start_arm64.lr` for the request `demo`, `x86_64`, `arm64` and
 `start_x86_64.lr` when the pair is reversed.
 
 ## Root selection
 
-The root is the one exported top-level function of type
-`request -> package` or `request -> workspace`. Its name is immaterial.
-Export it with `let {public}`. A package root and a workspace root in
-the same module compete like two package roots. The entry calls
-`publish` for a package and `publish_workspace` for a workspace. A
-private function of a root type is an ordinary helper. A restricted
-scope such as `let {super}` keeps the name inside the package. Helpers
-of other types, such as `request -> target`, never compete. C0 has no
-top-level computed values yet, so a module exposes its build value as a
-function of the pinned request. The front end reads declared types from
-C0's symbol table after a full check, then reads the scope on each
-candidate binding.
+The root is the one `{public}` value at the top level that is a `package`
+or a `workspace`, or the one `{public}` function from `arch` to either. Its
+name is immaterial. A package root and a workspace root in the same module
+compete like two package roots. The entry calls `publish` for a package and
+`publish_workspace` for a workspace. A private value of a root type is an
+ordinary helper. A restricted scope such as `let {super}` keeps the name
+inside the package. Values of other types, such as `target`, never compete.
+The front end reads the types from C0's symbol table after a full check,
+then reads the scope on each candidate binding.
 
 ```lr
-let env.std.build.(no_targets, package, request, s0_7)
+let env.std.build.(package)
 
-let {public} project :=
-  | (_ : request) -> package (s0_7, no_targets)
+let {public} project := package ()
 ```
 
 | Diagnostic | Meaning |
@@ -273,18 +273,12 @@ them back without evaluating. Any edit evaluates and plans again.
 
 ## Limits
 
-- Modules use the C0 dialect. It has [labeled products](../../.x/spec/s0/#labeled-products),
-  as in `workspace (members := ..., ...)`, and imports by name, as in
-  `let env.std.build.(package, request)`, but no list literals. The unit
-  is joined in a fixed order.
+- Modules use the C0 dialect. C0 evaluates a top-level value again at each
+  use, so a target that many others share is built once per use.
 - A function cannot be passed as an argument in C0. A map over targets is
   written for the one function it applies.
 - The front end reserves `main` and the entry's local name. A module may
   reuse any other name of the library or the host that it does not import.
-- C0 keeps each value in the frame of the function that binds it, at most
-  62 words. A root that binds many tasks stops with E16, so build long
-  task lists in helper functions, as in the
-  [typed fixture](../../build/tests/typed/root.lr).
 - A workspace root's profiles take no linker yet.
 - Discovery evaluates every ordinary module between the working
   directory and the root, and only the root's rows are cached. A command

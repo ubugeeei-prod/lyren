@@ -104,11 +104,11 @@ result all use this rule.
 
 ```lr
 let inputs := (
-  json := catalog.formats.json,
+  json    := catalog.formats.json,
   backend := choose_backend target,
 )
 
-let app := library (source := "app.lr", deps := inputs)
+let app := lib (source := "app.lr", deps := inputs)
 ```
 
 Here `env.deps.backend` is stable across target choices. The selected
@@ -151,7 +151,7 @@ use the same [dependency labels](#dependency-labels) as local targets.
 
 ```lr
 let catalog := (
-  json := github "acme/json" "1.2.0",
+  json  := github "acme/json"  "1.2.0",
   trace := github "acme/trace" "2.0.0",
 )
 
@@ -165,13 +165,13 @@ and its source unit together. Here the feature belongs to the member.
 let env.workspace.catalog
 
 let tracing := feature (
-  deps := (trace := catalog.trace,),
+  deps    := (trace := catalog.trace,),
   sources := ["trace.lr"],
 )
 
-let app := library (
-  source := "app.lr",
-  deps := (json := catalog.json,),
+let app := lib (
+  source   := "app.lr",
+  deps     := (json := catalog.json,),
   features := (tracing := tracing,),
 )
 ```
@@ -233,13 +233,13 @@ In the plugin configuration, declare a typed input under a local name.
 The range includes 3.2.0 and excludes 4.0.0.
 
 ```lr
-let env.std.build.(library, supplied, github, range)
+let env.std.build.(lib, supplied, github, range)
 
 let ui := supplied (github "acme/ui" (range "3.2.0" "4.0.0"))
 
-let inspector := library (
+let inspector := lib (
   source := "inspector.lr",
-  deps := (ui := ui,),
+  deps   := (ui := ui,),
 )
 ```
 
@@ -248,15 +248,17 @@ same handle to the plugin. The catalog holds ordinary specifications.
 Only the consumer chooses which edge satisfies the input.
 
 ```lr
-let env.std.build.(library, provide)
+let env.std.build.(lib, provide)
+
 let env.workspace.catalog
 
-let frontend := catalog.ui
+let frontend  := catalog.ui
+
 let inspector := provide catalog.inspector (ui := frontend,)
 
-let app := library (
+let app := lib (
   source := "app.lr",
-  deps := (frontend := frontend, inspector := inspector),
+  deps   := (frontend := frontend, inspector := inspector),
 )
 ```
 
