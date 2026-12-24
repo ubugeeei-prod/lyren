@@ -17,14 +17,6 @@ let first_region := 131072
 let is_region :=
   | (variable : u32) : bool -> variable - first_region < first_payload - first_region
 
-// fail : e -> a / fail e, for any payload and any result.
-let failing :=
-  | (e : bytes) : u32 -> (
-    let payload := fresh_meta e 0;
-    let latent  := with_payload effect_fail payload;
-    new_type e type_arrow payload (fresh_meta e 0) latent 0
-  )
-
 // The variable of a word that is no payload, or zero.
 let open_variable :=
   | (word : u32) : u32 -> (
@@ -493,6 +485,7 @@ let caught_within :=
   | (b e : bytes) (body value at : u32) : u32 -> (
     let floor    := attempt_floor e;
     let end      := binding_count e;
+    let tried    := load_word e region_tried;
     let flow     := load_word e elaborate_flow;
     let snapshot := open_snapshot b e at;
     match snapshot with
@@ -500,9 +493,11 @@ let caught_within :=
       | _ -> (
         let union := snapshot + end - scope_floor e;
         let _     := store_word e 92 end;
+        let _     := store_word e region_tried (at + 1);
         let _     := store_word e elaborate_flow (union * 2);
         let ty    := scope_within b e body use_consume value at effect_fail;
         let _     := store_word e 92 floor;
+        let _     := store_word e region_tried tried;
         let paths := end_path e snapshot end 1;
         let _     := join_paths e snapshot end flow paths;
         ty
@@ -570,12 +565,16 @@ let storage_within :=
   | (b e : bytes) (handler found body how at : u32) : u32 -> (
     let origin := provider_origin b e handler;
     let saved  := body_effects e;
-    let end    := type_first  e found;
+    let arena  := type_first e found;
+    let end    := arena_ending arena;
     let given  := type_second e found;
     let marker := match 0 < end + given with
       | true  -> arena_body
       | false -> 0;
-    let region := new_type e type_region end at given at;
+    let kind := match arena < arena_loose with
+      | true  -> type_region
+      | false -> type_reachable;
+    let region := new_type e kind end at given at;
     let around := load_word e region_current;
     let _      := store_word e region_current region;
     let _      := restore_effects e marker;
@@ -619,7 +618,7 @@ let check_region :=
       | _ when inner + made = 0    -> unsupported e missing_region at
       | _ when inner = 0 -> match how = use_discard with
         | true  -> unsupported e missing_region at
-        | false -> reject_rule e rule_region at
+        | false -> escape_at e region at
       | _ when opposite (elaborate_step e at) -> 0
       | _                                     -> check_region e inner region how at
   )

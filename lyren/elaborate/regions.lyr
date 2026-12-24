@@ -11,6 +11,9 @@
 // offset that a verdict names and the provider's type. The second word of a
 // box's type is the region that served it, or zero when that is unknown. A
 // record of kind type_reachable is a region that may have served it.
+//
+// Where an arena ends is a word that arenas.lyr may mark as uncertain. That
+// file tells which arena a function or a record holds.
 let type_region    := 63
 
 let type_reachable := 62
@@ -24,7 +27,7 @@ let current_region :=
 // Where a region ends, or an end alone, which is less than any address.
 let region_end :=
   | (e : bytes) (region : u32) : u32 -> match region < elaborate_type_base with
-    | true  -> region
+    | true  -> arena_ending region
     | false -> type_first e region
 
 // unify.lyr tells which expected type met which region. The expected type
@@ -72,7 +75,7 @@ let arena_end :=
   | (e : bytes) (ty : u32) : u32 -> (
     let held := held_storage e ty;
     match type_kind e held - type_provider < 2 with
-      | true  -> type_first e held
+      | true  -> arena_ending (type_first e held)
       | false -> 0
   )
 
@@ -84,7 +87,7 @@ let join_regions :=
     let taken := load_word e region_taken;
     let own   := match type_kind e held with
       | 29 -> region_end e (type_second e held)
-      | 31 -> type_first e held
+      | 31 -> arena_ending (type_first e held)
       | _  -> unresolved_variable;
     match true with
       | _ when opposite (load_word e region_taker = held) -> ty
@@ -118,10 +121,11 @@ let checked_local :=
   | (b e : bytes) (value written : u32) : u32 -> (
     let taker := load_word e region_taker;
     let taken := load_word e region_taken;
+    let given := swap_given e 0;
     let _     := set_taken e 0 0;
     let ty    := keep_region e (checked_as b e value written);
     let _     := set_taken e taker taken;
-    ty
+    close_given e ty given
   )
 
 let keep_region :=
@@ -139,8 +143,7 @@ let keep_region :=
   )
 
 // A declaration's type, or that of a function's result, serves every use. A
-// result keeps the region of the function's own input. The end of an arena
-// counts the bindings of this declaration, which mean nothing to a user.
+// result keeps the region of the function's own input.
 let publish_regions :=
   | (e : bytes) (ty : u32) : u32 -> (
     let t    := resolve e ty;
@@ -148,41 +151,9 @@ let publish_regions :=
     let _    := match type_kind e t with
       | 10 when elaborate_step e 0         -> publish_regions e (type_second e t)
       | _ when type_kind e held = type_box -> keep_region e t
-      | _ when type_kind e held - type_provider < 2 -> store_word e (held + 4) 0
-      | _                                           -> 0;
+      | _                                  -> 0;
     ty
   )
-
-// Whether a loan of this type may reach a cell that can hold such storage.
-let reaches_cell :=
-  | (e : bytes) (ty : u32) : bool -> (
-    let t := resolve e ty;
-    match type_kind e t with
-      | _ when opposite (elaborate_step e 0) -> false
-      | 15 -> opposite (storage_free e (type_first e t))
-      | 6  -> reaches_cell e (type_second e t)
-      | 7  -> reaches_cell e (type_first  e t)
-      | 8  -> reaches_cell e (type_first  e t)
-      | 9  -> reaches_cell e (type_first  e t)
-      | 29 -> reaches_cell e (type_first  e t)
-      | 30 -> reaches_cell e (type_first  e t)
-      | 10 -> true
-      | 11 -> true
-      | 16 -> true
-      | 42 -> true
-      | 43 -> true
-      | 46 -> reaches_cell e (type_first e t)
-      | 33 -> reaches_among e t
-      | 44 -> reaches_among e t
-      | _  -> false
-  )
-
-// The same for a result, whose two words hold types, and for a product, whose
-// second word holds the rest of its components or zero.
-let reaches_among :=
-  | (e : bytes) (t : u32) : bool -> match reaches_cell e (type_first e t) with
-    | true  -> true
-    | false -> reaches_cell e (type_second e t)
 
 // How the place that an expression names lasts beside an arena that ends at
 // the given binding. A local bound later is dropped first, unless it is a
@@ -235,12 +206,12 @@ let may_request :=
     let f    := resolve e callee;
     let word := type_effects e f;
     let next := next_sibling b argument;
-    let open := opposite (is_region (effect_variable word));
+    let open := opposite (is_region (open_variable word));
     match type_kind e f with
       | _ when argument = 0 -> false
       | _ when f = 0        -> true
       | 10 when mask_has (effect_bits word) effect -> true
-      | 10 when 0 < effect_variable word -> match open with
+      | 10 when 0 < open_variable word -> match open with
         | true  -> true
         | false -> may_request b e (type_second e f) next effect
       | 10 -> may_request b e (type_second e f) next effect
@@ -337,6 +308,14 @@ let with_region :=
     match type_kind e t with
       | 7 when elaborate_step e 0 ->
         new_type e type_option (with_region e inner region) 0 0 0
+      | 10 when descend e 0 -> (
+        let result := with_region e (type_second e t) region;
+        ascend e (new_type e (load_word e t) inner result (type_effects e t) 0)
+      )
+      | 14 when descend e 0 -> (
+        let given := with_region e inner region;
+        ascend e (new_type e (load_word e t) given 0 (type_effects e t) 0)
+      )
       | 29 -> new_type e type_box inner region 0 0
       | 31 -> new_type e type_provider region 0 0 0
       | _  -> t
@@ -347,13 +326,19 @@ let with_region :=
 // takes the box loses it, so the arena is noted for later writes.
 let reach_region :=
   | (e : bytes) (ty region : u32) : u32 -> (
-    let held := held_storage e ty;
-    let end  := type_first   e region;
-    let from := type_effects e region;
-    let free := storage_free e ty;
-    let _    := match true with
+    let final  := final_type e ty;
+    let held   := held_storage e final;
+    let end    := type_first   e region;
+    let from   := type_effects e region;
+    let free   := storage_free e final;
+    let served := load_word e region_served;
+    let later  := match end < type_first e served with
+      | true  -> region_bound_here e served
+      | false -> false;
+    let _ := match true with
       | _ when free    -> 0
       | _ when end = 0 -> 0
+      | _ when later   -> 0
       | _              -> store_word e region_served region;
     match true with
       | _ when end + from = 0 -> ty
@@ -409,8 +394,9 @@ let check_write :=
       | _ -> current_region e;
     let taken := match held with
       | 0 -> 0
-      | _ when held = load_word e region_taker -> load_word e region_taken
-      | _                                      -> 0;
+      | _ when opposite (type_kind e held = type_box) -> 0
+      | _ when held = load_word e region_taker        -> load_word e region_taken
+      | _                                             -> 0;
     let region := match taken with
       | 0 -> here
       | _ -> taken;
@@ -418,8 +404,11 @@ let check_write :=
     let lasts := match 0 < end with
       | true  -> lasting b e target end
       | false -> lasts_shorter;
+    let given := arena_ending (brought e);
     match true with
-      | _ when value = 0             -> 0
+      | _ when value = 0 -> 0
+      | _ when stored_arena b e target contents given ->
+        unsupported e missing_region (node_start b target)
       | _ when lasts = lasts_shorter -> 0
       | _ when 0 < taken -> match lasts = lasts_longer with
         | true  -> escape_at e region (type_second e region)
@@ -438,7 +427,7 @@ let region_bound_here :=
       | _ when region = 0              -> false
       | _ when end < scope_floor e + 1 -> false
       | _ when binding_count e < end   -> false
-      | _                              -> arena_end e (binding_type e (end - 1)) = end
+      | _ -> arena_ending (arena_of e (binding_type e (end - 1))) = end
   )
 
 // The region whose storage a value of unknown region may hold: that of the
@@ -447,10 +436,13 @@ let storing_region :=
   | (e : bytes) : u32 -> (
     let here   := current_region e;
     let served := load_word e region_served;
+    let later  := match type_first e here < type_first e served with
+      | true  -> region_bound_here e served
+      | false -> false;
     match true with
-      | _ when 0 < type_first e here      -> here
-      | _ when region_bound_here e served -> served
-      | _                                 -> 0
+      | _ when later                 -> served
+      | _ when 0 < type_first e here -> here
+      | _                            -> 0
   )
 
 // Whether the scope around has requested nothing from its region yet.
@@ -532,23 +524,34 @@ let given_end :=
 let check_result_region :=
   | (b e : bytes) (head callee ty : u32) : u32 -> (
     let argument := next_sibling b head;
-    let region   := box_region e ty;
+    let region   := box_region e (final_type e ty);
     let domain   := match region with
       | 0 -> 0
       | _ -> type_effects e region;
     let source := argument_for b e callee argument domain;
     let given  := named_type b e source;
     let at     := node_start b head;
-    let kind   := type_kind e region;
+    let kind   := match type_first e given < arena_loose with
+      | true  -> type_kind e region
+      | false -> type_reachable;
+    let later  := runs_apart (type_kind e (resolve e ty));
     let origin := match source with
       | 0 -> provider_unknown
       | _ -> provider_origin b e source;
     match true with
-      | _ when origin = provider_arena         -> escape_at e region at
+      | _ when origin = provider_arena -> match later with
+        | true  ->
+          with_region e ty (new_type e type_region (binding_count e + 1) at 0 0)
+        | false -> escape_at e region at
+      | _ when later -> match source with
+        | 0 -> ty
+        | _ when type_kind e given = type_provider ->
+          with_region e ty (new_type e kind (arena_end e given) at given 0)
+        | _                                        -> with_region e ty 0
       | _ when gives_arena b e callee argument -> check_given b e head callee ty
       | _ when source = 0 -> reach_given b e callee argument ty at
       | _ when type_kind e given = type_provider -> (
-        let moved := new_type e kind (type_first e given) at given 0;
+        let moved := new_type e kind (arena_end e given) at given 0;
         reach_region e (with_region e ty moved) moved
       )
       | _                                        -> with_region e ty 0
@@ -559,6 +562,7 @@ let check_result_region :=
 let mark_arena :=
   | (b e : bytes) (ty : u32) : u32 -> (
     let made := resolve e ty;
+    let _    := store_word e region_seen 1;
     let _    := store_word e (made + 4) (binding_count e + 1);
     ty
   )
@@ -567,10 +571,9 @@ let mark_handler :=
   | (b e : bytes) (provider ty : u32) : u32 -> (
     let made  := resolve e ty;
     let given := named_type b e provider;
-    let end   := match provider_origin b e provider with
-      | 0 -> arena_end e given
-      | 1 -> binding_count e + 1
-      | _ -> 0;
+    let end   := match type_kind e (load_word e region_taker) with
+      | 31 -> load_word e region_taken
+      | _  -> 0;
     let _ := store_word e (made + 4) end;
     let _ := store_word e (made + 8) given;
     ty
@@ -579,18 +582,19 @@ let mark_handler :=
 // A call keeps the meeting of the types around it, see synth_apply, and has
 // none of its own yet.
 let enter_call :=
-  | (e : bytes) : (u32, u32) -> (
+  | (e : bytes) : (u32, u32, u32) -> (
+    let given := swap_given e 0;
     let taker := load_word e region_taker;
     let taken := load_word e region_taken;
     let _     := set_taken e 0 0;
-    (taker, taken)
+    (taker, taken, given)
   )
 
 // Check where the storage that a call handles may go. The meeting around it
 // returns, joined by that of the call's own result, as some (box 1) fixes the
 // type of its box.
 let leave_call :=
-  | (b e : bytes) (head result taker taken : u32) : u32 -> (
+  | (b e : bytes) (head result taker taken given : u32) : u32 -> (
     let ty     := enclose_region e (place_call b e head (next_sibling b head) result);
     let met    := load_word e region_taker;
     let region := load_word e region_taken;
@@ -599,6 +603,8 @@ let leave_call :=
       | 0 -> 0
       | _ when met = held_storage e ty -> meet_region e met region
       | _                              -> 0;
+    let _ := store_word e region_given given;
+    let _ := bring_type e ty;
     ty
   )
 
@@ -608,6 +614,7 @@ let place_call :=
       | _ when elaborate_failed e               -> ty
       | _ when prelude_head b e head word_arena -> mark_arena b e ty
       | _ when prelude_head b e head word_alloc -> mark_handler b e argument ty
+      | _ when prelude_head b e head word_fail  -> check_failure b e head ty
       | _ when sets_cell b e head -> (
         let _ := check_write b e argument;
         ty
@@ -615,27 +622,17 @@ let place_call :=
       | _ -> (
         let callee := callee_type b e head;
         let _      := check_stored b e head callee;
-        check_result_region b e head callee ty
+        let _      := check_risk   b e head callee;
+        check_owned b e head callee (check_result_region b e head callee ty)
       )
-
-// Awaiting a future runs its requests and writes where the await stands.
-let check_awaited :=
-  | (e : bytes) (word : u32) : u32 -> (
-    let region := current_region e;
-    match true with
-      | _ when region = 0              -> 0
-      | _ when type_first e region = 0 -> 0
-      | _ when opposite (mask_has (effect_bits word) effect_alloc) -> 0
-      | _ when mask_has (effect_bits word) effect_state -> unsupported_region e region
-      | _                                               -> 0
-  )
 
 // No chapter says when an arena ends that only the name of a match arm
 // holds, so what the arms may give of its storage is unsupported.
 let check_matched :=
   | (b e : bytes) (node subject result : u32) : u32 -> match true with
     | _ when elaborate_failed e -> 0
-    | _ when opposite (arena_end e subject = binding_count e + 1) -> 0
-    | _ when opposite (mask_has (effects e) effect_alloc)         -> 0
+    | _ when opposite (arena_ending (arena_of e subject) = binding_count e + 1) -> 0
+    | _ when can_hold e result 8 -> unsupported e missing_region (node_start b node)
+    | _ when opposite (mask_has (effects e) effect_alloc) -> 0
     | _ when storage_free e result -> 0
     | _                            -> unsupported e missing_region (node_start b node)

@@ -1,0 +1,253 @@
+// Calls that are given an arena, or whose head or future holds one. The
+// caller's types show the arena, see arenas.lyr, and here the result and
+// the cells that a call is lent are checked against its end.
+
+// What a function or a future gives in the end.
+let final_type :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | _ when opposite (elaborate_step e 0) -> t
+      | 10 -> final_type e (type_second e t)
+      | 14 -> final_type e (type_first  e t)
+      | _  -> t
+  )
+
+// Whether a later call of a function, or an await, may have the effect.
+let later_request :=
+  | (e : bytes) (ty effect : u32) : bool -> (
+    let t    := resolve e ty;
+    let word := type_effects e t;
+    let next := match type_kind e t with
+      | 10 -> type_second e t
+      | 14 -> type_first  e t
+      | _  -> 0;
+    match true with
+      | _ when next = 0               -> false
+      | _ when 0 < open_variable word -> true
+      | _ when mask_has (effect_bits word) effect -> true
+      | _ when elaborate_step e 0                 -> later_request e next effect
+      | _                                         -> false
+  )
+
+// Whether a call lends a cell that can hold an arena and may outlast one
+// that ends at the given binding.
+let lends_holder :=
+  | (b e : bytes) (callee argument end : u32) : bool -> (
+    let f    := resolve e callee;
+    let next := next_sibling b argument;
+    let loan := resolve e (type_first e f);
+    let cell := match type_kind e loan - 8 < 2 with
+      | true  -> resolve e (type_first e loan)
+      | false -> loan;
+    let holds := match type_kind e cell with
+      | 15 -> can_hold e cell 8
+      | 11 -> true
+      | 42 -> true
+      | _  -> false;
+    match true with
+      | _ when argument = 0 -> false
+      | _ when opposite (type_kind e f = type_arrow) -> false
+      | _ when opposite holds -> lends_holder b e (type_second e f) next end
+      | _ when lasting b e argument end = lasts_shorter ->
+        lends_holder b e (type_second e f) next end
+      | _                                               -> true
+  )
+
+// Whether a call may write to a cell that it is lent or that a function given
+// to it captured. The effects that such a function brings have joined those
+// of the computation, where a capture keeps its state, see lent_state. Those
+// of a loan have not, but the callee's own type tells them.
+let may_write :=
+  | (b e : bytes) (callee argument : u32) : bool -> (
+    let f    := resolve e callee;
+    let word := type_effects e f;
+    let next := next_sibling b argument;
+    let ran  := match open_variable (body_effects e) with
+      | 0 -> mask_has (effects e) effect_state
+      | _ -> true;
+    match type_kind e f with
+      | _ when argument = 0 -> false
+      | _ when f = 0        -> true
+      | 10 when mask_has (effect_bits word) effect_state -> true
+      | 10 when 0 < open_variable word -> match ran with
+        | true  -> true
+        | false -> may_write b e (type_second e f) next
+      | 10 -> may_write b e (type_second e f) next
+      | 11 -> true
+      | 12 -> true
+      | _  -> false
+  )
+
+// Whether a call may store what one of its arenas serves, or the arena, in a
+// cell that outlasts it. The body of a clause value was checked for what it
+// captured, so without an arena among the arguments its call stores nothing
+// new. A local function that is given an arena may have captured any cell.
+let stores_owned :=
+  | (b e : bytes) (head callee ty : u32) : bool -> (
+    let argument := next_sibling b head;
+    let given    := load_word e region_given;
+    let own      := given / head_span;
+    let args     := given % head_span;
+    let end      := arena_ending (join_arenas args own);
+    let ever     := match may_write b e callee argument with
+      | true  -> true
+      | false -> later_request e ty effect_state;
+    match true with
+      | _ when opposite ever -> false
+      | _ when args = 0 -> match own < arena_loose with
+        | true  -> false
+        | false -> lends_cell b e callee argument end
+      | _ when 0 < named_type b e head -> true
+      | _ when lends_cell b e callee argument end ->
+        match may_request b e callee argument effect_alloc with
+          | true  -> true
+          | false -> match later_request e ty effect_alloc with
+            | true  -> true
+            | false -> lends_holder b e callee argument end
+      | _                                         -> false
+  )
+
+// The result of a call that was given an arena, itself or in a function or
+// a record, or whose head holds one. A box that the call may have requested
+// there has a region that says so. Where no name keeps the arena, it ends
+// with the call. Any other result that may hold storage of the arena counts
+// as served by it, and one that can hold the arena holds it.
+let owned_result :=
+  | (e : bytes) (ty word at : u32) (requests : bool) : u32 -> (
+    let end    := arena_ending word;
+    let final  := final_type e ty;
+    let whole  := opposite (runs_apart (type_kind e (resolve e ty)));
+    let named  := end < binding_count e + 1;
+    let free   := storage_free e final;
+    let boxed  := type_kind e (held_storage e final) = type_box;
+    let region := match true with
+      | _ when free              -> 0
+      | _ when opposite requests -> 0
+      | _ when word = 0          -> 0
+      | _                        -> new_type e type_reachable end at 0 0;
+    let reached := match true with
+      | _ when region = 0 -> ty
+      | _ when boxed -> match box_region e final with
+        | 0 when whole -> match named with
+          | true  -> reach_region e ty region
+          | false -> unsupported e missing_region at
+        | 0 -> with_region e ty region
+        | _ -> ty
+      | _ when opposite whole             -> ty
+      | _ when region_bound_here e region -> reach_region e ty region
+      | _                                 -> unsupported e missing_region at;
+    carried e reached word
+  )
+
+// The arenas that a call makes end where its value does, now that it is
+// the caller's.
+let settled_arena :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let word := arena_of e ty;
+    let now  := binding_count e + 1;
+    let from := match mask_has word arena_loose with
+      | true  -> now + arena_loose
+      | false -> now;
+    match word < arena_made with
+      | true  -> ty
+      | false -> holding e ty (from + arena_instead)
+  )
+
+// Whether a call has fewer arguments than the clause of its head has
+// inputs, so that it runs nothing and its result keeps them. A result that is
+// no function shows a full call, and so may one whose head is no function
+// declared by clauses.
+let applies_part :=
+  | (b e : bytes) (head ty : u32) : bool -> (
+    let declared := match named_type b e head with
+      | 0 -> find_declaration b e head
+      | _ -> 0;
+    let value := match declared with
+      | 0 -> 0
+      | _ -> declaration_value e (declared - 1);
+    match true with
+      | _ when value = 0 -> false
+      | _ when opposite (type_kind e (resolve e ty) = type_arrow) -> false
+      | _ when opposite (node_kind b value = tree_clauses)        -> false
+      | _ -> (
+        let patterns := first_child b (first_child b value);
+        inputs_remain b (first_child b patterns) (next_sibling b head)
+      )
+  )
+
+let inputs_remain :=
+  | (b : bytes) (pattern argument : u32) : bool -> (
+    let input := explicit_from b pattern;
+    match true with
+      | _ when input = 0    -> false
+      | _ when argument = 0 -> true
+      | _ -> inputs_remain b (next_sibling b input) (next_sibling b argument)
+  )
+
+// A callee owns an arena that it is given and that no name keeps. No chapter
+// says whether the arena ends with that call when the result holds it.
+let returns_given :=
+  | (b e : bytes) (head ty word : u32) : bool -> match true with
+    | _ when arena_ending word < binding_count e + 1 -> false
+    | _ when opposite (can_hold e ty 8)              -> false
+    | _ -> opposite (applies_part b e head ty)
+
+// A record or a sum that no older name shares its arena with is its owner.
+// Moved, it may end anywhere, and with it what it served.
+let check_moved :=
+  | (e : bytes) (found how at : u32) : u32 -> (
+    let ty := binding_type e (found - 1);
+    match how = use_consume with
+      | false -> 0
+      | true  -> match arena_ending (arena_of e ty) with
+        | 0 -> 0
+        | _ when opposite (arena_ending (arena_of e ty) = found) -> 0
+        | _ when copyable e ty -> 0
+        | _                    -> unsupported e missing_region at
+  )
+
+// Where a call hands arenas on, see place_call.
+let check_owned :=
+  | (b e : bytes) (head callee ty : u32) : u32 -> (
+    let argument := next_sibling b head;
+    let word     := brought e;
+    let at       := node_start b head;
+    let requests := match may_request b e callee argument effect_alloc with
+      | true  -> true
+      | false -> later_request e ty effect_alloc;
+    let builds := match find_declaration b e head with
+      | 0 -> false
+      | _ when 0 < named_type b e head -> false
+      | _ -> match declaration_kind e (find_declaration b e head - 1) with
+        | 1 -> true
+        | 7 -> true
+        | _ -> false;
+    let holds := match true with
+      | _ when word = 0 -> 0
+      | _ when builds   -> word
+      | _               -> loosened word;
+    match true with
+      | _ when elaborate_failed e              -> ty
+      | _ when load_word e region_seen = 0     -> ty
+      | _ when stores_owned b e head callee ty -> unsupported e missing_region at
+      | _ when builds ->
+        owned_result e (settled_arena e ty) holds at requests
+      | _ when returns_given b e head ty word -> unsupported e missing_region at
+      | _ -> owned_result e (settled_arena e ty) holds at requests
+  )
+
+// A type that no use of which would show the arena that a value of it makes:
+// a field with an initializer, or a representation with constructors.
+let check_hidden :=
+  | (e : bytes) (ty at : u32) : u32 -> match true with
+    | _ when brought e = 0   -> 0
+    | _ when can_hold e ty 8 -> unsupported e missing_region at
+    | _                      -> 0
+
+// Whether a write moves an arena into a cell that outlasts it.
+let stored_arena :=
+  | (b e : bytes) (target contents given : u32) : bool -> match true with
+    | _ when given = 0 -> false
+    | _ when lasting b e target given = lasts_shorter -> false
+    | _                                               -> can_hold e contents 8

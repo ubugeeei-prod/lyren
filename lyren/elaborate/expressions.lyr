@@ -112,10 +112,14 @@ let synth_closure :=
     let saved_effects := own_effects e;
     let floor         := enter_capture e;
     let base          := loan_count e;
-    let ty            := check_function b e node goal;
-    let _             := store_word e 88 floor;
-    let _             := end_capture e base 0;
-    let _             := restore_effects e saved_effects;
+    let (given, captured, tried) := open_owner e;
+    let made := check_function b e node goal;
+    let ty   := captured_type b e node made (capture_floor e);
+    let _    := store_word e 88 floor;
+    let _    := end_capture e base 0;
+    let _    := close_owner e given captured tried;
+    let _    := bring_type e ty;
+    let _    := restore_effects e saved_effects;
     ty
   )
 
@@ -271,7 +275,7 @@ let prelude_value :=
       | 1  -> wrapping e type_option 0 at
       | 22 -> wrapping e type_cell   0 at
       | 12 -> new_type e type_arrow (prim type_string) (prim type_unit) effect_log 0
-      | 15 -> failing e
+      | 15 -> raising e
       | _ when code = word_box   ->
         wrapping e type_box (effect_alloc + effect_fail) at
       | _ when code = word_arena ->
@@ -362,6 +366,8 @@ let synth_name :=
       | _ -> (
         let _ := use_binding e (found - 1) how (node_start b node);
         let _ := use_loans   e (found - 1) how (node_start b node);
+        let _ := bring_type e (binding_type e (found - 1));
+        let _ := check_moved e found how (node_start b node);
         binding_type e (found - 1)
       )
   )
@@ -431,16 +437,20 @@ let retain :=
     let flow          := own_flow    e;
     let floor         := enter_capture e;
     let base          := loan_count e;
-    let ty            := match next_sibling b body with
+    let (given, captured, tried) := open_owner e;
+    let ty := match next_sibling b body with
       | 0 -> synth b e body use_consume
       | _ -> unsupported e missing_expression at;
     let latent := body_effects e;
     let _      := use_value e base ty at;
+    let made   := new_type e type_future ty 0 latent at;
+    let future := captured_type b e body made (capture_floor e);
     let _      := store_word e 88 floor;
     let _      := end_capture e base loan_owing;
     let _      := store_word e elaborate_flow flow;
+    let _      := close_owner e given captured tried;
     let _      := restore_effects e saved_effects;
-    new_type e type_future ty 0 latent at
+    future
   )
 
 // Whether a member is spelled with the given length and first word. A
@@ -484,28 +494,6 @@ let synth_select :=
       | _                            -> project_field b e node how
   )
 
-// Awaiting consumes a future, kind 14, runs its latent effects and may
-// suspend. What an unknown, kind 11, stands for is not known yet.
-let await_future :=
-  | (b e : bytes) (atom at : u32) : u32 -> (
-    let base  := loan_count e;
-    let found := resolve e (synth b e atom use_consume);
-    let _     := use_value e base found at;
-    let _     := tag_loans e base 0;
-    match type_kind e found with
-      | _ when elaborate_failed e -> 0
-      | 11 -> unsupported e missing_expression at
-      | 14 -> (
-        let _  := add_effect_word e (type_effects e found);
-        let _  := add_effect_word e effect_async;
-        let _  := check_awaited e (type_effects e found);
-        let ty := type_first e found;
-        let _  := end_value e base held_by_value (opposite (loan_free e ty));
-        ty
-      )
-      | _  -> reject_rule e rule_type at
-  )
-
 // Before its arguments are checked, a call's result meets the type expected
 // of it, so some 3 checked against option u8 fixes the input of some to u8
 // and 3 checks as an octet. The walk follows at most 64 arrows of the
@@ -531,7 +519,7 @@ let meet_result :=
 // synth_piped checks a call whose input comes before the rest.
 let synth_apply :=
   | (b e : bytes) (node expected : u32) : u32 -> (
-    let (taker, taken) := enter_call e;
+    let (taker, taken, given) := enter_call e;
     let head     := first_child b node;
     let argument := next_sibling b head;
     let base     := load_word e 64;
@@ -564,6 +552,7 @@ let synth_apply :=
       | _ when nominal = 0 -> (
         let callee := synth b e head use_shared;
         let _      := use_value e rows callee (node_start b head);
+        let _      := bring_head e;
         let _      := store_word e 64 top;
         let _      := match expected with
           | 0 -> false
@@ -583,5 +572,5 @@ let synth_apply :=
       | false -> result;
     let _ := store_word e 60 top;
     let _ := store_word e 64 base;
-    leave_call b e head settled taker taken
+    leave_call b e head settled taker taken given
   )

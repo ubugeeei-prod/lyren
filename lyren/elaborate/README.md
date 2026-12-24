@@ -85,11 +85,15 @@ files. The second starts with the first six of them.
     may copy.
 27. [variants.lyr](variants.lyr) checks the patterns on a sum.
 28. [regions.lyr](regions.lyr) rejects a box that outlives its arena.
-29. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+29. [arenas.lyr](arenas.lyr) tells which arena a function, a record or
+    another value may hold.
+30. [owners.lyr](owners.lyr) checks calls with such values.
+31. [raises.lyr](raises.lyr) checks failures that carry storage.
+32. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-30. [products.lyr](products.lyr) checks products, their types and the
+33. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-31. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+34. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -124,8 +128,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-220,100 bytes and 57,200 tokens, the settling filter 71,400 bytes
-and 19,500 tokens, and the parse filter 91,700 bytes and 25,700 tokens.
+243,700 bytes and 63,500 tokens, the settling filter 71,700 bytes
+and 19,600 tokens, and the parse filter 91,700 bytes and 25,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -424,7 +428,7 @@ exponent, and one that does not ends as `unsupported tree`. Many numerals
 may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
-The arena takes 119,860 bytes beside the syntax arena, and that of the
+The arena takes 119,888 bytes beside the syntax arena, and that of the
 settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one

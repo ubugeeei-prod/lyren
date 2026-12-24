@@ -1,4 +1,261 @@
-// What a value may hold of an arena, see regions.lyr.
+// Arenas that a value holds. A provider's type tells where its arena ends,
+// see regions.lyr, but a function, a record or a sum that holds a provider
+// is of a type that does not show it. A type's first word has its kind in
+// the low byte and above it the arena that such a value may hold, or zero.
+//
+// An arena is one word: where it ends, plus arena_loose if the value only
+// may hold it, and plus arena_made in a function's result for an arena that
+// each call makes, which ends where the caller counts.
+let arena_loose := 1024
+
+let arena_made  := 2048
+
+// Added to a word that replaces the arenas which a type shows, instead of
+// joining them.
+let arena_instead := 4096
+
+// The word above a type's kind. An explicit layout has the code of its
+// modifier there, see layout_code, and the record that it lays out holds none.
+let noted_arena :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 27 -> 0
+    | _  -> load_word e t / 256
+
+let arena_ending :=
+  | (word : u32) : u32 -> word % arena_loose
+
+let loosened :=
+  | (word : u32) : u32 -> match mask_has word arena_loose with
+    | true  -> word
+    | false -> word + arena_loose
+
+// Two arenas in one value. Only the first to end is kept.
+let join_arenas :=
+  | (left right : u32) : u32 -> match true with
+    | _ when left = 0     -> right
+    | _ when right = 0    -> left
+    | _ when left = right -> left
+    | _ when arena_ending left < arena_ending right -> loosened right
+    | _                                             -> loosened left
+
+// The arena that a type shows, a loop, since a function may have many
+// inputs. What each call of a function makes, the function does not hold.
+let arena_of :=
+  | (e : bytes) (ty : u32) : u32 -> match load_word e region_seen with
+    | 0 -> 0
+    | _ -> shown_arena e ty 0 false
+
+let shown_arena :=
+  | (e : bytes) (ty found : u32) (later : bool) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let own  := match kind with
+      | _ when t = 0 -> 0
+      | 31           -> type_first e t
+      | 32           -> type_first e t
+      | _            -> noted_arena e t;
+    let inner := match kind with
+      | _ when t = 0 -> 0
+      | 10           -> type_second e t
+      | 33           -> type_second e t
+      | 44           -> type_second e t
+      | 14           -> type_first  e t
+      | _ when shows_part kind -> type_first  e t
+      | _                      -> 0;
+    let first := match kind = type_result with
+      | true  -> true
+      | false -> kind = type_product;
+    let given := match true with
+      | _ when opposite first -> found
+      | _ when branch e 0     -> ascend e (shown_arena e (type_first e t) found later)
+      | _                     -> found;
+    let held := match true with
+      | _ when opposite later   -> join_arenas given own
+      | _ when own < arena_made -> join_arenas given own
+      | _                       -> given;
+    let runs := match kind with
+      | 10 -> true
+      | 14 -> true
+      | _  -> later;
+    match inner with
+      | 0 -> held
+      | _ when elaborate_step e 0 -> shown_arena e inner held runs
+      | _                         -> held
+  )
+
+// Whether a type shows in its first word what its value holds.
+let shows_part :=
+  | (kind : u32) : bool -> match kind with
+    | 7  -> true
+    | 8  -> true
+    | 9  -> true
+    | 15 -> true
+    | 28 -> true
+    | 29 -> true
+    | 30 -> true
+    | 43 -> true
+    | 46 -> true
+    | _  -> false
+
+// The type of a value that holds this arena too. The type may serve other
+// uses, so this one is a copy.
+let holding :=
+  | (e : bytes) (ty word : u32) : u32 -> (
+    let t      := resolve e ty;
+    let kind   := type_kind   e t;
+    let first  := type_first  e t;
+    let second := type_second e t;
+    let third  := load_word e (t + 12);
+    let packs  := match kind with
+      | 43 -> false
+      | _  -> shows_part kind;
+    match true with
+      | _ when t = 0    -> ty
+      | _ when word = 0 -> ty
+      | _ when kind - 31 < 2 ->
+        new_type e kind (replaced_arena first word) second third 0
+      | _ when kind = type_product -> holding_parts e t word 0 0
+      | _ when kind = type_result  -> match descend e 0 with
+        | false -> 0
+        | true  -> (
+          let value := holding e first word;
+          ascend e (new_type e kind value (holding e second word) third 0)
+        )
+      | _ when packs -> match descend e 0 with
+        | false -> 0
+        | true  -> (
+          let inner := holding e first word;
+          ascend e (new_type e (load_word e t) inner second third 0)
+        )
+      | _ when holds_hidden kind -> (
+        let own   := replaced_arena (noted_arena e t) word;
+        let given := match kind with
+          | 14 -> replaced_result e first word
+          | _  -> first;
+        let result := match kind with
+          | 10 -> replaced_result e second word
+          | _  -> second;
+        new_type e (kind + own * 256) given result third 0
+      )
+      | _                        -> ty
+  )
+
+// The same for each component of a product, whose copy starts at first and
+// ends at last so far.
+let holding_parts :=
+  | (e : bytes) (component word first last : u32) : u32 -> match component with
+    | 0 -> first
+    | _ when opposite (descend e 0) -> 0
+    | _ -> (
+      let part := ascend e (holding e (type_first e component) word);
+      let (start, on) := with_component e first last part 0;
+      holding_parts e (type_second e component) word start on
+    )
+
+// What a function gives of an arena that it holds changes with it.
+let replaced_result :=
+  | (e : bytes) (ty word : u32) : u32 -> (
+    let own := arena_of e ty;
+    match true with
+      | _ when own = 0              -> ty
+      | _ when arena_made < own + 1 -> ty
+      | _ when word < arena_made    -> ty
+      | _ when descend e 0          -> ascend e (holding e ty word)
+      | _                           -> ty
+  )
+
+let holds_hidden :=
+  | (kind : u32) : bool -> match kind with
+    | 6  -> true
+    | 10 -> true
+    | 14 -> true
+    | 43 -> true
+    | _  -> false
+
+let replaced_arena :=
+  | (own word : u32) : u32 -> match true with
+    | _ when arena_instead < word + 1 -> word - arena_instead
+    | _ when arena_made < word + 1    -> word
+    | _ when arena_made < own + 1     -> word
+    | _                               -> join_arenas own word
+
+// Whether a value of this type can hold an arena. A function without
+// effects uses none, so only its result counts. left bounds the walk through
+// sums that name each other.
+let can_hold :=
+  | (e : bytes) (ty left : u32) : bool -> (
+    let t     := resolve e ty;
+    let kind  := type_kind  e t;
+    let first := type_first e t;
+    match true with
+      | _ when t = 0    -> false
+      | _ when left = 0 -> true
+      | _ when opposite (elaborate_step e 0) -> false
+      | _ when kind - 31 < 2                 -> true
+      | _ when kind - type_meta < 1          -> true
+      | _ when kind = type_future            -> true
+      | _ when kind = type_parameter         -> true
+      | _ when kind = type_arrow     -> match type_effects e t with
+        | 0 -> can_hold e (type_second e t) left
+        | _ -> true
+      | _ when kind = type_nominal   -> can_hold e (type_second e t) left
+      | _ when kind = type_layout_of -> can_hold e first left
+      | _ when kind = type_record    -> field_can_hold e first (left - 1)
+      | _ when holds_second kind     -> match can_hold e first left with
+        | true  -> true
+        | false -> can_hold e (type_second e t) left
+      | _ when kind = type_sum ->
+        payload_can_hold e t (first_constructor e (type_second e t)) (left - 1)
+      | _ when shows_part kind -> can_hold e first left
+      | _                      -> false
+  )
+
+let field_can_hold :=
+  | (e : bytes) (field left : u32) : bool -> match field with
+    | 0 -> false
+    | _ when can_hold e (field_type e field) left -> true
+    | _ -> field_can_hold e (next_field e field) left
+
+// A payload that holds its own sum adds nothing. One that reaches the sum
+// through another sum ends at the bound.
+let payload_can_hold :=
+  | (e : bytes) (sum constructor left : u32) : bool -> (
+    let mark    := load_word e 12;
+    let payload := resolve e (payload_type e constructor sum 0);
+    let own     := match type_kind e payload = type_sum with
+      | true  -> type_second e payload = type_second e sum
+      | false -> false;
+    let found := match true with
+      | _ when payload = 0 -> false
+      | _ when own         -> false
+      | _                  -> part_can_hold e sum payload left;
+    let _    := store_word e 12 mark;
+    let next := checked_after e (type_second e sum) constructor;
+    match next with
+      | _ when found -> true
+      | 0            -> false
+      | _            -> payload_can_hold e sum next left
+  )
+
+// A payload's part, or the sum itself in it, as the rest of a list.
+let part_can_hold :=
+  | (e : bytes) (sum part left : u32) : bool -> (
+    let t := resolve e part;
+    match type_kind e t with
+      | 43 when type_second e t = type_second e sum -> false
+      | 44 -> match part_can_hold e sum (type_first e t) left with
+        | true  -> true
+        | false -> part_can_hold e sum (type_second e t) left
+      | _  -> can_hold e t left
+  )
+
+// The next constructor of a sum, or zero. One of a later sum that is not
+// checked yet has no type to ask.
+let checked_after :=
+  | (e : bytes) (index constructor : u32) : u32 ->
+    match declaration_state e (constructor + 1) with
+      | 2 -> constructor_after e index constructor
+      | _ -> 0
 
 // Whether a value of this type holds no storage that an arena may serve.
 let storage_free :=
@@ -22,6 +279,10 @@ let storage_free :=
       | _ when kind = type_result -> match storage_free e (type_first e t) with
         | true  -> storage_free e (type_second e t)
         | false -> false
+      | _ when kind = type_record -> fields_free e (type_first e t)
+      | _ when kind = type_sum    -> match sum_shape e (type_second e t) with
+        | 0 -> payloads_free e t (first_constructor e (type_second e t))
+        | _ -> false
       | _                         -> false
   )
 
@@ -31,3 +292,286 @@ let parts_free :=
     | _ -> match storage_free e (type_first e component) with
       | true  -> parts_free e (type_second e component)
       | false -> false
+
+// Whether the fields of a record, or the payloads of an inline sum, hold no
+// storage that an arena may serve.
+let fields_free :=
+  | (e : bytes) (field : u32) : bool -> match field with
+    | 0 -> true
+    | _ when storage_free e (field_type e field) ->
+      fields_free e (next_field e field)
+    | _                                          -> false
+
+let payloads_free :=
+  | (e : bytes) (sum constructor : u32) : bool -> (
+    let mark    := load_word e 12;
+    let payload := payload_type e constructor sum 0;
+    let free    := match type_kind e payload with
+      | _ when payload = 0 -> true
+      | _                  -> storage_free e payload;
+    let _    := store_word e 12 mark;
+    let next := checked_after e (type_second e sum) constructor;
+    match next with
+      | _ when opposite free -> false
+      | 0 -> true
+      | _ -> payloads_free e sum next
+  )
+
+// Whether a loan of this type may reach a cell that can hold such storage.
+let reaches_cell :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | _ when opposite (elaborate_step e 0) -> false
+      | 15 -> opposite (storage_free e (type_first e t))
+      | 6  -> reaches_cell e (type_second e t)
+      | 7  -> reaches_cell e (type_first  e t)
+      | 8  -> reaches_cell e (type_first  e t)
+      | 9  -> reaches_cell e (type_first  e t)
+      | 29 -> reaches_cell e (type_first  e t)
+      | 30 -> reaches_cell e (type_first  e t)
+      | 10 -> true
+      | 11 -> true
+      | 16 -> true
+      | 42 -> true
+      | 43 -> true
+      | 46 -> reaches_cell e (type_first e t)
+      | 33 -> reaches_among e t
+      | 44 -> reaches_among e t
+      | _  -> false
+  )
+
+// The same for a result, whose two words hold types, and for a product, whose
+// second word holds the rest of its components or zero.
+let reaches_among :=
+  | (e : bytes) (t : u32) : bool -> match reaches_cell e (type_first e t) with
+    | true  -> true
+    | false -> reaches_cell e (type_second e t)
+
+// The arenas that the names and calls of an expression bring, which its
+// value may hold. A call has a word of its own for its arguments, and its
+// head's arena stands above it. What a clause value or a future captures is
+// kept apart from the arenas that it makes.
+let head_span := 4096
+
+let bring :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let given := load_word e region_given;
+    let args  := given % head_span;
+    match word with
+      | 0 -> 0
+      | _ -> (
+        let _ := store_word e region_given (given - args + join_arenas args word);
+        match arena_ending word < capture_floor e + 1 with
+          | true  -> store_word e region_captured
+            (join_arenas (load_word e region_captured) word)
+          | false -> 0
+      )
+  )
+
+let bring_type :=
+  | (e : bytes) (ty : u32) : u32 -> bring e (arena_of e ty)
+
+// The head of a call is known before the arguments.
+let bring_head :=
+  | (e : bytes) : u32 ->
+    store_word e region_given (load_word e region_given % head_span * head_span)
+
+let brought :=
+  | (e : bytes) : u32 -> (
+    let given := load_word e region_given;
+    join_arenas (given % head_span) (given / head_span)
+  )
+
+let swap_given :=
+  | (e : bytes) (given : u32) : u32 -> (
+    let kept := load_word e region_given;
+    let _    := store_word e region_given given;
+    kept
+  )
+
+// The value of an expression whose type does not tell which of the arenas
+// that it brings it holds.
+let carried :=
+  | (e : bytes) (ty word : u32) : u32 -> match true with
+    | _ when word = 0           -> ty
+    | _ when elaborate_failed e -> ty
+    | _ when arena_ending word < arena_ending (arena_of e ty) + 1 -> ty
+    | _ when can_hold e ty 8 -> holding e ty word
+    | _                      -> ty
+
+// End a part whose arenas were counted apart, and give its value's type.
+let close_given :=
+  | (e : bytes) (ty kept : u32) : u32 -> (
+    let word  := brought e;
+    let loose := match word with
+      | 0 -> 0
+      | _ -> loosened word;
+    let held := carried e ty loose;
+    let _    := store_word e region_given kept;
+    let _    := bring e word;
+    held
+  )
+
+// A declaration, a clause value and a future have captures of their own, and
+// no attempt around a clause value handles what a later call of it raises.
+let open_owner :=
+  | (e : bytes) : (u32, u32, u32) -> (
+    let given    := swap_given e 0;
+    let captured := load_word e region_captured;
+    let tried    := load_word e region_tried;
+    let _        := store_word e region_captured 0;
+    let _        := store_word e region_tried    0;
+    (given, captured, tried)
+  )
+
+let close_owner :=
+  | (e : bytes) (given captured tried : u32) : u32 -> (
+    let _ := store_word e region_given    given;
+    let _ := store_word e region_captured captured;
+    store_word e region_tried tried
+  )
+
+// A clause value or a future holds the arenas that it captured. Its body was
+// checked where it stands, so it is known not to store in an older cell.
+let captured_type :=
+  | (b e : bytes) (node ty floor : u32) : u32 -> (
+    let word := load_word e region_captured;
+    let _    := result_arenas e ty floor;
+    match type_kind e ty with
+      | _ when word = 0           -> ty
+      | _ when elaborate_failed e -> ty
+      | 12 -> unsupported e missing_region (node_start b node)
+      | _  -> carried e ty (arena_ending word)
+  )
+
+// Give the results of a function the arenas that a call makes. Each arrow
+// belongs to the function alone, so its result changes in place. Return
+// whether there are any.
+let result_arenas :=
+  | (e : bytes) (ty floor : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let at   := match kind with
+      | 14 -> t + 4
+      | _  -> t + 8;
+    let result := load_word e at;
+    let word   := result_arena e result;
+    let made   := match arena_ending word < floor + 1 with
+      | true  -> word
+      | false -> word / arena_loose * arena_loose + arena_made;
+    match true with
+      | _ when load_word e region_seen = 0 -> 0
+      | _ when elaborate_failed e          -> 0
+      | _ when kind = type_candidate -> (
+        let first := result_arenas e (type_first e t) floor;
+        match type_second e t with
+          | 0 -> first
+          | _ -> first + result_arenas e (type_second e t) floor
+      )
+      | _ when opposite (runs_apart kind) -> 0
+      | _ when word = 0 -> match runs_apart (type_kind e (resolve e result)) with
+        | true  -> result_arenas e result floor
+        | false -> 0
+      | _ -> (
+        let _ := store_word e at (holding e result made);
+        made / arena_made
+      )
+  )
+
+let runs_apart :=
+  | (kind : u32) : bool -> match kind with
+    | 10 -> true
+    | 14 -> true
+    | _  -> false
+
+// The arena of a result: the one that its type shows, the one that a
+// written type met, or one of those that the body brought.
+let result_arena :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let shown := arena_of e ty;
+    let held  := held_storage e ty;
+    let met   := match type_kind e held with
+      | 31 when load_word e region_taker = held -> load_word e region_taken
+      | _                                       -> 0;
+    let word := brought e;
+    match true with
+      | _ when 0 < shown       -> shown
+      | _ when 0 < met         -> met
+      | _ when word = 0        -> 0
+      | _ when can_hold e ty 8 -> loosened word
+      | _                      -> 0
+  )
+
+// The arenas that a written signature does not show move from the type found
+// to it, since every use sees the written one.
+let state_arenas :=
+  | (e : bytes) (written found : u32) : u32 -> (
+    let left  := resolve e written;
+    let right := resolve e found;
+    let word  := arena_of e (type_second e right);
+    match true with
+      | _ when load_word e region_seen = 0 -> 0
+      | _ when left = right                -> 0
+      | _ when opposite (type_kind e left = type_arrow)  -> 0
+      | _ when opposite (type_kind e right = type_arrow) -> 0
+      | _ when word < arena_made ->
+        state_arenas e (type_second e left) (type_second e right)
+      | _ -> store_word e (left + 8) (holding e (type_second e left) word)
+  )
+
+// The left arrow or future is the expected one. A function whose calls make
+// an arena may not meet a type that would not show it. Give whether the two
+// disagree so, once the verdict is noted.
+let hides_arena :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let place := match type_kind e left with
+      | 14 -> 4
+      | _  -> 8;
+    let wanted := load_word e (left  + place);
+    let found  := load_word e (right + place);
+    let hidden := match true with
+      | _ when load_word e region_seen = 0                -> false
+      | _ when type_kind e (resolve e wanted) = type_meta -> false
+      | _ when arena_of e found < arena_made              -> false
+      | _ -> arena_of e wanted < arena_made;
+    match hidden with
+      | true  -> opposite (0 < unsupported e missing_region 0)
+      | false -> false
+  )
+
+// A field of a record that holds an arena, or a payload of such a sum. When
+// the arena is known to be in the record and one field alone can hold it, it
+// is there.
+let opened :=
+  | (e : bytes) (whole part : u32) : u32 -> (
+    let word := noted_arena e whole;
+    let sure := match true with
+      | _ when word = 0           -> false
+      | _ when arena_loose < word -> false
+      | _                         -> count_holding e (fields_of e whole) 0 = 1;
+    match true with
+      | _ when word = 0 -> part
+      | _ when sure     -> carried e part word
+      | _               -> carried e part (loosened word)
+  )
+
+let count_holding :=
+  | (e : bytes) (field count : u32) : u32 -> match field with
+    | 0 -> count
+    | _ when can_hold e (field_type e field) 8 ->
+      count_holding e (next_field e field) (count + 1)
+    | _ -> count_holding e (next_field e field) count
+
+// A value of the top level outlives every scope, and so does what it holds.
+let publish_value :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let _      := publish_regions e ty;
+    let region := box_region e (final_type e ty);
+    let _      := match load_word e region_seen * region with
+      | 0 -> 0
+      | _ -> store_word e (region + 4) 0;
+    match arena_of e ty with
+      | 0 -> ty
+      | _ -> holding e ty arena_instead
+  )

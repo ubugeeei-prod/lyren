@@ -498,6 +498,15 @@ these a type hides the region: that of a helper that may store the box, of a
 sum or a record, of a box that a function made or of a future. region_made is a correct
 program that the checker cannot tell from a wrong one.
 
+In nine others a value holds the arena, as in MEM.ALLOC.056 to MEM.ALLOC.075
+of the [owners](../../../lyren/.x/tests/ownership/allocation/owners.lyr). A
+callee may raise a box of its caller's arena in case region_raised, store one
+in an older cell in cases region_lent and region_await, and give one in cases
+region_applied and region_field. In case region_passed a call returns the
+arena that it was given, in case region_moved another local takes the record
+that owns it, and in cases region_hidden and region_initial no type shows
+that a call makes one.
+
 ## Controls
 
 Each of these changes made the comparator fail.

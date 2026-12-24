@@ -1,0 +1,195 @@
+// Failures that carry storage. A failure drops what the frames up to its
+// handler own, so an arena made after the attempt began ends before the
+// payload does, and chapter 25 forbids that escape. Without an attempt in
+// this function a caller handles the failure, or none does. An await is here
+// too, since it raises what the future does.
+
+// Whether a failure raised here ends the arena that ends at the given
+// binding and that the program makes at the given offset. An arena without
+// a name, as that of a scope, counts the same bindings as the attempt within
+// the scope, so there the offset tells which came first.
+let leaves_arena :=
+  | (e : bytes) (end at : u32) : bool -> (
+    let tried := load_word e region_tried;
+    match true with
+      | _ when end = 0   -> false
+      | _ when tried = 0 -> true
+      | _ when end < attempt_floor e + 1 -> false
+      | _                                -> tried < at + 2
+  )
+
+// A clause value may run under an attempt within the arena it captured.
+let raise_region :=
+  | (e : bytes) (region : u32) : u32 -> (
+    let captured := match load_word e region_tried with
+      | 0 -> type_first e region < capture_floor e + 1
+      | _ -> false;
+    match captured with
+      | true  -> unsupported_region e region
+      | false -> escape_at e region (type_second e region)
+  )
+
+// A text without holes borrows from the program.
+let plain_text :=
+  | (b : bytes) (node : u32) : bool -> (
+    let inner := unwrapped b node;
+    match node_kind b inner with
+      | 3 -> first_child b inner = 0
+      | _ -> false
+  )
+
+// fail : e -> a / fail e, for any payload and any result. The unknown a keeps
+// e, so that the call can ask what it raises, see check_failure.
+let raising :=
+  | (e : bytes) : u32 -> (
+    let payload := fresh_meta e 0;
+    let result  := new_type e type_meta 0 payload 0 0;
+    let latent  := with_payload effect_fail payload;
+    let _       := count_raise e;
+    new_type e type_arrow payload result latent 0
+  )
+
+// Register region_raises counts the uses of fail and of the mark of x?, which
+// fails too. One whose payload holds no storage, or that an attempt of this
+// function handles, is taken off again.
+let count_raise :=
+  | (e : bytes) : u32 -> store_word e region_raises (load_word e region_raises + 1)
+
+let check_failure :=
+  | (b e : bytes) (head ty : u32) : u32 -> (
+    let argument := next_sibling b head;
+    let payload  := match type_kind e ty with
+      | 11 -> type_second e ty
+      | _  -> 0;
+    let _ := match argument with
+      | 0 -> 0
+      | _ -> check_payload b e argument payload (node_start b head);
+    ty
+  )
+
+// A failure at the given offset raises the value of argument, or what it
+// carries, of the payload's type.
+let check_payload :=
+  | (b e : bytes) (argument payload at : u32) : u32 -> (
+    let word := arena_of e payload;
+    let bare := match plain_text b argument with
+      | true  -> true
+      | false -> match storage_free e payload with
+        | true  -> opposite (can_hold e payload 8)
+        | false -> false;
+    let known  := box_region e payload;
+    let served := match type_kind e (held_storage e payload) with
+      | 29 -> current_region e
+      | _  -> storing_region e;
+    let loses := leaves_arena e (type_first e served) (type_second e served);
+    let _     := match true with
+      | _ when bare -> 0
+      | _ when leaves_arena e (arena_ending word) at -> unsupported e missing_region at
+      | _ when leaves_arena e (region_end e known) (type_second e known) ->
+        raise_region e known
+      | _ when 0 < region_end e known -> 0
+      | _ when served = 0             -> 0
+      | _ when opposite loses         -> 0
+      | _ when idle_region e served   -> 0
+      | _ when lasting b e argument (type_first e served) = lasts_longer -> 0
+      | _ -> unsupported_region e served;
+    let handled := match bare with
+      | true  -> true
+      | false -> 0 < load_word e region_tried;
+    match handled with
+      | true  -> store_word e region_raises (load_word e region_raises - 1)
+      | false -> 0
+  )
+
+// A callee's type tells that it may fail and not what it raises. Note the
+// first call that may raise storage of an arena past the arena's end. It
+// matters only if some function raises storage, see check_raised.
+let check_risk :=
+  | (b e : bytes) (head callee : u32) : u32 -> (
+    let argument := next_sibling b head;
+    let at       := node_start b head;
+    let here     := current_region e;
+    let served   := storing_region e;
+    let requests := match leaves_region e here with
+      | true  -> may_request b e callee argument effect_alloc
+      | false -> false;
+    let builds := match find_declaration b e head with
+      | 0 -> false
+      | _ when 0 < named_type b e head -> false
+      | _ -> declaration_kind e (find_declaration b e head - 1) = kind_constructor;
+    match true with
+      | _ when load_word e region_seen = 0 -> 0
+      | _ when builds -> 0
+      | _ when opposite (may_request b e callee argument effect_fail) -> 0
+      | _ when leaves_arena e (arena_ending (brought e)) at           -> note_risk e at
+      | _ when requests -> note_risk e at
+      | _ when opposite (leaves_region e served) -> 0
+      | _ when idle_region e served              -> 0
+      | _ when takes_storage b e callee argument -> note_risk e at
+      | _                                        -> 0
+  )
+
+let leaves_region :=
+  | (e : bytes) (region : u32) : bool -> match region with
+    | 0 -> false
+    | _ -> leaves_arena e (type_first e region) (type_second e region)
+
+let note_risk :=
+  | (e : bytes) (at : u32) : u32 -> match load_word e region_risk - 1 < at with
+    | true  -> 0
+    | false -> store_word e region_risk (at + 1)
+
+let check_raised :=
+  | (e : bytes) : u32 -> (
+    let risk := load_word e region_risk;
+    match load_word e region_raises with
+      | 0               -> 0
+      | _ when risk = 0 -> 0
+      | _               -> unsupported e missing_region (risk - 1)
+  )
+
+// Awaiting a future runs its requests and writes where the await stands. One
+// that a call gave may store what it serves from an arena that it holds.
+let check_awaited :=
+  | (e : bytes) (future at : u32) : u32 -> (
+    let region   := current_region e;
+    let bits     := effect_bits (type_effects e future);
+    let word     := arena_of e future;
+    let requests := mask_has bits effect_alloc;
+    let writes   := mask_has bits effect_state;
+    let _        := match true with
+      | _ when opposite requests       -> 0
+      | _ when opposite writes         -> 0
+      | _ when arena_loose < word      -> unsupported e missing_region at
+      | _ when region = 0              -> 0
+      | _ when type_first e region = 0 -> 0
+      | _                              -> unsupported_region e region;
+    let _ := match true with
+      | _ when opposite (mask_has bits effect_fail)  -> 0
+      | _ when leaves_arena e (arena_ending word) at -> note_risk e at
+      | _ when opposite requests      -> 0
+      | _ when leaves_region e region -> note_risk e at
+      | _                             -> 0;
+    owned_result e (settled_arena e (type_first e future)) word at requests
+  )
+
+// Awaiting consumes a future, kind 14, runs its latent effects and may
+// suspend. What an unknown, kind 11, stands for is not known yet.
+let await_future :=
+  | (b e : bytes) (atom at : u32) : u32 -> (
+    let base  := loan_count e;
+    let found := resolve e (synth b e atom use_consume);
+    let _     := use_value e base found at;
+    let _     := tag_loans e base 0;
+    match type_kind e found with
+      | _ when elaborate_failed e -> 0
+      | 11 -> unsupported e missing_expression at
+      | 14 -> (
+        let _  := add_effect_word e (type_effects e found);
+        let _  := add_effect_word e effect_async;
+        let ty := check_awaited e found at;
+        let _  := end_value e base held_by_value (opposite (loan_free e ty));
+        ty
+      )
+      | _  -> reject_rule e rule_type at
+  )

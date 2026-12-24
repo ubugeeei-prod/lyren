@@ -322,7 +322,7 @@ inputs, type parameters, sums, records and overload sets.
   `with (alloc (arena n)) (e)` has no name, so this checker takes its
   region to end with the scope. One that a local names, as in
   `let p := arena 1`, ends before every place bound earlier, and one given
-  to a call, as in `build (arena 1)`, ends with the call. The type of a box
+  to a full call, as in `build (arena 1)`, ends with the call. The type of a box
   records the region that served it, see [regions.lyr](regions.lyr). These
   ways out are rejected for `region`, at the scope or the call that serves
   the box:
@@ -348,10 +348,33 @@ inputs, type parameters, sums, records and overload sets.
   - a match binds a new arena and its arms request storage and give it on,
     since no chapter says when such an arena ends
 
-  Three ways out stay open and are accepted: the payload of a failure that a
-  handler outside the scope takes, a function that owns a new arena and is
-  run later, as in `let f := build (arena 1)`, and an arena that a call
-  returns or a field gives.
+  An arena may also lie in a function, a record, a sum, a handler or a cell,
+  or come from a call. The type of such a value notes where that arena ends,
+  see [arenas.lyr](arenas.lyr). These ways out are rejected too:
+  - `fail` raises a box of an arena that is made after its `attempt` starts,
+    or without an `attempt` in the function that makes the arena.
+  - The box comes from a function that owns the arena, as in
+    `let f := build (arena 1)`, whose arena ends as `f` does.
+  - The scope names an arena that a call made, or one in a record whose other
+    fields can hold none.
+
+  And these are unsupported `region`:
+  - in a unit where some function raises a payload that may hold storage and
+    does not handle it, a call that may fail while an arena that the failure
+    ends serves it, or is given to it. The type of a function does not say
+    what it raises.
+  - a call that is given an arena, or a function or a record that holds one,
+    and that may write to an older cell or, as a local function, to a cell
+    that it captured
+  - a call that is given an unnamed arena and whose result may hold it, as
+    `| (p : provider) -> p` does, and a move of a sum, a future or a record
+    that owns its arena: no chapter says when that arena ends
+  - a box from an arena that only may be the one in question, as after a call
+    of a function that takes several providers, or a record of two of them
+  - a function whose calls make an arena, where a function type is expected
+    that does not show it, and a field initializer, a constructor clause or a
+    recursive function that makes one
+  - an arena that goes into an older cell
 - **Pointers.** `ptr t` is a raw pointer that only reads and `ptr_mut t`
   one that also writes. `ptr.from_ref` derives the first from a `ref`
   origin and `ptr.from_mut` the second from a `mut` origin, as

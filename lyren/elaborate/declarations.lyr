@@ -302,13 +302,13 @@ let check_value :=
       | true  -> match check_against b e value written use_consume with
         | true  -> written
         | false -> 0;
-    let _  := publish_regions e ty;
-    let at := node_start b value;
+    let shared := publish_value e ty;
+    let at     := node_start b value;
     match true with
       | _ when 0 < body_effects e        -> effect_error e (body_effects e) 0 at
       | _ when holds_kind e ty type_cell -> unsupported e missing_sync at
-      | _ when opposite (type_kind e (resolve e ty) = type_candidate) -> ty
-      | _ when 0 < written -> ty
+      | _ when opposite (type_kind e (resolve e ty) = type_candidate) -> shared
+      | _ when 0 < written -> shared
       | _                  -> reject_rule e rule_ambiguous at
   )
 
@@ -349,6 +349,7 @@ let nominal_type :=
         let _            := store_word e 80 (ty * 256);
         let made         := goal_result repr;
         let constructors := candidates b e (first_child b listed) made 0 0 0;
+        let _            := check_hidden e repr at;
         let _            := match ty with
           | 0 -> 0
           | _ -> store_word e (ty + 12) constructors;
@@ -406,6 +407,7 @@ let checked_function :=
       | 0 -> goal_open
       | _ -> goal_function written;
     let ty := publish_regions e (check_function b e clauses goal);
+    let _  := result_arenas e ty (scope_floor e);
     (function_kind e, ty)
   )
 
@@ -476,7 +478,13 @@ let check_signature :=
   | (b e : bytes) (index found written : u32) : u32 -> (
     let at        := node_start b (declaration_signature b (declaration_name e index));
     let recursive := declaration_state e index = 3;
-    let fits      := match written with
+    let shows     := match written with
+      | 0 -> 0
+      | _ -> state_arenas e written found;
+    let recursive_arena := match recursive with
+      | true  -> 0 < shows
+      | false -> false;
+    let fits := match written with
       | 0 -> true
       | _ -> unify e written found;
     let total := match true with
@@ -486,6 +494,7 @@ let check_signature :=
     match true with
       | _ when written = 0        -> found
       | _ when elaborate_failed e -> reject_rule e rule_type at
+      | _ when recursive_arena    -> unsupported e missing_region at
       | _ when fits -> match total with
         | true  -> reject_rule e rule_effect at
         | false -> written
@@ -500,11 +509,12 @@ let check_signature :=
 // The regions that it names end there too.
 let check_fresh :=
   | (b e : bytes) (index : u32) : u32 -> (
-    let _                := set_declaration e index 1 0 0;
-    let floor            := scope_floor e;
-    let bindings         := binding_count e;
-    let saved_guard      := guard_floor e;
-    let saved_effects    := own_effects e;
+    let _             := set_declaration e index 1 0 0;
+    let floor         := scope_floor e;
+    let bindings      := binding_count e;
+    let saved_guard   := guard_floor e;
+    let saved_effects := own_effects e;
+    let (given, captured, tried) := open_owner e;
     let saved_base       := load_word e 64;
     let saved_top        := load_word e 60;
     let saved_parameters := load_word e 120;
@@ -525,6 +535,7 @@ let check_fresh :=
     let _  := store_word e 20 floor;
     let _  := store_word e 24 saved_guard;
     let _  := restore_effects e saved_effects;
+    let _  := close_owner e given captured tried;
     let _  := store_word e 60  saved_top;
     let _  := store_word e 64  saved_base;
     let _  := store_word e 120 saved_parameters;
@@ -629,7 +640,8 @@ let elaborate_unit :=
         let _ := collect_declarations b e (first_child b root);
         let _ := collect_constructors b e 0 (declaration_count e);
         let _ := store_word e 40 checker_frames;
-        check_all b e 0
+        let _ := check_all b e 0;
+        check_raised e
       );
     verdict e
   )
