@@ -225,6 +225,43 @@ required.
    Check every exit. Early loan expiry cannot move observable destruction.
    Keep [raw access validity](18-interfaces.md#raw-access-model) separate.
 
+### Loans of results, callbacks and failures
+
+The steps above settle these cases. Each follows from a published type or
+from an edge of the control flow, never from the body of a callee.
+
+- **Results.** The declared type of a function tells which loans its result
+  may hold, before a call solves its parameters. No body can look into a
+  value of a type parameter. A result of type `a` therefore holds only loans
+  that came in as an `a`, itself or from a function input that gives one.
+  A result of type `ref {r} t` holds only loans of the region r. A loan type
+  without a region in the result may hold every loan that came in, so name
+  the region to keep the others free. For `first : a -> b -> a`, the result
+  of `first (view x) (view y)` keeps the loan of x alone.
+- **Partial applications.** The function value retains each argument it was
+  given. What its calls give follows the declared type like any other
+  result, also through a name bound to the function value. With
+  `later : ref t -> ref {r} t -> ref {r} t` and `let q := later y`, y stays
+  borrowed while q is used, and the result of `q x` holds no loan of y.
+- **Callbacks.** A loan type without a region in the input of a function
+  input, as `f : ref t -> b`, has a region that ends with each call of f.
+  The type b cannot name that region, so it may not stand for a type that
+  holds such a loan. Write `f : ref {r} t -> b` for a callback that passes
+  on a loan of the region r.
+- **Parts that a pattern leaves.** `_` leaves a part in the subject of a
+  match, which drops it after the arm. The drop of a pending future uses its
+  loans, so they last through the arm. A mere loan has no later use.
+- **Failures.** Each call that may fail has an edge to the end of the
+  attempt scope that handles the failure, or out of the function. The edge
+  carries the moves and the ended loans of that point, and it drops what was
+  bound since the scope began. An arm that always fails has no edge to the
+  code after its match, so it neither moves a place nor ends a loan there.
+  After `with attempt (shut x; fail e)` x is gone. The same holds for the
+  right operand of `∧` and `∨`, which one of two paths runs.
+
+[Paths](../tests/ownership/borrows/paths.lyr) and
+[results](../tests/ownership/borrows/results.lyr) show each case.
+
 ### Evidence across mutation
 
 A proof about an [immutable observation](10-elaboration.md#runtime-indices)

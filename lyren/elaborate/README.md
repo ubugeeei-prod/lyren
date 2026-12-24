@@ -48,40 +48,46 @@ files. The second starts with the first six of them.
    by the head of its input.
 9. [literals.lyr](literals.lyr) decides which numerals a scalar type holds.
 10. [scope.lyr](scope.lyr) finds declarations and locals.
-11. [loans.lyr](loans.lyr) keeps the loans that values hold past the call
+11. [flow.lyr](flow.lyr) keeps what became of each name on the paths to the
+    code being checked and joins them where match arms, the operands of `∧`
+    and `∨` and failures meet.
+12. [loan_types.lyr](loan_types.lyr) reads from the type of a callee which
+    of the loans that go into a call its result may keep.
+13. [loans.lyr](loans.lyr) keeps the loans that values hold past the call
     that took them and marks a name whose loan a later use of the owner
     ended.
-12. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
-    places to calls and keeps the moved states that match arms start from.
-13. [effects.lyr](effects.lyr) solves effect variables per call, unifies
+14. [ownership.lyr](ownership.lyr) decides how a use treats a place, walks the
+    arguments of a call, whose places it lends to the call, and orders those
+    of a pipeline.
+15. [effects.lyr](effects.lyr) solves effect variables per call, unifies
     effects and checks handler scopes.
-14. [expressions.lyr](expressions.lyr) checks names, applications, groups,
+16. [expressions.lyr](expressions.lyr) checks names, applications, groups,
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
-15. [operators.lyr](operators.lyr) checks the infix operators on integers
+17. [operators.lyr](operators.lyr) checks the infix operators on integers
     and truth values and `¬`.
-16. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
+18. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-17. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
+19. [arrays.lyr](arrays.lyr) checks the type of an array, its literal and the
     element `xs[i]`.
-18. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
-19. [conversions.lyr](conversions.lyr) converts between integer types and
+20. [division.lyr](division.lyr) checks `div`, `mod`, `quot`, `rem`, `/` and `%`.
+21. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-20. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-21. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-22. [declarations.lyr](declarations.lyr) checks clauses and declarations
+22. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+23. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+24. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-23. [records.lyr](records.lyr) checks record declarations with field
+25. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-24. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+26. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-25. [variants.lyr](variants.lyr) checks the patterns on a sum.
-26. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+27. [variants.lyr](variants.lyr) checks the patterns on a sum.
+28. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-27. [products.lyr](products.lyr) checks products, their types and the
+29. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-28. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+30. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -116,7 +122,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-170,500 bytes and 43,800 tokens, the settling filter 67,500 bytes
+198,900 bytes and 51,400 tokens, the settling filter 67,500 bytes
 and 18,300 tokens, and the parse filter 89,300 bytes and 24,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -431,8 +437,8 @@ one, so an argument takes no frame of its own. Before that, eight nested
 checks of calls of 21 arguments each trapped without a verdict, and so did one
 call of 236 arguments
 ([wide_readers](../../tests/compiler/destruction/cases/wide_readers.lyr)).
-Binding a clause's inputs still takes a frame for each input: a clause
-of 236 inputs ends with a verdict at the top level, and one of 244 traps.
+Binding a clause's inputs still takes a frame for each input: a clause of
+236 inputs ends with a verdict at the top level, and one of 244 traps.
 
 A tree image is input like any other, and its links are not checked
 when it loads. A match checked against a type takes a level of depth
@@ -458,7 +464,7 @@ exponent, and one that does not ends as `unsupported tree`. Many numerals
 may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
-The arena takes 115,736 bytes beside the syntax arena, and that of the
+The arena takes 119,840 bytes beside the syntax arena, and that of the
 settling filter 214,144. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
@@ -619,10 +625,9 @@ unsupported. Nor do arms join their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
 type that may log. The loans that values keep are followed inside one
 clause and by place, not by field, and a call's result keeps them by its
-type alone, see [kept loans](loans.md). A use of a function that a call
-gave after its possible owner changed, and one of a loan whose temporary
-owner a call dropped, are unsupported. A clause value that owns a future
-and never runs still ends that future's loan unchecked. The checker never
+type alone, see [kept loans](loans.md), which lists the uses that are
+unsupported. A clause value that owns a future and never runs still ends
+that future's loan unchecked. The checker never
 runs a program. No unit can construct a slice or a vec yet, and the
 evaluator cannot run `box`, `box.init`, `arena`, `alloc` or a pointer
 operation. The

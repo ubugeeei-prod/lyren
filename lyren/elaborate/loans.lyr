@@ -28,15 +28,23 @@ let held_by_subject := 1002
 
 // A loan may be exclusive. A doubtful one is only possible: the type of a
 // call's result, as a function, does not tell. An owing one is a future's,
-// which keeps it until it ends or is dropped, used again or not. A distant
-// one was taken for a region that the call's result does not name.
+// which keeps it until it ends or is dropped, used again or not. A retained
+// one is in a partial application that does not give it to the results of
+// its calls. One of a slot lends the place of a name that holds a loan, and
+// not what the name lends. From 32 on, the flags of a loan that goes into a
+// call tell which argument it came with, counted from one, or zero for the
+// callee.
 let loan_exclusive := 1
 
 let loan_doubtful  := 2
 
 let loan_owing     := 4
 
-let loan_distant   := 8
+let loan_retained  := 8
+
+let loan_slot      := 16
+
+let loan_argument  := 32
 
 // Three places that no binding names: a temporary owner that a call will
 // drop, one that a call has dropped and one that a value read out of it has
@@ -93,22 +101,12 @@ let shared_loan :=
   )
 
 // The value being computed borrows from a place. One that holds a shared
-// loan has none of its own to lend: the value has the loans of that loan.
+// loan has only its slot to lend: the value has the loans of that loan.
 let borrow_place :=
-  | (e : bytes) (index flags : u32) : u32 ->
-    match shared_loan e (binding_type e index) with
-      | true  -> 0
-      | false -> add_loan e (index + 1) held_by_value flags
-
-let with_flag :=
-  | (flags bit : u32) : u32 -> match mask_has flags bit with
-    | true  -> flags
-    | false -> flags + bit
-
-let without_flag :=
-  | (flags bit : u32) : u32 -> match mask_has flags bit with
-    | true  -> flags - bit
-    | false -> flags
+  | (e : bytes) (index flags : u32) : u32 -> match true with
+    | _ when mask_has flags loan_slot -> add_loan e (index + 1) held_by_value flags
+    | _ when shared_loan e (binding_type e index) -> 0
+    | _ -> add_loan e (index + 1) held_by_value flags
 
 // Whether a row of [i, stop) says the same.
 let loan_known :=
@@ -125,9 +123,9 @@ let loan_known :=
         | _                             -> loan_known e (i + 1) stop place holder flags
 
 // End a value whose rows start at base. If keep holds, the loans of the
-// value and of the arms that gave it go to the holder, except distant ones.
-// Loans of a place that is gone and those of names that are go too, while
-// the captures of a body still being checked stay.
+// value and of the arms that gave it go to the holder. Loans of a place that
+// is gone and those of names that are go too, while the captures of a body
+// still being checked stay.
 let end_value :=
   | (e : bytes) (base holder : u32) (keep : bool) : u32 ->
     gather_loans e base base base (loan_count e) holder keep
@@ -146,13 +144,12 @@ let gather_loans :=
           | _                         -> held;
         let bound := binding_count e;
         let stays := match true with
-          | _ when held = held_by_capture      -> true
-          | _ when held = held_by_subject      -> false
-          | _ when held - 1 < held_by_arm - 1  -> held < bound + 1
-          | _ when mask_has flags loan_distant -> false
-          | _ when place = place_dropped       -> keep
-          | _ when bound < place               -> false
-          | _                                  -> keep;
+          | _ when held = held_by_capture     -> true
+          | _ when held = held_by_subject     -> false
+          | _ when held - 1 < held_by_arm - 1 -> held < bound + 1
+          | _ when place = place_dropped      -> keep
+          | _ when bound < place              -> false
+          | _                                 -> keep;
         let next := match true with
           | _ when opposite stays -> out
           | _ when loan_known e base out place after flags -> out
@@ -163,19 +160,20 @@ let gather_loans :=
         gather_loans e base next (i + 1) stop holder keep
       )
 
-// Set or clear a flag on the value's loans from row i on.
-let flag_loans :=
-  | (e : bytes) (i bit : u32) (set : bool) : u32 -> match i < loan_count e with
+// Give the value's loans from row i on the argument that they come with, or
+// with zero end what a future owed.
+let tag_loans :=
+  | (e : bytes) (i argument : u32) : u32 -> match i < loan_count e with
     | false -> 0
     | true  -> (
       let flags := loan_flags e i;
-      let made  := match set with
-        | true  -> with_flag flags bit
-        | false -> without_flag flags bit;
+      let made  := match argument with
+        | 0 -> without_flag flags loan_owing
+        | _ -> flags + argument * loan_argument;
       let _ := match loan_holder e i with
         | 0 -> store_word e (loan_row i + 4) made
         | _ -> 0;
-      flag_loans e (i + 1) bit set
+      tag_loans e (i + 1) argument
     )
 
 // A call that has run dropped the temporaries lent to it. Give each of them
@@ -201,54 +199,77 @@ let holds_dropped :=
         | false -> holds_dropped e (i + 1) holder
 
 // No chapter says how long a temporary lent to a call lives, so using a
-// result that keeps a loan of one is unsupported.
+// result of a type that keeps a loan of one is unsupported.
 let use_value :=
-  | (e : bytes) (base at : u32) : u32 -> match holds_dropped e base held_by_value with
-    | true  -> unsupported e missing_region at
-    | false -> 0
+  | (e : bytes) (base ty at : u32) : u32 -> match true with
+    | _ when opposite (holds_dropped e base held_by_value) -> 0
+    | _ when loan_free e ty -> 0
+    | _                     -> loan_conflict e true at
 
-// A loan in the way of a use, or a doubtful one.
+// A loan in the way of a use, or a doubtful one. Nothing runs where a
+// failure has ended the flow.
 let loan_conflict :=
-  | (e : bytes) (doubtful : bool) (at : u32) : u32 -> match doubtful with
-    | true  -> unsupported e missing_region at
-    | false -> reject_rule e rule_ownership at
-
-// A name's state, one when it moved, is from two on when it is stale: plus
-// one for a loan that it holds beyond doubt and plus two for a future's.
-let stale_state :=
-  | (e : bytes) (index : u32) : u32 -> get (e, binding_row index + 8)
+  | (e : bytes) (doubtful : bool) (at : u32) : u32 -> match true with
+    | _ when flow_ended e -> 0
+    | _ when doubtful     -> unsupported e missing_region at
+    | _                   -> reject_rule e rule_ownership at
 
 let stale_row :=
   | (index : u32) : u32 -> elaborate_stale_base + index * 8
 
+// A name that moved on every path owes nothing any more. It still becomes
+// stale, since its type may turn out to copy.
 let make_stale :=
   | (e : bytes) (index flags at : u32) : u32 -> (
-    let sure := match mask_has flags loan_doubtful with
-      | true  -> 2
-      | false -> 3;
-    let state := match mask_has flags loan_owing with
-      | true  -> sure + 2
-      | false -> sure;
-    let before := stale_state e index;
-    match true with
-      | _ when before = 1     -> 0
-      | _ when before < state -> (
+    let before := name_state e index;
+    let sure   := match true with
+      | _ when state_stale < before + 1     -> state_stale
+      | _ when mask_has flags loan_doubtful -> state_perhaps
+      | _                                   -> state_stale;
+    let owes := match before % 4 = state_moved with
+      | true  -> false
+      | false -> mask_has flags loan_owing;
+    let made := match owes with
+      | true  -> with_flag (with_flag before sure) state_owing
+      | false -> with_flag before sure;
+    match made = before with
+      | true  -> 0
+      | false -> (
         let _ := store_word e (stale_row index) at;
-        put (e, binding_row index + 8, state)
+        put (e, binding_row index + 8, made)
       )
-      | _                     -> 0
   )
 
-// Whether using a name now uses a loan that it has lost. Its type may have
-// become known since it was bound and hold none.
-let is_stale :=
-  | (e : bytes) (index : u32) : bool -> match stale_state e index < 2 with
-    | true  -> false
-    | false -> opposite (loan_free e (binding_type e index))
+// Using a name uses a loan that it has lost, if its type holds one, which may
+// have become known since it was bound. If it is not known yet, the value
+// keeps a loan of a dropped place, and the use that fixes the type judges it.
+let use_held :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let ty := binding_type e index;
+    match true with
+      | _ when name_state e index < state_perhaps -> 0
+      | _ when loan_free e ty    -> 0
+      | _ when loan_unknown e ty -> add_loan e place_dropped held_by_value loan_doubtful
+      | _                        -> use_stale e index
+  )
 
 let use_stale :=
   | (e : bytes) (index : u32) : u32 ->
-    loan_conflict e (stale_state e index % 2 = 0) (load_word e (stale_row index))
+    loan_conflict e (opposite (mask_has (name_state e index) state_stale))
+      (load_word e (stale_row index))
+
+// Whether dropping a value of this type may drop a pending future. A loan, a
+// text, a slice and a function own none, and nothing made a value of a type
+// that is still unknown.
+let may_owe :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e (resolve e ty) with
+    | 8  -> false
+    | 9  -> false
+    | 10 -> false
+    | 18 -> false
+    | 28 -> false
+    | _ when loan_unknown e ty -> false
+    | _                        -> opposite (loan_free e ty)
 
 // The end of names from i up to stop drops the futures among them, which
 // uses their loans.
@@ -256,39 +277,52 @@ let drop_stale :=
   | (e : bytes) (i stop : u32) : u32 -> match i < stop with
     | false -> 0
     | true  -> (
-      let _ := match stale_state e i < 4 with
-        | true  -> 0
-        | false -> match is_stale e i with
+      let _ := match mask_has (name_state e i) state_owing with
+        | false -> 0
+        | true  -> match may_owe e (binding_type e i) with
           | true  -> use_stale e i
           | false -> 0;
       drop_stale e (i + 1) stop
     )
 
 // A use of a place meets the loans of it. A read or a reservation conflicts
-// with the exclusive ones, and a move or an exclusive use with each.
+// with the exclusive ones, and a move or an exclusive use with each. A use
+// that moves only if an unsolved type turns out not to copy conflicts with
+// each of them perhaps.
+let place_use := (
+  | reading
+  | taking
+  | perhaps_taking
+)
+
 let use_place :=
-  | (e : bytes) (index : u32) (reads : bool) (at : u32) : u32 ->
-    meet_loans e (loan_count e) (index + 1) reads at
+  | (e : bytes) (index : u32) (use : place_use) (at : u32) : u32 ->
+    meet_loans e (loan_count e) (index + 1) use at
 
 let meet_loans :=
-  | (e : bytes) (i place : u32) (reads : bool) (at : u32) : u32 -> match i with
+  | (e : bytes) (i place : u32) (use : place_use) (at : u32) : u32 -> match i with
     | 0 -> 0
     | _ when opposite (elaborate_step e at) -> 0
     | _ -> (
-      let flags := loan_flags  e (i - 1);
+      let taken := loan_flags  e (i - 1);
       let held  := loan_holder e (i - 1);
-      let meets := match loan_place e (i - 1) = place with
+      let flags := match use with
+        | reading        -> taken
+        | taking         -> taken
+        | perhaps_taking -> with_flag taken loan_doubtful;
+      let hits := match loan_place e (i - 1) = place with
         | false -> false
-        | true  -> match reads with
-          | true  -> mask_has flags loan_exclusive
-          | false -> true;
+        | true  -> match use with
+          | reading        -> mask_has flags loan_exclusive
+          | taking         -> true
+          | perhaps_taking -> true;
       let _ := match true with
-        | _ when opposite meets -> 0
+        | _ when opposite hits -> 0
         | _ when held = held_by_value ->
           loan_conflict e (mask_has flags loan_doubtful) at
         | _ when held < held_by_arm   -> make_stale e (held - 1) flags at
         | _                           -> 0;
-      meet_loans e (i - 1) place reads at
+      meet_loans e (i - 1) place use at
     )
 
 // The rows of a name start at the half 10 bytes into its record, counted
@@ -335,11 +369,30 @@ let hold_from :=
 
 // Bind the value whose rows start at base to a name.
 let hold_value :=
-  | (e : bytes) (index base at : u32) : u32 -> (
+  | (b e : bytes) (index value base : u32) : u32 -> (
     let free := loan_free e (binding_type e index);
+    let _    := hold_function b e index value;
     let _    := end_value e base (index + 1) (opposite free);
-    hold_from e index base at
+    hold_from e index base (node_start b value)
   )
+
+// The match drops what its subject still owns after the arm, and the drop of
+// a pending future uses its loans. While the arm of a pattern that leaves
+// such a part in the subject is checked, the subject's loans that a future
+// owes, in the rows from i up to stop, go from one holder to another, that
+// of a value in use, and back.
+let watch_subject :=
+  | (e : bytes) (i stop from to : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let owed := match loan_holder e i = from with
+        | true  -> mask_has (loan_flags e i) loan_owing
+        | false -> false;
+      let _ := match owed with
+        | true  -> store_half e (loan_row i + 2) to
+        | false -> 0;
+      watch_subject e (i + 1) stop from to
+    )
 
 // Each name that a pattern binds, from i up to stop, may hold any loan of
 // the subject, whose rows start at base.
@@ -365,7 +418,9 @@ let capture_place :=
     let flags := match exclusive with
       | true  -> loan_exclusive
       | false -> 0;
-    let _ := copy_loans e index held_by_capture;
+    let _ := match loan_free e ty with
+      | true  -> 0
+      | false -> copy_loans e index held_by_capture;
     match true with
       | _ when opposite lends   -> 0
       | _ when shared_loan e ty -> 0
@@ -398,7 +453,7 @@ let hold_captures :=
 
 // A value of type ty leaves the scope of the bindings from mark on. A loan
 // of a place among them would outlive it. One that a loan input stands for
-// lives on outside.
+// lives on outside, but not the slot of that input.
 let leave_scope :=
   | (e : bytes) (base mark ty at : u32) : u32 -> match loan_free e ty with
     | true  -> 0
@@ -413,6 +468,7 @@ let leave_from :=
         | _ when 0 < loan_holder e i   -> 0
         | _ when place = place_dropped -> 0
         | _ when place < mark + 1      -> 0
+        | _ when mask_has (loan_flags e i) loan_slot -> type_nominal
         | _ ->
           type_kind e (resolve e (binding_type e (place - 1)));
       let _ := match kind with
@@ -422,101 +478,6 @@ let leave_from :=
         | _ -> loan_conflict e (mask_has (loan_flags e i) loan_doubtful) at;
       leave_from e (i + 1) mark at
     )
-
-// Whether a value of this type keeps no loan of what it was computed from.
-// A function may, in its captures, and so may a type still unknown and a
-// type parameter. A raw pointer keeps none, see chapter 23. The walk looks
-// at 128 types at most, six deep in fields and payloads, and takes any
-// other for one that may hold a loan.
-let loan_free :=
-  | (e : bytes) (ty : u32) : bool -> 0 < free_within e ty 0 6 128
-
-// What is left of the budget after a type without a loan, or zero. inside is
-// the sum whose payloads are being read, counted from one.
-let free_within :=
-  | (e : bytes) (ty inside depth budget : u32) : u32 -> (
-    let t    := resolve e ty;
-    let kind := type_kind e t;
-    let left := budget - 1;
-    match kind with
-      | _ when budget < 2          -> 0
-      | _ when depth = 0           -> 0
-      | _ when t = 0               -> left
-      | _ when kind < type_nominal -> left
-      | _ when kind - type_u64 < 8 -> left
-      | _ when kind - type_ptr < 8 -> left
-      | 42 when 0 < inside         -> left
-      | 6  -> free_within e (type_second e t) inside depth left
-      | 7  -> free_within e (type_first  e t) inside depth left
-      | 15 -> free_within e (type_first  e t) inside depth left
-      | 27 -> free_within e (type_first  e t) inside depth left
-      | 29 -> free_within e (type_first  e t) inside depth left
-      | 30 -> free_within e (type_first  e t) inside depth left
-      | 46 -> free_within e (type_first  e t) inside depth left
-      | 16 -> free_fields e (type_first  e t) inside depth left
-      | 44 -> (
-        let rest := free_within e (type_first e t) inside (depth - 1) left;
-        free_within e (type_second e t) inside depth rest
-      )
-      | 43 -> (
-        let index    := type_second e t;
-        let argument := type_first  e t;
-        let rest     := match argument with
-          | 0 -> left
-          | _ -> free_within e argument inside (depth - 1) left;
-        match index + 1 = inside with
-          | true  -> rest
-          | false -> free_payloads e index (first_constructor e index) depth rest
-      )
-      | _  -> 0
-  )
-
-let free_fields :=
-  | (e : bytes) (field inside depth budget : u32) : u32 -> match field with
-    | 0 -> budget
-    | _ -> (
-      let rest := free_within e (field_type e field) inside (depth - 1) budget;
-      match rest with
-        | 0 -> 0
-        | _ -> free_fields e (next_field e field) inside depth rest
-    )
-
-// The payloads as declared: a parameter stands for the argument, which is
-// read apart.
-let free_payloads :=
-  | (e : bytes) (index constructor depth budget : u32) : u32 -> (
-    let ty   := declaration_type e constructor;
-    let rest := match type_kind e ty with
-      | 10 -> free_within e (type_first e ty) (index + 1) (depth - 1) budget
-      | _  -> budget;
-    let next := constructor_after e index constructor;
-    match true with
-      | _ when rest = 0 -> 0
-      | _ when next = 0 -> rest
-      | _               -> free_payloads e index next depth rest
-  )
-
-// Whether a type itself shows that its value may hold a loan: a ref, a mut,
-// a str or a slice in it, also in what a function gives, or in a field of
-// a record.
-let shows_loan :=
-  | (e : bytes) (ty : u32) : bool -> match names_loan e ty with
-    | true  -> true
-    | false -> field_shows e (fields_of e (resolve e ty))
-
-let names_loan :=
-  | (e : bytes) (ty : u32) : bool -> match holds_loan e ty with
-    | true  -> true
-    | false -> match holds_kind e ty type_str with
-      | true  -> true
-      | false -> holds_kind e ty type_slice
-
-let field_shows :=
-  | (e : bytes) (field : u32) : bool -> match field with
-    | 0 -> false
-    | _ -> match names_loan e (field_type e field) with
-      | true  -> true
-      | false -> field_shows e (next_field e field)
 
 // An owner that no place holds lives until the call that borrows it ends.
 // A projection lends a part of its receiver, for which project_field asks.
@@ -533,41 +494,11 @@ let lend_temporary :=
       | _                      -> add_loan e place_temporary held_by_value 0
   )
 
-// What a function gives after the arguments from argument on.
-let last_result :=
-  | (b e : bytes) (ty argument : u32) : u32 -> (
-    let t := resolve e ty;
-    match argument with
-      | 0 -> t
-      | _ when type_kind e t = type_arrow ->
-        last_result b e (type_second e t) (next_sibling b argument)
-      | _                                 -> t
-  )
-
-// One when the result is a loan of a region, itself or in an option, that
-// an input does not name. Only a loan of that region fits there, so the
-// result keeps none of the input's.
-let regions_apart :=
-  | (e : bytes) (domain result : u32) : u32 -> (
-    let d     := resolve e domain;
-    let found := type_kind e result;
-    match true with
-      | _ when found = type_option ->
-        regions_apart e d (resolve e (type_first e result))
-      | _ when opposite (found - type_ref < 2)              -> 0
-      | _ when opposite (is_region (type_second e result))  -> 0
-      | _ when opposite (type_kind e d - type_ref < 2)      -> 0
-      | _ when type_second e d = type_second e result       -> 0
-      | _ when opposite (loan_free e (type_first e d))      -> 0
-      | _ when opposite (loan_free e (type_first e result)) -> 0
-      | _                                                   -> 1
-  )
-
 // Whether a call gives a declared function fewer arguments than it takes,
-// so it only retains them.
+// so it only retains them. found is the local that the head names, or zero.
 let partial_call :=
-  | (b e : bytes) (head argument : u32) : bool -> (
-    let declared := match find_local b e head with
+  | (b e : bytes) (head found argument : u32) : bool -> (
+    let declared := match found with
       | 0 -> find_declaration b e head
       | _ -> 0;
     let clauses := match declared with
@@ -591,21 +522,99 @@ let fewer_inputs :=
       | _ -> fewer_inputs b (next_sibling b input) (next_sibling b argument)
   )
 
-// What the callee and the arguments held goes to the result if its type
-// leaves room for a loan. One that shows no loan, as a function, holds them
-// for sure only when the call retains its arguments.
+// The marks of the loans that came with an argument, or with zero of those
+// that the callee held, which its result may keep whatever its type names. A
+// value of a type parameter of the function around, whose marks are fixed,
+// may hold a loan of a region that it names.
+let given_marks :=
+  | (b e : bytes) (declared argument fixed : u32) : u32 -> match argument with
+    | 0 -> mark_hidden - 1
+    | _ -> (
+      let taken := after_inputs e declared (argument - 1);
+      match type_kind e taken = type_arrow with
+        | false -> marks_result
+        | true  -> (
+          let marks := marks_of b e (type_first e taken) mark_loan;
+          match shares_mark marks (mark_region * 3) 1 with
+            | true  -> unite marks fixed 1
+            | false -> marks
+        )
+    )
+
+// Settle the loans that went into a call, from row i on, by the marks of
+// what its result may keep. One that has none of them is not in the result,
+// but the value of a partial call retains it, though the calls of that value
+// do not give it: then away is the flag for this, and otherwise zero.
+let pass_loans :=
+  | (b e : bytes) (i declared marks away fixed : u32) : u32 ->
+    match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let flags := loan_flags e i % loan_argument;
+      let given := match mask_has flags loan_retained with
+        | true  -> 0
+        | false -> given_marks b e declared (loan_flags e i / loan_argument) fixed;
+      let hidden := mask_has marks mark_hidden;
+      let row    := loan_row i;
+      let _      := match true with
+        | _ when 0 < loan_holder e i       -> 0
+        | _ when shares_mark given marks 1 -> store_word e (row + 4) flags
+        | _ when 0 < away -> match hidden with
+          | true  -> store_word e (row + 4) flags
+          | false -> store_word e (row + 4) (with_flag flags away)
+        | _ when hidden   -> store_word e (row + 4) (with_flag flags loan_doubtful)
+        | _               -> store_half e row place_unused;
+      pass_loans b e (i + 1) declared marks away fixed
+    )
+
+// Whether a head makes a value of its arguments, which holds them: a nominal
+// type, whose call has no callee, a constructor of a sum, or some, ok, err,
+// cell or box of the prelude.
+let constructs :=
+  | (b e : bytes) (head found callee : u32) : bool -> (
+    let declared := find_declaration b e head;
+    let word     := word_code b head;
+    match true with
+      | _ when callee = 0       -> true
+      | _ when 0 < found        -> false
+      | _ when 0 < declared     -> declaration_kind e (declared - 1) = kind_constructor
+      | _ when word = word_cell -> true
+      | _ when word = word_box  -> true
+      | _ when result_word word -> true
+      | _                       -> word = 1
+  )
+
+// What the callee and the arguments held goes to the result where the types
+// leave room for it, see loan_types.lyr.
 let end_call :=
-  | (b e : bytes) (head argument base result : u32) : u32 ->
+  | (b e : bytes) (head argument base callee result : u32) : u32 ->
     match loan_free e result with
       | true  -> end_value e base held_by_value false
       | false -> (
-        let partial := partial_call b e head argument;
-        let _       := match true with
-          | _ when partial             -> 0
-          | _ when shows_loan e result -> 0
-          | _                          -> flag_loans e base loan_doubtful true;
+        let found   := find_local b e head;
+        let partial := partial_call b e head found argument;
+        let made    := constructs b e head found callee;
+        let (named, given) := declared_function b e head found;
+        let whole := match named with
+          | 0 -> callee
+          | _ -> named;
+        let declared := after_inputs e whole given;
+        let (away, final) := match true with
+          | _ when made    -> (loan_retained, 0)
+          | _ when partial -> (loan_retained, final_result e declared)
+          | _              -> (0, after_arguments b e declared argument result);
+        let fixed := match declared = callee with
+          | true  -> mark_region - 1
+          | false -> 0;
+        let marks := match made with
+          | true  -> mark_hidden
+          | false -> reaching b e whole given callee (marks_of b e final marks_result);
+        let _ := pass_loans b e base declared marks away fixed;
         let _ := match partial with
           | true  -> 0
           | false -> drop_temporaries e base place_dropped;
+        let _ := match mask_has marks mark_escape with
+          | true  -> add_loan e place_dropped held_by_value loan_doubtful
+          | false -> 0;
         end_value e base held_by_value true
       )

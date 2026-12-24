@@ -279,6 +279,13 @@ Each case changes one thing next to a row or another case.
 | [bound_beside](cases/bound_beside.lyr) | bound_hiding | The same beside a `mut` input: `unsupported 5`, not a false conflict. |
 | [bound_future](cases/bound_future.lyr) | capture_future | A pending future in a local keeps its loan of `h`, so `bump h` is `invalid 6`. The checker rejects it. |
 | [bound_cancelled](cases/bound_cancelled.lyr) | bound_future | `let _ := f;` ends that future and its loan, so `bump h` runs. |
+| [bound_moved_arm](cases/bound_moved_arm.lyr) | bound_cancelled | One arm moves `c`, the other ends a loan it seemed to keep, and a later call takes `c` again: `invalid 1`. The checker rejects it. |
+| [bound_awaited_arm](cases/bound_awaited_arm.lyr) | bound_future | Only the arm that does not run awaits the future, so `close h n` is `invalid 6`. The checker rejects it. |
+| [subject_future](cases/subject_future.lyr) | bound_future | `_` leaves the future to the match, which drops it after the arm: `invalid 6` at the `h` that moves there. |
+| [bound_failed_arm](cases/bound_failed_arm.lyr) | bound_failure | The arm that moves `h` fails, so it does not end the loan of `v` for the code after the match: 3. |
+| [bound_callback](cases/bound_callback.lyr) | bound_opaque | `f h` gives a `b`, whose type does not say that it is a loan of `h`, which has ended: `invalid 5`. The checker reports the use unsupported. |
+| [bound_callback_word](cases/bound_callback_word.lyr) | bound_callback | A number from the same callback keeps no loan: 3. |
+| [loan_called](cases/loan_called.lyr) | loan_temporary | A clause value made from a temporary is called at once, after the frame that dropped the handle: `invalid 5`. The checker reports the call unsupported. |
 | [bound_guard](cases/bound_guard.lyr) | bound_value | Two guards read an owner and a number bound before the match. |
 | [bound_fields](cases/bound_fields.lyr) | record_failure | In `size (width := 7, height := width)` the second field reads the local `width`: 1. |
 | [input_fields](cases/input_fields.lyr) | bound_fields | Nor does a field hide an input of its name: 1. Before: 7. |

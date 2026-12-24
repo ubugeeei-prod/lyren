@@ -1,0 +1,407 @@
+// MEM.BORROW - chapter 26, Borrow checking, on the paths of a clause. A
+// path that goes on after a match brings its moves, its loans and the loans
+// that it ended. A failure is an edge of its own, which only the code after
+// its attempt scope follows. Each source is a whole unit.
+
+// One arm moves c and the other ends the loan that it seemed to keep. The
+// type of c was open where keep gave it. It holds no loan, but c is gone
+// after the first arm.
+let moved_or_stale := (
+  id := "MEM.BORROW.044",
+  source := raw """
+    let handle := new u32
+
+    let keep :=
+      | (h : ref handle) (c : cell (option a)) : cell (option a) -> c
+
+    let empty :=
+      | (c : cell (option handle)) (n : u32) : u32 -> n
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let use :=
+      | (b : bool) -> (
+        let x := handle 1;
+        let c := keep x (cell none);
+        cell.set c (some (handle 2));
+        let n := match b with
+          | true  -> empty c 1
+          | false -> close x 2;
+        empty c n
+      )
+
+    let main :=
+      | () -> use true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 20, text := "c n"),
+    message := "c moved in the first arm.",
+  ),
+)
+
+// On the path of the second arm f still waits when x moves.
+let awaited_in_one_arm := (
+  id := "MEM.BORROW.045",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let f := future (size x);
+        let n := match false with
+          | true  -> f.await
+          | false -> 0;
+        close x n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "x n"),
+    message := "x moved while f may still wait with its loan.",
+  ),
+)
+
+// Each arm ends the future, so x may move after the match.
+let awaited_in_both_arms := (
+  id := "MEM.BORROW.046",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let f := future (size x);
+        let n := match false with
+          | true  -> f.await
+          | false -> (let g := f; g.await);
+        close x n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// The right operand of && runs on one of two paths, so f may still wait.
+let awaited_in_right_operand := (
+  id := "MEM.BORROW.047",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let f := future (size x);
+        let b := false && f.await < 5;
+        close x 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 14, text := "x 3"),
+    message := "x moved while f may still wait with its loan.",
+  ),
+)
+
+// The pattern _ leaves the future in the subject, which ends after the arm.
+let future_left_by_a_pattern := (
+  id := "MEM.BORROW.048",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        match future (size x) with
+          | _ -> close x 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "x 3"),
+    message := "x moved while the subject still holds its loan.",
+  ),
+)
+
+// The same future inside of an option.
+let future_left_in_a_payload := (
+  id := "MEM.BORROW.049",
+  source := raw """
+    let handle := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        match some (future (size x)) with
+          | some _ -> close x 3
+          | none   -> u32 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 13, text := "x 3"),
+    message := "x moved while the subject still holds its loan.",
+  ),
+)
+
+// A loan that a pattern leaves in the subject has no later use.
+let loan_left_by_a_pattern := (
+  id := "MEM.BORROW.050",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        match view x with
+          | _ -> close x 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// The arm that moves x fails, so no path from it reaches the use of v.
+let failing_arm_ends_a_loan := (
+  id := "MEM.BORROW.051",
+  source := raw """
+    let handle := new u32
+
+    let reason := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let use :=
+      | (x : handle) (b : bool) : u32 / fail -> (
+        let v := view x;
+        match b with
+          | true  -> (shut x; fail (reason 3))
+          | false -> ();
+        size v
+      )
+
+    let main :=
+      | () -> (
+        with attempt (use (handle 1) false);
+        u32 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// The same for a use of x itself.
+let failing_arm_moves := (
+  id := "MEM.BORROW.052",
+  source := raw """
+    let handle := new u32
+
+    let reason := new u32
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let use :=
+      | (x : handle) (b : bool) : u32 / fail -> (
+        match b with
+          | true  -> (shut x; fail (reason 3))
+          | false -> ();
+        close x 3
+      )
+
+    let main :=
+      | () -> (
+        with attempt (use (handle 1) false);
+        u32 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// The arm that moves x goes on, and the other one fails.
+let passing_arm_ends_a_loan := (
+  id := "MEM.BORROW.053",
+  source := raw """
+    let handle := new u32
+
+    let reason := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let use :=
+      | (x : handle) (b : bool) : u32 / fail -> (
+        let v := view x;
+        match b with
+          | true  -> shut x
+          | false -> fail (reason 3);
+        size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 18, text := "shut x"),
+    message := "x moved while v still uses its loan.",
+  ),
+)
+
+// The scope ends the failure, and the code after it uses v.
+let failure_after_a_move := (
+  id := "MEM.BORROW.054",
+  source := raw """
+    let handle := new u32
+
+    let reason := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let v := view x;
+        with attempt (shut x; fail (reason 3));
+        size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 18, text := "shut x"),
+    message := "x moved while v still uses its loan.",
+  ),
+)
+
+// risky may fail before f is awaited, and x moves after the scope.
+let failure_before_an_await := (
+  id := "MEM.BORROW.055",
+  source := raw """
+    let handle := new u32
+
+    let reason := new u32
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let risky :=
+      | (b : bool) : () / fail -> match b with
+        | true  -> fail (reason 1)
+        | false -> ()
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let f := future (size x);
+        with attempt (risky true; f.await);
+        close x 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 21, text := "x 3"),
+    message := "x moved while f may still wait with its loan.",
+  ),
+)

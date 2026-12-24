@@ -154,6 +154,12 @@ changes once the evaluator can run it.
 | [unsolved_guard](cases/unsolved_guard.lyr) | unsolved_twice | A guard copies a payload of `none`, whose type nothing solved yet: unsupported, never an ownership error. |
 | [unsolved_twice](cases/unsolved_twice.lyr) | decided | The first use solves the type of the payload, which copies, so the second one is fine. |
 | [applied_parameter](cases/applied_parameter.lyr) | argument | A value of a type parameter is no function, so `x 1` is a type error at the argument. Before: the checker ended without a verdict. |
+| [unsolved_kept](cases/unsolved_kept.lyr) | unsolved_late | A later call solves the type of a name that was given away, so that use copied, and the name is still there. |
+| [unsolved_late](cases/unsolved_late.lyr) | unsolved_kept | The owner of the loan that the copied name may keep moved before its last use: unsupported, since the type of the clause value's result does not tell. |
+| [unsolved_free](cases/unsolved_free.lyr) | unsolved_late | The first use of such a name comes after the owner moved and gives it a type without a loan, so it uses none. |
+| [unsolved_lent](cases/unsolved_lent.lyr) | unsolved_twice | A borrowed name of an unsolved type is given away. That may move it or copy it, so a later use of the loan is unsupported. |
+| [decided_captured](cases/decided_captured.lyr) | decided_lent | A clause value keeps the loans that a decision in it takes, so moving their owner before its call is an ownership error. |
+| [decided_lent](cases/decided_lent.lyr) | decided_moves | A decision may lend a name exclusively. That ends a shared loan of it and moves nothing. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
 | [both_unknown](cases/both_unknown.lyr) | both | `fail "stop"` on the left leaves the reading of `∧` open: unsupported. |
 | [shift_dynamic](cases/shift_dynamic.lyr) | difference | A count that is no numeral needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |

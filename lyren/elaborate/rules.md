@@ -339,7 +339,7 @@ inputs, type parameters, sums, records and overload sets.
   and adds its other effects to the enclosing computation. Every other
   handler leaves `unsafe` in place. The sequence form
   `let _ := with unsafe;` is unsupported. A pointer keeps no loan of its
-  origin, as a `ref` result keeps none.
+  origin, unlike a `ref` result, see [kept loans](loans.md).
 - **Projections.** `p.name` gives the field `name` of the record that `p`
   holds, also through a `ref` or `mut` loan of it, as
   [chapter 26](../.x/spec/26-destruction.md#field-projection-functions)
