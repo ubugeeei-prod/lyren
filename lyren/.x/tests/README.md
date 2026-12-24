@@ -532,7 +532,8 @@ while read -r leaf <&3; do
         head -n 1 "$work/table" >> "$work/observed"
       elif printf V | cat - "$work/image" "$work/table" |
         "$work/generate" > "$work/program"; then
-        cat "$g"/runtime{,_integers}.lyr "$work/program" | "$work/c0" | "$seed" > "$work/native"
+        cat "$g"/runtime{,_integers,_events}.lyr "$work/program" |
+          "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"
         "$work/native" | paste -s -d ' ' - >> "$work/observed"
       else
