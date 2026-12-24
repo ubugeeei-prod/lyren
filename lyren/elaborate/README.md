@@ -117,7 +117,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-198,200 bytes and 49,700 tokens, the settling filter 96,600 bytes
+199,600 bytes and 50,100 tokens, the settling filter 96,600 bytes
 and 26,100 tokens, and the parse filter 97,900 bytes and 27,000 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -472,8 +472,8 @@ may claim one long span, so one of 64 bytes or more also takes a `steps`
 step for each byte before it is read.
 
 The checker reads each guard once and keeps up to 64 comparisons with a
-numeral as evidence for the [conversions](rules.md) in its body. It leaves
-out any later one, so a conversion that needs it is `unsupported
+numeral as evidence for the [conversions](rules.md) and the indices in its
+body. It leaves out any later one, so what needs it is `unsupported
 expression`. When each conversion read the guards around it again, 752
 conversions under four guards of 36 comparisons ran out of native fuel.
 
@@ -482,7 +482,7 @@ at most eight constants, and one further away is `unsupported expression`. A
 walk through 118 of them trapped without a verdict, and since each step
 searches a name, many divisions by a long chain ran out of native fuel.
 
-The arena takes 106,912 bytes beside the syntax arena, and that of the
+The arena takes 107,168 bytes beside the syntax arena, and that of the
 settling filter 218,240. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
