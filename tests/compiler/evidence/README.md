@@ -371,6 +371,19 @@ occurrences and every run must restore the original arena cursor.
 | 118 | Give its pair a fiber that is a type only at the first component | 1, E38@4 and LF |
 | 119 | Project the number from `(3, true)` | 0, K |
 | 120–121 | Change the component that a projection drops | 1, E38@37 and LF |
+| 122 | Induction over an assumed element of a declared sum | 0, K |
+| 123–125 | Swap its two methods, drop the last or repeat one | 1, E38@49 and LF |
+| 126–128 | Change its motive, its element or the declared result | 1, E38@49 and LF |
+| 129 | Give it a constant motive with a method and result for that | 0, K |
+| 130 | Let that motive take a number instead of the sum | 1, E38@49 and LF |
+| 131 | A sum whose second constructor holds the sum and a number | 0, K |
+| 132–133 | Change that payload to `main -> nat` or `nat -> main` | 1, E38@4 and LF |
+| 134–135 | Change it to `type 0` or to the number 3 | 1, E38@4 and LF |
+| 136–137 | Drop all constructors or the universe of the sum | 1, E38@4 and LF |
+| 138 | Clear the sum's obligation byte | 1, E38@0 and LF |
+| 139 | Let the second constructor name another type as its sum | 1, E38@4 and LF |
+| 140 | A constructor as a value | 0, K |
+| 141 | Replace it by one that its sum does not list | 1, E38@33 and LF |
 
 Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
 of the call `path x y` shares the original one. Without the kernel's check
@@ -384,6 +397,13 @@ the retained call still holds.
 pair's type is well formed case 118 gives K, without that of the first
 component case 121 and without that of the second 108, 110 and 120.
 Without labels in conversion case 116 does.
+
+[sums.lr](sums.lr) holds the changes 122 to 141. Case 130 gives K without
+the check of the motive's type, case 123 without that of a method and case
+125 without that of their number. Case 141 does without the search in the
+sum's own list. Without the check of the payload's universe, of strict
+positivity, of a constructor's sum or of an empty list, cases 134, 132 and
+133, 139 and 136 fail only at a later declaration.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
@@ -422,7 +442,8 @@ In case 60 the two levels coincide only after substitution. Checking the
 open body catches each error while the parameter is still symbolic.
 
 Cases 65–74 change the records used to discover obligations. Each
-declaration or reducing call reserves a second byte beside its tag.
+declaration, declared sum or reducing call reserves a second byte beside
+its tag.
 The kernel checks their agreement while rebuilding the list. It cannot
 detect coordinated changes that erase both bytes. An orphan has no
 declaration name, so the diagnostic uses offset zero.
