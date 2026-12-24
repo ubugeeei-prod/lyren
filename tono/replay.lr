@@ -447,9 +447,12 @@ let bind_form :=
 // The variables that a law lists, and the position of its path.
 let law_slots :=
   | (arena : bytes) (at mask : u32) : (u32, u32) -> match word_at arena at with
-    | 8 ->
-      law_slots arena (at + 4) (both_masks mask (bit_at (word_at arena (at + 3)) 1) 0 0)
+    | 8 -> law_slots arena (at + 4) (both_masks mask (listed_bit arena at) 0 0)
     | _ -> (at, mask)
+
+// The bit of the variable that the law form at a position lists first.
+let listed_bit :=
+  | (arena : bytes) (at : u32) : u32 -> bit_at (word_at arena (at + 3)) 1
 
 let all_bound :=
   | (arena : bytes) (mask slot : u32) : bool -> match slot with
@@ -553,17 +556,28 @@ let discharge :=
     | true  -> true
     | false -> match has_bit (node_field arena p (2 + h / 32)) (h % 32) with
       | false -> discharge arena i p v s at count inputs (h + 1)
+      | true  -> match settle_hypothesis arena i v s at count inputs h with
+        | true  -> discharge arena i p v s at count inputs (h + 1)
+        | false -> false
+
+// Whether hypothesis h is a claim about an input or may stay open.
+let settle_hypothesis :=
+  | (arena : bytes) (i v s at count inputs h : u32) : bool ->
+    match about_input arena i v s at count (node_field arena h 0) with
+      | true  -> true
+      | false -> keep_open arena i h inputs
+
+// Leave hypothesis h open in node i, unless it mentions an input.
+let keep_open :=
+  | (arena : bytes) (i h inputs : u32) : bool -> (
+    let locals := form_locals arena (node_field arena h 0);
+    match disjoint_masks locals inputs 0 with
+      | false -> false
       | true  -> (
-        let form := node_field arena h 0;
-        match about_input arena i v s at count form with
-          | true  -> discharge arena i p v s at count inputs (h + 1)
-          | false -> match disjoint_masks (form_locals arena form) inputs 0 with
-            | false -> false
-            | true  -> (
-              let _ := widen_node arena i (2 + h / 32) (bit_at (h % 32) 1);
-              discharge arena i p v s at count inputs (h + 1)
-            )
+        let _ := widen_node arena i (2 + h / 32) (bit_at (h % 32) 1);
+        true
       )
+  )
 
 // Check premise p against constructor k and the variables listed at args.
 let replay_case :=
