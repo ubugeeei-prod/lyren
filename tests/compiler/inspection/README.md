@@ -18,6 +18,7 @@ suite 50.
 | --- | --- |
 | [scale.lyr](scale.lyr) | `double` called twice, `unused` never; prints `@` |
 | [scale_edit.lyr](scale_edit.lyr) | One constant changed: the same image length, other bytes |
+| [scale_steps.lyr](scale_steps.lyr) | The bodies of `scale.lyr` in blocks: the same image |
 | [kept.lyr](kept.lyr) | `main` calls `unused`, which therefore stays |
 | [high.lyr](high.lyr) | A program with 4 MiB, which its inlined image keeps |
 | [overload.lyr](overload.lyr) | Two clause groups of `width`; C0 drops the first |
@@ -44,6 +45,9 @@ The cases cover these observations.
   breakpoint at `double`'s clause line gets the same answer as its name.
   When C0 drops the first clause group of `width` and keeps the second,
   the kept range still precedes the removed row, as the format requires.
+- **Blocks.** `scale.lyr` with its bodies in blocks has the same image.
+  The last byte of each block names its declaration. The byte behind it,
+  a line break or the blank in front of a comment, names none.
 - **Inlining.** After the pass, `double` answers two inlined rows and
   removed. Both copies lie in `main`'s body, name `main` as their caller,
   and hold exactly the records of `double` before its Return in the C0
