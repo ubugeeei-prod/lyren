@@ -40,7 +40,7 @@ The instructions live in the repository under `.agents/skills/`.
 
 ## Current handoff
 
-Observed on 25 December 2026 at `3d5156df5`. Main moves every few minutes, so
+Observed on 25 December 2026 at `beed51140`. Main moves every few minutes, so
 repeat an observation before you build on it. Each guide lists its gaps,
 usually under *Not yet*. The last column names steps that no pull request
 covered at that time. Look for new ones first, for example with
