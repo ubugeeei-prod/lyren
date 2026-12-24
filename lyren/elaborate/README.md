@@ -8,7 +8,7 @@ C0 and the [dependent checker](../compiler/dependent/) keep their own
 rules.
 
 [lyren check --next](../build/next.md) runs
-the filters below on a file.
+the filters below on a file or on several that it joins.
 
 The checker does not parse. The parse filter writes a tree image, and
 the checker loads it, so its unit carries only the parser's arena, not

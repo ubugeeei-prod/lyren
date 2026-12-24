@@ -1,25 +1,29 @@
-// lyren check --next FILE and lyren exec --next FILE send a next-dialect source
-// through the packaged filters. lsp_parse writes its tree image,
+// lyren check --next FILE... and lyren exec --next FILE... send a next-dialect
+// unit through the packaged filters. lsp_parse writes its tree image,
 // next_groups checks scopes and recursion, and lsp_check types, effects
 // and ownership, whose verdict lsp_settle completes. An accepted unit runs
 // in the reference evaluator, whose two filters are next_run and
 // next_observe.
+//
+// The files of a unit are the arguments from the position files on, joined
+// in that order. Each but the last ends with the header of its module, and
+// a later one imports from it by the path in that header.
 //
 // A finding is a row, N<code>@<offset>, a space and its message, which the
 // diagnostics filter places in the source. lsp_syntax writes the rows of
 // the filters before a run, with the words and codes that the editor shows,
 // and next_observe those of a run.
 let check_next :=
-  | (path : u32) : u32 -> (
-    let _ := accepted_source path;
+  | (files : u32) : u32 -> (
+    let _ := accepted_unit files;
     0
   )
 
 // Print the log entries and main's value, then why the run stopped, if it
 // did. The checker resolves the default calls that the evaluator runs.
 let exec_next :=
-  | (path : u32) : u32 -> (
-    let (source, image, known) := accepted_source path;
+  | (files : u32) : u32 -> (
+    let (image, known) := accepted_unit files;
     let resolved := execute ("lsp_settle", cat (literal "E") known image);
     match ask "next_run" "P" (append image resolved) with
       | stopped _ -> fail "The evaluator stopped without a result."
@@ -29,26 +33,35 @@ let exec_next :=
         let rows := execute ("next_observe", append (literal "N") rest);
         match length rows with
           | 0 -> 0
-          | _ -> explain path source rows
+          | _ -> explain files rows
       )
   )
 
-// The source, its tree image and what lsp_check found of it, once every
+// The tree image of the unit and what lsp_check found of it, once every
 // check accepts it. A finding ends lyren.
-let accepted_source :=
-  | (path : u32) : (u32, u32, u32) -> (
-    let _      := ensure (0 < path) "Expected a source file after --next.";
-    let _      := ensure (option 4 = 0) "Expected one source file after --next.";
-    let source := source_file path;
+let accepted_unit :=
+  | (files : u32) : (u32, u32) -> (
+    let _      := ensure (0 < option files) "Expected a source file after --next.";
+    let source := joined_source files;
     let image  := match ask "lsp_parse" "I" source with
       | finished tree -> tree
-      | stopped line  -> explain path source (framed "f" line source);
-    let _     := accept path source image (ask "next_groups" "G" image);
+      | stopped line  -> explain files (framed "f" line source);
+    let _     := accept files image (ask "next_groups" "G" image);
     let known := match ask "lsp_check" "C" image with
       | finished types -> types
-      | stopped _      -> explain path source (framed "v" 0 image);
-    let _ := accept path source image (ask "lsp_settle" "C" (append known image));
-    (source, image, known)
+      | stopped _      -> explain files (framed "v" 0 image);
+    let _ := accept files image (ask "lsp_settle" "C" (append known image));
+    (image, known)
+  )
+
+// One LF stands between two files, so a comment on the last line of a file
+// ends there. A single file is the unit as it is.
+let joined_source :=
+  | (files : u32) : u32 -> (
+    let source := source_file (option files);
+    match option (files + 1) with
+      | 0 -> source
+      | _ -> cat source (literal "\n") (joined_source (files + 1))
   )
 
 let ask :=
@@ -58,11 +71,11 @@ let ask :=
 // Only next_groups writes more than the word: the groups that it decided.
 // A filter that stopped without a line gave no verdict.
 let accept :=
-  | (path source image : u32) (verdict : filter_end) : u32 -> match verdict with
-    | stopped _     -> explain path source (framed "v" 0 image)
+  | (files image : u32) (verdict : filter_end) : u32 -> match verdict with
+    | stopped _     -> explain files (framed "v" 0 image)
     | finished line -> match true with
       | _ when starts line "accepted" -> 0
-      | _                             -> explain path source (framed "v" line image)
+      | _                             -> explain files (framed "v" line image)
 
 // lsp_syntax reads a line of at most 32 bytes after its length.
 let framed :=
@@ -74,14 +87,58 @@ let framed :=
     execute ("lsp_syntax", append head input)
   )
 
-// Show the rows and end lyren with the status of the first one.
+// Show each row in the file that holds its offset and end lyren with the
+// status of the first one.
 let explain :=
-  | (path source rows : u32) : u32 -> match length rows with
+  | (files rows : u32) : u32 -> match length rows with
     | 0 -> fail "The next-dialect tools gave no verdict."
     | _ -> (
-      let _ := diagnostic path source (append (literal "\x02") rows);
+      let _ := explain_files files rows 0;
       process_exit (row_status (record_byte rows 1) (record_byte rows 2))
     )
+
+// The file at the position files starts at start in the unit. The LF after
+// it still belongs to it.
+let explain_files :=
+  | (files rows start : u32) : u32 -> (
+    let path := option files;
+    match path with
+      | 0 -> 0
+      | _ -> (
+        let source := source_file path;
+        let end    := start + length source;
+        let found  := file_rows rows (buffer rows) 0 start end;
+        let _      := match length found with
+          | 0 -> 0
+          | _ -> diagnostic path source (append (literal "\x02") found);
+        explain_files (files + 1) rows (end + 1)
+      )
+  )
+
+// The rows from i on whose offset lies in the file, counted from its start.
+let file_rows :=
+  | (rows : u32) (b : bytes) (i start end : u32) : u32 -> match get (b, i) with
+    | 0 -> literal ""
+    | _ -> (
+      let place  := byte_after b i 64;
+      let text   := byte_after b place 32 - 1;
+      let next   := line_end b i + 1;
+      let offset := read_count (slice rows place text) 0 0 - start;
+      let later  := file_rows rows b next start end;
+      match end - start < offset with
+        | true  -> later
+        | false -> (
+          let moved := append (slice rows i place) (digits offset);
+          cat moved (slice rows text next) later
+        )
+    )
+
+// Where the text after the next byte x starts. Every row has an @ and,
+// after its offset, a space.
+let byte_after :=
+  | (b : bytes) (i x : u32) : u32 -> match get (b, i) = x with
+    | true  -> i + 1
+    | false -> byte_after b (i + 1) x
 
 // 1 for a rejected source or a failed run, 2 for what the tools do not
 // support yet, N31 and N35, and 3 for a limit: N21 to N28 of the parser,
