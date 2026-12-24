@@ -4,8 +4,8 @@
 // driver carries an LRP4 prefix, included in the payload and image digest.
 let hex_digit :=
   | (x : u32) -> match true with
-    | _ when (x - 48) < 10 -> x - 48
-    | _ when (x - 97) < 6  -> x - 87
+    | _ when x - 48 < 10 -> x - 48
+    | _ when x - 97 < 6  -> x - 87
     | _                    -> fail "Invalid SHA-256 digit.\n"
 
 let digest_bytes :=
@@ -13,15 +13,15 @@ let digest_bytes :=
     | 32 -> result
     | _  -> (
       let high := hex_digit (get (row, i * 2));
-      let low := hex_digit (get (row, (i * 2) + 1));
-      let _ := put (result, i, (high * 16) + low);
+      let low := hex_digit (get (row, i * 2 + 1));
+      let _ := put (result, i, high * 16 + low);
       digest_bytes (row, result, i + 1)
     )
 
 let digest :=
   | (data : u32) -> (
     let row := run_filter (literal "/usr/bin/sha256sum", data);
-    let _ := ensure ((length row) == 68, "Invalid SHA-256 row.\n");
+    let _ := ensure (length row == 68, "Invalid SHA-256 row.\n");
     literal (digest_bytes (buffer row, alloc 32, 0))
   )
 
@@ -34,7 +34,7 @@ let pack_entry :=
     let data := append (slice (image, 0, prefix), payload);
     let header := alloc 8;
     let _ := store_word (header, 0, length data);
-    let _ := store_word (header, 4, ((length code) - 4) / 5);
+    let _ := store_word (header, 4, (length code - 4) / 5);
     let fields := cat (literal header, key, digest image);
     append (fields, data)
   )
@@ -45,10 +45,10 @@ let unpack_entry :=
   | (expand : u32, entry : u32, key : u32, prefix : u32) -> (
     let end := length entry;
     match true with
-      | _ when end < (entry_header + prefix) -> 0
+      | _ when end < entry_header + prefix -> 0
       | _ -> (
         let header := buffer (slice (entry, 0, 8));
-        let size_ok := (load_word (header, 0)) == (end - entry_header);
+        let size_ok := load_word (header, 0) == end - entry_header;
         let source := slice (entry, 8, 40);
         match size_ok with
           | false -> 0
@@ -75,7 +75,7 @@ let restore_entry :=
 
 let reject_prefixes :=
   | (expand : u32, entry : u32, key : u32, n : u32) : u32 ->
-    match n == (length entry) with
+    match n == length entry with
       | true  -> 0
       | false -> (
         let partial := slice (entry, 0, n);
@@ -107,7 +107,7 @@ let driver_slot :=
   | (_ : u32) -> filter_count + 1
 
 let entry_count :=
-  | (_ : u32) -> (driver_slot 0) + 1
+  | (_ : u32) -> driver_slot 0 + 1
 
 let unit_sources :=
   | (i : u32) -> match true with
@@ -120,7 +120,7 @@ let build_entry :=
     let (name, paths) := unit_sources i;
     let source := system_call ("cat\t", paths);
     let key := digest (cat (seed, literal name, source));
-    let (image, prefix) := match i == (driver_slot 0) with
+    let (image, prefix) := match i == driver_slot 0 with
       | true  -> (bind_unit (work, tools, source), 84)
       | false -> (run_filter (under (tools, "c0"), c0_source (tools, source)), 0);
     let entry := pack_entry (pack, key, image, prefix);
@@ -131,7 +131,7 @@ let build_entry :=
 // reader, source key, original image, import prefix length and cached image.
 let build_catalog :=
   | (work tools pack seed fd : u32) (slots : bytes) (i : u32) : u32 -> match true with
-    | _ when i == (entry_count 0) -> read_fd fd
+    | _ when i == entry_count 0 -> read_fd fd
     | _ -> (
       let (entry, key, image, prefix) := build_entry work tools pack seed i;
       let at := i * 20;
@@ -146,13 +146,13 @@ let index_entries :=
   | (data : u32, slots : bytes, pos : u32, i : u32) : bool -> (
     let end := length data;
     match true with
-      | _ when i == (entry_count 0) -> pos == end
-      | _ when (end - pos) < entry_header -> false
+      | _ when i == entry_count 0 -> pos == end
+      | _ when end - pos < entry_header -> false
       | _ -> (
         let header := buffer (slice (data, pos, pos + 4));
         let n := load_word (header, 0);
         let start := pos + entry_header;
-        match (end - start) < n with
+        match end - start < n with
           | true  -> false
           | false -> (
             let next := start + n;
@@ -163,7 +163,7 @@ let index_entries :=
   )
 
 let index_catalog :=
-  | (data : u32, slots : bytes) -> match (length data) < 4 with
+  | (data : u32, slots : bytes) -> match length data < 4 with
     | true  -> false
     | false -> match is (slice (data, 0, 4), "LRA\x07") with
       | false -> false
@@ -175,7 +175,7 @@ let reject_catalog :=
     | false -> 0
 
 let lookup :=
-  | (expand : u32, slots : bytes, i : u32) -> match i < (entry_count 0) with
+  | (expand : u32, slots : bytes, i : u32) -> match i < entry_count 0 with
     | false -> 0
     | true  -> (
       let at := i * 20;
@@ -193,10 +193,10 @@ let lookup :=
     )
 
 let check_catalog :=
-  | (expand : u32, slots : bytes, i : u32) : u32 -> match i == (entry_count 0) with
-    | true -> ensure ((lookup (expand, slots, i)) == 0, "Unexpected archive entry.\n")
+  | (expand : u32, slots : bytes, i : u32) : u32 -> match i == entry_count 0 with
+    | true -> ensure (lookup (expand, slots, i) == 0, "Unexpected archive entry.\n")
     | false -> (
-      let original := load_word (slots, (i * 20) + 8);
+      let original := load_word (slots, i * 20 + 8);
       let first := lookup (expand, slots, i);
       let _ := ensure (same (first, original), "Archive round trip failed.\n");
       let second := lookup (expand, slots, i);
@@ -210,7 +210,7 @@ let show_size :=
       | true  -> 0
       | false -> show_size (n / 10);
     let digit := alloc 1;
-    let _ := put (digit, 0, 48 + (n % 10));
+    let _ := put (digit, 0, 48 + n % 10);
     out (literal digit)
   )
 
@@ -218,7 +218,7 @@ let package_tests :=
   | (work tools pack expand : u32) -> (
     let _ := damaged_entries (pack, expand);
     let _ := ensure (filter_count == 24, "Update the native package inventory.\n");
-    let slots := alloc ((entry_count 0) * 20);
+    let slots := alloc (entry_count 0 * 20);
     let fd := io_result (host_memfd "catalog\x00");
     let _ := emit_data (fd, literal "LRA\x07");
     let seed := file (literal "lyren/bootstrap/c0/core/compiler.b0");
@@ -239,6 +239,6 @@ let package_tests :=
     let _ := out (literal " / ");
     let _ := show_size (length elf);
     let _ := out (lf 0);
-    let _ := ensure ((length elf) < 3145729, "Driver exceeds 3 MiB.\n");
+    let _ := ensure (length elf < 3145729, "Driver exceeds 3 MiB.\n");
     ensure (bytes_used < 425985, "Tool archive exceeds 416 KiB.\n")
   )

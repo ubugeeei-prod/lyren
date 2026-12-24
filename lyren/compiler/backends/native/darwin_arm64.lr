@@ -3,7 +3,7 @@
 let template_stride := 72
 
 let copy : (bytes, u32, bytes, u32) -> u32 =
-  | (dst, start, src, i) -> match i == (size src) with
+  | (dst, start, src, i) -> match i == size src with
     | true -> i
     | false -> (
       let _ = put (dst, start + i, get (src, i));
@@ -14,7 +14,7 @@ let append : (bytes, u32, bytes) -> u32 =
   | (table, op, code) -> (
     let base := template_stride * op;
     let used = get (table, base);
-    let end = used + (size code);
+    let end = used + size code;
     // The final slot can extend up to byte 2072, where the word patterns
     // begin. Plain templates 40 and above follow them in table_size.
     let limit := match op with
@@ -23,7 +23,7 @@ let append : (bytes, u32, bytes) -> u32 =
     match end < limit with
       | false -> write 256
       | true -> (
-        let _ = copy (table, (base + 1) + used, code, 0);
+        let _ = copy (table, base + 1 + used, code, 0);
         put (table, base, end)
       )
   )
@@ -163,7 +163,7 @@ let span :=
 let charge :=
   | (t : bytes, op : u32, records : u32) -> (
     let _ := append (t, op, "\xd6\x06\x00\xf1");
-    put (t, (template_stride * op) + 2, 2 + (4 * records))
+    put (t, template_stride * op + 2, 2 + 4 * records)
   )
 
 let prepare : (bytes, u32) -> u32 =
@@ -180,7 +180,7 @@ let ingest : (bytes, u32) -> u32 =
     let x = read 0;
     match x with
       | 4294967295 -> i
-      | _ when i == (size b) -> write 256
+      | _ when i == size b -> write 256
       | _ -> (
         let _ = put (b, i, x);
         ingest (b, i + 1)
@@ -190,7 +190,7 @@ let ingest : (bytes, u32) -> u32 =
 let count : (bytes, u32) -> u32 =
   | (image, length) -> match length with
     | _ when length < 9 -> write 256
-    | _ when (load_word (image, 0)) == 19939916 -> match (length - 4) % 5 with
+    | _ when load_word (image, 0) == 19939916 -> match (length - 4) % 5 with
       | 0 -> (length - 4) / 5
       | _ -> write 256
     | _ -> write 256
@@ -198,7 +198,7 @@ let count : (bytes, u32) -> u32 =
 let valid : (u32, u32, u32) -> bool =
   | (op, arg, n) -> match op with
     | 1 -> true
-    | _ when (op - 12) < 3 -> arg < n
+    | _ when op - 12 < 3 -> arg < n
     | _ when op < 20 -> arg == 0
     | _ -> false
 
@@ -219,13 +219,13 @@ let validate : (bytes, bytes, bytes, bytes, u32, u32) -> u32 =
   | (image, offsets, codes, ops, pc, n) -> match pc == n with
     | true -> n
     | false -> (
-      let p = 4 + (pc * 5);
+      let p = 4 + pc * 5;
       let op = get (image, p);
       let arg = load_word (image, p + 1);
       match valid (op, arg, n) with
         | false -> write 256
         | true -> (
-          let _ = match (op - 12) < 3 with
+          let _ = match op - 12 < 3 with
             | true -> put (offsets, arg * 4, 1)
             | false -> 0;
           let _ = put (codes, pc, token (ops, op, arg));
@@ -238,8 +238,8 @@ let validate : (bytes, bytes, bytes, bytes, u32, u32) -> u32 =
 let matches : (bytes, bytes, bytes, u32, u32, u32) -> bool =
   | (codes, offsets, pat, pc, i, left) -> match left with
     | 0 -> true
-    | _ when (get (offsets, pc * 4)) == 1 -> false
-    | _ when (get (codes, pc)) == (get (pat, i)) ->
+    | _ when get (offsets, pc * 4) == 1 -> false
+    | _ when get (codes, pc) == get (pat, i) ->
       matches (codes, offsets, pat, pc + 1, i + 1, left - 1)
     | _ -> false
 
@@ -255,7 +255,7 @@ let fits : (bytes, bytes, bytes, u32, u32) -> bool =
       | 23 -> 50
       | 24 -> 62
       | _ -> 92;
-    match (size codes) < (pc + n) with
+    match size codes < pc + n with
       | true -> false
       | false -> matches (codes, offsets, pat, pc + 1, start, n - 1)
   )
@@ -264,13 +264,13 @@ let fits : (bytes, bytes, bytes, u32, u32) -> bool =
 // opcodes from the input. Advancing by span keeps us on block boundaries.
 let store_body :=
   | (image : bytes, p : u32, body : bytes, i : u32) : bool ->
-    match i == (size body) with
+    match i == size body with
       | true  -> true
       | false -> (
         let op := get (body, i);
-        match (get (image, p)) == (segment_id op) with
+        match get (image, p) == segment_id op with
           | false -> false
-          | true  -> store_body (image, p + (5 * (span op)), body, i + 1)
+          | true  -> store_body (image, p + 5 * span op, body, i + 1)
       )
 
 // Only backward calls have a complete layout to inspect, where Const is
@@ -279,18 +279,18 @@ let store_body :=
 let slot_call :=
   | (image : bytes, body : bytes, p : u32) : u32 -> (
     let target := load_word (image, p + 6);
-    let start := 4 + (5 * target);
+    let start := 4 + 5 * target;
     match get (image, start) with
-      | _ when p < (start + (reader_records * 5)) -> 25
+      | _ when p < start + reader_records * 5 -> 25
       | 24 -> (
-        let end := start + (5 * (span 24));
+        let end := start + 5 * span 24;
         match get (image, end) with
           | 15 -> 26
           | _  -> 25
       )
-      | _ when p < (start + (writer_records * 5)) -> 25
-      | _ when 255 < (load_word (image, p + 1)) -> 25
-      | 41 when (load_word (image, start + 1)) == 1 ->
+      | _ when p < start + writer_records * 5 -> 25
+      | _ when 255 < load_word (image, p + 1) -> 25
+      | 41 when load_word (image, start + 1) == 1 ->
         match store_body (image, start, body, 0) with
           | true  -> 27
           | false -> 25
@@ -317,7 +317,7 @@ let extra : u32 -> u32 =
   | op -> match op with
     | 25 -> 12
     | 0 -> 4
-    | _ when (op - 12) < 3 -> 4
+    | _ when op - 12 < 3 -> 4
     | 18 -> 4
     | 19 -> 4
     | _ -> 0
@@ -330,7 +330,7 @@ let slot_leaf :=
     let records := match op with
       | 26 -> reader_records
       | _  -> writer_records;
-    let _ := charge (t, op, records + (span op));
+    let _ := charge (t, op, records + span op);
     let _ := call_room (t, op);
     // sub x11,x24,x20. Only the store requires a live input.
     let _ := append (t, op, "\x0b\x03\x14\xcb");
@@ -371,7 +371,7 @@ let block_size :=
     let length := get (t, template_stride * op);
     match op with
       | 28 -> 4
-      | _ when op < 26 -> length + (extra op)
+      | _ when op < 26 -> length + extra op
       | _ -> (
         let _ := match length with
           | 0 -> slot_leaf (t, op)
@@ -381,30 +381,30 @@ let block_size :=
   )
 
 let leaf_address :=
-  | (t : bytes, op : u32) : u32 -> (size t) - (4 * (28 - op))
+  | (t : bytes, op : u32) : u32 -> size t - 4 * (28 - op)
 
 let place_leaves :=
   | (t : bytes, start : u32) : u32 -> (
-    let store := start + (get (t, template_stride * 26));
+    let store := start + get (t, template_stride * 26);
     let _ := save_word (t, leaf_address (t, 26), start);
     let _ := save_word (t, leaf_address (t, 27), store);
-    let leaf := store + (get (t, template_stride * 27));
-    let _ := save_word (t, (word_slot t) - 4, leaf);
+    let leaf := store + get (t, template_stride * 27);
+    let _ := save_word (t, word_slot t - 4, leaf);
     match load_word (t, word_slot t) with
       | 0 -> leaf
-      | _ -> (leaf + word_leaf_size) + 4
+      | _ -> leaf + word_leaf_size + 4
   )
 
 // Record the selected template in place so emission walks the same spans.
 let layout :=
   | (image : bytes, t : bytes, offsets : bytes, codes : bytes, pat : bytes,
-     store : bytes, pc : u32, pos : u32) : u32 -> match pc == (size codes) with
+     store : bytes, pc : u32, pos : u32) : u32 -> match pc == size codes with
     | true -> (
       let _ := close_segment (t, offsets);
       place_leaves (t, pos + 4)
     )
     | false -> (
-      let p := 4 + (pc * 5);
+      let p := 4 + pc * 5;
       let selected := select (image, codes, offsets, pat, pc, p);
       let op := match selected with
         | 25 -> slot_call (image, store, p)
@@ -418,8 +418,8 @@ let layout :=
       let body := match cached id with
         | true  -> cache_body (t, image, p, id, 0)
         | false -> block_size (t, id);
-      let length := (flush + head) + body;
-      layout (image, t, offsets, codes, pat, store, pc + (span id), pos + length)
+      let length := flush + head + body;
+      layout (image, t, offsets, codes, pat, store, pc + span id, pos + length)
     )
 
 // The wrapping difference in bytes, divided by four and reduced to
@@ -427,13 +427,13 @@ let layout :=
 let branch : (u32, u32, u32) -> u32 =
   | (opcode, from, to) -> (
     let distance = (to - from) / 4;
-    word (opcode + (distance % 67108864))
+    word (opcode + distance % 67108864)
   )
 
 let suffix : (bytes, bytes, u32, u32, u32) -> u32 =
   | (image, offsets, op, p, pos) -> match op with
     | 0 -> branch (335544320, pos, 116)
-    | _ when (op - 12) < 3 -> (
+    | _ when op - 12 < 3 -> (
       let target = load_word (image, p + 1);
       branch (335544320, pos, load_word (offsets, target * 4))
     )
@@ -442,10 +442,10 @@ let suffix : (bytes, bytes, u32, u32, u32) -> u32 =
     | 25 -> (
       let arg = load_word (image, p + 1);
       let target = load_word (image, p + 6);
-      let lo = word (1384120329 + (arg * 32));
+      let lo = word (1384120329 + arg * 32);
       let push_arg = word 3087025801;
       let jump = branch (335544320, pos + 8, load_word (offsets, target * 4));
-      (lo + push_arg) + jump
+      lo + push_arg + jump
     )
     | _ -> 0
 
@@ -453,7 +453,7 @@ let emit_template :=
   | (t : bytes, op : u32) : u32 -> (
     let base := template_stride * op;
     let length := get (t, base);
-    let _ := emit (t, base + 1, (base + 1) + length);
+    let _ := emit (t, base + 1, base + 1 + length);
     length
   )
 
@@ -474,32 +474,32 @@ let lower_from : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
       word_leaf (t, offsets)
     )
     | false -> (
-      let p = 4 + (pc * 5);
+      let p = 4 + pc * 5;
       let op = get (image, p);
       let h := load_word (offsets, heads_at (n, pc));
       let head := match h with
         | 0 -> 0
         | _ -> 36;
-      let entry := pos + (cache_flush_if (t, op, head));
-      let at := entry + (segment_head h);
+      let entry := pos + cache_flush_if (t, op, head);
+      let at := entry + segment_head h;
       let next := match op with
         | 28 -> (
-          let _ := branch (2483027968, at, load_word (t, (word_slot t) - 4));
+          let _ := branch (2483027968, at, load_word (t, word_slot t - 4));
           at + 4
         )
-        | _ when cached op -> at + (cache_body (t, image, p, op, at))
+        | _ when cached op -> at + cache_body (t, image, p, op, at)
         | _ when op < 26 -> (
-          let end := at + (emit_template (t, op));
-          end + (suffix (image, offsets, op, p, end))
+          let end := at + emit_template (t, op);
+          end + suffix (image, offsets, op, p, end)
         )
         | _ -> (
           let arg := load_word (image, p + 1);
           let target := load_word (t, leaf_address (t, op));
-          let _ := word (1384120329 + (arg * 32));
+          let _ := word (1384120329 + arg * 32);
           let _ := branch (2483027968, at + 4, target);
           at + 8
         );
-      lower_from (image, t, offsets, pc + (span op), n, next)
+      lower_from (image, t, offsets, pc + span op, n, next)
     )
 
 let prepare_image : (bytes, bytes, bytes, bytes) -> u32 =
@@ -517,7 +517,7 @@ let plan_image : (bytes, bytes, bytes, bytes, u32) -> u32 =
     // Dup Swap Add Mul Quotient Remainder Call Load Store. b=256, w=65536.
     let stores := "D1L0LbMASbRWbQ D1L0LbMA1ASbRWbQ D1L0LbMA2ASbRWbQ 1L0LbMA3ASW ";
     let loads := "0LbMAD2ADLS1ALbMAwMSDLS1ALbMAA C";
-    let pat := alloc ((size stores) + (size loads));
+    let pat := alloc (size stores + size loads);
     let next := copy (pat, 0, stores, 0);
     let _ := copy (pat, next, loads, 0);
     // Const 1, Swap, Store, templates 20..23, Return.
@@ -531,7 +531,7 @@ let main : u32 -> u32 =
     let image = alloc 327684;
     let n = count (image, ingest (image, 0));
     let t = alloc table_size;
-    let offsets = alloc (4 * ((2 * n) + 32));
+    let offsets = alloc (4 * (2 * n + 32));
     let codes = alloc n;
     let _ = prepare_image (image, t, offsets, codes);
     let length = plan_image (image, t, offsets, codes, 248);

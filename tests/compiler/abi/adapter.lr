@@ -59,7 +59,7 @@ let copied :=
 
 let glued :=
   | (first : bytes, second : bytes) : bytes -> (
-    let both := alloc ((size first) + (size second));
+    let both := alloc (size first + size second);
     let _ := put_from (both, 0, first, 0, 0, size first);
     let _ := put_from (both, size first, second, 0, 0, size second);
     both
@@ -89,7 +89,7 @@ let emit_all :=
 let peer_at :=
   | (input : bytes, at : u32) : (bytes, u32) -> (
     let start := at + 4;
-    let stop := start + (c_word (input, at));
+    let stop := start + c_word (input, at);
     (copied (input, start, stop), stop)
   )
 
@@ -246,12 +246,12 @@ let grow_text :=
 // Whether the data segment, mapped from x64_data_base, ends where the
 // adapters' machine state begins: its memory size is at byte 160.
 let state_follows_data :=
-  | (elf : bytes) : bool -> (x64_data_base + (c_word (elf, 160))) == x64_machine_state
+  | (elf : bytes) : bool -> x64_data_base + c_word (elf, 160) == x64_machine_state
 
 // Grow the data segment's memory size over the machine state, which the
 // kernel then maps as zero bytes.
 let grow_data :=
-  | (elf : bytes) : u32 -> c_put_word (elf, 160, (c_word (elf, 160)) + x64_state_bytes)
+  | (elf : bytes) : u32 -> c_put_word (elf, 160, c_word (elf, 160) + x64_state_bytes)
 
 // The image, then two appended pieces of code, or a trap when the adapter
 // does not exist.
@@ -261,7 +261,7 @@ let linked :=
       | x64_code length -> (
         let old_total := size elf;
         let _ := grow_data elf;
-        let _ := grow_text (elf, (old_total + (size first)) + length);
+        let _ := grow_text (elf, old_total + size first + length);
         let _ := emit_all (elf, 0, old_total);
         let _ := emit_all (first, 0, size first);
         emit_all (adapter, 0, length)
@@ -273,10 +273,10 @@ let linked :=
 let link_export :=
   | (elf : bytes, subject : u32, caller : bytes, index : u32) : u32 -> (
     let (result, params) := subject_signature subject;
-    let caller_at := 4194304 + (size elf);
-    let entry := 4194624 + (64 * index);
+    let caller_at := 4194304 + size elf;
+    let entry := 4194624 + 64 * index;
     let adapter := alloc 4096;
-    let base := caller_at + (size caller);
+    let base := caller_at + size caller;
     let made := x64_export (result, params, entry, base, adapter);
     let _ := c_put_word (elf, 24, caller_at);
     linked (elf, caller, adapter, made)
@@ -286,7 +286,7 @@ let link_export :=
 // mov eax, the adapter's address, then jmp rax.
 let redirect :=
   | (elf : bytes, index : u32, adapter_at : u32) : u32 -> (
-    let block := 320 + (64 * index);
+    let block := 320 + 64 * index;
     let _ := put (elf, block, 184);
     let _ := c_put_word (elf, block + 1, adapter_at);
     let _ := put (elf, block + 5, 255);
@@ -298,10 +298,10 @@ let redirect :=
 let link_import :=
   | (elf : bytes, subject : u32, provider : bytes, index : u32) : u32 -> (
     let (result, params) := subject_signature subject;
-    let provider_at := 4194304 + (size elf);
+    let provider_at := 4194304 + size elf;
     let adapter := alloc 4096;
     let made := x64_import (result, params, provider_at, adapter);
-    let _ := redirect (elf, index, provider_at + (size provider));
+    let _ := redirect (elf, index, provider_at + size provider);
     linked (elf, provider, adapter, made)
   )
 
@@ -341,10 +341,10 @@ let link_lent :=
     | x64_code imported_length -> (
       let (callback, code) := lent;
       let pieces := glued (first, copied (imported, 0, imported_length));
-      let callback_at := (4194304 + (size elf)) + (size pieces);
+      let callback_at := 4194304 + size elf + size pieces;
       let word := c_returning (c_scalar (c_unsigned 32));
       let own := c_invocation_params (words_of (1, c_params_end));
-      let entry := 4194624 + (64 * callback);
+      let entry := 4194624 + 64 * callback;
       let exported := alloc 4096;
       match x64_export (word, own, entry, callback_at, exported) with
         | x64_code length -> (
@@ -368,7 +368,7 @@ let link_released :=
      made : x64_adapter) : u32 -> match made with
     | x64_code imported_length -> (
       let pieces := glued (first, copied (imported, 0, imported_length));
-      let release_at := (4194304 + (size elf)) + (size pieces);
+      let release_at := 4194304 + size elf + size pieces;
       let releasing := alloc 4096;
       let invoked := x64_invoke (c_void, c_release_params linux_sysv64, releasing);
       let _ := redirect (elf, release_index, release_at);
@@ -385,17 +385,17 @@ let link_nested :=
   | (elf : bytes, subject : u32, caller : bytes, provider : bytes, index : u32,
      inner : u32, lent : (u32, u32), release_index : u32) : u32 -> (
     let (result, params) := subject_signature subject;
-    let caller_at := 4194304 + (size elf);
-    let entry := 4194624 + (64 * index);
+    let caller_at := 4194304 + size elf;
+    let entry := 4194624 + 64 * index;
     let exported := alloc 4096;
-    let export_at := caller_at + (size caller);
+    let export_at := caller_at + size caller;
     let (callback, _) := lent;
     match x64_export (result, params, entry, export_at, exported) with
       | x64_code length -> (
         let provider_at := export_at + length;
         let imported := alloc 4096;
         let made := inner_adapter (subject, provider_at, imported);
-        let _ := redirect (elf, inner, provider_at + (size provider));
+        let _ := redirect (elf, inner, provider_at + size provider);
         let _ := c_put_word (elf, 24, caller_at);
         let first := glued (glued (caller, copied (exported, 0, length)), provider);
         match true with
@@ -427,9 +427,9 @@ let main :=
       | _   -> (alloc 0, after);
     let (result, params) := subject_signature subject;
     let elf := copied (buffer, rest, n);
-    let inputs_match := (c_word (buffer, 7)) == (x64_input_words params);
-    let results_match := (c_word (buffer, 11)) == (x64_result_words result);
-    let whole := match (c_word (elf, 96)) == (size elf) with
+    let inputs_match := c_word (buffer, 7) == x64_input_words params;
+    let results_match := c_word (buffer, 11) == x64_result_words result;
+    let whole := match c_word (elf, 96) == size elf with
       | true  -> state_follows_data elf
       | false -> false;
     let usable := match inputs_match with

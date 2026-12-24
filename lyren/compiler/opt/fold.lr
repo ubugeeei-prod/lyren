@@ -1,15 +1,15 @@
 // Fold B0 v1 in place. Every record keeps its PC, fuel cost and stack delta.
 let half :=
-  | (b : bytes) (i : u32) -> (get (b, i)) + ((get (b, i + 1)) * 256)
+  | (b : bytes) (i : u32) -> get (b, i) + get (b, i + 1) * 256
 
 let word :=
-  | (b : bytes) (i : u32) -> (half b i) + ((half b (i + 2)) * 65536)
+  | (b : bytes) (i : u32) -> half b i + half b (i + 2) * 65536
 
 let save :=
   | (b : bytes) (i x : u32) -> (
     let _ := put (b, i, x % 256);
-    let _ := put (b, i + 1, (x / 256) % 256);
-    let _ := put (b, i + 2, (x / 65536) % 256);
+    let _ := put (b, i + 1, x / 256 % 256);
+    let _ := put (b, i + 2, x / 65536 % 256);
     put (b, i + 3, x / 16777216)
   )
 
@@ -18,7 +18,7 @@ let ingest :=
     let x := read 0;
     match x with
       | 4294967295           -> i
-      | _ when i == (size b) -> write 256
+      | _ when i == size b -> write 256
       | _                    -> (
         let _ := put (b, i, x);
         ingest b (i + 1)
@@ -34,13 +34,13 @@ let emit :=
     )
 
 let record :=
-  | (pc : u32) -> 4 + (pc * 5)
+  | (pc : u32) -> 4 + pc * 5
 
 // Validate unreachable records too. The target bitmap has exactly one byte
 // per PC, so marking a bad target traps before any output. Only Const and
 // Dup can grow the suffix of known words.
 let inspect :=
-  | (b targets : bytes) (pc pushes : u32) : u32 -> match pc == (size targets) with
+  | (b targets : bytes) (pc pushes : u32) : u32 -> match pc == size targets with
     | true  -> pushes
     | false -> (
       let p := record pc;
@@ -48,7 +48,7 @@ let inspect :=
       let arg := word b (p + 1);
       let next := match op with
         | 1                    -> pushes + 1
-        | _ when (op - 12) < 3 -> (
+        | _ when op - 12 < 3 -> (
           let _ := put (targets, arg, 1);
           pushes
         )
@@ -80,14 +80,14 @@ let evaluate :=
 // because Swap and all other untracked operations clear the entire suffix.
 let push :=
   | (stack : bytes) (top pc source : u32) -> (
-    let _ := save stack top (pc + (source * 65536));
+    let _ := save stack top (pc + source * 65536);
     top + 4
   )
 
 let value :=
   | (b stack : bytes) (top : u32) -> (
     let source := half stack (top - 2);
-    word b ((record source) + 1)
+    word b (record source + 1)
   )
 
 // Keep the lower producer, then replace the upper push and operator with
@@ -111,8 +111,8 @@ let combine :=
 // combines with itself. All three wrap modulo 2^32.
 let compatible :=
   | (first op : u32) -> match first with
-    | 5 -> (op - 5) < 2
-    | 6 -> (op - 5) < 2
+    | 5 -> op - 5 < 2
+    | 6 -> op - 5 < 2
     | 7 -> op == 7
     | _ -> false
 
@@ -146,7 +146,7 @@ let binary :=
         let _ := reassociate b p first root op y;
         (0, first, root)
       )
-      | _ when (op - 5) < 3 -> (0, op, record (half stack 0))
+      | _ when op - 5 < 3 -> (0, op, record (half stack 0))
       | _                   -> (0, 0, 0)
   )
 
@@ -155,7 +155,7 @@ let binary :=
 // all three before its return PC, even without a branch to that PC.
 let fold :=
   | (b targets stack : bytes) (pc : u32) (prior : (u32, u32, u32)) : u32 ->
-    match pc == (size targets) with
+    match pc == size targets with
       | true  -> emit b 0 (record pc)
       | false -> (
         let p := record pc;
@@ -171,7 +171,7 @@ let fold :=
             let source := half stack (top - 2);
             (push stack top pc source, first, root)
           )
-          | _ when (op - 5) < 7 -> binary b stack top first root p op
+          | _ when op - 5 < 7 -> binary b stack top first root p op
           | _                   -> (0, 0, 0);
         fold b targets stack (pc + 1) next
       )
@@ -179,7 +179,7 @@ let fold :=
 let image_count :=
   | (b : bytes) (n : u32) -> match true with
     | _ when n < 9                  -> write 256
-    | _ when (word b 0) == 19939916 -> match (n - 4) % 5 with
+    | _ when word b 0 == 19939916 -> match (n - 4) % 5 with
       | 0 -> (n - 4) / 5
       | _ -> write 256
     | _ -> write 256
