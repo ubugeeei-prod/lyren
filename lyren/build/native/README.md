@@ -36,7 +36,7 @@ input and executable paths, embedded NUL rejection, literal argument
 boundaries, an empty final argument and an actual exit 127. It then
 builds fresh bind and link with lyren, regenerates both executables, compares
 their complete contents and runs the rebuilt lyren on a valid check and a
-type error. The latter must exit 1 with empty stdout and `E11@36\n` on
+type error. The latter must exit 1 with empty stdout and `E11@37\n` on
 stderr. Success prints `native replay passed` followed by LF and exits 0.
 Check the status even if output looks correct. On failure inspect the
 reported step and `replay.err` before discarding the directory.
