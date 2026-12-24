@@ -20,6 +20,7 @@ cases that share a rule.
 | [records.lyr](records.lyr) | Record fields, initializers and nominal representations are checked like payloads. |
 | [results.lyr](results.lyr) | A stated result is the declaring family, whose indices hide no occurrence. |
 | [descent.lyr](descent.lyr) | A total group shrinks a decomposed input on every loop. |
+| [loops.lyr](loops.lyr) | A loop that shrinks no input keeps a total group from terminating. |
 | [products.lyr](products.lyr) | A let binds as an arm does, and a product pattern's parts keep the sizes of the parts in their positions. |
 | [conditions.lyr](conditions.lyr) | A guard after `when` and an operand are code, and their calls count. |
 | [graphs.lyr](graphs.lyr) | Size-change graphs compose, and every idempotent loop shrinks its diagonal. |
