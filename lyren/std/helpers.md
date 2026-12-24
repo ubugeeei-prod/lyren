@@ -1,7 +1,7 @@
 # Helpers that the tools repeat
 
 Until a tool could import a module, each one carried its own copy of the same
-small helpers. About 930 functions of this repository still do what one of the
+small helpers. About 915 functions of this repository still do what one of the
 modules below does once. This page says which module takes over which helper
 and [how to move a tool](#move-a-tool-to-the-modules). A row leaves the page
 when its last copy is gone.
@@ -9,24 +9,25 @@ when its last copy is gone.
 | What the helper does | Copies | Files | Usual names | Module |
 | --- | --- | --- | --- | --- |
 | Find the end of a word, a line or a run of bytes | 157 | 91 | `word_end`, `line_end`, `name_stop`, `skip` | `text.scan` |
-| Load or store a word as bytes | 118 | 75 | `word`, `half`, `load`, `store`, `save` | `encoding.little`, `encoding.big` |
-| Copy a text or a part of it, join two texts | 118 | 89 | `copy`, `copy_into`, `copy_text`, `copy_name` | `text.copy` |
-| Write a text or a part of it to the output | 94 | 86 | `emit`, `send`, `write_bytes`, `emit_text` | `io.print` |
-| Compare two texts, or a text with the start of another | 91 | 76 | `same`, `starts`, `same_bytes`, `matches_at` | `cmp`, `text.find` |
+| Load or store a word as bytes | 116 | 74 | `word`, `half`, `load`, `store`, `save` | `encoding.little`, `encoding.big` |
+| Copy a text or a part of it, join two texts | 116 | 87 | `copy`, `copy_into`, `copy_text`, `copy_name` | `text.copy` |
+| Write a text or a part of it to the output | 93 | 85 | `emit`, `send`, `write_bytes`, `emit_text` | `io.print` |
+| Compare two texts, or a text with the start of another | 89 | 74 | `same`, `starts`, `same_bytes`, `matches_at` | `cmp`, `text.find` |
 | Read a decimal number | 72 | 69 | `number`, `digits`, `decimal_at` | `num.digits` |
-| Read the input into a region | 56 | 55 | `ingest`, `read_input`, `collect` | `io.input` |
-| Fill a region with one byte | 55 | 52 | `fill`, `spaces`, `clear_range` | `text.copy` |
-| Tell letters, digits and names apart | 52 | 41 | `name_byte`, `letter`, `lowercase` | `text.ascii` |
+| Read the input into a region | 55 | 54 | `ingest`, `read_input`, `collect` | `io.input` |
+| Fill a region with one byte | 53 | 50 | `fill`, `spaces`, `clear_range` | `text.copy` |
+| Tell letters, digits and names apart | 49 | 39 | `name_byte`, `letter`, `lowercase` | `text.ascii` |
 | Write a decimal number to the output | 53 | 51 | `decimal`, `emit_decimal`, `print_num` | `io.print` |
 | Spell a decimal number in a region | 22 | 22 | `decimal`, `put_decimal`, `digits` | `num.digits` |
 | Spell or read a hexadecimal digit | 20 | 20 | `hex_digit`, `hex`, `print_hex` | `num.digits` |
-| Take the larger or the smaller of two words | 13 | 12 | `larger`, `smaller`, `min` | `cmp` |
+| Take the larger or the smaller of two words | 12 | 11 | `larger`, `smaller`, `min` | `cmp` |
 | Double a word, or halve it, some number of times | 12 | 10 | `two_to`, `editor_bit`, `bits_of` | `num.bits` |
 
 The [formatter](../fmt/), the [linter](../lint/), the
-[documentation tool](../docs/), the [suite expander](../test/suite.lyr) and the
-[solver](../../tono/) use the modules, and about 55 of their helpers are gone. Those that stay do more
-than the library function, or stop a scan at a place that only the tool knows.
+[documentation tool](../docs/), the [suite expander](../test/suite.lyr), the
+[line documents](../document/) and the [solver](../../tono/) use the modules, and
+about 70 of their helpers are gone. Those that stay do more than the library
+function, or stop a scan at a place that only the tool knows.
 
 A few helpers have one definition that many programs join, and become
 modules without a second copy to remove: `append_bytes` and `equal_prefix`
