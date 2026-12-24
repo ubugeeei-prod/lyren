@@ -5,7 +5,7 @@ This library translates a complete next-dialect unit from the
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
 sums, constructors, functions with typed inputs that may call
-themselves, local bindings, `u32`, unit, providers as values,
+themselves, local bindings, `u32`, `bool`, unit, providers as values,
 preallocated providers and the
 [first-class handlers](../.x/spec/28-computation.md#handler-values)
 `alloc p` and `attempt` with their scopes `with h (e)` and
@@ -43,7 +43,8 @@ files follow in this order, one LF between files.
 | | [functions.lr](functions.lr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
 | | [regions.lr](regions.lr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lr](boxes.lr) lowers `box e` and the direct initializer `box.init e`. |
-| | [matches.lr](matches.lr) lowers matches on a word, an option or a sum, read in place or consumed, one group per arm. |
+| | [matches.lr](matches.lr) lowers matches on a word, a bool, an option or a sum, read in place or consumed, one group per arm. |
+| | [comparisons.lr](comparisons.lr) lowers `<`, `>`, `<=` and `>=` of words, `&&`, `\|\|` and `!`. |
 | | [main.lr](main.lr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -183,7 +184,8 @@ let main :=
 ```
 
 The program prints `heap 0`, `success` and `value 5`. A value is
-reported as the evaluator prints it, a word in decimal, unit as `()`,
+reported as the evaluator prints it, a word in decimal, a bool as `true`
+or `false`, unit as `()`,
 text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, and an
 option of a word as its constructor applies, `none` or `some 3`, and
 only after a success. A value of another type has no report yet, so `V`
@@ -224,7 +226,7 @@ describes for options.
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
-An input's type is `u32`, `str`, `string`, `option u32`, `provider` or
+An input's type is `u32`, `bool`, `str`, `string`, `option u32`, `provider` or
 a declared sum, applied or not, or the input is `()`, which matches
 unit. The prelude's types other than `option` take no argument, so
 `str u32` is unsupported, as the checker reads it. A function takes at
@@ -255,7 +257,8 @@ declared provider,
 as `f () 3` for a nullary `f` would apply a word,
 `u32 e`, `a + b`, `a - b` and `a * b` of two words, which wrap modulo
 2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
-4294967295, `box e`, `box.init e`, the handler `alloc p` for
+4294967295, `a < b`, `a > b`, `a <= b` and `a >= b` of two words, `true`,
+`false`, `a && b`, `a || b` and `!a` of bools, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
@@ -283,7 +286,9 @@ A sum that no local holds, such as `find 3` in
 `match find 3 with | some x -> leaf x | none -> leaf 0`, is matched the
 same way. A match on an option of a word takes `some` with a name or `_`
 for the payload, `none` and a final `_` or name, unguarded, and without
-the final arm needs both constructors. The prelude gives `option`,
+the final arm needs both constructors. A match on a bool takes `true`,
+`false` and a final `_` or name the same way. A constructor of another
+type is a type error in either and in a match on a word. The prelude gives `option`,
 `some` and `none`, unless the unit declares its own, as the cases of the
 [placement replay](../../tests/compiler/placement/README.md) do.
 
@@ -346,6 +351,22 @@ value. Status 1 means it failed and already dropped what it held.
   2. `(1, 0)` still ends every failed group, and the runtime counts any
   status but 1 as a success. A match reads the tag in S0, and `some x`
   binds `x` to the payload's variable.
+- **Bools.** A bool is the word 0 or 1, since S0's own `bool` cannot be a
+  generated function's value. `true` and `false` stand for `1` and `0` and
+  take no variable. S0 compares unsigned words with `<` alone, so
+  `a > b` is `b < a` after both operands ran in order, and `a <= b`
+  negates `b < a`:
+  `let v3 := match v2 < v1 with | true -> 0 | false -> 1;`. `!a` is
+  `1 - a`.
+- **Logical demand.** `a && b` and `a || b` match the word of `a`. The
+  arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
+  in a group of its own, as a match arm runs, so nothing of a skipped `b`
+  happens and a failure inside it undoes only what `b` acquired before the
+  expression fails and undoes the rest. `b` may not move an owned value
+  from outside, which the deciding arm would still hold. That is
+  unsupported, as for a match arm. The requests of `b` count under
+  `no_heap` and `no_alloc` whether it runs or not, and a call in `b` is
+  checked, so it is no tail call.
 - **Text.** A text value is a word that names its text in the machine,
   so it copies, and it takes no variable: a literal stands for
   `(text_of m N "hey")`, which copies the text the first time under the
@@ -542,9 +563,7 @@ A name that no local, declaration or word of this generator gives a
 meaning is rejected for `scope`, as `missing 3` is, at the same offset
 where the checker rejects it. A word of the
 [prelude](../elaborate/words.lr) that this generator does not read yet,
-as `bool` or `true`, is unsupported `name` instead, never out of scope:
-the checker accepts `| (b : bool) : bool -> b`, and the evaluator runs
-it.
+as `u8` or `await`, is unsupported `name` instead, never out of scope.
 
 | Verdict | Detail |
 | --- | --- |
@@ -583,6 +602,9 @@ a ninth reaches limit 6 before any output. A local provider takes two
 frame words, its binding and the wildcard of its close, so thirteen fit
 one function and a fourteenth reaches limit 6 at the first one, whose
 close comes last. Limit 11 is a bound that limit 6 keeps out of reach.
+A comparison or `!` takes one variable and `&&` or `||` two and a group,
+so a function that only joins names with `&&` fits thirteen of them, or
+nine comparisons.
 Fifteen declared providers fit, and a sixteenth reaches limit 9 at its
 capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name. The collect filter counts every literal of
@@ -591,9 +613,9 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 78,897 of the 122,879 input bytes and
-21,289 of the 35,998 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 39,861 bytes and 11,218 tokens with the
+The generator's trimmed unit has 83,299 of the 122,879 input bytes and
+about 22,500 of the 35,998 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 39,928 bytes and about 11,300 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -615,16 +637,18 @@ inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, guarded
 arms, an arm that moves an owned value from outside the match, reading a
 handle field through a loan without consuming the value, division,
-comparisons and the other operators,
+`==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
+gives this dialect no default `==`, a chain such as `a < b < c`, an order
+on anything but words and the other operators,
 explicit region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are grouped inputs such as `(a b : u32)`, which the checker does not
 read either, options of anything but a word, as `some (some 3)`, which
 the checker accepts, guarded option arms, a report of a value other than
-a word, unit, text or an option of a word, the other prelude words that
-the checker reads, as `bool`, a `str` or `string` field, a match or a
+a word, a bool, unit, text or an option of a word, the other prelude words that
+the checker reads, as `u8`, a `bool`, `str` or `string` field, a match or a
 sequence checked against `str`, a hole of another type than a word or a
-text, as `u8`, and freeing a built text.
+text, as a bool, and freeing a built text.
 Functions that call each other and a function that calls itself
 without a written result type are unsupported, termination is not
 checked, and no generated program bounds its own call depth. See the

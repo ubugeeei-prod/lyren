@@ -6,8 +6,9 @@
 // selected arm, and no other arm requests anything.
 //
 // A word is matched against u32 numerals, then a final _ or name, which
-// binds the value for its arm. An option of a word is matched by its tag
-// against some, whose name binds a copy of the payload, and none. A local
+// binds the value for its arm. A bool is matched against true and false. An
+// option of a word is matched by its tag against some, whose name binds a
+// copy of the payload, and none. A local
 // of a declared sum is read through a shared loan: an arm names a
 // constructor and a pattern for each of its fields, or is a final _. The
 // local keeps its value, and its scope still drops it. A word field binds
@@ -33,8 +34,8 @@ let sum_kind :=
     | true  -> false
     | false -> ty < type_result_base
 
-// The subject is evaluated once: a word, an option or a sum that no local
-// holds.
+// The subject is evaluated once: a word, a bool, an option or a sum that no
+// local holds.
 let match_value :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let subject := first_child b node;
@@ -45,7 +46,8 @@ let match_value :=
       | _ when generation_failed g -> 0
       | _ when first == 0          -> lacking g lacking_expression at
       | _ when ty == type_word     -> check_arms g b first first
-      | _ when ty == type_option   -> check_options g b first 0 at
+      | _ when ty == type_bool     -> check_options g b ty first 0 at
+      | _ when ty == type_option   -> check_options g b ty first 0 at
       | _ when sum_kind ty -> check_variants g b (ty - type_sum_base) first first 0
       | _                  -> lacking g lacking_expression (node_start b subject);
     match true with
@@ -158,7 +160,8 @@ let pattern_fields :=
 // Every arm of a word match is unguarded and has one pattern: a u32
 // numeral that no earlier arm names, or _ or a name, which must come
 // last. C0 refuses a repeated or an unreachable arm. A match that misses
-// a value is rejected for coverage.
+// a value is rejected for coverage, and a constructor, which matches no
+// word, for type.
 let check_arms :=
   | (g b : bytes) (first clause : u32) : u32 -> (
     let stepped := generation_step g (node_start b clause);
@@ -184,6 +187,7 @@ let check_arm :=
     match true with
       | _ when 0 < sibling_of b pattern         -> lacking g lacking_expression at
       | _ when node_kind b body == tree_guard   -> lacking g lacking_expression at
+      | _ when names_value g b pattern          -> refuse g violated_type at
       | _ when node_kind b pattern == tree_name -> last_arm g b next
       | _ when opposite numeral                 -> lacking g lacking_expression at
       | _ when fit == literal_wide              -> refuse g violated_type at
@@ -226,47 +230,67 @@ let same_numeral :=
       | false -> false
   )
 
-// The bit of an option arm's constructor in the arms seen so far: 1 for
-// none and 2 for some, or 0 for any other name, which catches the rest. A
-// declaration of the same name hides both constructors.
+// The bit of an arm's constructor in the arms seen so far, for an option 1
+// for none and 2 for some, for a bool 1 for false and 2 for true, or 0 for
+// any other name. A declaration of the same name hides the constructors.
 let option_arm :=
-  | (g b : bytes) (head : u32) : u32 -> match true with
-    | _ when 0 < find_declared g b head -> 0
-    | _ when none_word b head           -> 1
-    | _ when some_word b head           -> 2
-    | _                                 -> 0
+  | (g b : bytes) (ty head : u32) : u32 -> (
+    let (first, second) := match ty == type_bool with
+      | true  -> (false_word b head, true_word b head)
+      | false -> (none_word b head, some_word b head);
+    match true with
+      | _ when 0 < find_declared g b head -> 0
+      | _ when first  -> 1
+      | _ when second -> 2
+      | _             -> 0
+  )
 
-// Every arm of an option match is unguarded: some with a name or _ for
-// the payload, none, or a final _ or name. Without the final one, both
-// constructors need their arms, as the checker requires at the match.
+// Whether a pattern's name is a constructor, declared or the prelude's,
+// rather than one that binds the subject.
+let names_value :=
+  | (g b : bytes) (pattern : u32) : bool -> (
+    let declared := find_declared g b pattern;
+    match true with
+      | _ when 0 < declared -> declared_kind g (declared - 1) == kind_constructor
+      | _ when 0 < option_arm g b type_bool pattern -> true
+      | _ -> 0 < option_arm g b type_option pattern
+  )
+
+// Every arm of a match on an option or a bool, of type ty, is unguarded:
+// some with a name or _ for the payload, none, true, false, or a final _ or
+// name. Without the final one, both constructors need their arms, as the
+// checker requires at the match. A constructor of another type is a type
+// error.
 let check_options :=
-  | (g b : bytes) (clause seen at : u32) : u32 ->
+  | (g b : bytes) (ty clause seen at : u32) : u32 ->
     match generation_step g (node_start b clause) with
       | false -> 0
-      | true  -> check_option g b clause seen at
+      | true  -> check_option g b ty clause seen at
 
 let check_option :=
-  | (g b : bytes) (clause seen at : u32) : u32 -> (
+  | (g b : bytes) (ty clause seen at : u32) : u32 -> (
     let patterns := child_of b clause;
     let head     := child_of b patterns;
     let payload  := sibling_of b head;
     let next     := sibling_of b clause;
-    let bit      := option_arm g b head;
+    let bit      := option_arm g b ty head;
     let start    := node_start b head;
     let fits     := match bit with
-      | 2 -> match node_kind b payload == tree_name with
+      | 2 when ty == type_option -> match node_kind b payload == tree_name with
         | true  -> sibling_of b payload == 0
         | false -> false
-      | _ -> payload == 0;
+      | _                        -> payload == 0;
     match true with
       | _ when node_kind b (sibling_of b patterns) == tree_guard ->
         lacking g lacking_expression start
       | _ when opposite fits -> lacking g lacking_expression start
       | _ when opposite (node_kind b head == tree_name) ->
         lacking g lacking_expression start
-      | _ when bit == 0            -> last_arm g b next
+      | _ when bit == 0 -> match names_value g b head with
+        | true  -> refuse g violated_type start
+        | false -> last_arm g b next
       | _ when seen / bit % 2 == 1 -> lacking g lacking_expression start
-      | _ when 0 < next            -> check_options g b next (seen + bit) at
+      | _ when 0 < next            -> check_options g b ty next (seen + bit) at
       | _ when seen + bit == 3     -> 0
       | _                          -> refuse g violated_coverage at
   )
@@ -454,8 +478,9 @@ let lower_arm :=
     let _ := store_word g 32 (unwind_count g);
     let _ := store_word g 40 (groups + 1);
     let _ := match true with
-      | _ when subject == type_word   -> bind_pattern g b pattern operand
-      | _ when subject == type_option -> bind_option  g b pattern operand
+      | _ when subject == type_word   -> bind_pattern g b pattern subject operand
+      | _ when subject == type_bool   -> bind_option  g b pattern subject operand
+      | _ when subject == type_option -> bind_option  g b pattern subject operand
       | _ when consuming              -> hold_subject g b pattern operand takes
       | _                             -> bind_fields g b pattern operand false;
     let _ := store_word g 100 (sibling_of b (child_of b body));
@@ -474,10 +499,10 @@ let lower_arm :=
       | false -> lacking g lacking_expression (node_start b body)
   )
 
-// S0 matches a numeral by its spelling and a constructor by its tag. The
-// last arm, a catch-all or the last constructor that the arms cover, is
-// _ in S0, which needs no more: a name in a word match reads the
-// subject's operand instead of an S0 binding.
+// S0 matches a numeral by its spelling, a constructor by its tag and a bool
+// by its word. The last arm, a catch-all or the last constructor that the
+// arms cover, is _ in S0, which needs no more: a name in a word match reads
+// the subject's operand instead of an S0 binding.
 let emit_pattern :=
   | (g b : bytes) (pattern next : u32) : u32 -> (
     let declared := find_declared g b pattern;
@@ -487,25 +512,27 @@ let emit_pattern :=
       | _ when 0 < declared ->
         emit_decimal g (constructor_tag (declared_meaning g (declared - 1)))
       | _ when some_word b pattern -> emit_decimal g option_some
+      | _ when true_word b pattern -> emit_decimal g 1
       | _                          -> emit_decimal g option_none
   )
 
+// A final name binds the subject, a word or a bool of type ty.
 let bind_pattern :=
-  | (g b : bytes) (pattern operand : u32) : u32 -> match wildcard_name b pattern with
+  | (g b : bytes) (pattern ty operand : u32) : u32 -> match wildcard_name b pattern with
     | true  -> 0
     | false -> match node_kind b pattern == tree_name with
-      | true  -> push_local g pattern type_word operand 0 (node_start b pattern)
+      | true  -> push_local g pattern ty operand 0 (node_start b pattern)
       | false -> 0
 
 // some's name binds a copy of the payload, the variable after the tag,
-// and a final name a copy of the whole option.
+// true, false and none bind nothing, and a final name binds a copy of the
+// whole subject of type ty.
 let bind_option :=
-  | (g b : bytes) (head operand : u32) : u32 -> match option_arm g b head with
-    | 2 -> bind_pattern g b (sibling_of b head) (operand + 1)
-    | 1 -> 0
-    | _ -> match wildcard_name b head with
-      | true  -> 0
-      | false -> push_local g head type_option operand 0 (node_start b head)
+  | (g b : bytes) (head ty operand : u32) : u32 -> match option_arm g b ty head with
+    | 2 when ty == type_option ->
+      bind_pattern g b (sibling_of b head) type_word (operand + 1)
+    | 0 -> bind_pattern g b head ty operand
+    | _ -> 0
 
 // In a match that consumes its subject, an arm that takes the fields owns
 // them and frees the shell, and any other arm holds the whole value.
