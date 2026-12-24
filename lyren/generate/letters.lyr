@@ -23,25 +23,69 @@ let row_record :=
   | (row : u32) : u32 ->
     generate_instance_base + 16 + (row - 1) * generate_row_limit * 8
 
-// The type that a row gives the parameter that name spells, or zero.
+// The type that a row gives the parameter that name spells, or zero. A row may
+// start with a clause, and the key of an input that takes a function is no
+// node, see instances.lyr.
 let bound_type :=
   | (g b : bytes) (record name i : u32) : u32 -> (
-    let bound := match i = generate_row_limit with
+    let key := match i = generate_row_limit with
       | true  -> 0
       | false -> load_word g (record + i * 8);
+    let ours := match true with
+      | _ when key = 0     -> false
+      | _ when 0 < key % 4 -> false
+      | _                  -> same_spelling b key name;
     match true with
-      | _ when bound = 0 -> 0
-      | _ when same_spelling b bound name -> load_word g (record + i * 8 + 4)
-      | _                                 -> bound_type g b record name (i + 1)
+      | _ when key = 0 -> 0
+      | _ when ours    -> load_word g (record + i * 8 + 4)
+      | _              -> bound_type g b record name (i + 1)
+  )
+
+let shape_record :=
+  | (number : u32) : u32 -> generate_shape_base + 4 + number * generate_shape_size
+
+// The shape of a function value of type ty, see closures.lyr.
+let shape_of :=
+  | (ty : u32) : u32 -> shape_record ((ty - type_function_base) / 16)
+
+// What a parameter stands for where a row, by its number, gives letters their
+// types, or zero. An instance of a clause also reads the parameters of the
+// functions around the clause, whose row its shape names.
+let found_type :=
+  | (g b : bytes) (row name : u32) : u32 -> (
+    let record := row_record row;
+    let ty     := match row with
+      | 0 -> 0
+      | _ -> bound_type g b record name 0;
+    let clause := match row with
+      | 0 -> 0
+      | _ -> clause_key g b record;
+    match true with
+      | _ when 0 < ty     -> ty
+      | _ when clause = 0 -> 0
+      | _ -> (
+        let shape := shape_of (load_word g (record + 4));
+        found_type g b (load_word g (shape + 4)) name
+      )
+  )
+
+// The clause that a row starts with, or zero.
+let clause_key :=
+  | (g b : bytes) (record : u32) : u32 -> (
+    let key := load_word g record;
+    match true with
+      | _ when key = 0     -> 0
+      | _ when 0 < key % 4 -> 0
+      | _ when node_kind b key = tree_clauses -> key
+      | _                                     -> 0
   )
 
 let letter_type :=
   | (g b : bytes) (name at : u32) : u32 -> (
     let row := environment g;
     let ty  := match row with
-      | 0   -> 0
       | 255 -> type_letter_base + letter_code b name
-      | _   -> bound_type g b (row_record row) name 0;
+      | _   -> found_type g b row name;
     match ty with
       | 0 -> lacking g lacking_instance at
       | _ -> ty
@@ -71,9 +115,8 @@ let word_letter :=
   | (g b : bytes) (name : u32) : bool -> (
     let row := environment g;
     let ty  := match row with
-      | 0   -> 0
       | 255 -> 0
-      | _   -> bound_type g b (row_record row) name 0;
+      | _   -> found_type g b row name;
     match ty with
       | 0 -> true
       | _ -> ty = type_word

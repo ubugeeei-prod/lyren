@@ -28,7 +28,8 @@ let kind_template := 6
 // too, as str and string do in the checker's fragment. They stay two
 // types: a text literal is a string, which lends its text where a str is
 // checked, as checked_type reads it. A bool is a word too, 0 for false and
-// 1 for true, since every generated function passes and returns words.
+// 1 for true, since every generated function passes and returns words. The
+// type of a function value names the function, see closures.lyr.
 let type_word      := 1
 
 let type_provider  := 2
@@ -88,6 +89,23 @@ let type_cell_base := 1048576
 
 let type_loan_base := 2097152
 
+// A function value's type is the number of its shape times 16 and how many
+// words the value holds. Where an arrow is written and nothing tells yet which
+// function stands there, the type is the arrow's node.
+let type_function_base := 4194304
+
+let type_arrow_base    := 8388608
+
+let is_function :=
+  | (ty : u32) : bool -> ty - type_function_base < type_arrow_base - type_function_base
+
+let is_arrow :=
+  | (ty : u32) : bool -> ty - type_arrow_base < type_result_base - type_arrow_base
+
+let function_or_arrow :=
+  | (ty : u32) : bool ->
+    ty - type_function_base < type_result_base - type_function_base
+
 // A result adds its base to the type of what attempt protects. It lies above
 // every other type, so the result of a box is no box.
 let type_result_base := 1073741824
@@ -106,7 +124,7 @@ let loan_type :=
   | (cell : u32) : u32 -> type_loan_base + cell
 
 let is_loan :=
-  | (ty : u32) : bool -> ty - type_loan_base < type_result_base - type_loan_base
+  | (ty : u32) : bool -> ty - type_loan_base < type_function_base - type_loan_base
 
 let lent_contents :=
   | (loan : u32) : u32 -> cell_inside (loan - type_loan_base)
@@ -122,12 +140,12 @@ let is_result :=
   | (ty : u32) : bool -> type_result_base < ty + 1
 
 // A sum and a box own storage, and a cell its contents. A word, a provider,
-// a handler, a result and a loan do not.
+// a handler, a result, a loan and a function do not.
 let owned :=
   | (ty : u32) : bool -> match true with
     | _ when ty < type_sum_base -> false
     | _ when is_result ty       -> false
-    | _                         -> opposite (is_loan ty)
+    | _                         -> ty < type_loan_base
 
 // What a cell may own: a word, a bool, a string, a sum or a box.
 let cell_contents :=
@@ -413,10 +431,12 @@ let sized_word :=
   )
 
 // The words that a value of the type passes to a call: none for unit, the
-// tag and the payload of an option, the halves of an integer of 64 bits, and
-// one word otherwise.
+// tag and the payload of an option, the halves of an integer of 64 bits, what a
+// function value holds, and one word otherwise.
 let words_of :=
   | (ty : u32) : u32 -> match true with
+    | _ when is_function ty   -> ty % 16
+    | _ when is_arrow ty      -> 0
     | _ when ty = type_unit   -> 0
     | _ when ty = type_option -> 2
     | _ when wide_type ty     -> 2
@@ -439,11 +459,36 @@ let word_argument :=
     | _ when prelude_code b argument - word_ieee < 2 -> true
     | _                                              -> prelude_code b argument = 0
 
+// The expression inside parentheses, or the node itself, as the checker
+// finds a literal where a type is expected. A sequence in parentheses is
+// the sequence node.
+let unwrapped :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := child_of b node;
+    match true with
+      | _ when opposite (node_kind b node = tree_group) -> node
+      | _ when opposite (node_detail b node = 40)       -> node
+      | _ when inner = 0                -> node
+      | _ when 0 < next_sibling b inner -> node
+      | _                               -> unwrapped b inner
+  )
+
+// The arrow that a written type is, in any parentheses, or zero.
+let arrow_of :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let inner := unwrapped b node;
+      match node_with b inner tree_infix 10 with
+        | true  -> inner
+        | false -> 0
+    )
+
 // A written type is an integer of at most 64 bits, bool, provider, str,
-// string, option u32, a cell of what a cell may own, a loan of a cell or a
-// declared sum, applied to a word or not. The prelude's types other than
-// option, cell and ref take no argument, so u32 u32 is unsupported, as the
-// checker reads it. A type parameter is what it stands for in the instance
+// string, option u32, a cell of what a cell may own, a loan of a cell, an
+// arrow or a declared sum, applied to a word or not. The prelude's types other
+// than option, cell and ref take no argument, so u32 u32 is unsupported, as
+// the checker reads it. A type parameter is what it stands for in the instance
 // being lowered. feature names what is unsupported when the type is not one
 // of these.
 let value_type :=
@@ -471,6 +516,7 @@ let value_type :=
       | false -> false;
     let lent := lent_node g b head argument;
     match true with
+      | _ when 0 < arrow_of b node -> type_arrow_base + arrow_of b node
       | _ when opposite (node_kind b head = tree_name) -> lacking g feature at
       | _ when 0 < declared -> match declared_kind g (declared - 1) = kind_sum with
         | false -> lacking g feature at
@@ -532,10 +578,12 @@ let written_cell :=
 
 // The result that a function writes, without the effects that may follow it,
 // as in u32 / state r or u32 / log, diverge. log and state have a meaning
-// here, and diverge asks for nothing. The checker decides whether the body
-// stays within them. Any other effect stays, so the type is unsupported.
+// here, and diverge asks for nothing, as an effect parameter does, since what a
+// function value may do is written where its function is. The checker decides
+// whether the body stays within them. Any other effect stays, so the type is
+// unsupported.
 let without_effect :=
-  | (b : bytes) (node : u32) : u32 -> match node_with b node tree_infix 47 with
+  | (g b : bytes) (node : u32) : u32 -> match node_with b node tree_infix 47 with
     | false -> node
     | true  -> (
       let result := first_child b node;
@@ -543,14 +591,14 @@ let without_effect :=
       let first  := match node_kind b effect = tree_effects with
         | true  -> first_child b effect
         | false -> effect;
-      match known_effects b first with
+      match known_effects g b first with
         | true  -> result
         | false -> node
     )
 
 // Whether this effect and those after it in its row are such ones.
 let known_effects :=
-  | (b : bytes) (effect : u32) : bool -> match effect with
+  | (g b : bytes) (effect : u32) : bool -> match effect with
     | 0 -> true
     | _ -> (
       let name := match node_kind b effect = tree_apply with
@@ -558,10 +606,11 @@ let known_effects :=
         | false -> effect;
       let next := next_sibling b effect;
       match true with
-        | _ when spelled b name 5 (packed 115 116 97 116) 101 -> known_effects b next
+        | _ when spelled b name 5 (packed 115 116 97 116) 101 -> known_effects g b next
         | _ when opposite (name = effect) -> false
-        | _ when log_word b name          -> known_effects b next
-        | _ when diverge_word b name      -> known_effects b next
+        | _ when log_word b name          -> known_effects g b next
+        | _ when diverge_word b name      -> known_effects g b next
+        | _ when free_letter g b name     -> known_effects g b next
         | _                               -> false
     )
 

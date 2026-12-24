@@ -231,13 +231,56 @@ value. Status 1 means it failed and already dropped what it held.
   A numeral that no written type meets is a word here, while the checker may
   take `same 3` as a `u8` from what surrounds it. So once a call gave a
   parameter the type `u32`, two integer types that differ are unsupported
-  `expression` and no type error. A loan gives no parameter its type: the
+  `expression` and no type error. The same holds for `str` and `string` once a
+  parameter took `string`, since the text may be a literal, which the checker
+  lends as a `str`. A loan gives no parameter its type: the
   type of a loan holds no region here, so two loans that the checker tells
   apart in `(x : a) (y : a)` would pass as one type.
   A call that needs a further instance of a function while one of its
   instances is still being typed, as `grow (leaf n) (n - 1)` inside
   `grow : a -> u32 -> u32`, is unsupported recursion at that call: its types
   could grow without end, which nothing here bounds but limit 14.
+- **Function values.** Chapter 28 asks for direct application of known code
+  and inline storage of a known environment, so the type of a function value
+  names its code and the types that it holds, and its value is the held words
+  alone. `inc` is no word, `(| (x : u32) -> x + k)` the word of `k` and
+  `add 4` the word 4. A clause holds a copy of each local that it names, but
+  neither `_` nor a name that one of its inputs takes. A name that its body
+  binds still counts as the local around it. A function that takes one
+  is a template, so `apply inc 3` calls an instance of `apply` for `inc`, in
+  which `f x` is `lr_inc m v1`. A clause is a template too. Its instance has
+  what the clause holds as its first parameters and the name of the function
+  around it, as `lr1_main`. S0 sees neither a function value nor an indirect
+  call, and nothing is requested for one. Too few arguments start no call: the
+  value holds them until one gives the rest. More arguments apply to the result
+  once the call gave it, so they run after it, as in the evaluator.
+- **Held values.** A function value holds at most 8 values in 15 words:
+  integers, bools, texts, unit, options and functions, all of which copy. One
+  that would hold a sum, a box, a cell, a provider or a handler is unsupported
+  `input`, since an owner would need its drop on every path without a call. A
+  function leaves a match, a scope or a function through its one value, so one
+  of more than one word is unsupported `expression` there.
+- **Arrows.** A function meets an arrow where one is written: at an input, a
+  result or a binding. It is typed there, whether anything calls it or not, and
+  the two tell each other what their type parameters stand for. In
+  `pick greet "hey" "you"` with `pick : (a -> b) -> a -> b -> b`, `greet` gives
+  a `str`, so the literal `"you"` is lent as one. A clause that writes no result
+  is asked for the one that the arrow gives, so the numeral in
+  `(| (x : u32) -> 4294967296)` is a `u64` for `(f : u32 -> u64)`. A generic
+  function that the arrow does not settle, as `same` in `apply same 3`, stays
+  open. Its type keeps what it has learned, and it meets the arrow again after
+  the last argument, as does `apply same` in `apply (apply same) 3`. One that is
+  still open then is unsupported `instance`. So is one that a binding names
+  without an arrow, as in
+  `let f := same;`: the checker finds the one type of all its uses, which may
+  make a `u8` of a numeral, and the generator does not look ahead.
+- **One function for a place.** Code that a place reaches is known, so a match
+  whose arms give two functions is unsupported `expression`. A recursive
+  function that gives a function is typed until its passes agree: a call of
+  itself has the function that an earlier pass found, and the last pass compares
+  every arm with it. So `pick m` beside `add 1` gives `add 1`, whichever arm
+  comes first, and where an inner match puts `pick k` beside another function
+  the program is unsupported.
 - **Recursion.** A call of a function whose typing is still running, its
   own or that of a function it calls, needs the callee's result type
   written, in its clause or its signature. Without one the call is

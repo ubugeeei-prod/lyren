@@ -293,6 +293,30 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | generic_plain | An instance at a bool calls a plain function of a `tree a`. | `value 4` |
 | arena_hex | `arena 0x2` as a declaration. | unsupported expression at `0x2` |
 | arena_hex_local | `arena 0x2` as a local. | unsupported expression at `0x2` |
+| closure_name | `compose inc (compose inc (compose inc inc))`, which nests `compose` in itself. | `value 7` |
+| closure_held | Clauses that hold a word, a text and another clause, before `k` is bound again. | `log n2n2.`, then `value 126` |
+| closure_hidden | A clause whose input has the name of a local. | `value 38` |
+| closure_partial | Calls with one and two arguments of three, and a text lent to a `str` input. | `log hi you`, then `value 946` |
+| closure_flip | Partial calls of a function that takes one. | `value 11` |
+| closure_result | Functions from a call, a binding with a written arrow and a match. | `value 44` |
+| closure_order | The head, its argument, the call, then the argument left over. | `log head`, `log one`, `log two`, then `value 10` |
+| closure_nullary | A function of the unit input as a value. | `value 10` |
+| closure_option | `map` over an option, and a clause that holds one. | `value some 10` |
+| closure_owned | A function value that takes a tree, and a tree that nothing takes. | `heap+1 heap+2 heap-1 heap-2`, then `value 1` |
+| closure_failure | A failed request inside a clause drops the caller's tree. | `r+5 r+1 r-1 r!2 r-5`, fail oom |
+| closure_tail | 100,000 tail calls that pass a function on. | `value 100005` |
+| closure_unread | A generic function that a binding names without an arrow. | unsupported instance at `f` |
+| closure_owner | A clause that names an owned tree. | unsupported input at `t` |
+| closure_provider | A clause that names a handler. | unsupported input at `h` |
+| closure_choice | A match whose arms give two functions. | unsupported expression at the second |
+| closure_wide | A function returns a clause that holds two words. | unsupported expression at the clause |
+| closure_attempt | `attempt` around a function value. | unsupported handler at `with` |
+| closure_growth | A function that passes itself a new clause around the last. | unsupported recursion at `grow` |
+| closure_lent | A literal for a `b` that is a `str` in the function beside it. | `value "hey!"` |
+| closure_constructor | A constructor as a value. | unsupported expression at `leaf` |
+| closure_prelude | `log` as a value. | unsupported name at `log` |
+| closure_word | `inc + 1`. | rejected type at `inc` |
+| closure_input | A word for a function of a bool. | unsupported instance at `3` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -418,3 +442,11 @@ loan, whose verdicts are the generator's own. It runs no constructor under
 the rules of [lowering](../../../lyren/generate/lowering.md).
 
 The checker accepts arena_hex and arena_hex_local.
+
+The checker accepts every closure program but six. It leaves closure_tail and
+closure_growth unsupported, whose recursion nothing certifies, closure_failure
+and closure_attempt for their handlers and closure_word at the same offset, and
+it rejects closure_input for type at its `3`. The evaluator gives the same value
+and logs for the others that pass. It also gives values for closure_owner,
+choice, wide, constructor, prelude and unread, whose verdicts are the
+generator's own.

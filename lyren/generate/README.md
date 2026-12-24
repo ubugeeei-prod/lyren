@@ -45,6 +45,9 @@ files follow in this order, one LF between files.
 | | [handlers.lyr](handlers.lyr) lowers handler values, scopes and bindings with a handler, and discards their results. |
 | | [functions.lyr](functions.lyr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
 | | [recursion.lyr](recursion.lyr) finds the functions that call each other and writes each such group as one S0 function. |
+| | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
+| | [closures.lyr](closures.lyr) makes function values, holds what they need and applies them. |
+| | [arrows.lyr](arrows.lyr) matches a function value with the arrow that is written for its place. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on an integer, a bool, an option or a sum, read in place or consumed, one group per arm. |
@@ -58,7 +61,6 @@ files follow in this order, one LF between files.
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [queries.lyr](queries.lyr) lowers `mem.size_of`, `mem.align_of` and `mem.offset_of` to their numbers, after [extents.lyr](../compiler/layout/extents.lyr) and [layouts.lyr](../elaborate/layouts.lyr), which compute them. |
-| | [instances.lyr](instances.lyr) finds or makes the instance of a generic function that a call needs. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop comments and needless blanks from both units with
@@ -244,6 +246,7 @@ describes for options.
 | `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so a call may lead back to it. |
 | `let f : u32 -> string := \| n -> body` | A function whose signature types its one clause, so a call may lead back to it too. |
 | `let same := \| (x : a) : a -> x` | A generic function, written once for each set of types that calls use it at. |
+| `let apply := \| (f : a -> b) (x : a) : b -> f x` | A function that takes one, written once for each function that calls pass it. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let header := (magic : u32, flags : u8,)`, `let port := new u16`, `let wire := layout packed header` | A type that a layout query may name. No value of it is lowered yet. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
@@ -271,6 +274,13 @@ nothing calls is not typed at all. So a body that holds at one type only, as
 the one of `let inc := | (x : a) : a -> true` at `inc false`, passes here, and
 only the checker rejects it.
 
+An input whose type is an arrow, as `(f : u32 -> u32)`, takes a function value:
+the name of a function, a clause in parentheses, as `(| (x : u32) -> x + k)`, or
+a call with too few arguments, as `add 4`. A result, a binding, an arm of a match
+and the end of a sequence may be one too, and a local or an expression in
+parentheses is applied like a function. [Function values](lowering.md) says what
+one may hold and what is unsupported.
+
 A signature is an arrow from each input's type, `()` for a unit input, to
 the result, as `string -> string` for `| (t : string) -> body`. An input
 that is a name alone and a clause that writes no result have the types of
@@ -279,9 +289,10 @@ filter compares the signature with what the clause writes, and the
 generator checks the body against the result, so
 `let f : u32 -> string := | x -> x` is rejected for type at the body, where
 the checker rejects it too. The result may name the effects `log`, `state`,
-`state r` and `diverge`, one or several, as in
-`ref {r} (cell u32) -> u32 / log, state r`. The generator
-only reads them: the checker decides whether the body stays within them. A
+`state r` and `diverge` and effect parameters, one or several, as in
+`ref {r} (cell u32) -> u32 / log, state r` or `(a -> b / e) -> a -> b / e`. The
+generator only reads them: the checker decides whether the body stays within
+them. A
 signature that differs from its clause, one with another effect, one of
 several clauses and one of anything but a function are unsupported.
 
@@ -493,7 +504,7 @@ call, so the generator does not reject it.
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
 | 13 | 256 arms of a match on a bool, an option or a sum |
-| 14 | 64 instances and calls choosing one, with 8 type parameters each |
+| 14 | 64 instances and calls choosing one, with 8 type parameters and functions each, and 128 kinds of function values |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
@@ -546,10 +557,10 @@ so eight arms that each test other places of three levels reach limit 4. Each
 numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
-The arena takes 78,360 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 167,700 of the 655,359 input bytes and
-about 44,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 52,900 bytes and about 14,500 tokens with the
+The arena takes 97,456 bytes beside the syntax arena in each filter.
+The generator's trimmed unit has 199,200 of the 655,359 input bytes and
+about 52,500 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 56,400 bytes and about 15,100 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -571,7 +582,8 @@ Other handlers, naming a handler's input as in `let x := with h;`,
 a written type of a local provider, as in `let p : provider := arena 3;`,
 inputs of handler type, a value of a record, of `new t` or of `layout t`,
 a declaration that only names a type, as `let word := u16`, results kept or
-returned, partial application and several clauses, other instantiations of
+returned, several clauses, what [function values](lowering.md) lack, a
+constructor or a prelude word as a function, other instantiations of
 a sum's type parameter, an instance chosen by the type around a call, as
 `greet (same "Lyren")` for a `str` input, a type parameter that stands for a
 loan, `cell a` before an argument gives `a` its type, guarded arms of a sum,
@@ -599,8 +611,9 @@ integer type beside `u32`, a box of one, a match or a sequence checked
 against `str`, a hole of another type than an integer or a text, as a
 bool, and freeing a built text.
 Recursion through a function without a written result type is
-unsupported, as is an effect other than `log`, `state` and `diverge` that a
-signature writes. The checker asks for `diverge`, as in
-`u32 -> u32 / diverge`, of recursion that nothing certifies. Termination is
-not checked here, and the program of a test does not bound its call depth. See the
+unsupported, as is an effect other than `log`, `state`, `diverge` and a
+parameter that a signature writes, and an implicit input `{e : effect}`. The
+checker asks for `diverge`, as in `u32 -> u32 / diverge`, of recursion that
+nothing certifies. Termination is not checked here, and the program of a test
+does not bound its call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).

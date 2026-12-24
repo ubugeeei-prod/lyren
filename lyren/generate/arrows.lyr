@@ -1,0 +1,464 @@
+// Where a function value meets a written arrow: an input as (f : a -> b), a
+// result or the type of a binding. The arrow tells an open function which
+// instance it is, and the function tells what the arrow's own parameters stand
+// for. The function is typed when it arrives, so what it gives is compared
+// with what the arrow says, and a numeral in a clause takes the type that the
+// arrow gives the clause's result, as in the checker.
+//
+// Return the type of the function, or zero where the two do not fit. The
+// checker compared them before, so they differ only where this generator read
+// another type than the checker, as for a numeral.
+let meet_arrow :=
+  | (g b : bytes) (row arrow ty at : u32) : u32 -> match generation_descend g at with
+    | false -> 0
+    | true  -> (
+      let taken := match true with
+        | _ when is_arrow ty               -> lacking g lacking_recursion at
+        | _ when opposite (is_function ty) -> 0
+        | _ when chosen g ty               -> meet_chosen g b row arrow ty at
+        | _                                -> meet_open   g b row arrow ty at;
+      let _ := generation_ascend g 0;
+      taken
+    )
+
+// The instance is chosen once every input has its type. Until then the
+// function stays open, see meet_again. What the arrow tells may settle the
+// functions that it holds.
+let meet_open :=
+  | (g b : bytes) (row arrow ty at : u32) : u32 -> (
+    let code  := shape_code g ty;
+    let own   := filled_row g code ty at;
+    let head  := first_input g b code;
+    let first := input_after b head (supplied_count g ty);
+    let (target, next) := meet_inputs g b row arrow own first at;
+    let _     := meet_again g b own head at;
+    let asked := match true with
+      | _ when target = 0 -> 0
+      | _ when next = 0   -> ask_result g b row target own ty at
+      | _                 -> ty;
+    let found := match asked with
+      | 0 -> drop_row g own
+      | _ -> settle_function g b asked own at;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when asked = 0           -> 0
+      | _ when chosen g found      -> meet_chosen g b row arrow found at
+      | _                          -> found
+  )
+
+let meet_chosen :=
+  | (g b : bytes) (row arrow ty at : u32) : u32 -> (
+    let code  := shape_code g ty;
+    let own   := instance_row g (code - 1);
+    let first := input_after b (first_input g b code) (supplied_count g ty);
+    let (target, next) := meet_inputs g b row arrow own first at;
+    let given := match true with
+      | _ when generation_failed g -> 0
+      | _ when target = 0          -> 0
+      | _ when next = 0            -> typed_result g b (code - 1) at
+      | _                          -> held_until g b ty own first next at;
+    match true with
+      | _ when given = 0 -> 0
+      | _ when meet_target g b row target given at -> ty
+      | _                                          -> 0
+  )
+
+// What an arrow with fewer inputs than the function gives: the function that
+// holds them.
+let held_until :=
+  | (g b : bytes) (ty own first next at : u32) : u32 -> (
+    let draft := copied_shape g ty;
+    let _     := hold_inputs g b draft own first next at;
+    close_shape g draft at
+  )
+
+// Walk the inputs of an arrow and those of a function together. Return the
+// type that the last of these arrows gives and the next input of the function,
+// or two zeros when an input does not fit.
+let meet_inputs :=
+  | (g b : bytes) (row arrow own pattern at : u32) : (u32, u32) -> (
+    let left   := first_child b arrow;
+    let target := arrow_target b arrow;
+    let next   := sibling_of b pattern;
+    let fits   := match pattern with
+      | 0 -> meet_target g b row left type_unit at
+      | _ -> meet_sides g b row left own (written_input b pattern) at;
+    match true with
+      | _ when opposite fits         -> (0,      0)
+      | _ when next = 0              -> (target, 0)
+      | _ when arrow_of b target = 0 -> (target, next)
+      | _ -> meet_inputs g b row (arrow_of b target) own next at
+  )
+
+// What an arrow gives, without the effect that may follow it, which the
+// checker has read.
+let arrow_target :=
+  | (b : bytes) (arrow : u32) : u32 -> (
+    let target := next_sibling b (first_child b arrow);
+    match node_with b target tree_infix 47 with
+      | true  -> first_child b target
+      | false -> target
+  )
+
+// The type that an input writes, or a unit input itself.
+let written_input :=
+  | (b : bytes) (pattern : u32) : u32 -> match unit_group b pattern with
+    | true  -> pattern
+    | false -> input_type b pattern
+
+// Two types that are written for one place, the left one read in row and the
+// right one in own. Each tells the other what its parameters stand for. An
+// arrow tells nothing of a function against a parameter, which stays without a
+// type.
+let meet_sides :=
+  | (g b : bytes) (row left own right at : u32) : bool -> (
+    let arrow := arrow_of b left;
+    let other := arrow_of b right;
+    match true with
+      | _ when right = 0 -> 0 < lacking g lacking_input at
+      | _ when arrow = 0 -> match other with
+        | 0 -> meet_plain g b row left own right at
+        | _ -> true
+      | _ when other = 0 -> true
+      | _ -> (
+        let inputs := (first_child b arrow, first_child b other);
+        let (one, two) := inputs;
+        match meet_sides g b row one own two at with
+          | false -> false
+          | true  ->
+            meet_sides g b row (arrow_target b arrow) own (arrow_target b other) at
+      )
+  )
+
+let meet_plain :=
+  | (g b : bytes) (row left own right at : u32) : bool -> (
+    let wanted := known_type g b row left;
+    let given  := known_type g b own right;
+    let fits   := match true with
+      | _ when wanted = 0 -> true
+      | _ when given = 0  -> true
+      | _                 -> wanted = given;
+    match true with
+      | _ when generation_failed g -> false
+      | _ when opposite fits       -> false
+      | _ when wanted + given = 0  -> true
+      | _ when given = 0           -> tell_letters g b own right wanted at
+      | _ when wanted = 0          -> tell_letters g b row left  given  at
+      | _ -> match tell_letters g b own right wanted at with
+        | false -> false
+        | true  -> tell_letters g b row left given at
+  )
+
+// Read a type against a written one, whose parameters it tells while a call
+// fills the row. Any other row has them already.
+let tell_letters :=
+  | (g b : bytes) (row written ty at : u32) : bool -> (
+    let known := known_type g b row written;
+    match true with
+      | _ when opposite (filling g row)               -> 0 < known
+      | _ when opposite (names_parameter g b written) -> true
+      | _ -> match_type g b row written ty known at
+  )
+
+// Whether what a function gives, of type ty, fits what an arrow says.
+let meet_target :=
+  | (g b : bytes) (row target ty at : u32) : bool -> (
+    let arrow  := arrow_of b target;
+    let wanted := match arrow with
+      | 0 -> known_type g b row target
+      | _ -> 0;
+    let letter := names_parameter g b target;
+    match true with
+      | _ when generation_failed g -> false
+      | _ when 0 < arrow   -> match is_arrow ty with
+        | true  -> true
+        | false -> 0 < meet_arrow g b row arrow ty at
+      | _ when wanted = ty -> tell_letters g b row target ty at
+      | _ when opposite letter -> false
+      | _ when wanted = 0      -> tell_letters g b row target ty at
+      | _ when is_function ty  -> tell_letters g b row target ty at
+      | _                      -> false
+  )
+
+// What an arrow says of the result of an open function. A result that the
+// function writes meets it. A clause that writes none is asked for the type
+// that the arrow gives. Return the type of the function, or zero.
+let ask_result :=
+  | (g b : bytes) (row target own ty at : u32) : u32 -> (
+    let code    := shape_code g ty;
+    let clause  := first_child b (code_value g code);
+    let slot    := next_sibling b (first_child b clause);
+    let written := match node_kind b slot = tree_result with
+      | true  -> without_effect g b (child_of b slot)
+      | false -> 0;
+    let wanted := match arrow_of b target with
+      | 0 -> known_type g b row target
+      | _ -> 0;
+    let asked := load_word g (shape_of ty + 8);
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when 0 < written -> match meet_sides g b row target own written at with
+        | true  -> ty
+        | false -> 0
+      | _ when code < syntax_node_base -> ty
+      | _ when wanted = 0              -> ty
+      | _ when is_function wanted      -> ty
+      | _ when asked = 0               -> asked_type g ty own wanted at
+      | _ when asked = wanted          -> ty
+      | _                              -> 0
+  )
+
+let asked_type :=
+  | (g : bytes) (ty own wanted at : u32) : u32 -> (
+    let draft := copied_shape g ty;
+    let _     := store_word g (draft + 8) wanted;
+    let asked := close_shape g draft at;
+    let _     := fill_row g (row_record own) (shape_code g ty) asked at 0;
+    asked
+  )
+
+// The row in which code reads its inputs' types for a call or an arrow, or
+// zero for a function that has them. The value of type ty knows some already.
+let filled_row :=
+  | (g : bytes) (code ty at : u32) : u32 -> (
+    let row := open_row g code ty at;
+    let _   := match row * ty with
+      | 0 -> 0
+      | _ -> fill_known g (row_record row) (shape_of ty) 0 at;
+    row
+  )
+
+let fill_known :=
+  | (g : bytes) (record shape i at : u32) : u32 -> (
+    let pair := shape + 84 + i * 8;
+    let key  := match i = generate_row_limit with
+      | true  -> 0
+      | false -> load_word g pair;
+    match key with
+      | 0 -> 0
+      | _ -> (
+        let _ := fill_row g record key (load_word g (pair + 4)) at 0;
+        fill_known g record shape (i + 1) at
+      )
+  )
+
+// Close the row of an open function of type ty. Return the type of the
+// instance once every input has its type. Until then the function keeps what
+// the row knows.
+let settle_function :=
+  | (g b : bytes) (ty row at : u32) : u32 -> (
+    let code := shape_code g ty;
+    match true with
+      | _ when generation_failed g -> drop_row g row
+      | _ when lacks_input g b row (first_input g b code) -> (
+        let draft := held_again g b ty row at;
+        let _     := keep_known g draft (row_record row) 0;
+        let _     := drop_row g row;
+        close_shape g draft at
+      )
+      | _ -> (
+        let index := close_row g b code row at;
+        match generation_failed g with
+          | true  -> 0
+          | false -> instance_type g b ty index at
+      )
+  )
+
+// Whether the type of some input from pattern on is still open.
+let lacks_input :=
+  | (g b : bytes) (row pattern : u32) : bool -> (
+    let written := match pattern with
+      | 0 -> 0
+      | _ -> input_type b pattern;
+    let open := match arrow_of b written with
+      | 0 -> match written with
+        | 0 -> false
+        | _ -> unbound g b row written
+      | _ -> opposite (resolved g b (kept_type g b row (pattern + 1)));
+    match true with
+      | _ when pattern = 0 -> false
+      | _ when open        -> true
+      | _                  -> lacks_input g b row (next_sibling b pattern)
+  )
+
+// The value of an instance holds the words that the open function did.
+let instance_type :=
+  | (g b : bytes) (ty index at : u32) : u32 -> (
+    let draft := held_again g b ty (instance_row g index) at;
+    let _     := store_word g draft (index + 1);
+    let _     := clear_registers g (draft + 4) (draft + 12);
+    close_shape g draft at
+  )
+
+// The shape of a function whose held inputs have the types of row, where a
+// function among them may be known by now.
+let held_again :=
+  | (g b : bytes) (ty row at : u32) : u32 -> (
+    let draft  := copied_shape g ty;
+    let locals := load_word g (draft + 12);
+    let first  := first_input g b (shape_code g ty);
+    let next   := input_after b first (supplied_count g ty);
+    let _      := store_word g (draft + 16) locals;
+    let _      :=
+      clear_registers g (draft + 20 + locals * 8) (draft + generate_shape_size);
+    let _ := hold_inputs g b draft row first next at;
+    draft
+  )
+
+// Copy what a row knows into a shape, but for the clause that it starts with,
+// whose type is that of the shape itself.
+let keep_known :=
+  | (g : bytes) (draft record i : u32) : u32 -> (
+    let key := match i = generate_row_limit with
+      | true  -> 0
+      | false -> load_word g (record + i * 8);
+    let _ := match true with
+      | _ when key = 0                 -> 0
+      | _ when key = load_word g draft -> 0
+      | _ -> (
+        let ty := load_word g (record + i * 8 + 4);
+        let _  := fill_row g (draft + 84) key ty 0 0;
+        0
+      );
+    match key with
+      | 0 -> 0
+      | _ -> keep_known g draft record (i + 1)
+  )
+
+// The function that a value is where no arrow is written, as far as its own
+// types tell.
+let chosen_function :=
+  | (g b : bytes) (ty at : u32) : u32 -> match chosen g ty with
+    | true  -> ty
+    | false ->
+      settle_function g b ty (filled_row g (shape_code g ty) ty at) at
+
+// The same for the value of a binding or a result that no type is written
+// for. The checker gives it one type for all of its uses, so a generic function
+// that nothing instantiates is unsupported there.
+let known_function :=
+  | (g b : bytes) (ty at : u32) : u32 -> (
+    let found := chosen_function g b ty at;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when resolved g b found  -> found
+      | _                          -> lacking g lacking_instance at
+  )
+
+// Whether a function is as known as it can be before a call: a function of the
+// unit, an instance, or one that is open only since it takes a function. That
+// one gets an instance at each call, and all of them have one type.
+let resolved :=
+  | (g b : bytes) (ty : u32) : bool -> match true with
+    | _ when opposite (is_function ty) -> false
+    | _ when chosen g ty               -> true
+    | _ -> (
+      let row    := load_word g (shape_of ty + 4);
+      let clause := first_child b (code_value g (shape_code g ty));
+      opposite (names_letter g b row clause)
+    )
+
+// Whether a clause names a type parameter that has no type in row in what it
+// writes for its inputs and its result.
+let names_letter :=
+  | (g b : bytes) (row clause : u32) : bool -> (
+    let patterns := first_child b clause;
+    let slot     := next_sibling b patterns;
+    match input_letter g b row (first_child b patterns) with
+      | true  -> true
+      | false -> match node_kind b slot = tree_result with
+        | true  -> letter_inside g b row (child_of b slot)
+        | false -> false
+  )
+
+let input_letter :=
+  | (g b : bytes) (row pattern : u32) : bool -> match pattern with
+    | 0 -> false
+    | _ -> match letter_inside g b row (input_type b pattern) with
+      | true  -> true
+      | false -> input_letter g b row (next_sibling b pattern)
+
+// The effect that follows a result is no type.
+let letter_inside :=
+  | (g b : bytes) (row node : u32) : bool -> match true with
+    | _ when node = 0             -> false
+    | _ when free_letter g b node -> found_type g b row node = 0
+    | _ when node_with b node tree_infix 47 ->
+      letter_inside g b row (first_child b node)
+    | _                                     -> letter_among g b row (first_child b node)
+
+let letter_among :=
+  | (g b : bytes) (row node : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> match letter_inside g b row node with
+      | true  -> true
+      | false -> letter_among g b row (next_sibling b node)
+
+// An input that takes a function keeps the function's type in the row.
+let take_function :=
+  | (g b : bytes) (row pattern ty at : u32) : u32 -> (
+    let taken := meet_arrow g b row (arrow_of b (input_type b pattern)) ty at;
+    match taken with
+      | 0 -> lacking g lacking_instance at
+      | _ -> (
+        let _ := fill_row g (row_record row) (pattern + 1) taken at 0;
+        taken
+      )
+  )
+
+// A generic function that is an argument may have its types from the
+// arguments after it, as same in apply same 3. So once all of them ran, each
+// open function meets its arrow again until none learns more.
+let meet_again :=
+  | (g b : bytes) (row first at : u32) : u32 -> match learned g b row first 0 at with
+    | 0 -> 0
+    | _ -> meet_again g b row first at
+
+let learned :=
+  | (g b : bytes) (row pattern count at : u32) : u32 -> (
+    let kept := match pattern with
+      | 0 -> 0
+      | _ -> kept_type g b row (pattern + 1);
+    let open := match kept with
+      | 0 -> false
+      | _ -> opposite (chosen g kept);
+    let taken := match open with
+      | false -> kept
+      | true  -> take_function g b row pattern kept at;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when pattern = 0         -> count
+      | _ when taken = kept        -> learned g b row (next_sibling b pattern) count at
+      | _ -> learned g b row (next_sibling b pattern) (count + 1) at
+  )
+
+// Every function that a call passes must be known by the time it runs.
+let require_functions :=
+  | (g b : bytes) (row pattern at : u32) : u32 -> (
+    let kept := match pattern with
+      | 0 -> 0
+      | _ -> kept_type g b row (pattern + 1);
+    match true with
+      | _ when pattern = 0 -> 0
+      | _ when kept = 0    -> require_functions g b row (next_sibling b pattern) at
+      | _ when resolved g b kept ->
+        require_functions g b row (next_sibling b pattern) at
+      | _                        -> lacking g lacking_instance at
+  )
+
+// A value of type ty where a type is written that is an arrow. One place has
+// one function, so another one than an earlier value gave is unsupported.
+let function_at :=
+  | (g b : bytes) (node ty expected : u32) : u32 -> (
+    let at    := node_start b node;
+    let taken := match true with
+      | _ when is_arrow ty -> expected
+      | _ when is_arrow expected ->
+        meet_arrow g b (environment g) (expected - type_arrow_base) ty at
+      | _                        -> 0;
+    match true with
+      | _ when taken = 0          -> lacking g lacking_expression at
+      | _ when is_arrow taken     -> taken
+      | _ when resolved g b taken -> taken
+      | _                         -> lacking g lacking_instance at
+  )
