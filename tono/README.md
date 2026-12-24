@@ -299,11 +299,12 @@ once the sides of the goal are joined.
 
 Every join is a link in a tree with its fact or with congruence as its
 reason. The certificate walks the tree from one side of the goal to the
-other and proves the links of a congruence the same way. A path is proved
-once per certificate. Nothing else holds: no rule identifies two proofs
-of the same path, so `path p q` for two proofs of `path x y` stays
-underivable, and no path becomes a conversion. A conversion goal is
-refused with reason 7 without any search.
+other and proves the links of a congruence the same way. It proves a walk
+of n links in two halves, so its nodes nest as deep as the logarithm of n
+and not as deep as n. A path is proved once per certificate. Nothing else
+holds: no rule identifies two proofs of the same path, so `path p q` for
+two proofs of `path x y` stays underivable, and no path becomes a
+conversion. A conversion goal is refused with reason 7 without any search.
 
 A closed search without a proof returns status 5, its classes as a model.
 The payload is the number of points, then four words per point: 1, the
@@ -434,11 +435,11 @@ as `bounds_sum`, are refused with reason 4. Rules 4 to 7 become `same`,
 `symm`, `trans` and `ap`, applied to the terms of their premises. A
 premise that several nodes share is written once per use. The kernel's
 depth guard of 40 limits numerals to 24 and nested path rules to about as
-many. Each run checks one selected frame, so one obligation never uses
-the fuel of another. A frame takes at most 0.07 s on Apple silicon.
-Propositions have no reconstruction:
-their connectives become terms every printer refuses, so a replay that
-states one is refused with reason 6.
+many. A chain of ten facts passes, since it nests four rules deep. Each
+run checks one selected frame, so one obligation never uses the fuel of
+another. A frame takes at most 0.07 s on Apple silicon. Propositions have
+no reconstruction: their connectives become terms every printer refuses,
+so a replay that states one is refused with reason 6.
 
 ### What the kernel lacks
 
