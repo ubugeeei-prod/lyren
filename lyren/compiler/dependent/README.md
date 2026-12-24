@@ -14,7 +14,7 @@ lr build //compiler:dependent
 The first three commands check files without executing them. The fourth
 runs the Lyren tests for selection and routing. The last builds the
 standalone checker, which reads source bytes on stdin. The CLI and LSP
-share the parser and checker with the standalone entry point.
+share its parser and checker. Start with the [examples](polymorphism.md).
 
 ## Checker source order
 

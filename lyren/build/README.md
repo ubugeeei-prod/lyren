@@ -296,7 +296,8 @@ and specializer together. Library exports and test suites retain their
 own input formats.
 
 Try `lr exec tests/dependent/specialize/partial.lr` for a silent identity
-program. Its entry point has type `u32 -> u32`. A checked fragment without
+program. The [examples](../compiler/dependent/polymorphism.md) run the same
+way. The entry point has type `u32 -> u32`. A checked fragment without
 an entry point gives E45 on execution. Workspace interface validation
 can reject a missing root earlier with E26. E46 reports an unsupported
 entry type. Build offsets refer to the linked unit, with one newline
