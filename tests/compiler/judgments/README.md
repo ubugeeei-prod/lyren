@@ -297,6 +297,12 @@ and without one of the arms it is a coverage error. The second comes close
 to every limit of the parser at once and leaves more rows than the trail
 holds, so it ends with `limit checks`.
 
+A place lent to a call stays lent until the call returns, so `both h h`, which
+borrows `h` and takes it, is an ownership error. The replay has to tell the
+call from those around it. The suite nests it in up to fourteen other calls.
+When the rows told the depth of the call in seven bits, the loan was lost at
+one of these depths and the unit was accepted.
+
 Then the suite changes a checked image, which only the checker writes. The
 second row of [trail_names](cases/trail_names.lyr) that names a place counts
 the other input. Ownership of a wrong place could accept a use of a moved
@@ -306,6 +312,7 @@ tree.
 ```text
 a match on a sum is judged after more rows than snapshots
 a unit with more rows than the trail holds ends at a limit
+a call that takes what it borrows is rejected at every depth
 a use that names another binding ends as an unsupported tree
 ```
 

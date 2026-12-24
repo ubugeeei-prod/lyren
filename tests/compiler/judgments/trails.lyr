@@ -54,6 +54,26 @@ let full_verdict :=
     unit_verdict dir buffer fd expected
   )
 
+// Whether a call that lends a place and also takes it is an ownership error
+// inside every number of other calls below depth. The parser nests fifteen.
+let lends_within :=
+  | (dir buffer : bytes) (depth : u32) : bool -> match depth with
+    | 0 -> true
+    | _ -> (
+      let fd := open_unit dir;
+      let _  := write_times fd "let handle := new u32\n\nlet both :=\n"         1;
+      let _  := write_times fd "  | (r : ref handle) (h : handle) : u32 -> 1\n" 1;
+      let _  := write_times fd "\nlet same :=\n  | (n : u32) : u32 -> n\n"      1;
+      let _  := write_times fd "\nlet run :=\n  | (h : handle) : u32 -> "       1;
+      let _  := write_times fd "same (" (depth - 1);
+      let _  := write_times fd "both h h" 1;
+      let _  := write_times fd ")" (depth - 1);
+      let _  := write_times fd "\n" 1;
+      match unit_verdict dir buffer fd "rejected ownership@" with
+        | true  -> lends_within dir buffer (depth - 1)
+        | false -> false
+    )
+
 // The first row from at on, a kind in bits 20 to 24 of its first word, that
 // uses a local, kind 8.
 let first_use :=
@@ -93,10 +113,13 @@ let trail_verdicts :=
     let _       := require missed "a long unit must cover the sum of its match";
     let full    := full_verdict dir buffer "limit checks@";
     let _       := require full "a unit with too many rows must end at a limit";
+    let lent    := lends_within dir buffer 15;
+    let _       := require lent "a call must keep what it borrows at every depth";
     let misled  := misled_verdict dir buffer "unsupported tree@";
     let _       := require misled "a use must name the binding that its row counts";
     let long    := "a match on a sum is judged after more rows than snapshots\n";
     let limited := "a unit with more rows than the trail holds ends at a limit\n";
+    let deep    := "a call that takes what it borrows is rejected at every depth\n";
     let lost    := "a use that names another binding ends as an unsupported tree\n";
-    append_bytes long (append_bytes limited lost)
+    append_bytes long (append_bytes limited (append_bytes deep lost))
   )
