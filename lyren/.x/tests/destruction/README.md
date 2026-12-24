@@ -46,6 +46,9 @@ These rows are pending until the feature in the second column exists.
 | destruction_read, destruction_restore, destruction_join, destruction_borrow, destruction_disjoint | Field projection and the per-field liveness it moves. |
 | destruction_linear | Linear values. |
 | destruction_twice | The word `no_drop`. The checker rejects it for scope, which is not the rule of the row. The case [taken_twice](../../../../tests/compiler/destruction/cases/taken_twice.lyr) checks the rule on a declared wrapper. |
-| destruction_indices, destruction_split | Arrays, indexed places and checked splits. |
+| destruction_indices | Places such as `mut xs[i]`, and a result that keeps the loan of its input. `swap (at i xs) (at j xs)` is accepted today, where `at` gives an exclusive element of the slice `xs`. |
+| destruction_split | A checked split, as `slice.split_at` or two ranges of an array, and a slice or an array that `main` can make, since an accepted program has to run. |
+| storage_grow | A vector that a program can make and grow, and a result that keeps the loan of its input. A slice that a function gives is accepted today after its vector grew. |
+| storage_pinned | A pinned type. The checker rejects the word `pin` for scope, which is not the rule of the row. |
 | The other `nll_` rows | Loans held by locals or captures past a call, loops, suspension and region bounds, which the [borrow contract](../../spec/26-destruction.md#borrow-checking) ends at a last use. In the fragment a loan lives as long as its call, so the five `nll_` rows above have no loan outside a call. nll_capture's clause value, which holds an exclusive reborrow while the owner is read, is accepted by the checker today. |
 | The other `storage_` rows | Boxes in the evaluator, which would run the accepted ones, storage providers and their release. |
