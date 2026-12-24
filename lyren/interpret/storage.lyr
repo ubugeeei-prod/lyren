@@ -1,0 +1,254 @@
+// Storage of chapter 25: boxes, the arenas that grant their slots and the
+// scopes that select an arena. Register 72 holds the provider that serves
+// the next request, or zero for the heap, which the resource table bounds.
+// A payload of a directly recursive sum takes a slot too, as the checker
+// types it.
+let storage_word :=
+  | (word : u32) : bool -> match word with
+    | 41 -> true
+    | 45 -> true
+    | 48 -> true
+    | _  -> false
+
+// box e, arena n and alloc p with their argument's value.
+let stored :=
+  | (v : bytes) (word value at : u32) : u32 -> match word with
+    | 41 when value_kind v value = value_provider ->
+      plain_value v value_handler value at
+    | 45 -> match request_slot v at with
+      | false -> (
+        let _ := drop_value v value at;
+        0
+      )
+      | true  -> fill_box v value (load_word v 72) at
+    | 48 when value_kind v value = value_u32 ->
+      plain_value v value_provider (value_first v value) at
+    | _                                      -> lacking v lacking_call at
+
+// A box is a resource that owns its payload and one slot. The provider
+// counts the boxes it holds, so that it finds one that outlives it. A drop
+// nests native frames for each box in a box, so they count as levels of a
+// sum do.
+let fill_box :=
+  | (v : bytes) (payload provider at : u32) : u32 -> (
+    let height := value_height v payload + 1;
+    let fits   := match height < run_height_limit + 1 with
+      | true  -> reserve_levels v height
+      | false -> false;
+    match fits with
+      | false -> (
+        let _ := exceeded v exceeded_depth at;
+        drop_value v payload at
+      )
+      | true  -> (
+        let resource := make_resource v at;
+        let _        := count_box v provider 1;
+        new_value v value_box payload provider resource at
+      )
+  )
+
+let count_box :=
+  | (v : bytes) (provider change : u32) : u32 -> match provider with
+    | 0 -> 0
+    | _ -> store_word v (provider + 8) (value_second v provider + change)
+
+// Take one slot from the selected provider. A full arena fails with oom,
+// which attempt can catch, and nothing falls back to the heap. A request
+// that reaches an arena whose owner is gone is invalid 5.
+let request_slot :=
+  | (v : bytes) (at : u32) : bool -> (
+    let provider := load_word v 72;
+    let left     := match provider with
+      | 0 -> 1
+      | _ -> value_first v provider;
+    match true with
+      | _ when run_halted v            -> false
+      | _ when provider = 0            -> true
+      | _ when arena_closed v provider -> 0 < broken v broken_dangling at
+      | _ when left = 0                -> 0 < raise v (plain_value v value_oom 0 at) at
+      | _ -> (
+        let _ := store_word v (provider + 4) (left - 1);
+        true
+      )
+  )
+
+// box.init e reserves the slot before e runs, so a full arena skips e. An
+// arena does not rewind, so the slot stays spent when e fails.
+let word_init := 2048
+
+let names_init :=
+  | (b v : bytes) (atom label : u32) : bool -> match true with
+    | _ when opposite (word_code b atom = word_box) -> false
+    | _ when local_place b v atom            -> false
+    | _ when 0 < lookup_declaration b v atom -> false
+    | _ when node_end b label - node_start b label = 4 ->
+      spelled_word b label 0 = packed 105 110 105 116
+    | _                                                -> false
+
+let initialize_box :=
+  | (b v : bytes) (argument at : u32) : u32 -> (
+    let single := match argument with
+      | 0 -> false
+      | _ -> next_sibling b argument = 0;
+    let provider := load_word v 72;
+    let reserved := match single with
+      | true  -> request_slot v at
+      | false -> false;
+    let payload := match reserved with
+      | true  -> evaluate b v argument take_consume
+      | false -> 0;
+    match true with
+      | _ when run_halted v    -> 0
+      | _ when opposite single -> lacking v lacking_call at
+      | _ when value_kind v payload = value_loan -> lacking v lacking_loan at
+      | _                                        -> fill_box v payload provider at
+  )
+
+// Destroy the payload of a box, then return its slot, as chapter 26 orders
+// them. The drop of the box itself is recorded with the second.
+let drop_box :=
+  | (v : bytes) (value at : u32) : u32 -> (
+    let resource := value_third v value;
+    let live     := resource_state v resource = resource_live;
+    let _        := match live with
+      | true  -> set_resource v resource resource_dropped
+      | false -> broken v broken_dropped at;
+    let _ := drop_value v (value_first v value) at;
+    match live with
+      | false -> 0
+      | true  -> (
+        let _ := count_box v (value_second v value) (0 - 1);
+        observe v event_drop value (load_word v 40) at
+      )
+  )
+
+// with h (e) for a handler alloc p: h runs once under the surrounding
+// provider, then p serves the requests of e, and the surrounding provider
+// serves again on every exit.
+let with_storage :=
+  | (b v : bytes) (scope : u32) : u32 -> (
+    let handler  := first_child b scope;
+    let at       := node_start b scope;
+    let previous := load_word v 72;
+    let made     := evaluate b v handler take_loan;
+    let selects  := value_kind v made = value_handler;
+    let arena    := owned_arena b v handler made;
+    let _        := match selects with
+      | true  -> store_word v 72 (value_first v made)
+      | false -> lacking v lacking_expression at;
+    let result := match selects with
+      | true  -> evaluate b v (next_sibling b handler) take_consume
+      | false -> 0;
+    let _ := store_word v 72 previous;
+    let _ := close_arena v arena at;
+    result
+  )
+
+// The arena that a binding or a scope owns because node makes it there, as
+// arena 3 and alloc (arena 3) do, or zero. An arena that anything else
+// gave, as a field or a call, is taken to last until the run ends.
+let owned_arena :=
+  | (b v : bytes) (node value : u32) : u32 -> (
+    let place    := inside_parentheses b node;
+    let head     := first_child b place;
+    let callee   := inside_parentheses b head;
+    let provider := match value_kind v value with
+      | 28 -> value
+      | 29 -> value_first v value
+      | _  -> 0;
+    match true with
+      | _ when provider = 0 -> 0
+      | _ when opposite (node_kind b place = tree_apply) -> 0
+      | _ when opposite (node_kind b callee = tree_name) -> 0
+      | _ when local_place b v callee            -> 0
+      | _ when 0 < lookup_declaration b v callee -> 0
+      | _ when word_code b callee = word_arena   -> provider
+      | _ when word_code b callee = word_alloc ->
+        owned_arena b v (next_sibling b head) provider
+      | _                                      -> 0
+  )
+
+// Leave the arena that node made to the newest binding, which holds value.
+let keep_arena :=
+  | (b v : bytes) (node value : u32) : u32 -> (
+    let provider := owned_arena b v node value;
+    let index    := run_binding_count v - 1;
+    match true with
+      | _ when provider = 0 -> 0
+      | _ when run_halted v -> 0
+      | _                   -> store_word v (run_binding_row index + 12) provider
+  )
+
+// An arena ends with its owner. A box that it still holds then outlived
+// its storage: invalid 5. The third word marks a closed arena, and byte 3
+// of the registers a run that closed one.
+let close_arena :=
+  | (v : bytes) (provider at : u32) : u32 -> match provider with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word v (provider + 12) 1;
+      let _ := put (v, 3, 1);
+      match value_second v provider with
+        | 0 -> 0
+        | _ -> broken v broken_dangling at
+    )
+
+let arena_closed :=
+  | (v : bytes) (provider : u32) : bool -> 0 < value_third v provider
+
+// The payload of a directly recursive sum takes a slot, and any other sum
+// holds its payload in line. The bytes 2 and 3 of the value's first word
+// then number the record of the arena that granted the slot, zero for none.
+let request_node :=
+  | (b v : bytes) (sum at : u32) : bool -> match load_word v 72 with
+    | 0 -> true
+    | _ -> match names_sum b v sum
+      (first_child b (sum_declared b (run_declaration_value v (sum - 1)))) with
+      | true  -> request_slot v at
+      | false -> true
+
+let names_sum :=
+  | (b v : bytes) (sum node : u32) : bool -> (
+    let _    := take_steps v 1;
+    let name := run_declaration_name v (sum - 1);
+    let here := match node with
+      | 0 -> false
+      | _ when node_kind b node = tree_name -> same_name b name node
+      | _                                   -> names_sum b v sum (first_child b node);
+    match true with
+      | _ when node = 0 -> false
+      | _ when here     -> true
+      | _               -> names_sum b v sum (next_sibling b node)
+  )
+
+let mark_node :=
+  | (v : bytes) (value : u32) : u32 -> (
+    let provider := load_word v 72;
+    let number   := (provider - run_value_base) / 16;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when provider = 0 -> value
+      | _ -> (
+        let _ := put (v, value + 2, number % 256);
+        let _ := put (v, value + 3, number / 256);
+        value
+      )
+  )
+
+// Whether the arena that a node's slot came from is gone.
+let node_closed :=
+  | (v : bytes) (value : u32) : bool -> (
+    let number := get (v, value + 2) + get (v, value + 3) * 256;
+    match number with
+      | 0 -> false
+      | _ -> arena_closed v (shared_value number)
+  )
+
+// The value, unless it lies in an arena that is gone: invalid 5. Only a run
+// that closed an arena walks it.
+let still_stored :=
+  | (v : bytes) (value at : u32) : u32 -> match get (v, 3) with
+    | 0 -> value
+    | _ -> match dropped_resource v value with
+      | true  -> broken v broken_dangling at
+      | false -> value

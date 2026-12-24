@@ -208,7 +208,8 @@ first two `storage_` rows: a box moves into the call that releases it, so
 a second release is rejected, and a copied address is no box. A single
 release is MEM.ALLOC.004 of the
 [storage shard](../../../lyren/.x/tests/ownership/allocation/storage.lyr),
-since the evaluator cannot run a box here yet.
+and RUN.STORE.002 of its
+[runs](../../../lyren/.x/tests/evaluation/units/storage.lyr) drops one.
 The [writers case](cases/writers.lyr) already rejects two exclusive inputs
 to one call. Compare [readers](cases/readers.lyr) and [reservation](../../../lyren/.x/tests/destruction/destruction_reserve.lyr).
 A passing call matrix alone does not verify region solving or reclamation.
