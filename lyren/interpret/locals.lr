@@ -1,0 +1,140 @@
+// Local bindings of a sequence, as chapter 02 runs them. let x := e;
+// evaluates e once, before x exists, so e never sees its own binding, and
+// binds x for the rest of the sequence. The local owns what e gave, as an
+// input owns its argument, or views what a loan lends. A later binding of
+// the same name hides an earlier one, which still lives. When the sequence
+// ends, by completing or by a failure on its way out, its locals drop what
+// they still hold in reverse order, after its value was made.
+let local_sequence :=
+  | (b v : bytes) (sequence : u32) : u32 -> (
+    let base   := run_binding_count v;
+    let result := evaluate_sequence b v (first_child b sequence)
+      (node_detail b sequence);
+    let _ := release v base (node_start b sequence);
+    result
+  )
+
+// The value that an element of a sequence gives, which the sequence then
+// discards: that of let _ := e; is e's own, so it is dropped before the
+// next element, and a named local keeps its value and gives unit. Several
+// names, a pattern and let _ := with h; are unsupported, as they are for
+// the checker. The written type of let x : u8 := 3; gives the number its
+// width, see written_as.
+let evaluate_local :=
+  | (b v : bytes) (binding : u32) : u32 -> (
+    let at       := node_start b binding;
+    let patterns := first_child b binding;
+    let name     := first_child b patterns;
+    let after    := next_sibling b patterns;
+    let typed    := node_kind b after == tree_signature;
+    let written  := match typed with
+      | true  -> first_child b after
+      | false -> 0;
+    let initializer := match typed with
+      | true  -> next_sibling b after
+      | false -> after;
+    let plain := match true with
+      | _ when 0 < node_detail b binding -> false
+      | _ when 0 < next_sibling b name   -> false
+      | _                                -> node_kind b name == tree_name;
+    let made := match plain with
+      | true  -> evaluate b v initializer take_consume
+      | false -> lacking v lacking_expression at;
+    let value := written_as b v written made;
+    match true with
+      | _ when run_halted v    -> 0
+      | _ when wildcard b name -> value
+      | _                      -> name_local v name value at
+  )
+
+// Bind the value under its name. An owner drops it when the sequence ends,
+// and a loan binds as a view. A view whose resource was dropped already, as
+// that of a temporary its callee dropped, breaks nothing until a use of it.
+let name_local :=
+  | (v : bytes) (name value at : u32) : u32 -> (
+    let _ := match value_kind v value == value_loan with
+      | true  -> bind_value v name (value_first v value) held_view at
+      | false -> bind_value v name value held_owner at;
+    shared_value shared_unit
+  )
+
+// Name the explicit fields of a construction, bound from index on, once all
+// of them ran. Before that a label would hide a local or an input of its
+// name from a later field, as w does in size (w := 7, h := w).
+let name_given :=
+  | (b v : bytes) (element index : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word v (run_binding_row index) (first_child b element);
+      name_given b v (next_sibling b element) (index + 1)
+    )
+
+// Whether a consuming use of the binding at index empties it: one that
+// holds a resource, or an owner of a future. A future that owns nothing
+// moves too, since the place it left would keep its loans after the new
+// owner ended, as f would in let _ := f; bump h.
+let leaves_place :=
+  | (v : bytes) (index value : u32) : bool -> match bears_resource v value with
+    | true  -> true
+    | false -> match run_binding_state v index == held_owner with
+      | true  -> holds_future v value
+      | false -> false
+
+// Where the lending walk of use_walk enters a node: at its first child,
+// or past the name of a local binding that can change no use the walk
+// places. Such a name is neither the owner's nor that of a callee, which
+// is a declaration or the prelude's cell. The walk stops at any other
+// pattern.
+let walked_child :=
+  | (b v : bytes) (name node : u32) : u32 -> (
+    let inner := first_child b node;
+    let bound := match node with
+      | 0 -> false
+      | _ -> node_kind b node == tree_binding;
+    let local := match bound with
+      | true  -> first_child b inner
+      | false -> 0;
+    match true with
+      | _ when local == 0               -> inner
+      | _ when 0 < node_detail b node   -> inner
+      | _ when 0 < next_sibling b local -> inner
+      | _ when opposite (node_kind b local == tree_name) -> inner
+      | _ when same_name b name local           -> inner
+      | _ when word_code b local == word_cell   -> inner
+      | _ when 0 < lookup_declaration b v local -> inner
+      | _                                       -> next_sibling b inner
+  )
+
+// Whether the clause value or future at node uses its capture of the
+// name, which its body must spell. An input that every clause binds hides
+// the capture. Any other pattern that spells it, as the local in
+// | () -> (let h := u32 4; h), leaves uses that no spelling tells apart,
+// so the run is unsupported there rather than end in a false conflict.
+let names_capture :=
+  | (b v : bytes) (node name : u32) : bool -> match true with
+    | _ when first_use b v node name == node_end b node -> false
+    | _ when inputs_hide b node name -> false
+    | _ when pattern_spells b v node name syntax_node_base -> (
+      let _ := lacking v lacking_capture (node_start b node);
+      true
+    )
+    | _                                                    -> true
+
+// Whether a pattern from the record at on, inside node, spells the name.
+let pattern_spells :=
+  | (b v : bytes) (node name at : u32) : bool -> (
+    let _      := take_steps v 1;
+    let start  := node_start b at;
+    let stop   := node_end   b at;
+    let inside := match true with
+      | _ when at == load_word b 20            -> false
+      | _ when opposite (node_kind b at == 14) -> false
+      | _ when start < node_start b node       -> false
+      | _ when node_end b node < stop          -> false
+      | _                                      -> spelled_in b name start stop;
+    match true with
+      | _ when inside               -> true
+      | _ when at == load_word b 20 -> false
+      | _ when run_step_limit < load_word v 24 -> false
+      | _                                      -> pattern_spells b v node name (at + 20)
+  )

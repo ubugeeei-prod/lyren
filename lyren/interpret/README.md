@@ -34,8 +34,10 @@ between files. For the run filter, then join these files in this order.
 6. [handlers.lr](handlers.lr) runs a handler scope, `with attempt (e)`.
 7. [operators.lr](operators.lr) runs the operators on integers and truth
    values.
-8. [run.lr](run.lr) calls `main` and checks that nothing leaked.
-9. [main.lr](main.lr) is the run filter.
+8. [locals.lr](locals.lr) binds the locals of a sequence and drops them
+   when it ends.
+9. [run.lr](run.lr) calls `main` and checks that nothing leaked.
+10. [main.lr](main.lr) is the run filter.
 
 For the observer, join [text.lr](../syntax/text.lr) and
 [fragments.lr](../syntax/fragments.lr) of lyren/syntax, which decode a
@@ -104,7 +106,8 @@ frame ends, in reverse order of acquisition, and a view never does.
   capture its body names, as `reserve h (| () -> peek h)`: the call could
   read it while the `mut` input holds it. Every named binding of the
   maker is captured, so a body that never names `h` keeps no reader of
-  it. Nor does a call while a future of the caller that has not run
+  it, and one that binds an `h` itself, as in
+  `(| () -> (let h := u32 4; h))`, is unsupported 5 there. Nor does a call while a future of the caller that has not run
   keeps such a reader, as `bump h` in `match future (size h) with |
   pending -> (bump h; pending.await)`, since a suspended computation
   keeps its loans until it completes or is cleaned up. After
@@ -179,6 +182,37 @@ invalid 6@324
 In `reserve h (close h)`, `close` takes `h` while `reserve`'s exclusive
 loan of it is pending, and `reserve` never reads `h` afterwards, so
 before moves asked for pending loans this run completed with `value 8`.
+
+## Local bindings
+
+In a sequence, `let x := e;` runs `e` once and binds `x` for the rest of
+the sequence, as [chapter 02](../.x/spec/02-language.md) evaluates it, so
+`e` never sees its own binding. `let x : t := e;` also gives a number the
+width that `t` writes, and `let _ := e;` drops the value before the next
+element runs. A later binding of a name hides an earlier one.
+
+- A local owns its value as an input owns its argument, and moves the
+  same way. A local that binds a loan views what it lends. If that was
+  dropped already, a use of the local is invalid 5 and an unused one
+  breaks nothing.
+- When the sequence ends, after its value was made, its locals drop what
+  they still hold in reverse order of binding, a hidden one too. A
+  failure drops them the same way, before a `with attempt (e)` around the
+  sequence gives its payload. The checker lets such a sequence give only
+  a truth value, an integer, a text or unit, so no loan of a local leaves
+  it.
+- A future moves from place to place even when it owns nothing, so
+  `let _ := f;` ends the loans that `f` kept.
+
+```text
+$ printf D | cat - binding_moved.image | interpret | observe
+entries 0 body - drops main,main destroys first,second value 3
+```
+
+There `let x := first 1; let y := second 2; let z := x;` left `z` as the
+last owner bound, so the first handle goes before the second one. Several
+names, a pattern and `let _ := with h;` are unsupported 1, as they are
+for the checker.
 
 ## Calls
 
@@ -574,7 +608,7 @@ outcome.
 | events | 512 |
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
-| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per source byte a capture check scans and one per node the lending walk visits |
+| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans and one per node the lending walk visits |
 | depth | 31 nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
@@ -622,7 +656,7 @@ view of a future, suspension itself, loans kept inside other values, the
 exclusivity of a `mut` loan taken as a value, products other than
 records, moving a field that does not copy out by value, the leading-dot
 projection function `.name`, sums beyond `option`, a `result` that a
-scope keeps, local `let`, effects other than `log` and `fail`, handlers
+scope keeps, effects other than `log` and `fail`, handlers
 other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
@@ -638,4 +672,6 @@ the same place exclusively, which needs the liveness of that binding,
 since a clause value that no later use reaches keeps no live loan. The
 checker accepts the kept readers that the evaluator ends with invalid 6,
 a call's own input and a pending future of its caller or of a moved
-place's frame.
+place's frame. Nor does the evaluator see that a local which views `x`
+is read after `bump x` took `x` exclusively, as in `let v := view x;
+bump x; size v`, which the checker accepts too, so that run completes.

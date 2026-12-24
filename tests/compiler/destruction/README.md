@@ -114,6 +114,13 @@ three surround destruction_cancel: a cancelled future
 destroys what it took where it is dropped, an awaited one leaves that to
 its body, and one that only reads takes nothing.
 
+The eight `binding_` cases drop the
+[locals of a sequence](../../../lyren/interpret/README.md#local-bindings).
+Their expected orders were worked out by hand from the
+[exit paths](../../../lyren/.x/spec/26-destruction.md#exit-paths) of
+chapter 26, reverse order of acquisition, where a move gives the value to
+a new owner.
+
 | Case | Next to | Shows |
 | --- | --- | --- |
 | [readers](cases/readers.lr) | overlap | Two `ref` inputs of one call share the stream. |
@@ -171,6 +178,14 @@ its body, and one that only reads takes nothing.
 | [abandoned_owners](cases/abandoned_owners.lr) | cancel | So does a clause value that never runs, by its body's first uses even against its maker's bindings: `shut buffer file` after `(file) (buffer)` builds the buffer first and releases `file_handle,byte_buffer` where `discard`'s frame drops it. Before owned captures followed first uses: `unsupported 5`. |
 | [awaited_owner](cases/awaited_owner.lr) | cancel | Awaited, the future's body consumes the stream, and `close` destroys it once. |
 | [cancelled_view](cases/cancelled_view.lr) | cancel | A future that only reads the stream takes no duty: cancelling it destroys nothing, and `start`'s frame destroys the stream once. |
+| [binding_order](cases/binding_order.lr) | order | Locals `x` then `y` drop `y`'s value, then `x`'s. |
+| [binding_shadow](cases/binding_shadow.lr) | binding_order | A hidden `x` still lives until the sequence ends and drops after the `x` that hides it. |
+| [binding_moved](cases/binding_moved.lr) | binding_order | `let z := x;` makes `z` the last owner, so x's value drops before `y`'s. |
+| [binding_discarded](cases/binding_discarded.lr) | binding_order | `let _ := x;` drops the value before `y` is made. |
+| [binding_reused](cases/binding_reused.lr) | binding_moved | A use of `x` after `let z := x;` is rejected. Run anyway: invalid 1 at that `x`. |
+| [binding_reserved](cases/binding_reserved.lr) | idle_reserve | `reserve h (let k := h; u32 1)` moves the reserved `h` into a local: rejected. Run anyway: invalid 6 at the inner `h`. |
+| [binding_unwound](cases/binding_unwound.lr) | binding_order | A failure inside `with attempt` drops the locals of its sequence, then the scope's payload, and the outer local last. |
+| [binding_captured](cases/binding_captured.lr) | binding_order | A local clause value that consumes `x` but never runs drops it in its own turn, before `y`. |
 
 ## Coverage boundary
 
@@ -373,7 +388,7 @@ cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{handlers,operators,locals,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then:
@@ -391,5 +406,5 @@ the 516 programs of #831 took the suite from
 
 The comparator reads at most 65,536 bytes, the limit of the shared
 [row reading](../guards/rows.lr), and the filters' lines, the rows and
-the whole programs take 57,741 of them. Keep a new case's program
+the whole programs take 62,321 of them. Keep a new case's program
 short, as idle_reserve's handle in place of nested_move's stream.

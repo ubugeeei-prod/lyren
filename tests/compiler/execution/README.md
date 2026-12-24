@@ -247,6 +247,26 @@ Each case changes one thing next to a row or another case.
 | [less_shown_right](cases/less_shown_right.lr) | less_order | A left operand that carries no width takes the one that the right operand shows. |
 | [less_unshown](cases/less_unshown.lr) | less_shown_right | Neither operand shows a width: `unsupported 1`, never a guess. |
 | [future_skipped](cases/future_skipped.lr) | future_own | An awaited future whose `&&` skips the operand that consumes its captured handle drops the handle as its run ends. |
+| [bound_value](cases/bound_value.lr) | sequence_complete | `let x := u32 3; x + 1` gives 4. Before: `unsupported 1`, as for every `bound_` case below. |
+| [bound_width](cases/bound_width.lr) | bound_value | The `u8` that the local writes gives 255 its width: 255 + 1 is 0. |
+| [bound_wide](cases/bound_wide.lr) | bound_width | A local written `u128` is `unsupported 1` at its type, never truncated. |
+| [bound_initializer](cases/bound_initializer.lr) | bound_value | Each initializer sees the binding before its own: 3, then 4, then 8. |
+| [bound_once](cases/bound_once.lr) | argument_order | Two initializers log once each, in order, though `x` is read twice. |
+| [bound_scope](cases/bound_scope.lr) | bound_initializer | An inner `x` ends with its sequence, so the outer one is read after it: 6. |
+| [bound_failure](cases/bound_failure.lr) | argument_failure | A failing initializer binds nothing, and `main` drops the local before it. |
+| [bound_loan](cases/bound_loan.lr) | bound_value | A local that binds a loan views the handle, which its owner drops once. |
+| [bound_dangling](cases/bound_dangling.lr) | bound_loan | A local that views a dropped temporary is `invalid 5` at its first use. The checker accepts it. |
+| [bound_unread](cases/bound_unread.lr) | bound_dangling | Without that use the run completes. |
+| [bound_capture](cases/bound_capture.lr) | capture | A clause value keeps the `n` it was made with, not a later `n`: 4 + 9. |
+| [bound_inside](cases/bound_inside.lr) | capture_lend | The lending walk goes past a local inside the clause value, so it still lends `h`. |
+| [bound_hiding](cases/bound_hiding.lr) | bound_inside | A local inside that takes the owner's name leaves the use untold: `unsupported 5`. |
+| [bound_beside](cases/bound_beside.lr) | bound_hiding | The same beside a `mut` input: `unsupported 5`, not a false conflict. |
+| [bound_future](cases/bound_future.lr) | capture_future | A pending future in a local keeps its loan of `h`, so `bump h` is `invalid 6`. The checker accepts it. |
+| [bound_cancelled](cases/bound_cancelled.lr) | bound_future | `let _ := f;` ends that future and its loan, so `bump h` runs. |
+| [bound_guard](cases/bound_guard.lr) | bound_value | Two guards read an owner and a number bound before the match. |
+| [bound_fields](cases/bound_fields.lr) | record_failure | In `size (width := 7, height := width)` the second field reads the local `width`: 1. |
+| [input_fields](cases/input_fields.lr) | bound_fields | Nor does a field hide an input of its name: 1. Before: 7. |
+| [bound_budget](cases/bound_budget.lr) | call_budget | 64 locals read 5,120 times end with `limit 6`. |
 
 ## Controls
 
@@ -452,6 +472,25 @@ Each of these changes made the replay fail when its cases were added.
 - Before an input's written scalar gave its argument a width, cases
   input_relay, input_wide and input_partial stopped as `unsupported 1`,
   and set_relayed as `unsupported 2`.
+- Before a sequence bound locals, every `bound_` case stopped as
+  `unsupported 1`.
+- Never dropping a sequence's locals at its end. Case bound_scope then
+  gives 10, and binding_unwound of the destruction suite destroys
+  `reason` first.
+- Keeping `let _ := e;` as a binding. Case bound_cancelled then ends
+  `invalid 6`, and binding_discarded destroys `second` first.
+- Sharing a future between places as before. Case bound_cancelled then
+  ends `invalid 6`.
+- Naming each explicit field as soon as it ran, as before. Cases
+  bound_fields and input_fields then give 7.
+- Letting lookups pass locals without a step. Case bound_budget then
+  spends the native fuel and prints nothing.
+- Asking only whether a clause value spells the name. Case bound_beside
+  then ends `invalid 6`.
+- Letting the lending walk pass a local of the owner's name. Case
+  bound_hiding then moves the outer handle and ends `invalid 1`.
+- Checking a loan where it is bound. Case bound_unread then ends
+  `invalid 5`.
 - Before options printed, cases option_wide, option_nested and
   option_none reported `value other`.
 - Printing a payload without its parentheses. Case option_nested then
@@ -470,7 +509,7 @@ cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,run,main}.lr | trim > evaluator.lr
+  lyren/interpret/{handlers,operators,locals,run,main}.lr | trim > evaluator.lr
 cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
   lyren/interpret/{observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then:
