@@ -91,27 +91,28 @@ may be uninitialized.
 `witness_verdict (target, r, offset, width, code)` checks a declared
 representation witness: the claim that no live value of r holds code in
 the scalar of that width at that offset, so that an enclosing sum may use
-it. It accepts only an always-initialized scalar whose live values never
-hold the code, which is a spare code of the niche. Otherwise it reports
-why:
+it. The answer is `accepted` only for an always-initialized scalar whose
+live values never hold the code, which is a spare code of the niche.
+Otherwise it is `refused` with a reason:
 
-| Verdict | Reason |
+| Reason | Meaning |
 | --- | --- |
-| 0 | Accepted |
-| 1 | A live value holds the code, as NaN does in a float or zero in a raw pointer |
-| 2 | The bytes lie in an atomic cell, whose contents change independently |
-| 3 | Padding, or payload storage inactive in none |
-| 4 | Uninit storage, which need not hold a value |
-| 5 | The bytes are not one whole scalar of r |
+| `live_value` | A live value holds the code, as NaN does in a float or zero in a raw pointer |
+| `atomic_cell` | The bytes lie in an atomic cell, whose contents change independently |
+| `inactive_storage` | Padding, or payload storage inactive in none |
+| `unset_storage` | Uninit storage, which need not hold a value |
+| `no_whole_scalar` | The bytes are not one whole scalar of r |
 
 `c_verdict (target, r)` tells whether r may cross a C boundary without a
 binding, under the native C profile of
 [35-abi.md](../../.x/spec/35-abi.md#native). On sysv64, fixed-width
 integers, f32, f64, thin pointers and pairs of those cross directly, since
-a pair already lays its fields out as a C record. A fin, a boolean or an
-option needs a foreign codec, even where its size matches an integer. A
-box, uninit storage or an atomic cell needs a declared ownership or
-sharing protocol. Wasm32 has no C profile here.
+a pair already lays its fields out as a C record. The answer for them is
+`crosses`, and for the others `needs` with what is missing. A fin, a
+boolean or an option needs a `foreign_codec`, even where its size matches
+an integer. A box, uninit storage or an atomic cell needs a
+`declared_protocol` for its ownership or sharing. Wasm32 has no C profile
+here, so everything needs a `target_profile`.
 
 The [layout suite](../../../tests/compiler/layout/) probes the engine on
 the [acceptance scenarios](../../.x/tests/layout.jsonl) and on the
