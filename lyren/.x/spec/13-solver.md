@@ -297,8 +297,10 @@ about each new variable of the same carrier as a hypothesis.
 
 A hypothesis is a node of its own. Replay tracks for each node which
 hypotheses stay open and which certificate variables stay free. Induction
-closes the hypotheses and the variables of its cases and nothing else
-does. The last node must leave neither. These two sets have a reason each:
+closes the hypotheses and the variables of its cases. A
+[case node](#cases) closes the hypotheses of its two proofs. Nothing else
+closes any. The last node must leave neither. These two sets have a reason
+each:
 
 - An open hypothesis at the end would prove the goal from itself.
 - A free variable at the end would assume that its sort has an element.
