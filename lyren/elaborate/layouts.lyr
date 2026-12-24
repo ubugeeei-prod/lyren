@@ -75,26 +75,6 @@ let word_layout_of :=
     | 59 -> (scalar_layout  64, layout_inhabited)
     | _  -> unmeasured 0
 
-// Whether a node is a numeral of decimal digits alone that a word holds, and
-// its value. The parse filter left how many bits the value has.
-let layout_number :=
-  | (b : bytes) (node : u32) : (bool, u32) ->
-    match node_kind b node = tree_number with
-      | false -> (false, 0)
-      | true  -> match node_detail b node * 256 + node_fact b node < 33 with
-        | false -> (false, 0)
-        | true  -> layout_digits b (node_start b node) (node_end b node) 0
-
-let layout_digits :=
-  | (b : bytes) (i stop value : u32) : (bool, u32) -> match i < stop with
-    | false -> (true, value)
-    | true  -> (
-      let digit := source_byte b i - 48;
-      match digit < 10 with
-        | true  -> layout_digits b (i + 1) stop (value * 10 + digit)
-        | false -> (false, 0)
-    )
-
 // The layout of a written type. A name of the unit has that of its value: a
 // transparent alias that of the type it names, and new t that of t, which
 // chapter 10 makes its representation.
@@ -206,20 +186,43 @@ let thin :=
         )
   )
 
-// layout packed t for a record t, whose modifier starts at modifier. Any
-// other modifier has no layout here.
+// layout m t for a record t, whose modifier starts at modifier. Packed fields
+// have no padding, and those of layout c stand in declaration order at the
+// next multiple of their alignment, as chapter 35 places them. The order of
+// the fields under layout (align n) is as open as in a plain record.
 let placed_layout :=
   | (b t : bytes) (modifier depth : u32) : (layout, u32) -> (
-    let first := match packs b modifier with
-      | true  -> written_fields b t (next_sibling b modifier)
-      | false -> 0;
+    let form  := layout_modifier b modifier;
+    let first := match form with
+      | 1 -> written_fields b t (next_sibling b modifier)
+      | 2 -> written_fields b t (next_sibling b modifier)
+      | _ -> 0;
     match first with
       | 0 -> unmeasured 0
-      | _ -> fields_layout b t first true depth (bare_layout 0 1) layout_inhabited
+      | _ -> fields_layout b t first (form = layout_packed) depth
+        (bare_layout 0 1) layout_inhabited
   )
 
-let packs :=
-  | (b : bytes) (modifier : u32) : bool -> layout_word b modifier = 43
+// The n of (align n) from its code, see layout_modifier.
+let asked_alignment :=
+  | (code : u32) : u32 -> match code with
+    | 3 -> 1
+    | _ -> 2 * asked_alignment (code - 1)
+
+// Whether the fields of layout (align n) t need no more than n, which is a
+// power of two. No chapter says what a lower alignment than theirs means.
+// The largest one does not depend on their order.
+let aligns_fields :=
+  | (b t : bytes) (modifier depth : u32) : bool -> (
+    let bound := asked_alignment (layout_modifier b modifier);
+    let first := written_fields b t (next_sibling b modifier);
+    let (whole, known) := fields_layout b t first false depth (bare_layout 0 1) 1;
+    let layout (_, align, _, _, _, _) := whole;
+    match true with
+      | _ when first = 0 -> false
+      | _ when known = 0 -> false
+      | _                -> align < bound + 1
+  )
 
 // The fields from element on after those placed so far. A product is empty
 // when a field is.
@@ -279,6 +282,17 @@ let layout_value :=
       | _                             -> node
   )
 
+// The modifier of layout m t, or zero for any other type.
+let layout_form :=
+  | (b t : bytes) (node : u32) : u32 -> (
+    let head := first_child b node;
+    match true with
+      | _ when opposite (node_kind b node = tree_apply) -> 0
+      | _ when opposite (layout_word b head = 42)       -> 0
+      | _ when 0 < layout_declared b t head             -> 0
+      | _                                               -> next_sibling b head
+  )
+
 // Where the field that name labels starts among the fields from element on,
 // or 4294967295 without such a field or once a field before it has no layout.
 let labeled_start :=
@@ -302,10 +316,11 @@ let labeled_start :=
 // The name follows the type. Only layout t gives its fields places.
 let field_offset :=
   | (b t : bytes) (written : u32) : (bool, u32) -> (
-    let modifier := next_sibling b (first_child b (layout_value b t written));
+    let modifier := layout_form b t (layout_value b t written);
+    let tight    := layout_modifier b modifier = layout_packed;
     let first    := written_fields b t (next_sibling b modifier);
     let name     := next_sibling b written;
-    let start    := labeled_start b t first name (packs b modifier) (bare_layout 0 1);
+    let start    := labeled_start b t first name tight (bare_layout 0 1);
     (start < 4294967295, start)
   )
 
@@ -316,7 +331,13 @@ let query_answer :=
     let _ := store_word b layout_steps 0;
     let (whole, known) := type_layout b t written layout_depth;
     let layout (extent, align, _, _, _, _) := whole;
+    let modifier := layout_form b t (layout_value b t written);
+    let form     := layout_modifier b modifier;
     match query with
+      | 2 when layout_c < form -> (
+        let fits := aligns_fields b t modifier layout_depth;
+        (fits, asked_alignment form)
+      )
       | _ when known = 0 -> (false, 0)
       | 1                -> (true, extent)
       | 2                -> (true, align)

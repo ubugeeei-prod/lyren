@@ -210,6 +210,104 @@ let settle_query :=
       | _            -> unsupported e missing_type_form at
   )
 
+// What layout m t asks of the record t, whose modifier starts at modifier and
+// whose first field is given: the fields of layout c must be ones that a C
+// record holds, and those of layout (align n) need no more than n.
+let settle_layout :=
+  | (b e : bytes) (modifier field : u32) : u32 -> (
+    let at := node_start b modifier;
+    match layout_modifier b modifier with
+      | 1 -> 0
+      | 2 -> settle_c_fields b e field
+      | _ -> (
+        let _     := store_word b layout_steps 0;
+        let known := aligns_fields b e modifier layout_depth;
+        let _     := store_word e 32 (load_word e 32 + 8 * query_steps b);
+        match true with
+          | _ when opposite (elaborate_step e at) -> 0
+          | _ when known -> 0
+          | _            -> unsupported e missing_type_form at
+      )
+  )
+
+let settle_c_fields :=
+  | (b e : bytes) (field : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let element := field_element e field;
+      let written := field_written b element;
+      let at      := match written with
+        | 0 -> node_start b element
+        | _ -> node_start b written;
+      match c_field e (field_type e field) with
+        | 0 when elaborate_step e at -> settle_c_fields b e (next_field e field)
+        | 0 -> 0
+        | 1 -> reject_rule e rule_type at
+        | _ -> unsupported e missing_type_form at
+    )
+
+// Whether a field of this type may stand in layout c t: 0 when it may, 1 when
+// it may not and 2 when no chapter says. Chapter 35 permits integers of 8,
+// 16, 32 and 64 bits, f32, f64, thin pointers and nonempty records with the
+// C layout. It asks for a u8 in place of a bool and admits no closure. An
+// option and a fin need a codec there, and packed fields are no C record.
+// What crosses for a text, a slice, a sum, an owner, a plain record or an
+// aligned one is a rule of its own or open.
+let c_field :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t    := resolve e ty;
+    let form := integer_form e t;
+    match type_kind e t with
+      | _ when 0 < form -> match form % integer_signed with
+        | 8  -> 0
+        | 16 -> 0
+        | 32 -> 0
+        | 64 -> 0
+        | _  -> 1
+      | 1 -> 1
+      | 6 when elaborate_step e 0 -> match fields_of e t with
+        | 0 -> c_field e (type_second e t)
+        | _ -> 2
+      | 7  -> 1
+      | 8  -> thin_loan e (type_first e t)
+      | 9  -> thin_loan e (type_first e t)
+      | 10 -> 1
+      | 27 -> match layout_code e t with
+        | 1 -> 1
+        | 2 -> 0
+        | _ -> 2
+      | 34 -> thin_loan e (type_first e t)
+      | 35 -> thin_loan e (type_first e t)
+      | 36 -> 1
+      | 37 -> 1
+      | 38 -> 0
+      | 39 -> 0
+      | 40 -> 1
+      | _  -> 2
+  )
+
+// A pointer to a value of known size is thin, 0. Whether one to a text, a
+// slice, a function or another type is, stays open, 2.
+let thin_loan :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | _ when integer_type e t -> 0
+      | _ when float_type e t   -> 0
+      | 1 -> 0
+      | 6 when elaborate_step e 0 -> match fields_of e t with
+        | 0 -> thin_loan e (type_second e t)
+        | _ -> 0
+      | 7  -> 0
+      | 8  -> 0
+      | 9  -> 0
+      | 27 -> 0
+      | 34 -> 0
+      | 35 -> 0
+      | 36 -> 0
+      | _  -> 2
+  )
+
 let settle_check :=
   | (b e : bytes) (check : unsettled) (about : u32) : u32 -> match check with
     | names_constructor name -> keep_name e name about
@@ -222,7 +320,8 @@ let settle_check :=
       let _ := text_body b e start about;
       0
     )
-    | measures_type argument -> settle_query b e argument about
+    | measures_type argument -> settle_query  b e argument about
+    | lays_out modifier -> settle_layout b e modifier about
 
 // The check of a row, as unsettled_words split it.
 let unsettled_at :=
@@ -236,6 +335,7 @@ let unsettled_at :=
       | 5 -> declares_record start
       | 6 -> measures_type start
       | 7 -> reads_array start
+      | 8 -> lays_out start
       | _ -> reads_numeral (write 256)
   )
 
