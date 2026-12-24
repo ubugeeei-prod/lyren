@@ -91,6 +91,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | [repeated](modules/repeated.json), [repeated_shared](modules/repeated_shared.json) | Equal values below each other are shared. Those of two sides, of another type and of calls are not |
 | [carried](modules/carried.json), [carried_dropped](modules/carried_dropped.json) | Inputs of a loop that never change go. Two that swap stay |
 | [chain](modules/chain.json), [chain_straight](modules/chain_straight.json) | Blocks join, two empty ones go, and an endless empty loop stays |
+| [series_loop](modules/series_loop.json), [series_dropped](modules/series_dropped.json) | A loop made from a tail call loses the three inputs that no turn changes |
 | [unused](modules/unused.json), [unused_gone](modules/unused_gone.json) | An input that only feeds itself goes. A division that may trap stays, and so does an unused call to endless recursion, the scenario `semantics_dead` |
 
 [calls.txt](calls.txt) has the same form for the tool with the
@@ -99,7 +100,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | Module | Shows |
 | --- | --- |
 | [hash](modules/hash.json), [hash_joined](modules/hash_joined.json) | A loop over helper functions. After two rounds of `inline` nothing calls the helpers |
-| [moves_loop](modules/moves_loop.json) | The tail call of `turn` in [moves](modules/moves.json) is a jump, and other recursion stays |
+| [series](modules/series.json), [series_loop](modules/series_loop.json) | The tail call of `series` becomes a jump, since two of its five inputs change. That of `ramp` stays, with two of four |
 
 These answers were checked by hand. Three comparisons of runs look for wrong
 numbers. The first and the last use the passes on calls and then the longest
@@ -119,6 +120,23 @@ The suite also builds the optimizer with two mistakes. One makes `x - 0` give
 0, and the sweep has to notice it. The other counts new values wrongly. The
 verifier has to refuse that code, and the old code has to stay.
 
+### Steps
+
+A pass can also make a program slower. Each line of [steps.txt](steps.txt)
+pins how many instructions the engine runs for the compiled module, before
+and after all passes:
+
+```text
+NAME | MODULE | REQUEST | STEPS BEFORE | STEPS AFTER
+```
+
+The counts do not depend on the machine. A better compiler or pass changes
+them, and then the new numbers belong in the table. [moves](modules/moves.json)
+has to stay as it is, because a loop would cost steps there. The line
+`loop_unused` shows what the [guess of
+`loop`](../../../coda/graph/README.md#passes-on-calls) can cost: five steps for
+a function that never turns.
+
 ## Generated modules
 
 [grow.lyr](grow.lyr) writes a random module and a request for it. It takes a
@@ -126,7 +144,8 @@ kind and a seed, and the same two always give the same module. Every run
 of such a module ends, since each block that a loop can come back to takes
 one from a budget. The last function of a module is a small leaf, so that
 `inline` has calls to replace. The interpreter and the compiled code have to
-agree on 40 modules of each kind, before and after the passes.
+agree on 40 modules of each kind, before and after the passes. The passes
+may not add a step to any of them.
 
 | Kind | Loops |
 | --- | --- |

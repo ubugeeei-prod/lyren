@@ -333,7 +333,7 @@ gives the same answers.
 | Pass | What it does | Rows of the plan |
 | --- | --- | --- |
 | `inline` | Writes a function in the place of each call to it, if it has one block, at most 32 instructions, no call and a `return` | [I1](../optimizations/program.md) |
-| `loop` | Makes a tail call of a function to itself a jump. The function gets a new first block, since no edge may lead to that one | [C9](../optimizations/values.md) |
+| `loop` | Makes a tail call of a function to itself a jump, if that pays. The function gets a new first block, since no edge may lead to that one | [C9](../optimizations/values.md) |
 | `uncalled` | Leaves out the functions that no export reaches through calls | [I7](../optimizations/program.md) |
 
 `inline` takes the bodies as they were before the pass, so another round is
@@ -341,6 +341,23 @@ needed for a function that became a leaf by it. A leaf calls nothing, so
 the calls never form a cycle and no run needs more frames than before. The
 instructions keep their order, and a division still traps where the call
 was.
+
+`loop` counts steps of the compiled WebAssembly before it changes a
+function. A tail call takes one step for each input and one for the call. A
+jump takes two for each input, since it also stores the value, and one for
+the branch. An input that no turn changes costs the jump nothing, once
+`inputs` has dropped it. For n inputs, of which m change, and t turns in each
+call of the function, a loop pays if
+
+```text
+(t + 1) * (2 * m + 1) < t * (n + 1)
+```
+
+The new first block makes the one jump more. A module does not say how often
+a function turns, so the pass takes t as 8. If a call makes fewer turns, it
+loses at most 2 * m + 1 steps. The engine confirms these counts in
+[steps.txt](../../tests/compiler/coda-graph/steps.txt). A native target has
+other costs and will need a rule of its own.
 
 In the report `inline` and `loop` count calls. `uncalled` has a line with the
 number 1 for each function that goes.
