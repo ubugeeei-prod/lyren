@@ -344,21 +344,11 @@ The completion order only changes the order in which allowed attempts
 are evaluated. Order 1 evaluates them last first. Both report the
 earliest success in stable order and charge every attempt up to it.
 
-Without such a proof, search first tries values that refute most false
-goals: 0, 1, the last value of the range and each constant of the goal and
-the facts with its two neighbours. It takes at most 16 values, and for
-several variables only as many as give at most 256 assignments. Each
-assignment costs one step, so a later answer costs at most 256 steps more
-than it would without this pass.
-
-Then natural search assigns each variable from 0 up to the largest
-constant plus one, in stable order. That enumeration can only find a
-countermodel. A goal about at most two eight-bit variables has 256 or
-65,536 assignments, and each one costs a step. If the budget covers them
-all, search writes the rule 3 certificate at once, because its replay
-tries every assignment anyway. Only when the replay refuses it does search
-go through the assignments itself, to name the first one that refutes the
-goal. Neither verdict ever proves a negation.
+Without a proof, natural search assigns each variable from 0 up to the
+largest constant plus one, in stable order. That enumeration can only
+find a countermodel. Eight-bit search checks every assignment of at most
+two variables. Completing them without a countermodel yields a rule 3
+certificate. Neither verdict ever proves a negation.
 
 A proof is cached under its rules, goal form and every fact in scope with
 its stable identity. A hit replays the stored certificate and charges its
@@ -476,8 +466,7 @@ The arena holds 16 variable slots, 256 terms, 64 facts, 16 scopes and
 64 certificate nodes. The cache key with the goal and every fact in scope
 fits in 1,536 words. Combinations use at most two premises, and the
 first multiplier of a pair stays below 9. Products need a constant
-factor. The eight-bit enumeration stops at two variables, which take 0.6 to
-1.0 of the 5 billion fuel units of a process.
+factor. The eight-bit enumeration stops at two variables.
 Propositions have countermodels of at most three worlds and no proofs.
 Functions take and return elements, not naturals, words or proofs, so a
 path and a comparison share no term. A term has at most 64 levels, and a
@@ -487,7 +476,7 @@ theories are not implemented. The [kernel adapter](#what-the-kernel-lacks)
 rebuilds fewer certificates than replay accepts, and none with rules 8
 to 10.
 
-The library with the wire checks is about 164 KB of source. Like the
+The library with the wire checks is about 130 KB of source. Like the
 adapter it passes through the workspace's input filter, which leaves
-about 102 KB and 27,600 of the 33,097 C0 tokens that a unit may have. A
+about 82 KB and 22,400 of the 33,097 C0 tokens that a unit may have. A
 further theory will need a unit of its own behind the same wire format.

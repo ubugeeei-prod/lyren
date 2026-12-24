@@ -18,17 +18,8 @@ The seed is trusted code. The checksum detects accidental damage. A
 self-rebuild checks consistency but cannot establish provenance. Independent
 human review of the bootstrap trust base remains outstanding.
 
-There are two Mac objects. `./x boot` links the one in this directory and
-first checks it against [darwin.sha256](darwin.sha256). The release
-[bootstrap-v1](https://github.com/ubugeeei-prod/lyren/releases/tag/bootstrap-v1)
-has an older one. Each object can be rebuilt from the sources of one revision.
-
-| Object | Sources | SHA-256 |
-| --- | --- | --- |
-| This directory | `4a46f545` | `5f3208e3fee7d5924ba417ddc2b5c66357c2ea7a5fbfcaba110ccf48a719f763` |
-| Release | `70b2abd6` | `9493802fee0a0f72a621b903dd17b321980a71bee50b2836e5b9a25db9037646` |
-
-For an independent build path, use the source at `4a46f545` and follow the
+For an independent build path, use the source at `4a46f545`, which last
+regenerated the object, and follow the
 [MLIR 17 recipe](../mlir/#apple-silicon) through creation of `lower.o`.
 Compare it to this directory's `darwin-arm64.o` with `cmp`.
 To check the native path at the same source revision, run in Bash from
@@ -53,10 +44,6 @@ cat lyren/compiler/backends/native/{darwin_macho,darwin_word,darwin_segment,darw
 cmp "$seed/darwin-arm64.o" "$w/rebuilt.o"
 ```
 
-For the release's object, take the sources of `70b2abd6` and link the
-downloaded object as the seed. That revision has only `darwin_macho.lr` and
-`darwin_arm64.lr`.
-
 ## Reuse on Apple silicon
 
 Only the last successful installation in this checkout is eligible.
@@ -70,10 +57,9 @@ Keep the checkout and its private .work directory under trusted control.
 
 ## C0 recovery set
 
-The [bootstrap-v1 checksums](bootstrap-v1.sha256) are those of the release.
-They cover the two seed inputs, the B0 image and six native C0 compilers.
-These compilers read source, not B0. A C0 executable alone does not provide
-a workspace driver.
+[bootstrap-v1 checksums](bootstrap-v1.sha256) cover the two seed inputs,
+the B0 image and six native C0 compilers. These compilers read source,
+not B0. A C0 executable alone does not provide a workspace driver.
 
 | Host | ARM64 | x86-64 |
 | --- | --- | --- |
@@ -81,19 +67,10 @@ a workspace driver.
 | Linux | c0-linux-arm64 | c0-linux-x86_64 |
 | Windows | c0-windows-arm64.exe | c0-windows-x86_64.exe |
 
-For recovery, download the set and check it against the manifest of a
-trusted checkout. Run this from the root of that checkout.
-
-```bash
-sums=$PWD/lyren/bootstrap/b0/native/bootstrap-v1.sha256
-w=$(mktemp -d)
-gh release download bootstrap-v1 -R ubugeeei-prod/lyren -D "$w"
-(cd "$w" && shasum -a 256 -c "$sums")
-```
-
-Restore execute permission on Unix. Use binary redirection on Windows. The
-set was built from `70b2abd6`, which still used the extension `.lr`. At that
-revision, concatenate the sources in
+For recovery, compare the downloaded files against the manifest from a
+trusted checkout. Restore execute permission on Unix. Use binary redirection
+on Windows. The set was built from `70b2abd6`, which still used the extension
+`.lr`. At that revision, concatenate the sources in
 `lyren/bootstrap/c0/core/` in this order and compare the C0 output byte for
 byte with `compiler.b0` after checking the exit status.
 

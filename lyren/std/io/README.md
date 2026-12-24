@@ -2,8 +2,7 @@
 
 Transfers over a reader or a writer that the caller supplies. This
 package is `//std/io` and has one library, `io`. Run `lyren test
-//std/io:spec` to check it. The modules for
-[printing and reading](#printing-and-reading) have no target yet.
+//std/io:spec` to check it.
 
 ## Exact transfers
 
@@ -67,35 +66,3 @@ move, so the next flush offers only those. A stopped flush reports its
 offset in the region, as any transfer does. The
 [flush program](../../.x/tests/services/README.md) checks scripted writers
 and standard output.
-
-## Printing and reading
-
-[print.lyr](print.lyr) is the module `env.std.io.print`. It writes to the
-output of the program and needs no storage. Each function answers with the
-number of bytes that it wrote, so a sum of calls prints one after the other.
-
-```lyren
-let env.std.io.print
-
-let main :=
-  | (_ : u32) -> print.text "line " + print.decimal 42 + print.line ""
-```
-
-| Function | Writes |
-| --- | --- |
-| `text words`, `line words` | A text, without or with a line break after it |
-| `part words start stop` | The bytes from `start` up to `stop` |
-| `decimal word`, `hexadecimal word` | A word without zeros in front |
-| `repeated byte count` | As many copies of one byte |
-
-[input.lyr](input.lyr) is the module `env.std.io.input`. It reads the input of
-the program into a region.
-
-| Function | Answer |
-| --- | --- |
-| `fill region` | `all count` for the whole input, or `more byte` |
-| `next_line region` | `line count` for a line without its break, `rest count` for the bytes after the last break, or `long byte` |
-
-`more` and `long` mean that the region is full. They hold the byte that came
-next, so a program can go on without a loss. `rest 0` is the end of the
-input.

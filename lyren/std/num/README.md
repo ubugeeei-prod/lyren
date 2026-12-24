@@ -4,64 +4,6 @@ This package is `//std/num`. Its library `arithmetic` checks sums,
 differences, products and shifts of words. Its library `division` divides
 fixed-width integers by checked evidence.
 
-Two sources are [modules](../../.x/spec/s0/README.md#modules-and-imports)
-with short names, `env.std.num.bits` and `env.std.num.digits`. The package
-has no target for them until `lyren build` closes a source as a module.
-
-## Bits of a word
-
-[bits.lyr](bits.lyr) has the operations of C's `stdbit.h` and Go's `math/bits`
-that need one word. A module imports it and writes `bits.count`.
-
-```lyren
-let env.std.num.bits
-
-let main :=
-  | (_ : u32) -> write (bits.rotate_left 1 32 + bits.count 7)
-```
-
-This writes C. The word comes last, so `word |> bits.shift_left 3` works
-too.
-
-| Function | Answer |
-| --- | --- |
-| `count` | How many bits are 1 |
-| `width` | How many bits the word needs, 0 for zero |
-| `leading_zeros`, `trailing_zeros` | Zeros above the highest 1 and below the lowest 1, 32 for zero |
-| `shift_left by`, `shift_right by` | The bits moved by any count. Bits past an end are lost. |
-| `rotate_left by`, `rotate_right by` | The bits moved in a circle, by any count |
-| `bit index` | The word whose only 1 is that bit, zero from index 32 on |
-| `reverse`, `reverse_bytes` | The bits or the bytes in the other order |
-| `and a`, `or a`, `xor a`, `not` | Two words, or one, bit by bit |
-
-No function fails. `checked_shl` of `arithmetic` is the shift that refuses
-a count of 32 or more.
-
-## Numerals
-
-[digits.lyr](digits.lyr) spells words and reads them, like the unsigned
-integers of `strtoul` and Go's `strconv`. Each function exists for
-`binary`, `decimal` and `hexadecimal`.
-
-| Function | Answer |
-| --- | --- |
-| `decimal word` | A new text without zeros in front |
-| `fixed_decimal count word` | A new text of the last `count` digits |
-| `put_decimal text word at` | Writes the digits from an index on and returns the index after them. There is no binary form. |
-| `read_decimal text at` | The longest numeral that starts at an index |
-| `parse_decimal text` | The numeral that the whole text is |
-
-Reading answers with one of three variants.
-
-- `spells (word := 42, stop := 3)`: the word, and the index after its last
-  digit.
-- `no_digit 5`: the index that needs a digit. For `parse_decimal` this is the
-  first character that is none, also behind some digits.
-- `too_large 12`: no word holds the number. The index is after its last digit.
-
-`symbol` gives the character of a digit below 16, and `value` the digit
-of a character, as `digit 10` for `a` and `A` or `other`.
-
 ## Integer division
 
 [division.lyr](division.lyr) implements the

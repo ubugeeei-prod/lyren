@@ -1,3 +1,4 @@
+// A build or a test works on its plan, a lint task on the rows of a walk.
 let action_step :=
   | (dir source : u32) (inputs : planning) (op target profile argv : u32)
     (dry : bool) (plan : u32) : u32 -> (
@@ -16,7 +17,7 @@ let action_step :=
         | true  -> test (dir, source, plan, target)
         | false -> suite (dir, graph, join dir target)
       | _ when matches op "group" -> 0
-      | _ when matches op "lint"  -> lint_workspace dir graph true target
+      | _ when matches op "lint"  -> lint_workspace dir plan true target
       | _ when matches op "exec"  -> run_task dir argv
       | _                         -> fail "Unknown task action.\n"
   )
@@ -26,7 +27,7 @@ let action_step :=
 // bytes). Sources and artifacts are read only when the action runs.
 let steps :=
   | (b : bytes) (list i dir source : u32) (inputs : planning)
-    (dry : bool) (plans : bytes) : u32 -> match get (b, i) with
+    (dry : bool) (plans : bytes) (walk : u32) : u32 -> match get (b, i) with
     | 0 -> 0
     | _ -> (
       let id   := column b i;
@@ -46,13 +47,25 @@ let steps :=
       let _ := match dry with
         | true  -> 0
         | false -> task_note id;
-      let plan := load_word plans i;
+      // Lint tasks in a row share a walk. Any other task may write sources.
+      let rows := match true with
+        | _ when dry               -> 0
+        | _ when matches op "lint" -> lint_again inputs walk
+        | _                        -> 0;
+      let plan := match rows with
+        | 0 -> load_word plans i
+        | _ -> rows;
       let done := action_step dir source inputs op target mode args dry plan;
       let _    := match dry with
         | true  -> store_word plans i done
         | false -> 0;
-      steps b list (end + 1) dir source inputs dry plans
+      steps b list (end + 1) dir source inputs dry plans rows
     )
+
+let lint_again :=
+  | (planning (dir, graph, _, _) : planning) (walk : u32) : u32 -> match walk with
+    | 0 -> lint_walk dir graph
+    | _ -> walk
 
 let task_note :=
   | (id : u32) : u32 -> match ai 0 with
@@ -67,14 +80,15 @@ let tasks :=
     let plan    := invoke ("tasks", request, config_path dir, source);
     let b       := buffer plan;
     let plans   := alloc (size b);
-    let _       := steps b plan 0 dir source inputs true plans;
+    let walk    := steps b plan 0 dir source inputs;
+    let _       := walk true plans 0;
     match true with
       | _ when matches flag "--explain" -> (
         let query := append (literal "?") request;
         out (invoke ("tasks", query, config_path dir, source))
       )
       | _ when matches flag "--dry-run" -> out plan
-      | _                               -> steps b plan 0 dir source inputs false plans
+      | _                               -> walk false plans 0
   )
 
 // The tool helper validates the checker's reply. It is empty for an
@@ -234,7 +248,7 @@ let workspace :=
         let _ := ensure (target = 0) "Expected lyren plan without arguments.\n";
         out (execute ("plan", append (literal "@plan\n") graph))
       )
-      | _ when matches cmd "lint"  -> lint_workspace dir graph false 0
+      | _ when matches cmd "lint"  -> lint_workspace dir (lint_walk dir graph) false 0
       | _                          -> fail "Unknown command. Try lyren --help.\n";
 
     // Only a completed run or build publishes the staged cache entries.

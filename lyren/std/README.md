@@ -5,31 +5,24 @@ The library is split by subject. Each directory below has its own guide.
 [io](io/README.md), [num](num/README.md) and [text](text/README.md) are
 [nested packages](build/README.md#nested-packages) of `std`, so
 `//std/num:division` is a library that any package can name. The others
-hold sources that a program joins before its own code, and
-[modules](#modules).
+hold sources that a program joins before its own code.
 
 | Directory | Holds |
 | --- | --- |
 | [algebra](algebra/README.md) | Operations with laws, for the dependent checker |
 | [artifact](artifact/README.md) | Compiled containers and their admission |
 | [build](build/README.md) | The values of a `.config.lyr` |
-| [checksum](checksum/README.md) | CRC-32, Adler-32 and FNV-1a |
-| [cmp](cmp/README.md) | The order of words and texts |
-| [collections](collections/README.md) | Vectors, slices, deques, maps and sets of words, sorting |
+| [collections](collections/README.md) | Vectors, slices, deques, maps and sets of words |
 | [doc](doc/README.md) | Document trees, search and HTML |
-| [encoding](encoding/README.md) | Words in bytes, LEB128, Base64 and hexadecimal text |
-| [flags](flags/README.md) | The options of a command line |
-| [fs](fs/README.md) | Paths as text |
-| [io](io/README.md) | Exact transfers, a buffered writer, printing and reading |
+| [io](io/README.md) | Exact transfers and a buffered writer |
 | [iter](iter/README.md) | Traversals, their stages and sinks |
 | [mem](mem/README.md) | Counted sharing |
-| [num](num/README.md) | Checked arithmetic, integer division, bits and numerals |
+| [num](num/README.md) | Checked arithmetic and integer division |
 | [proof](proof/README.md) | Proofs about paths, for the dependent checker |
 | [ptr](ptr/README.md) | Addresses, origins, loans and device mappings |
 | [random](random/README.md) | Seeded generators and the entropy protocol |
 | [sync](sync/README.md) | Word channels and atomic orders |
-| [text](text/README.md) | UTF-8 validation, borrowed text, and copying, finding and splitting |
-| [time](time/README.md) | Dates of the calendar |
+| [text](text/README.md) | UTF-8 validation and borrowed text |
 | [web](web/idl.md) | Bindings of the browser |
 
 Only the `{public}` names of a library reach the package that depends on
@@ -45,25 +38,6 @@ libraries on this page are the S0 stage of some of them. The
 optics, parsers and property tests.
 [Helpers that the tools repeat](helpers.md) says which module takes over
 which copies of a small function.
-
-## Modules
-
-The sources with short names are
-[modules](../.x/spec/s0/README.md#modules-and-imports), the next form of the
-whole library. A program imports `env.std.text.find` and writes
-`find.first`. The packages have no target for them until `lyren build` closes a
-source as a module, so [suite 53](../../tests/compiler/std/README.md) runs their
-suites. They keep three rules.
-
-- A function has an answer for every input, or a sum names what can go
-  wrong. Only an index past the end of a region stops the program, as it
-  does for `get` and `put`.
-- What puts something into a region takes the region first and the index
-  last, and answers with the index after it. So a pipe carries the index.
-- A loop over data calls itself in tail position. S0 allows 255 nested
-  calls, and only such a call takes none of them.
-
-## Joined libraries
 
 | Function | Contract |
 | --- | --- |

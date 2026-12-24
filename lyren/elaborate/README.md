@@ -67,7 +67,9 @@ files. The second starts with the first six of them.
 20. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
 21. [variants.lyr](variants.lyr) checks the patterns on a sum.
-22. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+22. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+    `ok` and `err` and the patterns on them.
+23. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -94,8 +96,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
-120,100 bytes and 31,100 tokens, the settling filter 50,000 bytes
-and 13,700 tokens, and the parse filter 73,000 bytes and 20,400 tokens.
+122,400 bytes and 31,700 tokens, the settling filter 51,000 bytes
+and 14,000 tokens, and the parse filter 73,100 bytes and 20,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -179,7 +181,6 @@ used that way.
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload, one field or a pair. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
-| `let same : a -> a := \| (x : a) -> x` | The same with a written signature, which introduces `a` for the whole declaration. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, which no module of the unit has to declare. |
@@ -190,8 +191,9 @@ used that way.
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t`, `slice t`, `box t`, `vec t`,
-`ptr t`, `ptr_mut t`, a declared sum with its argument, `provider`, `fin n`, `layout packed t` for a
+`option t`, `result t e`, `never`, which has no value, `ref t`, `mut t`,
+`cell t`, `slice t`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum
+with its argument, `provider`, `fin n`, `layout packed t` for a
 record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
 loan, which the effect `state r` may name after it.
 The packed layout is a distinct type whose representation is the
@@ -201,7 +203,8 @@ read here; `layout c` and `layout (align n)` remain unsupported. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
 `async`, `fail`, `diverge`, `random`, `alloc` and `unsafe`. The prelude
-supplies `true`, `false`, `some`, `none`, `cell : a -> cell a`,
+supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
+`err : e -> result t e`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
 input and never returns, a constructor for each integer type, such
@@ -233,8 +236,9 @@ future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with h (e)`, whose value a
 sequence discards if `h` is `attempt`. An arm's pattern is a name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
-as in `some (some n)` or `some none`, a numeral such as `0xff` or `(-5)`
-for a subject of an integer type, a constructor of a declared sum with
+as in `some (some n)` or `some none`, `ok p` or `err p` for a result,
+a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
+constructor of a declared sum with
 a pattern for its field or `(p, q)` for its pair, or a record pattern such as
 `(width := w, height := _)`, and parentheses change none of them. Any
 arm may have a guard, whose condition may also state an equality
@@ -446,21 +450,22 @@ them for the parse and the 1,200 declarations.
 
 ## Not yet
 
-Effect rows of several variables, recursion without a signature, type
-parameters of several clauses, of clause values and of values other than
-functions, copy and drop obligations on a parameter, the group filter's
-certificates in the checker, reading a cell, `sync`, written future types,
-results and the scopes that keep them, handler values outside a scope, the
-regions of providers, the sequence form `let _ := with h;`, randomness,
-usage annotations, linear values, one-shot clause values, destructors,
-products other than records, positional and spread record arguments,
-projections that move a field or lend it exclusively, the leading-dot
-projection function `.name`, sums of several parameters, wider, labeled or
-`lazy` payloads, copying a sum, renames in an import, a constructor
-selected from a module in a pattern, scopes beyond one module and on local
-bindings, abstract types with default evidence, a constructor set used as
-a value, candidates that split after their first input, literal clauses,
-numeral patterns of a `fin`, a floating type or a loan, joining effects
+Effect rows of several variables, recursion without a signature,
+type parameters of written signatures, of several clauses and of clause
+values, Greek letters as parameters, copy and drop obligations on a
+parameter, the group filter's certificates in the checker, reading a cell, `sync`,
+written future types, scopes that keep the result of `attempt`, handler
+values outside a scope, the regions of providers, the sequence form
+`let _ := with h;`, randomness, usage annotations,
+linear values, one-shot clause values, destructors, products other than
+records, positional and spread record arguments, projections that move
+a field or lend it exclusively, the leading-dot projection function `.name`,
+sums of several parameters, wider, labeled or `lazy` payloads,
+copying a sum, local `let`, renames in an
+import, a constructor selected from a module in a pattern, scopes beyond one module and on local bindings, abstract types
+with default evidence, a constructor set used as a value, candidates
+that split after their first input, literal clauses, numeral patterns of a
+`fin`, a floating type or a loan, joining effects
 inside a group's result and running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
 missing, although the parser reads several of them. A numeral without an expected type is a

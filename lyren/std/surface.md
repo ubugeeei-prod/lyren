@@ -60,7 +60,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 
 | Name | What is missing | Observed | Issue |
 | --- | --- | --- | --- |
-| `base` | Generic functions in generated code. The checker and the evaluator read them. | gen `unsupported instance` | [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
+| `base` | Type parameters in a written signature, as in `let same : a -> a`. Generic functions in generated code. | `unsupported generic`, gen `rejected scope` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10), [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
 | `parameters` | Types with two or more parameters, as `result a e` and `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
 | `closures` | Function inputs and clause values in generated code | checker and eval run them, gen `unsupported input` | [#232](https://github.com/ubugeeei-prod/lyren/issues/232) |
 | `dictionaries` | Generic records whose fields are operations, as an order or an equality for `a` | `unsupported binder` | [#72](https://github.com/ubugeeei-prod/lyren/issues/72) |
@@ -92,19 +92,19 @@ should land before step 6 of the [order of work](#order-of-work).
 | `result` | `errno.h` | None | `parameters`, `closures`, `failure` | caller's | small |
 | `error` | `errno.h` (messages), Go `errors` | None | `parameters`, `dictionaries` | none | medium |
 | `function` | none, [chapter 2](../.x/spec/02-language.md) names it | None | `closures` | caller's | small |
-| `cmp` | Go `cmp` | Library: [order of words and texts](cmp/README.md) | `dictionaries`, `integers` | none | small |
+| `cmp` | Go `cmp` | None | `dictionaries`, `integers` | none | small |
 | `default` | `calloc` and Go zero values | Prelude: [`default`](../elaborate/README.md#fragment) | `dictionaries` | caller's | small |
 
 ### Text
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `text` | `string.h`, `strings.h`, Go `strings` | Library: [checked views and slices](text/README.md#borrowed-text), [copies, places and parts](text/README.md#modules) | `views`, `storage` | none | medium |
+| `text` | `string.h`, `strings.h`, Go `strings` | Library: [checked views and slices](text/README.md#borrowed-text) | `views`, `storage` | none | medium |
 | `text.builder` | `open_memstream` of `stdio.h`, `strcat` of `string.h`, Go `strings.Builder` | None | `storage`, `destructors`, `failure` | alloc | medium |
-| `bytes` | `memchr`, `memcmp` and `memmem` of `string.h`, Go `bytes` | Library: [the text modules](text/README.md#modules), which take any bytes | `storage`, `views` | none | small |
-| `text.ascii` | `ctype.h` | Library: [classes](text/README.md#modules) | `integers` | none | small |
+| `bytes` | `memchr`, `memcmp` and `memmem` of `string.h`, Go `bytes` | None | `storage`, `views` | none | small |
+| `text.ascii` | `ctype.h` | None | `integers` | none | small |
 | `text.utf8` | `uchar.h`, `wchar.h`, Go `unicode/utf8` | Library: [longest valid prefix](README.md) and [scalars](iter/README.md) | `views`, `storage` | none | small |
-| `text.utf16` | `uchar.h`, Go `unicode/utf16` | Library: [units](text/README.md#modules). Tool: [editor positions](../document/README.md) | `integers`, `storage` | none | small |
+| `text.utf16` | `uchar.h`, Go `unicode/utf16` | Tool: [editor positions](../document/README.md) | `integers`, `storage` | none | small |
 | `text.unicode` | `wctype.h`, Go `unicode`, plus the clusters and NFC of [chapter 14](../.x/spec/14-data.md#text-operations) | None | `views`, `storage` | alloc for NFC | large |
 | `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
 | `text.pattern` | `fnmatch.h`, Go `path.Match` | None | `views` | none | small |
@@ -113,14 +113,14 @@ should land before step 6 of the [order of work](#order-of-work).
 | `text.suffix` | Go `index/suffixarray` | None | `storage`, `integers` | alloc | medium |
 | `regex` | `regex.h`, Go `regexp`, `regexp/syntax` | None | `views`, `storage` | alloc | large |
 | `fmt` | `printf` family of `stdio.h`, `wchar.h`, `inttypes.h`, `fmtmsg.h`, Go `fmt` | Prelude: [text holes](../interpret/README.md#text) for words and texts | `dictionaries`, `closures`, `floats` for floats | caller's | large |
-| `parse` | `strtol` and `strtod` of `stdlib.h`, `scanf` of `stdio.h`, `inttypes.h`, Go `strconv` | Library: [numerals of a word](num/README.md#numerals). Tool: [numerals to exact bits](../../tests/compiler/syntax/numerals.md) | `parameters`, `integers`, `views` | none | medium |
+| `parse` | `strtol` and `strtod` of `stdlib.h`, `scanf` of `stdio.h`, `inttypes.h`, Go `strconv` | Tool: [numerals to exact bits](../../tests/compiler/syntax/numerals.md) | `parameters`, `integers`, `views` | none | medium |
 
 ### Numbers
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](num/README.md#integer-division). The prelude has `checked.add`, `overflowing.add`, `saturating.add`. | `integers` | none, or fail | medium |
-| `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | Library: [bits of a word](num/README.md#bits-of-a-word) | `integers` | none | small |
+| `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | None | `integers` | none | small |
 | `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits) | `floats` | none | medium |
 | `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals) | `integers` | none, or fail | medium |
 | `num.big` | Go `math/big` | None | `exact`, `storage` | alloc | large |
@@ -136,14 +136,14 @@ should land before step 6 of the [order of work](#order-of-work).
 | --- | --- | --- | --- | --- | --- |
 | `iter` | Go `iter` | Library: [traversals of words](iter/README.md) | `parameters`, `dictionaries`, `closures`, `storage` | caller's | large |
 | `slice` | `bsearch` of `stdlib.h`, `lfind` of `search.h`, Go `slices` | Library: [word slices](collections/README.md#fixed-storage) | `storage`, `views`, `closures` | none | medium |
-| `slice.sort` | `qsort` of `stdlib.h`, Go `sort`, `slices` | Library: [sorted words](collections/README.md#words-in-order) | `storage`, `dictionaries` | caller's | medium |
+| `slice.sort` | `qsort` of `stdlib.h`, Go `sort`, `slices` | None | `storage`, `dictionaries` | caller's | medium |
 | `vector` | `realloc` of `stdlib.h`, Go `append` | Library: [fixed word vector](collections/README.md#fixed-storage) | `parameters`, `storage`, `views`. Growth also needs `destructors`, `failure`. | alloc for growth | large |
 | `deque` | Go `container/ring` | Library: [word ring](collections/README.md#fixed-storage) | `storage`, `views` | alloc for growth | medium |
 | `heap` | Go `container/heap` | None | `storage`, `dictionaries` | alloc for growth | small |
 | `list` | `insque` of `search.h`, Go `container/list` | None | `storage`, `destructors` | alloc | medium |
 | `map` | `hsearch` and `tsearch` of `search.h`, Go `maps` | Library: [sorted and hashed word maps](collections/README.md#ordered-maps-and-sets) | `parameters`, `dictionaries`, `storage`, `views` | alloc for growth | large |
 | `set` | none, Go uses maps | Library: [sorted word set](collections/README.md#ordered-maps-and-sets) | as `map` | alloc for growth | small |
-| `hash` | Go `hash`, `hash/fnv`, `hash/maphash` | Library: [a word hash](collections/README.md#ordered-maps-and-sets), [FNV-1a](checksum/README.md) | `integers`, `dictionaries`, `storage` | none | medium |
+| `hash` | Go `hash`, `hash/fnv`, `hash/maphash` | Library: [a word hash](collections/README.md#ordered-maps-and-sets) | `integers`, `dictionaries`, `storage` | none | medium |
 | `intern` | Go `unique` | None | `storage`, `views` | alloc, state | small |
 
 ### Memory
@@ -160,9 +160,9 @@ should land before step 6 of the [order of work](#order-of-work).
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `io` | streams of `stdio.h`, `read` and `write` of `unistd.h`, `sys/uio.h`, Go `io`, `io/ioutil`, `bufio` | Library: [exact transfers, one buffered writer](io/README.md#exact-transfers), [printing and reading](io/README.md#printing-and-reading) | `parameters`, `dictionaries`, `storage`, `views`, `failure` | caller's | large |
+| `io` | streams of `stdio.h`, `read` and `write` of `unistd.h`, `sys/uio.h`, Go `io`, `io/ioutil`, `bufio` | Library: [exact transfers, one buffered writer](io/README.md#exact-transfers) | `parameters`, `dictionaries`, `storage`, `views`, `failure` | caller's | large |
 | `fs` | `fcntl.h`, `sys/stat.h`, `sys/statvfs.h`, `dirent.h`, `ftw.h`, file functions of `unistd.h`, `stdio.h` and `stdlib.h`, Go `os`, `io/fs` | Tool: [open, read, write, seek](../build/native_darwin.md#process-boundary) | `services`, `destructors`, `io` module | fs | large |
-| `fs.path` | `libgen.h`, `realpath` of `stdlib.h`, Go `path`, `path/filepath` | Library: [paths as text](fs/README.md). Tool: [path resolution of the build driver](../build/native/) | `views`, `storage` | none | small |
+| `fs.path` | `libgen.h`, `realpath` of `stdlib.h`, Go `path`, `path/filepath` | Tool: [path resolution of the build driver](../build/native/) | `views`, `storage` | none | small |
 | `fs.glob` | `glob.h` | None | `services`, `text.pattern` module | fs | small |
 | `fs.lock` | `lockf` of `unistd.h`, `fcntl.h` | None | `services`, `destructors` | fs | small |
 | `fs.embed` | Go `embed` | None | `comptime`, `storage` | none | small |
@@ -176,7 +176,7 @@ should land before step 6 of the [order of work](#order-of-work).
 | `process.command` | `spawn.h`, `sys/wait.h`, `fork` and `exec` of `unistd.h`, `system` of `stdlib.h`, `popen` of `stdio.h`, Go `os/exec` | Tool: [pipe, start, wait](../build/native_darwin.md#process-boundary) | `services`, `destructors`, `tasks` | process | medium |
 | `process.signal` | `signal.h`, Go `os/signal` | None | `services`, `tasks` | process | medium |
 | `process.usage` | `sys/resource.h`, `sys/times.h` | None | `services` | process | small |
-| `flags` | `getopt` of `unistd.h`, `getsubopt` of `stdlib.h`, Go `flag` | Library: [switches and settings](flags/README.md). Tool: [options of the command line](../build/) | `parameters`, `views`, `parse` module | none | small |
+| `flags` | `getopt` of `unistd.h`, `getsubopt` of `stdlib.h`, Go `flag` | Tool: [options of the command line](../build/) | `parameters`, `views`, `parse` module | none | small |
 | `os` | `sys/utsname.h`, `sysconf` of `unistd.h`, `sys/types.h`, Go `runtime`, `syscall` | Tool: [Linux and macOS calls](../build/native/tools/README.md) | `services`, `foreign` for raw system calls | host | medium |
 | `os.user` | `pwd.h`, `grp.h`, user ids of `unistd.h`, Go `os/user` | None | `services` | host | small |
 | `ffi` | `devctl.h`, Go `runtime/cgo` | Tool: [C boundary](../../tests/compiler/abi/README.md) | `foreign`, `pointers` | unsafe | large |
@@ -187,7 +187,7 @@ should land before step 6 of the [order of work](#order-of-work).
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `time` | clocks and sleep of `time.h`, `sys/time.h`, Go `time` | Tool: [monotonic clock](../build/native_darwin.md#process-boundary) | `services`, `integers` | clock | medium |
-| `time.calendar` | dates, `strftime` and `strptime` of `time.h`, Go `time` | Library: [dates of days](time/README.md) | `integers`, `fmt` and `parse` modules | none | medium |
+| `time.calendar` | dates, `strftime` and `strptime` of `time.h`, Go `time` | None | `integers`, `fmt` and `parse` modules | none | medium |
 | `time.zone` | `tzset` of `time.h`, Go `time/tzdata` | None | `services`, `storage` | fs, or none with bundled data | medium |
 
 ### Concurrency
@@ -219,9 +219,9 @@ should land before step 6 of the [order of work](#order-of-work).
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `encoding` | Go `encoding` | None | `dictionaries`, `parameters` | caller's | small |
-| `encoding.binary` | `endian.h`, `htonl` of `arpa/inet.h`, `swab` of `unistd.h`, Go `encoding/binary` | Library: [words in bytes](encoding/README.md#words) | `integers`, `storage` | none | small |
-| `encoding.hex` | Go `encoding/hex` | Library: [bytes as digits](encoding/README.md#texts) | `integers`, `storage` | none | small |
-| `encoding.base64` | `a64l` of `stdlib.h`, Go `encoding/base64`, `encoding/base32`, `encoding/ascii85` | Library: [RFC 4648](encoding/README.md#texts), without Base32 and Ascii85 | `integers`, `storage` | none | small |
+| `encoding.binary` | `endian.h`, `htonl` of `arpa/inet.h`, `swab` of `unistd.h`, Go `encoding/binary` | None | `integers`, `storage` | none | small |
+| `encoding.hex` | Go `encoding/hex` | None | `integers`, `storage` | none | small |
+| `encoding.base64` | `a64l` of `stdlib.h`, Go `encoding/base64`, `encoding/base32`, `encoding/ascii85` | Tool: [playground links](../playground/README.md) | `integers`, `storage` | none | small |
 | `encoding.json` | Go `encoding/json`, `encoding/json/jsontext`, `encoding/json/v2` | Tool: [language server](../lsp/README.md), [example reader](../.x/examples/json/README.md) | `views`, `storage`. Typed values also need `comptime`. | alloc | large |
 | `encoding.csv` | Go `encoding/csv` | None | `views`, `text.scan` module | none | small |
 | `encoding.xml` | Go `encoding/xml` | None | `views`, `storage` | alloc | large |
@@ -236,7 +236,7 @@ should land before step 6 of the [order of work](#order-of-work).
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `checksum` | Go `hash/crc32`, `hash/crc64`, `hash/adler32` | Library: [CRC-32 and Adler-32](checksum/README.md) | `integers`, `storage` | none | small |
+| `checksum` | Go `hash/crc32`, `hash/crc64`, `hash/adler32` | Tool: [CRC-32 of the VSIX writer](../goals/README.md#package-a-vsix) | `integers`, `storage` | none | small |
 | `compress.deflate` | Go `compress/flate`, `compress/gzip`, `compress/zlib` | None | `integers`, `storage`, `io` module | caller's | large |
 | `compress.lzw` | Go `compress/lzw` | None | as above | caller's | small |
 | `compress.bzip2` | Go `compress/bzip2`, reading only | None | as above | caller's | medium |

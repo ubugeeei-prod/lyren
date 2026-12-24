@@ -27,8 +27,7 @@ let permitted :=
   | (rules rule : u32) : bool -> rules / rule % 2 = 1
 
 // The key holds the rules, the goal, the number of facts and constructors
-// and every fact in scope with its stable identity, in scope order. Return
-// its end, or zero when full.
+// and every fact in scope with its stable identity, in scope order. Return its end, or zero when full.
 let write_key :=
   | (arena : bytes) (goal rules : u32) : u32 -> (
     let at       := work_base 0;
@@ -107,21 +106,23 @@ let fact_bound :=
       fact_bound arena (i + 1) (next_fact arena at) wider
     )
 
-// Whether the facts from an entry on hold under the current assignment.
 let facts_hold :=
-  | (arena : bytes) (left at : u32) : bool -> match left with
-    | 0 -> true
-    | _ -> match holds arena (at + 2) with
-      | 1 -> match left with
-        | 1 -> true
-        | _ -> facts_hold arena (left - 1) (next_fact arena at)
-      | _ -> false
+  | (arena : bytes) (i at : u32) : bool -> match i = assumption_count arena with
+    | true  -> true
+    | false -> (
+      let (_, truth) := holds arena (at + 2);
+      match truth with
+        | 1 -> facts_hold arena (i + 1) (next_fact arena at)
+        | _ -> false
+    )
 
-// Whether the assignment refutes the goal and keeps every fact.
 let counterexample :=
-  | (arena : bytes) (count facts : u32) : bool -> match holds arena (goal_start 0) with
-    | 0 -> facts_hold arena count facts
-    | _ -> false
+  | (arena : bytes) : bool -> match facts_hold arena 0 (facts_start arena) with
+    | false -> false
+    | true  -> (
+      let (_, truth) := holds arena (goal_start 0);
+      truth = 0
+    )
 
 let certificate_header :=
   | (arena : bytes) (count : u32) : u32 -> (
@@ -340,133 +341,14 @@ let emit_countermodel :=
     (2, stop - at, cost)
   )
 
-// Values that decide most goals: 0, 1, the last value, then each constant of
-// the goal and of the facts with its two neighbours. They stand behind their
-// number in the certificate region, which search writes only at its end.
-let corner_count :=
-  | (arena : bytes) : u32 -> word_at arena (certificate_base 0)
-
-let corner :=
-  | (arena : bytes) (i : u32) : u32 -> word_at arena (certificate_base 0 + 1 + i)
-
-let corner_place :=
-  | (arena : bytes) (x i : u32) : u32 -> match true with
-    | _ when i = corner_count arena -> i
-    | _ when corner arena i = x     -> i
-    | _                             -> corner_place arena x (i + 1)
-
-// Add a value below the radix, unless it is known or 16 are.
-let add_corner :=
-  | (arena : bytes) (radix x : u32) : u32 -> (
-    let n := corner_count arena;
-    match true with
-      | _ when n = 16 -> n
-      | _ when corner_place arena x 0 < n -> n
-      | _ when x < radix -> (
-        let _ := set_word arena (certificate_base 0 + 1 + n) x;
-        set_word arena (certificate_base 0) (n + 1)
-      )
-      | _                -> n
-  )
-
-// Add the constants of a comparison or a numeric term. Return its end.
-let add_constants :=
-  | (arena : bytes) (radix at : u32) : u32 -> (
-    let kind := word_at arena at;
-    match kind with
-      | 1 -> at + 3
-      | 2 -> (
-        let c := word_at arena (at + 2);
-        let _ := add_corner arena radix c;
-        let _ := add_corner arena radix (c + 1);
-        let _ := add_corner arena radix (c - 1);
-        at + 3
-      )
-      | _ -> (
-        let middle := add_constants arena radix (operand_start kind at);
-        add_constants arena radix middle
-      )
-  )
-
-let add_fact_constants :=
-  | (arena : bytes) (radix left at : u32) : u32 -> match left with
-    | 0 -> at
-    | _ -> (
-      let _ := add_constants arena radix (at + 2);
-      add_fact_constants arena radix (left - 1) (next_fact arena at)
-    )
-
-let find_corners :=
-  | (arena : bytes) (radix : u32) : u32 -> (
-    let _     := set_word arena (certificate_base 0) 0;
-    let _     := add_corner arena radix 0;
-    let _     := add_corner arena radix 1;
-    let _     := add_corner arena radix (radix - 1);
-    let _     := add_constants arena radix (goal_start 0);
-    let count := assumption_count arena;
-    let _     := add_fact_constants arena radix count (facts_start arena);
-    corner_count arena
-  )
-
-// n to the power of the slots, or 257 when it is larger.
-let assignments_of :=
-  | (n slots : u32) : u32 -> match slots with
-    | 0 -> 1
-    | _ -> smaller 257 (n * assignments_of n (slots - 1))
-
-// The most corners per slot that give at most 256 assignments.
-let corner_width :=
-  | (n slots : u32) : u32 -> match assignments_of n slots < 257 with
-    | true  -> n
-    | false -> corner_width (n - 1) slots
-
-let assign_corners :=
-  | (arena : bytes) (mask k width slot : u32) : u32 -> match mask with
-    | 0 -> k
-    | _ -> match mask % 2 with
-      | 1 -> (
-        let _ := set_word arena (value_base 0 + slot) (corner arena (k % width));
-        assign_corners arena (mask / 2) (k / width) width (slot + 1)
-      )
-      | _ -> assign_corners arena (mask / 2) k width (slot + 1)
-
-// Try the corners before the full enumeration, which tries them again. So a
-// model costs at most 256 steps more than without this pass. Outcome 0 means
-// that the slots hold a countermodel, 1 that the budget is spent and 2 that
-// no model was found. Without slots, or if the corners are all values there
-// are, nothing is gained and the pass is left out.
-let try_corners :=
-  | (arena : bytes) (budget mask radix : u32) : (u32, u32) -> (
-    let slots := bit_count mask;
-    let width := corner_width (find_corners arena radix) slots;
-    match true with
-      | _ when slots = 0     -> (2, 0)
-      | _ when width = radix -> (2, 0)
-      | _ when width < 2     -> (2, 0)
-      | _                    -> corner_assignments arena budget mask width 0
-  )
-
-let corner_assignments :=
-  | (arena : bytes) (budget mask width k : u32) : (u32, u32) ->
-    match assign_corners arena mask k width 0 with
-      | 0 -> match true with
-        | _ when k = budget         -> (1, k)
-        | _ when refutes_goal arena -> (0, k + 1)
-        | _ -> corner_assignments arena budget mask width (k + 1)
-      | _ -> (2, k)
-
-let refutes_goal :=
-  | (arena : bytes) : bool ->
-    counterexample arena (assumption_count arena) (facts_start arena)
-
 // Enumerate assignments in stable order. Each one costs a step. An
 // exhausted natural range never proves the goal.
 let natural_assignments :=
   | (arena : bytes) (budget spent mask radix k : u32) : (u32, u32, u32) ->
     match assign_slots arena mask k radix 0 with
       | 0 -> match true with
-        | _ when k = budget         -> (3, 1, spent + budget)
-        | _ when refutes_goal arena -> emit_countermodel arena mask (spent + k + 1)
+        | _ when k = budget           -> (3, 1, spent + budget)
+        | _ when counterexample arena -> emit_countermodel arena mask (spent + k + 1)
         | _ -> natural_assignments arena budget spent mask radix (k + 1)
       | _ -> (3, 3, spent + k)
 
@@ -477,14 +359,8 @@ let natural_countermodel :=
       | false -> (3, 2, spent)
       | true  -> (
         let (_, own) := constant_bound arena (goal_start 0) 0;
-        let radix := 2 + fact_bound arena 0 (facts_start arena) own;
-        let mask  := key_mask arena;
-        let (outcome, tried) := try_corners arena budget mask radix;
-        let after := spent + tried;
-        match outcome with
-          | 0 -> emit_countermodel arena mask after
-          | 1 -> (3, 1, after)
-          | _ -> natural_assignments arena (budget - tried) after mask radix 0
+        let bound := fact_bound arena 0 (facts_start arena) own;
+        natural_assignments arena budget spent (key_mask arena) (bound + 2) 0
       )
 
 // Candidates are the empty premise, each fact, then each pair of facts.
@@ -546,16 +422,16 @@ let premise_indices :=
       premise_indices arena (at + 1) (i + 1) count
     )
 
-// Every eight-bit assignment of at most two slots is tried in order, k of
-// them so far.
+// Every eight-bit assignment of at most two slots is checked in order.
+// Completing them all without a counterexample proves the goal.
 let wrapping_assignments :=
-  | (arena : bytes) (budget spent mask k : u32) : (u32, u32, u32) ->
-    match true with
-      | _ when k = budget         -> (3, 1, spent + k)
-      | _ when refutes_goal arena -> emit_countermodel arena mask (spent + k + 1)
-      | _ when next_bytes arena mask 0 ->
-        wrapping_assignments arena budget spent mask (k + 1)
-      | _                              -> (3, 3, spent + k + 1)
+  | (arena : bytes) (rules budget mask k : u32) : (u32, u32, u32) ->
+    match assign_slots arena mask k 256 0 with
+      | 0 -> match true with
+        | _ when k = budget           -> (3, 1, budget)
+        | _ when counterexample arena -> emit_countermodel arena mask (k + 1)
+        | _ -> wrapping_assignments arena rules budget mask (k + 1)
+      | _ -> emit_cases arena rules k
 
 let solve_wrapping :=
   | (arena : bytes) (rules budget : u32) : (u32, u32, u32) -> (
@@ -563,38 +439,6 @@ let solve_wrapping :=
     match true with
       | _ when 2 < bit_count mask -> (3, 2, 0)
       | _ when facts_of_sort arena 2 0 (facts_start arena) ->
-        solve_bytes arena rules budget mask
+        wrapping_assignments arena rules budget mask 0
       | _                                                  -> (3, 2, 0)
-  )
-
-let solve_bytes :=
-  | (arena : bytes) (rules budget mask : u32) : (u32, u32, u32) -> (
-    let (outcome, tried) := try_corners arena budget mask 256;
-    let cost := tried + byte_assignments (bit_count mask);
-    match true with
-      | _ when outcome = 0   -> emit_countermodel arena mask tried
-      | _ when outcome = 1   -> (3, 1, tried)
-      | _ when budget < cost -> enumerate_bytes arena budget mask tried
-      | _                    -> prove_bytes arena rules budget mask tried cost
-  )
-
-let byte_assignments :=
-  | (slots : u32) : u32 -> match slots with
-    | 0 -> 1
-    | _ -> 256 * byte_assignments (slots - 1)
-
-// The replay of a proof by cases tries every assignment itself. So the proof
-// is written down first, and only its refusal starts a search for the reason.
-let prove_bytes :=
-  | (arena : bytes) (rules budget mask tried cost : u32) : (u32, u32, u32) -> (
-    let (outcome, length, spent) := emit_cases arena rules cost;
-    match outcome with
-      | 1 -> (outcome, length, spent)
-      | _ -> enumerate_bytes arena budget mask tried
-  )
-
-let enumerate_bytes :=
-  | (arena : bytes) (budget mask tried : u32) : (u32, u32, u32) -> (
-    let _ := first_bytes arena;
-    wrapping_assignments arena (budget - tried) tried mask 0
   )

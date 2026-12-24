@@ -88,22 +88,10 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | Module | Shows |
 | --- | --- |
 | [rules](modules/rules.json), [rules_folded](modules/rules_folded.json) | Each rule of `fold`, and beside them operations that have to stay |
-| [repeated](modules/repeated.json), [repeated_shared](modules/repeated_shared.json) | Equal values below each other are shared. Those of two sides, of another type and of calls are not |
-| [carried](modules/carried.json), [carried_dropped](modules/carried_dropped.json) | Inputs of a loop that never change go. Two that swap stay |
-| [chain](modules/chain.json), [chain_straight](modules/chain_straight.json) | Blocks join, two empty ones go, and an endless empty loop stays |
 | [unused](modules/unused.json), [unused_gone](modules/unused_gone.json) | An input that only feeds itself goes. A division that may trap stays, and so does an unused call to endless recursion, the scenario `semantics_dead` |
 
-[calls.txt](calls.txt) has the same form for the tool with the
-[passes on calls](../../../coda/graph/README.md#passes-on-calls).
-
-| Module | Shows |
-| --- | --- |
-| [hash](modules/hash.json), [hash_joined](modules/hash_joined.json) | A loop over helper functions. After two rounds of `inline` nothing calls the helpers |
-| [moves_loop](modules/moves_loop.json) | The tail call of `turn` in [moves](modules/moves.json) is a jump, and other recursion stays |
-
 These answers were checked by hand. Three comparisons of runs look for wrong
-numbers. The first and the last use the passes on calls and then the longest
-order of the others:
+numbers, always after `fold dead`:
 
 - Each run of runs.txt that ends has to give the same answer again. So `fold`
   has to agree with all 469 results of numbers.json.
@@ -124,16 +112,14 @@ verifier has to refuse that code, and the old code has to stay.
 [grow.lyr](grow.lyr) writes a random module and a request for it. It takes a
 kind and a seed, and the same two always give the same module. Every run
 of such a module ends, since each block that a loop can come back to takes
-one from a budget. The last function of a module is a small leaf, so that
-`inline` has calls to replace. The interpreter and the compiled code have to
-agree on 40 modules of each kind, before and after the passes.
+one from a budget. The interpreter and the compiled code have to agree on
+40 modules of each kind, before and after the passes.
 
 | Kind | Loops |
 | --- | --- |
 | `tame` | Each has one entry, so the compiler has to support the module |
 | `wild` | An edge may lead to any segment, so some modules are unsupported |
 
-To look for faults with more seeds, build `grow`, `run`, `compile`, `calls`,
-`optimize` and `engine` as the suite does and repeat its steps. A seed that
-shows a fault becomes a module with a line in runs.txt, after it has been cut
-down.
+To look for faults with more seeds, build `grow`, `run`, `compile`,
+`optimize` and `engine` as the suite does and repeat its steps. A seed that shows a fault
+becomes a module with a line in runs.txt, after it has been cut down.

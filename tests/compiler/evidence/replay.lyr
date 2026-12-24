@@ -76,9 +76,8 @@ let replay_kernel :=
       replay_kernel dir exe (id + 1)
     )
 
-// Each byte is one run of the face test, since the budget of one process
-// does not suffice for all faces. The rows of kernel.jsonl also give their
-// number.
+// Each byte is one run of the face test, which needs the budget of a
+// process for one face. The rows of kernel.jsonl also give their number.
 let replay_faces :=
   | (dir exe : bytes) (face : u32) : u32 -> match face with
     | 48 -> (
@@ -101,10 +100,13 @@ let prepare_filters :=
     let types  := append_bytes dir "kernel-types.lyr";
     let _      := join
       buffer types (evidence_file "pairs.lyr") "" (evidence_file "sums.lyr");
-    let _ := build_filter dir buffer "kernel" core types (evidence_file "kernel.lyr");
+    let kernel := build_filter
+      dir buffer "kernel" core types (evidence_file "kernel.lyr");
+    let _     := replay_kernel dir kernel 0;
     let arena := dependent_file "arena.lyr";
-    let _     := build_filter
+    let faces := build_filter
       dir buffer "faces" arena (dependent_file "faces.lyr") (evidence_file "faces.lyr");
+    let _    := replay_faces dir faces 0;
     let pass := dependent_file "specialize.lyr";
     let _    := build_filter
       dir buffer "stage" core pass (dependent_file "specialize_main.lyr");
@@ -114,9 +116,7 @@ let prepare_filters :=
     let _       := build_filter dir buffer "cli" dialect core cli;
     let library := "tests/dependent/specialize/function_entry.lyr";
     let _       := build_filter dir buffer "function" core pass library;
-    let _       := build_filter
-      dir buffer "rejection" core pass (evidence_file "rejection.lyr");
-    0
+    build_filter dir buffer "rejection" core pass (evidence_file "rejection.lyr")
   )
 
 // observe leaves the verified function's actual stdout on disk. Join that
@@ -314,38 +314,21 @@ let verify_arguments :=
     observe dir stage (append_bytes family bad) 1 "E38@119\n"
   )
 
-let verify_part :=
-  | (dir : bytes) (part : u32) -> match part with
-    | 0 -> prepare_filters dir
-    | 1 -> replay_kernel dir (append_bytes dir "evidence-kernel") 0
-    | 2 -> replay_faces  dir (append_bytes dir "evidence-faces")  0
-    | 3 -> verify_arguments dir
-    | 4 -> verify_indices   dir
-    | 5 -> verify_trees     dir
-    | 6 -> verify_erased dir 0
-    | 7 -> verify_placement dir
-    | 8 -> verify_nesting   dir
-    | _ -> verify_hoisted   dir
+let verify_programs :=
+  | (dir : bytes) -> (
+    let _ := prepare_filters dir;
+    let _ := verify_arguments dir;
+    let _ := verify_indices   dir;
+    let _ := verify_trees     dir;
+    let _ := verify_erased dir 0;
+    let _ := verify_placement dir;
+    let _ := verify_nesting   dir;
+    verify_hoisted dir
+  )
 
-// Each part runs in a child, like each fixture after it. The arena never
-// frees, so what a part allocates in this process is missing for all later
-// ones, and fixture 19 needs nearly half of it.
-let replay_parts :=
-  | (dir : bytes) (part : u32) : u32 -> match part with
-    | 10 -> 0
-    | _  -> (
-      let pid := checked (host_fork 0) "evidence fork";
-      match pid with
-        | 0 -> (
-          let _ := verify_part dir part;
-          process_exit 0
-        )
-        | _ -> (
-          let _ := expect_exit pid 0 (append_bytes "evidence part " (digits part));
-          replay_parts dir (part + 1)
-        )
-    )
-
+// A child starts with the fuel that its parent has left. Building the
+// filters takes more of it as the checker grows, so build them in a child
+// too, and leave the parent's fuel to the 64 KiB cases.
 let main :=
   | (_ : u32) -> (
     let _ := select_output 2;
@@ -353,8 +336,14 @@ let main :=
     let _ := require (argc 0 = 3) "usage: evidence LOWER0 DIR";
 
     let dir := append_bytes (path_arg 2) "/";
-
-    let _ := replay_parts dir 0;
-
-    replay_cases dir 0
+    let pid := checked (host_fork 0) "programs fork";
+    match pid with
+      | 0 -> (
+        let _ := verify_programs dir;
+        process_exit 0
+      )
+      | _ -> (
+        let _ := expect_exit pid 0 "evidence programs";
+        replay_cases dir 0
+      )
   )
