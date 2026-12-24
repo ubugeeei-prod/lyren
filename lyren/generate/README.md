@@ -307,13 +307,13 @@ filter compares the signature with what the clause writes, and the
 generator checks the body against the result, so
 `let f : u32 -> string := | x -> x` is rejected for type at the body, where
 the checker rejects it too. The result may name the effects `log`, `state`,
-`state r`, `async` and `diverge` and effect parameters, one or several, as in
-`ref {r} (cell u32) -> u32 / log, state r` or `(a -> b / e) -> a -> b / e`. The
-generator only reads them: the checker decides whether the body stays within
-them. A signature that differs from its clause, one with another effect, one
-of several clauses without a pattern and one of anything but a function are
-unsupported. When such a signature names a type parameter, only a use of its
-function is, as of
+`state r`, `async`, `diverge`, `io` and `fs.read` and effect parameters, one or
+several, as in `ref {r} (cell u32) -> u32 / log, state r` or
+`(a -> b / e) -> a -> b / e`. The generator only reads them: the checker decides
+whether the body stays within them. A signature that differs from its clause,
+one with another effect, one of several clauses without a pattern and one of
+anything but a function are unsupported. When such a signature names a type
+parameter, only a use of its function is, as of
 `uncurry : (a -> b -> c) -> (a, b) -> c`. So a unit may join a library for the
 functions whose types are read here.
 
@@ -633,9 +633,9 @@ integer type beside `u32`, a box of one, a match or a sequence checked
 against `str`, a hole of another type than an integer or a text, as a
 bool, and freeing a built text.
 Recursion through a function without a written result type is
-unsupported, as is an effect other than `log`, `state`, `async`, `diverge` and a
-parameter that a signature writes, and an implicit input `{e : effect}`. The
-checker asks for `diverge`, as in `u32 -> u32 / diverge`, of recursion that
-nothing certifies. Termination is not checked here, and the program of a test
-does not bound its call depth. See the
+unsupported, as is an effect other than `log`, `state`, `async`, `diverge`, `io`,
+`fs.read` and a parameter that a signature writes, and an implicit input
+`{e : effect}`. The checker asks for `diverge`, as in `u32 -> u32 / diverge`, of
+recursion that nothing certifies. Termination is not checked here, and the
+program of a test does not bound its call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).
