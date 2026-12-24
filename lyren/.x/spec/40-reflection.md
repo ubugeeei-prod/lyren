@@ -33,8 +33,9 @@ before checking its payload. Never read the field to infer its own length.
 Aliases preserve subject identity. A nominal wrapper owns a fresh view.
 A path can transport indexed data under the [transport rules](27-transport.md).
 It supplies no authority to reopen syntax, private access or layout.
-Target layout queries require a closed representation and record the
-layout revision. They cannot select a polymorphic body on an erased type.
+Target [layout queries](24-layout.md#a-checked-domain-per-type) require a
+closed representation and record the layout revision. They cannot select a
+polymorphic body on an erased type.
 In particular, a program abstract over A cannot decide whether A was
 written using an alias. A syntax tool can inspect the submitted tokens.
 

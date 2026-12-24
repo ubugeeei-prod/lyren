@@ -76,19 +76,21 @@ files. The second starts with the first six of them.
 
 The settling filter goes on after masks.lyr with these files.
 
-1. [report.lyr](report.lyr) prints a verdict.
-2. [residues.lyr](residues.lyr) decides whether two numerals have one value.
-3. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
+1. [scope.lyr](scope.lyr), the tenth file above, finds the declaration that a
+   name in a layout query refers to.
+2. [report.lyr](report.lyr) prints a verdict.
+3. [residues.lyr](residues.lyr) decides whether two numerals have one value.
+4. [escapes.lyr](escapes.lyr) reads what a text literal denotes or, when it
    is quoted, spells.
-4. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
+5. [coverage.lyr](coverage.lyr) checks that the arms of a match cover their
    subject and that each is reachable.
-5. [external.lyr](external.lyr) checks an external binding's metadata
+6. [external.lyr](external.lyr) checks an external binding's metadata
    record.
-6. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
-7. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
+7. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
+8. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
    layouts, and [layouts.lyr](layouts.lyr) walks the types that a source
    writes with it. The evaluator and the generator join both files too.
-8. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
+9. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
    the checks in the order in which the checker left them.
 
 A rule belongs in the settling filter when it only reads types that the
@@ -102,8 +104,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-145,600 bytes and 37,600 tokens, the settling filter 59,500 bytes
-and 16,400 tokens, and the parse filter 92,100 bytes and 25,800 tokens.
+148,000 bytes and 38,200 tokens, the settling filter 76,500 bytes
+and 21,100 tokens, and the parse filter 92,100 bytes and 25,800 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -284,8 +286,8 @@ not a type error.
 the type `t` in bytes, and `mem.offset_of t field` where a field of a
 record starts. The answers are those of `x86_64-linux-none`, the
 [first native profile](../.x/spec/35-abi.md#native). Each has the target's
-index type, which [chapter 43](../.x/spec/43-operations.md) gives to indices and
-lengths. The design book names it `usize` and defines it as
+index type, as [chapter 24](../.x/spec/24-layout.md#a-checked-domain-per-type)
+asks. The design book names it `usize` and defines it as
 `uint target.index_bits`, so on this target it is `u64` itself. A query where a
 `u32` is expected is a type error, since
 [chapter 14](../.x/spec/14-data.md#literal-elaboration) converts no machine type
@@ -305,13 +307,25 @@ The program gives 6. A query answers for `bool`, `u8` to `u64`, `i8` to
 `i64`, `f32`, `f64`, `fin n`, an option of these, a thin `ref`, `mut`,
 `ptr` or `ptr_mut`, `layout packed t`, and `new t` and aliases of any of
 them. `mem.size_of wire_header` is 7 and `mem.size_of (option u32)` 8.
-Everything else is `unsupported type` rather than a number that could be
-wrong: a record without `layout`, since
+A name means what it means in the rest of the unit, also under the other
+name that an import gave it. Everything else is `unsupported type` rather
+than a number that could be wrong: a record without `layout`, since
 [chapter 40](../.x/spec/40-reflection.md) leaves the order of its fields to the
-layout, integers of other widths and of 128 bits, `f16`, `f128`, a declared
-sum, text, a slice, an owner of storage, a function and a type parameter.
-A field that the record lacks and a value in the place of the type are
-rejected. A query without its arguments is `unsupported expression`.
+layout, integers of other widths and of 128 bits, a declared sum, text, a
+slice, an owner of storage, a function and a type parameter. A loan has the
+bytes of a pointer whatever is in the option that it lends, so
+`ref (option a)` has 8, while `ref a` is unsupported, since a loan of a
+slice or a text carries a length too. The checker has no word `f16` or
+`f128` yet, so these names are out of scope as everywhere. A field that the
+record lacks and a value in the place of the type are rejected. A query
+without its arguments is `unsupported expression`.
+
+A query is `unsupported type` when its walk nests more than twelve records
+and options or takes more than 40,000 steps, and the queries of a unit
+share 50,000 steps. [layouts.lyr](layouts.lyr) counts one for each node of a
+type and one more for every sixteen bytes of a name. An offset walks the
+whole type first and then its fields up to the one it names, so it takes up
+to twice the steps of a size.
 
 ## Rules
 
@@ -338,7 +352,7 @@ or an exhausted limit is never a rejection.
 | `declarations` | 1,024 in 1,024 name buckets |
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
 | `types` | 4,096 records of 16 bytes |
-| `steps` | 400,000 in each filter |
+| `steps` | 400,000 in each filter. A step of a [layout query](#layout-queries) takes eight of them |
 | `depth` | 240 native frames that nested walks take, 48 levels of a type or a parameter summary, and 37 to 74 of an expression in the checker, which starts at 16 |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
