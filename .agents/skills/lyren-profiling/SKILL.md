@@ -120,9 +120,11 @@ sed '/^[[:space:]]*\/\//d' "$c"/{layout_wide,lexer,modules,image,signatures,expr
 "$work/lower" < "$in/c0_wide.b0" > "$work/c0_wide"
 chmod 700 "$work/trim" "$work/c0_wide"
 cat "$s/arena.lyr" \
-  "$e"/{tree,arena,words,print,types,nodes,masks,unify,candidates}.lyr \
-  "$e"/{literals,scope,ownership,effects,expressions,operators,bits,guards,forms}.lyr \
-  "$e"/{declarations,records,sums,variants,main}.lyr > "$in/check.lyr"
+  "$e"/{tree,arena,words,print,types,nodes,masks,unify,numerals}.lyr \
+  "$e"/{candidates,literals,scope,ownership,effects,expressions}.lyr \
+  "$e"/{operators,bits,division,conversions,arrays,guards,forms}.lyr \
+  "$e"/{declarations,records,sums,variants,results,products}.lyr \
+  "$e"/{futures,main}.lyr > "$in/check.lyr"
 "$work/trim" < "$in/check.lyr" > "$in/check-trimmed.lyr"
 "$work/c0_wide" < "$in/check-trimmed.lyr" > "$in/check.b0"
 "$seed" < "$in/check.b0" > "$work/check"
@@ -138,6 +140,12 @@ bash .x/join.sh "$n"/{process,host_process}.lyr lyren/build/native/host.lyr \
   lyren/lsp/{common,json}.lyr tests/corpus/compiler.lyr > "$in/adapter.lyr"
 "$work/bind" < "$in/adapter.lyr" > "$in/adapter.lrp"
 ```
+
+The files of the checker are those of `next_checker` in
+[workspace.lyr](../../../.x/workspace.lyr). If the wide compiler reports E19,
+this copy of the list misses a new one. The checker has about 60,900 of the
+65,536 [instructions](../../../lyren/bootstrap/b0/README.md#length) that the
+seed takes. Once it has more, use `$work/lower` in place of the seed.
 
 On Apple silicon run the commands above under QEMU and switch to Rosetta
 for the profile below.
