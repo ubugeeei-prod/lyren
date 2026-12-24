@@ -45,6 +45,7 @@ and LF. This detects a silent trap and any facts before or after the error.
 | 34 | Labels of a product in declared, inferred and singleton types |
 | 35 | Values that an expression computes, one of them the prefix of a call |
 | 36 | Lists, nested and empty, and the names that a list pattern binds |
+| 37 | `()` as an input, a result, a component and the item of a list |
 
 Cases 1–8 cover all five tests in the former type query suite.
 Case 13 also checks all rows of the remaining-inputs example from
@@ -117,10 +118,10 @@ done
 get the exact source. Send `c<ID>`, LF, the decimal exit code, LF and
 the complete stdout to verify it. A match exits 0 silently. A mismatch
 exits 1 and reports the status or first different output byte on stdout.
-In zsh or bash, run all 34 cases as follows.
+In zsh or bash, run all 37 cases as follows.
 
 ```sh
-for i in {1..34}; do
+for i in {1..37}; do
     printf 's%s\n' "$i" | "$D/probe" > "$D/$i.lyr"
     rc=0
     "$D/types" < "$D/$i.lyr" > "$D/$i.out" 2> "$D/$i.err" || rc=$?

@@ -63,7 +63,9 @@ bytes and its item, moved by `list_types`.
 Operators follow [their precedence](../../../.x/spec/s0/#pipelines-and-operator-precedence)
 and a pipe passes its left value as the last input. `pipeline` compiles the
 left side first and leaves its type in `at_piped` for the call that takes it.
-The compiler checks u32, bool, bytes, nested products with
+`block` compiles the steps of a [sequence](../../../.x/spec/s0/#unit-and-sequences)
+in a loop, so they do not count as depth. The type `()` is 5 and has no words.
+The compiler checks u32, bool, bytes, (), nested products with
 scalar or nominal fields, local bindings, unsigned operations and exhaustive
 boolean and nominal matches. All arms must produce the same type. After an arrow the
 two arms delimit a boolean match, so grouping is optional there. The
@@ -131,8 +133,9 @@ size. Reason 8 is a `==` and reason 9 a `=` where a binding needs `:=`.
 Reasons 10–22 cover expected token, type mismatch, product shape, type name,
 identifier, duplicate declaration, frame size, shadowing, arm, unknown name,
 depth, expression and missing entry. Reasons 23–25 cover variant count, arm
-name and duplicate arm. Parser positions refer to the current lookahead. A
-size error may report offset zero.
+name and duplicate arm. Reason 30 is a step of a sequence that does not give
+`()`. Parser positions refer to the current lookahead. A size error may report
+offset zero.
 
 ## Origin of the starting image
 
