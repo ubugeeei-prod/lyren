@@ -1,0 +1,395 @@
+// Changed copies of valid certificates. This program has the library of Tono in
+// its own unit. It reads the scenarios, a NUL byte and the frames of client phase
+// B. For each row with a proof it changes every node of the certificate in several
+// ways and prints how many of these replays end with each verdict.
+//
+// A copy ends with the changed node. The nodes before it are all there, or none of
+// them is. Without them each node, count or variable that the changed one takes
+// from outside itself belongs to another replay. No verdict may depend on that. So
+// the same copies run twice, with what the valid replay has left in the table of
+// nodes and with zeros there, and a difference traps.
+//
+// Notes: word 0 is the state of the generator, words 1 to 9 count the verdicts,
+// word 10 is the size of the table that the valid replay fills and word 11 the
+// place of the copies. From word 16 on stands a copy of the table and from word 336
+// on the sorts that the replay has given to the certificate variables.
+let copies      := 6
+
+let saved_table := 16
+
+let saved_sorts := 336
+
+// The nodes of the table point into the valid certificate, so the copies are
+// written behind it: a version, the signature, the count of nodes, then a node.
+let copy_base :=
+  | (notes : bytes) -> word_at notes 11
+
+let first_node :=
+  | (notes : bytes) -> copy_base notes + 4
+
+let main :=
+  | (_ : u32) -> (
+    let text   := alloc 65536;
+    let length := read_text text 0;
+    let frames := alloc 131072;
+    let _      := read_frames frames 0;
+    print_rows text frames (alloc 131072) (alloc 2048) length 0 0
+  )
+
+let read_text :=
+  | (text : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 0 -> i
+      | _ -> (
+        let _ := put (text, i, c);
+        read_text text (i + 1)
+      )
+  )
+
+let read_frames :=
+  | (frames : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295 -> i
+      | _ -> (
+        let _ := put (frames, i, c);
+        read_frames frames (i + 1)
+      )
+  )
+
+// Phase B writes one frame for each row. A row with a base repeats the problem of
+// another one.
+let print_rows :=
+  | (text frames arena notes : bytes) (length p at : u32) : u32 ->
+    match p < length with
+      | false -> 0
+      | true  -> (
+        let stop  := line_stop text p;
+        let next  := at + 1 + word_at frames at;
+        let place := replay_place frames (at + 1) next;
+        let _     := match true with
+          | _ when place = next         -> 0
+          | _ when has_base text p stop -> 0
+          | _ when 1 < word_variables frames (at + 1) place 0 -> 0
+          | _ -> (
+            let _ := set_word notes 0 (print_id text (p + 7) 0);
+            print_row frames arena notes (at + 1) place
+          );
+        print_rows text frames arena notes length (stop + 1) next
+      )
+
+let line_stop :=
+  | (text : bytes) (p : u32) : u32 -> match get (text, p) with
+    | 10 -> p
+    | _  -> line_stop text (p + 1)
+
+let has_base :=
+  | (text : bytes) (p stop : u32) : bool -> match true with
+    | _ when p = stop -> false
+    | _ when reads text p "\"base\"" 0 -> true
+    | _                                -> has_base text (p + 1) stop
+
+let reads :=
+  | (text : bytes) (p : u32) (word : bytes) (i : u32) : bool -> match true with
+    | _ when i = size word -> true
+    | _ when get (text, p + i) = get (word, i) -> reads text p word (i + 1)
+    | _                                        -> false
+
+// Print an id and make a seed of its letters, so a new row changes no other line.
+let print_id :=
+  | (text : bytes) (p seed : u32) : u32 -> (
+    let c := get (text, p);
+    match c with
+      | 34 -> seed
+      | _  -> (
+        let _ := write c;
+        print_id text (p + 1) (seed * 31 + c)
+      )
+  )
+
+let replay_place :=
+  | (frames : bytes) (at stop : u32) : u32 -> match true with
+    | _ when at = stop              -> stop
+    | _ when word_at frames at = 12 -> at
+    | _ -> replay_place frames (at + command_width frames at (word_at frames at)) stop
+
+// The variables with eight bits. A proof about two of them checks 65,536 cases in
+// each replay, so that row has no copies.
+let word_variables :=
+  | (frames : bytes) (at stop count : u32) : u32 -> match at = stop with
+    | true  -> count
+    | false -> (
+      let opcode := word_at frames at;
+      let next   := at + command_width frames at opcode;
+      let more   := match opcode with
+        | 2 -> match word_at frames (at + 1) with
+          | 2 -> 1
+          | _ -> 0
+        | _ -> 0;
+      word_variables frames next stop (count + more)
+    )
+
+// The verdicts from 0 to 8 while the facts of the row are in scope, and then those
+// after they have left.
+let print_row :=
+  | (frames arena notes : bytes) (from place : u32) : u32 -> (
+    let _    := open_row frames arena from place;
+    let goal := serialize arena (word_at frames (place + 1)) goal_start key_limit;
+    let _    := save_table frames arena notes place goal;
+    let _    := change_nodes frames arena notes goal place (place + 7) 0 all_before;
+    let _    := change_nodes frames arena notes goal place (place + 7) 0 none_before;
+    let _    := print_counts notes 1;
+    let _    := write 32;
+    let _    := write 124;
+    let _    := clear_words notes 1 9;
+    let _    := pop_scope arena;
+    let _    := change_nodes frames arena notes goal place (place + 7) 0 none_before;
+    let _    := print_counts notes 1;
+    write 10
+  )
+
+// Replay the certificate as it is and keep the nodes that it leaves in the table.
+let save_table :=
+  | (frames arena notes : bytes) (place goal : u32) : u32 -> (
+    let stop  := place + 3 + word_at frames (place + 2);
+    let end   := copy_range arena frames certificate_base (place + 3) stop;
+    let table := set_word notes 10 (word_at frames (place + 6) * node_width);
+    let _     := clear_words notes 1 9;
+    let _ := match replay_certificate arena goal_start goal certificate_base end with
+      | 0 -> copy_input notes arena saved_table node_base table
+      | _ -> write 256;
+    let _ := copy_input notes arena saved_sorts local_base 16;
+    let _ := copy_words arena end certificate_base 3;
+    let _ := set_word arena (end + 3) 1;
+    set_word notes 11 end
+  )
+
+let copy_range :=
+  | (arena frames : bytes) (dest from stop : u32) : u32 ->
+    copy_input arena frames dest from (stop - from)
+
+// Declare everything, then assume the facts in a scope of their own. So the goal
+// outlives the facts.
+let open_row :=
+  | (frames arena : bytes) (from place : u32) : u32 -> (
+    let input := alloc ((place - from + 1) * 4);
+    let scope := add_commands frames input from place 0 declarations_only;
+    let _     := set_word input scope 9;
+    let _     := add_commands frames input from place (scope + 1) facts_only;
+    run_session arena input (alloc 64)
+  )
+
+let command_group := (
+  | declarations_only
+  | facts_only
+)
+
+let add_commands :=
+  | (frames input : bytes) (at stop end : u32) (group : command_group) : u32 ->
+    match at = stop with
+      | true  -> end
+      | false -> (
+        let opcode := word_at frames at;
+        let next   := at + command_width frames at opcode;
+        let after  := match belongs opcode group with
+          | true  -> copy_range input frames end at next
+          | false -> end;
+        add_commands frames input next stop after group
+      )
+
+let belongs :=
+  | (opcode : u32) (group : command_group) : bool -> match group with
+    | declarations_only -> unequal opcode 8
+    | facts_only        -> opcode = 8
+
+// Which of the nodes before the changed one a copy keeps.
+let company := (
+  | all_before
+  | none_before
+)
+
+// The first of the nodes stands at place + 7, behind the replay command with its
+// goal and length and behind four words of the certificate.
+let change_nodes :=
+  | (frames arena notes : bytes) (goal place node i : u32) (kept : company) : u32 ->
+    match i = word_at frames (place + 6) with
+      | true  -> 0
+      | false -> (
+        let index := match kept with
+          | all_before  -> i
+          | none_before -> 0;
+        let digits := judge_copies frames arena notes goal node index kept;
+        let _      := count_digits notes digits copies;
+        change_nodes frames arena notes goal place (node_stop frames node) (i + 1) kept
+      )
+
+let judge_copies :=
+  | (frames arena notes : bytes) (goal node i : u32) (kept : company) : u32 -> (
+    let table  := word_at notes 10;
+    let seed   := word_at notes 0;
+    let filled := run_copies frames arena notes goal node i copies 0 kept;
+    let _      := set_word notes 0 seed;
+    let _ := clear_words arena (node_base + i * node_width) (table - i * node_width);
+    let zeros := run_copies frames arena notes goal node i copies 0 kept;
+    let _     := copy_input arena notes node_base saved_table table;
+    match filled = zeros with
+      | true  -> filled
+      | false -> write 256
+  )
+
+// The verdicts of the copies as the digits of a number to the base nine.
+let run_copies :=
+  | (frames arena notes : bytes) (goal node i left seen : u32) (kept : company) : u32 ->
+    match left with
+      | 0 -> seen
+      | _ -> (
+        let stop    := write_copy frames arena notes node i left kept;
+        let verdict := replay_copy arena notes goal i stop kept;
+        let more    := seen * 9 + verdict;
+        run_copies frames arena notes goal node i (left - 1) more kept
+      )
+
+// The table holds the nodes before the changed one already, so nothing else is
+// replayed behind them.
+let replay_copy :=
+  | (arena notes : bytes) (goal i stop : u32) (kept : company) : u32 -> match kept with
+    | none_before -> replay_certificate arena goal_start goal (copy_base notes) stop
+    | all_before  -> (
+      let _ := copy_input arena notes local_base saved_sorts 16;
+      replay_nodes arena goal_start goal (first_node notes) stop i (i + 1)
+    )
+
+let count_digits :=
+  | (notes : bytes) (digits left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let at := 1 + digits % 9;
+      let _  := set_word notes at (word_at notes at + 1);
+      count_digits notes (digits / 9) (left - 1)
+    )
+
+let print_counts :=
+  | (notes : bytes) (i : u32) : u32 -> match i with
+    | 10 -> 0
+    | _  -> (
+      let _ := write 32;
+      let _ := print_number (word_at notes i);
+      print_counts notes (i + 1)
+    )
+
+let print_number :=
+  | (n : u32) : u32 -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> print_number (n / 10);
+    write (48 + n % 10)
+  )
+
+// Return the end of the copy. Behind the other nodes, each third copy has other
+// premises and parameters, and the rest have one or two other words. A node alone
+// has no premise and 0 to 5 parameters.
+let write_copy :=
+  | (frames arena notes : bytes) (node i left : u32) (kept : company) : u32 ->
+    match kept with
+      | none_before -> (
+        let end := write_lists arena notes (word_at frames node) 0 1 (left - 1);
+        let _ := keep_params frames arena notes (param_place frames node) 0 (left - 1);
+        write_conclusion frames arena node end
+      )
+      | all_before  -> match left % 3 with
+        | 0 -> write_other_node frames arena notes node i
+        | _ -> (
+          let at  := first_node notes;
+          let end := copy_range arena frames at node (node_stop frames node);
+          let _   := change_words arena notes (end - at) (left % 3);
+          end
+        )
+
+let node_stop :=
+  | (frames : bytes) (node : u32) : u32 -> (
+    let length_at := length_place frames node;
+    length_at + 1 + word_at frames length_at
+  )
+
+// A node is its rule, its premises and its parameters, both behind their count,
+// and the conclusion behind its length.
+let length_place :=
+  | (frames : bytes) (node : u32) : u32 -> (
+    let params := param_place frames node;
+    params + 1 + word_at frames params
+  )
+
+let param_place :=
+  | (frames : bytes) (node : u32) : u32 -> node + 2 + word_at frames (node + 1)
+
+let write_conclusion :=
+  | (frames arena : bytes) (node at : u32) : u32 ->
+    copy_range arena frames at (length_place frames node) (node_stop frames node)
+
+// Behind all other nodes one of four such copies gets another rule as well.
+let write_other_node :=
+  | (frames arena notes : bytes) (node i : u32) : u32 -> (
+    let rule := match choose notes 4 with
+      | 0 -> choose notes 14
+      | _ -> word_at frames node;
+    let premises := choose notes 4;
+    let end      := write_lists arena notes rule premises (i + 2) (choose notes 5);
+    write_conclusion frames arena node end
+  )
+
+// The rule, then so many premises below the limit and so many parameters.
+let write_lists :=
+  | (arena notes : bytes) (rule premises limit params : u32) : u32 -> (
+    let _  := set_word arena (first_node notes) rule;
+    let at := write_choices arena notes (first_node notes + 1) premises limit;
+    write_choices arena notes at params 20
+  )
+
+let write_choices :=
+  | (arena notes : bytes) (at count limit : u32) : u32 -> (
+    let _ := set_word arena at count;
+    write_numbers arena notes (at + 1) count limit
+  )
+
+let write_numbers :=
+  | (arena notes : bytes) (at count limit : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> (
+      let _ := set_word arena at (choose notes limit);
+      write_numbers arena notes (at + 1) (count - 1) limit
+    )
+
+// Take back the parameters of the node, as many as the copy has room for.
+let keep_params :=
+  | (frames arena notes : bytes) (params i count : u32) : u32 -> match true with
+    | _ when i = count                 -> 0
+    | _ when i = word_at frames params -> 0
+    | _ -> (
+      let at := first_node notes + 3 + i;
+      let _  := set_word arena at (word_at frames (params + 1 + i));
+      keep_params frames arena notes params (i + 1) count
+    )
+
+let change_words :=
+  | (arena notes : bytes) (length left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let at   := first_node notes + choose notes length;
+      let word := word_at arena at;
+      let next := match choose notes 4 with
+        | 0 -> word + 1
+        | 1 -> word - 1
+        | 2 -> 0 - choose notes 20
+        | _ -> choose notes 20;
+      let _ := set_word arena at next;
+      change_words arena notes length (left - 1)
+    )
+
+// The high half of the state is the choice.
+let choose :=
+  | (notes : bytes) (limit : u32) : u32 -> (
+    let next := word_at notes 0 * 1664525 + 1013904223;
+    let _    := set_word notes 0 next;
+    next / 65536 % limit
+  )
