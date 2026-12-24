@@ -103,7 +103,7 @@ rejected snapshot has no hints. Without the option the method is not
 found.
 
 The current server handles one request at a time. It has no indexing,
-cross-file resolution, identifier completion or rename. Frames are limited
+identifier completion or rename. Frames are limited
 to 8 MiB and headers to 8 KiB. The individual Lyren tools have smaller
 source limits. The server publishes up to 200 lint findings per snapshot.
 
@@ -111,6 +111,23 @@ For the standalone Linux host, see the [native build and stdio tests](native/).
 It uses the workspace's prebuilt tools and starts directly on standard input.
 To connect an editor, run `lyren editor setup` as described in
 [Editor setup](../editors/).
+
+## Imports
+
+A source whose first `let` is an import is checked as
+[one file](../build/packages.md#one-file), together with the files that its
+imports lead to. The server starts `lyren` for that. The path in a `file:` URI
+decides the workspace and the module, and a document with another URI belongs to
+no package. The text is that of the buffer. The other files and the
+configurations are read from the disk again after every edit, so a change of
+another file counts once it is saved. A configuration is evaluated as in a build,
+where it cannot read or write, and nothing else runs.
+
+An error in the buffer has its place there. One in another file or in a
+configuration stands at the first import, and its message starts with the file
+and the place, as in `base/base.lyr:5:28  error[E19] Unknown identifier`. Hover,
+definition and the other requests know the names that the buffer itself declares.
+For an imported name they answer `null`.
 
 ## Next-dialect sources
 

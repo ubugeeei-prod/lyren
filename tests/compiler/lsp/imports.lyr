@@ -1,0 +1,119 @@
+// Snapshots that import files of a workspace. Join the four-file process
+// prefix, client.lyr, documents.lyr and this file. Pass the absolute tool
+// directory and the absolute path of a copy of lyren/build/tests/modules.
+
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let usage  := "Usage: lsp_import_tests /absolute/tool/dir /absolute/workspace\n";
+    let _      := io_ensure (argc 0 = 3) usage;
+    let c      := initialized (tool (arg 1, "lsp"));
+    let folder := append (literal "file://") (escaped (exact_copy (arg 2)) 0 0);
+    let _ := edited_program c (exact_copy (append folder (literal "/app/run.lyr")));
+    let _ := scoped_import c (exact_copy (append folder (literal "/kit/new.lyr")));
+    let _ := unsaved_text c "untitled:1";
+    let _ := stop c;
+    out (literal "LSP import tests passed.\n")
+  )
+
+// The bytes of a record without a NUL behind them, since a message holds them.
+let exact_copy :=
+  | (h : u32) : bytes -> (
+    let b := alloc (length h);
+    let _ := position_fd (data_fd 0) (h + 4);
+    let _ := read_all (data_fd 0) b 0 (size b);
+    b
+  )
+
+// The URI of a path spells a space as %20.
+let escaped :=
+  | (path : bytes) (from i : u32) : u32 -> match i with
+    | _ when i = size path -> slice (literal path) from i
+    | _ -> match get (path, i) with
+      | 32 -> (
+        let head := append (slice (literal path) from i) (literal "%20");
+        append head (escaped path (i + 1) (i + 1))
+      )
+      | _  -> escaped path from (i + 1)
+
+// The driver of the build checks names its tools on stderr, so what stands
+// there says nothing about the server.
+let stop :=
+  | (c : client) : u32 -> (
+    let client (_, writer, _, _) := c;
+    let _ := io_result (host_close writer);
+    let _ := await_exit (c, 0);
+    0
+  )
+
+let publishes :=
+  | (c : client) (first second third : bytes) : u32 -> (
+    let reply := receive c;
+    let _     := contains reply first;
+    let _     := contains reply second;
+    contains reply third
+  )
+
+// The text differs from the file of that URI. An error in it has its own place.
+// What is wrong elsewhere stands at the first import, and the next edit reads
+// the other files again.
+let edited_program :=
+  | (c : client) (uri : bytes) : u32 -> (
+    let text  := "let env.deps.base\\n\\nlet main :=\\n  | (n : u32) -> base.tens n\\n";
+    let _     := open_document c uri "1" (literal text);
+    let clean := "\"diagnostics\":[]";
+    let _     := publishes c "\"version\":1" clean "/lsp%20imports/app/run.lyr\"";
+    let _     := asks c "hover" uri 2 5 "\"value\":\"main : u32 -> u32\"";
+    let place := "\"start\":{\"line\":2,\"character\":4}";
+    let _     := asks c "definition" uri 2 5 place;
+
+    let typo   := patch (point (3, 25)) (point (3, 26)) "";
+    let _      := change c uri 2 typo;
+    let hidden := "\"message\":\"Byte E26@";
+    let typed  := "\"start\":{\"line\":3,\"character\":22}";
+    let _      := publishes c typed hidden "\"version\":2";
+    let _      := asks c "hover" uri 2 5 "\"result\":null";
+
+    let base   := append (arg 2) (literal "/base/base.lyr");
+    let kept   := file base;
+    let wrong  := "let {public} tens :=\n  | (n : u32) : u32 -> one + n\n";
+    let _      := write_file base (literal wrong);
+    let _      := change c uri 3 (replacement text);
+    let import := "\"start\":{\"line\":0,\"character\":4}";
+    let reason := "\"message\":\"base/base.lyr:2:24  error[E19] Unknown identifier\"";
+    let _      := publishes c import reason "\"code\":\"E19\"";
+
+    let _ := write_file base kept;
+    let _ := change c uri 4 (replacement text);
+    let _ := publishes c "\"version\":4" clean uri;
+    close_document c uri
+  )
+
+// A file that nobody saved yet, with a comment and a scope before its import.
+let scoped_import :=
+  | (c : client) (uri : bytes) : u32 -> (
+    let text := "// Forward it.\\nlet {public} env.package.shapes.round.(next)\\n";
+    let _    := open_document c uri "1" (literal text);
+    let _    := publishes c "\"version\":1" "\"diagnostics\":[]" uri;
+    let next := patch (point (1, 39)) (point (1, 43)) "last";
+    let _    := change c uri 2 next;
+    let _    := publishes c "\"line\":1," "\"code\":\"E26\"" uri;
+    close_document c uri
+  )
+
+// A document without a file belongs to no package.
+let unsaved_text :=
+  | (c : client) (uri : bytes) : u32 -> (
+    let text := "let env.deps.base\\n\\nlet n := base.tens 1\\n";
+    let _    := open_document c uri "1" (literal text);
+    let _    := publishes c "\"code\":\"E26\"" "\"line\":0," uri;
+    close_document c uri
+  )
+
+let asks :=
+  | (c : client) (method uri : bytes) (line col : u32) (expected : bytes) : u32 -> (
+    let head  := document (method, uri, "\"id\":1,");
+    let place := append (literal "},\"position\":") (point (line, col));
+    let _     := submit c (cat head place (literal "}}"));
+    contains (receive c) expected
+  )

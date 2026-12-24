@@ -1,0 +1,101 @@
+// The server of lyren lsp knows no workspaces. For a snapshot that imports, it
+// starts lyren again with one of two requests:
+//
+//   lyren lsp check    print nothing, or what is wrong, with status 1
+//   lyren lsp types    print the rows of lyren types
+//
+// The input is the length of the URI in four bytes, the URI and the text.
+let editor_request := (
+  | shows_errors
+  | shows_rows
+  | starts_server
+)
+
+let asked_by_server :=
+  | (_ : u32) : editor_request -> match matches (option 1) "lsp" with
+    | false -> starts_server
+    | true  -> match true with
+      | _ when matches (option 2) "check" -> shows_errors
+      | _ when matches (option 2) "types" -> shows_rows
+      | _                                 -> starts_server
+
+let editor_command :=
+  | (_ : u32) : u32 -> match asked_by_server 0 with
+    | shows_errors  -> (
+      let one := snapshot_unit 0;
+      let _   := settled one (run_image (tool "check") (unit_of one));
+      0
+    )
+    | shows_rows    -> out (single_types (snapshot_unit 0))
+    | starts_server -> serve_editor 0
+
+// The text of a snapshot can differ from its file, so it goes without a name.
+let snapshot_unit :=
+  | (_ : u32) : single -> (
+    let input := read_stdin 0;
+    let start := 4 + load_word (buffer (slice input 0 4)) 0;
+    let path  := uri_path (slice input 4 start);
+    shown_unit 0 path (slice input start (length input))
+  )
+
+// A file has the URI file:// with an empty host or its name, then the path. Any
+// other document lies nowhere, and its URI is no path of a module.
+let uri_path :=
+  | (uri : u32) : u32 -> (
+    let b      := buffer uri;
+    let scheme := "file://";
+    let from   := size scheme;
+    match length uri < from with
+      | true  -> uri
+      | false -> match equal_chunk b 0 scheme 0 from with
+        | false -> uri
+        | true  -> (
+          let path := alloc (size b);
+          let end  := plain_path path 0 b (component_end b from);
+          slice (literal path) 0 end
+        )
+  )
+
+// Undo the escapes of a URI, such as %20 for a space. The text ends with a NUL,
+// so an escaped one stays as it is.
+let plain_path :=
+  | (path : bytes) (to : u32) (uri : bytes) (i : u32) : u32 -> match get (uri, i) with
+    | 0  -> to
+    | 37 -> (
+      let high := hex_value uri (i + 1);
+      let low  := match high < 16 with
+        | true  -> hex_value uri (i + 2)
+        | false -> 16;
+      match true with
+        | _ when 15 < low       -> kept_byte path to uri i
+        | _ when high + low = 0 -> kept_byte path to uri i
+        | _ -> (
+          let _ := put (path, to, high * 16 + low);
+          plain_path path (to + 1) uri (i + 3)
+        )
+    )
+    | _  -> kept_byte path to uri i
+
+let kept_byte :=
+  | (path : bytes) (to : u32) (uri : bytes) (i : u32) : u32 -> (
+    let _ := put (path, to, get (uri, i));
+    plain_path path (to + 1) uri (i + 1)
+  )
+
+// The value of a hexadecimal digit, or 16 for any other byte.
+let hex_value :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := get (b, i);
+    match true with
+      | _ when x - 48 < 10 -> x - 48
+      | _ when x - 65 < 6  -> x - 55
+      | _ when x - 97 < 6  -> x - 87
+      | _                  -> 16
+  )
+
+// The server finds the place in the snapshot itself, so it gets the report of
+// the tool. What is wrong elsewhere reads as on a terminal.
+let editor_report :=
+  | (path source detail : u32) : u32 -> match path with
+    | 0 when 0 < source -> out (append (literal "Byte ") detail)
+    | _                 -> out (rendered path source detail)
