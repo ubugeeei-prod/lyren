@@ -13,13 +13,13 @@ let line_state  := 196622
 
 // The whitespace that the layout writes before a token. Each gap but the
 // source's starts a line: a blank line before a declaration, a clause or
-// a constructor two spaces in, a closing parenthesis at the margin or an
-// arm at its indentation.
+// a constructor two spaces in, a closing parenthesis or an import below
+// another at the margin, or an arm at its indentation.
 let gap := (
   | source_gap
   | blank_line
   | clause_line
-  | closing_line
+  | margin_line
   | arm_line u32
 )
 
@@ -30,14 +30,14 @@ let gap_code :=
     | source_gap      -> 0
     | blank_line      -> 1
     | clause_line     -> 2
-    | closing_line    -> 3
+    | margin_line     -> 3
     | arm_line indent -> indent + 4
 
 let gap_of :=
   | (0    : u32) : gap -> source_gap
   | (1    : u32) : gap -> blank_line
   | (2    : u32) : gap -> clause_line
-  | (3    : u32) : gap -> closing_line
+  | (3    : u32) : gap -> margin_line
   | (code : u32) : gap -> arm_line (code - 4)
 
 let space :=
@@ -119,6 +119,59 @@ let starts_let :=
       | _   -> false
     | _                              -> false
 
+// The end of the import whose path starts at i, as env.std.build does in
+// let env.std.build.(package, tool). A binding of a path has its colon
+// there.
+let import_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := get (b, i);
+    match x with
+      | 46                 -> import_end b (i + 1)
+      | 40                 -> group_end b i
+      | _ when name_byte x -> import_end b (i + 1)
+      | _                  -> i
+  )
+
+let group_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 41 -> i + 1
+    | _  -> group_end b (i + 1)
+
+let starts_import :=
+  | (b : bytes) (i : u32) : bool -> match starts_let b i with
+    | false -> false
+    | true  -> (
+      let path := skip b (i + 3);
+      let end  := name_end b path;
+      let head := get (b, path) * 256 + get (b, path + 1);
+      match end - path with
+        | 3 when head == 25966 -> get (b, path + 2) * 256 + get (b, end) == 30254
+        | _                    -> false
+    )
+
+// Whether next is on the line after the one that holds end.
+let on_next_line :=
+  | (b : bytes) (end next : u32) : bool ->
+    match newline_between b end next with
+      | true  -> match newline_between b (line_end b end + 1) next with
+        | true  -> false
+        | false -> true
+      | false -> false
+
+// An import on the line after another stays there, so related imports
+// form a group. Everywhere else a declaration has a blank line before it.
+let join_import :=
+  | (b edits : bytes) (path : u32) : u32 -> (
+    let end  := import_end b path;
+    let next := skip b end;
+    match starts_import b next with
+      | true  -> match on_next_line b end next with
+        | true  -> put (edits, next, gap_code margin_line)
+        | false -> 0
+      | false -> 0
+  )
+
 let quoted_end :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := get (b, i);
@@ -154,11 +207,11 @@ let starts_with :=
 // declaration and each constructor of a sum do.
 let starts_clause :=
   | (edits : bytes) (i : u32) : bool -> match gap_of (get (edits, i)) with
-    | clause_line  -> true
-    | source_gap   -> false
-    | blank_line   -> false
-    | closing_line -> false
-    | arm_line _   -> false
+    | clause_line -> true
+    | source_gap  -> false
+    | blank_line  -> false
+    | margin_line -> false
+    | arm_line _  -> false
 
 // Each parenthesis level tracks its most recent match. The high region
 // of edits holds the gap code of an arm at each level, its indentation
@@ -268,6 +321,13 @@ let lead := (
   | comments_from u32
 )
 
+// A declaration has a blank line before it, unless it is an import that
+// joined the one above.
+let declaration_gap :=
+  | (edits : bytes) (i : u32) : u32 -> match get (edits, i) with
+    | 0 -> put (edits, i, gap_code blank_line)
+    | _ -> 0
+
 // State tracks the end of the last token, nesting depth, whether the
 // outer group is a sum, and what leads the next declaration.
 let mark :=
@@ -310,7 +370,7 @@ let mark :=
         let kind   := get (b, assign);
         let _      := match leading with
           | file_start -> 0
-          | after_code -> put (edits, i, gap_code blank_line)
+          | after_code -> declaration_gap edits i
           | comments_from block_start -> (
             let _ := unshift edits block_start i;
             put (edits, block_start, gap_code blank_line)
@@ -319,7 +379,10 @@ let mark :=
           | _ when after == name -> false
           | 58 -> mark (b, edits, after, 0, false, after_code)
           | 61 -> mark (b, edits, after, 0, false, after_code)
-          | 46 -> mark (b, edits, after, 0, false, after_code)
+          | 46 -> (
+            let _ := join_import b edits first;
+            mark (b, edits, after, 0, false, after_code)
+          )
           | _  -> false
       )
       | _ when pair == 14909 -> (
@@ -351,7 +414,7 @@ let mark :=
         | true  -> false
         | false -> (
           let _ := match variant with
-            | true  -> put (edits, i, gap_code closing_line)
+            | true  -> put (edits, i, gap_code margin_line)
             | false -> 0;
           let keep := match depth with
             | 1 -> false
@@ -412,15 +475,15 @@ let gap_text :=
       | true  -> 2
       | false -> 0;
     match spacing with
-      | source_gap   -> (
+      | source_gap  -> (
         let _ := copy text b pos i;
         match starts with
           | true  -> indent_by text shift
           | false -> 0
       )
-      | blank_line   -> (let _ := new_line text 0 crlf; new_line text 0 crlf)
-      | clause_line  -> new_line text 2 crlf
-      | closing_line -> new_line text 0 crlf
+      | blank_line  -> (let _ := new_line text 0 crlf; new_line text 0 crlf)
+      | clause_line -> new_line text 2 crlf
+      | margin_line -> new_line text 0 crlf
       | arm_line indent -> new_line text (indent + shift) crlf
   )
 

@@ -153,8 +153,8 @@ bindings that merely pass a result along.
 - Lead with the entry point or public operation, then show the steps it
   calls, down to the concrete helpers. In S0, give forward calls explicit
   signatures. Keep local bindings and initialization in dependency order.
-- Leave one blank line between top-level `let` declarations. Keep related
-  local bindings together. Inside a function, use blank lines only to
+- Leave one blank line between top-level `let` declarations. Imports on
+  adjacent lines form a group. Keep related local bindings together. Inside a function, use blank lines only to
   separate distinct groups of work.
 - Put clauses, constructors and `match` arms on separate lines. Indent
   and align sibling bars. Align arrows within short groups.
