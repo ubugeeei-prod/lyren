@@ -8,21 +8,21 @@ each compiled by the suite's C0 and run once with
 program's stdin continues with one NUL byte and the checked-in seed
 [linux0.static](../../../lyren/bootstrap/b0/mlir/), an ELF64 x86-64
 executable. Each run must exit 0 with empty stderr and its listing must
-match its file. Separate units keep each below C0's source limit, and the
-records and calls unit goes through `lyren/build/native/bind_input.lr`
-first, as the test linker's does, which drops indentation and whole-line
-comments and leaves the image the same.
+match its file. Separate units keep each below C0's source limit.
 
-| Program | Sources after [words.lr](words.lr) | Listing |
-| --- | --- | --- |
-| Records and calls | abi.lr, abi_records.lr, abi_calls.lr, [calls.lr](calls.lr), [probes.lr](probes.lr) | [rows.txt](rows.txt) |
-| Spans and status results | abi.lr, abi_records.lr, abi_spans.lr, abi_status.lr, [status.lr](status.lr), [spans.lr](spans.lr) | [spans.txt](spans.txt) |
-| Objects | abi.lr, abi_objects.lr, [objects.lr](objects.lr) | [objects.txt](objects.txt) |
-| Callbacks | abi.lr, abi_callbacks.lr, [callbacks.lr](callbacks.lr) | [callbacks.txt](callbacks.txt) |
-| Transfers | abi.lr, abi_transfers.lr, [transfers.lr](transfers.lr) | [transfers.txt](transfers.txt) |
-| Peer declarations | abi.lr, abi_calls.lr, abi_bindings.lr, [bindings.lr](bindings.lr) | [bindings.txt](bindings.txt) |
-| Binding selection | abi.lr, abi_calls.lr, abi_resolve.lr, [resolutions.lr](resolutions.lr) | [resolutions.txt](resolutions.txt) |
-| C strings | abi.lr, abi_strings.lr, [strings.lr](strings.lr) | [strings.txt](strings.txt) |
+A program's own files are one module, the file with its `main` first and
+the text helpers of [words.lr](words.lr) last.
+
+| Program | Modules | Files before words.lr | Listing |
+| --- | --- | --- | --- |
+| Records and calls | abi.lr, abi_records.lr, abi_calls.lr | [probes.lr](probes.lr), [calls.lr](calls.lr) | [rows.txt](rows.txt) |
+| Spans and status results | abi.lr, abi_records.lr, abi_spans.lr, abi_status.lr | [spans.lr](spans.lr), [status.lr](status.lr) | [spans.txt](spans.txt) |
+| Objects | abi.lr, abi_objects.lr | [objects.lr](objects.lr) | [objects.txt](objects.txt) |
+| Callbacks | abi.lr, abi_callbacks.lr | [callbacks.lr](callbacks.lr) | [callbacks.txt](callbacks.txt) |
+| Transfers | abi.lr, abi_transfers.lr | [transfers.lr](transfers.lr) | [transfers.txt](transfers.txt) |
+| Peer declarations | abi.lr, abi_calls.lr, abi_bindings.lr | [bindings.lr](bindings.lr) | [bindings.txt](bindings.txt) |
+| Binding selection | abi.lr, abi_calls.lr, abi_resolve.lr | [resolutions.lr](resolutions.lr) | [resolutions.txt](resolutions.txt) |
+| C strings | abi.lr, abi_strings.lr | [strings.lr](strings.lr) | [strings.txt](strings.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the others. A checked row spells
@@ -285,10 +285,7 @@ image into an ordinary static ELF. [peers.lr](peers.lr), joined after the
 callers of [callers.lr](callers.lr), writes each peer from the psABI, not
 from `c_lower`, and [adapter.lr](adapter.lr), linked with the modules,
 checks the widths against the subject's C signature and links the ELF
-with the peers. The peers stay out of the linker's unit, and
-`bind_input.lr` drops the unit's indentation and whole-line comments
-before C0 compiles it, as the workspace builder does, since with them it
-would pass C0's former input limit of 81,919 bytes.
+with the peers. The peers stay out of the linker's unit.
 
 | Direction | Program | Peer | Runs |
 | --- | --- | --- | --- |

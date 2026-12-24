@@ -15,79 +15,46 @@ let abi_part :=
 let unit_file :=
   | (unit : bytes) : u32 -> checked (open_file unit 577 384) unit
 
-// The modules, then the probes, in binding order. With their comments the
-// unit comes within 2 KB of C0's former 81,919 input bytes, so bind_input.lr
-// drops indentation and whole-line comments first, as for the test linker.
-// The compiled image is the same.
-let record_probes :=
-  | (dir buffer : bytes) : bytes -> (
-    let joined := append_bytes dir "abi-probes-joined.lr";
-    let fd     := unit_file joined;
-    let _      := abi_part fd buffer "lyren/compiler/backends/native/abi.lr";
-    let _      := abi_part fd buffer "lyren/compiler/backends/native/abi_records.lr";
-    let _      := abi_part fd buffer "lyren/compiler/backends/native/abi_calls.lr";
-    let _      := abi_part fd buffer "tests/compiler/abi/words.lr";
-    let _      := abi_part fd buffer "tests/compiler/abi/calls.lr";
-    let _      := abi_part fd buffer "tests/compiler/abi/probes.lr";
-    let _      := checked (host_close fd) joined;
-    let trim   := compile dir "lyren/build/native/bind_input.lr" "abi-trim";
-    let unit   := append_bytes dir "abi-probes.lr";
-    let _      := run dir trim joined unit false 0;
-    compile dir unit "abi-probes"
+// A probe program: modules of lyren/compiler/backends/native, then its own
+// files of tests/compiler/abi, compiled as abi-name.
+let probe_program :=
+  | (dir buffer modules files name : bytes) : bytes -> (
+    let program := append_bytes "abi-" name;
+    compile dir (joined_unit dir buffer modules files program) program
   )
 
-let span_probes :=
-  | (dir buffer : bytes) : bytes -> (
-    let unit := append_bytes dir "abi-spans.lr";
+// Join the modules, then the files, each a list of names separated by
+// spaces.
+let joined_unit :=
+  | (dir buffer modules files name : bytes) : bytes -> (
+    let unit := append_bytes dir (append_bytes name ".lr");
     let fd   := unit_file unit;
-    let _    := abi_part fd buffer "lyren/compiler/backends/native/abi.lr";
-    let _    := abi_part fd buffer "lyren/compiler/backends/native/abi_records.lr";
-    let _    := abi_part fd buffer "lyren/compiler/backends/native/abi_spans.lr";
-    let _    := abi_part fd buffer "lyren/compiler/backends/native/abi_status.lr";
-    let _    := abi_part fd buffer "tests/compiler/abi/words.lr";
-    let _    := abi_part fd buffer "tests/compiler/abi/status.lr";
-    let _    := abi_part fd buffer "tests/compiler/abi/spans.lr";
+    let _    := abi_parts fd buffer "lyren/compiler/backends/native/" modules 0;
+    let _    := abi_parts fd buffer "tests/compiler/abi/" files 0;
     let _    := checked (host_close fd) unit;
-    compile dir unit "abi-spans"
+    unit
   )
 
-let native_path :=
-  | (file : bytes) : bytes -> append_bytes "lyren/compiler/backends/native/" file
+let abi_parts :=
+  | (fd : u32) (buffer root names : bytes) (at : u32) : u32 ->
+    match at < size names with
+      | false -> 0
+      | true  -> (
+        let end  := name_end names at;
+        let name := abi_copy names at (alloc (end - at)) 0;
+        let _    := abi_part fd buffer (append_bytes root (append_bytes name ".lr"));
+        abi_parts fd buffer root names (end + 1)
+      )
+
+let name_end :=
+  | (names : bytes) (at : u32) : u32 -> match true with
+    | _ when at == size names      -> at
+    | _ when get (names, at) == 32 -> at
+    | _                            -> name_end names (at + 1)
 
 let probe_path :=
   | (name : bytes) : bytes ->
     append_bytes "tests/compiler/abi/" (append_bytes name ".lr")
-
-// abi.lr, one more module, words.lr and the probes of tests/compiler/abi
-// that name, compiled as abi-name.
-let library_probes :=
-  | (dir buffer module name : bytes) : bytes -> (
-    let program := append_bytes "abi-" name;
-    let unit    := append_bytes dir (append_bytes program ".lr");
-    let fd      := unit_file unit;
-    let _       := abi_part fd buffer (native_path "abi.lr");
-    let _       := abi_part fd buffer (native_path module);
-    let _       := abi_part fd buffer "tests/compiler/abi/words.lr";
-    let _       := abi_part fd buffer (probe_path name);
-    let _       := checked (host_close fd) unit;
-    compile dir unit program
-  )
-
-// The same with abi_calls.lr before the module, which lowers signatures:
-// peer declarations and binding selection.
-let calls_probes :=
-  | (dir buffer module name : bytes) : bytes -> (
-    let program := append_bytes "abi-" name;
-    let unit    := append_bytes dir (append_bytes program ".lr");
-    let fd      := unit_file unit;
-    let _       := abi_part fd buffer (native_path "abi.lr");
-    let _       := abi_part fd buffer (native_path "abi_calls.lr");
-    let _       := abi_part fd buffer (native_path module);
-    let _       := abi_part fd buffer "tests/compiler/abi/words.lr";
-    let _       := abi_part fd buffer (probe_path name);
-    let _       := checked (host_close fd) unit;
-    compile dir unit program
-  )
 
 // The rows, a NUL byte, then the seed ELF built for x86_64-linux-none.
 let object_input :=
@@ -114,36 +81,16 @@ let export_binder :=
 // The peers' writer: the callers, then peers.lr, which writes them and the
 // providers.
 let peer_writer :=
-  | (dir buffer : bytes) : bytes -> (
-    let unit := append_bytes dir "abi-peers.lr";
-    let fd   := unit_file unit;
-    let _    := abi_part fd buffer (probe_path "callers");
-    let _    := abi_part fd buffer (probe_path "peers");
-    let _    := checked (host_close fd) unit;
-    compile dir unit "abi-peers"
-  )
+  | (dir buffer : bytes) : bytes -> probe_program dir buffer "" "callers peers" "peers"
 
 // The test linker: the modules with adapter.lr, which links an ELF with
-// SysV peers through a subject's export or import adapter. With their
-// comments the unit would pass C0's former 81,919 input bytes, so bind_input.lr
-// drops indentation and whole-line comments first, as the workspace
-// builder does. The compiled image is the same.
+// SysV peers through a subject's export or import adapter.
 let adapter_linker :=
   | (dir buffer : bytes) : bytes -> (
-    let joined := append_bytes dir "abi-adapter-joined.lr";
-    let fd     := unit_file joined;
-    let _      := abi_part fd buffer "lyren/compiler/backends/native/abi.lr";
-    let _      := abi_part fd buffer "lyren/compiler/backends/native/abi_calls.lr";
-    let _      := abi_part fd buffer "lyren/compiler/backends/native/abi_x64.lr";
-    let _      := abi_part fd buffer "lyren/compiler/backends/native/abi_x64_export.lr";
-    let _      := abi_part fd buffer "lyren/compiler/backends/native/abi_x64_pack.lr";
-    let _      := abi_part fd buffer "lyren/compiler/backends/native/abi_x64_import.lr";
-    let _      := abi_part fd buffer "tests/compiler/abi/adapter.lr";
-    let _      := checked (host_close fd) joined;
-    let trim   := compile dir "lyren/build/native/bind_input.lr" "abi-trim";
-    let unit   := append_bytes dir "abi-adapter.lr";
-    let _      := run dir trim joined unit false 0;
-    compile dir unit "abi-adapter"
+    let lowering := "abi abi_calls abi_x64 ";
+    let adapters := "abi_x64_export abi_x64_pack abi_x64_import";
+    let modules  := append_bytes lowering adapters;
+    probe_program dir buffer modules "adapter" "adapter"
   )
 
 let abi_copy :=
@@ -185,17 +132,11 @@ let bound_elf :=
   | (tools : abi_tools) (name : bytes) : (bytes, bytes) ->
     bound_source tools name (probe_path name)
 
-// A program of tests/compiler/abi joined after abi.lr and the module of
-// lyren/compiler/backends/native that it uses.
+// A program of tests/compiler/abi joined after the modules that it uses.
 let library_elf :=
-  | (tools : abi_tools) (name module : bytes) : (bytes, bytes) -> (
+  | (tools : abi_tools) (name modules : bytes) : (bytes, bytes) -> (
     let abi_tools (dir, buffer, _, _, _) := tools;
-    let unit := append_bytes dir (append_bytes "abi-" (append_bytes name ".lr"));
-    let fd   := unit_file unit;
-    let _    := abi_part fd buffer (native_path "abi.lr");
-    let _    := abi_part fd buffer (native_path module);
-    let _    := abi_part fd buffer (probe_path  name);
-    let _    := checked (host_close fd) unit;
+    let unit := joined_unit dir buffer modules name (append_bytes "abi-" name);
     bound_source tools name unit
   )
 
