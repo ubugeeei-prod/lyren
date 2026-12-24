@@ -1,0 +1,198 @@
+// RUN.LANE - rule R085 and chapter 14, Arithmetic: simd t n holds n lanes of
+// the scalar t, and an operator does in each lane what it does on two numbers of
+// t. The one constructor today, simd.splat, puts one number into every lane, so
+// no case here has two lanes that differ. The legacy case MEM.CHECK.002 does.
+
+// The sum of rule R085 at its first lane, and the two other operators that wrap.
+let lane_wraps := (
+  id := "RUN.LANE.001",
+  law := "R085",
+  source := raw """
+    let block := (
+      sum := simd.splat 2 (u8 255) + simd.splat 2 (u8 1),
+      less := simd.splat 2 (u8 0) - simd.splat 2 (u8 1),
+      product := simd.splat 3 (i8 (-128)) * simd.splat 3 (i8 (-1)),
+    )
+
+    let main :=
+      | () -> block ()
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value :=
+      "block (sum [0, 0], less [255, 255], product [-128, -128, -128])",
+  ),
+)
+
+// Each operation rounds at the format of the lane. In f32 the square of 1 + 2^-12
+// loses 2^-24, which f64 keeps.
+let lane_rounds := (
+  id := "RUN.LANE.002",
+  source := raw """
+    let block := (
+      single := simd.splat 2 (f32 0x1.001p+0) * simd.splat 2 (f32 0x1.001p+0),
+      double := simd.splat 2 (f64 0x1.001p+0) * simd.splat 2 (f64 0x1.001p+0),
+    )
+
+    let main :=
+      | () -> block ()
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value :=
+      "block (single [0x1.002p+0, 0x1.002p+0], double [0x1.002001p+0, 0x1.002001p+0])",
+  ),
+)
+
+// The operator / of floating point too: a division by zero gives an infinity.
+let lanes_divided := (
+  id := "RUN.LANE.018",
+  source := raw """
+    let main :=
+      | () -> simd.splat 2 (f32 (-1)) / simd.splat 2 (f32 0)
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "[-inf, -inf]"),
+)
+
+// The type may be written, and a vector is copied as a number is.
+let typed_vectors := (
+  id := "RUN.LANE.003",
+  source := raw """
+    let twice : simd u16 4 -> simd u16 4 :=
+      | x -> x + x
+
+    let main :=
+      | () -> twice (simd.splat 4 (u16 40000))
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "[14464, 14464, 14464, 14464]"),
+)
+
+// The number of lanes is a part of the type.
+let count_differs := (
+  id := "RUN.LANE.004",
+  source := raw """
+    let main :=
+      | () -> simd.splat 2 (u8 1) + simd.splat 3 (u8 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "simd.splat 3"),
+    message := "A simd u8 2 adds a simd u8 2, not a simd u8 3.",
+  ),
+)
+
+// So is the scalar, sign and width.
+let scalar_differs := (
+  id := "RUN.LANE.005",
+  source := raw """
+    let main :=
+      | () -> simd.splat 2 (u8 1) + simd.splat 2 (i8 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "simd.splat 2 (i8"),
+    message := "A simd u8 2 adds a simd u8 2, not a simd i8 2.",
+  ),
+)
+
+// No number spreads over the lanes by itself.
+let number_added := (
+  id := "RUN.LANE.006",
+  source := raw """
+    let main :=
+      | () -> simd.splat 2 (u8 3) + 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "1"),
+    message := "A simd u8 2 adds a simd u8 2, not a number.",
+  ),
+)
+
+// An argument has the lanes that the signature writes.
+let input_differs := (
+  id := "RUN.LANE.007",
+  source := raw """
+    let twice : simd u8 4 -> simd u8 4 :=
+      | x -> x + x
+
+    let main :=
+      | () -> twice (simd.splat 2 (u8 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 5, text := "(simd.splat"),
+    message := "The input of twice is a simd u8 4, not a simd u8 2.",
+  ),
+)
+
+// By chapter 16 the operator / is not for integers, in a lane either.
+let integer_lanes_divided := (
+  id := "RUN.LANE.008",
+  source := raw """
+    let main :=
+      | () -> simd.splat 2 (u8 4) / simd.splat 2 (u8 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unbound_operator,
+    at := (line := 2, text := "/"),
+    message := "Integers divide with div or quot.",
+  ),
+)
+
+// The fast type of a format is another scalar than the format.
+let fast_differs := (
+  id := "RUN.LANE.019",
+  source := raw """
+    let fill :=
+      | (x : fast f32) : simd (fast f32) 2 -> simd.splat 2 x
+
+    let main :=
+      | () -> fill 1 + simd.splat 2 (f32 1)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 5, text := "simd.splat"),
+    message := "A simd (fast f32) 2 adds a simd (fast f32) 2, not a simd f32 2.",
+  ),
+)
+
+// Lanes of float 128 keep what float 64 loses: 1 + 2^-60.
+let widest_lanes := (
+  id := "RUN.LANE.020",
+  source := raw """
+    let fill :=
+      | (x : float 128) : simd (float 128) 2 -> simd.splat 2 x
+
+    let main :=
+      | () -> fill 1 + fill 0x1p-60
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value :=
+      "[0x1.000000000000001p+0, 0x1.000000000000001p+0]",
+  ),
+)

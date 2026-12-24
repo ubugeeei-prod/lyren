@@ -50,6 +50,18 @@ side. Past 64 bits it compares the exact product with the wrapped one. The
 pin them, and [bounded_widths](../../tests/compiler/execution/cases/bounded_widths.lyr)
 compares each width with a name up to 64 bits with Python's integers.
 
+## Lanes
+
+[lanes.lyr](lanes.lyr) keeps a [vector or a mask](../elaborate/lanes.md) as a
+list with one value for each lane. An operator on two vectors gives each pair of
+lanes to the code that runs it on two scalars, from the first lane on, so a lane
+wraps, rounds and compares exactly as they do, on every machine. `select_lanes`
+reads the mask and takes the lane of one vector. Arguments run once, from left
+to right, before any lane does. Each lane costs a step and a value record, and
+one more record where it holds a new value. A vector with more lanes than there
+are records ends the run with `limit 5`. A vector prints as `[0, 5]` and a mask
+as `[true, false]`.
+
 ## Bits
 
 `a & b`, `a | b` and `a ^ b` run their operands like `+` and join the two

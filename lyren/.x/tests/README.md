@@ -36,6 +36,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | INF.OP | [Operators as functions](../spec/02-language.md#operators-as-functions) | [Functions](inference/operators/functions.lyr), [Names](inference/operators/names.lyr), [Adapters](inference/operators/adapters.lyr) |
 | RUN.VEC | [Storage models](models.md#storage-models) | [Growth](operations/storage/growth.lyr), [Limits](operations/storage/limits.lyr), [Publication](operations/storage/publish.lyr), [Rollback](operations/storage/rollback.lyr) |
 | INF.VEC | [Collection storage](../spec/43-operations.md#collection-storage) | [Access](operations/storage/access.lyr), [Guards](operations/storage/guards.lyr), [Room](operations/storage/room.lyr) |
+| RUN.LANE | Vectors and masks of [chapter 14](../spec/14-data.md) and rules R085 and R086 | [Vectors](evaluation/lanes/vectors.lyr), [Masks](evaluation/lanes/masks.lyr) |
 | RUN.ITER | [Traversal models](models.md#traversal-models) | [Loans](operations/traversal/loans.lyr), [Polls](operations/traversal/polls.lyr), [Tiles](operations/traversal/tiles.lyr) |
 | INF.ITER | [Traversal operations](../spec/43-operations.md#one-traversal-protocol) | [Contracts](operations/traversal/contracts.lyr), [Policies](operations/traversal/policies.lyr) |
 | EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/), [awaited](effects/batch/awaited.lyr) |

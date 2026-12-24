@@ -79,7 +79,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `tasks` | A task in an option, a record or a function, a function that forks for its caller, written future types, and the `send` and `sync` obligations | `future`, `.await`, `join`, `race`, `with scope` and `fork` run in eval, `future` and `.await` in gen, which gives `unsupported name` at `join` and `race` and `unsupported handler` at `with scope` | [#73](https://github.com/ubugeeei-prod/lyren/issues/73) |
 | `pointers` | Raw pointers in eval and gen, and [atomic cells](../elaborate/atomics.md) in gen | gen `unsupported name` | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
 | `comptime` | Code made from the [description of a type](../.x/spec/40-reflection.md) | nothing runs it | [#336](https://github.com/ubugeeei-prod/lyren/issues/336) |
-| `lanes` | SIMD lane types | nothing runs them | none |
+| `lanes` | SIMD lane types | `simd t n`, `simd.splat`, lane-wise operators, masks and `select_lanes` ([lanes](../elaborate/lanes.md)). No load, store, sum or shuffle, and the generator refuses them | none |
 
 ## Inventory
 

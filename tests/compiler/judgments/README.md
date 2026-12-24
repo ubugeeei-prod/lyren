@@ -314,6 +314,8 @@ The cases of `nat` and `int` have [a page of their own](integers.md), and so do
 those of [atomic cells](atomics.md) and of
 [parameters of a higher kind](kinds.md).
 
+The programs over fixed-width vectors have [a page of their own](lanes.md).
+
 ## Types of `target`
 
 [spelled.lyr](spelled.lyr) checks 45 units with request `T` of the settling

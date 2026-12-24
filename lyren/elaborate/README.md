@@ -80,39 +80,40 @@ files. The second starts with the first six of them.
 23. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
 24. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`.
-25. [conversions.lyr](conversions.lyr) converts between integer types and
+25. [lanes.lyr](lanes.lyr) checks [vectors and masks](lanes.md).
+26. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-26. [arrays.lyr](arrays.lyr) checks the type of an array, its literal, the
+27. [arrays.lyr](arrays.lyr) checks the type of an array, its literal, the
     element `xs[i]` and `stack.array t n`.
-27. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
-28. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-29. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-30. [kinds.lyr](kinds.lyr) binds the type parameters that braces name.
-31. [arguments.lyr](arguments.lyr) reads the type arguments that braces write.
-32. [declarations.lyr](declarations.lyr) checks clauses and declarations
+28. [slices.lyr](slices.lyr) checks the type of a slice and the range `xs[a..b]`.
+29. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+30. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+31. [kinds.lyr](kinds.lyr) binds the type parameters that braces name.
+32. [arguments.lyr](arguments.lyr) reads the type arguments that braces write.
+33. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-33. [records.lyr](records.lyr) checks record declarations with field
+34. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-34. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+35. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-35. [variants.lyr](variants.lyr) checks the patterns on a sum.
-36. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+36. [variants.lyr](variants.lyr) checks the patterns on a sum.
+37. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-37. [products.lyr](products.lyr) checks products, their types and the
+38. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-38. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
+39. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-39. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
-40. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
-41. [vectors.lyr](vectors.lyr) checks the operations on a
+40. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
+41. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
+42. [vectors.lyr](vectors.lyr) checks the operations on a
     [vector](vectors.md) and what an element may hold.
-42. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
+43. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
     and [raises.lyr](raises.lyr), in this order, reject a box or a vector that
     outlives its [arena](regions.md). The last one also checks `.await`.
-43. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
-44. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+44. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
+45. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -148,8 +149,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-400,700 bytes and 101,600 tokens, the settling filter 114,700 bytes
-and 30,600 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
+407,000 bytes and 103,200 tokens, the settling filter 115,800 bytes
+and 30,900 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter

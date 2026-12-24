@@ -1,0 +1,181 @@
+// RUN.LANE - rule R086: a comparison of two vectors gives a mask, whose lanes
+// select_lanes reads to pick from two vectors, and the mask has as many lanes as
+// both. simd.splat makes all lanes alike, so each mask here is true everywhere or
+// nowhere.
+
+// simd.eq and simd.lt_u as the book uses them on octets.
+let equal_lanes := (
+  id := "RUN.LANE.009",
+  source := raw """
+    let low := simd.splat 2 (u8 31)
+
+    let space := simd.splat 2 (u8 32)
+
+    let main :=
+      | () -> (
+        let equal := (simd.eq low low, simd.eq low space);
+        (equal, simd.lt_u low space, simd.lt_u space low)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value :=
+      "(([true, true], [false, false]), [true, true], [false, false])",
+  ),
+)
+
+// An octet above 127 is no control character: the order has no sign.
+let unsigned_order := (
+  id := "RUN.LANE.010",
+  source := raw """
+    let main :=
+      | () -> simd.lt_u (simd.splat 1 (u8 200)) (simd.splat 1 (u8 32))
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "[false]"),
+)
+
+// simd.or is true where one of the two masks is.
+let joined_masks := (
+  id := "RUN.LANE.011",
+  source := raw """
+    let one := simd.splat 2 (u8 1)
+
+    let two := simd.splat 2 (u8 2)
+
+    let main :=
+      | () -> (
+        let no := simd.eq one two;
+        let yes := simd.eq one one;
+        (simd.or no no, simd.or no yes, simd.or yes no, simd.or yes yes)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value :=
+      "([false, false], [true, true], [true, true], [true, true])",
+  ),
+)
+
+// A true lane takes the first vector and a false one the second. The mask of a
+// comparison of octets selects lanes of any scalar.
+let selected_lanes := (
+  id := "RUN.LANE.012",
+  law := "R086",
+  source := raw """
+    let one := simd.splat 2 (u8 1)
+
+    let left := simd.splat 2 (f32 1.5)
+
+    let right := simd.splat 2 (f32 2.5)
+
+    let main :=
+      | () -> (
+        let less := simd.lt_u one (one + one);
+        let more := simd.lt_u (one + one) one;
+        (select_lanes less left right, select_lanes more left right)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "([0x1.8p+0, 0x1.8p+0], [0x1.4p+1, 0x1.4p+1])"),
+)
+
+// Rule R086: a mask of four lanes cannot select from eight.
+let selector_differs := (
+  id := "RUN.LANE.013",
+  law := "R086",
+  source := raw """
+    let four := simd.splat 4 (u8 1)
+
+    let eight := simd.splat 8 (u8 1)
+
+    let main :=
+      | () -> select_lanes (simd.eq four four) eight eight
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "eight"),
+    message := "The mask has 4 lanes and the vector 8.",
+  ),
+)
+
+// Both candidates have the lanes of the mask.
+let candidates_differ := (
+  id := "RUN.LANE.014",
+  source := raw """
+    let four := simd.splat 4 (u8 1)
+
+    let eight := simd.splat 8 (u8 1)
+
+    let main :=
+      | () -> select_lanes (simd.eq four four) four eight
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "eight"),
+    message := "The first vector has 4 lanes and the second 8.",
+  ),
+)
+
+// Two masks join lane by lane.
+let masks_differ := (
+  id := "RUN.LANE.015",
+  source := raw """
+    let two := simd.splat 2 (u8 1)
+
+    let six := simd.splat 6 (u8 1)
+
+    let main :=
+      | () -> simd.or (simd.eq two two) (simd.eq six six)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "(simd.eq six"),
+    message := "The first mask has 2 lanes and the second 6.",
+  ),
+)
+
+// A comparison takes two vectors of one type.
+let compared_scalars_differ := (
+  id := "RUN.LANE.016",
+  source := raw """
+    let main :=
+      | () -> simd.eq (simd.splat 2 (u8 1)) (simd.splat 2 (u16 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "(simd.splat 2 (u16"),
+    message := "A simd u8 2 is compared with a simd u8 2, not a simd u16 2.",
+  ),
+)
+
+// A declaration takes either name back.
+let names_stay_free := (
+  id := "RUN.LANE.017",
+  source := raw """
+    let simd :=
+      | (x : u8) : u8 -> x + 1
+
+    let select_lanes :=
+      | (x : u8) : u8 -> x + 2
+
+    let main :=
+      | () -> select_lanes (simd 3)
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "6"),
+)
