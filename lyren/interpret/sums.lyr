@@ -4,10 +4,9 @@
 // shared like a number otherwise.
 let tree_alternative := 23
 
-// Walks of a value, such as its drop or a match of a nested pattern, nest two
-// native frames for each product or array in another one or in a payload. A
-// value of more levels than this ends the run. A box counts as a level too,
-// see fill_box.
+// Walks of a value, such as its drop or a match of a nested pattern, nest up
+// to three native frames for each of its levels, see value_height. A value of
+// more levels than this ends the run.
 let run_height_limit := 16
 
 // B0 code has 255 native frames, of which 31 levels of evaluation take
@@ -97,15 +96,69 @@ let made_constructor :=
     | 0 -> new_value v value_sum index 0 1 at
     | _ -> new_value v value_constructor index (sum_of b v index 0) 0 at
 
+// The levels of a value. A constructor with a payload, a product, a record,
+// an array and a box are one each, and so is a clause value, a future or a
+// partial application that owns something. What a cell, a nominal value or an
+// option holds is walked in the same frame.
 let value_height :=
   | (v : bytes) (value : u32) : u32 -> match value_kind v value with
-    | 7  -> value_height v (value_first v value)
-    | 29 -> value_height v (value_first v value) + 1
+    | 5  -> value_height v (value_second v value)
+    | 7  -> value_height v (value_first  v value)
+    | 11 -> captures_height v (value_second v value) (value_third v value) 0
+    | 12 -> captures_height v (value_second v value) (value_third v value) 0
+    | 13 -> value_height v (value_first v value)
+    | 14 -> parts_height v (value_first  v value) 0 + 1
+    | 17 when bears_resource v value -> parts_height v (value_second v value) 0 + 1
     | 22 -> value_third v value
     | 23 -> value_third v value + 1
     | 27 -> value_third v value + 1
+    | 29 -> value_height v (value_first v value) + 1
     | 33 -> value_third v value
     | _  -> 0
+
+let greater :=
+  | (left right : u32) : u32 -> match left < right with
+    | true  -> right
+    | false -> left
+
+// The most levels of a field of a record, or of an argument that a partial
+// application supplied, from part on, or most.
+let parts_height :=
+  | (v : bytes) (part most : u32) : u32 -> match part with
+    | 0 -> most
+    | _ -> (
+      let height := value_height v (value_first v part);
+      parts_height v (value_second v part) (greater most height)
+    )
+
+// The same for what the captures from capture up to stop own, and one more.
+let captures_height :=
+  | (v : bytes) (capture stop most : u32) : u32 -> match true with
+    | _ when capture = stop -> most
+    | _ when capture = 0    -> most
+    | _ -> (
+      let height := match value_kind v capture = value_owned with
+        | true  -> value_height v (value_second v capture) + 1
+        | false -> 0;
+      captures_height v (value_third v capture) stop (greater most height)
+    )
+
+// A value that its construction did not measure: a record, a clause value,
+// a future or a partial application. One level alone fits everywhere.
+let leveled :=
+  | (v : bytes) (value at : u32) : u32 -> (
+    let height := value_height v value;
+    let fits   := match height with
+      | 0 -> true
+      | 1 -> true
+      | _ -> admits_height v height;
+    match fits with
+      | true  -> value
+      | false -> (
+        let _ := exceeded v exceeded_depth at;
+        drop_value v value at
+      )
+  )
 
 // A payload shares a level with its constructor, so a list has one for each
 // element.

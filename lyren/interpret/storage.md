@@ -63,8 +63,9 @@ entries 0 body - drops main,main,main,main destroys second,box,first,box value 3
   a match, in main's value or in its failure: `invalid 5`. The checker
   accepts the first in MEM.ALLOC.034 and MEM.ALLOC.035.
 
-Boxes nest at most 16 deep, counted with the sums around them, since a
-drop takes native frames for each level.
+A box is a level of a value, and a value has at most 16, as
+[ownership at run time](README.md#ownership-at-run-time) counts them. The
+17th box around another ends the run with `limit 7`.
 
 Not yet: reading what a box holds, for which no chapter names an operation
 and the checker has none, `vector`, `with unsafe (e)`, a clause value or a
