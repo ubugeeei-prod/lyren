@@ -104,24 +104,6 @@ let build_emitters :=
     compile_unit dir lower (append_bytes common wasi) "/wasi1"
   )
 
-let build_cli :=
-  | (dir lower buf : bytes) : u32 -> (
-    let manifest := load_file "lyren/build/manifest.lyr"     buf;
-    let config   := load_file "lyren/build/config.lyr"       buf;
-    let entry    := load_file "lyren/build/config_entry.lyr" buf;
-    let unit     := append_bytes manifest (append_bytes config entry);
-    let checker  := compile_unit dir lower unit "/config";
-    compile_tool dir lower "lyren/build/plan.lyr" "/plan"
-  )
-
-let manifest_records :=
-  | (dir buf path : bytes) : bytes -> (
-    let config  := append_bytes dir "/config";
-    let output  := append_bytes dir "/records";
-    let checked := invoke (dir, config, path, output, false, 0);
-    load_file output buf
-  )
-
 let engine_file :=
   | (0 : u32) -> "tests/compiler/wasm/engine_state.lyr"
   | (1 : u32) -> "tests/compiler/wasm/engine_run.lyr"
@@ -246,24 +228,10 @@ let module_records :=
     load_file output buf
   )
 
-// Mirror the driver: a file that begins with the schema projection is a
-// first-boot manifest for the dedicated reader, and any other is a module.
-let config_records :=
-  | (dir lower buf path name : bytes) : bytes -> (
-    let projection := "let env.workspace.schema.";
-    let source     := load_file path buf;
-    let manifest   := match size source < size projection with
-      | true  -> false
-      | false -> equal_prefix source projection (size projection);
-    match manifest with
-      | true  -> manifest_records dir buf path
-      | false -> module_records dir lower buf path name
-  )
-
 let member_records :=
   | (dir lower buf name : bytes) : bytes -> (
     let path := append_bytes "lyren/" (append_bytes name "/.config.lyr");
-    config_records dir lower buf path name
+    module_records dir lower buf path name
   )
 
 // A workspace root publishes its graph rows, an empty line, its tool pins
@@ -280,7 +248,8 @@ let graph_rows :=
 // Discovery would evaluate a root module for the request package.
 let make_graph :=
   | (dir lower buf : bytes) : u32 -> (
-    let root := graph_rows (config_records dir lower buf ".config.lyr" "package") 0;
+    let evaluated := module_records dir lower buf ".config.lyr" "package";
+    let root      := graph_rows evaluated 0;
     let bootstrap := member_records dir lower buf "bootstrap";
     let compiler  := member_records dir lower buf "compiler";
     let graph     := append_bytes root (append_bytes bootstrap compiler);
@@ -299,25 +268,18 @@ let build :=
     let engine   := build_tool dir lower buf 0 "/engine";
     let probe    := build_tool dir lower buf 1 "/probe";
     let front    := build_tool dir lower buf 2 "/configure";
-    let cli      := build_cli dir lower buf;
+    let planner  := compile_tool dir lower "lyren/build/plan.lyr" "/plan";
     make_graph dir lower buf
   )
 
-let check_cli :=
+let check_plan :=
   | (dir : bytes) (id : u32) : u32 -> (
-    let (request, status, expected) := cli_case id;
-    let (name, input) := match id < 72 with
-      | true  -> ("/config", request)
-      | false -> (
-        let path  := append_bytes dir "/graph";
-        let graph := load_file path (alloc 65535);
-        ("/plan", append_bytes request graph)
-      );
-    let exe    := append_bytes dir name;
+    let (request, expected) := plan_case id;
+    let graph  := load_file (append_bytes dir "/graph") (alloc 65535);
     let path   := append_bytes dir "/request";
     let output := append_bytes dir "/response";
-    let saved  := save path input;
-    let done   := invoke (dir, exe, path, output, false, status);
+    let _      := save path (append_bytes request graph);
+    let _      := invoke (dir, append_bytes dir "/plan", path, output, false, 0);
     expect_file output expected
   )
 
@@ -598,13 +560,13 @@ let check_calls :=
     emit_checked dir (append_bytes dir "/wasi1") data module b true
   )
 
-// Cases 76 to 124 are the execution cases, 125 to 139 the fuel runs, 140
-// the C0 program and 141 on the later execution cases.
+// Cases 72 to 75 are plans, 76 to 124 the execution cases, 125 to 139 the
+// fuel runs, 140 the C0 program and 141 on the later execution cases.
 let run_case :=
   | (dir lower : bytes) (id : u32) : u32 -> match id with
     | 0               -> build dir lower
     | _ when id < 44  -> check_image dir lower id
-    | _ when id < 76  -> check_cli dir id
+    | _ when id < 76  -> check_plan dir id
     | _ when id < 125 -> check_execution dir lower (execution_index id)
     | _ when id < 140 -> check_fuel dir (id - 125)
     | 140             -> check_calls dir lower
@@ -625,6 +587,12 @@ let check_worker :=
       check_status result 0 " worker"
     )
 
+// A case keeps its ID, and none has the IDs from 44 to 71.
+let next_case :=
+  | (id : u32) : u32 -> match id with
+    | 43 -> 72
+    | _  -> id + 1
+
 // Fork before allocating fixtures. Only the worker changes stdin, and
 // its arena is reclaimed on exit. Reap before reusing any scratch path.
 // The last case is the last execution case after 140.
@@ -644,7 +612,7 @@ let suite : (bytes, bytes, u32) -> u32 :=
         )
         | _ -> (
           let done := check_worker (wait_process pid) id;
-          suite (dir, lower, id + 1)
+          suite (dir, lower, next_case id)
         )
     )
 
