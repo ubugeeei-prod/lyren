@@ -562,9 +562,11 @@ value. An input `(x : comptime t)` takes a value that is known then. `e`
 is an application's argument, so a call goes in parentheses.
 
 ```lyren
-let scale := | (n : comptime u32) (x : u32) : u32 -> x * n
+let scale :=
+  | (n : comptime u32) (x : u32) : u32 -> x * n
 
-let main := | () : u32 -> scale (comptime (u32 2 + 3)) 6
+let main :=
+  | () : u32 -> scale (comptime (u32 2 + 3)) 6
 ```
 
 **The checker holds no evaluator.** The [reference evaluator](../interpret/)
@@ -578,8 +580,8 @@ for one. Each stage does what it already has the facts for.
 | parse | Marks `comptime e` and `comptime t`. A unit that binds the name `comptime` keeps its own meaning of it. |
 | group | Checks the phases by name: `e` uses no value of the running program, and a call gives each comptime input a known argument. It ends its line with ` comptime` when the unit has such an expression or input. |
 | checker | Gives `comptime e` the type of `e` and none of its effects. `e` may fail, but logs nothing and draws no entropy. |
-| evaluator | Evaluates every `comptime e` of the unit, reached or not, before `main`, with requests `S` and `K` before a check ends or code is generated. |
-| generator | Reads the image that request `K` wrote, which holds the values. |
+| evaluator | Evaluates every `comptime e` of the unit, reached or not, before `main`. Request `S` does so before a check ends and request `K` before code is generated. |
+| generator | Reads the image that request `K` wrote, which holds the values. What it finds at such a value, it reports at `comptime`. |
 
 The price is that no type can depend on an evaluated value: a check comes
 before every evaluation. The index of `fin` or `float` can be a numeral
@@ -597,10 +599,14 @@ the type of an index.
   argument without `comptime` that is neither written out nor the name of
   a known declaration: no chapter says whether a closed pure argument
   counts as known.
-- A function with a comptime input that is used other than in a complete
-  call is `unsupported expression`. A comptime input anywhere but in the
-  one clause of a declared function without a signature is `unsupported
-  binder`.
+- `(scale 4) x` and `x |> scale 4` are calls of `scale` as `scale 4 x` is.
+  A call gives every comptime input its argument, and the inputs after the
+  last of them may wait, as in `let quadruple := scale 4`. Any other use of
+  such a function, as its bare name, is `unsupported expression`, since its
+  type does not say what it asks of a call.
+- A comptime input anywhere but in the one clause of a declared function
+  without a signature is `unsupported binder`. So is a part of a product,
+  which has no argument of its own.
 - An effect of `e` other than `fail`, `log` and `random`, as the `alloc` of
   a recursive constructor, is `unsupported effects`: no chapter says which
   ones a build admits.

@@ -128,18 +128,23 @@ them a use evaluates its expression again, to the same value.
 
 Request `S` stops there and prints `accepted`, for a check that runs no
 program. Request `K` writes the tree image again with each value as a
-literal in the place of its expression, for the
-[generator](../generate/), which knows nothing of `comptime`. It writes a
-`u32`, `true` and `false`. A number of another scalar, or of none that a
-type shows, and any other value are unsupported there. A value that owns a
-resource, a loan or a future is unsupported for every request, since the
-program may use it many times.
+literal in the place of its expression, for the [generator](../generate/),
+which knows nothing of `comptime`. It writes the literals once every
+expression has its value, since an outer expression reads the scalar of an
+inner one. It writes a `u32`, `true` and `false`. A number of another
+scalar, or of none that a type shows, and any other value are unsupported
+there. A value that owns a resource, a loan or a future is unsupported for
+every request, since the program may use it many times. A function value can
+still keep a view of a resource that the build dropped. Resources get their
+numbers once for the build and `main`, so a call of it is `invalid 5`, as it
+is at run time.
 
 An expression without a value stops the build and `main` does not run:
 [chapter 16](../.x/spec/16-division.md) and
 [chapter 30](../.x/spec/30-execution.md) say that an unhandled failure
 at comptime gives no value. The line names the phase, as in
-`comptime failed "zero"@174` or `comptime limit 6@252`.
+`comptime failed "zero"@174` or `comptime limit 6@252`. What the failure
+owns is dropped then, as what a failure of `main` owns is.
 
 All of a unit's values together may take 20,000 of the 40,000 steps. No
 chapter gives a number. This one leaves `main` as many again and keeps the

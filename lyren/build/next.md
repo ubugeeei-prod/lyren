@@ -63,6 +63,9 @@ stage.lyr:3:12  error[N34] comptime failed with "zero"
   |            ^
 ```
 
+`lyren build --next` puts the values into the program. A function value or a
+record has no literal there yet, so it is N38 at its `comptime`.
+
 | Exit status | Meaning | Codes |
 | --- | --- | --- |
 | 0 | accepted, and the run or the build completed | |
