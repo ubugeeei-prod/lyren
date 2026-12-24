@@ -125,4 +125,7 @@ keeps two proofs of one path apart, a session of 241 commands and an
 arena below the minimum. For congruence they replay one good certificate
 and refuse forged ones: exchanged premises, a missing path between the
 inputs, one premise too few, a conclusion that is no application, an
-application at another sort and a form of 65 levels. A mismatch traps after printing the name of the case.
+application at another sort and a form of 65 levels. For induction they
+replay one proof over zero and suc and refuse its forgeries, among them a
+goal that follows from itself and a node behind the proof whose words look
+like a variable. A mismatch traps after printing the name of the case.
