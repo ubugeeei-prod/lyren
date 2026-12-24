@@ -101,10 +101,8 @@ let tagged_42 :=
   )
 
 let boolean_byte :=
-  | (code : u32) : bytes -> (
-    let reading := read_value sysv64 (option boolean) (bytes_with 1 0 code);
-    spelled_reading reading true
-  )
+  | (code : u32) : bytes ->
+    boolean_reading (read_value sysv64 (option boolean) (bytes_with 1 0 code))
 
 // The quiet NaN 0x7fc00000 follows the tag of option (float 32) at byte 4.
 let tagged_nan :=
@@ -118,22 +116,17 @@ let tagged_nan :=
 let read_case :=
   | (i : u32) : bytes -> match i with
     | 0 -> (
-      let mask    := marked (bytes_with 16 0 1) 8 16;
-      let reading := read_masked sysv64 (option (uint 64)) (tagged_42 0) mask;
-      spelled_reading reading false
+      let mask := marked (bytes_with 16 0 1) 8 16;
+      decimal_reading (read_masked sysv64 (option (uint 64)) (tagged_42 0) mask)
     )
     | 1 -> (
-      let mask    := bytes_with 16 0 1;
-      let reading := read_masked sysv64 (option (uint 64)) (tagged_42 0) mask;
-      spelled_reading reading false
+      let mask := bytes_with 16 0 1;
+      decimal_reading (read_masked sysv64 (option (uint 64)) (tagged_42 0) mask)
     )
     | 2 -> boolean_byte 1
     | 3 -> boolean_byte 2
     | 4 -> boolean_byte 3
-    | _ -> (
-      let reading := read_value sysv64 (option (float 32)) (tagged_nan 0);
-      spelled_reading reading false
-    )
+    | _ -> decimal_reading (read_value sysv64 (option (float 32)) (tagged_nan 0))
 
 // Neighbors of the rows that keep their niche, or lose it for a reason the
 // rows do not show.
@@ -222,38 +215,39 @@ let size_digit :=
     write (48 + extent)
   )
 
-let same_reading :=
-  | (x y : (u32, u32, u32)) : bool -> (
-    let (xk, xs, xv) := x;
-    let (yk, ys, yv) := y;
-    match xk = yk with
-      | false -> false
-      | true  -> match xs = ys with
-        | false -> false
-        | true  -> xv = yv
-  )
-
 // The two-layer codes of niches.lyr: a value below n, then some none at n and
-// none at n + 1. Every other byte is rejected.
-let expected_reading :=
-  | (n code : u32) : (u32, u32, u32) -> match true with
-    | _ when code < n     -> (2, 2, code)
-    | _ when code = n     -> (1, 1, 0)
-    | _ when code = n + 1 -> (1, 0, 0)
-    | _                   -> (0, 0, 0)
+// none at n + 1. Every other byte is rejected. Only a scalar has a value
+// other than zero.
+let follows_model :=
+  | (seen : (reading, u32)) (n code : u32) : bool -> (
+    let (found, value) := seen;
+    match found with
+      | scalar_under somes -> match somes with
+        | 2 when code < n -> value = code
+        | _               -> false
+      | none_under somes   -> match somes with
+        | 0 when value = 0 -> code = n + 1
+        | 1 when value = 0 -> code = n
+        | _                -> false
+      | no_reader -> false
+      | unreadable why -> match why with
+        | unset_byte    -> false
+        | invalid_bytes -> match value with
+          | 0 -> n + 1 < code
+          | _ -> false
+  )
 
 // The byte and the empty mask are allocated once for the whole sweep.
 let codec_holds :=
-  | (b all : bytes) (r : representation) (n code : u32) : bool ->
-    match code = 256 with
-      | true  -> true
-      | false -> (
-        let _      := put (b, 0, code);
-        let actual := read_masked sysv64 r b all;
-        match same_reading actual (expected_reading n code) with
-          | true  -> codec_holds b all r n (code + 1)
-          | false -> false
-      )
+  | (b all : bytes) (r : representation) (n code : u32) : bool -> match code with
+    | 256 -> true
+    | _   -> (
+      let _    := put (b, 0, code);
+      let seen := read_masked sysv64 r b all;
+      match code with
+        | _ when follows_model seen n code -> codec_holds b all r n (code + 1)
+        | _                                -> false
+    )
 
 let domains_hold :=
   | (b all : bytes) (n : u32) : bool -> match n with
