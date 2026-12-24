@@ -59,9 +59,9 @@ handling. Timing starts inside `cli()`, excluding process startup and exit.
 A separate instruction counter measured the checker VM alone. Slot
 reads fell from 668.2 to 318.5 million instructions and writes from
 416.4 to 329.7 million. Total instructions fell from 1,150.6 to 714.1
-million. The unchanged build still parses manifests and plans the
-target. The warm task still compiles the standalone assertions and
-executes the tests. No cache keys or validation paths changed.
+million. The unchanged build still parsed the configurations and planned
+the target. The warm task still compiled the standalone assertions and
+executed the tests. No cache keys or validation paths changed.
 
 ## Correctness checks
 
@@ -116,6 +116,11 @@ single-file checking on this Mac only.
 
 ## Unchanged workspace manifests
 
+These figures belong to the first form of a configuration, which a small
+reader parsed and which is gone. The driver now [evaluates each
+module](../../lyren/compiler/build/README.md#in-the-workspace-driver) and
+keeps its rows in the same place.
+
 The earlier trace put ten config invocations at 159 ms per unchanged
 build. Discovery and graph assembly each read the root, then assembly
 read eight members. On the later packed baseline `lr208c`, three initial
@@ -123,15 +128,13 @@ runs gave medians of 44 ms for `check .config.lyr`, 77 ms for
 `toolchain verify` and 271 ms for the unchanged compiler build. These
 are separate process timings and include startup.
 
-The CLI now passes the root source and records from discovery to the
+The candidate passed the root source and records from discovery to the
 workspace command. Successful builds, workspace tests and non-dry runs
-save missing records under `.work/.config/`. Each entry starts with a
-checksum of the records and an input key covering the config reader
-image, absolute manifest path and current file bytes. This detects
-accidental damage and assumes a trusted local cache. Tool pins read from
-the root source use the same kind of entry, keyed by the pins filter.
-The CLI still opens each manifest, checks member identities, assembles
-the graph in order and plans targets on every build.
+saved missing records under `.work/.config/`. Each entry started with a
+checksum of the records and an input key covering the image of the reader,
+the absolute path and the current file bytes. The CLI still opened each
+manifest, checked member identities, assembled the graph in order and
+planned targets on every build.
 
 ### Warm process wall time in milliseconds
 
@@ -153,13 +156,11 @@ Every measured build reported Reused. Each check reused three artifacts
 and ran the tests. Task stdout and all three B0 files matched byte for
 byte. These figures cover warm hits in this workspace only.
 
-For an offline regression replay, use the [CLI test driver](../../lyren/build/README.md#a-linker-of-a-profile)
-with `--manifest-only` and a fresh scratch directory. It exercises a
-same-length source-path edit, missing and malformed manifests, changed
-bindings and pins, failed frozen verification, damaged or absent entries
-and relocation. In a separate packed build, changing the config reader's
-allocation from 120000 to 120001 bytes refreshed all nine entries.
-Switching back reproduced the original entries exactly.
+For an offline regression replay of today's cache, use the [CLI test
+driver](../../lyren/build/README.md#a-linker-of-a-profile) with
+`--manifest-only` and a fresh scratch directory. It exercises a same-length
+source-path edit, missing and malformed configurations, changed bindings and
+pins, failed frozen verification, damaged or absent entries and relocation.
 
 ## Darwin integration after frame fusion
 

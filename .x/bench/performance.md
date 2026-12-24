@@ -83,7 +83,7 @@ wall milliseconds. Changes are cumulative and runner load can vary.
 
 The compiler rows run `lyren build //bootstrap:compiler`. A miss moves
 only the target key aside after warmup. Filesystem caches remain warm.
-The hit still includes startup, manifest parsing, planning and validation.
+The hit still included startup, manifest parsing, planning and validation.
 See the separate [Mac phase measurements](latency.md) for the cost of
 running the packed CLI in the interpreter.
 
