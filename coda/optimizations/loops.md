@@ -1,0 +1,108 @@
+# Loops, vectors and parallel work
+
+[Plan](../optimizations.md) · [Columns and codes](../optimizations.md#how-to-read-a-row) · [Facts](facts.md) · [Rule](rule.md)
+
+Loops need control flow first, then trip counts. Rows that need `arrays` also
+wait for indexed storage. None of these rows exists in Coda today.
+
+## Loops
+
+| # | Optimization | Found in | Needs | Promise in the original, and what replaces it | Today | Size |
+| --- | --- | --- | --- | --- | --- | --- |
+| L1 | **Loop form and trip count**<br>one entry, one latch, a known count | [LLVM loop-simplify], [LLVM loop-rotate], [LLVM indvars], [MLIR scf-for-loop-canonicalization], [MLIR affine-loop-normalize], [JSC loop preheaders] | SSA, loops | LLVM reads counts from `nsw`, and assumes progress under `mustprogress`. Coda reads them from `fin n`, a range or a termination measure ([F13](facts.md#f13-evaluation-at-compile-time)). | Missing | M |
+| L2 | **Invariant code out of a loop**<br>values, then loads | [LLVM licm], [MLIR loop-invariant-code-motion], [Cranelift elaborate.rs], [JSC B3 hoist], [JSC DFG LICM] | loops, state | LLVM hoists a load that is marked `dereferenceable`. Coda needs the origin live and initialized at the loop entry. | Missing | S |
+| L3 | **Code into colder paths**<br>the opposite direction | [LLVM loop-sink], [MLIR control-flow-sink] | loops | None. Fixed guesses stand in until there is a profile. | Missing | S |
+| L4 | **Fewer and cheaper counters**<br>strength reduction, exit test on another counter | [LLVM loop-reduce], [LLVM indvars], [LLVM loop-term-fold], [JSC pre and post increments] | loops, target | LLVM drops or proves `nsw` on the new counter. Coda proves that the new counter visits each address once. | Missing | M |
+| L5 | **Unrolling**<br>full, partial, with jam | [LLVM loop-unroll], [LLVM loop-unroll-and-jam], [MLIR affine-loop-unroll], [MLIR affine-loop-unroll-jam], [V8 loop unrolling], [JSC loop unrolling], [Zig language reference] | loops | None. | Missing | M |
+| L6 | **Peeling**<br>first or last steps apart | [LLVM loop-peel], [MLIR scf-for-loop-peeling], [V8 loop peeling] | loops | None. | Missing | S |
+| L7 | **Unswitching**<br>an invariant test outside, two loops inside | [LLVM simple-loop-unswitch], [MLIR scf-for-loop-specialization] | loops | LLVM freezes the condition because it may be `poison`. Not needed in Coda. | Missing | S |
+| L8 | **Loops without results**<br>deleted | [LLVM loop-deletion] | loops, summary | LLVM deletes a loop that may run forever if it is marked `mustprogress`. Coda deletes only a loop that is certified to end ([F13](facts.md#f13-evaluation-at-compile-time)). | Missing | S |
+| L9 | **Fusion**<br>one loop for several passes | [LLVM loop-fusion], [MLIR affine-loop-fusion], [MLIR linalg-fuse-elementwise-ops], [MLIR scf-parallel-loop-fusion] | loops, state, arrays | None. Dependences decide. Lyren fuses earlier, on iterators ([F10](facts.md#f10-fused-traversals)). | Partial: the [word traversals](../../lyren/std/traversal/README.md) pull one item at a time | M |
+| L10 | **Distribution and split bounds**<br>several loops for one | [LLVM loop-distribute], [LLVM loop-bound-split] | loops, state, arrays | LLVM may add an overlap test. Loans remove most of them ([F2](facts.md#f2-independent-memory-from-loans)). | Missing | M |
+| L11 | **Interchange and flattening**<br>order and number of nested loops | [LLVM loop-interchange], [LLVM loop-flatten], [MLIR affine-loop-coalescing] | loops, state, arrays | Flattening needs `n * m` not to wrap. LLVM widens the counter or tests it. Coda can also take a lemma ([F5](facts.md#f5-arithmetic-without-a-check)). | Missing | M |
+| L12 | **Tiling and packing**<br>blocks that fit a cache | [MLIR affine-loop-tile], [MLIR linalg-block-pack-matmul], [MLIR affine-data-copy-generate] | loops, state, arrays, target | None. | Missing | L |
+| L13 | **Loop idioms**<br>fill, copy, search, count | [LLVM loop-idiom] | loops, state | None. | Missing | S |
+| L14 | **Two loops behind an overlap test**<br>the fast copy knows more | [LLVM loop-versioning-licm], [LLVM loop-load-elim], [LLVM vectorizers] | loops, state | The test is real, so nothing is assumed. In Coda the fast copy receives the interval that the test proved. | Missing | M |
+
+## Vectors and parallel work
+
+| # | Optimization | Found in | Needs | Promise in the original, and what replaces it | Today | Size |
+| --- | --- | --- | --- | --- | --- | --- |
+| V1 | **Vector loops**<br>reductions, tails, early exits | [LLVM loop-vectorize], [LLVM vectorizers], [MLIR affine-super-vectorize] | loops, state, arrays, target | LLVM tests overlap at run time and regroups floats under a flag. Coda uses loans ([F2](facts.md#f2-independent-memory-from-loans)) and laws ([F11](facts.md#f11-other-proven-equations)), keeps the order of floats and never reads past the [last element](../../lyren/.x/spec/24-layout.md#using-proofs-in-coda). | Missing | L |
+| V2 | **Vectors from straight lines**<br>equal operations side by side | [LLVM slp-vectorizer], [LLVM vector-combine], [LLVM load-store-vectorizer], [V8 wasm revec] | SSA, state, target | As above for the loads. | Missing | M |
+| V3 | **Interleaved and complex data**<br>one shuffle for several fields | [LLVM interleaved-access], [LLVM complex-deinterleaving] | loops, state, arrays, target | Gaps between the fields may be padding that holds no value. They must not be written. | Missing | M |
+| V4 | **Masks, reductions, missing vector types**<br>lowered for the target | [MLIR eliminate-vector-masks], [LLVM expand-reductions], [LLVM scalarizer], [Cranelift vector.isle], [Zig legalize] | types, target | None. | Missing | M |
+| V5 | **Vector mathematics**<br>a library call per lane group | [LLVM replace-with-veclib] | types, target | The library may round differently. Coda needs the result that the [numeric profile](../../lyren/.x/spec/15-numeric.md#floating-semantics) fixes. | Missing | M |
+| V6 | **Matrix operations**<br>blocks of vector code | [LLVM lower-matrix-intrinsics], [MLIR linalg-block-pack-matmul] | loops, state, arrays, target | None for the layout. A float sum keeps its order. | Missing | L |
+| V7 | **Parallel loops**<br>found by the compiler | [MLIR affine-parallelize], [MLIR async-parallel-for], [LLVM openmp-opt] | loops, state, arrays, summary | OpenMP takes independence from the programmer. Rows and loans prove it ([F7](facts.md#f7-parallel-and-memoized-calls)), but the specification wants explicit tasks, see [Q1](order.md#questions). | Missing | L |
+| V8 | **Loops over sparse data**<br>only stored elements | [MLIR sparsification-and-bufferization] | – | None. | No subject: Lyren has no sparse type | – |
+| V9 | **Kernels for a device**<br>split, fuse, fewer barriers | [MLIR gpu-kernel-outlining], [MLIR gpu-eliminate-barriers] | – | None. | No subject: there is no GPU target | – |
+| V10 | **Loop hardware**<br>counted branch instructions | [LLVM hardware-loops] | – | None. | No subject: LLVM asks for it on Arm and PowerPC, not on x86-64, AArch64 or Wasm | – |
+
+[Cranelift elaborate.rs]: https://github.com/bytecodealliance/wasmtime/blob/2984ebe33cde25d67ea118063785fd101690c13b/cranelift/codegen/src/egraph/elaborate.rs
+[Cranelift vector.isle]: https://github.com/bytecodealliance/wasmtime/blob/2984ebe33cde25d67ea118063785fd101690c13b/cranelift/codegen/src/opts/vector.isle
+[JSC B3 hoist]: https://github.com/WebKit/WebKit/blob/d762ac47744db49eeecd76eb863b640986257fdf/Source/JavaScriptCore/b3/B3HoistLoopInvariantValues.h
+[JSC DFG LICM]: https://github.com/WebKit/WebKit/blob/d762ac47744db49eeecd76eb863b640986257fdf/Source/JavaScriptCore/dfg/DFGLICMPhase.h
+[JSC loop preheaders]: https://github.com/WebKit/WebKit/blob/d762ac47744db49eeecd76eb863b640986257fdf/Source/JavaScriptCore/dfg/DFGLoopPreHeaderCreationPhase.h
+[JSC loop unrolling]: https://github.com/WebKit/WebKit/blob/d762ac47744db49eeecd76eb863b640986257fdf/Source/JavaScriptCore/dfg/DFGLoopUnrollingPhase.h
+[JSC pre and post increments]: https://github.com/WebKit/WebKit/blob/d762ac47744db49eeecd76eb863b640986257fdf/Source/JavaScriptCore/b3/B3CanonicalizePrePostIncrements.h
+[LLVM complex-deinterleaving]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/CodeGen/ComplexDeinterleavingPass.cpp
+[LLVM expand-reductions]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/CodeGen/ExpandReductions.cpp
+[LLVM hardware-loops]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/CodeGen/HardwareLoops.cpp
+[LLVM indvars]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/IndVarSimplify.cpp
+[LLVM interleaved-access]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/CodeGen/InterleavedAccessPass.cpp
+[LLVM licm]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LICM.cpp
+[LLVM load-store-vectorizer]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Vectorize/LoadStoreVectorizer.cpp
+[LLVM loop-bound-split]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopBoundSplit.cpp
+[LLVM loop-deletion]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopDeletion.cpp
+[LLVM loop-distribute]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopDistribute.cpp
+[LLVM loop-flatten]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopFlatten.cpp
+[LLVM loop-fusion]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopFuse.cpp
+[LLVM loop-idiom]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopIdiomRecognize.cpp
+[LLVM loop-interchange]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopInterchange.cpp
+[LLVM loop-load-elim]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopLoadElimination.cpp
+[LLVM loop-peel]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Utils/LoopPeel.cpp
+[LLVM loop-reduce]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopStrengthReduce.cpp
+[LLVM loop-rotate]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopRotation.cpp
+[LLVM loop-simplify]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Utils/LoopSimplify.cpp
+[LLVM loop-sink]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopSink.cpp
+[LLVM loop-term-fold]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopTermFold.cpp
+[LLVM loop-unroll]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopUnrollPass.cpp
+[LLVM loop-unroll-and-jam]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopUnrollAndJamPass.cpp
+[LLVM loop-vectorize]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Vectorize/LoopVectorize.cpp
+[LLVM loop-versioning-licm]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LoopVersioningLICM.cpp
+[LLVM lower-matrix-intrinsics]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/LowerMatrixIntrinsics.cpp
+[LLVM openmp-opt]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/IPO/OpenMPOpt.cpp
+[LLVM replace-with-veclib]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/CodeGen/ReplaceWithVeclib.cpp
+[LLVM scalarizer]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/Scalarizer.cpp
+[LLVM simple-loop-unswitch]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Scalar/SimpleLoopUnswitch.cpp
+[LLVM slp-vectorizer]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Vectorize/SLPVectorizer.cpp
+[LLVM vector-combine]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/lib/Transforms/Vectorize/VectorCombine.cpp
+[LLVM vectorizers]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/llvm/docs/Vectorizers.md
+[MLIR affine-data-copy-generate]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Affine/Transforms/Passes.td#L28
+[MLIR affine-loop-coalescing]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Affine/Transforms/Passes.td#L403
+[MLIR affine-loop-fusion]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Affine/Transforms/Passes.td#L56
+[MLIR affine-loop-normalize]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Affine/Transforms/Passes.td#L392
+[MLIR affine-loop-tile]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Affine/Transforms/Passes.td#L196
+[MLIR affine-loop-unroll]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Affine/Transforms/Passes.td#L212
+[MLIR affine-loop-unroll-jam]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Affine/Transforms/Passes.td#L231
+[MLIR affine-parallelize]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Affine/Transforms/Passes.td#L380
+[MLIR affine-super-vectorize]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Affine/Transforms/Passes.td#L356
+[MLIR async-parallel-for]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Async/Passes.td#L19
+[MLIR control-flow-sink]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Transforms/Passes.td#L70
+[MLIR eliminate-vector-masks]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Vector/Transforms/Passes.td#L19
+[MLIR gpu-eliminate-barriers]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/GPU/Transforms/Passes.td#L62
+[MLIR gpu-kernel-outlining]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/GPU/Transforms/Passes.td#L24
+[MLIR linalg-block-pack-matmul]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Linalg/Passes.td#L199
+[MLIR linalg-fuse-elementwise-ops]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/Linalg/Passes.td#L172
+[MLIR loop-invariant-code-motion]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Transforms/Passes.td#L399
+[MLIR scf-for-loop-canonicalization]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/SCF/Transforms/Passes.td#L22
+[MLIR scf-for-loop-peeling]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/SCF/Transforms/Passes.td#L29
+[MLIR scf-for-loop-specialization]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/SCF/Transforms/Passes.td#L47
+[MLIR scf-parallel-loop-fusion]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/SCF/Transforms/Passes.td#L52
+[MLIR sparsification-and-bufferization]: https://github.com/llvm/llvm-project/blob/f91aa5af0a40d787c7d4afb3c3c20e166dc4c66c/mlir/include/mlir/Dialect/SparseTensor/Transforms/Passes.td#L482
+[V8 loop peeling]: https://github.com/v8/v8/blob/845575b9d4d7408116717da48514daf64d4f4a66/src/compiler/turboshaft/loop-peeling-reducer.h
+[V8 loop unrolling]: https://github.com/v8/v8/blob/845575b9d4d7408116717da48514daf64d4f4a66/src/compiler/turboshaft/loop-unrolling-reducer.h
+[V8 wasm revec]: https://github.com/v8/v8/blob/845575b9d4d7408116717da48514daf64d4f4a66/src/compiler/turboshaft/wasm-revec-phase.cc
+[Zig language reference]: https://codeberg.org/ziglang/zig/src/commit/82a9aa7f718e7e299a0ebf52e3770620e010a27f/doc/langref.html.in
+[Zig legalize]: https://codeberg.org/ziglang/zig/src/commit/82a9aa7f718e7e299a0ebf52e3770620e010a27f/src/Air/Legalize.zig
