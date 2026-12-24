@@ -631,7 +631,7 @@ has halted reads one byte, which every evaluation does several times.
 Trimmed as the replays build them, the run filter takes 131,400 of the
 655,359 bytes and about 35,500 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 44,834 bytes and about 12,500 tokens. A written byte
+the lexer's text decoder, 45,308 bytes and about 12,500 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.

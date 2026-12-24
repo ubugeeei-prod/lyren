@@ -32,6 +32,16 @@ missing, so such an argument is unsupported, while shared access to an array
 where a `mut (slice t)` belongs, or a slice of another element type, is a type
 error. [TYP.ARRAY](../.x/tests/types/arrays/elements.lyr) shows each case.
 
+`let buf := stack.array t n;` binds an array of `n` values of `t` in the
+frame of its function, which [chapter 21](../.x/spec/21-resources.md#placement-and-costs)
+bounds and which no loan of it leaves. It is an `array t n`, so slices, loans
+and moves follow the rules above. No chapter says what the elements hold at
+first, so `t` is an integer type, for which every content is a value. Any
+other place for the call is unsupported, as in `f (stack.array u8 4)` and
+`let buf := mut (stack.array u8 4)`, and so is a length that is no numeral. A
+local or declaration named `stack` hides the word.
+[TYP.ARRAY](../.x/tests/types/arrays/storage.lyr) shows each case.
+
 ## Slices
 
 `xs[a..b]` borrows the elements of an array or a slice from `a` up to `b`,
