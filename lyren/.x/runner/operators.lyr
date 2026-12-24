@@ -1,11 +1,3 @@
-let resource_choice :=
-  | (id value left right : bytes) : bool -> match check_same value left 0 with
-    | true  -> true
-    | false -> (
-      let _ := check_require id (check_same value right 0) "invalid choice";
-      false
-    )
-
 // Chapter 02. A binary operation on bits is a four-bit truth table.
 // Bit 2*x+y gives its result. Check all eight triples before rewriting.
 let law_apply :=
@@ -18,42 +10,58 @@ let law_apply :=
       | _ -> (t / (2 * d)) % 2
   )
 
+// The law that a rewrite needs of its operation.
+let rewrite_law := (
+  | associative
+  | commutative
+  | has_unit
+  | idempotent
+)
+
+let law_of :=
+  | (id action : bytes) : rewrite_law -> match size action with
+    | _ when check_same action "rotate" 0 -> associative
+    | _ when check_same action "swap" 0   -> commutative
+    | _ when check_same action "empty" 0  -> has_unit
+    | _ when check_same action "merge" 0  -> idempotent
+    | _ -> (let _ := check_fail id "unknown rewrite"; idempotent)
+
+let law_fits :=
+  | (law : rewrite_law) (t a b c : u32) : bool -> match law with
+    | associative -> law_apply t (law_apply t a b) c = law_apply t a (law_apply t b c)
+    | commutative -> law_apply t a b = law_apply t b a
+    | has_unit    -> both (law_apply t a 0 = a) (law_apply t 0 a = a)
+    | idempotent  -> law_apply t a a = a
+
 let law_holds :=
-  | (t i : u32) (action : bytes) : bool -> match i with
+  | (law : rewrite_law) (t i : u32) : bool -> match i with
     | 8 -> true
-    | _ -> (
-      let a     := i / 4;
-      let b     := (i / 2) % 2;
-      let c     := i % 2;
-      let ab    := law_apply t a  b;
-      let left  := law_apply t ab c;
-      let right := law_apply t a (law_apply t b c);
-      let unit  := both ((law_apply t a 0) = a) ((law_apply t 0 a) = a);
-      let ok    := match true with
-        | _ when check_same action "rotate" 0 -> left = right
-        | _ when check_same action "swap" 0   -> ab = (law_apply t b a)
-        | _ when check_same action "empty" 0  -> unit
-        | _                                   -> (law_apply t a a) = a;
-      match ok with
-        | false -> false
-        | true  -> law_holds t (i + 1) action
-    )
+    | _ when law_fits law t (i / 4) (i / 2 % 2) (i % 2) -> law_holds law t (i + 1)
+    | _                                                 -> false
+
+let schedule := (
+  | safe_schedule
+  | blocked_schedule
+)
+
+let schedule_of :=
+  | (id word : bytes) : schedule -> match size word with
+    | _ when check_same word "safe" 0    -> safe_schedule
+    | _ when check_same word "blocked" 0 -> blocked_schedule
+    | _ -> (let _ := check_fail id "invalid choice"; blocked_schedule)
 
 let operator_model :=
   | (id : bytes) (r : case_reader) : bytes -> (
     let table  := number_field r "table";
     let proof  := number_field r "subject";
     let action := name_field r "action";
-    let safe   := resource_choice id (name_field r "schedule") "safe" "blocked";
-    let a      := either (check_same action "rotate" 0) (check_same action "swap"  0);
-    let b      := either (check_same action "empty"  0) (check_same action "merge" 0);
-    let _      := check_require id (either a b) "unknown rewrite";
+    let order  := schedule_of id (name_field r "schedule");
+    let law    := law_of id action;
     let _      := check_require id (both (table < 16) (proof < 16)) "invalid table";
-    match table = proof with
-      | false -> "keep subject"
-      | true  -> match law_holds table 0 action with
-        | false -> "keep law"
-        | true  -> match safe with
-          | false -> "keep schedule"
-          | true  -> "eligible"
+    match table - proof with
+      | 0 when law_holds law table 0 -> match order with
+        | safe_schedule    -> "eligible"
+        | blocked_schedule -> "keep schedule"
+      | 0 -> "keep law"
+      | _ -> "keep subject"
   )
