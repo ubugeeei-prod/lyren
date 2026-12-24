@@ -30,12 +30,13 @@ in this order. Each file shares the same arena.
 4. [kernel.lr](kernel.lr) derives types from closed normal values and
    rechecks arguments and results of transparent calls in their lexical scopes.
    It shares substitution and conversion with the checker.
-5. [check.lr](check.lr) selects clauses, checks arguments, usage and
+5. [paths.lr](paths.lr) types the prelude's [path and elim](paths.md).
+6. [check.lr](check.lr) selects clauses, checks arguments, usage and
    declarations, then submits every definition to the kernel, including
    both overload arms.
-6. [facts.lr](facts.lr) iterates checked occurrences and holds what the
+7. [facts.lr](facts.lr) iterates checked occurrences and holds what the
    entries add: reading a request into the arena and the standalone
-   error trap. The solver's kernel adapter joins the first five files
+   error trap. The solver's kernel adapter joins the first six files
    only.
 
 [display.lr](display.lr) renders normal forms and diagnostic details as the
@@ -152,7 +153,7 @@ a polymorphic identity at `p n`. Changing the index of the witness
 [breaks the result](../../../tests/dependent/reject/proof.lr). A separate
 [negative example](../../../tests/dependent/reject/result.lr) checks the
 outer signature even when the body satisfies its local annotation.
-These are ordinary terms. Path types and `refl` are the only proof
+These are ordinary terms. Path types, `refl` and `elim` are the only proof
 primitives, see [paths](paths.md). There is no tactic engine.
 
 ## Grammar
@@ -611,7 +612,7 @@ for the limits of this check.
 | 33 | Duplicate declaration or parameter |
 | 34 | Invalid level, misplaced level binder or escaping schema |
 | 35 | Expected a type |
-| 36 | Argument supplied to a non-function, an implicit input or path level that the argument leaves open, or `path` without an endpoint |
+| 36 | Argument supplied to a non-function, an implicit input or path level that the argument leaves open, `path` without an endpoint or `elim` without a motive |
 | 37 | Argument type mismatch |
 | 38 | Declared type or result mismatch, or `refl` where no path type is expected |
 | 39 | Source, arena or recursion depth limit |

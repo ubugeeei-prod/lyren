@@ -19,6 +19,21 @@ let path_witness :=
 let path_constant :=
   | (_ : u32) -> "let main := | (x : nat) : path x x -> refl"
 
+// An induction's source is its declaration, then the term after it.
+let induction_head :=
+  | (id : u32) -> match id with
+    | _ when id < 101 ->
+      "let main := | (f : nat -> type 0) (x y : nat) (h : path x y) (w : f x) : f y ->"
+    | _ when id < 103 -> "let main := | (x y : nat) (h : path x y) : type 1 ->"
+    | _               -> "let same : path 3 3 := refl let main :="
+
+// The third call reduces to true, which hides its motive, method and proof.
+let induction_tail :=
+  | (id : u32) -> match id with
+    | _ when id < 101 -> " elim (| (z : nat) (q : path x z) -> f z) w h"
+    | _ when id < 103 -> " elim (| (z : nat) (q : path x z) -> type 1) (type 0) h"
+    | _               -> " elim (| (z : u32) (q : path 3 z) -> bool) true same"
+
 let specimen :=
   | 0  -> "let main := | (a : type 0) (x : a) -> x"
   | 1  -> "let main := | (u v : level) (a : type u) (b : type v) -> a -> b"
@@ -30,6 +45,8 @@ let specimen :=
   | 7  -> "let main := | (x : u32) -> x | (b : bool) -> b"
   | 8  -> "let main := | (u : level) -> type u"
   | 9  -> "let main := type 4294967295"
+  | 10 -> "let main := | (x : u32) -> x"
+  | 11 -> "let main := | (x : u32) -> x"
   | 12 -> "let main := | (f : u32 -> u32) -> f 0"
   | 13 ->
     "let main := | (g : forall (p : u32 -> type 0) -> p 0) -> g (| (n : u32) -> bool)"
@@ -113,7 +130,7 @@ let specimen :=
   | 90 -> path_constant  0
   | 91 -> path_constant  0
   | 92 -> path_constant  0
-  | _  -> "let main := | (x : u32) -> x"
+  | id -> induction_head id
 
 // Every call below returns a constant. Change only the retained input,
 // leaving the closed declaration and its signature untouched.
@@ -310,6 +327,84 @@ let change_path :=
       | _  -> 0
   )
 
+// The last binder of a function or of its type.
+let last_binder :=
+  | (b : bytes) (term : u32) : u32 -> (
+    let body := third b term;
+    match get (b, body) with
+      | 11 -> last_binder b body
+      | 12 -> last_binder b body
+      | _  -> term
+  )
+
+// Replace the induction that transports w from f x to f y. Build new nodes
+// up to the last binder, since the retained results of the calls share the
+// original ones, whose replay would reject any change to them.
+let change_induction :=
+  | (b : bytes) (id value claim : u32) -> (
+    let last   := last_binder b value;
+    let term   := third b last;
+    let motive := first b term;
+    let method := second b term;
+    let proof  := third b term;
+    let inner  := third b motive;
+    let goal   := second b inner;
+    let body   := third b inner;
+    let nat    := first b goal;
+    let x      := second b goal;
+    let zero   := node b 2 0 0 nat 0;
+    let away   := node b 36 0 nat zero (third b goal);
+    let family := match id with
+      // The paths of the motive start at 0 instead of x.
+      | 94 -> node b 12 0 (first b inner) away body
+      // The motive gives a number, then a type before any path.
+      | 95 -> node b 12 0 (first b inner) goal zero
+      | 96 -> body
+      | _  -> inner;
+    let given := match id with
+      | 97  -> zero
+      | 102 -> node b 3 0 (level b 0 1) 0 0
+      | _   -> method;
+    let evidence := match id with
+      | 98 -> x
+      // refl at x inhabits path x x, not a path to y.
+      | 99 -> node b 36 0 nat x 0
+      | _  -> proof;
+    let changed := node b 12 0 (first b motive) nat family;
+    let result  := last_binder b claim;
+    let _       := match id with
+      // The result is still w's own type.
+      | 100 -> store32 b (result + 16) (apply b (first b (third b result)) x)
+      | _   -> 0;
+    store32 b (last + 16) (node b 39 0 changed given evidence)
+  )
+
+let last_call :=
+  | (b : bytes) (item : u32) : u32 -> (
+    let next := at_pos b item;
+    match next with
+      | 0 -> item
+      | _ -> last_call b next
+  )
+
+// Main ends with the call that applies elim to its proof. The lambda of
+// that call keeps the induction open at a neutral proof.
+let change_reduced_induction :=
+  | (b : bytes) (id : u32) -> (
+    let owner  := load32 b (globals 2534366);
+    let redex  := last_call b owner;
+    let term   := third b (first b redex);
+    let motive := first b term;
+    let four   := node b 2 0 4 0 0;
+    match get (b, term) with
+      | 39 -> match id with
+        | 104 -> store32 b (redex + 12) (node b 36 0 (node b 5 0 0 0 0) four 0)
+        | 105 -> store32 b (term + 12) four
+        | 106 -> store32 b (term + 8) (third b motive)
+        | _   -> 0
+      | _  -> write 256
+  )
+
 // Leave no space for a temporary type node on the second check.
 let fill_arena :=
   | (b : bytes) : u32 -> match load32 b 20 with
@@ -407,15 +502,17 @@ let tamper :=
       // Drop the nat mark, or put it on a numeral in a u32 position.
       | 81 -> store32 b (value + 12) 0
       | 82 -> store32 b (body + 12) (node b 34 0 0 0 0)
-      | _ when 82 < id -> change_path b id value claim
-      | _ when 64 < id -> hide_obligation b id
-      | _ when 61 < id -> change_owner       b id
-      | _ when 56 < id -> change_body        b id
-      | _ when 50 < id -> change_parameter   b id
-      | _ when 40 < id -> change_result_type b id
-      | _ when 25 < id -> change_reduction   b id
-      | _ when 17 < id -> change_input       b id
-      | _              -> 0
+      | _ when 102 < id -> change_reduced_induction b id
+      | _ when 92 < id  -> change_induction b id value claim
+      | _ when 82 < id  -> change_path b id value claim
+      | _ when 64 < id  -> hide_obligation b id
+      | _ when 61 < id  -> change_owner       b id
+      | _ when 56 < id  -> change_body        b id
+      | _ when 50 < id  -> change_parameter   b id
+      | _ when 40 < id  -> change_result_type b id
+      | _ when 25 < id  -> change_reduction   b id
+      | _ when 17 < id  -> change_input       b id
+      | _               -> 0
   )
 
 let copy_specimen :=
@@ -475,7 +572,8 @@ let main :=
         declarations_from_row b row end_main 0 3000
       )
       | 40 -> declarations_from_row b (overload_row 0) end_main 0 320
-      | _  -> end_main;
+      | _ when 92 < id -> copy_specimen b (induction_tail id) end_main 0
+      | _              -> end_main;
     let _   := check_declarations b n;
     let env := load32 b (globals 2534366);
     let _   := match true with

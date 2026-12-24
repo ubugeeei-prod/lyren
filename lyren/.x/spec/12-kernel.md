@@ -92,6 +92,33 @@ equations from tactics, compiler optimizations or ownership evidence.
   unknown families and HIT signatures without checked composition and
   elimination rules. Do not assume uniqueness of identity proofs.
 
+## Path induction
+
+The [dependent checker](../../compiler/dependent/paths.md) has no interval
+yet. Its stage contract is one eliminator with the prelude name `elim`:
+
+```text
+elim p : p x refl -> forall {z : a} -> forall (h : path x z) -> p z h
+p      : forall (z : a) -> path x z -> type v
+```
+
+- The motive p fixes the carrier a, the start x and the level v. It maps
+  every end and every path from x to a type. Any other motive is rejected.
+- `elim p d refl` is d by conversion. Along any other path the term is
+  neutral. A path adds no conversion between its endpoints.
+- The kernel derives the type of `elim p d h` from h, the motive and the
+  method, and rechecks each. It never trusts the endpoints that the
+  checker read.
+- d moves to the result once, as an [identity transport](27-transport.md#admissible-execution)
+  does. h decides whether the term computes, so neither d nor h is erased.
+  Code is emitted only for a term without paths. A closed proof reduces to
+  refl here, so `elim` leaves no code, and one that stays is rejected.
+
+The cubical core must keep this contract. In CCHM, an induction built from
+composition reduces on refl only up to a path. The identity types of its
+section 9.1 give the conversion above, so `elim` maps to those. Transport
+along `ua` stays outside this fragment.
+
 ## Soundness obligations
 
 The trusted mathematical judgment is a small, independently specified
