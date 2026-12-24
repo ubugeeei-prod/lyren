@@ -102,7 +102,8 @@ ln -s "$BUILD/bind" "$BUILD/link" .
 The number at the end says how many suites may run at once, from 1 to 64. The
 path of clang can follow it, which suite 2 then uses. Take a fresh DIR for this
 runner. It leaves the files of suite 15 in `DIR/suite-15`, and suites with a
-name in the list use a directory of that name.
+name in the list use a directory of that name. It starts `./bind` and `./link`,
+so remove these two links from the checkout afterwards.
 
 ## Coverage and failure diagnosis
 
