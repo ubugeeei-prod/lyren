@@ -37,7 +37,7 @@ verifier can recheck.
 | | |
 | --- | --- |
 | Fact | On this path an owner is consumed, no loan of its slot lives, and a later construction needs a slot of the same size and alignment from the same provider. |
-| Today | The checker tracks [moves and loans](../../lyren/elaborate/rules.md). The [generator](../../lyren/generate/README.md#lowering) drops the old slot and requests a new one. |
+| Today | The checker tracks [moves and loans](../../lyren/elaborate/rules.md). The [generator](../../lyren/generate/lowering.md) drops the old slot and requests a new one. |
 | Missing | Pairing the drop with the construction. A proof that both use one provider. |
 | In Coda | Consuming an owner yields a *slot* value with size, alignment and origin. A construction takes a slot instead of allocating. A slot left over is freed. |
 | Recheck | The verifier counts slots like owners: used exactly once on every path. |
