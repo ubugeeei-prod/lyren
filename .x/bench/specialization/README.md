@@ -51,7 +51,7 @@ b=.x/bench/specialization
 d=lyren/compiler/dependent
 cat "$b"/{case,generate}.lyr > "$w/generate.lyr"
 cat "$d"/{arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
-  "$d"/{paths,pairs,sums,check,facts,specialize}.lyr \
+  "$d"/{paths,pairs,sums,check,declarations,facts,specialize}.lyr \
     tests/dependent/specialize/function_entry.lyr > "$w/pass.lyr"
 ```
 

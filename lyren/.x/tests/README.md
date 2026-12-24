@@ -469,7 +469,7 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,report,emit}.l
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
 cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lyr \
-  "$d"/{paths,pairs,sums,check,facts,display}.lyr \
+  "$d"/{paths,pairs,sums,check,declarations,facts,display}.lyr \
   "$d"/{specialize,executable}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,collect,generate,dependent}
