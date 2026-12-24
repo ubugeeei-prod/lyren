@@ -115,6 +115,8 @@ gap passes as one of these rejections.
 | block_nested | block | A scope of `s` inside the block form, then `r` again. |
 | block_failure | block | A failed block restores the heap before `leaf 9`. |
 | attempt_ok | restore | A discarded successful result drops its value. |
+| attempt_box | attempt_ok | A failed request for a box leaves no box in the discarded result: `r!1 heap+2`. |
+| attempt_box_ok | attempt_box | With a slot in r the discarded result drops the box: `r+1 r-1 heap+2`. |
 | named_handler | block | Binding the handler's input by name is unsupported. |
 | other_handler | block | A handler other than `alloc` and `attempt` is unsupported. |
 | result_value | restore | A result cannot leave `main` yet. |
@@ -447,6 +449,8 @@ Each of these changes made the replay fail when it was tried.
   int_below are rejected for type.
 - A sum's argument of another width counts as a word: int_parameter prints
   `value false`.
+- A result of a box is taken for a box, as before: attempt_box drops its
+  status and stops with `fault: drop of a slot that is not live`.
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
   requests leaf 2 from s.
