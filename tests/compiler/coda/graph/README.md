@@ -127,6 +127,13 @@ numbers. The first and the last use the longest order of all passes:
   find a difference.
 - Each generated module runs before and after.
 
+[bounds.lyr](bounds.lyr) holds the
+[bounds](../../../../coda/graph/bounds.lyr) of results and inputs to what the
+operations compute. For each operation it takes all pairs of bounds with ends
+from a list of nine numbers, and all numbers of the list between them. It
+finds bounds that leave out a number, not those that are wider than they
+have to be.
+
 The suite also builds the optimizer with two mistakes. One makes `x - 0` give
 0, and the sweep has to notice it. The other counts new values wrongly. The
 verifier has to refuse that code, and the old code has to stay.

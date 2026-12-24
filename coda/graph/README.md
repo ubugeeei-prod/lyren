@@ -380,6 +380,7 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [work.lyr](work.lyr) | How much a tool has to do for a module |
 | [check.lyr](check.lyr) | The rules of the graph |
 | [number.lyr](number.lyr) | What each operation computes |
+| [bounds.lyr](bounds.lyr) | The least and the greatest number that an operation can give, and what a result says about the inputs |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
 | [run.lyr](run.lyr) | The interpreter |
 | [shape.lyr](shape.lyr) | The nesting of blocks for WebAssembly |
