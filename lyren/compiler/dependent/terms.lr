@@ -305,19 +305,31 @@ let primitive_type :=
   | 35   -> true
   | kind -> scalar_type kind
 
-// The level of the universe that holds a type: the level of a variable's
-// domain in env, one above the level of a universe, zero for u32, bool,
-// nat and usage, the sort of the carrier of a path type, and for a
-// function type the maximum of its domain's sort and of its codomain's
-// with the input bound to that domain. Any other sort is unknown here
-// (zero).
+// The type of a neutral term: the domain of a variable in env, or what
+// its head's type gives at its argument. Any other term has none here.
+let neutral_type :=
+  | (b : bytes) (env term : u32) : u32 -> match tag_of b term with
+    | 1  -> domain_of b env term
+    | 10 -> (
+      let ty := neutral_type b env (first b term);
+      match tag_of b ty with
+        | 11 -> instance b ty (second b term)
+        | _  -> 0
+    )
+    | _  -> 0
+
+// The level of the universe that holds a type: the level in the type of a
+// variable or an applied family, one above the level of a universe, zero
+// for u32, bool, nat and usage, the sort of the carrier of a path type,
+// and for a function type the maximum of its domain's sort and of its
+// codomain's with the input bound to that domain. Any other sort is
+// unknown here (zero).
 let sort_of :=
   | (b : bytes) (env ty : u32) : u32 -> (
     let depth := enter b;
 
     let kind   := tag_of b ty;
     let result := match kind with
-      | 1 -> rank_in b (domain_of b env ty)
       | 3 -> shift b (first b ty) 1
       | _ when primitive_type kind -> level b 0 0
       | 36 -> sort_of b env (first b ty)
@@ -332,27 +344,67 @@ let sort_of :=
           | _ when right == 0 -> 0
           | _                 -> maximum b left right
       )
-      | _  -> 0;
+      | _  -> rank_in b (neutral_type b env ty);
     leave b result
   )
 
+// The codomain of a function type if it is the same at every input, else
+// zero. A fresh input changes any codomain that mentions its own.
+let fixed_codomain :=
+  | (b : bytes) (ty : u32) -> (
+    let codomain := third b ty;
+    match codomain with
+      | _ when convertible b codomain (instance b ty (fresh b)) -> codomain
+      | _                                                       -> 0
+  )
+
+// The value of the implicit input key at which domain, the type that an
+// explicit input asks for, becomes the type actual of its argument, or
+// zero. A domain a takes actual itself and a domain type u takes its
+// level. Read a function type through its domain, then through a fixed
+// codomain, and a path type through its endpoints, then its carrier.
+let matched :=
+  | (b : bytes) (key domain actual : u32) : u32 -> (
+    let depth := enter b;
+
+    let result := match tag_of b domain with
+      | _ when failed b                 -> 0
+      | _ when domain == key            -> actual
+      | 3 when level_of b domain == key -> rank_in b actual
+      | 11 when tag_of b actual == 11   -> matched_function b key domain actual
+      | 36 when tag_of b actual == 36   -> matched_path     b key domain actual
+      | _                               -> 0;
+    leave b result
+  )
+
+let matched_function :=
+  | (b : bytes) (key domain actual : u32) : u32 -> (
+    let found := matched b key (second b domain) (second b actual);
+    match found with
+      | 0 -> matched b key (third b domain) (fixed_codomain b actual)
+      | _ -> found
+  )
+
+let matched_path :=
+  | (b : bytes) (key domain actual : u32) : u32 -> match key with
+    | _ when second b domain == key -> second b actual
+    | _ when third b domain == key  -> third b actual
+    | _                             -> matched b key (first b domain) (first b actual)
+
 // The value of the implicit input key, read off the type actual of the
-// next explicit argument in rest, the type after key, or zero. That
-// argument's domain a takes actual itself and a domain type u takes its
-// level. A later implicit {a : type u} fixes u as the sort of a's value
-// in the scope env.
+// next explicit argument in rest, the type after key, or zero. A later
+// implicit {a : type u} fixes u as the sort of a's value in the scope env.
 let solution :=
   | (b : bytes) (env key rest actual : u32) : u32 -> (
     let domain := second b rest;
-    match true with
-      | _ when implicit_input b rest -> match level_of b domain == key with
-        | true  -> sort_of b env (solution b env (first b rest) (third b rest) actual)
-        | false -> solution b env key (third b rest) actual
-      | _ when tag_of b rest == 11   -> match true with
-        | _ when domain == key            -> actual
-        | _ when level_of b domain == key -> rank_in b actual
-        | _                               -> 0
-      | _                            -> 0
+    let tail   := third b rest;
+    match tag_of b rest with
+      | _ when implicit_input b rest -> match domain with
+        | _ when level_of b domain == key ->
+          sort_of b env (solution b env (first b rest) tail actual)
+        | _                               -> solution b env key tail actual
+      | 11 -> matched b key domain actual
+      | _  -> 0
   )
 
 // The first input after the implicit ones, if it is an ordinary input.
