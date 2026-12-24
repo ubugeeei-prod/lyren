@@ -66,15 +66,39 @@ downloaded object as the seed. That revision has only `darwin_macho.lr` and
 
 ## Reuse on Apple silicon
 
-Only the last successful installation in this checkout is eligible.
+The install that `.work/boot-path` names and the one before it are eligible.
 The launcher compares the SDK, linker and bootstrap inputs and verifies
-the previous tool hashes. With unchanged sources it checks the installed
-driver and returns immediately. Otherwise the packer can reuse process
+the previous tool hashes. If one of them has the same sources, it checks that
+driver, names it and returns immediately. Otherwise the packer can reuse process
 executables whose complete input bytes still match, with their digests. Both
 are links to the previous files, which macOS has scanned before. It
 regenerates auxiliary files. A failed build leaves the previous marker in
 place. Use `LYREN_BOOT_REBUILD=1 ./x boot` for a clean build.
 Keep the checkout and its private .work directory under trusted control.
+
+## Old installs
+
+Each boot makes a new directory `.work/boot.XXXXXXXX` of about 20 MiB. Then
+[old_installs.lyr](../../../../.x/old_installs.lyr) removes the ones that nobody
+uses. If it has removed any, it says so, for example
+`Removed 3 old installs (61 MiB)`. These stay:
+
+- The install that `.work/boot-path` names and the one before it.
+- An install whose `lyren` runs. Each `lyren` command holds a shared lock on the
+  file `workspace-tools/lock` until it ends, and `lyren lsp` leaves it to the
+  language server. A boot removes only what it can lock for itself at once. A
+  server that somebody starts as `workspace-tools/lsp` holds no lock.
+- An install that an editor starts. `lyren editor setup` lists the files that
+  name its driver in `workspace-tools/editors`. The install stays as long as
+  one of them does so.
+- An unfinished install, for a day. By then its boot has ended without success.
+- A directory without the file `history` that a boot writes, for example an
+  install of an earlier version, or one that got another name.
+
+If `.work` is a link, nothing goes, because another checkout can use what is
+there. An install moves to `.work/old-boots` before it is deleted, so an
+interruption leaves nothing incomplete under its name. The next boot deletes the
+rest.
 
 ## C0 recovery set
 

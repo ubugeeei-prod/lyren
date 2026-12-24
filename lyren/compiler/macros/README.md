@@ -196,7 +196,7 @@ the following concatenation.
 3. tests/compiler/native/{run,elf}.lyr
 4. tests/compiler/macros/{rejections,limits,replay,standalone}.lyr
 
-Bind the runner and check the LRP4 tag and twenty little-endian import
+Bind the runner and check the LRP4 tag and 21 little-endian import
 indices preceding B0. Use the [Darwin process linker](../../build/native_darwin.md)
 or the [Linux process linker](../backends/native/README.md#compact-linux-programs).
 

@@ -1,0 +1,249 @@
+// Remove the installs of earlier boots that nobody uses:
+//
+//     old_installs WORK
+//
+// boot.sh runs this from the root of the checkout with .work as WORK, after
+// WORK/boot-path names the new install. Each install is a directory
+// WORK/boot.XXXXXXXX with a file history. Its first line is the name of the
+// directory. A second line, the name of the install before it, says that the
+// boot has finished. The one that WORK/boot-path names stays, and so does the
+// one before it, for somebody who goes back one step.
+
+// What the history says about a directory with the name of an install.
+let standing := (
+  | foreign      // No boot made it, or it had another name then.
+  | unfinished   // Its boot still runs, or something ended it.
+  | finished u32 // A complete install, with the name of the one before it.
+)
+
+// Several checkouts can share WORK through links. Whoever uses a link does not
+// know what the others need, so nothing goes then.
+let main :=
+  | (_ : u32) : u32 -> (
+    let _    := initialize_driver 0;
+    let work := arg 1;
+    match is_real work with
+      | false -> 0
+      | true  -> clean work (named_install work)
+  )
+
+// O_NOFOLLOW does not open a link.
+let is_real :=
+  | (path : u32) : bool -> (
+    let fd := host_open (133120, 0, buffer path);
+    match fd < 2147483648 with
+      | false -> false
+      | true  -> host_close fd = 0
+  )
+
+let clean :=
+  | (work kept : u32) : u32 -> match standing_of work kept with
+    | finished before -> (
+      let installs := listed work;
+      let _        := retire_all work kept before installs (buffer installs) 0;
+      discard work
+    )
+    | unfinished -> 0
+    | foreign    -> 0
+
+// boot-path holds the path of the driver in an install and a line end.
+let named_install :=
+  | (work : u32) : u32 -> (
+    let path := optional (join work (literal "boot-path"));
+    let b    := buffer path;
+    let end  := leaf_start b (length path);
+    match end with
+      | 0 -> 0
+      | _ -> slice path (leaf_start b (end - 1)) (end - 1)
+  )
+
+let standing_of :=
+  | (work name : u32) : standing -> (
+    let history := optional (join work (append name (literal "/history")));
+    let own     := append name (lf 0);
+    let start   := length own;
+    let end     := length history;
+    match true with
+      | _ when end < start -> foreign
+      | _ when same (slice history 0 start) own -> match end - start with
+        | 0 -> unfinished
+        | _ -> finished (slice history start (end - 1))
+      | _                                       -> foreign
+  )
+
+// The directories that have the name of an install, one on each line. find
+// does not follow a link.
+let listed :=
+  | (work : u32) : u32 -> (
+    let below := literal "\t-mindepth\t1\t-maxdepth\t1\t-type\td";
+    let named := literal "\t-name\tboot.????????";
+    run (cat (literal "find\t") work (append below named))
+  )
+
+let run :=
+  | (argv : u32) : u32 -> match capture_in argv 0 0 with
+    | 0 -> stream 1
+    | _ -> (
+      let _ := log (stream 2);
+      fail "Could not remove old installs.\n"
+    )
+
+let retire_all :=
+  | (work kept before installs : u32) (b : bytes) (i : u32) : u32 ->
+    match i = length installs with
+      | true  -> 0
+      | false -> (
+        let end  := line_end b i;
+        let name := slice installs (leaf_start b end) end;
+        let _    := match true with
+          | _ when same name kept   -> 0
+          | _ when same name before -> 0
+          | _                       -> retire work name;
+        retire_all work kept before installs b (end + 1)
+      )
+
+let retire :=
+  | (work name : u32) : u32 -> (
+    let path := join work name;
+    match standing_of work name with
+      | foreign    -> 0
+      | finished _ -> match lock_of path with
+        | refused -> 0
+        | missing -> 0
+        | taken   -> match starts_editor path name with
+          | true  -> 0
+          | false -> set_aside work name
+      | unfinished -> match lock_of path with
+        | refused -> 0
+        | missing -> set_old_aside work name
+        | taken   -> set_old_aside work name
+  )
+
+// A running driver holds a shared lock on this file of its install.
+let lock := (
+  | taken   // No driver runs there. This program has the lock until it ends.
+  | refused
+  | missing // The boot did not come that far.
+)
+
+let lock_of :=
+  | (path : u32) : lock -> (
+    let fd := host_open (0, 0, buffer (append path (literal "/workspace-tools/lock")));
+    match true with
+      | _ when fd = 4294967294       -> missing
+      | _ when 2147483647 < fd       -> refused
+      | _ when host_lock (fd, 6) = 0 -> taken
+      | _                            -> refused
+  )
+
+// lyren editor setup lists the files in which it has named its own driver. As
+// long as one of them does, an editor starts the server of this install.
+let starts_editor :=
+  | (path name : u32) : bool -> (
+    let files := optional (append path (literal "/workspace-tools/editors"));
+    match length files with
+      | 0 -> false
+      | _ -> (
+        let text := cat (literal "grep\t-q\t-F\t-e\t/") name (literal "/\t--");
+        match capture_in (with_lines files (buffer files) 0 text) 0 0 with
+          | 1 -> false
+          | 2 -> false
+          | _ -> true
+      )
+  )
+
+// A command with the lines of a text as its last arguments.
+let with_lines :=
+  | (text : u32) (b : bytes) (i argv : u32) : u32 -> match i = length text with
+    | true  -> argv
+    | false -> (
+      let end  := line_end b i;
+      let more := cat argv (literal "\t") (slice text i end);
+      with_lines text b (end + 1) more
+    )
+
+// Leave an unfinished install alone until a day after its boot has made the
+// last file there.
+let set_old_aside :=
+  | (work name : u32) : u32 -> (
+    let test := literal "\t-prune\t-mmin\t+1440";
+    let old  := run (cat (literal "find\t") (join work name) test);
+    match length old with
+      | 0 -> 0
+      | _ -> set_aside work name
+  )
+
+// A move takes effect at once, and a deletion does not. So nothing under the
+// name of an install is ever incomplete.
+let set_aside :=
+  | (work name : u32) : u32 -> (
+    let aside := old_boots work;
+    let _     := run (append (literal "mkdir\t-p\t") aside);
+    let paths := cat (join work name) (literal "\t") (join aside name);
+    run (append (literal "mv\t") paths)
+  )
+
+let old_boots :=
+  | (work : u32) : u32 -> join work (literal "old-boots")
+
+// Delete what is set aside, also by a run that did not come this far.
+let discard :=
+  | (work : u32) : u32 -> (
+    let aside := old_boots work;
+    match is_real aside with
+      | false -> 0
+      | true  -> (
+        let entries := literal "\t-mindepth\t1\t-maxdepth\t1";
+        let gone    := run (cat (literal "find\t") aside entries);
+        let kib     := freed work aside;
+        let _       := run (append (literal "rm\t-r\t-f\t") aside);
+        report (lines (buffer gone) 0 0) kib
+      )
+  )
+
+// du counts a file with several names for the first path that has it. A tool
+// that also belongs to an install that stays does not become free.
+let freed :=
+  | (work aside : u32) : u32 -> (
+    let installs := listed work;
+    let kept     := with_lines installs (buffer installs) 0 (literal "du\t-s\t-k");
+    let rows     := run (cat kept (literal "\t") aside);
+    let b        := buffer rows;
+    number b (last_line b (length rows - 1)) 0
+  )
+
+// The start of the line that ends at i.
+let last_line :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match get (b, i - 1) with
+      | 10 -> i
+      | _  -> last_line b (i - 1)
+
+let number :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let digit := get (b, i) - 48;
+    match digit < 10 with
+      | true  -> number b (i + 1) (n * 10 + digit)
+      | false -> n
+  )
+
+let lines :=
+  | (b : bytes) (i n : u32) : u32 -> match i = size b with
+    | true  -> n
+    | false -> match get (b, i) with
+      | 10 -> lines b (i + 1) (n + 1)
+      | _  -> lines b (i + 1) n
+
+let report :=
+  | (count kib : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let noun := match count with
+        | 1 -> " old install ("
+        | _ -> " old installs (";
+      let space := match kib < 1024 with
+        | true  -> append (digits kib) (literal " KiB)\n")
+        | false -> append (digits ((kib + 512) / 1024)) (literal " MiB)\n");
+      log (append (cat (literal "Removed ") (digits count) (literal noun)) space)
+    )

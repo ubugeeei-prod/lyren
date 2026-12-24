@@ -101,6 +101,12 @@ program for each backend. An image that is too long to run must still build as
 B0. Past each other [limit of a target](../README.md#limits-of-a-target) all
 three must stop with its own message.
 
+[installs.lyr](installs.lyr) runs the program that
+[removes old installs](../../bootstrap/b0/native/README.md#old-installs) after a
+boot. It makes installs of a few files for each rule and one with the whole
+package. That one must stay while its driver runs a program, while its language
+server runs and while an editor names it, and then it must go.
+
 [stale.lyr](stale.lyr) runs as its own program on the workspace in
 [stale](stale/.config.lyr). It gives every target an old product of 16
 megabytes with a wrong key, which is more to hash than one process has fuel

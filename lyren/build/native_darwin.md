@@ -241,8 +241,8 @@ separate from these process tests.
 | LRP1 | 5 | `process.lyr` |
 | LRP2 | 15 | `host_process.lyr` |
 | LRP3 | 16 | `host_monotonic` |
-| LRP4 | 20 | All of `report_process.lyr`, including the clock |
-| LRP5 | 24 | LRP4 and all of `thread_process.lyr` |
+| LRP4 | 21 | All of `report_process.lyr`, including the clock |
+| LRP5 | 25 | LRP4 and all of `thread_process.lyr` |
 
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -274,6 +274,11 @@ file and process permissions and no timeout. Bind only trusted sources.
   during creation. It provides seekable data storage without Linux memfd
   execution semantics. `host_seek` traps on results at or above 2 GiB.
   `host_scratch` stores one checked arena slice. Zero length retrieves it.
+- `host_lock` is `flock` on an open file. Both systems use the same numbers:
+  1 for a shared lock, 2 for an exclusive one, 8 to release it, and 4 more to
+  get an error at once instead of waiting. The error is EWOULDBLOCK, 35 here
+  and 11 on Linux. The lock belongs to the open file, so a forked child and a
+  duplicate share it. It ends when the last of them closes the file.
 - In Darwin LRP4 and LRP5, `host_arg (4294967295, buffer)` with a 4096-byte
   buffer asks `proc_pidpath` for the current executable. Check for a
   positive byte count below 4096 and a leading slash before using it.

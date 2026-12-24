@@ -66,7 +66,7 @@ descriptor inheritance, file creation, symlink refusal, broken pipes,
 a 32768-byte argv, failed exec, an intentional exit 127 and a second wait.
 The clock checks progress and subsecond bounds. The report verifies a
 2 MiB record across 32 KiB windows, close-on-exec, inherited versus empty
-environments and 64 create/close cycles.
+environments, shared and exclusive locks and 64 create/close cycles.
 The pressure case leaves one free descriptor and checks cleanup on
 failed duplication and an exhausted pipe allocation.
 The location cases launch a symlink by relative name and through PATH.
@@ -128,7 +128,7 @@ the linker itself exits 1 with no object bytes.
 | N | Reject | 262145 records |
 
 Also truncate each valid table one byte before its B0 header, at 23,
-63, 67, 83 and 99 bytes respectively. Each prefix must be rejected.
+63, 67, 87 and 103 bytes respectively. Each prefix must be rejected.
 Changing the fourth tag byte to `6` must also fail before any object
 output. So must an LRP4 table relabeled `LRP5`, whose B0 header is then
 read as indices.

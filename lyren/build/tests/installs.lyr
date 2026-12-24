@@ -1,0 +1,249 @@
+// A boot removes the installs that nobody uses. Run the program that does so,
+// .x/old_installs.lyr, on installs of a few files and then on one with the
+// whole package, while its drivers run and an editor starts it.
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let _       := initialize_driver 0;
+    let tools   := arg 1;
+    let work    := arg 2;
+    let sources := literal ".x/native_host.lyr\t.x/old_installs.lyr";
+    let clean   := stage_process work work "old_installs" sources;
+    let _       := check_rules clean (under work "installs");
+    let _       := check_users clean tools (under work "users");
+    out (literal "Old installs passed.\n")
+  )
+
+// The last four of these do not belong to a boot under their name, or their
+// boot can still run. Another checkout shares all of them through a link.
+let check_rules :=
+  | (clean dir : u32) : u32 -> (
+    let work := under dir ".work";
+    let _    := install work "aaaaaaaa" "boot.aaaaaaaa\n\n";
+    let _    := install work "bbbbbbbb" "boot.bbbbbbbb\nboot.aaaaaaaa\n";
+    let _    := install work "cccccccc" "boot.cccccccc\nboot.bbbbbbbb\n";
+    let _    := install work "dddddddd" "boot.dddddddd\nboot.cccccccc\n";
+    let _    := install work "eeeeeeee" "boot.eeeeeeee\n";
+    let _    := install work "ffffffff" "boot.ffffffff\n";
+    let _    := install work "gggggggg" "boot.aaaaaaaa\n\n";
+    let _    := system_call "mkdir\t" (boot work "hhhhhhhh");
+    let _    := linked_install dir "iiiiiiii" "boot.iiiiiiii\nboot.aaaaaaaa\n";
+    let _    := system_call "touch\t-t\t202601010000\t" (boot work "ffffffff");
+    let _    := fill work "aaaaaaaa" "3";
+    let _    := fill work "bbbbbbbb" "2";
+    let _    := fill work "dddddddd" "5";
+    let _    := share work "dddddddd" "aaaaaaaa";
+    let _    := name_install work "dddddddd";
+
+    // An earlier run stopped before it had deleted this one.
+    let _   := system_call "mkdir\t-p\t" (under work "old-boots/boot.zzzzzzzz");
+    let _   := save (under work "product") (literal "stays");
+    let all := must_run (append (literal "ls\t-R\t") dir) 0 0;
+    let _   := cleaned clean (under dir "shared") "";
+    let now := must_run (append (literal "ls\t-R\t") dir) 0 0;
+    let _   := ensure (same all now) "Something went through a link.\n";
+
+    let lock := locked work "bbbbbbbb" 5;
+    let _    := cleaned clean dir "Removed 3 old installs (3 MiB)\n";
+    let _    := remain work "bcdeghi";
+    let _    := io_result (host_close lock);
+    let _    := cleaned clean dir "Removed 1 old install (2 MiB)\n";
+    let _    := remain work "cdeghi";
+    let _    := cleaned clean dir "";
+    let _    := ensure (is (file (under work "product")) "stays") "A product went.\n";
+    let away := file (under dir "elsewhere/history");
+    ensure (0 < length away) "The target of a link went.\n"
+  )
+
+let boot :=
+  | (work : u32) (name : bytes) : u32 -> cat work (literal "/boot.") (literal name)
+
+let install :=
+  | (work : u32) (name history : bytes) : u32 -> write_install (boot work name) history
+
+let write_install :=
+  | (path : u32) (history : bytes) : u32 -> (
+    let tools := under path "workspace-tools";
+    let _     := system_call "mkdir\t-p\t" tools;
+    let _     := save (under tools "lock") 0;
+    save (under path "history") (literal history)
+  )
+
+let linked_install :=
+  | (dir : u32) (name history : bytes) : u32 -> (
+    let _      := write_install (under dir "elsewhere") history;
+    let shared := under dir "shared";
+    let _      := system_call "mkdir\t" shared;
+    let _      := system_call "ln\t-s\t../.work\t" (under shared ".work");
+    system_call "ln\t-s\t../elsewhere\t" (boot (under dir ".work") name)
+  )
+
+// Give an install a file of so many megabytes.
+let fill :=
+  | (work : u32) (name megabytes : bytes) : u32 -> (
+    let copy := literal "dd\tif=/dev/urandom\tbs=1048576\tstatus=none\tcount=";
+    let path := under (boot work name) "tool";
+    must_run (cat copy (literal megabytes) (append (literal "\tof=") path)) 0 0
+  )
+
+// The packer links a tool that did not change, so two installs can share it.
+let share :=
+  | (work : u32) (from to : bytes) : u32 -> (
+    let tool := under (boot work from) "tool";
+    system_call "ln\t" (cat tool (literal "\t") (under (boot work to) "shared"))
+  )
+
+let name_install :=
+  | (work : u32) (name : bytes) : u32 ->
+    save (under work "boot-path") (append (boot work name) (literal "/lyren\n"))
+
+// Open the lock of an install. 5 shares it, as a driver does, and 6 does not.
+let locked :=
+  | (work : u32) (name : bytes) (operation : u32) : u32 -> (
+    let path := under (boot work name) "workspace-tools/lock";
+    let fd   := io_result (host_open (0, 0, buffer path));
+    let _    := io_result (host_lock (fd, operation));
+    fd
+  )
+
+// Run the program in a checkout. Its report has to start with these bytes. No
+// bytes mean that it has nothing to report.
+let cleaned :=
+  | (clean dir : u32) (report : bytes) : u32 -> (
+    let status := capture_in (append clean (literal "\t.work")) 0 dir;
+    let answer := append (stream 1) (stream 2);
+    let agrees := match true with
+      | _ when 0 < status      -> false
+      | _ when size report = 0 -> length answer = 0
+      | _ when length answer < size report -> false
+      | _                                  -> is (slice answer 0 (size report)) report;
+    match agrees with
+      | true  -> 0
+      | false -> (
+        let _ := log answer;
+        fail (bytes "Unexpected report about old installs.\n")
+      )
+  )
+
+// Each letter stands for an install that is still there.
+let remain :=
+  | (work : u32) (letters : bytes) : u32 -> (
+    let listing := literal "\t-mindepth\t1\t-maxdepth\t1\t-name\t*boot*\t-print";
+    let found   := buffer (must_run (cat (literal "find\t") work listing) 0 0);
+    let rows    := count_rows found 0;
+    let _       := ensure (rows = size letters + 1) "A wrong number of installs.\n";
+    each_remains work letters 0
+  )
+
+// One row is that of boot-path.
+let count_rows :=
+  | (b : bytes) (i : u32) : u32 -> match i = size b with
+    | true  -> 0
+    | false -> match get (b, i) with
+      | 10 -> 1 + count_rows b (i + 1)
+      | _  -> count_rows b (i + 1)
+
+let each_remains :=
+  | (work : u32) (letters : bytes) (i : u32) : u32 -> match i = size letters with
+    | true  -> 0
+    | false -> (
+      let name := alloc 8;
+      let _    := repeated name (get (letters, i)) 0;
+      let test := append (literal "test\t-e\t") (boot work name);
+      let _    := ensure (capture_in test 0 0 = 0) "A wrong install went.\n";
+      each_remains work letters (i + 1)
+    )
+
+let repeated :=
+  | (name : bytes) (letter i : u32) : u32 -> match i = size name with
+    | true  -> 0
+    | false -> (
+      let _ := put (name, i, letter);
+      repeated name letter (i + 1)
+    )
+
+// The package is in an install that two boots have replaced. It stays while a
+// driver runs a program, while the language server runs in the place of a
+// driver, and while an editor names it. In the end it goes.
+let check_users :=
+  | (clean tools dir : u32) : u32 -> (
+    let work := under dir ".work";
+    let _    := install work "aaaaaaaa" "boot.aaaaaaaa\n\n";
+    let _    := install work "bbbbbbbb" "boot.bbbbbbbb\nboot.aaaaaaaa\n";
+    let _    := install work "cccccccc" "boot.cccccccc\nboot.bbbbbbbb\n";
+    let _    := name_install work "cccccccc";
+    let own  := boot work "aaaaaaaa";
+    let into := cat tools (literal "/.\t") (under own "workspace-tools");
+    let _    := system_call "cp\t-R\t" into;
+    let link := literal "workspace-tools/lyren\t";
+    let _    := system_call "ln\t-s\t" (append link (under own "lyren"));
+
+    let lock    := locked work "aaaaaaaa" 6;
+    let status  := capture_in (append (under own "lyren") (literal "\thelp")) 0 0;
+    let refusal := "A newer boot is removing this lyren.\n";
+    let _       := ensure (status = 1) "A driver runs without its lock.\n";
+    let _       := ensure (is (stream 2) refusal) "Unexpected refusal.\n";
+    let _       := io_result (host_close lock);
+
+    let source := "let main : u32 -> u32 :=\n  | _ -> write (65 + read 0)\n";
+    let _      := save (under dir "answer.lyr") (literal source);
+    let blanks := must_run (literal "printf\t%200000s") 0 0;
+    let _      := check_running clean dir "\texec\tanswer.lyr" blanks;
+    let _      := check_running clean dir "\tlsp" (initialize blanks);
+    let _      := check_editor clean dir own;
+    cleaned clean dir "Removed 1 old install ("
+  )
+
+// A pipe holds less than this input. So when all of it is written, the driver
+// has read a part of it, which it does under its lock, and waits for the rest.
+let check_running :=
+  | (clean dir : u32) (command : bytes) (input : u32) : u32 -> (
+    let driver := under dir ".work/boot.aaaaaaaa/lyren";
+    let (pid, feed) := launched (append driver (literal command)) dir;
+    let _      := emit_data feed input;
+    let _      := cleaned clean dir "";
+    let _      := io_result (host_close feed);
+    let status := io_result (host_wait  pid);
+    ensure (status = 0) "A driver failed.\n"
+  )
+
+let initialize :=
+  | (blanks : u32) : u32 -> (
+    let call := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",";
+    let open := append call (literal "\"params\":{\"capabilities\":{}");
+    let body := cat open blanks (literal "}}");
+    let head := cat (literal "Content-Length: ") (digits (length body));
+    append (head (literal "\r\n\r\n")) body
+  )
+
+// Start a command in a directory. Return its process and the end of the pipe
+// that feeds it. Both processes share the position in the file of the records,
+// so the child must not read a record.
+let launched :=
+  | (command dir : u32) : (u32, u32) -> (
+    let args := arguments command dir;
+    let (input, feed) := host_pipe 0;
+    let answer := io_result (host_memfd "answer\x00");
+    let pid    := io_result (host_fork 0);
+    match pid with
+      | 0 -> (spawn input answer answer args, 0)
+      | _ -> (
+        let _ := io_result (host_close input);
+        let _ := io_result (host_close answer);
+        (pid, feed)
+      )
+  )
+
+// env -i keeps the environment of the caller out, which can name another
+// place for the files of an editor. So this cannot reach the real ones.
+let check_editor :=
+  | (clean dir own : u32) : u32 -> (
+    let home   := under dir "home";
+    let _      := system_call "mkdir\t" home;
+    let clear  := literal "env\t-i\tHOME=";
+    let place  := cat clear home (literal "\tPATH=/usr/bin:/bin\t");
+    let driver := append place (under own "lyren");
+    let _      := must_run (append driver (literal "\teditor\tsetup\tneovim")) 0 0;
+    let _      := cleaned clean dir "";
+    must_run (append driver (literal "\teditor\tremove\tneovim")) 0 0
+  )

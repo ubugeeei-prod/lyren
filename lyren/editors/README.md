@@ -179,6 +179,9 @@ exactly the editors above.
 - **Pinned server.** Every generated server command is the absolute path of
   the packaged `lyren` beside this tool. Neither `PATH` nor a project can
   substitute another program. Run setup again after moving the package.
+  `./x boot` does not
+  [remove an install](../bootstrap/b0/native/README.md#old-installs) that an
+  editor starts.
   `lyren lsp` itself never runs tasks, tests or user programs.
 
 Keep your own entries outside the blocks. In `languages.toml`, a key below
