@@ -70,6 +70,11 @@ unsupported `effects`. So is one whose value or payload may hold a loan or
 a function, since the result outlives what the body dropped, and every
 record and declared sum counts as such, even one of plain numbers.
 
+Arms do [not join their types](README.md#not-yet). So where a function or a
+future of a known type must stand, as in the second arm of a match, one that
+fails with another type is unsupported `effects` even in a scope whose result
+is discarded.
+
 A failure of another type than the one that a signature writes is
 unsupported too: `fail 5` is `fail u32`, and no chapter says whether a row
 of `fail u8` makes the numeral an octet. The same holds for such a numeral
