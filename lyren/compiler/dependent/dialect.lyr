@@ -1,65 +1,51 @@
 // Choose a grammar before parsing. Work on bounded slices, including
 // incomplete editor buffers. Neither quoted bytes nor comments are tokens.
-let dialect_skip :=
-  | (b : bytes) (i end mode : u32) : u32 -> match true with
-    | _ when i = end -> end
-    | _ -> (
-      let c := get (b, i);
-      match mode with
-        | 47 when c = 10 -> i + 1
-        | 34 when c = 34 -> i + 1
-        | 34 when c = 92 -> dialect_skip b (i + 1) end 92
-        | 92             -> dialect_skip b (i + 1) end 34
-        | _              -> dialect_skip b (i + 1) end mode
-    )
 
-let dialect_digit :=
-  | (c : u32) -> match true with
-    | _ when c - 97 < 26 -> c - 96
-    | _ when c - 48 < 10 -> c - 21
-    | _ when c = 95      -> 0
-    | _                  -> 37
+let {public} dependent_source :=
+  | (b : bytes) (start end : u32) ->
+    match dialect_scan b start end 0 0 0 0 0 with
+      | 0 -> false
+      | 1 -> true
+      | _ -> (
+        let slots := match end - start < 512 with
+          | true  -> alloc 384
+          | false -> alloc 6144;
+        match ordinary_calls b slots start end 0 with
+          | true  -> false
+          | false -> true
+      )
 
-let dialect_word :=
-  | (b : bytes) (i end hash : u32) : (u32, u32) -> match i = end with
-    | true  -> (i, hash)
-    | false -> (
-      let digit := dialect_digit (get (b, i));
-      match digit with
-        | 37 -> (i, hash)
-        | _  -> dialect_word b (i + 1) end (hash * 37 + digit)
-    )
-
-// The same base-37 spelling as the dependent lexer. Check lengths too.
-// 1 name, 2 literal, 3 type, 5 forall, 6 let, 7 :=. 4 is level or one of
-// the prelude types nat and usage, which S0 lacks unless the unit binds
-// them. 9 marks S0 wildcards, bytes, read and write in ambiguous overloads.
-let dialect_key :=
-  | (n h : u32) : u32 -> match n with
-    | 3 when h = 67286      -> 6
-    | 3 when h = 69876      -> 4
-    | 5 when h = 109665378  -> 4
-    | 4 when h = 2912645    -> 2
-    | 5 when h = 80656712   -> 2
-    | 4 when h = 2922043    -> 3
-    | 5 when h = 92117469   -> 4
-    | 6 when h = 3010816145 -> 5
-    | 1 when h = 37         -> 9
-    | 5 when h = 74386188   -> 9
-    | 4 when h = 2792801    -> 9
-    | 5 when h = 113374480  -> 9
-    | _                     -> 1
-
-// The kind and width of a mathematical symbol whose first byte is at i: 5
-// for the sign of forall and 23 for the arrow, whose ASCII spelling chooses
-// no grammar either. Any other byte stands alone.
-let dialect_symbol :=
-  | (b : bytes) (i end : u32) -> match end with
-    | _ when end < i + 3 -> (226, 1)
-    | _ -> match get (b, i + 1) * 256 + get (b, i + 2) with
-      | 34944 -> (5,  3)
-      | 34450 -> (23, 3)
-      | _     -> (226, 1)
+// 0 selects S0, 1 selects dependent checking and 2 needs a name scan.
+// Only braces outside a binding header select dependent checking.
+let dialect_scan :=
+  | (b : bytes) (i end prev types levels pis previous_rows : u32) : u32 -> (
+    let (k, next, _, _) := dialect_token b i end;
+    let rows := match previous_rows with
+      | 2 -> 2
+      | _ -> clause_kind b next end prev k previous_rows;
+    let uses := type_status types prev k;
+    match k with
+      | 64 -> 1
+      | 123 when prev = 6 ->
+        dialect_scan b (dialect_scope b next end) end prev uses levels pis rows
+      | 123 -> 1
+      | 0   -> match true with
+        | _ when uses = 1   -> 1
+        | _ when levels = 1 -> 1
+        | _ when pis = 1    -> 1
+        | _ when rows = 1   -> 2
+        | _                 -> 0
+      | 3 when prev = 58            -> dialect_scan b next end 8 uses levels pis rows
+      | 3 when introduces_name prev -> dialect_scan b next end k 2    levels pis rows
+      | 4 when introduces_name prev -> dialect_scan b next end k uses 2      pis rows
+      | 5 when introduces_name prev -> dialect_scan b next end k uses levels 2   rows
+      | 4 when prev = 58 -> dialect_scan b next end k uses (seen levels) pis rows
+      | 40 when prev = 5 -> dialect_scan b next end k uses levels (seen pis) rows
+      | _ when prev = 8  -> match rank_start k with
+        | true  -> 1
+        | false -> dialect_scan b next end k uses levels pis rows
+      | _                -> dialect_scan b next end k uses levels pis rows
+  )
 
 // Keep the span and base-37 hash of each name for the forward call scan.
 let dialect_token :=
@@ -99,41 +85,73 @@ let follows :=
     | true  -> false
     | false -> get (b, i) = expected
 
-// Status per contextual keyword: 0 unseen, 1 marker, 2 S0 binding.
-// Type followed by names is pending (3) until the end of that name
-// group. A colon then identifies a binder such as (type x : u32).
-let type_status :=
-  | (status prev k : u32) : u32 -> match true with
-    | _ when status = 2 -> 2
-    | _ when prev = 3   -> match k with
-      | 58 -> 2
-      | 44 -> 2
-      | 41 -> 2
-      | 1  -> 3
-      | _ when rank_start k -> 1
-      | _                   -> status
-    | _ when status = 3 -> match k with
-      | 58               -> 2
-      | _ when k - 1 < 5 -> 3
-      | _                -> 1
-    | _                 -> status
+let dialect_skip :=
+  | (b : bytes) (i end mode : u32) : u32 -> match true with
+    | _ when i = end -> end
+    | _ -> (
+      let c := get (b, i);
+      match mode with
+        | 47 when c = 10 -> i + 1
+        | 34 when c = 34 -> i + 1
+        | 34 when c = 92 -> dialect_skip b (i + 1) end 92
+        | 92             -> dialect_skip b (i + 1) end 34
+        | _              -> dialect_skip b (i + 1) end mode
+    )
 
-let grouped_names :=
-  | (b : bytes) (i end : u32) : bool -> (
-    let (k, next, _, _) := dialect_token b i end;
-    match k with
-      | 58               -> true
-      | 2                -> false
-      | _ when k - 1 < 5 -> grouped_names b next end
-      | _                -> false
-  )
+// The kind and width of a mathematical symbol whose first byte is at i: 5
+// for the sign of forall and 23 for the arrow, whose ASCII spelling chooses
+// no grammar either. Any other byte stands alone.
+let dialect_symbol :=
+  | (b : bytes) (i end : u32) : (u32, u32) -> match end with
+    | _ when end < i + 3 -> (226, 1)
+    | _ -> match get (b, i + 1) * 256 + get (b, i + 2) with
+      | 34944 -> (5,  3)
+      | 34450 -> (23, 3)
+      | _     -> (226, 1)
+
+let dialect_word :=
+  | (b : bytes) (i end hash : u32) : (u32, u32) -> match i = end with
+    | true  -> (i, hash)
+    | false -> (
+      let digit := dialect_digit (get (b, i));
+      match digit with
+        | 37 -> (i, hash)
+        | _  -> dialect_word b (i + 1) end (hash * 37 + digit)
+    )
+
+let dialect_digit :=
+  | (c : u32) : u32 -> match true with
+    | _ when c - 97 < 26 -> c - 96
+    | _ when c - 48 < 10 -> c - 21
+    | _ when c = 95      -> 0
+    | _                  -> 37
+
+// The same base-37 spelling as the dependent lexer. Check lengths too.
+// 1 name, 2 literal, 3 type, 5 forall, 6 let, 7 :=. 4 is level or one of
+// the prelude types nat and usage, which S0 lacks unless the unit binds
+// them. 9 marks S0 wildcards, bytes, read and write in ambiguous overloads.
+let dialect_key :=
+  | (n h : u32) : u32 -> match n with
+    | 3 when h = 67286      -> 6
+    | 3 when h = 69876      -> 4
+    | 5 when h = 109665378  -> 4
+    | 4 when h = 2912645    -> 2
+    | 5 when h = 80656712   -> 2
+    | 4 when h = 2922043    -> 3
+    | 5 when h = 92117469   -> 4
+    | 6 when h = 3010816145 -> 5
+    | 1 when h = 37         -> 9
+    | 5 when h = 74386188   -> 9
+    | 4 when h = 2792801    -> 9
+    | 5 when h = 113374480  -> 9
+    | _                     -> 1
 
 // A second typed row may also be S0. Keep it pending until we know
 // whether this unit has literal patterns, products or imperative code.
 // Row state is 0 before a second typed bar, 1 pending and 2 S0.
 // Explicit universe and quantifier markers still take precedence.
 let clause_kind :=
-  | (b : bytes) (i end prev k state : u32) -> match k with
+  | (b : bytes) (i end prev k state : u32) : u32 -> match k with
     | 9                 -> 2
     | 34                -> 2
     | 37                -> 2
@@ -157,10 +175,40 @@ let clause_kind :=
     )
     | _   -> state
 
-let introduces_name :=
-  | 6   -> true
-  | 124 -> true
-  | _   -> false
+let grouped_names :=
+  | (b : bytes) (i end : u32) : bool -> (
+    let (k, next, _, _) := dialect_token b i end;
+    match k with
+      | 58               -> true
+      | 2                -> false
+      | _ when k - 1 < 5 -> grouped_names b next end
+      | _                -> false
+  )
+
+// Status per contextual keyword: 0 unseen, 1 marker, 2 S0 binding.
+// Type followed by names is pending (3) until the end of that name
+// group. A colon then identifies a binder such as (type x : u32).
+let type_status :=
+  | (status prev k : u32) : u32 -> match true with
+    | _ when status = 2 -> 2
+    | _ when prev = 3   -> match k with
+      | 58 -> 2
+      | 44 -> 2
+      | 41 -> 2
+      | 1  -> 3
+      | _ when rank_start k -> 1
+      | _                   -> status
+    | _ when status = 3 -> match k with
+      | 58               -> 2
+      | _ when k - 1 < 5 -> 3
+      | _                -> 1
+    | _                 -> status
+
+let rank_start :=
+  | 1 : bool -> true
+  | 2        -> true
+  | 40       -> true
+  | _        -> false
 
 // A binding scope belongs to both grammars. Do not treat its words as
 // declarations or calls. A missing closing brace stays with the parser.
@@ -173,56 +221,36 @@ let dialect_scope :=
       | _   -> dialect_scope b next end
   )
 
-// 0 selects S0, 1 selects dependent checking and 2 needs a name scan.
-// Only braces outside a binding header select dependent checking.
-let dialect_scan :=
-  | (b : bytes) (i end prev types levels pis previous_rows : u32) : u32 -> (
-    let (k, next, _, _) := dialect_token b i end;
-    let rows := match previous_rows with
-      | 2 -> 2
-      | _ -> clause_kind b next end prev k previous_rows;
-    let uses := type_status types prev k;
-    match k with
-      | 64 -> 1
-      | 123 when prev = 6 ->
-        dialect_scan b (dialect_scope b next end) end prev uses levels pis rows
-      | 123 -> 1
-      | 0   -> match true with
-        | _ when uses = 1   -> 1
-        | _ when levels = 1 -> 1
-        | _ when pis = 1    -> 1
-        | _ when rows = 1   -> 2
-        | _                 -> 0
-      | 3 when prev = 58            -> dialect_scan b next end 8 uses levels pis rows
-      | 3 when introduces_name prev -> dialect_scan b next end k 2    levels pis rows
-      | 4 when introduces_name prev -> dialect_scan b next end k uses 2      pis rows
-      | 5 when introduces_name prev -> dialect_scan b next end k uses levels 2   rows
-      | 4 when prev = 58 -> dialect_scan b next end k uses (seen levels) pis rows
-      | 40 when prev = 5 -> dialect_scan b next end k uses levels (seen pis) rows
-      | _ when prev = 8  -> match rank_start k with
-        | true  -> 1
-        | false -> dialect_scan b next end k uses levels pis rows
-      | _                -> dialect_scan b next end k uses levels pis rows
-  )
+let introduces_name : u32 -> bool :=
+  | 6   -> true
+  | 124 -> true
+  | _   -> false
 
 let seen :=
   | 2 : u32 -> 2
   | _       -> 1
 
-let rank_start :=
-  | 1 : bool -> true
-  | 2        -> true
-  | 40       -> true
-  | _        -> false
+let ordinary_calls :=
+  | (b slots : bytes) (i end prev : u32) : bool -> (
+    let (k, next, start, hash) := dialect_token b i end;
+    match k with
+      | 0                 -> false
+      | 123 when prev = 6 -> ordinary_calls b slots (dialect_scope b next end) end prev
+      | 1 when ordinary_call b slots start next end hash prev -> true
+      | _ -> ordinary_calls b slots next end k
+  )
 
-let same_spelling :=
-  | (b : bytes) (i stop j end : u32) : bool -> match true with
-    | _ when i = stop -> match j = end with
-      | true  -> true
-      | false -> dialect_digit (get (b, j)) = 37
-    | _ when j = end  -> false
-    | _ when get (b, i) = get (b, j) -> same_spelling b (i + 1) stop (j + 1) end
-    | _                              -> false
+let ordinary_call :=
+  | (b slots : bytes) (start stop end hash prev : u32) : bool -> (
+    let earliest := first_spelling b slots start stop end hash 16;
+    let width    := stop - start;
+    match true with
+      | _ when earliest = end   -> false
+      | _ when prev = 6         -> applied_name b (earliest + width) end
+      | _ when earliest < start -> false
+      | _ when width = primitive_width hash -> applied_name b stop end
+      | _                                   -> false
+  )
 
 // Keep the first occurrence, including binders. Three bytes hold any
 // editor offset plus one. An exhausted probe leaves the name undecided.
@@ -245,10 +273,19 @@ let first_spelling :=
         | _ -> first_spelling b slots start stop end (hash + 1) (left - 1)
     )
 
+let same_spelling :=
+  | (b : bytes) (i stop j end : u32) : bool -> match true with
+    | _ when i = stop -> match j = end with
+      | true  -> true
+      | false -> dialect_digit (get (b, j)) = 37
+    | _ when j = end  -> false
+    | _ when get (b, i) = get (b, j) -> same_spelling b (i + 1) stop (j + 1) end
+    | _                              -> false
+
 // A first use as a function cannot refer to a dependent declaration
 // that follows it. Exclude grouped binders such as (next x : u32).
 let applied_name :=
-  | (b : bytes) (stop end : u32) -> (
+  | (b : bytes) (stop end : u32) : bool -> (
     let (operand, _, _, _) := dialect_token b stop end;
     match operand with
       | 1  -> match grouped_names b stop end with
@@ -259,46 +296,10 @@ let applied_name :=
       | _  -> false
   )
 
-let primitive_width :=
+let primitive_width : u32 -> u32 :=
   | 71842940 -> 5 // alloc
   | 2849856  -> 4 // size
   | _        -> 0
-
-let ordinary_call :=
-  | (b slots : bytes) (start stop end hash prev : u32) -> (
-    let earliest := first_spelling b slots start stop end hash 16;
-    let width    := stop - start;
-    match true with
-      | _ when earliest = end   -> false
-      | _ when prev = 6         -> applied_name b (earliest + width) end
-      | _ when earliest < start -> false
-      | _ when width = primitive_width hash -> applied_name b stop end
-      | _                                   -> false
-  )
-
-let ordinary_calls :=
-  | (b slots : bytes) (i end prev : u32) : bool -> (
-    let (k, next, start, hash) := dialect_token b i end;
-    match k with
-      | 0                 -> false
-      | 123 when prev = 6 -> ordinary_calls b slots (dialect_scope b next end) end prev
-      | 1 when ordinary_call b slots start next end hash prev -> true
-      | _ -> ordinary_calls b slots next end k
-  )
-
-let {public} dependent_source :=
-  | (b : bytes) (start end : u32) ->
-    match dialect_scan b start end 0 0 0 0 0 with
-      | 0 -> false
-      | 1 -> true
-      | _ -> (
-        let slots := match end - start < 512 with
-          | true  -> alloc 384
-          | false -> alloc 6144;
-        match ordinary_calls b slots start end 0 with
-          | true  -> false
-          | false -> true
-      )
 
 // Whether a source starts with an import. Imports stand in front of every other
 // let.

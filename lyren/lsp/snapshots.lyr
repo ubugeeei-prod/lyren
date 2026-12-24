@@ -17,6 +17,16 @@ let {package} place_in_text := (
   | inside u32
 )
 
+let {package} position : (bytes, u32, u32, u32) -> place_in_text :=
+  | (b, src, end, pos) -> (
+    let line := unsigned b (field b pos (bytes "line"));
+    let col  := unsigned b (field b pos (bytes "character"));
+    match line with
+      | _ when 2147483647 < line -> malformed
+      | _ when 2147483647 < col  -> malformed
+      | _                        -> offset b src end line col
+  )
+
 let offset :=
   | (b : bytes) (i end line col : u32) : place_in_text -> match line with
     | _ when end < i        -> outside
@@ -35,22 +45,32 @@ let offset :=
       | 13 -> offset b (i + common.line_break b i end) end (line - 1) col
       | _  -> offset b (i + 1) end line col
 
-let {package} position : (bytes, u32, u32, u32) -> place_in_text :=
-  | (b, src, end, pos) -> (
-    let line := unsigned b (field b pos (bytes "line"));
-    let col  := unsigned b (field b pos (bytes "character"));
-    match line with
-      | _ when 2147483647 < line -> malformed
-      | _ when 2147483647 < col  -> malformed
-      | _                        -> offset b src end line col
-  )
-
 // The address of a position that must point into the text.
 let {package} address_of :=
   | (at : place_in_text) : u32 -> match at with
     | inside i  -> i
     | outside   -> write 256
     | malformed -> write 256
+
+let {package} replace :=
+  | (b : bytes) (dst item : u32) : u32 -> (
+    let n       := length b item;
+    let bounded := require (n < 131073);
+    move b (start_at b item + 1) dst n
+  )
+
+let {package} config_uri :=
+  | (b : bytes) (uri : u32) : bool -> (
+    let n      := length b uri;
+    let suffix := bytes ".config.lyr";
+    let end    := start_at b uri + 1 + n;
+    let start  := end - size suffix;
+    match n with
+      | _ when n < size suffix         -> false
+      | _ when n = size suffix         -> common.equal b (end - n) suffix 0 n
+      | _ when get (b, start - 1) = 47 -> common.equal b start suffix 0 (size suffix)
+      | _                              -> false
+  )
 
 // Edits work on the text around a gap. So each one costs the lines between
 // it and the one before and the text from the start of its line to its end,
@@ -60,129 +80,20 @@ let {package} address_of :=
 // gap stands at the start of a line, which the third word counts from zero.
 let text_gap := new (u32, u32, u32)
 
-// Whether the gap splits a CRLF, as a count.
-let split_break :=
-  | (b : bytes) (left right : u32) : u32 -> match left with
-    | 520000                -> 0
-    | _ when right = 782144 -> 0
-    | _ when get (b, left - 1) = 13 -> match get (b, right) with
-      | 10 -> 1
-      | _  -> 0
-    | _                             -> 0
-
-// How many lines end right before the gap, none or one.
-let ended :=
-  | (b : bytes) (left right : u32) : u32 -> match get (b, left - 1) with
-    | 10 -> 1
-    | 13 -> 1 - split_break b left right
-    | _  -> 0
-
-// Carry text over the gap until it stands at the start of a line further
-// down. A text without that line has no place for the edit.
-let lowered :=
-  | (b : bytes) (left right line target : u32) : text_gap -> match line with
-    | _ when line = target  -> text_gap (left, right, line)
-    | _ when right = 782144 -> text_gap (left, right, write 256)
-    | _ -> (
-      let _ := put (b, left, get (b, right));
-      let n := ended b (left + 1) (right + 1);
-      lowered b (left + 1) (right + 1) (line + n) target
-    )
-
-// Carry text back over the gap until it stands at the start of the target,
-// which is this line or one further up.
-let raised :=
-  | (b : bytes) (left right line target : u32) : text_gap -> match left with
-    | 520000 -> text_gap (left, right, line)
-    | _ -> (
-      let n := ended b left right;
-      match line with
-        | _ when line - n < target -> text_gap (left, right, line)
-        | _ -> (
-          let _ := put (b, right - 1, get (b, left - 1));
-          raised b (left - 1) (right - 1) (line - n) target
-        )
-    )
-
-let gap_at :=
-  | (b : bytes) (text_gap (left, right, line) : text_gap) (target : u32) : text_gap ->
-    match line with
-      | _ when line < target -> lowered b left right line target
-      | _                    -> raised b left right line target
-
-// The start of the line n lines below the one at p, after the gap.
-let line_below :=
-  | (b : bytes) (p n : u32) : u32 -> match n with
-    | 0                 -> p
-    | _ when p = 782144 -> write 256
-    | _ -> (
-      let width := common.line_break b p 782144;
-      match width with
-        | 0 -> line_below b (p + 1) n
-        | _ -> line_below b (p + width) (n - 1)
-    )
-
-// The address col UTF-16 units after p on its line. The protocol takes a
-// column past the end of a line for that end. One inside a surrogate pair
-// has no address.
-let column :=
-  | (b : bytes) (p col : u32) : u32 -> match p with
-    | 782144 -> p
-    | _ -> (
-      let x := get (b, p);
-      match x with
-        | _ when col = 0 -> p
-        | 10             -> p
-        | 13             -> p
-        | _ when col < common.units x -> write 256
-        | _ -> column b (p + common.stride x) (col - common.units x)
-    )
-
-let line_and_column :=
-  | (b : bytes) (pos : u32) : (u32, u32) -> (
-    let line := unsigned b (field b pos (bytes "line"));
-    let col  := unsigned b (field b pos (bytes "character"));
-    let _    := require (line < 2147483648);
-    let _    := require (col  < 2147483648);
-    (line, col)
-  )
-
-// The end of a range that starts at column first of its line, at address
-// start, and reaches n lines further down.
-let range_end :=
-  | (b : bytes) (start first n last : u32) : u32 -> match n with
-    | 0 -> (
-      let ordered := require (first < last + 1);
-      column b start (last - first)
-    )
-    | _ -> column b (line_below b start n) last
-
-// Replace a range by a text. The gap opens at the first line of the range
-// and returns there. A text that starts with LF completes a CR before it,
-// so that line is then part of the one above.
-let patch :=
-  | (b : bytes) (around : text_gap) (range text : u32) : text_gap -> (
-    let (top, first)   := line_and_column b (field b range (bytes "start"));
-    let (bottom, last) := line_and_column b (field b range (bytes "end"));
-    let ordered := require (top < bottom + 1);
-    let text_gap (left, right, _) := gap_at b around top;
-    let start    := column b right first;
-    let stop     := range_end b start first (bottom - top) last;
-    let n        := length b text;
-    let head     := move b right left (start - right);
-    let new_size := head - 520000 + n + (782144 - stop);
-    let bounded  := require (new_size < 131073);
-    let tail     := stop - n;
-    let _        := move b (start_at b text + 1) tail n;
-    let line     := top - split_break b head tail;
-    raised b head tail line line
-  )
-
-let {package} replace :=
-  | (b : bytes) (dst item : u32) : u32 -> (
-    let n       := length b item;
-    let bounded := require (n < 131073);
-    move b (start_at b item + 1) dst n
+let {package} change :=
+  | (b : bytes) (uri items version n : u32) : u32 -> (
+    let valid    := require (kind (b, items) = 91);
+    let last     := following b items;
+    let nonempty := require (items + 12 < last);
+    let previous := common.word b 519996;
+    match version with
+      | _ when previous + 2147483648 < version + 2147483648 -> (
+        let around := below_gap b 520000 (n - 4);
+        let text_gap (left, right, _) := changes b around (items + 12) last;
+        let end := move b right left (782144 - right);
+        snapshot (b, uri, version, 520000, end)
+      )
+      | _                                                   -> 0
   )
 
 // A whole text of n bytes from src on, below a gap at its top.
@@ -207,56 +118,123 @@ let changes :=
       changes b dst_end (following b item) last
     )
 
-let trailing_space :=
-  | (b : bytes) (i end : u32) : bool -> match i with
-    | _ when i = end -> true
-    | _ -> match get (b, i) with
-      | 10 -> true
-      | 13 -> true
-      | 32 -> trailing_space b (i + 1) end
-      | 9  -> trailing_space b (i + 1) end
-      | _  -> false
-
-// Whether the marker stands at i and only blanks follow it on its line.
-let alone_at :=
-  | (b : bytes) (i end : u32) (marker : bytes) : bool -> (
-    let n := size marker;
-    match n with
-      | _ when end - i < n                 -> false
-      | _ when common.equal b i marker 0 n -> trailing_space b (i + n) end
-      | _                                  -> false
+// Replace a range by a text. The gap opens at the first line of the range
+// and returns there. A text that starts with LF completes a CR before it,
+// so that line is then part of the one above.
+let patch :=
+  | (b : bytes) (around : text_gap) (range text : u32) : text_gap -> (
+    let (top, first)   := line_and_column b (field b range (bytes "start"));
+    let (bottom, last) := line_and_column b (field b range (bytes "end"));
+    let ordered := require (top < bottom + 1);
+    let text_gap (left, right, _) := gap_at b around top;
+    let start    := column b right first;
+    let stop     := range_end b start first (bottom - top) last;
+    let n        := length b text;
+    let head     := move b right left (start - right);
+    let new_size := head - 520000 + n + (782144 - stop);
+    let bounded  := require (new_size < 131073);
+    let tail     := stop - n;
+    let _        := move b (start_at b text + 1) tail n;
+    let line     := top - split_break b head tail;
+    raised b head tail line line
   )
 
-let line_end :=
-  | (b : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> end
-    | _ -> match get (b, i) with
-      | 10 -> i
-      | 13 -> i
-      | _  -> line_end b (i + 1) end
-
-// Whether the marker is all that a line from i on holds.
-let suite_at :=
-  | (b : bytes) (i end : u32) (marker : bytes) : bool -> (
-    let start := skip_layout b i end;
-    match start with
-      | _ when start = end                 -> false
-      | _ when alone_at b start end marker -> true
-      | _ -> suite_at b (line_end b start end) end marker
+let line_and_column :=
+  | (b : bytes) (pos : u32) : (u32, u32) -> (
+    let line := unsigned b (field b pos (bytes "line"));
+    let col  := unsigned b (field b pos (bytes "character"));
+    let _    := require (line < 2147483648);
+    let _    := require (col  < 2147483648);
+    (line, col)
   )
 
-let {package} config_uri :=
-  | (b : bytes) (uri : u32) : bool -> (
-    let n      := length b uri;
-    let suffix := bytes ".config.lyr";
-    let end    := start_at b uri + 1 + n;
-    let start  := end - size suffix;
-    match n with
-      | _ when n < size suffix         -> false
-      | _ when n = size suffix         -> common.equal b (end - n) suffix 0 n
-      | _ when get (b, start - 1) = 47 -> common.equal b start suffix 0 (size suffix)
-      | _                              -> false
-  )
+let gap_at :=
+  | (b : bytes) (text_gap (left, right, line) : text_gap) (target : u32) : text_gap ->
+    match line with
+      | _ when line < target -> lowered b left right line target
+      | _                    -> raised b left right line target
+
+// Carry text over the gap until it stands at the start of a line further
+// down. A text without that line has no place for the edit.
+let lowered :=
+  | (b : bytes) (left right line target : u32) : text_gap -> match line with
+    | _ when line = target  -> text_gap (left, right, line)
+    | _ when right = 782144 -> text_gap (left, right, write 256)
+    | _ -> (
+      let _ := put (b, left, get (b, right));
+      let n := ended b (left + 1) (right + 1);
+      lowered b (left + 1) (right + 1) (line + n) target
+    )
+
+// How many lines end right before the gap, none or one.
+let ended :=
+  | (b : bytes) (left right : u32) : u32 -> match get (b, left - 1) with
+    | 10 -> 1
+    | 13 -> 1 - split_break b left right
+    | _  -> 0
+
+// Whether the gap splits a CRLF, as a count.
+let split_break :=
+  | (b : bytes) (left right : u32) : u32 -> match left with
+    | 520000                -> 0
+    | _ when right = 782144 -> 0
+    | _ when get (b, left - 1) = 13 -> match get (b, right) with
+      | 10 -> 1
+      | _  -> 0
+    | _                             -> 0
+
+// Carry text back over the gap until it stands at the start of the target,
+// which is this line or one further up.
+let raised :=
+  | (b : bytes) (left right line target : u32) : text_gap -> match left with
+    | 520000 -> text_gap (left, right, line)
+    | _ -> (
+      let n := ended b left right;
+      match line with
+        | _ when line - n < target -> text_gap (left, right, line)
+        | _ -> (
+          let _ := put (b, right - 1, get (b, left - 1));
+          raised b (left - 1) (right - 1) (line - n) target
+        )
+    )
+
+// The address col UTF-16 units after p on its line. The protocol takes a
+// column past the end of a line for that end. One inside a surrogate pair
+// has no address.
+let column :=
+  | (b : bytes) (p col : u32) : u32 -> match p with
+    | 782144 -> p
+    | _ -> (
+      let x := get (b, p);
+      match x with
+        | _ when col = 0 -> p
+        | 10             -> p
+        | 13             -> p
+        | _ when col < common.units x -> write 256
+        | _ -> column b (p + common.stride x) (col - common.units x)
+    )
+
+// The end of a range that starts at column first of its line, at address
+// start, and reaches n lines further down.
+let range_end :=
+  | (b : bytes) (start first n last : u32) : u32 -> match n with
+    | 0 -> (
+      let ordered := require (first < last + 1);
+      column b start (last - first)
+    )
+    | _ -> column b (line_below b start n) last
+
+// The start of the line n lines below the one at p, after the gap.
+let line_below :=
+  | (b : bytes) (p n : u32) : u32 -> match n with
+    | 0                 -> p
+    | _ when p = 782144 -> write 256
+    | _ -> (
+      let width := common.line_break b p 782144;
+      match width with
+        | 0 -> line_below b (p + 1) n
+        | _ -> line_below b (p + width) (n - 1)
+    )
 
 let {package} snapshot : (bytes, u32, u32, u32, u32) -> u32 :=
   | (b, uri, version, src, end) -> (
@@ -273,18 +251,40 @@ let {package} snapshot : (bytes, u32, u32, u32, u32) -> u32 :=
     common.send (b, src, end - src)
   )
 
-let {package} change :=
-  | (b : bytes) (uri items version n : u32) : u32 -> (
-    let valid    := require (kind (b, items) = 91);
-    let last     := following b items;
-    let nonempty := require (items + 12 < last);
-    let previous := common.word b 519996;
-    match version with
-      | _ when previous + 2147483648 < version + 2147483648 -> (
-        let around := below_gap b 520000 (n - 4);
-        let text_gap (left, right, _) := changes b around (items + 12) last;
-        let end := move b right left (782144 - right);
-        snapshot (b, uri, version, 520000, end)
-      )
-      | _                                                   -> 0
+// Whether the marker is all that a line from i on holds.
+let suite_at :=
+  | (b : bytes) (i end : u32) (marker : bytes) : bool -> (
+    let start := skip_layout b i end;
+    match start with
+      | _ when start = end                 -> false
+      | _ when alone_at b start end marker -> true
+      | _ -> suite_at b (line_end b start end) end marker
   )
+
+// Whether the marker stands at i and only blanks follow it on its line.
+let alone_at :=
+  | (b : bytes) (i end : u32) (marker : bytes) : bool -> (
+    let n := size marker;
+    match n with
+      | _ when end - i < n                 -> false
+      | _ when common.equal b i marker 0 n -> trailing_space b (i + n) end
+      | _                                  -> false
+  )
+
+let trailing_space :=
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end -> true
+    | _ -> match get (b, i) with
+      | 10 -> true
+      | 13 -> true
+      | 32 -> trailing_space b (i + 1) end
+      | 9  -> trailing_space b (i + 1) end
+      | _  -> false
+
+let line_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match get (b, i) with
+      | 10 -> i
+      | 13 -> i
+      | _  -> line_end b (i + 1) end
