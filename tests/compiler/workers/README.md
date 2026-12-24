@@ -5,7 +5,8 @@ Suite 60 checks the
 programs. [workers.lyr](workers.lyr) has a mode for each rule.
 [replay.lyr](replay.lyr) builds it with 1, 4 and 15 MiB of memory and compares
 exit codes, both streams and files. The program is the same on macOS and on
-Linux.
+Linux. A mode that returns writes `done`, because a program that ends too early
+can exit 0 as well.
 
 | Arguments | Checks |
 | --- | --- |
@@ -16,24 +17,28 @@ Linux.
 | `fail` | Status 1 after a trap, 7 and 4,294,901,767 after `process_exit`, each without a result, while another worker goes on |
 | `stream` | Status 3 after a Read and after a Write, each with `lyren: IO error` on stderr |
 | `spent` | Status 1 after the last fuel, with `workers1: Out of fuel` on stderr, while another worker goes on |
+| `budget` | A worker can spend more than half of a budget after its caller has done so |
 | `join` | EINVAL for a second join and for the handles 0, 2, 17 and 4,294,967,295 |
 | `refuse` | EPERM for thirteen requests of a worker and for `host_finish` in the caller. A worker has no arguments |
-| `private` | Neither side sees what the other writes after the spawn. The worker finds the slice of `host_scratch` |
+| `private` | Neither side sees what the other writes after the spawn. The worker finds the slice of `host_scratch` and what was on the operand stack |
 | `memory LENGTH` | Two arrays that take all of the memory reach the worker and come back |
 | `truncate` | A result of 100 bytes joined into 10 reports 100 and leaves the byte behind the buffer alone |
 | `fork` | A forked child gets EINVAL for the handle of its caller, starts workers of its own and ends without waiting. The caller still joins its worker |
 | `exec` | A program that does not exist leaves the workers alone. The next one does not wait for a worker that is blocked |
 | `unread` | A write to a pipe without a reader gives EPIPE on macOS, and on Linux if the shell ignores SIGPIPE. By default the signal ends the process there |
-| `own FILE` | A worker opens, writes, reads and closes a file |
+| `own FILE` | A worker opens, writes, locks, reads and closes a file |
 | `return FILE`, `exit FILE`, `trap FILE`, `error FILE` | The caller ends in each way without a join, and the file of its worker is complete. The last one writes to the end of a pipe that is for reading |
 
 `times` prints how long the four workers and the caller alone took. The suite
 does not run it.
 
-On Linux the suite also runs `bound` and `repeat` below a limit on the address
-space, where a spawn returns ENOMEM and a join has to give everything back. A
-Mac has no such limit, and `qemu-x86_64` ignores it, so these two rows need a
-Linux kernel on x86-64.
+On Linux the suite also runs `bound`, `repeat` and `fork` below a limit on the
+address space. A spawn returns ENOMEM there, a join has to give everything back,
+and a forked child drops the copies that belong to its caller. In `denied` the
+user may have one thread only, so that `clone` fails a hundred times, and
+nothing of the blocks may remain. A Mac has no such limits. Root is free of the
+one on threads, which the suite says, and `qemu-x86_64` ignores the one on
+memory. So all rows need a user on a Linux kernel for x86-64.
 
 Run the suite alone as the [native replay](../native/README.md) describes, with
 the parts of row 60 of [suites.lyr](../suites.lyr). It expects the binder and

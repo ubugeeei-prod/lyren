@@ -27,9 +27,9 @@ let main :=
 let check_size :=
   | (dir : bytes) (mib : u32) (length : bytes) : u32 -> (
     let exe  := link_workers dir mib;
-    let _    := check_mode dir exe "reuse" 0 "" "";
+    let _    := check_mode dir exe "reuse" 0 "done\n" "";
     let args := arg (exe, arg ("memory", arg (length, no_args)));
-    run_mode dir args "memory" 0 "" ""
+    run_mode dir args "memory" 0 "done\n" ""
   )
 
 let link_workers :=
@@ -54,21 +54,22 @@ let link_workers :=
 
 // A mode, its exit code and what it writes to both streams.
 let mode_at :=
-  | 0 -> ("", 0, "3304990752 1568170625 4126317794 2389497667\n", "")
-  | 1 -> ("repeat", 0, "", "")
-  | 2 -> ("fail",   0, "", "")
-  | 3 -> ("stream", 0, "", "lyren: IO error\nlyren: IO error\n")
-  | 4 -> ("spent", 0, "", "workers1: Out of fuel\n")
-  | 5 -> ("join",     0, "", "")
-  | 6 -> ("refuse",   0, "", "")
-  | 7 -> ("private",  0, "", "")
-  | 8 -> ("truncate", 0, "", "")
-  | 9 -> ("fork",     0, "", "")
-  | _ -> ("exec",     5, "", "")
+  | 0  -> ("", 0, "3304990752 1568170625 4126317794 2389497667\ndone\n", "")
+  | 1  -> ("repeat", 0, "done\n", "")
+  | 2  -> ("fail",   0, "done\n", "")
+  | 3  -> ("stream", 0, "done\n", "lyren: IO error\nlyren: IO error\n")
+  | 4  -> ("spent", 0, "done\n", "workers1: Out of fuel\n")
+  | 5  -> ("join",     0, "done\n",       "")
+  | 6  -> ("refuse",   0, "done\n",       "")
+  | 7  -> ("private",  0, "done\n",       "")
+  | 8  -> ("truncate", 0, "done\n",       "")
+  | 9  -> ("fork",     0, "done\ndone\n", "")
+  | 10 -> ("budget",   0, "done\n",       "")
+  | _  -> ("exec", 5, "", "")
 
 let check_modes :=
   | (dir exe : bytes) (row : u32) : u32 -> match row with
-    | 11 -> 0
+    | 12 -> 0
     | _  -> (
       let (mode, code, output, error) := mode_at row;
       let _ := check_mode dir exe mode code output error;
@@ -83,54 +84,96 @@ let check_mode :=
     run_mode dir (arg (exe, rest)) mode code output error
   )
 
-// The modes whose worker writes a file: the exit code, stderr and the file. In
-// the last four nobody joins the worker.
+// The modes whose worker writes a file: the exit code, both streams and the
+// file. In the last four nobody joins the worker.
 let file_at :=
-  | 0 -> ("own",    0, "", "abc")
-  | 1 -> ("return", 0, "", "ok\n")
-  | 2 -> ("exit",   5, "", "ok\n")
-  | 3 -> ("trap",   1, "", "ok\n")
-  | _ -> ("error", 3, "lyren: IO error\n", "ok\n")
+  | 0 -> ("own",    0, "done\n", "", "abc")
+  | 1 -> ("return", 0, "done\n", "", "ok\n")
+  | 2 -> ("exit",   5, "",       "", "ok\n")
+  | 3 -> ("trap",   1, "",       "", "ok\n")
+  | _ -> ("error", 3, "", "lyren: IO error\n", "ok\n")
 
 let check_files :=
   | (dir exe : bytes) (row : u32) : u32 -> match row with
     | 5 -> 0
     | _ -> (
-      let (mode, code, error, text) := file_at row;
+      let (mode, code, output, error, text) := file_at row;
       let file := append_bytes dir "file";
       let _    := save file "";
       let args := arg (exe, arg (mode, arg (file, no_args)));
-      let _    := run_mode dir args mode code "" error;
+      let _    := run_mode dir args mode code output error;
       let _    := expect mode file text;
       check_files dir exe (row + 1)
     )
 
 let check_macos :=
   | (dir exe : bytes) : u32 -> (
-    let _ := check_mode dir exe "bound" 0 "16 35\n" "";
-    check_mode dir exe "unread" 0 "" ""
+    let _ := check_mode dir exe "bound" 0 "16 35\ndone\n" "";
+    check_mode dir exe "unread" 0 "done\n" ""
   )
 
+let check_linux :=
+  | (dir exe : bytes) : u32 -> (
+    let _ := check_mode dir exe "bound" 0 "16 11\ndone\n" "";
+    let _ := check_shells dir exe 0;
+    check_denied dir exe
+  )
+
+// A mode that a shell starts, its exit code and what it writes.
+//
 // A worker of a program with 1 MiB takes 1,084 KiB of address space, and the
 // program itself about 1,310. So seven workers fit into the first limit, and
 // seven once more after the spawn that fails. The second limit has room for
 // eight workers and not for nine. The program starts 1,600 there, eight at a
-// time, so a join has to give all of a worker back. A program inherits what
-// SIGPIPE does, and the shell adds 128 to a signal.
-let check_linux :=
-  | (dir exe : bytes) : u32 -> (
-    let _    := check_mode dir exe "bound" 0 "16 11\n" "";
-    let _    := check_shell dir exe "ulimit -v 9440 && exec \"$0\" bound"   0 "7 12\n";
-    let _    := check_shell dir exe "ulimit -v 10520 && exec \"$0\" repeat" 0 "";
-    let _    := check_shell dir exe "trap '' PIPE && exec \"$0\" unread"    0 "";
-    let kill := "/usr/bin/env --default-signal=PIPE \"$0\" unread; exit $?";
-    check_shell dir exe kill 141 ""
-  )
+// time, so a join has to give all of a worker back. The third one has room for
+// two. A forked child starts two there, so it must not keep that of its caller.
+//
+// A program inherits what SIGPIPE does, and the shell adds 128 to a signal.
+let shell_at :=
+  | 0 -> ("ulimit -v 9440 && exec \"$0\" bound",   0, "7 12\ndone\n")
+  | 1 -> ("ulimit -v 10520 && exec \"$0\" repeat", 0, "done\n")
+  | 2 -> ("ulimit -v 4000 && exec \"$0\" fork",    0, "done\ndone\n")
+  | 3 -> ("trap '' PIPE && exec \"$0\" unread",    0, "done\n")
+  | _ -> ("/usr/bin/env --default-signal=PIPE \"$0\" unread; exit $?", 141, "")
+
+let check_shells :=
+  | (dir exe : bytes) (row : u32) : u32 -> match row with
+    | 5 -> 0
+    | _ -> (
+      let (script, code, output) := shell_at row;
+      let _ := check_shell dir exe script code output;
+      check_shells dir exe (row + 1)
+    )
 
 let check_shell :=
-  | (dir exe script : bytes) (code : u32) (output : bytes) : u32 -> (
-    let args := arg ("/bin/sh", arg ("-c", arg (script, arg (exe, no_args))));
-    run_mode dir args script code output ""
+  | (dir exe script : bytes) (code : u32) (output : bytes) : u32 ->
+    run_mode dir (shell exe script) script code output ""
+
+let shell :=
+  | (exe script : bytes) : argv ->
+    arg ("/bin/sh", arg ("-c", arg (script, arg (exe, no_args))))
+
+// With one thread for the user, each clone fails after its block was mapped.
+// The address space has room for three blocks, so a hundred spawns must not
+// keep any. Root has no limit on threads.
+let check_denied :=
+  | (dir exe : bytes) : u32 -> match exit_of dir "test \"$(id -u)\" = 0" with
+    | 0 -> show "skipped the spawns that fail in clone, which root can do\n"
+    | _ -> (
+      let limits := "/usr/bin/prlimit --nproc=1 --as=5222400 ";
+      let script := append_bytes "exec " (append_bytes limits "\"$0\" denied");
+      check_shell dir exe script 0 "11\ndone\n"
+    )
+
+let exit_of :=
+  | (dir script : bytes) : u32 -> (
+    let from := append_bytes dir "empty";
+    let log  := append_bytes dir "stdout";
+    let pid  := spawn (shell "sh" script) from log log false;
+    match wait_process pid with
+      | failed n   -> unexpected script " errno "  n
+      | signaled n -> unexpected script " signal " n
+      | exited n   -> n
   )
 
 // A table that is cut off, that no image follows or that has an unknown tag.

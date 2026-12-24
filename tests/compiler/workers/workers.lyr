@@ -1,9 +1,16 @@
 // Scoped workers of an LRP5 program, one mode for each rule. Append this to
 // the process, host, report and thread imports and to the shared host
 // library. Only the caller has the standard streams. A failed check says so
-// on stderr and exits 1. README.md lists the modes.
+// on stderr and exits 1. README.md lists the modes. One that returns writes a
+// line, since a program that ends too early can exit 0 as well.
 let main :=
-  | (_ : u32) : u32 -> match argc 0 with
+  | (_ : u32) : u32 -> (
+    let _ := chosen (argc 0);
+    transfer false 1 "done\n" 0
+  )
+
+let chosen :=
+  | (count : u32) : u32 -> match count with
     | 1 -> parallel hashes 4 2500000
     | 2 when arg_is (1, "times")    -> parallel times  4 2500000
     | 2 when arg_is (1, "repeat")   -> repeated 200
@@ -12,6 +19,7 @@ let main :=
     | 2 when arg_is (1, "fail")     -> failures 0
     | 2 when arg_is (1, "stream")   -> closed_streams 0
     | 2 when arg_is (1, "spent")    -> spent 0
+    | 2 when arg_is (1, "budget")   -> own_budget 8000000
     | 2 when arg_is (1, "join")     -> rejoined 0
     | 2 when arg_is (1, "refuse")   -> refused 0
     | 2 when arg_is (1, "private")  -> private_copy 0
@@ -19,6 +27,7 @@ let main :=
     | 2 when arg_is (1, "fork")     -> forked 0
     | 2 when arg_is (1, "exec")     -> replaced 0
     | 2 when arg_is (1, "unread")   -> unread 0
+    | 2 when arg_is (1, "denied")   -> denied (host_spawn 0) 100
     | 3 when arg_is (1, "memory")   -> full_copy (number (text_at 2) 0 0)
     | 3 when arg_is (1, "own")      -> own_file (text_at 2)
     | 3 when arg_is (1, "return")   -> drained returns (text_at 2)
@@ -265,6 +274,22 @@ let finish_all :=
     check_jobs records 1000 0
   )
 
+// The system gives no thread at all. Each spawn returns the same error, so
+// nothing of the ones before is left.
+let denied :=
+  | (error spawns : u32) : u32 -> match spawns with
+    | _ when error = 0  -> host_finish ""
+    | _ when error < 17 -> expect false "a thread in spite of the limit\n"
+    | 0 -> (
+      let _ := print_number (0 - error);
+      write 10
+    )
+    | _ -> (
+      let next := host_spawn 0;
+      let _    := expect (next = error) "error of a spawn\n";
+      denied next (spawns - 1)
+    )
+
 // A spawn takes the lowest free handle, in whatever order the joins came.
 let reused :=
   | (_ : u32) : u32 -> (
@@ -334,6 +359,15 @@ let spent :=
     let _       := join_fault (start_fault by_fuel) 1 "fuel\n";
     let record  := join_job healthy;
     expect (word_at record 0 = churn 0 0 1000) "healthy worker\n"
+  )
+
+// These steps take more than half of the fuel of a program with 1 MiB. The
+// caller can pay for them, and so can its worker after that.
+let own_budget :=
+  | (steps : u32) : u32 -> (
+    let hash   := churn 0 0 steps;
+    let record := join_job (start_job at_once 0 steps);
+    expect (word_at record 0 = hash) "budget of a worker\n"
   )
 
 // A handle names a worker until its join. After that, and outside 1 to 16, a
@@ -406,14 +440,15 @@ let refused :=
   )
 
 // Each side changes its own copy after the spawn. The worker finds the slice
-// that the caller has set aside.
+// that the caller has set aside. A product waits on the operand stack during
+// the spawn, and both sides add to it.
 let private_copy :=
   | (_ : u32) : u32 -> (
     let data   := alloc 2;
     let _      := put (data, 0, 1);
     let _      := put (data, 1, 2);
     let _      := host_scratch data;
-    let handle := host_spawn 0;
+    let handle := get (data, 1) * 100 + host_spawn 0 - 200;
     match handle with
       | 0 -> (
         let own := host_scratch (alloc 0);
@@ -540,7 +575,7 @@ let unread :=
       | _ -> join_fault handle (0 - 32) "pipe without a reader\n"
   )
 
-// A worker may use the files that it opens.
+// A worker may use the files that it opens. 6 asks for a lock without a wait.
 let own_file :=
   | (path : bytes) : u32 -> (
     let handle := host_spawn 0;
@@ -549,6 +584,7 @@ let own_file :=
         let _    := expect (write_file path "abc" = 3) "";
         let fd   := open_file path 0 0;
         let part := alloc 2;
+        let _    := expect (host_lock (fd, 6) = 0) "";
         let _    := expect (host_seek (fd, 1, 0) = 1) "";
         let _    := expect (host_read (fd, 0, 2, part) = 2) "";
         let _    := expect (host_close fd = 0) "";

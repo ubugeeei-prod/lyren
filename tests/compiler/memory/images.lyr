@@ -78,30 +78,84 @@ let slice_image :=
     append_bytes (import_table imports) b
   )
 
+// What a worker does before it reads the last byte. It fills one of its stacks
+// up to an entry, or it returns without a call.
+let beginning := (
+  | nests u32
+  | pushes u32
+  | returns
+)
+
 // Store 42 in the last byte and spawn a worker, which exits with that byte of
 // its copy. The caller joins handle 1 and exits with the status.
-let copy_image :=
-  | (mib : u32) : bytes -> (
-    let last := byte_count mib - 1;
-    let b    := sized_image mib 43;
-    let _    := record (b, 0, 12, 26);
-    let _    := zeros b 1 26;
-    let _    := record (b, 26, 1,  last);
-    let _    := record (b, 27, 1,  42);
-    let _    := record (b, 28, 17, 0);
-    let _    := record (b, 29, 1,  0);
-    let _    := record (b, 30, 14, 22);
-    let _    := record (b, 31, 13, 39);
-    let _    := record (b, 32, 1,  1);
-    let _    := record (b, 33, 1,  0);
-    let _    := record (b, 34, 1,  0);
-    let _    := record (b, 35, 14, 23);
-    let _    := record (b, 36, 2,  0);
-    let _    := record (b, 37, 14, 5);
-    let _    := record (b, 39, 1,  last);
-    let _    := record (b, 40, 16, 0);
-    let _    := record (b, 41, 14, 5);
-    append_bytes (import_table 25) b
+let worker_image :=
+  | (mib : u32) (how : beginning) : bytes -> (
+    let imports := 25;
+    let at      := imports + 1;
+    let last    := byte_count mib - 1;
+    let b       := sized_image mib (at + 26);
+    let _       := record (b, 0, 12, at);
+    let _       := zeros b 1 at;
+    let _       := record (b, at, 1, last);
+    let _       := record (b, at + 1, 1,  42);
+    let _       := record (b, at + 2, 17, 0);
+    let _       := record (b, at + 3, 1,  0);
+    let _       := record (b, at + 4, 14, imports - 3);
+    let _       := record (b, at + 5, 13, worker_records b (at + 12) last how);
+    let _       := record (b, at + 6, 1, 1);
+    let _       := record (b, at + 7, 1, 0);
+    let _       := record (b, at + 8, 1, 0);
+    let _       := record (b, at + 9, 14, imports - 2);
+    let _       := record (b, at + 10, 2,  0);
+    let _       := record (b, at + 11, 14, 5);
+    append_bytes (import_table imports) b
+  )
+
+// Three records exit with the last byte and the fourth returns. Return the
+// record at which the worker starts. Counting takes two words more than it
+// leaves on the stack.
+let worker_records :=
+  | (b : bytes) (at last : u32) (how : beginning) : u32 -> (
+    let _ := record (b, at, 1, last);
+    let _ := record (b, at + 1, 16, 0);
+    let _ := record (b, at + 2, 14, 5);
+    let _ := record (b, at + 3, 15, 0);
+    match how with
+      | nests n  -> nested_calls b (at + 4) at n
+      | pushes n -> pushed_words b (at + 4) at (n - 2)
+      | returns  -> at + 3
+  )
+
+// The fourth record counts down and calls itself until the number is zero.
+let nested_calls :=
+  | (b : bytes) (at next count : u32) : u32 -> (
+    let _ := record (b, at, 1, count);
+    let _ := record (b, at + 1, 14, at + 3);
+    let _ := record (b, at + 2, 12, next);
+    let _ := record (b, at + 3, 1,  1);
+    let _ := record (b, at + 4, 6,  0);
+    let _ := record (b, at + 5, 3,  0);
+    let _ := record (b, at + 6, 13, at + 8);
+    let _ := record (b, at + 7, 14, at + 3);
+    let _ := record (b, at + 8, 15, 0);
+    at
+  )
+
+// The second record looks at the last word. If it is not the number yet, the
+// loop pushes the next one.
+let pushed_words :=
+  | (b : bytes) (at next count : u32) : u32 -> (
+    let _ := record (b, at, 1, 1);
+    let _ := record (b, at + 1, 3,  0);
+    let _ := record (b, at + 2, 1,  count);
+    let _ := record (b, at + 3, 10, 0);
+    let _ := record (b, at + 4, 13, at + 6);
+    let _ := record (b, at + 5, 12, next);
+    let _ := record (b, at + 6, 3,  0);
+    let _ := record (b, at + 7, 1,  1);
+    let _ := record (b, at + 8, 5,  0);
+    let _ := record (b, at + 9, 12, at + 1);
+    at
   )
 
 let zeros :=

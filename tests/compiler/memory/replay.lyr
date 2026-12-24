@@ -3,7 +3,8 @@
 // wraps, ends with exit 1 and without output. This holds for the loads and
 // stores of an image, for the arrays of C0, for a word that is read at once
 // and for the slices that a process gives to its imports. A worker gets a copy
-// of all of it. The memory also sets how many instructions a program may run.
+// of all of it and has two stacks of its own. The memory also sets how many
+// instructions a program may run.
 // One check builds the longest images that the tools take.
 let main :=
   | (_ : u32) : u32 -> (
@@ -27,7 +28,7 @@ let subject := (
   | lengths
   | words
   | process
-  | copies u32
+  | workers u32
   | slices (u32, u32)
 )
 
@@ -38,7 +39,7 @@ let each_size :=
       let mib := get (sizes, i);
       let _   := in_child dir (addresses mib);
       let _   := in_child dir (arrays    mib);
-      let _   := in_child dir (copies    mib);
+      let _   := in_child dir (workers   mib);
       each_size dir sizes (i + 1)
     )
 
@@ -63,7 +64,7 @@ let in_child :=
           | lengths           -> check_lengths dir
           | words             -> check_words   dir
           | process           -> check_process dir
-          | copies mib        -> check_copy dir mib
+          | workers mib       -> check_workers dir mib
           | slices (mib, row) -> check_slices dir mib row;
         process_exit 0
       )
@@ -75,7 +76,7 @@ let in_child :=
           | lengths           -> "lengths"
           | words             -> "words"
           | process           -> "process"
-          | copies mib        -> append_bytes "copy in MiB " (digits mib)
+          | workers mib       -> append_bytes "workers in MiB " (digits mib)
           | slices (mib, row) -> append_bytes "slices of row " (digits row);
         expect_exit pid 0 name
       )
@@ -221,12 +222,23 @@ let check_process :=
     observe dir (linked dir table "process") "high above" 0 "high above\x02"
   )
 
-// A worker finds the last byte of the memory in its own copy.
-let check_copy :=
+// A worker finds the last byte of the memory in its own copy, even after it has
+// filled one of its stacks. One entry more ends the worker with status 1, and so
+// does a return without a call.
+let check_workers :=
   | (dir : bytes) (mib : u32) : u32 -> (
-    let table := append_bytes dir "copy.lrp";
-    let _     := save table (copy_image mib);
-    observe dir (linked dir table "copy") "" 42 ""
+    let _ := run_worker dir mib (nests  4096) 42;
+    let _ := run_worker dir mib (nests  4097) 1;
+    let _ := run_worker dir mib (pushes 4096) 42;
+    let _ := run_worker dir mib (pushes 4097) 1;
+    run_worker dir mib returns 1
+  )
+
+let run_worker :=
+  | (dir : bytes) (mib : u32) (how : beginning) (code : u32) : u32 -> (
+    let table := append_bytes dir "worker.lrp";
+    let _     := save table (worker_image mib how);
+    observe dir (linked dir table "worker") "" code ""
   )
 
 // The imports that take a slice: which one it is, how many numbers come before
