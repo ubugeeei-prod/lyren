@@ -37,9 +37,10 @@ resulting `workspace-tools/fmt` filter takes a source file on stdin and writes
 the formatted bytes to stdout.
 
 It changes spacing between top-level declarations and around sum constructors.
-A declaration has one blank line before it. An import after another stays
-on the line below it unless a line parts them, so related imports form a
-group, as in [7.out](../../tests/compiler/tooling/layout/7.out).
+A declaration has one blank line before it. An import after another, with
+or without a scope, stays on the line below it unless a line parts them, so
+related imports form a group, as in
+[7.out](../../tests/compiler/tooling/layout/7.out).
 A typed clause starts on its own line with a two-space indent. When the
 first clause leaves the line of its `let`, the later lines of the
 declaration move two spaces in with it, up to a line that starts a
