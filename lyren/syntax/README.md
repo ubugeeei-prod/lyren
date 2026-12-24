@@ -504,8 +504,9 @@ after one space where a line break would open a multiline string, as in
   apply to. A dot or `?` keeps one space after a multiline string, whose closing
   quotes need it, and a dot after a whole number before a digit, or after `0x` a
   hex digit, which would join the number: `x.0 . 1` lays out as `x.0 .1`. A name
-  keeps its space after such a dot, since `.f` alone is a projection, and a
-  projection's dot spaces as a name does: `0x1 . f`, `map .name`.
+  keeps its space after such a dot and after one on the line below a comment, since
+  `.f` alone is a projection, and a projection's dot spaces as a name does:
+  `0x1 . f`, `map .name`.
 - One blank line comes before each later declaration laid out. A comment that starts
   a line keeps doing so, a leading comment block stays with the
   declaration below it, and a token after a comment starts a new line.
