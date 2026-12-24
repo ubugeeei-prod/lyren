@@ -41,7 +41,7 @@ this directory as well. Naming one of them from another package fails
 with E26, as a private helper does, and so does forwarding one.
 
 The [suite](spec.lyr) checks the contracts below through these functions.
-Run `lr test //document:spec` in a workspace that lists this directory and
+Run `lyren test //document:spec` in a workspace that lists this directory and
 lyren/std as members. The repository root does not list this package yet.
 
 ## Ownership and edits

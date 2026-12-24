@@ -28,9 +28,9 @@ For the driver append these sources in order, relative to `lyren/build/`.
 3. `native/linux.lyr`, `native/workspace_host.lyr`
 4. `tests/trace.lyr` for the fixture driver or `native/quiet.lyr` for packaging
 5. `component.lyr`, `workspace_graph.lyr`, `workspace.lyr`
-6. `packages.lyr`, `toolchain.lyr`, `lr/runtime.lyr`, `lr/next.lyr`, `lr/lanes.lyr`,
-   `lr/profile.lyr`, the lint, fmt, docs and fuzz command modules,
-   `build/new.lyr`, `build/commands.lyr` and `lr/main.lyr`
+6. `packages.lyr`, `toolchain.lyr`, `cli/runtime.lyr`, `cli/next.lyr`, `cli/lanes.lyr`,
+   `cli/profile.lyr`, the lint, fmt, docs and fuzz command modules,
+   `build/new.lyr`, `build/commands.lyr` and `cli/main.lyr`
 
 The combined listing exceeds the C0 input limit. Before binding, run the
 concatenation through [bind_input.lyr](../bind_input.lyr). It drops leading
@@ -49,20 +49,20 @@ path and the selected child bindings locally.
 
 The [workspace builder](../../../../.x/workspace.lyr) runs `install_tool_host`
 once per package after staging C0 and the filter lowerer. It keeps the
-generator in the private work area and installs two siblings alongside lr.
+generator in the private work area and installs two siblings alongside lyren.
 
-For `lr-sys`, compile the native backend's `linux_x64.lyr` followed by
+For `lyren-sys`, compile the native backend's `linux_x64.lyr` followed by
 `sys.lyr` with C0. Lower the result with the filter lowerer. Run that
 generator with empty input and save its 771-byte stdout as mode 0700.
 
-For `lr-tools`, use `tool_source` to combine the common prefix,
+For `lyren-tools`, use `tool_source` to combine the common prefix,
 `lyren/std/text/utf8.lyr`, the generated checker binding, `argv.lyr`, `policy.lyr`,
 `query.lyr`, `output.lyr`, `command.lyr`, `checker.lyr`, `store.lyr`,
 `module.lyr`, the driver's `native/paths.lyr`, `select.lyr`, `project.lyr` and
 `main.lyr` in order.
 
 The builder hard-links `check` as `lyren-check` and embeds the final
-executable's SHA-256 digest in `lr-tools`. For an S0 check the driver
+executable's SHA-256 digest in `lyren-tools`. For an S0 check the driver
 validates the directory and file metadata, then the helper hashes the
 executable and checks its exit status and streams. The checker runs
 with an empty environment. A manifest or dependent check does not need
@@ -86,7 +86,7 @@ the CLI diagnostic renderer for human or JSON output.
 
 | Operation | Effect |
 | --- | --- |
-| 26 | Read only LR_HOME, PATH or LR_TEST_CASE from procfs. |
+| 26 | Read only LYREN_HOME, PATH or LYREN_TEST_CASE from procfs. |
 | 27 | Read metadata without following links and get the effective uid. |
 | 28 | Compare a canonical path with the actual driver. |
 | 31 | List the usable releases of the tool store in byte order. |
@@ -100,9 +100,9 @@ the CLI diagnostic renderer for human or JSON output.
 | 46 | Link a lowered Darwin program privately, run it and remove it. |
 | 47 | Print the active SDK path and the linker path that operation 45 uses. |
 | 48 | Check an ordinary `.config.lyr` and compile its evaluation program. |
-| 49 | Run `lr new` or `lr init` with inherited streams. |
-| 50 | Resolve the manifest's tool pins, or list the store and bundled lr. |
-| 51 | List, lock or verify the package inputs for `lr pkg` and `--frozen`. |
+| 49 | Run `lyren new` or `lyren init` with inherited streams. |
+| 50 | Resolve the manifest's tool pins, or list the store and bundled lyren. |
+| 51 | List, lock or verify the package inputs for `lyren pkg` and `--frozen`. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -113,13 +113,13 @@ whose directory, `bin` directory and executable pass the operation 27
 checks. An inspection error stops the walk, and the driver prints none
 of its rows. Operation 25 rereads stdout only after the linker exits
 successfully. Operation 30 preserves the driver's exit code.
-Operation 50 reads LR_HOME and the pin rows on stdin and checks each
-pin as operation 31 checks a release. Mode 0 prints the pins for `lr
+Operation 50 reads LYREN_HOME and the pin rows on stdin and checks each
+pin as operation 31 checks a release. Mode 0 prints the pins for `lyren
 toolchain show`. Modes 1 and 2 stop at the first missing or unusable
 pin, and mode 2 prints the ID, executable and `bin` directory that the
-driver binds, with empty fields for the bundled lr. Mode 3 prints the
-bundled lr and then operation 31's rows for `lr toolchain list`. Operation 36
-gives the test program LR_TEST_CASE on stdin, an empty stdin without it,
+driver binds, with empty fields for the bundled lyren. Mode 3 prints the
+bundled lyren and then operation 31's rows for `lyren toolchain list`. Operation 36
+gives the test program LYREN_TEST_CASE on stdin, an empty stdin without it,
 and the driver's own stdout, so its report streams as it runs. A failure
 adds only the path and exit status on fd 3.
 Operation 43 prints nothing for an accepted source and the checker's
@@ -136,7 +136,7 @@ or linker relinks.
 
 Operation 46 reads a little-endian object length, the object and the
 program's input on stdin. It writes the object into a new directory from
-`mktemp -d /private/tmp/lr.XXXXXXXX`. A child performs the operation 45
+`mktemp -d /private/tmp/lyren.XXXXXXXX`. A child performs the operation 45
 checks around the linker and execs the program on the remaining input,
 with the response as stdout and without fd 3. The parent then removes the
 three known files and the directory and exits with the program's status.
@@ -152,21 +152,21 @@ line, whose offset the helper moves from the unit into the module. A
 location in the prelude becomes offset 0. Any other failure reaches the
 driver on fd 3. The helper runs nothing from the module.
 
-Operation 49 takes the driver's working directory and lr's original
+Operation 49 takes the driver's working directory and lyren's original
 arguments, and it keeps the driver's stdin, stdout and stderr. Without a
-name, `lr new` asks for one and for the template on stderr and reads
-each answer through LF on stdin, while `lr --ai new` fails instead.
-`lr init` names the project after its directory. The sibling `scaffold`
+name, `lyren new` asks for one and for the template on stderr and reads
+each answer through LF on stdin, while `lyren --ai new` fails instead.
+`lyren init` names the project after its directory. The sibling `scaffold`
 filter rejects an invalid name before it writes a record. Before
 creating anything the helper rejects an empty or duplicate file name, an
-existing or inaccessible file and, for `lr new`, an existing directory.
+existing or inaccessible file and, for `lyren new`, an existing directory.
 It then creates the directory and each file with `O_EXCL` and prints the
 project directory. A failed write can leave earlier files of the same
 invocation. Every failure reaches the driver on fd 3, naming the path
 when there is one. An exit without a diagnostic is a helper failure,
 not a result.
 
-Operation 51 reads `1` or `0` for `--frozen`, the `lr pkg` action, the
+Operation 51 reads `1` or `0` for `--frozen`, the `lyren pkg` action, the
 absolute workspace directory and the graph on stdin, separated by NUL.
 It runs the sibling planner on `@packages`. `list` then prints the
 graph, `lock` writes `lyren.lock` and prints its path, and `verify`

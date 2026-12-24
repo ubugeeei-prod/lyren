@@ -18,7 +18,7 @@ below it and a missing source.
 
 ## Write a rule
 
-`lr run tabs` builds the rule for the build host, Darwin arm64 or Linux
+`lyren run tabs` builds the rule for the build host, Darwin arm64 or Linux
 x86-64, with the packaged compiler. Then it runs the program once per
 lint input: the root's `.config.lyr`, each package's `.config.lyr` and
 every target source, in that order. Each run reads one input on stdin
@@ -36,14 +36,14 @@ built-in linter. A title holds 1 to 120 printable ASCII bytes and a hint
 built-in linter.
 
 [tabs.lyr](../build/tests/rules/tabs.lyr) reports every TAB byte. Try it on one
-file with `lr exec lyren/build/tests/rules/tabs.lyr < FILE`. This
+file with `lyren exec lyren/build/tests/rules/tabs.lyr < FILE`. This
 repository's own [line rule](../../.x/lint/lines.lyr) reports L7, and its
 [width rule](../../.x/lint/code_width.lyr) reports L8. The
-`lint_file_length` and `lint_code_width` tasks both run under `lr run check`.
+`lint_file_length` and `lint_code_width` tasks both run under `lyren run check`.
 
 ## Trust and limits
 
-A rule runs only when a task names it. `lr lint`, `lr check`, builds,
+A rule runs only when a task names it. `lyren lint`, `lyren check`, builds,
 dry runs and the editor never build or run one. The program has no host
 imports. It can only read its input and write its report, within the
 fuel budget and 1 MiB of memory of any generated program. There is no
@@ -92,7 +92,7 @@ A repository adds its own checks as [lint rules](#repository-lint-rules).
 
 The built-in linter sets no line limit. This repository keeps every file
 at 666 physical lines or fewer with its own [rule](../../.x/lint/lines.lyr),
-which the `lint_file_length` task in `lr run check` runs. Each LF ends one line,
+which the `lint_file_length` task in `lyren run check` runs. Each LF ends one line,
 including in CRLF. Blank lines and comments count. A nonempty suffix
 without LF counts once. An empty file has zero lines. After 666
 LF-terminated lines the next byte gets a single L7 at line 667, column 1.
@@ -115,7 +115,7 @@ the `lint_code_width` task in [the workspace](../../.config.lyr). It reports
 L8 without per-file settings. Run `./x lint_code_width` or `./x check`.
 
 For standalone L6 feedback, put `// lint: width=88` exactly on the first line of a source file to enable
-L6. Use the usual `lr lint FILE` command. The directive is an ordinary comment
+L6. Use the usual `lyren lint FILE` command. The directive is an ordinary comment
 to the compiler. Leaving it out keeps L1 through L5 unchanged.
 
 L6 points to the first code byte beyond column 88 on each line. A name

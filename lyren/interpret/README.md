@@ -67,7 +67,7 @@ the arena's registers, declarations, events and value records, as
 at the same places, so both filters must come from the same arena.lyr. It
 prints as the request asks, and `unsupported tree` when the run filter
 had no tree or resolutions to run, which it shows by writing the request
-alone. Requests `P` and `N` print [reports for lr](#reports-for-lr).
+alone. Requests `P` and `N` print [reports for lyren](#reports-for-lyren).
 A trace that ends early, goes on or counts more records than
 their tables hold prints nothing, as an unknown request does in either
 filter.
@@ -508,9 +508,9 @@ completed run or a failure. Once a run raised a failure or ended, a
 missing feature that only reflects the value it did not give is no new
 outcome.
 
-## Reports for lr
+## Reports for lyren
 
-`lr exec --next` runs a unit with request `P`, so the observer prints
+`lyren exec --next` runs a unit with request `P`, so the observer prints
 what the program gave: each log entry on a line of its own and, after a
 completed run, `value` and main's value. Then it replaces the first byte
 of the same trace by `N`, for which the observer prints why the run

@@ -4,7 +4,7 @@ Run `./x boot` from a trusted checkout. Apple silicon links
 `darwin-arm64.o` against libSystem using the installed macOS SDK and
 linker. Linux x86-64 uses [linux0.static](../mlir/linux0.static).
 Neither path downloads or runs a compiler from a release, invokes
-MLIR or Clang, or requires an existing lr installation.
+MLIR or Clang, or requires an existing lyren installation.
 
 Both seeds read a B0 image on stdin. The Linux seed writes an executable.
 The Mac seed writes a Mach-O object. Start with

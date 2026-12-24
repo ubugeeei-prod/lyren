@@ -1,4 +1,4 @@
-# Standalone lr for Linux x86-64 and Apple silicon
+# Standalone lyren for Linux x86-64 and Apple silicon
 
 This single-file driver runs from a static ELF on Linux or a native
 [Mach-O on Apple silicon](native_darwin.md) with an empty PATH. It
@@ -6,14 +6,14 @@ needs no Rust adapter, VM, adjacent tools, source tree or linker. It
 accepts one [C0 source unit](../bootstrap/c0/core/) per process.
 
 ```
-lr check example.lyr
-lr build example.lyr > example && chmod 700 example
+lyren check example.lyr
+lyren build example.lyr > example && chmod 700 example
 ```
 
 Check accepts fragments and never calls the user's main. Build requires
 `main : u32 -> u32`. Both hosts write the same Linux x86-64 executable as the
 [direct compiler](../compiler/backends/native/#direct-source-to-elf-compiler).
-Use a fresh output path. Redirection truncates an existing file before lr
+Use a fresh output path. Redirection truncates an existing file before lyren
 starts. Discard the output on any failure. Only run trusted programs.
 
 | Exit | Meaning |
@@ -66,58 +66,58 @@ cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,cla
 "$work/c0" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
 "$work/lower" < "$work/trim.b0" > "$work/trim"
 chmod 700 "$work/trim"
-"$work/trim" < "$work/driver.lyr" > "$work/lr.lyr"
+"$work/trim" < "$work/driver.lyr" > "$work/lyren.lyr"
 "$work/c0" < "$work/bind.lyr" > "$work/bind.b0"
 "$work/c0" < "$work/link.lyr" > "$work/link.b0"
 "$work/lower" < "$work/bind.b0" > "$work/bind"
 "$work/lower" < "$work/link.b0" > "$work/link"
 chmod 700 "$work/bind" "$work/link"
-"$work/bind" < "$work/lr.lyr" > "$work/lr.link"
-"$work/link" < "$work/lr.link" > "$work/lr"
-chmod 700 "$work/lr"
+"$work/bind" < "$work/lyren.lyr" > "$work/lyren.link"
+"$work/link" < "$work/lyren.link" > "$work/lyren"
+chmod 700 "$work/lyren"
 ```
 
 ## Linux acceptance replay
 
 Keep `work` from the build. Compare the two build tools against copies
-built by lr, then reproduce lr itself. The input path contains a space
+built by lyren, then reproduce lyren itself. The input path contains a space
 and check receives unrelated stdin. The probe exercises ordinary stdin
-in a child program compiled by lr.
+in a child program compiled by lyren.
 
 ```
-lr="$work/lr"
-readelf -lW "$lr" > "$work/headers"
+lyren="$work/lyren"
+readelf -lW "$lyren" > "$work/headers"
 grep GNU_STACK "$work/headers"
 if grep -E 'INTERP|DYNAMIC|RWE' "$work/headers"; then exit 1; fi
 test "$(grep -c LOAD "$work/headers")" = 2
-env -i PATH= "$lr" build "$work/bind.lyr" > "$work/bind2"
-env -i PATH= "$lr" build "$work/link.lyr" > "$work/link2"
+env -i PATH= "$lyren" build "$work/bind.lyr" > "$work/bind2"
+env -i PATH= "$lyren" build "$work/link.lyr" > "$work/link2"
 cmp "$work/bind" "$work/bind2"
 cmp "$work/link" "$work/link2"
 chmod 700 "$work/bind2" "$work/link2"
-"$work/bind2" < "$work/lr.lyr" > "$work/again.link"
+"$work/bind2" < "$work/lyren.lyr" > "$work/again.link"
 "$work/link2" < "$work/again.link" > "$work/again"
-cmp "$lr" "$work/again"
+cmp "$lyren" "$work/again"
 
 cp lyren/compiler/examples/example.lyr "$work/a file.lyr"
-env -i PATH= "$lr" check "$work/a file.lyr" < "$lr" > "$work/out" 2> "$work/err"
+env -i PATH= "$lyren" check "$work/a file.lyr" < "$lyren" > "$work/out" 2> "$work/err"
 test ! -s "$work/out"
 test ! -s "$work/err"
-env -i PATH= "$lr" build "$work/a file.lyr" > "$work/example" 2> "$work/err"
+env -i PATH= "$lyren" build "$work/a file.lyr" > "$work/example" 2> "$work/err"
 test ! -s "$work/err"
 "$work/c0" < "$work/a file.lyr" > "$work/example.b0"
 "$work/lower" < "$work/example.b0" > "$work/reference"
 cmp "$work/reference" "$work/example"
-"$lr" build tests/bootstrap/probe.lyr > "$work/probe"
+"$lyren" build tests/bootstrap/probe.lyr > "$work/probe"
 chmod 700 "$work/example" "$work/probe"
 "$work/example" > "$work/out"
 printf 'A\n' | cmp - "$work/out"
 printf Z | "$work/probe" > "$work/out"
 printf Z | cmp - "$work/out"
 printf 'let id : u32 -> u32 = | x -> x' > "$work/fragment.lyr"
-"$lr" check "$work/fragment.lyr"
+"$lyren" check "$work/fragment.lyr"
 printf 'let main : u32 -> u32 = | _ -> write 256' > "$work/trap.lyr"
-"$lr" check "$work/trap.lyr"
+"$lyren" check "$work/trap.lyr"
 ```
 
 Run the negative cases with `set -e` still active. Check the status even
@@ -126,43 +126,43 @@ when a command unexpectedly succeeds.
 ```
 printf 'let main : u32 -> u32 = | _ -> false' > "$work/bad.lyr"
 rc=0
-"$lr" build "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" build "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 1
 test ! -s "$work/out"
 printf 'E11@36\n' | cmp - "$work/err"
 rc=0
-"$lr" check "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" check "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 1
 test ! -s "$work/out"
 printf 'E11@36\n' | cmp - "$work/err"
 rc=0
-"$lr" build "$work/fragment.lyr" > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" build "$work/fragment.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 1
 test ! -s "$work/out"
 grep '^E22@' "$work/err"
 rc=0
-"$lr" checkx "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" checkx "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 2
 test ! -s "$work/out"
 grep '^usage:' "$work/err"
 rc=0
-"$lr" build > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" build > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 2
 test ! -s "$work/out"
 rc=0
-"$lr" check "$work/missing" > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" check "$work/missing" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 3
 test ! -s "$work/out"
 grep 'errno 2$' "$work/err"
 rc=0
-"$lr" check "$work" > "$work/out" 2> "$work/err" || rc=$?
+"$lyren" check "$work" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 3
 test ! -s "$work/out"
-grep 'I/O error' "$work/err"
+grep 'IO error' "$work/err"
 rc=0
-"$lr" build "$work/a file.lyr" > /dev/full 2> "$work/err" || rc=$?
+"$lyren" build "$work/a file.lyr" > /dev/full 2> "$work/err" || rc=$?
 test "$rc" = 3
-grep 'I/O error' "$work/err"
+grep 'IO error' "$work/err"
 rc=0
 "$work/link" < "$work/example.b0" > "$work/out" || rc=$?
 test "$rc" = 1
@@ -227,7 +227,7 @@ argv. The process opens one input read-only and relies on exit to close
 it. LRP1 uses the 128-byte SysV red zone below the initial stack pointer
 for input. Each successful open resets the cursor. Descriptor zero keeps
 single-byte reads. LRP2 uses the machine stack for process operations and
-keeps its original stream routines. Programs built by lr retain normal
+keeps its original stream routines. Programs built by lyren retain normal
 stdin/stdout and receive no process imports.
 
 For manifests, package resolution, caching and tasks, build the

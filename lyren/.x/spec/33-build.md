@@ -117,7 +117,7 @@ A fixed point checks reproducibility, not correctness.
 Retire the dedicated reader from normal builds only after both self-builds
 agree and the acceptance suite passes. Keep any remaining first-boot
 logic isolated from user configuration. The final default entry point is
-`lr build` from the root. No shell orchestration, Rust, libc, external
+`lyren build` from the root. No shell orchestration, Rust, libc, external
 compiler or installed package manager is required on the freestanding
 bootstrap target.
 

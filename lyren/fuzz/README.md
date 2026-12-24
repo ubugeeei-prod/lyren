@@ -1,11 +1,11 @@
 # Fuzzing
 
-`lr fuzz TARGET [--seed N] [--runs M]` runs a toolchain filter on M
+`lyren fuzz TARGET [--seed N] [--runs M]` runs a toolchain filter on M
 drawn sources, from seed N. By default it makes 100 runs from seed 0.
 Seeds and counts have at most nine digits. It prints one tally:
 
 ```text
-$ lr fuzz lsp_parse --runs 64
+$ lyren fuzz lsp_parse --runs 64
 fuzz lsp_parse: 64 runs from seed 0, 62 passed, 2 stopped at a limit
 ```
 
@@ -46,13 +46,13 @@ body of `let x :=` and runs the target.
 [.config.lyr](.config.lyr) declares the generator as the binary
 `fuzz_source`. It needs no other target, so a copy of this directory with
 no workspace above it builds alone as a standalone package. There
-`lr build //package:fuzz_source` gives a program that draws the same
-sources as the tool beside `lr`. command.lyr is part of `lr` itself, which
+`lyren build //package:fuzz_source` gives a program that draws the same
+sources as the tool beside `lyren`. command.lyr is part of `lyren` itself, which
 the workspace builds with its other commands, so it is not a target.
 
 ## Targets
 
-Each target filter is the one `lr` uses, installed beside it.
+Each target filter is the one `lyren` uses, installed beside it.
 
 | Target | Passes | Stops at a limit |
 | --- | --- | --- |
@@ -67,8 +67,8 @@ verdicts pass too, since each is one verdict line.
 
 On the tools of this revision, seeds 0 to 63 pass every target. The
 [runner](../../tests/compiler/fuzz/runner.lyr) pins those tallies, the
-refused arguments, `lr help fuzz` and a failure. For the failure it puts
-the generator beside a copy of `lr` as `fmt_next`, which reads only
+refused arguments, `lyren help fuzz` and a failure. For the failure it puts
+the generator beside a copy of `lyren` as `fmt_next`, which reads only
 digits and traps without a word on any source.
 
 ## Not yet

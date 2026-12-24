@@ -4,11 +4,11 @@ From the repository root, use the checker directly or build its standalone
 entry point. These commands require a driver packed from this revision.
 
 ```
-lr check tests/dependent/identity.lyr
-lr --ai check --dependent tests/dependent/substitution.lyr
-lr check tests/dependent/overloads.lyr
-lr test //editor:overloads
-lr build //compiler:dependent
+lyren check tests/dependent/identity.lyr
+lyren --ai check --dependent tests/dependent/substitution.lyr
+lyren check tests/dependent/overloads.lyr
+lyren test //editor:overloads
+lyren build //compiler:dependent
 ```
 
 The first three commands check files without executing them. The fourth
@@ -71,7 +71,7 @@ dialect scan, the checker and its own cases as one unit, so the checker
 leaves rendering to `display.lyr`. The CLI and editor filters and the
 overload test exceed C0's former 81,919 source bytes, so the Linux and Darwin
 builders drop indentation and whole-line comments first, which leaves
-the image unchanged. `lr build` filters any larger unit the same way, so
+the image unchanged. `lyren build` filters any larger unit the same way, so
 `//editor:render` and `//editor:overloads` build from their workspace
 targets. The standalone checker and the specializer still fit as plain
 sources.
@@ -114,7 +114,7 @@ Add `--ai` before `check` for one JSON object per diagnostic.
 
 ## Selecting a grammar
 
-Ordinary `lr check`, `lr types` and editor snapshots use the same
+Ordinary `lyren check`, `lyren types` and editor snapshots use the same
 [token scan](dialect.lyr). The scan skips line comments, escaped
 quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
 annotation, `forall (` or `∀ (`. S0 has no `@` or braces, so either one selects
@@ -150,7 +150,7 @@ unit and a rejection ends the check. The two fragments do not combine
 S0 arithmetic or execution with dependent terms. A file named
 `.config.lyr` uses the manifest reader.
 
-`lr types` and hover publish occurrences only after every declaration
+`lyren types` and hover publish occurrences only after every declaration
 checks. The [proof example](../../../tests/dependent/proof.lyr) instantiates
 a polymorphic identity at `p n`. Changing the index of the witness
 [breaks the result](../../../tests/dependent/reject/proof.lyr). A separate
@@ -456,7 +456,7 @@ sources, `display.lyr`, `goals.lyr` and `goals_main.lyr` with one LF between
 files, drop indentation and whole-line comments with
 [bind_input.lyr](../../build/native/bind_input.lyr) and compile with C0. Its
 input is the cursor as a little-endian u32 byte offset, then the source.
-It selects the grammar as `lr check` does, checks a dependent unit without
+It selects the grammar as `lyren check` does, checks a dependent unit without
 running it and writes one line of JSON. The line is wrapped here.
 
 ```json

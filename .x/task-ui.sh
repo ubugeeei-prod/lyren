@@ -1,4 +1,4 @@
-# Show the tasks that lr runs as strings, and count their products and tests.
+# Show the tasks that lyren runs as strings, and count their products and tests.
 # Lines that start with a tab come from tasks.sh.
 source .x/ui.sh || return 1
 

@@ -1,6 +1,6 @@
-# lr lsp
+# lyren lsp
 
-Launch the server with `lr lsp` using standard input and output. It
+Launch the server with `lyren lsp` using standard input and output. It
 accepts LSP Content-Length framing with CRLF headers and UTF-8 JSON.
 Positions use zero-based lines and UTF-16 character offsets.
 
@@ -16,7 +16,7 @@ inserts λ. The server offers 29 symbols without running the checker.
 This input aid does not change which tokens the compiler accepts.
 
 The server lints each snapshot with the built-in linter. It checks a file
-named `.config.lyr` as `lr check` does. A text that begins with
+named `.config.lyr` as `lyren check` does. A text that begins with
 `let env.workspace.schema.` is a first-boot manifest for the
 [dedicated reader](../build/README.md#first-boot-manifests). Any other one
 is an ordinary [configuration module](../compiler/build/), which the
@@ -43,7 +43,7 @@ does not reuse facts from earlier versions.
 For dependent source the checker also reports the name that introduces
 each occurrence: the declaration it declares or uses, or the binder of
 a parameter, even where that parameter hides a declaration with the same
-spelling. Hover shows the `///` block that [lr docs](../build/docs.md)
+spelling. Hover shows the `///` block that [lyren docs](../build/docs.md)
 reads above a declaration, so the comment of `pick` below appears at its
 declaration and at every call. Binders have no documentation.
 
@@ -60,7 +60,7 @@ let main : u32 -> u32 := pick 4294967295
 
 Markdown lists the two signatures of `pick` on separate lines at its
 declaration. At the call it shows the first signature and *clause 1 of 2*
-below it. Plain text keeps the single line of `lr types` and the comment.
+below it. Plain text keeps the single line of `lyren types` and the comment.
 
 In S0 a name spelled like a top-level declaration always uses it,
 because C0 rejects a local that reuses a top-level name (E17) and a
@@ -110,7 +110,7 @@ source limits. The server publishes up to 200 lint findings per snapshot.
 
 For the standalone Linux host, see the [native build and stdio tests](native/).
 It uses the workspace's prebuilt tools and starts directly on standard input.
-To connect an editor, run `lr editor setup` as described in
+To connect an editor, run `lyren editor setup` as described in
 [Editor setup](../editors/).
 
 ## Next-dialect sources
@@ -146,7 +146,7 @@ the checker never rejects one.
 | N32 | Warning | A [checker limit](../elaborate/README.md#limits-and-cost) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap |
 
-`lr check --next` shows the same items with the same codes, as errors or
+`lyren check --next` shows the same items with the same codes, as errors or
 warnings.
 
 A missing `)`, `]` or `}` also carries related information at the token
@@ -225,7 +225,7 @@ rest of a literal with a hole or over one with a rejected escape,
 answers `null`, since such a literal has no contents before it runs.
 
 Formatting a next-dialect source runs the same filter as
-`lr fmt --next`. A source gets its [layout](../syntax/README.md#layout)
+`lyren fmt --next`. A source gets its [layout](../syntax/README.md#layout)
 as one edit of the whole text, so `let b :=` and `| x -> x` on the next
 line become `let b :=` and an indented `  | x -> x`. A declaration that
 did not parse keeps its bytes in that edit, and a source with no other
@@ -394,15 +394,15 @@ cursor word for hover, then packets for URI or ID, snapshot and tool
 output. Operations 6–8, 15 and 18 also carry a lint packet. Operation 11 reports
 formatter failure.
 
-These replies are always operation 12. For S0 the host runs `lr types`
+These replies are always operation 12. For S0 the host runs `lyren types`
 on the snapshot. For operation 13 it sends the checker image 13, the
 cursor word and the snapshot packet. The renderer checks the snapshot and
-writes the `lr types` row of the occurrence under the cursor, if any.
+writes the `lyren types` row of the occurrence under the cursor, if any.
 Two columns follow: the byte offset of the name that introduces it, a
 declaration or a binder, and the clause a use selected, or 0. A name with
 two signatures then lists each one in a column. For references and
 highlights the renderer instead writes the offset and spelling of every
-occurrence with that origin, and for inlay hints the `lr types` row of
+occurrence with that origin, and for inlay hints the `lyren types` row of
 every occurrence.
 The facts packet is empty on analysis failure. The router reads one TSV
 row at a time, with a 256 KiB limit per row including LF, and checks the

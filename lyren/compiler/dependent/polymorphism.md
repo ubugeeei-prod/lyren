@@ -5,8 +5,8 @@ parameter covers what other languages split into generics, higher kinds
 and higher ranks. Each example is a program:
 
 ```sh
-lr check tests/dependent/specialize/universes.lyr
-lr exec tests/dependent/specialize/universes.lyr
+lyren check tests/dependent/specialize/universes.lyr
+lyren exec tests/dependent/specialize/universes.lyr
 ```
 
 `main` only returns its input. The point is what the program no longer
@@ -90,5 +90,5 @@ input ranges over types, never over levels.
 
 [Suite 20](../../../tests/compiler/evidence/README.md) specializes the three
 programs and requires the program above each time. The packaged
-[checker tests](../../build/tests/check.lyr) run `lr check` on the three
+[checker tests](../../build/tests/check.lyr) run `lyren check` on the three
 rejected files.

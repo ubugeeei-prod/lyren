@@ -1,6 +1,6 @@
 ---
 name: lyren-profiling
-description: Use to profile a native Lyren process such as the seed, c0, bind, link, a trimmed filter or lr with hyperfine, valgrind, cachegrind or massif, or to compare those costs between revisions.
+description: Use to profile a native Lyren process such as the seed, c0, bind, link, a trimmed filter or lyren with hyperfine, valgrind, cachegrind or massif, or to compare those costs between revisions.
 ---
 
 # Profile native processes
@@ -20,7 +20,7 @@ blocks with `jmp *%rax`, never `call` or `ret`, so callgrind charges the
 whole run to the entry point 0x400120. Every B0 record still owns one
 64-byte slot from 0x400140, and a fused span owns that many slots, so
 an address gives its record. [Attribute](#attribute-a-seed-lowered-tool)
-the cost to B0 functions that way. A tool that `link` builds, such as lr
+the cost to B0 functions that way. A tool that `link` builds, such as lyren
 or the corpus runner, uses variable widths. Report it per process.
 
 The seed itself is an ordinary ELF built with `-s`. [Rebuild it with

@@ -645,7 +645,7 @@ the specification spells no row of several there yet. Names use the ranges
 above, not the full Unicode identifier properties, and are not normalized to
 NFC. The layout knows no grapheme rule beyond the combining marks, gives an
 emoji one column and does not wrap long lines.
-[lr fmt --next](../fmt/README.md#next-dialect) prints the layout after
+[lyren fmt --next](../fmt/README.md#next-dialect) prints the layout after
 [breaking the lines](../fmt/README.md#line-width) that pass 88 columns between
 `syntax_lay_out` and `syntax_write`, and
 [the editor](../lsp/README.md#next-dialect-sources) reports syntax errors from

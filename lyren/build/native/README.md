@@ -14,7 +14,7 @@ With the directory set up as below, run these commands individually.
 
 ```
 "$dir/replay" self-test "$dir"
-"$dir/replay" compare "$dir/lr" "$dir/replay-lr"
+"$dir/replay" compare "$dir/lyren" "$dir/replay-lyren"
 "$dir/replay" compare "$dir/replay" "$dir/replay-again"
 ```
 
@@ -25,7 +25,7 @@ The self-test requires these files, with the exact names shown.
 | `bind.lyr` | [C0 sources](../../bootstrap/c0/core/), `process_entry.lyr` |
 | `link.lyr` | `linux_x64.lyr`, `linux_process.lyr` |
 | `single file.lyr` | [C0 sources](../../bootstrap/c0/core/), `linux_x64.lyr`, `process.lyr`, `lyren/build/native.lyr` |
-| `lr` | LRP1 executable built from `single file.lyr` |
+| `lyren` | LRP1 executable built from `single file.lyr` |
 | `replay.lyr` | `process.lyr`, `host_process.lyr`, `lyren/build/native/host.lyr`, `lyren/build/native/replay.lyr` |
 | `replay` | LRP2 executable built from `replay.lyr` |
 
@@ -34,8 +34,8 @@ Keep `replay-missing` absent. The test creates or truncates other
 cat, exact stdout and stderr, short read buffers, unequal files, missing
 input and executable paths, embedded NUL rejection, literal argument
 boundaries, an empty final argument and an actual exit 127. It then
-builds fresh bind and link with lr, regenerates both executables, compares
-their complete contents and runs the rebuilt lr on a valid check and a
+builds fresh bind and link with lyren, regenerates both executables, compares
+their complete contents and runs the rebuilt lyren on a valid check and a
 type error. The latter must exit 1 with empty stdout and `E11@36\n` on
 stderr. Success prints `native replay passed` followed by LF and exits 0.
 Check the status even if output looks correct. On failure inspect the
@@ -43,7 +43,7 @@ reported step and `replay.err` before discarding the directory.
 
 `compare LEFT RIGHT` works without a staging directory. It returns 0 for
 equal, 1 for different and 2 for usage or I/O error. It reads two 8 KiB
-chunks at a time. As with lr, runtime traps can also exit 1.
+chunks at a time. As with lyren, runtime traps can also exit 1.
 
 ## Prepare the source units
 
@@ -69,13 +69,13 @@ cat "$n/process.lyr" "$n/host_process.lyr" "$h/host.lyr" "$h/replay.lyr" \
 
 ### Build the tools on Linux
 
-With `lr` set to the path of an existing native single-file driver, build
+With `lyren` set to the path of an existing native single-file driver, build
 the binder, linker and private input filter directly.
 
 ```
-"$lr" build "$dir/bind.lyr" > "$dir/bind"
-"$lr" build "$dir/link.lyr" > "$dir/link"
-"$lr" build "$dir/trim.lyr" > "$dir/trim"
+"$lyren" build "$dir/bind.lyr" > "$dir/bind"
+"$lyren" build "$dir/link.lyr" > "$dir/link"
+"$lyren" build "$dir/trim.lyr" > "$dir/trim"
 chmod 700 "$dir/bind" "$dir/link" "$dir/trim"
 ```
 
@@ -95,23 +95,23 @@ Run the following for `tool=bind`, `tool=link` and `tool=trim`.
 ### Emit Linux executables on either platform
 
 On a Mac, transfer just the six files in the table to the Linux stage
-after these commands, preserving execute permission on lr and replay.
+after these commands, preserving execute permission on lyren and replay.
 The final header inspection is optional.
 
 ```
 "$dir/trim" < "$dir/driver.lyr" > "$dir/single file.lyr"
 "$dir/bind" < "$dir/single file.lyr" > "$dir/driver.lrp"
-"$dir/link" < "$dir/driver.lrp" > "$dir/lr"
+"$dir/link" < "$dir/driver.lrp" > "$dir/lyren"
 "$dir/bind" < "$dir/replay.lyr" > "$dir/host.lrp"
 "$dir/link" < "$dir/host.lrp" > "$dir/replay"
-chmod 700 "$dir/lr" "$dir/replay"
+chmod 700 "$dir/lyren" "$dir/replay"
 objdump -p "$dir/replay"
 ```
 
 ## Write another trusted host
 
 Replace the final replay source with a C0 unit defining `main : u32 -> u32`.
-Use the same bind and link steps. Ordinary `lr build` leaves the trapping
+Use the same bind and link steps. Ordinary `lyren build` leaves the trapping
 import bodies intact. Only bind trusted sources and link trusted images.
 This interface grants filesystem and process access with the caller's
 permissions. It provides no isolation or timeout.

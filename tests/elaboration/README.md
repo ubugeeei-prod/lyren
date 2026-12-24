@@ -5,10 +5,10 @@ The [next-dialect contract](../../lyren/.x/spec/10-elaboration.md) has two test 
 ## Running now
 
 The [packaged CLI suite](../../lyren/build/tests/check.lyr) runs these files
-through `lr check --dependent` and `lr --ai check --dependent`. It checks
+through `lyren check --dependent` and `lyren --ai check --dependent`. It checks
 status, silence on acceptance and presence of a diagnostic on rejection.
 The same source can be replayed directly, for example
-`lr check --dependent tests/dependent/evidence.lyr`.
+`lyren check --dependent tests/dependent/evidence.lyr`.
 
 | Input | Expected result |
 | --- | --- |

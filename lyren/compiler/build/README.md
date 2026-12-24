@@ -196,7 +196,7 @@ is rejected for every request.
 
 ## In the workspace driver
 
-`lr` evaluates a member's `.config.lyr` this way unless the file begins
+`lyren` evaluates a member's `.config.lyr` this way unless the file begins
 with `let env.workspace.schema.`, which marks a manifest for the
 first-boot reader. The choice reads only those bytes, so a module that
 fails its check is never read as a manifest. Workspace discovery
@@ -211,7 +211,7 @@ the first empty line like the reader's. The tool pins follow, in the
 pins reader's rows for a manifest, up to the next empty line, and the
 driver resolves them before any task or build. The task reader reads
 everything after the first empty line in place of a manifest and skips
-the pins. A task row continues with exactly what `lr run --dry-run`
+the pins. A task row continues with exactly what `lyren run --dry-run`
 prints for the task.
 
 ```text
@@ -219,7 +219,7 @@ workspace
 member	app	app
 profile	dev	native
 
-tool	lr	s0_7
+tool	lyren	s0_7
 
 task	lint	lint
 task	build	build	//app:main	dev
@@ -260,7 +260,7 @@ driver runs the program on the request `MEMBER`, `HOST`, `HOST` and adds
 the rows to the workspace graph. From there the planner and the action
 cache treat them like the reader's rows. A member's module that returns a
 workspace is an error. After a rejection nothing runs and nothing is
-published. `lr check .config.lyr` runs only the check.
+published. `lyren check .config.lyr` runs only the check.
 
 The rows are cached in `.work/.config/MEMBER` under a key over the module
 source, the front end, C0, the prelude and the host. A warm build reads

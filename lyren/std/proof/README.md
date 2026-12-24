@@ -26,7 +26,7 @@ so put the library before the program:
 
 ```sh
 cat lyren/std/proof/path.lyr tests/dependent/path/carry.lyr > unit.lyr
-lr check --dependent unit.lyr
+lyren check --dependent unit.lyr
 ```
 
 Along `refl` each function reduces to its input. A path is used once and

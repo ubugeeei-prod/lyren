@@ -33,7 +33,7 @@ The fragment has no imports, so put the library before the program.
 
 ```
 cat lyren/std/sync/atomic.lyr tests/dependent/atomic/memory_cas_release.lyr > unit.lyr
-lr check --dependent unit.lyr
+lyren check --dependent unit.lyr
 ```
 
 This reports E37 at `trivial`. Diagnostics print reduced tables, so

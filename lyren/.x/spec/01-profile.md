@@ -48,7 +48,7 @@ need adapters. Never count a parsed record or skipped target as a pass.
   an empty feature list. Demand kind 1. Check framing and payload digest
   only. The single byte I is a stand-in for a section codec.
 * [Board arithmetic](../tests/board_model.lyr) is executable in S0. Run
-  `lr exec lyren/.x/tests/board_model.lyr` from the repository root.
+  `lyren exec lyren/.x/tests/board_model.lyr` from the repository root.
   Require success and the digits `1001001001000`. This checks finite
   bounds and vector examples. Board startup still needs emulator and
   physical target evidence.
@@ -63,7 +63,7 @@ cold and warm builds. A type soundness claim additionally requires the
 
 ## Executable representation and ordering models
 
-From the repository root run each S0 model with lr exec and check exit
+From the repository root run each S0 model with lyren exec and check exit
 success and exact output. The [CLI suite](../../build/tests/executable.lyr)
 checks all five reference calculations on each workspace replay. The compiler
 still needs independent layout probes, concurrency replay and code audits.

@@ -5,9 +5,9 @@
 // that the checker accepts, or be refused at a limit. Link it before
 // runner.lyr.
 
-// A scratch file of the work directory, as the handle lr takes for its
+// A scratch file of the work directory, as the handle lyren takes for its
 // argument and the NUL-terminated bytes a save opens. Every buffer stays
-// in the runner's arena for good, and each forked lr needs room there for
+// in the runner's arena for good, and each forked lyren needs room there for
 // its arguments, so both scans make each scratch path once and save
 // through it without a copy. runner.lyr uses these too.
 let fmt_scratch := new (u32, bytes)
@@ -117,15 +117,15 @@ let variant_refused :=
     let quiet   := length (stream 1) = 0;
     let errors  := stream 2;
     let limited := match true with
-      | _ when is errors "lr: Next-dialect source limit at byte 65535\n" -> quiet
-      | _ when is errors "lr: Next-dialect layout exceeds 65535 bytes\n" -> quiet
-      | _                                                                -> false;
+      | _ when is errors "lyren: Next-dialect source limit at byte 65535\n" -> quiet
+      | _ when is errors "lyren: Next-dialect layout exceeds 65535 bytes\n" -> quiet
+      | _                                                                   -> false;
     match code with
       | 1 when limited -> literal "refused\n"
       | _ -> (
         let _ := log (append path (lf 0));
         let _ := log errors;
-        fail "lr fmt --next failed on a variant.\n"
+        fail "lyren fmt --next failed on a variant.\n"
       )
   )
 
@@ -145,8 +145,8 @@ let variant_check :=
 // its layout. A recovered one keeps the variant's spaces in the broken
 // declarations, so only its verdict is compared.
 let variant_matches :=
-  | (lr checker path source verdict once : u32) (mode : bytes) : u32 -> (
-    let laid        := fmt_next lr path;
+  | (lyren checker path source verdict once : u32) (mode : bytes) : u32 -> (
+    let laid        := fmt_next lyren path;
     let original    := variant_check checker path source laid;
     let same_layout := match is verdict "laid out\n" with
       | true  -> same once laid
@@ -164,29 +164,29 @@ let variant_matches :=
 
 // The layout of a variant formats to itself, and the checker accepts it.
 let variant_laid :=
-  | (lr checker path source : u32) (mode : bytes) (variant once : u32)
+  | (lyren checker path source : u32) (mode : bytes) (variant once : u32)
     (copy : fmt_scratch) : u32 -> (
-    let _       := fmt_again lr path once copy;
+    let _       := fmt_again lyren path once copy;
     let verdict := variant_check checker path variant once;
     match variant_alike mode with
-      | true  -> variant_matches lr checker path source verdict once mode
+      | true  -> variant_matches lyren checker path source verdict once mode
       | false -> verdict
   )
 
 // The variant goes to its scratch file, and the layout of a variant to
 // the one fmt_again saves, both made once by variants.
 let variant_file :=
-  | (lr checker respace path source k : u32) (copy input : fmt_scratch) : u32 -> (
+  | (lyren checker respace path source k : u32) (copy input : fmt_scratch) : u32 -> (
     let mode    := variant_mode k;
     let variant := run_filter respace (append (literal mode) source);
     let fmt_scratch (written, _) := input;
     let _    := fmt_store input variant;
-    let code := fmt_run lr "\tfmt\t--next\t" written;
+    let code := fmt_run lyren "\tfmt\t--next\t" written;
     match code with
       | 0 -> (
         let once := stream 1;
         let _    := stream 2;
-        variant_laid lr checker path source mode variant once copy
+        variant_laid lyren checker path source mode variant once copy
       )
       | _ -> variant_refused path code
   )
@@ -194,16 +194,18 @@ let variant_file :=
 // respace.lyr holds 24 KiB, so a larger source has no variant. Each source
 // is read once, in the child that judges its variant, as in runner.lyr.
 let variant_child :=
-  | (lr checker respace path k : u32) (copy input : fmt_scratch) : u32 -> (
+  | (lyren checker respace path k : u32) (copy input : fmt_scratch) : u32 -> (
     let source := file path;
     match fmt_checked_size < length source with
       | true  -> process_exit corpus_skipped
-      | false -> corpus_exit (variant_file lr checker respace path source k copy input)
+      | false -> corpus_exit (
+        variant_file lyren checker respace path source k copy input
+      )
   )
 
 // The names are NUL-terminated paths. buffer adds one byte after them.
 let corpus_scan :=
-  | (lr checker names : u32) (copies : fmt_lanes) (list counts pids : bytes)
+  | (lyren checker names : u32) (copies : fmt_lanes) (list counts pids : bytes)
     (i n : u32) : u32 -> match i + 1 < size list with
     | false -> fmt_drain pids counts n
     | true  -> (
@@ -212,14 +214,14 @@ let corpus_scan :=
       let _    := match fmt_fork pids n with
         | 0 -> (
           let path := slice names i stop;
-          corpus_exit (corpus_file lr checker path (fmt_lane copies n))
+          corpus_exit (corpus_file lyren checker path (fmt_lane copies n))
         )
         | _ -> 0;
-      corpus_scan lr checker names copies list counts pids (stop + 1) (n + 1)
+      corpus_scan lyren checker names copies list counts pids (stop + 1) (n + 1)
     )
 
 let variant_scan :=
-  | (lr checker respace names : u32) (copies inputs : fmt_lanes)
+  | (lyren checker respace names : u32) (copies inputs : fmt_lanes)
     (list counts pids : bytes) (i k : u32) : u32 ->
     match i + 1 < size list with
       | false -> fmt_drain pids counts k
@@ -230,15 +232,16 @@ let variant_scan :=
           | 0 -> (
             let path := slice names i stop;
             let copy := fmt_lane copies k;
-            variant_child lr checker respace path k copy (fmt_lane inputs k)
+            variant_child lyren checker respace path k copy (fmt_lane inputs k)
           )
           | _ -> 0;
         let next := stop + 1;
-        variant_scan lr checker respace names copies inputs list counts pids next (k + 1)
+        variant_scan
+          lyren checker respace names copies inputs list counts pids next (k + 1)
       )
 
 let variants :=
-  | (lr checker respace work : u32) : u32 -> (
+  | (lyren checker respace work : u32) : u32 -> (
     let names  := corpus_list 0;
     let counts := alloc 20;
     let copies := fmt_once_lanes work;
@@ -247,7 +250,8 @@ let variants :=
       fmt_scratch_at work "fmt-variant-2.lyr", fmt_scratch_at work "fmt-variant-3.lyr");
     let pids := alloc 16;
     let list := buffer names;
-    let _ := variant_scan lr checker respace names copies inputs list counts pids 0 0;
+    let _    := variant_scan
+      lyren checker respace names copies inputs list counts pids 0 0;
     let laid      := corpus_tally counts 0 " laid out, ";
     let recovered := corpus_tally counts 4 " recovered, ";
     let kept      := corpus_tally counts 8 " kept, ";

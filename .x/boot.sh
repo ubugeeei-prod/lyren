@@ -42,7 +42,7 @@ darwin_cache() {
         LC_ALL=C sort > "$w/sources"
     [[ ${LYREN_BOOT_REBUILD:-0} != 1 && -f .work/boot-path ]] || return 0
     IFS= read -r driver < .work/boot-path || return 0
-    prior=${driver%/lr}
+    prior=${driver%/lyren}
     [[ $prior == "$PWD"/.work/boot.???????? && -x $driver ]] || return 0
     cmp -s "$w/toolchain" "$prior/toolchain" || return 0
     (cd "$prior" && /usr/bin/shasum -a 256 -c outputs >/dev/null 2>&1) || return 0
@@ -135,17 +135,17 @@ if [[ -n $previous ]]; then
 else
     "$w/pack" "$w"
 fi
-echo 'Checking lr tasks' >&2
-"$w/lr" tasks >/dev/null
+echo 'Checking lyren tasks' >&2
+"$w/lyren" tasks >/dev/null
 if [[ -f $w/toolchain ]]; then
-    (cd "$w" && /usr/bin/shasum -a 256 bind bind_wide link pack arm64.lyr lr \
+    (cd "$w" && /usr/bin/shasum -a 256 bind bind_wide link pack arm64.lyr lyren \
         units/* workspace-tools/* > outputs)
 fi
-printf '%s\n' "$w/lr" > "$w/current"
+printf '%s\n' "$w/lyren" > "$w/current"
 trap - EXIT
 mv -f "$w/current" .work/boot-path
 if [[ -t 1 ]]; then
     echo 'Ready. Run ./x to list tasks.'
 else
-    printf 'Built %s/lr\n' "$w"
+    printf 'Built %s/lyren\n' "$w"
 fi

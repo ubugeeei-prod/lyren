@@ -2,7 +2,7 @@
 
 These programs realize rows of [division.jsonl](../division.jsonl) with
 the native toolchain. The [CLI suite](../../../build/tests/division.lyr)
-makes each program the `app` member of an `lr new` project and lets the
+makes each program the `app` member of a `lyren new` project and lets the
 driver build it twice: with `--profile release` as a native product,
 and as a B0 image. The suite lowers that image with the host's emitter
 as built and after the [fold pass](../../../compiler/opt/fold.lyr). It
@@ -23,11 +23,11 @@ and prints decimals.
 | `over` | [pairs.lyr](pairs.lyr) | `i8 -128 -1`, `i8 -128 2`, `i8 127 -1` | `[-128, 0, -128, 0]`, `[-64, 0, -64, 0]`, `[-127, 0, -127, 0]` |
 | `order` | [order.lyr](order.lyr) | `7 3`, `3 7`, `7 0` | `LR2`, `LR0`, `LRzero_divisor` |
 | `stale` | [stale.lyr](stale.lyr) | byte 0, byte 7 | `2 zero_divisor`, `2 1` |
-| | [stale_reject.lyr](stale_reject.lyr) | | `lr check` E11 |
+| | [stale_reject.lyr](stale_reject.lyr) | | `lyren check` E11 |
 | `pure` | [pure.lyr](pure.lyr) | `9 2`, `9 0` | `4`, `0` |
-| | [pure_reject.lyr](pure_reject.lyr) | | `lr check` E11 |
+| | [pure_reject.lyr](pure_reject.lyr) | | `lyren check` E11 |
 | `guard` | [guard.lyr](guard.lyr) | byte 3, byte 0 | `B`, `Z` |
-| | | | `lr types`: `quot` is `integer -> u32 -> divisor -> u32` |
+| | | | `lyren types`: `quot` is `integer -> u32 -> divisor -> u32` |
 
 ## S0 rows
 
@@ -114,7 +114,7 @@ with an ordinary match where full Lyren would use `attempt`.
 * `pure`: a function with a plain u32 result must handle the zero after
   the check. Dividing by the unchecked word is E11.
 * `guard`: in the nonzero branch the divisor is evidence and `quot`
-  returns a plain u32, as `lr types` shows. The library adds no zero
+  returns a plain u32, as `lyren types` shows. The library adds no zero
   test there. Native code still traps on a zero B0 division, which only
   a forged `divisor 0` can reach.
 

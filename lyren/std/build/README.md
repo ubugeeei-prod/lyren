@@ -120,7 +120,7 @@ let build_app := task (
 
 let {public} demo := workspace (
   members  := [member (name := "app", path := "app")],
-  tools    := [tool (name := "lr", version := "s0_7")],
+  tools    := [tool (name := "lyren", version := "s0_7")],
   profiles := [dev],
   tasks    := [
     lint_all,
@@ -151,16 +151,16 @@ are
 | `test "//app:main"` | Build and run a target, or run a suite file below the root |
 | `run ["printf", "%s", "text"]` | Run a program with exactly these arguments, without a shell |
 
-`lr tasks` lists exactly the tasks of the workspace, in its order. `lr
+`lyren tasks` lists exactly the tasks of the workspace, in its order. `lyren
 run NAME` first runs the tasks that NAME waits for, from left to right
 and each at most once, then the action of NAME. Every task that another
 task waits for and every profile of a build must be listed with the same
 value, so a name in a row always stands for the value that the module
-built. Describing a task or a program runs nothing. In the example `lr run
+built. Describing a task or a program runs nothing. In the example `lyren run
 check` lints, then builds `//app:main` with `dev`.
 
-The workspace pins `lr` to `s0_7`, which `lr toolchain show` reports as
-bundled. A pin selects an executable below `LR_HOME` exactly as a manifest's
+The workspace pins `lyren` to `s0_7`, which `lyren toolchain show` reports as
+bundled. A pin selects an executable below `LYREN_HOME` exactly as a manifest's
 `tool` declaration does, before any task or build runs.
 
 ### Backends
@@ -175,7 +175,7 @@ tasks of those names do.
 program and its arguments:
 
 ```lyren
-let link    := ["lr", "exec", "tools/link driver.lyr"]
+let link    := ["lyren", "exec", "tools/link driver.lyr"]
 
 let release := profile (name := "release", backend := linux_x64 (linker := link))
 ```
@@ -227,17 +227,17 @@ let {public} demo := workspace (
 )
 ```
 
-`lr tasks` and `lr run` name the tasks of a member `MEMBER#TASK`, here
-`app#build` and `app#test`. `lr run -r NAME` selects `NAME` in every member
+`lyren tasks` and `lyren run` name the tasks of a member `MEMBER#TASK`, here
+`app#build` and `app#test`. `lyren run -r NAME` selects `NAME` in every member
 that lists it, in member order, as one plan. Every step of that plan is
 planned before the first runs, so an invalid step stops the command before
-any effect. Both `lr run app#test` and `lr run -r test` build `//app:main`,
+any effect. Both `lyren run app#test` and `lyren run -r test` build `//app:main`,
 then run it.
 
 A task waits for task values. When its own list has a task of that name,
 that one must be the same value. Otherwise exactly one list of the
 workspace, the root's or a member's, must hold the value, so the root's
 `ci` can wait for `lint`, the app's `check` and the shared library's
-`build`, and `lr run ci --explain` names them `lint`, `app#check` and
+`build`, and `lyren run ci --explain` names them `lint`, `app#check` and
 `shared#build`. A value that no list holds, or that two members hold, is
 refused (C8).

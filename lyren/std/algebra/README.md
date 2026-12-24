@@ -39,7 +39,7 @@ type of a value, and the compiled program holds no trace of the proof:
 ```sh
 cat lyren/std/proof/path.lyr lyren/std/algebra/algebra.lyr \
   tests/dependent/algebra/regroup.lyr > unit.lyr
-lr check --dependent unit.lyr
+lyren check --dependent unit.lyr
 ```
 
 - **Pairs, not records.** The fragment has no records yet, so the parts have

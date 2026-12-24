@@ -1,6 +1,6 @@
 # Formatter tests
 
-[runner.lyr](runner.lyr) runs `lr fmt` the way a user does, with the
+[runner.lyr](runner.lyr) runs `lyren fmt` the way a user does, with the
 driver and filters of the package. The Linux bootstrap job stages it
 from the [workspace fixtures](../../../lyren/build/tests/workspace.lyr).
 Each expected layout was written from the
@@ -21,17 +21,17 @@ formatter ran.
 | Strings | [strings.lyr](strings.lyr), its layout and a CRLF copy | [strings.out](strings.out), the same again, and CRLF |
 | Expressions | [expressions.lyr](expressions.lyr), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
 | Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
-| Attachment | [attached.lyr](attached.lyr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
+| Attachment | [attached.lyr](attached.lyr) and its layout | [attached.out](attached.out), the same again, and the same `lyren docs` page for both |
 | Recovery | [recovered.lyr](recovered.lyr), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
 | Kept | A unit of one broken declaration, three broken expressions and an S0 fixture | Every byte unchanged, exit 0 |
-| Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
-| Depth limit | 20 nested groups | `lr: Next-dialect depth limit at byte 16` |
-| Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
-| Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
+| Source limit | 65,536 and then 65,535 spaces | `lyren: Next-dialect source limit at byte 65535`, then the spaces |
+| Depth limit | 20 nested groups | `lyren: Next-dialect depth limit at byte 16` |
+| Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
+| Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lyren: Next-dialect layout exceeds 65535 bytes` |
 | Crowded line | `let x := f` and 5,000 groups `(a)` on one line | A layout within the width pass's step budget that formats to itself |
-| Dialect | [sample.lyr](sample.lyr) without `--next`, and `lr help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
-| Arguments | `--next` after the file, no file, an extra argument | `lr: Expected lr fmt [--next] FILE.` |
-| Missing file | A path that does not exist, with and without `--next`, then an empty file | `lr: Missing source file PATH`, then nothing |
+| Dialect | [sample.lyr](sample.lyr) without `--next`, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
+| Arguments | `--next` after the file, no file, an extra argument | `lyren: Expected lyren fmt [--next] FILE.` |
+| Missing file | A path that does not exist, with and without `--next`, then an empty file | `lyren: Missing source file PATH`, then nothing |
 | S0 | The six [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
 | S0 bodies | [bodies.lyr](bodies.lyr), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
 | S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, without `--next` | A layout within fuel that formats to itself |
@@ -143,7 +143,7 @@ second pass. The runner also formats a string whose closing line indents
 with a tab, which spaces replace on every line that has it, and a string
 of 16,379 lines at the margin, whose move takes its layout to exactly
 65,535 bytes: it formats to itself, and one more line fails with
-`lr: Next-dialect layout exceeds 65535 bytes`.
+`lyren: Next-dialect layout exceeds 65535 bytes`.
 
 The expressions fixture holds next-dialect forms whose tree a space
 changes, as [the syntax rules](../../../lyren/syntax/README.md) read
@@ -161,7 +161,7 @@ one that puts them through the layout, the checker and the respaced
 variants. A layout that joins `map .name` into `map.name`, or `m [2]`
 into `m[2]`, fails the checker with `tree changed`.
 
-The S0 bodies fixture goes through `lr fmt` without `--next`. Each
+The S0 bodies fixture goes through `lyren fmt` without `--next`. Each
 declaration starts its first clause on its `let` line, as the curry
 tests do, and continues on later lines: a sibling clause, a group body, a
 body on the next line, a match whose arms follow, a group body before a
@@ -183,7 +183,7 @@ default and recursion cases, the accepted and rejected typed clauses of
 [04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks,
 and every example of [tests/cases](../../cases/), whichever dialect each
 one keeps. A second
-`lr fmt --next` over each result
+`lyren fmt --next` over each result
 must print it unchanged. [check.lyr](check.lyr), built after the syntax
 library, then judges the first result without the layout pass:
 
@@ -289,8 +289,8 @@ the Linux filter, so replace it with one that takes their paths as the
 third and fourth arguments. On Apple silicon both scans over 547 sources
 took 64 s, mostly in process start-up, over 1,287 sources 1:56 and over
 2,190 sources 2:46. A
-source starts `lr` twice in the first scan and the checker once, and in
-the second a `t` or `b` variant starts both one more time. Each `lr`
+source starts `lyren` twice in the first scan and the checker once, and in
+the second a `t` or `b` variant starts both one more time. Each `lyren`
 starts its filter.
 
 The runner's arena is never freed and its fuel is one budget, so each

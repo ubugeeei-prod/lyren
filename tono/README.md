@@ -61,8 +61,8 @@ and main.lyr as the binary `solver`. A library lists only the libraries
 it reads that none of its other dependencies reach, so search lists
 replay alone. Those dependencies and theirs hold every file that the
 library reads, so each library compiles with them alone. In a
-workspace with the member `tono`, `lr build //tono:solver` writes the
-image that the recipe above lowers, and `lr build //tono:session`
+workspace with the member `tono`, `lyren build //tono:solver` writes the
+image that the recipe above lowers, and `lyren build //tono:session`
 writes a B0 library whose header names `run_session`. The repository
 root does not list the member yet, so build Tono here with the recipe.
 

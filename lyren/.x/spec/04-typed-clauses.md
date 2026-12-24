@@ -348,10 +348,10 @@ needs an expected function type with a known domain at that position.
 An argument with opaque type `a` cannot select either clause. Numerals
 have only one value type, `u32`, in this fragment.
 
-Ordinary `lr check`, `lr types` and LSP snapshots recognize a second typed
+Ordinary `lyren check`, `lyren types` and LSP snapshots recognize a second typed
 clause or an anonymous typed lambda. A single S0 clause and ordinary
 match arms keep their existing grammar. See the [fixture](../../../tests/dependent/overloads.lyr)
-and run `lr test //editor:overloads` for positive and negative checks.
+and run `lyren test //editor:overloads` for positive and negative checks.
 See [inference and exported overloads](42-inference.md) for full-language
 rules. Constructor matrices, nominal heads, guards, wider numeric types,
 export and general lowering still need implementation coverage. The

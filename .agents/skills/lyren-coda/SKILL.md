@@ -15,10 +15,10 @@ behavior. Never infer a verifier result from the backend accepting input.
 After boot on Linux x86-64, establish the small golden case.
 
 ```bash
-lr=$(cat .work/boot-path)
+lyren=$(cat .work/boot-path)
 work=$(mktemp -d)
-"$lr" build //coda:verify --profile release
-"$lr" build //coda:compile --profile release
+"$lyren" build //coda:verify --profile release
+"$lyren" build //coda:compile --profile release
 P=.work/release/coda
 "$P/verify" < coda/examples/poly.json
 "$P/compile" < coda/examples/poly.json > "$work/poly.wasm"

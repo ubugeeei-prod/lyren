@@ -23,12 +23,12 @@ with the system linker.
   status and partial output before a trap.
 
 The workspace fixture stages [coda.lyr](coda.lyr) as its own program.
-It builds the Coda compiler and RPN sample with the packaged `lr` and
+It builds the Coda compiler and RPN sample with the packaged `lyren` and
 runs the native Coda replay against them.
 
 The workspace fixture runs [projects.lyr](projects.lyr) as its own
-program. It creates both templates with `lr new` and `lr init`, runs
-their check task and answers the `lr new` prompts on stdin. The minimal
+program. It creates both templates with `lyren new` and `lyren init`, runs
+their check task and answers the `lyren new` prompts on stdin. The minimal
 template must explain and plan `check` exactly like the app template. Each
 rejected request, including a closed stdin, an empty or overlong answer
 and an unknown template, must create nothing. Like the request checks
@@ -37,21 +37,21 @@ against the Darwin package.
 
 [typed.lyr](typed.lyr) runs as its own program too. It gives the package
 fixture the root [typed/root.lyr](typed/root.lyr), whose tasks cover every
-action. `lr` must list, explain, dry-run and plan them as
+action. `lyren` must list, explain, dry-run and plan them as
 [typed/transcript.txt](typed/transcript.txt) says, a warm
 build must reuse the root's rows, and every rejected root must
 stop before `.work` exists. With [typed/members.lyr](typed/members.lyr)
-the members own tasks: `app#check` waits for `app#build`, `lr run -r
+the members own tasks: `app#check` waits for `app#build`, `lyren run -r
 build` plans both members' builds in member order, and an invalid last
 step stops the plan before the first build. The root's `ci` waits for
 `lint`, `app#check` and `shared#build`, and a wait for a value that no
 list or two members hold is refused. With
 [typed/components.lyr](typed/components.lyr) a `wasip2` profile builds a
 component through `adapt_wasip2` and `component_wit` tasks that run
-stand-in Lyren programs with `lr exec`. Its `scalar` profile forbids
+stand-in Lyren programs with `lyren exec`. Its `scalar` profile forbids
 simd and threads, and its `validate_wasm` task runs `test`, which passes
 only on the features of that profile's row. An unknown, repeated or
-conflicting proposal stops the root before `.work` exists. `lr toolchain`
+conflicting proposal stops the root before `.work` exists. `lyren toolchain`
 shows and verifies the root's tool pins, tasks run the pinned tools, and a
 missing pin stops a build before `.work` exists.
 
@@ -60,7 +60,7 @@ own program. It rejects product edges into `.x`, including symlink
 aliases and members, dependency cycles and symlinked output directories
 before any product action. It checks that adding invalid development
 configurations leaves a warm build untouched, that a build requested
-from inside nested `.x` directories ignores them, that `lr test .x`
+from inside nested `.x` directories ignores them, that `lyren test .x`
 reports them, and that an edited configuration which keeps the plan replans
 without rerunning the action. It observes
 exit status, diagnostics and files on disk rather than the trace, so it
@@ -76,11 +76,11 @@ missing, repeated or misplaced child.
 [stale](stale/.config.lyr). It gives every target an old product of three
 megabytes with a wrong key, which is more to hash than one process has fuel
 for, and builds without a label. Then it checks that a failed target ends
-the build with one diagnostic and that lr names a target whose process ran
+the build with one diagnostic and that lyren names a target whose process ran
 out of fuel.
 
 [transcript.lyr](transcript.lyr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
-in the directory of its sources. Each line `$ ARGS` runs `lr ARGS`, and
+in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and
 its stdout, stderr and exit status must be the lines that follow. The
 driver of [check.lyr](check.lyr) runs it after its own checks, on Linux and
 on Darwin, and typed.lyr reads its transcript with the same functions.

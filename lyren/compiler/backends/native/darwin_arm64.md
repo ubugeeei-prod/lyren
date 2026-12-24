@@ -9,7 +9,7 @@ little-endian arm64 Mach-O relocatable object defining `_main`. Check the
 exit status before linking. Malformed input traps before the first output
 byte, including bad records after Halt.
 
-For a standalone Mac `lr` with argv, files and buffered streams, see the
+For a standalone Mac `lyren` with argv, files and buffered streams, see the
 [Darwin process linker and replay](../../../build/native_darwin.md).
 That entry accepts LRP1 through LRP4. The plain lowerer here accepts only B0.
 

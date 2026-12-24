@@ -33,7 +33,7 @@ known gaps and handoff criteria.
 Run setup and build commands only in a trusted checkout or isolated environment.
 The current [frozen mode](lyren/build/packages.md) does not sandbox tasks.
 
-With Nix, run **`./x dev`**, then **`./x boot`** once to build `lr`.
+With Nix, run **`./x dev`**, then **`./x boot`** once to build `lyren`.
 To build without entering an interactive shell, run `./x dev -c ./x boot`.
 The launcher selects the pinned flake by path so Git SHA-256 checkouts
 work even when Nix cannot open the repository.
@@ -50,7 +50,7 @@ Without Nix, follow the prerequisites for [Linux x86-64](.x/checks.md)
 or [Apple silicon](lyren/build/native_darwin.md#workspace-integration).
 On Windows, run `./x.ps1` in place of `./x`. It runs the same commands in
 the default WSL distribution, which needs the Linux prerequisites.
-Rerun `./x boot` to refresh the toolchain or set `LR` to an existing
+Rerun `./x boot` to refresh the toolchain or set `LYREN` to an existing
 driver's absolute path.
 
 Run `./x` to list commands. `./x build` builds every declared binary in the
@@ -61,7 +61,7 @@ dev profile, reusing unchanged products. Preview labels with
 `./x check` runs lint and tests. After lint primes the manifest cache, the
 launcher runs independent checks concurrently and prints their output in
 plan order. `./x check --explain` shows dependencies from [`.config.lyr`](.config.lyr).
-A different plan or an explicit `LR` uses the driver's serial scheduler.
+A different plan or an explicit `LYREN` uses the driver's serial scheduler.
 On a terminal the launcher draws each step as a string of a lyre. A thin
 string waits, a vibrating one runs, a solid one is done and a broken one has
 failed. Each finished tool or test plucks the strings, so a string that hangs

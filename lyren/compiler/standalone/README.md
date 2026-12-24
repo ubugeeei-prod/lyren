@@ -8,14 +8,14 @@ The workspace CLI and editor are outside this milestone.
 
 ## Package with the workspace CLI
 
-Use a packed workspace `lr` from the current revision on PATH. The
+Use a packed workspace `lyren` from the current revision on PATH. The
 [task](.config.lyr) builds the existing `//compiler:native` and
 `//compiler:check` targets with the root Linux release profile. It
 requires a fresh destination and does not invoke rustc. It works on
 Apple silicon for cross-compilation. Run the outputs on Linux x86-64.
 
 ```
-lr run package_tools
+lyren run package_tools
 ```
 
 The task exports the binaries to `.work/bin`. The separate fixed-point
@@ -35,7 +35,7 @@ probe](../../../tests/bootstrap/probe.lyr) with both input and EOF.
 
 ## Use the exported tools
 
-Set `work=.work` after `lr run package_tools`, or keep `work` from the seed sequence.
+Set `work=.work` after `lyren run package_tools`, or keep `work` from the seed sequence.
 
 ```
 PATH= "$work/bin/lyren-check" < ../examples/example.lyr

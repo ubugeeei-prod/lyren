@@ -1,7 +1,7 @@
 # The launcher owns terminal output. Keep the driver's stdout available
 # for test output and machine-readable plans.
 set -eu
-lr=$1
+lyren=$1
 shift
 live=
 
@@ -12,7 +12,7 @@ tell() {
 
 build_plan() {
     local plan
-    plan=$("$lr" plan) || return
+    plan=$("$lyren" plan) || return
     printf '%s\n' "$plan" | while IFS=$'\t' read -r kind label rest; do
         [[ $kind == binary ]] || continue
         case $1 in
@@ -37,7 +37,7 @@ independent_checks() {
         esac
     done <"$tmp/plan"
     for task in "$@"; do
-        "$lr" run "$task" --dry-run >"$tmp/$task.plan" 2>/dev/null &
+        "$lyren" run "$task" --dry-run >"$tmp/$task.plan" 2>/dev/null &
         workers+=("$!")
     done
     for pid in "${workers[@]}"; do wait "$pid" || status=$?; done
@@ -52,7 +52,7 @@ independent_checks() {
 run_worker() {
     local status=0
     SECONDS=0
-    "$lr" run "$1" || status=$?
+    "$lyren" run "$1" || status=$?
     tell "done $1 $status $SECONDS"
     return "$status"
 }
@@ -61,20 +61,20 @@ check_workspace() (
     local tmp task status=0 i=0
     local tasks=(lint_code_width lint_file_length smoke assertions)
     local pids=()
-    tmp=$(mktemp -d "${TMPDIR:-/tmp}/lr-check.XXXXXXXX") || exit 1
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/lyren-check.XXXXXXXX") || exit 1
     trap 'rm -rf "$tmp"' EXIT
-    "$lr" run check --dry-run >"$tmp/plan" || exit $?
+    "$lyren" run check --dry-run >"$tmp/plan" || exit $?
     # Each suite of std is a lane of its own.
     while IFS=$'\t' read -r task _; do
         case $task in 'std#'*) tasks+=("$task") ;; esac
     done <"$tmp/plan"
     tell plan $(sed '/\tgroup$/d; s/\t.*//' "$tmp/plan")
     if ! independent_checks "$tmp" lint "${tasks[@]}"; then
-        "$lr" run check
+        "$lyren" run check
         exit $?
     fi
     # Populate shared manifest slots before starting independent workers.
-    "$lr" run lint || exit $?
+    "$lyren" run lint || exit $?
     for task in "${tasks[@]}"; do
         run_worker "$task" >"$tmp/$task" 2>"$tmp/$task.err" &
         pids+=("$!")
@@ -92,7 +92,7 @@ check_workspace() (
 
 dispatch() {
     case ${1-} in
-        ''|-h|--help) printf 'build\n'; "$lr" tasks ;;
+        ''|-h|--help) printf 'build\n'; "$lyren" tasks ;;
         build)
             shift
             case ${1-} in
@@ -101,15 +101,15 @@ dispatch() {
                     if [[ $# == 0 && -n $live ]]; then
                         tell "total $(build_plan --dry-run | wc -l)"
                     fi
-                    "$lr" build "$@" ;;
+                    "$lyren" build "$@" ;;
             esac ;;
         check)
-            if [[ $# == 1 && -z ${LR:-} ]]; then
+            if [[ $# == 1 && -z ${LYREN:-} ]]; then
                 check_workspace
             else
-                "$lr" run "$@"
+                "$lyren" run "$@"
             fi ;;
-        *) "$lr" run "$@" ;;
+        *) "$lyren" run "$@" ;;
     esac
 }
 

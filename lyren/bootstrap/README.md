@@ -15,7 +15,7 @@ The [bootstrap package](.config.lyr), a module of
 [env.std.build](../std/build/), exposes `//bootstrap:core` and
 `//bootstrap:compiler`. core lists the C0 functions that other packages
 call as its exports. The [compiler package](../compiler/) owns the
-other entry points and backends. The [workspace adapter](../build/#run-lr)
+other entry points and backends. The [workspace adapter](../build/#run-lyren)
 is separate from the native bootstrap.
 The [early hand translations](../../tests/bootstrap/c0/) are fixtures.
 

@@ -81,7 +81,7 @@ checks templates but cannot establish that their output is well typed.
 
 In [overload.lyr](../../../tests/compiler/macros/overload.lyr) the literal
 patterns belong to the template. After expansion only typed overloads
-remain. The driver sends the same automatic request as `lr check`.
+remain. The driver sends the same automatic request as `lyren check`.
 The packaged checker selects the dependent grammar for those rows.
 Change the type of `answer` to `bool` to see E38 at byte 202 with
 `Expected bool, found u32.` The types come from the checked expansion.
