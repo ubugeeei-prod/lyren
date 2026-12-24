@@ -207,7 +207,10 @@ inputs, type parameters, sums, records and overload sets.
   on another such name. After an arm `0` without a guard the names of the
   later arms, and that subject, are nonzero and need no check. Every other
   divisor is unsupported. So are the names without two operands. `/` and `%`
-  on an integer are operator errors and unsupported otherwise, like `**`.
+  on an integer are operator errors. `x / y` on two numbers of one floating
+  type has that type, by the rule of `+`, and needs no evidence about `y`,
+  since [chapter 14](../.x/spec/14-data.md#arithmetic) leaves IEEE division
+  to the floating rules. Any other `/` or `%`, and `**`, is unsupported.
 - **Checked sums.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take their operands by the rule of `+`.
   [Chapter 14](../.x/spec/14-data.md#arithmetic) asks the first for a

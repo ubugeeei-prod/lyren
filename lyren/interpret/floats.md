@@ -33,12 +33,13 @@ digits fit in a run, and more end with `limit 6`.
 
 ## Operators
 
-[reals.lyr](reals.lyr) runs `+`, `-` and `*` on two numbers of one format.
-Each gives the exact result rounded once, so `x * x - y` rounds twice, and
+[reals.lyr](reals.lyr) runs `+`, `-`, `*` and `/` on two numbers of one
+format. Each gives the exact result rounded once, so `x * x - y` rounds twice, and
 nothing is contracted or reordered. A sum of zero is `0` unless both terms
 are `-0`. An invalid operation, such as `inf - inf` or `inf * 0`, gives the
 positive quiet NaN whose only fraction bit is the highest, and so does any
-operation on a NaN.
+operation on a NaN. Division by zero is no failure:
+`f64 1 / 0` is `inf`, `f64 1 / (-0.0)` is `-inf` and `f64 0 / 0` is `nan`.
 
 `<`, `>`, `≤` and `≥` compare the numbers: the two zeros are equal, and a
 NaN stands in no order, not even with itself. So `x < y` and `x ≥ y` may
