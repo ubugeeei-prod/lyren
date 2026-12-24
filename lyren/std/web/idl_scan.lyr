@@ -1,41 +1,6 @@
 // Reserve one extra byte for EOF. Only look past a nonzero prefix.
 let {package} source_limit := 16384
 
-let write_bytes :=
-  | (s : bytes) (i : u32) : u32 -> match i with
-    | _ when i = size s -> 0
-    | _ -> (
-      let _ := write (get (s, i));
-      write_bytes s (i + 1)
-    )
-
-let {package} emit :=
-  | (s : bytes) : u32 -> write_bytes s 0
-  | (n : u32)   : u32 -> (
-    let _ := match n with
-      | _ when n < 10 -> 0
-      | _             -> emit (n / 10);
-    write (48 + n % 10)
-  )
-
-// Like C0, fail with a diagnostic and a byte trap before publishing code.
-let {package} reject :=
-  | (at : u32) (reason : bytes) -> (
-    let _ := emit "IDL@";
-    let _ := emit at;
-    let _ := emit ": ";
-    let _ := emit reason;
-    let _ := write 10;
-    write 256
-  )
-
-let space :=
-  | 9  -> true
-  | 10 -> true
-  | 13 -> true
-  | 32 -> true
-  | _  -> false
-
 let {package} read_source :=
   | (s : bytes) (i : u32) : u32 -> (
     let x := read 0;
@@ -51,6 +16,65 @@ let {package} read_source :=
       )
   )
 
+// Like C0, fail with a diagnostic and a byte trap before publishing code.
+let {package} reject :=
+  | (at : u32) (reason : bytes) : u32 -> (
+    let _ := emit "IDL@";
+    let _ := emit at;
+    let _ := emit ": ";
+    let _ := emit reason;
+    let _ := write 10;
+    write 256
+  )
+
+let {package} emit :=
+  | (s : bytes) : u32 -> write_bytes s 0
+  | (n : u32)   : u32 -> (
+    let _ := match n with
+      | _ when n < 10 -> 0
+      | _             -> emit (n / 10);
+    write (48 + n % 10)
+  )
+
+let write_bytes :=
+  | (s : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size s -> 0
+    | _ -> (
+      let _ := write (get (s, i));
+      write_bytes s (i + 1)
+    )
+
+let space : u32 -> bool :=
+  | 9  -> true
+  | 10 -> true
+  | 13 -> true
+  | 32 -> true
+  | _  -> false
+
+// Advance only over a recognized keyword or name. Its spelling determines
+// the length, so the grammar does not need a separate table of byte counts.
+let {package} after_word :=
+  | (s : bytes) (i : u32) : u32 -> match i with
+    | _ when get (s, i) |> word_boundary -> skip s i
+    | _                                  -> after_word s (i + 1)
+
+// A prefix such as "interface" in "interfaceElement" is never a token.
+let word_boundary :=
+  | 45 : bool -> false
+  | 95 : bool -> false
+  | x : bool  -> (match true with
+    | _ when x - 65 < 26 -> false
+    | _ when x - 97 < 26 -> false
+    | _                  -> 9 < x - 48
+  )
+
+let {package} skip :=
+  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
+    | _ when space (get (s, i))   -> skip s (i + 1)
+    | 47 when get (s, i + 1) = 47 -> skip s (line_end s (i + 2))
+    | 47 when get (s, i + 1) = 42 -> skip s (comment_end s i (i + 2))
+    | _                           -> i
+
 let line_end :=
   | (s : bytes) (i : u32) : u32 -> match get (s, i) with
     | 0  -> i
@@ -64,43 +88,19 @@ let comment_end :=
     | 42 when get (s, i + 1) = 47 -> i + 2
     | _                           -> comment_end s start (i + 1)
 
-let {package} skip :=
-  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
-    | _ when space (get (s, i))   -> skip s (i + 1)
-    | 47 when get (s, i + 1) = 47 -> skip s (line_end s (i + 2))
-    | 47 when get (s, i + 1) = 42 -> skip s (comment_end s i (i + 2))
-    | _                           -> i
+let {package} expect_word :=
+  | (s : bytes) (at : u32) (word reason : bytes) -> match at with
+    | _ when token s at word -> skip s (at + size word)
+    | _                      -> reject at reason
 
-// A prefix such as "interface" in "interfaceElement" is never a token.
-let word_boundary :=
-  | 45 -> false
-  | 95 -> false
-  | x  -> (match true with
-    | _ when x - 65 < 26 -> false
-    | _ when x - 97 < 26 -> false
-    | _                  -> 9 < x - 48
-  )
-
-// Advance only over a recognized keyword or name. Its spelling determines
-// the length, so the grammar does not need a separate table of byte counts.
-let {package} after_word :=
-  | (s : bytes) (i : u32) : u32 -> match i with
-    | _ when get (s, i) |> word_boundary -> skip s i
-    | _                                  -> after_word s (i + 1)
+let {package} token :=
+  | (s : bytes) (at : u32) (word : bytes) : bool -> spelled s word at 0
 
 let spelled :=
   | (s word : bytes) (at i : u32) : bool -> match i with
     | _ when i = size word -> get (s, at + i) |> word_boundary
     | _ when get (s, at + i) = get (word, i) -> spelled s word at (i + 1)
     | _                                      -> false
-
-let {package} token :=
-  | (s : bytes) (at : u32) (word : bytes) -> spelled s word at 0
-
-let {package} expect_word :=
-  | (s : bytes) (at : u32) (word reason : bytes) -> match at with
-    | _ when token s at word -> skip s (at + size word)
-    | _                      -> reject at reason
 
 let {package} expect_byte :=
   | (s : bytes) (at byte : u32) (reason : bytes) -> match byte with

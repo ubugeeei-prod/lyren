@@ -8,8 +8,32 @@ let {package} begin_projection :=
     projection (declared, alloc (size declared))
   )
 
+let {package} select_binding :=
+  | (projection (declared, out) : projection) (mode : access)
+    (receiver field : bytes) -> (
+    let owner  := find_receiver receiver field document;
+    let member := find_member   receiver field 1;
+    let entry  := get (declared, slot owner member);
+    match entry with
+      | 0 -> selection_error receiver field "missing declaration"
+      | _ -> (
+        let request := requested_entry receiver field mode entry;
+        include_binding out owner member request
+      )
+  )
+
+let find_receiver :=
+  | (receiver field : bytes) (i : u32) : u32 -> (
+    let (name, _) := receiver_names i;
+    match i with
+      | _ when last_receiver < i ->
+        selection_error receiver field "unknown interface"
+      | _ when same_name receiver name 0 -> i
+      | _                                -> find_receiver receiver field (i + 1)
+  )
+
 let selection_error :=
-  | (receiver field reason : bytes) -> (
+  | (receiver field reason : bytes) : u32 -> (
     let _ := emit "IDL selection: ";
     let _ := emit receiver;
     let _ := emit ".";
@@ -27,16 +51,6 @@ let same_name :=
     | _ when get (key, i) = get (name, i) -> same_name key name (i + 1)
     | _                                   -> false
 
-let find_receiver :=
-  | (receiver field : bytes) (i : u32) : u32 -> (
-    let (name, _) := receiver_names i;
-    match i with
-      | _ when last_receiver < i ->
-        selection_error receiver field "unknown interface"
-      | _ when same_name receiver name 0 -> i
-      | _                                -> find_receiver receiver field (i + 1)
-  )
-
 let find_member :=
   | (receiver field : bytes) (i : u32) : u32 -> (
     let (name, _, _) := member_spec i;
@@ -46,15 +60,8 @@ let find_member :=
       | _                             -> find_member receiver field (i + 1)
   )
 
-let writable :=
-  | (receiver field : bytes) (entry flag : u32) -> match true with
-    | _ when entry < lookup -> entry + flag
-    | _ when entry < readonly_flag ->
-      selection_error receiver field "expected operation"
-    | _ -> selection_error receiver field "readonly attribute"
-
 let requested_entry :=
-  | (receiver field : bytes) (mode : access) (entry : u32) -> (
+  | (receiver field : bytes) (mode : access) (entry : u32) : u32 -> (
     let kind := entry % readonly_flag;
     match mode with
       | operation -> match kind with
@@ -67,10 +74,17 @@ let requested_entry :=
       | both -> writable receiver field entry 0
   )
 
+let writable :=
+  | (receiver field : bytes) (entry flag : u32) : u32 -> match true with
+    | _ when entry < lookup -> entry + flag
+    | _ when entry < readonly_flag ->
+      selection_error receiver field "expected operation"
+    | _ -> selection_error receiver field "readonly attribute"
+
 // Two different valid requests for one member always imply both accessors.
 // Repeating a request leaves the result unchanged.
 let include_binding :=
-  | (out : bytes) (owner member requested : u32) -> (
+  | (out : bytes) (owner member requested : u32) : u32 -> (
     let index    := slot owner member;
     let previous := get (out, index);
     let entry    := match previous with
@@ -79,20 +93,6 @@ let include_binding :=
       | _                           -> requested % readonly_flag;
     let _ := put (out, slot owner 0, 1);
     record_binding out index entry
-  )
-
-let {package} select_binding :=
-  | (projection (declared, out) : projection) (mode : access)
-    (receiver field : bytes) -> (
-    let owner  := find_receiver receiver field document;
-    let member := find_member   receiver field 1;
-    let entry  := get (declared, slot owner member);
-    match entry with
-      | 0 -> selection_error receiver field "missing declaration"
-      | _ -> (
-        let request := requested_entry receiver field mode entry;
-        include_binding out owner member request
-      )
   )
 
 let {package} emit_projection :=
