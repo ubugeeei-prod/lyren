@@ -113,9 +113,9 @@ let joined_variable :=
       | true  -> effect_variable other
       | false -> open_variable other;
     match true with
-      | _ when indexed = 0                          -> variable
-      | _ when variable = beside                    -> variable
-      | _ when 0 < beside                           -> 0
+      | _ when indexed = 0       -> variable
+      | _ when variable = beside -> variable
+      | _ when 0 < beside        -> 0
       | _ when mask_has (effect_bits other) indexed -> 0
       | _                                           -> variable
   )
@@ -176,18 +176,36 @@ let word_fits :=
 
 // Effects agree when they are equal, when the expected one is a variable
 // this call may solve, or when the found effects fit within the expected
-// ones. A pure function fits where a wider effect is allowed.
+// ones. A pure function fits where a wider effect is allowed. The variable
+// beside named effects stands for what they leave out, and a variable of
+// the found effects can absorb no effect that they name beside it.
 let unify_effects :=
   | (e : bytes) (expected found : u32) : bool -> (
     let wanted := effect_variable expected;
-    let given  := effect_variable found;
+    let known  := call_effects e found;
+    let given  := effect_variable known;
+    let named  := effect_bits     known;
+    let bound  := effect_bits     expected;
+    let rest   := known - named + mask_union named bound 1 - bound;
+    let solves := match solvable e given with
+      | true  -> find_solution e given (load_word e 64) = 0
+      | false -> false;
     match true with
       | _ when expected = found  -> true
-      | _ when solvable e wanted -> solve e wanted found
-      | _ when solvable e given  -> solve e given  expected
-      | _ when word_fits found expected -> payload_fits e found expected
+      | _ when solvable e wanted -> solve e wanted (left_out rest)
+      | _ when opposite (mask_within named bound 1) -> false
+      | _ when solves -> solve e given expected
+      | _ when word_fits known expected -> payload_fits e known expected
       | _                               -> false
   )
+
+// A word without the payload of a failure that it does not name.
+let left_out :=
+  | (word : u32) : u32 -> match is_payload (effect_variable word) with
+    | false -> word
+    | true  -> match mask_has (effect_bits word) effect_fail with
+      | true  -> word
+      | false -> effect_bits word
 
 // Whether a failure within one of a known payload has that payload. One of
 // another type or of several is unsupported, since the word that would
@@ -197,11 +215,11 @@ let payload_fits :=
     let wanted := effect_variable expected;
     let given  := effect_variable found;
     match true with
-      | _ when opposite (is_payload wanted)                        -> true
+      | _ when opposite (is_payload wanted) -> true
       | _ when opposite (mask_has (effect_bits found) effect_fail) -> true
       | _ when opposite (is_payload given) -> 0 < unsupported e missing_effect_set 0
       | _ when unify e (wanted - first_payload) (given - first_payload) -> true
-      | _                                                               -> (
+      | _ -> (
         let _ := unsupported e missing_effect_set 0;
         false
       )
@@ -218,7 +236,7 @@ let call_effects :=
     let settled  := match is_payload variable with
       | true  -> resolve e (variable - first_payload) + first_payload
       | false -> variable;
-    let free     := match is_region variable with
+    let free := match is_region variable with
       | true  -> opposite (bound_here e variable (scope_floor e))
       | false -> solvable e variable;
     let found := match free with
@@ -230,6 +248,59 @@ let call_effects :=
     match found with
       | 0 -> effect_bits word + settled * effect_span
       | _ -> merge_words others (load_word e (found + 4))
+  )
+
+// Whether every solution of the call from i on is pure.
+let solved_pure :=
+  | (e : bytes) (i : u32) : bool -> match true with
+    | _ when i = load_word e 60      -> true
+    | _ when 0 < load_word e (i + 4) -> false
+    | _                              -> solved_pure e (i + 8)
+
+// A type that leaves the call, as the function of a partial application,
+// keeps what the call knows of its variables: the call's solutions end with
+// it, and a variable without one would fit any effects later. Return the
+// type itself when nothing in it changes. A function that still takes an
+// input with a solved variable may meet a wider effect there, which would
+// widen the solution, so it is unsupported unless the solution is pure,
+// which leaves the variable as open as before.
+let settle_effects :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match true with
+      | _ when t = 0 -> 0
+      | _ when opposite (holds_part kind) -> t
+      | _ when opposite (descend e at)    -> 0
+      | _ -> (
+        let first  := settle_effects e (type_first e t) at;
+        let word   := type_effects e t;
+        let kept   := first = resolve e (type_first e t);
+        let second := match kind with
+          | 10 -> settle_effects e (type_second e t) at
+          | 33 -> settle_effects e (type_second e t) at
+          | 44 -> settle_effects e (type_second e t) at
+          | _  -> type_second e t;
+        let latent := match kind with
+          | _ when is_region (effect_variable word) -> word
+          | 10 -> call_effects e word
+          | 14 -> call_effects e word
+          | _  -> word;
+        let same := match kind with
+          | _ when opposite kept            -> false
+          | _ when opposite (latent = word) -> false
+          | 10 -> second = resolve e (type_second e t)
+          | 33 -> second = resolve e (type_second e t)
+          | 44 -> second = resolve e (type_second e t)
+          | _  -> true;
+        ascend e (match true with
+          | _ when same -> t
+          | _ when kept -> new_type e kind first second latent at
+          | _ when solved_pure e (load_word e 64) -> t
+          | _ when kind = type_arrow              -> unsupported e missing_effect_set at
+          | _ -> new_type e kind first second latent at
+        )
+      )
   )
 
 // A computation of its own, as a declaration, a clause value, a future, a
