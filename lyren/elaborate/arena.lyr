@@ -131,7 +131,14 @@ let elaborate_packed_place := 104344
 
 let elaborate_packed_field := 104348
 
-let elaborate_arena_size   := 104352
+// The locals whose names hash alike form a chain from the newest on: for each
+// bucket its newest binding, counted from one, then for each binding the next
+// older one of its bucket and the bucket.
+let elaborate_local_heads := 104352
+
+let elaborate_local_links := 104864
+
+let elaborate_arena_size  := 106912
 
 // Verdicts. A rejection names the violated rule. Unsupported input and an
 // exhausted limit are never rejections, so a test cannot pass by reaching
@@ -520,13 +527,33 @@ let push_binding :=
         let _   := store_word e (row + 12) 0;
         let _   := put (e, elaborate_lent + index, 0);
         let _   := put (e, elaborate_open + index + 1, 0);
+        let _   := link_binding e index (name_bucket b name % 256);
         let _   := store_word e 16 (index + 1);
         index
       )
   )
 
+let link_binding :=
+  | (e : bytes) (index bucket : u32) : u32 -> (
+    let head := elaborate_local_heads + bucket * 2;
+    let link := elaborate_local_links + index * 4;
+    let _    := store_half e link (load_half e head);
+    let _    := store_half e (link + 2) bucket;
+    store_half e head (index + 1)
+  )
+
+// Drop the newest bindings until count are left.
 let pop_bindings :=
-  | (e : bytes) (count : u32) : u32 -> store_word e 16 count
+  | (e : bytes) (count : u32) : u32 -> match count < binding_count e with
+    | false -> 0
+    | true  -> (
+      let newest := binding_count e - 1;
+      let link   := elaborate_local_links + newest * 4;
+      let head   := elaborate_local_heads + load_half e (link + 2) * 2;
+      let _      := store_half e head (load_half e link);
+      let _      := store_word e 16 newest;
+      pop_bindings e count
+    )
 
 let scope_floor :=
   | (e : bytes) : u32 -> load_word e 20

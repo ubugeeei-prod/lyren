@@ -475,12 +475,17 @@ at most eight constants, and one further away is `unsupported expression`. A
 walk through 118 of them trapped without a verdict, and since each step
 searches a name, many divisions by a long chain ran out of native fuel.
 
-The arena takes 104,352 bytes beside the syntax arena, and that of the
+The arena takes 106,912 bytes beside the syntax arena, and that of the
 settling filter 218,240. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
 process. Parsing alone took 0.30 s. Before declaration names were
 hashed, the same unit ran out of native fuel after 1.2 s.
+
+The names of locals are hashed into 256 chains, the newest first. In a
+function of 300 locals that each read its input, the walk through all of
+them for each name took 558 million B0 instructions of the checker and
+2,899 million of the group filter. The chains take 77 and 126 million.
 
 ## Recursive groups
 

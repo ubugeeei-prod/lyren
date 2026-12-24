@@ -389,6 +389,41 @@ let replay_shards :=
       )
       | _                     -> 0
 
+// The program of a function with so many locals. Each reads the input, which
+// lies behind all the locals before it.
+let locals_program :=
+  | (dir : bytes) (count : u32) : bytes -> (
+    let path := append_bytes dir "recursion-locals.lyr";
+    let fd   := checked (open_file path 577 384) path;
+    let head := "let f :=\n  | (n : u32) : u32 -> (\n";
+    let _    := write_part fd head 0 (size head);
+    let _    := write_locals fd count;
+    let _    := write_part fd "    n\n  )\n" 0 10;
+    let _    := checked (host_close fd) path;
+    path
+  )
+
+let write_locals :=
+  | (fd count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := write_part fd "    let x := n;\n" 0 16;
+      write_locals fd (count - 1)
+    )
+
+// The group filter's verdict on that program must start with the expected
+// words.
+let locals_verdict :=
+  | (dir buffer said : bytes) (count : u32) (expected : bytes) : u32 -> (
+    let program := locals_program dir count;
+    let image   := append_bytes dir "recursion-image";
+    let parse   := append_bytes dir "recursion-parse";
+    let _       := run dir parse (request_input dir buffer "I" program) image 0;
+    let line    := stage dir buffer said "recursion-groups" "G" image;
+    let start   := slice_text line 0 (size expected);
+    case_require "many locals" line (same_bytes start expected) "another verdict"
+  )
+
 let main :=
   | (_ : u32) -> (
     let _         := select_output 2;
@@ -408,6 +443,8 @@ let main :=
     let said      := alloc 1024;
     let _ := replay_shards dir buffer said (alloc 65536) (recursion_shards 0) t 0;
     let _ := complete_tally t 1;
+    let _ := locals_verdict dir buffer said 511 "accepted";
+    let _ := locals_verdict dir buffer said 512 "limit bindings@";
     let recursion_tally (seen, neighbors, legacies, counts) := t;
     let checked_cases := digits (half counts 0);
     let pending_cases := digits (half counts 2);

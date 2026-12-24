@@ -41,6 +41,10 @@ has paths and conversion. The adjacent cases record where each accepted
 group stops today, and the comment above each pending row names one of
 them.
 
+After the cases the suite writes a function of 511 locals, each of which
+reads the input behind all the others. The group filter must accept it, and
+with one local more it must end with `limit bindings`.
+
 ## Controls
 
 Each of these changes made the replay fail.
@@ -158,6 +162,9 @@ Each of these changes made the replay fail.
 - Looking for a sum in the first clause only: case split_later becomes
   `accepted inductive nat total bad; unsupported expression`, which
   names another rule.
+- Walking through all the locals for each name, as the filters did: from
+  400 locals on the group filter runs out of native fuel without a
+  verdict, `recursion-groups exit 1`.
 
 ## Run one program
 
