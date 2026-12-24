@@ -139,29 +139,39 @@ let spelled :=
     | _ -> joined "some (" (joined (spelled core (somes - 1)) ")")
 
 // Decode one foreign byte. A rejected byte never becomes a typed value.
-// Spell a reading as the specification does, a boolean as false or true.
-let spelled_reading :=
-  | (reading : (u32, u32, u32)) (truth : bool) : bytes -> (
-    let (kind, somes, value) := reading;
-    let core := match truth with
-      | false -> decimal value
-      | true  -> match value with
-        | 0 -> "false"
-        | _ -> "true";
-    match kind with
-      | 0 -> "reject before typed construction"
-      | 1 -> spelled "none" somes
-      | 2 -> spelled core   somes
-      | 4 -> "reads uninitialized storage"
-      | _ -> "no reader"
-  )
-
 let reading_words :=
   | (r : representation) (code : u32) : bytes -> (
     let b := alloc 1;
     let _ := put (b, 0, code);
-    spelled_reading (read_value sysv64 r b) false
+    decimal_reading (read_value sysv64 r b)
   )
+
+let decimal_reading :=
+  | (seen : (reading, u32)) : bytes -> (
+    let (found, value) := seen;
+    spelled_reading found (decimal value)
+  )
+
+let boolean_reading :=
+  | (seen : (reading, u32)) : bytes -> (
+    let (found, value) := seen;
+    match value with
+      | 0 -> spelled_reading found "false"
+      | _ -> spelled_reading found "true"
+  )
+
+// Spell a reading as the specification does. Core spells a scalar value.
+let spelled_reading :=
+  | (found : reading) (core : bytes) : bytes -> match found with
+    | none_under somes   -> spelled "none" somes
+    | scalar_under somes -> spelled core   somes
+    | no_reader          -> "no reader"
+    | unreadable why     -> fault_words why "reject before typed construction"
+
+let fault_words :=
+  | (why : fault) (rejected : bytes) : bytes -> match why with
+    | invalid_bytes -> rejected
+    | unset_byte    -> "reads uninitialized storage"
 
 let listed :=
   | (first : bytes, second : bytes) : bytes ->
@@ -264,13 +274,10 @@ let bytes_with :=
   )
 
 let drop_words :=
-  | (r : representation) (b mask : bytes) : bytes -> (
-    let (status, boxes) := drop_value sysv64 r b mask;
-    match status with
-      | 0 -> joined "boxes released: " (decimal boxes)
-      | 1 -> "reject the bytes"
-      | _ -> "reads uninitialized storage"
-  )
+  | (r : representation) (b mask : bytes) : bytes ->
+    match drop_value sysv64 r b mask with
+      | released boxes -> joined "boxes released: " (decimal boxes)
+      | stopped why    -> fault_words why "reject the bytes"
 
 // Drop none whose only initialized byte is the carrier. Selecting the
 // alternative may read nothing else, and none releases nothing.
@@ -279,15 +286,20 @@ let inactive_none :=
     let r    := fin_and_box 0;
     let b    := bytes_with 16 0 254;
     let mask := bytes_with 16 0 1;
-    let (kind, _, _) := read_masked sysv64 r b mask;
-    let (status, boxes) := drop_value sysv64 r b mask;
-    match true with
-      | _ when kind = 4   -> "reads uninitialized storage"
-      | _ when status = 4 -> "reads uninitialized storage"
-      | _ when 0 < boxes  -> joined (decimal boxes) " payload drops"
-      | _ when kind = 1   -> "no payload reads or drops"
-      | _                 -> "not none"
+    let (found, _) := read_masked sysv64 r b mask;
+    match found with
+      | none_under _   -> none_drops (drop_value sysv64 r b mask)
+      | scalar_under _ -> "not none"
+      | no_reader      -> "no reader"
+      | unreadable why -> fault_words why "reject before typed construction"
   )
+
+let none_drops :=
+  | (done : dropped) : bytes -> match done with
+    | stopped why    -> fault_words why "reject the bytes"
+    | released boxes -> match boxes with
+      | 0 -> "no payload reads or drops"
+      | _ -> joined (decimal boxes) " payload drops"
 
 // Witnesses next to the rows, each at an offset, a width and a code.
 let witness_case :=

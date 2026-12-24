@@ -71,22 +71,23 @@ Option declares none before some. `option_codec` chooses its encoding and
 `read_masked (target, r, bytes, mask)` takes a mask of the same length
 that marks each initialized byte. An empty mask means that every byte is
 initialized, and `read_value (target, r, bytes)` passes one. The buffer
-must hold exactly one value. The result is `(kind, somes, value)`: kind 0
-rejects the bytes, 1 is none, 2 is a scalar value, 3 means that the
-representation has no reader yet and 4 that reading would touch an
-uninitialized byte. `somes` counts the applications of some around that
-core, so byte 254 of `option (option (fin 254))` reads as `(1, 1, 0)`,
-some none. A scalar value is a fin value below n, a boolean byte 0 or 1,
-or the low 32 bits of an integer or a float. Every bit pattern of an
-integer or a float is a value, NaNs included.
+must hold exactly one value. The result is a reading and a word. The
+reading `none_under n` is none under n applications of some, and
+`scalar_under n` a scalar value under as many, which the word holds. So
+byte 254 of `option (option (fin 254))` reads as `none_under 1`, some
+none. `no_reader` means that the representation has no reader yet, and
+`unreadable` names a fault: `invalid_bytes` are no value of the
+representation, and for `unset_byte` reading would touch an uninitialized
+one. A scalar value is a fin value below n, a boolean byte 0 or 1, or the
+low 32 bits of an integer or a float. Every bit pattern of an integer or a
+float is a value, NaNs included.
 
 An option selects its alternative from its carrier or tag alone and reads
 the payload only for some. `drop_value (target, r, bytes, mask)` follows
 the same path to drop the initialized fields of the active alternative.
-It returns `(status, boxes)`: status 0 succeeds with the number of boxes
-released, 1 rejects the bytes and 4 would touch an uninitialized byte.
-None releases nothing and reads nothing past its carrier, so its payload
-may be uninitialized.
+It returns `released` with the number of boxes, or `stopped` with the
+fault. None releases nothing and reads nothing past its carrier, so its
+payload may be uninitialized.
 
 `witness_verdict (target, r, offset, width, code)` checks a declared
 representation witness: the claim that no live value of r holds code in
