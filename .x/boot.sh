@@ -15,15 +15,14 @@ trap 'rm -rf "$w"' EXIT
 c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 m=lyren/bootstrap/b0/mlir
-cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+# C0 reads at most 122,879 source bytes. Comment lines do not count.
+code() { sed '/^[[:space:]]*\/\//d' "$@"; }
+code "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
     "$n/process_entry.lyr" > "$w/bind.lyr"
-cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
+code "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
     "$n/process_entry.lyr" > "$w/bind_wide.lyr"
 cat "$n"/{process,host_process,report_process}.lyr lyren/build/native/records.lyr \
     .x/native_host.lyr > "$w/api.lyr"
-
-# C0 reads at most 122,879 source bytes. Comment lines do not count.
-code() { sed '/^[[:space:]]*\/\//d'; }
 
 mach() {
     "$linker" -arch arm64 -platform_version macos 13.0 13.0 \
