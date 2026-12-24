@@ -175,7 +175,9 @@ imports for workers. So `linux_code.lyr` asks for 9 MiB of memory, which pay for
 
 The process linker checks every branch of the image before it replaces
 imports and byte I/O. Only those may enter the host routines behind the
-image. Returning or falling past the last record reaches a trap.
+image. Returning or falling past the last record reaches a trap. An import ends
+with a return, which traps like any other if no call is left. So a branch may
+enter an import, too.
 
 ### Checks of the generator
 
