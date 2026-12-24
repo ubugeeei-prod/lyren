@@ -4,6 +4,10 @@
 // align.lyr describes the lines first, and lyren/fmt/README.md#columns gives
 // the rules.
 let env.package.align.(arm_row, blank_between, body_follows, line_indent, rest_width)
+let env.std.cmp.(larger, same_run, smaller)
+let env.std.encoding.little
+let env.std.io.print
+let env.std.text.scan
 
 let {package} max_width := 88
 
@@ -34,19 +38,12 @@ let {package} value_table  := 10
 let {package} header_width := 11
 
 let {package} cell :=
-  | (rows : bytes) (row index : u32) : u32 -> (
-    let p   := row * row_size + index * 4;
-    let low := get (rows, p) + get (rows, p + 1) * 256;
-    low + get (rows, p + 2) * 65536
-  )
+  | (rows : bytes) (row index : u32) : u32 ->
+    little.load rows (row * row_size + index * 4)
 
 let {package} set_cell :=
-  | (rows : bytes) (row index value : u32) : u32 -> (
-    let p := row * row_size + index * 4;
-    let _ := put (rows, p, value % 256);
-    let _ := put (rows, p + 1, value / 256 % 256);
-    put (rows, p + 2, value / 65536)
-  )
+  | (rows : bytes) (row index value : u32) : u32 ->
+    little.store rows value (row * row_size + index * 4)
 
 // A column takes two bytes, the widths of its narrowest and widest word.
 let max_words   := 32
@@ -58,26 +55,13 @@ let pair_room   := 4
 let {package} new_columns :=
   | (_ : u32) : bytes -> alloc (max_words * 2)
 
-let {package} string_end :=
-  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
-    | 34 -> i + 1
-    | 92 -> string_end text (i + 2)
-    | _  -> string_end text (i + 1)
-
 // A formatter that knows the literals of its dialect puts the byte 255, which
 // UTF-8 never holds, before and after each one. Between two such fences every
 // byte stays as it is, whatever quotes, spaces or line breaks the literal
 // holds, and the fences are not written. A quote outside them opens a string
 // that closes on its line.
 let {package} fence_end :=
-  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
-    | 255 -> i + 1
-    | _   -> fence_end text (i + 1)
-
-let {package} after_spaces :=
-  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
-    | 32 -> after_spaces text (i + 1)
-    | _  -> i
+  | (text : bytes) (i : u32) : u32 -> scan.until 255 text i + 1
 
 // A name can use the letters of every script. A character outside ASCII
 // whose first byte is 194 or 226 is an operator, as U+2264 for at most.
@@ -101,8 +85,8 @@ let word_end :=
     | false -> end
     | true  -> match get (text, i) with
       | 32  -> i
-      | 34  -> word_end text (string_end text (i + 1)) end
-      | 255 -> word_end text (fence_end  text (i + 1)) end
+      | 34  -> word_end text (scan.past_quoted text (i + 1)) end
+      | 255 -> word_end text (fence_end text (i + 1)) end
       | _   -> word_end text (i + 1) end
 
 // The columns of a character. A combining mark joins the character before it
@@ -158,7 +142,7 @@ let {package} measure :=
 // The end of a name, a number or a literal at i, or i before anything else.
 let atom_end :=
   | (text : bytes) (i : u32) : u32 -> match get (text, i) with
-    | 34  -> string_end text (i + 1)
+    | 34  -> scan.past_quoted text (i + 1)
     | 255 -> fence_end text (i + 1)
     | _   -> after_name text i
 
@@ -224,11 +208,11 @@ let same_shape :=
       match true with
         | _ when after = i -> (
           let past := after_symbol text i;
-          match same_text text i past j with
+          match same_run (past - i) text i text j with
             | false -> false
             | true  -> (
-              let next  := smaller end (after_spaces text past);
-              let ahead := smaller stop (after_spaces text (j + (past - i)));
+              let next  := scan.past 32 text past |> smaller end;
+              let ahead := scan.past 32 text (j + (past - i)) |> smaller stop;
               same_shape text next end ahead stop shared
             )
         )
@@ -244,39 +228,23 @@ let same_shape :=
 let common_atom :=
   | (text : bytes) (i after j other : u32) : bool -> match true with
     | _ when after - i = other - j -> match get (text, i) with
-      | 95 when after - i = 1 -> false
-      | 119 when same_bytes text i "when" 0 after -> false
-      | _                                         -> same_text text i after j
+      | 95 when after - i = 1         -> false
+      | 119 when is_when text i after -> false
+      | _                             -> same_run (after - i) text i text j
     | _                            -> false
 
-let same_bytes :=
-  | (text : bytes) (i : u32) (name : bytes) (k end : u32) : bool -> match true with
-    | _ when i + k = end   -> k = size name
-    | _ when k = size name -> false
-    | _ when get (text, i + k) = get (name, k) -> same_bytes text i name (k + 1) end
-    | _                                        -> false
-
-let same_text :=
-  | (text : bytes) (i end j : u32) : bool -> match true with
-    | _ when i = end -> true
-    | _ when get (text, i) = get (text, j) -> same_text text (i + 1) end (j + 1)
-    | _                                    -> false
+// Whether the atom at i is when, whose letters little.load packs. A literal
+// to compare with would take space in the arena for each pair of atoms.
+let is_when :=
+  | (text : bytes) (i after : u32) : bool -> match after - i with
+    | 4 -> little.load text i = 1852139639
+    | _ -> false
 
 let low_width :=
   | (columns : bytes) (column : u32) : u32 -> get (columns, column * 2)
 
 let high_width :=
   | (columns : bytes) (column : u32) : u32 -> get (columns, column * 2 + 1)
-
-let {package} smaller :=
-  | (a b : u32) : u32 -> match a < b with
-    | true  -> a
-    | false -> b
-
-let {package} larger :=
-  | (a b : u32) : u32 -> match a < b with
-    | true  -> b
-    | false -> a
 
 // The width of a part once its words share these columns, or limit when it
 // has too many words, a column would differ too much or the part would not
@@ -293,7 +261,7 @@ let shared_width :=
       | _ when stop = end               -> width + word
       | _ when column + 1 = max_words   -> limit
       | _ -> (
-        let next := after_spaces text stop;
+        let next := scan.past 32 text stop;
         shared_width text columns next end (column + 1) (width + high + 1) limit
       )
   )
@@ -308,7 +276,7 @@ let start_columns :=
     match true with
       | _ when stop = end             -> 0
       | _ when column + 1 = max_words -> 0
-      | _ -> start_columns text columns (after_spaces text stop) end (column + 1)
+      | _ -> start_columns text columns (scan.past 32 text stop) end (column + 1)
   )
 
 let widen_columns :=
@@ -322,7 +290,7 @@ let widen_columns :=
     match stop = end with
       | true  -> 0
       | false ->
-        widen_columns text columns (after_spaces text stop) end (column + 1)
+        widen_columns text columns (scan.past 32 text stop) end (column + 1)
   )
 
 // The width of a part with one space between its words.
@@ -332,7 +300,7 @@ let {package} spaced_width :=
     let after := measure text i stop width;
     match stop = end with
       | true  -> after
-      | false -> spaced_width text (after_spaces text stop) end (after + 1)
+      | false -> spaced_width text (scan.past 32 text stop) end (after + 1)
   )
 
 let write_spaced :=
@@ -343,7 +311,7 @@ let write_spaced :=
       | true  -> 0
       | false -> (
         let _ := write 32;
-        write_spaced text (after_spaces text stop) end
+        write_spaced text (scan.past 32 text stop) end
       )
   )
 
@@ -356,7 +324,7 @@ let pair_fits :=
       | _ when stop = end -> true
       | _ when pair_room < high_width columns column - low_width columns column ->
         false
-      | _ -> pair_fits text columns (after_spaces text stop) end (column + 1)
+      | _ -> pair_fits text columns (scan.past 32 text stop) end (column + 1)
   )
 
 let write_columns :=
@@ -366,18 +334,11 @@ let write_columns :=
     match stop = end with
       | true  -> 0
       | false -> (
-        let _ := write_spaces (high_width columns column + 1 - measure text i stop 0);
-        write_columns text columns (after_spaces text stop) end (column + 1)
+        let _ :=
+          print.repeated 32 (high_width columns column + 1 - measure text i stop 0);
+        write_columns text columns (scan.past 32 text stop) end (column + 1)
       )
   )
-
-let {package} write_bytes :=
-  | (text : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
-      let _ := write (get (text, i));
-      write_bytes text (i + 1) end
-    )
 
 // Write the text from i to end without the fences of its literals.
 let {package} write_text :=
@@ -391,19 +352,11 @@ let {package} write_text :=
       write_text text (i + 1) end
     )
 
-let {package} write_spaces :=
-  | (n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let _ := write 32;
-      write_spaces (n - 1)
-    )
-
 // The part of a line that a table arranges, from its first word to its end.
 let part_of :=
   | (text rows : bytes) (row kind : u32) : (u32, u32) ->
     match kind = header_table with
-      | true  -> (after_spaces text (cell rows row 0), cell rows row 2)
+      | true  -> (scan.past 32 text (cell rows row 0), cell rows row 2)
       | false -> (cell rows row 3, cell rows row 1)
 
 // Arms relate their headers, and any lines of a run their values. A value

@@ -8,8 +8,7 @@ the repository root with the two executables on PATH as `compiler` and
 mkdir -p .work/width
 cp lyren/lint/lint.lyr .work/width/
 cp tests/tooling/width.input .work/width/width.lyr
-bash .x/join.sh lyren/std/text/utf8.lyr lyren/fmt/{table,align,fmt}.lyr \
-  > .work/width/fmt.lyr
+bash .x/join.sh lyren/fmt/{table,align,fmt}.lyr > .work/width/fmt.lyr
 cat lyren/lsp/common.lyr lyren/build/messages.lyr lyren/build/diagnostics.lyr \
   > .work/width/diag.lyr
 { cat lyren/lsp/common.lyr; echo; cat tests/tooling/packet.lyr; } \

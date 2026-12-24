@@ -5,43 +5,32 @@
 // or is a string that closes on its line. lyren/fmt/README.md#alignment gives
 // the rules.
 let env.package.table
-let env.package.table.(
-  after_name, after_spaces, cell, fence_end, set_cell, string_end,
-)
+let env.package.table.(after_name, cell, fence_end, set_cell, write_text)
+let env.std.cmp.(larger, smaller)
+let env.std.encoding.little
+let env.std.io.print
+let env.std.text.ascii.(layout)
+let env.std.text.scan
 
 let text_limit := 262144
 
 // Text goes to the buffer until it is full. Then the buffer and all that
 // follows leave as they are, without alignment. The buffer keeps the
-// length of its text in its last three bytes.
+// length of its text in its last four bytes.
 let {package} buffer :=
-  | (_ : u32) : bytes -> alloc (text_limit + 3)
-
-let text_length :=
-  | (text : bytes) : u32 -> (
-    let low    := get (text, text_limit);
-    let middle := get (text, text_limit + 1) * 256;
-    low + middle + get (text, text_limit + 2) * 65536
-  )
-
-let set_length :=
-  | (text : bytes) (n : u32) : u32 -> (
-    let _ := put (text, text_limit, n % 256);
-    let _ := put (text, text_limit + 1, n / 256 % 256);
-    put (text, text_limit + 2, n / 65536)
-  )
+  | (_ : u32) : bytes -> alloc (text_limit + 4)
 
 let {package} push :=
   | (text : bytes) (x : u32) : u32 -> (
-    let n := text_length text;
+    let n := little.load text text_limit;
     match true with
       | _ when n < text_limit - 1 -> (
         let _ := put (text, n, x);
-        set_length text (n + 1)
+        little.store text (n + 1) text_limit
       )
       | _ when n = text_limit - 1 -> (
-        let _ := table.write_text text 0 n;
-        let _ := set_length text text_limit;
+        let _ := write_text text 0 n;
+        let _ := little.store text text_limit text_limit;
         write x
       )
       | _                         -> write x
@@ -50,14 +39,14 @@ let {package} push :=
 // Align the buffered text and write it.
 let {package} flush :=
   | (text : bytes) : u32 -> (
-    let n := text_length text;
+    let n := little.load text text_limit;
     match n = text_limit with
       | true  -> 0
       | false -> (
         let rows  := alloc (table.row_size * table.max_lines);
         let count := read_lines (text, rows, 0, 0, 0);
         match count with
-          | 0 -> table.write_text text 0 n
+          | 0 -> write_text text 0 n
           | _ -> (
             let headers := table.new_columns 0;
             let values  := table.new_columns 0;
@@ -81,7 +70,7 @@ let read_lines :=
         let rest  := cell rows row table.row_kind = literal_row;
         let first := match rest with
           | true  -> fence_end text p
-          | false -> after_spaces text p;
+          | false -> scan.past 32 text p;
         let _ := set_cell rows row table.depth  depth;
         let _ := set_cell rows row table.lowest depth;
         let _ := set_cell rows row 1 first;
@@ -122,8 +111,8 @@ let type_row          := 7
 let line_header :=
   | (text : bytes) (i depth : u32) : (u32, u32, u32) -> (
     let pair  := get (text, i) * 256 + get (text, i + 1);
-    let end   := after_name   text i;
-    let named := after_spaces text end;
+    let end   := after_name text i;
+    let named := scan.past 32 text end;
     match true with
       | _ when get (text, i) = 10 -> (empty_line, 0, 0)
       | _ when get (text, i) = 13 -> (empty_line, 0, 0)
@@ -131,9 +120,9 @@ let line_header :=
       | _ when pair = 31806       -> (other_line, 0, 0)
       | _ when pair / 256 = 124   -> (arm_row,    0, 0)
       | _ when end = i            -> (other_line, 0, 0)
-      | _ when let_word text i end    -> (
-        let last := after_name text (after_scope text named);
-        let sign := after_spaces text last;
+      | _ when is_let text i end -> (
+        let last := after_scope text named |> after_name text;
+        let sign := scan.past 32 text last;
         match true with
           | _ when last = named -> (other_line, 0, 0)
           | _ when declares_block text sign depth -> (other_line, 0, 0)
@@ -148,10 +137,20 @@ let line_header :=
       | _                             -> (other_line, 0, 0)
   )
 
+// Whether the letters of let stand at i, as little.load packs them. A
+// literal to compare with would take space in the arena on every call.
+let {package} spells_let :=
+  | (text : bytes) (i : u32) : bool -> little.load text i % 16777216 = 7628140
+
+let is_let :=
+  | (text : bytes) (i end : u32) : bool -> match end - i with
+    | 3 -> spells_let text i
+    | _ -> false
+
 // A declaration can name its scope, as in let {public} name.
 let after_scope :=
   | (text : bytes) (i : u32) : u32 -> match get (text, i) with
-    | 123 -> after_spaces text (after_brace text i)
+    | 123 -> after_brace text i |> scan.past 32 text
     | _   -> i
 
 let after_brace :=
@@ -167,13 +166,6 @@ let declares_block :=
     | 0 -> line_ends text (sign + 2)
     | _ -> false
 
-let let_word :=
-  | (text : bytes) (i end : u32) : bool -> match end - i with
-    | 3 when get (text, i) = 108 -> match get (text, i + 1) with
-      | 101 -> get (text, i + 2) = 116
-      | _   -> false
-    | _                          -> false
-
 // Read the code of a line from i on and return the start of the next line.
 // A label or a binding must be alone on its line and leave no more closed
 // than it opened, so an input list that wraps has no labels here.
@@ -188,7 +180,7 @@ let read_line :=
       | 0   -> end_line (rows, i, row, depth)
       | 10  -> end_line (rows, i + 1, row, depth)
       | 34  -> (
-        let end := code_end rows row (string_end text (i + 1));
+        let end := code_end rows row (scan.past_quoted text (i + 1));
         read_line (text, rows, end, row, depth)
       )
       | 255 -> (
@@ -207,7 +199,7 @@ let read_line :=
       | 93  -> read_line (text, rows, code_end rows row (i + 1), row, depth - 1)
       | 123 -> read_line (text, rows, code_end rows row (i + 1), row, depth + 1)
       | 125 -> read_line (text, rows, code_end rows row (i + 1), row, depth - 1)
-      | _ when space_byte x -> read_line (text, rows, i + 1, row, depth)
+      | _ when layout x -> read_line (text, rows, i + 1, row, depth)
       | _ when x * 256 + get (text, i + 1) = 12079 ->
         read_line (text, rows, line_feed text i, row, depth)
       | _ -> (
@@ -218,24 +210,15 @@ let read_line :=
       )
   )
 
-let space_byte :=
-  | (x : u32) : bool -> match x with
-    | 9  -> true
-    | 13 -> true
-    | 32 -> true
-    | _  -> false
-
 let code_end :=
   | (rows : bytes) (row end : u32) : u32 -> (
     let _ := set_cell rows row 1 end;
     end
   )
 
+// The end of a line, or of the text at its zero sentinel.
 let line_feed :=
-  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
-    | 0  -> i
-    | 10 -> i
-    | _  -> line_feed text (i + 1)
+  | (text : bytes) (i : u32) : u32 -> scan.until_either 0 10 text i
 
 // Where a literal leaves its line: at its closing fence or at a line break.
 let literal_stop :=
@@ -279,11 +262,11 @@ let line_ends :=
   | (text : bytes) (i : u32) : bool -> (
     let x := get (text, i);
     match x with
-      | 0  -> true
-      | 10 -> true
-      | 47 -> get (text, i + 1) = 47
-      | _ when space_byte x -> line_ends text (i + 1)
-      | _                   -> false
+      | 0               -> true
+      | 10              -> true
+      | 47              -> get (text, i + 1) = 47
+      | _ when layout x -> line_ends text (i + 1)
+      | _               -> false
   )
 
 let end_line :=
@@ -301,7 +284,7 @@ let end_line :=
 let {package} line_indent :=
   | (text rows : bytes) (row : u32) : u32 -> (
     let start := cell rows row 0;
-    after_spaces text start - start
+    scan.past 32 text start - start
   )
 
 // The width of a header with its indentation, and that of the rest of the
@@ -310,7 +293,7 @@ let header_width :=
   | (text rows : bytes) (row : u32) : u32 -> match cell rows row table.header_width with
     | 0 -> (
       let start := cell rows row 0;
-      let first := after_spaces text start;
+      let first := scan.past 32 text start;
       table.spaced_width text first (cell rows row 2) (first - start)
     )
     | _ -> cell rows row table.header_width
@@ -366,7 +349,7 @@ let row_shape :=
 let falls_through :=
   | (text rows : bytes) (row : u32) : bool -> (
     let end := cell rows row 2;
-    match end - after_spaces text (cell rows row 0) with
+    match end - scan.past 32 text (cell rows row 0) with
       | 3 -> get (text, end - 1) = 95
       | _ -> false
   )
@@ -397,10 +380,10 @@ let joined :=
   | (run_shape (low, high, rest, room) : run_shape)
     (run_shape (narrow, wide, longer, limit) : run_shape) : run_shape ->
     run_shape (
-      table.smaller low narrow,
-      table.larger high wide,
-      table.larger rest longer,
-      table.smaller room limit
+      smaller low narrow,
+      larger high wide,
+      larger rest longer,
+      smaller room limit
     )
 
 let run_fits :=
@@ -485,7 +468,7 @@ let {package} blank_between :=
     match true with
       | _ when 0 < cell rows first table.depth            -> false
       | _ when cell rows row table.row_kind = literal_row -> false
-      | _ -> match get (text, after_spaces text (cell rows row 0)) with
+      | _ -> match get (text, scan.past 32 text (cell rows row 0)) with
         | 10 -> true
         | 13 -> true
         | _  -> false
@@ -522,15 +505,15 @@ let write_lines :=
       let end   := cell rows (row + 1) 0;
       let width := cell rows row table.padded;
       let _     := match width with
-        | 0 -> table.write_text text start end
+        | 0 -> write_text text start end
         | _ -> (
           let _ := table.load_columns text rows headers count row table.header_table;
           let _ := table.load_columns text rows values  count row table.value_table;
-          let _ := table.write_text text start (after_spaces text start);
+          let _ := write_text text start (scan.past 32 text start);
           let _ := table.write_part text rows headers row table.header_table;
-          let _ := table.write_spaces (width + 1 - header_width text rows row);
+          let _ := print.repeated 32 (width + 1 - header_width text rows row);
           let _ := table.write_part text rows values row table.value_table;
-          table.write_text text (cell rows row 1) end
+          write_text text (cell rows row 1) end
         );
       write_lines (text, rows, headers, values, count, row + 1)
     )

@@ -29,8 +29,9 @@ tests](../../tests/compiler/fmt/) run both through `lyren`.
 ## S0
 
 [fmt.lyr](fmt.lyr) is a standalone Lyren program. It imports
-[utf8.lyr](../std/text/utf8.lyr), [table.lyr](table.lyr) and
-[align.lyr](align.lyr) by name, so `.x/join.sh` joins them first. Follow the
+[table.lyr](table.lyr) and [align.lyr](align.lyr), and all three import
+modules of the [standard library](../std/README.md#modules), which
+`.x/join.sh` puts in front of them. Follow the
 [native build instructions](../../.x/checks.md) through `probes pack`. The
 resulting `workspace-tools/fmt` filter takes a source file on stdin and writes
 the formatted bytes to stdout.
