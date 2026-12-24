@@ -180,7 +180,8 @@ a parent sees a report. Require equivalence before such a rewrite.
 
 See the [finite arbitration matrix](../tests/models.md#scope-model) and
 the [timeline scenarios](../tests/concurrency.jsonl) for distinct
-observations of ordering, recovery and diagnostic retention.
+observations of ordering, recovery and diagnostic retention. A
+[model](../tests/models.md#scheduler-model) replays the timelines.
 
 ## Recovery
 

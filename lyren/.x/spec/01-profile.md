@@ -18,7 +18,7 @@ It carries no public stability promise.
 | [Closures, effects and futures](28-computation.md) | [computation](../tests/computation.jsonl) |
 | [Checked execution and interpreter](30-execution.md) | [execution](../tests/execution.jsonl) |
 | [Resource bounds and cost queries](31-cost.md) | [cost](../tests/cost.jsonl), [resource models](../tests/models.md#resource-models) |
-| [Cancellation, locks and failure history](29-concurrency.md) | [concurrency](../tests/concurrency.jsonl), [arbitration](../tests/models.md#scope-model) |
+| [Cancellation, locks and failure history](29-concurrency.md) | [concurrency](../tests/concurrency.jsonl), [arbitration](../tests/models.md#scope-model), [scheduler](../tests/models.md#scheduler-model) |
 | [Library dispositions, traversal, I/O and randomness](19-services.md) | [services](../tests/services.jsonl) |
 | [Native and WebAssembly interfaces](35-abi.md) | [abi](../tests/abi.jsonl) |
 | [Foreign peers, capabilities, board startup and size](36-freestanding.md) | [freestanding](../tests/freestanding.jsonl) |

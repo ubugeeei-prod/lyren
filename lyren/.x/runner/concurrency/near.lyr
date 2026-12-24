@@ -1,0 +1,289 @@
+// Timelines beside the rows. Each one changes a fact of the row in its name,
+// so that another rule of the chapter decides.
+let env.runner.concurrency.event.(
+  acquires,
+  asks,
+  batch,
+  breaks,
+  cancel,
+  closes,
+  dies,
+  fails,
+  leaves,
+  ready,
+  repairs,
+  resumes,
+  suspends,
+  takes,
+  writes,
+)
+
+let env.runner.concurrency.lock.(poisoned)
+
+let env.runner.concurrency.run.(timeline)
+
+let env.runner.concurrency.scope.(join, limited, race, retry, setup, terms)
+
+let later := timeline (
+  name     := "beside concurrency_tie",
+  scenario := "race ready at index 2, then at 0 in the next batch",
+  expect   := "success 2, release losers before publication",
+  setup    := setup (plan := race, children := 3),
+  batches  := [
+    batch (at := 1, events := [ready 2]),
+    batch (at := 2, events := [ready 0, closes 1]),
+  ],
+)
+
+let failing := timeline (
+  name     := "beside concurrency_tie",
+  scenario := "race failure at index 0, ready at 1 in the same batch",
+  expect   := "failure 0, release losers before publication",
+  setup    := setup (plan := race),
+  batches  := [batch (at := 1, events := [ready 1, fails 0])],
+)
+
+let loser := timeline (
+  name     := "beside concurrency_tie",
+  scenario := "race loser fails while it closes",
+  expect   := "success 0, 1,2 omitted 0",
+  setup    := setup (plan := race),
+  batches  := [
+    batch (at := 1, events := [ready 0]),
+    batch (at := 2, events := [fails 1]),
+  ],
+)
+
+let earlier := timeline (
+  name     := "beside concurrency_timeout",
+  scenario := "ready result one instant before the deadline",
+  expect   := "success 0",
+  setup    := setup (plan := race, children := 1, deadline := limited 5),
+  batches  := [batch (at := 4, events := [ready 0])],
+)
+
+let holding := timeline (
+  name     := "beside concurrency_timeout",
+  scenario := "join holds a value when the deadline comes",
+  expect   := "deadline, release losers before publication",
+  setup    := setup (plan := join, deadline := limited 5),
+  batches  := [
+    batch (at := 1, events := [ready 0]),
+    batch (at := 5, events := []),
+    batch (at := 6, events := [closes 1]),
+  ],
+)
+
+let order := timeline (
+  name     := "beside concurrency_sibling",
+  scenario := "join ready at index 1, then at 0 in the next batch",
+  expect   := "success 0,1",
+  setup    := setup (plan := join),
+  batches  := [
+    batch (at := 1, events := [ready 1]),
+    batch (at := 2, events := [ready 0]),
+  ],
+)
+
+let unclean := timeline (
+  name     := "beside concurrency_late",
+  scenario := "cleanup fails after success committed",
+  expect   := "cleanup failure 1, release 0",
+  setup    := setup (plan := race),
+  batches  := [
+    batch (at := 1, events := [acquires 1]),
+    batch (at := 2, events := [ready 0]),
+    batch (at := 3, events := [breaks 1]),
+  ],
+)
+
+let secondary := timeline (
+  name     := "beside concurrency_deadline",
+  scenario := "cleanup fails after failure committed, capacity 1",
+  expect   := "retain original failure, 2 omitted 1, link 2 to 1",
+  setup    := setup (plan := join, room := 1),
+  batches  := [
+    batch (at := 1, events := [acquires 1]),
+    batch (at := 2, events := [fails 0]),
+    batch (at := 3, events := [breaks 1]),
+  ],
+)
+
+let owing := timeline (
+  name     := "beside concurrency_deadline",
+  scenario := "the child that failed owes a cleanup itself",
+  expect   := "finish cleanup, retain original failure",
+  setup    := setup (plan := join),
+  batches  := [
+    batch (at := 1, events := [acquires 0]),
+    batch (at := 2, events := [fails 0, ready 1]),
+    batch (at := 3, events := [closes 0]),
+  ],
+)
+
+let meanwhile := timeline (
+  name     := "beside concurrency_acquire",
+  scenario := "acquisition commits after the cancellation",
+  expect   := "parent cancellation, one release",
+  setup    := setup (plan := join, children := 1),
+  batches  := [
+    batch (at := 1, events := [asks 0]),
+    batch (at := 2, events := [cancel]),
+    batch (at := 3, events := [acquires 0]),
+    batch (at := 4, events := [closes 0]),
+  ],
+)
+
+let undone := timeline (
+  name     := "beside concurrency_rollback",
+  scenario := "primary failure then rollback succeeds",
+  expect   := "no poison, retry after rollback, success 2",
+  setup    := setup (plan := terms (attempts := 3) |> retry),
+  batches  := [
+    batch (at := 1, events := [takes 1, writes 1]),
+    batch (at := 2, events := [fails 1]),
+    batch (at := 3, events := [closes 1]),
+    batch (at := 4, events := [ready 2]),
+  ],
+)
+
+let clean := timeline (
+  name     := "beside concurrency_poison",
+  scenario := "abnormal exit without a write",
+  expect   := "no poison, guard 1",
+  setup    := setup (plan := join),
+  batches  := [
+    batch (at := 1, events := [takes 0, takes 1]),
+    batch (at := 2, events := [dies 0]),
+    batch (at := 3, events := [closes 1]),
+  ],
+)
+
+let torn := timeline (
+  name     := "beside concurrency_poison",
+  scenario := "abnormal exit of attempt 1 of 3 after dirty write",
+  expect   := "poison before unlock, no retry, failure 1",
+  setup    := setup (plan := terms (attempts := 3) |> retry),
+  batches  := [batch (at := 1, events := [takes 1, writes 1, dies 1])],
+)
+
+let repaired := timeline (
+  name     := "beside concurrency_repair",
+  scenario := "repair check succeeds",
+  expect   := "recovery 0, clear, guard 1",
+  setup    := setup (plan := join, data := poisoned),
+  batches  := [
+    batch (at := 1, events := [takes 0, repairs 0, leaves 0]),
+    batch (at := 2, events := [takes 1, leaves 1]),
+    batch (at := 3, events := [ready 0, ready 1]),
+  ],
+)
+
+let third := timeline (
+  name     := "beside concurrency_retry",
+  scenario := "retry 3 under one deadline, deadline during attempt 3",
+  expect   := "start 3, deadline",
+  setup    := setup (
+    plan     := terms (attempts := 3, pause := 2) |> retry,
+    deadline := limited 10,
+  ),
+  batches := [
+    batch (at := 3,  events := [fails 1]),
+    batch (at := 5,  events := []),
+    batch (at := 7,  events := [fails 2]),
+    batch (at := 9,  events := []),
+    batch (at := 10, events := []),
+    batch (at := 11, events := [closes 3]),
+  ],
+)
+
+let anew := timeline (
+  name     := "beside concurrency_retry",
+  scenario := "retry 2 with a deadline of its own for each attempt",
+  expect   := "stop 1, start 2, success 2",
+  setup    := setup (plan := terms (attempts := 2, each := limited 3) |> retry),
+  batches  := [
+    batch (at := 3, events := []),
+    batch (at := 4, events := [closes 1]),
+    batch (at := 6, events := [ready 2]),
+  ],
+)
+
+let overdue := timeline (
+  name     := "beside concurrency_retry",
+  scenario := "attempt 1 of 2 ready at the end of its own time",
+  expect   := "release 1, start 2, success 2",
+  setup    := setup (plan := terms (attempts := 2, each := limited 3) |> retry),
+  batches  := [
+    batch (at := 3, events := [ready 1]),
+    batch (at := 4, events := [ready 2]),
+  ],
+)
+
+let abandoned := timeline (
+  name     := "beside concurrency_retry",
+  scenario := "cancel while a retry waits",
+  expect   := "no retry, parent cancellation",
+  setup    := setup (plan := terms (attempts := 3, pause := 2) |> retry),
+  batches  := [
+    batch (at := 1, events := [fails 1]),
+    batch (at := 2, events := [cancel]),
+    batch (at := 3, events := []),
+  ],
+)
+
+let last := timeline (
+  name     := "beside concurrency_retry",
+  scenario := "retry 2, both attempts fail",
+  expect   := "no third attempt, failure 2",
+  setup    := setup (plan := terms (attempts := 2) |> retry),
+  batches  := [
+    batch (at := 1, events := [fails 1]),
+    batch (at := 2, events := [fails 2]),
+  ],
+)
+
+let roomy := timeline (
+  name     := "beside concurrency_history",
+  scenario := "events 1,2,3 with capacity 3",
+  expect   := "1,2,3 omitted 0",
+  setup    := setup (plan := join, children := 4, room := 3),
+  batches  := [batch (at := 1, events := [fails 0, fails 1, fails 2, fails 3])],
+)
+
+let twice := timeline (
+  name     := "beside concurrency_clone",
+  scenario := "resume a captured continuation twice",
+  expect   := "resume 0, reject",
+  setup    := setup (plan := join, children := 1),
+  batches  := [
+    batch (at := 1, events := [suspends 0]),
+    batch (at := 2, events := [resumes 0]),
+    batch (at := 3, events := [resumes 0]),
+    batch (at := 4, events := [ready 0]),
+  ],
+)
+
+let {public} timelines : [timeline] := [
+  later,
+  failing,
+  loser,
+  earlier,
+  holding,
+  order,
+  unclean,
+  secondary,
+  owing,
+  meanwhile,
+  undone,
+  clean,
+  torn,
+  repaired,
+  third,
+  anew,
+  overdue,
+  abandoned,
+  last,
+  roomy,
+  twice,
+]

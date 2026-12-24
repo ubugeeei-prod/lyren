@@ -1,0 +1,110 @@
+// What a row expects, as questions about what can be seen of a run. None of
+// them knows how the scope came to its acts.
+let env.package.cmp.(same)
+
+let env.package.num.digits.(decimal)
+
+let env.package.text.copy.(append)
+
+let env.package.text.find.(is_at)
+
+let env.package.text.list.(length)
+
+let env.runner.notes.(about, before, both, count, except, once)
+
+// How many children there were, what came and was done, the history with its
+// links and by ordinals, and the state of the lock.
+let {public} view := new (
+  children : u32,
+  notes    : [bytes],
+  events   : bytes,
+  ordinals : bytes,
+  lock     : bytes,
+)
+
+// A claim without an arm here is the history, the end of the scope or one act.
+let {public} holds :=
+  | (seen : view) (claim : bytes) : bool -> (
+    let view (
+      children := children,
+      notes    := notes,
+      events   := events,
+      ordinals := ordinals,
+      lock     := lock,
+    ) := seen;
+    match true with
+      | _ when same claim "0 wins" -> publishes notes "success 0"
+      | _ when same claim "release losers before publication" -> losers_released notes
+      | _ when same claim "complete cleanup and preserve success" ->
+        all_released notes |> both (first_report "ready " "success " notes)
+      | _ when same claim "no release"  -> count "release " notes = 0
+      | _ when same claim "one release" -> count "release " notes = 1
+      | _ when same claim "0 primary then 1"     ->
+        publishes notes "failure 0" |> both (is_at "(1, 0, 1, sibling)" events 0)
+      | _ when same claim "cancel unfinished"    -> others_stopped children notes
+      | _ when same claim "preserve causal pair" ->
+        publishes notes "failure 1" |> both (is_at "(1, 0, 1, rollback)" events 0)
+      | _ when same claim "no retry"       -> count "start " notes = 1
+      | _ when same claim "finish cleanup" -> all_released notes
+      | _ when same claim "retain original failure" ->
+        first_report "fails " "failure " notes
+      | _ when same claim "poison before unlock"    -> before "poison" "unlock " notes
+      | _ when same claim "remain poisoned"  ->
+        same lock "poisoned" |> both (count "clear" notes = 0)
+      | _ when same claim "no third attempt" ->
+        once notes "start 2" |> both (count "start 3" notes = 0)
+      | _ when same claim "reject"               -> count "reject " notes = 1
+      | _ when same claim "no poison"            -> count "poison"  notes = 0
+      | _ when same claim "link 2 to 1"          -> is_at "(2, 1, " events 0
+      | _ when same claim "retry after rollback" -> before "undo " "start 2" notes
+      | _ when same claim ordinals               -> true
+      | _ when publishes notes claim             -> true
+      | _                                        -> once notes claim
+  )
+
+// Whether the scope ends in this way, and only once.
+let publishes :=
+  | (notes : [bytes]) (end : bytes) : bool ->
+    append "publish " end |> once notes |> both (count "publish " notes = 1)
+
+// Whether the scope ends with the child that was the first to report so.
+let first_report :=
+  | (report end : bytes) (notes : [bytes]) : bool ->
+    match about report notes with
+      | []           -> false
+      | [child, .._] -> append end child |> publishes notes
+
+// Every value that came and is not delivered.
+let losers_released :=
+  | (notes : [bytes]) : bool -> (
+    let losers := about "ready " notes |> except (about "publish success " notes);
+    in_time "release " notes losers |> both (count "release " notes = length losers)
+  )
+
+let all_released :=
+  | (notes : [bytes]) : bool -> about "acquires " notes |> in_time "release " notes
+
+// Every child without a report.
+let others_stopped :=
+  | (children : u32) (notes : [bytes]) : bool -> (
+    let others := numbers 0 children
+      |> except (about "ready " notes)
+      |> except (about "fails " notes);
+    in_time "stop " notes others |> both (in_time "closes " notes others)
+  )
+
+let numbers :=
+  | (child stop : u32) : [bytes] -> match child < stop with
+    | true  -> [decimal child, ..numbers (child + 1) stop]
+    | false -> []
+
+// Whether each child has one note with a verb, before the publication.
+let in_time :=
+  | (verb : bytes) (notes children : [bytes]) : bool -> match children with
+    | [] -> true
+    | [child, ..rest] -> (
+      let note := append verb child;
+      match once notes note |> both (before note "publish " notes) with
+        | true  -> in_time verb notes rest
+        | false -> false
+    )

@@ -1,0 +1,212 @@
+// A timeline for each row of lyren/.x/tests/concurrency.jsonl. The row has
+// the expectation.
+let env.runner.concurrency.event.(
+  acquires,
+  asks,
+  batch,
+  breaks,
+  cancel,
+  closes,
+  copies,
+  dies,
+  fails,
+  leaves,
+  misses,
+  ready,
+  suspends,
+  takes,
+  trivial,
+  writes,
+)
+
+let env.runner.concurrency.lock.(poisoned)
+
+let env.runner.concurrency.run.(timeline)
+
+let env.runner.concurrency.scope.(join, limited, race, retry, setup, terms)
+
+let tie := timeline (
+  name     := "concurrency_tie",
+  scenario := "race ready indices 2,0,1 same batch",
+  setup    := setup (plan := race, children := 3),
+  batches  := [batch (at := 1, events := [ready 2, ready 0, ready 1])],
+)
+
+let timeout := timeline (
+  name     := "concurrency_timeout",
+  scenario := "ready result and deadline in same batch",
+  setup    := setup (plan := race, children := 1, deadline := limited 5),
+  batches  := [batch (at := 5, events := [ready 0])],
+)
+
+let parent := timeline (
+  name     := "concurrency_parent",
+  scenario := "deadline and parent cancellation in same batch",
+  setup    := setup (plan := join, children := 1, deadline := limited 5),
+  batches  := [
+    batch (at := 5, events := [cancel]),
+    batch (at := 6, events := [closes 0]),
+  ],
+)
+
+let late := timeline (
+  name     := "concurrency_late",
+  scenario := "cancel during mandatory cleanup after success committed",
+  setup    := setup (plan := race),
+  batches  := [
+    batch (at := 1, events := [asks 1, acquires 1]),
+    batch (at := 2, events := [ready 0]),
+    batch (at := 3, events := [cancel]),
+    batch (at := 4, events := [closes 1]),
+  ],
+)
+
+let acquire := timeline (
+  name     := "concurrency_acquire",
+  scenario := "cancel before acquisition commit",
+  setup    := setup (plan := join, children := 1),
+  batches  := [
+    batch (at := 1, events := [asks 0]),
+    batch (at := 2, events := [cancel]),
+    batch (at := 3, events := [closes 0]),
+  ],
+)
+
+let acquired := timeline (
+  name     := "concurrency_acquired",
+  scenario := "cancel after acquisition commit",
+  setup    := setup (plan := join, children := 1),
+  batches  := [
+    batch (at := 1, events := [asks 0]),
+    batch (at := 2, events := [acquires 0]),
+    batch (at := 3, events := [cancel]),
+    batch (at := 4, events := [closes 0]),
+  ],
+)
+
+let sibling := timeline (
+  name     := "concurrency_sibling",
+  scenario := "join failures at indices 1,0 together",
+  setup    := setup (plan := join, children := 3),
+  batches  := [
+    batch (at := 1, events := [fails 1, fails 0]),
+    batch (at := 2, events := [closes 2]),
+  ],
+)
+
+let rollback := timeline (
+  name     := "concurrency_rollback",
+  scenario := "primary failure then rollback fails",
+  setup    := setup (plan := terms (attempts := 3) |> retry),
+  batches  := [
+    batch (at := 1, events := [takes 1, writes 1]),
+    batch (at := 2, events := [fails 1]),
+    batch (at := 3, events := [breaks 1]),
+  ],
+)
+
+let deadline := timeline (
+  name     := "concurrency_deadline",
+  scenario := "deadline during cleanup of committed failure",
+  setup    := setup (plan := join, deadline := limited 5),
+  batches  := [
+    batch (at := 1, events := [acquires 1]),
+    batch (at := 3, events := [fails 0]),
+    batch (at := 5, events := []),
+    batch (at := 6, events := [closes 1]),
+  ],
+)
+
+// The other child waits for the lock, so it is the first one to have it after
+// the exit.
+let poison := timeline (
+  name     := "concurrency_poison",
+  scenario := "abnormal exit after dirty write",
+  setup    := setup (plan := join),
+  batches  := [
+    batch (at := 1, events := [takes 0, writes 0, takes 1]),
+    batch (at := 2, events := [dies 0]),
+    batch (at := 3, events := [closes 1]),
+  ],
+)
+
+let repair := timeline (
+  name     := "concurrency_repair",
+  scenario := "repair check fails",
+  setup    := setup (plan := join, data := poisoned),
+  batches  := [
+    batch (at := 1, events := [takes 0, misses 0, leaves 0]),
+    batch (at := 2, events := [takes 1, leaves 1]),
+    batch (at := 3, events := [ready 0, ready 1]),
+  ],
+)
+
+let three := timeline (
+  name     := "concurrency_retry",
+  scenario := "retry 3 under one deadline, deadline after attempt 2",
+  setup    := setup (
+    plan     := terms (attempts := 3, pause := 2) |> retry,
+    deadline := limited 8,
+  ),
+  batches := [
+    batch (at := 3, events := [fails 1]),
+    batch (at := 5, events := []),
+    batch (at := 7, events := [fails 2]),
+    batch (at := 8, events := []),
+    batch (at := 9, events := []),
+  ],
+)
+
+let history := timeline (
+  name     := "concurrency_history",
+  scenario := "events 1,2,3,4 with capacity 3",
+  setup    := setup (plan := join, children := 5, room := 3),
+  batches  := [
+    batch (at := 1, events := [fails 0, fails 1, fails 2, fails 3, fails 4]),
+  ],
+)
+
+let single := timeline (
+  name     := "concurrency_single",
+  scenario := "events 1,2,3 with capacity 1",
+  setup    := setup (plan := join, children := 4, room := 1),
+  batches  := [batch (at := 1, events := [fails 0, fails 1, fails 2, fails 3])],
+)
+
+let empty := timeline (
+  name     := "concurrency_empty",
+  scenario := "events 1,2,3 with capacity 0",
+  setup    := setup (plan := join, children := 4, room := 0),
+  batches  := [batch (at := 1, events := [fails 0, fails 1, fails 2, fails 3])],
+)
+
+let clone := timeline (
+  name     := "concurrency_clone",
+  scenario := "copy a captured continuation with trivial data",
+  setup    := setup (plan := join, children := 1),
+  batches  := [
+    batch (at := 1, events := [suspends 0]),
+    batch (at := 2, events := [copies (child := 0, captures := trivial)]),
+    batch (at := 3, events := [cancel]),
+    batch (at := 4, events := [closes 0]),
+  ],
+)
+
+let {public} timelines : [timeline] := [
+  tie,
+  timeout,
+  parent,
+  late,
+  acquire,
+  acquired,
+  sibling,
+  rollback,
+  deadline,
+  poison,
+  repair,
+  three,
+  history,
+  single,
+  empty,
+  clone,
+]

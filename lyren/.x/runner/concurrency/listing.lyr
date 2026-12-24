@@ -1,0 +1,124 @@
+// The listing of a run: the scenario, how the scope starts, every batch with
+// what the scope did, and whether each claim holds.
+let env.package.cmp.(same)
+
+let env.package.io.print
+
+let env.package.num.digits.(decimal)
+
+let env.package.text.copy.(concat, join)
+
+let env.runner.concurrency.claims
+
+let env.runner.concurrency.history
+
+let env.runner.concurrency.lock
+
+let env.runner.concurrency.run
+
+let env.runner.concurrency.scope
+
+let env.runner.scenarios
+
+let {public} show :=
+  | (from : run.timeline) (expect : bytes) : u32 -> (
+    let run.timeline (name := name, scenario := scenario, setup := setup, ..) := from;
+    let _ := concat [name, ": ", scenario] |> print.line;
+    let _ := concat ["  ", start setup] |> print.line;
+    run.replay from |> show_run setup (scenarios.claims expect)
+  )
+
+let start :=
+  | (from : scope.setup) : bytes -> (
+    let scope.setup (
+      plan     := aim,
+      children := children,
+      deadline := until,
+      room     := room,
+      data     := data,
+    ) := from;
+    concat [
+      plan_words aim children,
+      limit_words ", deadline " until,
+      room_words room,
+      lock_words ", " data,
+    ]
+  )
+
+let plan_words :=
+  | (aim : scope.plan) (children : u32) : bytes -> match aim with
+    | scope.race -> concat ["race of ", decimal children]
+    | scope.join -> concat ["join of ", decimal children]
+    | scope.retry how -> (
+      let scope.terms (attempts := attempts, pause := pause, each := each) := how;
+      let first := concat ["retry ", decimal attempts, ", pause ", decimal pause];
+      concat [first, limit_words ", each " each]
+    )
+
+let limit_words :=
+  | (label : bytes) (until : scope.limit) : bytes -> match until with
+    | scope.unlimited -> ""
+    | scope.limited n -> concat [label, decimal n]
+
+let room_words :=
+  | (room : u32) : bytes -> match room with
+    | 16 -> ""
+    | _  -> concat [", room ", decimal room]
+
+let lock_words :=
+  | (label : bytes) (now : lock.state) : bytes -> match now with
+    | lock.whole    -> ""
+    | lock.dirty    -> concat [label, "dirty lock"]
+    | lock.poisoned -> concat [label, "poisoned lock"]
+
+let show_run :=
+  | (from : scope.setup) (texts : [bytes]) (run.run (turns, end) : run.run) : u32 -> (
+    let scope.setup (children := children, room := room, ..) := from;
+    let _    := show_turns turns;
+    let seen := claims.view (
+      children := children,
+      notes    := run.notes turns,
+      events   := scope.history_of end |> history.words    room,
+      ordinals := scope.history_of end |> history.ordinals room,
+      lock     := scope.data_of end |> lock.words,
+    );
+    let _ := show_end seen;
+    show_claims seen texts
+  )
+
+let show_turns :=
+  | (turns : [run.turn]) : u32 -> match turns with
+    | [] -> 0
+    | [run.turn (at := at, came := came, did := did), ..rest] -> (
+      let what := match came with
+        | []       -> "nothing"
+        | [_, .._] -> join ", " came;
+      let acts := match did with
+        | []       -> ""
+        | [_, .._] -> concat [" -> ", join ", " did];
+      let _ := concat ["  ", decimal at, ": ", what, acts] |> print.line;
+      show_turns rest
+    )
+
+// A history without events and a lock with whole data say nothing.
+let show_end :=
+  | (seen : claims.view) : u32 -> (
+    let claims.view (events := events, lock := data, ..) := seen;
+    let _ := match same events "empty omitted 0" with
+      | true  -> 0
+      | false -> concat ["  history ", events] |> print.line;
+    match same data "whole" with
+      | true  -> 0
+      | false -> concat ["  lock ", data] |> print.line
+  )
+
+let show_claims :=
+  | (seen : claims.view) (texts : [bytes]) : u32 -> match texts with
+    | [] -> 0
+    | [claim, ..rest] -> (
+      let verdict := match claims.holds seen claim with
+        | true  -> "  holds "
+        | false -> "  fails ";
+      let _ := concat [verdict, claim] |> print.line;
+      show_claims seen rest
+    )

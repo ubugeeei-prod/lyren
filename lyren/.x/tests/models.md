@@ -2,7 +2,9 @@
 
 The [conformance index](README.md) lists the families whose expected
 results come from these models, and its
-[reproduction steps](README.md#reproduce) run them.
+[reproduction steps](README.md#reproduce) run them. The
+[scheduler model](#scheduler-model) reads a scenario file instead and has a
+[replay](../../../tests/compiler/models/README.md) of its own.
 
 ## Grapheme model
 
@@ -129,10 +131,48 @@ required cleanup completes. It does not execute tasks or establish
 progress, synchronization or compiler support.
 
 [Shape](effects/batch/shapes.lyr) and [composition](effects/batch/composition.lyr)
-cases separately track typing, evaluation and ownership. The existing
-[timeline cases](concurrency.jsonl) cover events arriving in different
+cases separately track typing, evaluation and ownership. The
+[scheduler model](#scheduler-model) covers events arriving in different
 batches, including late cancellation. Keep the batch shards split by
 cleanup outcome so observation replay fits the bootstrap arena.
+
+## Scheduler model
+
+The [scheduler model](../runner/concurrency/) replays the
+[timeline cases](concurrency.jsonl) by the rules of
+[structured concurrency](../spec/29-concurrency.md). Its
+[scope](../runner/concurrency/scope.lyr) is a race, a join or a retry. It has
+a clock, children in input order, a [lock](../runner/concurrency/lock.lyr)
+whose data changes in transactions, and a
+[history](../runner/concurrency/history.lyr) with room for some events.
+
+A timeline is a list of batches. Each one has an instant and the
+[events](../runner/concurrency/event.lyr) that came until then. The scope
+learns all of them before it decides, and answers with
+[acts](../runner/concurrency/act.lyr) such as `stop 1`, `release 0` and
+`publish success 0`. [Claims](../runner/concurrency/claims.lyr) turn the
+expectation of a case into questions about these acts. They do not see the
+state of the scope.
+
+[rows.lyr](../runner/concurrency/rows.lyr) has the timeline of each case. It
+fills in what the case leaves out, such as the child that gets the poisoned
+lock next. [near.lyr](../runner/concurrency/near.lyr) has more timelines. Each
+changes a fact of a case, so that another rule decides. The replay pins what
+every timeline does. It also breaks one rule at a time and wants a claim to
+fail.
+
+The chapter leaves two points open, and the model has to choose.
+
+* The parent of an event in the history is the last one of the same child,
+  or 0 for the outcome.
+* The failure policy selects a timeout inside an attempt, so the next attempt
+  follows.
+
+The batches are given, so the model says nothing about which ones a real
+scheduler makes. It has no wakes, no fairness, no nested scopes and no
+admission of children, and the count of omitted events does not saturate. A
+child is only what it reports. This is no evidence for a compiler or for the
+ordering of memory.
 
 ## Resource models
 
