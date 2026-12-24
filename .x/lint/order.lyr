@@ -56,7 +56,7 @@ let files :=
     | 0 -> 0
     | _ -> (
       let n := read_path name x 0;
-      let _ := match true with
+      let _ := match n with
         | _ when converted name n lists -> file b (read_text b (next 0) 0)
         | _                             -> skip (next 0);
       let _ := write 0;
@@ -84,7 +84,7 @@ let next :=
 let converted :=
   | (name : bytes) (n : u32) (lists : ([bytes], [bytes])) : bool -> (
     let (among, except) := lists;
-    match true with
+    match n with
       | _ when listed name n except -> false
       | _ when listed name n among  -> holds name n (n - 4) ".lyr"
       | _                           -> false
@@ -94,9 +94,9 @@ let converted :=
 let listed :=
   | (name : bytes) (n : u32) (texts : [bytes]) : bool -> match texts with
     | [] -> false
-    | [text, ..rest] -> match holds name n 0 text with
-      | true  -> true
-      | false -> listed name n rest
+    | [text, ..rest] -> match n with
+      | _ when holds name n 0 text -> true
+      | _                          -> listed name n rest
 
 let holds :=
   | (name : bytes) (n at : u32) (part : bytes) : bool -> match n with
@@ -104,8 +104,8 @@ let holds :=
     | _                         -> same name at part 0
 
 let same :=
-  | (b : bytes) (at : u32) (part : bytes) (i : u32) : bool -> match true with
-    | _ when i = size part -> true
+  | (b : bytes) (at : u32) (part : bytes) (i : u32) : bool -> match size part - i with
+    | 0 -> true
     | _ when get (b, at + i) = get (part, i) -> same b at part (i + 1)
     | _                                      -> false
 
@@ -137,9 +137,9 @@ let a_word := 97
 // Read the token from i on past comments and text: its kind, its first byte
 // and the byte behind it. The kind is zero at the end.
 let token :=
-  | (b : bytes) (i end : u32) : (u32, u32, u32) -> match i < end with
-    | false -> (0, end, end)
-    | true  -> (
+  | (b : bytes) (i end : u32) : (u32, u32, u32) -> match end - i with
+    | 0 -> (0, end, end)
+    | _ -> (
       let x := get (b, i);
       match x with
         | 34 -> token b (quote_end b x (i + 1)) end
@@ -177,9 +177,9 @@ let in_word :=
     | _                  -> x - 97 < 26
 
 let word_end :=
-  | (b : bytes) (i : u32) : u32 -> match in_word (get (b, i)) with
-    | true  -> word_end b (i + 1)
-    | false -> i
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | _ when in_word (get (b, i)) -> word_end b (i + 1)
+    | _                           -> i
 
 let opens :=
   | (b : bytes) (kind start : u32) : bool -> match kind with
@@ -198,7 +198,7 @@ let offered := 2
 let tests   := 3
 
 let declare_row :=
-  | (b : bytes) (start stop end row : u32) : u32 -> match true with
+  | (b : bytes) (start stop end row : u32) : u32 -> match start with
     | _ when spells b start stop "env" -> save_row b row start start tests
     | _ when spells b start stop "let" -> (
       let (mark, name, behind) := token b stop end;
@@ -207,9 +207,10 @@ let declare_row :=
           let (_, scope, scope_end) := token b behind end;
           let (_, _, closed)        := token b scope_end end;
           let (_, from, to)         := token b closed end;
-          match spells b scope scope_end "public" with
-            | true  -> name_row b row from to offered
-            | false -> name_row b row from to (kind_from b to end)
+          let kind := match scope with
+            | _ when spells b scope scope_end "public" -> offered
+            | _                                        -> kind_from b to end;
+          name_row b row from to kind
         )
         | _   -> name_row b row name behind (kind_from b behind end)
     )
@@ -263,7 +264,7 @@ let save_half :=
 
 // An import has no name of its own. The first of two declarations keeps theirs.
 let name_row :=
-  | (b : bytes) (row start stop kind : u32) : u32 -> match true with
+  | (b : bytes) (row start stop kind : u32) : u32 -> match start with
     | _ when spells b start stop "env" -> save_row b row start start other
     | _ -> (
       let _     := save_row b row start stop kind;
@@ -296,17 +297,17 @@ let half :=
 let named :=
   | (b : bytes) (at start stop : u32) : bool -> (
     let from := word b at;
-    match word b (at + to_end) - from = stop - start with
-      | true  -> equal b from start stop
-      | false -> false
+    match word b (at + to_end) - from - (stop - start) with
+      | 0 -> equal b from start stop
+      | _ -> false
   )
 
 let word :=
   | (b : bytes) (at : u32) : u32 -> half b at + 65536 * half b (at + 2)
 
 let equal :=
-  | (b : bytes) (i j stop : u32) : bool -> match true with
-    | _ when j = stop                -> true
+  | (b : bytes) (i j stop : u32) : bool -> match stop - j with
+    | 0 -> true
     | _ when get (b, i) = get (b, j) -> equal b (i + 1) (j + 1) stop
     | _                              -> false
 
@@ -375,9 +376,9 @@ let call :=
     let pair := at_calls + 8 * calls;
     let _    := save b pair from;
     let _    := save b (pair + 4) to;
-    let _    := match word b (row_at from + to_kind) = tests with
-      | true  -> save b (at + to_kind) offered
-      | false -> 0;
+    let _    := match from with
+      | _ when word b (row_at from + to_kind) = tests -> save b (at + to_kind) offered
+      | _                                             -> 0;
     let _ := match word b (at + to_caller) with
       | 0 -> save b (at + to_caller) from
       | _ -> 0;
@@ -397,7 +398,7 @@ let check :=
     | _ -> check b (row + 1) rows calls last line
 
 let misplaced :=
-  | (b : bytes) (at row calls : u32) : bool -> match true with
+  | (b : bytes) (at row calls : u32) : bool -> match row with
     | _ when word b (at + to_caller) < row  -> false
     | _ when word b (at + to_kind) = helper -> (
       let _ := save b (at + to_mark) row;
@@ -414,36 +415,39 @@ let reach :=
       | _ -> reach b row 0 calls 0
     | _ -> (
       let pair := at_calls + 8 * i;
-      let to   := row_at (word b (pair + 4)) + to_mark;
-      let new  := match marked b (word b pair) row with
-        | false -> 0
-        | true  -> match word b to with
-          | _ when word b to = row -> 0
-          | _ -> (
-            let _ := save b to row;
-            1
-          );
+      let new  := match i with
+        | _ when marked b (word b pair) row -> put_mark b (word b (pair + 4)) row
+        | _                                 -> 0;
       reach b row (i + 1) calls (added + new)
     )
 
 let marked :=
   | (b : bytes) (from row : u32) : bool -> word b (row_at from + to_mark) = row
 
+// Mark a row and return 1, or 0 when it has this mark already.
+let put_mark :=
+  | (b : bytes) (to row : u32) : u32 -> match to with
+    | _ when marked b to row -> 0
+    | _ -> (
+      let _ := save b (row_at to + to_mark) row;
+      1
+    )
+
 // Whether a caller of the function is none of those that it leads to.
 let has_stranger :=
   | (b : bytes) (row i calls : u32) : bool -> (
     let pair := at_calls + 8 * i;
-    match true with
-      | _ when i = calls -> false
-      | _ when word b (pair + 4) = row -> match marked b (word b pair) row with
-        | true  -> has_stranger b row (i + 1) calls
-        | false -> true
+    match calls - i with
+      | 0 -> false
+      | _ when word b (pair + 4) = row -> match i with
+        | _ when marked b (word b pair) row -> has_stranger b row (i + 1) calls
+        | _                                 -> true
       | _                              -> has_stranger b row (i + 1) calls
   )
 
 let line_of :=
-  | (b : bytes) (at i line : u32) : u32 -> match true with
-    | _ when i = at          -> line
+  | (b : bytes) (at i line : u32) : u32 -> match at - i with
+    | 0 -> line
     | _ when get (b, i) = 10 -> line_of b at (i + 1) (line + 1)
     | _                      -> line_of b at (i + 1) line
 
@@ -460,16 +464,16 @@ let report :=
 let emit :=
   | (text : bytes) : u32 -> write_bytes text 0
   | (n    : u32)   : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> emit (n / 10);
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> emit (n / 10);
     write (48 + n % 10)
   )
 
 let write_bytes :=
-  | (text : bytes) (i : u32) : u32 -> match i = size text with
-    | true  -> 0
-    | false -> (
+  | (text : bytes) (i : u32) : u32 -> match size text - i with
+    | 0 -> 0
+    | _ -> (
       let _ := write (get (text, i));
       write_bytes text (i + 1)
     )
