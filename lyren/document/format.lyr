@@ -1,9 +1,9 @@
 // Like fmt.lyr, decide which spans are safe before producing output.
 // Triple quotes or block comments disable rewriting across the entire file.
 let multiline :=
-  | (text : bytes) (i end : u32) : bool -> match i + 1 < end with
-    | false -> false
-    | true  -> (
+  | (text : bytes) (i end : u32) : bool -> match i with
+    | _ when end < i + 2 -> false
+    | _ -> (
       let next := get (text, i + 1);
       match get (text, i) with
         | 47 when next = 42 -> true
@@ -57,25 +57,27 @@ let trailing_trivia :=
 let value_range :=
   | (text tokens : bytes) (left op end : u32) -> (
     let right := horizontal text (op + 1) end;
-    match simple_value text tokens right end with
-      | false -> (0, 0)
-      | true  -> (
-        let stop := next_mark tokens (right + 1) end;
-        match trailing_trivia text tokens stop end with
-          | true  -> (left, right)
-          | false -> (0, 0)
-      )
+    match right with
+      | _ when lone_value text tokens right end -> (left, right)
+      | _                                       -> (0, 0)
   )
+
+// A simple value with nothing after it on its line but a comment.
+let lone_value :=
+  | (text tokens : bytes) (i end : u32) : bool -> match i with
+    | _ when simple_value text tokens i end ->
+      trailing_trivia text tokens (next_mark tokens (i + 1) end) end
+    | _                                     -> false
 
 let assignment :=
   | (text tokens : bytes) (name end : u32) -> (
     let left := next_mark tokens (name + 1) end;
     let op   := horizontal text left end;
-    match mark_is tokens op end 61 with
-      | false -> (0, 0)
-      | true  -> match plain_name text name left with
-        | true  -> value_range text tokens left op end
-        | false -> (0, 0)
+    match op with
+      | _ when mark_is tokens op end 61 -> match name with
+        | _ when plain_name text name left -> value_range text tokens left op end
+        | _                                -> (0, 0)
+      | _                               -> (0, 0)
   )
 
 let rewrite :=
@@ -88,9 +90,9 @@ let rewrite :=
       | _ when length = 0  -> (0, 0)
       | _ when keyword_let text start (start + 3) -> (
         let name := horizontal text (start + 3) end;
-        match mark_is tokens name end identifier with
-          | true  -> assignment text tokens name end
-          | false -> (0, 0)
+        match name with
+          | _ when mark_is tokens name end identifier -> assignment text tokens name end
+          | _                                         -> (0, 0)
       )
       | _                                         -> (0, 0)
   )
@@ -107,24 +109,23 @@ let render_line :=
     )
 
 let format_lines :=
-  | (doc : revision) (line : u32) (out : bytes) (at : u32) : u32 ->
-    match line = line_count doc with
-      | true  -> at
-      | false -> (
-        let start := byte_start doc line;
-        let end   := byte_start doc (line + 1);
-        let (left, right) := rewrite doc line end;
-        let next := match size out with
-          | 0 when left = right -> at + (end - start)
-          | 0 -> at + (end - start) + 3 - (right - left)
-          | _ -> render_line (source doc) out at start end left right;
-        format_lines doc (line + 1) out next
-      )
+  | (doc : revision) (line : u32) (out : bytes) (at : u32) : u32 -> match line with
+    | _ when line = line_count doc -> at
+    | _ -> (
+      let start := byte_start doc line;
+      let end   := byte_start doc (line + 1);
+      let (left, right) := rewrite doc line end;
+      let next := match size out with
+        | 0 when left = right -> at + (end - start)
+        | 0 -> at + (end - start) + 3 - (right - left)
+        | _ -> render_line (source doc) out at start end left right;
+      format_lines doc (line + 1) out next
+    )
 
 let {public} format :=
-  | (doc : revision) -> match multiline (source doc) 0 (byte_count doc) with
-    | true  -> text_copy doc
-    | false -> (
+  | (doc : revision) -> match true with
+    | _ when multiline (source doc) 0 (byte_count doc) -> text_copy doc
+    | _ -> (
       let length := format_lines doc 0 (alloc 0) 0;
       let out    := alloc length;
       let _      := format_lines doc 0 out 0;
