@@ -1,5 +1,6 @@
-// Recover immutable snapshots from the host by URI. The two edit buffers
-// alternate so a failed range or stale version cannot modify saved bytes.
+// Recover immutable snapshots from the host by URI. An edit works on a copy
+// and writes a snapshot only once the whole notification has passed, so a
+// failed range or a stale version cannot modify saved bytes.
 
 // Where a position of a request points: nowhere, since its fields are no
 // line and column, outside the document or inside a surrogate pair, which
@@ -45,18 +46,118 @@ let address_of :=
     | outside   -> write 256
     | malformed -> write 256
 
+// Edits work on the text around a gap, so that each one costs its distance
+// from the one before and not the whole text. The bytes before the gap lie
+// in the first buffer, from 520000 up to the first word, and those after it
+// in the second, from the second word up to 782144. Either buffer has room
+// for a whole text. The gap stands at the start of a line, which the third
+// word counts from zero.
+let text_gap := new (u32, u32, u32)
+
+// Whether the gap splits a CRLF, as a count.
+let split_break :=
+  | (b : bytes) (left right : u32) : u32 -> match left with
+    | 520000                -> 0
+    | _ when right = 782144 -> 0
+    | _ when get (b, left - 1) = 13 -> match get (b, right) with
+      | 10 -> 1
+      | _  -> 0
+    | _                             -> 0
+
+// How many lines end right before the gap, none or one.
+let ended :=
+  | (b : bytes) (left right : u32) : u32 -> match get (b, left - 1) with
+    | 10 -> 1
+    | 13 -> 1 - split_break b left right
+    | _  -> 0
+
+// Carry text over the gap until it stands at the start of a line further
+// down. A text without that line has no place for the edit.
+let lowered :=
+  | (b : bytes) (left right line target : u32) : text_gap -> match line with
+    | _ when line = target  -> text_gap (left, right, line)
+    | _ when right = 782144 -> text_gap (left, right, write 256)
+    | _ -> (
+      let _ := put (b, left, get (b, right));
+      let n := ended b (left + 1) (right + 1);
+      lowered b (left + 1) (right + 1) (line + n) target
+    )
+
+// Carry text back over the gap until it stands at the start of the target,
+// which is this line or one further up.
+let raised :=
+  | (b : bytes) (left right line target : u32) : text_gap -> match left with
+    | 520000 -> text_gap (left, right, line)
+    | _ -> (
+      let n := ended b left right;
+      match line with
+        | _ when line - n < target -> text_gap (left, right, line)
+        | _ -> (
+          let _ := put (b, right - 1, get (b, left - 1));
+          raised b (left - 1) (right - 1) (line - n) target
+        )
+    )
+
+let gap_at :=
+  | (b : bytes) (text_gap (left, right, line) : text_gap) (target : u32) : text_gap ->
+    match line with
+      | _ when line < target -> lowered b left right line target
+      | _                    -> raised b left right line target
+
+// The start of the line n lines below the one at p, after the gap.
+let line_below :=
+  | (b : bytes) (p n : u32) : u32 -> match n with
+    | 0                 -> p
+    | _ when p = 782144 -> write 256
+    | _ -> (
+      let width := line_break b p 782144;
+      match width with
+        | 0 -> line_below b (p + 1) n
+        | _ -> line_below b (p + width) (n - 1)
+    )
+
+// The address col UTF-16 units after p on its line.
+let column :=
+  | (b : bytes) (p col : u32) : u32 -> address_of (offset b p 782144 0 col)
+
+let line_and_column :=
+  | (b : bytes) (pos : u32) : (u32, u32) -> (
+    let line := unsigned b (field b pos (bytes "line"));
+    let col  := unsigned b (field b pos (bytes "character"));
+    let _    := require (line < 2147483648);
+    let _    := require (col  < 2147483648);
+    (line, col)
+  )
+
+// The end of a range that starts at column first of its line, at address
+// start, and reaches n lines further down.
+let range_end :=
+  | (b : bytes) (start first n last : u32) : u32 -> match n with
+    | 0 -> (
+      let ordered := require (first < last + 1);
+      column b start (last - first)
+    )
+    | _ -> column b (line_below b start n) last
+
+// Replace a range by a text. The gap opens at the first line of the range
+// and returns there. A text that starts with LF completes a CR before it,
+// so that line is then part of the one above.
 let patch :=
-  | (b : bytes) (src end dst range replacement : u32) : u32 -> (
-    let start   := address_of (position (b, src, end, field b range (bytes "start")));
-    let stop    := address_of (position (b, src, end, field b range (bytes "end")));
-    let ordered := require (start < stop + 1);
-    let bounded_stop := require (stop  < end  + 1);
-    let n            := length b replacement;
-    let new_size     := start - src + n + (end - stop);
-    let bounded      := require (new_size < 131073);
-    let head         := move b src dst (start - src);
-    let middle       := move b (start_at b replacement + 1) head n;
-    move b stop middle (end - stop)
+  | (b : bytes) (around : text_gap) (range text : u32) : text_gap -> (
+    let (top, first)   := line_and_column b (field b range (bytes "start"));
+    let (bottom, last) := line_and_column b (field b range (bytes "end"));
+    let ordered := require (top < bottom + 1);
+    let text_gap (left, right, _) := gap_at b around top;
+    let start    := column b right first;
+    let stop     := range_end b start first (bottom - top) last;
+    let n        := length b text;
+    let head     := move b right left (start - right);
+    let new_size := head - 520000 + n + (782144 - stop);
+    let bounded  := require (new_size < 131073);
+    let tail     := stop - n;
+    let _        := move b (start_at b text + 1) tail n;
+    let line     := top - split_break b head tail;
+    raised b head tail line line
   )
 
 let replace :=
@@ -66,17 +167,26 @@ let replace :=
     move b (start_at b item + 1) dst n
   )
 
+// A whole text of n bytes from src on, below a gap at its top.
+let below_gap :=
+  | (b : bytes) (src n : u32) : text_gap -> (
+    let bounded := require (n < 131073);
+    let right   := 782144 - n;
+    let _       := move b src right n;
+    text_gap (520000, right, 0)
+  )
+
 let changes :=
-  | (b : bytes) (src end dst item last : u32) : (u32, u32) -> match item with
-    | _ when item = last -> (src, end)
+  | (b : bytes) (around : text_gap) (item last : u32) : text_gap -> match item with
+    | _ when item = last -> around
     | _ -> (
       let text  := field b item (bytes "text");
       let valid := require (kind (b, text) = 34);
       let range := field b item (bytes "range");
       let next  := match range with
-        | 0 -> replace b dst text
-        | _ -> patch b src end dst range text;
-      changes b dst next src (following b item) last
+        | 0 -> below_gap b (start_at b text + 1) (length b text)
+        | _ -> patch b around range text;
+      changes b next (following b item) last
     )
 
 let trailing_space :=
@@ -152,8 +262,10 @@ let change :=
     let previous := word b 519996;
     match version with
       | _ when previous + 2147483648 < version + 2147483648 -> (
-        let edited := changes b 520000 (519996 + n) 651072 (items + 12) last;
-        snapshot (b, uri, version, edited)
+        let around := below_gap b 520000 (n - 4);
+        let text_gap (left, right, _) := changes b around (items + 12) last;
+        let end := move b right left (782144 - right);
+        snapshot (b, uri, version, 520000, end)
       )
       | _                                                   -> 0
   )

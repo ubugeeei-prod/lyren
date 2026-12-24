@@ -94,6 +94,12 @@ queries, formatting, document symbols, folding ranges, selection ranges
 and quick fixes. It also feeds `lsp_syntax` verdict lines directly,
 malformed ones included.
 
+For `lsp_edit_tests`, append `client.lyr`, `documents.lyr`, `next_client.lyr`
+and [edits.lyr](../../../tests/compiler/lsp/edits.lyr) to another copy of the
+prefix. It starts `lsp_server` without the host and compares every byte of
+the snapshot that a notification leads to: edits in order, a CR and an LF
+that come together, refused places and 500 edits in one notification.
+
 For `lsp_config_tests`, append `client.lyr`, `documents.lyr` and
 [configs.lyr](../../../tests/compiler/lsp/configs.lyr) to another copy of the
 prefix. It opens a module, a broken one, one without a public root and one
@@ -137,6 +143,7 @@ prints `Native LSP tests passed.` and exits zero. The client leaves stdin
 open while awaiting each reply, checks framing and EOF, and checks the
 child exit status. It also sends synthetic hover facts directly to the
 two filters to test UTF-16 locations and malformed rows. Run
+`"$dir/lsp_edit_tests" "$dir"`, which prints `LSP edit tests passed.`, and
 `"$dir/lsp_config_tests" "$dir"` the same way, which prints
 `Configuration LSP tests passed.`, `"$dir/lsp_next_tests" "$dir"`, which prints
 `Next-dialect LSP tests passed.`, and `"$dir/lsp_hover_tests" "$dir"`,
