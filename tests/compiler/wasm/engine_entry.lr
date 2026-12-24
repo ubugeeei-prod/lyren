@@ -229,18 +229,64 @@ let decode :=
       | false -> invalid vm
   )
 
-// Read the decimal module size up to LF: one to seven digits.
+// Read the decimal module size: one to seven digits. LF ends the request
+// and a space starts the export that it names.
 let module_size :=
   | (vm : bytes) (value width : u32) : u32 -> (
     let x := read 0;
     match true with
-      | _ when x == 10     -> match width with
-        | 0 -> invalid vm
-        | _ -> value
+      | _ when width == 0  -> match x - 48 < 10 with
+        | true  -> module_size vm (x - 48) 1
+        | false -> invalid vm
+      | _ when x == 10     -> value
+      | _ when x == 32     -> (let _ := entry_name vm 0; value)
       | _ when width == 7  -> invalid vm
       | _ when x - 48 < 10 -> module_size vm (value * 10 + (x - 48)) (width + 1)
       | _                  -> invalid vm
   )
+
+let entry_name :=
+  | (vm : bytes) (length : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 10 -> set_word vm r_name length
+      | 32 -> (
+        let _ := set_word vm r_name length;
+        entry_inputs vm
+      )
+      | _ when x - 33 < 94 -> match length == name_room with
+        | true  -> invalid vm
+        | false -> (
+          let _ := put (vm, name_at + length, x);
+          entry_name vm (length + 1)
+        )
+      | _                  -> invalid vm
+  )
+
+// Push the inputs. The values below the entry's frame stay in place while
+// the module is decoded.
+let entry_inputs :=
+  | (vm : bytes) : u32 -> (
+    let x := read 0;
+    let (n, end) := match x with
+      | 45 -> (
+        let (amount, end) := entry_digits vm (read 0) 0 0;
+        (0 - amount, end)
+      )
+      | _  -> entry_digits vm x 0 0;
+    let _ := push32 vm n;
+    match end with
+      | 32 -> entry_inputs vm
+      | _  -> 0
+  )
+
+let entry_digits :=
+  | (vm : bytes) (x n width : u32) : (u32, u32) -> match x with
+    | _ when width == 11 -> (invalid vm, 0)
+    | _ when x - 48 < 10 -> entry_digits vm (read 0) (n * 10 + x - 48) (width + 1)
+    | 10 when 0 < width  -> (n, x)
+    | 32 when 0 < width  -> (n, x)
+    | _                  -> (invalid vm, 0)
 
 let read_module :=
   | (vm : bytes) (at left : u32) : u32 -> match left with
@@ -267,14 +313,19 @@ let load_module :=
       set_word vm r_function_base (module_end + (4 - module_end % 4))
     )
 
-// The entry must be a defined function. Entering it with no arguments
-// checks its parameters.
+// The entry must be a defined function that takes exactly the requested
+// inputs. Entering it checks their types.
 let run_entry :=
   | (vm : bytes) : u32 -> (
     let entry := word_at vm r_entry;
     let _     := match entry < word_at vm r_imports + 1 with
       | true  -> invalid vm
-      | false -> 0;
+      | false -> (
+        let params := type_byte vm (function_word vm (entry - 1) 0) 0;
+        match params == half_at vm r_values with
+          | true  -> 0
+          | false -> invalid vm
+      );
     match running vm with
       | true  -> execute vm (enter_function vm (entry - 1) 0) 0
       | false -> 0
@@ -287,6 +338,28 @@ let decimal_digits :=
       let _ := write (48 + value / place % 10);
       decimal_digits value (place / 10)
     )
+
+// The result of a requested export is the only value left.
+let entry_result :=
+  | (vm : bytes) : u32 -> match word_at vm r_name with
+    | 0 -> 0
+    | _ -> match half_at vm r_values == 1 with
+      | false -> 0
+      | true  -> (
+        let n := word_at vm (value_at 0 + 1);
+        let _ := match n < 2147483648 with
+          | true  -> decimal_number n
+          | false -> (let _ := write 45; decimal_number (0 - n));
+        write 10
+      )
+
+let decimal_number :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> decimal_number (n / 10);
+    write (48 + n % 10)
+  )
 
 let main :=
   | (_ : u32) : u32 -> (
@@ -301,5 +374,8 @@ let main :=
       | false -> 0;
     let _ := write (get (vm, r_stop));
     let _ := decimal_digits steps 1000000000;
-    write 10
+    let _ := write 10;
+    match get (vm, r_stop) == outcome_returned with
+      | true  -> entry_result vm
+      | false -> 0
   )

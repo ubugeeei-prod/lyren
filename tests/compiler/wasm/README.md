@@ -150,6 +150,9 @@ refused rather than guessed.
 Its input is the module size in decimal, LF, the module, then the guest's
 standard input. It writes the guest's output, then one outcome letter,
 ten decimal digits counting executed instructions and LF, and halts.
+A size line such as `72 main -4` invokes the named export with signed i32
+inputs instead, and an H line is then followed by the signed i32 that it
+returned. The [Coda replay](../coda-run/) uses this form.
 
 | Letter | Outcome |
 | --- | --- |
