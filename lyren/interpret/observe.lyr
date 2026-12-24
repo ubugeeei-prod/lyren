@@ -109,16 +109,21 @@ let render_parts :=
       )
   )
 
-// A number takes its decimal digits, counted as twenty, and a text renders
-// one level deeper.
+// A number takes its decimal digits, counted as ten for each of its words,
+// and a text renders one level deeper.
 let render_hole :=
   | (b v out : bytes) (value depth sum : u32) (shown : bool) : u32 ->
     match value_kind v value with
       | 2 -> (
-        let _ := match shown with
-          | true  -> print_number v value
-          | false -> 0;
-        sum + 20
+        let renders := match shown with
+          | true  -> (
+            let _ := print_number v out value;
+            true
+          )
+          | false -> number_prints v value;
+        match renders with
+          | true  -> sum + number_count v value * 10
+          | false -> text_limit + 1
       )
       | 3 -> render_text b v out value (depth + 1) sum shown
       | _ -> text_limit + 1
@@ -232,7 +237,9 @@ let print_result :=
     | 1  -> match value_first v value with
       | 1 -> print_text "true"  0
       | _ -> print_text "false" 0
-    | 2  -> print_number v value
+    | 2  -> match number_prints v value with
+      | true  -> print_number v out value
+      | false -> print_text "other" 0
     | 3  -> print_quoted b v out value
     | 4  -> print_text "()" 0
     | 5  -> (
@@ -325,47 +332,6 @@ let print_payload :=
         write 41
       )
   )
-
-// A number in decimal. A negative one prints a minus and then its
-// magnitude, the two's complement of both words, so i8 (-128) prints -128.
-// A signed scalar's sign bit, past its width in the high word, tells one,
-// and so does the mark that negated leaves on a numeral, as on the -1 of
-// some (-1), which no scalar reached.
-let print_number :=
-  | (v : bytes) (value : u32) : u32 -> (
-    let low    := value_first v value;
-    let high   := value_third v value;
-    let borrow := match low with
-      | 0 -> 0
-      | _ -> 1;
-    let negative := match true with
-      | _ when get (v, value + 1) = 1             -> true
-      | _ when signed_word (value_second v value) -> 2147483647 < high
-      | _                                         -> false;
-    match negative with
-      | false -> print_wide high low
-      | true  -> (
-        let _ := write 45;
-        print_wide (0 - high - borrow) (0 - low)
-      )
-  )
-
-// A number of the words high and low in decimal: the quotient by ten, then
-// the last digit. The division takes the high word, then each 16-bit half
-// of the low one with the remainder before it, so no step leaves a word.
-let print_wide :=
-  | (high low : u32) : u32 -> match high with
-    | 0 -> print_decimal low
-    | _ -> (
-      let upper    := high / 10;
-      let middle   := (high - upper * 10) * 65536 + low / 65536;
-      let rest     := middle - middle / 10 * 10;
-      let lower    := rest * 65536 + low_half low;
-      let quotient := middle / 10 * 65536 + lower / 10;
-      let digit    := lower - lower / 10 * 10;
-      let _        := print_wide upper quotient;
-      write (48 + digit)
-    )
 
 // A floating number as a numeral that names it exactly: an integer below
 // 2^64 in decimal, as 16777216, and any other in hex, as 0x1.8p+0 for 1.5.
@@ -629,11 +595,16 @@ let exceeded_text :=
     | 6 -> "steps"
     | _ -> "depth"
 
+// The steps that the run took count no more, and the register counts those
+// of number_prints.
 let print_observed :=
-  | (b v out : bytes) (request : u32) : u32 -> match request with
-    | 80 -> print_program b v out
-    | 78 -> print_stop    b v out
-    | _  -> print_outcome b v out request
+  | (b v out : bytes) (request : u32) : u32 -> (
+    let _ := store_word v 24 0;
+    match request with
+      | 80 -> print_program b v out
+      | 78 -> print_stop    b v out
+      | _  -> print_outcome b v out request
+  )
 
 // A run that did not complete prints its outcome and source offset, as in
 // invalid 2@318. The detail is the broken obligation, the missing feature

@@ -1,0 +1,80 @@
+// The integer scalars, by their prelude words or codes, and the words that a
+// number keeps in its record, see value_u32 in arena.lyr. The run filter and
+// the observer both read them.
+
+// An integer scalar of 1 to 65535 bits without a prelude word, as u24 or
+// i300, has this code plus its bits, and other_signed more if it has a
+// sign. No prelude word has these codes.
+let word_other   := 65536
+
+let other_signed := 65536
+
+// The bits of the integer scalar that a prelude word names, or zero for
+// any other word: 8 for u8 and i8, words 18 and 33, 16 for i16 and u16,
+// 32 for u32 and i32, 64 for u64 and i64, 128 for i128 and u128.
+let word_bits :=
+  | (word : u32) : u32 -> match word with
+    | 18 -> 8
+    | 33 -> 8
+    | 34 -> 16
+    | 35 -> 16
+    | 6  -> 32
+    | 36 -> 32
+    | 28 -> 64
+    | 37 -> 64
+    | 38 -> 128
+    | 39 -> 128
+    | _ when word < word_other -> 0
+    | _                        -> word % other_signed
+
+// Whether the word names a signed integer scalar: i8 to i128 are the
+// words from 33 to 38, except u16 at 35.
+let signed_word :=
+  | (word : u32) : bool -> match word with
+    | 35 -> false
+    | _ when word < word_other + other_signed -> word - 33 < 6
+    | _                                       -> true
+
+// Whether a number of the scalar that the word names is kept in two words
+// of its record, see value_u32. A wider one is run by wide.lyr, and a word
+// of no bits names no integer scalar.
+let kept_word :=
+  | (word : u32) : bool -> word_bits word - 1 < 64
+
+// A number keeps its low word first and its high word third, and reads
+// and prints both in 16-bit halves, so no product leaves a word. This is
+// the low half of a word.
+let low_half :=
+  | (word : u32) : u32 -> word - word / 65536 * 65536
+
+let number_apart :=
+  | (v : bytes) (value : u32) : u32 -> get (v, value + 2) + get (v, value + 3) * 256
+
+let number_count :=
+  | (v : bytes) (value : u32) : u32 -> match number_apart v value with
+    | 0 -> 2
+    | _ -> number_apart v value
+
+let number_negative :=
+  | (v : bytes) (value : u32) : bool -> match true with
+    | _ when get (v, value + 1) = 1 -> true
+    | _ when opposite (kept_word (value_second v value))   -> false
+    | _ when opposite (signed_word (value_second v value)) -> false
+    | _ -> 2147483647 < value_third v value
+
+// Where a number keeps its words, and how far apart.
+let number_place :=
+  | (v : bytes) (value : u32) : (u32, u32) -> match number_apart v value with
+    | 0 -> (value + 4, 8)
+    | _ -> (value_first v value, 4)
+
+// The word i of a number in two's complement, of any width.
+let number_word :=
+  | (v : bytes) (value i : u32) : u32 -> (
+    let count := number_apart v value;
+    match true with
+      | _ when i < count               -> load_word v (value_first v value + i * 4)
+      | _ when i + count < 2           -> load_word v (value + 4 + i * 8)
+      | _ when number_negative v value -> 4294967295
+      | _                              -> 0
+  )

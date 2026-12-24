@@ -74,7 +74,7 @@ changes once the evaluator can run it.
 | [hex_untyped](cases/hex_untyped.lyr) | judgments_max | Without an expected type `0x100` is a `u32` and runs to 256. |
 | [hex_exponent](cases/hex_exponent.lyr) | judgments_max | `0x1.8p+1` is 3, so an octet holds it. The run is unsupported, since the evaluator reads no point or exponent. |
 | [hex_power](cases/hex_power.lyr) | judgments_max | `0x1p7` is 128. The run is unsupported and never reads the `p` as a digit. |
-| [longer_word](cases/longer_word.lyr) | judgments_max | A `u128` holds 18446744073709551616, but the evaluator keeps 64 bits: the run is unsupported, never truncated to 0. |
+| [longer_word](cases/longer_word.lyr) | judgments_max | A `u128` holds 18446744073709551616, which runs whole in three words, never truncated to 0. |
 | [signed_argument](cases/signed_argument.lyr) | judgments_max | An `i8` input takes `(-128)`, and the run returns -128, the least `i8`, with its sign. |
 | [argument](cases/argument.lyr) | judgments_range | An octet input rejects the argument 256 at the numeral. |
 | [beyond](cases/beyond.lyr) | judgments_range | No `u32` holds 4294967296: rejected, never truncated. |
@@ -155,8 +155,8 @@ changes once the evaluator can run it.
 | [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
 | [unequal](cases/unequal.lyr) | less_equal | `!=` is an operator error like `==`. |
 | [decided](cases/decided.lyr) | less_equal | `decide_bool (u8 2 = 2)` is a truth value and runs to `true`. |
-| [decided_wide](cases/decided_wide.lyr) | decided | An equality at `u128` checks, and the run is unsupported. |
-| [decided_mark](cases/decided_mark.lyr) | decided | -1 and 18446744073709551615 at `i128` share their low 64 bits: the run is unsupported, never `true`. |
+| [decided_wide](cases/decided_wide.lyr) | decided | An equality at `u128` runs to `true`. |
+| [decided_mark](cases/decided_mark.lyr) | decided | -1 and 18446744073709551615 at `i128` share their low 64 bits: the run gives `false`. |
 | [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` is true at every type that its operands may have. The run is unsupported, since the evaluator reads none. |
 | [decided_moves](cases/decided_moves.lyr) | decided | An operand that consumes `h` is unsupported: a proposition that names an owner does not consume it. |
 | [decided_effect](cases/decided_effect.lyr) | decided | An operand that logs is unsupported outside a guard. In a guard it is an effect error, see PRF.REL.030. |
@@ -226,7 +226,7 @@ changes once the evaluator can run it.
 | [pattern_payload](cases/pattern_payload.lyr) | judgments_guard | A numeral under `some` matches the payload: 2. |
 | [pattern_guard](cases/pattern_guard.lyr) | judgments_guard | The guard of the first `0` fails, so the second `0` runs: 2. |
 | [pattern_all](cases/pattern_all.lyr) | judgments_guard | 0 and 1 are every value of a `u1`, so the match is exhaustive without a name: 3. |
-| [pattern_i128](cases/pattern_i128.lyr) | judgments_guard | -1 and 18446744073709551615 share their low 64 bits, all that the evaluator keeps, and still differ: 2. |
+| [pattern_i128](cases/pattern_i128.lyr) | judgments_guard | -1 and 18446744073709551615 share their low 64 bits and still differ: 2. |
 | [pattern_exponent](cases/pattern_exponent.lyr) | judgments_guard | `1e2` is 100, a pattern of a `u8`. The run is unsupported, since the evaluator reads no exponent, and never skips the arm. |
 | [pattern_range](cases/pattern_range.lyr) | judgments_guard | No octet is 256: a type error at the pattern, never truncated to 0. |
 | [pattern_negative](cases/pattern_negative.lyr) | judgments_guard | No `u32` is `-1`: a type error at the pattern. |
@@ -554,8 +554,8 @@ Each of these changes made the comparator fail.
 - An evaluator that reads hex digits in base ten: `hex replay FAIL run:
   did not complete`. One that takes any letter for a digit: `hex_power
   replay FAIL run: differs from the case`.
-- Letting the evaluator's two words drop what passes them: `longer_word
-  replay FAIL run: differs from the case`.
+- Letting the evaluator drop what passes two words: rows.txt differs at
+  `longer_word`.
 - Reading `judgments_range` as accepted: `verdict: differs from the
   status`.
 - Citing `some truth` for `judgments_max`: `reading: cites another row`.

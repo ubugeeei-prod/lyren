@@ -1,0 +1,369 @@
+// Run numbers of more than 64 bits, as arena.lyr describes them at
+// value_u32. An operation computes the words of its exact result, or the
+// lowest ones when those reach the width, and wraps them there. It asks for
+// its value records and steps before it starts, so a number too large for
+// the run ends it with a limit and never with other bits.
+
+// The words that keep a number of the scalar, at most count of them. A
+// scalar of zero, as for a numeral, has no width to wrap at.
+let wide_words :=
+  | (width count : u32) : u32 -> (
+    let words := (word_bits width + 31) / 32;
+    match true with
+      | _ when words = 0     -> count
+      | _ when words < count -> words
+      | _                    -> count
+  )
+
+// Value records for so many words, or zero once the run has halted. The
+// work, in products of two words, takes a step for each eight, and the other
+// operations take as long as two products for each of their words.
+let wide_room :=
+  | (v : bytes) (words work at : u32) : u32 -> (
+    let start := load_word v 12;
+    let next  := start + (words + 3) / 4 * 16;
+    let _     := take_steps v (work / 8);
+    match true with
+      | _ when run_halted v -> 0
+      | _ when run_step_limit < load_word v 24 -> exceeded v exceeded_steps at
+      | _ when run_value_base + run_value_limit * 16 < next ->
+        exceeded v exceeded_values at
+      | _ -> (
+        let _ := store_word v 12 next;
+        start
+      )
+  )
+
+let wide_fill :=
+  | (v : bytes) (place i words word : u32) : u32 -> match i < words with
+    | false -> 0
+    | true  -> (
+      let _ := store_word v (place + i * 4) word;
+      wide_fill v place (i + 1) words word
+    )
+
+// The number whose words, the last thing in the value records, lie at
+// place. The words that only repeat its sign go, and two words or fewer
+// move into the record of the number.
+let wide_value :=
+  | (v : bytes) (place words : u32) (negative : bool) (width at : u32) : u32 -> (
+    let beyond := match negative with
+      | true  -> 4294967295
+      | false -> 0;
+    let kept  := wide_kept v place words beyond;
+    let low   := load_word v place;
+    let high  := load_word v (place + 4);
+    let _     := store_word v 12 (place + (kept + 3) / 4 * 16);
+    let value := match kept with
+      | 2 -> (
+        let _ := store_word v 12 place;
+        new_value v value_u32 low width high at
+      )
+      | _ -> new_value v (value_u32 + kept * 65536) place width 0 at;
+    let _ := match value with
+      | 0               -> 0
+      | _ when negative -> put (v, value + 1, 1)
+      | _               -> 0;
+    value
+  )
+
+let wide_kept :=
+  | (v : bytes) (place words beyond : u32) : u32 -> match words with
+    | 2 -> 2
+    | _ -> match load_word v (place + words * 4 - 4) = beyond with
+      | true  -> wide_kept v place (words - 1) beyond
+      | false -> words
+
+// The number that an operation gives, wrapped at the width of its scalar.
+// Fewer words than the width takes hold the exact result, whose sign the
+// highest bit tells. A negative one of an unsigned scalar has ones up to the
+// width. As many words as the width takes may have bits past it.
+let wide_wrapped :=
+  | (v : bytes) (place words width at : u32) : u32 -> (
+    let last     := place + words * 4 - 4;
+    let negative := 2147483647 < load_word v last;
+    let full     := (word_bits width + 31) / 32;
+    match true with
+      | _ when full = 0     -> wide_value v place words negative width at
+      | _ when words = full -> (
+        let bits := word_bits width - (full - 1) * 32;
+        let (top, upper) := extended (load_word v last) bits (signed_word width);
+        let _ := store_word v last top;
+        wide_value v place words (0 < upper) width at
+      )
+      | _ when opposite negative -> wide_value v place words false width at
+      | _ when signed_word width -> wide_value v place words true  width at
+      | _ -> (
+        let _ := store_word v 12 place;
+        match wide_room v full 0 at with
+          | 0 -> 0
+          | _ -> (
+            let _ := wide_fill v place words full 4294967295;
+            wide_wrapped v place full width at
+          )
+      )
+  )
+
+// What +, -, &, | or ^ gives for two numbers, and ~ for the second one. One
+// word more than the operands keep holds the sign of any such result.
+let wide_joined :=
+  | (v : bytes) (operator first second width at : u32) : u32 -> (
+    let count := number_count v first;
+    let other := number_count v second;
+    let words := match count < other with
+      | true  -> wide_words width (other + 1)
+      | false -> wide_words width (count + 1);
+    let carry := match operator with
+      | 45 -> 1
+      | _  -> 0;
+    let place := wide_room v words (words * 2) at;
+    match place with
+      | 0 -> 0
+      | _ -> (
+        let _ := join_words v operator first second place 0 words carry;
+        wide_wrapped v place words width at
+      )
+  )
+
+// A difference adds the flipped bits of its second number and one.
+let join_words :=
+  | (v : bytes) (operator first second place i words carry : u32) : u32 ->
+    match i < words with
+      | false -> 0
+      | true  -> (
+        let x := number_word v first i;
+        let y := match operator with
+          | 45  -> 4294967295 - number_word v second i
+          | 126 -> 4294967295 - number_word v second i
+          | _   -> number_word v second i;
+        let part := x + y;
+        let sum  := part + carry;
+        let word := match operator with
+          | 43  -> sum
+          | 45  -> sum
+          | 126 -> y
+          | _   -> joined_word operator x y;
+        let next := carried part x + carried sum part;
+        let _    := store_word v (place + i * 4) word;
+        join_words v operator first second place (i + 1) words next
+      )
+
+// The carry out of a sum of two words, which is less than either of them
+// when it passed 2^32.
+let carried :=
+  | (sum part : u32) : u32 -> match sum < part with
+    | true  -> 1
+    | false -> 0
+
+// A product adds a row for each word of its first factor. A negative factor
+// has ones past the words it keeps, up to the words of the product, and
+// goes second when the other one is not negative, so only two negative
+// factors take rows for them.
+let wide_times :=
+  | (v : bytes) (first second width at : u32) : u32 -> (
+    let (x, y) := match number_negative v first with
+      | true  -> (second, first)
+      | false -> (first, second);
+    let words   := wide_words width (number_count v x + number_count v y + 1);
+    let rows    := factor_words v x words;
+    let columns := factor_words v y words;
+    let place   := wide_room v words (rows * columns + words) at;
+    match place with
+      | 0 -> 0
+      | _ -> (
+        let _ := wide_fill v place 0 words 0;
+        let _ := product_rows v x y place 0 rows columns words;
+        wide_wrapped v place words width at
+      )
+  )
+
+let factor_words :=
+  | (v : bytes) (value words : u32) : u32 -> match true with
+    | _ when number_negative v value      -> words
+    | _ when number_count v value < words -> number_count v value
+    | _                                   -> words
+
+let product_rows :=
+  | (v : bytes) (x y place i rows columns words : u32) : u32 -> match i < rows with
+    | false -> 0
+    | true  -> (
+      let (from, apart) := number_place v y;
+      let word  := number_word v x i;
+      let start := place + i * 4;
+      let left  := words - i;
+      let kept  := number_count v y;
+      let _     := match columns < left with
+        | true  -> (
+          let carry := product_row v word from apart kept start 0 columns 0;
+          store_word v (start + columns * 4) carry
+        )
+        | false -> product_row v word from apart kept start 0 left 0;
+      product_rows v x y place (i + 1) rows columns words
+    )
+
+let product_row :=
+  | (v : bytes) (word from apart kept start j columns carry : u32) : u32 ->
+    match j < columns with
+      | false -> carry
+      | true  -> (
+        let other := match j < kept with
+          | true  -> load_word v (from + j * apart)
+          | false -> 4294967295;
+        let (low, high) := wide_product word other;
+        let part := low + load_word v (start + j * 4);
+        let sum  := part + carry;
+        let next := high + carried part low + carried sum part;
+        let _    := store_word v (start + j * 4) sum;
+        product_row v word from apart kept start (j + 1) columns next
+      )
+
+// A shift moves whole words first and then the bits that leave a word into
+// the one beside it, by a product or a quotient with scale, two to the bits
+// that remain. Only a number that is not negative shifts right.
+let wide_shift :=
+  | (v : bytes) (value count : u32) (left : bool) (width at : u32) : u32 -> (
+    let whole := count / 32;
+    let kept  := number_count v value;
+    let words := match true with
+      | _ when left         -> wide_words width (kept + whole + 2)
+      | _ when whole < kept -> wide_words width (kept - whole + 2)
+      | _                   -> 2;
+    let scale := power_of_two (count % 32);
+    let place := wide_room v words (words * 2) at;
+    match place with
+      | 0 -> 0
+      | _ -> (
+        let _ := match left with
+          | true  -> raise_words v value place whole scale 0 words
+          | false -> lower_words v value place whole scale 0 words;
+        wide_wrapped v place words width at
+      )
+  )
+
+let raise_words :=
+  | (v : bytes) (value place whole scale i words : u32) : u32 -> match i < words with
+    | false -> 0
+    | true  -> (
+      let own := match i < whole with
+        | true  -> 0
+        | false -> number_word v value (i - whole);
+      let below := match i < whole + 1 with
+        | true  -> 0
+        | false -> number_word v value (i - whole - 1);
+      let word := own * scale + below / (2147483648 / scale) / 2;
+      let _    := store_word v (place + i * 4) word;
+      raise_words v value place whole scale (i + 1) words
+    )
+
+let lower_words :=
+  | (v : bytes) (value place whole scale i words : u32) : u32 -> match i < words with
+    | false -> 0
+    | true  -> (
+      let own   := number_word v value (i + whole);
+      let above := number_word v value (i + whole + 1);
+      let word  := own / scale + above * (2147483648 / scale) * 2;
+      let _     := store_word v (place + i * 4) word;
+      lower_words v value place whole scale (i + 1) words
+    )
+
+// The least number of the scalar is -1 shifted to its highest bit. The
+// greatest one has the flipped bits of that, or of zero without a sign.
+let wide_end :=
+  | (v : bytes) (least : bool) (width at : u32) : u32 -> (
+    let zero := new_value v value_u32 0 0 0 at;
+    let ones := match run_halted v with
+      | true  -> 0
+      | false -> wide_joined v 126 zero zero 0 at;
+    let lowest := match true with
+      | _ when run_halted v                 -> 0
+      | _ when opposite (signed_word width) -> zero
+      | _ -> wide_shift v ones (word_bits width - 1) true width at;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when least        -> lowest
+      | _                   -> wide_joined v 126 lowest lowest width at
+  )
+
+// The number that the digits of [i, stop) spell in base 10 or 16, for more
+// digits than two words hold. A point or an exponent is not read here. A
+// word holds eight hex digits or any nine decimal ones.
+let wide_numeral :=
+  | (b v : bytes) (i stop base : u32) (negative : bool) (at : u32) : u32 -> (
+    let digits := stop - i;
+    let (words, work) := match base with
+      | 16 -> (digits / 8 + 2, digits / 4)
+      | _  -> (digits / 9 + 2, digits / 4 * (digits / 9 + 2));
+    let place := match only_digits b i stop base with
+      | false -> lacking v lacking_expression at
+      | true  -> wide_room v words work at;
+    let _ := match base with
+      | _ when place = 0 -> 0
+      | 16               -> hex_words b v i stop place 0 words
+      | _ -> (
+        let _ := wide_fill v place 0 words 0;
+        decimal_words b v i stop place words
+      );
+    let value := match place with
+      | 0 -> 0
+      | _ -> wide_value v place words false 0 at;
+    let zero := match negative with
+      | true  -> new_value v value_u32 0 0 0 at
+      | false -> 0;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when negative     -> wide_joined v 45 zero value 0 at
+      | _                   -> value
+  )
+
+let only_digits :=
+  | (b : bytes) (i stop base : u32) : bool -> match true with
+    | _ when i = stop -> true
+    | _ when digit_value (source_byte b i) < base -> only_digits b (i + 1) stop base
+    | _                                           -> false
+
+// The value of the digits of [i, stop) that follow value.
+let digits_word :=
+  | (b : bytes) (i stop base value : u32) : u32 -> match i < stop with
+    | false -> value
+    | true  -> (
+      let next := value * base + digit_value (source_byte b i);
+      digits_word b (i + 1) stop base next
+    )
+
+// The eight digits before stop make word i, and those before them the next.
+let hex_words :=
+  | (b v : bytes) (first stop place i words : u32) : u32 -> match i < words with
+    | false -> 0
+    | true  -> (
+      let start := match stop - first < 8 with
+        | true  -> first
+        | false -> stop - 8;
+      let _ := store_word v (place + i * 4) (digits_word b start stop 16 0);
+      hex_words b v first start place (i + 1) words
+    )
+
+// Four digits at a time follow the ones before them, whose number is then
+// multiplied by 10,000, or by less for the last ones.
+let decimal_words :=
+  | (b v : bytes) (i stop place words : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let (end, scale) := match stop - i with
+        | 1 -> (stop, 10)
+        | 2 -> (stop, 100)
+        | 3 -> (stop, 1000)
+        | _ -> (i + 4, 10000);
+      let _ := scale_words v place 0 words scale (digits_word b i end 10 0);
+      decimal_words b v end stop place words
+    )
+
+let scale_words :=
+  | (v : bytes) (place i words scale carry : u32) : u32 -> match i < words with
+    | false -> 0
+    | true  -> (
+      let word  := load_word v (place + i * 4);
+      let lower := word % 65536 * scale + carry;
+      let upper := word / 65536 * scale + lower / 65536;
+      let _     := store_word v (place + i * 4) (upper % 65536 * 65536 + lower % 65536);
+      scale_words v place (i + 1) words scale (upper / 65536)
+    )

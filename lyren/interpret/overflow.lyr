@@ -32,11 +32,11 @@ let evaluate_bounded :=
       | false -> operate v operator first second width at;
     let least := match run_halted v with
       | true  -> false
-      | false -> toward_least v operator first second width;
+      | false -> toward_least v operator first second;
     let passed := match true with
       | _ when run_halted v  -> false
-      | _ when operator = 42 -> passes_product v first    second width  least   at
-      | _                    -> passes_range   v operator first  second wrapped width;
+      | _ when operator = 42 -> passes_product v first second wrapped width least at
+      | _                    -> passes_range v operator first second wrapped;
     match word_code b family with
       | _ when run_halted v -> 0
       | 60 when passed      -> shared_value shared_none
@@ -50,11 +50,11 @@ let evaluate_bounded :=
 // sum with a negative number, a difference with any other one and a product
 // of numbers of which one is negative.
 let toward_least :=
-  | (v : bytes) (operator first second width : u32) : bool -> (
-    let negative := below_zero v second width;
+  | (v : bytes) (operator first second : u32) : bool -> (
+    let negative := number_negative v second;
     let product  := match negative with
-      | true  -> opposite (below_zero v first width)
-      | false -> below_zero v first width;
+      | true  -> opposite (number_negative v first)
+      | false -> number_negative v first;
     match operator with
       | 43 -> negative
       | 45 -> opposite negative
@@ -66,19 +66,30 @@ let toward_least :=
 // negative, and one that wrapped lies on the other side. A difference that
 // fits lies above its first operand just then.
 let passes_range :=
-  | (v : bytes) (operator first second wrapped width : u32) : bool -> (
+  | (v : bytes) (operator first second wrapped : u32) : bool -> (
     let lies := match operator with
-      | 43 -> below v wrapped first   width
-      | _  -> below v first   wrapped width;
-    match below_zero v second width with
+      | 43 -> number_order v wrapped first   = order_below
+      | _  -> number_order v first   wrapped = order_below;
+    match number_negative v second with
       | true  -> opposite lies
       | false -> lies
   )
 
 // Whether the exact product of two numbers leaves their type: it needs more
 // than 64 bits, or it lies further from zero than the end of the range on
-// its side.
+// its side. Past 64 bits the exact product and the wrapped one tell.
 let passes_product :=
+  | (v : bytes) (first second wrapped width : u32) (least : bool) (at : u32) : bool ->
+    match kept_word width with
+      | true  -> passes_pair v first second width least at
+      | false -> (
+        let exact := wide_times v first second 0 at;
+        match run_halted v with
+          | true  -> false
+          | false -> opposite (same_number v exact wrapped)
+      )
+
+let passes_pair :=
   | (v : bytes) (first second width : u32) (least : bool) (at : u32) : bool -> (
     let (x, x_high) := distance v first  width;
     let (y, y_high) := distance v second width;
@@ -135,12 +146,17 @@ let range_end :=
     let borrow := match low with
       | 0 -> 1
       | _ -> 0;
-    match least with
-      | true  -> fixed v width low high at
-      | false -> fixed v width (low - 1) (high - borrow) at
+    match true with
+      | _ when opposite (kept_word width) -> wide_end v least width at
+      | _ when least -> fixed v width low high at
+      | _            -> fixed v width (low - 1) (high - borrow) at
   )
 
+// A loop takes no native frame for each doubling.
 let power_of_two :=
-  | (n : u32) : u32 -> match n with
-    | 0 -> 1
-    | _ -> 2 * power_of_two (n - 1)
+  | (n : u32) : u32 -> doubled 1 n
+
+let doubled :=
+  | (power n : u32) : u32 -> match n with
+    | 0 -> power
+    | _ -> doubled (power * 2) (n - 1)

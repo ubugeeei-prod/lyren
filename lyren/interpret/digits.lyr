@@ -1,0 +1,113 @@
+// Print integers in decimal, of any width.
+
+// Whether a number prints. The divisions grow with the square of its words,
+// so the observer charges them to its own count of steps, a step for each
+// 12 words, and a number that would pass the limit prints as other.
+let number_prints :=
+  | (v : bytes) (value : u32) : bool -> (
+    let words := number_count v value;
+    let taken := load_word v 24 + words * words / 12;
+    match run_step_limit < taken with
+      | true  -> false
+      | false -> (
+        let _ := store_word v 24 taken;
+        true
+      )
+  )
+
+// A number in decimal, of any width. A negative one prints a minus and then
+// its magnitude, its two's complement, which takes one word more for the
+// least number of its words. The magnitude lies at the start of out, and
+// each division by 10,000 leaves the next four digits in a word past it.
+let print_groups := 32768
+
+let print_number :=
+  | (v out : bytes) (value : u32) : u32 -> (
+    let negative := number_negative v value;
+    let words    := number_count v value + 1;
+    let _        := match negative with
+      | true  -> write 45
+      | false -> 0;
+    let _     := print_magnitude v out value negative 0 words 1;
+    let count := print_divided out words 0;
+    let _     := print_decimal (load_word out (print_groups + count * 4 - 4));
+    print_quads out (count - 1)
+  )
+
+let print_magnitude :=
+  | (v out : bytes) (value : u32) (negative : bool) (i words carry : u32) : u32 ->
+    match i < words with
+      | false -> 0
+      | true  -> (
+        let word := number_word v value i;
+        let kept := match negative with
+          | true  -> 4294967295 - word + carry
+          | false -> word;
+        let next := match kept with
+          | 0 -> carry
+          | _ -> 0;
+        let _ := store_word out (i * 4) kept;
+        print_magnitude v out value negative (i + 1) words next
+      )
+
+// Divide the number of so many words until nothing is left, and give how
+// many groups of four digits it has, at least one.
+let print_divided :=
+  | (out : bytes) (words count : u32) : u32 -> (
+    let rest := print_quotient out words 0;
+    let _    := store_word out (print_groups + count * 4) rest;
+    let left := print_words out words;
+    match left with
+      | 0 -> count + 1
+      | _ -> print_divided out left (count + 1)
+  )
+
+// Divide by 10,000 from the highest word on, each in 16-bit halves with the
+// remainder before it, so no step leaves a word, and give the remainder.
+let print_quotient :=
+  | (out : bytes) (words rest : u32) : u32 -> match words with
+    | 0 -> rest
+    | _ -> (
+      let at    := words * 4 - 4;
+      let word  := load_word out at;
+      let upper := rest * 65536 + word / 65536;
+      let lower := upper % 10000 * 65536 + word % 65536;
+      let _     := store_word out at (upper / 10000 * 65536 + lower / 10000);
+      print_quotient out (words - 1) (lower % 10000)
+    )
+
+let print_words :=
+  | (out : bytes) (words : u32) : u32 -> match words with
+    | 0 -> 0
+    | _ -> match load_word out (words * 4 - 4) with
+      | 0 -> print_words out (words - 1)
+      | _ -> words
+
+let print_quads :=
+  | (out : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let quad := load_word out (print_groups + count * 4 - 4);
+      let _    := write (48 + quad / 1000);
+      let _    := write (48 + quad / 100 % 10);
+      let _    := write (48 + quad / 10  % 10);
+      let _    := write (48 + quad % 10);
+      print_quads out (count - 1)
+    )
+
+// A number of the words high and low in decimal: the quotient by ten, then
+// the last digit. The division takes the high word, then each 16-bit half
+// of the low one with the remainder before it, so no step leaves a word.
+let print_wide :=
+  | (high low : u32) : u32 -> match high with
+    | 0 -> print_decimal low
+    | _ -> (
+      let upper    := high / 10;
+      let middle   := (high - upper * 10) * 65536 + low / 65536;
+      let rest     := middle - middle / 10 * 10;
+      let lower    := rest * 65536 + low_half low;
+      let quotient := middle / 10 * 65536 + lower / 10;
+      let digit    := lower - lower / 10 * 10;
+      let _        := print_wide upper quotient;
+      write (48 + digit)
+    )
