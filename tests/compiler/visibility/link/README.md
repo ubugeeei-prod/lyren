@@ -47,10 +47,10 @@ Use the digits 0 and 1 and each letter A through V and a through z as
 `id`. The fixture generator
 takes two bytes. I selects the request and O selects expected stdout.
 Check the filter exit code independently, even when stdout matches.
-Uppercase cases require 0. The other cases require 1 and one line. It is
-`E26`, or for a hidden name the unit ID, a TAB and `E26@` with the offset
-of that name in the unit. `lyren` finds the file by the ID and reports the
-place there.
+Uppercase cases require 0. The other cases require 1 and one line, which is
+the unit ID, a TAB, the code, `@` and the offset of the name in the unit. A
+wrong name in the configuration has the offset 0 of its library. `lyren` finds
+the file by the ID and reports the place there.
 
 ```sh
 printf 'I%s' "$id" | "$D/fixtures" > "$D/in"

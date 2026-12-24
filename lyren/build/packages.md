@@ -116,6 +116,10 @@ app/run.lyr:3:34  error[E26] Name not visible here
   = help: Give it a wider scope or depend on the library that declares it.
 ```
 
+A wrong scope is reported in the same way, and `E15` shows a name that another
+file of the build declares, too. When the configuration exports a name that
+the library does not offer, the report shows the first line of its source.
+
 A package with no explicit scopes in the build plan keeps the legacy sharing
 rules below. Once a scope is present, the linker enforces module scope
 throughout that package in the plan. An alias cannot widen visibility.
