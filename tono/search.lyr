@@ -200,21 +200,26 @@ let any_weight :=
   | (arena : bytes) (goal premise : u32) : u32 ->
     linear_weight arena goal premise 0 1 (exact_limit - 1)
 
-// Copy the row of fact j to row r. Zero when it does not compare naturals.
-let fact_row :=
-  | (arena : bytes) (j r : u32) : u32 -> (
-    let entry   := fact_entry arena j (facts_start arena);
-    let natural := compared_sort arena (entry + 2) = 1;
-    let stop    := match natural with
-      | true  -> proposition_row arena (entry + 2) 0
-      | false -> 0;
-    match stop with
-      | 0 -> 0
-      | _ -> (
-        let _ := copy_row arena r 0;
-        1
-      )
-  )
+// The row of fact j is row kept_rows + j. These rows lie in the region of the
+// wide rows, which is free until a replay.
+let kept_rows := (table_base - row_base + row_width - 1) / row_width
+
+// Read each fact once, so that no pair has to. A fact of another sort or with
+// a number out of range becomes 0 <= 2^28, which is true and proves nothing.
+let keep_rows :=
+  | (arena : bytes) (j at : u32) : u32 -> match j = assumption_count arena with
+    | true  -> j
+    | false -> (
+      let natural := compared_sort arena (at + 2) = 1;
+      let stop    := match natural with
+        | true  -> proposition_row arena (at + 2) 0
+        | false -> 0;
+      let _ := match stop with
+        | 0 -> set_word arena (row_at (clear_row arena 0 0)) exact_limit
+        | _ -> 0;
+      let _ := copy_row arena (kept_rows + j) 0;
+      keep_rows arena (j + 1) (next_fact arena at)
+    )
 
 // Pair p of n facts in the stable order (0, 1), (0, 2), ..., (1, 2), ...
 let pair_of :=
@@ -225,37 +230,37 @@ let pair_of :=
       | false -> pair_of (p - later) (j + 1) n
   )
 
-// Whether multipliers of the pair in rows 46 and 47 can exist. An entry that
-// neither row lifts only falls as the multipliers grow, so it must be large
-// enough for one of each. This spares most pairs the search below.
+// Whether multipliers of the rows p and q can exist. An entry that neither row
+// lifts only falls as the multipliers grow, so it must be large enough for one
+// of each. This spares most pairs the search below.
 let pair_fits :=
-  | (arena : bytes) (k : u32) : bool -> match k = row_width with
+  | (arena : bytes) (p q k : u32) : bool -> match k = row_width with
     | true  -> true
     | false -> (
-      let first  := row_entry arena 46 k;
-      let second := row_entry arena 47 k;
+      let first  := row_entry arena p k;
+      let second := row_entry arena q k;
       match true with
-        | _ when negative first  -> pair_fits arena (k + 1)
-        | _ when negative second -> pair_fits arena (k + 1)
+        | _ when negative first  -> pair_fits arena p q (k + 1)
+        | _ when negative second -> pair_fits arena p q (k + 1)
         | _ when negative (row_entry arena 44 k - first - second) -> false
-        | _ -> pair_fits arena (k + 1)
+        | _ -> pair_fits arena p q (k + 1)
     )
 
-// Rows 46 and 47 hold the pair. The first multiplier runs from 1 to 8;
-// the second is the least that leaves no negative entry.
+// The multiplier of row p runs from 1 to 8. The one of row q is the least that
+// leaves no negative entry.
 let pair_weights :=
-  | (arena : bytes) (w : u32) : (u32, u32) -> match 8 < w with
+  | (arena : bytes) (p q w : u32) : (u32, u32) -> match 8 < w with
     | true  -> (0, 0)
     | false -> (
-      let scaled   := scale_row arena 48 46 (0 - w) 0;
+      let scaled   := scale_row arena 45 p (0 - w) 0;
       let residual := match scaled with
-        | true  -> add_row arena 48 44 0
+        | true  -> add_row arena 45 44 0
         | false -> false;
       let second := match residual with
-        | true  -> any_weight arena 48 47
+        | true  -> any_weight arena 45 q
         | false -> 0;
       match second with
-        | 0 -> pair_weights arena (w + 1)
+        | 0 -> pair_weights arena p q (w + 1)
         | _ -> (w, second)
     )
 
@@ -267,16 +272,14 @@ let attempt_linear :=
     | _ when c = 0 -> match nonnegative_row arena 44 0 with
       | true  -> (1, 0)
       | false -> (0, 0)
-    | _ when c < singles -> match fact_row arena (c - 1) 45 with
-      | 0 -> (0, 0)
-      | _ -> (any_weight arena 44 45, 0)
+    | _ when c < singles -> (any_weight arena 44 (kept_rows + c - 1), 0)
     | _ -> (
       let (j, k) := pair_of (c - singles) 0 (singles - 1);
-      match fact_row arena j 46 + fact_row arena k 47 with
-        | 2 -> match pair_fits arena 0 with
-          | true  -> pair_weights arena 1
-          | false -> (0, 0)
-        | _ -> (0, 0)
+      let p := kept_rows + j;
+      let q := kept_rows + k;
+      match pair_fits arena p q 0 with
+        | true  -> pair_weights arena p q 1
+        | false -> (0, 0)
     )
 
 // Forward completion stops at the first success in stable order.
