@@ -1,0 +1,428 @@
+// The inputs that a lint task has to check are divided into groups, and each
+// group has a lane, because a look at every byte of a large tree takes more fuel
+// than one process has. One run of a linter checks many files. Each comes as its
+// path, NUL, its text and NUL. The linter answers it with its findings and NUL.
+
+// What a task has to check: the inputs of lint_walk, in rows of a path and a
+// text, or the names of files below a root, each with a zero byte behind it.
+let lint_inputs := (
+  | read_inputs bytes
+  | file_names (u32, u32)
+)
+
+// A linter, its inputs and the pool that its processes share with others.
+let file_groups := new (linter, lint_inputs, worker_pool)
+
+let pool_of :=
+  | (file_groups (_, _, pool) : file_groups) : worker_pool -> pool
+
+// Return zero without findings. A group that failed has its reason in its
+// messages and ends the task. A single group needs no lane.
+let check_inputs :=
+  | (program : linter) (inputs : lint_inputs) (shared : turns) : u32 -> (
+    let firsts := alloc (most_groups inputs * 4);
+    let ends   := alloc (size firsts);
+    let count  := split_inputs inputs firsts ends 0 0;
+    match count with
+      | 0 -> 0
+      | 1 -> check_part program inputs 0 (load_word ends 0)
+      | _ -> (
+        let (results, shown) := check_groups program inputs firsts ends count shared;
+        match shown = count with
+          | true  -> groups_with_findings results count 0
+          | false -> (
+            let _ := log (load_word results (shown * result_size + 4));
+            process_exit 1
+          )
+      )
+  )
+
+// This process only waits for its groups, so it gives its own turn to them.
+let check_groups :=
+  | (program : linter) (inputs : lint_inputs) (firsts ends : bytes) (count : u32)
+    (shared : turns) : (bytes, u32) -> match shared with
+    | own_turns choice  -> (
+      let pool  := open_pool (lanes_for choice count);
+      let work  := file_groups (program, inputs, pool);
+      let ended := group_lanes work firsts ends count;
+      let _     := close_pool pool;
+      ended
+    )
+    | shared_turns pool -> (
+      let work  := file_groups (program, inputs, pool);
+      let _     := give_turn pool;
+      let ended := group_lanes work firsts ends count;
+      let _     := take_turn pool;
+      ended
+    )
+
+let group_lanes :=
+  | (work : file_groups) (firsts ends : bytes) (count : u32) : (bytes, u32) -> (
+    let worker_pool (most, _, _) := pool_of work;
+    run_lanes (groups work) firsts ends count (chunk (most, count))
+  )
+
+let group_ended :=
+  | (code : u32) : bool -> match code with
+    | 1 -> true
+    | 3 -> true
+    | _ -> false
+
+let groups_with_findings :=
+  | (results : bytes) (count found : u32) : u32 -> match count with
+    | 0 -> found
+    | _ -> (
+      let last := count - 1;
+      match load_word results (last * result_size) with
+        | 1 -> groups_with_findings results last found
+        | _ -> groups_with_findings results last (found + 1)
+    )
+
+// The names of about a hundred files.
+let name_bytes := 4096
+
+// One run of the built-in linter takes at most this much text. Its fuel pays for
+// twice as much even of parentheses alone, which cost it most.
+let input_bytes := 262144
+
+let most_groups :=
+  | (inputs : lint_inputs) : u32 -> match inputs with
+    | read_inputs rows     -> size rows / 8
+    | file_names (_, list) -> length list / name_bytes + 2
+
+let split_inputs :=
+  | (inputs : lint_inputs) (firsts ends : bytes) (i n : u32) : u32 -> (
+    let end := match inputs with
+      | read_inputs rows     -> inputs_end rows i 0
+      | file_names (_, list) -> names_end list i;
+    match end - i with
+      | 0 -> n
+      | _ -> (
+        let _ := store_word firsts (n * 4) i;
+        let _ := store_word ends   (n * 4) end;
+        split_inputs inputs firsts ends end (n + 1)
+      )
+  )
+
+// A longer text has a group of its own.
+let inputs_end :=
+  | (rows : bytes) (i total : u32) : u32 -> match size rows - i with
+    | 1 -> i
+    | _ -> (
+      let next := total + length (load_word rows (i + 4));
+      match total with
+        | 0 -> inputs_end rows (i + 8) next
+        | _ when input_bytes < next -> i
+        | _                         -> inputs_end rows (i + 8) next
+    )
+
+// The first group has one file. So a rule that fails on all of them says so soon.
+let names_end :=
+  | (list i : u32) : u32 -> (
+    let limit := length list;
+    match i with
+      | 0 when limit = 0 -> 0
+      | 0                -> zero_in list 0 limit + 1
+      | _ when i = limit -> i
+      | _                -> zero_in list (chunk (i + name_bytes, limit) - 1) limit + 1
+  )
+
+// The status is 64 for findings.
+let check_group :=
+  | (file_groups (program, inputs, _) : file_groups) (i end : u32) : u32 ->
+    match check_part program inputs i end with
+      | 0 -> 0
+      | _ -> process_exit 64
+
+let check_part :=
+  | (program : linter) (inputs : lint_inputs) (i end : u32) : u32 -> match inputs with
+    | read_inputs rows -> check_texts program rows i end
+    | file_names (root, list) -> (
+      let group := open_names program root list i end;
+      check_names group 0 (end - i) 0
+    )
+
+// Without an answer for each input, every one has a run of its own, as in lyren
+// lint FILE. A text that holds a zero byte is one reason.
+let check_texts :=
+  | (program : linter) (rows : bytes) (i end : u32) : u32 -> (
+    let fd     := io_result (host_memfd "texts\x00");
+    let _      := write_all fd "\x00\x1e" 0 2;
+    let _      := write_texts fd rows i end;
+    let answer := lint_report program fd;
+    let count  := (end - i) / 8;
+    let found  := match complete answer count with
+      | true  -> show_answer 0 fd 2 answer count
+      | false -> lint_texts program rows i end 0;
+    let _ := io_result (host_close fd);
+    found
+  )
+
+let write_texts :=
+  | (fd : u32) (rows : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> 0
+    | false -> (
+      let _ := emit_data fd (load_word rows i);
+      let _ := write_all fd rows (size rows - 1) 1;
+      let _ := emit_data fd (load_word rows (i + 4));
+      let _ := write_all fd rows (size rows - 1) 1;
+      write_texts fd rows (i + 8) end
+    )
+
+let lint_texts :=
+  | (program : linter) (rows : bytes) (i end errors : u32) : u32 -> match i = end with
+    | true  -> errors
+    | false -> (
+      let found := lint_source program (load_word rows i) (load_word rows (i + 4));
+      lint_texts program rows (i + 8) end (errors + found)
+    )
+
+// The files of one group: the linter, the root and its length, the names, and a
+// window that starts with the root. A name goes behind it and the text of the
+// file behind the name, so that one call writes both.
+let name_group := new (linter, (u32, u32), bytes, bytes)
+
+let open_names :=
+  | (program : linter) (root list i end : u32) : name_group -> (
+    let window := alloc 32768;
+    let skip   := length root;
+    let _      := read_all (data_fd 0) window 0 skip;
+    let part   := alloc (end - i);
+    let _      := position_fd (data_fd 0) (list + 4 + i);
+    let _      := read_all (data_fd 0) part 0 (end - i);
+    name_group (program, (root, skip), part, window)
+  )
+
+// Check the files whose names stand in the part from i up to end, as many in one
+// run as fit, and count those with findings.
+let check_names :=
+  | (group : name_group) (i end errors : u32) : u32 -> match i = end with
+    | true  -> errors
+    | false -> (
+      let fd := io_result (host_memfd "texts\x00");
+      let (next, count) := fill_run group fd i end 0 0;
+      let found := match count with
+        | 0 -> 0
+        | _ -> check_run group fd i next count;
+      let _ := io_result (host_close fd);
+      check_names group next end (errors + found)
+    )
+
+// A trap or spent fuel spoils the answer for all files of a run. Then each half
+// gets a run of its own, down to the file that is to blame.
+let check_run :=
+  | (group : name_group) (fd i end count : u32) : u32 -> (
+    let name_group (program, (root, _), part, _) := group;
+    let answer := lint_report program fd;
+    match count with
+      | _ when complete answer count -> show_answer root fd 0 answer count
+      | 1 -> broken_answer root (copy_fd fd) answer
+      | _ -> (
+        let half  := names_after part i (name_count part i end 0 / 2);
+        let found := check_names group i half 0;
+        check_names group half end found
+      )
+  )
+
+let name_count :=
+  | (part : bytes) (i end n : u32) : u32 -> match i = end with
+    | true  -> n
+    | false -> name_count part (zero_from part i + 1) end (n + 1)
+
+let names_after :=
+  | (part : bytes) (i n : u32) : u32 -> match n with
+    | 0 -> i
+    | _ -> names_after part (zero_from part i + 1) (n - 1)
+
+// What became of a file: a run has no room for its text, or the file is gone, no
+// file or binary. Binary files are those with a zero byte, which ends a text in
+// the input of a rule.
+let added_text := (
+  | text_added u32
+  | no_room
+  | no_text
+)
+
+// Return the end of the names whose files are in the run, and how many of them
+// have a text.
+let fill_run :=
+  | (group : name_group) (fd i end total count : u32) : (u32, u32) -> match i = end with
+    | true  -> (i, count)
+    | false -> (
+      let name_group (_, (_, skip), part, window) := group;
+      let next := zero_from part i + 1;
+      let _    := put_bytes window skip part i (next - 1);
+      match add_text window skip (skip + next - i) fd total with
+        | text_added n -> fill_run group fd next end (total + n) (count + 1)
+        | no_room      -> (i, count)
+        | no_text      -> fill_run group fd next end total count
+    )
+
+// The path stands in the window up to byte `at`, and the part of it that a rule
+// gets starts at skip. Texts up to a mebibyte share a run. A longer one has a run
+// of its own.
+let add_text :=
+  | (window : bytes) (skip at fd total : u32) : added_text -> (
+    let src := host_open (133120, 0, window);
+    match src < 2147483648 with
+      | false -> no_text
+      | true  -> (
+        let n      := text_size src window at (fill_window src window at) 0;
+        let result := match true with
+          | _ when n = 4294967295      -> no_text
+          | _ when total = 0           -> copy_text window skip at src n fd
+          | _ when 1048576 < total + n -> no_room
+          | _                          -> copy_text window skip at src n fd;
+        let _ := io_result (host_close src);
+        result
+      )
+  )
+
+// Read up to the end of the file or of the window, but for the last byte. Return
+// zero if nobody can read the file.
+let fill_window :=
+  | (src : u32) (window : bytes) (i : u32) : u32 -> match size window - 1 - i with
+    | 0 -> i
+    | _ -> (
+      let k := host_read (src, i, size window - 1 - i, window);
+      match k with
+        | 0 -> i
+        | _ when k < 2147483648 -> fill_window src window (i + k)
+        | _                     -> 0
+    )
+
+// The size of a text whose first bytes are in the window up to end, or all ones
+// for what is no text.
+let text_size :=
+  | (src : u32) (window : bytes) (at end n : u32) : u32 -> match true with
+    | _ when end < at -> 4294967295
+    | _ when zero_before window at end < end -> 4294967295
+    | _ when end + 1 < size window           -> n + end - at
+    | _ -> text_size src window at (fill_window src window at) (n + end - at)
+
+// The window still holds a text that is not longer.
+let copy_text :=
+  | (window : bytes) (skip at src n fd : u32) : added_text -> (
+    let _ := match at + n + 1 < size window with
+      | true  -> (
+        let _ := put (window, at + n, 0);
+        write_all fd window skip (at + n + 1 - skip)
+      )
+      | false -> (
+        let _ := write_all fd window skip (at - skip);
+        let _ := transfer src 0 fd 0 n;
+        write_all fd window (at - 1) 1
+      );
+    text_added n
+  )
+
+// A complete answer has one zero byte for each file, the last one at its end.
+let complete :=
+  | (answer count : u32) : bool -> match answer < 2147483648 with
+    | false -> false
+    | true  -> match record_byte answer (length answer - 1) with
+      | 0 -> zeros_in (length answer) 0 = count
+      | _ -> false
+
+// Count the zero bytes in the next n bytes of the records.
+let zeros_in :=
+  | (n count : u32) : u32 -> match n with
+    | 0 -> count
+    | _ -> (
+      let b := scratch 0;
+      let k := chunk (n, 32768);
+      let _ := read_all (data_fd 0) b 16 k;
+      zeros_in (n - k) (count_zeros b 16 (16 + k) count)
+    )
+
+let count_zeros :=
+  | (b : bytes) (i end count : u32) : u32 -> (
+    let at := zero_before b i end;
+    match at = end with
+      | true  -> count
+      | false -> count_zeros b (at + 1) end (count + 1)
+  )
+
+// Show the findings in a complete answer and count the files that have some. The
+// files stand in the input of the run from byte `place` on.
+let show_answer :=
+  | (root fd place answer count : u32) : u32 -> match length answer = count with
+    | true  -> 0
+    | false -> show_findings root (copy_fd fd) place answer 0 0
+
+let show_findings :=
+  | (root input place answer at errors : u32) : u32 -> (
+    let end := zero_in answer at (length answer);
+    match end = length answer with
+      | true  -> errors
+      | false -> (
+        let last  := zero_in input (path_stop input place + 1) (length input);
+        let found := match end - at with
+          | 0 -> 0
+          | _ -> (
+            let (path, source) := answered_file root input place;
+            show_report path source (slice answer at end)
+          );
+        show_findings root input (last + 1) answer (end + 1) (errors + found)
+      )
+  )
+
+let path_stop :=
+  | (input place : u32) : u32 -> zero_in input place (length input)
+
+// The path and the text of the file that the input has at a place.
+let answered_file :=
+  | (root input place : u32) : (u32, u32) -> (
+    let end  := path_stop input place;
+    let last := zero_in input (end + 1) (length input);
+    (append root (slice input place end), slice input (end + 1) last)
+  )
+
+// The renderer refuses a control byte in a report and then names the file.
+let broken_answer :=
+  | (root input answer : u32) : u32 -> (
+    let (path, source) := answered_file root input 0;
+    match answer < 2147483648 with
+      | false -> unread "Lint failed on " path
+      | true  -> show_report path source (append answer (literal "\x01"))
+  )
+
+// The place of the first zero byte of a record from byte i on, or limit.
+let zero_in :=
+  | (h i limit : u32) : u32 -> match limit - i with
+    | 0 -> limit
+    | _ -> (
+      let b  := scratch 0;
+      let n  := chunk (limit - i, 32768);
+      let _  := position_fd (data_fd 0) (h + 4 + i);
+      let _  := read_all (data_fd 0) b 16 n;
+      let at := zero_before b 16 (16 + n);
+      match at - 16 = n with
+        | true  -> zero_in h (i + n) limit
+        | false -> i + at - 16
+    )
+
+// The place of the first zero byte from i on, or end. The product of four bytes is
+// below 2^32, so it is zero only if one of them is.
+let zero_before :=
+  | (b : bytes) (i end : u32) : u32 -> match true with
+    | _ when i = end            -> end
+    | _ when end - i < 4        -> zero_byte b i end
+    | _ when 0 < four_bytes b i -> zero_before b (i + 4) end
+    | _                         -> zero_byte b i end
+
+let four_bytes :=
+  | (b : bytes) (i : u32) : u32 ->
+    get (b, i) * get (b, i + 1) * get (b, i + 2) * get (b, i + 3)
+
+let zero_byte :=
+  | (b : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> end
+    | false -> match get (b, i) with
+      | 0 -> i
+      | _ -> zero_byte b (i + 1) end
+
+let zero_from :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | _ -> zero_from b (i + 1)

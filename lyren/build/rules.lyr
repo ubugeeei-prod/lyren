@@ -2,18 +2,6 @@
 // that Git tracks. One run reads many files. Each comes as its path, NUL, its
 // bytes and NUL. The program answers each with its findings and NUL.
 
-// Count the files with findings among those without a key in the last stamp.
-// The rule gets their paths from the root on.
-let lint_files :=
-  | (program : linter) (keys : lint_keys) (dir list : u32) (shared : turns)
-    : u32 -> (
-    let root  := append dir (literal "/");
-    let files := file_walk (root, list, alloc 8192, alloc 4096);
-    let fd    := io_result (host_memfd "files\x00");
-    let rows  := buffer (stale_files keys files 0 16 fd);
-    check_files program (length root) rows shared
-  )
-
 // A rule lies in the root's development scope. Refuse a symlinked scope,
 // then resolve the rest like a workspace path. Compile the rule on every run
 // rather than trust an earlier program. The keys cover its code and what
@@ -79,30 +67,49 @@ let input_files :=
       input_files rows head (i + 16) skip fd
     )
 
-// The root with a trailing slash, the list, and windows for one entry and for
-// the name of one file.
-let file_walk := new (u32, u32, bytes, bytes)
+// The keys, Git's list with its length, a window of it and the names that are
+// found.
+let list_scan := new (lint_keys, (u32, u32), bytes, pieces)
 
-// Collect the files without a key, each as a row of its path and its size.
-let stale_files :=
-  | (keys : lint_keys) (files : file_walk) (i at fd : u32) : u32 -> (
-    let file_walk (_, list, entry, _) := files;
-    let n := chunk (length list - i, size entry - 1);
+// The names of the files without a key, each with a zero byte behind it.
+let new_names :=
+  | (keys : lint_keys) (list : u32) : u32 -> (
+    let found := open_pieces "names\x00";
+    let scan  := list_scan (keys, (list, length list), alloc 32769, found);
+    let _     := scan_list scan 0 16;
+    close_pieces found
+  )
+
+// An entry counts as whole in the window when the tag of the next one is there as
+// well.
+let scan_list :=
+  | (scan : list_scan) (i at : u32) : u32 -> (
+    let list_scan (_, (list, limit), window, _) := scan;
+    let n := chunk (limit - i, 32768);
     match n with
-      | 0 -> read_fd fd
+      | 0 -> 0
       | _ -> (
         let _   := position_fd (data_fd 0) (list + 4 + i);
-        let _   := read_all (data_fd 0) entry 0 n;
-        let _   := put (entry, n, 0);
-        let tab := stop entry 0;
-        let end := zero_from entry tab;
-        match end = n with
-          | true  -> fail "Git lists a path that is too long.\n"
-          | false -> (
-            let next := visit_file keys files tab end at fd;
-            stale_files keys files (i + end + 1) next fd
-          )
+        let _   := read_all (data_fd 0) window 0 n;
+        let _   := put (window, n, 0);
+        let end := match i + n = limit with
+          | true  -> n
+          | false -> n - 1;
+        let (used, next) := scan_window scan end 0 at;
+        match used with
+          | 0 -> fail "Git lists a path that is too long.\n"
+          | _ -> scan_list scan (i + used) next
       )
+  )
+
+let scan_window :=
+  | (scan : list_scan) (n p at : u32) : (u32, u32) -> (
+    let list_scan (_, _, window, _) := scan;
+    let end := zero_before window p n;
+    match true with
+      | _ when end = n        -> (p, at)
+      | _ when 8191 < end - p -> (0, at)
+      | _                     -> scan_window scan n (end + 1) (visit_file scan p end at)
   )
 
 // Git names the object of an unchanged file, so nobody has to open the file for
@@ -115,281 +122,26 @@ let tracked_state := (
 )
 
 let entry_state :=
-  | (entry : bytes) (end : u32) : tracked_state -> match get (entry, 0) with
+  | (window : bytes) (p end : u32) : tracked_state -> match get (window, p) with
     | 67 -> no_file
     | 83 -> no_file
-    | _ when 48 < get (entry, 3)        -> no_file
-    | 72 when get (entry, end + 1) = 67 -> changed_file
+    | _ when 48 < get (window, p + 3)    -> no_file
+    | 72 when get (window, end + 1) = 67 -> changed_file
     | 72 -> unchanged_file
     | _  -> changed_file
 
-// Return the place in the last stamp where the search for the next key starts.
+// Return the place in the last stamp where the search for the next key starts. Only
+// the process that checks a file opens it.
 let visit_file :=
-  | (keys : lint_keys) (files : file_walk) (tab end at fd : u32) : u32 -> (
-    let file_walk (_, _, entry, _) := files;
-    match entry_state entry end with
-      | no_file      -> at
-      | changed_file -> add_file files tab end fd at
-      | unchanged_file -> (
-        let next := keep_key keys at (hash_bytes entry 2 end (1, 1));
-        match next with
-          | 0 -> add_file files tab end fd at
-          | _ -> next
+  | (list_scan (keys, _, window, found) : list_scan) (p end at : u32) : u32 -> (
+    let next := match entry_state window p end with
+      | no_file        -> at
+      | changed_file   -> 0
+      | unchanged_file -> keep_key keys at (hash_bytes window (p + 2) end (1, 1));
+    match next with
+      | 0 -> (
+        let _ := add_piece found window (stop window p + 1) (end + 1);
+        at
       )
+      | _ -> next
   )
-
-// Only the process that checks a file reads it.
-let add_file :=
-  | (file_walk (root, _, entry, window) : file_walk) (tab end fd at : u32) : u32 -> (
-    let n    := end - tab - 1;
-    let leaf := reserve n;
-    let _    := write_all (data_fd 0) entry (tab + 1) n;
-    let path := append root leaf;
-    let row  := scratch 0;
-    let _    := store_word row 16 path;
-    let _    := store_word row 20 (file_size (path_bytes path window));
-    let _    := write_all fd row 16 8;
-    at
-  )
-
-// A file that nobody can read has no size here, and no text later.
-let file_size :=
-  | (path : bytes) : u32 -> (
-    let fd := host_open (133120, 0, path);
-    match fd < 2147483648 with
-      | false -> 0
-      | true  -> (
-        let n := host_seek (fd, 0, 2);
-        let _ := host_close fd;
-        match n < 2147483648 with
-          | true  -> n
-          | false -> 0
-      )
-  )
-
-// The rule, what its paths leave out of the full ones, the rows and the pool
-// that its processes share with others.
-let file_groups := new (linter, u32, bytes, worker_pool)
-
-let pool_of :=
-  | (file_groups (_, _, _, pool) : file_groups) : worker_pool -> pool
-
-// Check the files of the rows in groups, each in a lane, because a look at every
-// byte of a large tree takes more fuel than one process has. Return how many
-// groups have findings. A group that failed has its reason in its messages and
-// ends the task.
-let check_files :=
-  | (program : linter) (skip : u32) (rows : bytes) (shared : turns) : u32 -> (
-    let firsts := alloc (size rows / 8 * 4);
-    let ends   := alloc (size firsts);
-    let count  := split_groups rows firsts ends 0 0 0;
-    match count with
-      | 0 -> 0
-      | _ -> (
-        let (results, shown) := check_groups program skip rows firsts ends count shared;
-        match shown = count with
-          | true  -> groups_with_findings results count 0
-          | false -> (
-            let _ := log (load_word results (shown * result_size + 4));
-            process_exit 1
-          )
-      )
-  )
-
-// This process only waits for its groups, so it gives its own turn to them.
-let check_groups :=
-  | (program : linter) (skip : u32) (rows firsts ends : bytes) (count : u32)
-    (shared : turns) : (bytes, u32) -> match shared with
-    | own_turns choice  -> (
-      let pool  := open_pool (lanes_for choice count);
-      let work  := file_groups (program, skip, rows, pool);
-      let ended := group_lanes work firsts ends count;
-      let _     := close_pool pool;
-      ended
-    )
-    | shared_turns pool -> (
-      let work  := file_groups (program, skip, rows, pool);
-      let _     := give_turn pool;
-      let ended := group_lanes work firsts ends count;
-      let _     := take_turn pool;
-      ended
-    )
-
-let group_lanes :=
-  | (work : file_groups) (firsts ends : bytes) (count : u32) : (bytes, u32) -> (
-    let worker_pool (most, _, _) := pool_of work;
-    run_lanes (groups work) firsts ends count (chunk (most, count))
-  )
-
-// The first group has one file. A later one has files up to a mebibyte in all,
-// or a longer one alone.
-let split_groups :=
-  | (rows firsts ends : bytes) (i limit n : u32) : u32 -> match size rows - i with
-    | 1 -> n
-    | _ -> (
-      let end := group_end rows (i + 8) (load_word rows (i + 4)) limit;
-      let _   := store_word firsts (n * 4) i;
-      let _   := store_word ends   (n * 4) end;
-      split_groups rows firsts ends end 1048576 (n + 1)
-    )
-
-let group_end :=
-  | (rows : bytes) (i n limit : u32) : u32 -> match size rows - i with
-    | 1 -> i
-    | _ -> (
-      let total := n + load_word rows (i + 4);
-      match limit < total with
-        | true  -> i
-        | false -> group_end rows (i + 8) total limit
-    )
-
-let group_ended :=
-  | (code : u32) : bool -> match code with
-    | 1 -> true
-    | 3 -> true
-    | _ -> false
-
-let groups_with_findings :=
-  | (results : bytes) (count found : u32) : u32 -> match count with
-    | 0 -> found
-    | _ -> (
-      let last := count - 1;
-      match load_word results (last * result_size) with
-        | 1 -> groups_with_findings results last found
-        | _ -> groups_with_findings results last (found + 1)
-    )
-
-// The status is 64 for findings.
-let check_group :=
-  | (file_groups (program, skip, rows, _) : file_groups) (i end : u32) : u32 -> (
-    let fd    := io_result (host_memfd "texts\x00");
-    let texts := buffer (text_rows fd rows (alloc 4096) i end);
-    match run_rule program skip texts 0 (size texts - 1) with
-      | 0 -> 0
-      | _ -> process_exit 64
-  )
-
-// Read the files into rows of the path and the source. Leave out one that is
-// gone and the binary files. Those are the ones with a zero byte, which ends a
-// file in the input of a rule.
-let text_rows :=
-  | (fd : u32) (rows window : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> read_fd fd
-    | false -> (
-      let path   := load_word rows i;
-      let source := read_slot (path_bytes path window) 1073741824;
-      let limit  := length source;
-      let _      := match true with
-        | _ when source = 0 -> 0
-        | _ when zero_in source 0 limit = limit -> (
-          let row := scratch 0;
-          let _   := store_word row 16 path;
-          let _   := store_word row 20 source;
-          write_all fd row 16 8
-        )
-        | _                                     -> 0;
-      text_rows fd rows window (i + 8) end
-    )
-
-// Count the files with findings. A trap or spent fuel spoils the answer for all
-// files of a run. Then each half gets a run of its own, down to the file that is
-// to blame.
-let run_rule :=
-  | (program : linter) (skip : u32) (rows : bytes) (i end : u32) : u32 ->
-    match i = end with
-      | true  -> 0
-      | false -> (
-        let fd     := io_result (host_memfd "group\x00");
-        let _      := write_files fd skip rows i end;
-        let answer := lint_report program (read_fd fd);
-        let count  := (end - i) / 8;
-        match count with
-          | _ when complete answer count -> show_findings rows i end answer 0 0
-          | 1 -> broken_answer rows i answer
-          | _ -> (
-            let half  := i + count / 2 * 8;
-            let found := run_rule program skip rows i half;
-            found + run_rule program skip rows half end
-          )
-      )
-
-let write_files :=
-  | (fd skip : u32) (rows : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
-      let path := load_word rows i;
-      let _    := transfer (data_fd 0) (path + 4 + skip) fd 0 (length path - skip);
-      let _    := write_all fd rows (size rows - 1) 1;
-      let _    := emit_data fd (load_word rows (i + 4));
-      let _    := write_all fd rows (size rows - 1) 1;
-      write_files fd skip rows (i + 8) end
-    )
-
-// A complete answer has one zero byte for each file, the last one at its end.
-let complete :=
-  | (answer count : u32) : bool -> match answer < 2147483648 with
-    | true  -> answers answer 0 (length answer) count
-    | false -> false
-
-let answers :=
-  | (answer i limit count : u32) : bool -> match count with
-    | 0 -> i = limit
-    | _ -> (
-      let end := zero_in answer i limit;
-      match end = limit with
-        | true  -> false
-        | false -> answers answer (end + 1) limit (count - 1)
-    )
-
-let show_findings :=
-  | (rows : bytes) (i end answer at errors : u32) : u32 -> match i = end with
-    | true  -> errors
-    | false -> (
-      let next  := zero_in answer at (length answer);
-      let found := match next = at with
-        | true  -> 0
-        | false -> (
-          let report := slice answer at next;
-          show_report (load_word rows i) (load_word rows (i + 4)) report
-        );
-      show_findings rows (i + 8) end answer (next + 1) (errors + found)
-    )
-
-// The renderer refuses a control byte in a report and then names the file.
-let broken_answer :=
-  | (rows : bytes) (i answer : u32) : u32 -> (
-    let path := load_word rows i;
-    match answer < 2147483648 with
-      | false -> unread "Lint failed on " path
-      | true  -> (
-        let report := append answer (literal "\x01");
-        show_report path (load_word rows (i + 4)) report
-      )
-  )
-
-// The place of the first zero byte of a record from byte i on, or limit.
-let zero_in :=
-  | (h i limit : u32) : u32 -> match limit - i with
-    | 0 -> limit
-    | _ -> (
-      let b  := scratch 0;
-      let n  := chunk (limit - i, 32768);
-      let _  := position_fd (data_fd 0) (h + 4 + i);
-      let _  := read_all (data_fd 0) b 16 n;
-      let at := zero_before b 16 (16 + n);
-      match at - 16 = n with
-        | true  -> zero_in h (i + n) limit
-        | false -> i + at - 16
-    )
-
-let zero_before :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> end
-    | false -> match get (b, i) with
-      | 0 -> i
-      | _ -> zero_before b (i + 1) end
-
-let zero_from :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0 -> i
-    | _ -> zero_from b (i + 1)

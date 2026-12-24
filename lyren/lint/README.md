@@ -65,10 +65,11 @@ memory, so it leaves no program under `.work` that a later run could trust.
 `lyren --linked run TASK` runs it from a file in `.work/linked` instead, for a
 profiler or a debugger.
 
-One run has one file and each other one has files up to 1 MiB in all, or a
-longer one alone. The runs go on side by side, as many as `--jobs` of
-[lyren run](../build/README.md#native-workspace-driver) allows, and the findings
-keep the order of the files. If the program traps,
+The files are divided into groups of about a hundred, but the first one has a
+group of its own. A run has files up to 1 MiB in all, or a longer one alone, and
+a group with more text has several runs. The groups go on side by side, as many
+as `--jobs` of [lyren run](../build/README.md#native-workspace-driver) allows, and
+the findings keep the order of the files. If the program traps,
 runs out of fuel or answers another number of files, each half of the files
 gets a run of its own, down to a single file. So the fuel has to suffice for a
 file and not for the tree. A file that fails alone stops the task. lyren names
@@ -98,13 +99,29 @@ The [rule checks](../build/tests/rules.lyr) run a rule task in copies of the
 package fixture. They cover findings in human and JSON form, a dry run,
 the cache, each refused declaration and source, a product build beside a
 broken rule and, in a new repository, which files a rule reads and that files
-in several runs give the same report for any number of jobs.
+in several runs give the same report for any number of jobs. Eight hundred small
+files check that the task misses none, and seven long sources that the built-in
+linter reports all of them in order.
 
 ## Source lint
 
 Compile lint.lyr with the revision 7 compiler and pass one source on stdin.
 An empty output means no warnings. Diagnostics use L followed by a rule
 number, an at sign, a one-based line and a one-based byte column.
+
+A process for each source costs far more than the look at it. So one run also
+takes many sources. Its input starts with a zero byte and a record separator, the
+byte 30. Then each source comes as the files for a rule do, with its path, a zero
+byte, its text and a zero byte. Its answer is its findings and a zero byte. Any
+other text that starts with a zero byte is empty.
+
+~~~console
+{ printf '\0\36a.lyr\0'; cat a.lyr; printf '\0'; } | lyren exec lyren/lint/lint.lyr
+~~~
+
+A lint task and `lyren lint` without a file hand out the sources in groups of up
+to 256 KiB, side by side like the groups of a rule. The fuel of a run would do for
+more than twice as much text of the costliest kind.
 
 | Rule | Meaning |
 | --- | --- |

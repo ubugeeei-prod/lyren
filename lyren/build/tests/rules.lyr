@@ -296,12 +296,24 @@ let note_names :=
     | 50 -> names
     | _  -> note_names (cat names (literal "\tzz/") (digits i)) (i + 1)
 
-let count_findings :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let next := offset b "warning[" i;
+let count_text :=
+  | (b text : bytes) (i : u32) : u32 -> (
+    let next := offset b text i;
     match next = size b with
       | true  -> 0
-      | false -> 1 + count_findings b (next + 1)
+      | false -> 1 + count_text b text (next + 1)
+  )
+
+let expect_count :=
+  | (found : u32) (text : bytes) (n : u32) : u32 -> (
+    let count := count_text (buffer found) text 0;
+    match count = n with
+      | true  -> 0
+      | false -> (
+        let _ := log found;
+        let _ := log (cat (digits count) (literal " times: ") (literal text));
+        fail "\nUnexpected number of these.\n"
+      )
   )
 
 let four_notes :=
@@ -310,7 +322,7 @@ let four_notes :=
     let _ := expect_text found "zz/21:1:1";
     let _ := expect_text found "zz/22:1:1";
     let _ := expect_text found "zz/23:1:1";
-    ensure (count_findings (buffer found) 0 = 4) "Expected four findings.\n"
+    expect_count found "warning[" 4
   )
 
 // The keys of a stamp follow the list of the files. All notes have a finding,
@@ -368,7 +380,9 @@ let grouped_rule :=
     let tasks := append head (literal "let {public} packages");
     let added := replace named "let {public} packages" (record_text tasks);
     let _     := save root (replace added ":= [task (" ":= [style, tabs, both, task (");
-    let long  := append (literal "\t\n") (blank_lines 600000);
+    let part  := blank_lines 40000;
+    let five  := cat (cat part part part) part part;
+    let long  := append (literal "\t\n") (cat five five five);
     let _     := save (under dir "a.md") long;
     let _     := save (under dir "b.md") long;
     let _     := save (under dir "c.md") long;
@@ -391,4 +405,104 @@ let grouped_rule :=
     // The step and its groups share the only lane.
     let both := lyren_request driver dir "\trun\tboth\t--jobs\t1";
     ensure (same (checked_status (dir, both, 1)) note) "Changed groups in one lane.\n"
+  )
+
+// Eight hundred files, zz/aaa to zz/bet, of n lines each.
+let small_files :=
+  | (dir n : u32) : u32 -> (
+    let lines := under dir "zz/lines";
+    let _     := save lines (blank_lines (800 * n));
+    let count := append (digits n) (literal "\t-a\t3\t");
+    let names := cat lines (literal "\t") (under dir "zz/");
+    let _     := system_call "/usr/bin/split\t-l\t" (append count names);
+    system_call "/bin/rm\t" lines
+  )
+
+let expect_order :=
+  | (found : u32) (one other : bytes) : u32 -> (
+    let b     := buffer found;
+    let first := offset b one   0;
+    let next  := offset b other first;
+    ensure (next < size b) "Missing finding, or another order of the files.\n"
+  )
+
+// Git's list of these files takes two windows, and two texts are longer than the
+// window of a group. One of them is binary with its zero byte at the end. Each
+// file is checked and leaves a key, but for one that has changed, which Git lists
+// twice. A trap names its file, and those beside it are checked nevertheless.
+let many_files :=
+  | (driver work : u32) : u32 -> (
+    let dir   := fixture_copy work "many files";
+    let rule  := tab_rule 0;
+    let _     := install_rule dir rule;
+    let _     := declare_rule dir ".x/lint/tabs.lyr";
+    let _     := system_call "/bin/mkdir\t" (under dir "zz");
+    let _     := small_files dir 1;
+    let early := under dir "zz/abc";
+    let late  := under dir "zz/bcd";
+    let lines := blank_lines 40000;
+    let _     := save early (literal "\t\n");
+    let _     := save late (append lines (literal "\t\n"));
+    let _     := save (under dir "zz/bce") (append lines (literal "\t\x00"));
+    let _     := git dir "init\t-q";
+    let _     := git dir "add\t.\t:!lyren.lock";
+    let found := run_tabs driver dir 1;
+    let _     := expect_order found "zz/abc:1:1" "zz/bcd:40001:1";
+    let _     := expect_count found "warning["   2;
+    let _     := save early lines;
+    let _     := save late  lines;
+    let _     := git dir "add\tzz";
+    let _     := run_tabs driver dir 0;
+    let _     := expect_keys dir (rule_stamp dir);
+    let _     := small_files dir 2;
+    let _     := run_tabs driver dir 0;
+    let other := git dir "ls-files\t--format=fifteen letters\t:!zz";
+    let _     := ensure (length (rule_stamp dir) = length other + 16)
+      "A changed file has a key.\n";
+    let trap := replace rule "    | 9  -> (" "    | 1  -> write 256\n    | 9  -> (";
+    let _    := install_rule dir trap;
+    let _    := save (under dir "zz/aqq") (literal "\t\n");
+    let _    := save (under dir "zz/aqr") (literal "\x01");
+    let lost := run_tabs driver dir 1;
+    let _    := expect_order lost "zz/aqq:1:1" "Lint failed on ";
+    expect_order lost "Lint failed on " "zz/aqr"
+  )
+
+let long_sources :=
+  | (dir text i : u32) : u32 -> match i with
+    | 8 -> 0
+    | _ -> (
+      let path := append (digits i) (literal ".lyr");
+      let _    := save (join (under dir "app") path) text;
+      long_sources dir text (i + 1)
+    )
+
+let long_targets :=
+  | (rows i : u32) : u32 -> match i with
+    | 8 -> rows
+    | _ -> (
+      let head := cat rows (literal ", binary (name := \"long") (digits i);
+      let rest := cat (literal "\", source := \"") (digits i) (literal ".lyr\")");
+      long_targets (append head rest) (i + 1)
+    )
+
+// The built-in linter gets up to 256 KiB of sources in one run, and these take two.
+// A source ends at its first zero byte. That byte spoils the answer for the
+// others in its run, so each gets a run of its own.
+let input_groups :=
+  | (driver work : u32) : u32 -> (
+    let dir   := fixture_copy work "input groups";
+    let rows  := append (long_targets (literal "[run") 1) (literal "]");
+    let _     := app_module dir (replace (ordinary_app 0) "[run]" (record_text rows));
+    let pair  := literal "let a := 1\nlet b := 2\n";
+    let long  := append (blank_lines 59978) pair;
+    let _     := long_sources dir long 1;
+    let found := checked_status (dir, lyren_request driver dir "\tlint", 1);
+    let _     := expect_count found "warning[L4]"       7;
+    let _     := expect_order found "app/1.lyr:59980:1" "app/2.lyr:59980:1";
+    let _     := expect_order found "app/4.lyr:59980:1" "app/5.lyr:59980:1";
+    let _     := save (under dir "app/2.lyr") (cat pair (literal "\x00") pair);
+    let other := checked_status (dir, lyren_request driver dir "\tlint", 1);
+    let _     := expect_count other "warning[L4]" 7;
+    expect_order other "app/2.lyr:2:1" "app/3.lyr:59980:1"
   )

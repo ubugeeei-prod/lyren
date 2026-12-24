@@ -18,18 +18,24 @@ let own_linter :=
     packaged (path, buffer path)
   )
 
+// Run a linter on a file with its input, which stays open.
 let lint_report :=
-  | (program : linter) (data : u32) : u32 -> match program with
-    | repository rule -> run_prepared rule data
-    | packaged (path, exe) -> (
-      let _ := trace_tool path;
-      filter_result exe data
-    )
+  | (program : linter) (src : u32) : u32 -> (
+    let _ := position_fd src 0;
+    match program with
+      | repository rule -> run_prepared rule src
+      | packaged (path, exe) -> (
+        let _ := trace_tool path;
+        filter_on exe src
+      )
+  )
 
 // Run the built-in linter on one source. Count the source if it has findings.
 let lint_source :=
   | (program : linter) (path data : u32) : u32 -> (
-    let report := lint_report program data;
+    let src    := input_fd data;
+    let report := lint_report program src;
+    let _      := io_result (host_close src);
     let _      := match report < 2147483648 with
       | true  -> 0
       | false -> unread "Lint failed on " path;
@@ -58,10 +64,18 @@ let next_member :=
       (path, line_end b i + 1)
     )
 
-// The hash of a linter, the last stamp of its task with its length, the
-// pending one, and a buffer for a key and the number of inputs in a row that
-// had none. A direct command passes no last stamp, so every input runs.
-let lint_keys := new ((u32, u32), u32, u32, u32, bytes)
+// The last stamp, its length and a window of it. The word behind the window is the
+// place of its first byte.
+let old_stamp := new (u32, u32, bytes)
+
+// Small pieces for a file, which it gets together when the window is full. The word
+// behind the window counts its bytes.
+let pieces := new (u32, bytes)
+
+// The hash of a linter, the last stamp of its task, the pending one, and a buffer
+// for a key and the number of inputs in a row that had none. A direct command
+// passes no last stamp, so every input runs.
+let lint_keys := new ((u32, u32), old_stamp, pieces, bytes)
 
 // Only a fully clean task publishes keys. A direct lint command neither
 // reads nor stages cache entries. A task with a rule checks the tracked files
@@ -77,14 +91,14 @@ let lint_workspace :=
     let old   := match task with
       | true  -> own_stamp (cache_file dir stamp 0) head
       | false -> 0;
-    let fd     := io_result (host_memfd "lint\x00");
-    let _      := write_all fd head 0 16;
-    let keys   := lint_keys (hash, old, length old, fd, alloc 20);
-    let errors := match rule with
-      | 0 -> lint_rows program keys (buffer walk) 0 16 0
-      | _ -> lint_files program keys dir walk shared;
-    let _     := lint_status errors;
-    let clean := read_fd fd;
+    let pending := open_pieces "lint\x00";
+    let _       := add_piece pending head 0 16;
+    let keys    := lint_keys (hash, open_stamp old, pending, alloc 20);
+    let inputs  := match rule with
+      | 0 -> read_inputs (new_inputs keys (buffer walk) 0 16 (open_pieces "rows\x00"))
+      | _ -> file_names (append dir (literal "/"), new_names keys walk);
+    let _     := lint_status (check_inputs program inputs shared);
+    let clean := close_pieces pending;
     match true with
       | _ when same old clean -> 0
       | _ when task           -> cache_file dir stamp clean
@@ -100,21 +114,28 @@ let own_stamp :=
       | true  -> old
       | false -> 0
 
-// Count the inputs with findings. A key in the last stamp skips its input.
-let lint_rows :=
-  | (program : linter) (keys : lint_keys) (rows : bytes) (i at errors : u32) : u32 ->
+let open_stamp :=
+  | (old : u32) : old_stamp -> (
+    let window := alloc 32772;
+    let limit  := length old;
+    let _      := read_all (data_fd 0) window 0 (chunk (limit, 32768));
+    old_stamp (old, limit, window)
+  )
+
+// The rows of the inputs without a key in the last stamp.
+let new_inputs :=
+  | (keys : lint_keys) (rows : bytes) (i at : u32) (found : pieces) : bytes ->
     match size rows - i with
-      | 1 -> errors
+      | 1 -> buffer (close_pieces found)
       | _ -> (
         let hash := (load_word rows (i + 8), load_word rows (i + 12));
         let next := keep_key keys at hash;
         match next with
           | 0 -> (
-            let path  := load_word rows i;
-            let found := lint_source program path (load_word rows (i + 4));
-            lint_rows program keys rows (i + 16) at (errors + found)
+            let _ := add_piece found rows i (i + 8);
+            new_inputs keys rows (i + 16) at found
           )
-          | _ -> lint_rows program keys rows (i + 16) next errors
+          | _ -> new_inputs keys rows (i + 16) next found
       )
 
 // The key of an input is the hash of its path and data with that of the
@@ -123,18 +144,17 @@ let lint_rows :=
 // one before ended, or behind the keys of the inputs that have changed since.
 // Return the end of the key there, or 0.
 let keep_key :=
-  | (lint_keys ((x, y), old, limit, fd, key) : lint_keys) (at : u32)
+  | (lint_keys ((x, y), old, pending, key) : lint_keys) (at : u32)
     ((a, b) : (u32, u32)) : u32 -> (
     let _      := write_key (key, (a * 257 + x, b * 65599 + y));
-    let _      := write_all fd key 0 16;
+    let _      := add_piece pending key 0 16;
     let missed := load_word key 16;
     let next   := at + missed * 16;
     let end    := match true with
-      | _ when limit < at + 16           -> 0
-      | _ when key_at old at limit key   -> at + 16
-      | _ when key_at old next limit key -> next + 16
+      | _ when key_at old at key   -> at + 16
+      | _ when key_at old next key -> next + 16
       | _ when power_of_two (missed + 1) ->
-        moved_key old at limit key (chunk (missed + 1, 16))
+        moved_key old at key (chunk (missed + 1, 16))
       | _                                -> 0;
     let _ := match end with
       | 0 -> store_word key 16 (missed + 1)
@@ -143,14 +163,17 @@ let keep_key :=
   )
 
 let key_at :=
-  | (old at limit : u32) (key : bytes) : bool -> match limit < at + 16 with
-    | true  -> false
-    | false -> (
-      let b := scratch 0;
-      let _ := position_fd (data_fd 0) (old + 4 + at);
-      let _ := read_all (data_fd 0) b 16 16;
-      equal_chunk b 16 key 0 16
-    )
+  | (old_stamp (old, limit, window) : old_stamp) (at : u32) (key : bytes) : bool ->
+    match true with
+      | _ when limit < at + 16 -> false
+      | _ when at - load_word window 32768 < 32768 ->
+        equal_chunk window (at - load_word window 32768) key 0 16
+      | _ -> (
+        let _ := position_fd (data_fd 0) (old + 4 + at);
+        let _ := read_all (data_fd 0) window 0 (chunk (limit - at, 32768));
+        let _ := store_word window 32768 at;
+        equal_chunk window 0 key 0 16
+      )
 
 let power_of_two :=
   | (n : u32) : bool -> match n % 2 with
@@ -162,22 +185,51 @@ let power_of_two :=
 // keys only, and the next search waits until twice as many inputs in a row have
 // missed. It looks at four times as many keys, up to 2,048.
 let moved_key :=
-  | (old at limit : u32) (key : bytes) (missed : u32) : u32 -> (
-    let b := scratch 0;
-    let n := chunk (limit - at, missed * missed * 128);
-    let _ := position_fd (data_fd 0) (old + 4 + at);
-    let _ := read_all (data_fd 0) b 16 n;
-    let i := key_place b 16 (16 + n) key;
-    match i with
-      | 0 -> 0
-      | _ -> at + i
-  )
+  | (old_stamp (old, limit, _) : old_stamp) (at : u32) (key : bytes) (missed : u32)
+    : u32 -> match limit < at + 16 with
+    | true  -> 0
+    | false -> (
+      let b := scratch 0;
+      let n := chunk (limit - at, missed * missed * 128);
+      let _ := position_fd (data_fd 0) (old + 4 + at);
+      let _ := read_all (data_fd 0) b 16 n;
+      let i := key_place b 16 (16 + n) key;
+      match i with
+        | 0 -> 0
+        | _ -> at + i
+    )
 
 let key_place :=
   | (b : bytes) (i end : u32) (key : bytes) : u32 -> match true with
     | _ when end < i + 16             -> 0
     | _ when equal_chunk b i key 0 16 -> i
     | _                               -> key_place b (i + 16) end key
+
+let open_pieces :=
+  | (path : bytes) : pieces -> pieces (io_result (host_memfd path), alloc 32772)
+
+let add_piece :=
+  | (pieces (fd, window) : pieces) (b : bytes) (i end : u32) : u32 -> (
+    let used := load_word window 32768;
+    let next := used + end - i;
+    match 32768 < next with
+      | false -> (
+        let _ := put_bytes window used b i end;
+        store_word window 32768 next
+      )
+      | true  -> (
+        let _ := write_all fd window 0 used;
+        let _ := store_word window 32768 0;
+        add_piece (pieces (fd, window)) b i end
+      )
+  )
+
+// All pieces as a record.
+let close_pieces :=
+  | (pieces (fd, window) : pieces) : u32 -> (
+    let _ := write_all fd window 0 (load_word window 32768);
+    read_fd fd
+  )
 
 // Read and hash every input once. A row holds the path, the data and the
 // two halves of their hash. It is written in the window, which the path no

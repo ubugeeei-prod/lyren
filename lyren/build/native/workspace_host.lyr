@@ -85,21 +85,28 @@ let input_fd :=
 let filter_result :=
   | (args : bytes) (h : u32) : u32 -> filter_fd args (input_fd h)
 
-// Takes ownership of src. Only its duplicate on stdin survives exec. A
-// failed filter's output comes back with the top bit set.
+// Takes ownership of src.
 let filter_fd :=
+  | (args : bytes) (src : u32) : u32 -> (
+    let result := filter_on args src;
+    let _      := io_result (host_close src);
+    result
+  )
+
+// Only the duplicate of src on stdin survives exec. A failed filter's output
+// comes back with the top bit set.
+let filter_on :=
   | (args : bytes) (src : u32) : u32 -> (
     let dst := io_result (host_memfd "output\x00");
     let pid := io_result (host_fork  0);
     match pid with
       | 0 -> exec_filter args src dst
-      | _ -> filter_reply pid src dst
+      | _ -> filter_reply pid dst
   )
 
 let filter_reply :=
-  | (pid src dst : u32) : u32 -> (
-    let _      := io_result (host_close src);
-    let status := io_result (host_wait  pid);
+  | (pid dst : u32) : u32 -> (
+    let status := io_result (host_wait pid);
     let data   := read_fd dst;
     match status with
       | 0 -> data
@@ -120,7 +127,9 @@ let filter_output :=
 let run_generated :=
   | (image input : u32) : u32 -> (
     let program := prepared (lower_image image);
-    let result  := run_prepared program input;
+    let src     := input_fd input;
+    let result  := run_prepared program src;
+    let _       := io_result (host_close src);
     let _       := close_prepared program;
     result
   )
