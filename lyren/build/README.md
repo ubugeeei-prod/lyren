@@ -18,7 +18,8 @@ a `package`. The workspace member supplies the package name.
 The module imports every name that it uses from the library, and its
 imports come first. A name that it does not import is E19.
 For example, the [formatter](../fmt/.config.lyr) has one executable, which
-reads two libraries.
+reads two libraries. Its module also names libraries of the
+[std packages](../std/) with `external`. Without those it reads:
 
 ```lyren
 let env.std.build.(binary, lib, package)
@@ -413,13 +414,14 @@ The [toolchain replay](../../tests/compiler/tools/) also runs on Apple silicon.
 Use a disposable copy of the repository without `.work`. Keep the native
 CLI outside it and use the same executable for all three runs. Time
 `lyren run check` twice, recording elapsed time and maximum RSS. Compare
-stdout and all three B0 files between runs. The second run should report
-three hits and still execute the example and both suites.
+stdout and the B0 files between runs. The second run should report `Reused`
+for every product and still execute the example and the suites.
 
 In `lyren/bootstrap/c0/core/lexer.lyr`, change `hi * 65536` to
 `65536 * hi` in `word`. Run the check again. This same-length edit should
-change the compiler image while preserving stdout and both other images.
-Only `//bootstrap:compiler` should rebuild.
+change the images of the compiler and of its suite while preserving stdout and
+every other image. Only `//bootstrap:compiler` and `//bootstrap:spec` should
+rebuild.
 
 ## A linker of a profile
 

@@ -93,6 +93,7 @@ These programs are rejected, although their paths are well formed:
 - A clause that binds the level of its signature,
   `∀ (u : level) -> ...`, loses the expected type below that binder,
   so `refl` there needs a written result.
-- Any transparent call, which includes a path type, fails the kernel (E38 at
-  the declaration) under a level inserted for an unbound name, as in
-  `| {a : type u} (x : a) : x = x -> refl`. Write `{u : level}` first.
+- A transparent call fails the kernel (E38 at the declaration) under a level
+  inserted for an unbound name, be it of a function, `elim`, `p.0` or `path`.
+  So `| {a : type u} (x : a) : path x x -> refl` fails, while the same clause
+  with `x = x` checks. Write `{u : level}` first.

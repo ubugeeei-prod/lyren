@@ -376,11 +376,11 @@ in declaration order. An eight-byte member, an integer or an address, is
 two words, low then high, as `records.read_image` gives them, so a Lyren
 function takes and returns a u64 as `(u32, u32)`.
 
-S0 has no unit type, so every function takes and returns at least one
-word. A function bound to an empty C parameter list, `(void)` in C,
-takes one u32 word, and one bound to a void result returns one. Neither
-word crosses the boundary: the adapter passes 0 into Lyren code and
-drops the word that comes out of it. `x64.input_words` and
+The adapters do not support the S0 type `()`, which has no word, so every
+function takes and returns a word. One bound to an empty C parameter list,
+`(void)` in C, takes one u32 word, and one bound to a void result returns
+one. Neither word crosses the boundary: the adapter passes 0 into Lyren code
+and drops the word that comes out of it. `x64.input_words` and
 `x64.result_words` count these words with the others.
 
 | Placeholder | Export adapter | Import adapter |

@@ -24,9 +24,11 @@ C0 controls in each group, title and law. It shares the JSON reader's
 262,144-byte input and 20,000-record limits. Discard output on any
 nonzero exit. The bootstrap trap reports failure without a field location.
 
-The existing `probes verify` job checks deterministic output, compares the
-ordered links and book anchors with the index, and checks that a duplicate
-last ID fails without producing a partial page. The anchor check depends
+`probes verify` in the
+[resources workflow](../../.github/workflows/resources.yml) checks
+deterministic output, compares the ordered links and book anchors with the
+index, and checks that a duplicate last ID fails without producing a partial
+page. The anchor check depends
 on the draft's double-quoted ID spelling. It does not parse arbitrary HTML.
 
 ### Rule items in the next dialect
@@ -44,8 +46,8 @@ index and requires the observer's line to spell exactly the 269 items of
 run keeps at most 4,096 values, which a main of all 269 items passes,
 and records at most 512 events, two per rule. Nothing escapes HTML here:
 no field of the index needs a character reference, and the next dialect
-has no text operation yet. The generator reads neither a record nor a
-literal with holes yet, so no native rule item runs.
+has no text operation yet. The generator reads no record yet, so no native
+rule item runs.
 
 ## Migrating the draft
 

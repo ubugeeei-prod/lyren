@@ -122,22 +122,30 @@ compiler() { "$tools/c0_wide"; }
 lower() { "$tools/darwin_arm64"; }
 d=lyren/compiler/dependent
 t=tests/dependent/specialize
-core=("$d"/{arena,syntax,terms,substitution,kernel,kernel_sums,paths}.lyr
-  "$d"/{pairs,sums,groups,check,declarations,facts,specialize}.lyr)
-bash .x/join.sh "${core[@]}" "$d/specialize_main.lyr" > "$work/stage.lyr"
-bash .x/join.sh "${core[@]}" "$d/tests/function_entry.lyr" > "$work/function.lyr"
-bash .x/join.sh "${core[@]}" "$d/tests/rejections.lyr" > "$work/rejections.lyr"
+cp lyren/build/native/bind_input.lyr "$work/trim.lyr"
 ```
 
-Use these commands for each name in the replay, starting with `stage`,
-`function` and `rejections`.
+Use these commands for each name in the replay, starting with `trim`.
 
 ```
-name=stage
+name=trim
 compiler < "$work/$name.lyr" > "$work/$name.b0"
 lower < "$work/$name.b0" > "$work/$name.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$work/$name" "$work/$name.o"
+```
+
+The joined sources exceed C0's 122,879 bytes, so `trim` drops their
+indentation and whole-line comments. Then build `stage`, `function` and
+`rejections`.
+
+```
+core=("$d"/{arena,syntax,terms,substitution,kernel,kernel_sums,paths}.lyr
+  "$d"/{pairs,sums,groups,check,declarations,facts,specialize}.lyr)
+unit() { bash .x/join.sh "${core[@]}" "$1" | "$work/trim"; }
+unit "$d/specialize_main.lyr" > "$work/stage.lyr"
+unit "$d/tests/function_entry.lyr" > "$work/function.lyr"
+unit "$d/tests/rejections.lyr" > "$work/rejections.lyr"
 ```
 
 Check the scalar entry and prepare three native programs.

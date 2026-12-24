@@ -290,7 +290,8 @@ from symmetry and transitivity alone. The [deduction cases](../../.x/tests/evide
 check these and apply the laws to implication on `type 0` and to Leibniz
 equality on `u32`, deducing `same 2 3` from `same 1 2` and `same 1 3`.
 The fragment has no `prop`, so a relation takes its values in `type u`.
-Without recursion there is no induction. Each `∀` needs a type.
+`elim` gives induction over a [declared sum](sums.md), but not over `nat`.
+Each `∀` needs a type.
 
 ## Implicit inputs
 
@@ -550,4 +551,4 @@ This fragment requires written universe levels, apart from the one-letter
 level names that a signature or a declaration's clause inputs leave
 unbound. It omits bare `type` inference, usage inference beyond zero, eta
 conversion, local lets, patterns, tactics, recursive functions, arithmetic
-on values and code generation.
+on values and code for more than [scalar programs](specialize.md).
