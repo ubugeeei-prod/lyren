@@ -189,10 +189,9 @@ them, and only the checker asks `writes_result` of tree.lyr. A pipeline
 `x |> f a` becomes the call `f a x` there, so no reader needs a rule for it
 but the order: its detail says that `x` runs first, and `piped_input` of
 arena.lyr gives that input. An operator in parentheses, as `(_ + _)`,
-becomes the clause that it stands for, whose inputs have the source around
-the operator as their names and whose clauses keep the operator as their
-detail, and a call of it with both inputs becomes the infix expression.
-This comes before the facts and the links.
+becomes the clause that it stands for, and a call of it with both inputs the
+infix expression, see [operators.md](operators.md). This comes before the
+facts and the links.
 [integers.lyr](../syntax/integers.lyr) counts the bits, for the editor's
 hover too, and the checker compares them with the width of the type. An
 image starts with

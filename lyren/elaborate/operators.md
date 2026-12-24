@@ -3,12 +3,16 @@
 What the [checker](README.md) asks of an operator that `(_ - _)` names, beside
 the [other rules](rules.md). [parse.lyr](parse.lyr) reads the name and
 [operators.lyr](operators.lyr) checks it.
-[INF.OP](../.x/tests/inference/operators/names.lyr) shows the rules.
+[INF.OP](../.x/tests/inference/operators/names.lyr) and
+[Suite 45](../../tests/compiler/judgments/) show the rules.
 
 `(_ - _)` names the subtraction with both inputs open, as
 [chapter 02](../.x/spec/02-language.md#operators-as-functions) says. The
-parse filter makes it the clause `| x y -> x - y`, whose inputs have names
-that no unit can spell, so a signature types it like any other clause.
+parse filter makes it the clause `| x y -> x - y`, which keeps the operator as
+its detail, so a signature types it like any other clause. An input is named by
+the source from its hole to the closing parenthesis, `_ - _)` or `_)`, which no
+unit can spell and which starts where a message about the input belongs. More
+parentheses around the name change nothing, but braces do not name an operator.
 
 With both inputs `(_ - _) x y` is `x - y`, for every operator. With one,
 `(_ - _) (u8 7)` is the function `u8 -> u8` that subtracts its input from 7:
