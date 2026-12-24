@@ -31,15 +31,15 @@ start. What it answers with is a new text or an index, never a view.
 | Module | Holds |
 | --- | --- |
 | [text.copy](copy.lyr) | New texts: `slice`, `take`, `drop`, `append`, `concat`, `join`, `replace`, `repeat`, `filled`. Parts of a region: `into`, `part_into`, `fill`. |
-| [text.find](find.lyr) | The place of a part: `first`, `next`, `last`, `after`, `count` |
+| [text.find](find.lyr) | The place of a part: `first`, `next`, `last`, `is_at`, `after`, `count` |
 | [text.scan](scan.lyr) | The end of a run of bytes: `until`, `past` and their forms for some bytes or a class, `line_end`, `next_line`. Backwards: `back_until`. |
 | [text.split](split.lyr) | The parts of a text: `once`, `by`, `lines`, `fields`, `trim`, `trim_start`, `trim_end` |
 | [text.list](list.lyr) | Lists of texts: `length`, `reversed` |
 | [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `to_lower`, `to_upper` |
 | [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, and `units` and `place_of` for an index into UTF-8 |
 
-`find.after "let " text at` is the test for a prefix: `found` has the index
-after it.
+`find.is_at "let " text at` tells whether a part stands at an index, and
+`find.after "let " text at` also gives the index after it.
 
 A scan takes its start last and answers with the index where it stops, so a
 pipe goes over the parts of a line. A run that nothing stops ends with the text.
