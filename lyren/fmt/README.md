@@ -83,9 +83,10 @@ Only lines that read as a table align. A new column starts at a line that
 - would push a line of its column past 88 columns, or
 - is an arm without `->` on the line of its bar.
 
-A character takes one column, and two from U+3000 on, where Japanese,
-Chinese and Korean text starts. The [width rule](../../.x/lint/code_width.lyr)
-counts in the same way.
+A character takes one column, one that is wide in East Asian text two, and a
+combining mark none, since it joins the letter before it. The
+[width rule](../../.x/lint/code_width.lyr) reads only the first byte of a
+character and counts two columns from U+3000 on.
 
 A last arm `| _` with its body on the same line joins the guards above it
 however long they are. An operator alone in its column follows one space.

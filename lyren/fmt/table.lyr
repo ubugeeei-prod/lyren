@@ -1,6 +1,6 @@
 // The columns of lyren fmt. Neighboring lines that have the same shape and a
 // name or a literal in common read as a table, so every word of them starts
-// in one column. Words are what single spaces separate outside strings.
+// in one column. Words are what single spaces separate outside literals.
 // align.lyr describes the lines first, and lyren/fmt/README.md#columns gives
 // the rules.
 let align_columns    := 88
@@ -62,16 +62,32 @@ let string_end :=
     | 92 -> string_end text (i + 2)
     | _  -> string_end text (i + 1)
 
+// A formatter that knows the literals of its dialect puts the byte 255, which
+// UTF-8 never holds, before and after each one. Between two such fences every
+// byte stays as it is, whatever quotes, spaces or line breaks the literal
+// holds, and the fences are not written. A quote outside them opens a string
+// that closes on its line.
+let fence_end :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 255 -> i + 1
+    | _   -> fence_end text (i + 1)
+
 let after_spaces :=
   | (text : bytes) (i : u32) : u32 -> match get (text, i) with
     | 32 -> after_spaces text (i + 1)
     | _  -> i
 
+// A name can use the letters of every script. A character outside ASCII
+// whose first byte is 194 or 226 is an operator, as U+2264 for at most.
 let name_character :=
-  | (x : u32) : bool -> match true with
+  | (x : u32) : bool -> match x with
     | _ when x - 97 < 26 -> true
+    | 95                 -> true
     | _ when x - 48 < 10 -> true
-    | _                  -> x = 95
+    | _ when x < 128     -> x - 65 < 26
+    | 194                -> false
+    | 226                -> false
+    | _                  -> x < 255
 
 let after_name :=
   | (text : bytes) (i : u32) : u32 -> match name_character (get (text, i)) with
@@ -82,31 +98,74 @@ let word_end :=
   | (text : bytes) (i end : u32) : u32 -> match i < end with
     | false -> end
     | true  -> match get (text, i) with
-      | 32 -> i
-      | 34 -> word_end text (string_end text (i + 1)) end
-      | _  -> word_end text (i + 1) end
+      | 32  -> i
+      | 34  -> word_end text (string_end text (i + 1)) end
+      | 255 -> word_end text (fence_end  text (i + 1)) end
+      | _   -> word_end text (i + 1) end
 
-// The columns that a character takes, counted at its first byte. The bytes
-// that continue one, 128 to 191, take none. From U+3000 on, where the first
-// byte is 227, a character is two columns wide, as those of Japanese,
-// Chinese and Korean are.
-let byte_columns :=
-  | (x : u32) : u32 -> match true with
-    | _ when x - 128 < 64 -> 0
-    | _ when x < 227      -> 1
-    | _                   -> 2
+// The columns of a character. A combining mark joins the character before it
+// and takes none. East Asian wide and fullwidth characters take two, except
+// U+303F and U+3248 to U+324F. Emoji count as one.
+let scalar_columns :=
+  | (x : u32) : u32 -> match x with
+    | _ when x - 768 < 112  -> 0
+    | _ when x < 4352       -> 1
+    | _ when x - 12441 < 2  -> 0
+    | _ when x - 65056 < 16 -> 0
+    | 12351                 -> 1
+    | _ when x - 12872 < 8  -> 1
+    | _ when x < 4448       -> 2
+    | _ when x - 11904 < 30288   -> 2
+    | _ when x - 44032 < 11172   -> 2
+    | _ when x - 63744 < 512     -> 2
+    | _ when x - 65040 < 96      -> 2
+    | _ when x - 65281 < 96      -> 2
+    | _ when x - 65504 < 7       -> 2
+    | _ when x - 131072 < 131072 -> 2
+    | _                          -> 1
 
-// The columns of the text from i to end, and the n before it.
-let measure :=
+// The scalar value of the character outside ASCII that starts at i with x.
+let scalar_at :=
+  | (text : bytes) (i x : u32) : u32 -> (
+    let second := get (text, i + 1) % 64;
+    match x with
+      | _ when x < 224 -> x % 32 * 64 + second
+      | _ -> (
+        let third := second * 64 + get (text, i + 2) % 64;
+        match x with
+          | _ when x < 240 -> x % 16 * 4096 + third
+          | _              -> x % 8 * 262144 + third * 64 + get (text, i + 3) % 64
+      )
+  )
+
+// The columns of the text from i to end, and the n before it. The bytes that
+// continue a character, 128 to 191, take none, and neither does a fence.
+let {public} measure :=
   | (text : bytes) (i end n : u32) : u32 -> match i = end with
     | true  -> n
-    | false -> measure text (i + 1) end (n + byte_columns (get (text, i)))
+    | false -> (
+      let x     := get (text, i);
+      let cells := match x with
+        | _ when x < 128 -> 1
+        | _ when x < 192 -> 0
+        | 255            -> 0
+        | _              -> scalar_columns (scalar_at text i x);
+      measure text (i + 1) end (n + cells)
+    )
 
-// The end of a name, a number or a string at i, or i before anything else.
+// The end of a name, a number or a literal at i, or i before anything else.
 let atom_end :=
   | (text : bytes) (i : u32) : u32 -> match get (text, i) with
-    | 34 -> string_end text (i + 1)
-    | _  -> after_name text i
+    | 34  -> string_end text (i + 1)
+    | 255 -> fence_end text (i + 1)
+    | _   -> after_name text i
+
+// The end of the operator or the bracket at i.
+let after_symbol :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 194 -> i + 2
+    | 226 -> i + 3
+    | _   -> i + 1
 
 // Whether two parts start with the same word or with names that share what
 // stands before an underscore, such as read_line and read_word. Patterns in
@@ -130,7 +189,8 @@ let after_sign :=
     | 62  -> after_sign text (i + 1)
     | 124 -> after_sign text (i + 1)
     | 32  -> after_sign text (i + 1)
-    | _   -> i
+    | 226 when get (text, i + 1) = 134 -> after_sign text (i + 3)
+    | _                                -> i
 
 let shares_start :=
   | (text : bytes) (i j k : u32) : bool -> (
@@ -160,13 +220,16 @@ let {public} same_shape :=
       let after := atom_end text i;
       let other := atom_end text j;
       match true with
-        | _ when after = i -> match get (text, j) = get (text, i) with
-          | false -> false
-          | true  -> (
-            let next := smaller end  (after_spaces text (i + 1));
-            let step := smaller stop (after_spaces text (j + 1));
-            same_shape text next end step stop shared
-          )
+        | _ when after = i -> (
+          let past := after_symbol text i;
+          match same_text text i past j with
+            | false -> false
+            | true  -> (
+              let next  := smaller end (after_spaces text past);
+              let ahead := smaller stop (after_spaces text (j + (past - i)));
+              same_shape text next end ahead stop shared
+            )
+        )
         | _ when other = j -> false
         | _ when shared    -> same_shape text after end other stop true
         | _ -> (
@@ -306,11 +369,23 @@ let {public} write_columns :=
       )
   )
 
-let {public} write_text :=
+let {public} write_bytes :=
   | (text : bytes) (i end : u32) : u32 -> match i = end with
     | true  -> 0
     | false -> (
       let _ := write (get (text, i));
+      write_bytes text (i + 1) end
+    )
+
+// Write the text from i to end without the fences of its literals.
+let {public} write_text :=
+  | (text : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> 0
+    | false -> (
+      let x := get (text, i);
+      let _ := match x with
+        | 255 -> 0
+        | _   -> write x;
       write_text text (i + 1) end
     )
 

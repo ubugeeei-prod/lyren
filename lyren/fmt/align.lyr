@@ -1,8 +1,9 @@
-// The alignment pass of lyren fmt. fmt.lyr lays out into a buffer, and this
-// pass writes it with the operators of related lines in one column: the :=
-// of consecutive local bindings, the := or : of consecutive labels and the
-// arrows of sibling arms. The text is UTF-8 and every quote closes on its
-// line. lyren/fmt/README.md#alignment gives the rules.
+// The alignment pass of lyren fmt. A formatter lays out into a buffer, and
+// this pass writes it with the operators of related lines in one column: the
+// := of consecutive local bindings, the := or : of consecutive labels and
+// the arrows of sibling arms. The text is UTF-8, and every literal has fences
+// or is a string that closes on its line. lyren/fmt/README.md#alignment gives
+// the rules.
 let align_text_limit := 262144
 
 // Text goes to the buffer until it is full. Then the buffer and all that
@@ -72,11 +73,16 @@ let read_lines :=
       | _ when get (text, p) = 0          -> row
       | _ when row = align_line_limit - 1 -> 0
       | _ -> (
-        let first := after_spaces text p;
-        let _     := set_cell rows row align_depth  depth;
-        let _     := set_cell rows row align_lowest depth;
-        let _     := set_cell rows row 1 first;
-        let (kind, header, sign) := line_header text first depth;
+        let rest  := cell rows row align_kind = literal_row;
+        let first := match rest with
+          | true  -> fence_end text p
+          | false -> after_spaces text p;
+        let _ := set_cell rows row align_depth  depth;
+        let _ := set_cell rows row align_lowest depth;
+        let _ := set_cell rows row 1 first;
+        let (kind, header, sign) := match rest with
+          | true  -> (literal_row, 0, 0)
+          | false -> line_header text first depth;
         let _   := set_cell rows row align_kind kind;
         let _   := set_cell rows row 2 header;
         let _   := set_cell rows row 3 sign;
@@ -86,20 +92,24 @@ let read_lines :=
   )
 
 // The kind of a line. A blank or a comment line stands between two arms
-// without ending their list, and any other line has no operator to align.
+// without ending their list, and any other line has no operator to align. A
+// literal that goes on over more lines ends the row of its first line, and
+// all its other lines and the code after it are one row.
 let other_line  := 0
 
 let empty_line  := 1
 
-let arm_row     := 2
+let literal_row := 2
 
-let let_row     := 3
+let arm_row     := 3
 
-let old_let_row := 4
+let let_row     := 4
 
-let value_row   := 5
+let old_let_row := 5
 
-let type_row    := 6
+let value_row   := 6
+
+let type_row    := 7
 
 // The kind of the line whose code starts at i, the end of its header and
 // its operator. read_line finds the arrow of an arm. A binding outside
@@ -170,19 +180,31 @@ let read_line :=
       | true  -> set_cell rows row align_lowest depth
       | false -> 0;
     match x with
-      | 0  -> end_line (rows, i, row, depth)
-      | 10 -> end_line (rows, i + 1, row, depth)
-      | 34 -> (
+      | 0   -> end_line (rows, i, row, depth)
+      | 10  -> end_line (rows, i + 1, row, depth)
+      | 34  -> (
         let end := code_end rows row (string_end text (i + 1));
         read_line (text, rows, end, row, depth)
       )
-      | 40 -> read_line (text, rows, code_end rows row (i + 1), row, depth + 1)
-      | 41 -> read_line (text, rows, code_end rows row (i + 1), row, depth - 1)
-      | 91 -> read_line (text, rows, code_end rows row (i + 1), row, depth + 1)
-      | 93 -> read_line (text, rows, code_end rows row (i + 1), row, depth - 1)
+      | 255 -> (
+        let stop := literal_stop text (i + 1);
+        match get (text, stop) with
+          | 255 -> read_line (text, rows, code_end rows row (stop + 1), row, depth)
+          | _   -> (
+            let _ := code_end rows row stop;
+            let _ := set_cell rows (row + 1) align_kind literal_row;
+            end_line (rows, line_feed text stop + 1, row, depth)
+          )
+      )
+      | 40  -> read_line (text, rows, code_end rows row (i + 1), row, depth + 1)
+      | 41  -> read_line (text, rows, code_end rows row (i + 1), row, depth - 1)
+      | 91  -> read_line (text, rows, code_end rows row (i + 1), row, depth + 1)
+      | 93  -> read_line (text, rows, code_end rows row (i + 1), row, depth - 1)
+      | 123 -> read_line (text, rows, code_end rows row (i + 1), row, depth + 1)
+      | 125 -> read_line (text, rows, code_end rows row (i + 1), row, depth - 1)
       | _ when space_byte x -> read_line (text, rows, i + 1, row, depth)
       | _ when x * 256 + get (text, i + 1) = 12079 ->
-        read_line (text, rows, comment_end text i, row, depth)
+        read_line (text, rows, line_feed text i, row, depth)
       | _ -> (
         let _ := match depth = start with
           | true  -> read_sign text rows i row
@@ -204,19 +226,30 @@ let code_end :=
     end
   )
 
-let comment_end :=
+let line_feed :=
   | (text : bytes) (i : u32) : u32 -> match get (text, i) with
     | 0  -> i
     | 10 -> i
-    | _  -> comment_end text (i + 1)
+    | _  -> line_feed text (i + 1)
 
-// The first arrow outside parentheses ends the header of an arm. Code after
-// a comma or a semicolon there is a second item on the line.
+// Where a literal leaves its line: at its closing fence or at a line break.
+let literal_stop :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 10  -> i
+    | 255 -> i
+    | 13 when get (text, i + 1) = 10 -> i
+    | _                              -> literal_stop text (i + 1)
+
+// The first arrow outside parentheses, -> or U+2192, ends the header of an
+// arm. Code after a comma or a semicolon there is a second item on the line.
 let read_sign :=
   | (text rows : bytes) (i row : u32) : u32 -> (
-    let kind      := cell rows row align_kind;
-    let x         := get (text, i);
-    let arrow     := x * 256 + get (text, i + 1) = 11582;
+    let kind  := cell rows row align_kind;
+    let x     := get (text, i);
+    let arrow := match x * 256 + get (text, i + 1) with
+      | 11582 -> true
+      | 57990 -> true
+      | _     -> false;
     let separator := match x with
       | 44 -> true
       | 59 -> true
@@ -339,14 +372,20 @@ let block_room := 4
 
 // Whether a line outside parentheses opens a value of more lines.
 let declares_more :=
-  | (rows : bytes) (row : u32) : bool -> match cell rows row align_depth with
-    | 0 -> 0 < cell rows row align_after
-    | _ -> false
+  | (rows : bytes) (row : u32) : bool -> match true with
+    | _ when 0 < cell rows row align_depth -> false
+    | _ when literal_follows rows row      -> true
+    | _                                    -> 0 < cell rows row align_after
 
 let body_follows :=
-  | (text rows : bytes) (count row : u32) : bool -> match row + 1 = count with
-    | true  -> false
-    | false -> line_indent text rows row < line_indent text rows (row + 1)
+  | (text rows : bytes) (count row : u32) : bool -> match true with
+    | _ when row + 1 = count          -> false
+    | _ when literal_follows rows row -> true
+    | _ -> line_indent text rows row < line_indent text rows (row + 1)
+
+// Whether a line ends inside a literal.
+let literal_follows :=
+  | (rows : bytes) (row : u32) : bool -> cell rows (row + 1) align_kind = literal_row
 
 let joined :=
   | (run_shape (low, high, rest, room) : run_shape)
@@ -370,7 +409,7 @@ let run_from :=
   ) (shape : run_shape) : (u32, u32) -> (
     let run_shape (_, widest, _, _) := shape;
     match member (text, rows, count, first, row) with
-      | list_end  -> (last, widest)
+      | list_over -> (last, widest)
       | list_gap  -> run_from (text, rows, count, first, last, row + 1) shape
       | list_item -> match cell rows row 3 with
         | 0 -> (last, widest)
@@ -392,14 +431,14 @@ let set_widths :=
       let _ := match member (text, rows, count, first, row) with
         | list_item -> set_cell rows row align_width widest
         | list_gap  -> 0
-        | list_end  -> 0;
+        | list_over -> 0;
       set_widths (text, rows, count, first, row + 1, last, widest)
     )
 
 let membership := (
   | list_item
   | list_gap
-  | list_end
+  | list_over
 )
 
 // Whether the line at row belongs to the list that starts at first.
@@ -408,7 +447,7 @@ let member :=
     text : bytes, rows : bytes, count : u32, first : u32, row : u32
   ) : membership -> match true with
     | _ when row = first -> list_item
-    | _ when row = count -> list_end
+    | _ when row = count -> list_over
     | _ when cell rows first align_kind = arm_row -> arm_member text rows first row
     | _                                           -> line_member text rows first row
 
@@ -425,17 +464,18 @@ let line_member :=
       | _ when closed -> match kind = cell rows first align_kind with
         | false -> match blank_between text rows first row with
           | true  -> list_gap
-          | false -> list_end
+          | false -> list_over
         | true  -> match line_indent text rows row = margin with
           | true  -> list_item
-          | false -> list_end
-      | _             -> list_end
+          | false -> list_over
+      | _             -> list_over
   )
 
 let blank_between :=
   | (text rows : bytes) (first row : u32) : bool ->
     match true with
-      | _ when 0 < cell rows first align_depth -> false
+      | _ when 0 < cell rows first align_depth        -> false
+      | _ when cell rows row align_kind = literal_row -> false
       | _ -> match get (text, after_spaces text (cell rows row 0)) with
         | 10 -> true
         | 13 -> true
@@ -450,13 +490,14 @@ let arm_member :=
     let indent := line_indent text rows row;
     let margin := line_indent text rows first;
     match true with
-      | _ when cell rows (row - 1) align_lowest < depth -> list_end
+      | _ when cell rows (row - 1) align_lowest < depth -> list_over
       | _ when depth < cell rows row align_depth        -> list_gap
-      | _ when kind = empty_line -> list_gap
-      | _ when margin < indent   -> list_gap
-      | _ when indent < margin   -> list_end
-      | _ when kind = arm_row    -> list_item
-      | _                        -> list_end
+      | _ when kind = empty_line  -> list_gap
+      | _ when kind = literal_row -> list_gap
+      | _ when margin < indent    -> list_gap
+      | _ when indent < margin    -> list_over
+      | _ when kind = arm_row     -> list_item
+      | _                         -> list_over
   )
 
 // Write each line, with the operator of a run one space past its width and
