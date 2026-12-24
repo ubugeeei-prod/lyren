@@ -3,17 +3,18 @@
 [abi.lyr](../abi.lyr) applies C profile 1 of
 [35-abi.md](../../../../.x/spec/35-abi.md#native) to records on the two
 named native targets. The files in this directory apply the rest of the
-profile. Each is an S0 module named after its path:
+profile. Each is a module named after its path. A file of another member
+imports it so:
 
 ```lyren
-let env.compiler.backends.native.abi
-
-let env.compiler.backends.native.abi.records
+let env.deps.compiler.backends.native.abi
+let env.deps.compiler.backends.native.abi.records
 ```
 
 `abi.member` and `records.check` are then the declarations that this
-page names so. The source of a program joins the files that it uses,
-each after those that it imports, and closes each with its
+page names so. Files in this directory write `env.package.backends` for the
+same path. Join the files of a program with [join.sh](../../../../../.x/join.sh),
+which closes each with its
 [module header](../../../../.x/spec/s0/README.md#modules-and-imports).
 No front end produces records or contracts yet. Callers build them with
 the constructors.

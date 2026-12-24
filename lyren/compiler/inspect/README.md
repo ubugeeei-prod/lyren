@@ -507,13 +507,12 @@ at a time. The sidecar's identity matched the checked-in
 
 ## Build
 
-Join the modules that a tool uses, then its main file. After each module
-goes the header that closes it, such as
-`let env.module := env.compiler.inspect.words`. Compile the result with C0
-and lower it as an ordinary program. In this table the reader stands for
-the modules `words identity say meta sidecar`. The files of the
-[C0 core](../../bootstrap/c0/core/) import nothing, so `origins` puts them
-last.
+Join the modules that a tool uses and then its main file with
+[join.sh](../../../.x/join.sh). Compile the result with C0 and lower it as an
+ordinary program. In this table the reader stands for the modules
+`words identity say meta sidecar`. The files of the
+[C0 core](../../bootstrap/c0/core/) are no modules yet, so for `origins` the
+files after the modules go behind `--`.
 
 | Tool | Modules | Files after them |
 | --- | --- | --- |

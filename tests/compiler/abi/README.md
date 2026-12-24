@@ -14,10 +14,10 @@ each after its length in four bytes. Each run must exit 0 with empty stderr
 and its listing must match its file. Separate units keep each below C0's
 source limit.
 
-Each file of the profile is closed as the module that its path names, by
-`module_part` of [native/bootstrap.lyr](../native/bootstrap.lyr). A
-program's own files then form one module: first the file with its `main`
-and every import, last the text helpers of [words.lyr](words.lyr).
+[join.sh](../../../.x/join.sh) closes each file of the profile as the module
+that its path names. A program's own files stand behind `--`, so they form one
+module: first the file with its `main` and every import, last the text helpers
+of [words.lyr](words.lyr).
 
 | Program | Modules | Files before words.lyr | Listing |
 | --- | --- | --- | --- |
@@ -517,17 +517,9 @@ On Apple silicon, build `c0` from `compiler.b0` with the Mac lowerer as in
 then run from the repository root:
 
 ```
-b=lyren/compiler/backends t=tests/compiler/abi
-modules() {
-  for file in "${@:2}"; do
-    cat "$b/$1/$file.lyr"
-    printf '\nlet env.module := env.compiler.backends.%s.%s\n' "$1" "${file//\//.}"
-  done
-}
-{
-  modules native abi abi/records abi/calls
-  cat $t/probes.lyr $t/calls.lyr $t/words.lyr
-} > "$work/abi.lyr"
+n=lyren/compiler/backends/native t=tests/compiler/abi
+bash .x/join.sh $n/abi.lyr $n/abi/records.lyr $n/abi/calls.lyr \
+  -- $t/probes.lyr $t/calls.lyr $t/words.lyr > "$work/abi.lyr"
 "$work/c0" < "$work/abi.lyr" > "$work/abi.b0"
 "$tools/lower" < "$work/abi.b0" > "$work/abi.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -535,9 +527,9 @@ modules() {
 "$work/abi" < lyren/.x/tests/abi.jsonl | cmp - $t/rows.txt
 ```
 
-The table of programs above gives the modules and files of the other
-eleven, which are joined in the same order, and their listings. Those of the
-Wasm backend come from `modules wasm`, after the native ones. The
+The table of programs above gives the modules and files of the others, which
+are joined in the same order, and their listings. The modules of the Wasm
+backend lie in `lyren/compiler/backends/wasm` and follow the native ones. The
 object program reads `abi.jsonl`, one NUL byte and
 `lyren/bootstrap/b0/mlir/linux0.static`. For the capability and view
 programs build `wasi1` and `wasm1` as
@@ -550,8 +542,8 @@ The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test
 binder from the C0 core sources followed by `$t/export_entry.lyr`,
 the peers from `$t/callers.lyr` and `$t/peers.lyr`, the test linker from
-`modules native abi abi/calls abi/x64 abi/x64/exports abi/x64/pack
-abi/x64/imports` and `$t/adapter.lyr`, and a Linux lowerer from
+the modules `abi`, `abi/calls`, `abi/x64`, `abi/x64/exports`, `abi/x64/pack`
+and `abi/x64/imports` and then `$t/adapter.lyr`, and a Linux lowerer from
 `linux_x64.lyr` and `lower_entry.lyr`. Then, for a subject program, a
 mode, a subject byte and a parameter byte as in `$t/replay.lyr`, with the
 binder's seven words first:

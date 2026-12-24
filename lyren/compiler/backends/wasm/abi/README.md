@@ -3,11 +3,11 @@
 These files decide the rules that
 [35-abi.md](../../../../.x/spec/35-abi.md#webassembly) sets between a
 module and its host. They read what the [backend](../README.md) writes.
-Each is an S0 module named after its path, as those of the
+Each is a module named after its path, as those of the
 [C boundary](../../native/abi/README.md) are:
 
 ```lyren
-let env.compiler.backends.wasm.abi.imports
+let env.deps.compiler.backends.wasm.abi.imports
 ```
 
 No emitter, driver or front end asks them yet.

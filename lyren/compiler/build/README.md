@@ -14,11 +14,11 @@ The workspace driver evaluates member modules this way, as described in
 
 ## Evaluate a module
 
-Join `lyren/std/build/build.lyr`, `host.lyr`, `workspace.lyr` and the
-module, each of the first three closed by a [header](../../.x/spec/s0/#modules-and-imports)
-such as `let env.module := env.std.build`. The paths of the other two are
-`env.compiler.build.host` and `env.compiler.build.workspace`. One LF stands
-between all of them.
+Join `lyren/std/build/build.lyr`, `host.lyr`, `workspace.lyr` and behind `--`
+the module with [join.sh](../../../.x/join.sh). It closes each of the first
+three with a [header](../../.x/spec/s0/#modules-and-imports) such as
+`let env.module := env.std.build`. The paths of the other two are
+`env.deps.compiler.build.host` and `env.deps.compiler.build.workspace`.
 The module sees only what it imports from these paths. Build the front
 end from the nine [C0 core sources](../../bootstrap/c0/core/) followed by
 `root.lyr`.
@@ -39,7 +39,7 @@ let env.module := env.configuration
 
 let env.configuration.(project)
 
-let env.compiler.build.host.(pinned_request, publish)
+let env.deps.compiler.build.host.(pinned_request, publish)
 
 let main :=
   | (_ : u32) -> (

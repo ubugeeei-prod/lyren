@@ -98,11 +98,11 @@ let bootstrap_pair :=
   | (work dir sdk : u32) -> (
     let imports  := literal "lyren/compiler/backends/native/process.lyr\t";
     let core     := cat (core_inputs 0) (literal "\t") (core_file "b0_entry.lyr");
-    let compiler := system_call "cat\t" (append imports core);
+    let compiler := unit_text (append imports core);
     let c0       := apple_process work dir "c0" sdk compiler;
-    let source   := system_call "cat\t" (append imports (darwin_sources 0));
+    let source   := unit_text (append imports (darwin_sources 0));
     let lower    := apple_process work dir "darwin_arm64" sdk source;
-    let actual   := run_filter c0 (system_call "cat\t" core);
+    let actual   := run_filter c0 (unit_text core);
     let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
     let _        := ensure (same actual expected) "Compiler fixed point failed.\n";
     let _        := identify c0;
@@ -121,21 +121,17 @@ let identify :=
 // buffers its streams. Plain lowering spends one system call per byte of
 // input and output. The five process imports stay unused.
 let apple_filter :=
-  | (work dir : u32) (name : bytes) (sdk paths : u32) ->
-    apple_trimmed work dir name sdk (filter_source (system_call "cat\t" paths))
-
-let apple_trimmed :=
-  | (work dir : u32) (name : bytes) (sdk source : u32) : u32 -> (
-    let unit := run_filter (under dir "trim") source;
+  | (work dir : u32) (name : bytes) (sdk paths : u32) : u32 -> (
+    let unit := run_filter (under dir "trim") (filter_source paths);
     identify (apple_process work dir name sdk unit)
   )
 
-// The first line of a unit can ask for memory, and the binder looks for the
-// process imports in the last module. So they follow the source.
+// The binder looks for main in the last module, so the process imports stand
+// first. The join keeps a line that asks for memory on top of them.
 let filter_source :=
-  | (source : u32) : u32 -> (
-    let imports := literal "lyren/compiler/backends/native/process.lyr";
-    append source (file imports)
+  | (paths : u32) : u32 -> (
+    let imports := literal "lyren/compiler/backends/native/process.lyr\t";
+    unit_text (append imports paths)
   )
 
 // Stride across independent outputs. Only the parent installs lyren-tools,
@@ -165,13 +161,13 @@ let apple_inspectors :=
   | (work dir sdk i : u32) : u32 -> match i < inspector_count with
     | false -> 0
     | true  -> (
-      let (name, source) := inspector i;
-      let _ := apple_trimmed work dir name sdk (filter_source source);
+      let (name, paths) := inspector i;
+      let _ := apple_filter work dir name sdk paths;
       apple_inspectors work dir sdk (i + worker_count)
     )
 
 let apple_unit :=
-  | (paths : u32) -> system_call "cat\t" (append (process_sources 0) paths)
+  | (paths : u32) -> unit_text (append (process_sources 0) paths)
 
 let apple_generator :=
   | (work dir : u32) (name : bytes) (sdk source : u32) -> (
@@ -185,14 +181,14 @@ let apple_generator :=
 // once, before the first unit that needs it. lyren build uses it beside c0.
 let input_filter :=
   | (work dir sdk : u32) -> (
-    let source := filter_source (file (trim_source 0));
+    let source := filter_source (trim_source 0);
     identify (apple_process work dir "trim" sdk source)
   )
 
 let apple_driver :=
   | (work dir sdk : u32) -> (
     let paths  := driver_inputs false "native/darwin.lyr\t";
-    let source := run_filter (under dir "trim") (system_call "cat\t" paths);
+    let source := run_filter (under dir "trim") (unit_text paths);
     apple_process work dir "lyren" sdk source
   )
 
