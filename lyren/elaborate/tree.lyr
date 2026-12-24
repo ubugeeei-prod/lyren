@@ -114,6 +114,40 @@ let equality_node :=
     | _ when first_child b node = 0 -> 0
     | _                             -> equality_node b (first_child b node)
 
+// What the head of an application asks about a type: 1 for mem.size_of, 2
+// for mem.align_of, 3 for mem.offset_of and zero for any other head. The
+// caller makes sure that no local or declaration takes the name mem.
+let query_size   := 1
+
+let query_offset := 3
+
+let layout_query :=
+  | (b : bytes) (head : u32) : u32 -> (
+    let family := first_child b head;
+    let member := match node_kind b head = tree_select with
+      | true  -> next_sibling b family
+      | false -> 0;
+    let start  := syntax_source_base + node_start b family;
+    let from   := syntax_source_base + node_start b member;
+    let length := node_end b member - node_start b member;
+    match true with
+      | _ when member = 0 -> 0
+      | _ when opposite (node_kind b family = tree_name) -> 0
+      | _ when opposite (node_end b family - node_start b family = 3) -> 0
+      | _ when opposite (load_word b start % 16777216 = packed 109 101 109 0) -> 0
+      | _ when spells_query b from length "size_of" 0   -> query_size
+      | _ when spells_query b from length "align_of" 0  -> 2
+      | _ when spells_query b from length "offset_of" 0 -> query_offset
+      | _                                               -> 0
+  )
+
+let spells_query :=
+  | (b : bytes) (from length : u32) (word : bytes) (i : u32) : bool -> match true with
+    | _ when opposite (length = size word) -> false
+    | _ when i = length -> true
+    | _ when get (b, from + i) = get (word, i) -> spells_query b from length word (i + 1)
+    | _ -> false
+
 let syntax_complete :=
   | (b : bytes) : bool -> repairs b = 0
 
@@ -145,6 +179,14 @@ let read_image_bytes :=
       read_image_bytes b (i + 1) stop
     )
 
+// A reader parses nothing, so the registers that counted the parser's nesting
+// and steps are free: one keeps the root and the other counts the steps of
+// layouts.lyr. The words below 20 must stay zero apart from the source's
+// length, since node zero, which is no node, reads its links there.
+let tree_root    := 24
+
+let layout_steps := 28
+
 // Load an image into the arena and return its root. A malformed image
 // returns zero, which every consumer treats as no tree.
 let load_tree :=
@@ -167,6 +209,7 @@ let load_tree :=
         let _ := read_image_bytes b syntax_source_base (syntax_source_base + length);
         let _ := put (b, syntax_source_base + length, 0);
         let _ := store_word b 8  length;
+        let _ := store_word b tree_root root;
         let _ := store_word b 20 last;
         let _ := store_word b 32 repaired;
         let _ := read_image_bytes b syntax_node_base last;
