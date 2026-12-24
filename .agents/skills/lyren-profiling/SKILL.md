@@ -20,8 +20,16 @@ blocks with `jmp *%rax`, never `call` or `ret`, so callgrind charges the
 whole run to the entry point 0x400120. Every B0 record still owns one
 64-byte slot from 0x400140, and a fused span owns that many slots, so
 an address gives its record. [Attribute](#attribute-a-seed-lowered-tool)
-the cost to B0 functions that way. A tool that `link` builds, such as lyren
-or the corpus runner, uses variable widths. Report it per process.
+the cost to B0 functions that way. The [compact
+programs](../../../lyren/compiler/backends/native/README.md#compact-linux-programs)
+of a boot and what `link` builds, such as lyren or the corpus runner, have no
+such slots. Report them per process.
+
+To see which functions of the compiler do the work, count their entries.
+`lyren test --profile //bootstrap:spec` compiles a small program, and
+`lyren profile` with the joined [C0 sources](../../../lyren/bootstrap/c0/core/)
+as FILE and as input compiles C0 itself. Both numbers are exact and do not
+depend on the host.
 
 The seed itself is an ordinary ELF built with `-s`. [Rebuild it with
 symbols](#profile-the-seed) to see its functions.

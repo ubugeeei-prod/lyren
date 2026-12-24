@@ -143,6 +143,9 @@ here. A run that writes more than 4 MiB with its trace is refused with
 `run limit`. `origins` refuses a suite with more than 512 functions or more
 than 4,096 bytes of names, the libraries and the runner included.
 
+`lyren test --profile //bootstrap:spec` shows [the work of the compiler
+itself](../bootstrap/c0/core/README.md#counting-the-compilers-work).
+
 `LYREN_TEST_CASE` selects cases as above, which profiles one case. Several
 targets run in lanes, each with counts of its own. The option comes before
 the first target. After a label `--profile NAME` chooses a build profile in
