@@ -200,6 +200,14 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | pattern_deeper | An eighth cell. | limit 7 at `match` |
 | pattern_steps | Eight arms that each test other places of a tree of three levels. | limit 4 at an arm |
 | pattern_subject | `match (a) with` reads the input `a` where it is, as `match a with` does. | `heap-4 heap-N heap-3 heap-2`, then `value 2` |
+| clause_numeral | `fact` by the clauses `0` and `n`. | `value 120` |
+| clause_list | The clauses `nil` and `cons (x, l)` take a list apart, one cell for each call. | two requests, no drop, then `value 7` |
+| clause_between | Patterns in the second of three inputs, whose clauses name the others or write `_`. | `heap+0 heap-0 heap+4 heap-4`, then `value 713` |
+| clause_order | A clause that names a part of its first input makes the match take that input, so it drops before the second one. | `heap-4 heap-N heap-3 heap-2` without such a clause, `heap-6 heap-5 heap-7` with one, then `value 11` |
+| clause_piped | The last stage of a pipeline is a function by clauses that calls itself. | `heap-2 heap-5`, then `value 21` |
+| clause_log | Clauses with a guard, of which only the selected one logs. | `log large`, `log small`, `log none`, then `value 720` |
+| clause_pair | Patterns in two inputs, which are a match on a product. | unsupported expression at the second pattern |
+| clause_missing | No clause takes `none`. | rejected coverage at the first bar |
 | equal_words | `decide_bool` of words and of bools, true and false, with a wrapped sum, a call and a comparison as operands. | `value true` |
 | equal_guards | Guards on a `u32` match: an equality, a guarded numeral before the same unguarded one, and a call. | `value 1345` |
 | equal_options | A guard on the payload of `some`, and guards on a bool. | `value 1432` |
@@ -439,6 +447,9 @@ recursion of pattern_deep unsupported. It accepts pattern_deeper and
 pattern_steps, whose runs give 0 and 9999, since the limits are the
 generator's own.
 It accepts pattern_subject, whose run gives the same value.
+It accepts clause_numeral, clause_list, clause_between, clause_order,
+clause_piped and clause_log, whose runs give the same values and logs, and
+clause_pair, whose run gives 3. It rejects clause_missing at the same offset.
 The checker accepts name_float, float_relation, name_input, name_held and
 name_passed, whose run gives a function, which prints as `other`. It leaves
 name_exact unsupported and rejects name_member and name_value at the same

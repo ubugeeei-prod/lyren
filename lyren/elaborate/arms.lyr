@@ -1,0 +1,299 @@
+// Clauses by pattern. Chapter 04 makes the clauses under a signature one
+// function, so the set in
+//
+//   let map : (a -> b) -> option a -> option b :=
+//     | f none     -> none
+//     | f (some x) -> some (f x)
+//
+// is the clause | f m -> match m with | none -> none | some x -> some (f x),
+// and the parse filter puts that clause in its place. No reader knows such a
+// set, and its guards, coverage, termination and moves are those of the match.
+//
+// An input that each clause gives one name, or _, stays an input of the new
+// clause. The others are the subject, one alone or several as a product, and
+// what a clause writes there is the pattern of its arm. A set whose inputs are
+// all names stays as it is, and so does one whose type nothing gives.
+//
+// The clauses that the source writes become the arms and keep their guards
+// and bodies. A node made here has the span of the set, so a finding about the
+// whole match points at the first bar, or an empty one, so no search for an
+// offset enters it. The name of a part of the subject is the source from its
+// first pattern to the first body, where findings about it point. That text
+// holds an arrow, so no unit spells the name and it hides nothing.
+
+// The detail of a match that is made of clauses. Chapter 04 makes a repeated
+// clause of names an error, see settle_match in settle.lyr.
+let match_of_clauses := 1
+
+// Make a set of clauses whose type is ty one clause if an input has a pattern.
+let join_clauses :=
+  | (b : bytes) (set ty : u32) : u32 -> (
+    let first := first_child b set;
+    let count := input_count b first ty;
+    let (tested, parts) := match one_matrix b first ty count with
+      | true  -> place_inputs b first count 0 0 0
+      | false -> (0, 0);
+    match true with
+      | _ when tested = 0                 -> 0
+      | _ when overloaded b first count 0 -> 0
+      | _ when crowded b first parts      -> 0
+      | _                                 -> make_clause b set ty count parts
+  )
+
+// Whether each clause has as many inputs and none of them yields a sum, as
+// the clauses of a family of types do.
+let one_matrix :=
+  | (b : bytes) (clause ty count : u32) : bool -> match clause with
+    | 0 -> count < input_limit + 1
+    | _ -> (
+      let body := last_sibling b (first_child b clause);
+      match true with
+        | _ when opposite (input_count b clause ty = count)  -> false
+        | _ when node_kind b (first_child b body) = tree_sum -> false
+        | _ -> one_matrix b (next_sibling b clause) ty count
+    )
+
+// A header is one pattern if a constructor with a payload heads it, as some
+// does in | some x ->, and else each atom is an input. Where a name may not be
+// a constructor, as ok, it is one if the type takes fewer inputs than the
+// header has atoms.
+let input_count :=
+  | (b : bytes) (clause ty : u32) : u32 -> (
+    let head  := first_child b (first_child b clause);
+    let atoms := node_count b head 0;
+    match atoms with
+      | 0 -> 0
+      | _ -> match meaning_of b head with
+        | binds_value     -> atoms
+        | binds_nothing   -> one_or_each b ty atoms
+        | names_outcome   -> one_or_each b ty atoms
+        | lacks_payload   -> atoms
+        | carries_payload -> 1
+  )
+
+let one_or_each :=
+  | (b : bytes) (ty atoms : u32) : u32 -> match domain_count b ty 0 < atoms with
+    | true  -> 1
+    | false -> atoms
+
+let node_count :=
+  | (b : bytes) (node count : u32) : u32 -> match node with
+    | 0 -> count
+    | _ -> node_count b (next_sibling b node) (count + 1)
+
+let domain_count :=
+  | (b : bytes) (ty count : u32) : u32 -> (
+    let arrow := explicit_arrow b ty;
+    match arrow with
+      | 0 -> count
+      | _ -> domain_count b (next_sibling b (first_child b arrow)) (count + 1)
+  )
+
+// The arrow of the next input that a type takes from an argument, or zero.
+let explicit_arrow :=
+  | (b : bytes) (ty : u32) : u32 -> (
+    let arrow  := written_arrow b ty;
+    let domain := first_child b arrow;
+    match true with
+      | _ when arrow = 0          -> 0
+      | _ when in_braces b domain -> explicit_arrow b (next_sibling b domain)
+      | _                         -> arrow
+  )
+
+// Whether the node table may lack room for what make_clause adds: six nodes,
+// two names for each part of the subject, and for each clause an annotation
+// of each part and the two nodes of a product. The set then stays as it is.
+let crowded :=
+  | (b : bytes) (first parts : u32) : bool -> (
+    let added := match parts with
+      | 1 -> 1
+      | _ -> parts + 2;
+    let nodes := 6 + parts * 2 + node_count b first 0 * added;
+    let last  := syntax_node_base + syntax_node_limit * 20;
+    last - load_word b 20 < nodes * 20
+  )
+
+let make_clause :=
+  | (b : bytes) (set ty count parts : u32) : u32 -> (
+    let bar      := node_start b set;
+    let end      := node_end   b set;
+    let first    := first_child b set;
+    let clause   := new_node b tree_clause   0 bar end;
+    let patterns := new_node b tree_patterns 0 bar bar;
+    let chosen   := new_node b tree_match match_of_clauses bar end;
+    let subject  := new_node b tree_group   40 bar bar;
+    let arms     := new_node b tree_clauses 0  bar end;
+    let _        := leave_patterns b first count ty;
+    let atom     := atom_at b first 0;
+    let body     := node_start b (last_sibling b (first_child b first));
+    let held     := subject_parts b subject atom parts;
+    let _        := name_inputs b atom body 0 count (patterns + 12) (held + 12);
+    let _        := match parts with
+      | 1 -> 0
+      | _ -> pair_patterns b first;
+    let _ := store_word b (set      + 12) clause;
+    let _ := store_word b (clause   + 12) patterns;
+    let _ := store_word b (patterns + 16) chosen;
+    let _ := store_word b (chosen   + 12) subject;
+    let _ := store_word b (subject  + 16) arms;
+    store_word b (arms + 12) first
+  )
+
+// Leave each clause the patterns of its arm. The new clause has the rest.
+let leave_patterns :=
+  | (b : bytes) (clause count ty : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let slot  := first_child b clause + 12;
+      let first := load_word b slot;
+      let _     := bare_patterns b first slot 0 count ty;
+      let _     := match count with
+        | 1 -> 0
+        | _ -> drop_inputs b slot (load_word b slot) 0;
+      leave_patterns b (next_sibling b clause) count ty
+    )
+
+// The patterns of the arm from position k on, each without an annotation that
+// repeats the type of the input. slot is the word that leads to the next one.
+let bare_patterns :=
+  | (b : bytes) (first slot k count ty : u32) : u32 -> match count - k with
+    | 0 -> 0
+    | _ -> (
+      let atom  := load_word b slot;
+      let arrow := match in_braces b atom with
+        | true  -> 0
+        | false -> explicit_arrow b ty;
+      let (domain, after) := match arrow with
+        | 0 -> (0, ty)
+        | _ -> (first_child b arrow, next_sibling b (first_child b arrow));
+      let pattern := match load_word b (input_words + k * 4) with
+        | 0 -> bare_pattern b first atom domain
+        | _ -> atom;
+      let _ := store_word b slot pattern;
+      bare_patterns b first (pattern + 16) (k + 1) count after
+    )
+
+// The type of a name in a group, as x in (x y : t), is its child, see
+// split_groups, and no reader looks for one below the name of a pattern. So
+// such a name gets the annotation (x : t) unless t is the type of the input.
+// (none : t) binds none, so its type stays.
+let bare_pattern :=
+  | (b : bytes) (first atom domain : u32) : u32 -> (
+    let place := input_place b atom;
+    let inner := first_child b place;
+    let next  := next_sibling b atom;
+    match node_kind b place with
+      | 1 when 0 < input_type b place -> match repeats b inner domain first with
+        | true  -> (
+          let _ := store_word b (place + 12) 0;
+          place
+        )
+        | false -> annotate b place inner next
+      | 11 when tested_alone b inner  -> atom
+      | 11 when repeats b (next_sibling b inner) domain first -> (
+        let _ := store_word b (inner + 16) next;
+        inner
+      )
+      | _                                                     -> atom
+  )
+
+// Whether a name without its type is a constructor.
+let tested_alone :=
+  | (b : bytes) (node : u32) : bool -> match name_role b node with
+    | skips_value -> false
+    | names_value -> false
+    | tests_value -> true
+
+// Whether a written type is that of the input. One that names another input of
+// the header says something else.
+let repeats :=
+  | (b : bytes) (written domain first : u32) : bool -> match true with
+    | _ when domain = 0 -> false
+    | _ when names_bound b written first -> false
+    | _                                  -> alike b written domain
+
+let annotate :=
+  | (b : bytes) (name written next : u32) : u32 -> (
+    let node := new_node b tree_ascription 0 (node_start b name) (node_end b name);
+    let _    := put (b, node + 2, node_height b written + 1);
+    let _    := store_word b (name + 12) 0;
+    let _    := store_word b (name + 16) written;
+    let _    := store_word b (node + 12) name;
+    let _    := store_word b (node + 16) next;
+    node
+  )
+
+let drop_inputs :=
+  | (b : bytes) (slot atom k : u32) : u32 -> match atom with
+    | 0 -> store_word b slot 0
+    | _ -> (
+      let next := next_sibling b atom;
+      match load_word b (input_words + k * 4) with
+        | 0 -> (
+          let _ := store_word b slot atom;
+          drop_inputs b (atom + 16) next (k + 1)
+        )
+        | _ -> drop_inputs b slot next (k + 1)
+    )
+
+// The node that holds the parts of the subject: its group for one of them,
+// or a product in it. A finding about the product itself points at the second
+// pattern.
+let subject_parts :=
+  | (b : bytes) (subject atom parts : u32) : u32 -> match parts with
+    | 1 -> (
+      let _ := put (b, subject + 2, 2);
+      subject
+    )
+    | _ -> (
+      let second := node_start b (next_sibling b atom);
+      let tuple  := new_node b tree_tuple 0 second second;
+      let _      := put (b, tuple   + 2, 2);
+      let _      := put (b, subject + 2, 3);
+      let _      := store_word b (subject + 12) tuple;
+      tuple
+    )
+
+// Give the new clause its inputs from position k on. One that it does not
+// keep gets a name of its own there and in the subject. atom is the pattern
+// that the first clause writes for the next of these.
+let name_inputs :=
+  | (b : bytes) (atom body k count slot part : u32) : u32 -> match count - k with
+    | 0 -> store_word b slot 0
+    | _ -> (
+      let kept := load_word b (input_words + k * 4);
+      match kept with
+        | 0 -> (
+          let start := node_start b atom;
+          let input := new_node b tree_name 1 start body;
+          let named := new_node b tree_name 1 start body;
+          let next  := next_sibling b atom;
+          let _     := store_word b slot input;
+          let _     := store_word b part named;
+          name_inputs b next body (k + 1) count (input + 16) (named + 16)
+        )
+        | _ -> (
+          let _ := store_word b slot kept;
+          name_inputs b atom body (k + 1) count (kept + 16) part
+        )
+    )
+
+// Make the patterns of each header one product.
+let pair_patterns :=
+  | (b : bytes) (clause : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let patterns := first_child b clause;
+      let first    := first_child b patterns;
+      let start    := node_start b first;
+      let end      := node_end b (last_sibling b first);
+      let height   := tallest b first 0;
+      let tuple    := new_node b tree_tuple 0  start end;
+      let group    := new_node b tree_group 40 start end;
+      let _        := put (b, tuple + 2, height + 1);
+      let _        := put (b, group + 2, height + 2);
+      let _        := store_word b (tuple    + 12) first;
+      let _        := store_word b (group    + 12) tuple;
+      let _        := store_word b (patterns + 12) group;
+      pair_patterns b (next_sibling b clause)
+    )

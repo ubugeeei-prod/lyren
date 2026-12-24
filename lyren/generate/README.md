@@ -292,10 +292,10 @@ the checker rejects it too. The result may name the effects `log`, `state`,
 `state r` and `diverge` and effect parameters, one or several, as in
 `ref {r} (cell u32) -> u32 / log, state r` or `(a -> b / e) -> a -> b / e`. The
 generator only reads them: the checker decides whether the body stays within
-them. A
-signature that differs from its clause, one with another effect, one of
-several clauses and one of anything but a function are unsupported. When such
-a signature names a type parameter, only a use of its function is, as of
+them. A signature that differs from its clause, one with another effect, one
+of several clauses without a pattern and one of anything but a function are
+unsupported. When such a signature names a type parameter, only a use of its
+function is, as of
 `uncurry : (a -> b -> c) -> (a, b) -> c`. So a unit may join a library for the
 functions whose types are read here.
 
@@ -585,8 +585,8 @@ Other handlers, naming a handler's input as in `let x := with h;`,
 a written type of a local provider, as in `let p : provider := arena 3;`,
 inputs of handler type, a value of a record, of `new t` or of `layout t`,
 a declaration that only names a type, as `let word := u16`, results kept or
-returned, several clauses, what [function values](lowering.md) lack, a
-constructor or a prelude word as a function, other instantiations of
+returned, several clauses without a pattern, what [function values](lowering.md)
+lack, a constructor or a prelude word as a function, other instantiations of
 a sum's type parameter, an instance chosen by the type around a call, as
 `greet (same "Lyren")` for a `str` input, a type parameter that stands for a
 loan, `cell a` before an argument gives `a` its type, guarded arms of a sum,

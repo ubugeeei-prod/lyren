@@ -1,0 +1,230 @@
+// TYP.CLAUSE - 02, Grouping and evaluation: a clause moves what its patterns
+// bind once its guard holds, and a guard only looks at it. handle does not
+// copy, so each value below has one owner. The names of the frames that drop
+// and of what they destroy are those of the evaluator.
+
+// close takes the payload, so main has nothing to drop.
+let payload_moves := (
+  id := "TYP.CLAUSE.055",
+  source := raw """
+    let handle := new u32
+
+    let close : handle -> u32 :=
+      | _ -> 1
+
+    let finish : option handle -> u32 :=
+      | none   -> 0
+      | some h -> close h
+
+    let main :=
+      | () -> finish (some (handle 7))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("close",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)
+
+// ready looks at the payload through a loan, and then the clause moves it.
+let guard_lends := (
+  id := "TYP.CLAUSE.056",
+  source := raw """
+    let handle := new u32
+
+    let ready : ref handle -> bool :=
+      | _ -> true
+
+    let close : handle -> u32 :=
+      | _ -> 1
+
+    let take_if_ready : option handle -> option handle :=
+      | some x when ready x -> some x
+      | _                   -> none
+
+    let finish : option handle -> u32 :=
+      | none   -> 0
+      | some h -> close h
+
+    let main :=
+      | () -> finish (take_if_ready (some (handle 7)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("close",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)
+
+// After the false guard the payload still has its owner, and the second
+// clause moves it.
+let failed_guard := (
+  id := "TYP.CLAUSE.057",
+  source := raw """
+    let handle := new u32
+
+    let busy : ref handle -> bool :=
+      | _ -> false
+
+    let close : handle -> u32 :=
+      | _ -> 1
+
+    let finish : option handle -> u32 :=
+      | some x when busy x -> 5
+      | some x             -> close x
+      | none               -> 0
+
+    let main :=
+      | () -> finish (some (handle 7))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("close",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)
+
+// A clause that does not bind the payload drops it.
+let unbound_payload := (
+  id := "TYP.CLAUSE.058",
+  source := raw """
+    let handle := new u32
+
+    let finish : option handle -> u32 :=
+      | none -> 0
+      | _    -> 2
+
+    let main :=
+      | () -> finish (some (handle 7))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "2",
+    drops := ("finish",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)
+
+// A clause drops what its patterns bind before the inputs that it names.
+let kept_owner := (
+  id := "TYP.CLAUSE.059",
+  source := raw """
+    let first  := new u32
+
+    let second := new u32
+
+    let finish : option first -> option second -> u32 :=
+      | none b     -> 0
+      | (some a) b -> 1
+
+    let main :=
+      | () -> finish (some (first 1)) (some (second 2))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "1",
+    drops := ("finish", "finish"),
+    destroys := ("first", "second"),
+    native := pending,
+  ),
+)
+
+// A guard may not take the payload away.
+let guard_takes := (
+  id := "TYP.CLAUSE.060",
+  source := raw """
+    let handle := new u32
+
+    let close : handle -> u32 :=
+      | _ -> 1
+
+    let finish : option handle -> u32 :=
+      | some h when close h < 2 -> 1
+      | _                       -> 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 7, text := "close h"),
+    message := "A guard only lends the payload.",
+  ),
+)
+
+let payload_twice := (
+  id := "TYP.CLAUSE.061",
+  source := raw """
+    let handle := new u32
+
+    let close : handle -> u32 :=
+      | _ -> 1
+
+    let finish : option handle -> u32 :=
+      | none   -> 0
+      | some h -> close h + close h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 8, text := "+ close h"),
+    message := "The first close took h.",
+  ),
+)
+
+// The input that each clause names h is one owner.
+let kept_twice := (
+  id := "TYP.CLAUSE.062",
+  source := raw """
+    let handle := new u32
+
+    let close : handle -> u32 :=
+      | _ -> 1
+
+    let finish : handle -> bool -> u32 :=
+      | h true  -> close h
+      | h false -> close h + close h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 8, text := "+ close h"),
+    message := "The first close took h.",
+  ),
+)

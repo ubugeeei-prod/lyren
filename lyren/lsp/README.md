@@ -335,8 +335,9 @@ framing of `common.lyr` and `response.lyr`.
 Next-dialect sources need five more filters. `lsp_parse` is the
 [parse filter](../elaborate/parse.lyr) after the nine parser sources and
 `integers.lyr` of the [syntax library](../syntax/),
-[modules.lyr](../elaborate/modules.lyr) and
-[link.lyr](../elaborate/link.lyr). `lsp_syntax` joins
+[modules.lyr](../elaborate/modules.lyr), [link.lyr](../elaborate/link.lyr),
+[columns.lyr](../elaborate/columns.lyr) and
+[arms.lyr](../elaborate/arms.lyr). `lsp_syntax` joins
 `../syntax/arena.lyr`, `../elaborate/tree.lyr`, [query.lyr](query.lyr),
 [syntax.lyr](syntax.lyr), [error_tokens.lyr](error_tokens.lyr),
 [verdicts.lyr](verdicts.lyr), [outline.lyr](outline.lyr) and

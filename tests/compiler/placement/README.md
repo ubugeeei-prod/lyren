@@ -6,11 +6,12 @@ the adjacent [cases.jsonl](cases.jsonl), the
 the [value programs](#value-programs)
 through the [next-dialect code generator](../../../lyren/generate/).
 [replay.lyr](replay.lyr) joins the parse filter from the parser
-sources, `lyren/syntax/integers.lyr` and `modules.lyr`, `link.lyr` and
-`parse.lyr` of `lyren/elaborate`, and the generator's collect filter and
-generator from the parser's arena, `lyren/elaborate/tree.lyr`
-and `lyren/generate`, as its README orders them, drops comments and
-needless blanks from all three with `bind_input.lyr` and compiles them.
+sources, `lyren/syntax/integers.lyr` and `modules.lyr`, `link.lyr`,
+`columns.lyr`, `arms.lyr` and `parse.lyr` of `lyren/elaborate`, and the
+generator's collect filter and generator from the parser's arena,
+`lyren/elaborate/tree.lyr` and `lyren/generate`, as its README orders
+them, drops comments and needless blanks from all three with
+`bind_input.lyr` and compiles them.
 
 For a row with an expression it writes a unit: the chapter's
 [declarations](../../../lyren/.x/tests/placement/tree.lyr), then

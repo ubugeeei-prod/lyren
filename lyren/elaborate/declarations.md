@@ -23,9 +23,30 @@ hold inside them.
   and so is an input more than the signature has. Of several clauses the
   signature chooses those whose first input has the head that it accepts, as
   of an overload set, and says nothing about the others. Without a signature a
-  name alone is unsupported `binder`. So is one in an argument, as in
-  `map (| x -> x + 1) v`, since no reader of the tree image would find its
-  type there, and a constructor or a numeral, which are patterns.
+  name alone is unsupported `binder`, and so is a pattern. So is either in an
+  argument, as in `map (| x -> x + 1) v`, since no reader of the tree image
+  would find its type there.
+- **Clauses by pattern.** Under a signature the clauses of a value are one
+  function, as [chapter 4](../.x/spec/04-typed-clauses.md#one-lexical-overload-set)
+  says. One of them may have a pattern in place of an input: a constructor,
+  a numeral or anything else that the pattern of an arm may be. The set then
+  means one clause that matches its input, so `| 0 -> 1 | n -> n * 2` is
+  `| m -> match m with | 0 -> 1 | n -> n * 2` with a name `m` that no source
+  spells. Guards, coverage, recursion and moves are those of that match. An
+  input that each clause gives the same name, or `_`, stays an input, so the
+  match in `| f none -> none | f (some x) -> some (f x)` is on the second
+  input alone, and `f` drops after what an arm binds. Every other input is part
+  of the subject, also one that only has several names, as the second in
+  `| true x -> x | _ y -> y + 1`. Several of them are one
+  [product](products.md), which the match tries from left to right, clause by
+  clause. A type that a clause writes beside its pattern has to be the one that
+  the signature gives there, as in `(0 : u32)`. If each clause tells the type of
+  one input and these types differ, the clauses are an overload set,
+  unsupported `binder`. A clause that only names what an earlier one took
+  without a guard is a coverage error at its bar, as chapter 4 says. Any other
+  clause that the checker finds to take no value is unsupported `pattern`, as
+  such an arm is. The clauses of a local and of what a clause returns have the
+  same rules where a signature gives them a type.
 - **Names in one group.** `| (x y : u32) -> x - y` has two inputs, as
   [chapter 4](../.x/spec/04-typed-clauses.md#one-application-rule) says: each
   name of the group, `_` included, is an input of the written type. The
@@ -33,7 +54,7 @@ hold inside them.
   group names, also under a signature, where the type has to fit what the
   signature gives each of them. A letter in the type, as in `(x y : a)`, is
   one parameter for all of them. A group that holds anything but names, as
-  `(some x : u32)`, is unsupported `binder`.
+  `(some x : option u32)`, is one pattern with its type.
 - **Recursion.** A recursive use sees the written signature. The checker
   certifies no termination itself. In a unit that declares no sum nothing
   shrinks structurally, so the signature must admit `diverge` on the
@@ -123,7 +144,7 @@ hold inside them.
   parameter named as a value is unsupported `expression`, and several
   clauses under a generic signature or inside a generic function are
   unsupported `generic`, since a use would have to instantiate every
-  candidate.
+  candidate, unless they are clauses by pattern.
 - **Effect parameters.** An unbound letter after a slash introduces an
   effect parameter in the same places, as `e` in
   `map : (a -> b / e) -> option a -> option b / e`. It stands for all the

@@ -63,7 +63,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 
 | Name | What is missing | Observed | Issue |
 | --- | --- | --- | --- |
-| `base` | Generic functions of several clauses. In generated code also options and sums of anything but a `u32`, and a type parameter that no input shows. | `unsupported generic`, gen `unsupported instance` | [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
+| `base` | Generic functions of several clauses without a pattern. In generated code also options and sums of anything but a `u32`, and a type parameter that no input shows. | `unsupported generic`, gen `unsupported instance` | [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
 | `parameters` | Declared types with two or more parameters, as `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
 | `closures` | Functions that hold an owner or a loan, and a place that two functions reach, in generated code | checker and eval run them, gen `unsupported input` and `unsupported expression` | [#232](https://github.com/ubugeeei-prod/lyren/issues/232) |
 | `dictionaries` | Generic records whose fields are operations, as an order or an equality for `a` | `unsupported binder` | [#72](https://github.com/ubugeeei-prod/lyren/issues/72) |

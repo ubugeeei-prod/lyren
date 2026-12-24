@@ -130,7 +130,7 @@ cat "$s/arena.lyr" \
 "$seed" < "$in/check.b0" > "$work/check"
 cat "$s"/{arena,tokens,lexer,names,blocks,kinds,expressions}.lyr \
   "$s"/{groups,clauses,integers}.lyr \
-  "$e"/{modules,link,parse}.lyr |
+  "$e"/{modules,link,columns,arms,parse}.lyr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
 chmod 700 "$work/check" "$work/parse"
 (printf I; cat tests/compiler/defaults/cases/identity.lyr) > "$in/parse-request"
