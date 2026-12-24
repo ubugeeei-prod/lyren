@@ -7,7 +7,7 @@ machine has a browser.
 
 | File | What it does |
 | --- | --- |
-| [devtools.lyr](devtools.lyr) | Start a browser, press keys, count nodes and read the clock |
+| [devtools.lyr](devtools.lyr) | Start a browser, press keys, count nodes and workers, and read the clock |
 | [letters.lyr](letters.lyr) | Check the guide that prints letters |
 | [search.lyr](search.lyr) | Check the rules and their search |
 | [labs.lyr](labs.lyr) | Check the queue lab, the parser lab and the request lab |
@@ -70,11 +70,11 @@ Each page opens four times. First it has to work.
 | --- | --- |
 | `letters-offline.html` | The preview shows the program of the capital letter. The first letter of the other choice, 小, selects it and its program. |
 | `search.html` | Two tabs reach the field. The accessibility tree has its name and the live count. 衛生 lists R039, R245 and R263. Enter leaves the field alone while an input method composes the word. Then it goes to the first result and, pressed again, to its rule. |
-| `queue.html` | The example stands with its result. The lines `a` and `3` give one idle round, and `51` gives the message about the limit. The reset button brings the example back. |
+| `queue.html` | The example stands with its result, two idle rounds and the end in round 22. The lines `a` and `3` give `A` and one idle round, and `51` gives the message about the limit. The reset button brings both lines and the result back. |
 | `parser.html` | The same with a text that contains 衛生 and an error at byte 7. |
-| `request.html` | The same with `200 2` and `400 invalid json`. |
-| `picker.html` | `read_exact` leaves 4 of 688 entries. Enter goes to the first of them, and the space bar chooses it. Both import statements name it. |
-| `playground.html` | The first example turns `衛生, playground` into `衛生, PLAYGROUND`. The address that Share writes opens with the same program and input, and nothing runs before one asks for it. Check, Lint, Format and Undo format each do their work on a program without an empty line between its declarations. |
+| `request.html` | The same with `200 2`, and `400 invalid json` at byte 7. |
+| `picker.html` | `read_exact` leaves 4 of 688 entries. Enter goes to the first of them, and the space bar chooses it. Both import statements name it. A second one joins it. |
+| `playground.html` | The first example turns `衛生, playground` into `衛生, PLAYGROUND`, and the sizes of its code stand below. The address that Share writes opens with another program and this input, and nothing runs before one asks for it. Check, Lint, Format and Undo format each do their work on a program without an empty line between its declarations. |
 
 Then a module gets an exception while the page is in use. No input is known that
 does so to the guide, the parser lab or the request lab, so they have no such
@@ -84,8 +84,8 @@ case.
 | --- | --- | --- |
 | `search.html` | 70,000 letters in the field | All 269 rules, no search field |
 | `queue.html` | 70,000 letters in the field | The last result, a message, no control that does nothing |
-| `picker.html` | 70,000 letters in the filter | All 688 entries. One can still choose. |
-| `playground.html` | A division by zero, a program that never ends, one that C0 rejects | A message each time. Stop ends the second one. Go to the location selects the error of the third, and the repair typed there runs. |
+| `picker.html` | 70,000 letters in the filter | All 688 entries, also those that the filter had hidden. One can still choose. |
+| `playground.html` | A division by zero, a program that never ends, one that C0 rejects | A message each time. Stop ends the second one and its worker. Go to the location selects the error of the third, and the repair typed there runs. |
 
 Then a copy with a damaged first module opens. No browser compiles it. The text
 of the page has to stand without a control that does nothing. The labs and the
