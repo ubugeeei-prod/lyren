@@ -57,15 +57,17 @@ let named_constructor :=
 let first_constructor :=
   | (e : bytes) (index : u32) : u32 -> sum_record e index / 4 - 1
 
-// Constructors follow every plain name, those of one sum in order, so the
-// next one is the next declaration when it has the same sum, or zero.
+// Constructors follow every plain name, those of one sum in the order of its
+// alternatives, so the next one is the next declaration while an alternative
+// follows, or zero. The tree tells it, since an error may end the check before
+// the next sum gives its constructors types.
 let constructor_after :=
-  | (e : bytes) (index constructor : u32) : u32 -> (
+  | (b e : bytes) (constructor : u32) : u32 -> (
     let next := constructor + 1;
-    match true with
-      | _ when opposite (next < declaration_count e) -> 0
-      | _ when constructor_sum e next = index        -> next
-      | _                                            -> 0
+    match next_sibling b (declaration_value e constructor) with
+      | 0 -> 0
+      | _ when next < declaration_count e -> next
+      | _                                 -> 0
   )
 
 // The first sum, result or empty type that a type holds, itself, under options
@@ -103,24 +105,24 @@ let holds_shapes :=
 // chapter says whether one copies when each payload does. A recursive sum is
 // a unique handle and never copies.
 let may_copy :=
-  | (e : bytes) (ty : u32) : bool -> (
+  | (b e : bytes) (ty : u32) : bool -> (
     let t := resolve e ty;
     match type_kind e t with
       | _ when elaborate_failed e -> false
       | _ when copyable e t       -> true
       | 11 -> true
-      | 7  -> may_copy e (type_first e t)
-      | 27 -> may_copy e (type_first e t)
-      | 33 when branch e 0  -> match ascended e (may_copy e (type_first e t)) with
-        | true  -> may_copy e (type_second e t)
+      | 7  -> may_copy b e (type_first e t)
+      | 27 -> may_copy b e (type_first e t)
+      | 33 when branch e 0  -> match ascended e (may_copy b e (type_first e t)) with
+        | true  -> may_copy b e (type_second e t)
         | false -> false
-      | 44 when branch e 0  -> match ascended e (may_copy e (type_first e t)) with
-        | true  -> may_copy e (type_second e t)
+      | 44 when branch e 0  -> match ascended e (may_copy b e (type_first e t)) with
+        | true  -> may_copy b e (type_second e t)
         | false -> false
       | 43 when descend e 0 -> (
         let index := type_second e t;
         let open  := match sum_shape e index with
-          | 0 -> payloads_copy e t (first_constructor e index)
+          | 0 -> payloads_copy b e t (first_constructor e index)
           | 1 -> false
           | _ -> true;
         ascended e open
@@ -129,26 +131,26 @@ let may_copy :=
   )
 
 let payloads_copy :=
-  | (e : bytes) (t constructor : u32) : bool -> (
+  | (b e : bytes) (t constructor : u32) : bool -> (
     let payload := payload_type e constructor t 0;
     let copies  := match payload with
       | 0 -> true
-      | _ -> may_copy e payload;
-    let next := constructor_after e (type_second e t) constructor;
+      | _ -> may_copy b e payload;
+    let next := constructor_after b e constructor;
     match true with
       | _ when opposite copies -> false
       | _ when next = 0        -> true
-      | _                      -> payloads_copy e t next
+      | _                      -> payloads_copy b e t next
   )
 
 // A use that needs a copy of a value that does not copy. A type that no use
 // solved so far may still turn out to copy.
 let uncopied :=
-  | (e : bytes) (ty at : u32) : u32 -> match sum_within e ty with
+  | (b e : bytes) (ty at : u32) : u32 -> match sum_within e ty with
     | _ when holds_kind e ty type_meta -> unsupported e missing_generic at
     | 0 -> reject_rule e rule_ownership at
-    | _ when may_copy e ty -> unsupported e missing_generic at
-    | _                    -> reject_rule e rule_ownership at
+    | _ when may_copy b e ty -> unsupported e missing_generic at
+    | _                      -> reject_rule e rule_ownership at
 
 // The arms of a match must cover its subject. One that holds a declared sum
 // or a product needs the walk over its shapes.
@@ -324,7 +326,7 @@ let main :=
     let at     := load_word header 12;
     let _      := match load_word header 4 with
       | 0 -> 0
-      | 4 -> uncopied e detail at
+      | 4 -> uncopied b e detail at
       | _ -> elaborate_fail e (load_word header 4) detail at;
     match request with
       | 67 -> print_verdict e
