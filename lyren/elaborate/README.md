@@ -88,28 +88,29 @@ files. The second starts with the first six of them.
 28. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
 29. [forms.lyr](forms.lyr) reads the type that a tree denotes.
 30. [kinds.lyr](kinds.lyr) binds the type parameters that braces name.
-31. [declarations.lyr](declarations.lyr) checks clauses and declarations
+31. [arguments.lyr](arguments.lyr) reads the type arguments that braces write.
+32. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-32. [records.lyr](records.lyr) checks record declarations with field
+33. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-33. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+34. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-34. [variants.lyr](variants.lyr) checks the patterns on a sum.
-35. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+35. [variants.lyr](variants.lyr) checks the patterns on a sum.
+36. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-36. [products.lyr](products.lyr) checks products, their types and the
+37. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-37. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
+38. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-38. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
-39. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
-40. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
+39. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
+40. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
+41. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
     and [raises.lyr](raises.lyr), in this order, reject a box that outlives its
     [arena](regions.md). The last one also checks `.await`.
-41. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
-42. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+42. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
+43. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -310,7 +311,8 @@ signature binds one for each unbound letter after a slash, as
 [declarations.md](declarations.md) says. A row of two variables, or of the
 states of two regions, is unsupported.
 
-An expression is a name, a number, a string, an application, a pipeline
+An expression is a name, a number, a string, an application, also with
+[type arguments](declarations.md#higher-kinds) in braces, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a
 quotient `a / b` of floating numbers, a bit operation `a & b`, `(a | b)`,
 `a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, a division
@@ -612,12 +614,13 @@ filter links them and what it refuses.
 
 ## Not yet
 
-Effect rows of several variables, recursion without a signature, parameters of a
-[higher kind](declarations.md#higher-kinds), type parameters of several clauses
-without a pattern, of clause values and of values other than functions, copy and
-drop obligations on a parameter, the group filter's certificates in the checker,
-reading a cell, the obligation `sync`, written future types, a kept `attempt` of
-several failure types, handler values outside a scope, a
+Effect rows of several variables, recursion without a signature, sums and
+records over a [constructor](declarations.md#higher-kinds), type parameters of
+several clauses without a pattern, of clause values and of values other than
+functions, copy and drop obligations on a parameter, the group filter's
+certificates in the checker, reading a cell, the obligation `sync`, written
+future types, a kept `attempt` of several failure types, handler values outside
+a scope, a
 task in any value but a product, the regions of providers, the sequence form
 `let _ := with h;` of any handler but `unsafe`, randomness, usage
 annotations, linear values, one-shot clause values, destructors, products

@@ -340,7 +340,11 @@ fails shows its exit status, never a verdict.
   that operand, so `operand_type` is type, as INF.OP.018 observes, and
   `operator_domain` is type at an operator that takes no such input, as
   INF.OP.019 observes. An input whose type would contain itself is `type`
-  at that input, so `occurs_check` is type, as TYP.TERM.014 observes. A use
+  at that input, so `occurs_check` is type, as TYP.TERM.014 observes. A
+  universe where braces take a type of level zero is `type` at it, so
+  `level_mismatch` is type, as INF.KIND.008 observes, and an argument whose
+  type disagrees with what braces gave a constructor is `type` within it, so
+  `constructor_argument` is type, as INF.KIND.024 observes. A use
   of a place that an earlier use moved is `ownership` at
   that use, so `use_after_move` is ownership, as INF.PROJ.020 and
   TYP.MATCH.019 observe, and so are `moved_input`, where the pipeline moved

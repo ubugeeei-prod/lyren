@@ -132,25 +132,8 @@ let function_kind :=
 let parameters_of :=
   | (e : bytes) (index : u32) : u32 -> load_word e (elaborate_scheme_base + index * 4)
 
-// The type of a use of a generic function. An argument tells what a
-// parameter stands for if the type names it, so any other stays open.
-let generic_use :=
-  | (e : bytes) (index ty at : u32) : u32 -> (
-    let base := load_word e 12;
-    let used := used_type e ty at;
-    match all_named e (parameters_of e index) base with
-      | true  -> used
-      | false -> unsupported e missing_generic at
-  )
-
-// Whether instantiate gave each parameter of a type an unknown above base. A
-// level that a universe names has a mark in that place, see level_name.
-let all_named :=
-  | (e : bytes) (parameter base : u32) : bool -> match type_kind e parameter with
-    | _ when parameter = 0 -> true
-    | 42 when type_effects e parameter < base -> false
-    | _ -> all_named e (type_second e parameter) base
-
+// What the third word of a level holds once a universe names it. In that
+// place instantiate leaves any other parameter an unknown.
 let level_named := 4294967295
 
 // The parameter that a binder gives this name, or zero. Its local has the
@@ -226,13 +209,16 @@ let small_universe :=
     let level := next_sibling b head;
     match node_kind b node with
       | 1 -> word_code b node = word_type
-      | 7 when word_code b head = word_type -> match true with
-        | _ when 0 < next_sibling b level -> false
-        | _ when opposite (node_kind b level = tree_number) -> false
-        | _ when plain_word b level -> digits_of b level = 0
-        | _                         -> false
+      | 7 when word_code b head = word_type -> match next_sibling b level with
+        | 0 -> level_zero b level
+        | _ -> false
       | _                                   -> false
   )
+
+let level_zero :=
+  | (b : bytes) (level : u32) : bool -> match node_kind b level with
+    | 2 when plain_word b level -> digits_of b level = 0
+    | _                         -> false
 
 // The level of a universe: zero, or a name for any level.
 let universe :=
@@ -374,24 +360,33 @@ let recover_from :=
 // not say it for a loan, a future, a layout or an applied parameter.
 let constructor_of :=
   | (e : bytes) (ty at : u32) : u32 -> (
-    let own    := new_type e type_parameter 0 0 0 at;
-    let kind   := type_kind   e ty;
-    let first  := type_first  e ty;
-    let second := type_second e ty;
+    let kind   := type_kind e ty;
     let word   := noted_word e ty;
-    let body   := match kind with
-      | 33                -> renoted e ty word first own at
+    let first  := type_first   e ty;
+    let second := type_second  e ty;
+    let third  := type_effects e ty;
+    match kind with
       | 43 when first = 0 -> 0
       | 10                -> 0
       | 46                -> 0
-      | _ when wraps_one kind -> renoted e ty word own second at
+      | 33                -> constructor_around e word first second third at
+      | _ when wraps_one kind -> constructor_around e word first second third at
       | 27 -> unsupported e missing_generic at
       | 51 -> unsupported e missing_region  at
       | _ when holds_part kind -> unsupported e missing_generic at
-      | _                      -> 0;
-    match body with
-      | 0 -> 0
-      | _ -> new_type e type_function own body 0 at
+      | _                      -> 0
+  )
+
+// The type function that takes the place of the last argument of a type
+// with these words: the error of a result, or else the first word. It keeps the
+// region of a box and what the type notes of an arena.
+let constructor_around :=
+  | (e : bytes) (word first second third at : u32) : u32 -> (
+    let own  := new_type e type_parameter 0 0 0 at;
+    let body := match word % 256 with
+      | 33 -> new_type e word first own    third at
+      | _  -> new_type e word own   second third at;
+    new_type e type_function own body 0 at
   )
 
 // An option, a cell, a box, a vector, a raw pointer or a sum, whose one
