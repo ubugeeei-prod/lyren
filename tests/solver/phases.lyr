@@ -13,59 +13,6 @@ let env.package.solver.problem.(
   all_rules, emit_frame, emit_solve, fact_scope, in_session,
 )
 
-let solve_frame :=
-  | (text ctx commands : bytes) (row end budget order : u32) : u32 -> (
-    let goal := problem.emit_problem text ctx commands row end in_session;
-    let _    := emit_solve ctx commands goal (all_rules 0) budget order;
-    emit_frame ctx commands
-  )
-
-// Solve under a pushed scope, pop the facts and solve again.
-let rollback_frame :=
-  | (text ctx commands : bytes) (row end : u32) : u32 -> (
-    let goal := problem.emit_problem text ctx commands row end problem.in_scope;
-    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
-    let _ := emit ctx commands 10;
-    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
-    emit_frame ctx commands
-  )
-
-// Cache a proof, retry with no budget, then retry with the same budget.
-let warm_frame :=
-  | (text ctx commands : bytes) (row end : u32) : u32 -> (
-    let goal := problem.emit_problem text ctx commands row end in_session;
-    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
-    let _ := emit_solve ctx commands goal (all_rules 0) 0 0;
-    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
-    emit_frame ctx commands
-  )
-
-let incremental_facts :=
-  | (text ctx commands : bytes) (facts end i count goal : u32) : u32 -> match i with
-    | _ when i = count -> 0
-    | _ -> (
-      let t := problem.fact_formula text ctx commands facts end i;
-      let _ := emit ctx commands 8;
-      let _ := emit ctx commands (i + 1);
-      let _ := emit ctx commands t;
-      let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
-      incremental_facts text ctx commands facts end (i + 1) count goal
-    )
-
-// Solve before the first fact and again after each fact in a scope. The
-// last answer must equal the one-shot answer, so nothing from a partial
-// fact set, its cache entry or the search scratch may leak into it.
-let incremental_frame :=
-  | (text ctx commands : bytes) (row end : u32) : u32 -> (
-    let goal  := problem.emit_preamble text ctx commands row end;
-    let facts := member text row end "facts";
-    let count := problem.fact_count text facts end 0;
-    let _     := emit ctx commands 9;
-    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
-    let _ := incremental_facts text ctx commands facts end 0 count goal;
-    emit_frame ctx commands
-  )
-
 let {super} first :=
   | (text ctx commands : bytes) (row end code : u32) : u32 -> (
     let budget := problem.generous_budget 0;
@@ -81,25 +28,127 @@ let {super} first :=
       | _ -> problem.empty_frame 0
   )
 
-// Nodes start at saved word 5, after the length and four header words.
-let node_after :=
-  | (saved : bytes) (at : u32) : u32 -> (
-    let params    := (at + 2) + (load_word saved (at + 1));
-    let length_at := (params + 1) + (load_word saved params);
-    (length_at + 1) + (load_word saved length_at)
+// Solve under a pushed scope, pop the facts and solve again.
+let rollback_frame :=
+  | (text ctx commands : bytes) (row end : u32) : u32 -> (
+    let goal := problem.emit_problem text ctx commands row end problem.in_scope;
+    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
+    let _ := emit ctx commands 10;
+    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
+    emit_frame ctx commands
   )
 
-let final_node :=
-  | (saved : bytes) (at remaining : u32) : u32 -> match remaining with
-    | 0 -> at
-    | 1 -> at
-    | _ -> final_node saved (node_after saved at) (remaining - 1)
+let solve_frame :=
+  | (text ctx commands : bytes) (row end budget order : u32) : u32 -> (
+    let goal := problem.emit_problem text ctx commands row end in_session;
+    let _    := emit_solve ctx commands goal (all_rules 0) budget order;
+    emit_frame ctx commands
+  )
+
+// Cache a proof, retry with no budget, then retry with the same budget.
+let warm_frame :=
+  | (text ctx commands : bytes) (row end : u32) : u32 -> (
+    let goal := problem.emit_problem text ctx commands row end in_session;
+    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
+    let _ := emit_solve ctx commands goal (all_rules 0) 0 0;
+    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
+    emit_frame ctx commands
+  )
+
+// Solve before the first fact and again after each fact in a scope. The
+// last answer must equal the one-shot answer, so nothing from a partial
+// fact set, its cache entry or the search scratch may leak into it.
+let incremental_frame :=
+  | (text ctx commands : bytes) (row end : u32) : u32 -> (
+    let goal  := problem.emit_preamble text ctx commands row end;
+    let facts := member text row end "facts";
+    let count := problem.fact_count text facts end 0;
+    let _     := emit ctx commands 9;
+    let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
+    let _ := incremental_facts text ctx commands facts end 0 count goal;
+    emit_frame ctx commands
+  )
+
+let incremental_facts :=
+  | (text ctx commands : bytes) (facts end i count goal : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
+      let t := problem.fact_formula text ctx commands facts end i;
+      let _ := emit ctx commands 8;
+      let _ := emit ctx commands (i + 1);
+      let _ := emit ctx commands t;
+      let _ := emit_solve ctx commands goal (all_rules 0) (problem.generous_budget 0) 0;
+      incremental_facts text ctx commands facts end (i + 1) count goal
+    )
+
+// Phase B replays the certificate found by the first phase A frame.
+let {super} second :=
+  | (text ctx commands results saved : bytes) (row end code base start stop : u32)
+    : u32 -> (
+    let at := problem.find_record results base 11 0;
+    match at with
+      | _ when proved_at results at -> (
+        let _ := problem.save_certificate results saved at;
+        replay_phase text ctx commands saved row end code start stop
+      )
+      | _                           -> problem.empty_frame 0
+  )
+
+let replay_phase :=
+  | (text ctx commands saved : bytes) (row end code start stop : u32) : u32 ->
+    match code with
+      | 0  -> replay_frame text ctx commands saved row end in_session
+      | 5  -> replay_frame text ctx commands saved row end in_session
+      | 6  -> explicit_frame text ctx commands saved row end
+      | 7  -> against_frame text ctx commands saved row end start stop
+      | 8  -> replay_frame text ctx commands saved row end problem.in_scope
+      | 9  -> mutated_frame text ctx commands saved row end code
+      | 10 -> mutated_frame text ctx commands saved row end code
+      | 11 -> widened_frame text ctx commands saved row end
+      | 12 -> mutated_frame text ctx commands saved row end code
+      | 13 -> mutated_frame text ctx commands saved row end code
+      | 14 -> mutated_frame text ctx commands saved row end code
+      | _  -> problem.empty_frame 0
+
+let replay_frame :=
+  | (text ctx commands saved : bytes) (row end : u32) (scope : fact_scope) : u32 -> (
+    let goal := problem.emit_problem text ctx commands row end scope;
+    let _    := match scope with
+      | in_session       -> 0
+      | problem.in_scope -> emit ctx commands 10;
+    let _ := problem.emit_replay ctx commands saved goal;
+    emit_frame ctx commands
+  )
+
+// Search is disabled with no rules and no budget. The supplied
+// derivation is then replayed in the same session.
+let explicit_frame :=
+  | (text ctx commands saved : bytes) (row end : u32) : u32 -> (
+    let goal := problem.emit_problem text ctx commands row end in_session;
+    let _    := emit_solve ctx commands goal 0 0 0;
+    let _    := problem.emit_replay ctx commands saved goal;
+    emit_frame ctx commands
+  )
+
+let against_frame :=
+  | (text ctx commands saved : bytes) (row end start stop : u32) : u32 -> (
+    let _     := problem.emit_problem text ctx commands row end in_session;
+    let other := problem.formula text ctx commands start stop;
+    let _     := problem.emit_replay ctx commands saved other;
+    emit_frame ctx commands
+  )
 
 // Not every final node has what an operation edits.
 let certificate_edit := (
   | edited
   | nothing_to_edit
 )
+
+let mutated_frame :=
+  | (text ctx commands saved : bytes) (row end code : u32) : u32 ->
+    match mutate saved code with
+      | edited          -> replay_frame text ctx commands saved row end in_session
+      | nothing_to_edit -> problem.empty_frame 0
 
 // Operation 9 points the last premise of the final node at that node.
 // Operation 10 replaces the final rule by an identifier no rule uses. Each edits
@@ -133,6 +182,20 @@ let mutate :=
       )
   )
 
+let final_node :=
+  | (saved : bytes) (at remaining : u32) : u32 -> match remaining with
+    | 0 -> at
+    | 1 -> at
+    | _ -> final_node saved (node_after saved at) (remaining - 1)
+
+// Nodes start at saved word 5, after the length and four header words.
+let node_after :=
+  | (saved : bytes) (at : u32) : u32 -> (
+    let params    := (at + 2) + (load_word saved (at + 1));
+    let length_at := (params + 1) + (load_word saved params);
+    (length_at + 1) + (load_word saved length_at)
+  )
+
 // Scale the divisor by a factor and add the factor.
 let edit_divisor :=
   | (saved : bytes) (last factor : u32) : certificate_edit -> (
@@ -157,34 +220,6 @@ let divisor_place :=
       | 17 -> at
       | _  -> divisor_place saved (at + 4) (left - 4)
 
-let replay_frame :=
-  | (text ctx commands saved : bytes) (row end : u32) (scope : fact_scope) : u32 -> (
-    let goal := problem.emit_problem text ctx commands row end scope;
-    let _    := match scope with
-      | in_session       -> 0
-      | problem.in_scope -> emit ctx commands 10;
-    let _ := problem.emit_replay ctx commands saved goal;
-    emit_frame ctx commands
-  )
-
-// Search is disabled with no rules and no budget. The supplied
-// derivation is then replayed in the same session.
-let explicit_frame :=
-  | (text ctx commands saved : bytes) (row end : u32) : u32 -> (
-    let goal := problem.emit_problem text ctx commands row end in_session;
-    let _    := emit_solve ctx commands goal 0 0 0;
-    let _    := problem.emit_replay ctx commands saved goal;
-    emit_frame ctx commands
-  )
-
-let against_frame :=
-  | (text ctx commands saved : bytes) (row end start stop : u32) : u32 -> (
-    let _     := problem.emit_problem text ctx commands row end in_session;
-    let other := problem.formula text ctx commands start stop;
-    let _     := problem.emit_replay ctx commands saved other;
-    emit_frame ctx commands
-  )
-
 // The last name of the row becomes one more constructor of its sort, so the
 // induction of the certificate leaves out a case.
 let widened_frame :=
@@ -195,38 +230,3 @@ let widened_frame :=
     let _    := problem.emit_replay ctx commands saved goal;
     emit_frame ctx commands
   )
-
-// Phase B replays the certificate found by the first phase A frame.
-let {super} second :=
-  | (text ctx commands results saved : bytes) (row end code base start stop : u32)
-    : u32 -> (
-    let at := problem.find_record results base 11 0;
-    match at with
-      | _ when proved_at results at -> (
-        let _ := problem.save_certificate results saved at;
-        replay_phase text ctx commands saved row end code start stop
-      )
-      | _                           -> problem.empty_frame 0
-  )
-
-let replay_phase :=
-  | (text ctx commands saved : bytes) (row end code start stop : u32) : u32 ->
-    match code with
-      | 0  -> replay_frame text ctx commands saved row end in_session
-      | 5  -> replay_frame text ctx commands saved row end in_session
-      | 6  -> explicit_frame text ctx commands saved row end
-      | 7  -> against_frame text ctx commands saved row end start stop
-      | 8  -> replay_frame text ctx commands saved row end problem.in_scope
-      | 9  -> mutated_frame text ctx commands saved row end code
-      | 10 -> mutated_frame text ctx commands saved row end code
-      | 11 -> widened_frame text ctx commands saved row end
-      | 12 -> mutated_frame text ctx commands saved row end code
-      | 13 -> mutated_frame text ctx commands saved row end code
-      | 14 -> mutated_frame text ctx commands saved row end code
-      | _  -> problem.empty_frame 0
-
-let mutated_frame :=
-  | (text ctx commands saved : bytes) (row end code : u32) : u32 ->
-    match mutate saved code with
-      | edited          -> replay_frame text ctx commands saved row end in_session
-      | nothing_to_edit -> problem.empty_frame 0

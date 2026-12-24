@@ -11,84 +11,36 @@ let env.package.solver.json.(member, string_span)
 let env.package.solver.logic.(parse_proposition)
 let env.package.solver.paths
 
+// Facts belong to the whole session, or to a scope that the caller pops.
+let {super} fact_scope := (
+  | in_session
+  | in_scope
+)
+
+// What the operation took from the session before the solver answered.
+let {super} taken_away := (
+  | nothing
+  | its_fuel
+  | its_facts
+)
+
 let {super} generous_budget :=
   | (_ : u32) -> 100000
 
 let {super} all_rules :=
   | (_ : u32) -> 8190
 
-let {super} span_is :=
-  | (text : bytes) (start stop : u32) (literal : bytes) : bool ->
-    match stop - start - size literal with
-      | 0 -> json.same_text text start literal 0
-      | _ -> false
-
-let {super} sort_code :=
-  | (text : bytes) (start stop : u32) : u32 -> match true with
-    | _ when span_is text start stop "nat"         -> 1
-    | _ when span_is text start stop "u8_wrapping" -> 2
-    | _ when span_is text start stop "proposition" -> 3
-    | _ when span_is text start stop "abstract"    -> 4
-    | _                                            -> 0
-
-let {super} reset_context :=
-  | (ctx : bytes) (sort_id : u32) : u32 -> (
-    let _ := store_word ctx 0  0;
-    let _ := store_word ctx 1  0;
-    let _ := store_word ctx 2  0;
-    let _ := store_word ctx 3  0;
-    let _ := store_word ctx 4  0;
-    let _ := store_word ctx 6  0;
-    let _ := store_word ctx 10 0;
-    store_word ctx 5 sort_id
+// The preamble, then after an optional push every fact.
+let {super} emit_problem :=
+  | (text ctx commands : bytes) (row end : u32) (scope : fact_scope) : u32 -> (
+    let goal_term := emit_preamble text ctx commands row end;
+    let facts     := member text row end "facts";
+    let _         := match scope with
+      | in_session -> 0
+      | in_scope   -> emit ctx commands 9;
+    let _ := assume_facts text ctx commands facts end 0 (fact_count text facts end 0);
+    goal_term
   )
-
-let {super} fact_count :=
-  | (text : bytes) (facts end i : u32) : u32 -> match facts with
-    | 0 -> 0
-    | _ -> match json.array_item text facts end i with
-      | 0 -> i
-      | _ -> fact_count text facts end (i + 1)
-
-// Parse the string at a value position in the current mode.
-let formula_at :=
-  | (text ctx commands : bytes) (p end : u32) : u32 -> (
-    let (start, stop) := string_span text p end;
-    formula text ctx commands start stop
-  )
-
-// A proposition for rows of sort proposition, a path or a conversion for
-// abstract rows, otherwise a comparison. Naturals can have several with `or`.
-let {super} formula :=
-  | (text ctx commands : bytes) (start stop : u32) : u32 -> match start with
-    | 0 -> unsupported ctx
-    | _ -> match row_sort ctx with
-      | 3 -> parse_proposition text ctx commands start stop
-      | 4 -> paths.parse_abstract text ctx commands start stop
-      | _ -> parse_comparisons text ctx commands start stop
-
-let {super} fact_formula :=
-  | (text ctx commands : bytes) (facts end i : u32) : u32 ->
-    formula_at text ctx commands (json.array_item text facts end i) end
-
-let declare_facts :=
-  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i with
-    | _ when i = count -> 0
-    | _ -> (
-      let _ := fact_formula text ctx commands facts end i;
-      declare_facts text ctx commands facts end (i + 1) count
-    )
-
-let assume_facts :=
-  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i with
-    | _ when i = count -> 0
-    | _ -> (
-      let t := fact_formula text ctx commands facts end i;
-      let _ := emit ctx commands 8;
-      let _ := emit ctx commands (i + 1);
-      let _ := emit ctx commands t;
-      assume_facts text ctx commands facts end (i + 1) count
-    )
 
 // Emit the signature, every variable, the goal and then, after an
 // optional push, the facts. Return the goal term.
@@ -121,6 +73,32 @@ let {super} emit_preamble :=
     formula_at text ctx commands goal end
   )
 
+let {super} sort_code :=
+  | (text : bytes) (start stop : u32) : u32 -> match true with
+    | _ when span_is text start stop "nat"         -> 1
+    | _ when span_is text start stop "u8_wrapping" -> 2
+    | _ when span_is text start stop "proposition" -> 3
+    | _ when span_is text start stop "abstract"    -> 4
+    | _                                            -> 0
+
+let {super} span_is :=
+  | (text : bytes) (start stop : u32) (literal : bytes) : bool ->
+    match stop - start - size literal with
+      | 0 -> json.same_text text start literal 0
+      | _ -> false
+
+let {super} reset_context :=
+  | (ctx : bytes) (sort_id : u32) : u32 -> (
+    let _ := store_word ctx 0  0;
+    let _ := store_word ctx 1  0;
+    let _ := store_word ctx 2  0;
+    let _ := store_word ctx 3  0;
+    let _ := store_word ctx 4  0;
+    let _ := store_word ctx 6  0;
+    let _ := store_word ctx 10 0;
+    store_word ctx 5 sort_id
+  )
+
 // Naturals use version 9, whose search chains any number of facts, finds bounds and
 // splits a disjunction. A row can ask for an older version.
 let natural_version :=
@@ -142,23 +120,52 @@ let abstract_version :=
       | _ -> 4
     | _ -> 5
 
-// Facts belong to the whole session, or to a scope that the caller pops.
-let {super} fact_scope := (
-  | in_session
-  | in_scope
-)
+let declare_facts :=
+  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
+      let _ := fact_formula text ctx commands facts end i;
+      declare_facts text ctx commands facts end (i + 1) count
+    )
 
-// The preamble, then after an optional push every fact.
-let {super} emit_problem :=
-  | (text ctx commands : bytes) (row end : u32) (scope : fact_scope) : u32 -> (
-    let goal_term := emit_preamble text ctx commands row end;
-    let facts     := member text row end "facts";
-    let _         := match scope with
-      | in_session -> 0
-      | in_scope   -> emit ctx commands 9;
-    let _ := assume_facts text ctx commands facts end 0 (fact_count text facts end 0);
-    goal_term
+let {super} fact_formula :=
+  | (text ctx commands : bytes) (facts end i : u32) : u32 ->
+    formula_at text ctx commands (json.array_item text facts end i) end
+
+// Parse the string at a value position in the current mode.
+let formula_at :=
+  | (text ctx commands : bytes) (p end : u32) : u32 -> (
+    let (start, stop) := string_span text p end;
+    formula text ctx commands start stop
   )
+
+// A proposition for rows of sort proposition, a path or a conversion for
+// abstract rows, otherwise a comparison. Naturals can have several with `or`.
+let {super} formula :=
+  | (text ctx commands : bytes) (start stop : u32) : u32 -> match start with
+    | 0 -> unsupported ctx
+    | _ -> match row_sort ctx with
+      | 3 -> parse_proposition text ctx commands start stop
+      | 4 -> paths.parse_abstract text ctx commands start stop
+      | _ -> parse_comparisons text ctx commands start stop
+
+let {super} fact_count :=
+  | (text : bytes) (facts end i : u32) : u32 -> match facts with
+    | 0 -> 0
+    | _ -> match json.array_item text facts end i with
+      | 0 -> i
+      | _ -> fact_count text facts end (i + 1)
+
+let assume_facts :=
+  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
+    | _ -> (
+      let t := fact_formula text ctx commands facts end i;
+      let _ := emit ctx commands 8;
+      let _ := emit ctx commands (i + 1);
+      let _ := emit ctx commands t;
+      assume_facts text ctx commands facts end (i + 1) count
+    )
 
 let {super} emit_solve :=
   | (ctx commands : bytes) (goal rules budget order : u32) : u32 -> (
@@ -168,14 +175,6 @@ let {super} emit_solve :=
     let _ := emit ctx commands budget;
     emit ctx commands order
   )
-
-let emit_saved :=
-  | (ctx commands saved : bytes) (i count : u32) : u32 -> match i with
-    | _ when i = count -> 0
-    | _ -> (
-      let _ := emit ctx commands (load_word saved i);
-      emit_saved ctx commands saved (i + 1) count
-    )
 
 // The saved certificate keeps its length in word 0.
 let {super} emit_replay :=
@@ -187,20 +186,12 @@ let {super} emit_replay :=
     emit_saved ctx commands saved 1 (length + 1)
   )
 
-let {super} write_word :=
-  | (n : u32) : u32 -> (
-    let _ := write (n % 256);
-    let _ := write ((n / 256)   % 256);
-    let _ := write ((n / 65536) % 256);
-    write (n / 16777216)
-  )
-
-let write_words :=
-  | (commands : bytes) (i count : u32) : u32 -> match i with
-    | _ when i = count -> count
+let emit_saved :=
+  | (ctx commands saved : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> 0
     | _ -> (
-      let _ := write_word (load_word commands i);
-      write_words commands (i + 1) count
+      let _ := emit ctx commands (load_word saved i);
+      emit_saved ctx commands saved (i + 1) count
     )
 
 let {super} print_bytes :=
@@ -240,6 +231,22 @@ let {super} emit_frame :=
       )
   )
 
+let {super} write_word :=
+  | (n : u32) : u32 -> (
+    let _ := write (n % 256);
+    let _ := write ((n / 256)   % 256);
+    let _ := write ((n / 65536) % 256);
+    write (n / 16777216)
+  )
+
+let write_words :=
+  | (commands : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> count
+    | _ -> (
+      let _ := write_word (load_word commands i);
+      write_words commands (i + 1) count
+    )
+
 let {super} empty_frame :=
   | (_ : u32) : u32 -> write_word 0
 
@@ -248,15 +255,6 @@ let {super} output_base :=
   | (results : bytes) (at k : u32) : u32 -> match k with
     | 0 -> at
     | _ -> output_base results (at + (load_word results at)) (k - 1)
-
-// Output records: 11 solve, 12 replay, 13 rejection, 14 end of stream.
-let {super} record_size :=
-  | (results : bytes) (at : u32) : u32 -> match load_word results at with
-    | 11 -> match load_word results (at + 1) with
-      | 3 -> 4
-      | _ -> 4 + (load_word results (at + 2))
-    | 13 -> 3
-    | _  -> 2
 
 // Return the position of the n-th record with the tag in the output at
 // base, or zero.
@@ -271,6 +269,15 @@ let next_record :=
       | 0 -> at
       | _ -> next_record results limit (at + (record_size results at)) tag (n - 1)
     | _ -> next_record results limit (at + (record_size results at)) tag n
+
+// Output records: 11 solve, 12 replay, 13 rejection, 14 end of stream.
+let {super} record_size :=
+  | (results : bytes) (at : u32) : u32 -> match load_word results at with
+    | 11 -> match load_word results (at + 1) with
+      | 3 -> 4
+      | _ -> 4 + (load_word results (at + 2))
+    | 13 -> 3
+    | _  -> 2
 
 let {super} save_certificate :=
   | (results saved : bytes) (at : u32) : u32 -> (
@@ -310,19 +317,6 @@ let {super} load_model :=
       load_model ctx results (at + 2) (count - 1)
     )
 
-let model_member :=
-  | (text ctx : bytes) (p end : u32) : u32 -> (
-    let key_stop    := json.string_end text (p + 1) end;
-    let value       := json.member_value text p     end;
-    let digits_stop := json.scalar_end   text value end;
-    let _           := match find_name text ctx (p + 1) ((key_stop - p) - 2) 0 with
-      | declared i -> match read_decimal text value digits_stop 0 with
-        | word n  -> set_value ctx i n
-        | no_word -> undefined ctx
-      | undeclared -> undefined ctx;
-    value
-  )
-
 // Load a fixture object such as {"n":128}. Unknown names are undefined.
 let {super} load_fixture :=
   | (text ctx : bytes) (p end : u32) : u32 -> match p with
@@ -338,19 +332,18 @@ let {super} load_fixture :=
     )
     | _                           -> undefined ctx
 
-let facts_true :=
-  | (text ctx commands : bytes) (facts end i count : u32) : bool -> match i with
-    | _ when i = count -> true
-    | _ -> match fact_formula text ctx commands facts end i with
-      | 1 -> facts_true text ctx commands facts end (i + 1) count
-      | _ -> false
-
-// What the operation took from the session before the solver answered.
-let {super} taken_away := (
-  | nothing
-  | its_fuel
-  | its_facts
-)
+let model_member :=
+  | (text ctx : bytes) (p end : u32) : u32 -> (
+    let key_stop    := json.string_end text (p + 1) end;
+    let value       := json.member_value text p     end;
+    let digits_stop := json.scalar_end   text value end;
+    let _           := match find_name text ctx (p + 1) ((key_stop - p) - 2) 0 with
+      | declared i -> match read_decimal text value digits_stop 0 with
+        | word n  -> set_value ctx i n
+        | no_word -> undefined ctx
+      | undeclared -> undefined ctx;
+    value
+  )
 
 // A model refutes the row when every fact in scope holds, the goal fails
 // and no value was undefined.
@@ -369,3 +362,10 @@ let {super} refutes :=
       | _ when premises -> goal = 0
       | _               -> false
   )
+
+let facts_true :=
+  | (text ctx commands : bytes) (facts end i count : u32) : bool -> match i with
+    | _ when i = count -> true
+    | _ -> match fact_formula text ctx commands facts end i with
+      | 1 -> facts_true text ctx commands facts end (i + 1) count
+      | _ -> false

@@ -17,56 +17,31 @@ let env.package.solver.formula.(
 let env.package.solver.json.(array_item, string_span)
 let env.package.solver.logic.(keyword, truth, whole_form)
 
-let next_word :=
-  | (text : bytes) (p stop : u32) : (u32, u32, u32) -> (
-    let start := skip_spaces text p stop;
-    let (_, after) := token_kind text start stop;
-    (start, after, after)
-  )
+let {super} declare_symbol_items :=
+  | (text ctx commands : bytes) (symbols end i : u32) : u32 -> match symbols with
+    | 0 -> 0
+    | _ -> match array_item text symbols end i with
+      | 0 -> i
+      | _ -> (
+        let (start, stop) := string_span text (array_item text symbols end i) end;
+        let _ := declare_symbols text ctx commands start stop start;
+        declare_symbol_items text ctx commands symbols end (i + 1)
+      )
 
-// The position after the next word, which must spell the literal.
-let expect_word :=
-  | (text ctx : bytes) (p stop : u32) (literal : bytes) : u32 -> (
-    let (start, after, _) := next_word text p stop;
-    let _ := match after with
-      | _ when keyword text start after literal -> 0
-      | _                                       -> unsupported ctx;
-    after
-  )
-
-// Sorts of the row, three words each from word 96: 0 with the span of a
-// carrier's name, or 1 with the domain and codomain of an arrow. Word 10
-// counts them. The solver numbers them from 16 in this order.
-let sort_field :=
-  | (ctx : bytes) (i field : u32) -> formula.load_word ctx (96 + i * 3 + field)
-
-let same_sort :=
-  | (text ctx : bytes) (i kind a b : u32) : bool -> match true with
-    | _ when differs (sort_field ctx i 0) kind -> false
-    | _ when differs (sort_field ctx i 2) b    -> false
-    | _ when kind = 0 -> formula.same_span text (sort_field ctx i 1) a b
-    | _               -> sort_field ctx i 1 = a
-
-let sort_number :=
-  | (text ctx commands : bytes) (i kind a b : u32) : u32 -> match true with
-    | _ when i = 16 -> unsupported ctx
-    | _ when i = formula.load_word ctx 10  ->
-      declare_sort ctx commands i kind a b
-    | _ when same_sort text ctx i kind a b -> 16 + i
-    | _ -> sort_number text ctx commands (i + 1) kind a b
-
-// A carrier is declared with two zeros.
-let declare_sort :=
-  | (ctx commands : bytes) (i kind a b : u32) : u32 -> (
-    let at := 96 + i * 3;
-    let _  := store_word ctx at kind;
-    let _  := store_word ctx (at + 1) a;
-    let _  := store_word ctx (at + 2) b;
-    let _  := store_word ctx 10 (i + 1);
-    let _  := formula.emit ctx commands 16;
-    let _  := formula.emit ctx commands (kind * a);
-    let _  := formula.emit ctx commands (kind * b);
-    16 + i
+// `f g : sort` declares each name before the colon.
+let declare_symbols :=
+  | (text ctx commands : bytes) (p stop colon : u32) : u32 -> (
+    let (kind, after) := token_kind text (skip_spaces text p stop) stop;
+    match kind with
+      | 1 -> declare_symbols text ctx commands after stop colon
+      | _ -> (
+        let (next, sort_id) := parse_sort text ctx commands after stop;
+        let row := formula.row_sort ctx;
+        let _   := store_word ctx 5 sort_id;
+        let _   := declare_names text ctx commands colon after;
+        let _   := store_word ctx 5 row;
+        whole_form text ctx next stop 0
+      )
   )
 
 // A sort is a name or a sort in parentheses, then an optional arrow.
@@ -92,21 +67,47 @@ let parse_sort :=
       | _  -> (left_end, left)
   )
 
-// `f g : sort` declares each name before the colon.
-let declare_symbols :=
-  | (text ctx commands : bytes) (p stop colon : u32) : u32 -> (
-    let (kind, after) := token_kind text (skip_spaces text p stop) stop;
-    match kind with
-      | 1 -> declare_symbols text ctx commands after stop colon
-      | _ -> (
-        let (next, sort_id) := parse_sort text ctx commands after stop;
-        let row := formula.row_sort ctx;
-        let _   := store_word ctx 5 sort_id;
-        let _   := declare_names text ctx commands colon after;
-        let _   := store_word ctx 5 row;
-        whole_form text ctx next stop 0
-      )
+let next_word :=
+  | (text : bytes) (p stop : u32) : (u32, u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (_, after) := token_kind text start stop;
+    (start, after, after)
   )
+
+let sort_number :=
+  | (text ctx commands : bytes) (i kind a b : u32) : u32 -> match true with
+    | _ when i = 16 -> unsupported ctx
+    | _ when i = formula.load_word ctx 10  ->
+      declare_sort ctx commands i kind a b
+    | _ when same_sort text ctx i kind a b -> 16 + i
+    | _ -> sort_number text ctx commands (i + 1) kind a b
+
+// A carrier is declared with two zeros.
+let declare_sort :=
+  | (ctx commands : bytes) (i kind a b : u32) : u32 -> (
+    let at := 96 + i * 3;
+    let _  := store_word ctx at kind;
+    let _  := store_word ctx (at + 1) a;
+    let _  := store_word ctx (at + 2) b;
+    let _  := store_word ctx 10 (i + 1);
+    let _  := formula.emit ctx commands 16;
+    let _  := formula.emit ctx commands (kind * a);
+    let _  := formula.emit ctx commands (kind * b);
+    16 + i
+  )
+
+let same_sort :=
+  | (text ctx : bytes) (i kind a b : u32) : bool -> match true with
+    | _ when differs (sort_field ctx i 0) kind -> false
+    | _ when differs (sort_field ctx i 2) b    -> false
+    | _ when kind = 0 -> formula.same_span text (sort_field ctx i 1) a b
+    | _               -> sort_field ctx i 1 = a
+
+// Sorts of the row, three words each from word 96: 0 with the span of a
+// carrier's name, or 1 with the domain and codomain of an arrow. Word 10
+// counts them. The solver numbers them from 16 in this order.
+let sort_field :=
+  | (ctx : bytes) (i field : u32) : u32 -> formula.load_word ctx (96 + i * 3 + field)
 
 let declare_names :=
   | (text ctx commands : bytes) (p colon : u32) : u32 -> (
@@ -119,17 +120,6 @@ let declare_names :=
       )
       | _ -> 0
   )
-
-let {super} declare_symbol_items :=
-  | (text ctx commands : bytes) (symbols end i : u32) : u32 -> match symbols with
-    | 0 -> 0
-    | _ -> match array_item text symbols end i with
-      | 0 -> i
-      | _ -> (
-        let (start, stop) := string_span text (array_item text symbols end i) end;
-        let _ := declare_symbols text ctx commands start stop start;
-        declare_symbol_items text ctx commands symbols end (i + 1)
-      )
 
 // Each item names a symbol that is a constructor of its result.
 let {super} declare_constructors :=
@@ -147,6 +137,113 @@ let {super} declare_constructors :=
           | formula.undeclared     -> unsupported ctx;
         declare_constructors text ctx commands names end (i + 1)
       )
+
+// The classes form a model when every application has the value that the
+// first application of equal parts has.
+let {super} functional :=
+  | (ctx model : bytes) (n : u32) : bool -> match n with
+    | _ when n = formula.load_word model 0    -> true
+    | _ when differs (model_word model n 0) 5 -> functional ctx model (n + 1)
+    | _ -> (
+      let first := applied_class
+        ctx model (part_class model n 1) (part_class model n 2) 0;
+      match first - model_word model n 3 with
+        | 0 -> functional ctx model (n + 1)
+        | _ -> false
+    )
+
+// The solver's classes as an algebra, kept in the unused command buffer:
+// the number of points, then kind, left, right and class of each. The value
+// of a name is the class of its slot. The value of an application is the
+// class of any application whose parts have the same values.
+let model_word :=
+  | (model : bytes) (n field : u32) : u32 -> formula.load_word model (1 + n * 4 + field)
+
+let applied_class :=
+  | (ctx model : bytes) (f x n : u32) : u32 -> match true with
+    | _ when n = formula.load_word model 0    -> store_word ctx 6 1
+    | _ when differs (model_word model n 0) 5 -> applied_class ctx model f x (n + 1)
+    | _ when differs (part_class model n 1) f -> applied_class ctx model f x (n + 1)
+    | _ when part_class model n 2 = x         -> model_word model n 3
+    | _                                       -> applied_class ctx model f x (n + 1)
+
+let part_class :=
+  | (model : bytes) (n field : u32) : u32 ->
+    model_word model (model_word model n field) 3
+
+let {super} load_classes :=
+  | (results model : bytes) (at i count : u32) : u32 -> match i with
+    | _ when i = count -> count
+    | _ -> (
+      let _ := store_word model i (formula.load_word results (at + i));
+      load_classes results model at (i + 1) count
+    )
+
+let side_inputs :=
+  | (text ctx commands : bytes) (p stop head : u32) : (u32, u32) -> (
+    let (kind, after) := token_kind text (skip_spaces text p stop) stop;
+    match kind with
+      | 6 -> (after, head)
+      | _ -> (
+        let (next, input) := parse_side text ctx commands p stop;
+        let value := match formula.mode ctx with
+          | 0 -> 0
+          | 1 -> formula.emit_term ctx commands 15 head input 0 2
+          | _ -> applied_class ctx commands head input 0;
+        match next with
+          | _ when supported ctx -> side_inputs text ctx commands next stop value
+          | _                    -> (next, 0)
+      )
+  )
+
+// A side of a path: declare its names, emit its term or find its value.
+let parse_side :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (kind, after) := token_kind text start stop;
+    match kind with
+      | 1 -> (after, side_name text ctx commands start after)
+      | 5 -> (
+        let (next, head) := parse_side text ctx commands after stop;
+        side_inputs text ctx commands next stop head
+      )
+      | _ -> (after, unsupported ctx)
+  )
+
+let side_name :=
+  | (text ctx commands : bytes) (start after : u32) : u32 -> match formula.mode ctx with
+    | 2 -> match formula.find_name text ctx start (after - start) 0 with
+      | formula.declared i -> slot_class ctx commands i 0
+      | formula.undeclared -> formula.undefined ctx
+    | _ -> formula.name_value text ctx commands start after
+
+let slot_class :=
+  | (ctx model : bytes) (slot n : u32) : u32 -> match true with
+    | _ when n = formula.load_word model 0    -> store_word ctx 6 1
+    | _ when differs (model_word model n 0) 1 -> slot_class ctx model slot (n + 1)
+    | _ when model_word model n 1 = slot      -> model_word model n 3
+    | _                                       -> slot_class ctx model slot (n + 1)
+
+let {super} parse_abstract :=
+  | (text ctx commands : bytes) (p stop : u32) : u32 -> (
+    let (name, name_end, _) := next_word text p stop;
+    let (_, colon_end) := token_kind text (skip_spaces text name_end stop) stop;
+    let (and_start, and_end, _) := next_word text name_end stop;
+    let colon := match colon_end with
+      | 0 -> false
+      | _ -> (get (text, (colon_end - 1))) = 58;
+    match get (text, p) with
+      | 226 -> parse_law text ctx commands p stop
+      | _ when keyword text name name_end "path" -> (
+        let (next, value) := parse_path text ctx commands p stop;
+        whole_form text ctx next stop value
+      )
+      | _ when colon ->
+        typed_fact text ctx commands name name_end colon_end stop
+      | _ when keyword text and_start and_end "and" ->
+        conversion text ctx commands name name_end and_end stop
+      | _                                           -> unsupported ctx
+  )
 
 // The sign for all, then `(names : sort) (names : sort) -> path a b`. The
 // sort of a group is a name. The sign has three bytes and starts with 226.
@@ -196,89 +293,23 @@ let list_names :=
       | _ -> value
   )
 
-// The solver's classes as an algebra, kept in the unused command buffer:
-// the number of points, then kind, left, right and class of each. The value
-// of a name is the class of its slot. The value of an application is the
-// class of any application whose parts have the same values.
-let model_word :=
-  | (model : bytes) (n field : u32) -> formula.load_word model (1 + n * 4 + field)
-
-let part_class :=
-  | (model : bytes) (n field : u32) -> model_word model (model_word model n field) 3
-
-let slot_class :=
-  | (ctx model : bytes) (slot n : u32) : u32 -> match true with
-    | _ when n = formula.load_word model 0    -> store_word ctx 6 1
-    | _ when differs (model_word model n 0) 1 -> slot_class ctx model slot (n + 1)
-    | _ when model_word model n 1 = slot      -> model_word model n 3
-    | _                                       -> slot_class ctx model slot (n + 1)
-
-let applied_class :=
-  | (ctx model : bytes) (f x n : u32) : u32 -> match true with
-    | _ when n = formula.load_word model 0    -> store_word ctx 6 1
-    | _ when differs (model_word model n 0) 5 -> applied_class ctx model f x (n + 1)
-    | _ when differs (part_class model n 1) f -> applied_class ctx model f x (n + 1)
-    | _ when part_class model n 2 = x         -> model_word model n 3
-    | _                                       -> applied_class ctx model f x (n + 1)
-
-// The classes form a model when every application has the value that the
-// first application of equal parts has.
-let {super} functional :=
-  | (ctx model : bytes) (n : u32) : bool -> match n with
-    | _ when n = formula.load_word model 0    -> true
-    | _ when differs (model_word model n 0) 5 -> functional ctx model (n + 1)
-    | _ -> (
-      let first := applied_class
-        ctx model (part_class model n 1) (part_class model n 2) 0;
-      match first - model_word model n 3 with
-        | 0 -> functional ctx model (n + 1)
-        | _ -> false
-    )
-
-let {super} load_classes :=
-  | (results model : bytes) (at i count : u32) : u32 -> match i with
-    | _ when i = count -> count
-    | _ -> (
-      let _ := store_word model i (formula.load_word results (at + i));
-      load_classes results model at (i + 1) count
-    )
-
-// A side of a path: declare its names, emit its term or find its value.
-let parse_side :=
+// `path a b` starting at p. Return the position after b and the value.
+let parse_path :=
   | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
-    let start := skip_spaces text p stop;
-    let (kind, after) := token_kind text start stop;
-    match kind with
-      | 1 -> (after, side_name text ctx commands start after)
-      | 5 -> (
-        let (next, head) := parse_side text ctx commands after stop;
-        side_inputs text ctx commands next stop head
-      )
-      | _ -> (after, unsupported ctx)
+    let after := expect_word text ctx p stop "path";
+    let (x_end, x) := parse_side text ctx commands after stop;
+    let (y_end, y) := parse_side text ctx commands x_end stop;
+    (y_end, path_relation ctx commands 14 x y)
   )
 
-let side_name :=
-  | (text ctx commands : bytes) (start after : u32) : u32 -> match formula.mode ctx with
-    | 2 -> match formula.find_name text ctx start (after - start) 0 with
-      | formula.declared i -> slot_class ctx commands i 0
-      | formula.undeclared -> formula.undefined ctx
-    | _ -> formula.name_value text ctx commands start after
-
-let side_inputs :=
-  | (text ctx commands : bytes) (p stop head : u32) : (u32, u32) -> (
-    let (kind, after) := token_kind text (skip_spaces text p stop) stop;
-    match kind with
-      | 6 -> (after, head)
-      | _ -> (
-        let (next, input) := parse_side text ctx commands p stop;
-        let value := match formula.mode ctx with
-          | 0 -> 0
-          | 1 -> formula.emit_term ctx commands 15 head input 0 2
-          | _ -> applied_class ctx commands head input 0;
-        match next with
-          | _ when supported ctx -> side_inputs text ctx commands next stop value
-          | _                    -> (next, 0)
-      )
+// The position after the next word, which must spell the literal.
+let expect_word :=
+  | (text ctx : bytes) (p stop : u32) (literal : bytes) : u32 -> (
+    let (start, after, _) := next_word text p stop;
+    let _ := match after with
+      | _ when keyword text start after literal -> 0
+      | _                                       -> unsupported ctx;
+    after
   )
 
 let path_relation :=
@@ -289,15 +320,6 @@ let path_relation :=
       formula.emit_term ctx commands kind x y 0 2
     )
     | _ -> truth (x = y)
-
-// `path a b` starting at p. Return the position after b and the value.
-let parse_path :=
-  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
-    let after := expect_word text ctx p stop "path";
-    let (x_end, x) := parse_side text ctx commands after stop;
-    let (y_end, y) := parse_side text ctx commands x_end stop;
-    (y_end, path_relation ctx commands 14 x y)
-  )
 
 // A typed fact declares its proof in the declaration pass and states the
 // path it inhabits as the fact.
@@ -342,25 +364,4 @@ let conversion :=
     let after_defined := expect_word text ctx after_are stop "definitionally";
     let finish        := expect_word text ctx after_defined stop "equal";
     whole_form text ctx finish stop (path_relation ctx commands 15 x y)
-  )
-
-let {super} parse_abstract :=
-  | (text ctx commands : bytes) (p stop : u32) : u32 -> (
-    let (name, name_end, _) := next_word text p stop;
-    let (_, colon_end) := token_kind text (skip_spaces text name_end stop) stop;
-    let (and_start, and_end, _) := next_word text name_end stop;
-    let colon := match colon_end with
-      | 0 -> false
-      | _ -> (get (text, (colon_end - 1))) = 58;
-    match get (text, p) with
-      | 226 -> parse_law text ctx commands p stop
-      | _ when keyword text name name_end "path" -> (
-        let (next, value) := parse_path text ctx commands p stop;
-        whole_form text ctx next stop value
-      )
-      | _ when colon ->
-        typed_fact text ctx commands name name_end colon_end stop
-      | _ when keyword text and_start and_end "and" ->
-        conversion text ctx commands name name_end and_end stop
-      | _                                           -> unsupported ctx
   )
