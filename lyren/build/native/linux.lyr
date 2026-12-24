@@ -29,27 +29,31 @@ let lower_image :=
     require_filter (buffer lower) image
   )
 
-let run_generated :=
-  | (image input : u32) : u32 -> (
-    let fd     := input_fd (lower_image image);
-    let path   := append (literal "/proc/self/fd/") (digits fd);
-    let result := filter_result (buffer path) input;
-    let _      := io_result (host_close fd);
-    result
+// A ready program is the path of an executable in memory and its descriptor.
+// It can run any number of times. Nothing frees the path, so make it once.
+let ready_program := new (bytes, u32)
+
+let prepared :=
+  | (elf : u32) : ready_program -> (
+    let code := input_fd elf;
+    let path := append (literal "/proc/self/fd/") (digits code);
+    ready_program (buffer path, code)
   )
+
+let run_prepared :=
+  | (ready_program (path, _) : ready_program) (input : u32) : u32 ->
+    filter_result path input
+
+let code_key :=
+  | (elf : u32) : (u32, u32) -> hash_start elf
 
 // What becomes of an image depends on the lowerer.
 let runner_key :=
   | (_ : u32) : u32 -> tool "lower"
 
-let publish_program :=
-  | (image path : u32) : u32 -> publish_file path (lower_image image) 448
+let publish_code :=
+  | (path elf : u32) : u32 -> publish_file path elf 448
 
-// Build S0 for this host and publish the executable at output. Return its
-// bytes, which identify the program in a cache key.
-let native_program :=
-  | (source target output : u32) : u32 -> (
-    let elf := compile 69 source target;
-    let _   := publish_file output elf 448;
-    elf
-  )
+// The executable of S0 source for this host.
+let native_code :=
+  | (source target : u32) : u32 -> compile 69 source target

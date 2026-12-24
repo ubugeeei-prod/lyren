@@ -376,7 +376,7 @@ let suite :=
           | true  -> path
           | false -> cat (current_path 0) (literal "/") path;
         let output := join folder (cache_key absolute 0 0);
-        let _      := native_program unit expanded output;
+        let _      := publish_code output (native_code unit expanded);
         run_suite dir output
       )
   )
@@ -418,24 +418,37 @@ let test :=
   )
 
 let lint_one :=
-  | (path : u32) : u32 -> (
-    let linter := lint_tool 0;
-    lint_source linter (buffer linter) path (source_file path)
+  | (path : u32) : u32 -> lint_source (own_linter 0) path (source_file path)
+
+// The linter of the package, by its path and the bytes that start it, or the
+// program of a repository rule. A task makes these bytes once for all inputs,
+// because nothing frees a second copy.
+let linter := (
+  | packaged (u32, bytes)
+  | repository ready_program
+)
+
+let own_linter :=
+  | (_ : u32) : linter -> (
+    let path := image_path (tool "lint") image_table;
+    packaged (path, buffer path)
   )
 
-let lint_tool :=
-  | (_ : u32) : u32 -> image_path (tool "lint") image_table
+let lint_report :=
+  | (program : linter) (data : u32) : u32 -> match program with
+    | repository rule -> run_prepared rule data
+    | packaged (path, exe) -> (
+      let _ := trace_tool path;
+      filter_result exe data
+    )
 
 // A repository rule can trap or run out of fuel. The task note names the
 // rule, so name the input that stopped it. A leading SOH byte marks the
 // output as a lint report, which the renderer checks record by record.
-// Tool errors such as the suite reader's "\nT1@3" never start with it. A
-// task passes the same bytes of exe for every input, because nothing frees
-// a second copy.
+// Tool errors such as the suite reader's "\nT1@3" never start with it.
 let lint_source :=
-  | (linter : u32) (exe : bytes) (path data : u32) : u32 -> (
-    let _      := trace_tool linter;
-    let report := filter_result exe data;
+  | (program : linter) (path data : u32) : u32 -> (
+    let report := lint_report program data;
     let _      := match report < 2147483648 with
       | true  -> 0
       | false -> fatal 0 0 (append (literal "Lint failed on ") path);
@@ -458,27 +471,27 @@ let next_member :=
       (path, line_end b i + 1)
     )
 
-// Inputs share the linter's executable, its hash, the previous stamp, the
-// pending one and a buffer for a key. A direct command passes no previous
-// stamp, so every input runs.
-let lint_pass := new (u32, bytes, (u32, u32), u32, u32, bytes)
+// Inputs share the linter, its hash, the previous stamp, the pending one and
+// a buffer for a key. A direct command passes no previous stamp, so every
+// input runs.
+let lint_pass := new (linter, (u32, u32), u32, u32, bytes)
 
 // Only a fully clean task publishes keys. A direct lint command neither
 // reads nor stages cache entries. A task with a rule runs that program in
-// place of the built-in linter, with its own executable and stamp. Tasks
+// place of the built-in linter, with its own stamp. Tasks
 // that follow each other share the rows of one walk, so all of them see the
 // same bytes and only the first one reads and hashes them.
 let lint_workspace :=
   | (dir rows : u32) (task : bool) (rule : u32) : u32 -> (
-    let (exe, program, base) := match rule with
-      | 0 -> (lint_tool 0, hash_start (tool "lint"), literal ".work/lint")
-      | _ -> rule_program dir rule;
+    let (program, hash, base) := match rule with
+      | 0 -> (own_linter 0, hash_start (tool "lint"), literal ".work/lint")
+      | _ -> rule_linter dir rule;
     let stamp := append base (literal ".key");
     let old   := match task with
       | true  -> cache_file dir stamp 0
       | false -> 0;
     let fd   := io_result (host_memfd "lint\x00");
-    let pass := lint_pass (exe, buffer exe, program, old, fd, alloc 16);
+    let pass := lint_pass (program, hash, old, fd, alloc 16);
     let _    := lint_rows pass (buffer rows) 0 0;
     let keys := read_fd fd;
     match true with
@@ -488,11 +501,11 @@ let lint_workspace :=
   )
 
 // A rule lies in the root's development scope. Refuse a symlinked scope,
-// then resolve the rest like a workspace path. Build the program beside
-// its stamp on every run rather than trust an earlier executable. The keys
-// cover the program's bytes, so an edited rule misses every input.
-let rule_program :=
-  | (dir rule : u32) : (u32, (u32, u32), u32) -> (
+// then resolve the rest like a workspace path. Compile the rule on every run
+// rather than trust an earlier program. The keys cover its code and what
+// starts it, so an edited rule misses every input.
+let rule_linter :=
+  | (dir rule : u32) : (linter, (u32, u32), u32) -> (
     let base  := append (literal ".work/lint.") (cache_key rule 0 0);
     let scope := append dir (literal "/.x");
     let rest  := slice rule 3 (length rule);
@@ -505,8 +518,14 @@ let rule_program :=
     let _      := match source with
       | 0 -> fatal 0 0 (append (literal "Missing lint rule ") rule)
       | _ -> 0;
-    let exe := join dir base;
-    (exe, hash_start (native_program source path exe), base)
+    let code    := native_code source path;
+    let program := match program_place 0 with
+      | in_memory -> repository (prepared code)
+      | in_file   -> (
+        let linked := linked_file code;
+        packaged (linked, buffer linked)
+      );
+    (program, code_key code, base)
   )
 
 let lint_rows :=
@@ -519,7 +538,7 @@ let lint_rows :=
 // behind it. Compare it with the previous one in place and append the same
 // bytes to the pending stamp.
 let lint_input :=
-  | (lint_pass (linter, exe, (x, y), old, fd, key) : lint_pass)
+  | (lint_pass (program, (x, y), old, fd, key) : lint_pass)
     (rows : bytes) (i : u32) : u32 -> (
     let a   := load_word rows (i + 8);
     let b   := load_word rows (i + 12);
@@ -528,7 +547,7 @@ let lint_input :=
     let _   := write_all fd key 0 (size key);
     match hit with
       | true  -> 0
-      | false -> lint_source linter exe (load_word rows i) (load_word rows (i + 4))
+      | false -> lint_source program (load_word rows i) (load_word rows (i + 4))
   )
 
 let lint_hit :=

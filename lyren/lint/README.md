@@ -47,8 +47,10 @@ A rule runs only when a task names it. `lyren lint`, `lyren check`, builds,
 dry runs and the editor never build or run one. The program has no host
 imports. It can only read its input and write its report, within the
 fuel budget and 1 MiB of memory of any generated program. There is no
-wall-clock timeout. Every task run builds the rule again rather than
-trust an executable left under `.work`.
+wall-clock timeout. Every task run compiles the rule again and runs it from
+memory, so it leaves no program under `.work` that a later run could trust.
+`lyren --linked run TASK` runs it from a file in `.work/linked` instead, for a
+profiler or a debugger.
 
 The renderer checks each record before it writes it. It refuses other
 output, including control bytes, and names the input. A trap or
@@ -57,10 +59,10 @@ findings per input are shown.
 
 ## Cache
 
-A clean task records one digest per input in `.work/lint.HASH.key`,
-beside the program built at `.work/lint.HASH`. HASH names the rule path.
-Each digest covers the program, the input path and its contents, so an
-edited rule checks every input again. A failed task publishes nothing.
+A clean task records one digest per input in `.work/lint.HASH.key`. HASH
+names the rule path. Each digest covers the program and what starts it, the
+input path and its contents, so an edited rule checks every input again. A
+failed task publishes nothing.
 The built-in linter keeps its digests in `.work/lint.key`.
 
 The [rule checks](../build/tests/rules.lyr) run a rule task in copies of the
