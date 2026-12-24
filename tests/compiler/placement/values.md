@@ -205,6 +205,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_cycle | Guards in two functions that call each other. | `value 5000000001` |
 | equal_inner | A match in a guard and in the subject: the arms lend a `str`, and 100,000 calls stay tail calls. | logs `100000`, then `value "five"` |
 | equal_subject | A guard that decides on an option of its own, and guards on the literal `true`. | `value 17534` |
+| equal_typed | Numerals of an `i64`, a `u64`, an `i8` and a `u16` in arms with and without a guard. | logs `-5000000000 5000000000`, `4294967297 2` and `56 0`, then `value 67` |
 | equal_trailing | A guarded arm after the two that cover a bool. | `value 2` |
 | equal_spare | A guarded `none` after `none`. | unsupported expression at the second `none` |
 | equal_held | Inside `attempt`, a guard moves an owned local. | unsupported expression at `empty` |
@@ -306,8 +307,9 @@ offsets, equal_cover for coverage at its `match`, equal_effect for effect
 at `noisy` and equal_truth for type at `true`. equal_plain and equal_moves
 are unsupported at the same offsets there. It accepts equal_named,
 equal_wide, equal_halves, equal_bytes, equal_nested, equal_calls,
-equal_subject and equal_trailing, whose runs give the same values,
-equal_spare, whose run gives 1, and equal_arm, whose run gives 3. It accepts equal_deep, whose run reaches
+equal_subject, equal_typed and equal_trailing, whose runs give the same
+values and logs, equal_spare, whose run gives 1, and equal_arm, whose run
+gives 3. It accepts equal_deep, whose run reaches
 limit 7. It rejects equal_held for ownership, since a guard takes nothing,
 and equal_signs at the same offset, leaves equal_bare unsupported there too
 and equal_guessed at its `let`, and does not read the recursion of
