@@ -178,9 +178,8 @@ bindings that merely pass a result along.
   text file that Git tracks. Split along
   responsibilities while a reader can still follow each part on its own.
   Keep the whitespace and examples that make the code readable.
-- Lead with the entry point or public operation, then show the steps it
-  calls, down to the concrete helpers. In S0, give forward calls explicit
-  signatures. Keep local bindings and initialization in dependency order.
+- Order each file [from top to bottom](#read-a-file-from-top-to-bottom). Keep
+  local bindings and initialization in dependency order.
 - Leave one blank line between top-level `let` declarations. Imports on
   adjacent lines form a group. Keep related local bindings together. Inside a function, use blank lines only to
   separate distinct groups of work.
@@ -196,6 +195,33 @@ bindings that merely pass a result along.
 - The workspace task `lint_code_width` runs the [width rule](../.x/lint/code_width.lyr).
   It reads the `lyren` blocks of Markdown too. No source directive is needed.
   Keep new files free of lint headers.
+
+## Read a file from top to bottom
+
+A reader who starts at the first line should never need a name that was not
+used or explained above.
+
+- A file starts with its header comment and its imports. What it offers comes
+  next: `main`, or the functions that other files use. Helpers follow.
+- A helper stands below its first caller, and its own helpers follow it. So a
+  reader meets each step before its details, and the steps in the order in
+  which they are used. If a file offers several functions, the helpers of each
+  follow it.
+- A type or a constant stands right before the first function that uses it. If
+  several parts of the file use it, it stands near the top.
+- Short functions that belong together, such as the accessors of a record,
+  stay together. A comment moves with the declaration below it.
+- In S0, write the result type of a function that is called above its
+  declaration, as in `| (x : u32) : u32 -> x + 1`. Do not remove it as noise:
+  C0 reads the call before the body, so only the written type tells it the
+  result. Without one it reports E28. Keep a product type above every
+  signature that names it.
+- Some orders stay as they are: tables whose order has a meaning, such as
+  numbered kinds, functions that call each other, generated files, and
+  fixtures whose bytes or places a test pins.
+- The [dependent checker](../lyren/compiler/dependent/README.md#checking-rules)
+  still knows a name only after its declaration and reports E32 before it. So
+  files for it go from the bottom up until it reads the whole top level first.
 
 ## Read what ships
 
