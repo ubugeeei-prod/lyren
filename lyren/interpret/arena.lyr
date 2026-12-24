@@ -150,15 +150,12 @@ let word_fin := 56
 // f32 and f64.
 let word_float := 57
 
-// An integer scalar of at most 64 bits without a prelude word, as u24 or
-// i7, has this code plus its bits, and other_signed more if it has a sign.
-// One of more bits has the code word_wide, of no bits, so a number written
-// at such a type is unsupported there. No prelude word has these codes.
-let word_other   := 1024
+// An integer scalar of 1 to 65535 bits without a prelude word, as u24 or
+// i300, has this code plus its bits, and other_signed more if it has a
+// sign. No prelude word has these codes.
+let word_other   := 65536
 
-let other_signed := 512
-
-let word_wide    := 255
+let other_signed := 65536
 
 // The bits of the integer scalar that a prelude word names, or zero for
 // any other word: 8 for u8 and i8, words 18 and 33, 16 for i16 and u16,
@@ -186,9 +183,9 @@ let signed_word :=
     | _ when word < word_other + other_signed -> word - 33 < 6
     | _                                       -> true
 
-// Whether the evaluator runs numbers of the scalar that the word names. It
-// keeps 64 bits of each, so u128 and i128 are not run yet, and no other
-// word, of no bits, is a scalar.
+// Whether a number of the scalar that the word names is kept in two words
+// of its record, see value_u32. A wider one is run by wide.lyr, and a word
+// of no bits names no integer scalar.
 let kept_word :=
   | (word : u32) : bool -> word_bits word - 1 < 64
 
@@ -334,45 +331,6 @@ let run_name_hash :=
 let run_bucket_row :=
   | (b : bytes) (name : u32) : u32 ->
     run_bucket_base + run_name_hash b (node_start b name) (node_end b name) 0 * 4
-
-// Link a new declaration at the head of its bucket.
-let add_run_declaration :=
-  | (b v : bytes) (name value at : u32) : u32 -> (
-    let index := run_declaration_count v;
-    match index < run_declaration_limit with
-      | false -> exceeded v exceeded_declarations at
-      | true  -> (
-        let row    := run_declaration_row index;
-        let bucket := run_bucket_row b name;
-        let _      := store_word v row name;
-        let _      := store_word v (row + 4) value;
-        let _      := store_word v (row + 8) (load_word v bucket);
-        let _      := store_word v bucket (index + 1);
-        store_word v 44 (index + 1)
-      )
-  )
-
-// Resolutions are 8-byte records that the checker wrote: a default call's
-// node and the nominal declaration whose unit entry it runs.
-let run_resolution_row :=
-  | (index : u32) : u32 -> run_resolution_base + index * 8
-
-let add_run_resolution :=
-  | (v : bytes) (node index : u32) : u32 -> (
-    let count := load_word v 52;
-    let row   := run_resolution_row count;
-    let _     := store_word v row node;
-    let _     := store_word v (row + 4) index;
-    store_word v 52 (count + 1)
-  )
-
-// The declaration a call resolved to, plus one, or zero.
-let resolved_declaration :=
-  | (v : bytes) (node i : u32) : u32 -> match i = load_word v 52 with
-    | true  -> 0
-    | false -> match load_word v (run_resolution_row i) = node with
-      | true  -> load_word v (run_resolution_row i + 4) + 1
-      | false -> resolved_declaration v node (i + 1)
 
 // Bindings are 16-byte records on a stack: the name node, the value and
 // the state. An owner drops its value when its scope ends. A view only
@@ -522,7 +480,13 @@ let value_bool := 1
 // a constructor or a written type gives it one. The two words hold the
 // value in two's complement, which a signed scalar extends with copies of
 // its sign bit and an unsigned one with zeros, so i8 (-1) holds 4294967295
-// twice and u8 255 holds 255 and 0.
+// twice and u8 255 holds 255 and 0. A numeral alone and a number of more
+// than 64 bits are exact: they mark a negative one in the record's second
+// byte, and all words past the ones they keep are then ones, else zeros.
+// When two words do not hold such a number, its record's upper half counts
+// the words it keeps, the least significant first, in value records of
+// their own, and its first word is their offset. It keeps no word more than
+// it needs, so equal numbers keep equal words.
 let value_u32 := 2
 
 // A string holds its literal and the first record of its holes' values,
@@ -625,6 +589,32 @@ let value_third :=
 // the low half of a word.
 let low_half :=
   | (word : u32) : u32 -> word - word / 65536 * 65536
+
+let number_apart :=
+  | (v : bytes) (value : u32) : u32 -> get (v, value + 2) + get (v, value + 3) * 256
+
+let number_count :=
+  | (v : bytes) (value : u32) : u32 -> match number_apart v value with
+    | 0 -> 2
+    | _ -> number_apart v value
+
+let number_negative :=
+  | (v : bytes) (value : u32) : bool -> match true with
+    | _ when get (v, value + 1) = 1 -> true
+    | _ when opposite (kept_word (value_second v value))   -> false
+    | _ when opposite (signed_word (value_second v value)) -> false
+    | _ -> 2147483647 < value_third v value
+
+// The word i of a number in two's complement, of any width.
+let number_word :=
+  | (v : bytes) (value i : u32) : u32 -> (
+    let count := number_apart v value;
+    match true with
+      | _ when i < count               -> load_word v (value_first v value + i * 4)
+      | _ when i + count < 2           -> load_word v (value + 4 + i * 8)
+      | _ when number_negative v value -> 4294967295
+      | _                              -> 0
+  )
 
 // The requests that run a unit: R, L, D, P and N, which run it alike and
 // differ in what the observer prints. K and S stop before main, once the

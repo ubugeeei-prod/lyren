@@ -122,8 +122,8 @@ inputs, type parameters, sums, records and overload sets.
   `true`, as row judgments_bad_add of
   [judgments.jsonl](../.x/tests/judgments.jsonl) says. An operand of any
   other type is unsupported. The
-  [reference evaluator](../interpret/operators.md) runs these at up
-  to 64 bits, so `u8 255 + u8 1` returns 0, as row judgments_wrap says,
+  [reference evaluator](../interpret/operators.md) runs these at every
+  width, so `u8 255 + u8 1` returns 0, as row judgments_wrap says,
   and [RUN.NUM.645](../.x/tests/evaluation/numbers/operators.lyr) wraps
   `i8 (-128) - 1` to 127.
 - **Comparisons.** `<`, `>`, `≤` and `≥` take their operands by the
@@ -209,7 +209,7 @@ inputs, type parameters, sums, records and overload sets.
   operands of type `t` this fragment gives them the types `option t`,
   `bool` and `t`. A call needs both operands, so `checked.add x` is
   unsupported. The [reference evaluator](../interpret/operators.md#results-that-may-overflow)
-  runs them at up to 64 bits. `sub` and `mul` in the place of `add` give the
+  runs them at every width. `sub` and `mul` in the place of `add` give the
   same three forms of a difference and a product. No chapter spells these:
   they follow `checked.add`, as `checked_sub` and `checked_mul` follow
   `checked_add` in the [library](../std/README.md). The three members are no

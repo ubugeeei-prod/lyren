@@ -109,16 +109,21 @@ let render_parts :=
       )
   )
 
-// A number takes its decimal digits, counted as twenty, and a text renders
-// one level deeper.
+// A number takes its decimal digits, counted as ten for each of its words,
+// and a text renders one level deeper.
 let render_hole :=
   | (b v out : bytes) (value depth sum : u32) (shown : bool) : u32 ->
     match value_kind v value with
       | 2 -> (
-        let _ := match shown with
-          | true  -> print_number v value
-          | false -> 0;
-        sum + 20
+        let renders := match shown with
+          | true  -> (
+            let _ := print_number v out value;
+            true
+          )
+          | false -> number_prints v value;
+        match renders with
+          | true  -> sum + number_count v value * 10
+          | false -> text_limit + 1
       )
       | 3 -> render_text b v out value (depth + 1) sum shown
       | _ -> text_limit + 1
@@ -231,7 +236,9 @@ let print_result :=
     | 1  -> match value_first v value with
       | 1 -> print_text "true"  0
       | _ -> print_text "false" 0
-    | 2  -> print_number v value
+    | 2  -> match number_prints v value with
+      | true  -> print_number v out value
+      | false -> print_text "other" 0
     | 3  -> print_quoted b v out value
     | 4  -> print_text "()" 0
     | 5  -> (
@@ -312,46 +319,100 @@ let print_payload :=
       )
   )
 
-// A number in decimal. A negative one prints a minus and then its
-// magnitude, the two's complement of both words, so i8 (-128) prints -128.
-// A signed scalar's sign bit, past its width in the high word, tells one,
-// and so does the mark that negated leaves on a numeral, as on the -1 of
-// some (-1), which no scalar reached.
+// A number in decimal, of any width. A negative one prints a minus and then
+// its magnitude, its two's complement, which takes one word more for the
+// least number of its words. The magnitude lies at the start of out, and
+// each division by 10,000 leaves the next four digits in a word past it.
+let print_groups := 32768
+
 let print_number :=
-  | (v : bytes) (value : u32) : u32 -> (
-    let low    := value_first v value;
-    let high   := value_third v value;
-    let borrow := match low with
-      | 0 -> 0
-      | _ -> 1;
-    let negative := match true with
-      | _ when get (v, value + 1) = 1             -> true
-      | _ when signed_word (value_second v value) -> 2147483647 < high
-      | _                                         -> false;
-    match negative with
-      | false -> print_wide high low
-      | true  -> (
-        let _ := write 45;
-        print_wide (0 - high - borrow) (0 - low)
-      )
+  | (v out : bytes) (value : u32) : u32 -> (
+    let negative := number_negative v value;
+    let words    := number_count v value + 1;
+    let _        := match negative with
+      | true  -> write 45
+      | false -> 0;
+    let _     := print_magnitude v out value negative 0 words 1;
+    let count := print_divided out words 0;
+    let _     := print_decimal (load_word out (print_groups + count * 4 - 4));
+    print_quads out (count - 1)
   )
 
-// A number of the words high and low in decimal: the quotient by ten, then
-// the last digit. The division takes the high word, then each 16-bit half
-// of the low one with the remainder before it, so no step leaves a word.
-let print_wide :=
-  | (high low : u32) : u32 -> match high with
-    | 0 -> print_decimal low
+let print_magnitude :=
+  | (v out : bytes) (value : u32) (negative : bool) (i words carry : u32) : u32 ->
+    match i < words with
+      | false -> 0
+      | true  -> (
+        let word := number_word v value i;
+        let kept := match negative with
+          | true  -> 4294967295 - word + carry
+          | false -> word;
+        let next := match kept with
+          | 0 -> carry
+          | _ -> 0;
+        let _ := store_word out (i * 4) kept;
+        print_magnitude v out value negative (i + 1) words next
+      )
+
+// Divide the number of so many words until nothing is left, and give how
+// many groups of four digits it has, at least one.
+let print_divided :=
+  | (out : bytes) (words count : u32) : u32 -> (
+    let rest := print_quotient out words 0;
+    let _    := store_word out (print_groups + count * 4) rest;
+    let left := print_words out words;
+    match left with
+      | 0 -> count + 1
+      | _ -> print_divided out left (count + 1)
+  )
+
+let print_words :=
+  | (out : bytes) (words : u32) : u32 -> match words with
+    | 0 -> 0
+    | _ -> match load_word out (words * 4 - 4) with
+      | 0 -> print_words out (words - 1)
+      | _ -> words
+
+// Divide by 10,000 from the highest word on, each in 16-bit halves with the
+// remainder before it, so no step leaves a word, and give the remainder.
+let print_quotient :=
+  | (out : bytes) (words rest : u32) : u32 -> match words with
+    | 0 -> rest
     | _ -> (
-      let upper    := high / 10;
-      let middle   := (high - upper * 10) * 65536 + low / 65536;
-      let rest     := middle - middle / 10 * 10;
-      let lower    := rest * 65536 + low_half low;
-      let quotient := middle / 10 * 65536 + lower / 10;
-      let digit    := lower - lower / 10 * 10;
-      let _        := print_wide upper quotient;
-      write (48 + digit)
+      let at    := words * 4 - 4;
+      let word  := load_word out at;
+      let upper := rest * 65536 + word / 65536;
+      let lower := upper % 10000 * 65536 + word % 65536;
+      let _     := store_word out at (upper / 10000 * 65536 + lower / 10000);
+      print_quotient out (words - 1) (lower % 10000)
     )
+
+let print_quads :=
+  | (out : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let quad := load_word out (print_groups + count * 4 - 4);
+      let _    := write (48 + quad / 1000);
+      let _    := write (48 + quad / 100 % 10);
+      let _    := write (48 + quad / 10  % 10);
+      let _    := write (48 + quad % 10);
+      print_quads out (count - 1)
+    )
+
+// Whether a number prints. The divisions grow with the square of its words,
+// so the observer charges them to its own count of steps, a step for each
+// 12 words, and a number that would pass the limit prints as other.
+let number_prints :=
+  | (v : bytes) (value : u32) : bool -> (
+    let words := number_count v value;
+    let taken := load_word v 24 + words * words / 12;
+    match run_step_limit < taken with
+      | true  -> false
+      | false -> (
+        let _ := store_word v 24 taken;
+        true
+      )
+  )
 
 let print_fields :=
   | (b v out : bytes) (field : u32) : u32 -> match field with
@@ -526,11 +587,16 @@ let exceeded_text :=
     | 6 -> "steps"
     | _ -> "depth"
 
+// The steps that the run took count no more, and the register counts those
+// of number_prints.
 let print_observed :=
-  | (b v out : bytes) (request : u32) : u32 -> match request with
-    | 80 -> print_program b v out
-    | 78 -> print_stop    b v out
-    | _  -> print_outcome b v out request
+  | (b v out : bytes) (request : u32) : u32 -> (
+    let _ := store_word v 24 0;
+    match request with
+      | 80 -> print_program b v out
+      | 78 -> print_stop    b v out
+      | _  -> print_outcome b v out request
+  )
 
 // A run that did not complete prints its outcome and source offset, as in
 // invalid 2@318. The detail is the broken obligation, the missing feature

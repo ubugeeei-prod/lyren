@@ -33,7 +33,7 @@ range gives `none`, `true` and the end of the range that it passed:
 `checked.add (u64 18446744073709551615) 1` is `none`. The checker chose
 these result types, since
 [chapter 14](../.x/spec/14-data.md#arithmetic) names none. The three run
-at every width that `+` does, so a `u128` or an `i128` is unsupported 1.
+at every width that `+` does.
 A sum fits a signed type unless it lies on the wrong side of its first
 operand, which the sign of the second one tells, so the evaluator needs
 no wider number. The
@@ -83,6 +83,39 @@ and it unwinds as `fail` does. The [RUN.NUM quotients](../.x/tests/evaluation/nu
 pin these runs, and
 [division_widths](../../tests/compiler/execution/cases/division_widths.lyr)
 compares each width with Python's integers.
+## Wide numbers
+
+Every operator runs at each width from 1 to 65535, the range of
+[numeric profile 1](../.x/spec/15-numeric.md), and wraps, compares and
+shifts as at the smaller widths: `u128 0 - 1` is 2^128 - 1 and
+`saturating.add (i128 1 << 127) (-1)` is -2^127. A number of a type of more
+than 64 bits, and a numeral that no type reached, is exact. Its record
+holds two words and its sign, or the offset of more words when two do not
+hold it. Those lie in value records of their own, and a number keeps no
+word that only repeats its sign. [wide.lyr](wide.lyr) computes an exact
+result, or its words up to the width, and then wraps it.
+
+An operation asks for its records and its steps before it starts, so a
+number too large for the run ends it with a limit, never with wrong bits:
+
+| Work | Cost | Largest that a run holds |
+| --- | --- | --- |
+| Keeping a number | one record per four words | seven numbers of 65,535 bits, then `limit 5` |
+| `+`, `-`, `&`, `\|`, `^`, `~`, a shift, an order | one step per four words | about 78 at 65,535 bits, then `limit 6` |
+| `*` | one step per eight products of two words | one of two numbers of 18,000 bits, then `limit 6` |
+| Printing in decimal | n² / 12 steps of the observer for n words | 22,000 bits, then `value other` |
+
+The checker counts a decimal numeral of at most 380 digits past 256 bits,
+and a hex one at any width. The types `nat` and `int`, whose numbers have
+no width, do not reach the evaluator: the checker gives `nat` no type yet,
+unsupported, and does not know the name `int`.
+[wide_bits](../../tests/compiler/execution/cases/wide_bits.lyr) and
+[wide_sums](../../tests/compiler/execution/cases/wide_sums.lyr) compare
+seven widths from 65 to 1,000 with Python's integers, and
+[wide_steps](../../tests/compiler/execution/cases/wide_steps.lyr),
+[wide_values](../../tests/compiler/execution/cases/wide_values.lyr) and
+[wide_unprinted](../../tests/compiler/execution/cases/wide_unprinted.lyr)
+reach the three limits.
 
 ## Addition
 
@@ -97,13 +130,12 @@ an unsigned one with zeros, as
 [numeric profile 1](../.x/spec/15-numeric.md) reads signed values. So
 `u64 4000000000 + u64 1000000000` carries into the high word and is
 5000000000, and `i64 (-5) + 3` is -2, which the observer prints with
-its minus. Every width from 1 to 64 runs the same way, whether a prelude
+its minus. Every width from 1 to 64 runs this way, whether a prelude
 word names it or not: `i7 (-64) - 1` is 63, as
 [RUN.NUM.780 to 785](../.x/tests/evaluation/numbers/widths_arbitrary.lyr)
 show for a few. A minus right before a number belongs to the numeral, as
-the checker reads it, so `i8 (-128)` holds -128. The evaluator keeps 64
-bits, so a `u128` or an `i128`, as a constructor, an addition or a
-written type, is unsupported 1, never truncated. The
+the checker reads it, so `i8 (-128)` holds -128. A number of more bits is
+kept [in as many words as it needs](#wide-numbers). The
 [RUN.NUM cases](../.x/tests/evaluation/numbers/fixed.lyr) pin each width's
 wrap. The checker types the addition by
 its left operand, while the evaluator keeps one kind for every integer

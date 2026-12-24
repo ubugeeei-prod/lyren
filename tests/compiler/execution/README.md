@@ -252,14 +252,20 @@ Each case changes one thing next to a row or another case.
 | [less_shown_right](cases/less_shown_right.lyr) | less_order | A left operand that carries no width takes the one that the right operand shows. |
 | [less_unshown](cases/less_unshown.lyr) | less_shown_right | Neither operand shows a width: `unsupported 1`, never a guess. |
 | [future_skipped](cases/future_skipped.lyr) | future_own | An awaited future whose `∧` skips the operand that consumes its captured handle drops the handle as its run ends. |
-| [bits_widths](cases/bits_widths.lyr) | add_wide | `&`, `\|`, `^`, `~`, `<<` and, unsigned, `>>` at every width that the evaluator runs, against Python's integers. |
+| [bits_widths](cases/bits_widths.lyr) | add_wide | `&`, `\|`, `^`, `~`, `<<` and, unsigned, `>>` at every width with a name up to 64 bits, against Python's integers. |
 | [convert_widths](cases/convert_widths.lyr) | bits_widths | The ends of each integer type in every type that holds them, and a narrowing under a guard. |
-| [division_widths](cases/division_widths.lyr) | add_wide | `div`, `mod`, `quot` and `rem` at every width that the evaluator runs, by divisors of both signs and by -1, against Python's integers. |
+| [division_widths](cases/division_widths.lyr) | add_wide | `div`, `mod`, `quot` and `rem` at every named width up to 64 bits, by divisors of both signs and by -1, against Python's integers. |
 | [division_failure](cases/division_failure.lyr) | division_widths | A zero divisor raises `zero_divisor`, which unwinds like `fail`. |
-| [bounded_widths](cases/bounded_widths.lyr) | bits_widths | `checked`, `saturating` and `overflowing` with `sub` and `mul` at every named width that the evaluator runs, at the ends of the range, against Python's integers. |
+| [bounded_widths](cases/bounded_widths.lyr) | bits_widths | `checked`, `saturating` and `overflowing` with `sub` and `mul` at every named width up to 64 bits, at the ends of the range, against Python's integers. |
+| [wide_bits](cases/wide_bits.lyr) | bits_widths | The same at `u65`, `i128` and `u256`. Before: `unsupported 1`, as for each `wide_` case below. |
+| [wide_sums](cases/wide_sums.lyr) | wide_bits | Sums, differences, products, clamped sums and order at `i65`, `u128`, `i256` and `u1000`, against Python's integers. |
+| [wide_mixed](cases/wide_mixed.lyr) | wide_sums | Numerals of one, two, three and seven words at one `u256`, and an arm for 2^64: 7. |
+| [wide_steps](cases/wide_steps.lyr) | call_budget | A product of two `u65535` near 2^65535 ends with `limit 6` before it starts. |
+| [wide_values](cases/wide_values.lyr) | wide_steps | Eight numbers of 512 value records each end with `limit 5`. |
+| [wide_unprinted](cases/wide_unprinted.lyr) | wide_steps | 2^65535 - 1 has more digits than the observer has steps for: `value other`. |
 | [bound_value](cases/bound_value.lyr) | sequence_complete | `let x := u32 3; x + 1` gives 4. Before: `unsupported 1`, as for every `bound_` case below. |
 | [bound_width](cases/bound_width.lyr) | bound_value | The `u8` that the local writes gives 255 its width: 255 + 1 is 0. |
-| [bound_wide](cases/bound_wide.lyr) | bound_width | A local written `u128` is `unsupported 1` at its type, never truncated. |
+| [bound_wide](cases/bound_wide.lyr) | bound_width | A local written `u128` gives 3 its width: 3 - 4 is past 2^64 - 1. Before: `unsupported 1`. |
 | [bound_initializer](cases/bound_initializer.lyr) | bound_value | Each initializer sees the binding before its own: 3, then 4, then 8. |
 | [bound_once](cases/bound_once.lyr) | argument_order | Two initializers log once each, in order, though `x` is read twice. |
 | [bound_scope](cases/bound_scope.lyr) | bound_initializer | An inner `x` ends with its sequence, so the outer one is read after it: 6. |
