@@ -2,49 +2,6 @@
 // trace and its report.
 let toolset := new (bytes, bytes, bytes, bytes, bytes, bytes)
 
-let build_passes :=
-  | (dir : bytes) : (bytes, bytes) -> (
-    let inline := build_reader dir "functions emit inline" "inline_main.lyr" "inline";
-    (inline, build_reader dir "functions" "sizes.lyr" "size")
-  )
-
-let run_group :=
-  | (place : bench) (kit : toolset) (group : u32) : u32 -> (
-    let bench (dir, _, fd) := place;
-    let toolset (origins, inline, adler, size_view, profile, report) := kit;
-    match group with
-      | 0 -> adler_cases dir adler fd
-      | 1 -> (
-        let _ := build_cases place origins;
-        name_bounds place origins
-      )
-      | 2 -> inline_cases place origins inline adler
-      | 3 -> self_inline place origins inline
-      | 4 -> loss_case place
-      | 5 -> size_cases place size_view origins inline
-      | _ -> profile_cases place origins inline profile report
-  )
-
-// One process per group, forked from this small arena and awaited before
-// the next, so no group keeps another group's allocations. Each appends
-// to the same listing in turn.
-let groups :=
-  | (place : bench) (kit : toolset) (group : u32) : u32 -> match group with
-    | 7 -> 0
-    | _ -> (
-      let pid := checked (host_fork 0) "inspection fork";
-      match pid with
-        | 0 -> (
-          let _ := run_group place kit group;
-          process_exit 0
-        )
-        | _ -> (
-          let label := append_bytes "inspection group " (digits group);
-          let _     := expect_exit pid 0 label;
-          groups place kit (group + 1)
-        )
-    )
-
 // Run every case into one file, then list the acceptance rows in front of
 // it. The whole listing must match rows.txt.
 let main :=
@@ -68,4 +25,47 @@ let main :=
     let _ := checked (host_close out) listing;
     let _ := identical (fixture "rows.txt") listing;
     show "inspection rows passed through lyren/compiler/inspect\n"
+  )
+
+let build_passes :=
+  | (dir : bytes) : (bytes, bytes) -> (
+    let inline := build_reader dir "functions emit inline" "inline_main.lyr" "inline";
+    (inline, build_reader dir "functions" "sizes.lyr" "size")
+  )
+
+// One process per group, forked from this small arena and awaited before
+// the next, so no group keeps another group's allocations. Each appends
+// to the same listing in turn.
+let groups :=
+  | (place : bench) (kit : toolset) (group : u32) : u32 -> match group with
+    | 7 -> 0
+    | _ -> (
+      let pid := checked (host_fork 0) "inspection fork";
+      match pid with
+        | 0 -> (
+          let _ := run_group place kit group;
+          process_exit 0
+        )
+        | _ -> (
+          let label := append_bytes "inspection group " (digits group);
+          let _     := expect_exit pid 0 label;
+          groups place kit (group + 1)
+        )
+    )
+
+let run_group :=
+  | (place : bench) (kit : toolset) (group : u32) : u32 -> (
+    let bench (dir, _, fd) := place;
+    let toolset (origins, inline, adler, size_view, profile, report) := kit;
+    match group with
+      | 0 -> adler_cases dir adler fd
+      | 1 -> (
+        let _ := build_cases place origins;
+        name_bounds place origins
+      )
+      | 2 -> inline_cases place origins inline adler
+      | 3 -> self_inline place origins inline
+      | 4 -> loss_case place
+      | 5 -> size_cases place size_view origins inline
+      | _ -> profile_cases place origins inline profile report
   )

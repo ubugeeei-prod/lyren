@@ -14,19 +14,52 @@ let traced :=
     (load image_path 16384, load sidecar_path 4096)
   )
 
-// Count one entry of function k in the halfword at 2 * k.
-let count_halfword :=
-  | (counts : bytes) (k : u32) : u32 -> (
-    let low     := get (counts, 2 * k) + 1;
-    let high_at := 2 * k + 1;
-    let _       := put (counts, 2 * k, low % 256);
-    put (counts, high_at, get (counts, high_at) + low / 256)
+// What a program prints: text, which the listing keeps, or other bytes.
+let prints := (
+  | readable bytes
+  | octets bytes
+)
+
+// The program's own bytes must be what the C0 build prints. The listing
+// names the run, then the entries of each function.
+let traced_run :=
+  | (place : bench) (leaf : bytes) (expected : prints) : bytes -> (
+    let bench (dir, _, fd) := place;
+    let raw     := traced_output dir leaf;
+    let own     := alloc (size raw);
+    let counts  := alloc 512;
+    let kept    := span own 0 (split_trace raw own counts 0 0);
+    let heading := append_bytes "case run " leaf;
+    let _       := write_text fd (append_bytes heading ".traced\n");
+    let _       := expect_prints fd kept expected;
+    let _       := say_counts fd counts 0;
+    let _       := write_text fd "exit 0\n";
+    counts
   )
 
-let halfword :=
-  | (counts : bytes) (k : u32) : u32 -> (
-    let high := get (counts, 2 * k + 1);
-    get (counts, 2 * k) + high * 256
+// Build and run an instrumented program with empty input. Returns all it
+// wrote, trace codes included.
+let traced_output :=
+  | (dir leaf : bytes) : bytes -> (
+    let image   := scratch dir (append_bytes leaf ".traced.b0");
+    let program := scratch dir "traced";
+    let _       := build dir (append_bytes dir "lower3") image program;
+    output_of dir program (empty_input dir)
+  )
+
+// Run a program on input and return all it wrote.
+let output_of :=
+  | (dir program input : bytes) : bytes -> (
+    let output := scratch dir "traced.out";
+    let _      := run dir program input output false 0;
+    load output 16384
+  )
+
+let empty_input :=
+  | (dir : bytes) : bytes -> (
+    let input := scratch dir "empty";
+    let _     := save input (alloc 0);
+    input
   )
 
 // Split a run as codes.lyr defines it, apart from the report: a byte below
@@ -58,6 +91,23 @@ let split_trace :=
         )
     )
 
+// Count one entry of function k in the halfword at 2 * k.
+let count_halfword :=
+  | (counts : bytes) (k : u32) : u32 -> (
+    let low     := get (counts, 2 * k) + 1;
+    let high_at := 2 * k + 1;
+    let _       := put (counts, 2 * k, low % 256);
+    put (counts, high_at, get (counts, high_at) + low / 256)
+  )
+
+let expect_prints :=
+  | (fd : u32) (kept : bytes) (expected : prints) : u32 -> match expected with
+    | octets wrote   -> expect_answer kept wrote
+    | readable wrote -> (
+      let _ := expect_answer kept wrote;
+      write_text fd kept
+    )
+
 // entry K COUNT for every function the run entered.
 let say_counts :=
   | (fd : u32) (counts : bytes) (k : u32) : u32 -> match size counts - 2 * k with
@@ -73,60 +123,10 @@ let say_counts :=
       say_counts fd counts (k + 1)
     )
 
-// Run a program on input and return all it wrote.
-let output_of :=
-  | (dir program input : bytes) : bytes -> (
-    let output := scratch dir "traced.out";
-    let _      := run dir program input output false 0;
-    load output 16384
-  )
-
-let empty_input :=
-  | (dir : bytes) : bytes -> (
-    let input := scratch dir "empty";
-    let _     := save input (alloc 0);
-    input
-  )
-
-// Build and run an instrumented program with empty input. Returns all it
-// wrote, trace codes included.
-let traced_output :=
-  | (dir leaf : bytes) : bytes -> (
-    let image   := scratch dir (append_bytes leaf ".traced.b0");
-    let program := scratch dir "traced";
-    let _       := build dir (append_bytes dir "lower3") image program;
-    output_of dir program (empty_input dir)
-  )
-
-// What a program prints: text, which the listing keeps, or other bytes.
-let prints := (
-  | readable bytes
-  | octets bytes
-)
-
-let expect_prints :=
-  | (fd : u32) (kept : bytes) (expected : prints) : u32 -> match expected with
-    | octets wrote   -> expect_answer kept wrote
-    | readable wrote -> (
-      let _ := expect_answer kept wrote;
-      write_text fd kept
-    )
-
-// The program's own bytes must be what the C0 build prints. The listing
-// names the run, then the entries of each function.
-let traced_run :=
-  | (place : bench) (leaf : bytes) (expected : prints) : bytes -> (
-    let bench (dir, _, fd) := place;
-    let raw     := traced_output dir leaf;
-    let own     := alloc (size raw);
-    let counts  := alloc 512;
-    let kept    := span own 0 (split_trace raw own counts 0 0);
-    let heading := append_bytes "case run " leaf;
-    let _       := write_text fd (append_bytes heading ".traced\n");
-    let _       := expect_prints fd kept expected;
-    let _       := say_counts fd counts 0;
-    let _       := write_text fd "exit 0\n";
-    counts
+let halfword :=
+  | (counts : bytes) (k : u32) : u32 -> (
+    let high := get (counts, 2 * k + 1);
+    get (counts, 2 * k) + high * 256
   )
 
 let profile_refused :=
