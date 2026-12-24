@@ -26,19 +26,20 @@ head    = "(" shape ":" type ")" | shape
 shape   = decimal | "true" | "false" | name [pat] | "_"
         | "[" "]" | "[" pat "," ".." pat "]"
 group   = "(" pat ":" type ("," pat ":" type)* ")" | "(" name name+ ":" type ")"
-type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
+        | "()"
+type    = "u32" | "bool" | "bytes" | "()" | name | "(" type ("," type)+ ")"
         | "(" field ("," field)* [","] ")"
         | "[" type "]"
 field   = name ":" type [":=" expr]
-pat     = "_" | name | wrapper pat | "(" pat ("," pat)+ ")"
+pat     = "_" | name | "()" | wrapper pat | "(" pat ("," pat)+ ")"
         | "(" name ":=" pat ("," name ":=" pat)* ["," [".."]] ")"
 wrapper = name
 body    = expr | "match" expr "with" arm+
 expr    = infix ("|>" name atom*)*
 infix   = operand (op operand)*
 operand = atom | name atom+
-        | "(" ("let" pat [":" type] ":=" body ";")+ body ")"
-        | "(" "match" expr "with" arm+ ")"
+        | "(" (step ";")+ [body] ")" | "(" "match" expr "with" arm+ ")"
+step    = body | "let" pat [":" type] ":=" body
 atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr ("," expr)+ ")"
         | "(" name ":=" expr ("," name ":=" expr)* [","] ")" | "()"
@@ -399,6 +400,57 @@ A name alone on the right is an alias when it names a type, and otherwise a
 value, which must be declared above. The same holds for a name alone in
 brackets. A name that nothing declares yet is taken for a type and gives E13.
 Nothing at all on the right is E27.
+
+### Unit and sequences
+
+`()` is a type and its only value. It takes no space. A function gives `()`
+when it only acts, and has it as its input when it needs nothing.
+
+~~~lyren
+let line :=
+  | (a b : u32) -> (
+    let _ := write a;
+    let _ := write b;
+    ()
+  )
+
+let greet :=
+  | () -> (
+    line 72 73;
+    line 33 10
+  )
+
+let count :=
+  | (n : u32) : () -> (
+    match n with
+      | 0 -> ()
+      | _ -> count (n - 1);
+    line (48 + n) 10
+  )
+
+let main :=
+  | (_ : u32) -> (
+    greet ();
+    count 2;
+    write 46
+  )
+~~~
+
+This prints `HI!`, the lines 0, 1 and 2 and a full stop. `a; b` runs `a` and
+then `b`, as `let () := a; b` does. So each step before a semicolon has type
+`()`. A step of another type is E30 at its first token: bind its value, or
+write `let _ :=` in front to drop it on purpose. This holds for `write` and
+`put` too, which return the byte. The group has the value of its last
+expression. A semicolon behind that expression gives `()` instead, as in
+`(a; b;)`.
+
+A semicolon also ends the last arm of a match, so a match is a step without
+parentheses of its own. A comma does not follow a semicolon in the same group.
+`(a; b, c)` is E10 at the comma.
+
+The pattern `()` takes a value of this type and binds nothing. It is E11 for
+any other type. After a constructor whose payload has labels, `shape ()` still
+means that every field takes its [default](#default-values-of-fields).
 
 ### Labeled products
 

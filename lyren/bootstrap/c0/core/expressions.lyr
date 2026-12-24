@@ -16,7 +16,7 @@ let local :=
     let slot   := word b at_slot;
     let bound  := bind_pattern b names end checked false;
     let store  := store_range b slot (word b at_slot);
-    let result := block b (depth + 1) tail;
+    let result := block b (depth + 1) tail 1;
     let reset  := restore b before slot;
     result
   )
@@ -48,13 +48,31 @@ let boolean_arms :=
     equal_type b left right
   )
 
+// What stands in a group behind its first n statements. A statement before a
+// semicolon has type (), and so has a group that ends in one or is empty.
+// Only a group without a semicolon can go on with a comma, as a product.
 let block :=
-  | (b : bytes) (depth : u32) (tail : bool) : u32 -> (
-    match peek b with
-      | 128 -> local b depth tail
-      | 129 -> branch b depth tail
-      | _   -> expr b depth tail
-  )
+  | (b : bytes) (depth : u32) (tail : bool) (n : u32) : u32 -> match peek b with
+    | 41  -> 5
+    | 128 -> local b depth tail
+    | _   -> (
+      let place := position b;
+      let t     := match peek b with
+        | 129 -> branch b depth tail
+        | _   -> expr b depth tail;
+      match peek b with
+        | 59 -> (
+          let _ := match t with
+            | 5 -> take b
+            | _ -> at_token b place 30;
+          block b depth tail (n + 1)
+        )
+        | 44 when n = 0 -> (
+          let _ := take b;
+          pair (b, t, components b 139 depth 1)
+        )
+        | _             -> t
+    )
 
 // Pending calls link through their operands until the target is known.
 let link : (bytes, u32, u32) -> u32 :=
@@ -255,16 +273,7 @@ let group :=
   | (b : bytes) (depth : u32) (tail : bool) : u32 -> (
     let result := match label_waits b 139 with
       | true  -> components b 139 depth 0
-      | false -> (
-        let left := block b depth tail;
-        match peek b = 44 with
-          | true  -> (
-            let comma := take b;
-            let rest  := components b 139 depth 1;
-            pair (b, left, rest)
-          )
-          | false -> left
-      );
+      | false -> block b depth tail 0;
     let close := expect b 41;
     result
   )

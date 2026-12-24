@@ -32,14 +32,17 @@ including when swapping arguments.
 | u32 | One unsigned 32-bit word |
 | bool | One word, false 0 or true 1 |
 | bytes | Base byte offset followed by length |
+| () | No words |
 | (A, B) | All words of A followed by all words of B |
-| Nominal sum | Zero-based variant tag followed by one payload word |
+| Enumeration, a sum of bare names | The zero-based variant tag |
+| Any other nominal sum | The zero-based variant tag followed by one payload word |
 | List | 0, 0 when it is empty, or 1 and the offset of a record of the first item and the rest |
 
-A nullary variant stores zero. A single-word payload is inline. A wider
-payload stores the offset of an arena record containing its flattened words
-in little-endian order. This indirection bounds the representation of a
-recursive type. Matching consumes the tag and payload on the chosen branch.
+A nullary variant of such a sum stores zero. A single-word payload is inline.
+Any other payload stores the offset of an arena record containing its
+flattened words in little-endian order, none for `()`. This indirection
+bounds the representation of a recursive type. Matching consumes the tag and
+payload on the chosen branch.
 A rejected branch cannot evaluate its body. Equal widths do not imply type
 equality. The compiler checks field order, nesting and nominal identity.
 
