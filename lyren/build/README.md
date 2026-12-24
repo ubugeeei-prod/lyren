@@ -174,18 +174,17 @@ selects E for Linux x86-64 ELF. Neither implies optimization. New projects
 use N for host selection. The CLI resolves N to E or M (Darwin arm64)
 before a build or task runs.
 
-For B and E, compile [the C0 core](../bootstrap/c0/core/),
-[the Linux emitter](../compiler/backends/native/linux_x64.lyr) and
-[build_entry.lyr](build_entry.lyr) in that order, with LF between files.
-Feed this driver the selector line and the contents of
-each planned source file separated by LF. Use only files from the member
-directories. The workspace test supplies these from a fixed source set.
-Use the workspace CLI below for library linkage and file access.
+For B, compile the contents of each planned source file, separated by LF,
+with [the C0 core](../bootstrap/c0/core/). For E, lower that image with the
+[compact lowerer](../compiler/backends/native/README.md#compact-linux-programs).
+Use only files from the member directories. The workspace test supplies these
+from a fixed source set. Use the workspace CLI below for library linkage and
+file access.
 
 The [native workspace replay](../../tests/compiler/workspace/build.lyr)
 rebuilds the checked-in compiler from the root and member configurations.
-It executes the dev and release formatters and compares their output and
-entire ELF files.
+It executes the dev and release formatters, made by the ordinary and the
+compact lowerer, and compares their output.
 
 ## Tasks
 
@@ -466,10 +465,11 @@ let {public} demo := workspace (
 )
 ```
 
-For this example, concatenate [linux_x64.lyr](../compiler/backends/native/linux_x64.lyr)
-and [program_entry.lyr](../compiler/backends/native/program_entry.lyr) with a newline
-between them into `native driver.lyr` at the workspace root. Run
-`lyren build //app:main --profile custom` in a scaffolded project.
+For this example, concatenate `linux_x64.lyr`, `linux_code.lyr`,
+`linux_records.lyr`, `linux_segments.lyr` and `program_entry.lyr` of the
+[native backend](../compiler/backends/native/) into `native driver.lyr` at the
+workspace root. Run `lyren build //app:main --profile custom` in a scaffolded
+project.
 
 The list is the program and its arguments. The CLI runs it like the `run`
 action of a task: in the workspace root with ordinary process permissions,

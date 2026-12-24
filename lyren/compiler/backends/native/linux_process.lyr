@@ -1,5 +1,5 @@
-// Linux process calls use the C0 operand and return stacks. Routines
-// restore rsp before returning, preserving initial argc followed by argv.
+// Linux process calls use the C0 operand stack. A routine runs on the first
+// machine stack, where argc and argv are, and keeps the return stack in r9.
 // r12d holds the opened input and r13d the selected output.
 let linux_argc : u32 -> u32 :=
   | _ -> (
@@ -309,7 +309,7 @@ let linux_dup : u32 -> u32 :=
 let linux_exec :=
   | (mib : u32) (inherit : bool) : u32 -> (
     let strings := linux_string mib 2;
-    let save    := elf_three 73 137 225;
+    let save    := elf_three 72 137 229;
     let end     := elf_two 106 0;
     let first   := elf_two 227 15;
     let nul     := elf_three 128 124 15 + elf_two 255 0;
@@ -318,20 +318,21 @@ let linux_exec :=
     let next    := elf_two 255 201 + elf_two 235 239;
     let path    := elf_one 87;
     let vector  := elf_three 72 137 230;
-    // r9 still holds the initial rsp. envp follows argc, argv and NULL.
+    // rbp holds the first rsp until the routine returns and finds the frame
+    // again. envp follows argc, argv and NULL.
     let env := match inherit with
       | false -> elf_two 49 210
       | true  -> (
-        let argc := elf_three 73 139 17;
-        let base := elf_three 73 141 84;
-        argc + (base + elf_two 209 16)
+        let argc := elf_two 139 85 + elf_one 0;
+        let base := elf_three 72 141 84;
+        argc + (base + elf_two 213 16)
       );
     let call := elf_immediate 184 59 + elf_two 15 5;
     // Only the report child uses inherited envp. If exec fails, trap in
     // that child. LRP2 keeps its recoverable errno and initial stack.
     let failure := match inherit with
       | true  -> elf_fail 0
-      | false -> elf_three 76 137 204 + linux_result 2;
+      | false -> elf_three 72 137 236 + linux_result 2;
     let head := strings + (save + end);
     let loop := first + nul + skip + (push + next);
     let args := path + vector + env;
@@ -415,12 +416,12 @@ let linux_scratch : u32 -> u32 :=
     input + (base + length + (out + size_out))
   )
 
-// One block for the fallthrough trap, then two blocks per routine.
+// Two blocks per routine behind the code of the image.
 // Slots 0..4 implement process.lyr, 5 and 6 replace stream operations,
 // slot 7 is the I/O error path, and 8..17 implement host_process.lyr. The
 // report of exhausted fuel takes the slot after the last routine.
 let linux_target :=
-  | (count slot : u32) : u32 -> count + 1 + slot * 2
+  | (count slot : u32) : u32 -> count + slot * 2
 
 let linux_routines :=
   | (mib slot failure end : u32) : u32 -> match slot with
@@ -436,7 +437,8 @@ let linux_routines :=
       linux_routines mib 8 failure end
     )
     | _ -> (
-      let code := match slot with
+      let enter := elf_three 73 137 225 + code_process_stack 0;
+      let code  := match slot with
         | 0              -> linux_argc 0
         | 1              -> linux_arg_is mib
         | 2              -> linux_open_arg (end = 8)
@@ -460,8 +462,12 @@ let linux_routines :=
         | 20             -> linux_seek 0
         | 21             -> linux_scratch mib
         | _              -> linux_exec mib true;
-      let ret     := elf_control 15 0 0;
-      let padding := elf_pad (code + ret) 128;
+      // Restore rsp. The routine at the first block finds the frame of the
+      // caller and returns to it.
+      let leave   := elf_three 76 137 204;
+      let used    := enter + code + leave + 5;
+      let place   := failure + (slot - 7) * 128 + used;
+      let padding := elf_pad (used - 5 + elf_immediate 233 (elf_block 0 - place)) 128;
       linux_routines mib (slot + 1) failure end
     )
 
@@ -521,57 +527,19 @@ let linux_table :=
 
 // After validation only the redirects above can target a host routine.
 // Their indices are relative to the end of the original record sequence.
-// Move them past the compact code and its fallthrough trap.
-let linux_instruction :=
-  | (mib op arg next : u32) (addresses : bytes) (blocks : u32) -> match op with
-    | _ when op - 12 < 3 -> (
-      let records := size addresses / 4 - 1;
-      let target  := match arg < records with
-        | true  -> elf_address addresses arg
-        | false -> elf_block (blocks + (arg - records));
-      elf_branch op target next
-    )
-    | 4 -> elf_swap 0
-    | _ -> elf_instruction mib op arg 0
-
-let linux_blocks :=
-  | (image spans addresses : bytes) (i blocks : u32) : u32 ->
-    match i = size spans with
-      | true  -> elf_fail 0
-      | false -> (
-        let mib   := get (image, 3);
-        let p     := elf_record i;
-        let start := elf_address addresses i;
-        let next  := elf_address addresses (i + 1);
-        let span  := get (spans, i);
-        let fuel  := elf_tick span;
-        let used  := match span with
-          | 1 -> (
-            let arg := elf_read_word image (p + 1);
-            linux_instruction mib (get (image, p)) arg next addresses blocks
-          )
-          | _ -> (
-            let end := elf_address addresses (i + span);
-            elf_slot mib image p span fuel (end - start)
-          );
-        let _ := elf_check_width (fuel + used) (next - start);
-        linux_blocks image spans addresses (i + 1) blocks
-      )
-
+// code_place moves them behind the code.
 let linux_program :=
-  | (image : bytes) (records routines : u32) -> (
-    let mib       := get (image, 3);
-    let spans     := alloc records;
-    let addresses := alloc ((records + 1) * 4);
-    let (ops, cur, old) := elf_patterns 0;
-    let base    := elf_block 0;
-    let end     := elf_layout image spans addresses ops cur old 0 base;
-    let blocks  := (end - base + 63) / 64;
-    let _       := elf_header mib (linux_target blocks (routines + 1));
-    let _       := elf_start mib (elf_block (linux_target blocks routines));
-    let trap    := linux_blocks image spans addresses 0 blocks;
-    let padding := elf_block blocks - end;
-    let _       := elf_pad trap (padding + 64);
+  | (b : bytes) (count routines : u32) : u32 -> (
+    let mib    := get (b, 3);
+    let end    := code_plan b count;
+    let blocks := elf_read_word b code_blocks;
+    let _      := code_header mib (linux_target blocks (routines + 1));
+    let _      := code_exits (elf_block (linux_target blocks routines));
+    let _      := code_frame_routines mib;
+    let _      := elf_repeat 256 144;
+    let _      := code_begin mib;
+    let _      := elf_repeat 64 144;
+    let _      := code_program b count end;
     linux_routines mib 0 (elf_block (linux_target blocks 7)) routines
   )
 
@@ -587,7 +555,7 @@ let main : u32 -> u32 :=
       | 877679180 -> alloc 80
       | _         -> (let bad := write 256; alloc 0);
     let indices := linux_table table 0;
-    let image   := alloc 327684;
+    let image   := alloc code_room;
     let len     := elf_read_image image 0;
     match elf_valid image len with
       | true  -> (

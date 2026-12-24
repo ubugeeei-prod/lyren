@@ -12,7 +12,8 @@ Use Bash from the repository root. Follow [Run the
 checks](../checks.md) through the build of `bind` and
 `link` in a private directory named by `work`. The binder uses the current
 compiler sources through `clauses.lyr` followed by `process_entry.lyr`.
-The linker uses `linux_x64.lyr` followed by `linux_process.lyr`.
+The linker uses `linux_x64.lyr`, `linux_code.lyr`, `linux_records.lyr`,
+`linux_segments.lyr` and `linux_process.lyr` in that order.
 
 ```bash
 set -e

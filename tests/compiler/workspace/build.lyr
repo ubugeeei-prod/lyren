@@ -29,59 +29,40 @@ let scaffold :=
     example (dir, src, "", 0, "Hello, demo!\n")
   )
 
-// Verify the complete plan before opening any source. The driver joins the
-// files behind the first line of the plan, which selects the output. The
-// group's arena never frees and already holds the graph, so the three plans
-// copy their unit through one buffer instead of 120 KiB each.
+// Verify the complete plan before opening any source. The first line of the
+// plan names the output, and the driver joins the files behind it.
 let build_plan :=
-  | (dir graph file_buffer : bytes) (target : u32) (mode tag : bytes) : bytes -> (
+  | (dir graph : bytes) (target : u32) (mode tag : bytes) : bytes -> (
     let (name, paths) := plans target;
     let request  := append_bytes (concat name "\t" mode) (append_bytes "\n" graph);
     let plan     := tool_result dir (append_bytes dir "plan") request;
     let expected := concat tag "\n" paths;
     let _        := require (size expected = size plan) name;
     let _        := require (equal_prefix expected plan (size plan)) name;
-    let unit     := join_unit dir paths (append_bytes dir "plan.lyr");
-    let input    := append_bytes dir "build.in";
-    let fd       := checked (open_file input 577 384) input;
-    let _        := write_part fd plan 0 2;
-    let _        := source_part fd file_buffer unit;
-    let _        := checked (host_close fd) "builder input";
-    input
-  )
-
-// The lowerer of user programs. They report exhausted fuel, unlike the
-// bootstrap tools that lower3 makes.
-let program_lowerer :=
-  | (dir file_buffer : bytes) : bytes -> (
-    let native := "lyren/compiler/backends/native/";
-    let unit   := append_bytes dir    "program-lower.lyr";
-    let entry  := append_bytes native "program_entry.lyr";
-    let linux  := append_bytes native "linux_x64.lyr";
-    let _      := join file_buffer unit linux (alloc 0) entry;
-    compile dir unit "program-lower"
+    join_unit dir paths (append_bytes dir "plan.lyr")
   )
 
 let build_profiles :=
   | (dir : bytes) : u32 -> (
-    let graph       := workspace dir;
-    let file_buffer := alloc 122880;
-    let driver      := append_bytes dir "builder";
-    let b0          := append_bytes dir "build.b0";
-    let core        := build_plan dir graph file_buffer 1 "dev" "B";
-    let _           := run dir driver core b0 false 0;
-    let _           := identical "lyren/bootstrap/c0/core/compiler.b0" b0;
-    let fmt         := build_plan dir graph file_buffer 2 "dev" "B";
-    let _           := run dir driver fmt b0 false 0;
-    let staged      := append_bytes dir "fmt-dev";
-    let _           := build dir (program_lowerer dir file_buffer) b0 staged;
-    let src         := "let f := match x with | a -> 0 | b -> 1";
-    let out         := "let f := match x with\n  | a -> 0\n  | b -> 1";
-    let _           := observe dir staged src 0 out;
-    let native      := build_plan dir graph file_buffer 2 "release" "E";
-    let release     := append_bytes dir "fmt-release";
-    let _           := build dir driver native release;
-    let _           := identical staged release;
+    let graph   := workspace dir;
+    let c0      := append_bytes dir "c3";
+    let b0      := append_bytes dir "build.b0";
+    let core    := build_plan dir graph 1 "dev" "B";
+    let _       := run dir c0 core b0 false 0;
+    let _       := identical "lyren/bootstrap/c0/core/compiler.b0" b0;
+    let fmt     := build_plan dir graph 2 "dev" "B";
+    let _       := run dir c0 fmt b0 false 0;
+    let staged  := append_bytes dir "fmt-dev";
+    let _       := build dir (append_bytes dir "lower3") b0 staged;
+    let src     := "let f := match x with | a -> 0 | b -> 1";
+    let out     := "let f := match x with\n  | a -> 0\n  | b -> 1";
+    let _       := observe dir staged src 0 out;
+    let native  := build_plan dir graph 2 "release" "E";
+    let release := append_bytes dir "fmt-release";
+    let _       := run dir c0 native b0 false 0;
+    let entry   := "program_entry.lyr";
+    let lower   := compact_lowerer dir "program-lower" entry;
+    let _       := build dir lower b0 release;
     observe dir release src 0 out
   )
 

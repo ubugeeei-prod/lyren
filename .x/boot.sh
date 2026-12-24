@@ -141,7 +141,7 @@ case $(uname -s)-$(uname -m) in
         "$seed" < "$c/compiler.b0" > "$w/c0"
         chmod 700 "$w/c0"
         "$w/c0" < "$w/bind.lyr" | "$seed" > "$w/bind"
-        join "$n"/{linux_x64,linux_process}.lyr | "$w/c0" | "$seed" > "$w/link"
+        join "$n"/linux_{x64,code,records,segments,process}.lyr | "$w/c0" | "$seed" > "$w/link"
         chmod 700 "$w/bind" "$w/link"
         join "${api[@]}" .x/{build_steps,workspace,pack}.lyr | "$w/bind" | "$w/link" > "$w/pack"
         chmod 700 "$w/pack"

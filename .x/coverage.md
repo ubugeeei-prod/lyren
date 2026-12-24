@@ -99,7 +99,7 @@ the manifest, linker, native test and WASI suites with this same package.
 
 The bootstrap job runs the [native archive tests](../tests/compiler/archive/).
 They check malformed images and truncated records, then pack and restore
-all 21 shared filters, the Darwin lowerer and the Linux driver. The tests
+all 23 shared filters, the Darwin lowerer and the Linux driver. The tests
 reject stale source keys and modified images, check reuse and relink the
 driver. The catalog must fit in 448 KiB and the driver in 3 MiB. The
 catalog exists only during the test. The installed filters are separate

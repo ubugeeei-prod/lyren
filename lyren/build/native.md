@@ -60,7 +60,7 @@ cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,cla
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 
 sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$native/process_entry.lyr" > "$work/bind.lyr"
-cat "$native/linux_x64.lyr" "$native/linux_process.lyr" > "$work/link.lyr"
+cat "$native"/linux_{x64,code,records,segments,process}.lyr > "$work/link.lyr"
 cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/driver.lyr"
 "$work/c0" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
@@ -221,9 +221,10 @@ trusted tool sources. The table carries no type information.
 
 [linux_process.lyr](../compiler/backends/native/linux_process.lyr) validates
 the image, redirects the imports and stream operations in memory and
-reuses the ordinary ELF emitter. Native routines use the C0 operand and
-return stacks, leaving the initial Linux stack available for argc and
-argv. The process opens one input read-only and relies on exit to close
+reuses the [compact
+generator](../compiler/backends/native/README.md#compact-linux-programs).
+Native routines run on the initial Linux stack, which holds argc and argv,
+and find their operands on the stack of the program. The process opens one input read-only and relies on exit to close
 it. LRP1 uses the 128-byte SysV red zone below the initial stack pointer
 for input. Each successful open resets the cursor. Descriptor zero keeps
 single-byte reads. LRP2 uses the machine stack for process operations and

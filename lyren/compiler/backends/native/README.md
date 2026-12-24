@@ -32,9 +32,8 @@ A native program that has spent its budget writes one line to stderr, such
 as `demo: Out of fuel`, and exits 1. The name is the last part of `argv[0]`.
 Other traps print nothing. On Linux r8 holds the fuel, and only a failed
 charge makes it negative. `elf_report` checks that after every trap and
-writes the line in one `writev` call. The compact tools below carry the
-report, and [program_entry.lyr](program_entry.lyr) lowers user programs with
-it. The programs of lower_entry.lyr stay silent, because the checked-in
+writes the line in one `writev` call. The [compact
+programs](#compact-linux-programs) below carry the report. The programs of lower_entry.lyr stay silent, because the checked-in
 [Linux seed](../../../bootstrap/b0/mlir/#linux-x86-64) is an image of that
 emitter.
 
@@ -94,40 +93,84 @@ The executable is independent of a particular checkout path. Repeated builds
 are identical to the separate B0 compiler and lowering steps. Run only
 programs from trusted sources and check the exit status before using output.
 
-## Compact Linux process images
+## Compact Linux programs
 
-The [process linker](linux_process.lyr) and the file filters below share
-a layout pass. It builds an address table from the exact encoded lengths,
-including fuel checks. Both emitters verify each length before moving
-to the next instruction. Only the suffix containing host helpers needs
-block alignment. Branches, calls and return addresses use the table.
-A fused operation skips to the end of its span while
-retaining every interior entry point. The layout needs five bytes per
-record and one final address.
+[program_entry.lyr](program_entry.lyr) lowers the programs of users,
+[filter_entry.lyr](filter_entry.lyr) the private tools and
+[linux_process.lyr](linux_process.lyr) the images with
+[process imports](../../../build/native.md). They share a generator in three
+files behind `linux_x64.lyr`:
 
-The process linker validates every original branch before redirecting
-imports and byte I/O. Only those redirects may target the host routines
-after the image. Returning past the final record reaches a trap, even
-when the code ends partway through a block.
+| File | Content |
+| --- | --- |
+| [linux_code.lyr](linux_code.lyr) | State, machine code, registers and arithmetic |
+| [linux_records.lyr](linux_records.lyr) | One record or group: slots, memory, branches, calls and streams |
+| [linux_segments.lyr](linux_segments.lyr) | Groups, segments, their checks, addresses and the routines of every program |
+
+The image, the state and the code of a program have these properties.
+
+- **Segments.** A segment ends at a branch, a call, a return, a stream or a
+  record that another one names. Its first instructions take the fuel of all
+  its records and check both ends of the operand stack once. The records need
+  no check of their own, apart from memory and division.
+- **Registers.** A constant stays a number until an instruction needs it, and
+  five registers hold operands and the slots of the current frame. What is
+  pending goes to the operand stack in memory before a segment ends.
+- **Groups.** C0 calls helpers for the slots of a frame, for checked indexes
+  and for words, and moves the frame with six records. The generator compares
+  the records of a helper with the known text, never its name or place, and
+  writes one or two instructions for the call. Fuel and traps stay those of
+  the records. A helper that differs is an ordinary call.
+- **Calls.** B0 calls are machine calls, and `rsp` is the return stack, with
+  one page of slack behind its 4,096 entries for system calls. Linux gives
+  the stack of the process, whose address the entry saves.
+- **Addresses.** The generator runs twice. The first run finds the address of
+  each segment, the second one writes. A record that nothing reaches gets no
+  code. The routines take blocks of 64 bytes: seven before the code, the
+  report and the host routines behind it.
+
+The output is a function of the image. Exit status, output and the point at
+which a program runs out of fuel are those of the ordinary lowerer, with one
+exception: a segment that has less fuel left than all its records take ends
+there with `Out of fuel`, even if one of its records would have trapped
+first. Both exit with 1, and what the program wrote before is the same.
+
+An image has at most 65,536 records. The generator is a B0 program with a
+budget of its own. Dense images of that size, such as one of calls or of
+divisions only, take less than 4.6 of its five billion instructions.
+
+The process linker checks every branch of the image before it replaces
+imports and byte I/O. Only those may enter the host routines behind the
+image. Returning or falling past the last record reaches a trap.
+
+### Checks of the generator
+
+The [archive suite](../../../../tests/compiler/archive/runner.lyr) lowers every
+opcode for both kinds of program, the [filter
+suite](../../../build/tests/filter_io.lyr) runs stack, frame and slot cases, and
+every tool of the workspace is itself such a program.
+
+To compare the generator with the definition, run random images under an
+interpreter of the [B0 rules](../../../bootstrap/b0/README.md) that has the
+limits of this backend, and compare exit status and output with the lowered
+program. Draw operand stacks near both ends, slots, helpers with one changed
+record, branches into groups, and fuel that ends inside a segment. Seed the
+generator with a wrong check first, to see that the comparison finds it.
 
 ## File filters on Linux x86-64
 
 [filter_entry.lyr](filter_entry.lyr) is an opt-in entry point for tools that
 receive a complete input file and write a separate output file. The
 [workspace fixture builder](../../../../.x/workspace.lyr) uses it for its
-private tool directory. The ordinary lowerer still performs one operation
-per byte. Use that lowerer when another process observes read progress,
-shares a file offset or needs output before providing more input.
+private tool directory. The programs of `program_entry.lyr` and the ordinary
+lowerer perform one operation per byte. Use one of those when another process
+observes read progress, shares a file offset or needs output before providing
+more input.
 
-The filter reserves two 4096-byte pages on the machine stack. Its I/O
-helpers take 448 bytes. Each I/O continuation points to the next
-instruction in the compact layout.
-
-A read refills the first page when empty.
-Writes drain the other page when full and on either normal or trapping
-exit. A failed drain exits directly to avoid repeating a partial write.
-The continuation address lives in R9 so buffering leaves the B0 return
-stack and fuel counts intact.
+The filter keeps two 4,096-byte pages behind the return stack. A read refills
+the first page when empty. Writes drain the other page when full and on
+either normal or trapping exit. A failed drain exits directly to avoid
+repeating a partial write.
 
 [The copy fixture](../../../build/tests/filter_io.lyr) checks empty, partial,
 exact and multi-page output, including failure after the final byte.
