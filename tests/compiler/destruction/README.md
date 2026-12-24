@@ -375,26 +375,17 @@ a type error, while the model accepts it. When a declared value cannot
 be lent shared, the first declared program, `call h` for a `ref` input,
 is rejected, while the model accepts it.
 
-## Run on Apple silicon
+## Run one program
 
-Build each unit like any C0 unit after trimming it, then run the filters
+Run the [packed filters](../../../lyren/elaborate/README.md#run-the-filters-by-hand)
 on one program.
 
-```text
-cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr > parser.lr
-cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
-cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.lr
-cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr \
-  lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
-  | trim > checker.lr
-cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,operators,overflow,bits,locals,sums,run,main}.lr | trim > evaluator.lr
-cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
-  lyren/interpret/{observe,report}.lr | trim > observer.lr
-# c0, lower and ld each unit, then:
-printf I | cat - lyren/.x/tests/destruction/destruction_overlap.lr | ./parse > image
-printf C | cat - image | ./checker
-printf D | cat - image | ./evaluator | ./observer
+```bash
+t=$(dirname "$(cat .work/boot-path)")/workspace-tools
+printf I | cat - lyren/.x/tests/destruction/destruction_overlap.lr | "$t/lsp_parse" > image
+printf C | cat - image | "$t/lsp_check" > checked
+printf C | cat - checked image | "$t/lsp_settle"
+printf D | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links

@@ -113,32 +113,17 @@ chmod 700 "$work/compiler"
 
 ## Next-dialect literal probe
 
-Run this from the repository root in Bash after building `$work/c0` as
-[above](#native-conformance-runner). This directly exercises the
-[next checker](../../lyren/elaborate/). No corpus adapter is involved.
+Run this from the repository root in Bash after a
+[boot](../../lyren/elaborate/README.md#run-the-filters-by-hand). This
+directly exercises the [next checker](../../lyren/elaborate/). No corpus
+adapter is involved.
 
 ```bash
-seed=lyren/bootstrap/b0/mlir/linux0.static
-"$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
-c=lyren/bootstrap/c0/core
-cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
-  "$c/b0_entry.lr" | "$work/c0" | "$seed" > "$work/c0_wide"
-chmod 700 "$work/trim" "$work/c0_wide"
-cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr lyren/elaborate/parse.lr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
-e=lyren/elaborate
-cat lyren/syntax/arena.lr "$e"/{tree,arena,words,print,types,nodes,masks}.lr \
-  "$e"/{unify,candidates,literals,scope,ownership,effects,expressions}.lr \
-  "$e"/{operators,guards,forms,declarations,records,sums,variants,main}.lr |
-  "$work/trim" | "$work/c0_wide" | "$seed" > "$work/elaborate"
-cat lyren/syntax/arena.lr "$e"/{tree,arena,words,print,types,nodes,masks}.lr \
-  "$e"/{report,residues,escapes,coverage,external,settle}.lr |
-  "$work/trim" | "$work/c0_wide" | "$seed" > "$work/settle"
-chmod 700 "$work/parse" "$work/elaborate" "$work/settle"
+t=$(dirname "$(cat .work/boot-path)")/workspace-tools work=$(mktemp -d)
 for src in 'let s : str := "a"' 'let s : str := "\x41"' 'let s : string := "a"' 'let s : string := "\x41"' ; do
-  printf 'I%s' "$src" | "$work/parse" > "$work/image"
-  printf C | cat - "$work/image" | "$work/elaborate" > "$work/checked"
-  printf C | cat - "$work/checked" "$work/image" | "$work/settle"
+  printf 'I%s' "$src" | "$t/lsp_parse" > "$work/image"
+  printf C | cat - "$work/image" | "$t/lsp_check" > "$work/checked"
+  printf C | cat - "$work/checked" "$work/image" | "$t/lsp_settle"
 done
 ```
 

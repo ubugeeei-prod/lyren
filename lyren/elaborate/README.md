@@ -15,7 +15,8 @@ the checker loads it, so its unit carries only the parser's arena, not
 its registers and token table. Build the parse filter from the six
 parser sources `arena.lr`, `tokens.lr`, `lexer.lr`, `expressions.lr`,
 `groups.lr` and `clauses.lr`, then
-[integers.lr](../syntax/integers.lr) and [parse.lr](parse.lr).
+[integers.lr](../syntax/integers.lr), [link.lr](link.lr), which links
+the [modules](#modules) of a unit, and [parse.lr](parse.lr).
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
 types, effects and ownership and writes a *checked image*. The second,
@@ -93,8 +94,8 @@ Trim each unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
-118,800 bytes and 30,700 tokens, the settling filter 49,400 bytes
-and 13,500 tokens, and the parse filter 58,900 bytes and 16,500 tokens.
+119,800 bytes and 31,000 tokens, the settling filter 49,800 bytes
+and 13,600 tokens, and the parse filter 72,300 bytes and 20,200 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -114,6 +115,30 @@ $ printf C | cat - log.image | elaborate > log.checked
 $ printf C | cat - log.checked log.image | settle
 rejected effect@407
 ```
+
+### Run the filters by hand
+
+A boot builds every filter of this library and of the
+[reference evaluator](../interpret/) and puts them in `workspace-tools`
+beside `lr`. [workspace.lr](../../.x/workspace.lr) holds the one list of
+their files, in `next_editor_spec`, so no other page repeats it. For one
+source, from the repository root:
+
+```bash
+t=$(dirname "$(cat .work/boot-path)")/workspace-tools
+printf I | cat - lyren/.x/tests/guards/fallback.lr | "$t/lsp_parse" > image
+printf G | cat - image | "$t/next_groups"
+printf C | cat - image | "$t/lsp_check" > checked
+printf C | cat - checked image | "$t/lsp_settle"
+printf L | cat - image | "$t/next_run" | "$t/next_observe"
+```
+
+To try a change without a boot, join the files of the changed filter with
+one LF between files, trim the unit with
+[bind_input.lr](../build/native/bind_input.lr), compile it with the wide
+compiler, lower it and link it.
+
+### Images
 
 An image holds a header, the source and the node records, which load at
 the addresses they had in the parser's arena. [tree.lr](tree.lr) names
@@ -156,7 +181,9 @@ used that way.
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
-| `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
+| `let env.std.default.(default)` | Imports `default`, which no module of the unit has to declare. |
+| `let env.module := env.std.option` | Closes the module of the declarations before it, see [modules](#modules). |
+| `let env.std.option.(some, map)`, `let env.std.option` | Import names of a closed module, or the module itself for `option.map`. |
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
@@ -319,8 +346,9 @@ describes its files, rules, verdicts and limits.
 
 Every module binding has a scope, `self` when it has none, as
 [binding visibility](../.x/spec/18-interfaces.md#binding-visibility)
-describes. A unit is one module, so a scope changes no lookup in it, but
-a public binding's interface must be valid throughout its audience: a
+describes. Only `{public}` lets another [module](#modules) of the unit
+import a name. Within a module a scope changes no lookup, but a public
+binding's interface must be valid throughout its audience: a
 name there of a declaration bound without `{public}` is rejected for
 `scope` at that name. A constructor is public with its sum. A body may
 call private helpers, and it is never read. A public set whose input
@@ -352,6 +380,69 @@ Scope words are contextual, so a declaration named `public` leaves
 The [inference replay](../../tests/compiler/inference/README.md) shows
 each case.
 
+## Modules
+
+A unit can join modules, as [S0](../.x/spec/s0/README.md#modules-and-imports)
+does. A header `let env.module := env.path` names the module of the
+declarations before it and closes it. A later module says where each name
+is from:
+
+```lr
+let {public} env.builtin.(none, option, some)
+
+let {public} or_one : option u32 -> u32 :=
+  | (value : option u32) -> match value with
+    | none   -> 1
+    | some x -> x
+
+let env.module := env.demo.option
+
+let env.demo.option
+
+let env.demo.option.(some)
+
+let main :=
+  | () -> option.or_one (some 3)
+```
+
+- `let env.path.(name, ...)` imports the listed names, which the module
+  then writes alone.
+- `let env.path` imports the module by the last name of its path, so
+  `option.or_one` is the declaration `or_one` in it. Only a name with a dot
+  after it means the module, so a type or a value may have the same name,
+  as `option` does here, but no declaration of the importing module. Before
+  a dot the module wins over a local of its name, as in S0.
+- `let {public} env.path.(name, ...)` imports the names and gives them to
+  other modules too. Each keeps the declaration that it had.
+- `env.builtin` stands for the prelude, whose words stay in scope without
+  an import.
+
+Only `{public}` declarations can be imported, and a public sum gives its
+constructors, each under its own name. The last module has no header, and
+`main` is looked up there. A unit without headers is one module.
+
+The parse filter links the unit once, after the parse, and writes the
+result into the tree image. A name of a closed module, or one imported from
+it, holds the number of the module that declares it, so the group filter,
+the checker, the evaluator and the generator compare that number with the
+spelling when they look a declaration up and need no other rule. Headers
+and imports that link are no longer in the tree, `option.or_one` is one
+name, and a unit without either has the image it had. [link.lr](link.lr)
+describes the table it uses.
+
+These are rejected for `scope`: a name that its module does not give, at
+the name; a name imported twice, or both imported and declared, at the
+second; an import after a declaration, a second import of one module and a
+second header of one path, at the path. A path that no closed module of the
+unit has is the missing feature `import`, since the unit cannot tell
+whether that module exists, and so are an empty list, a rename as
+`(local := name)` and an import with any scope but `{public}`. A unit holds
+at most 126 closed modules, and a header past them is unsupported too.
+[LIB.MOD](../.x/tests/library/modules/imports.lr) shows each rule. The
+pass hashes the names that each closed module gives. Importing 480 of
+1,200 names takes 1.47 of the 5 billion units of native fuel, 1.26 of
+them for the parse and the 1,200 declarations.
+
 ## Not yet
 
 Effect rows of several variables, recursion without a signature,
@@ -365,8 +456,8 @@ linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, projections that move
 a field or lend it exclusively, the leading-dot projection function `.name`,
 sums of several parameters, wider, labeled or `lazy` payloads,
-copying a sum, module paths, local `let`, other
-imports, scopes beyond one module and on local bindings, abstract types
+copying a sum, local `let`, renames in an
+import, a constructor selected from a module in a pattern, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor set used as a value, candidates
 that split after their first input, literal clauses, numeral patterns of a
 `fin`, a floating type or a loan, joining effects

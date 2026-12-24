@@ -109,12 +109,12 @@ cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,c
 "$seed" < "$in/c0_wide.b0" > "$work/c0_wide"
 chmod 700 "$work/trim" "$work/c0_wide"
 cat "$s/arena.lr" "$e"/{tree,arena,words,print,types,nodes,masks,unify,candidates}.lr \
-  "$e"/{literals,scope,ownership,effects,expressions,operators,guards,forms}.lr \
+  "$e"/{literals,scope,ownership,effects,expressions,operators,bits,guards,forms}.lr \
   "$e"/{declarations,records,sums,variants,main}.lr > "$in/check.lr"
 "$work/trim" < "$in/check.lr" > "$in/check-trimmed.lr"
 "$work/c0_wide" < "$in/check-trimmed.lr" > "$in/check.b0"
 "$seed" < "$in/check.b0" > "$work/check"
-cat "$s"/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr "$e/parse.lr" |
+cat "$s"/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr "$e"/{link,parse}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
 chmod 700 "$work/check" "$work/parse"
 (printf I; cat tests/compiler/defaults/cases/identity.lr) > "$in/parse-request"

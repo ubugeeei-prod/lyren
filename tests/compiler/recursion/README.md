@@ -146,31 +146,20 @@ Each of these changes made the replay fail.
   `accepted inductive nat total bad; unsupported expression`, which
   names another rule.
 
-## Run on Apple silicon
+## Run one program
 
-Build each unit with the wide compiler after trimming it, then run the filters
-on one case. Its source is the content of `source := raw """`, without
-the four spaces of indentation that the shard adds to each line.
+Run the [packed filters](../../../lyren/elaborate/README.md#run-the-filters-by-hand)
+on one case. Its source is the content of `source := raw """`, without the
+four spaces of indentation that the shard adds to each line, here in
+`runtime.lr`.
 
-```text
-cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr > parser.lr
-cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
-cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.lr
-cat loader.lr lyren/elaborate/{arena,scope,report,groups,references}.lr \
-  lyren/elaborate/{components,positivity,termination,recursion}.lr \
-  | trim > groups.lr
-cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr \
-  lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
-  | trim > checker.lr
-cat loader.lr lyren/interpret/{arena,values,evaluate,guards,numerals,records}.lr \
-  lyren/interpret/{handlers,operators,overflow,bits,locals,sums,run,main}.lr | trim > evaluator.lr
-cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
-  lyren/interpret/{observe,report}.lr | trim > observer.lr
-# c0, lower and ld each unit, then, for a case's source in runtime.lr:
-printf I | cat - runtime.lr | ./parse > image
-printf G | cat - image | ./groups
-printf C | cat - image | ./checker
-printf R | cat - image | ./evaluator | ./observer
+```bash
+t=$(dirname "$(cat .work/boot-path)")/workspace-tools
+printf I | cat - runtime.lr | "$t/lsp_parse" > image
+printf G | cat - image | "$t/next_groups"
+printf C | cat - image | "$t/lsp_check" > checked
+printf C | cat - checked image | "$t/lsp_settle"
+printf R | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
 The trimmed group filter takes 74,574 of the wide compiler's 143,359 input
