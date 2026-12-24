@@ -189,12 +189,11 @@ directory, whose fixtures thus take the respaced variants below too, the
 `cases` directory of each suite in `tests/compiler`, such as the guard,
 default and recursion cases, the accepted and rejected typed clauses of
 [tests/compiler/clauses](../clauses/), as
-[04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks,
-and every example of [tests/cases](../../cases/), whichever dialect each
-one keeps. A second
-`lyren fmt --next` over each result
-must print it unchanged. [check.lyr](check.lyr), built after the syntax
-library, then judges the first result without the layout pass:
+[04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks, and
+every example of [tests/cases](../../cases/), whichever dialect each one
+keeps. [corpus.lyr](corpus.lyr) lists them. A second `lyren fmt --next` over
+each result must print it unchanged. [check.lyr](check.lyr), built after the
+syntax library, then judges the first result without the layout pass:
 
 - The formatted text must parse to the same tree before name resolution,
   with every missing and error node, except that a group holding one atom
