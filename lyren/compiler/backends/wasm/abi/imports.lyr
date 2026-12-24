@@ -1,0 +1,183 @@
+// The host functions that a core module may import, after the WebAssembly
+// section of lyren/.x/spec/35-abi.md. Each is a capability, which a build
+// grants by module, name and signature. Nothing is granted by default, by the
+// target or by the module itself. A module links when each of its imports is
+// a granted function. A native import needs no grant: the linker finds its
+// symbol in an object, after ../../native/abi/selection.lyr has compared its
+// signature.
+let env.compiler.backends.wasm.abi.sections
+
+// How a value crosses: an integer of up to 32 bits, one of 64, or a float.
+let {public} lane := (
+  | i32
+  | i64
+  | f32
+  | f64
+)
+
+let {public} capability := new (
+  module  : bytes,
+  name    : bytes,
+  inputs  : [lane],
+  outputs : [lane],
+)
+
+// Why an import is refused: no capability has its module and name, those
+// that do have another signature, or it is a table, a memory or a global.
+let {public} fault := (
+  | not_granted
+  | another_signature
+  | not_a_function
+)
+
+// How many imports there are, when each is granted, or the first that is
+// not, by its module and name.
+let {public} resolution := (
+  | resolved u32
+  | refused (bytes, bytes, fault)
+  | malformed
+)
+
+let {public} resolve :=
+  | (granted : [capability]) (binary : bytes) : resolution ->
+    match sections.find binary 2 with
+      | sections.absent    -> resolved 0
+      | sections.malformed -> malformed
+      | sections.found (start, stop) -> (
+        let (count, first) := sections.number binary stop start;
+        resolve_from granted binary stop first count 0
+      )
+
+// The imports from at on: left of them, after done others.
+let resolve_from :=
+  | (granted : [capability]) (binary : bytes) (stop at left done : u32) : resolution ->
+    match left with
+      | 0 when at = stop -> resolved done
+      | 0                -> malformed
+      | _ -> (
+        let (module, named) := sections.name binary stop at;
+        let (name, kinded) := sections.name binary stop named;
+        let (kind, typed) := sections.byte binary stop kinded;
+        let (index, next) := sections.number binary stop typed;
+        let decision := match true with
+          | _ when next = sections.lost -> unreadable
+          | _ when 0 < kind             -> denied not_a_function
+          | _                           -> judge granted binary module name index;
+        match decision with
+          | allowed    -> resolve_from granted binary stop next (left - 1) (done + 1)
+          | denied why -> refused (module, name, why)
+          | unreadable -> malformed
+      )
+
+let verdict := (
+  | allowed
+  | denied fault
+  | unreadable
+)
+
+// Decide on the import of a function whose type has that index.
+let judge :=
+  | (granted : [capability]) (binary module name : bytes) (index : u32) : verdict -> (
+    let (stop, at) := type_at binary index;
+    match true with
+      | _ when after_type binary stop at = sections.lost -> unreadable
+      | _ -> look_up granted binary module name stop at not_granted
+  )
+
+// A capability of this module and name allows the import when its signature
+// is the type read there. Otherwise why says what is missing.
+let look_up :=
+  | (granted : [capability]) (binary module name : bytes) (stop at : u32) (why : fault)
+    : verdict -> match granted with
+    | [] -> denied why
+    | [offer, ..rest] -> (
+      let capability (
+        module  := host,
+        name    := called,
+        inputs  := inputs,
+        outputs := outputs,
+      ) := offer;
+      let signed := after_lanes_of binary stop (at + 1) inputs outputs;
+      match true with
+        | _ when differs host module    -> look_up rest binary module name stop at why
+        | _ when differs called name    -> look_up rest binary module name stop at why
+        | _ when signed < sections.lost -> allowed
+        | _ -> look_up rest binary module name stop at another_signature
+    )
+
+// Where the function type with that index starts and where its section
+// stops. The start is lost when there is no such type.
+let type_at :=
+  | (binary : bytes) (index : u32) : (u32, u32) -> match sections.find binary 1 with
+    | sections.absent    -> (0, sections.lost)
+    | sections.malformed -> (0, sections.lost)
+    | sections.found (start, stop) -> (
+      let (count, first) := sections.number binary stop start;
+      match true with
+        | _ when index < count -> (stop, type_from binary stop first index)
+        | _                    -> (stop, sections.lost)
+    )
+
+let type_from :=
+  | (binary : bytes) (stop at index : u32) : u32 -> match index with
+    | 0 -> at
+    | _ when at = sections.lost -> at
+    | _ -> type_from binary stop (after_type binary stop at) (index - 1)
+
+// The position after a function type, which starts with 0x60. Another kind
+// of type is lost.
+let after_type :=
+  | (binary : bytes) (stop at : u32) : u32 -> (
+    let (form, inputs) := sections.byte binary stop at;
+    match form with
+      | 96 -> after_vector binary stop (after_vector binary stop inputs)
+      | _  -> sections.lost
+  )
+
+// The position after a vector whose elements take one byte each.
+let after_vector :=
+  | (binary : bytes) (stop at : u32) : u32 -> (
+    let (count, first) := sections.number binary stop at;
+    sections.skip stop first count
+  )
+
+// The position after vectors of exactly these lanes, otherwise lost.
+let after_lanes_of :=
+  | (binary : bytes) (stop at : u32) (inputs outputs : [lane]) : u32 ->
+    after_lanes binary stop (after_lanes binary stop at inputs) outputs
+
+let after_lanes :=
+  | (binary : bytes) (stop at : u32) (lanes : [lane]) : u32 -> (
+    let (count, first) := sections.number binary stop at;
+    each_lane binary stop first count lanes
+  )
+
+let each_lane :=
+  | (binary : bytes) (stop at left : u32) (lanes : [lane]) : u32 -> match lanes with
+    | [] -> match left with
+      | 0 -> at
+      | _ -> sections.lost
+    | [wanted, ..rest] -> (
+      let (code, next) := sections.byte binary stop at;
+      match left with
+        | 0 -> sections.lost
+        | _ when code = code_of wanted -> each_lane binary stop next (left - 1) rest
+        | _                            -> sections.lost
+    )
+
+let code_of : lane -> u32 :=
+  | i32 -> 127
+  | i64 -> 126
+  | f32 -> 125
+  | f64 -> 124
+
+let differs :=
+  | (left right : bytes) : bool -> match size left - size right with
+    | 0 -> differs_from left right 0
+    | _ -> true
+
+let differs_from :=
+  | (left right : bytes) (k : u32) : bool -> match size left - k with
+    | 0 -> false
+    | _ when get (left, k) = get (right, k) -> differs_from left right (k + 1)
+    | _                                     -> true
