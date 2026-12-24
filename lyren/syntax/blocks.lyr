@@ -1,0 +1,389 @@
+// The layout of sequences, by the rules of lyren/.x/spec/03-syntax.md. A
+// block opens behind the arrow of a clause or a := that ends its line, and
+// its steps start at one column. This pass adds the parentheses and
+// semicolons that such lines leave out as tokens of no width, so the parser
+// reads a block as its explicit form. A block of one step gets none.
+//
+// Each open block or group has an entry in the node table, which stays free
+// until the parse. The first entry stands for the declarations.
+//
+//   0   column of the steps, zero for a group and the declarations
+//   4   token row of the first step
+//   8   one once the block has its parenthesis
+//   9   one while the step holds an open clause list
+//   10  the head that the step is in the middle of
+let block_entry_size := 12
+
+// Registers: the entry of the innermost block or group, whether the last
+// token opens a block if it ends its line, and where the next token starts.
+let block_innermost := 40
+
+let block_armed     := 44
+
+let block_reached   := 52
+
+// A head is a bar up to its arrow, a let up to its := or a match up to its
+// with. A bar in one of them is no sibling, and only the arrow of a clause
+// has a body behind it.
+let head_none    := 0
+
+let head_clause  := 1
+
+let head_binding := 2
+
+let head_subject := 3
+
+// How a token stands to the steps: inside one, the first of one, or at the
+// start of a line at the column of none.
+let block_place := (
+  | step_inside
+  | step_first
+  | step_lost
+)
+
+// Split the source of n bytes into tokens and lay out its blocks.
+let lex_source :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := store_word b block_armed 0;
+    let _ := block_push b syntax_node_base 0;
+    block_tokens b 0 n
+  )
+
+let block_tokens :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let (kind, start, end) := lex_next b i n;
+    let _ := match kind with
+      | 0 -> block_token b kind start end
+      | _ when start < end -> block_token b kind start end
+      | _                  -> 0;
+    match kind with
+      | 0 -> 0
+      | _ when syntax_failed b -> 0
+      | _                      -> block_tokens b end n
+  )
+
+// A token at the start of a line at the column of no block is an error.
+let block_token :=
+  | (b : bytes) (kind start end : u32) : u32 -> (
+    let entry := load_word b block_innermost;
+    let armed := load_word b block_armed;
+    let line  := match armed + block_column b entry with
+      | 0 -> 0
+      | _ -> block_line b start start 0;
+    let _     := store_word b block_armed   0;
+    let _     := store_word b block_reached start;
+    let place := block_stand  b kind line armed;
+    let _     := block_follow b kind line place;
+    match place with
+      | step_inside -> add_token b kind       start end
+      | step_first  -> add_token b kind       start end
+      | step_lost   -> add_token b token_lost start end
+  )
+
+// One more than the spaces before a token that starts its line, or zero for
+// a token inside a line. A tab among the spaces adds block_tab.
+let block_tab := 65536
+
+let block_line :=
+  | (b : bytes) (start i tab : u32) : u32 -> match i with
+    | 0 -> start + 1 + tab
+    | _ -> match source_byte b (i - 1) with
+      | 32 -> block_line b start (i - 1) tab
+      | 9  -> block_line b start (i - 1) block_tab
+      | 10 -> start - i + 1 + tab
+      | _  -> 0
+
+// A line behind an arrow or a := that stands further right than the block
+// around it opens a block. Any other is compared with the open ones.
+let block_stand :=
+  | (b : bytes) (kind line armed : u32) : block_place -> (
+    let column := line - 1;
+    let around := block_column b (load_word b block_innermost);
+    match line with
+      | 0 -> step_inside
+      | _ when block_continues kind -> step_inside
+      | _ when block_tab < line     -> step_lost
+      | _ when armed = 0            -> block_align b kind column step_inside
+      | _ when around < column      -> block_begin b kind column
+      | _                           -> block_align b kind column step_inside
+  )
+
+// A line that starts with a bar, a pipe, a closing sign or a separator
+// continues, and so does the end of the source.
+let block_continues :=
+  | (kind : u32) : bool -> match kind with
+    | 0   -> true
+    | 12  -> true
+    | 41  -> true
+    | 44  -> true
+    | 59  -> true
+    | 93  -> true
+    | 124 -> true
+    | 125 -> true
+    | _   -> false
+
+// Blocks further right than a line end, and the line starts a step of the
+// block that has its column. A let at column 0 starts the next declaration.
+// Any other line that ended a block has lost its place.
+let block_align :=
+  | (b : bytes) (kind column : u32) (ended : block_place) : block_place -> (
+    let entry := load_word b block_innermost;
+    let own   := block_column b entry;
+    match own with
+      | 0 -> match kind with
+        | 5 when column = 0 -> step_inside
+        | _                 -> ended
+      | _ when own = column -> (
+        let _ := block_next b entry;
+        step_first
+      )
+      | _ when column < own -> (
+        let _ := block_close b (entry - block_entry_size);
+        block_align b kind column step_lost
+      )
+      | _                   -> ended
+  )
+
+// A let needs the steps behind it, so its block gets the parenthesis at once.
+let block_begin :=
+  | (b : bytes) (kind column : u32) : block_place -> (
+    let entry := load_word b block_innermost + block_entry_size;
+    let _     := block_push b entry column;
+    let _     := match kind with
+      | 5 -> block_draw b entry
+      | _ -> 0;
+    step_first
+  )
+
+let block_next :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let _ := match get (b, entry + 8) with
+      | 0 -> block_draw b entry
+      | _ -> 0;
+    let _ := block_clear b entry;
+    block_sign b 59 (token_end b (token_count b - 1))
+  )
+
+// Follow the groups, clause lists and heads. Names, literals and error tokens
+// are the most frequent kinds and change none of them.
+let block_follow :=
+  | (b : bytes) (kind line : u32) (place : block_place) : u32 -> (
+    let entry  := load_word b block_innermost;
+    let count  := token_count b;
+    let before := match count with
+      | 0 -> 59
+      | _ -> token_kind b (count - 1);
+    match kind with
+      | 0 -> block_close b syntax_node_base
+      | _ when kind - 1 < 4 -> 0
+      | 5   -> block_let b entry before place
+      | 6   -> block_set_head   b entry head_subject
+      | 7   -> block_leave_head b entry head_subject
+      | 9   -> block_define b entry
+      | 10  -> block_arrow  b entry
+      | 40  -> block_push b (entry + block_entry_size) 0
+      | 41  -> block_leave b entry
+      | 44  -> block_separate b kind entry
+      | 59  -> block_separate b kind entry
+      | 91  -> block_push b (entry + block_entry_size) 0
+      | 93  -> block_leave b entry
+      | 123 -> block_push b (entry + block_entry_size) 0
+      | 124 -> block_bar b entry before line
+      | 125 -> block_leave b entry
+      | _   -> 0
+  )
+
+// A let that starts a step or an element of a sequence binds a local name.
+// Any other starts a declaration and ends everything open.
+let block_let :=
+  | (b : bytes) (entry before : u32) (place : block_place) : u32 -> match place with
+    | step_inside -> block_bind     b entry before
+    | step_first  -> block_set_head b entry head_binding
+    | step_lost   -> block_bind     b entry before
+
+let block_bind :=
+  | (b : bytes) (entry before : u32) : u32 -> match before with
+    | 40 -> block_set_head b entry head_binding
+    | 59 -> block_set_head b entry head_binding
+    | _  -> (
+      let unit := block_close b syntax_node_base;
+      let _    := block_clear b unit;
+      block_set_head b unit head_binding
+    )
+
+let block_define :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let _ := block_leave_head b entry head_binding;
+    store_word b block_armed 1
+  )
+
+// An arrow has a body behind it only at the end of a clause's head.
+let block_arrow :=
+  | (b : bytes) (entry : u32) : u32 -> match block_head b entry with
+    | 1 -> (
+      let _ := block_set_head b entry head_none;
+      store_word b block_armed 1
+    )
+    | _ -> 0
+
+// A comma in a head separates effects. Any other separator ends the blocks
+// inside its group.
+let block_separate :=
+  | (b : bytes) (kind entry : u32) : u32 -> match block_head b entry with
+    | _ when kind = 59 -> block_clear b (block_close b (block_group b entry))
+    | 0                -> block_clear b (block_close b (block_group b entry))
+    | _                -> 0
+
+// A closing sign ends its group, but the declarations are no group.
+let block_leave :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let group := block_close b (block_group b entry);
+    match group with
+      | _ when group = syntax_node_base -> 0
+      | _ -> store_word b block_innermost (group - block_entry_size)
+  )
+
+let block_bar :=
+  | (b : bytes) (entry before line : u32) : u32 -> match line with
+    | _ when block_lists before     -> (
+      let _ := put (b, entry + 9, 1);
+      block_set_head b entry head_clause
+    )
+    | _ when 0 < block_head b entry -> 0
+    | 0 when block_listed b entry   -> block_set_head b entry head_clause
+    | 0 -> 0
+    | _ -> block_sibling b entry
+
+// What a clause list can stand behind: a with, a :=, an opening sign or a
+// separator.
+let block_lists :=
+  | (before : u32) : bool -> match before with
+    | 7   -> true
+    | 9   -> true
+    | 40  -> true
+    | 44  -> true
+    | 59  -> true
+    | 91  -> true
+    | 123 -> true
+    | _   -> false
+
+// A bar at the start of a line goes to the nearest open list of its group and
+// ends the blocks inside it. Without a list it is an operator.
+let block_sibling :=
+  | (b : bytes) (entry : u32) : u32 -> match block_column b entry with
+    | _ when block_listed b entry -> (
+      let _ := block_close b entry;
+      block_set_head b entry head_clause
+    )
+    | 0 -> 0
+    | _ -> block_sibling b (entry - block_entry_size)
+
+let block_column :=
+  | (b : bytes) (entry : u32) : u32 -> load_word b entry
+
+let block_listed :=
+  | (b : bytes) (entry : u32) : bool -> get (b, entry + 9) = 1
+
+let block_head :=
+  | (b : bytes) (entry : u32) : u32 -> get (b, entry + 10)
+
+let block_set_head :=
+  | (b : bytes) (entry head : u32) : u32 -> put (b, entry + 10, head)
+
+let block_leave_head :=
+  | (b : bytes) (entry head : u32) : u32 -> match head with
+    | _ when block_head b entry = head -> block_set_head b entry head_none
+    | _                                -> 0
+
+// A new step or element has no clause list and no head.
+let block_clear :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let _ := put (b, entry + 9, 0);
+    block_set_head b entry head_none
+  )
+
+// The entry of the group around a block, or of the declarations.
+let block_group :=
+  | (b : bytes) (entry : u32) : u32 -> match block_column b entry with
+    | 0 -> entry
+    | _ -> block_group b (entry - block_entry_size)
+
+let block_push :=
+  | (b : bytes) (entry column : u32) : u32 -> (
+    let _ := store_word b entry column;
+    let _ := store_word b (entry + 4) (token_count b);
+    let _ := store_word b (entry + 8) 0;
+    store_word b block_innermost entry
+  )
+
+// Close the blocks and groups inside an entry. A group that is still open
+// lacks its closing sign, which the parser reports.
+let block_close :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let inner := load_word b block_innermost;
+    match inner with
+      | _ when entry < inner -> (
+        let last := token_end b (token_count b - 1);
+        let _    := match get (b, inner + 8) with
+          | 0 -> 0
+          | _ -> block_sign b 41 (block_tail b last last (block_column b inner));
+        let _ := store_word b block_innermost (inner - block_entry_size);
+        block_close b entry
+      )
+      | _                    -> entry
+  )
+
+// Comments behind the last step belong to the block if they start a line at
+// its column or further right, so the sign that ends it stands behind them.
+let block_tail :=
+  | (b : bytes) (i place column : u32) : u32 -> match source_byte b i with
+    | _ when load_word b block_reached < i + 1 -> place
+    | 47 -> (
+      let line := block_line b i i 0;
+      let stop := lex_line_end b i (load_word b block_reached);
+      match line with
+        | 0 -> block_tail b stop place column
+        | _ when line < column + 1 -> place
+        | _                        -> block_tail b stop (lex_text_end b i stop) column
+    )
+    | _  -> block_tail b (i + 1) place column
+
+// The end of the text on a line: its line feed or the CR before it.
+let lex_text_end :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let feed := lex_line_end b i n;
+    match source_byte b (feed - 1) with
+      | 13 -> feed - 1
+      | _  -> feed
+  )
+
+let block_sign :=
+  | (b : bytes) (kind place : u32) : u32 -> add_token b kind place place
+
+// The parenthesis goes behind the token that opened the block, in front of
+// the tokens of its first step.
+let block_draw :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let row   := token_row (load_word b (entry + 4));
+    let end   := token_row (token_count b);
+    let place := load_word b (row - 4);
+    let _     := block_sign b 40 place;
+    match syntax_failure b with
+      | 0 -> (
+        let _ := block_shift b row end;
+        let _ := put (b, row, 40);
+        let _ := store_word b (row + 4) place;
+        let _ := store_word b (row + 8) place;
+        put (b, entry + 8, 1)
+      )
+      | _ -> 0
+  )
+
+// Move the words from first to end by one token row, the last one first.
+let block_shift :=
+  | (b : bytes) (first end : u32) : u32 -> match end with
+    | _ when end = first -> 0
+    | _ -> (
+      let _ := store_word b (end + 8) (load_word b (end - 4));
+      block_shift b first (end - 4)
+    )

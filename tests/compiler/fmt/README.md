@@ -18,6 +18,7 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Width | [wide.in](wide.in), its layout and a CRLF copy | [wide.out](wide.out), the same again, and CRLF |
 | Records | [records.in](records.in), its layout and a CRLF copy | [records.out](records.out), the same again, and CRLF |
 | Locals | [locals.in](locals.in), its layout and a CRLF copy | [locals.out](locals.out), the same again, and CRLF |
+| Blocks | [blocks.in](blocks.in), its layout and a CRLF copy | [blocks.out](blocks.out), the same again, and CRLF |
 | Columns | [columns.in](columns.in), its layout and a CRLF copy | [columns.out](columns.out), the same again, and CRLF |
 | Constructors | [constructors.in](constructors.in), its layout and a CRLF copy | [constructors.out](constructors.out), the same again, and CRLF |
 | Inputs | [inputs.in](inputs.in), its layout and a CRLF copy | [inputs.out](inputs.out), the same again, and CRLF |
@@ -87,6 +88,19 @@ record. Only the two inside sequences, between groups and before the
 comment, stay, as one blank line each. A sequence inside the hole of a
 string before a blank line and a closing parenthesis keeps none: a
 filter that looked into the hole kept a blank line there.
+
+The blocks fixture spells sequences by their
+[columns](../../../lyren/syntax/README.md#blocks). A sign that a block leaves
+out takes no column: the header of `fits`, two steps and the `:=` of `bound`
+end at exactly 88 columns with one behind them and stay, while the same
+lines with 89 columns break. The steps of `past` move one level in with the
+body, and so does the comment behind the last step of an arm. The one pattern
+of `huge` passes the limit, and the comment at the end of its block stays with
+the steps. Blank lines between steps stay as in a group, multiline strings
+move with their steps, and a record and a callback on a stage of a pipeline
+hold blocks. A filter that gave the signs a space, moved only the lines that a
+token of the source starts, or broke such a group like one in parentheses
+failed here.
 
 The columns fixture aligns a kana name of eight columns, a Hangul name
 of six and `id` by display width, moves the body of a clause whose
@@ -257,8 +271,8 @@ sources take six rewrites in turn:
 | --- | --- | --- |
 | `n` | A line break | |
 | `r` | CRLF | |
-| `t` | A tab | Equal the source's |
-| `b` | A line break, if the space is the whole gap between two tokens | Equal the source's |
+| `t` | A tab, if the gap has no line break before it | Equal the source's |
+| `b` | A line break and one space more than its line starts with, if the space is the whole gap between two tokens of a step | Equal the source's |
 | `m` | Itself, while every name gains `_renamed` | |
 | `c` | A line comment on a line of its own | |
 
@@ -273,10 +287,13 @@ Each variant must either lay out at a fixed point that check.lyr accepts
 or be refused at the source or the layout limit. A variant keeps the
 tokens of a source that formats, so no other limit applies. The checker
 skips a variant whose path, text and layout would exceed its 80 KiB
-input. A tab is whitespace between tokens like a space, and by the
-layout rules a line break between two tokens never changes a layout, so
+input. A tab between two tokens of a line is whitespace like a space, and
+by the layout rules a line break inside a step never changes a layout, so
 a `t` or `b` variant must also get the verdict of its source and, once
-laid out, exactly the source's layout.
+laid out, exactly the source's layout. Neither touches the columns that a
+[block](../../../lyren/syntax/README.md#blocks) reads: only spaces indent its
+lines, a token behind `->` or `:=` would open one on a line of its own, and
+a bar there would look for its clause list, so these gaps stay.
 
 A recovered variant keeps its own spaces in the broken declarations, so
 only its verdict must match.

@@ -1,7 +1,7 @@
 # Syntax test units
 
 Each program of the [syntax tests](README.md) is one C0 unit. The
-[document runner](../document/runner.lyr) concatenates the eleven library
+[document runner](../document/runner.lyr) concatenates the twelve library
 sources of [lyren/syntax](../../../lyren/syntax/README.md) in their
 documented order, leaving out the layout or the observation where a row
 below says so, then [checks.lyr](checks.lyr), the sources listed here and
@@ -20,7 +20,8 @@ builds them with the [wide compiler](../../../lyren/bootstrap/c0/core/README.md#
 | Scopes | [rewrite.lyr](rewrite.lyr), [trees.lyr](trees.lyr), [rows.lyr](rows.lyr), [breaks.lyr](breaks.lyr), [steady.lyr](steady.lyr), [scopes.lyr](scopes.lyr), without the layout | None |
 | Broken | [format.lyr](format.lyr), [kept.lyr](kept.lyr), [reparsed.lyr](reparsed.lyr), [levels.lyr](levels.lyr), [laid.lyr](laid.lyr), [broken.lyr](broken.lyr), without the observation | None |
 | Limits | [limits.lyr](limits.lyr) | One byte per run, `n`, `s`, `t` or `h` |
-| Drawn | [kept.lyr](kept.lyr), [levels.lyr](levels.lyr), [drawn.lyr](drawn.lyr), without the observation | One byte per run, `e` or `u` |
+| Drawn | [kept.lyr](kept.lyr), [levels.lyr](levels.lyr), [drawn.lyr](drawn.lyr), without the observation | One byte per run, `e`, `u` or `b` |
+| Blocks | [rewrite.lyr](rewrite.lyr), [trees.lyr](trees.lyr), [format.lyr](format.lyr), [settle.lyr](settle.lyr), [blocks.lyr](blocks.lyr) | [blocks.txt](blocks.txt) |
 | Sources | [trees.lyr](trees.lyr), [format.lyr](format.lyr), [settle.lyr](settle.lyr), [sources.lyr](sources.lyr) | None |
 | Aligned | [format.lyr](format.lyr), [kept.lyr](kept.lyr), [reparsed.lyr](reparsed.lyr), [levels.lyr](levels.lyr), [laid.lyr](laid.lyr), [aligned.lyr](aligned.lyr), without the observation | None |
 | Fixtures | [rewrite.lyr](rewrite.lyr), [trees.lyr](trees.lyr), [format.lyr](format.lyr), [settle.lyr](settle.lyr), [fixtures.lyr](fixtures.lyr) | The [dependent fixtures](../../dependent/), each followed by NUL |

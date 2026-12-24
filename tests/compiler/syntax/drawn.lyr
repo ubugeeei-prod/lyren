@@ -225,6 +225,7 @@ let drawn_fault := (
   | unexpected_failure
   | uncounted_repairs
   | laid_out_broken
+  | changed_spelling
 )
 
 let drawn_message :=
@@ -240,6 +241,7 @@ let drawn_message :=
     | unexpected_failure -> "unexpected failure"
     | uncounted_repairs  -> "repairs and nodes disagree"
     | laid_out_broken    -> "laid out a recovered expression"
+    | changed_spelling   -> "columns and signs differ"
 
 let drawn_fail :=
   | (b : bytes) (length : u32) (fault : drawn_fault) : u32 -> (
@@ -436,8 +438,179 @@ let drawn_expressions :=
     check_put " at the depth limit\n"
   )
 
+// A drawn program is written twice from the same draws, once with signs and
+// once with columns.
+let drawn_spelling := (
+  | signs
+  | columns
+)
+
+// Whether the bar of an outer list comes after a body. A match that ends the
+// body would take that bar, so it stands in parentheses.
+let drawn_place := (
+  | at_end
+  | before_bar
+)
+
+// Two streams of draws, so the columns, line breaks and comments of one
+// spelling leave the program alone.
+let dice_program := 0
+
+let dice_lines   := 4
+
+let drawn_die :=
+  | (dice : bytes) (stream sides : u32) : u32 -> (
+    let next := drawn_next (load_word dice stream);
+    store_word dice stream next / 16 % sides
+  )
+
+// Start a line at column, now and then behind a comment. Signs need a space.
+let drawn_line :=
+  | (b dice : bytes) (form : drawn_spelling) (at column : u32) : u32 -> match form with
+    | signs   -> place_text b " " at
+    | columns -> (
+      let noted := match drawn_die dice dice_lines 8 with
+        | 0 -> place_text b " // |" at
+        | 1 -> (
+          let line := place_text b "\n" at;
+          let text := drawn_fill b line (drawn_die dice dice_lines 12) 32;
+          place_text b "// )" text
+        )
+        | _ -> at;
+      drawn_fill b (place_text b "\n" noted) column 32
+    )
+
+// A body of one step has no signs and may stand on the line of its arrow.
+let drawn_body :=
+  | (b dice : bytes) (form : drawn_spelling) (at own depth : u32) (place : drawn_place)
+    : u32 -> (
+    let column := own + 1 + drawn_die dice dice_lines 4;
+    let more   := match depth with
+      | 0 -> 0
+      | _ -> drawn_die dice dice_program 3;
+    match more with
+      | 0 -> match drawn_die dice dice_lines 2 with
+        | 0 -> drawn_step b dice form (place_text b " " at) own depth place
+        | _ -> (
+          let start := drawn_line b dice form at column;
+          drawn_step b dice form start column depth place
+        )
+      | _ -> match form with
+        | columns -> (
+          let start := drawn_line b dice form at column;
+          drawn_steps b dice form start column depth more place
+        )
+        | signs   -> (
+          let start := place_text b " (" at;
+          let end   := drawn_steps b dice form start column depth more place;
+          place_text b ")" end
+        )
+  )
+
+let drawn_steps :=
+  | (b dice : bytes) (form : drawn_spelling) (at own depth more : u32)
+    (place : drawn_place) : u32 -> match more with
+    | 0 -> drawn_step b dice form at own depth place
+    | _ -> (
+      let end := match drawn_die dice dice_program 3 with
+        | 0 -> (
+          let head := place_text b "let x :=" at;
+          drawn_body b dice form head own (depth - 1) at_end
+        )
+        | _ -> drawn_step b dice form at own depth at_end;
+      let next := match form with
+        | signs   -> place_text b "; " end
+        | columns -> drawn_line b dice form end own;
+      drawn_steps b dice form next own depth (more - 1) place
+    )
+
+// A name, an application or a pipe over two lines, a match or a callback.
+let drawn_step :=
+  | (b dice : bytes) (form : drawn_spelling) (at own depth : u32) (place : drawn_place)
+    : u32 -> match drawn_die dice dice_program 6 * (depth + 1) with
+    | 0                -> place_text b "x"   at
+    | _ when depth = 0 -> place_text b "f y" at
+    | _ -> match drawn_die dice dice_program 4 with
+      | 0 -> (
+        let deeper := own + 1 + drawn_die dice dice_lines 4;
+        place_text b "y" (drawn_line b dice form (place_text b "f" at) deeper)
+      )
+      | 1 -> (
+        let column := drawn_die dice dice_lines 12;
+        place_text b "|> f" (drawn_line b dice form (place_text b "x" at) column)
+      )
+      | 2 -> (
+        let head := place_text b "f (| y ->" at;
+        place_text b ")" (drawn_body b dice form head 0 (depth - 1) at_end)
+      )
+      | _ -> match place with
+        | at_end     -> drawn_match b dice form at own depth
+        | before_bar -> (
+          let opened := place_text b "(" at;
+          place_text b ")" (drawn_match b dice form opened 0 depth)
+        )
+
+let drawn_match :=
+  | (b dice : bytes) (form : drawn_spelling) (at own depth : u32) : u32 -> (
+    let head := place_text b "match x with" at;
+    drawn_arms b dice form head own depth (drawn_die dice dice_program 3)
+  )
+
+let drawn_arms :=
+  | (b dice : bytes) (form : drawn_spelling) (at own depth more : u32) : u32 -> (
+    let bar   := drawn_line b dice form at (drawn_die dice dice_lines 12);
+    let head  := place_text b "| 0 ->" bar;
+    let place := match more with
+      | 0 -> at_end
+      | _ -> before_bar;
+    let end := drawn_body b dice form head own (depth - 1) place;
+    match more with
+      | 0 -> end
+      | _ -> drawn_arms b dice form end own depth (more - 1)
+  )
+
+// Write the program of a seed into the arena's source and parse it. One in
+// three nests its bodies up to three deep, the others up to one or two.
+let drawn_program :=
+  | (b dice : bytes) (form : drawn_spelling) (seed : u32) : (u32, u32) -> (
+    let _    := store_word dice dice_program seed;
+    let _    := store_word dice dice_lines (seed + 1);
+    let head := place_text b "let f :=" 0;
+    let end  := drawn_body b dice form head 0 (1 + seed % 3) at_end;
+    let next := place_text b "let g := 1" (drawn_line b dice form end 0);
+    (next, drawn_complete b next)
+  )
+
+// The parentheses that the lines of a source leave out.
+let drawn_hidden :=
+  | (b : bytes) (i found : u32) : u32 -> match token_kind b i with
+    | 0 -> found
+    | 40 when hidden b i -> drawn_hidden b (i + 1) (found + 1)
+    | _                  -> drawn_hidden b (i + 1) found
+
+// Read left programs in both spellings, which must give the same nodes. The
+// layout of the columns must settle. Count the blocks. These sources are longer
+// than those of the other modes, so 150 still finish and 200 do not.
+let drawn_blocks :=
+  | (b dice saved laid again : bytes) (left seed found : u32) : u32 -> match left with
+    | 0 -> found
+    | _ -> (
+      let (length, _) := drawn_program b dice signs seed;
+      let nodes := kept_nodes b;
+      let _     := drawn_require b length (nodes < size saved) too_many_nodes;
+      let _     := kept_save b saved 0 nodes;
+      let (laid_length, root) := drawn_program b dice columns seed;
+      let same := match kept_nodes b with
+        | _ when kept_nodes b = nodes -> kept_same b saved 0 nodes
+        | _                           -> false;
+      let _      := drawn_require b laid_length same changed_spelling;
+      let blocks := drawn_hidden b 0 found;
+      let _      := drawn_settles b saved laid again laid_length root;
+      drawn_blocks b dice saved laid again (left - 1) (drawn_skip seed 5) blocks
+    )
+
 // Each mode runs in its own process to stay within the native fuel: e for
-// the expressions and u for the units around them.
+// the expressions, u for the units around them and b for the blocks.
 let main :=
   | (_ : u32) -> (
     let mode    := read 0;
@@ -457,6 +630,15 @@ let main :=
         let _     := check_put "drawn: 300 units, ";
         let _     := check_count found;
         check_put " laid out around a broken declaration\n"
+      )
+      | 98  -> (
+        let nodes := alloc 65536;
+        let first := alloc 32768;
+        let other := alloc 32768;
+        let found := drawn_blocks b (alloc 8) nodes first other 120 1 0;
+        let _     := check_put "drawn: 120 programs with ";
+        let _     := check_count found;
+        check_put " blocks read as their signs\n"
       )
       | _   -> check_fail "drawn" "unknown mode"
   )

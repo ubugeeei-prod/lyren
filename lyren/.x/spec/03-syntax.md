@@ -72,13 +72,12 @@ from [literal conformance](../../../tests/README.md#which-dialect-to-use).
 
 ## Layout of sequences
 
-This rule is planned. No compiler reads it yet: line breaks separate nothing
-today, and a [sequence](02-language.md#grouping-and-evaluation) needs its
-parentheses and semicolons.
-
-A sequence that stands on lines of its own will drop both. The columns then
-say what the signs say now, and nothing else. A block is another spelling of
-the explicit form, with the same tree, types and machine code.
+A [sequence](02-language.md#grouping-and-evaluation) that stands on lines of
+its own needs no parentheses and no semicolons. The columns then say what the
+signs say, and nothing else. A block is another spelling of the explicit form,
+with the same tree, types and machine code. The next dialect
+[reads blocks](../../syntax/README.md#blocks). S0 does not yet and needs the
+signs.
 
 ```text
 let count :=
@@ -109,18 +108,22 @@ let count :=
 2. Compare the first token of each later line with the innermost block. At its
    column the next step begins, as after a semicolon. Further right the line
    continues the step. Further left the block ends, and the line has to stand
-   at the column of a block around it.
+   at the column of a block around it or, for the `let` of the next
+   declaration, at column 0.
 3. A line that starts with `|`, `|>` or a closing sign always continues. A bar
    goes to the list that [chapter 5](05-bars.md#parsing) gives it to, at any
    column, and ends the blocks that opened in the arm before it. So an inner
-   match keeps its parentheses when an arm of an outer match follows.
+   match keeps its parentheses when an arm of an outer match follows. A bar
+   inside a line ends no block.
 4. Inside parentheses, brackets and braces, do not compare lines with the
    blocks around them. A comma, a semicolon and the closing sign end the
    blocks that opened inside.
 5. A block stands further right than the block around it, and further right
    than column 0, where declarations stand. Otherwise the body is missing.
-6. Only spaces indent the lines of a block. A tab in front of their first
-   token is an error. Blank lines and comments have no column.
+6. Only spaces indent a line that is compared. A tab in front of its first
+   token is an error. Blank lines and comments have no column. The formatter
+   keeps a comment behind the last step in the block if it starts a line at
+   the column of the block or further right.
 7. A block of one step is that step, without parentheses. So the explicit
    sources of today keep their meaning.
 8. No block ends because the next token would be a syntax error. The places
@@ -197,23 +200,24 @@ A block ends with its value, so its last step is no `let`.
 ### Order of work
 
 1. S0 reads `()` and `a; b`. Functions and builtins that only act return `()`.
-2. The next dialect and C0 read blocks. Each example above is a test beside
-   its explicit form, and both give the same tree or the same image. The
-   [editor contract](05-bars.md#editor-contract) puts each token on a line of
-   its own at column 0, where no block opens.
+2. C0 reads blocks. The examples above are
+   [tests of the next dialect](../../../tests/compiler/syntax/blocks.md)
+   beside their explicit forms and become tests of S0, where both forms give
+   the same image. The [editor contract](05-bars.md#editor-contract) puts each
+   token on a line of its own at column 0, where no block opens.
 3. The formatter prints a group of several lines behind `->` or `:=` as a
-   block and leaves groups on one line alone. It converts the tree.
+   block and leaves groups on one line alone. It converts the tree. Today it
+   keeps the form that a source has.
 
-Arms are not part of this. Two questions are open:
+Arms are not part of this. A line at a wrong column cannot change a program in
+silence: each step but the last has [type `()`](02-language.md#grouping-and-evaluation),
+so `line 65` above is an error in S0. The checker of the next dialect still has
+to ask for it.
 
-- Whether a value may be dropped without a sign. `line 65` above is an error
-  in S0, where the left side of a semicolon has type `()`. In the next dialect
-  a sequence drops [any value](02-language.md#grouping-and-evaluation), so a
-  line at a wrong column could change a program in silence. One rule for both
-  dialects would ask for `()` and take `let _ :=` for the rest.
-- Whether a line that starts with `|>` or a bar may stand further left than
-  the arm it continues. The formatter never prints one. An error now would
-  keep that place free for a rule about arms later.
+A line that starts with `|>` or a bar will not stand further left than the step
+or the arm that it continues. That is an error, which names the column to use.
+No parser reports it yet. The formatter never prints such a line, so the place
+stays free for a rule about arms.
 
 ## Scoped extension
 

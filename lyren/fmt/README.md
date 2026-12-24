@@ -138,8 +138,9 @@ of their ASCII spellings, once the [clause inputs](#clause-inputs)
 are spelled by application. Comments, literals and arrows
 keep their bytes, but the lines of a
 [multiline string](#multiline-strings) move with the line that opens
-it, which keeps its value. The text parses to the same tree, and a
-second pass prints it unchanged. A blank line after a comment stays, so
+it, which keeps its value. A sequence keeps its spelling: signs stay, and a
+[block](../syntax/README.md#blocks) stays a block. The text parses to the same
+tree, and a second pass prints it unchanged. A blank line after a comment stays, so
 [lyren docs](../build/docs.md) finds the same documented declarations
 before and after formatting.
 
@@ -463,7 +464,9 @@ fuel and printed nothing.
 
 The decisions read only the tree, the tokens and the comments, never
 the whitespace of the source, so the result is still a fixed point and
-a line break between two tokens still never changes it.
+a line break inside a step still never changes it. The signs that a
+[block](../syntax/README.md#blocks) leaves out take no column, as in
+[blocks.in](../../tests/compiler/fmt/blocks.in).
 
 ### Records
 

@@ -41,9 +41,11 @@ let layout_newline :=
     layout_spaces out (indent * 2)
   )
 
-// Align comments with the next line, one step inside a closing delimiter.
+// Align comments with the next line, one step inside a closing delimiter. The
+// sign that ends a block has the level of its steps.
 let layout_target :=
   | (b : bytes) (token : u32) : u32 -> match token_kind b token with
+    | _ when hidden b token -> token_indent b token
     | _ when opposite (starts_line (token_layout b token)) ->
       load_word b layout_indent + 1
     | 41  -> token_indent b token + 1
@@ -115,14 +117,11 @@ let layout_comments :=
         | 10 -> layout_comments b out (i + 1) end token (breaks + 1) left
         | 47 -> (
           let stop := lex_line_end b i end;
-          let text := match source_byte b (stop - 1) with
-            | 13 -> stop - 1
-            | _  -> stop;
           let mode := match breaks with
             | 0 -> layout_space
             | _ -> trivia_line (layout_trivia left breaks);
           let _ := layout_comment_start b out token mode;
-          let _ := emit_span out b i text;
+          let _ := emit_span out b i (lex_text_end b i end);
           layout_comments b out stop end token 0 trivia_comment
         )
         | _  -> layout_comments b out (i + 1) end token breaks left
@@ -153,17 +152,27 @@ let continues_below :=
     | trivia_comment -> true
     | trivia_blank   -> true
 
+// What the comments in front of the signs before token i leave. Such signs end
+// a block, and its comments stand between them and the last token of the source.
+let layout_behind :=
+  | (b : bytes) (i : u32) : trivia_left -> match i with
+    | _ when i < 2 -> trivia_bare
+    | _ when opposite (hidden b (i - 1)) -> trivia_bare
+    | _ when after_comment b (i - 1)     -> trivia_comment
+    | _                                  -> layout_behind b (i - 1)
+
 // Write the comments in the trivia before a token, its separator and its
 // bytes. The end token only flushes the comments before it and ends the
-// text with a line break.
+// text with a line break. A sign that the source leaves out flushes them too.
 let layout_token :=
   | (b out : bytes) (i previous : u32) : u32 -> (
     let start  := token_start b i;
     let _      := layout_apart b out i previous;
-    let trivia := layout_comments b out previous start i 0 trivia_bare;
+    let trivia := layout_comments b out previous start i 0 (layout_behind b i);
     match token_kind b i with
       | 0 when layout_fresh b out -> 0
-      | 0 -> layout_break b out
+      | 0                 -> layout_break b out
+      | _ when hidden b i -> 0
       | _ -> (
         let _ := match i with
           | _ when layout_fresh b out -> 0

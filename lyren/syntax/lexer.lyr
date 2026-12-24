@@ -627,11 +627,10 @@ let lex_bom_end :=
     | 0 when load_word b syntax_source_base % 16777216 = word_bom -> 3
     | _                                                           -> i
 
-// The table ends with one end token at n, the source length or the end of a
-// hole, also when trivia runs on past the line break that left a hole open.
-// A literal that lex_scalar_end split ends in an error token from register 36.
-let lex_tokens :=
-  | (b : bytes) (i n : u32) : u32 -> (
+// The next token from i: its kind and span. A literal that lex_scalar_end
+// split ends in an error token from register 36, which can be empty.
+let lex_next :=
+  | (b : bytes) (i n : u32) : (u32, u32, u32) -> (
     let start := store_word b 36 (lex_trivia b (lex_bom_end b i) n);
     match start with
       | _ when start < n -> (
@@ -641,12 +640,22 @@ let lex_tokens :=
           | _ when start < rest      -> token_error
           | _ when found = hole_open -> token_error
           | _                        -> found;
-        let _ := match rest with
-          | _ when rest < end -> add_token b kind rest end
-          | _                 -> 0;
-        match syntax_failure b with
-          | 0 -> lex_tokens b end n
-          | _ -> 0
+        (kind, rest, end)
       )
-      | _                -> add_token b token_eof n n
+      | _                -> (token_eof, n, n)
+  )
+
+// The table ends with one end token at n, the source length or the end of a
+// hole, also when trivia runs on past the line break that left a hole open.
+let lex_tokens :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let (kind, start, end) := lex_next b i n;
+    let _ := match kind with
+      | 0 -> add_token b kind start end
+      | _ when start < end -> add_token b kind start end
+      | _                  -> 0;
+    match kind with
+      | 0 -> 0
+      | _ when syntax_failed b -> 0
+      | _                      -> lex_tokens b end n
   )
