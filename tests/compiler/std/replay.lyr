@@ -46,53 +46,24 @@ let join_modules :=
         join_modules fd buffer names next
       )
 
-// Where the lines at the top of a suite end that are empty or an import.
-let imports_end :=
-  | (suite : bytes) (at : u32) : u32 -> match true with
-    | _ when get (suite, at) = 10          -> imports_end suite (at + 1)
-    | _ when has_key suite "let env." at 0 -> imports_end suite (line_break suite at)
-    | _                                    -> at
-
-let has_key :=
-  | (text key : bytes) (at k : u32) : bool -> match true with
-    | _ when k = size key -> true
-    | _ when get (text, at + k) = get (key, k) -> has_key text key at (k + 1)
-    | _                                        -> false
-
-let line_break :=
-  | (text : bytes) (at : u32) : u32 -> match get (text, at) with
-    | 10 -> at
-    | _  -> line_break text (at + 1)
-
-// Put blanks in place of the first lines, so a report names the right line.
-let blank_lines :=
-  | (text : bytes) (stop at : u32) : bytes -> match true with
-    | _ when at = stop           -> text
-    | _ when get (text, at) = 10 -> blank_lines text stop (at + 1)
-    | _ -> (
-      let _ := put (text, at, 32);
-      blank_lines text stop (at + 1)
-    )
-
-// The imports come before the runtime of lyren test, and the suite as its
-// reader writes it after that. The last line that the reader gets names the
-// file for reports.
+// The modules, the runtime of lyren test and then the suite as its reader
+// writes it. The last line that the reader gets names the file for reports.
 let join_suite :=
   | (dir name unit : bytes) : u32 -> (
     let path    := std_source name;
     let input   := append_bytes dir "std-suite.lyr";
     let lowered := append_bytes dir "std-lowered.lyr";
     let buffer  := alloc 65536;
-    let count   := checked (read_file path buffer) path;
-    let suite   := slice buffer 0 count;
-    let stop    := imports_end suite 0;
+    let marked  := checked (open_file input 577 384) input;
+    let _       := source_part marked buffer path;
+    let mark    := append_bytes "\n\x01" path;
+    let _       := write_part marked mark 0 (size mark);
+    let _       := checked (host_close marked) input;
+    let _       := run dir (append_bytes dir "std-reader") input lowered false 0;
     let fd      := checked (open_file unit 577 384) unit;
     let _       := join_modules fd buffer (std_modules 0) 0;
-    let _       := write_part fd suite 0 stop;
-    let marked  := append_bytes (blank_lines suite stop 0) (append_bytes "\x01" path);
-    let _       := save input marked;
-    let _       := run dir (append_bytes dir "std-reader") input lowered false 0;
     let _       := source_part fd buffer "lyren/test/test_runtime.lyr";
+    let _       := close_module fd "deps.test.test_runtime";
     let _       := source_part fd buffer lowered;
     checked (host_close fd) unit
   )
