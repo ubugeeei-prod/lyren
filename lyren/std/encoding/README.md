@@ -35,6 +35,24 @@ a link. [hex.lyr](hex.lyr) spells each byte as two hexadecimal digits.
 | `base64.encode form data`, `hex.encode data` | The text |
 | `base64.decode form text`, `hex.decode text` | `means data`, or `wrong at` with the index of the first character that does not fit |
 | `base64.symbol form number`, `base64.value form code` | One character of six bits, for a program that does not hold its data in one region |
+| `hex.put_byte region byte at` | The index after the two digits of the byte, which it writes into a region of the caller |
+| `hex.byte_at text at` | `stands byte` for the two digits at an index, or `fails at` with the index of the first character that is no digit |
 
 `base64.decode` accepts one text for each region. It refuses a missing or
 extra filler, a line break, and bits that the last character has too many.
+
+## Texts inside of other texts
+
+A text that a program puts into a source file, a page or a link needs another
+form there. [quote.lyr](quote.lyr) has the quotes and escapes of Lyren sources,
+[html.lyr](html.lyr) the entities of HTML and [percent.lyr](percent.lyr) the
+`%20` of RFC 3986.
+
+| Function | Answer |
+| --- | --- |
+| `quote.encode text` | The text in quotes, on one line of ASCII |
+| `quote.into region text at`, `quote.width text` | The same into a region of the caller, and how many bytes that takes |
+| `percent.encode text` | The text with all but letters, digits, `-`, `.`, `_` and `~` as `%` and two digits |
+| `quote.decode text`, `percent.decode text` | `means data`, or `wrong at` with the index of the first byte that has no meaning there |
+| `html.encode text`, `html.encode_value text` | The text for the content of an element, or for an attribute in double quotes |
+| `html.entity code` | What stands for one character, such as `&lt;` |
