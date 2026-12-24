@@ -228,6 +228,9 @@ describes for options.
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
 
+Any of these may have a [module](../elaborate/README.md#modules) of its
+own and write its binding scope, as `let {public} f := ...` does.
+
 An input's type is `u32`, `bool`, `str`, `string`, `option u32`, `provider` or
 a declared sum, applied or not, or the input is `()`, which matches
 unit. The prelude's types other than `option` take no argument, so

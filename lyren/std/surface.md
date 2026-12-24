@@ -27,8 +27,9 @@ The two lists come from these sources, read on 2026-12-24.
 
 ## Where we stand
 
-No next-dialect program can import a library module yet, except
-`env.std.default`. The libraries in [lyren/std](README.md) are written in
+A next-dialect program can import the [modules](../elaborate/README.md#modules)
+that are joined with it in one source, and no library module is written in
+that dialect yet. The libraries in [lyren/std](README.md) are written in
 S0. They hold words and bytes only, because S0 has no type parameters. They
 show the contracts and their tests, and each has to be written again as a
 generic module.
@@ -57,7 +58,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 
 | Name | What is missing | Observed | Issue |
 | --- | --- | --- | --- |
-| `base` | Imports between modules. Type parameters in a written signature, as in `let same : a -> a`. Generic functions in generated code. | `unsupported import`, `unsupported generic`, gen `rejected scope` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10), [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
+| `base` | Type parameters in a written signature, as in `let same : a -> a`. Generic functions in generated code. | `unsupported generic`, gen `rejected scope` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10), [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
 | `parameters` | Types with two or more parameters, as `result a e` and `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
 | `closures` | Function inputs and clause values in generated code | checker and eval run them, gen `unsupported input` | [#232](https://github.com/ubugeeei-prod/lyren/issues/232) |
 | `dictionaries` | Generic records whose fields are operations, as an order or an equality for `a` | `unsupported binder` | [#72](https://github.com/ubugeeei-prod/lyren/issues/72) |

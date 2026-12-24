@@ -167,7 +167,9 @@ Each of these changes made the comparison fail.
 
 ## Run on Apple silicon
 
-Build the units like any C0 unit after trimming them. Write each
+Take the parse filter, the checker and the evaluator from the
+[last boot](../../../lyren/elaborate/README.md#run-the-filters-by-hand) and
+build the comparator below like any C0 unit after trimming it. Write each
 program's image with request `I` of the parse filter, run the checker's
 filters on it with request `C` and prefix each verdict with the program's
 id. For an accepted scenario program, write its resolutions with request
@@ -180,22 +182,9 @@ replay.lr. List the pinned programs of `default_pins` the same way, each
 accepted one with its run, and compare those lines with pins.txt.
 
 ```text
-cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses,integers}.lr \
-  lyren/elaborate/parse.lr > parse.lr
-cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print,arena}.lr \
-  lyren/elaborate/{types,literals,scope,ownership,effects,expressions}.lr \
-  lyren/elaborate/{guards,forms,declarations,report,records,sums,variants,main}.lr > filter.lr
-cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
-  lyren/interpret/{arena,values,evaluate,guards,numerals,records,handlers,operators,overflow,bits,locals,sums,run,main}.lr \
-  > evaluator.lr
-cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
-  lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
-  lyren/interpret/{observe,report}.lr > observer.lr
 cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr \
   lyren/elaborate/{words,print}.lr tests/compiler/guards/rows.lr \
   tests/compiler/defaults/check.lr > compare.lr
 ```
 
-Trim each unit with `bind_input.lr`, compile it with C0, lower it and
-link it. On darwin-01 the trimmed filter takes 80,326 bytes, the parse
-filter 39,871, the evaluator 50,353 and the comparator 50,404.
+On darwin-01 the trimmed comparator takes 50,404 bytes.

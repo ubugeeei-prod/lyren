@@ -90,6 +90,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lr) |
 | PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lr) |
 | PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lr), [induction](evidence/sums/induction.lr) |
+| LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -274,7 +275,9 @@ fails shows its exit status, never a verdict.
   text of its `at`, as in `rejected scope@13`. The checker's
   [report.lr](../../elaborate/report.lr) names the words. A name that
   neither the unit nor the prelude gives a meaning is `scope`, so
-  `unbound_name` is scope, as INF.NAME.004 observes. The checker knows
+  `unbound_name` is scope, as INF.NAME.004 observes, and so are
+  `private_name`, `duplicate_name` and `misplaced_import`, as LIB.MOD.004,
+  007 and 006 observe. The checker knows
   no kind but type, and a value where a type belongs is `type` at that
   name, so `kind_mismatch` is type, as INF.NAME.006 observes. A value of
   one type where another belongs is `type` at that value, so
@@ -425,7 +428,8 @@ as TYP.ERASE.012 does.
 The [document runner](../../../tests/compiler/document/shards.lr) includes these
 checks in the Linux bootstrap job. For focused runs on Linux x86-64
 use Bash from the repository root with an executable private directory.
-The trim step processes host code only.
+The trim step processes host code only. The next dialect's parse filter,
+checker and evaluator come from the last [boot](../../elaborate/README.md#run-the-filters-by-hand).
 
 ```bash
 set -eo pipefail
@@ -449,20 +453,8 @@ cat "${common[@]}" "${helpers[@]}" \
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
 cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
+t=$(dirname "$(cat .work/boot-path)")/workspace-tools
 e=lyren/elaborate
-cat "${common[@]::6}" lyren/syntax/integers.lr "$e/parse.lr" | "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
-cat lyren/syntax/arena.lr "$e"/{tree,words,print,arena,scope,report,groups}.lr \
-  "$e"/{references,components,positivity,termination,recursion}.lr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/groups"
-cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,literals,scope,ownership,effects}.lr \
-  "$e"/{expressions,guards,forms,declarations,print,report,records,sums,variants,main}.lr |
-  "$work/trim" | "$work/c0_wide" | "$seed" > "$work/check"
-cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
-  lyren/interpret/{arena,values,evaluate,guards,numerals,records,handlers,operators,overflow,bits,locals,sums,run,main}.lr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/evaluate"
-cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr lyren/interpret/arena.lr \
-  lyren/syntax/{text,fragments}.lr lyren/interpret/{observe,report}.lr |
-  "$work/trim" | "$work/c0" | "$seed" > "$work/observe"
 g=lyren/generate
 cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report}.lr \
   lyren/syntax/{text,fragments}.lr "$g/collect.lr" |
@@ -475,8 +467,7 @@ cat "$d"/{dialect,arena,syntax,terms,substitution,kernel,kernel_sums}.lr \
   "$d"/{paths,pairs,sums,check,facts,display}.lr \
   "$d"/{specialize,executable}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
-chmod 700 "$work"/{cases,replay,matrix,parse,groups,check}
-chmod 700 "$work"/{evaluate,observe,collect,generate,dependent}
+chmod 700 "$work"/{cases,replay,matrix,collect,generate,dependent}
 "$work/matrix"
 printf U > "$work/lists"
 while read -r leaf <&3; do
@@ -488,12 +479,14 @@ while read -r leaf <&3; do
   for ((k = 0; ; k++)); do
     printf 'S%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/source"
     test -s "$work/source" || break
-    printf I | cat - "$work/source" | "$work/parse" > "$work/image"
-    printf G | cat - "$work/image" | "$work/groups" >> "$work/observed"
-    printf C | cat - "$work/image" | "$work/check" > "$work/checked"
-    cat "$work/checked" >> "$work/observed"
-    if printf 'accepted\n' | cmp -s - "$work/checked"; then
-      printf L | cat - "$work/image" | "$work/evaluate" | "$work/observe" |
+    printf I | cat - "$work/source" | "$t/lsp_parse" > "$work/image"
+    printf G | cat - "$work/image" | "$t/next_groups" >> "$work/observed"
+    printf C | cat - "$work/image" | "$t/lsp_check" > "$work/checked"
+    printf C | cat - "$work/checked" "$work/image" |
+      "$t/lsp_settle" > "$work/verdict"
+    cat "$work/verdict" >> "$work/observed"
+    if printf 'accepted\n' | cmp -s - "$work/verdict"; then
+      printf L | cat - "$work/image" | "$t/next_run" | "$t/next_observe" |
         paste -s -d ' ' - >> "$work/observed"
       if ! "$work/collect" < "$work/image" > "$work/table"; then
         head -n 1 "$work/table" >> "$work/observed"

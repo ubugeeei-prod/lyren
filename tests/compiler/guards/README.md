@@ -119,28 +119,17 @@ Each of these changes made the replay fail when it was added.
   leaks the first handle and does not complete.
 - Accepting a top-level cell. Case global_cell is then accepted.
 
-## Run on Apple silicon
+## Run one program
 
-Build each unit like any C0 unit after trimming it, then check and run
-one program with the filters.
+Run the [packed filters](../../../lyren/elaborate/README.md#run-the-filters-by-hand)
+on one program.
 
-```text
-cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr > parser.lr
-cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
-cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.lr
-cat loader.lr lyren/elaborate/{arena,types,literals,scope,ownership,effects}.lr \
-  lyren/elaborate/{expressions,guards,forms,declarations,report,records,sums,variants,main}.lr \
-  | trim > checker.lr
-cat loader.lr lyren/interpret/{arena,values,evaluate}.lr \
-  lyren/interpret/{guards,numerals,records,handlers,operators,overflow,bits,locals,sums,run,main}.lr | trim > evaluator.lr
-cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
-  lyren/interpret/{observe,report}.lr | trim > observer.lr
-cat parser.lr lyren/elaborate/{words,print}.lr \
-  tests/compiler/guards/{rows,check}.lr | trim > compare.lr
-# c0, lower and ld each unit, then:
-printf I | cat - lyren/.x/tests/guards/fallback.lr | ./parse > image
-printf C | cat - image | ./checker
-printf R | cat - image | ./evaluator | ./observer
+```bash
+t=$(dirname "$(cat .work/boot-path)")/workspace-tools
+printf I | cat - lyren/.x/tests/guards/fallback.lr | "$t/lsp_parse" > image
+printf C | cat - image | "$t/lsp_check" > checked
+printf C | cat - checked image | "$t/lsp_settle"
+printf R | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
 The trimmed units have 58,904, 135,564, 93,943 and 32,947 of the

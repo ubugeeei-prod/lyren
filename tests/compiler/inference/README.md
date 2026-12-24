@@ -322,16 +322,17 @@ Each of these changes made the replay fail.
   does: case hole_deep ends with `limit depth`, `verdict: differs from
   the status`. Its unknown name is the 16th of the checker's 48 levels.
 
-## Run on Apple silicon
+## Run one program
 
-Build each unit like any C0 unit after trimming it, as in the
-[recursion replay](../recursion/README.md#run-on-apple-silicon), then
-run the filters on one program.
+Run the [packed filters](../../../lyren/elaborate/README.md#run-the-filters-by-hand)
+on one program.
 
-```text
-printf I | cat - lyren/.x/tests/inference/inference_result.lr | ./parse > image
-printf G | cat - image | ./groups
-printf C | cat - image | ./checker
+```bash
+t=$(dirname "$(cat .work/boot-path)")/workspace-tools
+printf I | cat - lyren/.x/tests/inference/inference_result.lr | "$t/lsp_parse" > image
+printf G | cat - image | "$t/next_groups"
+printf C | cat - image | "$t/lsp_check" > checked
+printf C | cat - checked image | "$t/lsp_settle"
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links

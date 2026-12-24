@@ -241,7 +241,9 @@ symbol over its whole span that selects its name, after a scope such as
 `{public}`. Its kind reads the syntax alone: clauses make a Function,
 `new` a Struct, a group of constructors an Enum, a selection such as
 `let env.std.default.(default)` a Module, and any other value a
-Constant. A declaration over several lines folds after its first line.
+Constant. A module header and an import from a module of the same source
+have left the [linked tree](../elaborate/README.md#modules), so they are
+no symbols. A declaration over several lines folds after its first line.
 A reply lists at most 4,096 entries.
 
 A selection grows from the innermost node around a position through
@@ -302,7 +304,8 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
 
 Next-dialect sources need four more filters. `lsp_parse` is the
 [parse filter](../elaborate/parse.lr) after the six parser sources and
-`integers.lr` of the [syntax library](../syntax/). `lsp_syntax` joins
+`integers.lr` of the [syntax library](../syntax/) and
+[link.lr](../elaborate/link.lr). `lsp_syntax` joins
 `../syntax/arena.lr`, `../elaborate/tree.lr`, [query.lr](query.lr),
 [syntax.lr](syntax.lr), [verdicts.lr](verdicts.lr),
 [outline.lr](outline.lr) and [fixes.lr](fixes.lr), so it loads the tree

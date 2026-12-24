@@ -31,7 +31,7 @@ let name_bucket :=
 let find_in_bucket :=
   | (b e : bytes) (name link : u32) : u32 -> match link with
     | 0 -> 0
-    | _ -> match same_name b name (declaration_name e (link - 1)) with
+    | _ -> match same_global b name (declaration_name e (link - 1)) with
       | true  -> link
       | false -> find_in_bucket b e name (declaration_next e (link - 1))
 
@@ -40,15 +40,28 @@ let find_declaration :=
   | (b e : bytes) (name : u32) : u32 ->
     find_in_bucket b e name (bucket_first e (name_bucket b name))
 
-// A repeated name is rejected at its second declaration.
+// A repeated name is rejected at its second declaration, and so is one
+// that its module also imports, which has no module, see link.lr.
 let declare_name :=
   | (b e : bytes) (name value : u32) : u32 -> (
     let at     := node_start b name;
     let bucket := name_bucket b name;
-    match find_in_bucket b e name (bucket_first e bucket) with
-      | 0 -> add_declaration e name value bucket at
-      | _ -> reject_rule e rule_scope at
+    match true with
+      | _ when unresolved b name -> reject_rule e rule_scope at
+      | _ when 0 < find_in_bucket b e name (bucket_first e bucket) ->
+        reject_rule e rule_scope at
+      | _ -> add_declaration e name value bucket at
   )
+
+let unresolved :=
+  | (b : bytes) (name : u32) : bool -> name_module b name == module_unresolved
+
+// The first name of a list that no module gives, or zero.
+let first_unresolved :=
+  | (b : bytes) (name : u32) : u32 -> match name with
+    | 0 -> 0
+    | _ when unresolved b name -> name
+    | _                        -> first_unresolved b (next_sibling b name)
 
 let selects :=
   | (b : bytes) (node : u32) : bool -> node_kind b node == tree_select
@@ -76,19 +89,31 @@ let import_names :=
     )
     | _ -> unsupported e missing_import (node_start b name)
 
-// The one library module a unit can import from is env.std.default, as in
-// let env.std.default.(default). An import declares each selected name,
-// and the selection is its value. Renames and other paths are missing.
+// The imports and headers that link.lr could not link. One that stands
+// after a declaration, or that names a module or a name twice or a name
+// that its module does not give, is rejected. The one module outside the
+// unit is env.std.default, as in let env.std.default.(default), and such an
+// import declares the name, with the selection as its value. Renames and
+// other paths are missing.
 let collect_import :=
   | (b e : bytes) (select : u32) : u32 -> (
     let path          := first_child b select;
     let group         := next_sibling b path;
     let parenthesized := node_with b group tree_group 40;
     let first         := first_child b group;
-    let known         := match parenthesized with
+    let names         := match node_kind b first == tree_tuple with
+      | true  -> first_child b first
+      | false -> first;
+    let wrong := match parenthesized with
+      | true  -> first_unresolved b names
+      | false -> 0;
+    let known := match parenthesized with
       | true  -> default_path b path
       | false -> false;
     match true with
+      | _ when node_detail b select == module_unresolved ->
+        reject_rule e rule_scope (node_start b select)
+      | _ when 0 < wrong      -> reject_rule e rule_scope (node_start b wrong)
       | _ when opposite known -> unsupported e missing_import (node_start b select)
       | _ when first == 0     -> unsupported e missing_import (node_start b group)
       | _                     -> import_names b e select first

@@ -24,7 +24,7 @@ in the order of its README. The builders compile these filters with the
 | --- | --- |
 | `lsp_server` | router prefix, `lsp/json.lr`, `lsp/docs.lr`, `lsp/tool_reply.lr`, `lsp/hints.lr`, `lsp/next.lr`, `lsp/server.lr` |
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
-| `lsp_parse` | `syntax/arena.lr`, `syntax/tokens.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `syntax/integers.lr`, `elaborate/parse.lr` |
+| `lsp_parse` | `syntax/arena.lr`, `syntax/tokens.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `syntax/integers.lr`, `elaborate/link.lr`, `elaborate/parse.lr` |
 | `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr`, `lsp/fixes.lr` |
 | `lsp_hover` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `syntax/text.lr`, `syntax/integers.lr`, `syntax/numerals.lr`, `syntax/decimal.lr`, `lsp/literals.lr` |
 | `lsp_check` | `syntax/arena.lr`, `elaborate/tree.lr`, then the files up to `main.lr` in the [checker's order](../../elaborate/README.md) |
