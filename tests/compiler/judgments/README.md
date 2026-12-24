@@ -216,6 +216,10 @@ changes once the evaluator can run it.
 | [chosen_payload_word](cases/chosen_payload_word.lyr) | judgments_sort | A `u32` payload under `: u8` is a type error at the arm that returns it. |
 | [later_octet](cases/later_octet.lyr) | judgments_sort | After a branch of `u8 1` the numeral 2 checks as an octet, so the branches share their sort and the run returns 2. |
 | [later_range](cases/later_range.lyr) | judgments_sort | After a branch of `u8 1`, 256 fits no branch: rejected at the numeral. |
+| [shared_sum](cases/shared_sum.lyr) | plus_numeral | [Chapter 10](../../../lyren/.x/spec/10-elaboration.md) generalizes `let n := 5;`, so `n + 1` is an octet beside `u16 n`. The uses share one type here: unsupported and no type error. |
+| [shared_range](cases/shared_range.lyr) | shared_sum | So is the 300 of `n + 300`, which meets the octet of another use. |
+| [shared_elements](cases/shared_elements.lyr) | shared_sum | The elements of an array of numerals share their type too. |
+| [shared_declared](cases/shared_declared.lyr) | shared_sum | So do the uses of the declaration `let three := 3`. |
 | [later_effects](cases/later_effects.lyr) | judgments_sort | A first branch of a pure function fixes that sort, so a branch that logs is a type error. Accepting it would let `main` log under a pure type. |
 | [later_joined](cases/later_joined.lyr) | judgments_sort | A first branch that logs fixes a function that may log, and a pure one fits there: the run logs `noisy` once and returns 3. |
 | [pattern_first](cases/pattern_first.lyr) | judgments_guard | `0` matches the arm of 0 and the run returns 7, as the generated code does. |

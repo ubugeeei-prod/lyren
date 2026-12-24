@@ -59,8 +59,11 @@ have the rules for [guards and patterns](guards.md) and for
   not wrap.
   All uses of a local, or of a declaration that is a numeral, share one
   type, where full Lyren generalizes it, so a use at a second number type is
-  unsupported. [INF.NUM](../.x/tests/inference/numerals/open.lyr) shows each
-  rule.
+  unsupported, as is `n + 1` for an octet beside `u16 n`. Once a use has fixed
+  such a type, any mismatch of number types in the declaration is, since that
+  use may have a part in it. Only the 256 of `let n := 256; next n`, whose one
+  use asks for an octet, is a type error there.
+  [INF.NUM](../.x/tests/inference/numerals/open.lyr) shows each rule.
 - **Floating types.** A numeral checked against a floating type, as in
   `f32 1.5` or the body of `| () : float 64 -> 1e2`, is accepted whatever
   its spelling, since rounding never rejects a numeral. The four formats

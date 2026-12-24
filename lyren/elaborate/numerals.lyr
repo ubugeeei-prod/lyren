@@ -18,11 +18,14 @@ let is_open :=
 // What the uses of an open type ask of it, each in a byte of its record: that it
 // is an integer type, as a pattern does, that numbers are computed at its
 // width, as a sum does, and that several uses share it, as those of a local do.
+// The last byte says that the numeral stands in the value of a local.
 let asks_integer := 8
 
 let asks_width   := 9
 
 let asks_sharing := 10
+
+let in_local     := 11
 
 let ask_open :=
   | (e : bytes) (open asked : u32) : u32 -> put (e, open + asked, 1)
@@ -47,6 +50,7 @@ let join_open :=
   | (e : bytes) (later earlier : u32) : bool -> (
     let _ := pass_asked e later earlier asks_integer;
     let _ := pass_asked e later earlier asks_width;
+    let _ := count_shared e earlier;
     0 < stand_for e later earlier
   )
 
@@ -56,7 +60,22 @@ let pass_asked :=
     | false -> 0
 
 let stand_for :=
-  | (e : bytes) (open ty : u32) : u32 -> store_word e (open + 4) ty
+  | (e : bytes) (open ty : u32) : u32 -> (
+    let _ := count_shared e open;
+    store_word e (open + 4) ty
+  )
+
+let count_shared :=
+  | (e : bytes) (ty : u32) : u32 -> match shares_numeral e ty with
+    | true  -> store_word e elaborate_shared (load_word e elaborate_shared + 1)
+    | false -> 0
+
+let shares_numeral :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e ty with
+    | _ when ty = 0 -> false
+    | 50 when open_asks e ty asks_sharing -> true
+    | _ when stands e ty -> shares_numeral e (type_first e ty)
+    | _                  -> false
 
 // Whether a number type has what the uses of an open type ask. A fin takes no
 // sum, and no numeral is a pattern of one or of a floating type.
@@ -67,23 +86,22 @@ let serves :=
     | _ when float_type e ty               -> true
     | _                                    -> opposite (open_asks e open asks_width)
 
-// Where two number types differ: the uses of a local share its type here, while
-// full Lyren generalizes it, as chapter 10 asks, and each use has its own. So
-// that is no type error.
+// Two number types that differ, or a numeral outside the type that it meets, are
+// a type error unless the uses of a local or of a declaration have a part in it.
+// They share one type here, while full Lyren generalizes it, as chapter 10 asks,
+// and each use has its own. No type says which use fixed it, so any may have a
+// part once one has met another type.
 let differ :=
   | (e : bytes) (first second : u32) : bool -> match true with
     | _ when opposite (numeral_type e (resolve e first))  -> false
     | _ when opposite (numeral_type e (resolve e second)) -> false
-    | _ when shares_numeral e first  -> 0 < unsupported e missing_generic nowhere
-    | _ when shares_numeral e second -> 0 < unsupported e missing_generic nowhere
-    | _                              -> false
+    | _ when shares_numeral e first -> blame_sharing e first
+    | _                             -> blame_sharing e second
 
-let shares_numeral :=
-  | (e : bytes) (ty : u32) : bool -> match type_kind e ty with
-    | _ when ty = 0 -> false
-    | 50 when open_asks e ty asks_sharing -> true
-    | _ when stands e ty -> shares_numeral e (type_first e ty)
-    | _                  -> false
+let blame_sharing :=
+  | (e : bytes) (ty : u32) : bool -> match load_word e elaborate_shared with
+    | 0 when opposite (shares_numeral e ty) -> false
+    | _                                     -> 0 < unsupported e missing_generic nowhere
 
 // The types that a local's value left open, from the record t on, are those of
 // all its uses.
@@ -121,30 +139,42 @@ let each_numeral :=
 
 let solved_numeral :=
   | (b e : bytes) (t : u32) (walk : numeral_walk) : u32 -> match walk with
-    | share_types  -> 0
-    | check_values -> check_closed b e (type_effects e t) (resolve e t)
+    | share_types  -> ask_open e t in_local
+    | check_values -> check_closed b e t
     | take_default -> 0
 
 let still_open :=
   | (b e : bytes) (t : u32) (walk : numeral_walk) : u32 -> match walk with
-    | share_types  -> ask_open e t asks_sharing
+    | share_types  -> (
+      let _ := ask_open e t in_local;
+      ask_open e t asks_sharing
+    )
     | check_values -> (
       let _ := ask_open e t asks_sharing;
-      check_closed b e (type_effects e t) t
+      check_closed b e t
     )
     | take_default -> stand_for e t (prim type_u32)
 
 // Full Lyren computes with exact numbers where nothing says a width, so a sum
 // that no type fixed is unsupported, and so is a numeral that no u32 holds, as
-// 4294967296 or 1.5: neither ever runs wrapped, truncated or rounded.
+// 4294967296 or 1.5: neither ever runs wrapped, truncated or rounded. A numeral
+// of a local whose one use met a type outside it is a type error, as the 256 of
+// let n := 256; next n is where next takes an octet.
 let check_closed :=
-  | (b e : bytes) (numeral ty : u32) : u32 -> (
-    let at := node_start b numeral;
+  | (b e : bytes) (t : u32) : u32 -> (
+    let numeral := type_effects e t;
+    let ty      := resolve e t;
+    let at      := node_start b numeral;
     match true with
       | _ when is_open e ty -> match true with
         | _ when open_asks e ty asks_width -> unsupported e missing_expression at
         | _ when numeral_holds b e numeral (prim type_u32) -> 0
         | _ -> unsupported e missing_expression at
       | _ when numeral_holds b e numeral ty -> 0
-      | _                                   -> reject_rule e rule_type at
+      | _ -> (
+        let _ := match load_word e elaborate_shared with
+          | 1 when open_asks e t in_local -> false
+          | _                             -> blame_sharing e t;
+        reject_rule e rule_type at
+      )
   )
