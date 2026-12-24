@@ -8,21 +8,21 @@ let run := new (u32, u32, u32)
 // Read both streams before the next command replaces them.
 let observed_run :=
   | (dir argv : u32) : run -> (
-    let status := capture_in (argv, 0, dir);
+    let status := capture_in argv 0 dir;
     let data := stream 1;
     run (status, data, stream 2)
   )
 
 let request :=
   | (tools dir : u32) (args : bytes) : run ->
-    observed_run dir (cat (under (tools, "lr"), literal "\t", literal args))
+    observed_run dir (cat (under tools "lr") (literal "\t") (literal args))
 
 // The same request with LR_HOME naming a private tool store.
 let request_with_store :=
   | (tools dir home : u32) (args : bytes) : run -> (
-    let store := cat (literal "LR_HOME=", home, literal "\t");
-    let driver := append (under (tools, "lr"), literal "\t");
-    observed_run dir (cat (store, driver, literal args))
+    let store := cat (literal "LR_HOME=") home (literal "\t");
+    let driver := append (under tools "lr") (literal "\t");
+    observed_run dir (cat store driver (literal args))
   )
 
 let accepted :=
@@ -38,44 +38,44 @@ let run_output :=
   )
 
 let next_line :=
-  | (b : bytes, end : u32) : u32 -> match get (b, end) with
+  | (b : bytes) (end : u32) : u32 -> match get (b, end) with
     | 10 -> end + 1
     | _  -> end
 
 // Return the offset of text in b[i, end), or end when it is absent.
 let find_text :=
-  | (b : bytes, i : u32, end : u32, text : bytes) : u32 -> match true with
+  | (b : bytes) (i end : u32) (text : bytes) : u32 -> match true with
     | _ when end < (i + (size text))                 -> end
-    | _ when equal_chunk (b, i, text, 0, size text) -> i
-    | _ -> find_text (b, i + 1, end, text)
+    | _ when equal_chunk b i text 0 (size text) -> i
+    | _ -> find_text b (i + 1) end text
 
 let quote_end :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0  -> i
     | 34 -> i
-    | _  -> quote_end (b, i + 1)
+    | _  -> quote_end b (i + 1)
 
 // --ai writes one JSON object per diagnostic. A rejection exits 1 with an
 // error object carrying a code. A trap or crash has no such object, so it
 // never counts as a rejection.
 let error_code :=
-  | (h : u32, b : bytes, i : u32) : u32 -> match get (b, i) with
+  | (h : u32) (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0 -> 0
     | _ -> (
-      let end := line_end (b, i);
-      let error := find_text (b, i, end, "\"severity\":\"error\"");
-      let code := find_text (b, i, end, "\"code\":\"");
+      let end := line_end b i;
+      let error := find_text b i end "\"severity\":\"error\"";
+      let code := find_text b i end "\"code\":\"";
       match true with
-        | _ when error == end -> error_code (h, b, next_line (b, end))
-        | _ when code == end  -> error_code (h, b, next_line (b, end))
-        | _ -> slice (h, code + 8, quote_end (b, code + 8))
+        | _ when error == end -> error_code h b (next_line b end)
+        | _ when code == end  -> error_code h b (next_line b end)
+        | _ -> slice h (code + 8) (quote_end b (code + 8))
     )
 
 let rejection_code :=
   | (result : run) : u32 -> (
     let run (status, _, err) := result;
     match status with
-      | 1 -> error_code (err, buffer err, 0)
+      | 1 -> error_code err (buffer err) 0
       | _ -> 0
   )
 
@@ -84,44 +84,44 @@ let outcome_text :=
   | (result : run) : u32 -> (
     let run (status, _, _) := result;
     let code := rejection_code result;
-    let exit := append (literal "exit ", digits status);
+    let exit := append (literal "exit ") (digits status);
     match code with
       | 0 -> exit
-      | _ -> cat (exit, literal " ", code)
+      | _ -> cat exit (literal " ") code
   )
 
 let line_count :=
-  | (b : bytes, i : u32, n : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
     | 0 -> n
-    | _ -> line_count (b, next_line (b, line_end (b, i)), n + 1)
+    | _ -> line_count b (next_line b (line_end b i)) (n + 1)
 
 let lines_with :=
-  | (b : bytes, i : u32, text : bytes, n : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) (text : bytes) (n : u32) : u32 -> match get (b, i) with
     | 0 -> n
     | _ -> (
-      let end := line_end (b, i);
-      let total := match (find_text (b, i, end, text)) == end with
+      let end := line_end b i;
+      let total := match (find_text b i end text) == end with
         | true  -> n
         | false -> n + 1;
-      lines_with (b, next_line (b, end), text, total)
+      lines_with b (next_line b end) text total
     )
 
 // Count the lines of a plan or listing that mention text.
 let mentions :=
-  | (h : u32, text : bytes) : u32 -> lines_with (buffer h, 0, text, 0)
+  | (h : u32) (text : bytes) : u32 -> lines_with (buffer h) 0 text 0
 
 let rows_equal :=
-  | (b : bytes, i : u32, text : bytes, n : u32) : u32 -> match get (b, i) with
+  | (b : bytes) (i : u32) (text : bytes) (n : u32) : u32 -> match get (b, i) with
     | 0 -> n
     | _ -> (
-      let end := line_end (b, i);
-      let same_row := match (end - i) == (size text) with
-        | true  -> equal_chunk (b, i, text, 0, size text)
+      let end := line_end b i;
+      let same_row := match (end - i) == size text with
+        | true  -> equal_chunk b i text 0 (size text)
         | false -> false;
       let total := match same_row with
         | true  -> n + 1
         | false -> n;
-      rows_equal (b, next_line (b, end), text, total)
+      rows_equal b (next_line b end) text total
     )
 
 // The trace driver writes a #plan row to stderr each time it runs the
@@ -129,30 +129,30 @@ let rows_equal :=
 let plan_rows :=
   | (result : run) : u32 -> (
     let run (_, _, err) := result;
-    rows_equal (buffer err, 0, "#plan", 0)
+    rows_equal (buffer err) 0 "#plan" 0
   )
 
 // Compare two files with cmp. A byte loop in this program would spend its
 // instruction budget on executables of a megabyte or more and then trap.
 let files_equal :=
   | (left right : u32) : bool -> (
-    let compare := cat (literal "cmp\t-s\t", left, append (literal "\t", right));
-    (capture_in (compare, 0, 0)) == 0
+    let compare := cat (literal "cmp\t-s\t") left (append (literal "\t") right);
+    (capture_in compare 0 0) == 0
   )
 
 let directory :=
   | (dir : u32) (path : bytes) : bool ->
-    (capture_in (append (literal "test\t-d\t", literal path), 0, dir)) == 0
+    (capture_in (append (literal "test\t-d\t") (literal path)) 0 dir) == 0
 
 let exists :=
-  | (path : u32) : bool -> (capture_in (append (literal "test\t-e\t", path), 0, 0)) == 0
+  | (path : u32) : bool -> (capture_in (append (literal "test\t-e\t") path) 0 0) == 0
 
 // Select what product actions wrote below the output root: artifacts and
 // their cache stamps. The planner's .work/.config cache is not a product.
 let product_find :=
   | (action : u32) : u32 -> (
     let tree := literal "find\t.work\t-type\tf\t!\t-path\t.work/.config/*\t";
-    append (tree, action)
+    append tree action
   )
 
 // One sorted relative path per product file, or zero without .work.
@@ -160,9 +160,9 @@ let products :=
   | (dir : u32) : u32 -> match directory dir ".work" with
     | false -> 0
     | true  -> (
-      let listing := append (dir, literal ".products");
-      let _ := save (listing, must_run (product_find (literal "-print"), 0, dir));
-      must_run (literal "LC_ALL=C\tsort", listing, 0)
+      let listing := append dir (literal ".products");
+      let _ := save listing (must_run (product_find (literal "-print")) 0 dir);
+      must_run (literal "LC_ALL=C\tsort") listing 0
     )
 
 let product_count :=
@@ -170,45 +170,45 @@ let product_count :=
     let listing := products dir;
     match listing with
       | 0 -> 0
-      | _ -> line_count (buffer listing, 0, 0)
+      | _ -> line_count (buffer listing) 0 0
   )
 
 // Backdate every product, then stamp a sentinel one minute later. A
 // product newer than the sentinel after the next run was written again.
 let backdate :=
-  | (dir : u32, mark : u32) : u32 -> (
+  | (dir mark : u32) : u32 -> (
     let old := literal "-exec\ttouch\t-t\t200001010000\t{}\t+";
     let _ := match directory dir ".work" with
-      | true  -> must_run (product_find old, 0, dir)
+      | true  -> must_run (product_find old) 0 dir
       | false -> 0;
-    system_call ("touch\t-t\t200001010001\t", mark)
+    system_call "touch\t-t\t200001010001\t" mark
   )
 
 let rewritten :=
-  | (dir : u32, mark : u32) : u32 -> match directory dir ".work" with
+  | (dir mark : u32) : u32 -> match directory dir ".work" with
     | false -> 0
-    | true  -> must_run (product_find (append (literal "-newer\t", mark)), 0, dir)
+    | true  -> must_run (product_find (append (literal "-newer\t") mark)) 0 dir
 
 let fixture :=
-  | (leaf : bytes) : u32 -> append (literal "lyren/.x/tests/build/", literal leaf)
+  | (leaf : bytes) : u32 -> append (literal "lyren/.x/tests/build/") (literal leaf)
 
 let copy_into :=
-  | (source : u32, dir : u32) : u32 ->
-    must_run (cat (literal "cp\t-R\t", source, append (literal "/.\t", dir)), 0, 0)
+  | (source dir : u32) : u32 ->
+    must_run (cat (literal "cp\t-R\t") source (append (literal "/.\t") dir)) 0 0
 
 // Each scenario starts from its own copy of the package example: valid
 // sources, the tools of this run and no cache.
 let fresh :=
   | (root : u32) (name : bytes) : u32 -> (
-    let dir := under (root, name);
-    let _ := system_call ("mkdir\t", dir);
-    let _ := copy_into (fixture "package", dir);
+    let dir := under root name;
+    let _ := system_call "mkdir\t" dir;
+    let _ := copy_into (fixture "package") dir;
     dir
   )
 
 let overlay :=
   | (dir : u32) (case : bytes) : u32 ->
-    copy_into (append (fixture "cases/", literal case), dir)
+    copy_into (append (fixture "cases/") (literal case)) dir
 
 let prepared :=
   | (root : u32) (case : bytes) : u32 -> (
