@@ -44,6 +44,7 @@ and LF. This detects a silent trap and any facts before or after the error.
 | 31–33 | Final occurrence and unknown name at the new 122,879 byte limit, plus rejection of one excess byte |
 | 34 | Labels of a product in declared, inferred and singleton types |
 | 35 | Values that an expression computes, one of them the prefix of a call |
+| 36 | Lists, nested and empty, and the names that a list pattern binds |
 
 Cases 1–8 cover all five tests in the former type query suite.
 Case 13 also checks all rows of the remaining-inputs example from

@@ -52,6 +52,9 @@ between the lexer and the parser and removes their headers, so later
 passes see one unit. A unit without headers skips the pass.
 A [computed value](../../../.x/spec/s0/#computed-values) compiles to a function
 without inputs, which `computed` calls at each use.
+The type of a [list](../../../.x/spec/s0/#lists) is the interned product of
+bytes and its item, moved by 2000000, so it has the width of a record at hand.
+`joined` gives the type that two values share when one holds an empty list.
 Operators follow [their precedence](../../../.x/spec/s0/#pipelines-and-operator-precedence)
 and a pipe passes its left value as the last input. `pipeline` compiles the
 left side first and leaves its type in `at_piped` for the call that takes it.
