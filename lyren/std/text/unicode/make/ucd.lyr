@@ -1,0 +1,127 @@
+// Reading files of the Unicode Character Database from the input. A line of data
+// names a code point or a range, and then it has fields between semicolons. A
+// comment starts with #. A line lies in a longer region, and a zero byte ends it.
+let env.package.cmp.(larger)
+let env.package.io.input
+let env.package.io.print
+let env.package.num.digits
+let env.package.text.find
+let env.package.text.scan
+
+// The code points from first up to stop that a line is about.
+let {public} entry := (
+  | codes (first : u32, stop : u32)
+  | finished
+)
+
+// Read the next line of data.
+let {public} next :=
+  | (line : bytes) : entry -> match read_line line with
+    | 0 -> finished
+    | _ -> match get (line, 0) with
+      | 0  -> next line
+      | 35 -> next line
+      | _  -> codes_of line
+
+// Read any line. The answer is 0 after the end of the input.
+let read_line :=
+  | (line : bytes) : u32 -> match input.next_line line with
+    | input.line count -> 1 + put (line, count, 0)
+    | input.rest count -> put (line, count, 0) + count
+    | input.long _     -> fail "This line is longer than any of the database."
+
+// UnicodeData.txt gives a large range in two lines. The first one has a name
+// such as <Hangul Syllable, First>, and the next one has the last code point.
+let codes_of :=
+  | (line : bytes) : entry -> (
+    let (first, stop) := code line 0 0;
+    let (last, _)     := match true with
+      | _ when get (line, stop) = 46 -> code line (stop + 2) 0
+      | _ when opens_range line -> (
+        let _ := read_line line;
+        code line 0 0
+      )
+      | _                       -> (first, stop);
+    codes (first := first, stop := last + 1)
+  )
+
+let opens_range :=
+  | (line : bytes) : bool -> (
+    let (_, stop) := field line 1;
+    match get (line, stop - 1) with
+      | 62 -> find.is_slice ", First>" line (stop - 8) stop
+      | _  -> false
+  )
+
+// The code point that some hexadecimal digits spell, and the index after them.
+let {public} code :=
+  | (line : bytes) (at sum : u32) : (u32, u32) ->
+    match digits.value (get (line, at)) with
+      | digits.digit number -> code line (at + 1) (sum * 16 + number)
+      | digits.other        -> (sum, at)
+
+// The start and the end of a field without the blanks around it. Field 0 has
+// the code points. A field that the line does not have is empty.
+let {public} field :=
+  | (line : bytes) (number : u32) : (u32, u32) -> field_from line number 0
+
+let field_from :=
+  | (line : bytes) (number at : u32) : (u32, u32) -> (
+    let stop := scan.until_any 59 35 0 line at;
+    match number with
+      | 0 -> (
+        let start := scan.past_blanks line at;
+        (start, scan.back_past_spaces line stop |> larger start)
+      )
+      | _ -> match get (line, stop) with
+        | 59 -> field_from line (number - 1) (stop + 1)
+        | _  -> (stop, stop)
+  )
+
+// Which one of some names a field has, counted from 0.
+let {public} name_in :=
+  | (names : [bytes]) (line : bytes) (number : u32) : find.place -> (
+    let (start, stop) := field line number;
+    name_from names 0 line start stop
+  )
+
+let name_from :=
+  | (names : [bytes]) (at : u32) (line : bytes) (start stop : u32) : find.place ->
+    match names with
+      | [] -> find.missing
+      | [name, ..rest] -> match find.is_slice name line start stop with
+        | true  -> find.found at
+        | false -> name_from rest (at + 1) line start stop
+
+// Print the comment that a table starts with. It says which program made it from
+// which files. The input has their digests in front, as shasum prints them,
+// and then come the files in the same order.
+let {public} head :=
+  | (line name : bytes) (files : [bytes]) : u32 -> (
+    let _ := print.text "// This is the output of //std/text/unicode:make_";
+    let _ := print.text name + print.line ". Do not change it.";
+    let _ := print.line "// The command is";
+    let _ := print.text "//     { shasum -a 256 \"$@\"; cat \"$@\"; } | make_";
+    let _ := print.line name + print.line "// for these files of Unicode 17.0.0.";
+    let _ := digests line files;
+    print.line "//"
+  )
+
+let digests :=
+  | (line : bytes) (files : [bytes]) : u32 -> match files with
+    | [] -> 0
+    | [file, ..rest] -> (
+      let _ := read_line line;
+      let _ := match find.is_at file line 66 with
+        | true  -> print.text "//     " + print.line file
+        | false -> fail "The input starts with the output of shasum -a 256.";
+      let _ := print.text "//       " + print.part line 0 64 + print.line "";
+      digests line rest
+    )
+
+// Print a reason and stop the program.
+let fail :=
+  | (reason : bytes) : u32 -> (
+    let _ := print.line reason;
+    get (reason, size reason)
+  )

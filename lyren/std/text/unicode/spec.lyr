@@ -1,0 +1,254 @@
+let env.memory := 4
+
+let env.package.cmp.(larger)
+let env.package.num.digits
+let env.package.text.scan
+let env.package.text.unicode
+let env.package.text.unicode.pages
+let env.package.text.unicode.tables.kinds
+
+// Code points of a category, in hexadecimal digits.
+let sample := new (unicode.general_category, bytes)
+
+let category_samples := [
+  sample (unicode.uppercase_letter,      "41 C9 10C80 1D400"),
+  sample (unicode.lowercase_letter,      "61 DF 1E9B"),
+  sample (unicode.titlecase_letter,      "1C5 1F88"),
+  sample (unicode.modifier_letter,       "2B0 3005 30FC"),
+  sample (unicode.other_letter,          "AA 3042 4E00 AC00 33479"),
+  sample (unicode.nonspacing_mark,       "301 3099 1E000 E01EF"),
+  sample (unicode.spacing_mark,          "903 1D165"),
+  sample (unicode.enclosing_mark,        "20DD A670"),
+  sample (unicode.decimal_number,        "30 39 663 FF19 1D7FF"),
+  sample (unicode.letter_number,         "2160 3007"),
+  sample (unicode.other_number,          "B2 BD 2460"),
+  sample (unicode.connector_punctuation, "5F 203F"),
+  sample (unicode.dash_punctuation,      "2D 2014"),
+  sample (unicode.open_punctuation,      "28 300C"),
+  sample (unicode.close_punctuation,     "29 300D"),
+  sample (unicode.initial_punctuation,   "AB 2018"),
+  sample (unicode.final_punctuation,     "BB 2019"),
+  sample (unicode.other_punctuation,     "21 3001"),
+  sample (unicode.math_symbol,           "2B D7 2208"),
+  sample (unicode.currency_symbol,       "24 20AC 20C1"),
+  sample (unicode.modifier_symbol,       "5E 1F3FB"),
+  sample (unicode.other_symbol,          "A9 1F600"),
+  sample (unicode.space_separator,       "20 A0 3000"),
+  sample (unicode.line_separator,        "2028"),
+  sample (unicode.paragraph_separator,   "2029"),
+  sample (unicode.control,               "0 A 7F 85"),
+  sample (unicode.format,                "AD 200D E0001"),
+  sample (unicode.surrogate,             "D800 DFFF"),
+  sample (unicode.private_use,           "E000 F0000 10FFFD"),
+  sample (unicode.unassigned,            "378 FFFF 3347A 10FFFF 110000 FFFFFFFF"),
+]
+
+// The first sample with another category, or 0 if there is none.
+let misplaced :=
+  | (table : unicode.table) (samples : [sample]) : u32 -> match samples with
+    | [] -> 0
+    | [sample (kind, codes), ..rest] -> (
+      let found := misplaced_from table (place kind) codes 0;
+      match found with
+        | 0 -> misplaced table rest
+        | _ -> found
+    )
+
+let misplaced_from :=
+  | (table : unicode.table) (wanted : u32) (codes : bytes) (at : u32) : u32 ->
+    match at < size codes with
+      | false -> 0
+      | true  -> (
+        let code := code_at codes at 0;
+        match place (unicode.category table code) = wanted with
+          | true  -> misplaced_from table wanted codes (after codes at)
+          | false -> code
+      )
+
+let code_at :=
+  | (codes : bytes) (at sum : u32) : u32 -> match at < size codes with
+    | false -> sum
+    | true  -> match digits.value (get (codes, at)) with
+      | digits.digit value -> code_at codes (at + 1) (sum * 16 + value)
+      | digits.other       -> sum
+
+let after :=
+  | (codes : bytes) (at : u32) : u32 ->
+    scan.until_space codes at |> scan.past_spaces codes
+
+// The place of a category in the order of the Unicode Standard, from 0 for
+// unassigned.
+let place :=
+  | (kind : unicode.general_category) : u32 -> match kind with
+    | unicode.unassigned            -> 0
+    | unicode.uppercase_letter      -> 1
+    | unicode.lowercase_letter      -> 2
+    | unicode.titlecase_letter      -> 3
+    | unicode.modifier_letter       -> 4
+    | unicode.other_letter          -> 5
+    | unicode.nonspacing_mark       -> 6
+    | unicode.spacing_mark          -> 7
+    | unicode.enclosing_mark        -> 8
+    | unicode.decimal_number        -> 9
+    | unicode.letter_number         -> 10
+    | unicode.other_number          -> 11
+    | unicode.connector_punctuation -> 12
+    | unicode.dash_punctuation      -> 13
+    | unicode.open_punctuation      -> 14
+    | unicode.close_punctuation     -> 15
+    | unicode.initial_punctuation   -> 16
+    | unicode.final_punctuation     -> 17
+    | unicode.other_punctuation     -> 18
+    | unicode.math_symbol           -> 19
+    | unicode.currency_symbol       -> 20
+    | unicode.modifier_symbol       -> 21
+    | unicode.other_symbol          -> 22
+    | unicode.space_separator       -> 23
+    | unicode.line_separator        -> 24
+    | unicode.paragraph_separator   -> 25
+    | unicode.control               -> 26
+    | unicode.format                -> 27
+    | unicode.surrogate             -> 28
+    | unicode.private_use           -> 29
+
+let class := (
+  | letter
+  | mark
+  | digit
+  | number
+  | punctuation
+  | symbol
+  | upper
+  | lower
+  | xid_start
+  | xid_continue
+  | space
+  | default_ignorable
+  | bidi_control
+)
+
+// A class with code points that it has, and with others that it does not have.
+let bound := new (class, bytes, bytes)
+
+let class_bounds := [
+  bound (letter,       "41 AA 1C5 2B0 3042 33479", "40 30 301 2160 24B6 3347A"),
+  bound (mark,         "301 903 20DD E01EF",       "41 5E 200D"),
+  bound (digit,        "30 39 E50 1D7CE",          "2F 3A B2 2160 1D7CD"),
+  bound (number,       "30 B2 2160 3007",          "41 4E00"),
+  bound (punctuation,  "21 5F 2014 3001",          "24 2B 5E"),
+  bound (symbol,       "24 2B 5E A9 1F600",        "21 5F 41"),
+  bound (upper,        "41 5A 2160 24B6 1F130",    "40 5B 61 1C5 3042 1F16A"),
+  bound (lower,        "61 7A AA 345 2170 24D0",   "60 7B 41 1C5 3042 301"),
+  bound (xid_start,    "41 AA 2118 2160 3042",     "30 5F 301 37A E33 1F600"),
+  bound (xid_continue, "30 5F B7 301 E33 200D",    "2D 37A 2E2F 1F600"),
+  bound (space,        "9 D 20 85 A0 2029 3000",   "8 E 200B 2060 FEFF"),
+  bound (default_ignorable, "AD 34F 3164 FE0F FFF8 E0FFF", "AC 20 FFF9 E1000"),
+  bound (bidi_control, "61C 200E 202E 2066 2069",  "200D 2010 2065 206A"),
+]
+
+// The first code point on the wrong side of a class, or 0 if there is none.
+let astray :=
+  | (table : unicode.table) (bounds : [bound]) : u32 -> match bounds with
+    | [] -> 0
+    | [bound (kind, some, others), ..rest] -> (
+      let inside  := without 1 table kind some   0;
+      let outside := without 0 table kind others 0;
+      match inside + outside with
+        | 0 -> astray table rest
+        | _ -> larger inside outside
+    )
+
+// The first code point of a list that does not have an answer.
+let without :=
+  | (answer : u32) (table : unicode.table) (kind : class) (codes : bytes)
+    (at : u32) : u32 -> match at < size codes with
+      | false -> 0
+      | true  -> (
+        let code := code_at codes at 0;
+        match has table kind code = answer with
+          | true  -> without answer table kind codes (after codes at)
+          | false -> code
+      )
+
+let has :=
+  | (table : unicode.table) (kind : class) (code : u32) : u32 -> truth (
+    match kind with
+      | letter            -> unicode.letter       table code
+      | mark              -> unicode.mark         table code
+      | digit             -> unicode.digit        table code
+      | number            -> unicode.number       table code
+      | punctuation       -> unicode.punctuation  table code
+      | symbol            -> unicode.symbol       table code
+      | upper             -> unicode.upper        table code
+      | lower             -> unicode.lower        table code
+      | xid_start         -> unicode.xid_start    table code
+      | xid_continue      -> unicode.xid_continue table code
+      | space             -> unicode.space code
+      | default_ignorable -> unicode.default_ignorable code
+      | bidi_control      -> unicode.bidi_control code
+  )
+
+let truth :=
+  | (answer : bool) : u32 -> match answer with
+    | true  -> 1
+    | false -> 0
+
+// One number for the answers about all code points below stop: sum * 31 + word
+// for each of them, from 0 on. A single word that differs always changes the
+// sum, since 31 is odd.
+let sum_of :=
+  | (stop : u32) (table : unicode.table) : u32 -> sum_from stop table 0 0
+
+let sum_from :=
+  | (stop : u32) (table : unicode.table) (code sum : u32) : u32 ->
+    match code < stop with
+      | false -> sum
+      | true  -> (
+        let capital := truth (unicode.upper        table code) * 32;
+        let small   := truth (unicode.lower        table code) * 64;
+        let first   := truth (unicode.xid_start    table code) * 128;
+        let next    := truth (unicode.xid_continue table code) * 256;
+        let word    := place (unicode.category table code) + capital + small;
+        sum_from stop table (code + 1) (sum * 31 + word + first + next)
+      )
+
+// The same for the three classes that need no table.
+let sum_without_table :=
+  | (stop code sum : u32) : u32 -> match code < stop with
+    | false -> sum
+    | true  -> (
+      let blank   := truth (unicode.space code);
+      let ignored := truth (unicode.default_ignorable code) * 2;
+      let turning := truth (unicode.bidi_control code) * 4;
+      sum_without_table stop (code + 1) (sum * 31 + blank + ignored + turning)
+    )
+
+// The table with another number for the first run of its first row.
+let changed :=
+  | (_ : u32) : unicode.table -> (
+    let rows := kinds.rows;
+    let _    := match rows with
+      | []           -> 0
+      | [first, .._] -> put (first, 2, get (first, 2) - 1);
+    unicode.table (pages.load kinds.pages kinds.facts rows)
+  )
+
+// A program that shares no code with this package has made both sums from the
+// files DerivedGeneralCategory.txt, DerivedCoreProperties.txt and PropList.txt.
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "gives samples of every category their category"
+    | expect (misplaced (unicode.prepare 0) category_samples) to_be 0
+
+  | it "draws the line of each class"
+    | expect (astray (unicode.prepare 0) class_bounds) to_be 0
+
+  | it "answers for every code point as the database does"
+    | expect (unicode.prepare 0 |> sum_of 1114112) to_be 3729762678
+    | expect (sum_without_table 1114112 0 0) to_be 2346152023
+
+  | it "answers something else after a change of the table"
+    | expect (unicode.prepare 0 |> sum_of 256) to_be 2485722850
+    | expect (changed 0 |> sum_of 256) to_be 1414061282
+)

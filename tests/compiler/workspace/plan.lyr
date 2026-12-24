@@ -24,11 +24,20 @@ let nested := [
   "iter", "mem", "num", "ptr", "random", "sync", "text", "time", "web",
 ]
 
+// The packages nested in one of those. The driver reads them in a round of
+// their own.
+let inner := ["text/unicode"]
+
+let inner_rows :=
+  | (name : bytes) : bytes -> match size name with
+    | 8 when has_at name "std/text" 0 0 -> child_rows ["unicode"]
+    | _                                 -> ""
+
 // The suites of std in the order of their tasks.
 let suites := [
   "checksum", "cmp", "collections", "doc", "encoding", "flags", "fs", "io", "iter",
   "json", "mem", "num", "ptr", "random", "scan", "std", "sync", "text", "texts",
-  "time", "words",
+  "time", "unicode", "words",
 ]
 
 let suite_tasks :=
@@ -67,8 +76,10 @@ let packages :=
   | (dir graph : bytes) (at : u32) (left : [(bytes, bytes)]) : bytes ->
     match left with
       | [] -> (
-        let _ := require (has_at graph "profile\t" at 0) "member count";
-        concat graph (nested_members nested) (nested_packages dir nested)
+        let _     := require (has_at graph "profile\t" at 0) "member count";
+        let outer := append_bytes (nested_members nested) (nested_packages dir nested);
+        let last  := append_bytes (nested_members inner)  (nested_packages dir inner);
+        concat graph outer last
       )
       | [(name, path), ..rest] -> (
         let key     := concat "member\t" name "\t";
@@ -85,13 +96,15 @@ let packages :=
 // each after the packages of the round before, then reads their packages.
 let declared :=
   | (records : bytes) (later : [(bytes, bytes)]) : bytes -> match later with
-    | [] -> (
-      let children := child_rows nested;
-      let rest     := size records - size children;
-      let _        := require (has_at records children rest 0) "nested packages";
-      field (alloc rest) records 0 0
-    )
+    | []       -> without_children records (child_rows nested)
     | [_, .._] -> records
+
+let without_children :=
+  | (records children : bytes) : bytes -> (
+    let rest := size records - size children;
+    let _    := require (has_at records children rest 0) "nested packages";
+    field (alloc rest) records 0 0
+  )
 
 let nested_members :=
   | (names : [bytes]) : bytes -> match names with
@@ -112,7 +125,8 @@ let nested_packages :=
       let records := member_rows dir name (concat "lyren/" name "/.config.lyr");
       let header  := concat "package\t" name "\n";
       let _       := require (has_at records header 0 0) name;
-      append_bytes records (nested_packages dir rest)
+      let kept    := without_children records (inner_rows name);
+      append_bytes kept (nested_packages dir rest)
     )
 
 // The root is an ordinary module whose value is a workspace. The driver
