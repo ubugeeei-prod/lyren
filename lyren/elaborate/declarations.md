@@ -75,6 +75,8 @@ hold inside them.
   its second use is unsupported `generic`. A match moves the payloads that
   its arm binds out of the subject, and what the arm does not bind is
   dropped there.
+- **Results.** `result t e` has the constructors `ok` and `err` and matches
+  as an option does. [Results](results.md) gives its rules.
 - **Generalization.** Full Lyren generalizes a pure binding whose type
   keeps an unknown, as `let v := none`, and each use instantiates it.
   Apart from the type parameters of a function, below, this checker has

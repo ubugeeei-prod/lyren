@@ -72,7 +72,9 @@ files. The second starts with the first eight of them.
     of their fields and the unit operation that a `default` call runs.
 23. [sums.lyr](sums.lyr) checks declared sums and their constructors.
 24. [variants.lyr](variants.lyr) checks the patterns on a sum.
-25. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+25. [results.lyr](results.lyr) checks the type `result t e`, its
+    constructors `ok` and `err` and the patterns on them.
+26. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after scope.lyr with these files.
@@ -128,8 +130,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-129,700 bytes and 33,400 tokens, the settling filter 81,600 bytes
-and 22,300 tokens, and the parse filter 77,800 bytes and 21,700 tokens.
+132,400 bytes and 34,100 tokens, the settling filter 83,100 bytes
+and 22,700 tokens, and the parse filter 77,800 bytes and 21,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -231,8 +233,9 @@ used that way.
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 
 A type is `bool`, an integer type, a floating type, `str`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t`, `cell t`, `array t n`, `slice t`, `box t`, `vec t`,
-`ptr t`, `ptr_mut t`, a declared sum with its argument, `provider`, `fin n`, `layout packed t` for a
+`option t`, `result t e`, `never`, which has no value, `ref t`, `mut t`,
+`cell t`, `array t n`, `slice t`, `box t`, `vec t`, `ptr t`, `ptr_mut t`, a declared sum
+with its argument, `provider`, `fin n`, `layout packed t` for a
 record `t` or a function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a
 loan, which the effect `state r` may name after it.
 The packed layout is a distinct type whose representation is the
@@ -242,7 +245,8 @@ read here; `layout c` and `layout (align n)` remain unsupported. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
 `async`, `fail`, `diverge`, `random`, `alloc` and `unsafe`. The prelude
-supplies `true`, `false`, `some`, `none`, `cell : a -> cell a`,
+supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
+`err : e -> result t e`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
 input and never returns, a constructor for each integer type, such
@@ -275,8 +279,9 @@ future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with h (e)`, whose value a
 sequence discards if `h` is `attempt`. An arm's pattern is a name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
-as in `some (some n)` or `some none`, a numeral such as `0xff` or `(-5)`
-for a subject of an integer type, a constructor of a declared sum with
+as in `some (some n)` or `some none`, `ok p` or `err p` for a result,
+a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
+constructor of a declared sum with
 a pattern for its field or `(p, q)` for its pair, or a record pattern such as
 `(width := w, height := _)`, and parentheses change none of them. Any
 arm may have a guard, whose condition may also state an equality
@@ -535,7 +540,7 @@ Effect rows of several variables, recursion without a signature, type
 parameters of several clauses, of clause values and of values other than
 functions, copy and drop obligations on a parameter, the group filter's
 certificates in the checker, reading a cell, `sync`, written future types,
-results and the scopes that keep them, handler values outside a scope, the
+scopes that keep the result of `attempt`, handler values outside a scope, the
 regions of providers, the sequence form `let _ := with h;`, randomness,
 usage annotations, linear values, one-shot clause values, destructors,
 products other than records, positional and spread record arguments,
