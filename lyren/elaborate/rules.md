@@ -180,7 +180,7 @@ inputs, type parameters, sums, records and overload sets.
   `slice.get : u32 -> ref (slice A) -> option (ref A)` is total and adds no
   failure effect, so a pure guard may use it. Its index is not yet the
   target's, which [layout queries](layouts.md#layout-queries) give.
-  `slice.at`, `slice.split_at` and the view of an [array](README.md#arrays)
+  `slice.at`, `slice.split_at` and the view of an [array](arrays.md)
   are missing, so no slice can be made yet and an array where a loan of such
   a slice belongs is unsupported. A local or declaration named `slice` hides
   the word.
