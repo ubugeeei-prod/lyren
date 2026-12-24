@@ -40,8 +40,8 @@ The backends below stop it after five billion instructions for each MiB.
 
 | Tools | Supported |
 | --- | --- |
-| [Native lowerers and process linkers](../../compiler/backends/native/), [LLVM](../../compiler/backends/llvm/), [constant folding](../../compiler/README.md#optional-constant-folding) and [inlining](../../compiler/inspect/README.md#inlining) | 1 to 15 |
-| The seeds of the [first boot](#native-first-boot), the [WebAssembly lowerer](../../compiler/backends/wasm/), the [playground](../../playground/) and the [archive packer](../../build/README.md#embedded-tool-archive) | 1 |
+| [Native lowerers and process linkers](../../compiler/backends/native/), [LLVM](../../compiler/backends/llvm/), [constant folding](../../compiler/README.md#optional-constant-folding), [inlining](../../compiler/inspect/README.md#inlining) and the [archive packer](../../build/README.md#embedded-tool-archive) | 1 to 15 |
+| The seeds of the [first boot](#native-first-boot), the [WebAssembly lowerer](../../compiler/backends/wasm/) and the [playground](../../playground/) | 1 |
 
 C0 writes 1 unless the unit [asks for more](../../.x/spec/s0/README.md#memory).
 The [memory suite](../../../tests/compiler/memory/) runs programs at the bounds

@@ -82,7 +82,7 @@ a scope without its module or name must stop the build with `E26` at that
 place. Both programs share [copies.lyr](copies.lyr).
 
 [stale.lyr](stale.lyr) runs as its own program on the workspace in
-[stale](stale/.config.lyr). It gives every target an old product of four
+[stale](stale/.config.lyr). It gives every target an old product of 16
 megabytes with a wrong key, which is more to hash than one process has fuel
 for, and builds without a label. Then it checks that a failed target ends
 the build with one diagnostic, that a process without fuel says so and lyren

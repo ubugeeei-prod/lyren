@@ -102,7 +102,7 @@ product of its own label, so a later labeled request reuses them. A
 first-boot package manifest still needs a workspace.
 
 Every target of such a build has a process of its own, because hashing the
-sources and products of all of them takes more fuel than one process has.
+sources and products of all of them can take more fuel than one process has.
 The first target that fails ends the build with its status. After a trap,
 such as `lyren: Out of fuel`, lyren adds `Stopped while building //PKG:ID`.
 
@@ -576,12 +576,12 @@ and [inspect the resulting library](packages.md#inspect-a-standalone-artifact).
 The [archive replay](../../tests/compiler/archive/runner.lyr) tests the
 [encoder](pack.lyr) and an independent
 [decoder](../../tests/compiler/archive/expand.lyr). The installed driver reads no
-archive. Its filters are already native. The archive does not name the
-[memory](../bootstrap/b0/README.md#memory) of a program, so the encoder refuses
-an image that asks for more than one MiB.
+archive. Its filters are already native.
 
 The [test catalog](../../tests/compiler/archive/catalog.lyr) starts with
-`4c 52 41 07`. Tags 20 through 155 encode constants 0 through 135.
+`4c 52 41 08`. The first byte of a payload is the
+[memory](../bootstrap/b0/README.md#memory) of the program in MiB, and the
+instructions follow. Tags 20 through 155 encode constants 0 through 135.
 Tag 156 encodes consecutive zero-operand instructions 17 and 3.
 Tag 157 encodes 256. Tags 158 and 159 use the next byte plus 16 as
 the forward distance for an unconditional or conditional jump.
