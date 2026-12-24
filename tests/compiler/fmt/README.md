@@ -21,6 +21,7 @@ formatter ran.
 | Strings | [strings.lyr](strings.lyr), its layout and a CRLF copy | [strings.out](strings.out), the same again, and CRLF |
 | Expressions | [expressions.lyr](expressions.lyr), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
 | Symbols | [symbols.lyr](symbols.lyr), its layout and a CRLF copy | [symbols.out](symbols.out), the same again, and CRLF |
+| Imports | [imports.lyr](imports.lyr), its layout and a CRLF copy | [imports.out](imports.out), the same again, and CRLF |
 | Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
 | Attachment | [attached.lyr](attached.lyr) and its layout | [attached.out](attached.out), the same again, and the same `lyren docs` page for both |
 | Recovery | [recovered.lyr](recovered.lyr), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
