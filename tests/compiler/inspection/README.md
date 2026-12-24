@@ -55,7 +55,7 @@ The cases cover these observations.
   six lost, each line with its denominator. A full trace loses nothing
   more than the extra events, a trace without room loses all, and a loss
   count at its top stays there. The cost report built from
-  `lyren/compiler/cost.lr` lists `trace_record` with no effect and no
+  `lyren/compiler/cost.lr` lists `trace.record` with no effect and no
   allocation, while it lists the recorders of `trace_grow.lr` with
   `{alloc}` and `{write}`.
 - **Sharing.** With `left` and `right` as roots, `step` lists both roots
