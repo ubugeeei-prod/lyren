@@ -38,18 +38,24 @@ let print_source :=
       print_source b (i + 1) stop
     )
 
+// The spelling of a name. Each byte of it takes 2 thousand B0 instructions.
 let print_node :=
-  | (b : bytes) (node : u32) : u32 ->
-    print_source b (node_start b node) (node_end b node)
+  | (b v : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    let stop  := node_end   b node;
+    match room_for v ((stop - start) * 2) with
+      | room_left  -> print_source b start stop
+      | room_spent -> print_text "other" 0
+  )
 
 // A drop after main returned prints end, and a body without a name ?. A name
 // selected from a module prints as that module declares it.
 let print_name :=
-  | (b : bytes) (kind name : u32) : u32 -> match name with
+  | (b v : bytes) (kind name : u32) : u32 -> match name with
     | 0 -> match kind with
       | 3 -> print_text "end" 0
       | _ -> print_text "?"   0
-    | _ -> print_node b (denoted_name b name)
+    | _ -> print_node b v (denoted_name b name)
 
 // A fragment of a literal decodes into a buffer of its write position, its
 // full flag and syntax_source_limit bytes, since no fragment decodes to
@@ -63,69 +69,88 @@ let text_limit := 65536
 
 let text_depth := 16
 
+// A text renders in two passes. The first one is unseen, asks for the work
+// of both and tells whether the text renders, and the second one is shown.
+let rendering := (
+  | unseen
+  | shown
+)
+
 // Render the text that a run gave, as the checker read its literal, from
 // depth texts in and sum bytes on: each fragment of its literal, as
 // lyren/syntax/fragments.lyr decodes it into out, and between them the
 // value of each hole, a number in decimal and a text as it renders. Give
 // the bytes so far, or text_limit + 1 for a text that cannot render, as a
 // fragment that does not decode, a hole of another kind, a text nested
-// deeper than text_depth or more than text_limit bytes. When shown is set,
-// print the bytes as a literal spells them.
+// deeper than text_depth, more than text_limit bytes or more work than the
+// observer has left. The second pass prints the bytes as a literal spells
+// them.
 let render_text :=
-  | (b v out : bytes) (text depth sum : u32) (shown : bool) : u32 -> (
+  | (b v out : bytes) (text depth sum : u32) (pass : rendering) : u32 -> (
     let node  := value_first  v text;
     let holes := value_second v text;
     match depth = text_depth with
       | true  -> text_limit + 1
       | false -> render_parts b v out node (node_start b node) (first_child b node)
-        holes depth sum shown
+        holes depth sum pass
   )
 
 // The fragment from from to the next hole or the end of the literal, then
-// that hole's value and the rest.
+// that hole's value and the rest. In two passes a hole takes 78 thousand B0
+// instructions and each byte of the source what byte_work gives.
 let render_parts :=
-  | (b v out : bytes) (node from hole link depth sum : u32) (shown : bool) : u32 -> (
+  | (b v out : bytes) (node from hole link depth sum : u32)
+    (pass : rendering) : u32 -> (
     let end  := node_end b node;
     let stop := match hole with
       | 0 -> end
       | _ -> node_start b hole;
+    let asked := match pass with
+      | unseen -> room_for v (78 + (stop - from) * byte_work b end)
+      | shown  -> room_left;
     let _ := store_word out 0 8;
     let _ := store_word out 4 0;
-    let (reason, _) := syntax_fragment b out (node_start b node) end from stop;
+    let (reason, _) := match asked with
+      | room_left  -> syntax_fragment b out (node_start b node) end from stop
+      | room_spent -> (1, 0);
     let total := sum + (load_word out 0 - 8);
-    let _     := match shown with
-      | true  -> print_decoded out 8 (load_word out 0)
-      | false -> 0;
+    let _     := match pass with
+      | unseen -> 0
+      | shown  -> print_decoded out 8 (load_word out 0);
     match true with
       | _ when 0 < reason         -> text_limit + 1
       | _ when text_limit < total -> text_limit + 1
       | _ when hole = 0           -> total
       | _ -> (
-        let rendered := render_hole b v out (value_first v link) depth total shown;
+        let rendered := render_hole b v out (value_first v link) depth total pass;
         match text_limit < rendered with
           | true  -> rendered
           | false -> render_parts b v out node (node_end b hole) (next_sibling b hole)
-            (value_second v link) depth rendered shown
+            (value_second v link) depth rendered pass
       )
   )
 
-// A number takes its decimal digits, counted as ten for each of its words,
-// and a text renders one level deeper.
+// A blank line of a multiline literal takes the most work for its one byte.
+let byte_work :=
+  | (b : bytes) (end : u32) : u32 -> match source_byte b (end - 3) with
+    | 34 when source_byte b (end - 2) = 34 -> 24
+    | _                                    -> 16
+
+// A number takes its decimal digits, which the first pass counts as ten for
+// each of its words and one for the mark of a negative one, since -2^64 takes
+// 21 in two words. A text renders one level deeper.
 let render_hole :=
-  | (b v out : bytes) (value depth sum : u32) (shown : bool) : u32 ->
+  | (b v out : bytes) (value depth sum : u32) (pass : rendering) : u32 ->
     match value_kind v value with
-      | 2 -> (
-        let renders := match shown with
-          | true  -> (
-            let _ := print_number v out value;
-            true
-          )
-          | false -> number_prints v value;
-        match renders with
-          | true  -> sum + number_count v value * 10
-          | false -> text_limit + 1
-      )
-      | 3 -> render_text b v out value (depth + 1) sum shown
+      | 2 -> match pass with
+        | unseen -> match number_room v value with
+          | room_left  -> sum + number_count v value * 10 + get (v, value + 1)
+          | room_spent -> text_limit + 1
+        | shown  -> (
+          let _ := print_number v out value;
+          sum
+        )
+      | 3 -> render_text b v out value (depth + 1) sum pass
       | _ -> text_limit + 1
 
 let print_hex :=
@@ -183,19 +208,19 @@ let print_decoded :=
 // never in part.
 let text_renders :=
   | (b v out : bytes) (text : u32) : bool ->
-    opposite (text_limit < render_text b v out text 0 0 false)
+    opposite (text_limit < render_text b v out text 0 0 unseen)
 
 let print_entry :=
   | (b v out : bytes) (text : u32) : u32 -> match text_renders b v out text with
     | false -> print_text "other" 0
-    | true  -> render_text b v out text 0 0 true
+    | true  -> render_text b v out text 0 0 shown
 
 let print_quoted :=
   | (b v out : bytes) (text : u32) : u32 -> match text_renders b v out text with
     | false -> print_text "other" 0
     | true  -> (
       let _ := write 34;
-      let _ := render_text b v out text 0 0 true;
+      let _ := render_text b v out text 0 0 shown;
       write 34
     )
 
@@ -205,8 +230,8 @@ let print_quoted :=
 let print_shown :=
   | (b v out : bytes) (request i : u32) : u32 -> match request with
     | 76 -> print_entry b v out (event_node v i)
-    | 68 -> print_node b (run_declaration_name v (value_first v (event_node v i)))
-    | _  -> print_name b (event_kind v i) (event_name v i)
+    | 68 -> print_node b v (run_declaration_name v (value_first v (event_node v i)))
+    | _  -> print_name b v (event_kind v i) (event_name v i)
 
 // The events of a kind in order, joined by commas, after opening, or none
 // when there is no such event.
@@ -233,17 +258,17 @@ let print_events :=
 // none, or some and its payload. A product prints its components, as in
 // (1, true) and (1,).
 let print_result :=
-  | (b v out : bytes) (value : u32) : u32 -> match value_kind v value with
+  | (b v out : bytes) (value : u32) : u32 -> match shown_kind v value with
     | 1  -> match value_first v value with
       | 1 -> print_text "true"  0
       | _ -> print_text "false" 0
-    | 2  -> match number_prints v value with
-      | true  -> print_number v out value
-      | false -> print_text "other" 0
+    | 2  -> match number_room v value with
+      | room_left  -> print_number v out value
+      | room_spent -> print_text "other" 0
     | 3  -> print_quoted b v out value
     | 4  -> print_text "()" 0
     | 5  -> (
-      let _ := print_node b (run_declaration_name v (value_first v value));
+      let _ := print_node b v (run_declaration_name v (value_first v value));
       let _ := write 32;
       print_result b v out (value_second v value)
     )
@@ -274,6 +299,13 @@ let print_result :=
       write 93
     )
     | _  -> print_text "other" 0
+
+// The kind of a value, or none that prints without room for the 50 thousand
+// B0 instructions that a value takes. A product may hold one many times over.
+let shown_kind :=
+  | (v : bytes) (value : u32) : u32 -> match room_for v 50 with
+    | room_left  -> value_kind v value
+    | room_spent -> 0
 
 let print_components :=
   | (b v out : bytes) (component : u32) : u32 -> match component with
@@ -306,7 +338,7 @@ let print_constructed :=
     let _           := match constructor with
       | _ when constructor = result_base + word_ok  -> print_text "ok"  0
       | _ when constructor = result_base + word_err -> print_text "err" 0
-      | _ -> print_node b (run_declaration_name v constructor);
+      | _ -> print_node b v (run_declaration_name v constructor);
     match value_second v value with
       | 0 -> 0
       | _ -> (
@@ -431,7 +463,7 @@ let print_fields :=
   | (b v out : bytes) (field : u32) : u32 -> match field with
     | 0 -> 0
     | _ -> (
-      let _ := print_node b (value_third v field);
+      let _ := print_node b v (value_third v field);
       let _ := write 32;
       let _ := print_result b v out (value_first v field);
       let _ := match value_second v field with
@@ -467,14 +499,22 @@ let print_ending :=
   | (b v out : bytes) : u32 -> match raised v with
     | 0 -> (
       let _ := print_text " value " 0;
-      print_result b v out (load_word v 48)
+      print_last b v out (load_word v 48)
     )
     | _ -> (
       let _ := print_text " failed " 0;
-      let _ := print_result b v out (raised v);
+      let _ := print_last b v out (raised v);
       let _ := write 64;
       print_decimal (raised_offset v)
     )
+
+// The last value of a run also has the work that the logs left alone, so a
+// small one prints after any logs.
+let print_last :=
+  | (b v out : bytes) (value : u32) : u32 -> (
+    let _ := store_word v 24 (load_word v 24 - print_reserve);
+    print_result b v out value
+  )
 
 let outcome_word :=
   | (kind : u32) : bytes -> match kind with
@@ -506,7 +546,7 @@ let print_program :=
     match end_of v with
       | with_value value -> (
         let _ := print_text "value " 0;
-        let _ := print_result b v out value;
+        let _ := print_last b v out value;
         write 10
       )
       | with_failure _   -> 0
@@ -539,7 +579,7 @@ let print_stop :=
     | with_value _ -> 0
     | with_failure (value, offset) -> (
       let _ := print_row 34 offset "main failed with ";
-      let _ := print_result b v out value;
+      let _ := print_last b v out value;
       write 10
     )
     | with_outcome kind -> match kind with
@@ -595,11 +635,11 @@ let exceeded_text :=
     | 6 -> "steps"
     | _ -> "depth"
 
-// The steps that the run took count no more, and the register counts those
-// of number_prints.
+// The steps that the run took count no more, and their register counts the
+// work of the observer, see room_for.
 let print_observed :=
   | (b v out : bytes) (request : u32) : u32 -> (
-    let _ := store_word v 24 0;
+    let _ := store_word v 24 print_reserve;
     match request with
       | 80 -> print_program b v out
       | 78 -> print_stop    b v out
