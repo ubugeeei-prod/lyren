@@ -1,10 +1,10 @@
 # Machine code
 
 This directory lowers [Wire v1](../graph/README.md) to the instructions of a
-processor, one function at a time. The first parts are here. One chooses where
-each value lives on arm64, a witness checks the choice, and an encoder knows
-the instructions. The lowering and the object file
-[come next](#the-rest-of-the-path). No tool of Lyren uses any of this yet.
+processor, one function at a time. It chooses where each value lives on arm64,
+a witness checks the choice, and then the code is written into memory. The
+object file [comes next](#the-rest-of-the-path). No tool of Lyren uses any of
+this yet.
 
 ## Where values live
 
@@ -62,16 +62,18 @@ A wrong choice is refused as `W<rule>@<function>.<block>.<instruction>`.
 | W2 | Two values that are defined at once share a spot |
 | W3 | The register is not for values, or the frame does not know that it is used |
 | W4 | An edge leads to a block without a value that the block expects |
+| W5 | The steps for [moves that happen at once](#moves) bring a wrong value somewhere |
 
-A refusal is a mistake in the allocator, never one in the module. The
+A refusal is a mistake in the lowerer, never one in the module. The
 [machine suite](../../tests/compiler/coda-machine/) puts such mistakes into
-the allocator and compares what the witness says.
+it and compares what the witness says.
 
 ## Print the spots
 
 [spots_main.lyr](spots_main.lyr) prints one line for each function. Join
-`places` to `check` as [the verifier does](../graph/README.md#refusals),
-then the [files of this directory](#files), and compile them the same way.
+`memory`, then `places` to `check` as
+[the verifier does](../graph/README.md#refusals), and then the
+[files of this directory](#files) up to `witness`. Compile them the same way.
 
 ```sh
 "$work/spots" < coda/examples/sum.json
@@ -89,7 +91,7 @@ have no spot, since they are literals that no instruction needs in a register.
 | Lines as above | 0 | The witness accepted every function |
 | `P...`, `G...` | 1 | The [refusal](../graph/README.md#refusals) of the module |
 | `W...` | 1 | The witness refused the spots of a function |
-| `unsupported size` | 1 | The [work](../graph/README.md#refusals) for the module is more than 30,000, or less if many values live through many blocks. One function can have 12,288 entries in its lists |
+| `unsupported size` | 1 | The [work](../graph/README.md#refusals) for the module is more than 60,000, or less if many values live through many blocks. One function can have 12,288 entries in its lists |
 | `unsupported number of slots` | 1 | More than 222 values of a function need a slot at once |
 
 Lines of earlier functions can stand before a refusal.
@@ -104,34 +106,64 @@ the same target.
 The [suite](../../tests/compiler/coda-machine/README.md#instructions) compares
 the words with those of an assembler, which takes no part in a build.
 
+## Lowering
+
+[lower.lyr](lower.lyr) writes the blocks in the order of
+[flow.lyr](../graph/flow.lyr), so most of them follow a block that leads to
+them and need no jump. A [branch forward](jumps.lyr) waits until its target has
+an address.
+
+### Operations
+
+[forms.lyr](forms.lyr) says which literal an instruction can hold. A division
+by zero is a trap in Coda and zero on arm64, so there is a test in front of it.
+It is left out only for a literal other than zero. An operation without a use
+has no code, except for the test of a division.
+
+An i32 in a register has zeros above it. An instruction that writes 32 bits
+clears the rest, so `extend_u` only needs a move, and none if both values share
+a register.
+
+### Moves
+
+The operands of an edge, a call or a return move at once, but the processor
+does one step after the other. A move goes first if no other one still reads
+its target. What is left are circles, and x16 keeps one value of each.
+
+[moves.lyr](moves.lyr) makes a list of these steps. It does them on names
+before it writes them, and refuses a list that does not bring the right name to
+each target (W5).
+
+### Calls and frames
+
+Inputs and results stand in x0, x1 and so on, 15 at most. This convention is
+private to Coda. A tail call takes down the frame and jumps.
+
+A [frame](frame.lyr) has the return address and the registers that the function
+restores, then the slots above them. A function that calls nothing and has all
+values in x0 to x14 has no frame. The stack pointer stays a multiple of 16.
+
+An exported function has an [entry](entry.lyr) with the type
+`uint32_t name(const uint64_t *inputs, uint64_t *results)`.
+
+| Answer | Meaning |
+| --- | --- |
+| 0 | The function returned, and its results are written with zeros above an i32 |
+| 1 | The function reached a trap |
+| 2 | A call found no room, since the stack may grow by 256 KiB. The interpreter calls this `inconclusive room`, not a trap |
+
+The entry keeps x29 on its own frame. So a trap can leave from any depth by
+moving x29 to the stack pointer.
+
 ## The rest of the path
 
 This is the design for the steps that follow. Each is its own change with its
 own tests.
 
-### Lowering
+### Object file
 
-Blocks are written in the order of [flow.lyr](../graph/flow.lyr), so most of
-them follow a block that leads to them and need no jump. A branch forward
-waits until its target has an address.
-
-- **Operations.** [forms.lyr](forms.lyr) says which literal an instruction can
-  hold. A division by zero is a trap in Coda and zero on arm64, so the lowerer
-  puts a test in front of it. It leaves the test out only for a literal other
-  than zero.
-- **Moves.** The operands of an edge, a call or a return move at once. A move
-  goes first if no other one still reads its target. What is left are circles,
-  and x16 keeps one value of each. Before the code is written, the moves are
-  replayed on names, and a wrong order is refused.
-- **Calls.** Inputs and results stand in x0, x1 and so on, which is private to
-  Coda. A tail call takes down the frame and jumps. An exported function gets
-  an entry with the C convention.
-- **Frames.** A function that calls nothing and has all values in x0 to x14
-  has no frame. Others store the return address and the registers that they
-  restore, with slots above them. The stack pointer stays a multiple of 16.
-- **Traps.** One place in the module takes down all frames and returns 1 to C.
-  A call without room on the stack returns 2, because the interpreter calls
-  that answer `inconclusive room`, not a trap.
+The code gets the header of an object file, with a symbol for each export.
+Then a C program can call it on macOS and Linux.
 
 ### x86-64
 
@@ -160,12 +192,13 @@ with that one function replaced, in alternating runs with equal output.
 
 ## Files
 
-Each file but `spots_main` is a module `env.coda.machine.NAME`. They follow the
-files of the verifier in this order. The encoder only needs `places`, `cells`,
-`words` and `text` of these.
+Each file but `memory` and `spots_main` is a module `env.coda.machine.NAME`.
+They follow the files of the verifier in this order. The encoder only needs
+`places`, `cells`, `words` and `text` of these.
 
 | File | Contents |
 | --- | --- |
+| [memory.lyr](memory.lyr) | The memory of a tool, in front of all other files |
 | [registers.lyr](registers.lyr) | The registers of arm64 and the slots as numbers |
 | [operands.lyr](operands.lyr) | The values that an instruction or an ending uses |
 | [tables.lyr](tables.lyr) | Where the lowerer keeps what it knows |
@@ -178,3 +211,10 @@ files of the verifier in this order. The encoder only needs `places`, `cells`,
 | [witness.lyr](witness.lyr) | The check |
 | [spots_main.lyr](spots_main.lyr) | The program that prints the spots |
 | [arm64.lyr](arm64.lyr) | The instructions as numbers |
+| [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
+| [frame.lyr](frame.lyr) | The part of the stack that a function uses |
+| [moves.lyr](moves.lyr) | Moves that happen at once |
+| [compute.lyr](compute.lyr) | The instructions of a block except calls |
+| [lower.lyr](lower.lyr) | One function: its blocks, calls and edges |
+| [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
+| [whole.lyr](whole.lyr) | All functions and entries of a module |

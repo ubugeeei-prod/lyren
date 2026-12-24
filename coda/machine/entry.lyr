@@ -1,0 +1,95 @@
+// How other code gets into the functions. An exported function has an entry
+// of the C type
+//
+//   uint32_t name(const uint64_t *inputs, uint64_t *results)
+//
+// It returns 0 after a return, 1 after a trap and 2 if a call found no room.
+// An i32 is the lower half of its word, and a result has zeros above it.
+//
+// The entry keeps x29 on a frame of 14 words: x29 and x30, x19 to x28, the
+// place for the results, and the lowest place that the stack may reach.
+let env.coda.graph.cells
+
+let env.coda.graph.names
+
+let env.coda.graph.code
+
+let env.coda.machine.tables
+
+let env.coda.machine.arm64
+
+let env.coda.machine.jumps
+
+let env.coda.machine.frame
+
+let size_of_frame := 14
+
+let place         := 12
+
+// The ways out that all functions share.
+let {public} exits :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let _    := cells.store4 b tables.leave to;
+    let trap := arm64.add_number b 1 arm64.stack 29 0 to
+      |> each b restoring 19
+      |> arm64.pop_two b 29 30 size_of_frame
+      |> arm64.return b;
+    let _    := cells.store4 b tables.trap trap;
+    let room := answer b 1 trap;
+    let _    := cells.store4 b tables.room room;
+    answer b 2 room
+  )
+
+let answer :=
+  | (b : bytes) (n to : u32) : u32 ->
+    arm64.literal b 0 n 0 to |> jumps.to_known b arm64.jump tables.leave
+
+let direction := (
+  | saving
+  | restoring
+)
+
+// The registers x19 to x28, two at once.
+let each :=
+  | (b : bytes) (way : direction) (x to : u32) : u32 -> match x with
+    | 29 -> to
+    | _  -> match way with
+      | saving    -> arm64.store_two b x (x + 1) (x - 17) to |> each b way (x + 2)
+      | restoring -> arm64.load_two  b x (x + 1) (x - 17) to |> each b way (x + 2)
+
+// The entry of the exported function f. The stack may grow by 256 KiB.
+let {public} function :=
+  | (b : bytes) (f to : u32) : u32 -> (
+    let list    := names.code b f |> code.inputs  b;
+    let results := names.code b f |> code.results b;
+    arm64.push_two b 29 30 size_of_frame to
+      |> each b saving 19
+      |> arm64.add_number b 1 29 arm64.stack 0
+      |> arm64.store b 1 29 place
+      |> arm64.sub_pages b 16 arm64.stack 64
+      |> arm64.store b 16 29 frame.limit
+      |> take b (list + 2) (cells.load b list)
+      |> jumps.to_function b arm64.call f
+      |> arm64.load b 16 29 place
+      |> give b 0 (cells.load b results)
+      |> answer b 0
+  )
+
+// The place of the inputs is in x0, so that one comes last.
+let take :=
+  | (b : bytes) (at count to : u32) : u32 -> match count with
+    | 0 -> to
+    | _ -> (
+      let x    := count - 1;
+      let next := match cells.load b (at + 2 * x) with
+        | 0 -> arm64.load_half b x 0 x to
+        | _ -> arm64.load b x 0 x to;
+      take b at x next
+    )
+
+let give :=
+  | (b : bytes) (x count to : u32) : u32 -> match x = count with
+    | true  -> to
+    | false -> arm64.store b x 16 x to |> give b (x + 1) count
+
+let env.module := env.coda.machine.entry

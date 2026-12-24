@@ -15,9 +15,9 @@ use Wire v0. The [passes](../graph/README.md#optimize-a-module) work on
 Wire v1 only. Their driver is step 1. Of step 2 they do S1, S2, S4, S5 and I1
 for small leaves, of step 3 C1 to C3, and of step 4 the self calls of C9. The
 suite runs every rule on all 8-bit inputs. The proofs for 32 bits are open,
-since [Tono](../../tono/README.md) has no theory of machine words. Of step 6
-the registers for arm64 and [their witness](../machine/README.md#witness) are
-there.
+since [Tono](../../tono/README.md) has no theory of machine words. Step 6
+[has arm64](../machine/README.md) with a witness for the registers. x86-64
+and the rules for choosing instructions are open.
 
 | Step | Adds | Rows and facts | Done when |
 | --- | --- | --- | --- |

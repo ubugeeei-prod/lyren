@@ -40,12 +40,6 @@ the system, hide one from the frame, and lose a need, a use or a wish.
 A mistake that no module of a line shows can still pass. So add a line with each
 new rule of the allocator, and see that it is refused.
 
-## Generated modules
-
-Modules of [grow.lyr](../coda-graph/README.md#generated-modules) go through the
-allocator as well, 40 tame ones and 40 wild ones. Nothing states their spots.
-The witness has to accept them all.
-
 ## Instructions
 
 [words.txt](words.txt) states the words of the
@@ -75,3 +69,41 @@ diff "$work/clang" "$work/table"
 Each function has lines for its smallest and largest numbers and for different
 registers in every place. A branch also has to give back the number with which
 it waits.
+
+## A model of the processor
+
+The suite runs on Linux and x86-64, so it cannot start the code.
+[processor.lyr](processor.lyr) is a model of arm64 for the instructions that
+the lowerer writes. It takes a word apart as the manual of the processor does
+and shares nothing with the encoder. The arithmetic is that of the
+interpreter, whose results
+[suite 52](../coda-graph/README.md#runs) compares with Python.
+
+The model stops at any word that it does not know, and at a load or store
+outside of the inputs, the results and the stack in use. Registers and the
+stack start with odd numbers. At the end the caller's registers have to be as
+they were, and an i32 has to have zeros above it.
+
+[simulate.lyr](simulate.lyr) lowers a module and runs a
+[request](../../../coda/graph/README.md#run-a-module) on the model. Its answer
+is that of the interpreter, but without fuel.
+
+- All [runs of suite 52](../coda-graph/runs.txt) that end with a result or a
+  trap have to end the same way. One of them computes 469 rows of numbers.
+- [runs.txt](runs.txt) has runs that show other limits: the machine code may
+  use 256 KiB of stack, and a call can pass 15 values.
+- Modules of [grow.lyr](../coda-graph/README.md#generated-modules) run in the
+  interpreter and on the model, 40 tame ones and 40 wild ones.
+
+## Wrong lowerers
+
+Each line of [wrong.txt](wrong.txt) puts a mistake into the lowerer and runs a
+request.
+
+```text
+NAME | OLD => NEW | MODULE | REQUEST | ANSWER
+```
+
+ANSWER is a wrong result, a refusal of the
+[witness](../../../coda/machine/README.md#witness), or the reason why the model
+stopped. It shows that a run notices the mistake.

@@ -1,0 +1,228 @@
+// Moves that happen at once, as for the operands of an edge, a call or a
+// return. The processor makes one step after the other, so a move goes
+// first if no other one still reads its target. What is left are circles,
+// and x16 keeps the first spot of each.
+//
+// The steps are done on names before they are written. Each target has to
+// end with the name of the spot that its move reads.
+let env.coda.graph.cells
+
+let env.coda.machine.registers
+
+let env.coda.machine.tables
+
+let env.coda.machine.constants
+
+let env.coda.machine.witness
+
+let env.coda.machine.arm64
+
+let env.coda.machine.frame
+
+// The registers for a circle and for a step from slot to slot.
+let spare  := 16
+
+let other  := 17
+
+let keeper := spare + 1
+
+// A spot that a move writes has the spot that the move reads, whether the
+// move is open, and a value. The source of a literal is 0.
+let row :=
+  | (spot : u32) : u32 -> tables.moves + 4 * spot
+
+let source :=
+  | (b : bytes) (spot : u32) : u32 -> get (b, row spot)
+
+let is_open :=
+  | (b : bytes) (spot : u32) : bool -> get (b, row spot + 1) = 1
+
+let close :=
+  | (b : bytes) (spot : u32) : u32 -> put (b, row spot + 1, 0)
+
+let readers :=
+  | (b : bytes) (spot : u32) : u32 -> get (b, tables.readers + spot)
+
+let target :=
+  | (b : bytes) (k : u32) : u32 -> get (b, tables.targets + k)
+
+let {public} count :=
+  | (b : bytes) : u32 -> cells.load b tables.move_count
+
+let {public} begin :=
+  | (b : bytes) : u32 -> (
+    let _ := cells.store b tables.step_count 0;
+    cells.store b tables.move_count 0
+  )
+
+// Two values that arrive at once have different spots, so no spot is the
+// target of two moves.
+let {public} add :=
+  | (b : bytes) (from v to : u32) : u32 -> match to with
+    | 0                -> 0
+    | _ when to = from -> 0
+    | _ -> (
+      let k := count b;
+      let _ := put (b, tables.targets + k, to);
+      let _ := cells.store b tables.move_count (k + 1);
+      let _ := put (b, row to, from);
+      let _ := put (b, row to + 1, 1);
+      let _ := cells.store b (row to + 2) v;
+      put (b, tables.readers + from, readers b from + 1)
+    )
+
+// Write the moves and return the place after them.
+let {public} settle :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let last := count b;
+    match last with
+      | 0 -> to
+      | _ -> (
+        let _ := ready b 0 last;
+        let _ := circles b 0 last;
+        let _ := replay b last;
+        steps b 0 (cells.load b tables.step_count) to
+      )
+  )
+
+let step :=
+  | (k : u32) : u32 -> tables.order + 2 * k
+
+let note :=
+  | (b : bytes) (from to : u32) : u32 -> (
+    let k := cells.load b tables.step_count;
+    let _ := put (b, step k, from);
+    let _ := put (b, step k + 1, to);
+    cells.store b tables.step_count (k + 1)
+  )
+
+let ready :=
+  | (b : bytes) (k last : u32) : u32 -> match k = last with
+    | true  -> 0
+    | false -> (
+      let _ := target b k |> go b;
+      ready b (k + 1) last
+    )
+
+// A step can leave its source without a reader, so the move that writes the
+// source can go next.
+let go :=
+  | (b : bytes) (spot : u32) : u32 -> match is_open b spot with
+    | false -> 0
+    | true  -> match readers b spot with
+      | 0 -> (
+        let from := source b spot;
+        let _    := close b spot;
+        let _    := put (b, tables.readers + from, readers b from - 1);
+        let _    := note b from spot;
+        go b from
+      )
+      | _ -> 0
+
+// Each spot of a circle has one reader.
+let circles :=
+  | (b : bytes) (k last : u32) : u32 -> match k = last with
+    | true  -> 0
+    | false -> (
+      let spot := target b k;
+      let _    := match is_open b spot with
+        | false -> 0
+        | true  -> (
+          let _ := note b spot keeper;
+          around b spot spot
+        );
+      circles b (k + 1) last
+    )
+
+let around :=
+  | (b : bytes) (first spot : u32) : u32 -> (
+    let from := source b spot;
+    let _    := close b spot;
+    let _    := put (b, tables.readers + from, 0);
+    match from = first with
+      | true  -> note b keeper spot
+      | false -> (
+        let _ := note b from spot;
+        around b first from
+      )
+  )
+
+// A spot has its number as its name, and a literal the number of the spot
+// that it is for plus 256.
+let name :=
+  | (b : bytes) (spot : u32) : u32 -> cells.load b (tables.names + 2 * spot)
+
+let rename :=
+  | (b : bytes) (spot to : u32) : u32 -> cells.store b (tables.names + 2 * spot) to
+
+let replay :=
+  | (b : bytes) (last : u32) : u32 -> (
+    let _ := baptize b 0 last;
+    let _ := cells.load b tables.step_count |> perform b 0;
+    compare b 0 last
+  )
+
+let baptize :=
+  | (b : bytes) (k last : u32) : u32 -> match k = last with
+    | true  -> 0
+    | false -> (
+      let spot := target b k;
+      let from := source b spot;
+      let _    := rename b spot spot;
+      let _    := rename b from from;
+      baptize b (k + 1) last
+    )
+
+let perform :=
+  | (b : bytes) (k last : u32) : u32 -> match k = last with
+    | true  -> 0
+    | false -> (
+      let spot := get (b, step k + 1);
+      let _    := get (b, step k) |> meaning b spot |> rename b spot;
+      perform b (k + 1) last
+    )
+
+let meaning :=
+  | (b : bytes) (spot from : u32) : u32 -> match from with
+    | 0 -> spot + 256
+    | _ -> name b from
+
+let compare :=
+  | (b : bytes) (k last : u32) : u32 -> match k = last with
+    | true  -> 0
+    | false -> (
+      let spot := target b k;
+      let from := source b spot;
+      let hope := match from with
+        | 0 -> spot + 256
+        | _ -> from;
+      let _ := match name b spot = hope with
+        | true  -> 0
+        | false -> witness.refuse b 5;
+      compare b (k + 1) last
+    )
+
+let steps :=
+  | (b : bytes) (k last to : u32) : u32 -> match k = last with
+    | true  -> to
+    | false ->
+      write_step b (get (b, step k)) (get (b, step k + 1)) to |> steps b (k + 1) last
+
+let write_step :=
+  | (b : bytes) (from spot to : u32) : u32 -> match spot < registers.first_slot with
+    | true  -> bring b from spot (spot - 1) to
+    | false -> match from - 1 < registers.first_slot - 1 with
+      | true  -> frame.keep b (from - 1) spot to
+      | false -> bring b from spot other to |> frame.keep b other spot
+
+// Bring what a step reads into a register.
+let bring :=
+  | (b : bytes) (from spot d to : u32) : u32 -> match from with
+    | 0 -> (
+      let v := cells.load b (row spot + 2);
+      arm64.literal b d (constants.low b v) (constants.high b v) to
+    )
+    | _ when from < registers.first_slot -> arm64.move b d (from - 1) to
+    | _                                  -> frame.fetch b d from to
+
+let env.module := env.coda.machine.moves

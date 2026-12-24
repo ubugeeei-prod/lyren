@@ -55,7 +55,11 @@ notices it.
 The [machine path](../../../coda/machine/README.md) chooses registers, and a
 witness checks them. A new rule of the choice gets a line in
 [refused.txt](../../../tests/compiler/coda-machine/README.md#wrong-allocators)
-with a mistake that the witness has to refuse.
+with a mistake that the witness has to refuse. A new instruction gets a line in
+[words.txt](../../../tests/compiler/coda-machine/README.md#instructions) and a
+case in the [model](../../../tests/compiler/coda-machine/processor.lyr) from
+the manual of the processor. Give the lowering a mistake as well and see that
+a run [notices it](../../../tests/compiler/coda-machine/README.md#wrong-lowerers).
 
 For a wire change update every producer, verifier, consumer and version
 fixture. For optimization compare observable results, traps, effect order,
