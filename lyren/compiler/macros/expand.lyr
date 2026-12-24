@@ -20,37 +20,46 @@ let actuals :=
       | _  -> actuals b (param + 48)
   )
 
+// Whether a unit begins with templates. The diagnostic of a stray bang
+// depends on it.
+let unit_kind := (
+  | plain_unit
+  | template_unit
+)
+
 // Resolve a bang once, even when the unit has no declaration prefix.
 // Keep the punctuation diagnostic for a stray bang or late declaration.
 let call_site :=
-  | (b : bytes) (p id : u32) (declared : bool) -> match true with
-    | _ when id < symbol_rows     -> match declared with
-      | true  -> at_token b p 14
-      | false -> at_token b (p + 12) 19
+  | (b : bytes) (p id : u32) (kind : unit_kind) -> match id with
+    | _ when id < symbol_rows     -> match kind with
+      | plain_unit    -> at_token b (p + 12) 19
+      | template_unit -> at_token b p 14
     | _ when 0 < word b (id + 8)  -> p
     | _ when word b (p + 24) = 40 -> at_token b p 63
-    | _ when declared -> at_token b p 19
-    | _               -> at_token b (p + 12) 19
+    | _ -> match kind with
+      | plain_unit    -> at_token b (p + 12) 19
+      | template_unit -> at_token b p 19
 
 // A template cannot double as a runtime binding. Scan ordinary tokens
 // without moving the parser cursor until a call or EOF needs it.
 let next_call :=
-  | (b : bytes) (p : u32) (declared : bool) : u32 -> (
+  | (b : bytes) (p : u32) (kind : unit_kind) : u32 -> (
     let id   := word b p;
     let next := p + 12;
     match id with
-      | 0                -> p
-      | 33 when declared -> at_token b p 10
-      | 33               -> at_token b p 19
-      | _ when word b next = 33    -> call_site b p id declared
-      | _ when id < symbol_rows    -> next_call b next declared
-      | _ when word b (id + 8) = 0 -> next_call b next declared
+      | 0  -> p
+      | 33 -> match kind with
+        | plain_unit    -> at_token b p 19
+        | template_unit -> at_token b p 10
+      | _ when word b next = 33    -> call_site b p id kind
+      | _ when id < symbol_rows    -> next_call b next kind
+      | _ when word b (id + 8) = 0 -> next_call b next kind
       | _                          -> at_token b p 17
   )
 
 let expand_calls :=
   | (b out : bytes) (start at : u32) : u32 -> (
-    let p      := next_call b (position b) true;
+    let p      := next_call b (position b) template_unit;
     let before := instruction_rows + word b (p + 8);
     let id     := word b p;
     match id with
@@ -91,7 +100,7 @@ let prepare_unit :=
     let start  := templates b 0;
     let first  := position b;
     let _      := match start with
-      | 0 -> next_call b first false
+      | 0 -> next_call b first plain_unit
       | _ -> (
         let _ := check_globals b;
         seek_token b first
