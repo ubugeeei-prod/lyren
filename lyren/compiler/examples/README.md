@@ -1,0 +1,40 @@
+# Examples
+
+Small programs to read and to change. Run the commands from the repository
+root with a driver packed from this revision.
+
+## Bootstrap language
+
+`lyren exec FILE < /dev/null` runs an example. Both write the letter A.
+
+| Example | What it shows |
+| --- | --- |
+| [example](example.lyr) | A function with one clause for each value of a `bool` |
+| [tree](tree.lyr) | A recursive sum, a fold over it and two branches that share a subtree |
+
+## Dependent checker
+
+`lyren check --dependent FILE` checks the types and proofs of a file without
+running it. It prints nothing when all of them hold. Each file starts with a
+short explanation. The file of the same name in [reject](dependent/reject/)
+makes one mistake, and the checker names the type that it expected:
+
+```sh
+lyren check --dependent lyren/compiler/examples/dependent/levels.lyr
+lyren check --dependent lyren/compiler/examples/dependent/reject/levels.lyr
+```
+
+| Example | What it shows | Rejected twin |
+| --- | --- | --- |
+| [levels](dependent/levels.lyr) | One function that takes values and types | [`type 0` in `type 0`](dependent/reject/levels.lyr) |
+| [constructors](dependent/constructors.lyr) | One function that joins the maps of two type constructors | [A map over `u32`](dependent/reject/constructors.lyr) |
+| [ranks](dependent/ranks.lyr) | A polymorphic input that is used at two types | [An input for words only](dependent/reject/ranks.lyr) |
+
+A line such as `let same : twice swap grid = grid := refl` is a test. The
+checker computes both sides and accepts `refl` only when they agree.
+
+The [transcript](dependent/transcript.txt) holds each command with its exact
+output, and the [tests of the command line](../../build/tests/README.md) replay
+it. The guide to the [dependent checker](../dependent/README.md) explains the
+rules, and [another page](../dependent/polymorphism.md) shows what is left of
+such functions in a compiled program.
