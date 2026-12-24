@@ -1,0 +1,310 @@
+// Lower, upper and title case of Unicode 17.0.0, and case folding, which makes
+// texts equal that differ only in case. No language has rules of its own here, so
+// I is always the upper case of i. A program makes the table once with prepare.
+let env.package.text.copy
+let env.package.text.scalar
+let env.package.text.unicode.pages
+let env.package.text.unicode.series
+let env.package.text.unicode.tables.cases
+
+// The numbers of the code points, and the list of those whose upper case has
+// several code points.
+let {public} table := new (bytes, bytes)
+
+let {public} prepare :=
+  | (_ : u32) : table -> (
+    let numbers := pages.load cases.pages cases.facts cases.rows;
+    let several := series.load 7 cases.count cases.several;
+    table (numbers, several)
+  )
+
+// The simple mappings are for a single code point, which they answer with if it
+// has no other case. Some, such as U+00DF, have an upper case of several code
+// points, which only the functions for texts know.
+let {public} to_lower :=
+  | (table (numbers, _) : table) (code : u32) : u32 -> (
+    let number := pages.at numbers code;
+    let added  := pages.fact numbers 0 number + pages.fact numbers 1 number * 256;
+    code / 65536 * 65536 + (code + added) % 65536
+  )
+
+let {public} to_upper :=
+  | (table (numbers, _) : table) (code : u32) : u32 -> (
+    let number := pages.at numbers code;
+    let taken  := pages.fact numbers 2 number + pages.fact numbers 3 number * 256;
+    code / 65536 * 65536 + (code + 65536 - taken) % 65536
+  )
+
+// Signs of two letters, such as U+01C6, have a form in which only the first one
+// is a capital. The letters of Georgian do not change at the start of a word.
+let {public} to_title :=
+  | (known : table) (code : u32) : u32 -> match code with
+    | _ when code - 452 < 9   -> 453 + (code - 452) / 3 * 3
+    | _ when code - 497 < 3   -> 498
+    | _ when code - 4304 < 48 -> code
+    | _                       -> to_upper known code
+
+// The simple case folding. It keeps the two letters i of Turkish as they are.
+let {public} to_folded :=
+  | (known : table) (code : u32) : u32 -> match code with
+    | 304   -> 304
+    | 305   -> 305
+    | 8147  -> 912
+    | 8163  -> 944
+    | 64261 -> 64262
+    | _ when cherokee code -> to_upper known code
+    | _                    -> to_upper known code |> to_lower known
+
+// The capitals of Cherokee are older than its small letters. So these fold to them.
+let cherokee :=
+  | (code : u32) : bool -> match code - 5024 < 94 with
+    | true  -> true
+    | false -> code - 43888 < 80
+
+// These functions answer with the text itself if nothing in it changes, and else
+// with a new one. A byte that is no part of a scalar stays as it is.
+let {public} lower :=
+  | (known : table) (text : bytes) : bytes -> mapped known lowering 65 97 text
+
+let {public} upper :=
+  | (known : table) (text : bytes) : bytes -> mapped known raising 97 65 text
+
+let {public} fold :=
+  | (known : table) (text : bytes) : bytes -> mapped known folding 65 97 text
+
+// The text as one word: its first letter gets the title case and what follows the
+// lower case. What stands before the letter stays.
+let {public} title :=
+  | (known : table) (text : bytes) : bytes -> (
+    let start := first_cased known text 0;
+    match start < size text with
+      | false -> text
+      | true  -> (
+        let (code, next) := scalar.decode text start;
+        titled known code |> rebuilt known lowering 65 97 text start next code
+      )
+  )
+
+// The index of the first code point that has a case, or the end of the text.
+let first_cased :=
+  | (known : table) (text : bytes) (at : u32) : u32 -> match at < size text with
+    | false -> at
+    | true  -> (
+      let (code, next) := scalar.decode text at;
+      match hint_at known code % 2 with
+        | 1 -> at
+        | _ -> first_cased known text next
+    )
+
+// The sum of 1 for Cased, 2 for Case_Ignorable and 4 for the code points of the
+// list.
+let hint_at :=
+  | (table (numbers, _) : table) (code : u32) : u32 -> pages.fact_at numbers 4 code
+
+// What happens to the code points of a text.
+let mapping := (
+  | lowering
+  | raising
+  | folding
+)
+
+// What a code point becomes: one to three code points, with 0 for none.
+let image := new (u32, u32, u32)
+
+// The letters of ASCII need no table. The first one that changes and the first one
+// that comes in its place are known.
+let mapped :=
+  | (known : table) (to : mapping) (letter other : u32) (text : bytes) : bytes ->
+    rebuilt known to letter other text 0 0 0 (image (0, 0, 0))
+
+// The text up to start, the image of the code point there, and the images of
+// those from next on.
+let rebuilt :=
+  | (known : table) (to : mapping) (letter other : u32) (text : bytes)
+    (start next code : u32) (head : image) : bytes -> (
+    let (more, change)   := growth head start next code;
+    let (grown, changes) := measure known to letter text next more change;
+    match changes with
+      | 0 -> text
+      | _ -> (
+        let region := alloc (size text + grown);
+        let _      := copy.part_into region text 0 start 0
+          |> image_into region text head start next code
+          |> mapped_into region known to letter other text next;
+        region
+      )
+  )
+
+// How many bytes an image has more than the code point between two indices, and 1
+// if it is another one. The first number is below 0 if there are fewer bytes, and
+// the sum of all is right again.
+let growth :=
+  | (image (first, second, third) : image) (at next code : u32) : (u32, u32) ->
+    match second with
+      | 0 when first = code -> (0, 0)
+      | 0 -> (scalar.width first + at - next, 1)
+      | _ -> (
+        let two := scalar.width first + scalar.width second;
+        match third with
+          | 0 -> (two + at - next, 1)
+          | _ -> (two + scalar.width third + at - next, 1)
+      )
+
+let measure :=
+  | (known : table) (to : mapping) (letter : u32) (text : bytes)
+    (at grown changes : u32) : (u32, u32) -> (
+    let (start, sum) := ascii_run text letter at changes;
+    match start < size text with
+      | false -> (grown, sum)
+      | true  -> (
+        let (code, next)   := scalar.decode text start;
+        let becomes := image_of known to text start code;
+        let (more, change) := growth becomes start next code;
+        measure known to letter text next (grown + more) (sum + change)
+      )
+  )
+
+// The next index of a byte that is not of ASCII, and the changes up to there.
+let ascii_run :=
+  | (text : bytes) (letter at changes : u32) : (u32, u32) -> match at < size text with
+    | false -> (at, changes)
+    | true  -> (
+      let byte := get (text, at);
+      match true with
+        | _ when byte - letter < 26 -> ascii_run text letter (at + 1) (changes + 1)
+        | _ when byte < 128         -> ascii_run text letter (at + 1) changes
+        | _                         -> (at, changes)
+    )
+
+// Only a code point that is Cased can change.
+let image_of :=
+  | (known : table) (to : mapping) (text : bytes) (at code : u32) : image ->
+    match hint_at known code % 2 with
+      | 0 -> image (code, 0, 0)
+      | _ -> match to with
+        | lowering -> lowered known text at code
+        | raising  -> raised known code
+        | folding  -> folded known code
+
+let lowered :=
+  | (known : table) (text : bytes) (at code : u32) : image -> match code with
+    | 304 -> image (105, 775, 0)
+    | 931 -> image (sigma known text at, 0, 0)
+    | _   -> image (to_lower known code, 0, 0)
+
+let raised :=
+  | (known : table) (code : u32) : image -> match hint_at known code < 4 with
+    | true  -> image (to_upper known code, 0, 0)
+    | false -> listed known code 1
+
+let titled :=
+  | (known : table) (code : u32) : image -> match hint_at known code < 4 with
+    | true  -> image (to_title known code, 0, 0)
+    | false -> listed known code 4
+
+// The case folding makes the upper case first and then the lower case, so that
+// all letters with the same upper case become equal.
+let folded :=
+  | (known : table) (code : u32) : image -> match code with
+    | 304  -> image (105, 775, 0)
+    | 305  -> image (305, 0,   0)
+    | 7838 -> image (115, 115, 0)
+    | _ when cherokee code -> image (to_upper known code, 0, 0)
+    | _ -> (
+      let image (first, second, third) := raised known code;
+      let start := to_lower known first;
+      match second with
+        | 0 -> image (start, 0, 0)
+        | _ -> image (start, to_lower known second, to_lower known third)
+    )
+
+// Three numbers of a code point in the list, from a column on. An entry has the
+// code point, its upper case and its title case.
+let listed :=
+  | (table (_, several) : table) (code column : u32) : image -> (
+    let place := series.find several 7 code * 7 + column;
+    let at    := series.at several;
+    image (at place, at (place + 1), at (place + 2))
+  )
+
+// The small sigma at an index. It has a form of its own for the end of a word,
+// where a letter stands before it and none after it.
+let sigma :=
+  | (known : table) (text : bytes) (at : u32) : u32 -> match true with
+    | _ when cased_after known text (at + 2) -> 963
+    | _ when cased_before known text at      -> 962
+    | _                                      -> 963
+
+// Whether the next code point has a case. Those that are Case_Ignorable, such as
+// accents, do not count.
+let cased_after :=
+  | (known : table) (text : bytes) (at : u32) : bool -> match at < size text with
+    | false -> false
+    | true  -> (
+      let (code, next) := scalar.decode text at;
+      let hint := hint_at known code;
+      match hint with
+        | 2 -> cased_after known text next
+        | _ -> hint % 2 = 1
+    )
+
+let cased_before :=
+  | (known : table) (text : bytes) (at : u32) : bool -> match at with
+    | 0 -> false
+    | _ -> (
+      let start := scalar.before text at;
+      let (code, _) := scalar.decode text start;
+      let hint := hint_at known code;
+      match hint with
+        | 2 -> cased_before known text start
+        | _ -> hint % 2 = 1
+    )
+
+// Put an image into a region from an index on. If it is the code point itself,
+// the bytes come from the text.
+let image_into :=
+  | (region text : bytes) (image (first, second, third) : image)
+    (at next code end : u32) : u32 -> match second with
+      | 0 when first = code -> copy.part_into region text at next end
+      | 0 -> scalar.into region first end
+      | _ -> (
+        let stop := scalar.into region first end |> scalar.into region second;
+        match third with
+          | 0 -> stop
+          | _ -> scalar.into region third stop
+      )
+
+let mapped_into :=
+  | (region : bytes) (known : table) (to : mapping) (letter other : u32)
+    (text : bytes) (at end : u32) : u32 -> (
+    let start := ascii_into region text letter other at end;
+    let stop  := end + start - at;
+    match start < size text with
+      | false -> stop
+      | true  -> (
+        let (code, next) := scalar.decode text start;
+        let becomes := image_of known to text start code;
+        image_into region text becomes start next code stop
+          |> mapped_into region known to letter other text next
+      )
+  )
+
+// Put bytes of ASCII into a region up to the next other one, which has the index
+// that comes out.
+let ascii_into :=
+  | (region text : bytes) (letter other at end : u32) : u32 ->
+    match at < size text with
+      | false -> at
+      | true  -> (
+        let byte := get (text, at);
+        match true with
+          | _ when byte - letter < 26 -> (
+            let _ := put (region, end, byte - letter + other);
+            ascii_into region text letter other (at + 1) (end + 1)
+          )
+          | _ when byte < 128 -> (
+            let _ := put (region, end, byte);
+            ascii_into region text letter other (at + 1) (end + 1)
+          )
+          | _                 -> at
+      )

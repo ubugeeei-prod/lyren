@@ -1,0 +1,75 @@
+// Lists of entries that have as many numbers each, for what no table of pages can
+// hold. In memory a number takes three bytes, and the entries stand one after the
+// other. A program carries them as rows of text with the differences between them.
+
+// The number at a place, counted over all entries.
+let {public} at :=
+  | (list : bytes) (place : u32) : u32 -> (
+    let low    := get (list, place * 3);
+    let middle := get (list, place * 3 + 1);
+    let high   := get (list, place * 3 + 2);
+    high * 65536 + middle * 256 + low
+  )
+
+let {public} set :=
+  | (list : bytes) (place number : u32) : u32 -> (
+    let _ := put (list, place * 3, number % 256);
+    let _ := put (list, place * 3 + 1, number / 256 % 256);
+    put (list, place * 3 + 2, number / 65536)
+  )
+
+// The entry that starts with a number, if the entries stand in the order of their
+// first numbers. If none has it, any entry can come out.
+let {public} find :=
+  | (list : bytes) (width number : u32) : u32 ->
+    find_between list width number 0 (size list / 3 / width)
+
+let find_between :=
+  | (list : bytes) (width number low high : u32) : u32 -> match high - low < 2 with
+    | true  -> low
+    | false -> (
+      let middle := (low + high) / 2;
+      match number < at list (middle * width) with
+        | true  -> find_between list width number low    middle
+        | false -> find_between list width number middle high
+    )
+
+// Unpack the rows of a list. The text has each number as the difference to the
+// one at the same place of the entry before, or to 0 in the first entry. An even
+// number is twice what the difference adds, and an odd one is one less than twice
+// what it takes away.
+let {public} load :=
+  | (width count : u32) (rows : [bytes]) : bytes ->
+    rows_into (alloc (width * count * 3)) width rows 0
+
+let rows_into :=
+  | (list : bytes) (width : u32) (rows : [bytes]) (place : u32) : bytes ->
+    match rows with
+      | []            -> list
+      | [row, ..rest] -> row_into list width row 0 place |> rows_into list width rest
+
+let row_into :=
+  | (list : bytes) (width : u32) (row : bytes) (i place : u32) : u32 ->
+    match i < size row with
+      | false -> place
+      | true  -> (
+        let (change, next) := change_at row i 0;
+        let before := match place < width with
+          | true  -> 0
+          | false -> at list (place - width);
+        let number := match change % 2 with
+          | 0 -> before + change / 2
+          | _ -> before - change / 2 - 1;
+        let _ := set list place number;
+        row_into list width row next (place + 1)
+      )
+
+// A number is one character from # for 0 to Z for 55. A larger one has others in
+// front, from ] for 0 to ~ for 33. They count the 56s to the base 34.
+let change_at :=
+  | (row : bytes) (i sum : u32) : (u32, u32) -> (
+    let mark := get (row, i);
+    match mark < 92 with
+      | true  -> (sum * 56 + mark - 35, i + 1)
+      | false -> change_at row (i + 1) (sum * 34 + mark - 93)
+  )

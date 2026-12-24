@@ -8,7 +8,9 @@ pins it. No answer depends on the machine or on a language that it is set to.
 | --- | --- |
 | [text.unicode](unicode.lyr) | The category and the [classes](#classes) of a code point |
 | [text.unicode.cluster](cluster.lyr) | [Clusters](#clusters), the characters that a reader sees, and the [columns](#columns) that they fill |
+| [text.unicode.case](case.lyr) | Lower, upper and title [case](#case), and case folding |
 | [text.unicode.pages](pages.lyr) | The [form of the tables](#tables) |
+| [text.unicode.series](series.lyr) | The [form of lists](#tables), for what no table can hold |
 | [text.unicode.codes](codes.lyr) | Texts from code points in hexadecimal, for the suites |
 
 ```lyren
@@ -116,40 +118,90 @@ columns, however long its sequence is.
 Terminals differ where a consonant joins another one, and for characters that
 East Asian Width calls ambiguous. A program has to decide itself what a tab does.
 
+## Case
+
+| For a text | For a code point | Answers with |
+| --- | --- | --- |
+| `lower` | `to_lower` | The lower case |
+| `upper` | `to_upper` | The upper case |
+| `title` | `to_title` | The case of a word in a title. A text is one word here: its first letter is a capital, and all others are small. |
+| `fold` | `to_folded` | A form that is the same for two texts that differ only in case |
+
+```lyren
+let env.std.io.print
+
+let env.std.text.unicode.case
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let table := case.prepare 0;
+    let _     := case.upper table "Stra\xc3\x9fe" |> print.line;
+    let _     := case.lower table "\xce\x9f\xce\x94\xce\x9f\xce\xa3" |> print.line;
+    case.fold table "STRASSE Stra\xc3\x9fe" |> print.line
+  )
+```
+
+The program prints `STRASSE`, `οδος` and `strasse strasse`. A text gets the full
+mappings of the standard. There ß has two capitals and Σ has a small form for the
+end of a word. A code point alone has only the simple ones, which give one code
+point for one, so ß stays.
+
+If nothing in a text changes, the answer is the text itself. This takes 18 ns for a
+byte of ASCII and no memory. A text of ASCII that changes takes 50 ns for a byte,
+and a loop with `ascii.to_lower` takes 30. A code point beyond ASCII takes 180 ns
+if it has no case, as in Japanese, and about 650 ns otherwise.
+
+- No language has rules of its own here. A program for Turkish has to map the
+  letters `i` and `I` itself.
+- A word ends where section 3.13 of the standard says so: a letter stands before the
+  Σ and none after it. Accents, apostrophes and other code points that are
+  Case_Ignorable do not count, unless they have a case too, such as U+0345.
+- `fold` does not normalize. An `é` of one code point and one of two stay
+  different.
+
 ## Tables
 
 Each code point has a small number, and all with one number have the same
 answers. For the classes there are 48 numbers. In memory a table has two steps:
 an index with the page of each 256 code points, and the pages with their
-numbers. The text that a program carries is shorter. It says 4,183 times how
-many code points in a row have a number. [pages.lyr](pages.lyr) describes both.
+numbers. The text that a program carries is shorter. It says how many code points
+in a row have a number, and a part that repeats stands there once with a count.
+[pages.lyr](pages.lyr) describes both.
 
 These are the costs of three forms of the table of classes. Times are user time
-on an Apple M5 Pro at a load of about 100.
+on an Apple M5 Pro at a load of about 80.
 
 | Form | Text in the source | Memory | Unpack | Look up a number |
 | --- | --- | --- | --- | --- |
-| Runs, unpacked to two steps | 7,251 bytes | 47,616 bytes | 1.5 ms | 20 ns |
-| Runs, unpacked to a sorted list | 7,251 bytes | 16,732 bytes | 0.4 ms | 500 ns |
+| Runs, unpacked to two steps | 6,288 bytes | 47,616 bytes | 1.7 ms | 20 ns |
+| Runs, unpacked to a sorted list | 6,288 bytes | 16,768 bytes | 0.6 ms | 500 ns |
 | Two steps as they are | 47,616 bytes | 47,616 bytes | none | 20 ns |
 
 The second form saves 1.1 ms at the start and has lost them again after 2,300
 code points. The third one does not fit into a program. C0 writes at most 51,136
 instructions, and a text of 40,000 bytes takes 37,920 of them and 1.1 MB of
 machine code. Smaller pages do not help, since the categories alone need 44,927
-bytes with 64 code points for each page. The first form adds 8,500 instructions
-and 228 KB of machine code to a program.
+bytes with 64 code points for each page. The first form adds 7,500 instructions
+and 200 KB of machine code to a program.
 
-Unpacking also leaves the text and its list in memory, which no program can
-free. So `prepare` takes 56 KB in total.
+Unpacking also leaves the text in memory, which no program can free. The memory
+in this table counts it too.
 
 | Table | Numbers | Runs | Text | Memory | Unpack |
 | --- | --- | --- | --- | --- | --- |
-| [kinds.lyr](tables/kinds.lyr) | 48 | 4,183 | 7,251 bytes | 47,616 bytes | 1.5 ms |
-| [clusters.lyr](tables/clusters.lyr) | 27 | 1,551 | 3,159 bytes | 35,584 bytes | 1 ms |
+| [kinds.lyr](tables/kinds.lyr) | 48 | 3,118 | 6,288 bytes | 56 KB | 1.7 ms |
+| [clusters.lyr](tables/clusters.lyr) | 27 | 1,545 | 3,157 bytes | 42 KB | 1.1 ms |
+| [cases.lyr](tables/cases.lyr) | 191 | 1,560 | 5,051 bytes | 41 KB | 1.3 ms |
 
 All syllables of Hangul would add 796 runs and 40 pages to the second table. But
-they repeat every 28 code points, so it has only the first 28.
+they repeat every 28 code points, so it has only the first 28. A number of the
+third table stands for two differences, to the small letter and to the capital.
+Capitals and small letters take turns in many scripts, as in `ĀāĂă`. So this table
+would have 2,540 runs if what repeats did not stand there once.
+
+The full upper and title case of 102 code points stand in a list of
+[series.lyr](series.lyr). It has seven numbers for each and carries the
+differences between two entries.
 
 ## Make a table again
 
@@ -172,6 +224,7 @@ That program is for Linux. On a Mac lower its image as
 | --- | --- |
 | [kinds.lyr](tables/kinds.lyr) | `UnicodeData.txt`, `DerivedCoreProperties.txt` |
 | [clusters.lyr](tables/clusters.lyr) | `UnicodeData.txt`, `DerivedCoreProperties.txt`, `EastAsianWidth.txt`, `auxiliary/GraphemeBreakProperty.txt`, `emoji/emoji-data.txt` |
+| [cases.lyr](tables/cases.lyr) | `UnicodeData.txt`, `DerivedCoreProperties.txt`, `SpecialCasing.txt` |
 
 A program takes what it needs from each line and skips other properties. It stops
 if the input does not start with the digests of these files.
@@ -193,6 +246,13 @@ most of them as a square of 19 code points. It checks the table in the same way
 as the first suite. Another number covers 120,393 texts, which bring every kind of
 code point into every state of the rules. A change of any single rule changes that
 number. All scalars go through `into` and `decode` of [text.scalar](../scalar.lyr).
+
+`lyren test //std/text/unicode:case_spec` maps every code point alone and every one
+that can have a case as a text. The expected sums come from a program that reads
+`UnicodeData.txt`, `SpecialCasing.txt` and `CaseFolding.txt`. The package makes
+its case folding from the two other cases, so the last file is a check and no
+source. Another sum covers the properties that decide about Σ. Texts with Σ and
+with letters that become longer stand in rows.
 
 ## Licence
 
