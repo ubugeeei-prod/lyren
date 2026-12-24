@@ -371,6 +371,11 @@ inputs, type parameters, sums, records and overload sets.
   function type in a signature or an input has exactly the effects it
   names. A pure function fits where wider effects are allowed. Top-level
   initialization runs none.
+- **Effect rows.** A row is a union: its order and a repeated effect mean
+  nothing, and `state, state r` is `state`. `diverge` counts anywhere in
+  it. Effects named beside a variable are not part of what the variable
+  stands for, so a function with `/ log, e` never fits where pure is
+  expected.
 - **Effect variables.** A variable is rigid in the clause that binds it.
   A call never copies the callee's type: it keeps its own solutions on a
   stack, and an argument's function type solves the callee's variable,
