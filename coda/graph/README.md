@@ -25,9 +25,9 @@ to one. Block 1 is the loop: it has the number that is left and the total.
 
 The text is JSON with one closed schema. Fields stand in the order shown, so a
 reader needs no more than one byte of lookahead. All of them have to be there.
-Only a module without [memory](#actions) leaves out that field. Numbers are
-integers without fraction or exponent. Strings hold no escapes, since no name
-needs one.
+Only `memory` and `room` can be left out, by a module without
+[actions](#actions) that need them. Numbers are integers without fraction or
+exponent. Strings hold no escapes, since no name needs one.
 
 - A name matches `^[a-z][a-z_0-9]{0,95}$`. Functions have distinct names.
   Exports are a nonempty list of distinct functions of the module.
@@ -87,13 +87,15 @@ of actions are `i32`, and an address is read without a sign.
 | `["write",a]` | A word | No result. Adds the low byte of a to the output |
 | `["check",a]` | A word | No result. Traps if a is 0 |
 | `["spend",n]` | | No result. Takes n units from the budget of the run, from 0 to 2147483647 |
-| `["enter"]` | | No result. Counts one more frame and traps if 255 are counted |
-| `["leave"]` | | No result. Counts one frame less |
-| `["frames"]` | | How many frames are counted |
+| `["enter",n]` | | No result. Takes n bytes of the room for frames, and traps if fewer are left |
+| `["leave",n]` | | No result. Gives n bytes back |
+| `["room"]` | | How many bytes are left |
 
 A module that loads or stores says how much memory it needs, in pages of 65,536
-bytes. The field stands behind the version. This module has two pages. It adds
-one to the byte at an address and returns the sum.
+bytes. One with any of the last three actions says how many bytes of room its
+frames have together, from 1 to 2147483647. The fields `memory` and `room` stand
+in this order behind the version. This module has two pages. It adds one to the
+byte at an address and returns the sum.
 
 ```json
 {"version":1,"memory":2,"exports":["raise"],"functions":[
@@ -171,7 +173,7 @@ after `@` counts the bytes before the one at which it stands.
 | --- | --- |
 | P1 | Malformed input |
 | P2 | A string that is not a name |
-| P3 | A number outside the signed 32-bit range, or more units than 2147483647 |
+| P3 | A number outside the signed 32-bit range, or a charge or room of more than 2147483647 |
 | P4 | A missing, unknown or misplaced field, or another version |
 | P5 | A second function or export of one name, or at the end a name without a function |
 | P6 | More than 128 types or operands in one list |
@@ -192,16 +194,16 @@ the text play no part, so passes can check their own output.
 | G4 | An edge leads to no block or to block 0 |
 | G5 | A case of a switch is not greater than the one before it |
 | G6 | A tail call to a function with other results |
-| G7 | A load or a store in a module without memory |
+| G7 | A load or a store in a module without memory, or `enter`, `leave` or `room` in one without room |
 | G9 | More than 16,384 values |
 
 Within a function the targets of all edges come first (G4). After that the
 blocks are checked in order and their instructions in order. For each one
 the number of inputs is compared first, then each operand from left to
 right: its value, then its type. The second operand of a pair must have
-the type of the first. An access without a memory (G7) comes before its
-operands. The cases of a switch are checked in order, each
-against the one before it (G5) and then as an edge.
+the type of the first. A missing memory or room (G7) comes before the operands.
+The cases of a switch are checked in order, each against the one before it (G5)
+and then as an edge.
 
 | Limit | |
 | --- | --- |
@@ -466,7 +468,7 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [number.lyr](number.lyr) | What each operation computes |
 | [bounds.lyr](bounds.lyr) | The least and the greatest number that an operation can give, and what a result says about the inputs |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
-| [state.lyr](state.lyr) | The memory, the budget and the frames that a run counts, and what each action does to them |
+| [state.lyr](state.lyr) | The memory, the budget and the room of a run, and what each action does to them |
 | [run.lyr](run.lyr) | The interpreter |
 | [shape.lyr](shape.lyr) | The nesting of blocks for WebAssembly |
 | [binary.lyr](binary.lyr) | Numbers in the binary format |

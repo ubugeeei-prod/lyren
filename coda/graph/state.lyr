@@ -1,5 +1,5 @@
 // What a run has beside the values of its frames: the memory of the program,
-// its input and output, the units that it has spent and a count of frames.
+// its input and output, the units that it has spent and the room for frames.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -12,15 +12,15 @@ let {public} most_pages := 48
 
 let memory              := places.extent
 
-// Four bytes each: the units spent, the most that it may spend, the frames
-// that enter has counted, and whether the program has written something.
-let spent   := 144
+// Whether the program has written something, and then four bytes each for the
+// units spent, the most that it may spend and the bytes that enter has taken.
+let written := 142
 
-let budget  := 148
+let spent   := 148
 
-let entered := 152
+let budget  := 152
 
-let written := 156
+let entered := 156
 
 let {public} begin :=
   | (b : bytes) (most : u32) : u32 -> cells.store4 b budget most
@@ -44,31 +44,27 @@ let {public} result := (
 
 let {public} act :=
   | (b : bytes) (op x y : u32) : result -> match words.action_of op with
-    | words.load8   -> match x with
+    | words.load8     -> match x with
       | _ when x < size_of b -> done (get (b, memory + x))
       | _                    -> trapped
-    | words.load32  -> match x with
+    | words.load32    -> match x with
       | _ when x < size_of b - 3 -> done (cells.load4 b (memory + x))
       | _                        -> trapped
-    | words.store8  -> match x with
+    | words.store8    -> match x with
       | _ when x < size_of b -> put (b, memory + x, y % 256) |> nothing
       | _                    -> trapped
-    | words.store32 -> match x with
+    | words.store32   -> match x with
       | _ when x < size_of b - 3 -> cells.store4 b (memory + x) y |> nothing
       | _                        -> trapped
-    | words.input   -> done (read 0)
-    | words.frames  -> done (cells.load4 b entered)
-    | words.output  -> (
+    | words.input     -> done (read 0)
+    | words.room_left -> done (left b)
+    | words.output    -> (
       let _ := put (b, written, 1);
       write (x % 256) |> nothing
     )
-    | words.check   -> match x with
+    | words.check     -> match x with
       | 0 -> trapped
       | _ -> done 0
-    | words.enter   -> match cells.load4 b entered with
-      | 255 -> trapped
-      | _   -> cells.load4 b entered + 1 |> cells.store4 b entered |> nothing
-    | words.leave   -> cells.load4 b entered - 1 |> cells.store4 b entered |> nothing
 
 let nothing :=
   | (_ : u32) : result -> done 0
@@ -76,18 +72,29 @@ let nothing :=
 let size_of :=
   | (b : bytes) : u32 -> cells.load b places.memory * 65536
 
+// The room for frames that is left.
+let left :=
+  | (b : bytes) : u32 -> cells.load4 b places.room - cells.load4 b entered
+
+// What comes of a charge: too few units are left, or too little room.
 let {public} payment := (
   | paid
   | exhausted
+  | crowded
 )
 
-let {public} spend :=
-  | (b : bytes) (n : u32) : payment -> (
-    let left := cells.load4 b budget - units b;
-    match left with
-      | _ when left < n -> exhausted
-      | _ -> (
-        let _ := units b + n |> cells.store4 b spent;
-        paid
-      )
+let {public} pay :=
+  | (b : bytes) (op n : u32) : payment -> match words.charge_of op with
+    | words.spend -> match cells.load4 b budget - units b with
+      | _ when cells.load4 b budget - units b < n -> exhausted
+      | _                                         -> add b spent n
+    | words.enter -> match left b with
+      | _ when left b < n -> crowded
+      | _                 -> add b entered n
+    | words.leave -> add b entered (0 - n)
+
+let add :=
+  | (b : bytes) (place n : u32) : payment -> (
+    let _ := cells.load4 b place + n |> cells.store4 b place;
+    paid
   )

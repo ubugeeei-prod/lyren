@@ -32,7 +32,8 @@ hold.
 | [names](modules/names.json) | Two names with the same place in the table of names |
 | [literals](modules/literals.json) | The numbers on both sides of each length that WebAssembly has for a literal |
 | [memory](modules/memory.json) | Loads and stores on both sides of the end of the memory |
-| [effects](modules/effects.json) | Input, output, units and frames |
+| [effects](modules/effects.json) | Input, output, units and nested calls |
+| [room](modules/room.json) | What is left of the room for frames |
 | [unknown](modules/unknown.json) | An instruction that does not exist |
 
 A refusal tells little unless the same module without the fault is valid,

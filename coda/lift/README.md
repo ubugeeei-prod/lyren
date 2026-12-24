@@ -35,7 +35,7 @@ function `main` for the entry, `alloc` for the routine that takes memory, and
 | The index of `get` or `put` | `lt_u` with the size, `check`, `add`, and then `load8` or `store8` |
 | A byte that is stored or written | A `check` that it is less than 256 before it |
 | A word of a sum or a list in the arena | `load32` or `store32` |
-| The count of frames at address 0 | `enter`, `leave` and `frames` |
+| The count of frames at address 0 | A room of 255 with `enter 1`, `leave 1` and `room` |
 | The units that the records take | One `spend` for each segment |
 
 A segment is a piece of code that runs as a whole unless it traps. It begins
