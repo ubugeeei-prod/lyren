@@ -409,7 +409,11 @@ inputs, type parameters, sums, records and overload sets.
 - **Effect variables.** A variable is rigid in the clause that binds it.
   A call never copies the callee's type: it keeps its own solutions on a
   stack, and an argument's function type solves the callee's variable,
-  as `apply ready x` solves `e` to pure. A variable that no argument
+  as `apply ready x` solves `e` to pure. The solutions end with the call,
+  so the type that it gives keeps them: `run noisy`, which still waits for
+  an input, has the effects of `noisy`. An input that comes later and
+  names the same variable could widen a solution that is not pure, so such
+  a partial application is unsupported. A variable that no argument
   solves stays in the call's effects, so no guard and no bound without
   it admits the call. A clause value keeps its body's effects latent
   until a call.
