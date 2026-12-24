@@ -69,24 +69,70 @@ let unify_same :=
       | _                          -> true
   )
 
+// Register 72 names the effects that a comparison looks at: all of them for
+// 0, none for 1 and all but those of storage for 2, see signature_error. It
+// also holds one_way once two words that depend on the direction differed.
+let one_way := 4
+
+let compared_effects :=
+  | (e : bytes) (ty : u32) : u32 -> match load_word e 72 % one_way with
+    | 0 -> type_effects e ty
+    | 2 -> without_storage (type_effects e ty)
+    | _ -> 0
+
+let note_direction :=
+  | (e : bytes) (left right : u32) : u32 -> match left with
+    | _ when left = right -> 0
+    | _                   -> store_word e 72 (load_word e 72 % one_way + one_way)
+
+// How two types agree when each is compared with the other.
+let agreement := (
+  | agrees_both
+  | agrees_once
+  | agrees_never
+)
+
+// Compare two types in both directions. Only effects and regions tell the
+// directions apart, so where none of them differ the first answer holds for
+// the other direction too, and arguments nested in arguments are walked once
+// and not twice for each level.
+let compare_both :=
+  | (e : bytes) (first second : u32) : agreement -> (
+    let saved := load_word e 72;
+    let _     := store_word e 72 (saved % one_way);
+    let there := match elaborate_steps e 4 0 with
+      | true  -> unify e first second
+      | false -> false;
+    let back := match load_word e 72 < one_way with
+      | true  -> there
+      | false -> unify e second first;
+    let _ := store_word e 72 saved;
+    match there with
+      | true  -> match back with
+        | true  -> agrees_both
+        | false -> agrees_once
+      | false -> match back with
+        | true  -> agrees_once
+        | false -> agrees_never
+  )
+
 // A cell is read and written, so its contents must agree both ways: a
 // cell of pure functions is no cell of logging ones.
 let unify_contents :=
   | (e : bytes) (left right : u32) : bool ->
-    match unify e (type_first e left) (type_first e right) with
-      | true  -> unify e (type_first e right) (type_first e left)
-      | false -> false
+    match compare_both e (type_first e left) (type_first e right) with
+      | agrees_both  -> true
+      | agrees_once  -> false
+      | agrees_never -> false
 
-// The effects of two arrows or futures agree, unless the comparison sets
-// effects aside, or only those of storage, see signature_error.
+// The effects of two arrows or futures agree.
 let effects_agree :=
-  | (e : bytes) (left right : u32) : bool -> match load_word e 72 with
-    | 0 -> unify_effects e (type_effects e left) (type_effects e right)
-    | 2 -> (
-      let wanted := without_storage (type_effects e left);
-      unify_effects e wanted (without_storage (type_effects e right))
-    )
-    | _ -> true
+  | (e : bytes) (left right : u32) : bool -> (
+    let wanted := compared_effects e left;
+    let found  := compared_effects e right;
+    let _      := note_direction e wanted found;
+    unify_effects e wanted found
+  )
 
 // The left future is the expected one.
 let unify_futures :=
@@ -103,9 +149,10 @@ let unify_futures :=
 let unify_loans :=
   | (e : bytes) (left right : u32) : bool -> (
     let region := type_second e left;
+    let other  := type_second e right;
+    let _      := note_direction e region other;
     match true with
-      | _ when region = type_second e right ->
-        unify e (type_first e left) (type_first e right)
+      | _ when region = other        -> unify e (type_first e left) (type_first e right)
       | _ when region_bound e region -> false
       | _                            -> unify e (type_first e left) (type_first e right)
   )
