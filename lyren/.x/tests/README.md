@@ -357,9 +357,9 @@ fails shows its exit status, never a verdict.
   an ordinary string does not know, or that names no scalar, is `literal`
   at its backslash, so `invalid_escape` is literal, as SYN.LIT.413
   observes. A rule without a word stays `pending` there.
-- The group filter runs first, so its line must hold instead when it rejects
-  the unit. A value of the running program where `comptime` needs a known
-  one is `stage` at that value, so `runtime_value` is stage, as
+- The group filter runs first, so its line must hold instead when it does not
+  accept the unit. A value of the running program where `comptime` needs a
+  known one is `stage` at that value, so `runtime_value` is stage, as
   EFF.STAGE.018 and 019 observe.
 - Any other line is evidence, not a claim. An unsupported feature, an
   exhausted limit or a false rejection never earns a pass.

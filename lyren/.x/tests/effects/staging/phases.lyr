@@ -7,16 +7,18 @@
 let runtime_operand := (
   id := "EFF.STAGE.018",
   source := raw """
-    let run := | (x : u32) : u32 -> comptime (8 + x)
+    let run :=
+      | (x : u32) : u32 -> comptime (8 + x)
 
-    let main := | () : u32 -> run 5
+    let main :=
+      | () : u32 -> run 5
     """,
   check := (
     status := pass,
     checker := next,
     verdict := reject,
     rule := runtime_value,
-    at := (line := 1, text := "x)"),
+    at := (line := 2, text := "x)"),
     message := "x is known only when the program runs, so comptime cannot use it.",
   ),
 )
@@ -25,18 +27,21 @@ let runtime_operand := (
 let runtime_argument := (
   id := "EFF.STAGE.019",
   source := raw """
-    let scale := | (n : comptime u32) (x : u32) : u32 -> x * n
+    let scale :=
+      | (n : comptime u32) (x : u32) : u32 -> x * n
 
-    let run := | (y : u32) : u32 -> scale y 5
+    let run :=
+      | (y : u32) : u32 -> scale y 5
 
-    let main := | () : u32 -> run 5
+    let main :=
+      | () : u32 -> run 5
     """,
   check := (
     status := pass,
     checker := next,
     verdict := reject,
     rule := runtime_value,
-    at := (line := 3, text := "y 5"),
+    at := (line := 5, text := "y 5"),
     message := "scale needs n at build time, and y is known only at run time.",
   ),
 )
@@ -45,16 +50,18 @@ let runtime_argument := (
 let mistyped_argument := (
   id := "EFF.STAGE.020",
   source := raw """
-    let scale := | (n : comptime u32) (x : u32) : u32 -> x * n
+    let scale :=
+      | (n : comptime u32) (x : u32) : u32 -> x * n
 
-    let main := | () : u32 -> scale true 5
+    let main :=
+      | () : u32 -> scale true 5
     """,
   check := (
     status := pass,
     checker := next,
     verdict := reject,
     rule := type_mismatch,
-    at := (line := 3, text := "true"),
+    at := (line := 5, text := "true"),
     message := "scale takes a u32, and true is a bool.",
   ),
 )
@@ -63,16 +70,18 @@ let mistyped_argument := (
 let drawn := (
   id := "EFF.STAGE.021",
   source := raw """
-    let draw : u32 -> u32 / random := | n -> n
+    let draw : u32 -> u32 / random :=
+      | n -> n
 
-    let main := | () : u32 -> comptime (draw 1)
+    let main :=
+      | () : u32 -> comptime (draw 1)
     """,
   check := (
     status := pass,
     checker := next,
     verdict := reject,
     rule := effect,
-    at := (line := 3, text := "(draw 1)"),
+    at := (line := 5, text := "(draw 1)"),
     message := "comptime draws no entropy.",
   ),
 )
@@ -81,19 +90,111 @@ let drawn := (
 let logged := (
   id := "EFF.STAGE.022",
   source := raw """
-    let note := | (n : u32) : u32 -> (
-      log "note";
-      n
-    )
+    let note :=
+      | (n : u32) : u32 -> (
+        log "note";
+        n
+      )
 
-    let main := | () : u32 -> comptime (note 1)
+    let main :=
+      | () : u32 -> comptime (note 1)
     """,
   check := (
     status := pass,
     checker := next,
     verdict := reject,
     rule := effect,
-    at := (line := 6, text := "(note 1)"),
+    at := (line := 8, text := "(note 1)"),
     message := "comptime runs no log entry of the program.",
+  ),
+)
+
+// Two levels of a call are one call, and the inner one gives n an input of the program.
+let runtime_level := (
+  id := "EFF.STAGE.028",
+  source := raw """
+    let scale :=
+      | (n : comptime u32) (x : u32) : u32 -> x * n
+
+    let run :=
+      | (y : u32) : u32 -> (scale y) 5
+
+    let main :=
+      | () : u32 -> run 4
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := runtime_value,
+    at := (line := 5, text := "y) 5"),
+    message := "scale needs n at build time, and y is known only at run time.",
+  ),
+)
+
+// So does the function that a pipeline ends in.
+let runtime_piped := (
+  id := "EFF.STAGE.029",
+  source := raw """
+    let scale :=
+      | (n : comptime u32) (x : u32) : u32 -> x * n
+
+    let run :=
+      | (y : u32) : u32 -> 3 |> (scale y)
+
+    let main :=
+      | () : u32 -> run 4
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := runtime_value,
+    at := (line := 5, text := "y)"),
+    message := "scale needs n at build time, and y is known only at run time.",
+  ),
+)
+
+// The inner level gives n a comptime expression that reads an input of the program.
+let runtime_nested := (
+  id := "EFF.STAGE.030",
+  source := raw """
+    let scale :=
+      | (n : comptime u32) (x : u32) : u32 -> x * n
+
+    let run :=
+      | (y : u32) : u32 -> (scale (comptime (y + 1))) 5
+
+    let main :=
+      | () : u32 -> run 4
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := runtime_value,
+    at := (line := 5, text := "y + 1"),
+    message := "y is known only when the program runs, so comptime cannot use it.",
+  ),
+)
+
+// A name that nothing binds is known in no phase, and the finding is that nothing binds
+// it.
+let unbound_argument := (
+  id := "EFF.STAGE.031",
+  source := raw """
+    let scale :=
+      | (n : comptime u32) (x : u32) : u32 -> x * n
+
+    let main :=
+      | () : u32 -> scale y 5
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 5, text := "y 5"),
+    message := "Nothing binds y.",
   ),
 )

@@ -55,7 +55,7 @@ arguments, level schemas and substitution without a fixed universe ceiling.
 | Context | Required behavior |
 | --- | --- |
 | Definitional conversion | Reduce only as necessary in the trusted total fragment, respecting opacity. This does not schedule runtime initialization. |
-| `comptime` parameter | Require a known argument at the call. |
+| `comptime` parameter | Require a known argument at the call. `(f m) n` is one call, as `f m n` is. Parameters after the last `comptime` one may wait for their arguments. |
 | `comptime e` | Complete permitted evaluation at build time. Reject unavailable runtime inputs. Track every observed external build input. |
 | Quotation and splicing | Preserve type, hygiene, staging level and source provenance. Check inserted syntax and resulting terms. |
 | Runtime | Preserve strict order, effects, lifetimes and arithmetic semantics across optimization levels. |

@@ -26,10 +26,12 @@ let check_next :=
 // did. The checker resolves the default calls that the evaluator runs.
 let exec_next :=
   | (files : u32) : u32 -> (
-    let (image, known) := accepted_unit files (joined_source files);
-    let (given, rows)  := reported (ran image known "P");
+    let (image, known, _) := accepted_unit files (joined_source files);
+    let (given, rows)     := reported (ran image known "P");
     let _ := out given;
-    explain_stop files rows
+    match length rows with
+      | 0 -> 0
+      | _ -> explain files rows
   )
 
 // What next_run writes for a request, with the default calls that the
@@ -53,49 +55,49 @@ let reported :=
     (slice report 0 (place - 1), slice report place (length report))
   )
 
-let explain_stop :=
-  | (files rows : u32) : u32 -> match length rows with
-    | 0 -> 0
-    | _ -> explain files rows
+let stop_rows :=
+  | (trace : u32) : u32 -> (
+    let (_, rows) := reported trace;
+    rows
+  )
 
 // Request S evaluates the comptime expressions of a unit alone and writes
-// accepted once each has its value. next_groups says whether there are any.
+// accepted once each has its value.
 let evaluate_stages :=
-  | (files image known : u32) (grouped : filter_end) : u32 -> match grouped with
-    | stopped _     -> 0
-    | finished line -> match ends line " comptime\n" with
-      | false -> 0
-      | true  -> (
-        let trace := ran image known "S";
-        match is trace "accepted\n" with
-          | true  -> 0
-          | false -> (
-            let (_, rows) := reported trace;
-            explain_stop files rows
-          )
-      )
+  | (files image known line : u32) : u32 -> match line with
+    | _ when has_stages line -> (
+      let answer := ran image known "S";
+      match answer with
+        | _ when is answer "accepted\n" -> 0
+        | _                             -> explain files (stop_rows answer)
+    )
+    | _                      -> 0
 
-let ends :=
-  | (line : u32) (text : bytes) : bool -> match length line < size text with
-    | true  -> false
-    | false -> is (slice line (length line - size text) (length line)) text
+// The line of next_groups ends in comptime for a unit with a comptime
+// expression or input.
+let has_stages :=
+  | (line : u32) : bool -> (
+    let word := " comptime\n";
+    match length line with
+      | _ when length line < size word -> false
+      | _ -> is (slice line (length line - size word) (length line)) word
+  )
 
-// The tree image of the unit and what lsp_check found of it, once every
-// check accepts it and its comptime expressions have values. A finding ends
-// lyren.
+// The tree image of the unit, what lsp_check found of it and the line of
+// next_groups, once every check accepts the unit and its comptime expressions
+// have values. A finding ends lyren.
 let accepted_unit :=
-  | (files source : u32) : (u32, u32) -> (
+  | (files source : u32) : (u32, u32, u32) -> (
     let image := match ask "lsp_parse" "I" source with
       | finished tree -> tree
       | stopped line  -> explain files (framed "f" line source);
-    let grouped := ask "next_groups" "G" image;
-    let _       := accept files image grouped;
-    let known   := match ask "lsp_check" "C" image with
+    let line  := accept files image (ask "next_groups" "G" image);
+    let known := match ask "lsp_check" "C" image with
       | finished types -> types
       | stopped _      -> explain files (framed "v" 0 image);
     let _ := accept files image (ask "lsp_settle" "C" (append known image));
-    let _ := evaluate_stages files image known grouped;
-    (image, known)
+    let _ := evaluate_stages files image known line;
+    (image, known, line)
   )
 
 // Every file but the last is closed as a module. One LF stands between two
@@ -252,15 +254,15 @@ let ask :=
   | (unit request : bytes) (input : u32) : filter_end ->
     end_of (run_image (tool unit) (append (literal request) input))
 
-// Only next_groups writes more than the word: the groups that it decided, and
-// comptime for a unit with a comptime expression or input. A filter that
+// The line of a filter that accepts the unit. Only next_groups writes more
+// than the word: the groups that it decided, and comptime. A filter that
 // stopped without a line gave no verdict. Its row ends with LF. The one of an
 // import tells the user what to do behind a TAB.
 let accept :=
   | (files image : u32) (verdict : filter_end) : u32 -> match verdict with
     | stopped _     -> explain files (framed "v" 0 image)
     | finished line -> match line with
-      | _ when starts line "accepted" -> 0
+      | _ when starts line "accepted" -> line
       | _ when starts line "unsupported import" -> (
         let hint := "\tName the file of this module too, before the last file.\n";
         let row  := framed "v" line image;

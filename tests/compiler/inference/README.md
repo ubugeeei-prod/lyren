@@ -173,6 +173,8 @@ a rejection.
 | [recursive_failure](cases/recursive_failure.lyr) | inference_result | A recursive call gives `a` the type string, so its failure is a string and no `a`: unsupported `effects`, never accepted under the row `fail a`. |
 | [effect_bounds](cases/effect_bounds.lyr) | inference_result | One argument lets an effect variable log and a later input names it, so two types fit the partial application: unsupported `effects`, never a rejection. |
 | [effect_payload](cases/effect_payload.lyr) | inference_result | One argument lets an effect variable fail with a string and the next one fails with a u32: unsupported `effects`, never accepted. |
+| [stage_part](cases/stage_part.lyr) | inference_result | A call gives one product, so its part `n : comptime u32` has no argument that is known at build time: the group filter finds an unsupported `binder`. |
+| [stage_value](cases/stage_value.lyr) | inference_result | The type of a function does not say that its input is known at build time, so its bare name is an unsupported `expression`. |
 | [typed_result](cases/typed_result.lyr) | inference_result | With `: option u32` written, f holds no unknown and both uses check. |
 | [cell_result](cases/cell_result.lyr) | inference_result | A function whose result is a cell holds no cell itself, so a top-level value of its type needs no `sync`. |
 | [wide_result](cases/wide_result.lyr) | inference_result | The unknown result behind fifty inputs, more than the depth limit, is found by a loop: unsupported `generic`, never `limit depth`. |

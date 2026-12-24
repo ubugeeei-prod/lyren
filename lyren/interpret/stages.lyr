@@ -11,22 +11,24 @@
 let stage_steps := 20000
 
 // Evaluate the unit's comptime expressions in the order of their nodes, an
-// inner one before the one around it. into_tree also puts each value in the
-// place of its expression.
+// inner one before the one around it. main shows no event of the build. The
+// resources keep their numbers, though, so a view that a function value keeps
+// of a dropped one never reads one of main's.
 let run_stages :=
-  | (b v : bytes) (into_tree : bool) : u32 -> (
+  | (b v : bytes) (request : u32) : u32 -> (
     let last     := load_word b 20;
     let first    := next_stage b syntax_node_base last;
     let floating := floating_name b v syntax_node_base;
     let steps    := run_step_limit - stage_steps;
     let _        := store_word v 24 steps;
-    let _        := match into_tree with
-      | true  -> plain_inputs b syntax_node_base last
-      | false -> 0;
-    let _ := match first with
+    let _        := match first with
       | 0 -> 0
       | _ when 0 < floating -> lacking v lacking_expression (node_start b floating)
-      | _                   -> stage_values b v first last into_tree;
+      | _                   -> stage_values b v first last;
+    let _ := match request = request_tree with
+      | true  -> stages_into_tree b v first last
+      | false -> 0;
+    let _ := drop_value v (raised v) (raised_offset v);
     let _ := match first with
       | 0 -> 0
       | _ -> check_leaks v 0 (node_start b first);
@@ -34,8 +36,7 @@ let run_stages :=
       | true  -> mark_run v mark_build
       | false -> (
         let _ := store_word v 24 (load_word v 24 - steps);
-        let _ := store_word v 32 0;
-        store_word v 36 0
+        store_word v 32 0
       )
   )
 
@@ -46,15 +47,12 @@ let next_stage :=
     | _                                      -> next_stage b (node + 20) last
 
 let stage_values :=
-  | (b v : bytes) (node last : u32) (into_tree : bool) : u32 -> match node with
+  | (b v : bytes) (node last : u32) : u32 -> match node with
     | 0 -> 0
     | _ when run_halted v -> 0
     | _ -> (
-      let value := stage_result b v (first_child b node);
-      let _     := match into_tree with
-        | true  -> write_value b v node value
-        | false -> keep_value v node value;
-      stage_values b v (next_stage b (node + 20) last) last into_tree
+      let _ := keep_value v node (stage_result b v (first_child b node));
+      stage_values b v (next_stage b (node + 20) last) last
     )
 
 // The value of an expression that sees the unit's declarations alone. The
@@ -86,12 +84,31 @@ let stage_use :=
   | (b v : bytes) (node : u32) : u32 -> (
     let kept := resolved_declaration v node 0;
     match kept with
-      | 0 -> evaluate b v (first_child b node) take_consume
+      | 0 -> stage_result b v (first_child b node)
       | _ -> kept - 1
   )
 
-// Request K gives the generator a tree without comptime: the node becomes
-// parentheses around a literal of the value, whose text joins the source.
+// Request K gives the generator a tree without comptime. The values come
+// first, since a literal in the tree has lost the scalar that an expression
+// around it reads.
+let stages_into_tree :=
+  | (b v : bytes) (first last : u32) : u32 -> (
+    let _ := plain_inputs b syntax_node_base last;
+    write_values b v first last
+  )
+
+let write_values :=
+  | (b v : bytes) (node last : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let next := next_stage b (node + 20) last;
+      let _    := write_value b v node (stage_use b v node);
+      write_values b v next last
+    )
+
+// The node becomes parentheses around a literal of the value, whose text joins
+// the source.
 // The generator reads a number alone as a u32, so a number of another scalar,
 // or one that no written type gives a scalar, has no literal here, and
 // neither has a value that is no number and no truth value.

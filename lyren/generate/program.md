@@ -64,6 +64,7 @@ to `lyren`, in `workspace-tools`:
 
 | File | What it is |
 | --- | --- |
+| `next_run` | the evaluator, whose request `K` writes the [values at build time](../interpret/README.md#values-at-build-time) into the image. A unit without `comptime` needs no such step |
 | `next_collect`, `next_generate` | the collect filter and the generator |
 | `next_runtime` | the files that such a program joins, in front of what the generator wrote |
 | `bind`, `link` | the [binder](../compiler/backends/native/process_entry.lyr) with the [wide limits](../bootstrap/c0/core/README.md#units-with-more-tokens) and the process linker |
@@ -76,8 +77,9 @@ themselves:
 ```bash
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools work=$(mktemp -d)
 printf I | cat - unit.lyr | "$t/lsp_parse" > "$work/image"
-"$t/next_collect" < "$work/image" > "$work/table"
-printf P | cat - "$work/image" "$work/table" | "$t/next_generate" |
+printf K | cat - "$work/image" | "$t/next_run" > "$work/plain"
+"$t/next_collect" < "$work/plain" > "$work/table"
+printf P | cat - "$work/plain" "$work/table" | "$t/next_generate" |
   cat "$t/next_runtime" - | "$t/bind" | "$t/link" > "$work/program"
 chmod 700 "$work/program" && "$work/program"
 ```
