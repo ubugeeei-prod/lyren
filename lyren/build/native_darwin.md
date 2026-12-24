@@ -426,6 +426,9 @@ command during a boot. Do this once more with Ctrl-Z and `fg`, with Ctrl-C, and
 with `kill -9` for `.work/lyre` and for the shell. The prompt must read the
 command, and `stty -a` must show `icanon` and `echo`.
 
+The builder links `bind` and `link` into `workspace-tools/`, where they build
+[next-dialect programs](../generate/program.md#packaged-tools).
+
 The private `lyren` symlink appears last. Keep it with
 `workspace-tools/`. Rebuild into a new directory when the tools change.
 The adjacent `.id` files supply cache keys for trusted executables.

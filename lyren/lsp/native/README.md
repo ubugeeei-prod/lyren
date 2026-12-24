@@ -10,7 +10,7 @@ next-dialect filters only after a client chooses that dialect.
 ## Stage the tools
 
 The [native workspace builder](../../../.x/workspace.lyr) stages the host
-and its fourteen filters. Each row goes through the
+and its sixteen filters. Each row goes through the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and the
 native file filter lowerer. All paths in this table are relative to `lyren/`. Both
 editor filters start with `lsp/common.lyr` and `lsp/response.lyr`. For the router
@@ -31,6 +31,7 @@ in the order of its README.
 | `lsp_settle` | the same up to `masks.lyr`, then the files up to `settle.lyr` in that order |
 | `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
 | `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
+| `next_collect`, `next_generate` | the two filters of the [generator](../../generate/), which writes S0 for a unit |
 | `fmt_next` | `fmt/table.lyr` and `fmt/align.lyr` with the modules of `std` that they import, then behind `--` as one module `fmt/memory.lyr`, the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr` and `fmt/next.lyr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
