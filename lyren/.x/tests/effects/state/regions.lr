@@ -1,0 +1,372 @@
+// EFF.STATE - chapter 21, State: an update to region r has the effect
+// state r, which hides at a function boundary only if the state cannot be
+// observed or escape. ref {r} t names the region of a loan, a loan without
+// one has the coarse effect state, which covers every region, and an owned
+// cell of the computation is not observable. Each callee's region stands
+// for the state of what the call lends.
+
+// A write through a borrowed cell has the effect state r, which the
+// written signature allows.
+let one_region := (
+  id := "EFF.STATE.001",
+  source := raw """
+    let bump : ref {r} (cell u8) -> u8 / state r :=
+      | (c : ref {r} (cell u8)) : u8 -> (cell.set c 7; 7)
+
+    let main :=
+      | () -> bump (cell (u8 0))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pending),
+)
+
+// A caller's borrowed cell is observable, so a pure signature cannot hide
+// the write.
+let hidden_borrow := (
+  id := "EFF.STATE.002",
+  source := raw """
+    let bump : ref {r} (cell u8) -> u8 :=
+      | (c : ref {r} (cell u8)) : u8 -> (cell.set c 7; 7)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The write to r is not in the signature.",
+  ),
+)
+
+// Two region inputs are distinct, and the write through s fits a bound
+// that names s.
+let second_region := (
+  id := "EFF.STATE.003",
+  source := raw """
+    let write_second : ref {r} (cell u8) -> ref {s} (cell u8) -> u8 / state s :=
+      | (a : ref {r} (cell u8)) (b : ref {s} (cell u8)) : u8 / state s ->
+        (cell.set b 9; 9)
+
+    let main :=
+      | () -> write_second (cell (u8 0)) (cell (u8 0))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "9", native := pending),
+)
+
+// A write through s does not fit a bound that names r.
+let other_region := (
+  id := "EFF.STATE.004",
+  source := raw """
+    let write_second : ref {r} (cell u8) -> ref {s} (cell u8) -> u8 / state r :=
+      | (a : ref {r} (cell u8)) (b : ref {s} (cell u8)) : u8 / state r ->
+        (cell.set b 9; 9)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := "(cell.set b 9; 9)"),
+    message := "The write to s is not in state r.",
+  ),
+)
+
+// A cell made and written inside the clause cannot be observed, so its
+// state hides at the function boundary.
+let local_cell := (
+  id := "EFF.STATE.005",
+  source := raw """
+    let local : u8 -> u8 :=
+      | (x : u8) : u8 -> (cell.set (cell x) 2; x)
+
+    let main :=
+      | () -> local 5
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// A pure body fits the wider bound state r.
+let wider_bound := (
+  id := "EFF.STATE.006",
+  source := raw """
+    let idle : ref {r} (cell u8) -> u8 / state r :=
+      | (c : ref {r} (cell u8)) : u8 -> 1
+
+    let main :=
+      | () -> idle (cell (u8 0))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1", native := pending),
+)
+
+// The callee's region stands for a cell that the caller owns, so the
+// caller's signature is pure.
+let owned_argument := (
+  id := "EFF.STATE.007",
+  source := raw """
+    let bump : ref {r} (cell u8) -> u8 / state r :=
+      | (c : ref {r} (cell u8)) : u8 -> (cell.set c 7; 7)
+
+    let use : () -> u8 :=
+      | () -> bump (cell (u8 0))
+
+    let main :=
+      | () -> use ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pending),
+)
+
+// The callee's region stands for the caller's region q, which a bound
+// naming q admits.
+let lent_argument := (
+  id := "EFF.STATE.008",
+  source := raw """
+    let bump : ref {r} (cell u8) -> u8 / state r :=
+      | (c : ref {r} (cell u8)) : u8 -> (cell.set c 7; 7)
+
+    let use : ref {q} (cell u8) -> u8 / state q :=
+      | (c : ref {q} (cell u8)) -> bump c
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// The callee's write to the caller's loan stays in the caller's effects.
+let lent_hidden := (
+  id := "EFF.STATE.009",
+  source := raw """
+    let bump : ref {r} (cell u8) -> u8 / state r :=
+      | (c : ref {r} (cell u8)) : u8 -> (cell.set c 7; 7)
+
+    let use : ref {q} (cell u8) -> u8 :=
+      | (c : ref {q} (cell u8)) -> bump c
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 4, text := ":"),
+    message := "The write to q is not in the signature.",
+  ),
+)
+
+// state r needs a region that a loan binds.
+let unbound_region := (
+  id := "EFF.STATE.010",
+  source := raw """
+    let bad : u8 -> u8 / state r :=
+      | (x : u8) : u8 -> x
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 1, text := "r :="),
+    message := "No loan binds the region r.",
+  ),
+)
+
+// Writes through two regions cannot hide under a pure signature.
+let both_regions := (
+  id := "EFF.STATE.011",
+  source := raw """
+    let write_both : ref {r} (cell u8) -> ref {s} (cell u8) -> u8 :=
+      | (a : ref {r} (cell u8)) (b : ref {s} (cell u8)) : u8 ->
+        (cell.set a 1; cell.set b 2; 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The writes to r and s are not in the signature.",
+  ),
+)
+
+// Writes through two regions have the state of any region together.
+let joined_regions := (
+  id := "EFF.STATE.012",
+  source := raw """
+    let write_both : ref {r} (cell u8) -> ref {s} (cell u8) -> u8 / state :=
+      | (a : ref {r} (cell u8)) (b : ref {s} (cell u8)) : u8 ->
+        (cell.set a 1; cell.set b 2; 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A loan without a region has the coarse state effect, which a pure
+// signature rejects.
+let coarse_hidden := (
+  id := "EFF.STATE.013",
+  source := raw """
+    let write : ref (cell u8) -> u8 :=
+      | (c : ref (cell u8)) : u8 -> (cell.set c 7; 7)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The write is not in the signature.",
+  ),
+)
+
+// The state of an unnamed region is not that of r.
+let coarse_in_region := (
+  id := "EFF.STATE.014",
+  source := raw """
+    let write : ref (cell u8) -> ref {r} (cell u8) -> u8 / state r :=
+      | (c : ref (cell u8)) (d : ref {r} (cell u8)) : u8 ->
+        (cell.set c 7; 7)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The unnamed region is not r.",
+  ),
+)
+
+// A write to r beside one to an unnamed region leaves both in the effects.
+let coarse_joined := (
+  id := "EFF.STATE.015",
+  source := raw """
+    let write : ref (cell u8) -> ref {r} (cell u8) -> u8 / state r :=
+      | (c : ref (cell u8)) (d : ref {r} (cell u8)) : u8 ->
+        (cell.set d 1; cell.set c 7; 7)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := ":"),
+    message := "The unnamed region is not r.",
+  ),
+)
+
+// The coarse state covers the state of r.
+let region_in_coarse := (
+  id := "EFF.STATE.016",
+  source := raw """
+    let write : ref {r} (cell u8) -> u8 / state :=
+      | (c : ref {r} (cell u8)) : u8 -> (cell.set c 7; 7)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A clause value may run more than once, so a write to a cell that it
+// captured is observable.
+let captured_cell := (
+  id := "EFF.STATE.017",
+  source := raw """
+    let twice : (u8 -> u8) -> u8 :=
+      | f -> f 1
+
+    let use : cell u8 -> u8 :=
+      | (c : cell u8) -> twice (| (x : u8) : u8 -> (cell.set c x; x))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 5, text := "(| (x : u8) : u8 -> (cell.set c x; x))"),
+    message := "The write to the captured cell is not pure.",
+  ),
+)
+
+// A cell inside a lent record has the state of the loan.
+let cell_behind_loan := (
+  id := "EFF.STATE.018",
+  source := raw """
+    let holder := (inside : cell u8,)
+
+    let write : ref holder -> u8 :=
+      | (h : ref holder) : u8 -> (cell.set h.inside 7; 7)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 3, text := ":"),
+    message := "The write through the loan is not in the signature.",
+  ),
+)
+
+// A loan of s is not a loan of r, so a value of the one cannot stand for
+// the other.
+let wrong_region_loan := (
+  id := "EFF.STATE.019",
+  source := raw """
+    let pick : ref {r} (cell u8) -> ref {s} (cell u8) -> ref {r} (cell u8) :=
+      | (a : ref {r} (cell u8)) (b : ref {s} (cell u8)) -> b
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 1, text := ":"),
+    message := "The loan of s is not a loan of r.",
+  ),
+)
+
+// A guard only reads the inputs, so it cannot write an owned cell either.
+let guard_write := (
+  id := "EFF.STATE.020",
+  source := raw """
+    let choose : cell u8 -> u8 :=
+      | (c : cell u8) when (cell.set c 1; true) -> 1
+      | (c : cell u8) -> 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 2, text := "(cell.set c 1; true)"),
+    message := "A guard is pure.",
+  ),
+)

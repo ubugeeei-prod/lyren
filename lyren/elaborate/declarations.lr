@@ -98,6 +98,59 @@ let layout_type :=
         )
     )
 
+// The region that {r} names. The first use of a name binds a new region,
+// and a later one, as in a clause after its signature, names the same.
+let region_binder :=
+  | (b e : bytes) (name : u32) : u32 -> (
+    let found := bound_region b e name;
+    match found with
+      | 0 -> (
+        let region := fresh_region e;
+        let at := node_start b name;
+        let ty := new_type e type_effect_variable region 0 0 at;
+        let _ := push_binding b e name ty;
+        region
+      )
+      | _ -> found
+  )
+
+// The region bound to a name, or zero.
+let bound_region :=
+  | (b e : bytes) (name : u32) : u32 -> (
+    let found := find_local b e name;
+    let ty := match found with
+      | 0 -> 0
+      | _ -> binding_type e (found - 1);
+    let region := type_first e ty;
+    match type_kind e ty with
+      | 13 when is_region region -> region
+      | _ -> 0
+  )
+
+// The type of ref t or mut t, or of ref {r} t, which names the region of
+// its loans. The type's second word holds the region.
+let loan_type :=
+  | (b e : bytes) (kind first at : u32) : u32 -> (
+    let named := braced b first;
+    let name := first_child b first;
+    let argument := match named with
+      | true  -> next_sibling b first
+      | false -> first;
+    match true with
+      | _ when argument == 0 -> unsupported e missing_type_form at
+      | _ when 0 < (next_sibling b argument) -> unsupported e missing_type_form at
+      | _ when opposite named ->
+        new_type e kind (type_of_tree b e argument) 0 0 at
+      | _ when opposite ((node_kind b name) == 1) ->
+        unsupported e missing_type_form (node_start b first)
+      | _ when 0 < (next_sibling b name) ->
+        unsupported e missing_type_form (node_start b first)
+      | _ -> (
+        let region := region_binder b e name;
+        new_type e kind (type_of_tree b e argument) region 0 at
+      )
+  )
+
 // option t, ref t, mut t, cell t, slice t, box t, vec t, ptr t and ptr_mut t:
 // the head word names the kind of the record, which holds the type of its
 // one argument.
@@ -122,6 +175,7 @@ let type_application :=
           | _  -> 0;
         match true with
           | _ when kind == 0 -> unsupported e missing_type_form at
+          | _ when (kind - type_ref) < 2 -> loan_type b e kind argument at
           | _ when 0 < (next_sibling b argument) ->
             unsupported e missing_type_form at
           | _ -> new_type e kind (type_of_tree b e argument) 0 0 at
@@ -139,8 +193,28 @@ let effect_of_tree :=
       | 0 -> 0
       | _ -> binding_type e (found - 1);
     match type_kind e ty with
+      | 13 when is_region (type_first e ty) ->
+        reject_rule e rule_type (node_start b node)
       | 13 -> (type_first e ty) * effect_span
+      | _ when (node_kind b node) == tree_apply -> state_effect b e node
       | _  -> named_effect b e node
+  )
+
+// state r names the state of one region, which a loan type before it binds.
+let state_effect :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let head := first_child b node;
+    let name := next_sibling b head;
+    let region := bound_region b e name;
+    match true with
+      | _ when opposite ((word_code b head) == word_state) ->
+        unsupported e missing_effect_set (node_start b node)
+      | _ when 0 < (next_sibling b name) ->
+        unsupported e missing_effect_set (node_start b node)
+      | _ when 0 < region -> state_of region
+      | _ when (find_local b e name) == 0 ->
+        reject_rule e rule_scope (node_start b name)
+      | _ -> reject_rule e rule_type (node_start b name)
   )
 
 let named_effect :=
@@ -241,15 +315,7 @@ let bind_parameters :=
 // A body fits its bound when its mask does and its variable, if any, is
 // the bound's own.
 let within_bound :=
-  | (e : bytes) (bound : u32) : bool -> (
-    let variable := effect_variable_of e;
-    let named := match variable with
-      | 0 -> true
-      | _ -> variable == (effect_variable bound);
-    match named with
-      | true  -> mask_within (effects e) (effect_bits bound) 1
-      | false -> false
-  )
+  | (e : bytes) (bound : u32) : bool -> word_fits (body_effects e) bound
 
 // A result annotation fixes the type before the body is checked, so the
 // body's literals check against it: : u8 -> 255 gives an octet and

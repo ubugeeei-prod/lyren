@@ -57,7 +57,27 @@ let effect_variable :=
 // word: a mask and at most one effect variable. A second variable leaves
 // the effects unresolved, which no guard and no bound admits. A nested
 // declaration or guard saves them, starts empty and restores them.
-let unresolved_variable := 65535
+let unresolved_variable := 8388607
+
+// Effect variables from here up are regions. A word that names one has the
+// state effect of that region alone, and a word with the state effect and
+// no region has the state of any region.
+let first_region := 131072
+
+let is_region :=
+  | (variable : u32) : bool ->
+    (variable - first_region) < (unresolved_variable - first_region)
+
+let fresh_region :=
+  | (e : bytes) : u32 -> (
+    let made := load_word e 84;
+    let _ := store_word e 84 (made + 1);
+    first_region + made
+  )
+
+// The effect state r, or the state of any region for zero.
+let state_of :=
+  | (region : u32) : u32 -> effect_state + (region * effect_span)
 
 let body_effects :=
   | (e : bytes) : u32 -> load_word e 28
@@ -85,10 +105,17 @@ let bound_here :=
       | 13 when (type_first e (binding_type e i)) == variable -> true
       | _ -> bound_here e variable (i + 1)
 
-let solvable :=
-  | (e : bytes) (variable : u32) : bool -> match variable with
+// Whether a loan type's region is one that the declaration names.
+let region_bound :=
+  | (e : bytes) (region : u32) : bool -> match region with
     | 0 -> false
-    | _ -> opposite (bound_here e variable (scope_floor e))
+    | _ -> bound_here e region (scope_floor e)
+
+let solvable :=
+  | (e : bytes) (variable : u32) : bool ->
+    match (variable - 1) < (first_region - 1) with
+      | false -> false
+      | true  -> opposite (bound_here e variable (scope_floor e))
 
 // The row of the variable's solution for the call being checked, or zero.
 let find_solution :=
@@ -97,12 +124,27 @@ let find_solution :=
     | _ when (load_word e i) == variable -> i
     | _ -> find_solution e variable (i + 8)
 
+// The variable that a word keeps when it joins another. A region stays
+// only beside the same region or a word without state and variable, and
+// otherwise the joined state is that of any region.
+let joined_variable :=
+  | (word other : u32) : u32 -> (
+    let variable := effect_variable word;
+    let beside := effect_variable other;
+    match true with
+      | _ when opposite (is_region variable) -> variable
+      | _ when variable == beside -> variable
+      | _ when 0 < beside -> 0
+      | _ when mask_has (effect_bits other) effect_state -> 0
+      | _ -> variable
+  )
+
 // Two effect words together: their masks and the one variable they name.
 let merge_words :=
   | (first second : u32) : u32 -> (
     let mask := mask_union (effect_bits first) (effect_bits second) 1;
-    let left := effect_variable first;
-    let right := effect_variable second;
+    let left := joined_variable first second;
+    let right := joined_variable second first;
     let variable := match left with
       | 0 -> right
       | _ when right == 0 -> left
@@ -133,6 +175,24 @@ let solve :=
       )
   )
 
+// Whether found effects lie within the expected ones. The state of any
+// region covers that of one region, and never the other way around.
+let word_fits :=
+  | (found expected : u32) : bool -> (
+    let given := effect_variable found;
+    let wanted := effect_variable expected;
+    let stateful := mask_has (effect_bits found) effect_state;
+    match true with
+      | _ when opposite (mask_within (effect_bits found) (effect_bits expected) 1) ->
+        false
+      | _ when given == wanted -> true
+      | _ when is_region wanted -> match stateful with
+        | true  -> false
+        | false -> given == 0
+      | _ when is_region given -> true
+      | _ -> given == 0
+  )
+
 // Effects agree when they are equal, when the expected one is a variable
 // this call may solve, or when the found effects fit within the expected
 // ones. A pure function fits where a wider effect is allowed.
@@ -140,28 +200,31 @@ let unify_effects :=
   | (e : bytes) (expected found : u32) : bool -> (
     let wanted := effect_variable expected;
     let given := effect_variable found;
-    let same_variable := match given with
-      | 0 -> true
-      | _ -> given == wanted;
     match true with
       | _ when expected == found -> true
       | _ when solvable e wanted -> solve e wanted found
       | _ when solvable e given -> solve e given expected
-      | _ when opposite same_variable -> false
-      | _ -> mask_within (effect_bits found) (effect_bits expected) 1
+      | _ -> word_fits found expected
   )
 
 // The effects of saturating an arrow at this call. A solved variable is
-// replaced by its solution, and an unsolved one stays.
+// replaced by its solution, and an unsolved one stays. The region of a
+// callee's loan input is solved by the state of what the call lends.
 let call_effects :=
   | (e : bytes) (word : u32) : u32 -> (
     let variable := effect_variable word;
-    let found := match solvable e variable with
+    let free := match is_region variable with
+      | true  -> opposite (bound_here e variable (scope_floor e))
+      | false -> solvable e variable;
+    let found := match free with
       | true  -> find_solution e variable (load_word e 64)
       | false -> 0;
+    let others := match is_region variable with
+      | true  -> (effect_bits word) - effect_state
+      | false -> effect_bits word;
     match found with
       | 0 -> word
-      | _ -> merge_words (effect_bits word) (load_word e (found + 4))
+      | _ -> merge_words others (load_word e (found + 4))
   )
 
 // A computation of its own, as a declaration, a clause value, a future, a

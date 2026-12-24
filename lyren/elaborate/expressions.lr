@@ -63,7 +63,9 @@ let checked_as :=
 let synth_closure :=
   | (b e : bytes) (node : u32) : u32 -> (
     let saved_effects := own_effects e;
+    let floor := enter_capture e;
     let ty := check_function b e node;
+    let _ := store_word e 88 floor;
     let _ := restore_effects e saved_effects;
     ty
   )
@@ -376,13 +378,46 @@ let synth_name :=
 // already a loan of the input's kind passes as it is. An exclusive loan
 // that a shared input cannot take whole is reborrowed for reading, and a
 // shared loan never becomes exclusive.
+// The state that a write through a lent argument has. A loan has that of
+// its region and a place behind a loan that of the loan. An owned place of
+// this computation or a new value has none, since no one else observes it.
+// An owner that a guard only reads, or that a clause value or a future
+// captured, outlives the computation, so its state stays.
+let lent_state :=
+  | (b e : bytes) (argument lent : u32) : u32 -> (
+    let whole := unwrapped b argument;
+    let place := projected_place b e whole;
+    let found := match node_kind b place with
+      | 1 -> find_local b e place
+      | _ -> 0;
+    let owner := match found with
+      | 0 -> lent
+      | _ -> resolve e (binding_type e (found - 1));
+    match type_kind e owner with
+      | 8 -> state_of (type_second e owner)
+      | 9 -> state_of (type_second e owner)
+      | 11 -> effect_state
+      | _ when (type_kind e lent) == type_meta -> effect_state
+      | _ when 0 < found -> match true with
+        | _ when (found - 1) < (capture_floor e) -> effect_state
+        | _ when (found - 1) < (guard_floor e) -> effect_state
+        | _ -> 0
+      | _ when place == whole -> 0
+      | _ -> effect_state
+  )
+
 let lend_input :=
   | (b e : bytes) (loan argument how : u32) : bool -> (
     let lent := resolve e (synth b e argument how);
+    let region := type_second e loan;
+    let _ := match true with
+      | _ when opposite (is_region region) -> false
+      | _ when region_bound e region -> false
+      | _ -> solve e region (lent_state b e argument lent);
     let kind := type_kind e lent;
     let inner := type_first e loan;
     match true with
-      | _ when kind == (type_kind e loan) -> unify e inner (type_first e lent)
+      | _ when kind == (type_kind e loan) -> unify_loans e loan lent
       | _ when unify e inner lent -> true
       | _ when kind == type_mut -> unify e inner (type_first e lent)
       | _ -> false
@@ -492,10 +527,12 @@ let retain :=
   | (b e : bytes) (body : u32) : u32 -> (
     let at := node_start b body;
     let saved_effects := own_effects e;
+    let floor := enter_capture e;
     let ty := match next_sibling b body with
       | 0 -> synth b e body use_consume
       | _ -> unsupported e missing_expression at;
     let latent := body_effects e;
+    let _ := store_word e 88 floor;
     let _ := restore_effects e saved_effects;
     new_type e type_future ty 0 latent at
   )
@@ -546,8 +583,11 @@ let synth_select :=
 let cell_write :=
   | (e : bytes) (at : u32) : u32 -> (
     let contents := fresh_meta e at;
-    let lent := new_type e type_ref (new_type e type_cell contents 0 0 at) 0 0 at;
-    let replace := new_type e type_arrow contents (prim type_unit) effect_state at;
+    let region := fresh_region e;
+    let held := new_type e type_cell contents 0 0 at;
+    let lent := new_type e type_ref held region 0 at;
+    let written := state_of region;
+    let replace := new_type e type_arrow contents (prim type_unit) written at;
     new_type e type_arrow lent replace 0 at
   )
 
