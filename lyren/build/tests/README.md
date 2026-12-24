@@ -111,8 +111,9 @@ its stdout, stderr and exit status must be the lines that follow. The
 [lanes](../../../tests/lanes/transcript.txt) of `lyren test` and the
 [examples](../../compiler/examples/README.md#dependent-checker) of the
 dependent checker have a transcript too. An empty transcript fails. The driver
-of [check.lyr](check.lyr) replays all three after its own checks, on Linux and
-on Darwin, and typed.lyr reads its transcript with the same functions.
+of [check.lyr](check.lyr) replays all three after its own checks, on Linux in CI
+and [by hand](../../../tests/compiler/darwin/README.md#workspace-commands) on a
+Mac. typed.lyr reads its transcript with the same functions.
 
 The [check job](../../../.github/workflows/check.yml) builds the fixture
 executable before running the packaged CLI. Each invocation gets a fresh
