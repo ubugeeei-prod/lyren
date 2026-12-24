@@ -28,7 +28,7 @@ name is immaterial.
 
 | Value | Fields | Meaning |
 | --- | --- | --- |
-| `package` | `targets`, `packages`, `edition` | All targets in the order of the build plan, the nested packages and the S0 revision of the sources |
+| `package` | `targets`, `packages` | All targets in the order of the build plan and the nested packages |
 | `lib` | `name`, `source`, `deps`, `exports`, `aliases` | Code that other targets join |
 | `binary` | `name`, `source`, `deps` | A program |
 | `suite` | `name`, `source`, `deps` | A test suite |
@@ -39,7 +39,7 @@ name is immaterial.
 
 Write the fields in this order. `name`, `source`, `package`, `output`,
 `tool`, `version` and `function` are required. Every other field is a list
-that defaults to `[]`, and `edition` defaults to `s0_7`.
+that defaults to `[]`.
 
 A source is a path below the package. A dependency is the value of a library
 that the package lists too, or an `external` one. An external target can only

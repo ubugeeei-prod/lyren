@@ -288,9 +288,9 @@ type before the alias. The existing parenthesized sum declaration retains
 its meaning. Declare only functions in a package export list.
 
 Revision 6 compiler sources translate unchanged. Revision 7 adds forms
-that revision 6 rejected. C0 accepts this common superset for standalone
-files and supported package editions. Edition metadata does not select a
-separate legacy parser. Exact tool pins still require the named version.
+that revision 6 rejected. C0 accepts this common superset in standalone
+files and in packages alike. No configuration names a revision, so none
+can select a separate legacy parser.
 
 ### Explicit clause results
 

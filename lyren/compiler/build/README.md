@@ -56,7 +56,7 @@ The program writes one record per line. For the
 and the request `demo`, `arm64`, `arm64` they are
 
 ```text
-package	demo	s0_7
+package	demo
 library	core	core.lyr
 binary	app	main.lyr
 depends	app	//demo:core
@@ -94,7 +94,7 @@ the function that it stands for. In the
 constant publishes answer as value, and facade forwards value as result.
 
 ```text
-package	shared	s0_7
+package	shared
 library	constant	constant.lyr
 export	constant	value	answer
 library	facade	facade.lyr
