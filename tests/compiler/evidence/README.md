@@ -32,8 +32,8 @@ with the third-generation compiler and lowerer. The editor tests share the
 Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
 consists of `syntax.lr`, `terms.lr`, `substitution.lr`, `kernel.lr`, `check.lr`,
 `facts.lr` and `display.lr` in that order. The CLI filter exceeds C0's
-81,919 source bytes, so the joined core drops indentation and whole-line
-comments through [bind_input.lr](../../../lyren/build/native/bind_input.lr).
+former 81,919 source bytes, so the joined core drops indentation and
+whole-line comments through [bind_input.lr](../../../lyren/build/native/bind_input.lr).
 The compiled image is the same. The pass adds `specialize.lr`.
 
 | Filter | Files in order |
@@ -115,13 +115,13 @@ the other type.
 
 Suite 37 builds the [goal reporter](../../../lyren/compiler/dependent/README.md#goals-at-a-cursor)
 from the same core as the acceptance rows and trims the whole unit,
-including the grammar scan and the reporter, to fit C0's 81,919 bytes.
+including the grammar scan and the reporter, to fit C0's former 81,919 bytes.
 Then [goals.lr](goals.lr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
 must exit 0 with empty stderr. All 29 rows must pass. With the acceptance
-rows these checks would pass the 81,919 bytes that C0 binds, so
+rows these checks would pass the 81,919 bytes that C0 once bound, so
 [reports.lr](reports.lr) runs them in a unit of their own, with the row
 helpers of [binders.lr](binders.lr).
 

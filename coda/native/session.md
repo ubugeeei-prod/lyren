@@ -31,8 +31,8 @@ Suites that share helpers keep them in fixture files between checks.lr
 and their entry, so that each unit stays within the C0 source limit.
 
 [coda.lr](../../.x/coda.lr) holds the same lists. Append
-`session_replace.lr` only to call `session_replace`. C0 reads at most
-81,919 source bytes, and the timed benchmark only fits without it.
+`session_replace.lr` only to call `session_replace`. C0 once read
+at most 81,919 source bytes, and the timed benchmark only fits without it.
 Keep the [standalone compiler](README.md) unchanged. Leave out
 `verify.lr` and `main.lr` in session builds. The one-shot verifier traps on
 a rejected module. The recoverable reader supplies the same symbol layout

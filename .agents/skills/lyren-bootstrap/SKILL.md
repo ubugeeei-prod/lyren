@@ -30,7 +30,7 @@ Explain differences from the old image and update the affected checksum
 only after verification. Keep the seed unchanged unless explicitly in scope.
 
 For a trap inspect compiler, binder and linker output separately with
-pipefail. Check C0's 81,919-byte limit after the documented
+pipefail. Check C0's 122,879-byte limit after the documented
 [input filter](../../../lyren/build/native/bind_input.lr). Watch token, arena and
 frame limits independently. Split units by responsibility when needed.
 

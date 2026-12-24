@@ -89,7 +89,7 @@ Inspect the reported phase in main.lr and the retained files in DIR.
 | 1–2 | Rebuild both B0 images and both ELFs twice. Compare each generation with the original bytes. |
 | 3–5 | Build the direct compiler and checker, reproduce the compiler twice and the checker with the final compiler. |
 | 6 | Compare the initial and final tree builds. Check examples, compare staged and direct ELFs, run exact output, EOF and division traps. |
-| 7–8 | Accept a fragment in check mode, reject it in executable mode, verify exact diagnostics, and test 65,535, 65,536, 81,919 and 81,920 source bytes. |
+| 7–8 | Accept a fragment in check mode, reject it in executable mode, verify exact diagnostics, and test 65,535, 65,536, 122,879 and 122,880 source bytes. |
 | 9–11 | Run raw B0, an 8,193-byte binary stream and decimal probes through both lowerers. Reject invalid headers, records, targets and lengths before any ELF bytes. See the case index in DIR/case. |
 | 12 | Exercise all 17 binary slot selectors, including aliasing, stack peaks and interior entry. |
 | 13 | Exercise all opcodes, both stacks at 4,096 entries and beyond, long branches at 65,536 records, observable writes before traps and malformed tails. |

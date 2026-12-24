@@ -53,7 +53,7 @@ In a real build pass the following files in order.
 
 Use the [document filter](../../std/doc/) on UTF-8 Lyren sources first.
 The IDL limit is 16,384 bytes. Both assembled units must fit the C0
-source limit of 81,919 bytes. Template expansion has a 32,768-byte limit.
+source limit of 122,879 bytes. Template expansion has a 32,768-byte limit.
 
 The driver inserts declarations between the prefix and client and
 checks both passes against the same input snapshots. The second pass

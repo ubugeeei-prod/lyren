@@ -114,7 +114,7 @@ Append these files in order, with LF between files.
 3. [expand.lr](expand.lr) checks arguments and expands at token boundaries.
 4. [filter.lr](filter.lr) checks the staged unit and owns main.
 
-The unit passes C0's 81,919 source bytes, so run it through
+The unit passes C0's former 81,919 source bytes, so run it through
 [bind_input.lr](../../build/native/bind_input.lr), which drops indentation
 and whole-line comments. Then compile with the current C0 and lower as an
 ordinary native program.
@@ -138,7 +138,7 @@ The lexer decodes strings in place. The filter keeps original spelling
 in the unused instruction area until the second lex. The 949,000-byte
 arena leaves 14,000 bytes for clause groups. A separate 32,768-byte
 buffer bounds expanded source, including retained comments and escapes.
-Overflow reports E1 at 32768. Original input keeps the C0 limit of 81,919
+Overflow reports E1 at 32768. Original input keeps the C0 limit of 122,879
 bytes. C0 token, name, depth and instruction limits still apply.
 
 The filter currently mirrors the entry steps of C0 analyze to accept

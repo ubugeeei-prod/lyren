@@ -54,7 +54,7 @@ chmod 700 "$work/runner"
 "$work/runner" "$work" --verify
 ```
 
-C0 reads at most 81,919 bytes, so the
+C0 reads at most 122,879 bytes, so the
 [input filter](../../lyren/build/native/bind_input.lr) first drops the
 unit's indentation and whole-line comments. Every line break stays, so
 C0's diagnostics still name the right lines.

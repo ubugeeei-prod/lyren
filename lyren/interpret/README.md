@@ -578,7 +578,7 @@ has halted reads one byte, which every evaluation does several times.
 
 Trimmed as the replays build them, the run filter takes 77,121 of the
 122,879 bytes and 20,874 of the 35,998 tokens that the
-[wide compiler](../bootstrap/c0/core/README.md#units-with-more-source) reads, and the observer, with
+[wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 31,482 bytes and 9,177 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on

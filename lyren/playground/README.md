@@ -215,7 +215,8 @@ never markup, so neither output nor diagnostics can inject HTML.
 
 ## Limits
 
-* Program: 81,919 bytes, 21,998 tokens and 65,536 B0 instructions, as in C0
+* Program: 81,919 bytes, and as in C0 27,097 tokens and 65,536 B0
+  instructions
 * Each module run: five billion B0 steps, two stacks of 4,096 words and
   1 MiB of memory
 * Standard output: 65,536 bytes; each action: 10 seconds

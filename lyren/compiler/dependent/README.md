@@ -65,7 +65,7 @@ leaves their images unchanged.
 These units sit at the limits of C0. The overload test compiles the
 dialect scan, the checker and its own cases as one unit, so the checker
 leaves rendering to `display.lr`. The CLI and editor filters and the
-overload test exceed C0's 81,919 source bytes, so the Linux and Darwin
+overload test exceed C0's former 81,919 source bytes, so the Linux and Darwin
 builders drop indentation and whole-line comments first, which leaves
 the image unchanged. `lr build` filters any larger unit the same way, so
 `//editor:render` and `//editor:overloads` build from their workspace

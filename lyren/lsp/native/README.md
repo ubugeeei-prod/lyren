@@ -18,7 +18,7 @@ next-dialect filters stay out of the tool archive, as the host does, and
 `fmt_next` is the [formatter of lr fmt --next](../../fmt/next.lr).
 `lsp_check` is the [next-dialect checker](../../elaborate/) in the order
 of its README. The builders compile these filters with the
-[wide compiler](../../bootstrap/c0/core/README.md#units-with-more-source).
+[wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens).
 
 | Executable | Concatenation order |
 | --- | --- |

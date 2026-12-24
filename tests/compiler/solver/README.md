@@ -8,7 +8,7 @@ process and exits zero with empty stderr.
 2. Build the input filter
    [bind_input.lr](../../../lyren/build/native/bind_input.lr) as
    `DIR/trim`. The solver library with the wire checks and the kernel
-   adapter exceed C0's 81,919 source bytes, so their joined sources pass
+   adapter exceed C0's former 81,919 source bytes, so their joined sources pass
    through it, which drops indentation and whole-line comments.
 3. Build the [solver process](../../../tono/) and the
    [second client](../../solver/) as separate executables. The client

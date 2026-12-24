@@ -289,7 +289,7 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
   `docs.lr` reads the `///` block above a declaration as text,
   `hints.lr` keeps the rows of lets without a type and `next.lr`
   routes the requests of a next-dialect session. The joined router
-  exceeds the 81,919 bytes that C0 reads, so drop indentation and
+  exceeds the 81,919 bytes that C0 once read, so drop indentation and
   comment lines first with [bind_input.lr](../build/native/bind_input.lr),
   as the workspace builder does.
 * Append `response.lr`, the [checker sources][checker] and `render.lr` for diagnostics

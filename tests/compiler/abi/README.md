@@ -288,7 +288,7 @@ checks the widths against the subject's C signature and links the ELF
 with the peers. The peers stay out of the linker's unit, and
 `bind_input.lr` drops the unit's indentation and whole-line comments
 before C0 compiles it, as the workspace builder does, since with them it
-would pass C0's input limit of 81,919 bytes.
+would pass C0's former input limit of 81,919 bytes.
 
 | Direction | Program | Peer | Runs |
 | --- | --- | --- | --- |

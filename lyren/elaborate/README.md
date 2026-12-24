@@ -53,7 +53,7 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-source).
+workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
 Trimmed, the filter takes 99,204 of its 122,879 input bytes and about
 25,900 of its 35,998 tokens, and the parse filter 58,904 bytes and about
 16,700 tokens.
