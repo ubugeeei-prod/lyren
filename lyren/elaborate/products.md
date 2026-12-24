@@ -42,7 +42,8 @@ A product may be the payload of a constructor of a
 
 No chapter says how a product matches through a loan, nor whether a component
 that has to be a loan borrows a place by itself, as an argument does, so both
-are unsupported. So are `=` on products, a product with labels that no record
+are unsupported. So are `=` on products, a component by its position, as `p.0`,
+where a pattern takes the product apart, a product with labels that no record
 declares, and labels in an input without a signature, as in
 `| ((x := n, y := m) : point) -> n`: a match takes a record apart, which such a
 clause is not. `let pair := (u8, u8)` is a product of two constructors, which
