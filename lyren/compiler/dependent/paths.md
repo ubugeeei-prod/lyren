@@ -1,6 +1,7 @@
-# Path types and refl
+# Path types, refl and elim
 
-The [dependent checker](README.md) has one path former and one proof of it.
+The [dependent checker](README.md) has one path former, one proof of it and
+one way to use a proof.
 `path x y` is the type of paths from `x` to `y`, the explicit form of the
 next dialect's [`x = y`](../../.x/spec/10-elaboration.md#binding-update-and-equality).
 Conversion alone decides whether [`refl`](../../.x/spec/09-types.md#propositions-and-equality)
@@ -14,7 +15,7 @@ let id_path :=
   | (n : nat) : path (id n) n -> refl
 ```
 
-- **Names.** Like `nat`, `path` and `refl` are prelude names after every
+- **Names.** Like `nat`, `path`, `refl` and `elim` are prelude names after every
   lexical and global name, so a unit can define its own, as the solver's
   kernel adapter does with a Leibniz `path`.
 - **Formation.** The left endpoint gives the carrier `a`, and `path x` is
@@ -39,9 +40,47 @@ The [kernel](kernel.lr) derives `type u` for a path type from its carrier's
 universe and `path x x` for `refl`, and checks every endpoint against the
 carrier. A checker that gave `refl` its expected type would still be caught.
 
-There is no elimination yet: no transport, path induction or symmetry, and
-no `=` spelling. Without them an assumed path can only be passed on. These
-programs are also rejected, although their paths are well formed:
+## Path induction
+
+[Chapter 12](../../.x/spec/12-kernel.md#path-induction) gives the contract.
+`elim p` takes a motive `p : forall (z : a) -> path x z -> type v` and is
+the function `| (d : p x refl) {z : a} (h : path x z) : p z h`.
+
+```lr
+let carry :=
+  | (f : nat -> type 0) (x y : nat) (h : path x y) (w : f x) : f y ->
+    elim (| (z : nat) (q : path x z) -> f z) w h
+```
+
+- **Motive.** Its own type fixes the carrier, the start `x` and the level.
+  A motive that returns no type, takes no path or lets the start move is
+  rejected (E37). A bare `elim` has no motive (E36).
+- **Method and path.** They are ordinary arguments. A method that does not
+  inhabit `p x refl` and a path from elsewhere are rejected (E37). The end
+  is read off the path. A bare `refl` gives no path type, so name a proof
+  before passing it here.
+- **Computation.** `elim p d refl` is `d`. Along an assumed path the term
+  stays, so `refl` cannot prove that it equals `d`, even for a constant
+  motive.
+- **Usage.** Both the method and the path are used once. An `@ 0` input can
+  be neither, except in a type. The motive is erased.
+- **Code.** The [specializer](specialize.md) emits only terms without paths.
+  The inputs of `main` are words and operations on words, so every proof
+  there has reduced to `refl` and every induction to its method. An
+  induction that stays is rejected (E47).
+
+The kernel's rule has three premises: the path has a path type, the motive
+has the type above for that carrier and start, and the method inhabits
+`p x refl`. Every use passes through a transparent call, so the kernel also
+checks an induction that has already reduced, with its path still a
+variable. The [mutations](../../../tests/compiler/evidence/README.md#rechecking-closed-evidence)
+93 to 106 break each premise. The [cases](../../.x/tests/evidence/paths/induction.lr)
+pin what the checker accepts.
+
+## Limits
+
+There is no `=` spelling. These programs are rejected, although their paths
+are well formed:
 
 - A numeral on the left is a `u32`, so `path 3 n` rejects a nat `n` while
   `path n 3` checks.

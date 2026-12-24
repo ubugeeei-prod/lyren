@@ -330,10 +330,23 @@ occurrences and every run must restore the original arena cursor.
 | 90 | Check `refl` at `path x x` | 0, K |
 | 91 | Give that `refl` the carrier `u32` | 1, E38@4 and LF |
 | 92 | Claim that `refl` is a nat | 1, E38@4 and LF |
+| 93 | Carry a witness of `f x` along a path to `f y` | 0, K |
+| 94–96 | Start the motive's paths elsewhere, return a number or ignore the path | 1, E38@4 and LF |
+| 97 | Replace the witness by a nat | 1, E38@4 and LF |
+| 98–99 | Replace the path by a nat or by `refl` at x | 1, E38@4 and LF |
+| 100 | Claim that the result still inhabits `f x` | 1, E38@4 and LF |
+| 101 | Carry `type 0` in the family that is always `type 1` | 0, K |
+| 102 | Carry `type 1` in its place | 1, E38@4 and LF |
+| 103 | An induction along `refl` reduces to `true` | 0, K |
+| 104–106 | Change its discarded path, method or motive | 1, E38@32 and LF |
 
 Cases 84–87, 89, 91 and 92 build new path nodes, since the retained result
 of the call `path x y` shares the original one. Without the kernel's check
 of a left endpoint case 87 gives K, and without that of a right one case 85.
+Cases 94 to 102 build a new induction for the same reason. Without the
+check of the motive case 94 gives K, and without that of the method cases
+97 and 102. In cases 104 to 106 the result `true` hides the change, which
+the retained call still holds.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

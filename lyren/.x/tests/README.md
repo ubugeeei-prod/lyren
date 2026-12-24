@@ -87,6 +87,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | INF.USE | [Usage inference](../spec/10-elaboration.md#usage-inference-and-polymorphism), [higher-order use](../spec/10-elaboration.md#higher-order-use) | [Contracts](inference/usage/contracts.lr), [calls](inference/usage/calls.lr) |
 | INF.VIEW | [Borrowed views](../spec/10-elaboration.md#borrowed-views) | [Built-ins](inference/views/builtins.lr), [projections](inference/views/projections.lr), [certificates](inference/views/certificates.lr) |
 | PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr), [deductions](evidence/relations/deductions.lr) |
+| PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -465,7 +466,7 @@ cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report,emit}.lr 
   "$g"/{expressions,applications,handlers,functions,regions,boxes,matches,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
-cat "$d"/{dialect,syntax,terms,substitution,kernel,check,facts,display}.lr \
+cat "$d"/{dialect,syntax,terms,substitution,kernel,paths,check,facts,display}.lr \
   "$d"/{specialize,executable}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,parse,groups,check}
