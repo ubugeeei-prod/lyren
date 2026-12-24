@@ -145,21 +145,6 @@ let build_tools :=
       | _ -> expect_exit pid 0 "execution tools"
   )
 
-let name_stop :=
-  | (names : bytes) (i : u32) : u32 -> match i < size names with
-    | false -> i
-    | true  -> match get (names, i) with
-      | 32 -> i
-      | _  -> name_stop names (i + 1)
-
-let copy_name :=
-  | (names leaf : bytes) (start i : u32) : bytes -> match i < size leaf with
-    | false -> leaf
-    | true  -> (
-      let _ := put (leaf, i, get (names, start + i));
-      copy_name names leaf start (i + 1)
-    )
-
 // A filter's input: the request byte, then the file at path.
 let request_input :=
   | (dir buffer request path : bytes) : bytes -> (
@@ -171,24 +156,30 @@ let request_input :=
     file
   )
 
+// What the first word of a filter's line says about a program.
+let verdict := (
+  | accepted
+  | refused
+)
+
 // Append the line that a filter wrote to said, without the line break, to
-// the listing. Return whether it accepted. The line goes through the join
-// buffer, which the filter's input no longer needs, so no fixture takes
-// arena space for it.
+// the listing. The line goes through the join buffer, which the filter's
+// input no longer needs, so no fixture takes arena space for it.
 let listed :=
-  | (buffer : bytes) (listing : u32) (said : bytes) : bool -> (
+  | (buffer : bytes) (listing : u32) (said : bytes) : verdict -> (
     let n := checked (read_file said buffer) said;
     let _ := require (0 < n) "empty verdict";
     let _ := write_part listing buffer 0 (n - 1);
-    match n < 8 with
-      | true  -> false
-      | false -> equal_prefix buffer "accepted" 8
+    match n with
+      | _ when n < 8 -> refused
+      | _ when equal_prefix buffer "accepted" 8 -> accepted
+      | _                                       -> refused
   )
 
 // The run filter writes the trace of the run that the request asks for,
 // and the observer prints the line.
 let evaluated :=
-  | (dir buffer : bytes) (listing : u32) (request image : bytes) : bool -> (
+  | (dir buffer : bytes) (listing : u32) (request image : bytes) : verdict -> (
     let traced   := append_bytes dir "execution-trace";
     let said     := append_bytes dir "execution-said";
     let runner   := append_bytes dir "execution-evaluate";
@@ -212,8 +203,8 @@ let run_fixture :=
     let said  := append_bytes dir "execution-said";
     let _     := check_image dir buffer "execution" image said;
     let _     := match listed buffer listing said with
-      | false -> false
-      | true  -> (
+      | refused  -> refused
+      | accepted -> (
         let _ := write_part listing " " 0 1;
         evaluated dir buffer listing "L" image
       );
@@ -222,19 +213,17 @@ let run_fixture :=
 
 let run_fixtures :=
   | (dir buffer base names : bytes) (listing i : u32) : u32 ->
-    match i < size names with
-      | false -> 0
-      | true  -> (
-        let stop := name_stop names i;
-        let id   := copy_name names (alloc (stop - i)) i 0;
+    match list_entry_at names i with
+      | no_entry -> 0
+      | one_entry (id, stop) -> (
         let path := append_bytes base (append_bytes id ".lyr");
         let _    := run_fixture dir buffer listing id path;
-        run_fixtures dir buffer base names listing (stop + 1)
+        run_fixtures dir buffer base names listing stop
       )
 
 // The length of the first line of text, its line feed included.
 let first_line_length :=
-  | (text : bytes) (i n : u32) : u32 -> match true with
+  | (text : bytes) (i n : u32) : u32 -> match i with
     | _ when i = n              -> n
     | _ when get (text, i) = 10 -> i + 1
     | _                         -> first_line_length text (i + 1) n
@@ -243,15 +232,13 @@ let first_line_length :=
 // only that line goes to its input, which keeps within its limit.
 let append_fixtures :=
   | (fd : u32) (buffer base names : bytes) (i : u32) : u32 ->
-    match i < size names with
-      | false -> 0
-      | true  -> (
-        let stop := name_stop names i;
-        let leaf := copy_name names (alloc (stop - i)) i 0;
+    match list_entry_at names i with
+      | no_entry -> 0
+      | one_entry (leaf, stop) -> (
         let path := append_bytes base (append_bytes leaf ".lyr");
         let n    := checked (read_file path buffer) path;
         let _    := write_part fd buffer 0 (first_line_length buffer 0 n);
-        append_fixtures fd buffer base names (stop + 1)
+        append_fixtures fd buffer base names stop
       )
 
 // The filters' lines come first, then the rows, then the first line of
