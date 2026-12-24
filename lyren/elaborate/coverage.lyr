@@ -8,7 +8,7 @@
 let head_at :=
   | (b : bytes) (node depth : u32) : u32 -> (
     let (head, argument) := pattern_parts b node;
-    let code := word_code b head;
+    let code := pattern_word b head;
     match true with
       | _ when numeral_node b head -> 5
       | _ when code = 0            -> 0
@@ -74,7 +74,7 @@ let distinct_numerals :=
       let names := match true with
         | _ when named   -> true
         | _ when guarded -> false
-        | _ when node_kind b node = tree_name -> word_code b node = 0
+        | _ when node_kind b node = tree_name -> pattern_word b node = 0
         | _                                   -> false;
       distinct_numerals b e (next_sibling b clause) base names
     )
@@ -129,8 +129,8 @@ let covered :=
 
 // Coverage. What is known of the subject is a tree of records: a code, the
 // type of the value and what is known of its parts. The code is zero while
-// the constructor is unknown, the word code of some, none, true or false,
-// known_pair, or known_constructors plus the index of a declared one. The
+// the constructor is unknown, the word code of some, none, true, false, ok or
+// err, known_pair, or known_constructors plus the index of a declared one. The
 // arms are tried in order. An arm that needs an unknown constructor splits
 // the value into one case for each, so the walk visits the cases that
 // the arms tell apart. The records come from the end of the type table,
@@ -141,7 +141,7 @@ let known_pair         := 5
 
 let known_numeral      := 6
 
-let known_constructors := 8
+let known_constructors := 256
 
 let unknown_value :=
   | (e : bytes) (ty at : u32) : u32 -> (
@@ -168,7 +168,7 @@ let meets :=
     let (head, argument) := pattern_parts b node;
     let declared := named_constructor b e head;
     let code     := match declared with
-      | 0 -> word_code b head
+      | 0 -> pattern_word b head
       | _ -> known_constructors + declared - 1;
     let known := load_word e value;
     match node_kind b head with
@@ -265,6 +265,10 @@ let split :=
         let _ := assume b e clause value unknown 1 (type_first e t) row at;
         assume b e clause value unknown 2 0 row at
       )
+      | 33 -> (
+        let _ := assume b e clause value unknown word_ok (type_first e t) row at;
+        assume b e clause value unknown word_err (type_second e t) row at
+      )
       | 43 -> (
         let first := first_constructor e (type_second e t);
         split_sum b e clause value unknown first row at
@@ -304,15 +308,43 @@ let split_sum :=
       | _ -> split_sum b e clause value unknown next row at
   )
 
-// Follow the case in which the unknown record has this constructor, then
-// forget it.
+// Whether no value has this type: never, a pair with such a part or a
+// result of two. A payload of such a type has no case to cover.
+let uninhabited :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t      := resolve e ty;
+    let kind   := type_kind e t;
+    let parted := match kind with
+      | 33 -> descend e 0
+      | 44 -> descend e 0
+      | _  -> false;
+    match parted with
+      | false -> kind = type_never
+      | true  -> (
+        let first  := uninhabited e (type_first  e t);
+        let second := uninhabited e (type_second e t);
+        let _      := ascend e 0;
+        match first with
+          | true  -> match kind = type_result with
+            | true  -> second
+            | false -> true
+          | false -> match kind = type_result with
+            | true  -> false
+            | false -> second
+      )
+  )
+
+// Follow the case in which the unknown record has this constructor, unless
+// no value has its payload, then forget it.
 let assume :=
   | (b e : bytes) (clause value unknown code payload row at : u32) : u32 -> (
     let mark := load_word e 12;
     let part := match payload with
       | 0 -> 0
       | _ -> unknown_value e payload at;
-    let _ := follow b e clause value unknown code part row at;
+    let _ := match uninhabited e payload with
+      | true  -> 0
+      | false -> follow b e clause value unknown code part row at;
     store_word e 12 mark
   )
 
@@ -349,7 +381,7 @@ let reached :=
     | _ when get (e, row) = 0   -> unsupported e missing_pattern (node_start b clause)
     | _                         -> reached b e (next_sibling b clause) (row + 1)
 
-// The arms from clause on must cover a subject that holds a sum.
+// The arms from clause on must cover a subject that holds a sum or a result.
 let cover_sum :=
   | (b e : bytes) (clause subject at : u32) : u32 -> (
     let mark  := load_word e 12;
