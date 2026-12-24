@@ -325,6 +325,21 @@ as `(1; 2)`, still runs out of fuel before the step limit, since each
 step of that walk costs about 3 µs on darwin-01 and 400,000 steps take
 longer than the fuel lasts.
 
+The scopes of temporary arenas follow, whose accepted and rejected forms
+are MEM.ALLOC.025 to MEM.ALLOC.033 of the
+[conformance suite](../../../lyren/.x/tests/ownership/allocation/storage.lr):
+
+```text
+a value of unknown region out of an arena's scope is unsupported
+```
+
+In case region_call the scope gives the box that `make` returns, in case
+region_inner a box of the scope around it, in case region_text a text, and
+in case region_provider the provider itself comes from a call. No type
+says which region holds the storage. In case region_discard the box is
+dropped where its arena ends, and no chapter orders the two. All five are
+unsupported, never a rejection.
+
 ## Controls
 
 Each of these changes made the comparator fail.
