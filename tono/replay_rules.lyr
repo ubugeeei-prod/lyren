@@ -3,10 +3,11 @@
 // other rules and calls these.
 let env.package.forms
 let env.package.forms.(constructor_slot, input_count)
-let env.package.linear.(bit_at, both_masks, disjoint_masks, has_bit, slot_mask, without)
+let env.package.linear.(slot_mask)
 let env.package.terms.(sort_of_arrow, splits)
 let env.package.words
 let env.package.words.(binding_base, node_field, set_word, word_at)
+let env.std.num.bits
 
 // Replay of the rules that version 5 adds.
 //
@@ -23,7 +24,7 @@ let env.package.words.(binding_base, node_field, set_word, word_at)
 let widen_node :=
   | (arena : bytes) (i field mask : u32) : u32 ->
     set_word arena (words.node_base + i * words.node_width + field)
-      (both_masks (node_field arena i field) mask)
+      (bits.or (node_field arena i field) mask)
 
 // The certificate variables of a form, as the bits from 16.
 let form_locals :=
@@ -49,7 +50,7 @@ let {package} close_node :=
     let _ := widen_node arena i 4 (form_locals arena (node_field arena i 0));
     match rule with
       | 9  -> (
-        let _ := widen_node arena i (2 + i / 32) (bit_at (i % 32) 1);
+        let _ := widen_node arena i (2 + i / 32) (bits.bit (i % 32));
         0
       )
       | 10 -> 0
@@ -93,7 +94,7 @@ let same_instance :=
 // Whether the checked form at a position is a variable of the mask.
 let stands_for :=
   | (arena : bytes) (mask at : u32) : bool -> match word_at arena at with
-    | 1 -> has_bit mask (word_at arena (at + 2))
+    | 1 -> bits.has (word_at arena (at + 2)) mask
     | _ -> false
 
 let bind_form :=
@@ -108,20 +109,20 @@ let bind_form :=
 // The variables that a law lists, and the position of its path.
 let law_slots :=
   | (arena : bytes) (at mask : u32) : (u32, u32) -> match word_at arena at with
-    | 8 -> law_slots arena (at + 4) (both_masks mask (listed_bit arena at))
+    | 8 -> law_slots arena (at + 4) (bits.or mask (listed_bit arena at))
     | _ -> (at, mask)
 
 // The bit of the variable that the law form at a position lists first.
 let listed_bit :=
-  | (arena : bytes) (at : u32) : u32 -> bit_at (word_at arena (at + 3)) 1
+  | (arena : bytes) (at : u32) : u32 -> bits.bit (word_at arena (at + 3))
 
 let all_bound :=
   | (arena : bytes) (mask slot : u32) : bool -> match slot with
     | 32 -> true
-    | _ when has_bit mask slot -> match word_at arena (binding_base + slot) with
+    | _ when bits.has slot mask -> match word_at arena (binding_base + slot) with
       | 0 -> false
       | _ -> all_bound arena mask (slot + 1)
-    | _                        -> all_bound arena mask (slot + 1)
+    | _                         -> all_bound arena mask (slot + 1)
 
 // A listed variable that the path does not use would need a value that
 // nothing states, so such a law has no instance.
@@ -145,7 +146,7 @@ let claim_about :=
   | (arena : bytes) (i v t d : u32) : bool -> (
     let start := node_field arena i 0;
     let _     := set_word arena (binding_base + v) t;
-    same_instance arena (bit_at v 1) start (start + node_field arena i 1) d
+    same_instance arena (bits.bit v) start (start + node_field arena i 1) d
   )
 
 let variable_sort_of :=
@@ -192,11 +193,11 @@ let claim_inputs :=
     | _ -> (
       let slot := word_at arena args;
       match true with
-        | _ when 31 < slot         -> 0
-        | _ when slot < 16         -> 0
-        | _ when has_bit mask slot -> 0
+        | _ when 31 < slot          -> 0
+        | _ when slot < 16          -> 0
+        | _ when bits.has slot mask -> 0
         | _ when forms.claim_local arena slot (word_at arena (at + 1)) ->
-          claim_inputs arena (args + 1) (count - 1) (at + 3) (mask + bit_at slot 1)
+          claim_inputs arena (args + 1) (count - 1) (at + 3) (mask + bits.bit slot)
         | _                                                            -> 0
     )
 
@@ -215,7 +216,7 @@ let about_input :=
 let discharge :=
   | (arena : bytes) (i p v s at count inputs h : u32) : bool -> match h = i with
     | true  -> true
-    | false -> match has_bit (node_field arena p (2 + h / 32)) (h % 32) with
+    | false -> match bits.has (h % 32) (node_field arena p (2 + h / 32)) with
       | false -> discharge arena i p v s at count inputs (h + 1)
       | true  -> match settle_hypothesis arena i v s at count inputs h with
         | true  -> discharge arena i p v s at count inputs (h + 1)
@@ -232,10 +233,10 @@ let settle_hypothesis :=
 let keep_open :=
   | (arena : bytes) (i h inputs : u32) : bool -> (
     let locals := form_locals arena (node_field arena h 0);
-    match disjoint_masks locals inputs with
+    match bits.and locals inputs = 0 with
       | false -> false
       | true  -> (
-        let _ := widen_node arena i (2 + h / 32) (bit_at (h % 32) 1);
+        let _ := widen_node arena i (2 + h / 32) (bits.bit (h % 32));
         true
       )
   )
@@ -247,13 +248,14 @@ let case :=
     let count := input_count arena (forms.slot_word arena (constructor_slot arena k)) 0;
     let at    := write_case arena k args scratch - 3 * count;
     let (_, own) := slot_mask arena (node_field arena i 0) 0;
-    let used  := both_masks own (bit_at v 1);
+    let used  := bits.set v own;
     let wider := claim_inputs arena args count at used;
     match true with
       | _ when wider = 0 -> false
       | _ when claim_about arena i v scratch (node_field arena p 0) -> (
         let inputs := wider - used;
-        let _      := widen_node arena i 4 (without (node_field arena p 4) inputs);
+        let free   := bits.and (node_field arena p 4) (bits.not inputs);
+        let _      := widen_node arena i 4 free;
         discharge arena i p v s at count inputs 0
       )
       | _                                                           -> false
@@ -290,7 +292,7 @@ let {package} induction :=
       | 0 -> 0
       | _ -> variable_sort_of arena v;
     let _ := match forms.local_slot v with
-      | true  -> widen_node arena i 4 (bit_at v 1)
+      | true  -> widen_node arena i 4 (bits.bit v)
       | false -> 0;
     match true with
       | _ when s = 0     -> 5
@@ -314,7 +316,7 @@ let {package} assumable :=
 // the form at side.
 let close_side :=
   | (arena : bytes) (i p side h : u32) : u32 -> (
-    let _ := match has_bit (node_field arena p (2 + h / 32)) (h % 32) with
+    let _ := match bits.has (h % 32) (node_field arena p (2 + h / 32)) with
       | false -> false
       | true  -> match forms.same arena side (node_field arena h 0) with
         | true  -> false
