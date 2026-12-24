@@ -1,0 +1,110 @@
+// The sections of a core module in the WebAssembly 1.0 binary format: a
+// header, then for each section its id, its size and its content. A reader
+// takes a position and gives the next one. When the bytes end before it is
+// done it gives lost, and so does each reader that starts there, so a
+// caller can read several parts and ask once whether all were there.
+
+// No position in a module.
+let {public} lost := 4294967295
+
+let {public} byte :=
+  | (binary : bytes) (stop at : u32) : (u32, u32) -> match true with
+    | _ when at < stop -> (get (binary, at), at + 1)
+    | _                -> (0, lost)
+
+let {public} skip :=
+  | (stop at count : u32) : u32 -> match true with
+    | _ when stop < at         -> lost
+    | _ when stop - at < count -> lost
+    | _                        -> at + count
+
+// An unsigned LEB128 number of 32 bits.
+let {public} number :=
+  | (binary : bytes) (stop at : u32) : (u32, u32) -> digits binary stop at 1 0
+
+// Each byte holds seven bits, the lowest first, and says whether another
+// follows. A fifth byte has only the last four bits left.
+let digits :=
+  | (binary : bytes) (stop at weight sum : u32) : (u32, u32) -> (
+    let (digit, next) := byte binary stop at;
+    let total := sum + digit % 128 * weight;
+    match weight with
+      | 268435456 -> match true with
+        | _ when digit < 16 -> (total, next)
+        | _                 -> (0, lost)
+      | _ -> match true with
+        | _ when digit < 128 -> (total, next)
+        | _                  -> digits binary stop next (weight * 128) total
+  )
+
+// A name: its length, then that many bytes.
+let {public} name :=
+  | (binary : bytes) (stop at : u32) : (bytes, u32) -> (
+    let (length, start) := number binary stop at;
+    let next := skip stop start length;
+    match true with
+      | _ when next = lost -> (alloc 0, lost)
+      | _                  -> (copied binary start (alloc length) 0, next)
+  )
+
+let copied :=
+  | (binary : bytes) (start : u32) (copy : bytes) (k : u32) : bytes ->
+    match size copy - k with
+      | 0 -> copy
+      | _ -> (
+        let _ := put (copy, k, get (binary, start + k));
+        copied binary start copy (k + 1)
+      )
+
+// Where the content of a section starts and stops.
+let {public} section := (
+  | found (u32, u32)
+  | absent
+  | malformed
+)
+
+// Find a section by its id. The whole module must be a sequence of sections
+// that stand in order, each at most once, so no second one can hide.
+let {public} find :=
+  | (binary : bytes) (id : u32) : section -> match true with
+    | _ when size binary < 8 -> malformed
+    | _ when headed binary   -> walk binary id 8 0 absent
+    | _                      -> malformed
+
+// The magic word "\0asm", then version 1. A component has another version.
+let headed :=
+  | (binary : bytes) : bool -> match word binary 4 with
+    | 1 -> word binary 0 = 1836278016
+    | _ -> false
+
+let word :=
+  | (binary : bytes) (at : u32) : u32 -> (
+    let low := get (binary, at) + 256 * get (binary, at + 1);
+    low + 65536 * (get (binary, at + 2) + 256 * get (binary, at + 3))
+  )
+
+// The sections from at on, after one with the place before.
+let walk :=
+  | (binary : bytes) (id at before : u32) (seen : section) : section -> (
+    let stop := size binary;
+    let (kind, sized) := byte binary stop at;
+    let (length, start) := number binary stop sized;
+    let next := skip stop start length;
+    match true with
+      | _ when at = stop               -> seen
+      | _ when next = lost             -> malformed
+      | _ when kind = 0                -> walk binary id next before seen
+      | _ when place kind < before + 1 -> malformed
+      | _ when kind = id -> walk binary id next (place kind) (found (start, next))
+      | _                -> walk binary id next (place kind) seen
+  )
+
+// The place of a section in a module, or 0 for an unknown id. The ids of
+// tags (13) and of the data count (12) came later than their places.
+let place :=
+  | (id : u32) : u32 -> match id with
+    | 12 -> 19
+    | 13 -> 11
+    | _  -> match true with
+      | _ when id < 12 -> 2 * id
+      | _              -> 0

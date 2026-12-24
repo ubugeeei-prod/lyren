@@ -1,0 +1,195 @@
+// Probe lyren/compiler/backends/wasm/abi/imports.lyr next to the selection
+// of native bindings. With lyren/.x/tests/abi.jsonl on stdin, list every row
+// as probes.lyr does, none of which is about capabilities, then adjacent
+// cases: a native import resolves with nothing granted, and a module only
+// when each of its imports is granted. After the rows come a NUL byte and
+// the modules that the Wasm backend writes for an image that only halts,
+// each after its length in four bytes: the WASI command, then the core
+// module.
+let env.compiler.backends.native.abi
+
+let env.compiler.backends.native.abi.calls
+
+let env.compiler.backends.native.abi.selection
+
+let env.compiler.backends.wasm.abi.imports
+
+let probe :=
+  | (_ : bytes, _ : bytes) : bytes -> ""
+
+let resolved_words :=
+  | (count : u32) : bytes -> spaced "resolved, imports" (decimal count)
+
+let fault_words :=
+  | (fault : imports.fault) : bytes -> match fault with
+    | imports.not_granted       -> "not granted"
+    | imports.another_signature -> "another signature"
+    | imports.not_a_function    -> "not a function"
+
+let resolution_words :=
+  | (resolution : imports.resolution) : bytes -> match resolution with
+    | imports.resolved count -> resolved_words count
+    | imports.refused (module, name, fault) -> (
+      let import := joined module (joined "." name);
+      joined "refused, " (listed (import, fault_words fault))
+    )
+    | imports.malformed -> "malformed"
+
+let count_bindings :=
+  | (bindings : selection.bindings) (n : u32) : u32 -> match bindings with
+    | selection.no_bindings             -> n
+    | selection.binding_then (_, later) -> count_bindings later (n + 1)
+
+// The import of ly_add from an object of a C peer, as add_call.lyr makes
+// it. resolve takes the target and the bindings and has no input for a
+// capability. On Linux x86-64 the runs of add_call link it into a static
+// executable.
+let native_words :=
+  | (_ : u32) : bytes -> (
+    let word   := calls.scalar (abi.unsigned 32);
+    let params := calls.param (word, calls.param (word, calls.no_params));
+    let result := calls.returning word;
+    let add    := selection.binding ("add", selection.import, "ly_add", abi.linux,
+      selection.sysv64, selection.plain_result, result, params);
+    let alone := selection.binding_then (add, selection.no_bindings);
+    match selection.resolve abi.linux alone with
+      | selection.resolved (selected, _) -> resolved_words (count_bindings selected 0)
+      | selection.unresolved (_, _)      -> "refused"
+  )
+
+let four_words := [imports.i32, imports.i32, imports.i32, imports.i32]
+
+// A function that returns an errno, as every one of Preview 1 here.
+let with_errno :=
+  | (module name : bytes) (inputs : [imports.lane]) : imports.capability ->
+    imports.capability (
+      module  := module,
+      name    := name,
+      inputs  := inputs,
+      outputs := [imports.i32],
+    )
+
+let fd_read   := with_errno "wasi_snapshot_preview1" "fd_read"  four_words
+
+let fd_write  := with_errno "wasi_snapshot_preview1" "fd_write" four_words
+
+let read_byte := imports.capability (
+  module  := "env",
+  name    := "read",
+  inputs  := [],
+  outputs := [imports.i32],
+)
+
+let write_byte := imports.capability (
+  module  := "env",
+  name    := "write",
+  inputs  := [imports.i32],
+  outputs := [],
+)
+
+// What the WASI command may use: k picks which.
+let command_case :=
+  | (k : u32) : (bytes, [imports.capability]) -> match k with
+    | 0 -> ("nothing granted", [])
+    | 1 -> ("fd_read granted", [fd_read])
+    | 2 -> ("fd_write granted", [fd_write])
+    | 3 -> ("fd_read and fd_write granted", [fd_write, fd_read])
+    | 4 -> ("env.read and env.write granted", [read_byte, write_byte])
+    | 5 -> (
+      let elsewhere := with_errno "wasi_unstable" "fd_read" four_words;
+      ("fd_read of another module granted", [elsewhere, fd_write])
+    )
+    | 6 -> (
+      let short := with_errno "wasi_snapshot_preview1" "fd_read" [imports.i32];
+      ("fd_read with one input granted", [short, fd_write])
+    )
+    | _ -> (
+      let lanes := [imports.i32, imports.i32, imports.i32, imports.i64];
+      let wide  := with_errno "wasi_snapshot_preview1" "fd_read" lanes;
+      ("fd_read with an i64 granted", [wide, fd_write])
+    )
+
+// What the core module may use.
+let core_case :=
+  | (k : u32) : (bytes, [imports.capability]) -> match k with
+    | 0 -> ("nothing granted", [])
+    | 1 -> ("env.read and env.write granted", [read_byte, write_byte])
+    | 2 -> ("fd_read and fd_write granted", [fd_read, fd_write])
+    | _ -> (
+      let echo := imports.capability (
+        module  := "env",
+        name    := "write",
+        inputs  := [imports.i32],
+        outputs := [imports.i32],
+      );
+      ("env.write with a result granted", [read_byte, echo])
+    )
+
+// Modules that no emitter writes, each after its header, with the byte I/O
+// of the core module granted.
+let other_case :=
+  | (command : bytes) (k : u32) : (bytes, bytes) -> (
+    let core := "\x00asm\x01\x00\x00\x00";
+    match k with
+      | 0 -> ("no import section", core)
+      | 1 -> (
+        let memory := "\x02\x0f\x01\x03env\x06memory\x02\x00\x01";
+        ("an import of a memory", joined core memory)
+      )
+      | 2 -> (
+        let untyped := "\x02\x0c\x01\x03env\x04read\x00\x00";
+        ("an import of a type that is not there", joined core untyped)
+      )
+      | 3 -> (
+        let none := "\x02\x01\x00";
+        ("two import sections", joined core (joined none none))
+      )
+      | 4 -> ("four billion imports in five bytes",
+              joined core "\x02\x05\xff\xff\xff\xff\x0f")
+      | 5 -> ("the WASI command cut in its imports", copy_out command 0 64)
+      | _ -> ("a component", "\x00asm\x0d\x00\x01\x00")
+  )
+
+let after_length :=
+  | (extra : bytes) (at : u32) : bytes ->
+    copy_out extra (at + 4) (at + 4 + abi.word extra at)
+
+// The native import, eight grants to the WASI command, four to the core
+// module, then seven other modules.
+let adjacent_case :=
+  | (command core : bytes) (k : u32) : (bytes, bytes) -> match true with
+    | _ when k = 0  -> ("a native import, nothing granted", native_words 0)
+    | _ when k < 9  -> (
+      let (label, granted) := command_case (k - 1);
+      let seen := resolution_words (imports.resolve granted command);
+      (joined "the WASI command, " label, seen)
+    )
+    | _ when k < 13 -> (
+      let (label, granted) := core_case (k - 9);
+      let seen := resolution_words (imports.resolve granted core);
+      (joined "the core module, " label, seen)
+    )
+    | _ -> (
+      let (label, binary) := other_case command (k - 13);
+      let granted := [read_byte, write_byte];
+      (label, resolution_words (imports.resolve granted binary))
+    )
+
+let adjacent_rows :=
+  | (_ _ : u32) (extra : bytes) : u32 -> (
+    let command := after_length extra 0;
+    let core    := after_length extra (4 + size command);
+    case_rows command core 0
+  )
+
+let case_rows :=
+  | (command core : bytes) (k : u32) : u32 -> match k with
+    | 20 -> 0
+    | _  -> (
+      let (label, seen) := adjacent_case command core k;
+      let _ := adjacent_line label seen;
+      case_rows command core (k + 1)
+    )
+
+let main :=
+  | (_ : u32) -> replay_listing 0

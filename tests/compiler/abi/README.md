@@ -2,13 +2,17 @@
 
 Suite 44 of the [native replay](../native/) runs [replay.lyr](replay.lyr),
 joined after [tools.lyr](tools.lyr), which holds the builders and the run
-helpers. It builds eight programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md),
+helpers. It builds nine programs from the [C profile modules](../../../lyren/compiler/backends/native/abi/README.md)
+and the [Wasm boundary modules](../../../lyren/compiler/backends/wasm/abi/README.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
 program's stdin continues with one NUL byte and the checked-in seed
 [linux0.static](../../../lyren/bootstrap/b0/mlir/), an ELF64 x86-64
-executable. Each run must exit 0 with empty stderr and its listing must
-match its file. Separate units keep each below C0's source limit.
+executable. That of the capability program continues with one NUL byte and
+the modules that the two Wasm emitters write for a single Halt, each after
+its length in four bytes. Each run must exit 0 with empty stderr and its
+listing must match its file. Separate units keep each below C0's source
+limit.
 
 Each file of the profile is closed as the module that its path names, by
 `module_part` of [native/bootstrap.lyr](../native/bootstrap.lyr). A
@@ -25,6 +29,7 @@ and every import, last the text helpers of [words.lyr](words.lyr).
 | Peer declarations | abi.lyr, abi/calls.lyr, abi/peers.lyr | [bindings.lyr](bindings.lyr) | [bindings.txt](bindings.txt) |
 | Binding selection | abi.lyr, abi/calls.lyr, abi/selection.lyr | [resolutions.lyr](resolutions.lyr) | [resolutions.txt](resolutions.txt) |
 | C strings | abi.lyr, abi/strings.lyr | [strings.lyr](strings.lyr) | [strings.txt](strings.txt) |
+| Host capabilities | abi.lyr, abi/calls.lyr, abi/selection.lyr and, of the Wasm backend, abi/sections.lyr, abi/imports.lyr | [capabilities.lyr](capabilities.lyr) | [capabilities.txt](capabilities.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the others. A checked row spells
@@ -212,6 +217,20 @@ refused at their first byte, and raw bytes are not checked. Into C, text
 is written with its terminator; an interior zero byte, ill-formed UTF-8
 and an output one byte short are refused, and the output, filled with aa,
 shows that a refusal writes nothing.
+
+No row is about host capabilities either. The capability program keeps
+native linkage apart from what a module takes of its host. The import of
+ly_add resolves with nothing granted, since `selection.resolve` has no such
+input, and the runs of [add_call.lyr](add_call.lyr) below link it into a
+static executable. The WASI command imports two functions of Preview 1, so
+it is refused with nothing granted, with either function alone, with the
+byte I/O of the core module, and with fd_read under another module name,
+with one input or with an i64. Only both functions as the command declares
+them resolve. The core module needs `env.read` and `env.write` in the same
+way, and the functions of Preview 1 do not serve it. Among other modules,
+one without imports resolves with nothing granted, an imported memory is no
+function, and a type that is not there, a second import section, a count
+beyond the section, a cut module and a component are malformed.
 
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
@@ -438,15 +457,15 @@ On Apple silicon, build `c0` from `compiler.b0` with the Mac lowerer as in
 then run from the repository root:
 
 ```
-n=lyren/compiler/backends/native t=tests/compiler/abi
+b=lyren/compiler/backends t=tests/compiler/abi
 modules() {
-  for file; do
-    cat "$n/$file.lyr"
-    printf '\nlet env.module := env.compiler.backends.native.%s\n' "${file//\//.}"
+  for file in "${@:2}"; do
+    cat "$b/$1/$file.lyr"
+    printf '\nlet env.module := env.compiler.backends.%s.%s\n' "$1" "${file//\//.}"
   done
 }
 {
-  modules abi abi/records abi/calls
+  modules native abi abi/records abi/calls
   cat $t/probes.lyr $t/calls.lyr $t/words.lyr
 } > "$work/abi.lyr"
 "$work/c0" < "$work/abi.lyr" > "$work/abi.b0"
@@ -457,15 +476,20 @@ modules() {
 ```
 
 The table of programs above gives the modules and files of the other
-seven, which are joined in the same order, and their listings. The
+eight, which are joined in the same order, and their listings. Those of the
+Wasm backend come from `modules wasm`, after the native ones. The
 object program reads `abi.jsonl`, one NUL byte and
-`lyren/bootstrap/b0/mlir/linux0.static`.
+`lyren/bootstrap/b0/mlir/linux0.static`. For the capability program build
+`wasi1` and `wasm1` as [the backend](../../../lyren/compiler/backends/wasm/)
+says and give each the image `LB0\x01` with five zero bytes after it. The
+program reads `abi.jsonl`, one NUL byte, then for the module of `wasi1` and
+that of `wasm1` the length in four bytes, the lowest first, and the module.
 
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test
 binder from the C0 core sources followed by `$t/export_entry.lyr`,
 the peers from `$t/callers.lyr` and `$t/peers.lyr`, the test linker from
-`modules abi abi/calls abi/x64 abi/x64/exports abi/x64/pack
+`modules native abi abi/calls abi/x64 abi/x64/exports abi/x64/pack
 abi/x64/imports` and `$t/adapter.lyr`, and a Linux lowerer from
 `linux_x64.lyr` and `lower_entry.lyr`. Then, for a subject program, a
 mode, a subject byte and a parameter byte as in `$t/replay.lyr`, with the

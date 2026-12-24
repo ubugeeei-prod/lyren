@@ -12,7 +12,8 @@ lower.lyr holds the validation and the lowering both targets share, and
 templates.lyr the function bodies that every module has. Each
 entry file holds its target's types, imports, memory and exports, its
 Read and Write bodies and its generator, so neither emitter carries the
-other target's code.
+other target's code. What a module may take of its host and give to it is
+decided by the [boundary modules](abi/README.md).
 
 On Linux x86-64, run these commands from `lyren/compiler/backends/wasm`. Check each command before continuing.
 

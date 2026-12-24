@@ -53,6 +53,9 @@ Define extension by signedness and check narrow incoming ranges. Use
 checked offset/length pairs for byte spans. Offset zero is an ordinary
 linear-memory offset. Revalidate bounds after memory growth and never
 retain a host view across reentry. Core imports only declared functions.
+Each is a host capability that the build grants by module, name and
+signature. Refuse a module with any other import. A native import resolves
+to a symbol of a linked object and needs no such grant.
 Preview 1 uses explicit wasm32 preview1 imports and no component types.
 
 The component profile uses version-locked WIT worlds, Wasm32, UTF-8 and

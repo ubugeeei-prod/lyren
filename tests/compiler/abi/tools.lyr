@@ -9,21 +9,23 @@
 let unit_file :=
   | (unit : bytes) : u32 -> checked (open_file unit 577 384) unit
 
-// A probe program: modules of lyren/compiler/backends/native, then its own
-// files of tests/compiler/abi, which form one module, compiled as abi-name.
+// A probe program: modules of the native and of the Wasm backend, then its
+// own files of tests/compiler/abi, which form one module, compiled as
+// abi-name.
 let probe_program :=
-  | (dir buffer modules files name : bytes) : bytes -> (
+  | (dir buffer modules wasm files name : bytes) : bytes -> (
     let program := append_bytes "abi-" name;
-    compile dir (joined_unit dir buffer modules files program) program
+    compile dir (joined_unit dir buffer modules wasm files program) program
   )
 
-// Join the modules, each closed, then the files. Both are lists of names
+// Join the modules, each closed, then the files. All are lists of names
 // separated by spaces.
 let joined_unit :=
-  | (dir buffer modules files name : bytes) : bytes -> (
+  | (dir buffer modules wasm files name : bytes) : bytes -> (
     let unit := append_bytes dir (append_bytes name ".lyr");
     let fd   := unit_file unit;
     let _    := module_parts fd buffer "lyren/compiler/backends/native/" modules 0;
+    let _    := module_parts fd buffer "lyren/compiler/backends/wasm/"   wasm    0;
     let _    := source_parts fd buffer "tests/compiler/abi/" files 0;
     let _    := checked (host_close fd) unit;
     unit
@@ -32,16 +34,61 @@ let joined_unit :=
 let probe_path :=
   | (name : bytes) : bytes -> source_path "tests/compiler/abi/" name
 
+let rows := "lyren/.x/tests/abi.jsonl"
+
 // The rows, a NUL byte, then the seed ELF built for x86_64-linux-none.
 let object_input :=
   | (dir buffer : bytes) : bytes -> (
     let input := append_bytes dir "abi-objects.in";
     let fd    := unit_file input;
-    let _     := source_part fd buffer "lyren/.x/tests/abi.jsonl";
+    let _     := source_part fd buffer rows;
     let _     := write_part fd "\x00" 0 1;
     let _     := source_part fd buffer "lyren/bootstrap/b0/mlir/linux0.static";
     let _     := checked (host_close fd) input;
     input
+  )
+
+// The rows, a NUL byte, then the modules of the Wasm backend for an image
+// that only halts: the WASI command and the core module.
+let module_input :=
+  | (dir buffer : bytes) : bytes -> (
+    let image := append_bytes dir "abi-halt.b0";
+    let _     := save image "LB0\x01\x00\x00\x00\x00\x00";
+    let input := append_bytes dir "abi-modules.in";
+    let fd    := unit_file input;
+    let _     := source_part fd buffer rows;
+    let _     := write_part fd "\x00" 0 1;
+    let _     := emitted_part dir buffer fd image "wasi1";
+    let _     := emitted_part dir buffer fd image "wasm1";
+    let _     := checked (host_close fd) input;
+    input
+  )
+
+// Build an emitter of the Wasm backend and append the module that it writes
+// for the image, after its length in four bytes.
+let emitted_part :=
+  | (dir buffer : bytes) (fd : u32) (image entry : bytes) : u32 -> (
+    let backend := "lyren/compiler/backends/wasm/";
+    let unit    := append_bytes dir "abi-emitter.lyr";
+    let bodies  := source_path backend "templates";
+    let common  := source_path backend "lower";
+    let _       := join buffer unit bodies common (source_path backend entry);
+    let emitter := compile dir unit (append_bytes "abi-" entry);
+    let module  := append_bytes emitter ".wasm";
+    let _       := run dir emitter image module false 0;
+    let n       := checked (read_file module buffer) module;
+    let _       := write_part fd (length_bytes n) 0 4;
+    write_part fd buffer 0 n
+  )
+
+let length_bytes :=
+  | (n : u32) : bytes -> (
+    let four := alloc 4;
+    let _    := put (four, 0, n % 256);
+    let _    := put (four, 1, n / 256   % 256);
+    let _    := put (four, 2, n / 65536 % 256);
+    let _    := put (four, 3, n / 16777216);
+    four
   )
 
 // The test binder: the C0 core sources with export_entry.lyr, which writes
@@ -57,7 +104,8 @@ let export_binder :=
 // The peers' writer: the callers, then peers.lyr, which writes them and the
 // providers.
 let peer_writer :=
-  | (dir buffer : bytes) : bytes -> probe_program dir buffer "" "callers peers" "peers"
+  | (dir buffer : bytes) : bytes ->
+    probe_program dir buffer "" "" "callers peers" "peers"
 
 // The test linker: the modules with adapter.lyr, which links an ELF with
 // SysV peers through a subject's export or import adapter.
@@ -66,7 +114,7 @@ let adapter_linker :=
     let lowering := "abi abi/calls abi/x64 ";
     let adapters := "abi/x64/exports abi/x64/pack abi/x64/imports";
     let modules  := append_bytes lowering adapters;
-    probe_program dir buffer modules "adapter" "adapter"
+    probe_program dir buffer modules "" "adapter" "adapter"
   )
 
 // The suite's directory, the scratch buffer, the test binder, the peers
@@ -103,7 +151,7 @@ let bound_elf :=
 let library_elf :=
   | (tools : abi_tools) (name modules : bytes) : (bytes, bytes) -> (
     let abi_tools (dir, buffer, _, _, _) := tools;
-    let unit := joined_unit dir buffer modules name (append_bytes "abi-" name);
+    let unit := joined_unit dir buffer modules "" name (append_bytes "abi-" name);
     bound_source tools name unit
   )
 
