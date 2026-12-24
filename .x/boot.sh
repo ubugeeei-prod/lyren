@@ -198,7 +198,7 @@ case $(uname -s)-$(uname -m) in
         join "$n"/{linux_x64,lower_entry}.lyr | "$w/c0" | "$seed" > "$w/lower"
         chmod 700 "$w/lower"
         join "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr |
-            "$w/c0" | "$w/lower" > "$w/link"
+            code | "$w/c0" | "$w/lower" > "$w/link"
         chmod 700 "$w/bind" "$w/link"
         join "${api[@]}" .x/{build_steps,workspace,pack}.lyr | "$w/bind" | "$w/link" > "$w/pack"
         join "${api[@]}" .x/old_installs.lyr | "$w/bind" | "$w/link" > "$w/old_installs"

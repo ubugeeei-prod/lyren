@@ -61,7 +61,7 @@ sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expres
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 
 sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$native/process_entry.lyr" > "$work/bind.lyr"
-bash .x/join.sh "$native"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr > "$work/link.lyr"
+bash .x/join.sh "$native"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' > "$work/link.lyr"
 cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/driver.lyr"
 "$work/c0" < lyren/build/native/bind_input.lyr > "$work/trim.b0"
