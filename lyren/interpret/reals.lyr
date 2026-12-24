@@ -1,0 +1,224 @@
+// Run +, -, * and the orders on floating numbers of one format, as chapter
+// 15 asks: each operation gives the exact result rounded once, to nearest
+// with ties to even, and an invalid one the positive quiet NaN whose only
+// fraction bit is the highest. floats.lyr describes a significand and
+// rounds it.
+
+let operate_floats :=
+  | (v : bytes) (operator first second word at : u32) : u32 -> match operator with
+    | 43 -> float_result v operator word first second at
+    | 45 -> float_result v operator word first second at
+    | 42 -> float_result v operator word first second at
+    | 60 -> truth_value (float_ordered v operator word first second)
+    | 62 -> truth_value (float_ordered v operator word first second)
+    | 15 -> truth_value (float_ordered v operator word first second)
+    | 16 -> truth_value (float_ordered v operator word first second)
+    | _  -> lacking v lacking_expression at
+
+// The sign of a number and the words of its magnitude, high and low.
+let float_parts :=
+  | (v : bytes) (word value : u32) : (bool, u32, u32) -> (
+    let low  := value_first v value;
+    let high := value_third v value;
+    let sign := match word with
+      | 256 -> 32768
+      | _   -> 2147483648;
+    match word with
+      | 59 -> (sign - 1 < high, high % sign, low)
+      | _  -> (sign - 1 < low, high, low % sign)
+  )
+
+// 0 when the first pair of words is less than the second, 1 when they are
+// equal and 2 when it is greater.
+let compared_words :=
+  | (high low upper lower : u32) : u32 -> match true with
+    | _ when high < upper -> 0
+    | _ when upper < high -> 2
+    | _ when low < lower  -> 0
+    | _ when lower < low  -> 2
+    | _                   -> 1
+
+// What a magnitude is, in the order of the words.
+let rank_zero     := 0
+
+let rank_finite   := 1
+
+let rank_infinite := 2
+
+let rank_nan      := 3
+
+let float_rank :=
+  | (word high low : u32) : u32 -> (
+    let (upper, lower) := float_infinity word;
+    match compared_words high low upper lower with
+      | 2 -> rank_nan
+      | 1 -> rank_infinite
+      | _ -> match jammed high low with
+        | 0 -> rank_zero
+        | _ -> rank_finite
+  )
+
+// The significand and the exponent of a finite magnitude above zero.
+let opened_float :=
+  | (word : u32) (words : (u32, u32)) : (u32, u32, u32) -> (
+    let (high, low) := words;
+    let (exponents, kept) := float_shape word;
+    let step  := power_of_two ((kept - 1) % 32);
+    let field := match kept with
+      | 53 -> high / step
+      | _  -> low / step;
+    let least := match field with
+      | 0 -> 1
+      | _ -> field;
+    let taken := match field with
+      | 0 -> 0
+      | _ -> (field - 1) * step;
+    let unit := float_offset + least + 64 - kept;
+    match kept with
+      | 53 -> raised_bits (high - taken) low unit
+      | _  -> raised_bits high (low - taken) unit
+  )
+
+let quiet_nan :=
+  | (v : bytes) (word at : u32) : u32 -> (
+    let (_, kept) := float_shape word;
+    let (high, low) := float_infinity word;
+    let quiet := power_of_two ((kept - 2) % 32);
+    match kept with
+      | 53 -> float_value v word (high + quiet) low at
+      | _  -> float_value v word high (low + quiet) at
+  )
+
+let infinite_float :=
+  | (v : bytes) (word : u32) (negative : bool) (at : u32) : u32 -> (
+    let (high, low) := float_infinity word;
+    signed_float v word high low negative at
+  )
+
+let same_sign :=
+  | (first second : bool) : bool -> match first with
+    | true  -> second
+    | false -> opposite second
+
+// What the operator of a code gives for two numbers of the format. A
+// difference adds the second number with the other sign.
+let float_result :=
+  | (v : bytes) (operator word first second at : u32) : u32 -> (
+    let (minus, high, low) := float_parts v word first;
+    let (less, upper, lower) := float_parts v word second;
+    let left  := float_rank word high  low;
+    let right := float_rank word upper lower;
+    let other := opposite (same_sign minus less);
+    match operator with
+      | _ when left = rank_nan   -> quiet_nan v word at
+      | _ when right = rank_nan  -> quiet_nan v word at
+      | 42 when left + right = 2 -> match left with
+        | 1 -> float_product v word (high, low) (upper, lower) other at
+        | _ -> quiet_nan v word at
+      | 42 when 2 < left + right -> infinite_float v word other at
+      | 42 -> signed_float v word 0 0 other at
+      | 45 -> float_sum v word (minus, high, low) (opposite less, upper, lower) at
+      | _  -> float_sum v word (minus, high, low) (less, upper, lower) at
+  )
+
+// The product of two finite magnitudes above zero. Each significand has 64
+// bits, so the product has 127 or 128 of them, and of the lower 64 only
+// whether they are zero counts.
+let float_product :=
+  | (v : bytes) (word : u32) (first second : (u32, u32)) (negative : bool)
+    (at : u32) : u32 -> (
+    let (high,  low,   left)  := opened_float word first;
+    let (upper, lower, right) := opened_float word second;
+    let (last,   carry)  := word_product low  lower;
+    let (middle, over)   := word_product high lower;
+    let (inner,  above)  := word_product low  upper;
+    let (outer,  top)    := word_product high upper;
+    let (part, one)      := carried_sum middle inner;
+    let (third, two)     := carried_sum part carry;
+    let (partial, three) := carried_sum outer over;
+    let (full, four)     := carried_sum partial above;
+    let (second_word, five) := carried_sum full (one + two);
+    let whole    := top + three + four + five;
+    let lost     := jammed last third;
+    let exponent := left + right - float_one word + 1;
+    let (near, far, unit) := raised_bits whole (jammed second_word lost) exponent;
+    rounded_float v word near far unit negative at
+  )
+
+// The sum of two words modulo two to the 32, and its carry.
+let carried_sum :=
+  | (x y : u32) : (u32, u32) -> match x + y < x with
+    | true  -> (x + y, 1)
+    | false -> (x + y, 0)
+
+// The sum of two numbers, no NaN, each its sign and its magnitude. A sum
+// of zero is positive unless both numbers are negative.
+let float_sum :=
+  | (v : bytes) (word : u32) (first second : (bool, u32, u32)) (at : u32) : u32 -> (
+    let (minus, high,  low)   := first;
+    let (less,  upper, lower) := second;
+    let order := compared_words high low upper lower;
+    let left  := float_rank word high  low;
+    let right := float_rank word upper lower;
+    let same  := same_sign minus less;
+    match order with
+      | 0 -> float_sum v word second first at
+      | _ when left = rank_infinite -> match right with
+        | 2 when opposite same -> quiet_nan v word at
+        | _                    -> infinite_float v word minus at
+      | _ when left = rank_zero     -> match same with
+        | true  -> signed_float v word 0 0 minus at
+        | false -> signed_float v word 0 0 false at
+      | _ when right = rank_zero    -> signed_float v word high low minus at
+      | 1 when opposite same -> signed_float v word 0    0   false at
+      | _ -> joined_floats v word (high, low) (upper, lower) same minus at
+  )
+
+// The sum of two finite magnitudes above zero, or their difference, which
+// is above zero too: the first one is the greater. Both move down a bit,
+// which holds nothing, so that the sum has room, and the second one on to
+// the exponent of the first. It loses a bit only when it moves by more
+// than ten, and then the difference keeps all but one of its bits.
+let joined_floats :=
+  | (v : bytes) (word : u32) (first second : (u32, u32)) (same negative : bool)
+    (at : u32) : u32 -> (
+    let (high,  low,   left)  := opened_float word first;
+    let (upper, lower, right) := opened_float word second;
+    let (near, far)   := lowered high  low   1;
+    let (small, rest) := lowered upper lower (left - right + 1);
+    let borrow := match far < rest with
+      | true  -> 1
+      | false -> 0;
+    let (sum, carry)   := carried_sum far rest;
+    let (whole, units) := match same with
+      | true  -> (near + small + carry, sum)
+      | false -> (near - small - borrow, far - rest);
+    let (top, last, exponent) := raised_bits whole units (left + 1);
+    rounded_float v word top last exponent negative at
+  )
+
+// Whether two numbers of the format stand in the order that the code of
+// the operator names: 60 for <, 62 for >, 15 for <= and any other for >=. A
+// NaN stands in none, not even with itself, and the zeros are equal.
+let float_ordered :=
+  | (v : bytes) (operator word first second : u32) : bool -> (
+    let (minus, high,  low)   := float_parts v word first;
+    let (less,  upper, lower) := float_parts v word second;
+    let left  := float_rank word high  low;
+    let right := float_rank word upper lower;
+    let order := match minus with
+      | true  -> compared_words upper lower high low
+      | false -> compared_words high low upper lower;
+    let seen := match true with
+      | _ when left + right = 0     -> 1
+      | _ when same_sign minus less -> order
+      | _ when minus                -> 0
+      | _                           -> 2;
+    match operator with
+      | _ when left = rank_nan  -> false
+      | _ when right = rank_nan -> false
+      | 60 -> seen = 0
+      | 62 -> seen = 2
+      | 15 -> seen < 2
+      | _  -> 0 < seen
+  )

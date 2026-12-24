@@ -31,6 +31,23 @@ tie. Every literal of a source has a value: one past 10^5000 or below
 each forty bytes, so 220 numerals such as `987654321e-323` or one of 7,000
 digits fit in a run, and more end with `limit 6`.
 
+## Operators
+
+[reals.lyr](reals.lyr) runs `+`, `-` and `*` on two numbers of one format.
+Each gives the exact result rounded once, so `x * x - y` rounds twice, and
+nothing is contracted or reordered. A sum of zero is `0` unless both terms
+are `-0`. An invalid operation, such as `inf - inf` or `inf * 0`, gives the
+positive quiet NaN whose only fraction bit is the highest, and so does any
+operation on a NaN.
+
+`<`, `>`, `≤` and `≥` compare the numbers: the two zeros are equal, and a
+NaN stands in no order, not even with itself. So `x < y` and `x ≥ y` may
+both be false. `x = y` is a path and no comparison, and the checker does not
+accept it on floating numbers. An operation counts as the steps of one on
+integers. The [RUN.NUM operators](../.x/tests/evaluation/numbers/float_operators.lyr)
+and [float_operators](../../tests/compiler/execution/cases/float_operators.lyr)
+pin these runs.
+
 ## Printing
 
 The observer prints a finite number as a numeral that names it exactly: an

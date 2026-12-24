@@ -88,8 +88,8 @@ inputs, type parameters, sums, records and overload sets.
   its spelling, since rounding never rejects a numeral. The four formats
   differ from one another and from every integer type. A decimal width
   other than 16, 32, 64 and 128 is a type error at the width, and any
-  other width expression is unsupported, as are the constructor
-  `float w e` and arithmetic. The checker does not round. The
+  other width expression is unsupported, as is the constructor
+  `float w e`. The checker does not round. The
   [evaluator](../interpret/floats.md) rounds a numeral to the type it has
   here, for every format but `float 128`.
 - **Local bindings.** In a sequence, `let x := e;` checks `e` and binds
@@ -121,16 +121,21 @@ inputs, type parameters, sums, records and overload sets.
   value full Lyren solves from what surrounds them, are unsupported. No
   arithmetic takes a truth value, so `true + 2` is a type error at
   `true`, as row judgments_bad_add of
-  [judgments.jsonl](../.x/tests/judgments.jsonl) says. An operand of any
-  other type is unsupported. The
+  [judgments.jsonl](../.x/tests/judgments.jsonl) says. Two operands of one
+  floating type follow the same rule and give that type, as in
+  `f64 0.1 + 0.2`, by [chapter 15](../.x/spec/15-numeric.md#floating-semantics),
+  and `f64 1.5 + f32 2.5` is a type error at the right operand. An operand
+  of any other type is unsupported. The
   [reference evaluator](../interpret/operators.md) runs these at every
   width, so `u8 255 + u8 1` returns 0, as row judgments_wrap says,
   and [RUN.NUM.645](../.x/tests/evaluation/numbers/operators.lyr) wraps
   `i8 (-128) - 1` to 127.
 - **Comparisons.** `<`, `>`, `≤` and `≥` take their operands by the
-  same rule and give a `bool`. An order of truth values, texts or
-  floating numbers is unsupported, since no chapter gives these operators
-  one, and so is a chain such as `a < b < c`, which shares its middle
+  same rule and give a `bool`. On floating numbers they are the numeric
+  comparison of [chapter 15](../.x/spec/15-numeric.md#floating-semantics),
+  unordered on NaN, so guards `x < y` and `x ≥ y` leave a case out. An
+  order of truth values or texts is unsupported, since no chapter gives
+  these operators one, and so is a chain such as `a < b < c`, which shares its middle
   operand and stops at the first false comparison, by
   [chapter 2](../.x/spec/02-language.md#operators-and-extension-scopes).
 - **Equality.** `x = y` is the type of the paths from `x` to `y`, by

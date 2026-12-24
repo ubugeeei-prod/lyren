@@ -1,0 +1,223 @@
+// RUN.NUM - chapter 15, Floating semantics: +, - and * on two numbers of
+// one floating type give the exact result rounded once, to nearest with
+// ties to even, and keep subnormal numbers. An invalid operation gives the
+// quiet NaN, and a numeric comparison is unordered on it. Python's
+// rationals gave the expected bits.
+
+// Neither 0.1 nor 0.2 is exact, and their sum is not the f64 next to 0.3.
+let tenths := (
+  id := "RUN.NUM.959",
+  source := raw """
+    let main :=
+      | () -> f64 0.1 + 0.2
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "0x1.3333333333334p-2"),
+)
+
+// 16777217 and 16777219 are ties of binary32, and each goes to its even
+// neighbor. Below one the numbers lie half as far apart, so 1 - 2^-25 is a
+// tie too.
+let sum_ties := (
+  id := "RUN.NUM.960",
+  source := raw """
+    let sums := (
+      down := f32 16777216 + 1,
+      up := f32 16777218 + 1,
+      above := f32 16777216 + 1.0000001,
+      under := f32 1 - 0x1p-25,
+      below := f32 1 - 0x1.000002p-25,
+    )
+    let main :=
+      | () -> sums ()
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value :=
+      "sums (down 16777216, up 16777220, above 16777218, under 1, below 0x1.fffffep-1)",
+  ),
+)
+
+// The product rounds before the difference: one rounding for both would
+// give 0x1p-24.
+let rounds_twice := (
+  id := "RUN.NUM.961",
+  source := raw """
+    let rest :=
+      | (x y : f32) -> x * x - y
+    let main :=
+      | () -> rest 0x1.001p+0 0x1.002p+0
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "0"),
+)
+
+// A sum of zero is negative only when both terms are, and a product takes
+// the signs of its factors.
+let zero_signs := (
+  id := "RUN.NUM.962",
+  source := raw """
+    let zeros := (
+      mixed := f64 (-0.0) + 0.0,
+      both := f64 (-0.0) + (-0.0),
+      equal := f64 1.5 - 1.5,
+      product := f64 (-2) * 0,
+      tiny := f64 (-1e-200) * 1e-200,
+    )
+    let main :=
+      | () -> zeros ()
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "zeros (mixed 0, both -0, equal 0, product -0, tiny -0)",
+  ),
+)
+
+// Overflow gives an infinity, and an operation without a value a NaN,
+// which stays one.
+let invalid := (
+  id := "RUN.NUM.963",
+  source := raw """
+    let ends := (
+      a : f64 := 1e999,
+      b := f64 1e308 * (-10),
+      c := a - 1e308,
+      d := a - a,
+      e := a * 0,
+      f := e + 1,
+    )
+    let main :=
+      | () -> ends ()
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "ends (a inf, b -inf, c inf, d nan, e nan, f nan)",
+  ),
+)
+
+// Two normal numbers of binary32 differ by a subnormal one, and half the
+// least number of binary64 is a tie with zero.
+let gradual := (
+  id := "RUN.NUM.964",
+  source := raw """
+    let small := (
+      a := f32 0x1.8p-126 - 0x1p-126,
+      b := f64 5e-324 * 0.5,
+      c := f64 5e-324 * 0.75,
+    )
+    let main :=
+      | () -> small ()
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "small (a 0x0.8p-126, b 0, c 0x0.0000000000001p-1022)",
+  ),
+)
+
+// The zeros are equal, and a NaN stands in no order, not even with itself.
+let unordered := (
+  id := "RUN.NUM.965",
+  source := raw """
+    let order := (
+      a : f32 := 1e99,
+      n := a - a,
+      b := f32 (-0.0) < 0.0,
+      c := f32 (-0.0) ≥ 0.0,
+      d := n < n,
+      e := n > 1,
+      f := n ≤ n,
+      g := 1 ≥ n,
+    )
+    let main :=
+      | () -> order ()
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value :=
+      "order (a inf, n nan, b false, c true, d false, e false, f false, g false)",
+  ),
+)
+
+// So x < y and x ≥ y leave a case out.
+let orders_missing := (
+  id := "RUN.NUM.966",
+  source := raw """
+    let less :=
+      | (x y : f64) : u32 -> match true with
+        | _ when x < y -> 1
+        | _ when x ≥ y -> 2
+    let main :=
+      | () -> less 1.5 2.5
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 2, text := "match"),
+    message := "No arm takes a NaN.",
+  ),
+)
+
+// No conversion joins two formats.
+let formats_mixed := (
+  id := "RUN.NUM.967",
+  source := raw """
+    let main :=
+      | () -> f64 1.5 + f32 2.5
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "f32"),
+    message := "An f64 is added to an f64, not an f32.",
+  ),
+)
+
+// Nor a floating type and an integer type.
+let integer_mixed := (
+  id := "RUN.NUM.968",
+  source := raw """
+    let main :=
+      | () -> f64 1.5 > u32 2
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "u32"),
+    message := "An f64 is compared with an f64, not a u32.",
+  ),
+)
+
+// Two numerals take their type from the result, which the checker lacks.
+let numerals_only := (
+  id := "RUN.NUM.969",
+  source := raw """
+    let main :=
+      | () : f64 -> 1.5 + 2.25
+    """,
+  check := (status := pending, verdict := accept),
+  execute := (status := pending, value := "0x1.ep+1"),
+)
+
+// The evaluator keeps 64 bits of a number, so binary128 only checks.
+let f128_sum := (
+  id := "RUN.NUM.970",
+  source := raw """
+    let twice :=
+      | (x : float 128) : float 128 -> x + x
+    let main :=
+      | () -> twice 1.5
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pending, value := "3"),
+)
