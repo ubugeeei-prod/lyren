@@ -11,10 +11,9 @@ let valid_component :=
 
 let valid_path :=
   | (b : bytes) (start i : u32) : bool -> match get (b, i) with
-    | 0  -> valid_component b start i
-    | 47 -> match valid_component b start i with
-      | true  -> valid_path b (i + 1) (i + 1)
-      | false -> false
+    | 0 -> valid_component b start i
+    | 47 when valid_component b start i -> valid_path b (i + 1) (i + 1)
+    | 47 -> false
     | _ when get (b, i) < 32 -> false
     | _                      -> valid_path b start (i + 1)
 
@@ -91,9 +90,9 @@ let leaf_end :=
       | _  -> leaf_end path (i - 1)
 
 let copy_into :=
-  | (target text : bytes) (at i end : u32) : u32 -> match i < end with
-    | false -> at
-    | true  -> (
+  | (target text : bytes) (at i end : u32) : u32 -> match i with
+    | _ when i = end -> at
+    | _ -> (
       let _ := put (target, at, get (text, i));
       copy_into target text (at + 1) (i + 1) end
     )
@@ -135,9 +134,9 @@ let staged_tools :=
   )
 
 let redirect :=
-  | (fd target : u32) -> match host_dup (fd, target) = target with
-    | true  -> 0
-    | false -> process_exit 126
+  | (fd target : u32) -> match target with
+    | _ when host_dup (fd, target) = target -> 0
+    | _                                     -> process_exit 126
 
 let exec_tool :=
   | (path : bytes) (src dst : u32) -> (
@@ -147,53 +146,60 @@ let exec_tool :=
     process_exit 127
   )
 
+// Whether a stage accepted its input, and the record of what it wrote.
+let outcome := (
+  | accepted u32
+  | rejected u32
+)
+
 // Discard excessive output before copying it into the document store.
 // A native checker trap exits 1 and may have emitted a located diagnostic.
 let captured :=
-  | (ok : bool) (dst : u32) -> match extent dst < 16777217 with
-    | true  -> (ok, read_fd dst)
-    | false -> (
+  | (status dst : u32) : outcome -> match status with
+    | _ when 16777216 < extent dst -> (
       let _ := io_result (host_close dst);
-      (false, 0)
+      rejected 0
     )
+    | 0 -> accepted (read_fd dst)
+    | _ -> rejected (read_fd dst)
 
 let collect :=
-  | (pid src dst : u32) -> (
+  | (pid src dst : u32) : outcome -> (
     let _      := io_result (host_close src);
     let status := io_result (host_wait  pid);
     match status with
-      | 0   -> captured true  dst
-      | 256 -> captured false dst
-      | _   -> (false, io_fail "Failed to run staged LSP tool.\n")
+      | 0   -> captured status dst
+      | 256 -> captured status dst
+      | _   -> rejected (io_fail "Failed to run staged LSP tool.\n")
   )
 
 // Check an ordinary JSON body in the child about to run the router.
 // Its scan spends the child's instruction budget, leaving the long-lived
 // parent to move whole buffers. Other inputs pass an empty range.
 let invoke_checked :=
-  | (path label : bytes) (src : u32) (b : bytes) (n : u32) -> (
+  | (path label : bytes) (src : u32) (b : bytes) (n : u32) : outcome -> (
     let _   := position_fd src 0;
     let dst := io_result (host_memfd label);
     let pid := io_result (host_fork  0);
     match pid with
       | 0 -> match utf8 b 6 (n + 6) 0 with
-        | 0 -> (false, exec_tool path src dst)
-        | _ -> (false, process_exit 1)
+        | 0 -> rejected (exec_tool path src dst)
+        | _ -> rejected (process_exit 1)
       | _ -> collect pid src dst
   )
 
 let invoke :=
-  | (path : bytes, label : bytes, src : u32) ->
+  | (path : bytes, label : bytes, src : u32) : outcome ->
     invoke_checked path label src (alloc 0) 0
 
 // Run a next-dialect filter. Only the child builds its path.
 let invoke_next :=
-  | (server label : bytes) (tool src : u32) -> (
+  | (server label : bytes) (tool src : u32) : outcome -> (
     let _   := position_fd src 0;
     let dst := io_result (host_memfd label);
     let pid := io_result (host_fork  0);
     match pid with
-      | 0 -> (false, exec_tool (next_tool_path server tool) src dst)
+      | 0 -> rejected (exec_tool (next_tool_path server tool) src dst)
       | _ -> collect pid src dst
   )
 
@@ -208,9 +214,9 @@ let validate_chunk :=
       match pid with
         | 0 -> (
           let state := utf8 b 6 (6 + n) pending;
-          match state < 4 with
-            | true  -> process_exit (8 + state)
-            | false -> process_exit state
+          match state with
+            | _ when state < 4 -> process_exit (8 + state)
+            | _                -> process_exit state
         )
         | _ -> scan_result (io_result (host_wait pid))
     )
@@ -226,12 +232,18 @@ let scan_result :=
   )
 
 let required :=
-  | (success : bool, h : u32) -> match success with
-    | true  -> h
-    | false -> io_fail "LSP filter rejected its input.\n"
+  | (ran : outcome) : u32 -> match ran with
+    | accepted h -> h
+    | rejected _ -> io_fail "LSP filter rejected its input.\n"
+
+// What a stage wrote, or the empty handle if it rejected its input.
+let output_of :=
+  | (ran : outcome) : u32 -> match ran with
+    | accepted h -> h
+    | rejected _ -> 0
 
 let analyze_source :=
-  | (path label : bytes) (snapshot : u32) -> (
+  | (path label : bytes) (snapshot : u32) : outcome -> (
     let src := io_result (host_memfd label);
     let n   := length snapshot;
     let _   := transfer (data_fd 0) (snapshot + 8) src 0 (n - 4);
@@ -269,9 +281,9 @@ let first_byte :=
 let consume :=
   | (h n : u32) -> (
     let count := length h;
-    match count < n with
-      | true  -> io_fail "Short router action.\n"
-      | false -> (
+    match count with
+      | _ when count < n -> io_fail "Short router action.\n"
+      | _ -> (
         let b  := scratch 0;
         let fd := data_fd 0;
         let _  := store_word b 12 (count - n);

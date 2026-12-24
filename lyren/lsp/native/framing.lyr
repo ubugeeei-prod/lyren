@@ -43,9 +43,9 @@ let utf8 :=
     )
 
 let lowercase :=
-  | (x : u32) -> match x - 65 < 26 with
-    | true  -> x + 32
-    | false -> x
+  | (x : u32) -> match x with
+    | _ when x - 65 < 26 -> x + 32
+    | _                  -> x
 
 let length_field :=
   | (b key : bytes) (i : u32) : bool -> match true with
@@ -91,9 +91,9 @@ let space_width :=
     | _   -> 0
 
 let skip_space :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> i
-    | false -> (
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> i
+    | _ -> (
       let width := space_width b i;
       match width with
         | 0 -> i
@@ -138,9 +138,9 @@ let header_field :=
 
 // Read exactly through CRLF. A peer can wait for a reply with stdin open.
 let header_line :=
-  | (b : bytes) (i left : u32) : u32 -> match i = left with
-    | true  -> io_fail "invalid LSP header\n"
-    | false -> (
+  | (b : bytes) (i left : u32) : u32 -> match i with
+    | _ when i = left -> io_fail "invalid LSP header\n"
+    | _ -> (
       let x := read 0;
       match x with
         | 4294967295 when i = 0 -> 0
@@ -165,15 +165,24 @@ let frame_size :=
       | _ -> frame_size b key (left - n) (header_field b key (n - 2) prior)
   )
 
+// Whether the router can read the body of a frame, or finds bytes there
+// that are no UTF-8.
+let frame_body := (
+  | readable
+  | malformed
+)
+
 // The router only reads the length for an oversized body. Drain and check
 // the entire frame anyway so invalid UTF-8 still takes precedence.
 let payload :=
-  | (b : bytes) (left pending : u32) : bool -> match left with
-    | 0 -> pending = 0
+  | (b : bytes) (left pending : u32) : frame_body -> match left with
+    | 0 -> match pending with
+      | 0 -> readable
+      | _ -> malformed
     | _ -> (
-      let n := match left < json_limit with
-        | true  -> left
-        | false -> json_limit;
+      let n := match left with
+        | _ when left < json_limit -> left
+        | _                        -> json_limit;
       let _    := read_body b 6 n;
       let next := validate_chunk b n pending;
       payload b (left - n) next
@@ -182,7 +191,7 @@ let payload :=
 let decimal_start :=
   | (b : bytes) (end n : u32) : u32 -> (
     let _ := put (b, end - 1, 48 + n % 10);
-    match n < 10 with
-      | true  -> end - 1
-      | false -> decimal_start b (end - 1) (n / 10)
+    match n with
+      | _ when n < 10 -> end - 1
+      | _             -> decimal_start b (end - 1) (n / 10)
   )
