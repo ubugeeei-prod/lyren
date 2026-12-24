@@ -7,6 +7,16 @@ let env.package.tokens.(
   ascii_digit, ascii_start, comment, decimal_token, identifier, keyword_let, next_mark,
 )
 
+let {public} format :=
+  | (doc : revision) -> match true with
+    | _ when multiline (snapshot.source doc) 0 (byte_count doc) -> text_copy doc
+    | _ -> (
+      let length := format_lines doc 0 (alloc 0) 0;
+      let out    := alloc length;
+      let _      := format_lines doc 0 out 0;
+      out
+    )
+
 let multiline :=
   | (text : bytes) (i end : u32) : bool -> match i with
     | _ when end < i + 2 -> false
@@ -19,100 +29,6 @@ let multiline :=
           | _ when get (text, i + 2) = 34 -> true
           | _                             -> multiline text (i + 2) end
         | _                 -> multiline text (i + 1) end
-    )
-
-let horizontal :=
-  | (text : bytes) (i end : u32) : u32 -> match true with
-    | _ when i = end            -> end
-    | _ when get (text, i) = 32 -> horizontal text (i + 1) end
-    | _ when get (text, i) = 9  -> horizontal text (i + 1) end
-    | _                         -> i
-
-let plain_tail :=
-  | (text : bytes) (i end : u32) : bool -> match true with
-    | _ when i = end -> true
-    | _ when ascii_start (get (text, i)) -> plain_tail text (i + 1) end
-    | _ when ascii_digit (get (text, i)) -> plain_tail text (i + 1) end
-    | _                                  -> false
-
-let plain_name :=
-  | (text : bytes) (start end : u32) -> match get (text, start) with
-    | 95 -> plain_tail text (start + 1) end
-    | _ when get (text, start) - 97 < 26 -> plain_tail text (start + 1) end
-    | _                                  -> false
-
-// The checks below read the source and its token marks directly, since
-// passing the revision would copy all six of its buffers on every call.
-let simple_value :=
-  | (text tokens : bytes) (i end : u32) -> match true with
-    | _ when i = end -> false
-    | _ when mark_is tokens i end decimal_token -> true
-    | _ when mark_is tokens i end identifier    ->
-      plain_name text i (next_mark tokens (i + 1) end)
-    | _                                         -> false
-
-let trailing_trivia :=
-  | (text tokens : bytes) (i end : u32) -> (
-    let next := horizontal text i end;
-    match true with
-      | _ when next = end -> true
-      | _ when snapshot.line_break (get (text, next)) -> true
-      | _                                             -> mark_is tokens next end comment
-  )
-
-// Return only the range to replace with " = ". An empty range is a veto.
-let value_range :=
-  | (text tokens : bytes) (left op end : u32) -> (
-    let right := horizontal text (op + 1) end;
-    match right with
-      | _ when lone_value text tokens right end -> (left, right)
-      | _                                       -> (0, 0)
-  )
-
-// A simple value with nothing after it on its line but a comment.
-let lone_value :=
-  | (text tokens : bytes) (i end : u32) : bool -> match i with
-    | _ when simple_value text tokens i end ->
-      trailing_trivia text tokens (next_mark tokens (i + 1) end) end
-    | _                                     -> false
-
-let assignment :=
-  | (text tokens : bytes) (name end : u32) -> (
-    let left := next_mark tokens (name + 1) end;
-    let op   := horizontal text left end;
-    match op with
-      | _ when mark_is tokens op end 61 -> match name with
-        | _ when plain_name text name left -> value_range text tokens left op end
-        | _                                -> (0, 0)
-      | _                               -> (0, 0)
-  )
-
-let rewrite :=
-  | (doc : revision) (line end : u32) -> (
-    let (start, length, missing) := snapshot.facts doc line;
-    let text   := snapshot.source doc;
-    let tokens := snapshot.marks  doc;
-    match true with
-      | _ when 0 < missing -> (0, 0)
-      | _ when length = 0  -> (0, 0)
-      | _ when keyword_let text start (start + 3) -> (
-        let name := horizontal text (start + 3) end;
-        match name with
-          | _ when mark_is tokens name end identifier -> assignment text tokens name end
-          | _                                         -> (0, 0)
-      )
-      | _                                         -> (0, 0)
-  )
-
-let render_line :=
-  | (text out : bytes) (at start end left right : u32) -> match true with
-    | _ when left = right -> snapshot.copy_span text out start end at
-    | _ -> (
-      let p := snapshot.copy_span text out start left at;
-      let _ := put (out, p, 32);
-      let _ := put (out, p + 1, 61);
-      let _ := put (out, p + 2, 32);
-      snapshot.copy_span text out right end (p + 3)
     )
 
 let format_lines :=
@@ -129,12 +45,96 @@ let format_lines :=
       format_lines doc (line + 1) out next
     )
 
-let {public} format :=
-  | (doc : revision) -> match true with
-    | _ when multiline (snapshot.source doc) 0 (byte_count doc) -> text_copy doc
+// The checks of a line take the source and its token marks, since passing the
+// revision would copy all six of its buffers on every call.
+let rewrite :=
+  | (doc : revision) (line end : u32) : (u32, u32) -> (
+    let (start, length, missing) := snapshot.facts doc line;
+    let text   := snapshot.source doc;
+    let tokens := snapshot.marks  doc;
+    match true with
+      | _ when 0 < missing -> (0, 0)
+      | _ when length = 0  -> (0, 0)
+      | _ when keyword_let text start (start + 3) -> (
+        let name := horizontal text (start + 3) end;
+        match name with
+          | _ when mark_is tokens name end identifier -> assignment text tokens name end
+          | _                                         -> (0, 0)
+      )
+      | _                                         -> (0, 0)
+  )
+
+let horizontal :=
+  | (text : bytes) (i end : u32) : u32 -> match true with
+    | _ when i = end            -> end
+    | _ when get (text, i) = 32 -> horizontal text (i + 1) end
+    | _ when get (text, i) = 9  -> horizontal text (i + 1) end
+    | _                         -> i
+
+let assignment :=
+  | (text tokens : bytes) (name end : u32) : (u32, u32) -> (
+    let left := next_mark tokens (name + 1) end;
+    let op   := horizontal text left end;
+    match op with
+      | _ when mark_is tokens op end 61 -> match name with
+        | _ when plain_name text name left -> value_range text tokens left op end
+        | _                                -> (0, 0)
+      | _                               -> (0, 0)
+  )
+
+let plain_name :=
+  | (text : bytes) (start end : u32) : bool -> match get (text, start) with
+    | 95 -> plain_tail text (start + 1) end
+    | _ when get (text, start) - 97 < 26 -> plain_tail text (start + 1) end
+    | _                                  -> false
+
+let plain_tail :=
+  | (text : bytes) (i end : u32) : bool -> match true with
+    | _ when i = end -> true
+    | _ when ascii_start (get (text, i)) -> plain_tail text (i + 1) end
+    | _ when ascii_digit (get (text, i)) -> plain_tail text (i + 1) end
+    | _                                  -> false
+
+// Return only the range to replace with " = ". An empty range is a veto.
+let value_range :=
+  | (text tokens : bytes) (left op end : u32) : (u32, u32) -> (
+    let right := horizontal text (op + 1) end;
+    match right with
+      | _ when lone_value text tokens right end -> (left, right)
+      | _                                       -> (0, 0)
+  )
+
+// A simple value with nothing after it on its line but a comment.
+let lone_value :=
+  | (text tokens : bytes) (i end : u32) : bool -> match i with
+    | _ when simple_value text tokens i end ->
+      trailing_trivia text tokens (next_mark tokens (i + 1) end) end
+    | _                                     -> false
+
+let simple_value :=
+  | (text tokens : bytes) (i end : u32) : bool -> match true with
+    | _ when i = end -> false
+    | _ when mark_is tokens i end decimal_token -> true
+    | _ when mark_is tokens i end identifier    ->
+      plain_name text i (next_mark tokens (i + 1) end)
+    | _                                         -> false
+
+let trailing_trivia :=
+  | (text tokens : bytes) (i end : u32) : bool -> (
+    let next := horizontal text i end;
+    match true with
+      | _ when next = end -> true
+      | _ when snapshot.line_break (get (text, next)) -> true
+      | _                                             -> mark_is tokens next end comment
+  )
+
+let render_line :=
+  | (text out : bytes) (at start end left right : u32) : u32 -> match true with
+    | _ when left = right -> snapshot.copy_span text out start end at
     | _ -> (
-      let length := format_lines doc 0 (alloc 0) 0;
-      let out    := alloc length;
-      let _      := format_lines doc 0 out 0;
-      out
+      let p := snapshot.copy_span text out start left at;
+      let _ := put (out, p, 32);
+      let _ := put (out, p + 1, 61);
+      let _ := put (out, p + 2, 32);
+      snapshot.copy_span text out right end (p + 3)
     )
