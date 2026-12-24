@@ -3,6 +3,13 @@
 // The last flag maps every edited revision's editor lines back to offsets.
 // The ASCII bindings fixture checks them only before editing, to stay
 // within the backend's instruction budget.
+let env.deps.test.test_runtime.(suite_eq, suite_ok)
+let env.package
+let env.package.snapshot
+let env.package.snapshot.(accepted, outside_text, revision)
+let env.package.tests.compare
+let env.package.tests.compare.(both, missed, report)
+
 let range_fixture :=
   | 0 -> ("a\r\nb\rc\n", 7, 168, true)
   | 1 -> ("\xf0\x9f\x98\x80\r\n\xe5\xad\x97", 5, 60, true)
@@ -78,14 +85,14 @@ let walk :=
   | (text : bytes) (i unit line col target : u32) : (u32, u32, u32, u32) ->
     match true with
     | _ when unit = target -> match crlf_gap text i with
-      | true  -> (split_crlf, 0, 0, 0)
+      | true  -> (snapshot.split_crlf, 0, 0, 0)
       | false -> (accepted, line, col, i)
     | _ when i = size text -> (outside_text, 0, 0, 0)
     | _ -> (
       let (next_i, next_unit, next_line, next_col) :=
         advance text i unit line col;
       match target < next_unit with
-        | true  -> (split_scalar, 0, 0, 0)
+        | true  -> (snapshot.split_scalar, 0, 0, 0)
         | false -> walk text next_i next_unit next_line next_col target
     )
 
@@ -107,10 +114,10 @@ let unit_length :=
 // The offset before byte i is a point unless it splits a CRLF.
 let point_agrees :=
   | (doc : revision) (text : bytes) (i unit line col : u32) -> (
-    let (status, actual_line, character, byte) := position (doc, unit);
+    let (status, actual_line, character, byte) := snapshot.position (doc, unit);
     let place := both (actual_line = line) (character = col);
     match crlf_gap text i with
-      | true  -> status = split_crlf
+      | true  -> status = snapshot.split_crlf
       | false -> both (both (status = accepted) (byte = i)) place
   )
 
@@ -118,8 +125,8 @@ let point_agrees :=
 let inside_agrees :=
   | (doc : revision) (unit width : u32) -> match width with
     | 2 -> (
-      let (status, _, _, _) := position (doc, unit + 1);
-      status = split_scalar
+      let (status, _, _, _) := snapshot.position (doc, unit + 1);
+      status = snapshot.split_scalar
     )
     | _ -> true
 
@@ -129,7 +136,7 @@ let check_positions :=
   | (doc : revision) (text : bytes) (i unit line col : u32) : bool -> match true with
     | _ when missed (point_agrees doc text i unit line col) -> false
     | _ when i = size text -> (
-      let (status, _, _, _) := position (doc, unit + 1);
+      let (status, _, _, _) := snapshot.position (doc, unit + 1);
       status = outside_text
     )
     | _ when missed (inside_agrees doc unit (units_at (text, i))) -> false
@@ -144,7 +151,7 @@ let positions_agree :=
 
 let rejected_at :=
   | (doc : revision) (line character reason : u32) -> (
-    let (status, _) := offset_at doc line character;
+    let (status, _) := snapshot.offset_at doc line character;
     status = reason
   )
 
@@ -152,13 +159,13 @@ let rejected_at :=
 // two-unit scalar that starts there.
 let point_maps :=
   | (doc : revision) (text : bytes) (i unit line col : u32) -> (
-    let (status, offset) := offset_at doc line col;
+    let (status, offset) := snapshot.offset_at doc line col;
     let mapped := both (status = accepted) (offset = unit);
     let paired := match i = size text with
       | true  -> false
       | false -> units_at (text, i) = 2;
     match paired with
-      | true  -> both mapped (rejected_at doc line (col + 1) split_scalar)
+      | true  -> both mapped (rejected_at doc line (col + 1) snapshot.split_scalar)
       | false -> mapped
   )
 
@@ -201,16 +208,16 @@ let spliced :=
   | (text : bytes) (left right : u32) (added : bytes) -> (
     let n     := size text;
     let out   := alloc (n - (right - left) + size added);
-    let at    := copy_span text out 0 left 0;
-    let after := copy_span added out 0 (size added) at;
-    let _     := copy_span text out right n after;
+    let at    := snapshot.copy_span text out 0 left 0;
+    let after := snapshot.copy_span added out 0 (size added) at;
+    let _     := snapshot.copy_span text out right n after;
     out
   )
 
 let cut_span :=
   | (text : bytes) (left right : u32) -> (
     let out := alloc (right - left);
-    let _   := copy_span text out left right 0;
+    let _   := snapshot.copy_span text out left right 0;
     out
   )
 
@@ -225,7 +232,7 @@ let joins_crlf :=
 // rejected inverse must leave both as they were, and inc at version 1.
 let left_intact :=
   | (inc cold : revision) ->
-    both (version inc = 1) (same_tree inc cold)
+    both (snapshot.version inc = 1) (compare.same_tree inc cold)
 
 // Put the removed bytes back over the inserted units. The edited text
 // decides whether that range is valid.
@@ -233,10 +240,10 @@ let reverse :=
   | (base inc cold : revision) (edited removed : bytes) (left : u32) (added : bytes)
     (start : u32) -> (
     let back   := start + unit_length added;
-    let status := edit inc cold 1 start back removed;
+    let status := document.edit inc cold 1 start back removed;
     let undone := match joins_crlf edited left (left + size added) with
-      | true  -> both (status = split_crlf) (left_intact inc cold)
-      | false -> both (status = accepted) (same_tree base cold);
+      | true  -> both (status = snapshot.split_crlf) (left_intact inc cold)
+      | false -> both (status = accepted) (compare.same_tree base cold);
     match undone with
       | true  -> ""
       | false -> "inverse edit"
@@ -253,15 +260,15 @@ let accepted_range :=
       | true  -> lines_agree inc edited
       | false -> true;
     match true with
-      | _ when missed (equal_bytes (text_copy inc) edited) -> "text"
-      | _ when missed (version inc = 1)            -> "version"
+      | _ when missed (compare.equal_bytes (snapshot.text_copy inc) edited) -> "text"
+      | _ when missed (snapshot.version inc = 1)   -> "version"
       | _ when missed (positions_agree inc edited) -> "positions"
       | _ when missed lines -> "editor lines"
-      | _ when 0 < document (cold, edited, 1) -> "fresh open"
-      | _ when missed (same_tree inc cold)    -> "fresh parse"
-      | _ when missed (check_identity base inc left right width 0) ->
+      | _ when 0 < document.open (cold, edited, 1) -> "fresh open"
+      | _ when missed (compare.same_tree inc cold) -> "fresh parse"
+      | _ when missed (compare.check_identity base inc left right width 0) ->
         "line identity"
-      | _ when missed (check_order base inc left right width 0)    ->
+      | _ when missed (compare.check_order base inc left right width 0)    ->
         "adoption order"
       | _ -> (
         let removed := cut_span text left right;
@@ -275,7 +282,7 @@ let expected_status :=
     let (left, _, _, left_byte) := oracle text start;
     let (right, _, _, right_byte) := oracle text end;
     let status := match true with
-      | _ when end < start -> reversed_range
+      | _ when end < start -> snapshot.reversed_range
       | _ when 0 < left    -> left
       | _                  -> right;
     (status, left_byte, right_byte)
@@ -286,7 +293,7 @@ let attempt :=
     let (text, _, _, _) := range_fixture sample;
     let added := range_text choice;
     let (want, left, right) := expected_status text start end;
-    let status := edit base inc 0 start end added;
+    let status := document.edit base inc 0 start end added;
     let stage  := match true with
       | _ when missed (status = want) -> "status"
       | _ when 0 < status             -> ""
@@ -321,11 +328,11 @@ let fixtures :=
     | 4 -> suite_eq "accepted ranges" 4 total 1104
     | _ -> (
       let (text, units, wanted, _) := range_fixture sample;
-      let base := new_snapshot 64 8;
-      let inc  := new_snapshot 64 13;
-      let cold := new_snapshot 64 8;
-      let _    := suite_eq "open" sample (document (base, text, 0)) accepted;
-      let _    := suite_eq "UTF-16 length" sample (unit_count base) units;
+      let base := snapshot.slot 64 8;
+      let inc  := snapshot.slot 64 13;
+      let cold := snapshot.slot 64 8;
+      let _    := suite_eq "open" sample (document.open (base, text, 0)) accepted;
+      let _    := suite_eq "UTF-16 length" sample (snapshot.unit_count base) units;
       let _    := match positions_agree base text with
         | true  -> 0
         | false -> fail_range sample 0 0 0 "original positions";
@@ -400,21 +407,21 @@ let reloaded :=
     let shorter := match n < m with
       | true  -> n
       | false -> m;
-    let front := common_front text 0 edited 0 shorter 0;
-    let back  := common_back text n edited m (shorter - front) 0;
+    let front := compare.common_front text 0 edited 0 shorter 0;
+    let back  := compare.common_back text n edited m (shorter - front) 0;
     let right := n - back;
     let width := m - back - front;
     match true with
-      | _ when 0 < reload base warm edited 7                -> "status"
-      | _ when missed (equal_bytes (text_copy warm) edited) -> "text"
-      | _ when missed (version warm = 7)      -> "version"
-      | _ when 0 < document (cold, edited, 7) -> "fresh open"
-      | _ when missed (same_tree warm cold)   -> "fresh parse"
-      | _ when missed (check_identity base warm front right width 0) ->
+      | _ when 0 < document.reload base warm edited 7 -> "status"
+      | _ when missed (compare.equal_bytes (snapshot.text_copy warm) edited) -> "text"
+      | _ when missed (snapshot.version warm = 7)   -> "version"
+      | _ when 0 < document.open (cold, edited, 7)  -> "fresh open"
+      | _ when missed (compare.same_tree warm cold) -> "fresh parse"
+      | _ when missed (compare.check_identity base warm front right width 0) ->
         "line identity"
-      | _ when missed (check_order base warm front right width 0)    ->
+      | _ when missed (compare.check_order base warm front right width 0)    ->
         "adoption order"
-      | _                                                            -> ""
+      | _                                                                    -> ""
   )
 
 let reload_ranges :=
@@ -445,16 +452,16 @@ let reload_fixtures :=
     | 5 -> suite_eq "reloads" 5 total 1782
     | _ -> (
       let text  := reload_fixture sample;
-      let base  := new_snapshot 64 8;
-      let warm  := new_snapshot 64 13;
-      let cold  := new_snapshot 64 8;
+      let base  := snapshot.slot 64 8;
+      let warm  := snapshot.slot 64 13;
+      let cold  := snapshot.slot 64 8;
       let edges := alloc 32;
       let count := scalar_edges text 0 edges 0;
-      let _     := suite_eq "open" sample (document (base, text, 0)) accepted;
+      let _     := suite_eq "open" sample (document.open (base, text, 0)) accepted;
       let tried := reload_ranges base warm cold sample edges count 0 0;
       let _     := suite_eq "reloads" sample tried (reload_count sample);
       // A failure of the framed reload reports replacement 6.
-      let stage := reloaded base warm cold text (framed text);
+      let stage := reloaded base warm cold text (compare.framed text);
       let _     := match size stage with
         | 0 -> 0
         | _ -> fail_reload sample 0 (size text) 6 stage;

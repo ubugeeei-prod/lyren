@@ -184,7 +184,7 @@ a line behind the start of the suite is a T1. Without a mark the report gives
 LINE:COLUMN alone.
 
 A hand-written program can join the runtime and check its own steps
-with suite_ok and suite_eq, as the [document replay](../../tests/compiler/document/)
+with suite_ok and suite_eq, as the [document programs](../document/tests/)
 does. suite_eq traps at the first mismatch.
 
 ## Model fixtures

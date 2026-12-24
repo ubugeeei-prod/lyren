@@ -31,6 +31,6 @@ cmp "$work/once.lyr" "$work/twice.lyr"
 - Test unsaved buffers, shadowing, scoped declarations and incomplete
   source. Pin diagnostics and hover to a single revision. Keep completion,
   formatting and configuration inspection free of project execution.
-- Pair [formatter checks](../../../tests/compiler/fmt/) with [document cases](../../../tests/compiler/document/),
+- Pair [formatter checks](../../../tests/compiler/fmt/) with [document cases](../../../lyren/document/tests/),
   [syntax cases](../../../tests/compiler/syntax/) and [LSP tests](../../../tests/compiler/lsp/).
   Use the bootstrap job when the packed protocol changes.

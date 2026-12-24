@@ -49,22 +49,22 @@ function exists(path, row) {
 }
 
 # Return the file of the module that this row of a file imports, or nothing.
-# Its path starts with the name of a member. Outside of the members, the
-# package is a directory of the root.
+# Its path starts with the name of a member, which alone means the root file of
+# that package. Outside of the members, the package is a directory of the root.
 function imported(row, dir, path, last) {
     if (row !~ /^let ([{][^}]*[}] )?env[.]/) return ""
     sub(/^let ([{][^}]*[}] )?env[.]/, "", row)
     sub(/[.]?[^a-z0-9_.].*$/, "", row)
+    last = row
+    sub(/.*[.]/, "", last)
+    path = row
     for (dir in member)
-        if (index(row, member[dir] ".") == 1) {
-            path = dir "/" substr(row, length(member[dir]) + 2)
+        if (index(row ".", member[dir] ".") == 1) {
+            path = dir substr(row, length(member[dir]) + 1)
             break
         }
-    if (path == "") path = row
-    last = path
-    sub(/.*[.\/]/, "", last)
     gsub(/[.]/, "/", path)
-    if (exists(path ".lyr")) return path ".lyr"
+    if (row != member[dir] && exists(path ".lyr")) return path ".lyr"
     path = path "/" last ".lyr"
     return exists(path) ? path : ""
 }
