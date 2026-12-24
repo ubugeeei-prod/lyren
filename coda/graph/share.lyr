@@ -22,7 +22,8 @@ let {public} function :=
   )
 
 // Values with one hash form a list. A slot has the number of the last one
-// plus one, and `spare` has the same for the one before each value.
+// plus one, and `spare` has the same for the one before each value. The
+// block of each value dominates those of the later ones.
 let slots := 4096
 
 let slot :=
@@ -36,7 +37,7 @@ let forget :=
       forget b (n + 1)
     )
 
-// The reverse postorder has a block after those that dominate it.
+// The blocks that one dominates follow it without any other between them.
 let blocks :=
   | (b : bytes) (reached k found : u32) : u32 -> match k = reached with
     | true  -> found
@@ -111,8 +112,8 @@ let is_commutative :=
 let value :=
   | (b : bytes) (n at v hash : u32) : u32 -> (
     let place := cells.load b at * 7 + hash |> slot;
-    let first := cells.load b place;
-    let found := earlier b n at first;
+    let first := cells.load b place |> above b n;
+    let found := earlier b at first;
     match found with
       | 0 -> (
         let _ := cells.store b (stand.spare + 2 * v) first;
@@ -120,24 +121,27 @@ let value :=
         0
       )
       | _ -> (
+        let _ := cells.store b place first;
         let _ := stand.set b v (found - 1);
         1
       )
   )
 
-let earlier :=
-  | (b : bytes) (n at next : u32) : u32 -> match next with
+// The list without the values whose blocks do not dominate this one. The
+// blocks below those are all done, so no later block needs them either.
+let above :=
+  | (b : bytes) (n next : u32) : u32 -> match next with
     | 0 -> 0
-    | _ -> (
-      let w     := next - 1;
-      let there := stand.definition b w;
-      let fits  := match is_equal b at there with
-        | true  -> flow.dominates b (cells.load b (places.homes + 2 * w)) n
-        | false -> false;
-      match fits with
-        | true  -> next
-        | false -> cells.load b (stand.spare + 2 * w) |> earlier b n at
-    )
+    | _ -> match flow.dominates b (cells.load b (places.homes + 2 * next - 2)) n with
+      | true  -> next
+      | false -> cells.load b (stand.spare + 2 * next - 2) |> above b n
+
+let earlier :=
+  | (b : bytes) (at next : u32) : u32 -> match next with
+    | 0 -> 0
+    | _ -> match stand.definition b (next - 1) |> is_equal b at with
+      | true  -> next
+      | false -> cells.load b (stand.spare + 2 * next - 2) |> earlier b at
 
 let is_equal :=
   | (b : bytes) (at there : u32) : bool ->

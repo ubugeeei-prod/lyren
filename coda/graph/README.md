@@ -130,7 +130,8 @@ from the root of the repository:
 
 ```sh
 (cd coda/graph && cat places.lyr cells.lyr words.lyr text.lyr names.lyr \
-  reader.lyr code.lyr flow.lyr check.lyr check_main.lyr) > "$work/check.lyr"
+  reader.lyr code.lyr dominators.lyr flow.lyr work.lyr check.lyr \
+  check_main.lyr) > "$work/check.lyr"
 "$work/c0" < "$work/check.lyr" > "$work/check.b0"
 "$work/lower" < "$work/check.b0" > "$work/check"
 chmod 700 "$work/check"
@@ -186,11 +187,15 @@ against the one before it (G5) and then as an edge.
 The graph stores numbers in cells of two bytes. [code.lyr](code.lyr) lists
 the cells of every form. The function in the example takes 45.
 
-A native tool may also spend its
-[budget of instructions](../../lyren/compiler/backends/native/README.md)
-before it is done. Then it ends with status 1 and prints nothing, which is
-no verdict about the module. Reading and checking take about 100,000 units
-of the five billion for each literal, so a module of 120,000 cells fits.
+A native tool has a
+[budget of instructions](../../lyren/compiler/backends/native/README.md) of
+five billion units, and ends with status 1 and no answer when it has spent
+them. So each tool first counts the work for a module, which is its cells,
+sixteen more for each block and one for each result of a call. For more than
+125,000 it prints `unsupported size` and ends with status 1. Checking takes
+at most 40,000 units for each one of these. Only a text with much white
+space, or with very long names in most calls, can still spend the budget.
+None of this is a verdict about a module.
 
 ## Run a module
 
@@ -212,9 +217,9 @@ instruction or the ending of a block. This run takes 29.
 | --- | --- | --- |
 | `return A...` | 0 | The results as signed numbers, an `i64` as two halves |
 | `trap` | 0 | The run ended in a trap |
-| `inconclusive fuel` | 0 | No unit was left, or the run took more than 150,000 transitions |
+| `inconclusive fuel` | 0 | No unit was left, or the run took more transitions than 150,000 less the [work](#refusals) for the module |
 | `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks |
-| `P...`, `G...` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
+| `P...`, `G...`, `unsupported size` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
 | `malformed request` | 1 | The line does not have the form above |
 | `unknown export` | 1 | The module does not export the name |
 | `wrong number of inputs` | 1 | The export takes other inputs |
@@ -257,7 +262,7 @@ interpreter runs it.
 | Answer | Reason |
 | --- | --- |
 | `unsupported loop with two entries` | A loop can be entered at two blocks, so no nesting has its shape |
-| `unsupported size` | The module has more than 100,000 cells, or its types, exports and code take more than 238,800 bytes |
+| `unsupported size` | The [work](#refusals) for the module is more than 85,000, or its types, exports and code take more than 238,800 bytes |
 
 A WebAssembly engine has its own limit for the depth of calls. Where the
 interpreter says `inconclusive room`, an engine traps or stops at another
@@ -321,7 +326,7 @@ switches it changed. The last line has the cells before and after.
 | `P...`, `G...` | 1 | The [refusal](#refusals) of the module |
 | `malformed request` | 1 | The line does not start with `write` or `report` |
 | `unknown pass` | 1 | A word names no pass |
-| `unsupported size` | 1 | The cells times 45 + 20 for each pass are more than 4,500,000. This keeps the work inside the budget of a native tool. So two passes take a module of 52,941 cells |
+| `unsupported size` | 1 | The [work](#refusals) for the request is more than 4,500,000. That is 45 times the one for the module, then for each pass 35 times (`share`) or 20 times (the others) the one for the module at that moment. A report can have lines before it. `fold dead` takes any module with up to 52,941 |
 
 ### Passes on calls
 
@@ -382,7 +387,9 @@ C0 takes in its ordinary layout, so compile it with the
 | [names.lyr](names.lyr) | Functions by name |
 | [reader.lyr](reader.lyr) | The text of a module into cells |
 | [code.lyr](code.lyr) | Steps through the cells |
-| [flow.lyr](flow.lyr) | Blocks and dominators |
+| [dominators.lyr](dominators.lyr) | The block above each one, found in nearly linear time |
+| [flow.lyr](flow.lyr) | Blocks, their order and which ones dominate others |
+| [work.lyr](work.lyr) | How much a tool has to do for a module |
 | [check.lyr](check.lyr) | The rules of the graph |
 | [number.lyr](number.lyr) | What each operation computes |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
