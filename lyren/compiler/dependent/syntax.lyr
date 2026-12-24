@@ -5,95 +5,6 @@ let env.package.dependent.arena.(at_pos, here, node, reject, source, store32, to
 let env.package.dependent.paths.(equality)
 let env.package.dependent.sums
 
-let comment :=
-  | (b : bytes) (i : u32) : u32 -> match source b i with
-    | 0  -> i
-    | 10 -> i + 1
-    | _  -> comment b (i + 1)
-
-let {super} skip :=
-  | (b : bytes) (i : u32) : u32 -> match source b i with
-    | 9  -> skip b (i + 1)
-    | 10 -> skip b (i + 1)
-    | 13 -> skip b (i + 1)
-    | 32 -> skip b (i + 1)
-    | 47 -> match source b (i + 1) with
-      | 47 -> skip b (comment b (i + 2))
-      | _  -> reject b 30 i
-    | _  -> i
-
-let {super} letter :=
-  | (c : u32) -> match true with
-    | _ when c - 97 < 26 -> c - 96
-    | _ when c - 48 < 10 -> c - 21
-    | _ when c = 95      -> 0
-    | _                  -> 37
-
-// Base 37 with leading 1. Match the six-letter keyword separately.
-// Other names retain their spans and compare by spelling.
-let keyword :=
-  | (n h : u32) -> match n with
-    | 6 -> match h with
-      | 3010816145 -> 21
-      | _          -> 1
-    | _ when 6 < n -> 1
-    | _ -> match h with
-      | 2922043  -> 3
-      | 92117469 -> 4
-      | 80541    -> 5
-      | 1996569  -> 6
-      | 2912645  -> 7
-      | 80656712 -> 8
-      | 68511    -> 9
-      | 67286    -> 20
-      | 37       -> 24
-      | _        -> 1
-
-let {super} identifier :=
-  | (b : bytes) (i h : u32) : u32 -> (
-    let v := letter (source b i);
-    match v with
-      | 37 -> (
-        let end  := store32 b 12 i;
-        let hash := store32 b 16 h;
-        keyword (i - here b) h
-      )
-      | _  -> identifier b (i + 1) (h * 37 + v)
-  )
-
-// Natural offsets use base 10^9. Small offsets are immediate. Larger
-// offsets point to a low limb and a nonzero high part in the syntax arena.
-// No individual sum can exceed 1,999,999,999, including a carry. The kernel
-// relies on that for any record that a number names, so read a limb modulo
-// 10^9.
-let {super} limb :=
-  | (b : bytes) (low high : u32) -> match high with
-    | 0 -> low
-    | _ -> 1000000000 + node b 26 0 low high 0
-
-let {super} split_nat :=
-  | (b : bytes) (n : u32) : (u32, u32) -> (
-    let slot := n - 1000065620;
-    let cell := slot + 65620;
-    match slot % 20 with
-      | _ when n < 1000000000 -> (n, 0)
-      | 0 when slot < arena.load32 b 20 - 65620 ->
-        (arena.first b cell % 1000000000, arena.second b cell)
-      | _                                       -> (reject b 38 0, 0)
-  )
-
-// Consume groups from the most significant end. The first group can be
-// short. All subsequent groups have exactly nine decimal digits.
-let read_nat :=
-  | (b : bytes) (i end low high : u32) : u32 -> (
-    let value := low * 10 + (source b i - 48);
-    let left  := end - (i + 1);
-    match left with
-      | 0 -> limb b value high
-      | _ when left % 9 = 0 -> read_nat b (i + 1) end 0 (limb b value high)
-      | _                   -> read_nat b (i + 1) end value high
-  )
-
 // The most significant differing limb decides the order.
 let {super} compare_nat :=
   | (b : bytes) (x y order : u32) : u32 -> match x = y with
@@ -108,15 +19,16 @@ let {super} compare_nat :=
       compare_nat b xs ys next
     )
 
-// Reverse the private list of new limbs. Never change shared offsets.
-let finish_nat :=
-  | (b : bytes) (pending high : u32) : u32 -> match pending with
-    | 0 -> high
-    | _ -> (
-      let next := arena.second b pending;
-      let link := store32 b (pending + 12) high;
-      finish_nat b next (1000000000 + pending)
-    )
+let {super} split_nat :=
+  | (b : bytes) (n : u32) : (u32, u32) -> (
+    let slot := n - 1000065620;
+    let cell := slot + 65620;
+    match slot % 20 with
+      | _ when n < 1000000000 -> (n, 0)
+      | 0 when slot < arena.load32 b 20 - 65620 ->
+        (arena.first b cell % 1000000000, arena.second b cell)
+      | _                                       -> (reject b 38 0, 0)
+  )
 
 let {super} add_nat :=
   | (b : bytes) (x y carry pending : u32) : u32 -> (
@@ -132,6 +44,16 @@ let {super} add_nat :=
       )
   )
 
+// Reverse the private list of new limbs. Never change shared offsets.
+let finish_nat :=
+  | (b : bytes) (pending high : u32) : u32 -> match pending with
+    | 0 -> high
+    | _ -> (
+      let next := arena.second b pending;
+      let link := store32 b (pending + 12) high;
+      finish_nat b next (1000000000 + pending)
+    )
+
 let {super} fits_word :=
   | (b : bytes) (n : u32) : bool -> (
     let (low, high) := split_nat b n;
@@ -139,75 +61,6 @@ let {super} fits_word :=
       | 4 -> low < 294967296
       | _ -> high < 4
   )
-
-let read_decimal :=
-  | (b : bytes) (start i : u32) : u32 -> match source b i - 48 < 10 with
-    | true  -> read_decimal b start (i + 1)
-    | false -> (
-      let end   := store32 b 12 i;
-      let value := store32 b 16 (read_nat b start i 0 0);
-      2
-    )
-
-// Punctuation uses ASCII except := (22), -> (23) and |> (25).
-let scan :=
-  | (b : bytes) (i c : u32) -> match c with
-    | 0   -> 0
-    | 40  -> c
-    | 41  -> c
-    | 43  -> c
-    | 44  -> c
-    | 46  -> c
-    | 58  -> match source b (i + 1) with
-      | 61 -> (let end := store32 b 12 (i + 2); 22)
-      | _  -> c
-    | 45  -> match source b (i + 1) with
-      | 62 -> (let end := store32 b 12 (i + 2); 23)
-      | _  -> reject b 30 i
-    | 61  -> c
-    | 64  -> c
-    | 123 -> c
-    | 124 -> match source b (i + 1) with
-      | 62 -> (let end := store32 b 12 (i + 2); 25)
-      | _  -> c
-    | 125 -> c
-    | 226 -> (let end := store32 b 12 (i + 3); arena.symbol_at b i)
-    | _ when c - 48 < 10   -> read_decimal b i i
-    | _ when letter c < 37 -> identifier b i 1
-    | _                    -> reject b 30 i
-
-let {super} advance :=
-  | (b : bytes) -> (
-    let start := store32 b 8 (skip b (arena.load32 b 12));
-    let end   := store32 b 12 (start + 1);
-    let kind  := scan b start (source b start);
-    match arena.failed b with
-      | true  -> 0
-      | false -> (
-        let _ := put (b, 4, kind);
-        kind
-      )
-  )
-
-let {super} expect :=
-  | (b : bytes) (kind : u32) -> match token b = kind with
-    | true  -> advance b
-    | false -> reject b 31 (here b)
-
-let {super} name :=
-  | (b : bytes) -> (
-    let start  := here b;
-    let length := arena.load32 b 12 - start;
-    let hash   := arena.load32 b 16;
-    let next   := expect b 1;
-    node b 1 start length 0 hash
-  )
-
-let {super} same_bytes :=
-  | (b : bytes) (i j n : u32) : bool -> match n with
-    | 0 -> true
-    | _ when source b i = source b j -> same_bytes b (i + 1) (j + 1) (n - 1)
-    | _                              -> false
 
 let {super} same_name :=
   | (b : bytes) (x y : u32) : bool -> (
@@ -218,6 +71,12 @@ let {super} same_name :=
         | false -> false
       | _                                        -> false
   )
+
+let {super} same_bytes :=
+  | (b : bytes) (i j n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when source b i = source b j -> same_bytes b (i + 1) (j + 1) (n - 1)
+    | _                              -> false
 
 // Token and leaf tags 1..8 are name, numeral, type, level, u32, bool,
 // true and false. Token 9 is max, which reads two levels, left first,
@@ -259,6 +118,147 @@ let {super} atom :=
     projections b (arena.leave b result)
   )
 
+let {super} name :=
+  | (b : bytes) : u32 -> (
+    let start  := here b;
+    let length := arena.load32 b 12 - start;
+    let hash   := arena.load32 b 16;
+    let next   := expect b 1;
+    node b 1 start length 0 hash
+  )
+
+let {super} expect :=
+  | (b : bytes) (kind : u32) : u32 -> match token b = kind with
+    | true  -> advance b
+    | false -> reject b 31 (here b)
+
+let {super} advance :=
+  | (b : bytes) : u32 -> (
+    let start := store32 b 8 (skip b (arena.load32 b 12));
+    let end   := store32 b 12 (start + 1);
+    let kind  := scan b start (source b start);
+    match arena.failed b with
+      | true  -> 0
+      | false -> (
+        let _ := put (b, 4, kind);
+        kind
+      )
+  )
+
+let {super} skip :=
+  | (b : bytes) (i : u32) : u32 -> match source b i with
+    | 9  -> skip b (i + 1)
+    | 10 -> skip b (i + 1)
+    | 13 -> skip b (i + 1)
+    | 32 -> skip b (i + 1)
+    | 47 -> match source b (i + 1) with
+      | 47 -> skip b (comment b (i + 2))
+      | _  -> reject b 30 i
+    | _  -> i
+
+let comment :=
+  | (b : bytes) (i : u32) : u32 -> match source b i with
+    | 0  -> i
+    | 10 -> i + 1
+    | _  -> comment b (i + 1)
+
+// Punctuation uses ASCII except := (22), -> (23) and |> (25).
+let scan :=
+  | (b : bytes) (i c : u32) : u32 -> match c with
+    | 0   -> 0
+    | 40  -> c
+    | 41  -> c
+    | 43  -> c
+    | 44  -> c
+    | 46  -> c
+    | 58  -> match source b (i + 1) with
+      | 61 -> (let end := store32 b 12 (i + 2); 22)
+      | _  -> c
+    | 45  -> match source b (i + 1) with
+      | 62 -> (let end := store32 b 12 (i + 2); 23)
+      | _  -> reject b 30 i
+    | 61  -> c
+    | 64  -> c
+    | 123 -> c
+    | 124 -> match source b (i + 1) with
+      | 62 -> (let end := store32 b 12 (i + 2); 25)
+      | _  -> c
+    | 125 -> c
+    | 226 -> (let end := store32 b 12 (i + 3); arena.symbol_at b i)
+    | _ when c - 48 < 10   -> read_decimal b i i
+    | _ when letter c < 37 -> identifier b i 1
+    | _                    -> reject b 30 i
+
+let read_decimal :=
+  | (b : bytes) (start i : u32) : u32 -> match source b i - 48 < 10 with
+    | true  -> read_decimal b start (i + 1)
+    | false -> (
+      let end   := store32 b 12 i;
+      let value := store32 b 16 (read_nat b start i 0 0);
+      2
+    )
+
+// Consume groups from the most significant end. The first group can be
+// short. All subsequent groups have exactly nine decimal digits.
+let read_nat :=
+  | (b : bytes) (i end low high : u32) : u32 -> (
+    let value := low * 10 + (source b i - 48);
+    let left  := end - (i + 1);
+    match left with
+      | 0 -> limb b value high
+      | _ when left % 9 = 0 -> read_nat b (i + 1) end 0 (limb b value high)
+      | _                   -> read_nat b (i + 1) end value high
+  )
+
+// Natural offsets use base 10^9. Small offsets are immediate. Larger
+// offsets point to a low limb and a nonzero high part in the syntax arena.
+// No individual sum can exceed 1,999,999,999, including a carry. The kernel
+// relies on that for any record that a number names, so read a limb modulo
+// 10^9.
+let {super} limb :=
+  | (b : bytes) (low high : u32) : u32 -> match high with
+    | 0 -> low
+    | _ -> 1000000000 + node b 26 0 low high 0
+
+let {super} letter :=
+  | (c : u32) : u32 -> match true with
+    | _ when c - 97 < 26 -> c - 96
+    | _ when c - 48 < 10 -> c - 21
+    | _ when c = 95      -> 0
+    | _                  -> 37
+
+let {super} identifier :=
+  | (b : bytes) (i h : u32) : u32 -> (
+    let v := letter (source b i);
+    match v with
+      | 37 -> (
+        let end  := store32 b 12 i;
+        let hash := store32 b 16 h;
+        keyword (i - here b) h
+      )
+      | _  -> identifier b (i + 1) (h * 37 + v)
+  )
+
+// Base 37 with leading 1. Match the six-letter keyword separately.
+// Other names retain their spans and compare by spelling.
+let keyword :=
+  | (n h : u32) : u32 -> match n with
+    | 6 -> match h with
+      | 3010816145 -> 21
+      | _          -> 1
+    | _ when 6 < n -> 1
+    | _ -> match h with
+      | 2922043  -> 3
+      | 92117469 -> 4
+      | 80541    -> 5
+      | 1996569  -> 6
+      | 2912645  -> 7
+      | 80656712 -> 8
+      | 68511    -> 9
+      | 67286    -> 20
+      | 37       -> 24
+      | _        -> 1
+
 // What follows the first expression of a group: nothing, the second
 // component of a pair (45), or the type of that name and the fiber of a
 // pair type (46), which reads like a binder of a quantifier (11).
@@ -275,62 +275,6 @@ let grouped :=
       node b 46 start head domain (expression b true)
     )
     | _                               -> head
-
-// The components of a pair p are p.0 and p.1 (48). There is no third.
-let projections :=
-  | (b : bytes) (pair : u32) : u32 -> match token b with
-    | 46 -> (
-      let dot   := advance b;
-      let index := arena.load32 b 16;
-      let term  := match index < 2 with
-        | true  -> node b 48 (at_pos b pair) pair index 0
-        | false -> reject b 31 (here b);
-      let end := expect b 2;
-      projections b term
-    )
-    | _  -> pair
-
-let {super} starts_atom :=
-  | 40   -> true
-  | 123  -> true
-  | kind -> kind - 1 < 9
-
-// An argument is an atom or a named implicit argument {x := v} (20).
-let argument_atom :=
-  | (b : bytes) -> match token b with
-    | 123 -> (
-      let open   := advance b;
-      let label  := name b;
-      let assign := expect b 22;
-      let value  := expression b true;
-      let close  := expect b 125;
-      node b 20 (at_pos b label) label value 0
-    )
-    | _   -> atom b
-
-let {super} application :=
-  | (b : bytes) (head : u32) : u32 -> match starts_atom (token b) with
-    | false -> head
-    | true  -> (
-      let arg          := argument_atom b;
-      let applied_term := node b 10 (at_pos b head) head arg 0;
-      application b applied_term
-    )
-
-let arrow_allowed :=
-  | (b : bytes) (allowed : bool) : bool -> match allowed with
-    | true  -> token b = 23
-    | false -> false
-
-// x |> f a is the application f a x. Each stage is a whole application.
-let {super} pipeline :=
-  | (b : bytes) (input : u32) : u32 -> match token b with
-    | 25 -> (
-      let pipe  := advance b;
-      let stage := application b (atom b);
-      pipeline b (node b 10 (at_pos b stage) stage input 0)
-    )
-    | _  -> input
 
 let {super} expression :=
   | (b : bytes) (arrows : bool) : u32 -> (
@@ -361,34 +305,50 @@ let {super} expression :=
     arena.leave b result
   )
 
-// A usage follows its own binder name: 0, 1, a usage name or the same
-// in parentheses. Parentheses add no arithmetic. A missing or extra
-// quantity is a syntax error.
-let quantity :=
-  | (b : bytes) : u32 -> match token b with
-    | 1 -> name b
-    | 2 when arena.load32 b 16 < 2 -> atom b
-    | 40 -> (
-      let depth := arena.enter b;
-      let open  := advance b;
-      let inner := quantity b;
-      let close := expect b 41;
-      arena.leave b inner
-    )
-    | _  -> reject b 31 (here b)
+// A wrapper keeps a nested lambda distinct from another binder group.
+// With two primitive heads, a third variable clause always overlaps. A
+// name after the first bar starts a declared sum instead.
+let clauses :=
+  | (b : bytes) : u32 -> (
+    let start := here b;
+    let bar   := expect b 124;
+    match token b with
+      | 1 -> sums.declared b
+      | _ -> further_clause b start (clause b start)
+  )
 
-// Parentheses delimit explicit binders and braces implicit ones. Return
-// the token that closes the group.
-let {super} opening :=
-  | (b : bytes) : u32 -> match token b with
-    | 123 -> (
-      let open := advance b;
-      125
+let further_clause :=
+  | (b : bytes) (start left : u32) : u32 -> (
+    let next  := here b;
+    let right := match token b with
+      | 124 -> (
+        let bar := advance b;
+        clause b next
+      )
+      | _   -> 0;
+    match token b with
+      | 124 -> reject b 40 (here b)
+      | _   -> node b 27 start left right 0
+  )
+
+let clause :=
+  | (b : bytes) (start : u32) : u32 -> restart b (group b 12 (opening b) true) start
+
+// The first binder of a clause or quantifier starts at its bar or keyword.
+let restart :=
+  | (b : bytes) (binder start : u32) : u32 -> match binder with
+    | 0 -> 0
+    | _ -> (
+      let _ := store32 b (binder + 4) start;
+      binder
     )
-    | _   -> (
-      let open := expect b 40;
-      41
-    )
+
+let group :=
+  | (b : bytes) (kind close : u32) (arrows : bool) : u32 -> (
+    let (names, domain) := binders b close 0;
+    let tail := more_groups b kind arrows;
+    bind_group b kind close names domain tail
+  )
 
 // Collect the names of a group in reverse order, then their domain. Every
 // binder shares the same domain syntax node so the checker can elaborate
@@ -414,38 +374,21 @@ let {super} binders :=
       )
   )
 
-let group :=
-  | (b : bytes) (kind close : u32) (arrows : bool) : u32 -> (
-    let (names, domain) := binders b close 0;
-    let tail := more_groups b kind arrows;
-    bind_group b kind close names domain tail
-  )
-
-// A usage wraps the shared domain of its own name only (33).
-let {super} bind_group :=
-  | (b : bytes) (kind close names domain tail : u32) : u32 -> match names with
-    | 0 -> tail
-    | _ -> (
-      let usage := arena.third b names;
-      let input := match usage with
-        | 0 -> domain
-        | _ -> node b 33 (at_pos b usage) usage domain 0;
-      let at       := at_pos b names;
-      let binder   := node b kind at (arena.first b names) input tail;
-      let implicit := match close with
-        | 125 -> arena.mark_braces b binder 1
-        | _   -> 0;
-      bind_group b kind close (arena.second b names) domain binder
+// A usage follows its own binder name: 0, 1, a usage name or the same
+// in parentheses. Parentheses add no arithmetic. A missing or extra
+// quantity is a syntax error.
+let quantity :=
+  | (b : bytes) : u32 -> match token b with
+    | 1 -> name b
+    | 2 when arena.load32 b 16 < 2 -> atom b
+    | 40 -> (
+      let depth := arena.enter b;
+      let open  := advance b;
+      let inner := quantity b;
+      let close := expect b 41;
+      arena.leave b inner
     )
-
-// The first binder of a clause or quantifier starts at its bar or keyword.
-let restart :=
-  | (b : bytes) (binder start : u32) : u32 -> match binder with
-    | 0 -> 0
-    | _ -> (
-      let _ := store32 b (binder + 4) start;
-      binder
-    )
+    | _  -> reject b 31 (here b)
 
 // 11 = Pi, 12 = clause, 13 = result ascription.
 let more_groups :=
@@ -472,34 +415,91 @@ let more_groups :=
     arena.leave b tail
   )
 
-let clause :=
-  | (b : bytes) (start : u32) -> restart b (group b 12 (opening b) true) start
+// Parentheses delimit explicit binders and braces implicit ones. Return
+// the token that closes the group.
+let {super} opening :=
+  | (b : bytes) : u32 -> match token b with
+    | 123 -> (
+      let open := advance b;
+      125
+    )
+    | _   -> (
+      let open := expect b 40;
+      41
+    )
 
-// A wrapper keeps a nested lambda distinct from another binder group.
-// With two primitive heads, a third variable clause always overlaps. A
-// name after the first bar starts a declared sum instead.
-let clauses :=
-  | (b : bytes) : u32 -> (
-    let start := here b;
-    let bar   := expect b 124;
-    match token b with
-      | 1 -> sums.declared b
-      | _ -> further_clause b start (clause b start)
-  )
+// A usage wraps the shared domain of its own name only (33).
+let {super} bind_group :=
+  | (b : bytes) (kind close names domain tail : u32) : u32 -> match names with
+    | 0 -> tail
+    | _ -> (
+      let usage := arena.third b names;
+      let input := match usage with
+        | 0 -> domain
+        | _ -> node b 33 (at_pos b usage) usage domain 0;
+      let at       := at_pos b names;
+      let binder   := node b kind at (arena.first b names) input tail;
+      let implicit := match close with
+        | 125 -> arena.mark_braces b binder 1
+        | _   -> 0;
+      bind_group b kind close (arena.second b names) domain binder
+    )
 
-let further_clause :=
-  | (b : bytes) (start left : u32) : u32 -> (
-    let next  := here b;
-    let right := match token b with
-      | 124 -> (
-        let bar := advance b;
-        clause b next
-      )
-      | _   -> 0;
-    match token b with
-      | 124 -> reject b 40 (here b)
-      | _   -> node b 27 start left right 0
-  )
+// x |> f a is the application f a x. Each stage is a whole application.
+let {super} pipeline :=
+  | (b : bytes) (input : u32) : u32 -> match token b with
+    | 25 -> (
+      let pipe  := advance b;
+      let stage := application b (atom b);
+      pipeline b (node b 10 (at_pos b stage) stage input 0)
+    )
+    | _  -> input
+
+let {super} application :=
+  | (b : bytes) (head : u32) : u32 -> match starts_atom (token b) with
+    | false -> head
+    | true  -> (
+      let arg          := argument_atom b;
+      let applied_term := node b 10 (at_pos b head) head arg 0;
+      application b applied_term
+    )
+
+let {super} starts_atom :=
+  | 40 : bool   -> true
+  | 123 : bool  -> true
+  | kind : bool -> kind - 1 < 9
+
+// An argument is an atom or a named implicit argument {x := v} (20).
+let argument_atom :=
+  | (b : bytes) : u32 -> match token b with
+    | 123 -> (
+      let open   := advance b;
+      let label  := name b;
+      let assign := expect b 22;
+      let value  := expression b true;
+      let close  := expect b 125;
+      node b 20 (at_pos b label) label value 0
+    )
+    | _   -> atom b
+
+let arrow_allowed :=
+  | (b : bytes) (allowed : bool) : bool -> match allowed with
+    | true  -> token b = 23
+    | false -> false
+
+// The components of a pair p are p.0 and p.1 (48). There is no third.
+let projections :=
+  | (b : bytes) (pair : u32) : u32 -> match token b with
+    | 46 -> (
+      let dot   := advance b;
+      let index := arena.load32 b 16;
+      let term  := match index < 2 with
+        | true  -> node b 48 (at_pos b pair) pair index 0
+        | false -> reject b 31 (here b);
+      let end := expect b 2;
+      projections b term
+    )
+    | _  -> pair
 
 let {super} initializer :=
   | (b : bytes) -> expression b true
