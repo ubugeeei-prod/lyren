@@ -80,10 +80,11 @@ $ lyren build --next total.lyr --out total
 ```
 
 Without `--out` it is `.work/next/total` in the current directory, named after
-the last file. `.work/next/.cache` keeps the program of each unit under the
-digest of its source, the tools and, on a Mac, the SDK and its linker. So a
-unit that has not changed is `Reused`, and builds of two units at the same time
-do not disturb each other. You can delete the directory at any time.
+the last file. `--out` never replaces a source file of the unit.
+`.work/next/.cache` keeps the program of each unit under the digest of its
+source, the tools and, on a Mac, the SDK and its linker. So a unit that has not
+changed is `Reused`, and builds of two units at the same time do not disturb
+each other. You can delete the directory at any time.
 
 `lyren exec --next --native FILE...` builds the unit in the same way and runs
 the program from there.
