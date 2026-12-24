@@ -141,8 +141,9 @@ Two parts belong together when they
   underscore, or both with a parenthesis.
 
 The words of a column differ by at most 8 columns in width, or by 4 in a
-table of two lines. A line that would pass 88 columns starts another table.
-Words outside a table are one space apart.
+table of two lines. The last word of a line needs no room for a neighbor, so
+its width does not count. A line that would pass 88 columns starts another
+table. Words outside a table are one space apart.
 
 ### One pass for both dialects
 
