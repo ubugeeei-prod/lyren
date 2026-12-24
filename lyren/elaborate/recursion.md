@@ -15,8 +15,8 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lyr](recursion.lyr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 74,537 bytes and
-20,516 tokens of the 36,998 that the wide compiler reads.
+so this unit does not carry them. Trimmed, it takes 77,500 bytes and
+20,900 tokens of the 36,998 that the wide compiler reads.
 
 1. [groups.lyr](groups.lyr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of

@@ -5,12 +5,11 @@ rule by rule. Anything else that parses is unsupported, not rejected.
 
 - **Scope.** A local wins over a declaration and a declaration over the
   prelude. An unknown name and a second declaration of a name are
-  rejected, except that an unbound name of one letter from `a` to `z` in
-  a type, as in `let same : a -> a := ...`, is an implicit type parameter
-  by chapter 10, see **Type parameters** below. A
+  rejected, except that an unbound name of one letter from `a` to `z` or
+  from `α` to `ω` in a type, as in `let same : a -> a := ...`, is an
+  implicit type parameter by chapter 10, see **Type parameters** below. A
   longer or capital name, as `item` or `T`, and an expression name stay
-  scope errors. Greek letters, which may also abbreviate a parameter,
-  are not read as such yet. A binding scope, as in
+  scope errors. A binding scope, as in
   `let {public} parse := ...`, comes before the name and changes no
   lookup, since every name is visible to the whole unit. The group filter
   checks what it asks of the binding's interface.
@@ -260,15 +259,20 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   and a result annotation leaves nothing unknown. The search follows a
   function's result through any number of inputs as a loop, so a
   function of 50 inputs ends with `generic`, not `limit depth`.
-- **Type parameters.** In the typed inputs and the result of a function
-  of one clause and no written signature, an unbound letter from `a` to
-  `z` introduces a type parameter where it first occurs, and the later
-  ones in the clause share it, as chapter 10 asks of
-  `let same := | (x : a) : a -> x`. The body cannot choose it: it agrees
+- **Type parameters.** An unbound letter from `a` to `z` or from `α` to
+  `ω` introduces a type parameter where it first occurs in the written
+  signature of a function, as in `let same : a -> a := ...`, or, without a
+  signature, in the typed inputs and the result of its one clause, as in
+  `let same := | (x : a) : a -> x`. Its scope is the declaration, as
+  chapter 10 says, so the later ones share it, and under a signature an
+  `a` in the clause is the `a` of the signature. The clause must fit the
+  signature for every choice, so `| (x : u32) : u32 -> x` is no
+  `a -> a`. The body cannot choose a parameter: it agrees
   only with itself, so `| (x : a) : u32 -> x` is a type error at `x`,
   and a value of its type never copies, since it may stand for a nominal
   value. Each use instantiates every parameter with an unknown of its
-  own, so `(same true; same 3)` checks `same` at `bool` and at `u32`, and
+  own, a recursive use under a signature included, so
+  `(same true; same 3)` checks `same` at `bool` and at `u32`, and
   `map double (some 21)` checks both parameters of
   `map : (a -> b) -> option a -> option b` at `u32`. A call checked
   against a type meets it first, so `same 255` in the body of
@@ -276,17 +280,17 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   Using a moved value of a parameter's type again is unsupported
   `generic`, since chapter 10 copies it under an obligation on the
   parameter, as INF.USE.014 says, which this fragment does not infer. A
-  new letter anywhere else stays unsupported `generic`: in a written
-  signature, which full Lyren compares with the clause up to the names of
-  its parameters, in several clauses, a body, a clause value, a record
-  field or a nominal representation, after a type that names a later
-  declaration, and as the name of an input, as `a` in `(x : a) (a : u32)`,
-  since chapter 10 reserves later binder names. A letter that a local
-  binds names that value, which no type of this fragment reads:
-  unsupported `type`. A parameter named as a value is unsupported
-  `expression`, and clauses of several heads made inside a generic
-  function are unsupported `generic`, since a use would have to
-  instantiate every candidate.
+  new letter anywhere else stays unsupported `generic`: in a clause under
+  a signature, which full Lyren compares with it up to the names of the
+  parameters, in the signature of a value, in several clauses, a body, a
+  clause value, a record field or a nominal representation, and as the
+  name of an input, as `a` in `(x : a) (a : u32)`, since chapter 10
+  reserves later binder names. A letter that a local binds names that
+  value, which no type of this fragment reads: unsupported `type`. A
+  parameter named as a value is unsupported `expression`, and several
+  clauses under a generic signature or inside a generic function are
+  unsupported `generic`, since a use would have to instantiate every
+  candidate.
 - **Futures.** `future e` retains `e` without running it, so making a
   future has no effect and the effects of `e` stay latent in its type.
   Its moves happen when it is made, since a future owns its captures. A

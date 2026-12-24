@@ -52,7 +52,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lyr), [recovery](inference/constructors/recovery.lyr), [constraints](inference/constructors/constraints.lyr) |
 | INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lyr), [squares](inference/indices/squares.lyr), [systems](inference/indices/systems.lyr), [symbolic](inference/indices/symbolic.lyr), [retention](inference/indices/retention.lyr) |
 | INF.RANK | [Higher-rank parameters](../spec/10-elaboration.md#higher-rank-parameters) | [Domains](inference/rank/domains.lyr), [conflicts](inference/rank/conflicts.lyr) |
-| INF.NAME | [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Shorthand](inference/names/shorthand.lyr), [clauses](inference/names/clauses.lyr) |
+| INF.NAME | [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Shorthand](inference/names/shorthand.lyr), [clauses](inference/names/clauses.lyr), [signatures](inference/names/signatures.lyr) |
 | MEM.PROJ | [Field projection functions](../spec/26-destruction.md#field-projection-functions) | [Receivers](ownership/projections/receivers.lyr), [Places](ownership/projections/places.lyr), [Defaults](ownership/projections/defaults.lyr) |
 | MEM.FACT | [Evidence across mutation](../spec/26-destruction.md#evidence-across-mutation) | [Stores](ownership/evidence/stores.lyr), [Places](ownership/evidence/places.lyr), [Joins](ownership/evidence/joins.lyr), [Guards](ownership/evidence/guards.lyr) |
 | MEM.ALLOC | [Placement and costs](../spec/21-resources.md#placement-and-costs), [placement](../spec/25-placement.md) | [Storage](ownership/allocation/storage.lyr), legacy [regions](ownership/allocation/regions.lyr), [pins](ownership/allocation/pins.lyr), [futures](ownership/allocation/futures.lyr) |
@@ -283,7 +283,9 @@ fails shows its exit status, never a verdict.
   one type where another belongs is `type` at that value, so
   `type_mismatch` is type, as RUN.UNIT.017 observes, and so are
   `result_mismatch` and `input_mismatch`, as INF.NAME.018 and 019
-  observe, and `missing_awaitable` at the `.await` of a value that is no
+  observe. A clause that does not fit its written signature is `type` at
+  the signature, as INF.NAME.031 observes, and `missing_awaitable` is
+  type at the `.await` of a value that is no
   future, as INF.PROJ.011 observes. A label that a record does not
   declare, in a projection or a pattern, and a field of a scalar are
   `type` at the label, so `missing_field` is type, as INF.PROJ.017, 018
@@ -305,8 +307,7 @@ fails shows its exit status, never a verdict.
   uncovered is `coverage` at the match, so `missing_case` is coverage,
   as RUN.UNIT.009 observes. A rule without a word stays `pending` there.
 - Any other line is evidence, not a claim. An unsupported feature, an
-  exhausted limit or a false rejection, such as `rejected scope` at the
-  Greek binder of INF.NAME.002, never earns a pass.
+  exhausted limit or a false rejection never earns a pass.
 
 ## The reference evaluator
 

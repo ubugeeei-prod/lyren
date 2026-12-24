@@ -94,8 +94,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 143,359 bytes and 36,998 tokens. Trimmed, the checker takes
-119,800 bytes and 31,000 tokens, the settling filter 49,800 bytes
-and 13,600 tokens, and the parse filter 72,300 bytes and 20,200 tokens.
+120,100 bytes and 31,100 tokens, the settling filter 50,000 bytes
+and 13,700 tokens, and the parse filter 73,000 bytes and 20,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -179,6 +179,7 @@ used that way.
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload, one field or a pair. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
+| `let same : a -> a := \| (x : a) -> x` | The same with a written signature, which introduces `a` for the whole declaration. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, which no module of the unit has to declare. |
@@ -445,22 +446,21 @@ them for the parse and the 1,200 declarations.
 
 ## Not yet
 
-Effect rows of several variables, recursion without a signature,
-type parameters of written signatures, of several clauses and of clause
-values, Greek letters as parameters, copy and drop obligations on a
-parameter, the group filter's certificates in the checker, reading a cell, `sync`,
-written future types, results and the scopes that keep them, handler
-values outside a scope, the regions of providers, the sequence form
-`let _ := with h;`, randomness, usage annotations,
-linear values, one-shot clause values, destructors, products other than
-records, positional and spread record arguments, projections that move
-a field or lend it exclusively, the leading-dot projection function `.name`,
-sums of several parameters, wider, labeled or `lazy` payloads,
-copying a sum, local `let`, renames in an
-import, a constructor selected from a module in a pattern, scopes beyond one module and on local bindings, abstract types
-with default evidence, a constructor set used as a value, candidates
-that split after their first input, literal clauses, numeral patterns of a
-`fin`, a floating type or a loan, joining effects
+Effect rows of several variables, recursion without a signature, type
+parameters of several clauses, of clause values and of values other than
+functions, copy and drop obligations on a parameter, the group filter's
+certificates in the checker, reading a cell, `sync`, written future types,
+results and the scopes that keep them, handler values outside a scope, the
+regions of providers, the sequence form `let _ := with h;`, randomness,
+usage annotations, linear values, one-shot clause values, destructors,
+products other than records, positional and spread record arguments,
+projections that move a field or lend it exclusively, the leading-dot
+projection function `.name`, sums of several parameters, wider, labeled or
+`lazy` payloads, copying a sum, renames in an import, a constructor
+selected from a module in a pattern, scopes beyond one module and on local
+bindings, abstract types with default evidence, a constructor set used as
+a value, candidates that split after their first input, literal clauses,
+numeral patterns of a `fin`, a floating type or a loan, joining effects
 inside a group's result and running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
 missing, although the parser reads several of them. A numeral without an expected type is a

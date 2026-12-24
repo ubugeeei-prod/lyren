@@ -58,7 +58,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 
 | Name | What is missing | Observed | Issue |
 | --- | --- | --- | --- |
-| `base` | Type parameters in a written signature, as in `let same : a -> a`. Generic functions in generated code. | `unsupported generic`, gen `rejected scope` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10), [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
+| `base` | Generic functions in generated code. The checker and the evaluator read them. | gen `unsupported instance` | [#239](https://github.com/ubugeeei-prod/lyren/issues/239) |
 | `parameters` | Types with two or more parameters, as `result a e` and `map k v` | `unsupported generic` | [#10](https://github.com/ubugeeei-prod/lyren/issues/10) |
 | `closures` | Function inputs and clause values in generated code | checker and eval run them, gen `unsupported input` | [#232](https://github.com/ubugeeei-prod/lyren/issues/232) |
 | `dictionaries` | Generic records whose fields are operations, as an order or an equality for `a` | `unsupported binder` | [#72](https://github.com/ubugeeei-prod/lyren/issues/72) |

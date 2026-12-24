@@ -10,7 +10,8 @@ let kind_value    := 3
 // A name imported from the standard library, which has no type of its own.
 let kind_library := 4
 
-// A function whose clause introduced type parameters, see checked_function.
+// A function whose signature or clause introduced type parameters, see
+// function_kind.
 let kind_generic := 5
 
 // {e : effect} binds a new rigid effect variable and takes no argument.
@@ -304,25 +305,36 @@ let elaborate_declaration :=
   )
 
 // A function's kind and type. A lone clause without a signature may
-// introduce type parameters, which each use instantiates.
+// introduce type parameters. Under a signature the clause has those that
+// the signature introduced.
 let checked_function :=
   | (b e : bytes) (clauses written : u32) : (u32, u32) -> (
     let _ := match next_sibling b (first_child b clauses) + written with
       | 0 -> store_word e 124 1
       | _ -> 0;
     let ty := check_function b e clauses;
-    match load_word e 120 with
-      | 0 -> (kind_function, ty)
-      | _ -> (kind_generic,  ty)
+    (function_kind e, ty)
   )
 
-// The type a signature writes, or zero without one.
+// Each use of a function with type parameters instantiates them.
+let function_kind :=
+  | (e : bytes) : u32 -> match load_word e 120 with
+    | 0 -> kind_function
+    | _ -> kind_generic
+
+// The type a signature writes, or zero without one. That of a function may
+// introduce type parameters, whose scope is the declaration.
 let written_type :=
   | (b e : bytes) (index : u32) : u32 -> (
     let signature := declaration_signature b (declaration_name e index);
-    match signature with
+    let _         := match node_kind b (declaration_value e index) with
+      | 12 -> store_word e 124 1
+      | _  -> 0;
+    let ty := match signature with
       | 0 -> 0
-      | _ -> type_of_tree b e (first_child b signature)
+      | _ -> type_of_tree b e (first_child b signature);
+    let _ := store_word e 124 0;
+    ty
   )
 
 // The first explicit input from pattern on, or zero.
@@ -400,6 +412,7 @@ let check_fresh :=
     let saved_base       := load_word e 64;
     let saved_top        := load_word e 60;
     let saved_parameters := load_word e 120;
+    let introduces       := load_word e 124;
     let calls            := resolution_count e;
     let clause           := load_word e 80;
     let kept             := swap_loans e 0;
@@ -408,7 +421,7 @@ let check_fresh :=
     let _                := store_word e 64 saved_top;
     let _                := clear_words e 120 128;
     let written          := written_type b e index;
-    let _                := set_declaration e index 1 0 written;
+    let _                := set_declaration e index 1 (function_kind e) written;
     let (kind, found) := elaborate_declaration b e index written;
     let ty := check_signature b e index found written;
     let _  := resolve_defaults b e kind calls;
@@ -418,6 +431,7 @@ let check_fresh :=
     let _  := store_word e 60  saved_top;
     let _  := store_word e 64  saved_base;
     let _  := store_word e 120 saved_parameters;
+    let _  := store_word e 124 introduces;
     let _  := store_word e 80 clause;
     let _  := swap_loans e kept;
     let _  := match declaration_state e index with
@@ -436,7 +450,7 @@ let recursive_use :=
     match written with
       | 0 -> unsupported e missing_recursion at
       | _ -> (
-        let _ := set_declaration e index 3 0 written;
+        let _ := set_declaration e index 3 (declaration_kind e index) written;
         let _ := store_word e 76 (load_word e 76 + 1);
         written
       )

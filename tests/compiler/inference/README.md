@@ -172,8 +172,8 @@ a rejection.
 | [typed_result](cases/typed_result.lyr) | inference_result | With `: option u32` written, f holds no unknown and both uses check. |
 | [cell_result](cases/cell_result.lyr) | inference_result | A function whose result is a cell holds no cell itself, so a top-level value of its type needs no `sync`. |
 | [wide_result](cases/wide_result.lyr) | inference_result | The unknown result behind fifty inputs, more than the depth limit, is found by a loop: unsupported `generic`, never `limit depth`. |
-| [type_parameter](cases/type_parameter.lyr) | inference_result | The unbound `a` of `same : a -> a` is an implicit type parameter by chapter 10, which this checker lacks: unsupported `generic`, never a scope error. |
-| [parameter_apply](cases/parameter_apply.lyr) | inference_result | So is the generic `apply` of conformance case INF.APP.017: the check stops at `a`, before the set. |
+| [type_parameter](cases/type_parameter.lyr) | inference_result | The unbound `a` of `same : a -> a` is an implicit type parameter by chapter 10: accepted, never a scope error. |
+| [parameter_apply](cases/parameter_apply.lyr) | inference_result | The generic `apply` of conformance case INF.APP.017. The checker reads its signature and stops at the input `f`, which writes no type: unsupported `binder`, before the set. |
 | [last_letter](cases/last_letter.lyr) | inference_result | `z`, the last letter, is a parameter too. |
 | [long_type_name](cases/long_type_name.lyr) | inference_result | `item` is no shorthand: a scope error. |
 | [upper_letter](cases/upper_letter.lyr) | inference_result | Nor is `T`, outside `a` to `z`: a scope error. |
