@@ -12,6 +12,7 @@ let main :=
     let _    := header_limit path 8168 1;
     let _    := bad_then_good path;
     let _    := max_frame path;
+    let _    := long_session path;
     out (literal "LSP transport tests passed.\n")
   )
 
@@ -68,17 +69,42 @@ let malformed_transport :=
     reject_frame path "X: \xff\r\nContent-Length: 0\r\n\r\n"
   )
 
+// An invalid request behind a header line that the host ignores.
+let send_header :=
+  | (c : client) (field : bytes) : u32 -> (
+    let _ := raw (c, "X:");
+    let _ := raw (c, field);
+    raw (c, "\r\nContent-Length: 1\r\n\r\n1")
+  )
+
 let header_limit :=
   | (path : bytes) (n status : u32) : u32 -> (
     let c := launch path;
-    let _ := raw (c, "X:");
-    let _ := raw (c, fill (alloc n) n 97);
-    let _ := raw (c, "\r\nContent-Length: 1\r\n\r\n1");
+    let _ := send_header c (fill (alloc n) n 97);
     let _ := match status with
       | 0 -> contains (receive c) "-32600"
       | _ -> 0;
     finish c status
   )
+
+// One instruction budget lasts the host for a whole session. A header line
+// of 8,000 bytes takes 14 million instructions, so these lines take more
+// than the five billion of a program that asks for no memory.
+let long_session :=
+  | (path : bytes) : u32 -> (
+    let c := launch path;
+    let _ := repeat_header c (fill (alloc 8000) 8000 97) 360;
+    finish c 0
+  )
+
+let repeat_header :=
+  | (c : client) (field : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := send_header c field;
+      let _ := contains (receive c) "-32600";
+      repeat_header c field (n - 1)
+    )
 
 let write_padding :=
   | (c : client) (b : bytes) (n : u32) : u32 -> match n with
