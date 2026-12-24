@@ -225,8 +225,10 @@ m      : ∀ {y : c} -> ∀ (w : (z : t a j, e)) -> p j w.0 -> p k (d {y := y} w
   declared sum are not part of this stage.
 
 Sums whose declarations need each other are one group, as chapter 8 says for
-every recursive dependency. This stage finds it by name among the sums that
-follow one another directly:
+every recursive dependency. This stage finds it by the names that they use,
+wherever they stand in the unit. Any other declaration that needs itself back
+is rejected at the use that closes the cycle, since this stage has no recursive
+functions:
 
 ```text
 let t := | (a : type 0) : type 0 -> ( | c (a, s a) )

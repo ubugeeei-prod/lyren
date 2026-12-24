@@ -165,10 +165,9 @@ let first_and_empty := elim (
 let five : first_and_empty.0 (node (5, empty)) = 5 := refl
 ```
 
-- **Names.** A sum can use the names of sums that follow it directly, if one of
-  them needs it back, itself or through others. Any other later name stays
-  unknown (E32), so in general a declaration still precedes its uses. A group
-  is part of a run of at most 64 sums (E39).
+- **Names.** Two sums belong to one group if each needs the other, itself or
+  through others. They can stand anywhere in the unit, as [every
+  declaration](README.md#checking-rules) can. A group has at most 64 sums (E39).
 - **Declaration.** All sums of a group have the same number of parameters and
   occur at the same ones (E58). A payload can hold each of them where it could
   hold its own sum. The type of a family cannot mention the group (E32).

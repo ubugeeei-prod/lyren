@@ -10,8 +10,7 @@ let verify_goals :=
     let _ := goals_part dir 1;
     let _ := goals_part dir 2;
     let _ := goals_part dir 3;
-    let _ := goals_part dir 4;
-    goals_part dir 5
+    goals_part dir 4
   )
 
 // Each part runs in a child of its own, since the arena keeps every
@@ -26,13 +25,12 @@ let goals_part :=
           | 0 -> (
             let built := goals_tool dir;
             let rows  := goal_cases 0;
-            require (goal_rows dir built rows 0 0 = 32) "expected 32 goal rows"
+            require (goal_rows dir built rows 0 0 = 39) "expected 39 goal rows"
           )
           | 1 -> goal_limits   dir tool
           | 2 -> goal_refusals dir tool
           | 3 -> recovery_limits dir tool
-          | 4 -> recovery_budget dir tool
-          | _ -> recovery_arena dir tool;
+          | _ -> recovery_arena  dir tool;
         process_exit 0
       )
       | _ -> expect_exit pid 0 "goal rows"
@@ -57,7 +55,7 @@ let goals_unit :=
 let goal_cases :=
   | (_ : u32) : bytes -> (
     let path   := "tests/dependent/goals/cases.jsonl";
-    let buffer := alloc 16384;
+    let buffer := alloc 32768;
     slice buffer 0 (checked (read_file path buffer) path)
   )
 
@@ -155,24 +153,24 @@ let goal_refusals :=
     require_row "past_source" (past = 1)
   )
 
-// At the limit the reporter skips a and checks b again. Past it the unit
-// is rejected as a whole (E39), so nothing is checked again.
+// At the limit b is checked although a is rejected. Past it the unit is
+// rejected as a whole (E39), so nothing is checked.
 let recovery_limits :=
   | (dir tool : bytes) : u32 -> (
-    let fits  := cli_status dir tool "" (recovery_request 65535 0);
-    let _     := goals_reply dir tool "recovery_limit" fits (skipped_a "19" "1");
-    let over  := cli_status dir tool "" (recovery_request 65600 0);
+    let fits  := cli_status dir tool "" (recovery_request 65535);
+    let _     := goals_reply dir tool "recovery_limit" fits (after_rejection 0);
+    let over  := cli_status dir tool "" (recovery_request 65600);
     let whole := "{\"status\":\"rejected\",\"cursor\":65592,";
     let error := "\"error\":{\"code\":39,\"offset\":65535}}\n";
     goals_reply dir tool "recovery_over_limit" over (append_bytes whole error)
   )
 
-// Spaces, `let a : type 0 := 7` on the line after offset at and then
-// `let b := u32` ending the n bytes, with the cursor on b.
+// Spaces, `let a : type 0 := 7` on the second line and `let b := u32` ending
+// the n bytes, with the cursor on b.
 let recovery_request :=
-  | (n at : u32) : bytes -> (
+  | (n : u32) : bytes -> (
     let request := fill_with (alloc (n + 4)) " " 4 (n + 4);
-    let _       := copy_into request (at + 4) "\nlet a : type 0 := 7" 0;
+    let _       := copy_into request 4 "\nlet a : type 0 := 7" 0;
     let _       := copy_into request (n - 9) "\nlet b := u32" 0;
     let cursor  := n - 8;
     let _       := put (request, 0, cursor % 256);
@@ -181,40 +179,22 @@ let recovery_request :=
     request
   )
 
-// The first check rejects a at offset, in the declaration from start.
-// Without it b checks, and its header is the context.
-let skipped_a :=
-  | (offset start : bytes) : bytes -> (
-    let status  := "{\"status\":\"rejected\",\"cursor\":65527,";
-    let error   := append_bytes "\"error\":{\"code\":38,\"offset\":" offset;
-    let skipped := append_bytes "},\"recovery\":{\"skipped\":[{\"start\":" start;
-    let again   := append_bytes ",\"code\":38,\"offset\":" offset;
-    let b_name  := "}]},\"name\":{\"start\":65527,\"text\":\"b\",\"type\":\"type 0\"}";
-    let header  := ",\"context\":{\"kind\":\"declaration\",\"start\":65527,";
-    let header_type := "\"name\":\"b\",\"type\":\"type 0\",\"hypotheses\":[]}}\n";
-    let first_check := append_bytes status (append_bytes error  skipped);
-    let checked_b   := append_bytes b_name (append_bytes header header_type);
-    append_bytes (append_bytes first_check again) checked_b
+// The value of a is rejected and b still has its header as the context.
+let after_rejection :=
+  | (_ : u32) : bytes -> (
+    let status  := "{\"status\":\"rejected\",\"cursor\":65527,\"error\":";
+    let error   := "{\"code\":38,\"offset\":19,\"expected\":\"type 0\",";
+    let found   := "\"found\":\"u32\"},\"recovery\":{\"skipped\":[{\"start\":1,";
+    let b_name  := "\"code\":38,\"offset\":19}]},\"name\":{\"start\":65527,";
+    let b_type  := "\"text\":\"b\",\"type\":\"type 0\"},\"context\":{";
+    let header  := "\"kind\":\"declaration\",\"start\":65527,\"name\":\"b\",";
+    let ending  := "\"type\":\"type 0\",\"hypotheses\":[]}}\n";
+    let message := append_bytes status (append_bytes error found);
+    let name    := append_bytes b_name b_type;
+    append_bytes message (append_bytes name (append_bytes header ending))
   )
 
-// The checks may read 98,304 bytes. The first stops 19 bytes past at and
-// the second would read all 65,535, so a at 32,750 is the last skipped.
-let recovery_budget :=
-  | (dir tool : bytes) : u32 -> (
-    let edge := cli_status dir tool "" (recovery_request 65535 32750);
-    let _    := goals_reply dir tool "recovery_budget" edge (skipped_a "32769" "32751");
-    let past := cli_status dir tool "" (recovery_request 65535 32751);
-    let rejected := "{\"status\":\"rejected\",\"cursor\":65527,\"error\":";
-    let mismatch := "{\"code\":38,\"offset\":32770,\"expected\":\"type 0\",";
-    let found := "\"found\":\"u32\"},\"context\":{\"kind\":\"term\",\"start\":32770,";
-    let goal  := "\"hypotheses\":[],\"goal\":\"type 0\"}}\n";
-    let first_check := append_bytes rejected mismatch;
-    let expected    := append_bytes first_check (append_bytes found goal);
-    goals_reply dir tool "recovery_over_budget" past expected
-  )
-
-// A full arena ends recovery. Checked again without p606, the rest would
-// fill it at b. Where the arena fills depends on how many records each
+// A full arena ends the check. Where it fills depends on how many records each
 // declaration takes, so require the capacity error and no recovery.
 let recovery_arena :=
   | (dir tool : bytes) : u32 -> (
@@ -240,8 +220,8 @@ let arena_request :=
     request
   )
 
-// The identity declarations p1 to p606 take 47,160 bytes and fill the
-// checker's arena, now at p606. `let b := u32` follows.
+// The identity declarations p1 to p606 take 47,160 bytes and more records than
+// the checker's arena has. `let b := u32` follows.
 let identity_lines :=
   | (request : bytes) (at k : u32) : u32 -> match k with
     | 607 -> copy_into request at "let b := u32\n" 0

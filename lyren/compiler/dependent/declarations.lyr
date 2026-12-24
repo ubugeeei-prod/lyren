@@ -1,65 +1,303 @@
-// Signatures, definitions and the loop over the declarations of a unit,
-// which hands all of them to the kernel at the end.
+// The declarations of a unit: reading all of them, checking each one after
+// those that it uses (groups.lyr) and handing them to the kernel.
+//
+// A declaration (60) stands in the arena right before its name, at the place
+// of its let. It links its written type or zero, its value and what became of
+// it: nothing yet (0), its step while those that it uses are checked (62), a
+// registration (31) or the error that rejects it (63).
 let env.package.dependent.arena
-let env.package.dependent.arena.(first, load32, node, second, store32)
+let env.package.dependent.arena.(first, load32, node, second, store32, third)
 let env.package.dependent.check
-let env.package.dependent.groups.(pending_cell, read_on, split_run)
+let env.package.dependent.groups
 let env.package.dependent.kernel.(recheck)
 let env.package.dependent.sums
-let env.package.dependent.syntax.(advance, expect, expression, initializer, name)
-let env.package.dependent.terms.(bucket, level, lookup, rank_of, remember, typed)
+let env.package.dependent.syntax
+let env.package.dependent.syntax.(advance, expect, expression, name)
+let env.package.dependent.terms.(bucket, level, rank_of, remember, typed)
 
-// Wrap a term in the level parameters inserted for a signature's eligible
-// names, so the first occurrence is outermost: a type in schema binders
-// (17), a clause's value in level parameters (12).
-let level_schema :=
-  | (b : bytes) (chain form term : u32) : u32 -> match chain with
-    | 1 -> term
+let {public} check_all :=
+  | (b : bytes) (n : u32) -> (
+    let _ := store32 b 20 65620;
+    let _ := start_over b;
+    let _ := match n < 65536 with
+      | true  -> put (b, 64 + n, 0)
+      | false -> arena.validate_source b 0 n;
+    let gap   := read_unit b 0 n 0;
+    let limit := load32 b 20;
+    let _     := check_unit b 0 65620 limit;
+    let _     := store32 b 8 n;
+    conclude b (first_error b 65620 limit gap gap)
+  )
+
+// Declaration bodies are runtime positions. The editor reuses arenas, so no
+// signature's inserted levels survive either.
+let start_over :=
+  | (b : bytes) : u32 -> (
+    let _ := put (b, 28, 0);
+    let _ := put (b, 24, 0);
+    let _ := store32 b 56 1;
+    store32 b 65600 0
+  )
+
+// Read the whole unit before the first check, so that a declaration can use a
+// name that stands further down. A part reaches from one line that starts with
+// let to the next. A part with an unknown character is not read at all, and
+// any other error ends the reading of its part. Give the first of them.
+let read_unit :=
+  | (b : bytes) (end n gap : u32) : u32 -> match true with
+    | _ when arena.failed b     -> gap
+    | _ when arena.here b < end -> (
+      let item := read_declaration b;
+      read_unit b end n (missed b item end gap)
+    )
+    | _ when end = n -> gap
     | _ -> (
-      let entry   := second b chain;
-      let key     := first b (first b entry);
-      let wrapped := node b form 0 key (second b entry) term;
-      level_schema b (arena.third b chain) form wrapped
+      let next := next_let b end n;
+      let _    := arena.validate_source b end next;
+      let _    := store32 b 12 end;
+      let _    := advance b;
+      read_unit b next n (missed b 0 next gap)
     )
 
-// A signature's leading level binders form a schema around the type of
-// the rest, as a clause's leading level parameters do (spec 11). The
-// level parameters inserted for its eligible names follow them.
-let signature_type :=
-  | (b : bytes) (env signature : u32) : u32 -> (
-    let id     := first b signature;
-    let domain := second b signature;
-    match arena.tag_of b domain with
-      | 4 when arena.tag_of b signature = 11 -> (
-        let key   := node b 1 0 0 0 id;
-        let flags := arena.mark_braces b key (arena.braces b signature);
-
-        let fact  := remember b id domain;
-        let inner := node b 18 0 id (typed b (level b key 0) domain) env;
-        node b 17 0 key domain (signature_type b inner (arena.third b signature))
-      )
+// After an error in a declaration, or before one was read, go on at next.
+let missed :=
+  | (b : bytes) (item next gap : u32) : u32 -> (
+    let start := arena.here b;
+    let error := set_aside b;
+    match error with
+      | 0 -> gap
       | _ -> (
-        let rest := first b (check.annotation b env signature);
-        level_schema b (load32 b 65600) 17 rest
+        let _ := store32 b 8 next;
+        let _ := match item with
+          | 0 -> node b 60 start 0 0 error
+          | _ -> store32 b (item + 16) error;
+        match gap with
+          | 0 -> error
+          | _ -> gap
       )
   )
 
-// A declaration's only clause takes the levels inserted for its typed
-// inputs, as a signature does. A pair of clauses inserts none.
-let clause_definition :=
-  | (b : bytes) (env term : u32) -> (
-    let open := match second b term with
-      | 0 -> store32 b 65600 1
-      | _ -> 0;
-    let entry  := check.clauses b env term 0;
-    let chain  := load32 b 65600;
-    let closed := store32 b 65600 0;
-    match chain < 2 with
-      | true  -> entry
-      | false -> (
-        let value := level_schema b chain 12 (first b entry);
-        typed b value (level_schema b chain 17 (second b entry))
+// The start of the first line after i that starts with let, or the end of the
+// source.
+let next_let :=
+  | (b : bytes) (i n : u32) : u32 -> match arena.source b i with
+    | _ when n < i + 2             -> n
+    | 10 when spells_let b (i + 1) -> i + 1
+    | _                            -> next_let b (i + 1) n
+
+// Its three bytes as one number, and no letter or digit after them.
+let spells_let :=
+  | (b : bytes) (i : u32) : bool -> match load32 b (64 + i) % 16777216 with
+    | 7628140 -> 36 < syntax.letter (arena.source b (i + 3))
+    | _       -> false
+
+// Its name is the next record, since nothing before it needs one.
+let read_declaration :=
+  | (b : bytes) : u32 -> (
+    let item      := node b 60 (arena.here b) 0 0 0;
+    let _         := expect b 20;
+    let id        := name b;
+    let signature := match arena.token b with
+      | 58 -> (
+        let _ := advance b;
+        expression b true
       )
+      | _  -> 0;
+    let _    := expect b 22;
+    let term := syntax.initializer b;
+    let _    := store32 b (item + 8)  signature;
+    let _    := store32 b (item + 12) term;
+    let _    := match arena.failed b with
+      | true  -> 0
+      | false -> introduce b item id (sums.of b term);
+    item
+  )
+
+// Names are unique in a unit (E33). The first one in the text keeps the
+// spelling. A later constructor meets that error once its sum has checked.
+let introduce :=
+  | (b : bytes) (item id sum : u32) : u32 -> (
+    let _ := match claimed b item id = id with
+      | true  -> 0
+      | false -> store32 b (item + 16) (node b 63 (arena.at_pos b id) 33 0 0);
+    introduce_constructors b item sum
+  )
+
+let introduce_constructors :=
+  | (b : bytes) (item next : u32) : u32 -> match next with
+    | 0 -> 0
+    | _ -> (
+      let _ := claimed b item (first b next);
+      introduce_constructors b item (third b next)
+    )
+
+// The name that keeps the spelling of id. Until the declaration has checked,
+// a lookup of the name finds the declaration itself instead of an entry.
+let claimed :=
+  | (b : bytes) (item id : u32) : u32 -> (
+    let slot  := bucket b id;
+    let chain := load32 b slot;
+    let owner := owner_of b chain id;
+    match owner with
+      | 0 -> (
+        let _ := store32 b slot (node b 18 0 id item chain);
+        id
+      )
+      | _ -> owner
+  )
+
+let owner_of :=
+  | (b : bytes) (env id : u32) : u32 -> match true with
+    | _ when env = 0 -> 0
+    | _ when syntax.same_name b (first b env) id -> first b env
+    | _                                          -> owner_of b (third b env) id
+
+let {super} unused :=
+  | (b : bytes) (id : u32) : u32 ->
+    match owner_of b (load32 b (bucket b id)) id = id with
+      | true  -> 0
+      | false -> arena.reject_at b 33 id
+
+// Take an error out of the registers and keep it as a record (63): its place,
+// its code and the types of a mismatch. So the other declarations can still be
+// checked. A full arena has no room for it. That error stays and ends the check.
+let set_aside :=
+  | (b : bytes) : u32 -> (
+    let code := get (b, 28);
+    match code with
+      | 0 -> 0
+      | _ when 959980 < load32 b 20 -> 0
+      | _ -> (
+        let _     := start_over b;
+        let error := node b 63 (load32 b 32) code (load32 b 36) (load32 b 40);
+        let _     := store32 b 36 0;
+        let _     := store32 b 40 0;
+        error
+      )
+  )
+
+// Go through the declarations in the order of the text, from item on. The path
+// holds those that wait for others.
+let check_unit :=
+  | (b : bytes) (path item end : u32) : u32 -> match path with
+    | _ when arena.failed b -> 0
+    | 0 when item = end     -> 0
+    | 0 -> check_unit b (started b item) (item + 20) end
+    | _ -> (
+      let (members, rest) := groups.next b path;
+      let _ := settle b members;
+      check_unit b rest item end
+    )
+
+let started :=
+  | (b : bytes) (item : u32) : u32 -> match arena.tag_of b item with
+    | 60 when third b item = 0 -> groups.waiting b 0 item
+    | _                        -> 0
+
+// Check one declaration or the sums of a group. A limit that it exceeds is
+// reported at its name (E39).
+let settle :=
+  | (b : bytes) (members : u32) : u32 -> (
+    let start := load32 b 20;
+    let id    := match arena.tag_of b members with
+      | 60 -> members + 20
+      | _  -> first b members;
+    let _ := store32 b 8 (arena.at_pos b id);
+    let _ := match arena.tag_of b members with
+      | 60 -> declare b id (definition b 0 (first b members) (second b members))
+      | _  -> (
+        let _ := within_limit b members 64;
+        sums.define_group b members
+      );
+    let result := match arena.failed b with
+      | false -> load32 b (bucket b id)
+      | true  -> (
+        let _ := withdraw b (load32 b 20) start;
+        set_aside b
+      );
+    settled b members result
+  )
+
+// The kernel compares the sums of a group with each other, so a larger one
+// than this takes too long.
+let within_limit :=
+  | (b : bytes) (members left : u32) : u32 -> match members with
+    | 0               -> 0
+    | _ when left = 0 -> arena.reject_at b 39 (first b members)
+    | _               -> within_limit b (third b members) (left - 1)
+
+let settled :=
+  | (b : bytes) (members result : u32) : u32 -> match arena.tag_of b members with
+    | 0  -> 0
+    | 60 -> store32 b (members + 16) result
+    | _  -> (
+      let _ := store32 b (second b members + 16) result;
+      settled b (third b members) result
+    )
+
+// A rejected group can have declared some of its names. Hide them again.
+let withdraw :=
+  | (b : bytes) (end start : u32) : u32 -> match end = start with
+    | true  -> 0
+    | false -> (
+      let last := end - 20;
+      let _    := match arena.tag_of b last with
+        | 31 -> store32 b (bucket b (first b last)) (third b last)
+        | _  -> 0;
+      withdraw b last start
+    )
+
+// Globals share the lexical lookup fields of locals (18). Tag 31 also makes
+// each declaration visible to the kernel in arena order.
+let {super} declare :=
+  | (b : bytes) (id entry : u32) : u32 -> match arena.failed b with
+    | true  -> 0
+    | false -> (
+      let fact := remember b id (second b entry);
+      let slot := bucket b id;
+      store32 b slot (node b 31 0 id entry (load32 b slot))
+    )
+
+// Of all errors the one that stands first in the text is the error of the
+// unit. The use of a rejected declaration (1) follows from another error, and
+// an unknown name can stand in the gap, the part that was not read.
+let first_error :=
+  | (b : bytes) (item end gap best : u32) : u32 -> match item = end with
+    | true  -> best
+    | false -> (
+      let error := match arena.tag_of b item with
+        | 60 -> third b item
+        | _  -> 0;
+      let next := match arena.tag_of b error with
+        | 63 -> sooner b gap best error
+        | _  -> best;
+      first_error b (item + 20) end gap next
+    )
+
+let sooner :=
+  | (b : bytes) (gap best error : u32) : u32 -> match first b error with
+    | 1               -> best
+    | 32 when 0 < gap -> best
+    | _ when best = 0 -> error
+    | _ when arena.at_pos b error < arena.at_pos b best -> error
+    | _                                                 -> best
+
+// The registers still hold an error only if the arena is full.
+let conclude :=
+  | (b : bytes) (error : u32) : u32 -> match error with
+    | 0 when arena.failed b -> 0
+    | 0 -> recheck b
+    | _ when arena.failed b -> match load32 b 32 < arena.at_pos b error with
+      | true  -> 0
+      | false -> report b error
+    | _                     -> report b error
+
+let report :=
+  | (b : bytes) (error : u32) : u32 -> (
+    let _ := put (b, 28, 0);
+    let _ := store32 b 36 (second b error);
+    let _ := store32 b 40 (third  b error);
+    arena.reject_at b (first b error) error
   )
 
 let {super} definition :=
@@ -75,91 +313,55 @@ let {super} definition :=
         typed b (check.checked b env term ty 38) ty
       )
 
-let {super} unused :=
-  | (b : bytes) (id : u32) : u32 -> match lookup b (load32 b (bucket b id)) 0 id with
-    | 0 -> 0
-    | _ -> arena.reject_at b 33 id
-
-// Globals share the lexical lookup fields of locals (18). Tag 31 also makes
-// each declaration visible to the kernel in arena order.
-let {super} declare :=
-  | (b : bytes) (id entry : u32) : u32 -> (
-    let fact := remember b id (second b entry);
-    let slot := bucket b id;
-    store32 b slot (node b 31 0 id entry (load32 b slot))
-  )
-
-// The name of a declaration, its written type or zero, and its value.
-let {super} read_declaration :=
-  | (b : bytes) : (u32, u32, u32) -> (
-    let start     := expect b 20;
-    let id        := name b;
-    let _         := unused b id;
-    let signature := match arena.token b with
-      | 58 -> (
-        let colon := advance b;
-        expression b true
+// A declaration's only clause takes the levels inserted for its typed
+// inputs, as a signature does. A pair of clauses inserts none.
+let clause_definition :=
+  | (b : bytes) (env term : u32) : u32 -> (
+    let open := match second b term with
+      | 0 -> store32 b 65600 1
+      | _ -> 0;
+    let entry  := check.clauses b env term 0;
+    let chain  := load32 b 65600;
+    let closed := store32 b 65600 0;
+    match chain < 2 with
+      | true  -> entry
+      | false -> (
+        let value := level_schema b chain 12 (first b entry);
+        typed b value (level_schema b chain 17 (second b entry))
       )
-      | _  -> 0;
-    let assign := expect b 22;
-    (id, signature, initializer b)
   )
 
-// Check the declarations in the order of the source. A sum starts a run
-// (see groups.lyr), which can hold declarations that were read ahead.
-let declarations :=
-  | (b : bytes) (run : u32) : u32 -> match run with
-    | _ when arena.failed b    -> 0
-    | _ when 0 < run           -> declarations b (define_next b run)
-    | _ when arena.token b = 0 -> 0
-    | _ -> (
-      let (id, signature, term) := read_declaration b;
-      match sums.of b term with
-        | 0 -> (
-          let _ := declare b id (definition b 0 signature term);
-          declarations b 0
-        )
-        | _ -> declarations b (pending_cell b (node b 60 0 0 0 0) id signature term)
-    )
+// A signature's leading level binders form a schema around the type of
+// the rest, as a clause's leading level parameters do (spec 11). The
+// level parameters inserted for its eligible names follow them.
+let signature_type :=
+  | (b : bytes) (env signature : u32) : u32 -> (
+    let id     := first b signature;
+    let domain := second b signature;
+    match arena.tag_of b domain with
+      | 4 when arena.tag_of b signature = 11 -> (
+        let key   := node b 1 0 0 0 id;
+        let flags := arena.mark_braces b key (arena.braces b signature);
 
-// Check the first declaration of a run, a sum together with its group. Give
-// the rest of the run.
-let define_next :=
-  | (b : bytes) (run : u32) : u32 -> (
-    let id   := first b run;
-    let item := second b run;
-    let term := second b item;
-    match sums.of b term with
-      | 0 -> (
-        let _ := unused b id;
-        let _ := declare b id (definition b 0 (first b item) term);
-        arena.third b run
+        let fact  := remember b id domain;
+        let inner := node b 18 0 id (typed b (level b key 0) domain) env;
+        node b 17 0 key domain (signature_type b inner (third b signature))
       )
       | _ -> (
-        let _ := read_on b run run 1;
-        let (members, rest) := split_run b run item run;
-        let _ := sums.define_group b members;
-        rest
+        let rest := first b (check.annotation b env signature);
+        level_schema b (load32 b 65600) 17 rest
       )
   )
 
-let {public} check_all :=
-  | (b : bytes) (n : u32) -> (
-    let valid := arena.validate_source b 0 n;
-
-    let cursor := store32 b 20 65620;
-
-    // Declaration bodies are runtime positions. The editor reuses arenas,
-    // so no signature's inserted levels survive either.
-    let runtime    := store32 b 56    1;
-    let signatures := store32 b 65600 0;
-    match arena.failed b with
-      | true  -> 0
-      | false -> (
-        let next := advance b;
-        let _    := declarations b 0;
-        match arena.failed b with
-          | true  -> 0
-          | false -> recheck b
-      )
-  )
+// Wrap a term in the level parameters inserted for a signature's eligible
+// names, so the first occurrence is outermost: a type in schema binders
+// (17), a clause's value in level parameters (12).
+let level_schema :=
+  | (b : bytes) (chain form term : u32) : u32 -> match chain with
+    | 1 -> term
+    | _ -> (
+      let entry   := second b chain;
+      let key     := first b (first b entry);
+      let wrapped := node b form 0 key (second b entry) term;
+      level_schema b (third b chain) form wrapped
+    )

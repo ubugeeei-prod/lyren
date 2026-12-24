@@ -5,10 +5,10 @@
 // fixed display vocabulary, so none of their bytes needs a JSON escape.
 let env.package.dependent.arena
 let env.package.dependent.arena.(at_pos, first, load32, print_num, second, source)
-let env.package.dependent.declarations
+let env.package.dependent.arena.(tag_of, third)
 let env.package.dependent.display.(display_type, show_id, show_usage, type_symbols)
 let env.package.dependent.facts.(print_text)
-let env.package.dependent.syntax.(letter, same_name, skip)
+let env.package.dependent.syntax.(same_name, skip)
 
 let json_type :=
   | (b pool : bytes) (ty : u32) : u32 -> (
@@ -53,20 +53,18 @@ let code_offset :=
     print_num offset
   )
 
-let error_fields :=
-  | (b pool : bytes) -> match arena.failed b with
-    | false -> 0
-    | true  -> (
-      let _ := print_text ",\"error\":{";
-      let _ := code_offset (load32 b 28) (load32 b 32);
-      let _ := mismatch_fields b pool (load32 b 36) (load32 b 40);
-      write 125
-    )
+let error_field :=
+  | (b pool : bytes) (code offset expected found : u32) : u32 -> (
+    let _ := print_text ",\"error\":{";
+    let _ := code_offset code offset;
+    let _ := mismatch_fields b pool expected found;
+    write 125
+  )
 
 // A parsed name keeps its length and, once resolved, its type. Semantic
 // variables have no length.
 let typed_name :=
-  | (b : bytes) (p : u32) : bool -> match arena.tag_of b p with
+  | (b : bytes) (p : u32) : bool -> match tag_of b p with
     | 1 when 0 < first b p -> 0 < second b p
     | _                    -> false
 
@@ -107,59 +105,21 @@ let name_fields :=
       )
   )
 
-// A declaration allocates its name before anything else and registers
-// itself (31) only once it checks, so the first parsed name in the arena
-// and the first after each registration name the declarations. So does the
-// first after the record of one that is read ahead (60). Return the last
-// one that starts at or before the cursor.
+// The last declaration (60) that starts at or before the cursor. It starts at
+// its let, so the cursor on that word or on the spacing after it belongs to it.
 let declaration_at :=
-  | (b : bytes) (p cursor latest : u32) (after_registration : bool) : u32 ->
-    match true with
-      | _ when p = load32 b 20       -> latest
-      | _ when arena.tag_of b p = 31 -> declaration_at b (p + 20) cursor latest true
-      | _ when arena.tag_of b p = 60 -> declaration_at b (p + 20) cursor latest true
-      | _ when after_registration -> match arena.tag_of b p with
-        | 1 when cursor < header_start b p -> latest
-        | 1 when 0 < first b p             -> declaration_at b (p + 20) cursor p false
-        | _ -> declaration_at b (p + 20) cursor latest true
-      | _                         -> declaration_at b (p + 20) cursor latest false
+  | (b : bytes) (p cursor latest : u32) : u32 -> match tag_of b p with
+    | _ when p = load32 b 20      -> latest
+    | 60 when cursor < at_pos b p -> latest
+    | 60 -> declaration_at b (p + 20) cursor p
+    | _  -> declaration_at b (p + 20) cursor latest
 
-// Between a checked declaration's let and its name stand only spaces,
-// tabs, line breaks and comments, so bytes below 33 are spacing.
-let spacing_before :=
-  | (b : bytes) (i : u32) : u32 -> match true with
-    | _ when i = 0                 -> 0
-    | _ when source b (i - 1) < 33 -> spacing_before b (i - 1)
-    | _                            -> i
-
-let spells_let :=
-  | (b : bytes) (j : u32) : bool -> match source b j = 108 with
-    | false -> false
-    | true  -> match source b (j + 1) = 101 with
-      | false -> false
-      | true  -> source b (j + 2) = 116
-
-// The let keyword at j, not the end of a longer name.
-let keyword_at :=
-  | (b : bytes) (j : u32) : bool -> match true with
-    | _ when j = 0 -> spells_let b j
-    | _ when letter (source b (j - 1)) < 37 -> false
-    | _                                     -> spells_let b j
-
-// A declaration's header starts at its let, so the cursor on the keyword
-// or the spacing after it belongs to that declaration. A comment between
-// them hides the keyword, and the header then starts at the name. The
-// first field of a parsed name is its length, and a semantic one has none.
-let header_start :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let name_start  := at_pos b p;
-    let keyword_end := spacing_before b name_start;
-    match true with
-      | _ when first b p = 0   -> name_start
-      | _ when keyword_end < 3 -> name_start
-      | _ when keyword_at b (keyword_end - 3) -> keyword_end - 3
-      | _                                     -> name_start
-  )
+// The name of a declaration is the next record, unless reading stopped there.
+let name_of :=
+  | (b : bytes) (item : u32) : u32 -> match tag_of b (item + 20) with
+    | _ when item = 0                -> 0
+    | 1 when 0 < first b (item + 20) -> item + 20
+    | _                              -> 0
 
 // An inner binder with the same spelling hides an outer one from the
 // source. Mark the hidden name with a dagger.
@@ -167,11 +127,11 @@ let hidden :=
   | (b : bytes) (inner cell : u32) : bool -> match true with
     | _ when inner = cell -> false
     | _ when same_name b (first b inner) (first b cell) -> true
-    | _ -> hidden b (arena.third b inner) cell
+    | _                                                 -> hidden b (third b inner) cell
 
 // A level binder's local value wraps its key in a level (15).
 let binder_key :=
-  | (b : bytes) (value : u32) : u32 -> match arena.tag_of b value with
+  | (b : bytes) (value : u32) : u32 -> match tag_of b value with
     | 15 -> first b value
     | _  -> value
 
@@ -206,7 +166,7 @@ let hypotheses :=
     | 0 -> 0
     | _ -> (
       let domain   := second b (second b cell);
-      let previous := hypotheses b pool top (arena.third b cell);
+      let previous := hypotheses b pool top (third b cell);
       let _        := match true with
         | _ when previous = 0      -> print_text "{\"names\":["
         | _ when previous = domain -> write 44
@@ -251,7 +211,7 @@ let context :=
 // Binders (11, 12, 46) keep their name first. An arrow without a name has
 // none.
 let binder_name :=
-  | (b : bytes) (p : u32) : u32 -> match arena.tag_of b p with
+  | (b : bytes) (p : u32) : u32 -> match tag_of b p with
     | 11 -> first b p
     | 12 -> first b p
     | 46 -> first b p
@@ -297,130 +257,74 @@ let declared_goal :=
 // term, belongs to that declaration. Its scope is empty and its goal is
 // a written signature. The probe still holds a term of an earlier one.
 let context_fields :=
-  | (b pool : bytes) (cursor : u32) : u32 -> (
+  | (b pool : bytes) (own : u32) : u32 -> (
     let captured := load32 b 65608;
-    let header   := declaration_at b 65620 cursor 0 true;
-    match at_pos b captured < at_pos b header with
-      | true  -> context b pool header header 0 (declared_goal b header) "declaration"
-      | false -> captured_context b pool captured
+    let id       := name_of b own;
+    match id with
+      | 0 -> 0
+      | _ when at_pos b captured < at_pos b id ->
+        context b pool id id 0 (declared_goal b id) "declaration"
+      | _                                      -> captured_context b pool captured
   )
 
-// Top-level declarations start with let at the start of a line, which is
-// how recovery finds where a rejected declaration ends.
-let line_let :=
-  | (b : bytes) (i : u32) : bool -> match true with
-    | _ when letter (source b (i + 3)) < 37 -> false
-    | _ when i = 0                 -> spells_let b i
-    | _ when source b (i - 1) = 10 -> spells_let b i
-    | _                            -> false
+// The use of a rejected declaration (1) is like the use of an unknown name.
+let shown_code :=
+  | 1    -> 32
+  | code -> code
 
-// The declaration that offset i belongs to, or 0 before the first one.
-let declaration_start :=
-  | (b : bytes) (i : u32) : u32 -> match true with
-    | _ when line_let b i -> i
-    | _ when i = 0        -> 0
-    | _                   -> declaration_start b (i - 1)
+// The error (63) that rejected a declaration.
+let rejection_field :=
+  | (b pool : bytes) (error : u32) : u32 ->
+    error_field b pool
+      (shown_code (first b error))
+      (at_pos b error)
+      (second b error)
+      (third  b error)
 
-// The declaration after the one at i, or the end n of the source.
-let next_declaration :=
-  | (b : bytes) (i n : u32) : u32 -> match true with
-    | _ when n < i + 2          -> n
-    | _ when line_let b (i + 1) -> i + 1
-    | _                         -> next_declaration b (i + 1) n
+// The first declaration from the record p on that was rejected, apart from the
+// cursor's own one.
+let next_skipped :=
+  | (b : bytes) (p own : u32) : u32 -> match tag_of b p with
+    | _ when p = load32 b 20 -> 0
+    | _ when p = own         -> next_skipped b (p + 20) own
+    | 60 when tag_of b (third b p) = 63 -> p
+    | _                                 -> next_skipped b (p + 20) own
 
-// Write byte from i up to end, except where a byte equals kept. Blanking
-// keeps line feeds, so lines and offsets stay. No byte equals 256.
-let fill :=
-  | (b : bytes) (i end byte kept : u32) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
-      let _ := match get (b, i) = kept with
-        | true  -> 0
-        | false -> put (b, i, byte);
-      fill b (i + 1) end byte kept
-    )
-
-// As in the solver bridge, every check starts from clear registers and
-// global buckets. The probe starts empty at the cursor.
-let {super} fresh_check :=
-  | (b : bytes) (n cursor : u32) : u32 -> (
-    let _ := fill b 0      64     0 256;
-    let _ := fill b 960000 964096 0 256;
-    let _ := fill b 65600  65620  0 256;
-    let _ := arena.store32 b 65604 cursor;
-    declarations.check_all b n
-  )
-
-// A declaration rejected before the cursor's one leaves no context at
-// the cursor. Note it with the code and offset that stopped its check,
-// blank it and check again up to the end of the cursor's declaration.
-// The lookahead (8) passes the cursor's declaration only once the check
-// read it, as before a kernel rejection. Each skip lies past the
-// previous one. A full arena would fill again, so it ends recovery, as do
-// eight skips and a check that could take the bytes read past 98,304. A
-// rejected check counts the bytes up to where it stopped. Return how
-// many were skipped.
-let recover :=
-  | (b notes : bytes) (n cursor floor spent count : u32) : u32 -> (
-    let own      := declaration_start b cursor;
-    let stop     := load32 b 32;
-    let rejected := declaration_start b stop;
-    let limit    := next_declaration b own n;
-    let entry    := count * 12;
-    match true with
-      | _ when 959980 < load32 b 20 -> count
-      | _ when count = 8            -> count
-      | _ when rejected < floor     -> count
-      | _ when own < rejected + 1   -> count
-      | _ when 98304 < spent + stop + limit -> count
-      | _ when own < load32 b 8             -> count
+// Eight entries keep the answer short.
+let skipped_entries :=
+  | (b : bytes) (item own count : u32) : u32 -> (
+    let error := third b item;
+    let _     := print_text "{\"start\":";
+    let _     := print_num (at_pos b item);
+    let _     := write 44;
+    let _     := code_offset (shown_code (first b error)) (at_pos b error);
+    let _     := write 125;
+    let next  := next_skipped b (item + 20) own;
+    match next with
+      | 0                -> 0
+      | _ when count = 8 -> 0
       | _ -> (
-        let _     := arena.store32 notes entry rejected;
-        let _     := arena.store32 notes (entry + 4) (load32 b 28);
-        let _     := arena.store32 notes (entry + 8) stop;
-        let after := next_declaration b rejected n;
-        let _     := fill b (64 + rejected) (64 + after) 32 10;
-        let _     := fresh_check b limit cursor;
-        match arena.failed b with
-          | true  -> recover b notes limit cursor after (spent + stop) (count + 1)
-          | false -> count + 1
+        let _ := write 44;
+        skipped_entries b next own (count + 1)
       )
   )
 
-// A noted check's code and offset follow its declaration's start.
-let noted_stop :=
-  | (notes : bytes) (entry : u32) : u32 ->
-    code_offset (load32 notes (entry + 4)) (load32 notes (entry + 8))
-
-let skipped_entries :=
-  | (notes : bytes) (k count : u32) : u32 -> match k = count with
-    | true  -> 0
-    | false -> (
-      let entry := k * 12;
-      let _     := match k with
-        | 0 -> 0
-        | _ -> write 44;
-      let _ := print_text "{\"start\":";
-      let _ := print_num (load32 notes entry);
-      let _ := write 44;
-      let _ := noted_stop notes entry;
-      let _ := write 125;
-      skipped_entries notes (k + 1) count
-    )
-
-// The first check stopped in the first skipped declaration and its types
-// went with its arena, so its error keeps the code and offset. The
-// context is the state of the last check, so the recovery ends with the
-// error that stopped that one, if any.
+// The checker goes on after a rejected declaration. So list the others that it
+// rejected, and the error that stopped the cursor's own one, if any.
 let recovery_fields :=
-  | (b pool notes : bytes) (count : u32) : u32 -> (
-    let _ := print_text ",\"error\":{";
-    let _ := noted_stop notes 0;
-    let _ := print_text "},\"recovery\":{\"skipped\":[";
-    let _ := skipped_entries notes 0 count;
-    let _ := write 93;
-    let _ := error_fields b pool;
-    write 125
+  | (b pool : bytes) (own : u32) : u32 -> (
+    let item := next_skipped b 65620 own;
+    match item with
+      | 0 -> 0
+      | _ -> (
+        let _ := print_text ",\"recovery\":{\"skipped\":[";
+        let _ := skipped_entries b item own 1;
+        let _ := write 93;
+        let _ := match tag_of b (third b own) with
+          | 63 -> rejection_field b pool (third b own)
+          | _  -> 0;
+        write 125
+      )
   )
 
 // S0 source has no dependent goals. C0 checks it on its own.
@@ -433,26 +337,27 @@ let {super} s0_goals :=
 
 // The status and error cover the whole unit, including the kernel's
 // recheck. After a rejection the context is the partial state that the
-// last check reached. Every check runs before the first byte of output,
-// so a trap leaves none.
+// check of the cursor's declaration reached. Every check runs before the first
+// byte of output, so a trap leaves none.
 let {super} write_goals :=
-  | (b : bytes) (n cursor : u32) : u32 -> (
-    let notes         := alloc 96;
-    let rejected_unit := arena.failed b;
-    let count         := match rejected_unit with
-      | true  -> recover b notes n cursor 0 0 0
-      | false -> 0;
+  | (b : bytes) (cursor : u32) : u32 -> (
+    let own  := declaration_at b 65620 cursor 0;
     let pool := type_symbols 0;
     let _    := print_text "{\"status\":\"";
-    let _    := match rejected_unit with
+    let _    := match arena.failed b with
       | true  -> print_text "rejected"
       | false -> print_text "checked";
     let _ := print_text "\",\"cursor\":";
     let _ := print_num cursor;
-    let _ := match count with
-      | 0 -> error_fields b pool
-      | _ -> recovery_fields b pool notes count;
+    let _ := match load32 b 28 with
+      | 0 -> 0
+      | _ -> error_field b pool
+        (load32 b 28)
+        (load32 b 32)
+        (load32 b 36)
+        (load32 b 40);
+    let _ := recovery_fields b pool own;
     let _ := name_fields b pool cursor;
-    let _ := context_fields b pool cursor;
+    let _ := context_fields b pool own;
     print_text "}\n"
   )

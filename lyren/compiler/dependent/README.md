@@ -38,10 +38,11 @@ from a later one, and all share the same arena. Other packages can import the
 6. [paths.lyr](paths.lyr) reads `x = y` and types [path and elim](paths.md).
 7. [pairs.lyr](pairs.lyr) types [dependent pairs](pairs.md) and projections,
    then [sums.lyr](sums.lyr) declares [sums](sums.md) and types induction.
-   [groups.lyr](groups.lyr) finds the sums that need each other.
+   [groups.lyr](groups.lyr) gives the order in which declarations are checked.
 8. [check.lyr](check.lyr) selects clauses and checks terms, arguments and usage.
-9. [declarations.lyr](declarations.lyr) reads signatures and declarations, then
-   submits every definition to the kernel, including both overload arms.
+9. [declarations.lyr](declarations.lyr) reads all declarations of a unit, checks
+   each one after those that it uses, then submits every definition to the
+   kernel, including both overload arms.
 10. [facts.lyr](facts.lyr) iterates checked occurrences and holds what the
    entries add: reading a request into the arena and the standalone
    error trap. The solver's kernel adapter stops before this file.
@@ -95,9 +96,9 @@ return D, followed by TSV for T. Successful specialization returns an S0
 program. A dependent error ends the request without a success marker.
 
 The checker accepts a source fragment without an entry point. It checks all
-declarations in order and never runs the input. Success is silent. On the
-first error the standalone entry writes `E<code>@<offset>\n` and calls
-`write 256` to trap. Offsets count bytes from zero in the original input.
+declarations and never runs the input. Success is silent. For the error that
+stands first in the text the standalone entry writes `E<code>@<offset>\n` and
+calls `write 256` to trap. Offsets count bytes from zero in the original input.
 The CLI renders the diagnostic with a source location on stderr.
 Add `--ai` before `check` for one JSON object per diagnostic.
 
@@ -131,7 +132,9 @@ The scan compares exact spellings and probes at most 16 slots per name.
 It reserves 384 bytes below 512 source bytes and 6,144 bytes otherwise.
 It does not resolve scopes. An earlier unrelated binder or a full probe
 can hide a forward call. Without a positive S0 marker the dependent
-checker resolves the overload or reports an error.
+checker resolves the overload or reports an error. So the order of such a
+unit still selects its grammar, although both checkers read the whole top
+level first. One ranked type, such as `: type 0`, settles it.
 
 Unmarked fragments keep S0 semantics. Use `--dependent` to check one
 explicitly as a dependent fragment. The choice applies to the entire
@@ -185,11 +188,24 @@ Use `(u + 1)` for a successor and `max u v` for a maximum, as in
 
 ## Checking rules
 
-- Each name must be in scope before use. Only [sums that need each
-  other](sums.md#groups) can be in any order. Definitions are transparent and
-  nonrecursive. A parameter may shadow an earlier definition. Repeating a
-  name in one binder sequence or at top level is an error. All names in a
-  group share a domain checked before the group enters scope.
+- The top level is read as a whole first. So a declaration can use one that
+  stands further down, and a file can read from top to bottom. Each is checked
+  after those that it uses, and the kernel sees them in that order. A
+  declaration hides the built-in name in the whole unit, also above it.
+- Definitions are transparent and nonrecursive. Only [sums](sums.md#groups) can
+  need themselves or each other. In any other cycle the use that closes it has
+  no value yet (E32). For `let f := g` above `let g := f` that is the `f` in
+  the second line. Two declarations that use each other through a type are such
+  a cycle too.
+- A parameter may shadow a definition. Repeating a name in one binder sequence
+  or at top level is an error at the later one (E33). All names in a group
+  share a domain checked before the group enters scope.
+- An error rejects its declaration and the others are still checked. The unit
+  reports the error that stands first in the text. The use of a rejected
+  declaration is none of its own. Neither is an unknown name if a part of the
+  text could not be read, since that part can declare any name. A limit (E39)
+  is reported in place while reading, by a check at the name of its declaration
+  and by the kernel at the end of the text.
 - Leading `level` parameters form a prenex schema as in
   [the level rules](../../.x/spec/09-types.md#levels-and-dependent-terms).
   They can be specialized one at a time or aliased. An ordinary Pi cannot
@@ -334,8 +350,8 @@ the payload checks against `(nat, vec nat zero)`, the numeral as a `nat` and
 
 [Eligible signature names](../../.x/spec/10-elaboration.md#which-names-can-be-omitted)
 abbreviate level binders. While a declaration's signature checks, a
-one-letter name `a` to `z` in a level that no local or global binds
-becomes a level parameter at its first occurrence, so
+one-letter name `a` to `z` in a level that no local or declaration of the unit
+binds becomes a level parameter at its first occurrence, so
 `∀ {a : type u} -> ∀ (x : a) -> a` declares the same schema as
 `∀ {u : level} -> ∀ {a : type u} -> ∀ (x : a) -> a`. Such
 names become implicit level binders after the written leading ones, in
@@ -480,7 +496,7 @@ for the limits of this check.
 | --- | --- |
 | 30 | Invalid byte, punctuation or decimal overflow |
 | 31 | Unexpected token or end of input |
-| 32 | Unknown name |
+| 32 | Unknown name, or the use that closes a cycle of declarations other than sums |
 | 33 | Duplicate declaration or parameter |
 | 34 | Invalid level, misplaced level binder or escaping schema |
 | 35 | Expected a type |

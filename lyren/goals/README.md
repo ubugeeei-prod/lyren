@@ -21,15 +21,13 @@ A rejected unit adds the error with the title and hint that `lyren check`
 shows, the expected type and the type found. When the error lies before
 the cursor, the goal is labeled as the place where checking stopped.
 
-A declaration rejected before the cursor's one does not hide the goals
-below it. The reporter checks the unit again without that declaration,
-as Lean elaborates the next command after a failed one, and the view
-adds a **Skipped declarations** branch with each one's error. Selecting
-an entry moves to that error. The unit stays rejected, and the error
-keeps its code and place but not its types, which went with that check.
-When the check after the skips stops as well, its error follows the
-branch with its expected type and the type found, since the goal is that
-check's partial state.
+Another rejected declaration does not hide the goals at the cursor. The
+checker goes on with the rest, as Lean elaborates the next command after a
+failed one, and the view adds a **Skipped declarations** branch with the error
+of each one, above and below the cursor. Selecting an entry moves to that
+error. The unit stays rejected. When the cursor's own declaration is rejected
+too, its error follows the branch with its expected type and the type found,
+since the goal is the state before that error.
 
 On the name of a declaration with a signature the goal is that
 signature. On each binder of its clause the goal is what remains of it,
@@ -254,8 +252,8 @@ Expand **Lyren Goals** in the Explorer and check these, in order:
    `x : u32 ⊢ u32`, labeled `Goal`, with E38 and a **Skipped
    declarations** branch naming E38 at 1:19.
 10. Replace that `x` with `a` and put the cursor on it. The goal stays
-    `x : u32 ⊢ u32`, and E32 at 3:31 follows the branch, since `a` was
-    skipped.
+    `x : u32 ⊢ u32`, and E32 at 3:31 follows the branch, since `a` is
+    rejected.
 
 ## Checks
 
@@ -274,9 +272,8 @@ above in an editor.
 - Desktop editors only. The worker uses Node's worker threads, so the web
   editions of VS Code cannot load it.
 - The view shows what the reporter knows: the checker's display of
-  types, no span ends, and partial state after a rejection. A skipped
-  declaration is out of scope below it, so a later use of its name is
-  rejected too. See the
+  types, no span ends, and partial state after a rejection. The use of a
+  rejected declaration is rejected too. See the
   [reporter's limits](../compiler/dependent/goals.md).
 - Hypotheses have no source location to reveal, and Copy Goal copies the
   goal only, not the error or the name at the cursor.
