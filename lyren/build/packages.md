@@ -282,5 +282,8 @@ checks. B0 is the only standalone library profile. The .b0lib format is
 
 The [library entry driver](../compiler/library_entry.lyr) (`//compiler:lib`) checks the whole unit and keeps only the functions
 reachable from those public roots. The executable path still starts at main.
+A public function with clauses for several types of its input has no entry of its
+own, so a build of its library alone stops with `E26` and the name. A program can
+still depend on that library.
 Consumers currently build from source. Loading a precompiled library as a
 dependency and exporting nominal types remain future work.

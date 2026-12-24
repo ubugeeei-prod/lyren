@@ -36,61 +36,37 @@ On Linux x86-64, run these commands from the repository root. Stop at
 the first failure and keep `playground.html` only on success.
 
 ```sh
-set -e
+set -eo pipefail
 work=$(mktemp -d)
 seed=lyren/bootstrap/b0/mlir/linux0.static
 core=lyren/bootstrap/c0/core
 wasm=lyren/compiler/backends/wasm
 page=lyren/playground
-doc=lyren/std/doc
 "$seed" < "$core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
 cat "$wasm"/{templates,lower,wasm1}.lyr > "$work/backend.lyr"
 "$work/c0" < "$work/backend.lyr" > "$work/backend.b0"
 "$seed" < "$work/backend.b0" > "$work/wasm1"
 chmod 700 "$work/wasm1"
-{ cat lyren/std/text/utf8.lyr; echo; cat "$doc/buffer.lyr"; echo; cat "$page/locate.lyr"; } \
-  > "$work/locate.lyr"
-"$work/c0" < "$work/locate.lyr" > "$work/locate.b0"
 "$work/wasm1" < "$core/compiler.b0" > "$work/compiler.wasm"
 "$work/wasm1" < "$work/backend.b0" > "$work/backend.wasm"
-"$work/wasm1" < "$work/locate.b0" > "$work/locate.wasm"
-"$work/c0" < "$page/inspect.lyr" > "$work/inspect.b0"
-"$work/wasm1" < "$work/inspect.b0" > "$work/inspect.wasm"
-{ cat lyren/std/text/utf8.lyr; echo; cat "$doc/buffer.lyr"; echo; cat "$page/share.lyr"; } \
-  > "$work/share.lyr"
-"$work/c0" < "$work/share.lyr" > "$work/share.b0"
-"$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
-bash .x/join.sh lyren/lint/lint.lyr > "$work/lint.lyr"
-"$work/c0" < "$work/lint.lyr" > "$work/lint.b0"
-"$work/wasm1" < "$work/lint.b0" > "$work/lint.wasm"
+for f in "$page"/{locate,inspect,share}.lyr lyren/lint/lint.lyr
+do
+  name=$(basename "$f" .lyr)
+  bash .x/join.sh "$f" | "$work/c0" > "$work/$name.b0"
+  "$work/wasm1" < "$work/$name.b0" > "$work/$name.wasm"
+done
 bash .x/join.sh lyren/fmt/{table,align,fmt}.lyr > "$work/format.lyr"
 "$work/c0" < "$work/format.lyr" > "$work/format.b0"
 "$work/wasm1" < "$work/format.b0" > "$work/format.wasm"
-for f in lyren/lsp/common.lyr lyren/build/messages.lyr "$page/codes.lyr"
-do cat "$f"; echo; done > "$work/codes.lyr"
-"$work/c0" < "$work/codes.lyr" > "$work/codes.b0"
-"$seed" < "$work/codes.b0" > "$work/codes"
-chmod 700 "$work/codes"
+for f in codes worker_main scripts page
+do
+  bash .x/join.sh "$page/$f.lyr" | "$work/c0" | "$seed" > "$work/$f"
+  chmod 700 "$work/$f"
+done
 "$work/codes" > "$work/codes.txt"
-for f in "$page"/{limits,emit,worker,worker_main}.lyr
-do cat "$f"; echo; done > "$work/worker.lyr"
-"$work/c0" < "$work/worker.lyr" > "$work/worker.b0"
-"$seed" < "$work/worker.b0" > "$work/worker"
-chmod 700 "$work/worker"
-"$work/worker" > "$work/worker.html"
-for f in "$page"/{limits,emit,sharing,script,scripts}.lyr
-do cat "$f"; echo; done > "$work/script.lyr"
-"$work/c0" < "$work/script.lyr" > "$work/script.b0"
-"$seed" < "$work/script.b0" > "$work/script"
-chmod 700 "$work/script"
-"$work/script" > "$work/script.html"
-for f in lyren/std/text/utf8.lyr "$doc"/{document,check,html}.lyr "$page/limits.lyr" \
-  lyren/book/module.lyr "$page"/{catalog,inputs,reference,page}.lyr
-do cat "$f"; echo; done > "$work/page.lyr"
-"$work/c0" < "$work/page.lyr" > "$work/page.b0"
-"$seed" < "$work/page.b0" > "$work/page"
-chmod 700 "$work/page"
+"$work/worker_main" > "$work/worker.html"
+"$work/scripts" > "$work/script.html"
 for f in "$work"/{compiler,backend,locate,inspect,share,lint,format}.wasm \
   "$work"/{codes.txt,worker.html,script.html} \
   "$page"/examples/{uppercase,count,frames,clauses,identifiers,postfix}.lyr \
@@ -113,7 +89,7 @@ order of [catalog.lyr](catalog.lyr). A frame is a decimal byte
 count, LF and exactly that many bytes. The generator checks every frame
 before it writes the first byte of HTML. Each program must be UTF-8 and
 at most 81,919 bytes. Each module must have the wasm1 envelope that the
-[book packager](../book/module.lyr) checks: the byte I/O imports, one
+[book packager](../book/wasm.lyr) checks: the byte I/O imports, one
 `run` export and fixed memory. The engine still validates instructions.
 Each table row is E or L with one or two digits, TAB, a title, TAB, a
 hint and LF, in printable ASCII. Each script must be ASCII and start and

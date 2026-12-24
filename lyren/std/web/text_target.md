@@ -21,7 +21,7 @@ adds a native selector and an offline browser connection.
    [the WebAssembly 1.0 entry](../../compiler/backends/wasm/).
    Check each process status before using its output.
 4. To package the interactive edition, take a fresh copy of the expanded
-   library from step 2. Append `module.lyr`, `connection.lyr` and `preview.lyr`
+   library from step 2. Append `wasm.lyr`, `connection.lyr` and `preview.lyr`
    from [book tooling](../../book/), in that order. Build this
    unit as a native program. Supply the trusted Wasm from step 3 on stdin
    and save stdout as HTML. The packager checks the

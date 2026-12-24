@@ -12,7 +12,7 @@ process imports of the first one in front, see [join.sh](../../../.x/join.sh).
 
 1. `build/native/records.lyr`
 2. `build/templates/stage.lyr`
-3. `book/module.lyr`
+3. `book/wasm.lyr`
 4. `build/web/link.lyr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.

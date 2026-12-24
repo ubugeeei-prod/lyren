@@ -111,7 +111,7 @@ On Linux x86-64 run these commands from the repository root. Stop at the
 first failure.
 
 ```sh
-set -e
+set -eo pipefail
 work=$(mktemp -d)
 ext="$work/lyren-goals"
 mkdir "$ext"
