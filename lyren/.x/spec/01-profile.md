@@ -10,7 +10,7 @@ It carries no public stability promise.
 
 | Contract | Acceptance scenarios |
 | --- | --- |
-| [Connectives, proof search and cubical computation](12-kernel.md) | [kernel](../tests/kernel.jsonl) |
+| [Connectives, proof search and cubical computation](12-kernel.md) | [kernel](../tests/kernel.jsonl), [faces and systems](../../../tests/compiler/faces/README.md) |
 | [Modules, public grants, recursive layout and raw loans](18-interfaces.md) | [interfaces](../tests/interfaces.jsonl) |
 | [Widths, exact literals and rounding](15-numeric.md) | [numeric](../tests/numeric.jsonl) |
 | [Memory model and orders](22-memory.md) | [memory](../tests/memory.jsonl) |
