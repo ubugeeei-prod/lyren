@@ -8,7 +8,7 @@ Start both the comments and the declaration in column one.
 ```lyren
 /// Return the input without changing it.
 /// The argument is an unsigned word.
-let identity : u32 -> u32 =
+let identity : u32 -> u32 :=
   | x -> x
 ```
 
@@ -35,7 +35,7 @@ Trailing `//` comments and lines holding only a comment are left out.
 /// Folding two literals agrees with the evaluator.
 let fold_literals :
   forall (a b : u8) ->
-    eval (fold_root (add8 (lit a, lit b))) == a + b =
+    eval (fold_root (add8 (lit a, lit b))) = a + b :=
   | a b -> refl
 ```
 

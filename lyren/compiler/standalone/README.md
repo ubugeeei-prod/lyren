@@ -47,8 +47,8 @@ PATH= "$work/bin/lyrenc" < ../examples/example.lyr > "$work/example" &&
 Checking succeeds silently, accepts complete declarations without
 `main` and never runs them. Compilation requires `main : u32 -> u32`.
 The example prints A followed by LF. Both tools report recognized source
-errors on stdout and exit 1. For example, the 36 bytes
-`let main : u32 -> u32 = | _ -> false` produce `E11@36` and LF.
+errors on stdout and exit 1. For example, the 37 bytes
+`let main : u32 -> u32 := | _ -> false` produce `E11@37` and LF.
 Discard all output after any failure. A trap can occur without a
 diagnostic. Only execute results built from trusted sources.
 

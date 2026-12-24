@@ -49,12 +49,12 @@ Analysis must succeed for the whole fragment before any facts are emitted.
 Each LF-terminated row contains three tab-separated fields in source order.
 The first is the zero-based byte offset in the exact input, followed by the
 identifier spelling and its checked type. For example, the fragment
-`let same : u32 -> u32 = | x -> x` produces
+`let same : u32 -> u32 := | x -> x` produces
 
 ```text
 4	same	u32 -> u32
-26	x	u32
-31	x	u32
+27	x	u32
+32	x	u32
 ```
 
 Bindings and uses have separate rows. Local annotations, inference and

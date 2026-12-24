@@ -39,11 +39,11 @@ Use `&`, `|`, `^` and `~` for strict bit operations and `**` for power. Keep log
 Round literals directly to their destination. Strict binary32 and binary64 round after each operation, with nearest ties to even. Thus 16777217 rounds to 16777216 at `f32`. Preserve the sign of zero even in constant pools. Reciprocals can observe it. IEEE comparison with NaN differs from path reflexivity. A finite float converted back to a rational yields its stored binary value.
 
 ```lyren
-let x = f32 4097
+let x := f32 4097
 
-let separate = x * x - 16785408
+let separate := x * x - 16785408
 
-let fused = fma x x (-16785408)
+let fused := fma x x (-16785408)
 ```
 
 The exact product is 16785409. The separate result is zero and the fused result is one. A strict backend cannot silently contract, reassociate or reorder reductions. Relaxations require an explicit contract such as `fast f32`. See the [numeric profile](15-numeric.md).
@@ -206,9 +206,9 @@ alphabet and makes no claim of complete Unicode conformance.
 Decode `\u{1f600}` as a scalar and `\xff` in bytes as one octet. Reject unknown ordinary escapes. Empty quotes produce empty text. `raw` preserves backslashes and interpolation markers. Multiline quotes preserve interior line breaks and strip the closing delimiter's indentation, retaining relative indentation. Four quotes can enclose three consecutive quotes. Retain source spans through decoding.
 
 ```lyren
-let price = "x=${1.5 |> fixed 2}"
+let price := "x=${1.5 |> fixed 2}"
 
-let query = sql "select ${id}"
+let query := sql "select ${id}"
 ```
 
 Parse holes as expressions with ordinary inference, including nested strings. Preserve fragment order and separators. Combine static fragments at compile time. A writer may render into bounded storage without creating an intermediate owned string. SQL interpolation carries values as parameters separate from syntax. See [lexical profiles and expansion contracts][lex].

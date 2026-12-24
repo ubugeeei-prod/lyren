@@ -79,7 +79,7 @@ a sum can stand below them.
 * Parenthesize a match used as a matrix body. Ordinary single S0 functions
   retain ungrouped matches, products, currying and their existing syntax.
   The rows of a function with a written type, as in
-  `let f : shape -> u32 = | small -> 1 | circle r -> r`, are the arms of a
+  `let f : shape -> u32 := | small -> 1 | circle r -> r`, are the arms of a
   match on its input and follow the rules of that match.
   A quoted atom abbreviates the S0 bytes literal. The u32 prefix checks
   its operand without conversion.

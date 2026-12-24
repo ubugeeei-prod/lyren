@@ -75,8 +75,8 @@ printf 'A\n' > "$work/expected"
 PATH= "$work/example" > "$work/actual"
 cmp "$work/expected" "$work/actual"
 
-printf 'let main : u32 -> u32 = | _ -> false' > "$work/error.lyr"
-printf 'E11@36\n' > "$work/expected"
+printf 'let main : u32 -> u32 := | _ -> false' > "$work/error.lyr"
+printf 'E11@37\n' > "$work/expected"
 for tool in c0 compiler; do
   rc=0
   PATH= "$work/$tool" < "$work/error.lyr" > "$work/detail" || rc=$?

@@ -114,9 +114,9 @@ chmod 700 "$work/example" "$work/probe"
 printf 'A\n' | cmp - "$work/out"
 printf Z | "$work/probe" > "$work/out"
 printf Z | cmp - "$work/out"
-printf 'let id : u32 -> u32 = | x -> x' > "$work/fragment.lyr"
+printf 'let id : u32 -> u32 := | x -> x' > "$work/fragment.lyr"
 "$lyren" check "$work/fragment.lyr"
-printf 'let main : u32 -> u32 = | _ -> write 256' > "$work/trap.lyr"
+printf 'let main : u32 -> u32 := | _ -> write 256' > "$work/trap.lyr"
 "$lyren" check "$work/trap.lyr"
 ```
 
@@ -124,17 +124,17 @@ Run the negative cases with `set -e` still active. Check the status even
 when a command unexpectedly succeeds.
 
 ```
-printf 'let main : u32 -> u32 = | _ -> false' > "$work/bad.lyr"
+printf 'let main : u32 -> u32 := | _ -> false' > "$work/bad.lyr"
 rc=0
 "$lyren" build "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 1
 test ! -s "$work/out"
-printf 'E11@36\n' | cmp - "$work/err"
+printf 'E11@37\n' | cmp - "$work/err"
 rc=0
 "$lyren" check "$work/bad.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 1
 test ! -s "$work/out"
-printf 'E11@36\n' | cmp - "$work/err"
+printf 'E11@37\n' | cmp - "$work/err"
 rc=0
 "$lyren" build "$work/fragment.lyr" > "$work/out" 2> "$work/err" || rc=$?
 test "$rc" = 1
@@ -201,12 +201,12 @@ cat "$work/check.in" lyren/compiler/examples/tree.lyr | "$work/stream" > "$work/
 cmp "$work/stderr" "$work/out"
 cat "$work/build.in" lyren/compiler/examples/tree.lyr | "$work/stream" > "$work/out"
 cat "$work/stdout" "$work/tree.elf" | cmp - "$work/out"
-printf 'let main : u32 -> u32 = | _ -> false' > "$work/bad.lyr"
+printf 'let main : u32 -> u32 := | _ -> false' > "$work/bad.lyr"
 cat "$work/build.in" "$work/bad.lyr" > "$work/bad.in"
 rc=0
 "$work/stream" < "$work/bad.in" > "$work/out" || rc=$?
 test "$rc" = 1
-printf '\002E11@36\n' | cmp - "$work/out"
+printf '\002E11@37\n' | cmp - "$work/out"
 ```
 
 ## Process boundary
