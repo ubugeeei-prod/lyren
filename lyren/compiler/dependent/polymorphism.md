@@ -55,13 +55,11 @@ writes `map_twice` once for every constructor that has a map:
 
 ```lyren
 let mapping :=
-  | (f : type 0 -> type 0) : type 1 ->
-    ∀ (a b : type 0) -> (a -> b) -> f a -> f b
+  | (f : type 0 -> type 0) : type 1 -> ∀ (a b : type 0) -> (a -> b) -> f a -> f b
 
 let map_twice :=
-  | (f : type 0 -> type 0) (map : mapping f) (a : type 0) (step : a -> a)
-    (x : f a) : f a ->
-    map a a step (map a a step x)
+  | (f : type 0 -> type 0) (map : mapping f) (a : type 0) (step : a -> a) (x : f a)
+    : f a -> map a a step (map a a step x)
 ```
 
 It then passes `plain`, which is the type itself, and `reader`, a value
