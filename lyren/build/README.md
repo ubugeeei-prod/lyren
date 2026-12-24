@@ -262,9 +262,10 @@ reads every file and checks changed entries again. Missing or unwritable
 cache files are harmless. Standalone `lyren lint` always runs the linter.
 
 A task with a rule keeps [its own digests](../lint/README.md#cache), which cover
-the rule program and the objects of the files in Git. It checks the other files
-in groups of at most a mebibyte, each in a process of its own. These processes
-and the steps beside them share the N of `--jobs`.
+the rule program and the objects of the files in Git. Every lint task divides the
+files that it has to check into [groups](../lint/README.md#trust-and-limits), each
+in a process of its own. These processes and the steps beside them share the N of
+`--jobs`.
 
 Use wasm1 for a core module with env.read and env.write imports and a run
 export. The llvm_ir profile emits textual IR without invoking LLVM.

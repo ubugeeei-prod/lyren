@@ -205,6 +205,43 @@ let lint_positions :=
       lint_positions dir lint (i + 1)
     )
 
+// A run over many sources answers each as a run of its own does. One that is too
+// long comes before a short one, which must not see what is left of it. Any other
+// text that starts with a zero byte is empty.
+let lint_many :=
+  | (dir lint : bytes) : u32 -> (
+    let (input, answer) := lint_samples "\x00\x1e" "" 0;
+    let _     := observe dir lint input 0 answer;
+    let short := rule_input "short.lyr" "let a := 1\nlet b := 2";
+    let both  := append_bytes (rule_answer "L5@1:1\n") (rule_answer "L4@2:1\n");
+    let _     := observe dir lint (after_long short) 0 both;
+    observe dir lint "\x00a\x00let a := 1\nlet b := 2\x00" 0 ""
+  )
+
+// A source that is one byte too long, then others. The arena keeps every copy of
+// it, so it is written in place.
+let after_long :=
+  | (others : bytes) : bytes -> (
+    let first := "\x00\x1elong.lyr\x00";
+    let rest  := append_bytes "\x00" others;
+    let stop  := size first + 65536;
+    let input := alloc (stop + size rest);
+    let _     := copy_into input 0 first 0;
+    let _     := fill_with input " " (size first) stop;
+    let _     := copy_into input stop rest 0;
+    input
+  )
+
+let lint_samples :=
+  | (input answer : bytes) (i : u32) : (bytes, bytes) -> match lint_sample i with
+    | end_cases -> (input, answer)
+    | lint_pair (source, expected) -> match size source with
+      | 65536 -> lint_samples input answer (i + 1)
+      | _     -> (
+        let next := append_bytes input (rule_input "a.lyr" source);
+        lint_samples next (append_bytes answer (rule_answer expected)) (i + 1)
+      )
+
 let blank_lines :=
   | (n : u32) : bytes -> fill_with (alloc n) "\n" 0 n
 
@@ -356,6 +393,7 @@ let linting : bytes -> u32 :=
     let lint := compile_program dir src "lint";
     let _    := observe_file dir lint src 0 "";
     let _    := lint_positions dir lint 0;
+    let _    := lint_many dir lint;
     let _    := check_declaration_gap dir lint;
     let rule := compile dir ".x/lint/lines.lyr" "lines";
     let _    := line_boundaries dir (rule, lint) 0;
