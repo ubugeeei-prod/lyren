@@ -116,6 +116,21 @@ prefix. It covers string, byte and numeral hover, the counts of bytes and
 scalars, IEEE bits, fixed integer widths and the kept tree of a snapshot
 across compaction and closing.
 
+`lsp_warm_tests` compares a server that has followed edits with a fresh one
+that opens the last text. Append `client.lyr`, `documents.lyr`,
+`next_client.lyr`, the texts and edits in
+[warm_text.lyr](../../../tests/compiler/lsp/warm_text.lyr) and the comparison in
+[warm.lyr](../../../tests/compiler/lsp/warm.lyr) to a fourth copy of the prefix.
+For each dialect it replays the recorded traces in
+[traces.txt](../../../tests/compiler/lsp/traces.txt) and draws one more after
+each. The drawn edits insert, delete, replace and split lines, with CRLF and
+characters outside ASCII, and leave broken text in the middle. Then both
+servers must publish the same diagnostics and send the same replies to every
+request that the dialect knows, byte for byte. A text of at most 22 bytes gets
+every question at every place, and a longer one gets one of them at every other
+place. As a control one edit repeats its version. The server ignores it, and
+every kind of request must show the old text.
+
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the
 binder from [the core sources](../../bootstrap/c0/core/) followed by
@@ -147,8 +162,13 @@ two filters to test UTF-16 locations and malformed rows. Run
 `"$dir/lsp_config_tests" "$dir"` the same way, which prints
 `Configuration LSP tests passed.`, `"$dir/lsp_next_tests" "$dir"`, which prints
 `Next-dialect LSP tests passed.`, and `"$dir/lsp_hover_tests" "$dir"`,
-which prints `Next-dialect hover tests passed.` For a standalone smoke test, pipe the
-following bytes to the installed host.
+which prints `Next-dialect hover tests passed.` From the root of the
+repository, `"$dir/lsp_warm_tests" "$dir" tests/compiler/lsp/traces.txt`
+prints how many traces, edits and answers it compared. A number after the
+path draws other traces. If two replies differ, the program prints the edits,
+the request and both replies.
+
+For a standalone smoke test, pipe the following bytes to the installed host.
 
 ```
 printf 'Content-Length: 46\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"initialize"}' |
