@@ -364,6 +364,30 @@ machine and set no performance claim.
 
 ### Session
 
+`lr profile FILE [OUTPUT]` counts the entries of one program that reads
+standard input. [Its driver module](../../lr/profile.lr) runs the steps
+below with packaged builds of `origins`, `profile` and `report`, so it
+needs neither tools of your own nor a directory for them. It prints the
+report of request `p` and then `run completed` or `run trapped`. OUTPUT
+receives the program's own bytes.
+
+```text
+$ lr profile tests/compiler/inspection/fib.lr < /dev/null
+image 2019 1781605083
+unit entries
+entries 179
+own 3
+...
+hot 177 of 179 fib
+hot 1 of 179 count_down
+hot 1 of 179 main
+run completed
+```
+
+A dependent program is counted after its
+[specialization](../dependent/specialize.md), so its offsets are those of
+the specialized source.
+
 [session.lr](session.lr) runs every step for one program and its input:
 
 ```text
