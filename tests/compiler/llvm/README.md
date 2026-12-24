@@ -13,10 +13,10 @@ replay LOWER0 DIR [CLANG]
 
 LOWER0 reads a valid B0 image on stdin and writes a static Linux x86-64
 executable on stdout. The suite builds C0 from the repository image,
-then compiles the LLVM emitter, Linux validator, slot generator and
-profile checker from Lyren. Each valid test program is lowered by LOWER0
-and executed directly. The separate validator allows malformed inputs to
-be tested without relying on the seed's handling of invalid images.
+then compiles the LLVM emitter, Linux validator and slot generator from
+Lyren. Each valid test program is lowered by LOWER0 and executed directly.
+The separate validator allows malformed inputs to be tested without
+relying on the seed's handling of invalid images.
 
 Omit CLANG for a completely native run with no external IR consumer.
 An explicit CLANG must support opaque pointers, find its linker and libc
@@ -90,9 +90,8 @@ the executable so the arena and fuel budget reset between cases.
 | 31–46 | Unsigned arithmetic, binary I/O, zeroed memory, invalid stores, remainder and division by zero, final Call, both 4,096-word stack limits, partial output and Halt. |
 | 47–50 | Forward and backward jumps across 65,536 records. Exact five-billion-tick boundary at Halt, then exhaustion before Halt and before Write. |
 | 51–56 | Compile the original example, tree, S0 examples, echo and EOF probes, and reference computations. Compare two full emissions for each input. |
-| 57–58 | Native workspace profile checks for llvm_ir and the forbidden Wasm simd option, including the exact diagnostic. |
-| 59–75 | Run all binary selectors 0–16 from slot_cases.lyr through native and LLVM lowering, including offset aliasing, crossing the memory limit, interior entry and stack peaks. |
-| 76–77 | Reach the last byte of 4 MiB and the one past it. Only the text and its consumer cover these, since LOWER0 supports one MiB. |
+| 57–73 | Run all binary selectors 0–16 from slot_cases.lyr through native and LLVM lowering, including offset aliasing, crossing the memory limit, interior entry and stack peaks. |
+| 74–75 | Reach the last byte of 4 MiB and the one past it. Only the text and its consumer cover these, since LOWER0 supports one MiB. |
 
 The [streaming checker](ir.lyr) validates printable ASCII and LF, runtime
 guards, entry, ordered block numbers, one tick per instruction and the
@@ -138,14 +137,12 @@ cmp "$D/want" "$D/out"
 Probe stdin starts with an operation and one byte equal to 48 plus the
 case number. A selects case 17. Operations `i`, `o` and `s` return input,
 expected output and ASCII exit code. Operation `d` returns raw B0 for
-1–50, a source path for 51–56, profile text for 57–58, or a single
-binary mode for 59–75. For source cases, compile the named file. For
-slot cases, compile the concatenation of the C0 sources and slot_cases.lyr
-and feed the mode to that generator. For profiles, concatenate
-lyren/build/{manifest,config,config_entry}.lyr in that order and run the
-compiled checker on the profile text. Operation `c` takes the decimal
-B0 byte length, LF and IR after the selector. It exits silently with
-status 0 on success or 1 on rejection.
+1–50 and 74–75, a source path for 51–56, or a single binary mode for
+57–73. For source cases, compile the named file. For slot cases, compile
+the concatenation of the C0 sources and slot_cases.lyr and feed the mode to
+that generator. Operation `c` takes the decimal B0 byte length, LF and IR
+after the selector. It exits silently with status 0 on success or 1 on
+rejection.
 
 For cross-generation, build bind.lyr and link.lyr from the Linux section
 with MAC_C0, MAC_LOWER and the same Darwin link command as for the probe.
