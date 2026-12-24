@@ -71,6 +71,9 @@ fields (2,048 distinct shapes) and flattened into at most 62 words.
 Primitive names are reserved. Program input is limited to 122,879 source bytes,
 27,097 nonterminal tokens, 4,096 interned names, bounded expression depth
 and 65,536 output instructions. Resource exhaustion can still trap.
+A byte literal takes two instructions for each four bytes, five or fewer
+for each byte left over and six around them. The runtime's word writer
+passes the bytes through frame zero, slot 3.
 The runtime reserves 64 KiB for its frames and the rest of the seed's
 1 MiB for an invocation arena. Frames do not escape a call.
 

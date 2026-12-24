@@ -167,6 +167,59 @@ let allocate : bytes -> u32 =
     ins b 15
   )
 
+// Write a word of a literal: consume it above an address and leave the
+// address after it. Only Dup and Swap reach the operands, so the word's
+// bytes pass through frame zero, slot 3, which nothing else uses. A unit
+// then holds two instructions for four bytes instead of twenty.
+let word_writer : bytes -> u32 =
+  | b -> (
+    let split = split_word b 0;
+    let copy  = copy_word b 0;
+    let four  = lit b 4;
+    let next  = ins b 5;
+    ins b 15
+  )
+
+let split_word :=
+  | (b : bytes) (i : u32) : u32 -> match i == 3 with
+    | true  -> store_scratch b i
+    | false -> (
+      let dup     = ins b 3;
+      let radix   = lit b 256;
+      let low     = ins b 9;
+      let store   = store_scratch b i;
+      let divisor = lit b 256;
+      let high    = ins b 8;
+      split_word b (i + 1)
+    )
+
+let store_scratch :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let place = lit b (12 + i);
+    let swap  = ins b 4;
+    ins b 17
+  )
+
+let copy_word :=
+  | (b : bytes) (i : u32) : u32 -> match i == 4 with
+    | true  -> 0
+    | false -> (
+      let to    = offset_copy b i;
+      let place = lit b (12 + i);
+      let from  = ins b 16;
+      let store = ins b 17;
+      copy_word b (i + 1)
+    )
+
+// Copy the address on the stack and advance the copy by i.
+let offset_copy :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let copy = ins b 3;
+    match i with
+      | 0 -> 0
+      | _ -> (let delta = lit b i; ins b 5)
+  )
+
 let runtime : bytes -> u32 =
   | b -> (
     let start        = ins b 12;
@@ -187,6 +240,8 @@ let runtime : bytes -> u32 =
     let bounded      = checked_address b;
     let end          = ins b 15;
     let fields       = payload_runtime b;
+    let filler       = save b at_write_word (pc b);
+    let words        = word_writer b;
     let entry        = patch b start (pc b);
     let arena        = lit b 65536;
     let bump         = store_slot b 2;
