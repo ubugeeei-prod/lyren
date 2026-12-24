@@ -55,12 +55,14 @@ between files. For the run filter, then join these files in this order.
 16. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-17. [extents.lyr](../compiler/layout/extents.lyr) and
+17. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
+    and `race`.
+18. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-18. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-19. [main.lyr](main.lyr) is the run filter.
+19. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+20. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -130,14 +132,15 @@ frame ends, in reverse order of acquisition, and a view never does.
   capture its body names, as `reserve h (| () -> peek h)`: the call could
   read it while the `mut` input holds it. Every named binding of the
   maker is captured, so a body that never names `h` keeps no reader of
-  it, and one that binds an `h` itself, as in
-  `(| () -> (let h := u32 4; h))`, is unsupported 5 there. Nor does a call while a future of the caller that has not run
-  keeps such a reader, as `bump h` in `match future (size h) with |
-  pending -> (bump h; pending.await)`, since a suspended computation
-  keeps its loans until it completes or is cleaned up. After
-  `pending.await` the same `bump h` runs. Until its call starts, or
-  becomes a partial application, an argument lent from a place is
-  pending, and then a view.
+  it, and one that binds an `h` itself, as in `(| () -> (let h := u32 4; h))`,
+  is unsupported 5 there. Nor does a call while a future of the caller that
+  has not run, alone or inside an option, a sum, a product or a scope, keeps
+  such a reader, as `bump h` in
+  `match future (size h) with | pending -> (bump h; pending.await)`, since a
+  suspended computation keeps its loans until it completes or is cleaned up.
+  After `pending.await` the same `bump h` runs. Until its call starts, or
+  becomes a partial application, an argument lent from a place is pending, and
+  then a view.
 - Nor may a place move while a loan of it is pending, as `close stream`
   in `measure stream (close stream)`: the move itself is invalid 6, the
   first event that breaks the rule, even when no call reads the stream
@@ -159,6 +162,16 @@ frame ends, in reverse order of acquisition, and a view never does.
 - `future e` keeps `e` unevaluated. `.await` runs it in a frame of its
   own and gives its value. An owner that the future took and its run did
   not use, as `h` in `future (false ∧ close h)`, drops as the run ends.
+- `join` and `race` keep the futures of a product. `.await` runs these
+  children in input order, each one to its end, since nothing here waits for
+  an event. `join` holds each result until all children have one. The first
+  failure ends the scope, which then drops the results that it holds and what
+  the children after the failing one captured. The first child of a `race`
+  reports before any other could, with its value or its failure, so no other
+  one starts, and the scope drops what they captured. It drops both in input
+  order, as [chapter 29](../.x/spec/29-concurrency.md#closing-and-publication)
+  orders the reports of independent children. A scope that nothing awaits
+  drops its children as a product does, the last one first.
 - A clause value or a future captures the places it may use where it is
   made, as [functions](../.x/spec/28-computation.md#functions) retain
   places. See [captures](#captures).
@@ -601,10 +614,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 141,800 of the
-655,359 bytes and about 38,400 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 144,100 of the
+655,359 bytes and about 39,000 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 41,900 bytes and about 11,800 tokens. A written byte
+the lexer's text decoder, 41,900 bytes and about 11,900 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
