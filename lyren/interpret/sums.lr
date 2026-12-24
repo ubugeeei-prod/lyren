@@ -98,35 +98,36 @@ let value_height :=
     | 23 -> value_third v value
     | _  -> 0
 
-// A field owns its value, so it keeps no loan. A number takes the width of
-// the scalar that the field writes, see written_as, unless the field's
-// type is the sum's parameter, which names no scalar here. A type written
-// for the sum gives it one later, see sized_within. Such a number of more
-// than 32 bits, or below zero, has no width to print by, so it is
-// unsupported.
+// A field owns its value, so it keeps no loan. Its numbers take the width
+// of the scalars that the field writes, see written_as, except where the
+// field's type names the sum's parameter, whose type is not known here. A
+// type written for the sum gives those one later, see sized_within.
 let field_value :=
   | (b v : bytes) (sum ty argument : u32) : u32 -> (
     let value  := evaluate b v argument take_consume;
-    let at     := node_start b argument;
     let clause := first_clause b (run_declaration_value v (sum - 1));
     let bound  := match clause with
       | 0 -> 0
       | _ -> first_input b clause;
-    let generic := match true with
+    let place := inside_parentheses b ty;
+    let named := match true with
       | _ when bound == 0 -> false
-      | _ when opposite (node_kind b ty == tree_name) -> false
-      | _                                             -> same_name b bound ty;
-    let held := match generic with
-      | true  -> value
-      | false -> written_as b v ty value;
-    match value_kind v held with
-      | _ when run_halted v -> held
-      | 2 when value_second v held == 0 -> match value_third v held with
-        | 0 -> held
-        | _ -> lacking v lacking_expression at
-      | 19 -> lacking v lacking_loan at
-      | _  -> held
+      | _ when node_kind b place == tree_name -> same_name b bound place
+      | _                                     -> false;
+    match value_kind v value with
+      | _ when run_halted v -> value
+      | _ when named        -> kept_field v value (node_start b argument)
+      | 2 -> written_as b v ty value
+      | _ -> (
+        let _ := sized_within b v ty bound 0 value value;
+        kept_field v value (node_start b argument)
+      )
   )
+
+let kept_field :=
+  | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
+    | 19 -> lacking v lacking_loan at
+    | _  -> value
 
 // The argument that a type gives a declared sum and the sum's declaration,
 // plus one, or zeros for any other type.
@@ -143,12 +144,25 @@ let sum_argument :=
         | _ -> (next_sibling b head, found)
   )
 
-// A type written for a sum, as shape u32, gives the numbers in fields of
-// the sum's parameter their scalar, as written_as gives a number its own,
-// so r + 1 adds as the checker typed it for the r of leaf r. The type ty
-// stands where the name bound, if not zero, means the type argument. A
-// field that names no parameter got its scalar where it was made. Only the
-// left part of a pair takes a native frame. Return whole.
+// The type t of option t, or zero for any other type.
+let option_argument :=
+  | (b v : bytes) (ty : u32) : u32 -> (
+    let head := first_child b ty;
+    match true with
+      | _ when opposite (node_kind b ty == tree_apply)   -> 0
+      | _ when opposite (word_code b head == word_option) -> 0
+      | _ when 0 < lookup_declaration b v head -> 0
+      | _                                      -> next_sibling b head
+  )
+
+// A type written for a sum or an option, as shape u32 or option i8, gives
+// the numbers in fields of the sum's parameter and under some their
+// scalar, as written_as gives a number its own, so r + 1 adds as the
+// checker typed it for the r of leaf r or some r. The type ty stands where
+// the name bound, if not zero, means the type argument, itself zero where
+// it is not known. A number at a scalar that the evaluator does not run
+// stays the numeral it is, which prints and matches exactly. Only the left
+// part of a pair takes a native frame. Return whole.
 let sized_within :=
   | (b v : bytes) (written bound argument value whole : u32) : u32 -> (
     let ty := match written with
@@ -163,12 +177,16 @@ let sized_within :=
       | _ when run_halted v -> whole
       | _ when ty == 0      -> whole
       | _ when named        -> sized_within b v argument 0 0 value whole
-      | 2 when bound == 0 -> match scalar_width b v ty with
-        | 0 -> whole
-        | _ -> (
-          let _ := written_as b v ty value;
+      | 2 when 0 < value_second v value -> whole
+      | 2 -> match kept_word (scalar_width b v ty) with
+        | false -> whole
+        | true  -> (
+          let _ := sized v value (scalar_width b v ty);
           whole
         )
+      | 7 when value_first v value == 0 -> whole
+      | 7 -> sized_within b v (option_argument b v ty) bound argument
+        (value_first v value) whole
       | 22 -> (
         let _ := take_steps v 1;
         let (given, sum) := sum_argument b v ty;

@@ -390,15 +390,18 @@ declared to the first, as
 orders them, so a field that owns fields drops them the same way.
 `main` reports a record by label, as in
 `value size (width 512, height 512)`, and an option as its constructor
-applies, as in `value none` or `value some 5000000000`. A payload that is
+applies, as in `value none` or `value some 5000000000`. A numeral that no
+written type reached is exact, and a negative one keeps a mark of its
+sign, so it prints as written, as in `value some -1`. A payload that is
 itself `some` or a nominal value takes parentheses, as in
 `value some (some 255)`. Any other value, such as a function or a cell,
 prints as `value other`.
 
 A field holds the number its initializer or argument gave with the width
 its declaration writes, as the checker typed it there, so
-`size (width := 512,)` holds a `u32` 512 for `width : u32`. `p.name`
-reads the field `name` of the record that `p` holds, as
+`size (width := 512,)` holds a `u32` 512 for `width : u32`. A later
+initializer reads that width too, so `height : u32 := width + 1` adds as
+a `u32`. `p.name` reads the field `name` of the record that `p` holds, as
 [field projection](../.x/spec/26-destruction.md#field-projection-functions)
 does. A receiver that is a place, a name in parentheses too, or a path of
 projections from one, as `f.inner` in `f.inner.width`, stays where it is,
@@ -562,7 +565,7 @@ has halted reads one byte, which every evaluation does several times.
 Trimmed as the replays build them, the run filter takes 96,700 of the
 143,359 bytes and about 25,500 of the 36,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 32,935 bytes and about 9,300 tokens. A written byte
+the lexer's text decoder, 35,623 bytes and about 10,000 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
