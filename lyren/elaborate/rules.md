@@ -210,7 +210,10 @@ inputs, type parameters, sums, records and overload sets.
   a pointer that it kept. So from its first exclusive loan on no guard
   proves anything about that local, not even a guard after the loan. Give
   the number a new name, as in `match n with | m when m ≤ 255 -> u8 m`:
-  `m` is a copy, which the loan does not reach.
+  `m` is a copy, which the loan does not reach. A clause value may run
+  again, and what a guard proves of a local around it has to hold for every
+  run. So once `| k -> u8 n` relies on a guard that compares `n`, an
+  exclusive loan of `n` is unsupported.
 - **Other operators.** `/` on integers, `%` and `**` are unsupported.
 - **Bounded results.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take two integers by the rule of `+`.

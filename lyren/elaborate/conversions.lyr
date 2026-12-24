@@ -202,31 +202,47 @@ let add_bound :=
       )
   )
 
-// Whether the destination holds a number of the source type: any of them, a
-// local as the guards around bound it or what a mask or a shift leaves.
+// Whether the destination holds a number of the source type: any of them, what
+// a mask or a shift leaves or a local as the guards around bound it. The guards
+// come last, since whoever asks them relies on them.
 let evidence_fits :=
   | (b e : bytes) (whole source target : u32) : bool -> (
-    let found    := steady_local b e whole;
-    let rows     := evidence_count e;
-    let least    := fewest_bits e found 4 (least_bits e source) rows;
-    let greatest := fewest_bits e found 8 (value_bits e source) rows;
+    let least    := least_bits e source;
+    let greatest := value_bits e source;
     match true with
-      | _ when least_bits e target < least    -> masked b e whole source target
-      | _ when value_bits e target < greatest -> masked b e whole source target
-      | _                                     -> true
+      | _ when bits_fit e target least greatest -> true
+      | _ when masked b e whole source target   -> true
+      | _ -> (
+        let found := steady_local b e whole;
+        let rows  := evidence_count e;
+        let below := fewest_bits e found 4 least rows;
+        bits_fit e target below (fewest_bits e found 8 greatest rows)
+      )
   )
+
+// Whether an integer type has that many bits for its least value and for its
+// greatest one.
+let bits_fit :=
+  | (e : bytes) (target least greatest : u32) : bool -> match true with
+    | _ when least_bits e target < least    -> false
+    | _ when value_bits e target < greatest -> false
+    | _                                     -> true
 
 // The binding, counted from one, of a local that was never lent exclusively, or
 // zero for any other expression. A write through such a loan changes the local,
 // at once or later through a pointer, and chapter 30 lets a proof about one read
-// authorize no other read.
+// authorize no other read. The answer is for a proof, so it also keeps the
+// local from a later loan where rely_on asks for that.
 let steady_local :=
   | (b e : bytes) (whole : u32) : u32 -> (
     let found := named_local b e whole;
     match found with
       | 0 -> 0
       | _ when lent_exclusively e (found - 1) -> 0
-      | _                                     -> found
+      | _ -> (
+        let _ := rely_on e (found - 1);
+        found
+      )
   )
 
 // The fewest bits that a type needs on a side of a local: those of its own type
