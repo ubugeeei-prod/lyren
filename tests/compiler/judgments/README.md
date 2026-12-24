@@ -226,6 +226,9 @@ changes once the evaluator can run it.
 | [sum_unfinished](cases/sum_unfinished.lyr) | judgments_sort | A payload names a function that builds the same sum before it has all its constructors: unsupported. |
 | [layout_budget](cases/layout_budget.lyr) | judgments_max | The offset of a field after 8^4 bytes takes more steps than a layout query has: unsupported, and never the number of a walk that was cut short. |
 | [layout_queries](cases/layout_queries.lyr) | layout_budget | 64 queries of a nested record take more steps than those of a unit have together: `limit steps`, where the checker used to run out of native fuel and print nothing. |
+| [array_slice](cases/array_slice.lyr) | argument | An array at a `ref (slice u8)` input is unsupported at the argument: chapter 10 lends its elements by a view that this fragment lacks. |
+| [array_slice_loan](cases/array_slice_loan.lyr) | array_slice | So is an exclusive loan of an array at a `mut (slice u8)` input. |
+| [array_slice_set](cases/array_slice_set.lyr) | array_slice | A loan selects the candidate that takes a loan first, and the view is missing after that. |
 
 ## Types of `target`
 

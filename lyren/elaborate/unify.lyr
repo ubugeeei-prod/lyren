@@ -218,9 +218,6 @@ let unify_futures :=
       | true  -> effects_agree e left right
       | false -> false
 
-// The left arrow is the expected one, as an input's type is at a call. The
-// expected arrow's callers pass inputs of its domain, so the found arrow's
-// domain must accept them: domains compare the other way round.
 // A loan type that names a region bound here takes a loan of that region
 // only. One without a region takes any, and so does a callee's.
 let unify_loans :=
@@ -234,6 +231,48 @@ let unify_loans :=
       | _                            -> unify e (type_first e left) (type_first e right)
   )
 
+// Whether an argument of type lent fits an input that takes the loan. Where
+// ordinary borrowing does not suffice, chapter 10 lets an array lend its
+// elements as a slice. This fragment has no such view yet, so the argument is
+// unsupported and no type error.
+let fits_loan :=
+  | (b e : bytes) (loan lent argument : u32) : bool -> match true with
+    | _ when takes_loan e loan lent  -> true
+    | _ when views_array e loan lent ->
+      0 < unsupported e missing_expression (node_start b argument)
+    | _                              -> false
+
+// An input takes a loan of its own kind and borrows a place, and a shared
+// one reads through an exclusive loan.
+let takes_loan :=
+  | (e : bytes) (loan lent : u32) : bool -> (
+    let kind  := type_kind  e lent;
+    let inner := type_first e loan;
+    match true with
+      | _ when kind = type_kind e loan -> unify_loans e loan lent
+      | _ when unify e inner lent      -> true
+      | _ when kind = type_mut         -> unify e inner (type_first e lent)
+      | _                              -> false
+  )
+
+// Whether the loan asks for a slice of the elements that an array lends,
+// itself or through a loan of it. Shared access never becomes exclusive.
+let views_array :=
+  | (e : bytes) (loan lent : u32) : bool -> (
+    let slice := resolve e (type_first e loan);
+    let array := match type_kind e lent with
+      | 8 when type_kind e loan = type_ref -> resolve e (type_first e lent)
+      | 9 -> resolve e (type_first e lent)
+      | _ -> lent;
+    match type_kind e slice with
+      | 28 when type_kind e array = type_array ->
+        unify e (type_first e slice) (type_first e array)
+      | _                                      -> false
+  )
+
+// The left arrow is the expected one, as an input's type is at a call. The
+// expected arrow's callers pass inputs of its domain, so the found arrow's
+// domain must accept them: domains compare the other way round.
 let unify_arrows :=
   | (e : bytes) (left right : u32) : bool -> (
     let domains := unify e (type_first e right) (type_first e left);
