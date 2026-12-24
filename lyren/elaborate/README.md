@@ -566,13 +566,11 @@ projection function `.name`, sums of several parameters, labeled or
 name in a pattern that is no constructor, scopes beyond one module and on local
 bindings, abstract types with default evidence, a constructor set used as
 a value, candidates that split after their first input, literal clauses,
-numeral patterns of a `fin`, a floating type or a loan, joining effects
-inside a group's result and running an overload set or a function of
-several clauses, also a candidate that an expected type chose, are
-missing, although the parser reads several of them. A numeral whose type nothing
-fixes is a `u32`, where full Lyren keeps an exact integer, and all uses of a
-local share its type, where full Lyren may generalize it, see
-[open numerals](rules.md). Nor do arms join their types: after an arm of a
+numeral patterns of a `fin`, a floating type or a loan and joining effects
+inside a group's result are missing, although the parser reads several of
+them. A numeral whose type nothing fixes is a `u32`, where full Lyren keeps an
+exact integer, and all uses of a local share its type, where full Lyren may
+generalize it, see [open numerals](rules.md). Nor do arms join their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial

@@ -102,7 +102,8 @@ filter.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lyr | parse > fallback.image
-$ printf C | cat - fallback.image | elaborate
+$ printf C | cat - fallback.image | elaborate > fallback.checked
+$ printf C | cat - fallback.checked fallback.image | settle
 accepted
 $ printf R | cat - fallback.image | interpret | observe
 entries 1 body recover drops recover value 2
@@ -238,7 +239,8 @@ anyway as suite 48 does, stops at the same place:
 
 ```text
 $ printf I | cat - tests/compiler/destruction/cases/idle_reserve.lyr | parse > idle_reserve.image
-$ printf C | cat - idle_reserve.image | elaborate
+$ printf C | cat - idle_reserve.image | elaborate > idle_reserve.checked
+$ printf C | cat - idle_reserve.checked idle_reserve.image | settle
 rejected ownership@324
 $ printf D | cat - idle_reserve.image | interpret | observe
 invalid 6@324

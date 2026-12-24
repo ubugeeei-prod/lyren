@@ -215,7 +215,8 @@ let main :=
 
 ```text
 $ printf I | cat - tests/compiler/execution/cases/add_local_call.lyr | parse > add_local_call.image
-$ printf C | cat - add_local_call.image | elaborate
+$ printf C | cat - add_local_call.image | elaborate > add_local_call.checked
+$ printf C | cat - add_local_call.checked add_local_call.image | settle
 accepted
 $ printf L | cat - add_local_call.image | interpret | observe
 entries 0 body - drops - value 0

@@ -159,7 +159,8 @@ counts the entries of a program.
 
 ## Expansion
 
-Compile suite.lyr and feed it the test source. On failure discard partial
+Compile what `bash .x/join.sh lyren/test/suite.lyr` prints and feed the
+program the test source. On failure discard partial
 output and read the last T1 diagnostic for the source line. On success put
 test_runtime.lyr, the header `let env.module := env.deps.test.test_runtime`
 and LF before the generated S0, then compile and run with empty input. The
