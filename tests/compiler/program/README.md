@@ -13,6 +13,7 @@ error and its exit status. An output of 4,096 bytes or more shows its length.
 | [tree](tree.lyr) | A value of a program that completed. |
 | [logs](logs.lyr) | Log entries, spelled as values of text are, before the value. |
 | [reuse](reuse.lyr) | Slots that serve again after a fold and after a drop. |
+| [deep](deep.lyr) | The drop of a list with far more cells than B0 has frames. |
 | [output](output.lyr) | An output that is longer than the buffer. |
 | [arena](arena.lyr) | A request that an arena refuses, with the entry before it. |
 | [full](full.lyr) | A heap without a slot left, which fails with the same word. |
@@ -29,6 +30,8 @@ Each of these changes makes the suite fail:
 
 - A drop that forgets the slot: reuse prints `main failed with oom`.
 - A slot from the list that drops nothing: reuse prints the same.
+- A drop that calls itself for each field: deep prints nothing and ends with
+  status 1. Only deep notices it.
 - A buffer that starts over when it is full: output prints its last 9 bytes.
 - An entry that waits for the end: texts prints no `before`.
 - Functions that leave room for 10 calls instead of 20: nested completes.
