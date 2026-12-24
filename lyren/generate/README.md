@@ -278,9 +278,10 @@ the signature, which the parse filter put into the image. The collect
 filter compares the signature with what the clause writes, and the
 generator checks the body against the result, so
 `let f : u32 -> string := | x -> x` is rejected for type at the body, where
-the checker rejects it too. The result may name the effect `log`, `state`
-or `state r`, as in `ref {r} (cell u32) -> u32 / state r`. The generator
-only reads it: the checker decides whether the body stays within it. A
+the checker rejects it too. The result may name the effects `log`, `state`,
+`state r` and `diverge`, one or several, as in
+`ref {r} (cell u32) -> u32 / log, state r`. The generator
+only reads them: the checker decides whether the body stays within them. A
 signature that differs from its clause, one with another effect, one of
 several clauses and one of anything but a function are unsupported.
 

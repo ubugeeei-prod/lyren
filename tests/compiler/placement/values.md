@@ -56,6 +56,8 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | signed_effects | A signature with the effect `log`. | `log a`, then `value 3` |
 | signed_diverge | A recursion on a word, whose signature admits `diverge`. | `value 500500` |
 | signed_fail | A signature with another effect. | unsupported declaration |
+| signed_row | Several effects after one slash, in a signature and in a clause. | `log 3`, `log 2`, `log 1` and `log stored`, then `value 7` |
+| signed_row_fail | A row with another effect. | unsupported declaration |
 | signed_result | A body of another type than its signature's result. | rejected type at `x` |
 | bool_order | `<`, `>`, `≤` and `≥` of lower, equal and higher words on both sides of 2^31. | `value true` |
 | bool_less | `u32 7 < 3`. | `value false` |
@@ -331,8 +333,9 @@ wide_word unsupported. The `.out` files of the
 wide programs hold numbers worked out with integers of any size.
 It does not read the recursion of text_built.
 It accepts signed_texts and signed_word, whose runs
-give the same values, signed_effects and signed_fail, whose runs give
-`value 3`, and signed_diverge, whose run reaches limit 7. It rejects
+give the same values, signed_effects, signed_fail and signed_row_fail, whose
+runs give `value 3`, signed_row, whose run gives the same value and logs, and
+signed_diverge, whose run reaches limit 7. It rejects
 signed_input and signed_result for type, the first at its input, which the
 generator leaves unsupported at the signature, and the second at the same
 offset. It accepts bool_order, bool_less,
