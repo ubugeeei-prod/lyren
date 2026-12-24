@@ -163,6 +163,14 @@ let type_array := 46
 // No type holds one, and arrows name the variable.
 let type_effect_parameter := 47
 
+// f a, where f is a type parameter that stands for a constructor: its
+// argument, then f. The third word is the source offset of the use.
+let type_applied := 48
+
+// What a use gives to such a parameter, as the constructor option: a
+// parameter of its own, then the type around it, here option of that one.
+let type_function := 49
+
 // The type of a numeral, which its first word holds once it is known, see
 // numerals.lyr.
 let type_numeral := 50
@@ -314,9 +322,10 @@ let stands :=
 // an option, kind 7, when its payload does, and a product, 44, when each of
 // its components does. A nominal type, 6, an exclusive loan, 9, an unsolved
 // type, 11, a future, 14, which has one owner, a cell, 15 or 52, whose copy
-// would split its state, a task, 51, and a type parameter, 42, which may stand for
-// any of them, never copy. A result, 33, a declared sum, 43, an array, 46, and
-// bytes, 55, do not either, see uncopied in settle.lyr.
+// would split its state, a task, 51, and a type parameter, 42, or an application
+// of one, 48, which may stand for any of them, never copy. A result, 33, a
+// declared sum, 43, an array, 46, and bytes, 55, do not either, see uncopied in
+// settle.lyr.
 let copyable :=
   | (e : bytes) (t : u32) : bool -> (
     let r := resolve e t;
@@ -345,6 +354,7 @@ let copyable :=
       )
       | 44 -> false
       | 46 -> false
+      | 48 -> false
       | _  -> true
   )
 
@@ -356,7 +366,8 @@ let copyable :=
 // result has two parts and a product some, and each but the last takes a level
 // of depth. Any other type has one part to look into at most, so the walk is a
 // loop on the step budget: a function of 64 inputs is no deeper than one. An
-// atomic cell counts as a cell.
+// atomic cell counts as a cell. f a has two parts too, and an unknown that stands
+// for such an application, 11, has that one.
 let holds_kind :=
   | (e : bytes) (ty kind : u32) : bool -> (
     let r     := resolve e ty;
@@ -372,10 +383,13 @@ let holds_kind :=
       | 43 -> type_first  e r
       | 44 -> type_second e r
       | 46 -> type_first  e r
+      | 11 -> type_second e r
+      | 48 -> type_second e r
       | _  -> 0;
     let parted := match found with
       | 33 -> branch e 0
       | 44 -> branch e 0
+      | 48 -> branch e 0
       | _  -> false;
     let first := match parted with
       | false -> false
@@ -404,8 +418,8 @@ let stated_extent :=
 
 // Whether the first word of a type of this kind holds a type that a use
 // instantiates: options, loans, arrows, futures, cells, slices, boxes,
-// vectors, results, raw pointers, products and arrays. Nominal types, records
-// and explicit layouts are closed.
+// vectors, results, raw pointers, products, arrays and applied parameters.
+// Nominal types, records and explicit layouts are closed.
 let holds_part :=
   | (kind : u32) : bool -> match kind with
     | 7  -> true
@@ -423,17 +437,19 @@ let holds_part :=
     | 43 -> true
     | 44 -> true
     | 46 -> true
+    | 48 -> true
     | 52 -> true
     | _  -> false
 
 // Whether the second word of a type of this kind holds such a part too: the
-// result of an arrow, the error of a result and the later components of a
-// product.
+// result of an arrow, the error of a result, the later components of a product
+// and the head of an applied parameter.
 let holds_second :=
   | (kind : u32) : bool -> match kind with
     | 10 -> true
     | 33 -> true
     | 44 -> true
+    | 48 -> true
     | _  -> false
 
 // The width of an integer type, or integer_exact, plus integer_signed if it
@@ -555,40 +571,41 @@ let constructor_sum :=
       | _  -> type_second e ty
   )
 
-// A type with every type parameter in it replaced by argument. Unlike
-// instantiate it makes no unknown, so its records can be given back.
+// A type with argument in the place of a type parameter. Unlike instantiate
+// it makes no unknown, so its records can be given back.
 let with_argument :=
-  | (e : bytes) (ty argument at : u32) : u32 -> (
+  | (e : bytes) (ty parameter argument at : u32) : u32 -> (
     let t    := resolve e ty;
     let kind := type_kind e t;
     match true with
-      | _ when kind = type_parameter      -> argument
+      | _ when t = parameter              -> argument
       | _ when opposite (holds_part kind) -> t
       | _ when type_first e t = 0         -> t
       | _ when opposite (descend e at)    -> 0
       | _ -> (
-        let first  := with_argument e (type_first e t) argument at;
+        let first  := with_argument e (type_first e t) parameter argument at;
         let second := match holds_second kind with
-          | true  -> with_argument e (type_second e t) argument at
+          | true  -> with_argument e (type_second e t) parameter argument at
           | false -> type_second e t;
-        let latent := argued_effects e (type_effects e t) argument at;
-        ascend e (new_type e kind first second latent at)
+        let latent := argued_effects e (type_effects e t) parameter argument at;
+        ascend e (new_type e (load_word e t) first second latent at)
       )
   )
 
 let argued_effects :=
-  | (e : bytes) (word argument at : u32) : u32 -> (
+  | (e : bytes) (word parameter argument at : u32) : u32 -> (
     let payload := payload_of word;
     match payload with
       | 0 -> word
-      | _ -> with_payload word (with_argument e payload argument at)
+      | _ -> with_payload word (with_argument e payload parameter argument at)
   )
 
 // The payload of a constructor of the sum type t, or zero without one.
 let payload_type :=
   | (e : bytes) (constructor t at : u32) : u32 -> (
-    let ty := declaration_type e constructor;
+    let ty  := declaration_type e constructor;
+    let own := type_first e (declaration_type e (type_second e t));
     match type_kind e ty with
-      | 10 -> with_argument e (type_first e ty) (type_first e t) at
+      | 10 -> with_argument e (type_first e ty) own (type_first e t) at
       | _  -> 0
   )

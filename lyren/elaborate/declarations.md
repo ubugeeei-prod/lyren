@@ -1,8 +1,8 @@
 # Rules of declarations in the next-dialect checker
 
 What the [checker](README.md) asks of signatures, the inputs of clauses,
-type parameters, sums, records and overload sets. The [other rules](rules.md)
-hold inside them. [Higher kinds](#higher-kinds) are a step in progress.
+type parameters, also of a [higher kind](#higher-kinds), sums, records and
+overload sets. The [other rules](rules.md) hold inside them.
 
 - **Signatures.** A written signature is the type every use sees. The
   declaration's effects must fit within the written ones, so a pure
@@ -179,9 +179,10 @@ hold inside them. [Higher kinds](#higher-kinds) are a step in progress.
   signature has already used, a clause that binds parameters under a
   signature and binders in the signature of a value. So is the name of a
   declaration or of a prelude type, as `u32`, since the stages after this one
-  read the names in types without their scope. Braces after an explicit input
-  or inside a type are unsupported `type`, and a clause whose last input is
-  such a binder is unsupported `pattern`.
+  read the names in types without their scope. A prelude word that is no type
+  alone, as `result`, may name a type but no constructor. Braces after an
+  explicit input or inside a type are unsupported `type`, and a clause whose
+  last input is such a binder is unsupported `pattern`.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry
@@ -260,48 +261,73 @@ hold inside them. [Higher kinds](#higher-kinds) are a step in progress.
 
 ## Higher kinds
 
-This section is the plan of a step in progress, of which the binders of
-plain types are done. A type parameter may stand for a constructor such as
-`option`, which takes a type and gives one:
+A type parameter may stand for a constructor such as `option`, which takes a
+type and gives one:
 
 ```lyren
-let keep : {f : type -> type} -> {a : type} -> f a -> f a :=
-  | x -> x
-
-let kept := keep (some 3)
-
-let empty := keep {f := option} {a := bool} none
+let lift : {f : type -> type} -> ((a -> b) -> f a -> f b) -> (a -> b) -> f a -> f b :=
+  | map g x -> map g x
 ```
 
-- **Representation.** The record of a parameter, kind 42, also keeps its
-  sort, here `type -> type`. An applied type `f a` is a record of its own, kind 47, with its head
-  and its argument. A type function, kind 48, has one parameter and a body:
-  `option` is `| x -> option x`, and an alias such as `let maybe := option`
-  and the clause `| _ -> option u8` are type functions too. An application
-  whose head becomes a type function turns into the body at once, with the
-  argument in the place of the parameter.
-- **Unification.** Each use gives `f` and `a` unknowns of their own. The rule
-  is the one of
-  [chapter 42](../.x/spec/42-inference.md#recovering-omitted-constructors):
-  `?f ?a` against `option u8` makes `?f` the constructor without its last
-  argument and equates `?a` with that argument. A type without such an
-  argument, as `bool`, a nominal type or a function, proposes nothing, so the
-  call has to write `f`. Two unknown heads wait for a later argument. The
-  checker never invents a constant function and never takes a solution back,
-  so two demands that differ are a type error in either order. Inside the
-  body `f` is rigid: `f a` agrees with `f b` only where `a` agrees with `b`.
-- **Written arguments.** `{f := option}` after the function gives a parameter
-  by its name, before any other argument is read. Its value is a type of the
-  parameter's sort, so `{f := bool}` and `{a := option}` are type errors.
-- **Levels.** Every type of this checker lives in `type 0`. A parameter of
-  `type 0` takes no universe: `{a := type 0}` is a type error, as
-  [chapter 11](../.x/spec/11-levels.md) says. Where the level is open the
-  same argument is unsupported.
-- **Other stages.** The group filter reads a name in braces as a binder and
-  no reference. Types are erased in the evaluator, which skips binders and
-  arguments in braces. The generator makes instances only for letters that
-  stand for types, so only a use of another function is unsupported there.
-- **Unsupported.** Other sorts, as `(type -> type) -> type`, sums and records
-  with such a parameter, an operation with parameters of its own as a field
-  or an input, since that is a higher rank, and a recovered head that is a
-  loan, a future or a product.
+- **Sorts.** The [binder](#rules-of-declarations-in-the-next-dialect-checker)
+  `{f : type -> type}` names one, where both levels are open or `0`. A letter
+  needs no binder when its kind can only be this one, as
+  [chapter 10](../.x/spec/10-elaboration.md#which-names-can-be-omitted) asks:
+  in `(a -> b) -> f a -> f b` the arrow says that `a` is a type. In
+  `f a -> f a` nothing says so, and `f` is unsupported `generic`. `f` alone is
+  no type, `a` takes no argument and `f a a` is one too many: each is a type
+  error.
+- **Inference.** Each use gives `f` and `a` unknowns of their own and finds
+  them by the rule of
+  [chapter 42](../.x/spec/42-inference.md#recovering-omitted-constructors).
+  `f a` against `option u8` makes `f` the constructor `option` and equates `a`
+  with `u8`, and against `result t e` it makes `f` the constructor `result t`.
+  Every other occurrence of `f` then has to agree, so two arguments that
+  propose different constructors are a type error in either order. The
+  constructor is an `option`, `result t`, `cell`, `box`, `vector`, `ptr`,
+  `ptr_mut` or a sum with a parameter. A `bool`, a nominal type, a function or
+  an array, which ends with its length, has no last argument of that kind, so
+  such an argument is a type error: the checker never invents a constant
+  function. It says unsupported `generic` where the chapter leaves the answer
+  open: for a `ref`, a `mut`, a `slice`, a future and an explicit layout, and
+  for `g b` where `g` is a parameter of the function around the use.
+- **Order.** The type expected of a call and its arguments are read from left
+  to right, and a later one may tell `f`, as in
+  `choose (keep (fail 3)) (some 3)`. Two uses that both leave their
+  constructor open are not kept for later: where they meet, or where the
+  unit ends without an answer, the use is unsupported `generic`.
+- **Regions.** The type of a box names the [region](regions.md) that served it,
+  so a box that tells `f` gives its region to every `f a` of that use. The
+  result of the call may lie in any arena that its arguments bring, and the one
+  that ends first counts, as for a parameter `a` that stands for a box. What a
+  value of type `f a` keeps beside that is noted as for a sum. Before a use has
+  told `f`, nothing can note it, so a call that is given an arena there is
+  unsupported `region`. A task may not leave its scope, so as an argument for
+  `f a` it is unsupported `region` too.
+- **Inside the body** `f` is a constructor that nobody knows, so `f a` agrees
+  only with `f b` where `a` and `b` agree both ways, as the arguments of a sum
+  do. A pattern such as `some y` does not match it, and like a value of type
+  `a` its value never copies.
+- **Representation.** The record of a parameter, kind 42, keeps its sort in
+  its second byte. Kind 48 is an applied parameter and kind 49 a type
+  function: a parameter of its own and the body around it, so `option` is the
+  body `option x` for the parameter `x`. An application whose head is unknown
+  is an unknown too, which keeps the application as its second word and waits
+  in a list at the head. Solving the head gives each of them its type at once,
+  so the [settling filter](README.md) reads no open application.
+- **Levels.** Every type of this checker lives in level zero, so it compares no
+  levels. A named level beside a constructor, as in `{f : type u -> type u}`
+  or `{a : type u}` with an `f` in scope, is unsupported `binder`.
+- **Other stages.** The [group filter](README.md#recursive-groups) reads a
+  name in braces as a binder, so it is a reference to no declaration. The
+  [reference evaluator](../interpret/) runs such a function as any other,
+  since it reads no type. The [generator](../generate/) makes instances only
+  for letters that stand for types. A unit may declare a function with a
+  constructor or with names in braces, and only a use of it is unsupported there.
+- **Unsupported.** Other sorts, as `type -> type -> type` and
+  `(type -> type) -> type`, a sum or a record with such a parameter, and a
+  function with parameters of its own as an input or a field, since that is a
+  higher rank: a dictionary of operations is one input for each operation
+  for now, at the types where the function uses it, as `map` in `lift`. The
+  constructor that nothing recovers cannot be written yet: `keep {f := option}`
+  is the next step.
