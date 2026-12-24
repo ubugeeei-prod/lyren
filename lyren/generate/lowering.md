@@ -163,6 +163,12 @@ value. Status 1 means it failed and already dropped what it held.
   fail or request a slot. The operands run and take their types as those of
   the operator do, but `b |> checked.add a` runs `b` before `a`, as
   [chapter 02](../.x/spec/02-language.md#projections-and-pipelines) asks.
+- **Division.** `div a 3` and `quot a 3` are `a / 3`, and `mod a 3` and
+  `rem a 3` are `a % 3`, which for words are the same pair. A zero numeral
+  is a type error, as in the checker, so no test stands before the
+  division. Any other divisor is unsupported: it needs the check of
+  [chapter 16](../.x/spec/16-division.md#failure-and-evidence). So are
+  the other integer types.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`

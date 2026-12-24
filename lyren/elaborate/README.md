@@ -59,25 +59,26 @@ files. The second starts with the first six of them.
     and truth values and `¬`.
 15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [conversions.lyr](conversions.lyr) converts between integer types and
+16. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`.
+17. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-17. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-18. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-19. [declarations.lyr](declarations.lyr) checks clauses and declarations
+18. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+19. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+20. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-20. [records.lyr](records.lyr) checks record declarations with field
+21. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-21. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+22. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-22. [variants.lyr](variants.lyr) checks the patterns on a sum.
-23. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+23. [variants.lyr](variants.lyr) checks the patterns on a sum.
+24. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-24. [products.lyr](products.lyr) checks products, their types and the
+25. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-25. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
+26. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-26. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+27. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -110,8 +111,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-168,800 bytes and 43,600 tokens, the settling filter 78,100 bytes
-and 21,500 tokens, and the parse filter 96,000 bytes and 26,900 tokens.
+171,000 bytes and 44,200 tokens, the settling filter 78,600 bytes
+and 21,600 tokens, and the parse filter 96,100 bytes and 26,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -266,27 +267,28 @@ of two variables, or of the states of two regions, is unsupported.
 An expression is a name, a number, a string, an application, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a
 quotient `a / b` of floating numbers, a bit operation `a & b`, `(a | b)`,
-`a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, a comparison with
-`<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction `a ∨ b`, a negation
-`¬a`, the decision `decide_bool (a = b)`, `()`, a parenthesized expression, a
-product `(a, b)` or `(a,)`, a sequence `(a; b)`, a clause value such as
-`(| (h : ref handle) -> true)`, a future `future e`, `join (f, g)` or
-`race (f, g)`, its postfix await `f.await`, the propagation `e?` of a result,
-a field projection `p.name`, a match, a handler scope `with h (e)` or a
-[layout query](#layout-queries). An arm's pattern is a name for what it
-matches, `_`, `none`, `true`, `false`, `some p` with a pattern `p` for the
-payload, as in `some (some n)` or `some none`, `ok p` or `err p` for a result,
-a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
+`a ^ b` or `~a`, a shift `a << 3` or `a >> 3` by a numeral, a division
+`div a 3`, `mod a 3`, `quot a 3` or `rem a 3` by one that is not zero, a
+comparison with `<`, `>`, `≤` or `≥`, a conjunction `a ∧ b`, a disjunction
+`a ∨ b`, a negation `¬a`, the decision `decide_bool (a = b)`, `()`, a
+parenthesized expression, a product `(a, b)` or `(a,)`, a sequence `(a; b)`, a
+clause value such as `(| (h : ref handle) -> true)`, a future `future e`,
+`join (f, g)` or `race (f, g)`, its postfix await `f.await`, the propagation
+`e?` of a result, a field projection `p.name`, a match, a handler scope
+`with h (e)` or a [layout query](#layout-queries). An arm's pattern is a name
+for what it matches, `_`, `none`, `true`, `false`, `some p` with a pattern `p`
+for the payload, as in `some (some n)` or `some none`, `ok p` or `err p` for a
+result, a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
 constructor of a declared sum with a pattern for its payload, a pattern
-`(p, q)` or `(p,)` for each component of a product, or a record pattern such
-as `(width := w, height := _)`, and parentheses change none of them. A type
-may follow a pattern, as in `(n : u32, _)`, and has to be the type there. Any
-arm may have a guard, whose condition may also state an equality `x = y` or
-join such statements with `∧`, `∨` and `¬`. The ASCII spellings `<=`, `>=`,
-`&&`, `||` and `!` mean the same. A subject that is a `ref` or `mut` loan
-matches a name, which binds the loan. No chapter says yet how a constructor
-matches through a loan, as chapter 26 says how a projection reads through one,
-so `some n` against a `ref (option u8)` is unsupported, not a type error.
+`(p, q)` or `(p,)` for each component of a product, or a record pattern such as
+`(width := w, height := _)`, and parentheses change none of them. A type may
+follow a pattern, as in `(n : u32, _)`, and has to be the type there. Any arm
+may have a guard, whose condition may also state an equality `x = y` or join
+such statements with `∧`, `∨` and `¬`. The ASCII spellings `<=`, `>=`, `&&`,
+`||` and `!` mean the same. A subject that is a `ref` or `mut` loan matches a
+name, which binds the loan. No chapter says yet how a constructor matches
+through a loan, as chapter 26 says how a projection reads through one, so
+`some n` against a `ref (option u8)` is unsupported, not a type error.
 
 ### Layout queries
 

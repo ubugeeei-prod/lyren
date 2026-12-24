@@ -120,7 +120,14 @@ changes once the evaluator can run it.
 | [both_number](cases/both_number.lyr) | both | After a truth value the right operand of `∧` must be one too. |
 | [not_number](cases/not_number.lyr) | both | `¬` takes no octet. |
 | [minus_numerals](cases/minus_numerals.lyr) | plus_numerals | `1 - 2` is unsupported like `4294967295 + 1`: the exact difference is no `u32`. |
-| [divided](cases/divided.lyr) | difference | `/` on integers, which [chapter 16](../../../lyren/.x/spec/16-division.md#failure-and-evidence) rejects, is unsupported. |
+| [divided](cases/divided.lyr) | difference | `/` is not for integers, as law R127 of [chapter 16](../../../lyren/.x/spec/16-division.md#failure-and-evidence) says: an operator error at it. |
+| [remainder_sign](cases/remainder_sign.lyr) | divided | So is `%`, also when only the right operand has a type. |
+| [divided_numerals](cases/divided_numerals.lyr) | divided | `1 / 2` may be an exact fraction, which this fragment lacks. |
+| [division_numerals](cases/division_numerals.lyr) | minus_numerals | Two numerals, as for a difference. |
+| [division_float](cases/division_float.lyr) | division_numerals | [Chapter 16](../../../lyren/.x/spec/16-division.md#arithmetic) divides integers, so a floating dividend is unsupported. |
+| [division_dynamic](cases/division_dynamic.lyr) | difference | A divisor that may be zero needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure the checker does not infer yet. |
+| [division_value](cases/division_value.lyr) | difference | `div` as a function value is unsupported. |
+| [division_partial](cases/division_partial.lyr) | division_value | So is a division of one operand. |
 | [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
 | [unequal](cases/unequal.lyr) | less_equal | `!=` is an operator error like `==`. |
 | [decided](cases/decided.lyr) | less_equal | `decide_bool (u8 2 = 2)` is a truth value and runs to `true`. |
@@ -158,7 +165,7 @@ changes once the evaluator can run it.
 | [operator_untyped](cases/operator_untyped.lyr) | minus_numerals | `(_ + _)` without a signature or an operand leaves its numeric type open. |
 | [operator_equality](cases/operator_equality.lyr) | less_equal | `(_ = _) m 3` in a guard: equality keeps its own judgment, so it is no condition there. |
 | [operator_bits](cases/operator_bits.lyr) | bits_truth | `(_ & _) true` is unsupported like `true & false`. |
-| [operator_divided](cases/operator_divided.lyr) | divided | `(_ / _) n` of an octet is unsupported like `n / 2`. |
+| [operator_divided](cases/operator_divided.lyr) | divided | `(_ / _) n` of an octet is an operator error like `n / 2`. |
 | [convert_dynamic](cases/convert_dynamic.lyr) | difference | A narrowing that nothing proves needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure this fragment cannot name. |
 | [convert_sign](cases/convert_sign.lyr) | convert_dynamic | A wider unsigned type holds no negative number, so the conversion is undecided. |
 | [convert_shadow](cases/convert_shadow.lyr) | convert_dynamic | A guard proves nothing about a newer binding of the same name. |
