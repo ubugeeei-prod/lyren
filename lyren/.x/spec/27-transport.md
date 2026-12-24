@@ -61,4 +61,5 @@ inconsistent boundary obligations. Do not assume uniqueness of paths.
 This is a conservative acceptance boundary. See the [kernel profile](12-kernel.md) for composition and supported higher inductive types.
 [Cases](../tests/transport.jsonl) describe independent kernel and lowering
 judgments. Check the stated stage even when a later optimizer can erase
-the entire term. These cases await an adapter.
+the entire term. A [model of systems](../../../tests/compiler/faces/README.md)
+decides the four about boundaries. The others await an adapter.

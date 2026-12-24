@@ -52,8 +52,8 @@ grammar with [dialect.lyr](dialect.lyr). The renderer uses `common.lyr`,
 joins `dialect.lyr`, the checker and `overload_tests.lyr`. It locates the selected
 function through the same checked occurrences used by hover. The [goal
 reporter](#goals-at-a-cursor) joins `dialect.lyr`, the checker, `display.lyr`,
-`goals.lyr` and `goals_main.lyr`. No tool links [faces.lyr](faces.lyr) yet, the
-[face lattice](faces.md) of the cubical core.
+`goals.lyr` and `goals_main.lyr`. No tool links the [faces and systems](faces.md)
+of the cubical core yet.
 
 The packaged [CLI entry](executable.lyr) links `dialect.lyr`, the checker sources
 above, `display.lyr` and `specialize.lyr`. It reads a single request byte followed

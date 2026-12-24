@@ -1,8 +1,9 @@
-# The face lattice against its rows and truth tables
+# Faces and systems against their rows and truth tables
 
-Suite 56 checks the [face lattice](../../../lyren/compiler/dependent/faces.md)
-of the cubical core. [replay.lyr](replay.lyr) joins `arena.lyr` and `faces.lyr`
-with each of the two programs below. Nothing else of the checker takes part.
+Suite 56 checks the [faces and systems](../../../lyren/compiler/dependent/faces.md)
+of the cubical core. [replay.lyr](replay.lyr) joins `arena.lyr`, `faces.lyr` and
+`systems.lyr` with each of the two programs below. Nothing else of the checker
+takes part.
 
 Run the suite alone as the [native replay](../native/README.md) describes, with
 the parts of row 56 of [suites.lyr](../suites.lyr). Its directory needs `c3` and
@@ -11,16 +12,36 @@ the parts of row 56 of [suites.lyr](../suites.lyr). Its directory needs `c3` and
 ## Rows
 
 [rows.lyr](rows.lyr) reads [kernel.jsonl](../../../lyren/.x/tests/kernel.jsonl)
-and gives one line for each row. For `kernel_meet`, `kernel_cover`,
-`kernel_subsume` and `kernel_neg` it reads the scenario, computes the answer
-and compares it with the row's `expect`. The other rows are pending. The
-output must match [rows.txt](rows.txt), so a new row needs a line there.
+and [transport.jsonl](../../../lyren/.x/tests/transport.jsonl) and gives one line
+for each row. The output must match [rows.txt](rows.txt), so a new row needs a
+line there. A row that asks for more than faces and systems is pending.
+
+- **Faces.** For `kernel_meet`, `kernel_cover`, `kernel_subsume` and
+  `kernel_neg` the program reads the scenario, computes the answer and compares
+  it with the row's `expect`.
+- **Systems.** Nine rows describe a tube, a path or the methods of a circle in
+  words. [problems.jsonl](problems.jsonl) has a reading of each, which is a
+  problem with its answer. [problems.lyr](problems.lyr) has the grammar and
+  solves it. A reading ends with the scenario and the expectation of its row
+  word for word, so a changed row needs a new reading. Both must reject or
+  neither.
+- **Cases.** The same file has 22 problems without a row. They vary the
+  readings, for example with a loop that closes, a corner where both sides
+  agree or a face that no side covers.
+
+`u : [k=0 -> c]; compose k [i=0 -> u] a` is the reading of `kernel_bad_base`. The
+value u is c where k is 0. The base of the composition along k is a, and its tube
+is u on the face i=0. So a and u must agree on i=0 and k=0, but there u is c.
+
+A value has no type here, so a reading leaves out what a row says about types.
+`kernel_empty` is a transport for every family, varying or not. `kernel_fun` fixes
+a point x, where h is a path from f to g. Whether a type makes a composition
+compute stays open, and the answer is then `composition`.
 
 [wrong.jsonl](wrong.jsonl) is the negative control. Its first row is right and
-the others expect a wrong answer: a face that is true or total, one that is
-not in normal form, one that lacks a cell and one at the other endpoint. The
-run must fail after the last row, and its output must match
-[wrong.txt](wrong.txt), which has both answers.
+every other row, reading and case has one fault: a wrong answer, other words
+than its row, a verdict unlike that of the row, or no row at all. The run must
+fail after the last line, and its output must match [wrong.txt](wrong.txt).
 
 ## Truth tables
 
@@ -38,12 +59,16 @@ The program reads one byte, checks that part of the cases and writes K.
 | 0–2 | Meet, join, cover and equality for all 6,561 pairs of assignments |
 | 3–11 | The same for 6,912 pairs of faces of two dimensions: the 48 of i and k with those of i and k, of k and l and of j and l |
 | 12–18 | 420 terms in place of a dimension: every literal, every meet and join of two literals, the reversal of every literal and of 200 nested terms such as `(x ∧ y) ∨ z`. Each goes into 41 faces that together have every assignment |
+| 19–21 | All 729 systems with three assignments of k and l as faces: the extent and whether it depends on k or l, then the overlaps, the sides that hold and the composition under each of the nine assignments |
 
 A part takes at most two thirds of the five billion instructions of a native
 program.
 
-Fifty-five wrong versions of the library each fail in at least one part. Each
-changes one place of `faces.lyr`, such as a meet that ignores a clash, a join
-that keeps a subsumed assignment or a substitution into the first cell only.
-Four of them are wrong for nested terms alone, for example a reversal that
-takes its term for a dimension.
+## Wrong versions
+
+The suite was tried on 92 wrong versions of the libraries. Each changes one
+place, such as a meet that ignores a clash, a join that keeps a subsumed
+assignment or a walk that forgets the ambient face. The 55 of `faces.lyr` each
+fail in at least one part of the tables. Of the 37 of `systems.lyr`, 33 fail in
+every part from 19 on. The other four change the open box, which only the rows
+and cases use.
