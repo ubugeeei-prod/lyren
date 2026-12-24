@@ -3,9 +3,13 @@
 // The edit buffer holds the gap code of each position, from 65540 that of
 // an arm at each parenthesis level, from shift_base a byte per position
 // for a line that moves two spaces in, then three registers.
-let env.std.text.utf8.(utf8_valid_prefix)
 let env.package.align
-let env.package.table
+let env.std.encoding.little
+let env.std.io.print
+let env.std.text.ascii.(layout, snake)
+let env.std.text.copy
+let env.std.text.scan
+let env.std.text.utf8.(utf8_valid_prefix)
 
 let shift_base  := 131080
 
@@ -44,31 +48,21 @@ let gap_of :=
   | (3    : u32) : gap -> margin_line
   | (code : u32) : gap -> arm_line (code - 4)
 
-let space :=
-  | 9  -> true
-  | 10 -> true
-  | 13 -> true
-  | 32 -> true
-  | _  -> false
+// The letters of env. and of with, as little.load packs them. A literal to
+// compare with would take space in the arena at every token.
+let env_word  := 779513445
 
-let skip :=
-  | (b : bytes) (i : u32) : u32 -> match space (get (b, i)) with
-    | true  -> skip b (i + 1)
-    | false -> i
+let with_word := 1752459639
 
-let line_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 10 -> i
-    | _  -> line_end b (i + 1)
+// The end of a line, or of the text at its zero sentinel.
+let line_end := scan.until_either 0 10
 
 let next_code :=
   | (b : bytes) (pos : u32) : u32 -> (
-    let i    := skip b pos;
-    let pair := get (b, i) * 256 + get (b, i + 1);
-    match pair = 12079 with
-      | true  -> next_code b (line_end b i)
-      | false -> i
+    let i := scan.past_layout b pos;
+    match get (b, i) with
+      | 47 when get (b, i + 1) = 47 -> next_code b (line_end b i)
+      | _                           -> i
   )
 
 // Only `:= (|` opens a sum. The parentheses in `:= | (x : u32)` bind a pattern.
@@ -96,32 +90,18 @@ let opens_arm :=
       | _  -> true
     | _   -> false
 
-let name_byte :=
-  | (95 : u32) -> true
-  | (x  : u32) -> (match x - 97 < 26 with
-    | true  -> true
-    | false -> x - 48 < 10
-  )
-
-let name_end :=
-  | (b : bytes) (i : u32) : u32 -> match name_byte (get (b, i)) with
-    | true  -> name_end b (i + 1)
-    | false -> i
-
 let scope_end :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 125 -> skip b (i + 1)
+    | 125 -> scan.past_layout b (i + 1)
     | 46  -> scope_end b (i + 1)
-    | _ when name_byte (get (b, i)) -> scope_end b (i + 1)
-    | _ when space (get (b, i))     -> scope_end b (i + 1)
-    | _                             -> i
+    | _ when snake (get (b, i))  -> scope_end b (i + 1)
+    | _ when layout (get (b, i)) -> scope_end b (i + 1)
+    | _                          -> i
 
 let starts_let :=
-  | (b : bytes) (i : u32) -> match get (b, i) with
-    | 108 when get (b, i + 1) = 101 -> match get (b, i + 2) with
-      | 116 -> space (get (b, i + 3))
-      | _   -> false
-    | _                             -> false
+  | (b : bytes) (i : u32) : bool -> match align.spells_let b i with
+    | true  -> layout (get (b, i + 3))
+    | false -> false
 
 // The end of the import whose path starts at i, as env.std.build does in
 // let env.std.build.(package, tool). A binding of a path has its colon
@@ -130,10 +110,10 @@ let import_end :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := get (b, i);
     match x with
-      | 46                 -> import_end b (i + 1)
-      | 40                 -> group_end b i
-      | _ when name_byte x -> import_end b (i + 1)
-      | _                  -> i
+      | 46             -> import_end b (i + 1)
+      | 40             -> group_end b i
+      | _ when snake x -> import_end b (i + 1)
+      | _              -> i
   )
 
 let group_end :=
@@ -145,14 +125,7 @@ let group_end :=
 let starts_import :=
   | (b : bytes) (i : u32) : bool -> match starts_let b i with
     | false -> false
-    | true  -> (
-      let path := skip b (i + 3);
-      let end  := name_end b path;
-      let head := get (b, path) * 256 + get (b, path + 1);
-      match end - path with
-        | 3 when head = 25966 -> get (b, path + 2) * 256 + get (b, end) = 30254
-        | _                   -> false
-    )
+    | true  -> little.load b (scan.past_layout b (i + 3)) = env_word
 
 // Whether a blank line, or one that holds only a comment, comes between end
 // and next.
@@ -168,7 +141,7 @@ let parted :=
 let join_import :=
   | (b edits : bytes) (path : u32) : u32 -> (
     let end  := import_end b path;
-    let next := skip b end;
+    let next := scan.past_layout b end;
     match starts_import b next with
       | true  -> match parted b end next with
         | true  -> 0
@@ -195,24 +168,12 @@ let quoted_end :=
       | _                -> 0
   )
 
-let line_start :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ when get (b, i - 1) = 10 -> i
-    | _                          -> line_start b (i - 1)
-
 let starts_with :=
-  | (b : bytes) (i : u32) : bool -> (
-    let wi := get (b, i) * 256 + get (b, i + 1);
-    let th := get (b, i + 2) * 256 + get (b, i + 3);
-    match wi with
-      | 30569 -> match th with
-        | 29800 -> match name_byte (get (b, i + 4)) with
-          | true  -> false
-          | false -> true
-        | _     -> false
-      | _     -> false
-  )
+  | (b : bytes) (i : u32) : bool -> match little.load b i = with_word with
+    | false -> false
+    | true  -> match snake (get (b, i + 4)) with
+      | true  -> false
+      | false -> true
 
 // Whether the gap at i starts a clause line, as the first clause of a
 // declaration and each constructor of a sum do.
@@ -234,8 +195,8 @@ let mark_arm :=
     let x    := get (b, i);
     match starts_with b i with
       | true  -> (
-        let start  := line_start b i;
-        let first  := skip b start;
+        let start  := scan.back_until 10 b i;
+        let first  := scan.past_layout b start;
         let margin := match starts_clause edits first with
           | true  -> 2
           | false -> first - start;
@@ -250,8 +211,8 @@ let mark_arm :=
       )
       | false -> match opens_arm b i with
         | true  -> (
-          let start   := line_start b i;
-          let first   := skip b start;
+          let start   := scan.back_until 10 b i;
+          let first   := scan.past_layout b start;
           let current := get (edits, slot);
           match true with
             | _ when starts_clause edits i -> 0
@@ -283,7 +244,7 @@ let leaves_line :=
 // Once a first clause leaves its let line for a line two spaces in, each
 // later line of the declaration moves two spaces in with it, until a line
 // starts a sibling clause: a bar at depth 0 while no match is open there,
-// or the next declaration, whose leading comments unshift puts back.
+// or the next declaration, whose leading comments mark puts back.
 let follow :=
   | (b edits : bytes) (end i depth : u32) : u32 -> (
     let x      := get (b, i);
@@ -311,17 +272,6 @@ let follow :=
         | _                  -> put (edits, shift_base + i, 1)
   )
 
-// The comment block that leads the next declaration, from at up to the
-// let at end, keeps its place. Each block is cleared once, when its
-// declaration starts, so the work stays linear in the source.
-let unshift :=
-  | (edits : bytes) (at end : u32) : u32 -> match at < end with
-    | false -> 0
-    | true  -> (
-      let _ := put (edits, shift_base + at, 0);
-      unshift edits (at + 1) end
-    )
-
 // What comes before the next declaration: the start of the file, code,
 // or a block of comments on lines of their own from the byte it holds.
 // A declaration takes a blank line before it, ahead of such a block,
@@ -346,7 +296,7 @@ let mark :=
     b     : bytes, edits : bytes, end : u32,
     depth : u32, sum : bool, leading : leader
   ) : bool -> (
-    let i        := skip b end;
+    let i        := scan.past_layout b end;
     let _        := follow b edits end i depth;
     let x        := get (b, i);
     let pair     := x * 256 + get (b, i + 1);
@@ -372,18 +322,20 @@ let mark :=
       | _ when separate -> (
         let _     := put (edits, 65540, 0);
         let _     := put (edits, shift_state, 0);
-        let first := skip b (i + 3);
+        let first := scan.past_layout b (i + 3);
         let name  := match get (b, first) with
           | 123 -> scope_end b (first + 1)
           | _   -> first;
-        let after  := name_end b name;
-        let assign := skip b after;
+        let after  := scan.past_snake  b name;
+        let assign := scan.past_layout b after;
         let kind   := get (b, assign);
         let _      := match leading with
           | file_start -> 0
           | after_code -> declaration_gap edits i
           | comments_from block_start -> (
-            let _ := unshift edits block_start i;
+            // The comments keep their place. They are cleared once, so the
+            // work stays linear in the source.
+            let _ := copy.fill edits 0 (i - block_start) (shift_base + block_start);
             put (edits, block_start, gap_code blank_line)
           );
         match kind with
@@ -445,22 +397,22 @@ let mark :=
             | false -> 0
           | false -> 0;
         let next := match x with
-          | 39                 -> 0
-          | 34                 -> quoted_end b (i + 1)
-          | _ when name_byte x -> name_end b i
-          | _                  -> i + 1;
+          | 39             -> 0
+          | 34             -> quoted_end b (i + 1)
+          | _ when snake x -> scan.past_snake b i
+          | _              -> i + 1;
         match next with
           | 0 -> false
           | _ -> mark (b, edits, next, depth, sum, after_code)
       )
   )
 
-let copy :=
+let push_part :=
   | (text b : bytes) (i end : u32) : u32 -> match i = end with
     | true  -> 0
     | false -> (
       let _ := align.push text (get (b, i));
-      copy text b (i + 1) end
+      push_part text b (i + 1) end
     )
 
 // A line break in the input's convention, then the next line's indentation.
@@ -487,7 +439,7 @@ let gap_text :=
       | false -> 0;
     match spacing with
       | source_gap  -> (
-        let _ := copy text b pos i;
+        let _ := push_part text b pos i;
         match starts with
           | true  -> indent_by text shift
           | false -> 0
@@ -500,7 +452,7 @@ let gap_text :=
 
 let render :=
   | (text b edits : bytes) (pos : u32) (crlf : bool) : u32 -> (
-    let i := skip b pos;
+    let i := scan.past_layout b pos;
     let _ := gap_text text b edits pos i (gap_of (get (edits, i))) crlf;
     let x := get (b, i);
     match x = 0 with
@@ -537,16 +489,16 @@ let ingest :=
             let _    := render text b edits 0 crlf;
             align.flush text
           )
-          | false -> table.write_bytes b 0 i
+          | false -> print.part b 0 i
       )
       | false -> match i = 65535 with
-        | true  -> (let prefix := table.write_bytes b 0 i; unchanged x)
+        | true  -> (let prefix := print.part b 0 i; unchanged x)
         | false -> (
           let _       := put (b, i, x);
           let allowed := match x with
-            | 0              -> false
-            | _ when space x -> true
-            | _              -> printed x;
+            | 0               -> false
+            | _ when layout x -> true
+            | _               -> printed x;
           let safe := match ok with
             | true  -> allowed
             | false -> false;

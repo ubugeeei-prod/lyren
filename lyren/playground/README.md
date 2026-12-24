@@ -12,7 +12,7 @@ WebAssembly and runs them in a worker.
 | inspect | [inspect.lyr](inspect.lyr) | Summarize the image and module that Run built |
 | share | [share.lyr](share.lyr) | Encode and decode a shared address |
 | lint | [lint.lyr](../lint/lint.lyr) itself | Lint: the source lint's L1 to L6 |
-| format | [utf8.lyr](../std/text/utf8.lyr), [table.lyr](../fmt/table.lyr), [align.lyr](../fmt/align.lyr), then [fmt.lyr](../fmt/fmt.lyr) | Format: the S0 formatter |
+| format | [table.lyr](../fmt/table.lyr), [align.lyr](../fmt/align.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -63,8 +63,7 @@ chmod 700 "$work/wasm1"
 "$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
 "$work/c0" < lyren/lint/lint.lyr > "$work/lint.b0"
 "$work/wasm1" < "$work/lint.b0" > "$work/lint.wasm"
-bash .x/join.sh lyren/std/text/utf8.lyr lyren/fmt/{table,align,fmt}.lyr \
-  > "$work/format.lyr"
+bash .x/join.sh lyren/fmt/{table,align,fmt}.lyr > "$work/format.lyr"
 "$work/c0" < "$work/format.lyr" > "$work/format.b0"
 "$work/wasm1" < "$work/format.b0" > "$work/format.wasm"
 for f in lyren/lsp/common.lyr lyren/build/messages.lyr "$page/codes.lyr"
