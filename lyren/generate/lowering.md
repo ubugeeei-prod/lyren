@@ -197,16 +197,19 @@ value. Status 1 means it failed and already dropped what it held.
   body checks each arm against it, as the checker does, so under `: str`
   the arm `"b"` lends its text. Any other mismatch rejects the function
   for type.
-- **Recursion.** Only a function that writes its result type may call
-  itself. Such a call has the written type and reads what the previous
+- **Recursion.** A call of a function whose typing is still running, its
+  own or that of a function it calls, needs the callee's result type
+  written, in its clause or its signature. Without one the call is
+  unsupported recursion. A function's call of itself reads what the previous
   pass found: the first requests and the regions that the result may
   reach. Typing repeats until those stop changing. A first request
   changes once and regions only grow, so a few passes settle them, and
   limit 4 stops a function that has not settled in 40. A function `turn`
   with providers `p`, `q` and `t` that calls `turn q t p 0` settles in
-  four passes, and its result may reach all three. A call of another
-  function whose typing is still running, as when two functions call
-  each other, is unsupported recursion. Termination is not checked:
+  four passes, and its result may reach all three. When a function calls
+  another one that is still being typed, the whole unit is typed again
+  until no function's requests and regions change, since each may have read
+  too little of the other. Termination is not checked:
   [chapter 08](../.x/spec/08-recursion.md) certifies total recursion by
   a descending argument, or lets a runtime definition carry `diverge`,
   while the generator accepts `build`, whose argument grows toward its
@@ -220,8 +223,27 @@ value. Status 1 means it failed and already dropped what it held.
   [rule R044](../.x/spec/index.json#L264) asks of tail calls:
   `| (n : u32) : u32 -> match n with | 100000 -> n | _ -> count (n + 1)`
   returns. A call that an arm outlives, as when the arm still holds an
-  owned local or adds to the call's value, stays a step. R044's own
-  case, `even` and `odd` calling each other, waits on mutual recursion.
+  owned local or adds to the call's value, stays a step.
+- **Groups.** S0 keeps a frame for a tail call of another function, while
+  R044's own case, `even` and `odd` calling each other, needs constant
+  depth too. So functions that call each other, directly or through others,
+  become one S0 function that calls itself. It takes the first member's
+  name, and its first input selects the member by its place in the unit:
+
+  ```lyren
+  let lr_even :=
+    | (m : bytes) (v0 v1 : u32) : (u32, u32) -> match v0 with
+      // even
+      | 0 -> ...
+      // odd
+      | _ -> ...
+  ```
+
+  `odd (n - 1)` in tail position becomes `lr_even m 1 v3`, and
+  `even 100001` returns. The group takes the inputs of its widest member,
+  and a call passes zeros for those its callee lacks. Each member keeps the
+  frame words of a function of its own beside those inputs, since S0 takes
+  an arm's back at its end.
 - **Restrictions.** `no_heap` and `no_alloc` are build conditions on the
   work main reaches, not declaration attributes. Each function records
   its first slot request and its first one that no provider it installed

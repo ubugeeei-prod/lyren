@@ -3,28 +3,14 @@
 // lowered again in declaration order with output. Both passes take the
 // same path, so they reach the same types and verdicts.
 let function_type :=
-  | (g b : bytes) (index at : u32) : u32 -> match declared_state g index with
-    | 2 -> declared_meaning g index
-    | 3 -> declared_meaning g index
-    | 1 -> recursive_type g b index at
-    | _ -> type_function g b index
-
-// A call of a function whose lowering is still running. The function
-// being lowered may call itself when its clause or its signature writes its
-// result type, as in | (n : u32) : tree u32 -> body. Other recursion, such
-// as two functions that call each other, is not read yet.
-let recursive_type :=
   | (g b : bytes) (index at : u32) : u32 -> (
-    let result  := sibling_of b (child_of b (first_child b (declared_value g index)));
-    let allowed := match load_word g 92 = index + 1 with
-      | true  -> node_kind b result = tree_result
-      | false -> false;
-    match allowed with
-      | false -> lacking g lacking_recursion at
-      | true  -> (
-        let _ := store_word g 96 1;
-        written_type g b (child_of b result) lacking_input
-      )
+    let ty := match declared_state g index with
+      | 2 -> declared_meaning g index
+      | 3 -> declared_meaning g index
+      | 1 -> recursive_type g b index at
+      | _ -> type_function g b index;
+    let _ := join_group g index;
+    ty
   )
 
 // A callee typed on its first call nests inside its caller, so the
@@ -41,6 +27,7 @@ let type_function :=
         let _     := store_word g 44 1;
         let _     := store_word g 60 nested;
         let _     := store_word g 96 0;
+        let _     := store_word g (group_caller index) (load_word g 92);
         let ty    := lower_function g b index;
         let typed := match load_word g 96 with
           | 0 -> ty
@@ -246,24 +233,35 @@ let close_groups :=
 let emit_function :=
   | (g b : bytes) (index first body : u32) : u32 -> (
     let floor  := local_count g;
-    let _      := emit_text g "\nlet lr_";
-    let _      := emit_spelling g b (declared_name g index);
-    let _      := emit_text g " :=\n  | (m : bytes)";
+    let member := grouped g index;
     let inputs := bind_inputs g b first 0;
-    let _      := emit_parameters g 0 inputs;
-    let _      := store_word g 36 inputs;
-    let _      := emit_text g " : (u32, u32) -> (";
-    let _      := store_word g 100 (child_of b (sibling_of b (child_of b body)));
+    let words  := match member with
+      | true  -> open_member g b index
+      | false -> open_function g b index inputs;
+    let _ := store_word g 36 words;
+    let _ := store_word g 100 (child_of b (sibling_of b (child_of b body)));
     let (ty, operand) := lower g b body;
     let _ := declare_regions g index (region_of g operand);
     let _ := drop_inputs g (local_count g) floor (node_start b body);
     let _ := store_word g 20 floor;
     let _ := store_word g 28 (unwind_floor g);
     let _ := finish_group g b ty operand 0;
-    let _ := emit_text g "\n  )\n";
+    let _ := match member with
+      | true  -> emit_text g "\n    )"
+      | false -> emit_text g "\n  )\n";
     match is_result ty with
       | true  -> lacking g lacking_handler (node_start b body)
       | false -> ty
+  )
+
+let open_function :=
+  | (g b : bytes) (index inputs : u32) : u32 -> (
+    let _ := emit_text g "\nlet lr_";
+    let _ := emit_spelling g b (declared_name g index);
+    let _ := emit_text g " :=\n  | (m : bytes)";
+    let _ := emit_parameters g 0 inputs;
+    let _ := emit_text g " : (u32, u32) -> (";
+    inputs
   )
 
 let type_functions :=
@@ -283,7 +281,7 @@ let lower_functions :=
     | false -> 0
     | true  -> (
       let _ := match declared_kind g index = kind_function with
-        | true  -> lower_function g b index
+        | true  -> lower_member g b index
         | false -> 0;
       lower_functions g b (index + 1)
     )
@@ -322,14 +320,17 @@ let emit_providers :=
 // declared providers, runs main and lets the runtime check the slots and
 // report the outcome. A reported value follows it.
 let emit_main :=
-  | (g b : bytes) (result_type : u32) (reported : bool) : u32 -> (
+  | (g b : bytes) (index result_type : u32) (reported : bool) : u32 -> (
     let held := match owned result_type with
       | true  -> 1
       | false -> 0;
     let _ := emit_text g "\nlet main :=\n  | (_ : u32) -> (";
     let _ := emit_text g "\n    let m := machine_new 0;";
     let _ := emit_providers g b 0;
-    let _ := emit_text g "\n    let (outcome, result) := lr_main m;";
+    let _ := emit_text g "\n    let (outcome, result) := ";
+    let _ := emit_callee g b index;
+    let _ := emit_padding g b index 0;
+    let _ := emit_byte g 59;
     let _ := match reported with
       | true  -> emit_report g result_type
       | false -> (
@@ -403,7 +404,7 @@ let enter_main :=
       | _ when opposite (reportable reported ty) ->
         lacking g lacking_entry (node_start b (declared_name g index))
       | _ when 0 < forbidden -> refuse g violated_effect (forbidden - 1)
-      | _                    -> emit_main g b ty reported
+      | _                    -> emit_main g b index ty reported
   )
 
 // The first request main reaches that the build restriction forbids, as
@@ -463,6 +464,7 @@ let generate_unit :=
   | (g b : bytes) (root restriction : u32) (reported : bool) : u32 -> (
     let _ := clear_registers g 0 generate_declaration_base;
     let _ := clear_registers g generate_bucket_base generate_local_base;
+    let _ := clear_registers g generate_group_base  generate_arena_size;
     let _ := store_word g 64 restriction;
     let _ := match true with
       | _ when root = 0 -> lacking g lacking_tree 0
@@ -471,6 +473,13 @@ let generate_unit :=
       | _ when opposite (load_declarations g) -> lacking g lacking_tree 0
       | _ -> (
         let _ := type_functions g b 0;
+        let _ := match load_word g group_pending with
+          | 0 -> 0
+          | _ -> (
+            let _ := store_word g 44 1;
+            let _ := settle_unit g b 0;
+            store_word g 44 0
+          );
         let _ := emit_text g "// Generated from a next-dialect unit.\n";
         let _ := lower_functions g b 0;
         let _ := emit_bit_helpers g;
