@@ -31,11 +31,15 @@ between files. For the run filter, then join these files in this order.
    from the signature.
 4. [numerals.lyr](numerals.lyr) tests a numeral pattern against a number and
    reads the integer scalar that a name spells.
-5. [records.lyr](records.lyr) constructs nominal values, through their
+5. [floats.lyr](floats.lyr) rounds a number to a floating format and gives
+   a numeral the scalar that a written type names.
+6. [literals.lyr](literals.lyr) reads the exact value of a numeral that no
+   integer of 64 bits holds, see [floats](floats.md).
+7. [records.lyr](records.lyr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
-6. [handlers.lyr](handlers.lyr) runs a handler scope, `with attempt (e)`.
-7. [operators.lyr](operators.lyr) runs the operators on integers and truth
+8. [handlers.lyr](handlers.lyr) runs a handler scope, `with attempt (e)`.
+9. [operators.lyr](operators.lyr) runs the operators on integers and truth
    values.
 8. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
    `saturating.add`, and the same forms of `sub` and `mul`.
@@ -629,10 +633,10 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 120,932 of the
-655,359 bytes and about 32,200 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 132,932 of the
+655,359 bytes and about 35,800 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 39,849 bytes and about 11,300 tokens. A written byte
+the lexer's text decoder, 41,849 bytes and about 12,000 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
 darwin-01, where the one filter before the split took 0.16 s.
@@ -652,8 +656,8 @@ other than `attempt`, destructors with effects, constructor clauses and
 top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are
-a unit that uses the name `float`, `f32` or `f64` without declaring it
-at top level, since nothing here rounds, a comparison chain, hex numerals with a point or an
+`float 128`, a unit that names a floating type and writes an integer
+past 64 bits, a comparison chain, an integer written with a point or an
 exponent, a
 choice between heads by any other integer type, and the loan that a
 clause value bound in the caller's frame keeps while a later call takes
