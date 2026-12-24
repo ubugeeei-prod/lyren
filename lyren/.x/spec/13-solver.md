@@ -404,7 +404,7 @@ The replay of Tono already has one check for the steps 2, 3 and 6, the
 [node of bounds](#rows-and-their-combination), and computes in the range of step
 5. That is version 7 of the signature. The search is what these steps still add.
 
-Three limits stay open next to these steps:
+Two limits stay open next to these steps:
 
 - **Kernel.** Accepted replay is no kernel proof. A chain needs nodes of two
   premises, because the adapter refuses three. It rebuilds many chains of three
@@ -412,8 +412,8 @@ Three limits stay open next to these steps:
   [what the kernel lacks](../../../tono/kernel.md#what-the-kernel-lacks).
   Longer proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker does not call the solver yet.
-- **Size.** Tono is close to the [limit of the driver](../../../tono/README.md#limits),
-  which has about 50 tokens left. The search for a node of bounds needs more. Suite
-  33 already builds Tono with the
-  [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens), and the
-  driver has to do that too.
+
+The size of Tono no longer stands in the way. Suite 33 and `lyren build` compile
+it with the
+[wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens), which
+leaves [room for the search](../../../tono/README.md#limits).

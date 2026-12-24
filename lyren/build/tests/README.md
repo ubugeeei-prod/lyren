@@ -88,6 +88,13 @@ silicon binds, because no Mac runs in CI. It reads the
 the boot gives it. C0 refuses a name that a unit misses or declares twice, and
 a line that asks for memory behind another one.
 
+[limits.lyr](limits.lyr) runs as its own program on the workspace in
+[limits](limits/.config.lyr), for which it writes four large parts. A library, a
+program and a suite above the limits of the plain C0 must build and run, the
+program for each backend. An image that is too long to run must still build as
+B0. Past each other [limit of a target](../README.md#limits-of-a-target) all
+three must stop with its own message.
+
 [stale.lyr](stale.lyr) runs as its own program on the workspace in
 [stale](stale/.config.lyr). It gives every target an old product of 16
 megabytes with a wrong key, which is more to hash than one process has fuel

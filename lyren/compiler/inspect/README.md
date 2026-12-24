@@ -494,9 +494,11 @@ at the first byte past a bound. It finds a subject by bisection and
 computes the checksum once.
 
 `origins` accepts every unit C0 accepts for an executable, within C0's
-own limits and these: 512 functions and 4,096 bytes of names. Like
-[cost.lyr](../cost.lyr) it gives C0 962,000 bytes of arena, so a unit whose
-clause groups need more of C0's arena fails here with C0's E56.
+own limits and these: 512 functions and 4,096 bytes of names. It gives C0
+16,000 bytes less of arena than C0 has, so a unit whose clause groups need
+those fails here with C0's E56. The layout file of the C0 core sets the other
+limits. The packaged `origins` has layout_wide.lyr, like the `c0_wide` that
+compiles for `lyren profile`.
 Its own failures print one line starting with `origins:` before any
 sidecar byte.
 

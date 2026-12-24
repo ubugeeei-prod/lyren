@@ -27,7 +27,8 @@ From the repository root, set `T` to the native tool directory and `D` to
 a private temporary directory. Prepare the two inputs.
 
 ```sh
-cat lyren/build/interfaces/{input,scan,modules}.lyr lyren/build/interfaces.lyr \
+bash .x/join.sh lyren/build/interfaces/{input,scan,modules}.lyr \
+  lyren/build/interfaces.lyr \
   > "$D/interfaces.lyr"
 cat tests/compiler/visibility/link/fixtures.lyr > "$D/fixtures.lyr"
 ```

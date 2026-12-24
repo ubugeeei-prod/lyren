@@ -70,11 +70,9 @@ it reads that none of its other dependencies reach, so certificates lists
 replay alone. Those dependencies and theirs hold every file that the
 library reads, so each library compiles with them alone. In a
 workspace with the member `tono`, `lyren build //tono:solver` writes the
-image that the recipe above lowers. `lyren build //tono:session` is meant to
-write a B0 library whose header names `run_session`, but it fails with E1: the
-library has more than the 122,879 source bytes that the driver allows here. The
-repository root does not list the member yet, so build Tono here with the
-recipe.
+image that the recipe above lowers. `lyren build //tono:session` writes a B0
+library whose header names `run_session`. The repository root does not list the
+member yet, so build Tono here with the recipe.
 
 Another package reaches Tono only through `run_session` in session.lyr
 and `word_at` and `set_word` in words.lyr, the three functions marked
@@ -597,5 +595,6 @@ than replay accepts.
 
 The solver is about 189 KB of source with 33,048 tokens. The wide compiler
 reads 655,359 bytes and 163,838 tokens, so a further theory fits in the same
-unit. The driver compiles packages with the limits of the plain C0. It will
-refuse `//tono:solver` when that has more than 33,097 tokens.
+unit. [lyren build](../lyren/build/README.md#limits-of-a-target) has the same
+limits and runs an image of at most 65,536 instructions. The one of the solver
+has about 37,200.

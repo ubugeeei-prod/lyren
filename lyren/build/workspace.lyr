@@ -136,16 +136,35 @@ let output_mode :=
     | 73 -> literal ".ll"
     | _  -> fail "Unknown output format.\n"
 
-// C0 reads at most 122879 bytes. Like the package, pass a larger unit
-// through the adjacent trim filter, which drops only whole-line comments
+// The adjacent c0_wide is C0 with room for 655359 bytes and 163838 tokens. Pass
+// a larger unit through the trim filter, which drops only whole-line comments
 // and blanks between tokens. The image is unchanged, so no key names trim.
 let c0_text :=
-  | (input : u32) : u32 -> match 122879 < length input with
+  | (input : u32) : u32 -> match 655359 < length input with
     | false -> input
     | true  -> execute ("trim", input)
 
 let c0_unit :=
-  | (target input : u32) : u32 -> analyze "c0" target (c0_text input)
+  | (target input : u32) : u32 -> analyze "c0_wide" target (c0_text input)
+
+// c0_wide emits up to 260000 instructions. The lowerers read 65536, both those
+// that make another product of an image and those that run it. Name what is too
+// long, since some of them stop at such an image without a word.
+let short_image :=
+  | (target image : u32) : u32 -> (
+    let count := (length image - 4) / 5;
+    match 65536 < count with
+      | false -> image
+      | true  -> (
+        let limit := " instructions. lyren runs and translates at most 65536.";
+        let owned := cat target (literal " has ") (digits count);
+        fatal 0 0 (append owned (literal limit))
+      )
+  )
+
+let translated :=
+  | (lowerer : bytes) (target input : u32) : u32 ->
+    execute (lowerer, short_image target (c0_unit target input))
 
 let compile :=
   | (mode input target : u32) : u32 -> match mode with
@@ -153,11 +172,11 @@ let compile :=
     | 66 -> c0_unit target input
     | 68 -> c0_unit target input
     | 76 -> compile_library input target
-    | 69 -> execute ("lower",        c0_unit target input)
-    | 77 -> execute ("darwin_arm64", c0_unit target input)
-    | _ when mode - 49 < 3 -> execute ("wasi",         c0_unit target input)
-    | 87 -> execute ("wasm",         c0_unit target input)
-    | 73 -> execute ("llvm",         c0_unit target input)
+    | 69 -> translated "lower"        target input
+    | 77 -> translated "darwin_arm64" target input
+    | _ when mode - 49 < 3 -> translated "wasi"         target input
+    | 87 -> translated "wasm"         target input
+    | 73 -> translated "llvm"         target input
     | _  -> fail "No emitter for this profile.\n"
 
 // The interface linker refuses a name with the node of its source, a tab and
@@ -226,7 +245,7 @@ let build :=
       | 77 -> cache_key (tool "darwin_arm64") (call_tools 47 0 0 0) 0
       | _  -> 0;
     let frontend := executable_filter mode native_suite;
-    let compiler := cache_key (tool "c0") frontend 0;
+    let compiler := cache_key (tool "c0_wide") frontend 0;
     let backend  := match native_suite with
       | true  -> cache_key (tool "suite") (suite_runtime 0) emitter
       | false -> emitter;
@@ -321,9 +340,10 @@ let native_dev :=
 // exits with status 1. LYREN_TEST_CASE reaches the program on stdin, and a
 // suite runs only the cases whose titles contain it.
 let tested :=
-  | (image : u32) : u32 -> (
-    let result := run_image image (read_env (literal "LYREN_TEST_CASE"));
-    let _      := out (result % 2147483648);
+  | (target image : u32) : u32 -> (
+    let program := short_image target image;
+    let result  := run_image program (read_env (literal "LYREN_TEST_CASE"));
+    let _       := out (result % 2147483648);
     match result < 2147483648 with
       | true  -> 0
       | false -> fail "Test failed."
@@ -341,7 +361,7 @@ let suite :=
       | 0 -> find_root (current_path 0) true
       | _ -> (base, 0, records, 0);
     match native_dev (buffer graph) 0 with
-      | false -> tested (c0_unit expanded unit)
+      | false -> tested path (c0_unit expanded unit)
       | true  -> (
         let folder   := join dir (literal ".work/dev/.suites");
         let absolute := match record_byte path 0 = 47 with
@@ -380,8 +400,8 @@ let test :=
     let dev   := literal "dev";
     let image := build dir source plan target dev;
     match record_byte plan 0 with
-      | 66 -> tested image
-      | 84 -> tested image
+      | 66 -> tested target image
+      | 84 -> tested target image
       | _  -> run_suite dir (artifact (dir, target, dev, 0))
   )
 
@@ -391,12 +411,13 @@ let public_end :=
     | 10 -> i + 1
     | _  -> public_end b (line_end b i + 1)
 
-// A library artifact is a version line, the public rows and the image.
+// A library artifact is a version line, the public rows and the image. The
+// names of its exports stand one to a line before the unit, so trim keeps them.
 let compile_library :=
   | (input target : u32) : u32 -> (
     let end    := public_end (buffer input) 0;
     let public := slice input 0 end;
     let unit   := slice input end (length input);
-    let image  := analyze "library" target unit;
+    let image  := analyze "library" target (c0_text unit);
     cat (literal "lyren-library\t1\n") public image
   )

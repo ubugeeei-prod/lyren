@@ -117,7 +117,9 @@ cat {layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clause
 ```
 
 It accepts the same language and writes the same image for a unit that both
-read. The workspace builder uses it for the editor's next-dialect filters
+read. lyren carries it as `c0_wide` for
+[the targets that it builds](../../../build/README.md#limits-of-a-target). The
+workspace builder uses it for the editor's next-dialect filters
 and `fmt_next`, the conformance replay for its filters and the native
 suites through `compile_wide`. Give a new place a name in both files.
 

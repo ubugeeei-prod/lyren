@@ -127,14 +127,16 @@ with the same sources. It needs the files of suite 0 in DIR.
 
 | Generation | Compiler | Lowerer |
 | --- | --- | --- |
-| First | `c0`, which the seed translated | LOWER0, the seed |
+| First | `c0`, which the seed translated | LOWER0, the seed, or `lower` for the reader of suites |
 | Last | `c3` | [filter_entry.lyr][filter], built by `c3` and `lower3` |
 
 The seed gives each instruction a block of 64 bytes and moves one byte per
-system call. The last lowerer is the one of the [workspace tools][filters]. It
-packs the instructions, branches directly and buffers both streams. So the
-programs of the two generations have different machine code, and the suite
-fails if they are the same.
+system call. It refuses the reader of suites, which asks for 2 MiB, so `lower`
+takes that one: the seed's translation of the ordinary lowerer, whose programs
+move one byte per system call, too. The last lowerer is the one of the
+[workspace tools][filters]. It packs the instructions, branches directly and
+buffers both streams. So the programs of the two generations have different
+machine code, and the suite fails if they are the same.
 
 Each generation builds the printer of public types, the reader of test suites
 and three suites. Both images of a program must be equal. Then both programs
