@@ -334,13 +334,14 @@ inputs, type parameters, sums, records and overload sets.
   [construction in place](../.x/spec/25-placement.md) asks. The
   [placement replay](../../tests/compiler/placement/README.md) owns those
   rules in the generator.
-- **Storage regions.** A provider that a name or a field names outlives
-  the scope that uses it. The arena of `with (alloc (arena n)) (e)` has no
-  name, so this checker takes its region to end with the scope. A box
-  that `e` makes and gives as its value, alone or in an option, escapes
-  that region and is rejected for `region` at the scope. Numbers, truth
-  values and unit hold no storage, and a scope whose body requests none
-  gives only what was there before. Any other value of such a scope is
+- **Storage regions.** A provider that a name or a field names outlives the
+  scope that uses it. The arena of `with (alloc (arena n)) (e)` has no name,
+  so this checker takes its region to end with the scope. A box that `e`
+  makes and gives as its value, alone or in an option, escapes that region
+  and is rejected for `region` at the scope. Numbers, truth values and unit
+  hold no storage, and a scope whose body requests none gives only what was
+  there before. A body whose effects hold a variable may request some, as
+  the callback that has them does. Any other value of such a scope is
   unsupported `region`, as is one of a scope whose provider another
   expression computes: a type does not name the region of its storage, so
   the box that a function returns may lie in the arena or not. Only the
