@@ -566,7 +566,7 @@ against `strings.txt`.
 
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
-from the eight C0 core sources followed by `$t/export_entry.lr`, the peers
+from the nine C0 core sources followed by `$t/export_entry.lr`, the peers
 from `$t/callers.lr` and `$t/peers.lr`, the test linker from `abi.lr`,
 `abi_calls.lr`, `abi_x64.lr`, `abi_x64_export.lr`, `abi_x64_pack.lr`,
 `abi_x64_import.lr` and `$t/adapter.lr`, trimmed by a build of

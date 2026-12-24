@@ -44,7 +44,7 @@ N=lyren/compiler/backends/native
 H=lyren/build/native
 T=tests/compiler/native
 
-cat "$C"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$BUILD/bind.lr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$BUILD/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$BUILD/link.lr"
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
     "$T/run.lr" "$T/elf.lr" "$T/bootstrap.lr" "$T/cases.lr" \

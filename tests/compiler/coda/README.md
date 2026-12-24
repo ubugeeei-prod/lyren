@@ -37,7 +37,7 @@ H=lyren/build/native
 T=tests/compiler/coda
 D=.work/coda
 mkdir -p "$D"
-cat "$C"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
+cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
     "$T/fixtures.lr" "$T/limits.lr" "$T/cases.lr" "$T/assertions.lr" > "$D/common.lr"

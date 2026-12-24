@@ -17,9 +17,9 @@ trap 'rm -rf "$w"' EXIT
 c=lyren/bootstrap/c0/core
 n=lyren/compiler/backends/native
 m=lyren/bootstrap/b0/mlir
-cat "$c"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
     "$n/process_entry.lr" > "$w/bind.lr"
-cat "$c"/{layout_wide,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$c"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
     "$n/process_entry.lr" > "$w/bind_wide.lr"
 cat "$n"/{process,host_process,report_process}.lr lyren/build/native/records.lr \
     .x/native_host.lr > "$w/api.lr"

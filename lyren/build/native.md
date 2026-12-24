@@ -55,13 +55,13 @@ chmod 700 "$work/c0"
 cmp tests/bootstrap/lower.b0 "$work/lower.b0"
 "$seed" < "$work/lower.b0" > "$work/lower"
 chmod 700 "$work/lower"
-cat "$core"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr "$core/b0_entry.lr" > "$work/core.lr"
+cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$core/b0_entry.lr" > "$work/core.lr"
 "$work/c0" < "$work/core.lr" > "$work/rebuilt.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 
-cat "$core"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr "$native/process_entry.lr" > "$work/bind.lr"
+cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr "$native/process_entry.lr" > "$work/bind.lr"
 cat "$native/linux_x64.lr" "$native/linux_process.lr" > "$work/link.lr"
-cat "$core"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
   "$native"/{linux_x64,process}.lr lyren/build/native.lr > "$work/driver.lr"
 "$work/c0" < lyren/build/native/bind_input.lr > "$work/trim.b0"
 "$work/lower" < "$work/trim.b0" > "$work/trim"

@@ -104,7 +104,7 @@ to the ordinary C0 path. The dependent checker does not accept bytes.
 
 Concatenate the [C0 core](../../bootstrap/c0/core/) in this order.
 
-1. layout.lr, lexer.lr, image.lr, signatures.lr, expressions.lr
+1. layout.lr, lexer.lr, modules.lr, image.lr, signatures.lr, expressions.lr
 2. variants.lr, emit.lr, clauses.lr
 
 Append these files in order, with LF between files.

@@ -64,7 +64,7 @@ drops them first.
 ```
 "$work/c0" < ../../../build/native/bind_input.lr | "$work/lower" > "$work/trim"
 chmod 700 "$work/trim"
-cat ../../../bootstrap/c0/core/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat ../../../bootstrap/c0/core/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
   linux_x64.lr compile_entry.lr | "$work/trim" > "$work/native.lr"
 "$work/c0" < "$work/native.lr" > "$work/native.b0"
 "$work/lower" < "$work/native.b0" > "$work/native"

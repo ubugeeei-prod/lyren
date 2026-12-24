@@ -27,7 +27,7 @@ Use a shell which stops on errors and discard any output of a failed tool.
 
 Keep the standalone Darwin lowerer's declarations up to its plain B0
 entry. Append the host module and process entry in that order. The binder
-and driver use the same eight core files as Linux.
+and driver use the same nine core files as Linux.
 Use the [binder input filter](native/bind_input.lr) only on the private
 driver unit. It keeps the source within C0's 122,879-byte limit.
 
@@ -37,7 +37,7 @@ tools=$work
 core=lyren/bootstrap/c0/core
 native=lyren/compiler/backends/native
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat "$core"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lr \
   > "$work/core.lr"
 cat "$work/core.lr" "$native/process_entry.lr" > "$work/bind.lr"
 cat "$native"/{darwin_macho,darwin_word,darwin_segment}.lr > "$work/arm64.lr"
