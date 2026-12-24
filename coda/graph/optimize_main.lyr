@@ -60,7 +60,7 @@ let main :=
     let last  := take b line;
     let first := after b line;
     let _     := name_passes b first last;
-    let kind  := match true with
+    let kind  := match line with
       | _ when text.is_word b line "write"  -> new_module
       | _ when text.is_word b line "report" -> changes
       | _                                   -> no_output 0;
@@ -91,9 +91,9 @@ let no_output :=
 let take :=
   | (b : bytes) (at : u32) : u32 -> (
     let x := read 0;
-    let _ := match at < line + line_room with
-      | true  -> 0
-      | false -> text.stop "malformed request";
+    let _ := match at with
+      | _ when at < line + line_room -> 0
+      | _                            -> text.stop "malformed request";
     match x with
       | 10 -> (
         let _ := put (b, at, 32);
@@ -113,25 +113,24 @@ let after :=
 
 // Every word has to name a pass, before the module is read.
 let name_passes :=
-  | (b : bytes) (word last : u32) : u32 -> match word < last with
-    | false -> 0
-    | true  -> (
+  | (b : bytes) (word last : u32) : u32 -> match word with
+    | _ when word < last -> (
       let _ := passes.named b word;
       name_passes b (after b word) last
     )
+    | _                  -> 0
 
 let spend :=
-  | (left cost : u32) : u32 -> match left < cost with
-    | true  -> text.stop "unsupported size"
-    | false -> left - cost
+  | (left cost : u32) : u32 -> match left with
+    | _ when left < cost -> text.stop "unsupported size"
+    | _                  -> left - cost
 
 // Run the pass of each word over the functions from one place to another.
 // Return where they stand in the end.
 let each :=
   | (b : bytes) (kind : output) (word last at stop left : u32) : (u32, u32) ->
-    match word < last with
-      | false -> (at, stop)
-      | true  -> (
+    match word with
+      | _ when word < last -> (
         let to   := other at;
         let _    := cells.store4 b rewrite.stop (to + room);
         let it   := passes.named b word;
@@ -141,16 +140,17 @@ let each :=
         let _    := place_names b to end;
         each b kind (after b word) last to end rest
       )
+      | _                  -> (at, stop)
 
 let other :=
-  | (at : u32) : u32 -> match at < places.other_code with
-    | true  -> places.other_code
-    | false -> places.code
+  | (at : u32) : u32 -> match at with
+    | _ when at < places.other_code -> places.other_code
+    | _                             -> places.code
 
 let place_names :=
-  | (b : bytes) (at stop : u32) : u32 -> match at = stop with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
       let _    := names.set_code b (cells.load b at) at;
       let _    := names.set_mark b (cells.load b at) 0;
       let next := flow.survey b at;
@@ -159,16 +159,17 @@ let place_names :=
 
 let functions :=
   | (b : bytes) (it : passes.pass) (kind : output) (word at stop to : u32) : u32 ->
-    match at = stop with
-      | true  -> to
-      | false -> (
+    match at with
+      | _ when at = stop -> to
+      | _ -> (
         let next := check.examine b at;
-        let (how, count, end) := match cells.load b at |> passes.stays b it with
-          | true  -> function b it at next to
-          | false -> (changed, 1, to);
+        let f    := cells.load b at;
+        let (how, count, end) := match f with
+          | _ when passes.stays b it f -> function b it at next to
+          | _                          -> (changed, 1, to);
         let _ := match kind with
           | new_module -> 0
-          | changes    -> report b word (cells.load b at) how count;
+          | changes    -> report b word f how count;
         functions b it kind word next stop end
       )
 
@@ -183,36 +184,37 @@ let outcome := (
 // after its new or old code.
 let function :=
   | (b : bytes) (it : passes.pass) (at next to : u32) : (outcome, u32, u32) ->
-    match next - at < 131072 with
-      | false -> (too_large, 0, keep b at next to)
-      | true  -> (
+    match next - at with
+      | _ when next - at < 131072 -> (
         let _     := stand.begin b at;
         let count := passes.find b it at;
         match count with
           | 0 -> (unchanged, 0, keep b at next to)
           | _ -> attempt b at next to count
       )
+      | _                         -> (too_large, 0, keep b at next to)
 
 // The new code only stays if the verifier accepts it.
 let attempt :=
   | (b : bytes) (at next to count : u32) : (outcome, u32, u32) -> (
     let end := rewrite.function b at to;
-    match get (b, rewrite.is_full) with
-      | 0 -> (
+    match rewrite.space_of b with
+      | rewrite.fits -> (
         let _ := check.examine b to;
         match check.refused b with
           | 0 -> (changed, count, end)
           | _ -> (refused, count, keep b at next to)
       )
-      | _ -> (too_large, count, keep b at next to)
+      | rewrite.overflows -> (too_large, count, keep b at next to)
   )
 
 // Other functions can have taken the room for this one.
 let keep :=
   | (b : bytes) (at next to : u32) : u32 ->
-    match cells.load4 b rewrite.stop < to + (next - at) with
-      | true  -> text.stop "unsupported size"
-      | false -> cells.copy b at next to
+    match to with
+      | _ when cells.load4 b rewrite.stop < to + (next - at) ->
+        text.stop "unsupported size"
+      | _                                                    -> cells.copy b at next to
 
 let report :=
   | (b : bytes) (word f : u32) (how : outcome) (count : u32) : u32 -> match how with
