@@ -27,7 +27,7 @@ files.
 3. [types.lr](types.lr) builds, copies and unifies types and selects a
    candidate of an overload set by the head of its input.
 4. [literals.lr](literals.lr) decides which numerals a scalar type holds
-   and what a text literal denotes.
+   and what a text literal denotes or, when it is quoted, spells.
 5. [scope.lr](scope.lr) finds declarations and locals.
 6. [ownership.lr](ownership.lr) decides how a use treats a place, lends
    places to calls and keeps the moved states that match arms start from.
@@ -47,15 +47,16 @@ files.
 14. [records.lr](records.lr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-    It also checks the symbol of an external binding's metadata record.
+    It also checks an external binding's metadata record.
 
 Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-source).
-Trimmed, the filter takes 93,662 of its 122,879 input bytes and 24,944 of
-its 35,998 tokens, and the parse filter 59,193 bytes and 16,911 tokens.
+Trimmed, the filter takes 99,204 of its 122,879 input bytes and about
+25,900 of its 35,998 tokens, and the parse filter 58,904 bytes and about
+16,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter

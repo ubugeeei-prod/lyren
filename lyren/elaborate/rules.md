@@ -15,15 +15,43 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   lookup, since every name is visible to the whole unit. The group filter
   checks what it asks of the binding's interface.
 - **External bindings.** A record declaration whose first three fields
-  are `subject`, `direction` and `symbol`, in that order, is the metadata
-  record of [chapter 35](../.x/spec/35-abi.md#binding-and-target-selection),
-  since the language has no other syntax for one. Any other record stays
-  ordinary. The symbol must be a quoted literal that spells a nonempty
-  ASCII C identifier, otherwise the check rejects its type at the value.
-  A raw or multiline literal, an escape and a hole may spell one too, so
-  they are unsupported. The direction, target, convention, failure policy
-  and subject are not checked yet, nor are duplicate symbols:
-  [ABI.LINK](../.x/tests/abi/link/gaps.lr) keeps their counterexamples.
+  give values to `subject`, `direction` and `symbol`, in that order, is
+  the metadata record of
+  [chapter 35](../.x/spec/35-abi.md#binding-and-target-selection), since
+  the language has no other syntax for one. `target`, `convention` and
+  `failure` must follow, in that order and with nothing after them, or
+  the binding is unsupported. Any other record stays ordinary, and so
+  does one that only states the types of these fields.
+
+  The checker reads each word from a quoted literal. A raw or multiline
+  literal, an escape, a hole and a name may spell the same word, so they
+  are unsupported. Any other value is a type error, as is a word that
+  the field does not admit: a direction other than `export` or `import`,
+  a symbol that is no nonempty ASCII C identifier, a target other than
+  `x86_64-linux-none` or `thumbv7m-none-eabi`, a convention other than
+  the one of its target, `sysv64` or `aapcs32-base`, and a failure
+  policy other than `infallible`, since the chapter spells no fallible
+  one. A second binding of the same target, direction and symbol is a
+  type error at that symbol.
+
+  The subject must name a function that the unit declares. A value that
+  is no function is a type error, and a constructor or a clause value is
+  unsupported. Every input and the result must have a place in a C
+  signature: an integer of 8, 16, 32 or 64 bits, `f32`, `f64`, a raw
+  pointer or a record of these. A lone unit input states no parameters
+  and a unit result no value. A `bool`, an option, a `fin`, any other
+  number type and a type parameter have no place, a type error at the
+  subject. A loan, a slice, a text, a box, a function and a nominal
+  wrapper would cross through a lowering that the checker does not know,
+  so they are unsupported, as are 64-bit integers and floats on the
+  board, which [chapter 36](../.x/spec/36-freestanding.md#board-contract)
+  leaves open. A subject that may fail or suspend is an effect error,
+  since neither crosses an infallible boundary.
+
+  The checker does not compare an import with an export of the same
+  symbol, and it checks no layout or requested offset.
+  [ABI.LINK](../.x/tests/abi/link/fields.lr) shows each rule, and its
+  [gaps](../.x/tests/abi/link/gaps.lr) keep what is unsupported.
 - **Types.** Arguments, arm results and annotations unify. A clause
   result annotation fixes the type before its body is checked, so the
   body is checked against it. A match checked against a type, as such a
