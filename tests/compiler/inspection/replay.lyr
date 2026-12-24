@@ -268,7 +268,8 @@ let row_id :=
 // A lookup request: the sidecar, the image and the subject's offset.
 let probe := new (bytes, bytes, u32)
 
-// The scale build with its edited and kept neighbours, then the overload.
+// The scale build with its edited, kept and laid out neighbours, then the
+// overload.
 let build_cases :=
   | (place : bench) (origins : bytes) : u32 -> (
     let bench (dir, _, fd) := place;
@@ -280,6 +281,7 @@ let build_cases :=
     let _ := stripped_run dir "kept.lyr"  "0\n" fd;
     let _ := subject_cases place source image sidecar;
     let _ := kept_case place (load (fixture "kept.lyr") 8192) longer kept_sidecar;
+    let _ := block_cases place origins image;
     let overload := load (fixture "overload.lyr") 8192;
     let (overload_image, overload_sidecar) := compiled dir origins "overload.lyr";
     let _       := overload_case place overload overload_image overload_sidecar;
@@ -359,6 +361,37 @@ let kept_case :=
     let unused_at := declared_at source "unused";
     let answer    := lookup_case place "kept" sidecar image unused_at 0;
     require (has_range answer) "inspection: a called function was removed"
+  )
+
+// Bodies in blocks give the image of scale.lyr. A declaration ends with the
+// last token of its block, as the signs that C0 draws have no byte.
+let block_cases :=
+  | (place : bench) (origins image : bytes) : u32 -> (
+    let bench (dir, _, _) := place;
+    let source := load (fixture "scale_steps.lyr") 8192;
+    let (steps, sidecar) := compiled dir origins "scale_steps.lyr";
+    let _       := expect_answer steps image;
+    let request := probe (sidecar, steps, 0);
+    let _       := block_case place request source "double" "x + x";
+    let _       := block_case place request source "unused" "x * 3";
+    block_case place request source "main" "write 10"
+  )
+
+// The last byte of a declaration names it, as its name does. The byte behind
+// it names no code.
+let block_case :=
+  | (place : bench) (request : probe) (source name last : bytes) : u32 -> (
+    let bench (dir, _, _) := place;
+    let probe (sidecar, image, _) := request;
+    let start  := declared_at source name;
+    let stop   := find_text source last start + size last;
+    let title  := append_bytes "block " name;
+    let whole  := lookup_case place title sidecar image start 0;
+    let ending := append_bytes title " end";
+    let answer := lookup_case place ending sidecar image (stop - 1) 0;
+    let _      := expect_answer answer whole;
+    let after  := lookup_input dir stop sidecar image;
+    refused_case place (append_bytes title " after") after "no declaration at "
   )
 
 // C0 drops the first clause group of width and keeps the second. The kept

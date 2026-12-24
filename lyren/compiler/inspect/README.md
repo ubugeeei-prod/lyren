@@ -87,10 +87,12 @@ span's stop, so spans never overlap and name offsets ascend. `origins`
 finds the end of a declaration's last token in C0's token rows. C0
 leaves names, keywords and numbers in place, so they are scanned again,
 but it decodes a string over its own bytes, so a final string counts
-only its opening quote. C0 gives each clause group one row, a body or
-removed. A subject's ranges come first, ordered by start, then its
-removed rows. A range can contain the next one when a group was inlined
-into a sibling group of the same name.
+only its opening quote. The parenthesis that C0 draws at the end of a
+[block](../../.x/spec/s0/blocks.md) has no byte in the source, so the
+span ends with the last token of the block. C0 gives each clause group
+one row, a body or removed. A subject's ranges come first, ordered by
+start, then its removed rows. A range can contain the next one when a
+group was inlined into a sibling group of the same name.
 
 ### Image identity
 
