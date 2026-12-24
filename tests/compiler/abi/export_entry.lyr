@@ -6,34 +6,48 @@
 // indices of inner, callback, callback_code and inner_release, or 0 for
 // each that the unit lacks, each a little-endian word, then the image. A
 // unit with no subject fails.
-let abi_export_symbol :=
-  | (b name : bytes) (i start : u32) : u32 -> match i = size name with
-    | true  -> (
-      let stop := put (b, start + i, 0);
-      identifier b start start 1
-    )
-    | false -> (
-      let x := put (b, start + i, get (name, i));
-      abi_export_symbol b name (i + 1) start
-    )
 
-// A symbol without a definition has no first instruction, and index 0 is
-// the runtime's entry, never a function's.
-let abi_defined :=
-  | (b name : bytes) : u32 -> (
-    let id := abi_declared b (abi_export_symbol b name 0 token_rows);
-    match true with
-      | _ when id < symbol_rows     -> 0
-      | _ when 0 < word b (id + 16) -> id
-      | _                           -> 0
+// Shaking keeps inner, callback, callback_code and inner_release, since
+// the subject reaches them, and leaves the new index of each kept function
+// at four times its old one.
+let main : u32 -> u32 :=
+  | _ -> (
+    let b              := alloc arena_size;
+    let count          := analyze b true;
+    let id             := abi_subject b 0;
+    let start          := word b (id + 16);
+    let inner_start    := abi_start_of b (bytes "inner");
+    let callback_start := abi_start_of b (bytes "callback");
+    let code_start     := abi_start_of b (bytes "callback_code");
+    let release_start  := abi_start_of b (bytes "inner_release");
+    let widths         := alloc 8;
+    let input          := save widths 0 (width (b, word b (id + 8)));
+    let result         := save widths 4 (width (b, word b (id + 12)));
+    let roots          := alloc 8;
+    let entry          := save roots 0 (word b (entry_point b + 16));
+    let kept           := save roots 4 start;
+    let n              := shake b count roots 2;
+    let relocated      := flush (b, 4 * start, 4 * start + 4);
+    let measured       := flush (widths, 0, 8);
+    let companion      := abi_relocated b inner_start;
+    let lent           := abi_relocated b callback_start;
+    let pointer        := abi_relocated b code_start;
+    let released       := abi_relocated b release_start;
+    flush (b, image_magic, instruction_rows + 5 * n)
   )
 
-// In a unit of modules the name of a function has a row of its own, to which
-// the row of the spelling leads, see library_entry.lyr.
-let abi_declared :=
-  | (b : bytes) (name : u32) : u32 -> match word b (name + 8) with
-    | 0 -> word b (name + 12)
-    | _ -> name
+let abi_subject :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let name := abi_candidate i;
+    match size name with
+      | 0 -> fail b 22
+      | _ -> (
+        let id := abi_defined b name;
+        match 0 < id with
+          | true  -> id
+          | false -> abi_subject b (i + 1)
+      )
+  )
 
 // The subjects of suite 44's programs, in order, then none.
 let abi_candidate : u32 -> bytes :=
@@ -66,18 +80,34 @@ let abi_candidate : u32 -> bytes :=
     | 25 -> bytes "label"
     | _  -> bytes ""
 
-let abi_subject :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let name := abi_candidate i;
-    match size name with
-      | 0 -> fail b 22
-      | _ -> (
-        let id := abi_defined b name;
-        match 0 < id with
-          | true  -> id
-          | false -> abi_subject b (i + 1)
-      )
+// A symbol without a definition has no first instruction, and index 0 is
+// the runtime's entry, never a function's.
+let abi_defined :=
+  | (b name : bytes) : u32 -> (
+    let id := abi_declared b (abi_export_symbol b name 0 token_rows);
+    match true with
+      | _ when id < symbol_rows     -> 0
+      | _ when 0 < word b (id + 16) -> id
+      | _                           -> 0
   )
+
+// In a unit of modules the name of a function has a row of its own, to which
+// the row of the spelling leads, see library_entry.lyr.
+let abi_declared :=
+  | (b : bytes) (name : u32) : u32 -> match word b (name + 8) with
+    | 0 -> word b (name + 12)
+    | _ -> name
+
+let abi_export_symbol :=
+  | (b name : bytes) (i start : u32) : u32 -> match i = size name with
+    | true  -> (
+      let stop := put (b, start + i, 0);
+      identifier b start start 1
+    )
+    | false -> (
+      let x := put (b, start + i, get (name, i));
+      abi_export_symbol b name (i + 1) start
+    )
 
 // The first instruction of a function that the subject may reach, or 0:
 // inner, which an import adapter can stand for, callback, a function of
@@ -97,32 +127,3 @@ let abi_relocated :=
   | (b : bytes) (start : u32) : u32 -> match start with
     | 0 -> flush (alloc 4, 0, 4)
     | _ -> flush (b, 4 * start, 4 * start + 4)
-
-// Shaking keeps inner, callback, callback_code and inner_release, since
-// the subject reaches them, and leaves the new index of each kept function
-// at four times its old one.
-let main : u32 -> u32 :=
-  | _ -> (
-    let b              := alloc arena_size;
-    let count          := analyze b true;
-    let id             := abi_subject b 0;
-    let start          := word b (id + 16);
-    let inner_start    := abi_start_of b (bytes "inner");
-    let callback_start := abi_start_of b (bytes "callback");
-    let code_start     := abi_start_of b (bytes "callback_code");
-    let release_start  := abi_start_of b (bytes "inner_release");
-    let widths         := alloc 8;
-    let input          := save widths 0 (width (b, word b (id + 8)));
-    let result         := save widths 4 (width (b, word b (id + 12)));
-    let roots          := alloc 8;
-    let entry          := save roots 0 (word b (entry_point b + 16));
-    let kept           := save roots 4 start;
-    let n              := shake b count roots 2;
-    let relocated      := flush (b, 4 * start, 4 * start + 4);
-    let measured       := flush (widths, 0, 8);
-    let companion      := abi_relocated b inner_start;
-    let lent           := abi_relocated b callback_start;
-    let pointer        := abi_relocated b code_start;
-    let released       := abi_relocated b release_start;
-    flush (b, image_magic, instruction_rows + 5 * n)
-  )

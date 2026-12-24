@@ -9,17 +9,55 @@ let env.deps.compiler.backends.native.abi.calls
 
 let env.deps.compiler.backends.native.abi.peers
 
-let native_words :=
-  | (ty : peers.native_type) : bytes -> match ty with
-    | peers.cpp_class       -> "a C++ class"
-    | peers.cpp_container   -> "a C++ standard-library container"
-    | peers.zig_slice       -> "a Zig slice"
-    | peers.zig_error_union -> "a Zig error union"
-    | peers.zig_layout      -> "a Zig struct of the default layout"
-    | peers.rust_vec        -> "a Rust Vec"
-    | peers.rust_trait      -> "a Rust trait object"
-    | peers.rust_reference  -> "a Rust reference"
-    | peers.rust_enum       -> "a Rust enum without a fixed representation"
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text id "abi_throw" -> throw_row 0
+    | _ when same_text id "abi_panic" -> panic_row 0
+    | _ when same_text id "abi_zig"   -> zig_row 0
+    | _ when same_text id "abi_cpp"   -> cpp_row 0
+    | _                               -> ""
+
+// abi_throw: a C++ function that lets an exception escape, with no wrapper.
+let throw_row :=
+  | (_ : u32) : bytes ->
+    row_verdict (extern_c peers.throws (alone (word 0))) "refused, throws" "reject"
+
+// A row's word stands for one verdict only, the words given.
+let row_verdict :=
+  | (declaration : peers.function) (wanted row_word : bytes) : bytes -> (
+    let seen := verdict_words (peers.check declaration);
+    claim seen wanted row_word
+  )
+
+let verdict_words :=
+  | (verdict : peers.verdict) : bytes -> match verdict with
+    | peers.binds (result, params) -> (
+      let counted := count_words (calls.count_params params 0);
+      let lowered := lowering_words (calls.lower abi.linux result params);
+      joined "binds, " (listed (counted, lowered))
+    )
+    | peers.refused refusal -> peer_refusal_words refusal
+
+let count_words :=
+  | (n : u32) : bytes -> match n with
+    | 1 -> "1 parameter"
+    | _ -> joined (decimal n) " parameters"
+
+let lowering_words :=
+  | (call : calls.lowering) : bytes -> match call with
+    | calls.lowered _       -> "lowers"
+    | calls.too_many_params -> "too many to lower"
+    | calls.unlowered _     -> "unlowered"
+
+let peer_refusal_words :=
+  | (refusal : peers.refusal) : bytes -> match refusal with
+    | peers.not_extern_c    -> "refused, not C calls"
+    | peers.escapes exits   -> joined "refused, " (exits_words exits)
+    | peers.too_many_params -> "refused, too many parameters"
+    | peers.no_c_layout (position, ty) -> (
+      let place := position_words position;
+      joined "refused, " (spaced place (joined "is " (native_words ty)))
+    )
 
 let exits_words :=
   | (exits : peers.exit) : bytes -> match exits with
@@ -34,44 +72,22 @@ let position_words :=
     | 0 -> "the result"
     | _ -> joined "parameter " (decimal position)
 
-let peer_refusal_words :=
-  | (refusal : peers.refusal) : bytes -> match refusal with
-    | peers.not_extern_c    -> "refused, not C calls"
-    | peers.escapes exits   -> joined "refused, " (exits_words exits)
-    | peers.too_many_params -> "refused, too many parameters"
-    | peers.no_c_layout (position, ty) -> (
-      let place := position_words position;
-      joined "refused, " (spaced place (joined "is " (native_words ty)))
-    )
+let native_words :=
+  | (ty : peers.native_type) : bytes -> match ty with
+    | peers.cpp_class       -> "a C++ class"
+    | peers.cpp_container   -> "a C++ standard-library container"
+    | peers.zig_slice       -> "a Zig slice"
+    | peers.zig_error_union -> "a Zig error union"
+    | peers.zig_layout      -> "a Zig struct of the default layout"
+    | peers.rust_vec        -> "a Rust Vec"
+    | peers.rust_trait      -> "a Rust trait object"
+    | peers.rust_reference  -> "a Rust reference"
+    | peers.rust_enum       -> "a Rust enum without a fixed representation"
 
-let count_words :=
-  | (n : u32) : bytes -> match n with
-    | 1 -> "1 parameter"
-    | _ -> joined (decimal n) " parameters"
-
-let lowering_words :=
-  | (call : calls.lowering) : bytes -> match call with
-    | calls.lowered _       -> "lowers"
-    | calls.too_many_params -> "too many to lower"
-    | calls.unlowered _     -> "unlowered"
-
-let verdict_words :=
-  | (verdict : peers.verdict) : bytes -> match verdict with
-    | peers.binds (result, params) -> (
-      let counted := count_words (calls.count_params params 0);
-      let lowered := lowering_words (calls.lower abi.linux result params);
-      joined "binds, " (listed (counted, lowered))
-    )
-    | peers.refused refusal -> peer_refusal_words refusal
-
-let word :=
-  | (_ : u32) : peers.value_type -> peers.plain (calls.scalar (abi.unsigned 32))
-
-let alone :=
-  | (ty : peers.value_type) : peers.params -> peers.param (ty, peers.no_params)
-
-let native_alone :=
-  | (ty : peers.native_type) : peers.params -> alone (peers.native ty)
+// A declaration with C calls, returning a u32.
+let extern_c :=
+  | (exits : peers.exit) (params : peers.params) : peers.function ->
+    declared (peers.extern_c, exits, params)
 
 // A declaration returning a u32.
 let declared :=
@@ -81,42 +97,11 @@ let declared :=
     peers.function (convention, exits, result, params)
   )
 
-// A declaration with C calls, returning a u32.
-let extern_c :=
-  | (exits : peers.exit) (params : peers.params) : peers.function ->
-    declared (peers.extern_c, exits, params)
+let word :=
+  | (_ : u32) : peers.value_type -> peers.plain (calls.scalar (abi.unsigned 32))
 
-// One that only returns, as C functions do.
-let plain_c :=
-  | (params : peers.params) : peers.function -> extern_c peers.returns_only params
-
-// A declaration with C calls that returns a native type and takes a u32.
-let returning_native :=
-  | (ty : peers.native_type) : peers.function -> (
-    let result := peers.returning (peers.native ty);
-    peers.function (peers.extern_c, peers.returns_only, result, alone (word 0))
-  )
-
-// n u32 parameters before tail.
-let words_before :=
-  | (n : u32) (tail : peers.params) : peers.params -> match n with
-    | 0 -> tail
-    | _ -> words_before (n - 1) (peers.param (word 0, tail))
-
-let u32s :=
-  | (n : u32) : peers.params -> words_before n peers.no_params
-
-// A row's word stands for one verdict only, the words given.
-let row_verdict :=
-  | (declaration : peers.function) (wanted row_word : bytes) : bytes -> (
-    let seen := verdict_words (peers.check declaration);
-    claim seen wanted row_word
-  )
-
-// abi_throw: a C++ function that lets an exception escape, with no wrapper.
-let throw_row :=
-  | (_ : u32) : bytes ->
-    row_verdict (extern_c peers.throws (alone (word 0))) "refused, throws" "reject"
+let alone :=
+  | (ty : peers.value_type) : peers.params -> peers.param (ty, peers.no_params)
 
 // abi_panic: a Rust function whose panic unwinds, so it would cross.
 let panic_row :=
@@ -132,6 +117,9 @@ let zig_row :=
     row_verdict sliced "refused, parameter 1 is a Zig slice" "reject"
   )
 
+let native_alone :=
+  | (ty : peers.native_type) : peers.params -> alone (peers.native ty)
+
 // abi_cpp: a std::string passed by value.
 let cpp_row :=
   | (_ : u32) : bytes -> (
@@ -140,19 +128,19 @@ let cpp_row :=
     row_verdict strung wanted "reject"
   )
 
-let probe :=
-  | (id : bytes, _ : bytes) : bytes -> match true with
-    | _ when same_text id "abi_throw" -> throw_row 0
-    | _ when same_text id "abi_panic" -> panic_row 0
-    | _ when same_text id "abi_zig"   -> zig_row 0
-    | _ when same_text id "abi_cpp"   -> cpp_row 0
-    | _                               -> ""
+// Ten language cases, then seven shapes.
+let binding_cases := 17
 
-let header :=
-  | (_ : u32) : peers.value_type -> (
-    let count := abi.member ("count", abi.unsigned 32, abi.no_members);
-    peers.plain (calls.record (abi.member ("tag", abi.unsigned 8, count)))
-  )
+let adjacent_rows :=
+  | (_ k : u32) (extra : bytes) : u32 -> match binding_cases - k with
+    | 0 -> 0
+    | _ -> (
+      let (label, declaration) := match true with
+        | _ when k < 10 -> language_case k
+        | _             -> shape_case (k - 10);
+      let _ := adjacent_line label (verdict_words (peers.check declaration));
+      adjacent_rows 0 (k + 1) extra
+    )
 
 // Declarations around the C++ and Rust rules: k picks which.
 let language_case :=
@@ -172,6 +160,23 @@ let language_case :=
       | 7 -> ("Rust reference", plain_c (native_alone peers.rust_reference))
       | 8 -> ("Rust enum without repr", plain_c (native_alone peers.rust_enum))
       | _ -> ("Rust trait object as the result", returning_native peers.rust_trait)
+  )
+
+// A declaration with C calls that only returns, as C functions do.
+let plain_c :=
+  | (params : peers.params) : peers.function -> extern_c peers.returns_only params
+
+let header :=
+  | (_ : u32) : peers.value_type -> (
+    let count := abi.member ("count", abi.unsigned 32, abi.no_members);
+    peers.plain (calls.record (abi.member ("tag", abi.unsigned 8, count)))
+  )
+
+// A declaration with C calls that returns a native type and takes a u32.
+let returning_native :=
+  | (ty : peers.native_type) : peers.function -> (
+    let result := peers.returning (peers.native ty);
+    peers.function (peers.extern_c, peers.returns_only, result, alone (word 0))
   )
 
 // Declarations around the Zig rules, the order of the checks and the
@@ -195,19 +200,14 @@ let shape_case :=
     | 5 -> ("127 parameters", plain_c (u32s 127))
     | _ -> ("128 parameters", plain_c (u32s 128))
 
-// Ten language cases, then seven shapes.
-let binding_cases := 17
+let u32s :=
+  | (n : u32) : peers.params -> words_before n peers.no_params
 
-let adjacent_rows :=
-  | (_ k : u32) (extra : bytes) : u32 -> match binding_cases - k with
-    | 0 -> 0
-    | _ -> (
-      let (label, declaration) := match true with
-        | _ when k < 10 -> language_case k
-        | _             -> shape_case (k - 10);
-      let _ := adjacent_line label (verdict_words (peers.check declaration));
-      adjacent_rows 0 (k + 1) extra
-    )
+// n u32 parameters before tail.
+let words_before :=
+  | (n : u32) (tail : peers.params) : peers.params -> match n with
+    | 0 -> tail
+    | _ -> words_before (n - 1) (peers.param (word 0, tail))
 
 let main :=
   | (_ : u32) -> replay_listing 0

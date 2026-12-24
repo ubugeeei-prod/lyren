@@ -7,28 +7,10 @@ let env.deps.compiler.backends.native.abi
 
 let env.deps.compiler.backends.wasm.abi.handles
 
-let fault_words :=
-  | (fault : handles.fault) : bytes -> match fault with
-    | handles.unknown          -> "unknown"
-    | handles.another_resource -> "another resource"
-    | handles.only_borrowed    -> "only borrowed"
-    | handles.on_loan          -> "on loan"
-    | handles.not_on_loan      -> "not on loan"
-    | handles.kept index       -> spaced "kept" (decimal index)
-    | handles.full             -> "full"
-
-let words :=
-  | (outcome : handles.outcome) : bytes -> match outcome with
-    | handles.given value   -> hex_of value
-    | handles.ended         -> "ended"
-    | handles.refused fault -> joined "refused, " (fault_words fault)
-
-let trace :=
-  | (outcomes : [handles.outcome]) : bytes -> match outcomes with
-    | [] -> ""
-    | [first, ..rest] -> match rest with
-      | []       -> words first
-      | [_, .._] -> listed (words first, trace rest)
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text id "abi_wit" -> kept_borrow 0
+    | _                             -> ""
 
 // abi_wit: a guest borrows a resource in call 7 and returns without dropping
 // the handle, which has index 1.
@@ -39,10 +21,47 @@ let kept_borrow :=
     claim seen "0x1, refused, kept 1" "reject"
   )
 
-let probe :=
-  | (id : bytes, _ : bytes) : bytes -> match true with
-    | _ when same_text id "abi_wit" -> kept_borrow 0
-    | _                             -> ""
+let trace :=
+  | (outcomes : [handles.outcome]) : bytes -> match outcomes with
+    | [] -> ""
+    | [first, ..rest] -> match rest with
+      | []       -> words first
+      | [_, .._] -> listed (words first, trace rest)
+
+let words :=
+  | (outcome : handles.outcome) : bytes -> match outcome with
+    | handles.given value   -> hex_of value
+    | handles.ended         -> "ended"
+    | handles.refused fault -> joined "refused, " (fault_words fault)
+
+let fault_words :=
+  | (fault : handles.fault) : bytes -> match fault with
+    | handles.unknown          -> "unknown"
+    | handles.another_resource -> "another resource"
+    | handles.only_borrowed    -> "only borrowed"
+    | handles.on_loan          -> "on loan"
+    | handles.not_on_loan      -> "not on loan"
+    | handles.kept index       -> spaced "kept" (decimal index)
+    | handles.full             -> "full"
+
+let adjacent_rows :=
+  | (_ k : u32) (extra : bytes) : u32 -> match k with
+    | 14 -> 0
+    | _  -> (
+      let (label, outcomes) := adjacent_case k;
+      let _ := adjacent_line label (trace outcomes);
+      adjacent_rows 0 (k + 1) extra
+    )
+
+// Five cases of borrows, six of own handles, then three of indices.
+let adjacent_case :=
+  | (k : u32) : (bytes, [handles.outcome]) -> (
+    let table := handles.create 2;
+    match true with
+      | _ when k < 5  -> borrow_case table k
+      | _ when k < 11 -> own_case table (k - 5)
+      | _             -> index_case table (k - 11)
+  )
 
 // A borrow and its call: k picks which.
 let borrow_case :=
@@ -145,25 +164,6 @@ let index_case :=
       handles.own  table 1 4275878552,
       handles.own  table 1 256,
     ])
-
-// Five cases of borrows, six of own handles, then three of indices.
-let adjacent_case :=
-  | (k : u32) : (bytes, [handles.outcome]) -> (
-    let table := handles.create 2;
-    match true with
-      | _ when k < 5  -> borrow_case table k
-      | _ when k < 11 -> own_case table (k - 5)
-      | _             -> index_case table (k - 11)
-  )
-
-let adjacent_rows :=
-  | (_ k : u32) (extra : bytes) : u32 -> match k with
-    | 14 -> 0
-    | _  -> (
-      let (label, outcomes) := adjacent_case k;
-      let _ := adjacent_line label (trace outcomes);
-      adjacent_rows 0 (k + 1) extra
-    )
 
 let main :=
   | (_ : u32) -> replay_listing 0

@@ -7,47 +7,6 @@
 // argument it passes. The helpers first turn the text into bytes, for the
 // providers of peers.lyr as well.
 
-let hex_nibble :=
-  | (character : u32) : u32 -> match true with
-    | _ when character < 58 -> character - 48
-    | _                     -> character - 87
-
-let decode_hex :=
-  | (out text : bytes) (k : u32) : bytes -> match size out - k with
-    | 0 -> out
-    | _ -> (
-      let high := hex_nibble (get (text, 2 * k));
-      let low  := hex_nibble (get (text, 2 * k + 1));
-      let _    := put (out, k, 16 * high + low);
-      decode_hex out text (k + 1)
-    )
-
-// Copy part of src into dst from at on.
-let put_from :=
-  | (dst : bytes) (at : u32) (src : bytes) (start k n : u32) : u32 ->
-    match n - k with
-      | 0 -> 0
-      | _ -> (
-        let _ := put (dst, at + k, get (src, start + k));
-        put_from dst at src start (k + 1) n
-      )
-
-let glued :=
-  | (first second : bytes) : bytes -> (
-    let both := alloc (size first + size second);
-    let _    := put_from both 0 first 0 0 (size first);
-    let _    := put_from both (size first) second 0 0 (size second);
-    both
-  )
-
-// Bytes from hexadecimal text with one byte replaced.
-let code_with :=
-  | (text : bytes) (at value : u32) : bytes -> (
-    let code := decode_hex (alloc (size text / 2)) text 0;
-    let _    := put (code, at, value);
-    code
-  )
-
 // The ly_change caller, 99 bytes. It passes the header tag 1 count 40 in
 // rdi, with 0xffffff in the padding bits 8 to 31, and sentinels in rbx and
 // rbp. The adapter follows at offset 99, so the call's displacement is 64.
@@ -63,6 +22,47 @@ let change_caller :=
     let text   := glued (glued load call) (glued saved (glued checks exits));
     code_with text 75 expected
   )
+
+let glued :=
+  | (first second : bytes) : bytes -> (
+    let both := alloc (size first + size second);
+    let _    := put_from both 0 first 0 0 (size first);
+    let _    := put_from both (size first) second 0 0 (size second);
+    both
+  )
+
+// Copy part of src into dst from at on.
+let put_from :=
+  | (dst : bytes) (at : u32) (src : bytes) (start k n : u32) : u32 ->
+    match n - k with
+      | 0 -> 0
+      | _ -> (
+        let _ := put (dst, at + k, get (src, start + k));
+        put_from dst at src start (k + 1) n
+      )
+
+// Bytes from hexadecimal text with one byte replaced.
+let code_with :=
+  | (text : bytes) (at value : u32) : bytes -> (
+    let code := decode_hex (alloc (size text / 2)) text 0;
+    let _    := put (code, at, value);
+    code
+  )
+
+let decode_hex :=
+  | (out text : bytes) (k : u32) : bytes -> match size out - k with
+    | 0 -> out
+    | _ -> (
+      let high := hex_nibble (get (text, 2 * k));
+      let low  := hex_nibble (get (text, 2 * k + 1));
+      let _    := put (out, k, 16 * high + low);
+      decode_hex out text (k + 1)
+    )
+
+let hex_nibble :=
+  | (character : u32) : u32 -> match true with
+    | _ when character < 58 -> character - 48
+    | _                     -> character - 87
 
 // The ly_add caller, 91 bytes: 2^32 - 1 in edi and 2 in esi, sentinels
 // in rbx and rbp, and the adapter at offset 91, a displacement of 56. It
@@ -126,6 +126,21 @@ let seven_caller :=
     code_with text 98 expected
   )
 
+// The digest caller with a null address: xor esi, esi and a nop in place
+// of mov rsi, rsp, the seed 7, the length at offset 27, and the expected
+// value below 256.
+let null_digest_caller :=
+  | (length expected : u32) : bytes -> (
+    let code := digest_caller expected;
+    let _    := put (code, 19, 7);
+    let _    := put (code, 23, 49);
+    let _    := put (code, 24, 246);
+    let _    := put (code, 25, 144);
+    let _    := put (code, 27, length);
+    let _    := put (code, 88, 0);
+    code
+  )
+
 // The digest caller, 114 bytes. It puts "Lyren" and three bytes ff at rsp,
 // passes 3 in edi, rsp in rsi and 5 in edx, and sentinels in rbx and rbp.
 // The adapter follows at offset 114, a displacement of 58. It exits 0 when
@@ -143,18 +158,14 @@ let digest_caller :=
     code_with text 87 expected
   )
 
-// The digest caller with a null address: xor esi, esi and a nop in place
-// of mov rsi, rsp, the seed 7, the length at offset 27, and the expected
-// value below 256.
-let null_digest_caller :=
-  | (length expected : u32) : bytes -> (
-    let code := digest_caller expected;
-    let _    := put (code, 19, 7);
-    let _    := put (code, 23, 49);
-    let _    := put (code, 24, 246);
-    let _    := put (code, 25, 144);
-    let _    := put (code, 27, length);
-    let _    := put (code, 88, 0);
+// The greet caller with a null address: xor edi, edi and a nop in place of
+// mov rdi, rsp.
+let null_greet_caller :=
+  | (expected : u32) : bytes -> (
+    let code := greet_caller "4c7972656e000000" expected;
+    let _    := put (code, 18, 49);
+    let _    := put (code, 19, 255);
+    let _    := put (code, 20, 144);
     code
   )
 
@@ -173,17 +184,6 @@ let greet_caller :=
     let calling   := glued (glued filled sentinels) "e83a000000";
     let text      := glued calling (glued saved (glued checks exits));
     code_with text 77 expected
-  )
-
-// The greet caller with a null address: xor edi, edi and a nop in place of
-// mov rdi, rsp.
-let null_greet_caller :=
-  | (expected : u32) : bytes -> (
-    let code := greet_caller "4c7972656e000000" expected;
-    let _    := put (code, 18, 49);
-    let _    := put (code, 19, 255);
-    let _    := put (code, 20, 144);
-    code
   )
 
 // The measure caller, 182 bytes. It fills 32 bytes at rsp with a5, passes
@@ -241,28 +241,6 @@ let outer_caller :=
     code_with text 61 expected
   )
 
-// The each caller, 133 bytes, with its callback at offset 109. It stores
-// 10 at rsp as the callback's context, passes the callback's address in
-// rdi, rsp in rsi and 4 in edx, and the sentinels in rbx and rbp, with the
-// adapter at offset 133, a displacement of 82. It exits 0 when the
-// sentinels survive and eax equals the expected value, at offset 82, and
-// 3 otherwise. The callback, 24 bytes, returns its second argument times
-// the u32 at its first plus one when rsp + 8 is a multiple of 16 on entry,
-// and 1000 otherwise. Arguments in the other order would make it read
-// through a small integer and fault.
-let each_caller :=
-  | (expected : u32) : bytes -> (
-    let context   := "4883ec10c704240a000000488d3d5b0000004889e6ba04000000";
-    let sentinels := "48bb111111111111111148bd2222222222222222";
-    let saved     := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
-    let checks    := "3d400000007509";
-    let exits     := "31ffb83c0000000f05bf03000000b83c0000000f05";
-    let callback  := "488d442408a80f75098b070fafc683c001c3b8e8030000c3";
-    let calling   := glued (glued context sentinels) "e852000000";
-    let text      := glued calling (glued (glued saved checks) (glued exits callback));
-    code_with text 82 expected
-  )
-
 // The spell caller, 119 bytes, with its callback at offset 104: each's
 // without n. It stores 10 at rsp as the callback's context, passes the
 // callback's address in rdi and rsp in rsi, and the sentinels, with the
@@ -294,6 +272,28 @@ let null_each_caller :=
     let _       := put_from code 11 cleared 0 0 7;
     let _       := put (code, 22, count);
     code
+  )
+
+// The each caller, 133 bytes, with its callback at offset 109. It stores
+// 10 at rsp as the callback's context, passes the callback's address in
+// rdi, rsp in rsi and 4 in edx, and the sentinels in rbx and rbp, with the
+// adapter at offset 133, a displacement of 82. It exits 0 when the
+// sentinels survive and eax equals the expected value, at offset 82, and
+// 3 otherwise. The callback, 24 bytes, returns its second argument times
+// the u32 at its first plus one when rsp + 8 is a multiple of 16 on entry,
+// and 1000 otherwise. Arguments in the other order would make it read
+// through a small integer and fault.
+let each_caller :=
+  | (expected : u32) : bytes -> (
+    let context   := "4883ec10c704240a000000488d3d5b0000004889e6ba04000000";
+    let sentinels := "48bb111111111111111148bd2222222222222222";
+    let saved     := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
+    let checks    := "3d400000007509";
+    let exits     := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let callback  := "488d442408a80f75098b070fafc683c001c3b8e8030000c3";
+    let calling   := glued (glued context sentinels) "e852000000";
+    let text      := glued calling (glued (glued saved checks) (glued exits callback));
+    code_with text 82 expected
   )
 
 // The hook caller, 118 bytes, with its callback at offset 113. It stores a
@@ -332,6 +332,14 @@ let again_caller :=
     code_with (glued calling (glued exits callback)) 83 expected
   )
 
+// The ingest caller with 06 as the frame's count, which ingest refuses.
+let refused_ingest_caller :=
+  | (expected : u32) : bytes -> (
+    let code := ingest_caller expected;
+    let _    := put (code, 6, 6);
+    code
+  )
+
 // The ingest caller, 201 bytes, with its release function at offset 190.
 // It puts a frame on its stack, 05 then "Lyren", with the count at offset
 // 6, and a context of a release count, an address and a length, all 0.
@@ -361,14 +369,6 @@ let ingest_caller :=
     code_with text 112 expected
   )
 
-// The ingest caller with 06 as the frame's count, which ingest refuses.
-let refused_ingest_caller :=
-  | (expected : u32) : bytes -> (
-    let code := ingest_caller expected;
-    let _    := put (code, 6, 6);
-    code
-  )
-
 // The keep caller, 88 bytes, as outer's with 1000 in edi: it exits 0 when
 // the sentinels survive and eax equals 0x3ec with the expected low byte at
 // offset 61, and 3 otherwise.
@@ -381,25 +381,6 @@ let keep_caller :=
     let exits  := "31ffb83c0000000f05bf03000000b83c0000000f05";
     let text   := glued (glued load call) (glued saved (glued checks exits));
     code_with text 61 expected
-  )
-
-// The grow caller, 129 bytes. It passes x 3, y 5 and width 100 in rdi and
-// height 200 in esi with ff in the upper half of rsi, the padding of the
-// record's second eightbyte, then 7 in edx with ff above it, and the
-// sentinels. The adapter follows at offset 129, a displacement of 74. It
-// exits 0 when the sentinels survive, rax holds 3, 6 and 107, and edx is
-// 0xd6 with the expected low byte at offset 102, and 3 otherwise.
-let grow_caller :=
-  | (expected : u32) : bytes -> (
-    let load      := "48bf030005006400000048bec8000000ffffffff48ba07000000ffffffff";
-    let sentinels := "48bb111111111111111148bd2222222222222222";
-    let call      := "e84a000000";
-    let saved     := "48b911111111111111114839cb752f48b922222222222222224839cd7520";
-    let checks    := "48b9030006006b0000004839c8751181fad60000007509";
-    let exits     := "31ffb83c0000000f05bf03000000b83c0000000f05";
-    let calling   := glued (glued load sentinels) call;
-    let text      := glued calling (glued saved (glued checks exits));
-    code_with text 102 expected
   )
 
 // The add64 caller, 106 bytes: 2^32 + 2^32 - 1 in rdi, 1 in esi, which
@@ -461,4 +442,23 @@ let wide_grow_caller :=
     let _    := put (code, 4, 255);
     let _    := put (code, 5, 255);
     code
+  )
+
+// The grow caller, 129 bytes. It passes x 3, y 5 and width 100 in rdi and
+// height 200 in esi with ff in the upper half of rsi, the padding of the
+// record's second eightbyte, then 7 in edx with ff above it, and the
+// sentinels. The adapter follows at offset 129, a displacement of 74. It
+// exits 0 when the sentinels survive, rax holds 3, 6 and 107, and edx is
+// 0xd6 with the expected low byte at offset 102, and 3 otherwise.
+let grow_caller :=
+  | (expected : u32) : bytes -> (
+    let load      := "48bf030005006400000048bec8000000ffffffff48ba07000000ffffffff";
+    let sentinels := "48bb111111111111111148bd2222222222222222";
+    let call      := "e84a000000";
+    let saved     := "48b911111111111111114839cb752f48b922222222222222224839cd7520";
+    let checks    := "48b9030006006b0000004839c8751181fad60000007509";
+    let exits     := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let calling   := glued (glued load sentinels) call;
+    let text      := glued calling (glued saved (glued checks exits));
+    code_with text 102 expected
   )

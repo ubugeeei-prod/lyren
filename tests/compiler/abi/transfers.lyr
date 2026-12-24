@@ -8,57 +8,11 @@ let env.deps.compiler.backends.native.abi
 
 let env.deps.compiler.backends.native.abi.transfers
 
-let refusal_words :=
-  | (reason : transfers.refusal) : bytes -> match reason with
-    | transfers.not_taken      -> "not taken"
-    | transfers.given_back     -> "given back"
-    | transfers.released       -> "released"
-    | transfers.decided        -> "decided"
-    | transfers.passing_on     -> "passing on"
-    | transfers.moved_on       -> "moved on"
-    | transfers.nothing_passed -> "nothing passed"
-
-let decision_words :=
-  | (decision : transfers.decision) : bytes -> match decision with
-    | transfers.transferred    -> "transferred"
-    | transfers.kept_by_caller -> "kept by the caller"
-    | transfers.refused reason -> joined "refused, " (refusal_words reason)
-
-// The release function and its arguments, the context, the address and the
-// length, each by its low word.
-let release_words :=
-  | (admission : transfers.admission) : bytes -> match admission with
-    | transfers.release_with (release, context, address, length) -> (
-      let (release_low, _) := release;
-      let (context_low, _) := context;
-      let (address_low, _) := address;
-      let (length_low, _) := length;
-      let tail      := listed (hex_of address_low, decimal length_low);
-      let arguments := joined "(" (joined (listed (hex_of context_low, tail)) ")");
-      spaced (joined "release " (hex_of release_low)) arguments
-    )
-    | transfers.release_refused reason -> joined "refused, " (refusal_words reason)
-
-// The parts passed on, the address, the length, the context and the release
-// function, each by its low word.
-let onward_words :=
-  | (onward : transfers.onward) : bytes -> match onward with
-    | transfers.onward_with (address, length, context, release) -> (
-      let (address_low, _) := address;
-      let (length_low, _) := length;
-      let (context_low, _) := context;
-      let (release_low, _) := release;
-      let owner := listed (hex_of context_low, hex_of release_low);
-      let parts := listed (hex_of address_low, listed (decimal length_low, owner));
-      joined "pass (" (joined parts ")")
-    )
-    | transfers.onward_refused reason -> joined "refused, " (refusal_words reason)
-
-let probe_span :=
-  | (_ : u32) : transfers.span -> transfers.offer (256, 0) (6, 0) (512, 0) (768, 0)
-
-let other_span :=
-  | (_ : u32) : transfers.span -> transfers.offer (272, 0) (7, 0) (528, 0) (784, 0)
+let probe :=
+  | (id : bytes, _ : bytes) : bytes -> match true with
+    | _ when same_text id "abi_release" -> closed_twice (probe_span 0)
+    | _ when same_text id "abi_owner"   -> failed_close (probe_span 0)
+    | _                                 -> ""
 
 // abi_release: the receiver takes the span, releases it, then asks again.
 // The row's words stand for one trace only: the transfer, one release with
@@ -75,6 +29,37 @@ let closed_twice :=
     claim trace wanted "only matching release runs once"
   )
 
+let decision_words :=
+  | (decision : transfers.decision) : bytes -> match decision with
+    | transfers.transferred    -> "transferred"
+    | transfers.kept_by_caller -> "kept by the caller"
+    | transfers.refused reason -> joined "refused, " (refusal_words reason)
+
+let refusal_words :=
+  | (reason : transfers.refusal) : bytes -> match reason with
+    | transfers.not_taken      -> "not taken"
+    | transfers.given_back     -> "given back"
+    | transfers.released       -> "released"
+    | transfers.decided        -> "decided"
+    | transfers.passing_on     -> "passing on"
+    | transfers.moved_on       -> "moved on"
+    | transfers.nothing_passed -> "nothing passed"
+
+// The release function and its arguments, the context, the address and the
+// length, each by its low word.
+let release_words :=
+  | (admission : transfers.admission) : bytes -> match admission with
+    | transfers.release_with (release, context, address, length) -> (
+      let (release_low, _) := release;
+      let (context_low, _) := context;
+      let (address_low, _) := address;
+      let (length_low, _) := length;
+      let tail      := listed (hex_of address_low, decimal length_low);
+      let arguments := joined "(" (joined (listed (hex_of context_low, tail)) ")");
+      spaced (joined "release " (hex_of release_low)) arguments
+    )
+    | transfers.release_refused reason -> joined "refused, " (refusal_words reason)
+
 // abi_owner: the receiver fails, so it gives the span back, then asks to
 // release it anyway. The row's words stand for the caller keeping the span
 // and the receiver's release refused as given back.
@@ -86,11 +71,25 @@ let failed_close :=
     claim trace "kept by the caller, refused, given back" "only caller releases"
   )
 
-let probe :=
-  | (id : bytes, _ : bytes) : bytes -> match true with
-    | _ when same_text id "abi_release" -> closed_twice (probe_span 0)
-    | _ when same_text id "abi_owner"   -> failed_close (probe_span 0)
-    | _                                 -> ""
+let adjacent_rows :=
+  | (_ k : u32) (extra : bytes) : u32 -> (
+    let (label, seen) := adjacent_case k;
+    match size label with
+      | 0 -> 0
+      | _ -> (
+        let _ := adjacent_line label seen;
+        adjacent_rows 0 (k + 1) extra
+      )
+  )
+
+// Six requests on one span, two on others, five around a pass, then six
+// after a pass ended.
+let adjacent_case :=
+  | (k : u32) : (bytes, bytes) -> match true with
+    | _ when k < 6  -> span_case (probe_span 0) k
+    | _ when k < 8  -> other_case (k - 6)
+    | _ when k < 13 -> pass_case     (probe_span 0) (k - 8)
+    | _             -> pass_end_case (probe_span 0) (k - 13)
 
 // Requests on a span of its own: k picks which.
 let span_case :=
@@ -139,6 +138,12 @@ let other_case :=
     )
     | _ -> ("", "")
 
+let probe_span :=
+  | (_ : u32) : transfers.span -> transfers.offer (256, 0) (6, 0) (512, 0) (768, 0)
+
+let other_span :=
+  | (_ : u32) : transfers.span -> transfers.offer (272, 0) (7, 0) (528, 0) (784, 0)
+
 // Every word of an admitted release, high then low.
 let wide_words :=
   | (admission : transfers.admission) : bytes -> match admission with
@@ -153,21 +158,6 @@ let wide_words :=
       listed (code, listed (data, hex_quad length_high length_low))
     )
     | transfers.release_refused reason -> joined "refused, " (refusal_words reason)
-
-// Every word of the parts passed on, high then low.
-let wide_onward_words :=
-  | (onward : transfers.onward) : bytes -> match onward with
-    | transfers.onward_with (address, length, context, release) -> (
-      let (address_low, address_high) := address;
-      let (length_low, length_high) := length;
-      let (context_low, context_high) := context;
-      let (release_low, release_high) := release;
-      let code      := hex_quad release_high release_low;
-      let owner     := listed (hex_quad context_high context_low, code);
-      let size_word := hex_quad length_high length_low;
-      listed (hex_quad address_high address_low, listed (size_word, owner))
-    )
-    | transfers.onward_refused reason -> joined "refused, " (refusal_words reason)
 
 // The pass of a span on to a callee, and the requests around it.
 let pass_case :=
@@ -208,6 +198,21 @@ let pass_case :=
     )
     | _ -> ("", "")
 
+// The parts passed on, the address, the length, the context and the release
+// function, each by its low word.
+let onward_words :=
+  | (onward : transfers.onward) : bytes -> match onward with
+    | transfers.onward_with (address, length, context, release) -> (
+      let (address_low, _) := address;
+      let (length_low, _) := length;
+      let (context_low, _) := context;
+      let (release_low, _) := release;
+      let owner := listed (hex_of context_low, hex_of release_low);
+      let parts := listed (hex_of address_low, listed (decimal length_low, owner));
+      joined "pass (" (joined parts ")")
+    )
+    | transfers.onward_refused reason -> joined "refused, " (refusal_words reason)
+
 // Requests after a pass ended, or with none: k picks which.
 let pass_end_case :=
   | (owned : transfers.span) (k : u32) : (bytes, bytes) -> match k with
@@ -242,25 +247,20 @@ let pass_end_case :=
     )
     | _ -> ("", "")
 
-// Six requests on one span, two on others, five around a pass, then six
-// after a pass ended.
-let adjacent_case :=
-  | (k : u32) : (bytes, bytes) -> match true with
-    | _ when k < 6  -> span_case (probe_span 0) k
-    | _ when k < 8  -> other_case (k - 6)
-    | _ when k < 13 -> pass_case     (probe_span 0) (k - 8)
-    | _             -> pass_end_case (probe_span 0) (k - 13)
-
-let adjacent_rows :=
-  | (_ k : u32) (extra : bytes) : u32 -> (
-    let (label, seen) := adjacent_case k;
-    match size label with
-      | 0 -> 0
-      | _ -> (
-        let _ := adjacent_line label seen;
-        adjacent_rows 0 (k + 1) extra
-      )
-  )
+// Every word of the parts passed on, high then low.
+let wide_onward_words :=
+  | (onward : transfers.onward) : bytes -> match onward with
+    | transfers.onward_with (address, length, context, release) -> (
+      let (address_low, address_high) := address;
+      let (length_low, length_high) := length;
+      let (context_low, context_high) := context;
+      let (release_low, release_high) := release;
+      let code      := hex_quad release_high release_low;
+      let owner     := listed (hex_quad context_high context_low, code);
+      let size_word := hex_quad length_high length_low;
+      listed (hex_quad address_high address_low, listed (size_word, owner))
+    )
+    | transfers.onward_refused reason -> joined "refused, " (refusal_words reason)
 
 let main :=
   | (_ : u32) -> replay_listing 0

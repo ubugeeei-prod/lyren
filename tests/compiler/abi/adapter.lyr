@@ -49,29 +49,36 @@ let env.deps.compiler.backends.native.abi.x64.exports
 
 let env.deps.compiler.backends.native.abi.x64.imports
 
-// Copy part of src into dst from at on.
-let put_from :=
-  | (dst : bytes) (at : u32) (src : bytes) (start k n : u32) : u32 ->
-    match n - k with
-      | 0 -> 0
-      | _ -> (
-        let _ := put (dst, at + k, get (src, start + k));
-        put_from dst at src start (k + 1) n
-      )
-
-let copied :=
-  | (src : bytes) (start stop : u32) : bytes -> (
-    let part := alloc (stop - start);
-    let _    := put_from part 0 src start 0 (stop - start);
-    part
-  )
-
-let glued :=
-  | (first second : bytes) : bytes -> (
-    let both := alloc (size first + size second);
-    let _    := put_from both 0 first 0 0 (size first);
-    let _    := put_from both (size first) second 0 0 (size second);
-    both
+// The binder's widths must match the C signature's words, the ELF's text
+// must cover the whole file, its data must end where the adapters' state
+// begins, and mode n needs inner and a second peer.
+let main :=
+  | (_ : u32) -> (
+    let buffer        := alloc 262144;
+    let n             := read_all buffer 0;
+    let mode          := get (buffer, 0);
+    let subject       := base_subject (get (buffer, 1));
+    let index         := abi.word buffer 3;
+    let inner         := abi.word buffer 15;
+    let lent          := (abi.word buffer 19, abi.word buffer 23);
+    let release_index := abi.word buffer 27;
+    let (first, after) := peer_at buffer 31;
+    let (second, rest) := match mode with
+      | 110 -> peer_at buffer after
+      | _   -> (alloc 0, after);
+    let (result, params) := subject_signature subject;
+    let elf := copied buffer rest n;
+    let _   := check_same (abi.word buffer 7)  (x64.input_words  params);
+    let _   := check_same (abi.word buffer 11) (x64.result_words result);
+    let _   := check_same (abi.word elf 96) (size elf);
+    match true with
+      | _ when state_follows_data elf -> match mode with
+        | 101 -> link_export elf subject first index
+        | 105 -> link_import elf subject first index
+        | 110 when 0 < inner ->
+          link_nested elf subject first second index inner lent release_index
+        | _                  -> write 256
+      | _                             -> write 256
   )
 
 let read_all :=
@@ -85,13 +92,33 @@ let read_all :=
       )
   )
 
-let emit_all :=
-  | (part : bytes) (k n : u32) : u32 -> match n - k with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (get (part, k));
-      emit_all part (k + 1) n
-    )
+// A variant of peers.lyr shares its subject's C signature: B, measure with a
+// provider's invalid Boolean, G, grow with a y its result cannot hold, E
+// and N, digest's callers passing a null address with length 0 and 1, U
+// and Z, each's callers passing a null code pointer with n 0 and 4, I,
+// ingest's caller passing a frame with a wrong count, Q and X, forward and
+// settle with a provider that refuses the frame, T, F and A, greet's
+// callers passing a name with no terminator among its accessible bytes,
+// one that is not UTF-8, and a null address, R and O, label's provider of
+// a null address for S and for L, and K, greet's null caller for P.
+let base_subject :=
+  | (subject : u32) : u32 -> match subject with
+    | 65 -> 117
+    | 66 -> 109
+    | 69 -> 100
+    | 70 -> 117
+    | 71 -> 103
+    | 73 -> 105
+    | 78 -> 100
+    | 75 -> 80
+    | 79 -> 76
+    | 81 -> 113
+    | 82 -> 83
+    | 84 -> 117
+    | 85 -> 101
+    | 88 -> 120
+    | 90 -> 101
+    | _  -> subject
 
 // A peer at at in the input: its length word and code, and where the next
 // part starts.
@@ -102,53 +129,22 @@ let peer_at :=
     (copied input start stop, stop)
   )
 
-// n u32 parameters.
-let words_of :=
-  | (n : u32) (tail : calls.params) : calls.params -> match n with
-    | 0 -> tail
-    | _ -> words_of (n - 1) (calls.param (calls.scalar (abi.unsigned 32), tail))
-
-// grow's rectangle: u16 x and y, then u32 width and height, 12 bytes in
-// two eightbytes with no padding in the first.
-let rectangle :=
-  | (_ : u32) : calls.shape -> (
-    let height := abi.member ("height", abi.unsigned 32, abi.no_members);
-    let width  := abi.member ("width", abi.unsigned 32, height);
-    let y      := abi.member ("y",     abi.unsigned 16, width);
-    calls.record (abi.member ("x", abi.unsigned 16, y))
+let copied :=
+  | (src : bytes) (start stop : u32) : bytes -> (
+    let part := alloc (stop - start);
+    let _    := put_from part 0 src start 0 (stop - start);
+    part
   )
 
-// What measure returns: u32 sum, difference, product and quotient, a u16
-// remainder at offset 16 and a bool at 18, 20 bytes with alignment 4.
-let measured :=
-  | (_ : u32) : calls.shape -> (
-    let below      := abi.member ("below", abi.boolean, abi.no_members);
-    let remainder  := abi.member ("remainder",  abi.unsigned 16, below);
-    let quotient   := abi.member ("quotient",   abi.unsigned 32, remainder);
-    let product    := abi.member ("product",    abi.unsigned 32, quotient);
-    let difference := abi.member ("difference", abi.unsigned 32, product);
-    calls.record (abi.member ("sum", abi.unsigned 32, difference))
-  )
-
-// A callback from a u32 to a u32 with its lifetime, then a u32.
-let counted_callback :=
-  | (lifetime : calls.callback_lifetime) : calls.params -> (
-    let word  := calls.returning (calls.scalar (abi.unsigned 32));
-    let count := words_of 1 calls.no_params;
-    calls.callback_param (lifetime, word, words_of 1 calls.no_params, count)
-  )
-
-// A UTF-8 C string with 8 accessible bytes.
-let eight_bytes :=
-  | (_ : u32) : calls.params ->
-    calls.string_param (abi.utf8, 8, calls.never_null, calls.no_params)
-
-// A borrowed callback from such a string to a u32, alone.
-let named_callback :=
-  | (_ : u32) : calls.params -> (
-    let word := calls.returning (calls.scalar (abi.unsigned 32));
-    calls.callback_param (calls.borrowed, word, eight_bytes 0, calls.no_params)
-  )
+// Copy part of src into dst from at on.
+let put_from :=
+  | (dst : bytes) (at : u32) (src : bytes) (start k n : u32) : u32 ->
+    match n - k with
+      | 0 -> 0
+      | _ -> (
+        let _ := put (dst, at + k, get (src, start + k));
+        put_from dst at src start (k + 1) n
+      )
 
 // The C signature of a subject: change passes and returns the header, add
 // passes two u32 and seven passes seven, and both return one, measure
@@ -219,51 +215,77 @@ let subject_signature :=
       | _   -> (word, words_of 2 calls.no_params)
   )
 
-// A variant of peers.lyr shares its subject's C signature: B, measure with a
-// provider's invalid Boolean, G, grow with a y its result cannot hold, E
-// and N, digest's callers passing a null address with length 0 and 1, U
-// and Z, each's callers passing a null code pointer with n 0 and 4, I,
-// ingest's caller passing a frame with a wrong count, Q and X, forward and
-// settle with a provider that refuses the frame, T, F and A, greet's
-// callers passing a name with no terminator among its accessible bytes,
-// one that is not UTF-8, and a null address, R and O, label's provider of
-// a null address for S and for L, and K, greet's null caller for P.
-let base_subject :=
-  | (subject : u32) : u32 -> match subject with
-    | 65 -> 117
-    | 66 -> 109
-    | 69 -> 100
-    | 70 -> 117
-    | 71 -> 103
-    | 73 -> 105
-    | 78 -> 100
-    | 75 -> 80
-    | 79 -> 76
-    | 81 -> 113
-    | 82 -> 83
-    | 84 -> 117
-    | 85 -> 101
-    | 88 -> 120
-    | 90 -> 101
-    | _  -> subject
+// n u32 parameters.
+let words_of :=
+  | (n : u32) (tail : calls.params) : calls.params -> match n with
+    | 0 -> tail
+    | _ -> words_of (n - 1) (calls.param (calls.scalar (abi.unsigned 32), tail))
 
-// Grow the text segment's file and memory sizes over the appended code.
-// The ordinary image maps its whole file from 0x400000.
-let grow_text :=
-  | (elf : bytes) (total : u32) : u32 -> (
-    let _ := abi.put_word elf 96 total;
-    abi.put_word elf 104 total
+// A callback from a u32 to a u32 with its lifetime, then a u32.
+let counted_callback :=
+  | (lifetime : calls.callback_lifetime) : calls.params -> (
+    let word  := calls.returning (calls.scalar (abi.unsigned 32));
+    let count := words_of 1 calls.no_params;
+    calls.callback_param (lifetime, word, words_of 1 calls.no_params, count)
   )
+
+// grow's rectangle: u16 x and y, then u32 width and height, 12 bytes in
+// two eightbytes with no padding in the first.
+let rectangle :=
+  | (_ : u32) : calls.shape -> (
+    let height := abi.member ("height", abi.unsigned 32, abi.no_members);
+    let width  := abi.member ("width", abi.unsigned 32, height);
+    let y      := abi.member ("y",     abi.unsigned 16, width);
+    calls.record (abi.member ("x", abi.unsigned 16, y))
+  )
+
+// What measure returns: u32 sum, difference, product and quotient, a u16
+// remainder at offset 16 and a bool at 18, 20 bytes with alignment 4.
+let measured :=
+  | (_ : u32) : calls.shape -> (
+    let below      := abi.member ("below", abi.boolean, abi.no_members);
+    let remainder  := abi.member ("remainder",  abi.unsigned 16, below);
+    let quotient   := abi.member ("quotient",   abi.unsigned 32, remainder);
+    let product    := abi.member ("product",    abi.unsigned 32, quotient);
+    let difference := abi.member ("difference", abi.unsigned 32, product);
+    calls.record (abi.member ("sum", abi.unsigned 32, difference))
+  )
+
+// A UTF-8 C string with 8 accessible bytes.
+let eight_bytes :=
+  | (_ : u32) : calls.params ->
+    calls.string_param (abi.utf8, 8, calls.never_null, calls.no_params)
+
+// A borrowed callback from such a string to a u32, alone.
+let named_callback :=
+  | (_ : u32) : calls.params -> (
+    let word := calls.returning (calls.scalar (abi.unsigned 32));
+    calls.callback_param (calls.borrowed, word, eight_bytes 0, calls.no_params)
+  )
+
+// Two counts that must agree, or the program traps.
+let check_same :=
+  | (found wanted : u32) : u32 -> match found - wanted with
+    | 0 -> 0
+    | _ -> write 256
 
 // Whether the data segment, mapped from x64.data_base, ends where the
 // adapters' machine state begins: its memory size is at byte 160.
 let state_follows_data :=
   | (elf : bytes) : bool -> x64.data_base + abi.word elf 160 = x64.machine_state
 
-// Grow the data segment's memory size over the machine state, which the
-// kernel then maps as zero bytes.
-let grow_data :=
-  | (elf : bytes) : u32 -> abi.put_word elf 160 (abi.word elf 160 + x64.state_bytes)
+// The caller after the image becomes the entry, and the adapter follows it.
+let link_export :=
+  | (elf : bytes) (subject : u32) (caller : bytes) (index : u32) : u32 -> (
+    let (result, params) := subject_signature subject;
+    let caller_at := 4194304 + size elf;
+    let entry     := 4194624 + 64 * index;
+    let adapter   := alloc 4096;
+    let base      := caller_at + size caller;
+    let made      := exports.emit result params entry base adapter;
+    let _         := abi.put_word elf 24 caller_at;
+    linked elf caller adapter made
+  )
 
 // The image, then two appended pieces of code, or a trap when the adapter
 // does not exist.
@@ -281,17 +303,37 @@ let linked :=
       | x64.unlowered   -> write 256
       | x64.unsupported -> write 256
 
-// The caller after the image becomes the entry, and the adapter follows it.
-let link_export :=
-  | (elf : bytes) (subject : u32) (caller : bytes) (index : u32) : u32 -> (
+// Grow the data segment's memory size over the machine state, which the
+// kernel then maps as zero bytes.
+let grow_data :=
+  | (elf : bytes) : u32 -> abi.put_word elf 160 (abi.word elf 160 + x64.state_bytes)
+
+// Grow the text segment's file and memory sizes over the appended code.
+// The ordinary image maps its whole file from 0x400000.
+let grow_text :=
+  | (elf : bytes) (total : u32) : u32 -> (
+    let _ := abi.put_word elf 96 total;
+    abi.put_word elf 104 total
+  )
+
+let emit_all :=
+  | (part : bytes) (k n : u32) : u32 -> match n - k with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (part, k));
+      emit_all part (k + 1) n
+    )
+
+// The provider after the image, then the adapter, to which the subject's
+// first block jumps.
+let link_import :=
+  | (elf : bytes) (subject : u32) (provider : bytes) (index : u32) : u32 -> (
     let (result, params) := subject_signature subject;
-    let caller_at := 4194304 + size elf;
-    let entry     := 4194624 + 64 * index;
-    let adapter   := alloc 4096;
-    let base      := caller_at + size caller;
-    let made      := exports.emit result params entry base adapter;
-    let _         := abi.put_word elf 24 caller_at;
-    linked elf caller adapter made
+    let provider_at := 4194304 + size elf;
+    let adapter     := alloc 4096;
+    let made        := imports.emit result params provider_at adapter;
+    let _           := redirect elf index (provider_at + size provider);
+    linked elf provider adapter made
   )
 
 // The first block of the function at index jumps to an adapter instead:
@@ -305,16 +347,35 @@ let redirect :=
     put (elf, block + 6, 224)
   )
 
-// The provider after the image, then the adapter, to which the subject's
-// first block jumps.
-let link_import :=
-  | (elf : bytes) (subject : u32) (provider : bytes) (index : u32) : u32 -> (
+// The subject's caller after the image as the entry, then the subject's
+// export adapter, inner's provider, empty for each, and inner's adapter, to
+// which inner's first block jumps. The provider or the callback runs with
+// whatever rsp the B0 code that the export adapter entered leaves.
+let link_nested :=
+  | (elf : bytes) (subject : u32) (caller provider : bytes) (index inner : u32)
+    (lent : (u32, u32)) (release_index : u32) : u32 -> (
     let (result, params) := subject_signature subject;
-    let provider_at := 4194304 + size elf;
-    let adapter     := alloc 4096;
-    let made        := imports.emit result params provider_at adapter;
-    let _           := redirect elf index (provider_at + size provider);
-    linked elf provider adapter made
+    let caller_at := 4194304 + size elf;
+    let entry     := 4194624 + 64 * index;
+    let exported  := alloc 4096;
+    let export_at := caller_at + size caller;
+    let (callback, _) := lent;
+    match exports.emit result params entry export_at exported with
+      | x64.code length -> (
+        let provider_at := export_at + length;
+        let imported    := alloc 4096;
+        let made        := inner_adapter subject provider_at imported;
+        let _           := redirect elf inner (provider_at + size provider);
+        let _           := abi.put_word elf 24 caller_at;
+        let first       := glued (glued caller (copied exported 0 length)) provider;
+        match true with
+          | _ when 0 < callback -> link_lent elf first lent imported made
+          | _ when 0 < release_index ->
+            link_released elf first release_index imported made
+          | _                        -> linked elf first imported made
+      )
+      | x64.unlowered   -> write 256
+      | x64.unsupported -> write 256
   )
 
 // inner's adapter: for outer an import of the provider at provider_at,
@@ -341,6 +402,14 @@ let inner_adapter :=
       | 121 -> imports.emit relayed relaying provider_at out
       | 122 -> imports.invoke word (eight_bytes 0) out
       | _   -> imports.emit word one provider_at out
+  )
+
+let glued :=
+  | (first second : bytes) : bytes -> (
+    let both := alloc (size first + size second);
+    let _    := put_from both 0 first 0 0 (size first);
+    let _    := put_from both (size first) second 0 0 (size second);
+    both
   )
 
 // What follows inner's adapter for a subject that lends callback, a u32
@@ -389,72 +458,3 @@ let link_released :=
     )
     | x64.unlowered   -> write 256
     | x64.unsupported -> write 256
-
-// The subject's caller after the image as the entry, then the subject's
-// export adapter, inner's provider, empty for each, and inner's adapter, to
-// which inner's first block jumps. The provider or the callback runs with
-// whatever rsp the B0 code that the export adapter entered leaves.
-let link_nested :=
-  | (elf : bytes) (subject : u32) (caller provider : bytes) (index inner : u32)
-    (lent : (u32, u32)) (release_index : u32) : u32 -> (
-    let (result, params) := subject_signature subject;
-    let caller_at := 4194304 + size elf;
-    let entry     := 4194624 + 64 * index;
-    let exported  := alloc 4096;
-    let export_at := caller_at + size caller;
-    let (callback, _) := lent;
-    match exports.emit result params entry export_at exported with
-      | x64.code length -> (
-        let provider_at := export_at + length;
-        let imported    := alloc 4096;
-        let made        := inner_adapter subject provider_at imported;
-        let _           := redirect elf inner (provider_at + size provider);
-        let _           := abi.put_word elf 24 caller_at;
-        let first       := glued (glued caller (copied exported 0 length)) provider;
-        match true with
-          | _ when 0 < callback -> link_lent elf first lent imported made
-          | _ when 0 < release_index ->
-            link_released elf first release_index imported made
-          | _                        -> linked elf first imported made
-      )
-      | x64.unlowered   -> write 256
-      | x64.unsupported -> write 256
-  )
-
-// Two counts that must agree, or the program traps.
-let check_same :=
-  | (found wanted : u32) : u32 -> match found - wanted with
-    | 0 -> 0
-    | _ -> write 256
-
-// The binder's widths must match the C signature's words, the ELF's text
-// must cover the whole file, its data must end where the adapters' state
-// begins, and mode n needs inner and a second peer.
-let main :=
-  | (_ : u32) -> (
-    let buffer        := alloc 262144;
-    let n             := read_all buffer 0;
-    let mode          := get (buffer, 0);
-    let subject       := base_subject (get (buffer, 1));
-    let index         := abi.word buffer 3;
-    let inner         := abi.word buffer 15;
-    let lent          := (abi.word buffer 19, abi.word buffer 23);
-    let release_index := abi.word buffer 27;
-    let (first, after) := peer_at buffer 31;
-    let (second, rest) := match mode with
-      | 110 -> peer_at buffer after
-      | _   -> (alloc 0, after);
-    let (result, params) := subject_signature subject;
-    let elf := copied buffer rest n;
-    let _   := check_same (abi.word buffer 7)  (x64.input_words  params);
-    let _   := check_same (abi.word buffer 11) (x64.result_words result);
-    let _   := check_same (abi.word elf 96) (size elf);
-    match true with
-      | _ when state_follows_data elf -> match mode with
-        | 101 -> link_export elf subject first index
-        | 105 -> link_import elf subject first index
-        | 110 when 0 < inner ->
-          link_nested elf subject first second index inner lent release_index
-        | _                  -> write 256
-      | _                             -> write 256
-  )
