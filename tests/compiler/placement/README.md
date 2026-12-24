@@ -275,6 +275,8 @@ Each of these changes made the replay fail when it was tried.
   int_below are rejected for type.
 - A sum's argument of another width counts as a word: int_parameter prints
   `value false`.
+- A sum's argument counts as a word whatever prelude word it is: name_held
+  prints `value 16777217`.
 - `wide_sum` drops its carry: wide_wrap logs `0` first.
 - The high halves of an `i64` compare as they are: wide_order prints
   `value false`.

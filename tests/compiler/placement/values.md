@@ -206,6 +206,13 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | equal_bare | `3 = 3`, two numerals without a type. | unsupported expression at `3` |
 | equal_signs | `i64 1 = u64 1`. | rejected type at `u64` |
 | equal_guessed | `n = i64 3` after `let n := 3;`. | unsupported expression at `i64` |
+| name_float | `f32 1`. | unsupported name at `f32` |
+| name_input | An input of the type `f64`. | unsupported name at `f64` |
+| name_held | An input of a sum at `f32`, whose field rounds. | unsupported instance at `held` |
+| name_passed | `arena` as a value. | unsupported name at `arena` |
+| name_exact | An input of the type `int`. | unsupported name at `int` |
+| name_member | `add 3`, a member without its family. | rejected scope at `add` |
+| name_value | `some` as a type. | rejected scope at `some` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -287,3 +294,6 @@ runs give 0 and 9999, since the limits are the generator's own. It accepts patte
 although it leaves an arm on a sum that earlier arms cover unsupported
 elsewhere: it misses some, here one whose numeral an earlier binder
 covers. The run gives `value 1`.
+The checker accepts name_float, name_input, name_held and name_passed. It
+leaves name_exact unsupported and rejects name_member and name_value at the
+same offsets.
