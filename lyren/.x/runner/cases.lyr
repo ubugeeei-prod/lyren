@@ -166,12 +166,13 @@ let checker_word :=
     | false -> dependent_code rule
 
 // The parser, the checkers, the reference evaluator and the native run of
-// generated code have adapters so far. Any other phase that a case claims
-// stays pending.
+// generated code have adapters so far. An editor preview stays pending.
 let pending_only :=
-  | (id status : bytes) : u32 -> match present status with
-    | false -> 0
-    | true  -> case_require id (check_same status "pending" 0) "unsupported phase claim"
+  | (id : bytes) (edited : editor_claim) : u32 -> match edited with
+    | no_preview -> 0
+    | previewed status -> match status with
+      | pending -> 0
+      | passes  -> case_fail id "unsupported phase claim"
 
 let check_accepts :=
   | (check_claim (_, _, _, verdict, _, _, _, _) : check_claim) : bool ->
@@ -193,9 +194,9 @@ let accepts_unit :=
 // Whether a claim of the status may pass, given whether an adapter can
 // observe it.
 let observable_if :=
-  | (status : bytes) (observed : bool) : bool -> match check_same status "pass" 0 with
-    | true  -> observed
-    | false -> true
+  | (status : phase_status) (observed : bool) : bool -> match status with
+    | pending -> true
+    | passes  -> observed
 
 // The reference evaluator of lyren/interpret runs main of a unit that the
 // next-dialect checker accepts and prints main's value and its log
@@ -204,24 +205,37 @@ let observable_if :=
 // of the entire unit that passes there, for a value or a trace of log
 // entries.
 let validate_run :=
-  | (id : bytes) (checked : check_claim)
-    (run_claim (status, _, native) : run_claim) : u32 -> (
+  | (id : bytes) (checked : check_claim) (ran : run_claim) : u32 -> (
     let whole    := accepts_unit checked;
-    let observed := both (observable_if status whole) (observable_if native whole);
+    let observed := match ran with
+      | no_run                -> true
+      | run_alone (status, _) -> observable_if status whole
+      | run_and_native (status, _, native) ->
+        both (observable_if status whole) (observable_if native whole);
     case_require id observed "no adapter observes this run"
   )
 
 // A run or an editor preview follows an accepted check. The reader already
 // required the run's value or trace, the preview and the message, and the
 // preview's location on its line.
+let ends_at_check :=
+  | (ran : run_claim) (edited : editor_claim) : bool -> match ran with
+    | run_alone _      -> false
+    | run_and_native _ -> false
+    | no_run -> match edited with
+      | no_preview  -> true
+      | previewed _ -> false
+
+// A run or an editor preview follows an accepted check. The reader already
+// required the run's value or trace, the preview and the message, and the
+// preview's location on its line.
 let validate_follow :=
-  | (id : bytes) (checked : check_claim) (ran : run_claim) (edit : bytes) : u32 -> (
-    let run_claim (run, _, _) := ran;
-    let alone   := both (left_out run) (left_out edit);
-    let allowed := either (check_accepts checked) alone;
+  | (id : bytes) (checked : check_claim) (ran : run_claim) (edited : editor_claim)
+    : u32 -> (
+    let allowed := either (check_accepts checked) (ends_at_check ran edited);
     let _       := case_require id allowed "needs an accepted check";
     let _       := validate_run id checked ran;
-    pending_only id edit
+    pending_only id edited
   )
 
 // The parser has an adapter, so a tree claims pass. A recovered source
@@ -320,10 +334,10 @@ let validate_paired :=
 // adapter observes the identity of a declaration yet.
 let validate :=
   | (id source : bytes) (parsed : syntax_claim) (checked : check_claim)
-    (ran : run_claim) (edited : bytes) : u32 -> (
+    (ran : run_claim) (edited : editor_claim) : u32 -> (
     let _       := validate_follow id checked ran edited;
-    let pending := left_out (checker_of checked);
-    let unseen  := either (left_out (identity_of checked)) pending;
+    let unnamed := left_out (checker_of checked);
+    let unseen  := either (left_out (identity_of checked)) unnamed;
     let _       := case_require id unseen "no adapter observes identity";
     match claims_tree parsed with
       | true  -> (
@@ -333,53 +347,74 @@ let validate :=
       | false -> validate_check id source checked
   )
 
-let put_phase :=
-  | (phase status : bytes) : u32 -> match size status with
+// A text after its label, unless the case leaves it out.
+let put_word :=
+  | (label word : bytes) : u32 -> match size word with
     | 0 -> 0
     | _ -> (
-      let _ := check_put phase;
-      check_put status
+      let _ := check_put label;
+      check_put word
     )
+
+let put_status :=
+  | (phase : bytes) (status : phase_status) : u32 -> (
+    let _ := check_put phase;
+    match status with
+      | pending -> check_put "pending"
+      | passes  -> check_put "pass"
+  )
 
 let put_syntax :=
   | (syntax_claim (status, tree, recovered) : syntax_claim) : u32 -> (
     let finding (rule, at) := recovered;
-    let _ := put_phase " syntax " status;
-    put_phase " recovered " rule
+    let _ := put_word " syntax " status;
+    put_word " recovered " rule
   )
 
 let put_check :=
   | (check_claim (status, checker, _, verdict, _, _, identity, refused) : check_claim)
     : u32 -> (
     let finding (rule, at) := refused;
-    let _ := put_phase " check " status;
-    let _ := put_phase " by "    checker;
-    let _ := put_phase " "       verdict;
-    let _ := put_phase " identity " identity;
-    put_phase " " rule
+    let _ := put_word " check " status;
+    let _ := put_word " by "    checker;
+    let _ := put_word " "       verdict;
+    let _ := put_word " identity " identity;
+    put_word " " rule
   )
 
 // The ID of a case and the older ID that it replaces, if any.
 let put_identity :=
   | (id legacy : bytes) : u32 -> (
     let _ := check_put id;
-    put_phase " legacy " legacy
+    put_word " legacy " legacy
   )
+
+let put_run :=
+  | (ran : run_claim) : u32 -> match ran with
+    | no_run                -> 0
+    | run_alone (status, _) -> put_status "; execute " status
+    | run_and_native (status, _, native) -> (
+      let _ := put_status "; execute " status;
+      put_status " native " native
+    )
 
 // The claims of a case, as in INF.APP.010 check pending reject
 // ambiguous_input, then the phases that follow them.
 let put_claims :=
-  | (id legacy dialect environment : bytes) (parsed : syntax_claim)
-    (checked : check_claim) (run_claim (run, _, native) : run_claim) (edit : bytes)
-    : u32 -> (
+  | (id legacy : bytes) (dialect : source_dialect) (environment : bytes)
+    (parsed : syntax_claim) (checked : check_claim) (ran : run_claim)
+    (edited : editor_claim) : u32 -> (
     let _ := put_identity id legacy;
-    let _ := put_phase " dialect "     dialect;
-    let _ := put_phase " environment " environment;
+    let _ := match dialect with
+      | next_dialect  -> 0
+      | draft_dialect -> check_put " dialect draft";
+    let _ := put_word " environment " environment;
     let _ := put_syntax parsed;
     let _ := put_check checked;
-    let _ := put_phase "; execute " run;
-    let _ := put_phase " native "   native;
-    let _ := put_phase "; editor "  edit;
+    let _ := put_run ran;
+    let _ := match edited with
+      | no_preview       -> 0
+      | previewed status -> put_status "; editor " status;
     write 10
   )
 
@@ -449,7 +484,7 @@ let model_only :=
 // A model case claims nothing else. List it for T or write its model for R.
 let list_model :=
   | (request : u32) (id legacy source model : bytes) (parsed : syntax_claim)
-    (checked : check_claim) (ran : run_claim) (edited : bytes) : u32 -> (
+    (checked : check_claim) (ran : run_claim) (edited : editor_claim) : u32 -> (
     let _ := case_require id (model_only parsed checked) "model with other claim";
     let _ := validate_follow id checked ran edited;
     match request with
@@ -485,29 +520,34 @@ let validate_draft :=
 // the replay must observe for R, which reads the next dialect alone. The
 // parser needs no environment, but no adapter supplies one to a checker.
 let list_claims :=
-  | (request : u32) (id legacy dialect environment source : bytes)
-    (parsed : syntax_claim) (checked : check_claim) (ran : run_claim)
-    (edited : bytes) : u32 -> (
-    let _    := validate id source parsed checked ran edited;
-    let next := left_out dialect;
-    let _    := match next with
-      | true  -> 0
-      | false -> validate_draft id parsed checked;
-    let _ := match present environment with
-      | true  -> pending_check id checked "no adapter supplies an environment"
-      | false -> 0;
+  | (request : u32) (id legacy : bytes) (dialect : source_dialect)
+    (environment source : bytes) (parsed : syntax_claim) (checked : check_claim)
+    (ran : run_claim) (edited : editor_claim) : u32 -> (
+    let _ := validate id source parsed checked ran edited;
+    let _ := match dialect with
+      | next_dialect  -> 0
+      | draft_dialect -> validate_draft id parsed checked;
+    let _ := match size environment with
+      | 0 -> 0
+      | _ -> pending_check id checked "no adapter supplies an environment";
     match request with
-      | 82 -> match next with
-        | true  -> put_request id source parsed checked
-        | false -> 0
+      | 82 -> match dialect with
+        | next_dialect  -> put_request id source parsed checked
+        | draft_dialect -> 0
       | 84 -> put_claims id legacy dialect environment parsed checked ran edited
       | _  -> 0
   )
 
+// Whether a source is in the next dialect and names all that it needs.
+let self_contained :=
+  | (dialect : source_dialect) (environment : bytes) : bool -> match dialect with
+    | next_dialect  -> left_out environment
+    | draft_dialect -> false
+
 // Check one case, then list its claims for request T or write its replay
 // request for R. Every case of a shard shares the family prefix of the
 // first one, which this returns. The cases of each kind have a helper,
-// since a whole case fills most of a frame. A model reads no source of the
+// since a whole case fills much of a frame. A model reads no source of the
 // draft dialect and needs no environment.
 let list_case :=
   | (request : u32) (family : bytes) (n : u32)
@@ -520,16 +560,16 @@ let list_case :=
     let prefix := match n with
       | 0 -> slice_text id 0 serial
       | _ -> family;
-    let same  := both ((size prefix) = serial) (occurs_at id prefix 0 0);
-    let _     := case_require id same "family differs from the shard";
-    let plain := both (left_out dialect) (left_out environment);
-    let _     := match present model with
-      | true  -> (
+    let same := both (size prefix = serial) (occurs_at id prefix 0 0);
+    let _    := case_require id same "family differs from the shard";
+    let _    := match size model with
+      | 0 -> list_claims request id legacy dialect environment source
+        parsed checked ran edited
+      | _ -> (
+        let plain := self_contained dialect environment;
         let _ := case_require id plain "a model of a draft source or an environment";
         list_model request id legacy source model parsed checked ran edited
-      )
-      | false -> list_claims request id legacy dialect environment source
-        parsed checked ran edited;
+      );
     prefix
   )
 
