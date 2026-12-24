@@ -1,0 +1,151 @@
+// Atomic cells and their operations, chapter 22. This evaluator runs one thread,
+// so an operation acts on its cell at once and the next one sees it, whatever
+// their orders are. That is one execution that the memory model admits. It says
+// nothing of what other threads may observe.
+
+// The value of an atomic cell, which holds its number. An operation replaces the
+// number in place, so every loan of the cell sees it.
+let value_atomic := 40
+
+// Whether a head is a member of the prelude's atomic, as the checker reads it.
+let names_atomic :=
+  | (b v : bytes) (head : u32) : bool -> (
+    let family := first_child b head;
+    match true with
+      | _ when opposite (node_kind b head = tree_select)   -> false
+      | _ when opposite (word_code b family = word_atomic) -> false
+      | _ when local_place b v family -> false
+      | _                             -> lookup_declaration b v family = 0
+  )
+
+// Whether a member of atomic lends its first argument.
+let lends_atomic :=
+  | (b : bytes) (member : u32) : bool -> match atomic_member b member with
+    | makes_atomic     -> false
+    | loads_atomic     -> true
+    | stores_atomic    -> true
+    | updates_atomic _ -> true
+    | compares_atomic  -> true
+    | fences_memory    -> false
+    | no_atomic        -> false
+
+// The type t of atomic t, also behind ref or mut, or zero for any other type.
+let atomic_argument :=
+  | (b v : bytes) (ty : u32) : u32 -> (
+    let place := inside_parentheses b ty;
+    let head  := first_child b place;
+    let last  := last_sibling b head;
+    match word_code b head with
+      | _ when opposite (node_kind b place = tree_apply) -> 0
+      | _ when 0 < lookup_declaration b v head           -> 0
+      | 9  -> atomic_argument b v last
+      | 10 -> atomic_argument b v last
+      | 81 -> last
+      | _  -> 0
+  )
+
+// The cell runs first and then the operand, as in any call. The order runs
+// nothing, and the checker has seen that the operation may have it.
+let evaluate_atomic :=
+  | (b v : bytes) (head argument at : u32) : u32 ->
+    match atomic_member b (next_sibling b (first_child b head)) with
+      | makes_atomic  -> new_atomic v (evaluate b v argument take_consume) at
+      | loads_atomic  -> (
+        let cell := atomic_place v (evaluate b v argument take_loan) at;
+        match run_halted v with
+          | true  -> 0
+          | false -> value_first v cell
+      )
+      | stores_atomic -> (
+        let (cell, operand) := atomic_operand b v argument at;
+        match run_halted v with
+          | true  -> 0
+          | false -> store_atomic v cell operand at
+      )
+      | updates_atomic operator -> (
+        let (cell, operand) := atomic_operand b v argument at;
+        match run_halted v with
+          | true  -> 0
+          | false -> update_atomic v operator cell operand at
+      )
+      | compares_atomic -> lacking v lacking_call at
+      | fences_memory   -> shared_value shared_unit
+      | no_atomic       -> lacking v lacking_call at
+
+// The cell that the first operand lends and the value of the second one.
+let atomic_operand :=
+  | (b v : bytes) (argument at : u32) : (u32, u32) -> (
+    let cell := atomic_place v (evaluate b v argument take_loan) at;
+    match run_halted v with
+      | true  -> (0, 0)
+      | false -> (cell, evaluate b v (next_sibling b argument) take_consume)
+  )
+
+let new_atomic :=
+  | (v : bytes) (number at : u32) : u32 -> match value_kind v number with
+    | _ when run_halted v -> 0
+    | 2 -> plain_value v value_atomic number at
+    | _ -> lacking v lacking_expression at
+
+// The cell that an operand lends.
+let atomic_place :=
+  | (v : bytes) (target at : u32) : u32 -> (
+    let cell := lent_value v target;
+    match value_kind v cell with
+      | _ when run_halted v -> 0
+      | 40 -> cell
+      | _  -> lacking v lacking_call at
+  )
+
+// The number that a store leaves has the scalar of the one before it, so that a
+// later operation knows the width of the cell.
+let store_atomic :=
+  | (v : bytes) (cell operand at : u32) : u32 -> (
+    let scalar := value_second v (value_first v cell);
+    let _      := match scalar with
+      | 0 -> 0
+      | _ -> settled_operand v operand scalar at;
+    match value_kind v operand with
+      | _ when run_halted v -> 0
+      | 2 -> (
+        let _ := store_word v (cell + 4) operand;
+        shared_value shared_unit
+      )
+      | _ -> lacking v lacking_expression at
+  )
+
+// Replace the number of a cell and give the one before it. A swap only stores.
+// Any other update needs the scalar of the two numbers, which either of them may
+// show, since its result wraps at the width and an order needs the sign. Where
+// neither shows it, the run is unsupported and guesses no width.
+let update_atomic :=
+  | (v : bytes) (operator cell operand at : u32) : u32 -> (
+    let old   := value_first v cell;
+    let width := match value_second v old with
+      | 0 -> value_second v operand
+      | _ -> value_second v old;
+    let next := match operator with
+      | 61 -> operand
+      | _  -> updated_number v operator old operand width at;
+    let _ := match run_halted v with
+      | true  -> 0
+      | false -> store_atomic v cell next at;
+    match run_halted v with
+      | true  -> 0
+      | false -> old
+  )
+
+let updated_number :=
+  | (v : bytes) (operator old operand width at : u32) : u32 -> (
+    let _ := settled_operand v old width at;
+    let _ := match run_halted v with
+      | true  -> 0
+      | false -> settled_operand v operand width at;
+    match operator with
+      | _ when run_halted v -> 0
+      | 60 when number_order v operand old = order_below -> operand
+      | 60 -> old
+      | 62 when number_order v old operand = order_below -> operand
+      | 62 -> old
+      | _  -> operate v operator old operand width at
+  )

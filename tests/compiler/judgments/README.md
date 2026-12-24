@@ -308,7 +308,8 @@ changes once the evaluator can run it.
 | [octet_twice](cases/octet_twice.lyr) | array_twice | Whether `bytes` copies is open: a second use by value is unsupported. |
 | [octet_hole](cases/octet_hole.lyr) | octet_twice | No chapter says what a hole in a `bytes` literal holds: unsupported at the hole. |
 
-The cases of `nat` and `int` have [a page of their own](integers.md).
+The cases of `nat` and `int` have [a page of their own](integers.md), and so do
+those of [atomic cells](atomics.md).
 
 ## Types of `target`
 

@@ -102,12 +102,13 @@ files. The second starts with the first six of them.
 36. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
 37. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
-38. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
+38. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
+39. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
     and [raises.lyr](raises.lyr), in this order, reject a box that outlives its
     [arena](regions.md). The last one also checks `.await`.
-39. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
-40. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+40. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
+41. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -268,19 +269,20 @@ used that way.
 A type is `bool`, an integer type, a floating type, `str`, `string`, `bytes`,
 `()`, a [product](products.md) `(t, u)` or `(t,)`, a nominal type, `option t`,
 `result t e`, `never`, which has no value, `ref t`, `mut t`, `cell t`,
-`array t n`, `slice t`, `slice t n`, `box t`, `vector t`, `ptr t`, `ptr_mut t`,
-a declared sum with its argument, `provider`, `fin n`, `layout packed t`,
-`layout c t` or `layout (align n) t` for a record `t` or a function `a -> b`.
-`ref {r} t` and `mut {r} t` name the region of a loan, which the effect
-`state r` may name after it.
+`atomic t`, `array t n`, `slice t`, `slice t n`, `box t`, `vector t`, `ptr t`,
+`ptr_mut t`, a declared sum with its argument, `provider`, `fin n`,
+`layout packed t`, `layout c t` or `layout (align n) t` for a record `t` or a
+function `a -> b`. `ref {r} t` and `mut {r} t` name the region of a loan, which
+the effect `state r` may name after it.
 A function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
-`async`, `fail`, `fail e`, `diverge`, `random`, `alloc`, `unsafe`, `io` and
-`fs.read`, and a row names several, as in `a -> b / log, fail`. No operation
+`async`, `fail`, `fail e`, `diverge`, `random`, `alloc`, `unsafe`, `sync`, `io`
+and `fs.read`, and a row names several, as in `a -> b / log, fail`. No operation
 requests `io` or `fs.read` [yet](../std/surface.md#open-questions). The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
-`cell.set : ref (cell a) -> a -> () / state`,
+`cell.set : ref (cell a) -> a -> () / state`, `atomic.new`, `atomic.load` and
+the other operations on [atomic cells](atomics.md),
 `log : string -> () / log`, `fail : a -> b / fail a`, which raises its
 input and never returns, a constructor for each integer type, such
 as `u8 : u8 -> u8` in `u8 3`, the constructors
@@ -422,7 +424,7 @@ fields up to the one it names, so it takes up to twice the steps of a size.
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
 type parameters, sums, records and overload sets. [Results](results.md),
 [products](products.md), [arrays](arrays.md), [slices](slices.md),
-[arenas](regions.md), [named operators](operators.md) and
+[arenas](regions.md), [atomic cells](atomics.md), [named operators](operators.md) and
 [values at build time](stages.md) have rules of their own.
 
 ### Bytes
@@ -611,8 +613,8 @@ filter links them and what it refuses.
 Effect rows of several variables, recursion without a signature, type
 parameters of several clauses without a pattern, of clause values and of values
 other than functions, copy and drop obligations on a parameter, the group filter's
-certificates in the checker, reading a cell, `sync`, written future types,
-a kept `attempt` of several failure types, handler values outside a scope, a
+certificates in the checker, reading a cell, the obligation `sync`, written future
+types, a kept `attempt` of several failure types, handler values outside a scope, a
 task in any value but a product, the regions of providers, the sequence form
 `let _ := with h;` of any handler but `unsafe`, randomness, usage
 annotations, linear values, one-shot clause values, destructors, products
