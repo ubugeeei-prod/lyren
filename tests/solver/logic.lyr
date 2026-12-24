@@ -29,9 +29,9 @@ let at_world :=
 
 let keyword :=
   | (text : bytes) (start stop : u32) (literal : bytes) : bool ->
-    match (stop - start) = (size literal) with
-      | true  -> same_text text start literal 0
-      | false -> false
+    match stop - start - size literal with
+      | 0 -> same_text text start literal 0
+      | _ -> false
 
 let truth :=
   | (value : bool) : u32 -> match value with
@@ -70,10 +70,10 @@ let refuted_above :=
     let _     := at_world ctx v;
     let (next, value) := parse_unary text ctx commands p stop;
     let _       := at_world ctx here;
-    let counted := match reachable frame here v with
-      | true  -> value = 1
-      | false -> false;
-    match true with
+    let counted := match v with
+      | _ when reachable frame here v -> value = 1
+      | _                             -> false;
+    match v with
       | _ when counted -> (next, 0)
       | _ when (v + 1) = (frame_size frame) -> (next, 1)
       | _ -> refuted_above text ctx commands p stop (v + 1) here
@@ -83,8 +83,8 @@ let parse_unary :=
   | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
     let start := skip_spaces text p stop;
     let (kind, after) := token_kind text start stop;
-    match true with
-      | _ when kind = 5 -> (
+    match kind with
+      | 5 -> (
         let (inner, value) := parse_implication text ctx commands after stop;
         let close := skip_spaces text inner stop;
         let (closing, finish) := token_kind text close stop;
@@ -92,8 +92,8 @@ let parse_unary :=
           | 6 -> (finish, value)
           | _ -> (finish, unsupported ctx)
       )
-      | _ when kind = 1 -> name_or_keyword text ctx commands start after stop
-      | _               -> (after, unsupported ctx)
+      | 1 -> name_or_keyword text ctx commands start after stop
+      | _ -> (after, unsupported ctx)
   )
 
 let name_or_keyword :=
@@ -115,24 +115,23 @@ let conjunction_tail :=
   | (text ctx commands : bytes) (p stop left : u32) : (u32, u32) -> (
     let start := skip_spaces text p stop;
     let (_, after) := token_kind text start stop;
-    match keyword text start after "and" with
-      | false -> (p, left)
-      | true  -> (
+    match after with
+      | _ when keyword text start after "and" -> (
         let (next, right) := parse_unary text ctx commands after stop;
         let value := match mode ctx with
           | 2 -> left * right
           | _ -> connective ctx commands 11 left right;
         conjunction_tail text ctx commands next stop value
       )
+      | _                                     -> (p, left)
   )
 
 let disjunction_tail :=
   | (text ctx commands : bytes) (p stop left : u32) : (u32, u32) -> (
     let start := skip_spaces text p stop;
     let (_, after) := token_kind text start stop;
-    match keyword text start after "or" with
-      | false -> (p, left)
-      | true  -> (
+    match after with
+      | _ when keyword text start after "or" -> (
         let (middle, first_value) := parse_unary text ctx commands after stop;
         let (next, right) := conjunction_tail text ctx commands middle stop first_value;
         let value := match mode ctx with
@@ -140,6 +139,7 @@ let disjunction_tail :=
           | _ -> connective ctx commands 12 left right;
         disjunction_tail text ctx commands next stop value
       )
+      | _                                    -> (p, left)
   )
 
 let parse_disjunction :=
@@ -160,10 +160,10 @@ let implication_above :=
     let (_, after) := token_kind text arrow stop;
     let (next, conclusion) := parse_implication text ctx commands after stop;
     let _      := at_world ctx here;
-    let broken := match reachable frame here v with
-      | true  -> conclusion < premise
-      | false -> false;
-    match true with
+    let broken := match v with
+      | _ when reachable frame here v -> conclusion < premise
+      | _                             -> false;
+    match v with
       | _ when broken -> (next, 0)
       | _ when (v + 1) = (frame_size frame) -> (next, 1)
       | _ -> implication_above text ctx commands p stop (v + 1) here
@@ -174,22 +174,26 @@ let parse_implication :=
     let (middle, left) := parse_disjunction text ctx commands p stop;
     let arrow := skip_spaces text middle stop;
     let (kind, after) := token_kind text arrow stop;
-    match true with
-      | _ when kind < 10 -> (middle, left)
-      | _ when 10 < kind -> (middle, left)
-      | _ when (mode ctx) = 2 ->
+    match kind with
+      | 10 when (mode ctx) = 2 ->
         implication_above text ctx commands p stop 0 (world ctx)
-      | _ -> (
+      | 10 -> (
         let (next, right) := parse_implication text ctx commands after stop;
         (next, connective ctx commands 13 left right)
       )
+      | _  -> (middle, left)
   )
 
 // The whole text must be one proposition.
 let parse_proposition :=
   | (text ctx commands : bytes) (p stop : u32) : u32 -> (
     let (next, value) := parse_implication text ctx commands p stop;
-    match (skip_spaces text next stop) = stop with
-      | true  -> value
-      | false -> unsupported ctx
+    whole_form text ctx next stop value
   )
+
+// The value of a form that ends at next. Only spaces may follow the form.
+let whole_form :=
+  | (text ctx : bytes) (next stop value : u32) : u32 ->
+    match stop - skip_spaces text next stop with
+      | 0 -> value
+      | _ -> unsupported ctx

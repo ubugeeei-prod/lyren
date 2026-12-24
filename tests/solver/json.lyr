@@ -24,45 +24,55 @@ let string_end :=
     | _ when (get (text, p)) = 92 -> string_end text (p + 2) end
     | _                           -> string_end text (p + 1) end
 
+// A comma, a closing bracket or a space ends a number or a word.
+let ends_scalar :=
+  | (c : u32) : bool -> match c with
+    | 44  -> true
+    | 93  -> true
+    | 125 -> true
+    | _   -> spacing c
+
 let scalar_end :=
-  | (text : bytes) (p end : u32) : u32 -> match true with
+  | (text : bytes) (p end : u32) : u32 -> match p with
     | _ when p = end -> p
-    | _ -> match get (text, p) with
-      | 44  -> p
-      | 93  -> p
-      | 125 -> p
-      | _   -> match spacing (get (text, p)) with
-        | true  -> p
-        | false -> scalar_end text (p + 1) end
+    | _ when ends_scalar (get (text, p)) -> p
+    | _                                  -> scalar_end text (p + 1) end
 
 let value_end :=
-  | (text : bytes) (p end : u32) : u32 -> match true with
+  | (text : bytes) (p end : u32) : u32 -> match p with
     | _ when end < (p + 1) -> 0
     | _ -> match get (text, p) with
       | 34  -> string_end text (p + 1) end
-      | 91  -> sequence_end text (skip_spacing text (p + 1) end) end 93  false
-      | 123 -> sequence_end text (skip_spacing text (p + 1) end) end 125 true
+      | 91  -> sequence_end text (skip_spacing text (p + 1) end) end 93  array_items
+      | 123 -> sequence_end text (skip_spacing text (p + 1) end) end 125 members
       | _   -> scalar_end text p end
+
+// What a sequence holds: the items of an array, or the members of an
+// object, whose values follow their names.
+let sequence_parts := (
+  | array_items
+  | members
+)
 
 // Skip the items of an array or the members of an object up to and
 // including the closing bracket.
 let sequence_end :=
-  | (text : bytes) (p end close : u32) (keyed : bool) : u32 -> match true with
+  | (text : bytes) (p end close : u32) (parts : sequence_parts) : u32 -> match p with
     | _ when end < (p + 1)           -> 0
     | _ when (get (text, p)) = close -> p + 1
     | _ -> (
-      let start := match keyed with
-        | true  -> member_value text p end
-        | false -> p;
+      let start := match parts with
+        | array_items -> p
+        | members     -> member_value text p end;
       let stop := match start with
         | 0 -> 0
         | _ -> value_end text start end;
       let after := skip_spacing text stop end;
-      match true with
-        | _ when stop = 0          -> 0
+      match stop with
+        | 0 -> 0
         | _ when end < (after + 1) -> 0
         | _ when (get (text, after)) = 44    ->
-          sequence_end text (skip_spacing text (after + 1) end) end close keyed
+          sequence_end text (skip_spacing text (after + 1) end) end close parts
         | _ when (get (text, after)) = close -> after + 1
         | _                                  -> 0
     )
@@ -83,20 +93,18 @@ let member_value :=
   )
 
 let same_text :=
-  | (text : bytes) (p : u32) (key : bytes) (i : u32) : bool ->
-    match i = (size key) with
-      | true  -> true
-      | false -> match (get (text, p + i)) = (get (key, i)) with
-        | true  -> same_text text p key (i + 1)
-        | false -> false
+  | (text : bytes) (p : u32) (key : bytes) (i : u32) : bool -> match i with
+    | _ when i = size key -> true
+    | _ when get (text, p + i) = get (key, i) -> same_text text p key (i + 1)
+    | _                                       -> false
 
 // The member name must match the key exactly, including its length.
 let named :=
   | (text : bytes) (p end : u32) (key : bytes) : bool -> (
     let stop := string_end text (p + 1) end;
-    match ((stop - p) - 2) = (size key) with
-      | true  -> same_text text (p + 1) key 0
-      | false -> false
+    match stop - p - 2 - size key with
+      | 0 -> same_text text (p + 1) key 0
+      | _ -> false
   )
 
 let find_member :=
@@ -150,9 +158,9 @@ let nth_item :=
 // The contents of a string value without escapes, as (start, stop).
 let string_span :=
   | (text : bytes) (p end : u32) : (u32, u32) -> (
-    let stop := match (get (text, p)) = 34 with
-      | true  -> string_end text (p + 1) end
-      | false -> 0;
+    let stop := match get (text, p) with
+      | 34 -> string_end text (p + 1) end
+      | _  -> 0;
     match stop with
       | 0 -> (0, 0)
       | _ -> (p + 1, stop - 1)
