@@ -77,5 +77,7 @@ evidence remains checkable with automation disabled.
 
 [Cases](../tests/types/levels/README.md) use independent mathematical judgments.
 Variables are rigid unless identified as unknowns. A blocked judgment
-requires further information and cannot be published as accepted. These
-cases await a kernel adapter. No claim about the bootstrap dialect follows.
+requires further information and cannot be published as accepted.
+[Suite 46](../../../tests/compiler/levels/README.md) checks each case that has
+a source with the [dependent checker](../../compiler/dependent/). No claim
+about the bootstrap dialect follows.

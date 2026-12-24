@@ -57,4 +57,5 @@ paths or arbitrary higher constructors.
 
 [Cases](../tests/types/recursion/) are independent judgments. Arrows in field
 examples denote function types inside a field. Check the complete group,
-not a single favored definition. The full-language adapter is pending.
+not a single favored definition. [Suite 43](../../../tests/compiler/recursion/)
+checks them with the group filter and records each one that is unsupported.

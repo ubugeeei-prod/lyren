@@ -88,9 +88,8 @@ packaged filter, the `lr` and `lsp` processes and the harness units the
 checks workflow binds, once trimmed. A row gives the source bytes, the
 instructions C0 emits before removing unreachable code and the tokens it
 reads, as counted by [c0_count.lr](c0_count.lr) built from the nine core
-sources. The report fails a unit above 79,871 bytes, 2 KiB below C0's
-limit, and a packaged tool above 64,511 instructions or 21,486 tokens,
-1,024 and 512 below C0's limits. The next dialect's filters go through the
+sources. The report fails a packaged tool above 120,831 bytes, 64,511
+instructions or 26,585 tokens: 2 KiB, 1,024 and 512 below C0's limits. The next dialect's filters go through the
 [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens)
 and keep the same margins from its limits. Harness units are reported against the
 65,536-instruction and 27,097-token limits themselves.

@@ -124,5 +124,5 @@ optimization, including through separate compilation. Scenario rows state
 the required semantic observation. [Suite 41](../../../tests/compiler/placement/)
 replays the earlier stage spelling. Its `alloc.in r e` corresponds to
 `with (alloc r) (e)`. The target has no special lazy call to `alloc.in`.
-[Handler cases](../tests/placement/handlers.jsonl) track the new syntax
-separately until the parser and generator support it.
+The suite also replays the [handler cases](../tests/placement/handlers.jsonl),
+which use the new syntax.

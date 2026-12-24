@@ -75,6 +75,7 @@ run inside a u32 entry point writing one byte. Pair rows supply decimal
 operands and expect [div, mod, quot, rem] in that order. Scenario rows
 give a typed context and semantic observation. Check all four operations
 where the context says integer operation. Compare folded and runtime
-values at every optimization level. Full-language cases await a driver.
+values at every optimization level. [Programs](../tests/division/) run many
+of the rows in S0. Full-language cases await a driver.
 Exhaust all i8 and u8 pairs against the mathematical definition, checking
 every zero divisor separately. Diagnostic spelling is irrelevant.
