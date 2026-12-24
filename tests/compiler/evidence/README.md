@@ -491,12 +491,18 @@ E38@4 and LF.
 | Byte | Evidence |
 | --- | --- |
 | 0 | Prove `q 0` from `p k` by a term that is older than its key |
+| 1 | Declare a sum of type `∀ (a : type 0) -> a` in the group of another |
+| 2 | Declare one whose type is a pair of that type and `type 0` |
 
 Case 0 starts from a rule `p k -> q k` for each k and a proof of `p k` for one k.
 It makes a new key for k and stores it in the older application `p k`.
 Substitution leaves a term alone that is older than the key it replaces, so the
 rule at 0 would still ask for `p k`. The kernel turns this shortcut off when it
 finds a term with a newer part. Without that the case gives K.
+
+The sums of cases 1 and 2 have no constructor of their own. Both cases give K if
+only the constructors of a sum have its family checked, and case 2 if a pair
+type can take a parameter.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
