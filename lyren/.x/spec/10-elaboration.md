@@ -143,13 +143,13 @@ library design, without adding keywords or a second equality primitive.
 
 ```lr
 let reflexive :=
-  | r → ∀ x → r x x
+  | r -> ∀ x -> r x x
 
 let symmetric :=
-  | r → ∀ x y → r x y → r y x
+  | r -> ∀ x y -> r x y -> r y x
 
 let transitive :=
-  | r → ∀ x y z → r x y → r y z → r x z
+  | r -> ∀ x y z -> r x y -> r y z -> r x z
 
 let partial_eq :=
   | r -> (symmetric r, transitive r)
@@ -158,7 +158,7 @@ let full_eq :=
   | r -> (partial_eq r, reflexive r)
 ```
 
-Read the untyped binders above as a schema with `r : A → A → prop u`
+Read the untyped binders above as a schema with `r : A -> A -> prop u`
 and endpoints in A. For a Boolean function `test`, define its induced
 relation by `R x y := (test x y = true)`. A dictionary packaging a test
 for an independently declared R must also prove both directions of this

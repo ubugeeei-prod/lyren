@@ -5,9 +5,9 @@
 ## Logical elaboration
 
 Resolve operands and the expected sort before selecting a connective.
-On bool, && and || use the lazy right argument and ! is complement.
-On propositions, && forms a product, || forms the propositional
-truncation of a sum and ! is implication to void. Check the operands
+On bool, ∧ and ∨ use the lazy right argument and ¬ is complement.
+On propositions, ∧ forms a product, ∨ forms the propositional
+truncation of a sum and ¬ is implication to void. Check the operands
 are propositions. Do not truncate arbitrary data implicitly. In particular,
 elimination of a logical disjunction into data requires a proof that the
 target is a proposition. Use an ordinary sum for inspecting a choice.
