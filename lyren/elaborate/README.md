@@ -217,6 +217,7 @@ used that way.
 | `let shape := \| a -> ( \| leaf a \| empty )` | A sum of at most one type parameter. Each constructor has no payload or one, which may be a product. |
 | `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
 | `let same : a -> a := \| x -> x` | The same with a written signature, which introduces `a` for the whole declaration and gives `x` its type. |
+| `let run : (a -> b / e) -> a -> b / e := \| f x -> f x` | A function that passes on the effects `e` of the one that it takes. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, which no module of the unit has to declare. |
@@ -261,8 +262,10 @@ The floating types are `float 16`, `float 32`, `float 64` and
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
-result `: b / e` or `: b / log, e`. The variable takes no argument. A row
-of two variables, or of the states of two regions, is unsupported.
+result `: b / e` or `: b / log, e`. The variable takes no argument. A
+signature binds one for each unbound letter after a slash, as
+[declarations.md](declarations.md) says. A row of two variables, or of the
+states of two regions, is unsupported.
 
 An expression is a name, a number, a string, an application, a pipeline
 `x |> f a`, a sum, difference or product `a + b`, `a - b` or `a * b`, a
