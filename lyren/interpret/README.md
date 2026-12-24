@@ -149,8 +149,9 @@ frame ends, in reverse order of acquisition, and a view never does.
   the bound payloads out of its subject and drops the others. Dropping a
   pair drops the right part, then the left, the reverse of the order that
   made them. When a later part fails, the parts made before it drop. A
-  value nested in more than 16 levels of sums and pairs is `limit 7`,
-  since dropping it takes a native frame for each.
+  value nested in more than 16 levels of sums and pairs is `limit 7`.
+  Dropping or matching one takes native frames for each level, so once a
+  value of n levels exists, the run nests n / 2 levels less, rounded up.
 - A match evaluates its subject once and a hidden binding owns it, or
   views it when the subject is a loan. An arm's binder is a view of what
   its pattern matches, the payload under `some`, also nested, or the
@@ -507,7 +508,7 @@ outcome.
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
 | steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per eight places of the stack it passes, one per source byte a capture check scans and one per node the lending walk visits |
-| depth | 31 nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
+| depth | 31, less what the deepest declared sum reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
 The arena takes 104,516 bytes beside the syntax arena. A value is never
