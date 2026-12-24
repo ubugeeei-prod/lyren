@@ -1,0 +1,132 @@
+// Prints ../tables/clusters.lyr. The number of a code point stands for its kind in
+// the rules of ../cluster.lyr and for the columns that it takes.
+let env.memory := 8
+
+let env.package.cmp.(larger)
+let env.package.io.print
+let env.package.text.find
+let env.package.text.unicode.make.pairs
+let env.package.text.unicode.make.runs
+let env.package.text.unicode.make.ucd
+
+// The field of a line that names a property, the name, the kind of the code points
+// that have it, and a hint about their columns. If several properties give a
+// code point a kind, the largest one counts. Others have kind 0. The hints are 1
+// for marks, 2 for wide characters, 4 for what shows nothing and 8 for emoji.
+let property   := new (u32, bytes, u32, u32)
+
+let properties := [
+  property (1, "CR",                           1,  0),
+  property (1, "LF",                           2,  0),
+  property (1, "Control",                      3,  0),
+  property (1, "Prepend",                      4,  0),
+  property (1, "SpacingMark",                  5,  0),
+  property (1, "L",                            6,  0),
+  property (1, "V",                            7,  0),
+  property (1, "T",                            8,  0),
+  property (1, "LV",                           9,  0),
+  property (1, "LVT",                          10, 0),
+  property (1, "Regional_Indicator",           11, 0),
+  property (1, "Extend",                       12, 0),
+  property (2, "Extend",                       13, 0),
+  property (2, "Linker",                       14, 0),
+  property (2, "Consonant",                    15, 0),
+  property (1, "ZWJ",                          16, 0),
+  property (1, "Extended_Pictographic",        17, 0),
+  property (2, "Mn",                           0,  1),
+  property (2, "Me",                           0,  1),
+  property (2, "Cf",                           0,  1),
+  property (1, "W",                            0,  2),
+  property (1, "F",                            0,  2),
+  property (1, "Default_Ignorable_Code_Point", 0,  4),
+  property (2, "Cc",                           0,  4),
+  property (2, "Zl",                           0,  4),
+  property (2, "Zp",                           0,  4),
+  property (1, "Emoji",                        0,  8),
+]
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let line  := alloc 1024;
+    let _     := head line;
+    let kinds := alloc 1114112;
+    let hints := alloc 1114112;
+    let _     := read_lines properties line kinds hints;
+    let _     := settle kinds hints 0;
+    let facts := pairs.number kinds hints;
+    runs.table facts kinds
+  )
+
+let head :=
+  | (line : bytes) : u32 -> (
+    let _ := ucd.head line "clusters" [
+      "UnicodeData.txt", "DerivedCoreProperties.txt", "EastAsianWidth.txt",
+      "auxiliary/GraphemeBreakProperty.txt", "emoji/emoji-data.txt",
+    ];
+    let _ := print.line "// The facts are the kind of a code point in the rules and";
+    let _ := print.line "// its columns. There 3 is one column that U+FE0F makes two.";
+    let _ := print.line "// The syllables of Hangul repeat every 28 code points, so";
+    print.line "// all after the first 28 have the number of the last one."
+  )
+
+let read_lines :=
+  | (known : [property]) (line kinds hints : bytes) : u32 ->
+    match ucd.next line with
+      | ucd.finished -> 0
+      | ucd.codes (first := first, stop := stop) -> (
+        let (kind, hint) :=
+          meaning known line (ucd.field line 1) (ucd.field line 2);
+        let _ := note kinds hints kind hint first stop;
+        read_lines known line kinds hints
+      )
+
+// The kind and the hint of a line.
+let meaning :=
+  | (known : [property]) (line : bytes) ((start, stop) : (u32, u32))
+    ((from, end) : (u32, u32)) : (u32, u32) -> match known with
+      | [] -> (0, 0)
+      | [property (field, name, kind, hint), ..rest] -> (
+        let named := match field with
+          | 1 -> find.is_slice name line start stop
+          | _ -> find.is_slice name line from  end;
+        match named with
+          | true  -> (kind, hint)
+          | false -> meaning rest line (start, stop) (from, end)
+      )
+
+let note :=
+  | (kinds hints : bytes) (kind hint at stop : u32) : u32 -> match at < stop with
+    | false -> 0
+    | true  -> (
+      let _ := put (kinds, at, larger kind (get (kinds, at)));
+      let _ := put (hints, at, get (hints, at) + hint);
+      note kinds hints kind hint (at + 1) stop
+    )
+
+// Put the columns of each code point in place of its hints.
+let settle :=
+  | (kinds hints : bytes) (code : u32) : u32 -> match code with
+    | 1114112 -> 0
+    | _ -> (
+      let _ := match code - 44060 < 11144 with
+        | true  -> put (kinds, code, 10)
+        | false -> 0;
+      let _ := put (hints, code, columns code (get (kinds, code)) (get (hints, code)));
+      settle kinds hints (code + 1)
+    )
+
+// The soft hyphen and the signs of kind 4, which stand before a number, are format
+// characters that show something. The vowels and the final consonants of Hangul
+// stand in the block of the consonant before them. Kind 11 is for the letters of
+// flags, which are emoji but have no form of two columns alone.
+let columns :=
+  | (code kind hint : u32) : u32 -> match true with
+    | _ when code = 173       -> 1
+    | _ when kind = 4         -> 1
+    | _ when kind - 7 < 2     -> 0
+    | _ when hint % 2 = 1     -> 0
+    | _ when hint / 2 % 2 = 1 -> 2
+    | _ when hint / 4 % 2 = 1 -> 0
+    | _ when kind = 11        -> 1
+    | _ when hint = 8         -> 3
+    | _                       -> 1

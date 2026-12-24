@@ -104,7 +104,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `text.ascii` | `ctype.h` | Library: [classes](text/README.md#modules) | `integers` | none | small |
 | `text.utf8` | `uchar.h`, `wchar.h`, Go `unicode/utf8` | Library: [longest valid prefix](README.md), [scalars](iter/README.md) and [the bytes of one](text/README.md#modules) | `views`, `storage` | none | small |
 | `text.utf16` | `uchar.h`, Go `unicode/utf16` | Library: [units](text/README.md#modules). Tool: [editor positions](../document/README.md) | `integers`, `storage` | none | small |
-| `text.unicode` | `wctype.h`, Go `unicode`, plus the clusters and NFC of [chapter 14](../.x/spec/14-data.md#text-operations) | Library: [categories and classes](text/unicode/README.md) | `views`, `storage` | alloc for NFC | large |
+| `text.unicode` | `wctype.h`, Go `unicode`, plus the clusters and NFC of [chapter 14](../.x/spec/14-data.md#text-operations) | Library: [classes and clusters](text/unicode/README.md) | `views`, `storage` | alloc for NFC | large |
 | `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Library: [ends of runs](text/README.md#modules). Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
 | `text.lines` | `Position` of Go `text/scanner` and `go/token` | Library: [lines and the places in them](text/README.md#modules). Tool: [table of line starts](../document/README.md) | `views` | none | small |
 | `text.pattern` | `fnmatch.h`, Go `path.Match` | None | `views` | none | small |
