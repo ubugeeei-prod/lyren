@@ -7,6 +7,8 @@ suite](../../../tests/compiler/document/) builds and runs them.
 To reproduce on Apple silicon, use the [Darwin compiler and lowerer](../../compiler/backends/native/darwin_arm64.md).
 Each program imports the files that it needs, so `bash .x/join.sh` with the path
 of the program prints its whole unit. Compile it and link a separate executable.
+Drop the comment lines first, as the suite does: with them, the unit of
+`lines.lyr` is longer than C0 reads.
 
 | Program | Source | Standard input |
 | --- | --- | --- |
@@ -67,8 +69,8 @@ adoption limit, which no fixture here reaches.
   lines around a reloaded block and two kinds that share a hash bucket.
   Another group reloads texts that differ only in a CR or an LF of a line
   break, which no edit can address.
-* [lines.lyr](lines.lyr) uses the existing model reader to check 16 explicit
-  [records](lines.jsonl). Changing a token boundary, formatted byte, hole
+* [lines.lyr](lines.lyr) reads 16 explicit [records](lines.jsonl) with
+  `encoding.json` and checks each. Changing a token boundary, formatted byte, hole
   label or record count should fail.
 * [limits.lyr](limits.lyr) uses separate processes to stay within the Mac
   backend's instruction budget. Mode `d` exercises 65,535 pending closers,

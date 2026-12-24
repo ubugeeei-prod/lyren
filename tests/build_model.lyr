@@ -1,280 +1,315 @@
-// Compare exact pairs within a scenario. Scalar handles are offsets into
-// the input. Interned handles begin at 10000. Zero means absent.
-let save : (bytes, u32, u32) -> u32 :=
-  | (b, i, n) -> (
-    let lo := put (b, i, n % 256);
-    let hi := put (b, i + 1, n / 256);
-    n
+// Replay the policy for incremental builds. The first line of the input has
+// the options of a package and the names of the stages. Each other line edits
+// options after a first build. It says which stages must run again, which must
+// not, and whether the second build publishes an image. The output has the
+// stages that ran again for each size of the cache. See tests/README.md.
+let env.std.cmp
+let env.std.collections.words
+let env.std.encoding.json
+let env.std.io.input
+let env.std.text.copy
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let region := alloc 65536;
+    match input.fill region with
+      | input.more _ -> write 256
+      | input.all  n -> match json.parse_lines (copy.take n region) with
+        | json.wrong  _   -> write 256
+        | json.parsed doc -> (
+          let (base, end) := json.inside doc json.root;
+          rows doc base end (json.after doc base)
+        )
   )
 
-let word : (bytes, u32) -> u32 :=
-  | (b, i) -> (get (b, i)) + ((get (b, i + 1)) * 256)
-
-let intern : (bytes, u32, u32, u32) -> u32 :=
-  | (b, i, a, c) -> (
-    let p := 200000 + i * 4;
-    match i with
-      | _ when i = word (b, 197000) -> (
-        let _ := require (i < 256);
-        let _ := save (b, p, a);
-        let _ := save (b, p + 2, c);
-        let _ := save (b, 197000, i + 1);
-        10000 + i
-      )
-      | _ when holds_pair b p a c   -> 10000 + i
-      | _                           -> intern (b, i + 1, a, c)
-  )
-
-let holds_pair :=
-  | (b : bytes) (p a c : u32) : bool -> match p with
-    | _ when word (b, p) = a -> word (b, p + 2) = c
-    | _                      -> false
-
-let pair : (bytes, u32, u32) -> u32 :=
-  | (b, args) -> intern (b, 0, args)
-
-let three : (bytes, u32, u32, u32) -> u32 :=
-  | (b, x, yz) -> pair (b, x, pair (b, yz))
-
-let four : (bytes, u32, u32, u32, u32) -> u32 :=
-  | (b, x, rest) -> pair (b, x, three (b, rest))
-
-// Equal overrides reuse the previous handle. Align normalized bodies
-// against the same sentinel even when the edit spells identity directly.
-let option : (bytes, bytes) -> u32 :=
-  | (b, key) -> (
-    let base := field b (word (b, 197002)) key;
-    let old  := fallback (field b (word (b, 197004)) key, base);
-    let new  := word (b, 197006);
-    match new with
-      | 0 -> old
-      | _ -> (
-        let updated := fallback (field b new key, old);
-        match old with
-          | _ when equal_value b old updated -> old
-          | _                                -> updated
-      )
-  )
-
-// Record the key and result of every query before replaying LRU budgets.
-let query : (bytes, u32, u32, u32) -> u32 :=
-  | (b, stage, args, override) -> (
-    let compiler := word (b, 197008);
-    let id       := pair (b, stage,    args);
-    let key      := pair (b, compiler, id);
-    let result   := pair (b, stage, fallback (override, args));
-    let slot     := (198000 + (word (b, 197010))) + (stage * 4);
-    let input    := save (b, slot, key);
-    save (b, slot + 2, result)
-  )
-
-let simple : (bytes, u32, u32) -> u32 :=
-  | (b, stage, args) -> query (b, stage, args, 0)
-
-let normalize : (bytes, u32) -> u32 :=
-  | (b, body) -> match body with
-    | _ when is_text b body (bytes "add 0")    -> option (b, bytes "identity")
-    | _ when is_text b body (bytes "identity") -> option (b, bytes "identity")
-    | _                                        -> body
-
-let downstream : (bytes, u32, u32) -> u32 :=
-  | (b, dep, expanded) -> (
-    let api := option (b, bytes "api");
-    let sig := simple (b, 7, three (b, api, option (b, bytes "borrow"), option (b,
-      bytes "effect")));
-    let raw      := option (b, bytes "body");
-    let constant := option (b, bytes "const");
-    let args     := four (b, expanded, sig, raw, constant);
-    let checked  := four (b, expanded, sig, constant, normalize (b, raw));
-    let body     := query (b, 8, args, checked);
-    let rules    := three (b, option (b, bytes "instances"), option (b, bytes "rule"),
-      option (b, bytes "theorem"));
-    let imports  := simple (b, 9, three (b, sig, dep, rules));
-    let target   := option (b, bytes "target");
-    let abi      := option (b, bytes "abi");
-    let shape    := option (b, bytes "layout");
-    let layout   := simple (b, 10, four (b, target, abi, shape, api));
-    let mode     := option (b, bytes "profile");
-    let backend  := option (b, bytes "backend");
-    let env      := four (b, layout, backend, option (b, bytes "cpu"), mode);
-    let selected := match mode with
-      | _ when is_text b mode (bytes "dev") -> 0
-      | _ -> (
-        let inline := option (b, bytes "inline");
-        let plan   := simple (b, 11, four (b, mode, body, inline, layout));
-        match inline with
-          | _ when truth b inline                -> body
-          | _ when is_text b mode (bytes "full") -> body
-          | _                                    -> 0
-      );
-    let obj    := simple (b, 12, pair (b, env, body));
-    let caller := simple (b, 13, four (b, env, sig, constant, selected));
-    let image  := simple (b, 14, three (b, env, obj, caller));
-    let debug  := simple (b, 15, three (b, option (b, bytes "debug"), option (b, bytes
-      "source"), image));
-    image
-  )
-
-let clear : (bytes, u32, u32) -> u32 :=
-  | (b, i, end) -> match i with
-    | _ when i = end -> 0
-    | _              -> (let _ := put (b, i, 0); clear (b, i + 1, end))
-
-let build : (bytes, u32, u32) -> u32 :=
-  | (b, edit, start) -> (
-    let reset     := clear (b, 198000 + start, 198064 + start);
-    let patch     := save (b, 197006, edit);
-    let version   := save (b, 197008, option (b, bytes "compiler"));
-    let table     := save (b, 197010, start);
-    let dep       := simple (b, 0, option (b, bytes "dep"));
-    let doc       := simple (b, 1, option (b, bytes "doc"));
-    let dep_parse := query (b, 2, option (b, bytes "dep_edition"), 1);
-    let syntax    := pair (b, option (b, bytes "grammar"), option (b, bytes "tokens"));
-    let input     := three (b, option (b, bytes "edition"), option (b, bytes "source"),
-      syntax);
-    let ast      := query (b, 3, input, syntax);
-    let expanded := simple (b, 4, pair (b, ast, option (b, bytes "config")));
-    let dead     := simple (b, 5, option (b, bytes "dead"));
-    let proof    := option (b, bytes "proof");
-    let theorem  := option (b, bytes "theorem");
-    let checked := simple (b, 6, three (b, proof, theorem, option (b, bytes "kernel")));
-    match proof with
-      | _ when is_text b proof (bytes "invalid") -> 0
-      | _                                        -> downstream (b, dep, expanded)
-  )
-
-// Where a cache holds the result for a key.
-let cache_place := (
-  | nowhere
-  | in_slot u32
-)
-
-// Each model entry costs 64 bytes. Store offsets into the event tables
-// in most-recent-first order. A hit promotes an existing entry.
-let cache_lookup : (bytes, u32, u32, u32) -> cache_place :=
-  | (b, i, limit, key) -> match i with
-    | _ when i = limit -> nowhere
+let rows :=
+  | (doc : json.document) (base end row : u32) : u32 -> match row with
+    | _ when row = end -> 0
     | _ -> (
-      let entry := get (b, 199000 + i);
-      match entry with
-        | 0 -> nowhere
-        | _ when word (b, 197999 + entry) = key -> in_slot i
-        | _                                     -> cache_lookup (b, i + 1, limit, key)
+      let _ := scenario doc base row;
+      rows doc base end (json.after doc row)
     )
 
-let promote : (bytes, u32, u32) -> u32 :=
-  | (b, i, event) -> match i with
-    | 0 -> put (b, 199000, event)
-    | _ -> (
-      let _ := put (b, 199000 + i, get (b, 198999 + i));
-      promote (b, i - 1, event)
-    )
-
-// Answer a query from the cache or run its stage. A cache without room
-// keeps nothing.
-let access : (bytes, u32, u32, u32) -> u32 :=
-  | (b, event, stage, limit) -> (
-    let key    := word (b, 198000 + event);
-    let result := word (b, 198002 + event);
-    let (cached, slot) := match cache_lookup (b, 0, limit, key) with
-      | nowhere   -> (
-        let _ := run_stage (b, event, stage);
-        (result, limit - 1)
-      )
-      | in_slot i -> (word (b, 198001 + get (b, 199000 + i)), i);
-    let _ := require (cached = result);
-    let _ := match limit with
-      | 0 -> 0
-      | _ -> promote (b, slot, event + 1);
-    cached
-  )
-
-// The first build fills the cache. Only the second one reports its stages.
-let run_stage : (bytes, u32, u32) -> u32 :=
-  | (b, event, stage) -> match event with
-    | _ when event < 64 -> 0
-    | _                 -> (let _ := put (b, 199100 + stage, 1); write (65 + stage))
-
-let replay : (bytes, u32, u32, u32) -> u32 :=
-  | (b, offset, stage, limit) -> match stage with
-    | 16 -> 0
-    | _  -> (
-      let event := offset + stage * 4;
-      let _     := match word (b, 198000 + event) with
-        | 0 -> 0
-        | _ -> access (b, event, stage, limit);
-      replay (b, offset, stage + 1, limit)
-    )
-
-let budget : (bytes, u32) -> u32 :=
-  | (b, amount) -> (
-    let limit   := amount / 64;
-    let bounded := require (limit < 33);
-    let reset   := clear (b, 199000, 199117);
-    let initial := replay (b, 0,  0, limit);
-    let changed := replay (b, 64, 0, limit);
-    let within  := require ((get (b, 199000 + limit)) = 0);
-    write 124
-  )
-
-let stage_id : (bytes, u32, u32, u32) -> u32 :=
-  | (b, i, p, key) -> (
-    let _ := require (i < 17);
-    match i with
-      | _ when equal_value b p key -> i
-      | _                          -> stage_id (b, i + 1, following b p, key)
-  )
-
-// Compare the mark of each listed stage, up to the bracket behind them.
-let assert_stages : (bytes, u32, u32, u32) -> u32 :=
-  | (b, names, p, expected) -> match get (b, p) with
-    | 93 -> 0
-    | _  -> (
-      let id := stage_id (b, 0, names, p);
-      let _  := require (expected = get (b, 199100 + id));
-      assert_stages (b, names, following b p, expected)
-    )
-
-let scenario : (bytes, u32, u32) -> u32 :=
-  | (b, row, names) -> (
-    let reset     := save (b, 197000, 0);
-    let old       := save (b, 197004, field b row (bytes "base"));
-    let edit      := field b row (bytes "edit");
-    let initial   := build (b, 0,    0);
-    let image     := build (b, edit, 64);
-    let publish   := truth b (field b row (bytes "publish"));
-    let published := match publish with
-      | true  -> require (0 < image)
-      | false -> require (image = 0);
-    let unlimited  := budget (b, 2048);
-    let must       := field b row (bytes "must");
-    let skip       := field b row (bytes "skip");
-    let required   := assert_stages (b, names, child b must, 1);
-    let omitted    := assert_stages (b, names, child b skip, 0);
-    let empty      := budget (b, 0);
-    let one        := budget (b, 64);
-    let four_slots := budget (b, 256);
-    let full       := budget (b, 1024);
+let scenario :=
+  | (doc : json.document) (base row : u32) : u32 -> (
+    let pairs  := alloc 2052;
+    let events := copy.filled 0 256;
+    let old    := needed "base" doc row;
+    let edit   := needed "edit" doc row;
+    let _      := build (round (doc, base, old, old,  pairs, events, 0));
+    let made   := build (round (doc, base, old, edit, pairs, events, stages));
+    let _      := match json.is_true doc (needed "publish" doc row) with
+      | true  -> ensure (0 < made)
+      | false -> ensure (made = 0);
+    let names := needed "stages" doc base;
+    let ran   := replay events 32;
+    let _     := all_are 1 ran doc names (needed "must" doc row);
+    let _     := all_are 0 ran doc names (needed "skip" doc row);
+    let _     := replay events 0;
+    let _     := replay events 1;
+    let _     := replay events 4;
+    let _     := replay events 16;
     write 10
   )
 
-let scenarios : (bytes, u32) -> u32 :=
-  | (b, names) -> (
-    let row := read_line b 1024;
-    match row with
-      | 0 -> 0
-      | _ -> (
-        let room := require (after (b, row) < 10000);
-        let ok   := scenario (b, row, names);
-        scenarios (b, names)
+let needed :=
+  | (name : bytes) (doc : json.document) (object : u32) : u32 ->
+    match json.member name doc object with
+      | json.found value -> value
+      | json.missing     -> write 256
+
+let ensure :=
+  | (true  : bool) : u32 -> 0
+  | (false : bool) : u32 -> write 256
+
+// One of the two builds. It has the options of the package, those of the
+// scenario and the edit of them. The first build has no edit, so it takes the
+// options of the scenario twice. Both builds share the pairs of handles and
+// the events, and the events of this one start with the first one.
+let round := new (json.document, u32, u32, u32, bytes, bytes, u32)
+
+let doc_of :=
+  | (round (doc, _, _, _, _, _, _) : round) : json.document -> doc
+
+// The last name of the list, publish, is no stage.
+let stages : u32 := 16
+
+// The build asks each stage for a result. Every option and every result has a
+// handle, a value of the text or the number of a pair of handles. Two equal
+// ones mean that nothing changed. The answer is the image, or 0 without one.
+let build :=
+  | (this : round) : u32 -> (
+    let dep      := stage "resolve" this (option "dep" this);
+    let _        := stage "doc"     this (option "doc" this);
+    let _        := query "dep_parse" this (option "dep_edition" this) 1;
+    let syntax   := options ["grammar", "tokens"] this;
+    let source   := options ["edition", "source", "grammar", "tokens"] this;
+    let tree     := query "parse" this source syntax;
+    let expanded := option "config" this |> pair this tree |> stage "expand" this;
+    let _        := stage "dead" this (option "dead" this);
+    let _        := options ["proof", "theorem", "kernel"] this |> stage "proof" this;
+    match json.is "invalid" (doc_of this) (option "proof" this) with
+      | true  -> 0
+      | false -> image this dep expanded
+  )
+
+let image :=
+  | (this : round) (dep expanded : u32) : u32 -> (
+    let api      := options ["api", "borrow", "effect"] this |> stage "api" this;
+    let constant := option "const" this;
+    let raw      := option "body"  this;
+    let args     := joined this [expanded, api, raw, constant];
+    let checked  := joined this [expanded, api, constant, normalized this raw];
+    let body     := query "check" this args checked;
+    let rules    := options ["instances", "rule", "theorem"] this;
+    let _        := joined this [api, dep, rules] |> stage "import" this;
+    let layout   := options ["target", "abi", "layout", "api"] this
+      |> stage "layout" this;
+    let mode     := option "profile" this;
+    let machine  := options ["backend", "cpu", "profile"] this |> pair this layout;
+    let selected := match json.is "dev" (doc_of this) mode with
+      | true  -> 0
+      | false -> inlined this mode body layout;
+    let object := pair this machine body |> stage "emit" this;
+    let client := joined this [machine, api, constant, selected]
+      |> stage "client" this;
+    let linked := joined this [machine, object, client] |> stage "link" this;
+    let _      := joined this [option "debug" this, option "source" this, linked]
+      |> stage "debug" this;
+    linked
+  )
+
+// The body if callers depend on it because it can go inline, or else 0.
+let inlined :=
+  | (this : round) (mode body layout : u32) : u32 -> (
+    let inline := option "inline" this;
+    let _      := joined this [mode, body, inline, layout] |> stage "plan" this;
+    match json.is_true (doc_of this) inline with
+      | true  -> body
+      | false -> match json.is "full" (doc_of this) mode with
+        | true  -> body
+        | false -> 0
+  )
+
+// Two bodies that mean the same have the handle of the option identity.
+let normalized :=
+  | (this : round) (body : u32) : u32 -> match true with
+    | _ when json.is "add 0" (doc_of this) body    -> option "identity" this
+    | _ when json.is "identity" (doc_of this) body -> option "identity" this
+    | _                                            -> body
+
+// An edit that says what was there before keeps the handle.
+let option :=
+  | (name : bytes) (round (doc, base, old, edit, _, _, _) : round) : u32 -> (
+    let before := match json.member name doc old with
+      | json.found value -> value
+      | json.missing     -> needed name doc base;
+    match json.member name doc edit with
+      | json.missing     -> before
+      | json.found value -> match json.is_same doc before value with
+        | true  -> before
+        | false -> value
+  )
+
+let options :=
+  | (names : [bytes]) (this : round) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> match rest with
+      | []       -> option name this
+      | [_, .._] -> options rest this |> pair this (option name this)
+
+let joined :=
+  | (this : round) (handles : [u32]) : u32 -> match handles with
+    | [] -> 0
+    | [first, ..rest] -> match rest with
+      | []       -> first
+      | [_, .._] -> joined this rest |> pair this first
+
+// The handle of a pair. Equal pairs have the same one. The table starts with
+// how many it holds.
+let pair :=
+  | (round (_, _, _, _, pairs, _, _) : round) (a b : u32) : u32 ->
+    pair_from pairs a b (words.load pairs 0) 0 + first_pair
+
+// The row of a value is below this number.
+let first_pair : u32 := 1048576
+
+let pair_from :=
+  | (pairs : bytes) (a b count i : u32) : u32 -> match i with
+    | _ when i = count -> (
+      let _ := words.store pairs (count + 1) 0;
+      let _ := words.store pairs a (i * 2 + 1) |> words.store pairs b;
+      i
+    )
+    | _ when holds_pair pairs a b (i * 2 + 1) -> i
+    | _                                       -> pair_from pairs a b count (i + 1)
+
+let holds_pair :=
+  | (pairs : bytes) (a b at : u32) : bool -> match words.load pairs at with
+    | _ when words.load pairs at = a -> words.load pairs (at + 1) = b
+    | _                              -> false
+
+// The result of most stages changes with everything that they read.
+let stage :=
+  | (name : bytes) (this : round) (args : u32) : u32 -> query name this args args
+
+// Ask a stage for its result, and note the key of the question with it.
+let query :=
+  | (name : bytes) (this : round) (args result : u32) : u32 -> (
+    let round (doc, base, _, _, _, events, first) := this;
+    let number   := position name doc (needed "stages" doc base);
+    let compiler := option "compiler" this;
+    let key      := pair this number args |> pair this compiler;
+    let answer   := pair this number result;
+    let _        := words.store events key ((first + number) * 2)
+      |> words.store events answer;
+    answer
+  )
+
+// The index of a name in a list.
+let position :=
+  | (name : bytes) (doc : json.document) (list : u32) : u32 -> (
+    let (first, end) := json.inside doc list;
+    position_from name doc end 0 first
+  )
+
+let position_from :=
+  | (name : bytes) (doc : json.document) (end i item : u32) : u32 -> match item with
+    | _ when item = end            -> write 256
+    | _ when json.is name doc item -> i
+    | _ -> json.after doc item |> position_from name doc end (i + 1)
+
+// Play the events of both builds with a cache for some of them, and print the
+// letter of each stage that the second build runs. The answer is a region
+// with 1 for these stages. The cache has how many events it holds, and then
+// the events with the last used one first.
+let replay :=
+  | (events : bytes) (limit : u32) : bytes -> (
+    let cache := copy.filled 0 132;
+    let ran   := copy.filled 0 (stages + 1);
+    let _     := play events cache ran limit 0;
+    let _     := write 124;
+    ran
+  )
+
+let play :=
+  | (events cache ran : bytes) (limit event : u32) : u32 -> match event with
+    | _ when event = stages * 2 -> 0
+    | _ -> (
+      let _ := match words.load events (event * 2) with
+        | 0 -> 0
+        | _ -> access events cache ran limit event;
+      play events cache ran limit (event + 1)
+    )
+
+// Answer an event with an earlier one that has the same key, or run the stage.
+// The earlier one must have the same result.
+let access :=
+  | (events cache ran : bytes) (limit event : u32) : u32 -> (
+    let held := words.load cache 0;
+    match place_of events cache held event 1 with
+      | nowhere    -> (
+        let _    := run_stage ran event;
+        let last := cmp.smaller limit (held + 1);
+        let _    := words.store cache last 0;
+        promote cache last event
+      )
+      | in_slot at -> (
+        let earlier := words.load cache at;
+        let _       := ensure (result_of events earlier = result_of events event);
+        promote cache at event
       )
   )
 
-let main : u32 -> u32 :=
-  | _ -> (
-    let b     := alloc 202000;
-    let base  := save (b, 197002, read_line b 1);
-    let room  := require ((after (b, base)) < 1024);
-    let names := field b base (bytes "stages");
-    scenarios (b, child b names)
+let key_of :=
+  | (events : bytes) (event : u32) : u32 -> words.load events (event * 2)
+
+let result_of :=
+  | (events : bytes) (event : u32) : u32 -> words.load events (event * 2 + 1)
+
+let place := (
+  | in_slot u32
+  | nowhere
+)
+
+let place_of :=
+  | (events cache : bytes) (held event at : u32) : place -> match at with
+    | _ when held < at -> nowhere
+    | _ when key_of events event = key_of events (words.load cache at) -> in_slot at
+    | _ -> place_of events cache held event (at + 1)
+
+// The first build fills the cache. Only the second one reports its stages.
+let run_stage :=
+  | (ran : bytes) (event : u32) : u32 -> match event with
+    | _ when event < stages -> 0
+    | _ -> (
+      let _ := put (ran, event - stages, 1);
+      write (65 + event - stages)
+    )
+
+// Put an event into the first slot. Those before the last one move by one.
+let promote :=
+  | (cache : bytes) (last event : u32) : u32 -> match last with
+    | 0 -> 0
+    | 1 -> words.store cache event 1
+    | _ -> (
+      let _ := words.store cache (words.load cache (last - 1)) last;
+      promote cache (last - 1) event
+    )
+
+// Compare the mark of each stage in a list.
+let all_are :=
+  | (mark : u32) (ran : bytes) (doc : json.document) (names list : u32) : u32 -> (
+    let (first, end) := json.inside doc list;
+    each_is mark ran doc names end first
   )
+
+let each_is :=
+  | (mark : u32) (ran : bytes) (doc : json.document) (names end item : u32) : u32 ->
+    match item with
+      | _ when item = end -> 0
+      | _ -> (
+        let number := position (json.text_of doc item) doc names;
+        let _      := ensure (get (ran, number) = mark);
+        json.after doc item |> each_is mark ran doc names end
+      )

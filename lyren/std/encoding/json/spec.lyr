@@ -66,25 +66,40 @@ let list_from :=
       |> copy.append shown
       |> list_from doc end (json.after doc row)
 
-// Read the lines of a text one after the other with one table, and count the
-// values and names of all of them.
-let line_rows :=
-  | (table text : bytes) (start sum : u32) : u32 -> match start with
-    | _ when start < size text -> (
-      let stop := line_stop text start;
-      match json.parse_into table text start stop with
-        | json.wrong  at  -> 1000 + at
-        | json.parsed doc ->
-          line_rows table text (stop + 1) (sum + json.after doc json.root / 12)
+// The text of each line, or what a pointer finds from the array of all lines.
+let lines :=
+  | (text : bytes) : bytes -> match json.parse_lines text with
+    | json.wrong  at  -> digits.decimal at |> copy.append "no"
+    | json.parsed doc -> (
+      let (first, end) := json.inside doc json.root;
+      list_from doc end first ""
     )
-    | _                        -> sum
 
-let line_stop :=
-  | (text : bytes) (at : u32) : u32 -> match at with
-    | _ when at = size text -> at
-    | _ -> match get (text, at) with
-      | 10 -> at
-      | _  -> line_stop text (at + 1)
+let in_lines :=
+  | (pointer text : bytes) : bytes -> match json.parse_lines text with
+    | json.wrong  _   -> "wrong"
+    | json.parsed doc -> match json.find pointer doc json.root with
+      | json.missing     -> "missing"
+      | json.found value -> json.text_of doc value
+
+// Read a part of a text with a table that has room for some rows. The answer
+// is how many rows the value takes, or 100 and the index of what is wrong.
+let part_rows :=
+  | (room : u32) (text : bytes) (start stop : u32) : u32 ->
+    match json.parse_into (alloc (room * 12)) text start stop with
+      | json.wrong  at  -> 100 + at
+      | json.parsed doc -> json.after doc json.root / 12
+
+// Whether the first two items of an array are the same.
+let twins :=
+  | (text : bytes) : u32 -> match json.parse text with
+    | json.wrong  _   -> 9
+    | json.parsed doc -> (
+      let (first, _) := json.inside doc json.root;
+      match json.after doc first |> json.is_same doc first with
+        | true  -> 1
+        | false -> 0
+    )
 
 let unquoted :=
   | (text : bytes) : bytes -> match strings.decode text with
@@ -194,10 +209,30 @@ env.test (
     | expect (listed "[]" |> is "") to_be 1
     | expect (listed "7" |> is "") to_be 1
 
-  | it "reads the lines of a text with one table"
-    | expect (line_rows (alloc 60) "[1,2]\n{\"a\":[1]}\n3\n" 0 0) to_be 8
-    | expect (line_rows (alloc 60) "[1,\n2]" 0 0) to_be 1003
-    | expect (line_rows (alloc 35) "[1,2]" 0 0) to_be 1003
+  | it "reads the lines of a text"
+    | expect (lines "[1]\n{\"a\":2}\r\n\"b\"\n" |> is "[1]|{\"a\":2}|b|") to_be 1
+    | expect (lines "1\n2" |> is "1|2|") to_be 1
+    | expect (lines "" |> is "") to_be 1
+    | expect (in_lines "/1/a" "[1]\n{\"a\":2}" |> is "2") to_be 1
+    | expect (in_lines "/2" "[1]\n{\"a\":2}" |> is "missing") to_be 1
+    | expect (in_lines "" "1\n2" |> is "") to_be 1
+
+  | it "names the first byte of a line that does not belong there"
+    | expect (lines "1\n\n2" |> is "no2") to_be 1
+    | expect (lines "[1,\n2]" |> is "no3") to_be 1
+    | expect (lines "1\n2 3" |> is "no4") to_be 1
+    | expect (lines "{\"a\":0}\x00" |> is "no7") to_be 1
+
+  | it "reads a part of a text into a table"
+    | expect (part_rows 4 "x[1,2]x" 1 6) to_be 3
+    | expect (part_rows 3 "x[1,2]x" 1 6) to_be 3
+    | expect (part_rows 2 "x[1,2]x" 1 6) to_be 104
+    | expect (part_rows 4 "x[1,2]x" 1 5) to_be 105
+
+  | it "compares two values as they stand in the text"
+    | expect (twins "[{\"a\":[1]},{\"a\":[1]}]") to_be 1
+    | expect (twins "[1,2]") to_be 0
+    | expect (twins "[1,1.0]") to_be 0
 
   | it "puts a text in quotes"
     | expect (strings.encode "a b" |> is "\"a b\"") to_be 1

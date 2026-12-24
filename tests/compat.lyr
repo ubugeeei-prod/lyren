@@ -1,131 +1,220 @@
-// Baseline, previous contract overrides and proposed changes.
-let previous : (bytes, (u32, u32), bytes) -> u32 :=
-  | (b, (base, old), key) ->
-    fallback (field b old key, field b base key)
+// Replay the policy for public contracts. The first line of the input is the
+// contract of a package. Each other line has edits of it that are already out,
+// the next change, and how severe the policy finds that. The output has the
+// digit of each severity. See tests/README.md.
+let env.std.cmp
+let env.std.encoding.json
+let env.std.io.input
+let env.std.text.copy
 
-let proposed : (bytes, ((u32, u32), u32), bytes) -> u32 :=
-  | (b, (prior, change), key) ->
-    fallback (field b change key, previous (b, prior, key))
+let main :=
+  | (_ : u32) : u32 -> (
+    let region := alloc 65536;
+    match input.fill region with
+      | input.more _ -> write 256
+      | input.all  n -> match json.parse_lines (copy.take n region) with
+        | json.wrong  _   -> write 256
+        | json.parsed doc -> (
+          let (base, end) := json.inside doc json.root;
+          rows doc base end (json.after doc base)
+        )
+  )
 
-let flag :=
-  | (b : bytes) (ctx : ((u32, u32), u32)) (key : bytes) : bool ->
-    truth b (proposed (b, ctx, key))
-
-let key_kind :=
-  | (b : bytes) (k : u32) : u32 -> match true with
-    | _ when is_text b k (bytes "layout")            -> 1
-    | _ when is_text b k (bytes "symbol")            -> 1
-    | _ when is_text b k (bytes "target")            -> 1
-    | _ when is_text b k (bytes "abi")               -> 1
-    | _ when is_text b k (bytes "unicode")           -> 2
-    | _ when is_text b k (bytes "overload")          -> 2
-    | _ when is_text b k (bytes "effect")            -> 3
-    | _ when is_text b k (bytes "needs")             -> 3
-    | _ when is_text b k (bytes "borrow")            -> 3
-    | _ when is_text b k (bytes "returned")          -> 3
-    | _ when is_text b k (bytes "guarantees")        -> 4
-    | _ when is_text b k (bytes "constructors")      -> 5
-    | _ when is_text b k (bytes "budget")            -> 6
-    | _ when is_text b k (bytes "pin")               -> 7
-    | _ when is_text b k (bytes "edition")           -> 0
-    | _ when is_text b k (bytes "syntax")            -> 0
-    | _ when is_text b k (bytes "diagnostic")        -> 0
-    | _ when is_text b k (bytes "release")           -> 0
-    | _ when is_text b k (bytes "body")              -> 0
-    | _ when is_text b k (bytes "sound")             -> 0
-    | _ when is_text b k (bytes "edition_supported") -> 0
-    | _                                              -> 8
-
-let breaking : bool -> u32 :=
-  | safe -> match safe with
-    | true  -> 0
-    | false -> 3
-
-let rank : (bytes, ((u32, u32), u32), u32, u32, u32) -> u32 :=
-  | (b, ctx, kind, a, c) -> match kind with
-    | 0 -> 0
-    | 1 -> match flag b ctx (bytes "stable") with
-      | true  -> 4
-      | false -> 1
-    | 2 -> 2
-    | 3 -> breaking (extends b c a)
-    | 4 -> breaking (extends b a c)
-    | 5 -> match flag b ctx (bytes "open_sum") with
-      | true  -> breaking (extends b a c)
-      | false -> 3
-    | 6 -> breaking ((integer b c) < (integer b a))
-    | 7 -> match truth b c with
-      | true  -> 3
-      | false -> 0
-    | _ -> 3
-
-let find_key :=
-  | (b : bytes) (p key : u32) : u32 -> match (get (b, p)) = 125 with
-    | true  -> 0
-    | false -> match equal_value b p key with
-      | true  -> field_value b p
-      | false -> find_key b (following b (field_value b p)) key
-
-let changes : (bytes, ((u32, u32), u32), u32, u32) -> u32 :=
-  | (b, ((base, old), change), k, best) -> match (get (b, k)) = 125 with
-    | true  -> best
-    | false -> (
-      let a := fallback (find_key b (child b old) k, find_key b (child b
-        base) k);
-      let known := require (0 < a);
-      let c     := field_value b k;
-      let ctx   := ((base, old), change);
-      let score := match equal_value b a c with
-        | true  -> 0
-        | false -> rank (b, ctx, key_kind b k, a, c);
-      let high := match best < score with
-        | true  -> score
-        | false -> best;
-      changes (b, ctx, following b c, high)
+let rows :=
+  | (doc : json.document) (base end row : u32) : u32 -> match row with
+    | _ when row = end -> 0
+    | _ -> (
+      let _ := check doc base row;
+      rows doc base end (json.after doc row)
     )
 
-let compare : (bytes, (u32, u32), u32) -> u32 :=
-  | (b, (base, old), change) -> (
-    let ctx := ((base, old), change);
-    let was := require ((get (b, old))    = 123);
-    let now := require ((get (b, change)) = 123);
-    match flag b ctx (bytes "sound") with
-      | false -> 5
-    | true -> match flag b ctx (bytes "edition_supported") with
-      | false -> 5
-    | true -> changes (b, ctx, child b change, 0)
+let check :=
+  | (doc : json.document) (base row : u32) : u32 -> (
+    let edit     := terms (doc, base, needed "old" doc row, needed "change" doc row);
+    let verdict  := severity_of edit;
+    let expected := needed "expected" doc row;
+    match json.is (label verdict) doc expected with
+      | true  -> write (48 + level verdict)
+      | false -> write 256
   )
 
-let label : u32 -> bytes :=
-  | score -> match score with
-    | 0 -> bytes "compatible"
-    | 1 -> bytes "rebuild"
-    | 2 -> bytes "review"
-    | 3 -> bytes "major"
-    | 4 -> bytes "abi_break"
-    | _ -> bytes "block"
+let needed :=
+  | (name : bytes) (doc : json.document) (object : u32) : u32 ->
+    match json.member name doc object with
+      | json.found value -> value
+      | json.missing     -> write 256
 
-let cases :=
-  | (b : bytes) (base : u32) : u32 -> (
-    let row := read_line b 1024;
-    match row = 0 with
-      | true  -> 0
-      | false -> (
-        let old      := field b row (bytes "old");
-        let change   := field b row (bytes "change");
-        let result   := compare (b, (base, old), change);
-        let expected := field b row (bytes "expected");
-        let correct  := require (is_text b expected (label result));
-        let out      := write (48 + result);
-        cases b base
+// The contract of the base, the edits that are already out and the change.
+let terms := new (json.document, u32, u32, u32)
+
+// What a change asks of the packages that use the contract.
+let severity := (
+  | compatible
+  | rebuild
+  | review
+  | major
+  | abi_break
+  | block
+)
+
+let level :=
+  | (verdict : severity) : u32 -> match verdict with
+    | compatible -> 0
+    | rebuild    -> 1
+    | review     -> 2
+    | major      -> 3
+    | abi_break  -> 4
+    | block      -> 5
+
+let label :=
+  | (verdict : severity) : bytes -> match verdict with
+    | compatible -> "compatible"
+    | rebuild    -> "rebuild"
+    | review     -> "review"
+    | major      -> "major"
+    | abi_break  -> "abi_break"
+    | block      -> "block"
+
+let severity_of :=
+  | (edit : terms) : severity -> match true with
+    | _ when holds "sound" edit -> match holds "edition_supported" edit with
+      | true  -> severest edit
+      | false -> block
+    | _                         -> block
+
+// Whether the contract says yes to a name after the change.
+let holds :=
+  | (name : bytes) (edit : terms) : bool -> (
+    let terms (doc, _, _, change) := edit;
+    match json.member name doc change with
+      | json.found value -> json.is_true doc value
+      | json.missing     -> before name edit |> json.is_true doc
+  )
+
+// What the contract has for a name before the change.
+let before :=
+  | (name : bytes) (terms (doc, base, old, _) : terms) : u32 ->
+    match json.member name doc old with
+      | json.found value -> value
+      | json.missing     -> needed name doc base
+
+// The severity of the name in the change that asks the most.
+let severest :=
+  | (edit : terms) : severity -> (
+    let terms (doc, _, _, change) := edit;
+    let (first, end) := json.inside doc change;
+    severest_from edit end first compatible
+  )
+
+let severest_from :=
+  | (edit : terms) (end name : u32) (verdict : severity) : severity ->
+    match name with
+      | _ when name = end -> verdict
+      | _ -> (
+        let terms (doc, _, _, _) := edit;
+        change_of doc name edit |> worse verdict
+          |> severest_from edit end (json.after doc name)
       )
+
+let worse :=
+  | (a b : severity) : severity -> match level a with
+    | _ when level a < level b -> b
+    | _                        -> a
+
+let change_of :=
+  | (doc : json.document) (name : u32) (edit : terms) : severity -> (
+    let words := json.text_of doc name;
+    let old   := before words edit;
+    let next  := json.value_of name;
+    match json.is_same doc old next with
+      | true  -> compatible
+      | false -> rated (aspect_of words) doc old next edit
   )
 
-let main : u32 -> u32 :=
-  | _ -> (
-    let b       := alloc 196608;
-    let base    := read_line b 1;
-    let present := require (0 < base);
-    let room    := require ((after (b, base)) < 1024);
-    cases b base
+// What a part of a contract is for the packages that use it.
+let aspect := (
+  | binary
+  | meaning
+  | demand
+  | promise
+  | constructors
+  | budget
+  | pin
+  | silent
+  | unknown
+)
+
+let aspect_of :=
+  | (name : bytes) : aspect -> match true with
+    | _ when is_in ["layout", "symbol", "target", "abi"] name -> binary
+    | _ when is_in ["unicode", "overload"] name               -> meaning
+    | _ when is_in ["effect", "needs", "borrow", "returned"] name -> demand
+    | _ when is_in ["guarantees"] name   -> promise
+    | _ when is_in ["constructors"] name -> constructors
+    | _ when is_in ["budget"] name       -> budget
+    | _ when is_in ["pin"] name          -> pin
+    | _ when is_in ["edition", "syntax", "diagnostic", "release"] name -> silent
+    | _ when is_in ["body", "sound", "edition_supported"] name         -> silent
+    | _                                                                -> unknown
+
+let is_in :=
+  | (names : [bytes]) (name : bytes) : bool -> match names with
+    | [] -> false
+    | [first, ..rest] -> match cmp.same first name with
+      | true  -> true
+      | false -> is_in rest name
+
+let rated :=
+  | (kind : aspect) (doc : json.document) (old next : u32) (edit : terms)
+    : severity -> match kind with
+    | silent  -> compatible
+    | binary  -> match holds "stable" edit with
+      | true  -> abi_break
+      | false -> rebuild
+    | meaning -> review
+    | demand  -> has_all doc old  next |> unless
+    | promise -> has_all doc next old  |> unless
+    | constructors -> match holds "open_sum" edit with
+      | true  -> has_all doc next old |> unless
+      | false -> major
+    | budget  -> unless (natural doc next < natural doc old)
+    | pin     -> match json.is_true doc next with
+      | true  -> major
+      | false -> compatible
+    | unknown -> major
+
+let unless :=
+  | (kept : bool) : severity -> match kept with
+    | true  -> compatible
+    | false -> major
+
+// Whether a list has every item of another one.
+let has_all :=
+  | (doc : json.document) (list other : u32) : bool -> (
+    let (first, end) := json.inside doc other;
+    has_each doc list end first
   )
+
+let has_each :=
+  | (doc : json.document) (list end item : u32) : bool -> match item with
+    | _ when item = end        -> true
+    | _ when has doc list item -> json.after doc item |> has_each doc list end
+    | _                        -> false
+
+let has :=
+  | (doc : json.document) (list item : u32) : bool -> (
+    let (first, end) := json.inside doc list;
+    has_from doc item end first
+  )
+
+let has_from :=
+  | (doc : json.document) (item end at : u32) : bool -> match at with
+    | _ when at = end                 -> false
+    | _ when json.is_same doc at item -> true
+    | _                               -> json.after doc at |> has_from doc item end
+
+let natural :=
+  | (doc : json.document) (value : u32) : u32 -> match json.integer_of doc value with
+    | json.natural  word -> word
+    | json.negative _    -> write 256
+    | json.other         -> write 256
