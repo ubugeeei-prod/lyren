@@ -126,8 +126,10 @@ locals, declarations, arms and columns of calls around them align, records in
 braces and in parentheses, names in kana, Han and Greek, a name with a
 combining mark, and headers with `≤`, `∧` and `¬`. A comment ends a list of
 labels but not one of arms, and a declaration with a type or one that did not
-parse ends a list. In `fits` the alignment takes a line to exactly 88 columns,
-and `passes`, one column longer, stays as it is.
+parse ends a list. The last row of `colors` has no comma and that of `chosen` a
+semicolon of its own, and both stand in the columns of their tables. In `fits`
+the alignment takes a line to exactly 88 columns, and `passes`, one column longer,
+stays as it is.
 
 The constructors fixture holds sums whose constructors state their
 result, which the parser reads since dfc5ccd7: the indexed `ilist` with
