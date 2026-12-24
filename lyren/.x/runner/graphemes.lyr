@@ -10,79 +10,93 @@ let cluster_extend :=
     either (check_same x "mark" 0)
       (either (check_same x "link" 0) (check_same x "zwnj" 0))
 
-let cluster_break :=
-  | (a b : bytes) (ri emoji indic : u32) : bool -> (
+// Whether a boundary lies between two scalars.
+let cluster_edge := (
+  | breaks
+  | joins
+)
+
+let edge_between :=
+  | (a b : bytes) (ri emoji indic : u32) : cluster_edge -> (
     let l        := check_same b "l" 0;
     let v        := check_same b "v" 0;
     let t        := check_same b "t" 0;
     let syllable := either (check_same b "lv"  0) (check_same b "lvt" 0);
     let head     := either (check_same a "lv"  0) (check_same a "v"   0);
     let tail     := either (check_same a "lvt" 0) (check_same a "t"   0);
-    match true with
-      | _ when both (check_same a "cr" 0) (check_same b "lf" 0)         -> false
-      | _ when either (cluster_stop a) (cluster_stop b)                 -> true
-      | _ when both (check_same a "l" 0) (either l (either v syllable)) -> false
-      | _ when both head (either v t)      -> false
-      | _ when both tail t                 -> false
-      | _ when cluster_extend b            -> false
-      | _ when check_same b "zwj" 0        -> false
-      | _ when check_same b "space_mark" 0 -> false
-      | _ when check_same a "prepend" 0    -> false
-      | _ when both (indic = 2) (check_same b "cons" 0) -> false
-      | _ when both (emoji = 2) (check_same b "pic" 0)  -> false
-      | _ when both (ri = 1) (check_same b "ri" 0)      -> false
-      | _                                               -> true
+    match size b with
+      | _ when both (check_same a "cr" 0) (check_same b "lf" 0)         -> joins
+      | _ when either (cluster_stop a) (cluster_stop b)                 -> breaks
+      | _ when both (check_same a "l" 0) (either l (either v syllable)) -> joins
+      | _ when both head (either v t)      -> joins
+      | _ when both tail t                 -> joins
+      | _ when cluster_extend b            -> joins
+      | _ when check_same b "zwj" 0        -> joins
+      | _ when check_same b "space_mark" 0 -> joins
+      | _ when check_same a "prepend" 0    -> joins
+      | _ when both (indic = 2) (check_same b "cons" 0) -> joins
+      | _ when both (emoji = 2) (check_same b "pic" 0)  -> joins
+      | _ when both (ri = 1) (check_same b "ri" 0)      -> joins
+      | _                                               -> breaks
+  )
+
+let known_class :=
+  | (id b : bytes) : u32 -> match size b with
+    | _ when cluster_stop b              -> 0
+    | _ when cluster_extend b            -> 0
+    | _ when check_same b "l" 0          -> 0
+    | _ when check_same b "v" 0          -> 0
+    | _ when check_same b "t" 0          -> 0
+    | _ when check_same b "lv" 0         -> 0
+    | _ when check_same b "lvt" 0        -> 0
+    | _ when check_same b "zwj" 0        -> 0
+    | _ when check_same b "space_mark" 0 -> 0
+    | _ when check_same b "prepend" 0    -> 0
+    | _ when check_same b "cons" 0       -> 0
+    | _ when check_same b "pic" 0        -> 0
+    | _ when check_same b "ri" 0         -> 0
+    | _ when check_same b "other" 0      -> 0
+    | _                                  -> check_fail id "unknown scalar class"
+
+// The text starts with a boundary, whatever its first scalar is.
+let put_edge :=
+  | (out a b : bytes) (i ri emoji indic : u32) : u32 -> (
+    let edge := match i with
+      | 0 -> breaks
+      | _ -> edge_between a b ri emoji indic;
+    match edge with
+      | breaks -> (let _ := emit_decimal out i; emit out 32)
+      | joins  -> 0
   )
 
 let cluster_scan :=
   | (id out : bytes) (r : case_reader) (a : bytes) (i ri emoji indic : u32) : bytes ->
-    match peek_is r ")" with
-      | true  -> (
+    match ahead r ")" with
+      | follows -> (
         let _ := product_close r;
         let _ := emit_decimal out i;
         format_copy out
       )
-      | false -> (
-        let _ := check_require id (i < 64) "too many scalars";
-        let b := take_token r token_name;
-        let _ := field_end r;
-        let _ := match either (i = 0) (cluster_break a b ri emoji indic) with
-          | true  -> (let _ := emit_decimal out i; emit out 32)
-          | false -> 0;
-        let known := match true with
-          | _ when check_same b "cr" 0         -> true
-          | _ when check_same b "lf" 0         -> true
-          | _ when check_same b "ctrl" 0       -> true
-          | _ when check_same b "l" 0          -> true
-          | _ when check_same b "v" 0          -> true
-          | _ when check_same b "t" 0          -> true
-          | _ when check_same b "lv" 0         -> true
-          | _ when check_same b "lvt" 0        -> true
-          | _ when check_same b "mark" 0       -> true
-          | _ when check_same b "link" 0       -> true
-          | _ when check_same b "zwnj" 0       -> true
-          | _ when check_same b "zwj" 0        -> true
-          | _ when check_same b "space_mark" 0 -> true
-          | _ when check_same b "prepend" 0    -> true
-          | _ when check_same b "cons" 0       -> true
-          | _ when check_same b "pic" 0        -> true
-          | _ when check_same b "ri" 0         -> true
-          | _ when check_same b "other" 0      -> true
-          | _                                  -> false;
-        let _      := check_require id known "unknown scalar class";
-        let parity := match check_same b "ri" 0 with
-          | true  -> 1 - ri
-          | false -> 0;
-        let pict := match true with
-          | _ when check_same b "pic" 0                -> 1
-          | _ when both (emoji = 1) (cluster_extend b) -> 1
-          | _ when both (emoji = 1) (check_same b "zwj" 0) -> 2
-          | _                                              -> 0;
-        let conjunct := match true with
+      | omitted -> (
+        let _      := check_require id (i < 64) "too many scalars";
+        let b      := take_token r token_name;
+        let _      := field_end r;
+        let _      := put_edge out a b i ri emoji indic;
+        let _      := known_class id b;
+        let parity := match size b with
+          | _ when check_same b "ri" 0 -> 1 - ri
+          | _                          -> 0;
+        let pict := match emoji with
+          | _ when check_same b "pic" 0 -> 1
+          | 1 when cluster_extend b     -> 1
+          | 1 when check_same b "zwj" 0 -> 2
+          | _                           -> 0;
+        let conjunct := match indic with
           | _ when check_same b "cons" 0 -> 1
-          | _ when both (0 < indic) (check_same b "link" 0) -> 2
           | _ when check_same b "mark" 0 -> indic
           | _ when check_same b "zwj" 0  -> indic
+          | 0 -> 0
+          | _ when check_same b "link" 0 -> 2
           | _                            -> 0;
         cluster_scan id out r b (i + 1) parity pict conjunct
       )
