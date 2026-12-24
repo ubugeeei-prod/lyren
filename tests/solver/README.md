@@ -107,5 +107,5 @@ wrong multiplier, a header without nodes, a pop without a push, a repeated
 stable identity, `not (not p)` refuted for p by a two-world chain, p
 entailing `not (not p)` without any countermodel, connectives under
 version 1, a conversion goal refused beside a path fact, two proofs of
-one path kept apart and an arena below the minimum. A mismatch traps
-after printing the name of the case.
+one path kept apart, a session of 241 commands and an arena below the
+minimum. A mismatch traps after printing the name of the case.

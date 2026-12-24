@@ -157,39 +157,51 @@ let state_command :=
       | _  -> fail_arena arena 1
   )
 
+// Apply one command. Return the output position after its record, or zero
+// when the output is full.
 let run_command :=
-  | (arena input output : bytes) (at out index next opcode : u32) : u32 -> (
-    let written := match opcode with
-      | 11 -> solve_command arena input output at out
-      | 12 -> replay_command arena input output at out
-      | _  -> (
-        let _ := state_command arena input at opcode;
-        out
-      );
-    match arena_ok arena with
-      | false -> record output out 13 (arena_failure arena) index 3
-      | true  -> match written with
-        | 0 -> 0
-        | _ -> run_commands arena input output next written (index + 1)
+  | (arena input output : bytes) (at out opcode : u32) : u32 -> match opcode with
+    | 11 -> solve_command arena input output at out
+    | 12 -> replay_command arena input output at out
+    | _  -> (
+      let _ := state_command arena input at opcode;
+      out
+    )
+
+// The words of the command at a position, or zero when its opcode is
+// unknown or it runs past the end. A replay length that wraps the position
+// is as malformed as a short stream.
+let command_width :=
+  | (input : bytes) (at opcode : u32) : u32 -> (
+    let left  := size input / 4 - at;
+    let arity := command_arity opcode;
+    let more  := match opcode with
+      | 12 -> operand_word input at 2
+      | _  -> 0;
+    match true with
+      | _ when arity == 99             -> 0
+      | _ when left < arity + 1        -> 0
+      | _ when left < more             -> 0
+      | _ when left < arity + 1 + more -> 0
+      | _                              -> arity + 1 + more
   )
 
-// A replay length that wraps the position is as malformed as a short stream.
+// One frame runs every command, so only the output bounds a session.
 let run_commands :=
   | (arena input output : bytes) (at out index : u32) : u32 -> (
-    let total    := size input / 4;
-    let opcode   := operand_word input at 0;
-    let arity    := command_arity opcode;
-    let next     := at + 1 + arity;
-    let extended := match opcode with
-      | 12 -> next + operand_word input at 2
-      | _  -> next;
+    let opcode := operand_word input at 0;
+    let width  := command_width input at opcode;
     match true with
-      | _ when at == total      -> record output out 14 index 0     2
-      | _ when arity == 99      -> record output out 13 1     index 3
-      | _ when total < next     -> record output out 13 1     index 3
-      | _ when extended < next  -> record output out 13 1     index 3
-      | _ when total < extended -> record output out 13 1     index 3
-      | _ -> run_command arena input output at out index extended opcode
+      | _ when at == size input / 4 -> record output out 14 index 0     2
+      | _ when width == 0           -> record output out 13 1     index 3
+      | _ -> (
+        let written := run_command arena input output at out opcode;
+        match arena_failure arena with
+          | 0 -> match written with
+            | 0 -> 0
+            | _ -> run_commands arena input output (at + width) written (index + 1)
+          | _ -> record output out 13 (arena_failure arena) index 3
+      )
   )
 
 let finish_output :=
