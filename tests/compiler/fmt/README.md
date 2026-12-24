@@ -130,8 +130,9 @@ parse ends a list. In `setup`, `limits` and `greeted` the values behind written
 types have a column of their own, which ends at a line without a value, behind a
 value of more lines and at a type more than 16 columns wider. The last row of
 `colors` has no comma and that of `chosen` a semicolon of its own, and both stand
-in the columns of their tables. In `fits` the alignment takes a line to exactly 88
-columns, and `passes`, one column longer, stays as it is.
+in the columns of their tables. The last words in `report` differ much in width and
+end no table. In `fits` the alignment takes a line to exactly 88 columns, and
+`passes`, one column longer, stays as it is.
 
 The constructors fixture holds sums whose constructors state their
 result, which the parser reads since dfc5ccd7: the indexed `ilist` with
