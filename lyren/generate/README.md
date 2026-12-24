@@ -294,7 +294,10 @@ the checker rejects it too. The result may name the effects `log`, `state`,
 generator only reads them: the checker decides whether the body stays within
 them. A
 signature that differs from its clause, one with another effect, one of
-several clauses and one of anything but a function are unsupported.
+several clauses and one of anything but a function are unsupported. When such
+a signature names a type parameter, only a use of its function is, as of
+`uncurry : (a -> b -> c) -> (a, b) -> c`. So a unit may join a library for the
+functions whose types are read here.
 
 Every constructor has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A field is the type
@@ -558,9 +561,9 @@ numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
 The arena takes 97,456 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 199,200 of the 655,359 input bytes and
-about 52,500 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 56,400 bytes and about 15,100 tokens with the
+The generator's trimmed unit has 199,500 of the 655,359 input bytes and
+about 52,600 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 57,000 bytes and about 15,300 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
