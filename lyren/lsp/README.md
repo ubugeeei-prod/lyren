@@ -308,9 +308,10 @@ Next-dialect sources need four more filters. `lsp_parse` is the
 [modules.lyr](../elaborate/modules.lyr) and
 [link.lyr](../elaborate/link.lyr). `lsp_syntax` joins
 `../syntax/arena.lyr`, `../elaborate/tree.lyr`, [query.lyr](query.lyr),
-[syntax.lyr](syntax.lyr), [verdicts.lyr](verdicts.lyr),
-[outline.lyr](outline.lyr) and [fixes.lyr](fixes.lyr), so it loads the tree
-image that `lsp_parse` writes and never parses. `lsp_hover` joins the
+[syntax.lyr](syntax.lyr), [error_tokens.lyr](error_tokens.lyr),
+[verdicts.lyr](verdicts.lyr), [outline.lyr](outline.lyr) and
+[fixes.lyr](fixes.lyr), so it loads the tree image that `lsp_parse` writes
+and never parses. `lsp_hover` joins the
 same first three files, `../syntax/text.lyr`, `../syntax/integers.lyr`,
 `../syntax/numerals.lyr`, `../syntax/decimal.lyr` and [literals.lyr](literals.lyr). query.lyr holds
 what both share: the reply envelope, UTF-16 positions and the search for
