@@ -231,6 +231,8 @@ Each case changes one thing next to a row or another case.
 | [capture_set](cases/capture_set.lyr) | capture_consume | A clause value hands its maker's handle to a set whose clauses all take their input, so it owns the handle, and the set's frame drops it. |
 | [capture_set_modes](cases/capture_set_modes.lyr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
 | [sum_frames](cases/sum_frames.lyr) | depth_within | A sum of 7 levels passed down a chain of 28 functions ends with `limit 7`: its levels reserve native frames for the walks of it. Before, the filter ran out of them and printed nothing. |
+| [sum_deepest](cases/sum_deepest.lyr) | sum_frames | A list of 15 cells and its `nil` are 16 levels, the most that a value nests. `main` drops it, one handle for each cell. |
+| [sum_deeper](cases/sum_deeper.lyr) | sum_deepest | The 16th cell ends the run with `limit 7`. A generated program holds [deeper values](../placement/README.md#depth-of-a-drop). |
 | [add_set_result](cases/add_set_result.lyr) | add_result | Both candidates of a set write `u8`, past `/ log`, so the call adds as an octet: the seconds candidate's 255 plus 1 is 0. |
 | [add_group_result](cases/add_group_result.lyr) | add_set_result | Both clauses of a group write `u8`: the first guard fails, the second clause gives 255, and the sum is 0. |
 | [add_set_mixed](cases/add_set_mixed.lyr) | add_set_result | Candidates that write `u8`, `u8` and `u32` leave the width of the call unwritten, but the hours candidate's `u32 255` carries its width: 256. |
