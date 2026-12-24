@@ -171,8 +171,10 @@ value. Status 1 means it failed and already dropped what it held.
   [chapter 16](../.x/spec/16-division.md#failure-and-evidence): the step
   `match y with | 0 -> zero_failed m | _ -> (0, x / y)` fails as a refused
   request does, and word 52 of the machine keeps the two apart. The checker
-  decides which divisors may fail. The input of a pipeline is the divisor
-  and runs before the dividend. The other integer types are unsupported.
+  decides which divisors may fail. Its evidence does not reach the generator
+  yet, so the test also stands where an arm for 0 has excluded zero and the
+  chapter asks for none. The input of a pipeline is the divisor and runs
+  before the dividend. The other integer types are unsupported.
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`

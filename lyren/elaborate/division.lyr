@@ -49,9 +49,15 @@ let synth_division :=
 
 let divisor_of :=
   | (b e : bytes) (operand : u32) : divisor -> (
+    let found   := named_local b e operand;
+    let state   := zero_state e found;
     let numeral := written_number b e operand 0;
     match true with
-      | _ when open_local e (named_local b e operand) -> maybe_zero
+      | _ when state = 1   -> maybe_zero
+      | _ when state = 2   -> (
+        let _ := rely_on e (found - 1);
+        never_zero
+      )
       | _ when numeral = 0 -> unread_zero
       | _ when number_size b (unsigned_number b numeral) = 0 -> known_zero
       | _                                                    -> never_zero
@@ -108,11 +114,17 @@ let constant_value :=
 // counted from one, is open while nothing around it speaks of its value: an
 // input, or a name of an arm that takes a part of an open local. The value of
 // let x := e; is known, so x is never open. The floor closes every local below
-// it at once.
-let open_local :=
-  | (e : bytes) (found : u32) : bool -> match get (e, elaborate_open + found) with
-    | 1 -> load_word e elaborate_floor < found
-    | _ -> false
+// it at once. After an arm for 0 a local is nonzero, unless an exclusive loan
+// could write to it since. The state is 1 if the local is open, 2 if it is
+// nonzero and 0 if something else may be known of it.
+let zero_state :=
+  | (e : bytes) (found : u32) : u32 -> (
+    let state := get (e, elaborate_open + found);
+    match state with
+      | 1 when opposite (load_word e elaborate_floor < found) -> 0
+      | 2 when lent_exclusively e (found - 1)                 -> 0
+      | _                                                     -> state
+  )
 
 let open_binding :=
   | (e : bytes) (index : u32) : u32 -> (
@@ -137,55 +149,82 @@ let open_above :=
     | true  -> store_word e elaborate_floor index
     | false -> 0
 
+// Something speaks of a value in a state, so it is not open any more. What
+// excluded zero still does.
+let spoken_state :=
+  | (state : u32) : u32 -> match state with
+    | 1 -> 0
+    | _ -> state
+
 // The arms of a match on an open local speak of it alone, so it closes and the
-// others stay. A name for an integer subject is that subject, so it is not open
-// either. Any other subject may speak of every local before it and give the
-// names of its arms known values. Return what leave_arms restores.
+// others stay. Any other subject may speak of every local before it. An arm
+// names a part of the subject, which is open if the subject is, or the whole
+// of an integer, which is nonzero if the subject is. In a clause value it names
+// what a captured subject holds at that run, of which nothing is known here.
+// Return what leave_arms restores.
 let enter_arms :=
-  | (b e : bytes) (node subject : u32) : (u32, u32, u32) -> (
+  | (b e : bytes) (node subject : u32) : (u32, u32, u32, u32) -> (
     let found := named_local b e node;
-    let open  := open_local e found;
-    let part  := match integer_type e (resolve e subject) with
-      | true  -> 0
-      | false -> 1;
-    let arms := load_word e elaborate_arms;
-    match open with
-      | true  -> (
-        let _ := put (e, elaborate_open + found, 0);
-        let _ := store_word e elaborate_arms part;
-        (load_word e elaborate_floor, arms, found)
-      )
-      | false -> (
-        let _ := store_word e elaborate_arms 0;
-        (close_below e (binding_count e), arms, 0)
-      )
+    let whole := integer_type e (resolve e subject);
+    let state := zero_state e found;
+    let floor := match state with
+      | 1 -> load_word e elaborate_floor
+      | _ -> close_below e (binding_count e);
+    let named := match state with
+      | 1 when opposite whole              -> 1
+      | 2 when found - 1 < capture_floor e -> 0
+      | 2 when whole -> 2
+      | _            -> 0;
+    let arms  := load_word e elaborate_arms;
+    let outer := load_word e elaborate_subject;
+    let known := get (e, elaborate_open + found);
+    let _     := store_word e elaborate_arms    named;
+    let _     := store_word e elaborate_subject found;
+    let _     := put (e, elaborate_open + found, spoken_state known);
+    (floor, arms, outer, known)
   )
 
 let leave_arms :=
-  | (e : bytes) (state : (u32, u32, u32)) : u32 -> (
-    let (floor, arms, found) := state;
-    let _ := store_word e elaborate_floor floor;
-    let _ := store_word e elaborate_arms  arms;
-    match found with
-      | 0 -> 0
-      | _ -> open_binding e (found - 1)
+  | (e : bytes) (state : (u32, u32, u32, u32)) : u32 -> (
+    let (floor, arms, outer, known) := state;
+    let found := load_word e elaborate_subject;
+    let _     := store_word e elaborate_floor   floor;
+    let _     := store_word e elaborate_arms    arms;
+    let _     := store_word e elaborate_subject outer;
+    put (e, elaborate_open + found, known)
   )
 
-// The names of an arm, from index on, are open if the match says so.
-let open_names :=
+// What an arm names, from index on, has the state that the match gives it.
+let name_arm :=
   | (e : bytes) (index stop : u32) : u32 -> match index < stop with
     | false -> 0
     | true  -> (
       let _ := put (e, elaborate_open + index + 1, load_word e elaborate_arms);
-      open_names e (index + 1) stop
+      name_arm e (index + 1) stop
     )
 
-// The guard of an arm that did not run may have spoken of every local before
-// the arm and of what the later ones name.
+let close_arms :=
+  | (e : bytes) : u32 ->
+    store_word e elaborate_arms (spoken_state (load_word e elaborate_arms))
+
+// What the arms after one know, since that one did not run. Its guard may have
+// spoken of every local before the arm and of what they name. An arm for 0
+// without a guard leaves any other number.
 let pass_arm :=
-  | (b e : bytes) (slot mark : u32) : u32 -> match node_kind b slot = tree_guard with
-    | false -> 0
-    | true  -> (
-      let _ := close_below e mark;
-      store_word e elaborate_arms 0
-    )
+  | (b e : bytes) (pattern slot mark : u32) : u32 -> (
+    let (node, _) := pattern_parts b pattern;
+    match true with
+      | _ when node_kind b slot = tree_guard  -> (
+        let _ := close_below e mark;
+        close_arms e
+      )
+      | _ when opposite (numeral_node b node) -> 0
+      | _ when 0 < number_size b (unsigned_number b node) -> 0
+      | _ -> (
+        let found := load_word e elaborate_subject;
+        let _     := store_word e elaborate_arms 2;
+        match found with
+          | 0 -> 0
+          | _ -> put (e, elaborate_open + found, 2)
+      )
+  )
