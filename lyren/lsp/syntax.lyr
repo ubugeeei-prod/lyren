@@ -12,7 +12,7 @@
 //
 // The items wait in a buffer until the walk ends. A malformed image or
 // failure therefore yields one stop item and never a partial list. Its
-// first 812 bytes are registers:
+// first 1072 bytes are registers:
 //
 //   0   next write position
 //   4   one once an item no longer fits
@@ -22,9 +22,12 @@
 //   28  one when the items are rows for lyren
 //   32  for each depth up to the height limit, the last group the walk
 //       entered there, its line and the UTF-16 column of its opening token
+//   812 for each of these depths, the last node the walk entered there
 let editor_groups       := 32
 
-let editor_output_start := 812
+let editor_path         := 812
+
+let editor_output_start := 1072
 
 let editor_output_size  := 98304
 
@@ -283,14 +286,65 @@ let put_short_token :=
     | _                              -> 0
 
 let misplaced_message :=
-  | (b : bytes) (start : u32) : bytes -> match source_byte b (start - 1) with
-    | 9 -> "Only spaces indent a line of a block"
-    | _ -> "This line starts at the column of no step around it"
+  | (b : bytes) (start margin : u32) : bytes -> match source_byte b (start - 1) with
+    | 9                 -> "Only spaces indent a line of a block"
+    | _ when margin = 0 -> "This line starts at the column of no step around it"
+    | _                 -> "This line starts left of what it continues"
+
+// Whether a clause of another list holds the node that the walk entered at a
+// depth, with no sign of a group between them. The parentheses around a block
+// are not in the source.
+let inside_clause :=
+  | (out b : bytes) (depth : u32) : bool -> match depth with
+    | 0 -> false
+    | _ -> (
+      let node := load_word out (editor_path + (depth - 1) * 4);
+      match node_kind b node with
+        | 8 when source_byte b (node_start b node) = 40 -> false
+        | 13 -> true
+        | 29 -> false
+        | 30 -> false
+        | 35 -> false
+        | _  -> inside_clause out b (depth - 1)
+    )
+
+// The arm of an outer match reads as one of the match above it, which
+// parentheses end. The error is in the clause list of that match.
+let follows_match :=
+  | (out b : bytes) (depth : u32) : bool -> match depth with
+    | 0 -> false
+    | 1 -> false
+    | _ -> match node_kind b (load_word out (editor_path + (depth - 2) * 4)) with
+      | 17 -> inside_clause out b (depth - 2)
+      | _  -> false
+
+// The column that a line has to reach is its margin. Zero is none, and 255
+// stands for any column that is too large for a byte.
+let report_misplaced :=
+  | (out b : bytes) (node depth start end : u32) : u32 -> (
+    let margin := node_fact b node;
+    let column := match source_byte b (start - 1) with
+      | 9 -> 0
+      | _ -> margin % 255;
+    match column with
+      | 0 -> item out b 17 start end (misplaced_message b start margin)
+      | _ -> (
+        let grouped := " or put the match above in parentheses";
+        let (what, hint) := match node_kind b (first_child b node) with
+          | 13 when follows_match out b depth -> ("Start this arm at column ", grouped)
+          | _ -> ("Start this line at column ", " or further right");
+        let _ := item_start out b 17 start end;
+        let _ := put_text out what 0;
+        let _ := put_decimal out column;
+        let _ := put_text out hint 0;
+        item_end out
+      )
+  )
 
 // An error node spans the token that could not continue the list. The
 // operand after it is its child, so the walk still reports what follows.
 let report_error :=
-  | (out b : bytes) (node : u32) : u32 -> (
+  | (out b : bytes) (node depth : u32) : u32 -> (
     let start := node_start b node;
     let end   := node_end   b node;
     match node_detail b node with
@@ -301,7 +355,7 @@ let report_error :=
           let _ := put_unsupported out b start end;
           item_end out
         )
-      | 24 -> item out b 17 start end (misplaced_message b start)
+      | 24 -> report_misplaced out b node depth start end
       | _  -> (
         let _ := item_start out b 14 start end;
         let _ := put_text out "Unexpected token" 0;
@@ -316,7 +370,7 @@ let report :=
   | (out b : bytes) (node parent depth : u32) : u32 -> match node with
     | _ when opposite (item_room out) -> 0
     | _ -> match node_kind b node with
-      | 4  -> report_error out b node
+      | 4  -> report_error out b node depth
       | 5  -> report_missing out b node parent depth
       | 8  -> enter_group out b node depth
       | 29 -> enter_group out b node depth
@@ -335,6 +389,7 @@ let walk :=
     | _ when syntax_height_limit < depth   -> broken_walk
     | _ when syntax_node_limit < visit out -> broken_walk
     | _ -> (
+      let _ := store_word out (editor_path + depth * 4) node;
       let _ := report out b node parent depth;
       walk_children out b (first_part b node) node (depth + 1)
     )

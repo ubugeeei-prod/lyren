@@ -111,22 +111,30 @@ let count :=
    at the column of a block around it or, for the `let` of the next
    declaration, at column 0.
 3. A line that starts with `|`, `|>` or a closing sign always continues. A bar
-   goes to the list that [chapter 5](05-bars.md#parsing) gives it to, at any
-   column, and ends the blocks that opened in the arm before it. So an inner
-   match keeps its parentheses when an arm of an outer match follows. A bar
-   inside a line ends no block.
-4. Inside parentheses, brackets and braces, do not compare lines with the
-   blocks around them. A comma, a semicolon and the closing sign end the
-   blocks that opened inside.
-5. A block stands further right than the block around it, and further right
+   goes to the list that [chapter 5](05-bars.md#parsing) gives it to and ends
+   the blocks that opened in the arm before it. So an inner match keeps its
+   parentheses when an arm of an outer match follows. A bar inside a line ends
+   no block.
+4. A bar, `|>` and the body of an arm start no line further left than what they
+   continue, also where no block is open. The first bar of a list that starts a
+   line sets the column of the list, and its later bars stand there or further
+   right. A list, `|>` and a bar that is an operator stand at the column of
+   their step or further right. In an arm they stand further right than the list
+   of that arm, also in its guard, and so does its body. A line that does not is
+   an error, which names the column to use. A list at column 0 asks for nothing,
+   so each token can stand on a line of its own.
+5. Inside parentheses, brackets and braces, do not compare lines with the
+   blocks and lists around them. A comma, a semicolon and the closing sign end
+   the blocks that opened inside.
+6. A block stands further right than the block around it, and further right
    than column 0, where declarations stand. Otherwise the body is missing.
-6. Only spaces indent a line that is compared. A tab in front of its first
-   token is an error. Blank lines and comments have no column. The formatter
-   keeps a comment behind the last step in the block if it starts a line at
-   the column of the block or further right.
-7. A block of one step is that step, without parentheses. So the explicit
+7. Only spaces indent a line of a block. A tab in front of its first token is
+   an error. Blank lines and comments have no column. The formatter keeps a
+   comment behind the last step in the block if it starts a line at the column
+   of the block or further right.
+8. A block of one step is that step, without parentheses. So the explicit
    sources of today keep their meaning.
-8. No block ends because the next token would be a syntax error. The places
+9. No block ends because the next token would be a syntax error. The places
    above are the only ones.
 
 The explicit form stays, for one line as in `(line a b; line 33 10)` and for
@@ -197,6 +205,37 @@ This semicolon has no parentheses around it. The line break is enough.
 
 A block ends with its value, so its last step is no `let`.
 
+```text
+    match total with
+      | 0 -> match rest with
+        | 0 -> 1
+        | _ -> 2
+      | _ -> 3
+```
+
+By chapter 5 the last arm belongs to the inner match, although it looks like
+one of the outer match. It stands further left than the inner list, which is an
+error. Parentheses around the inner match give the arm to the outer one.
+
+```text
+    match total with
+      | 0 -> 1
+      | _ -> 2
+    |> line 58
+```
+
+The pipe continues the last arm and not the match, so it is an error too.
+Parentheses around the match let it continue the whole.
+
+```text
+    match total with
+      | n when n < 50
+      | _ -> 2
+```
+
+The first arm has no arrow, so the second bar is an operator in its guard. It
+stands at the column of the list, which is an error as well.
+
 ### Order of work
 
 1. S0 reads `()` and `a; b`. Functions and builtins that only act return `()`.
@@ -213,11 +252,6 @@ Arms are not part of this. A line at a wrong column cannot change a program in
 silence: each step but the last has [type `()`](02-language.md#grouping-and-evaluation),
 so `line 65` above is an error in S0. The checker of the next dialect still has
 to ask for it.
-
-A line that starts with `|>` or a bar will not stand further left than the step
-or the arm that it continues. That is an error, which names the column to use.
-No parser reports it yet. The formatter never prints such a line, so the place
-stays free for a rule about arms.
 
 ## Scoped extension
 

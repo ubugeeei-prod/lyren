@@ -336,6 +336,7 @@ let parse_hole :=
       | _                       -> (close - 1, 0);
     let _     := add_token b 123 open (open + 2);
     let _     := lex_tokens b (open + 2) inside;
+    let _     := clear_margins b first;
     let _     := store_word b 16 (first + 1);
     let inner := parse_standalone b missing_operand closing;
     let _     := store_word b 48 (load_word b 48 + token_count b - first);
@@ -343,6 +344,16 @@ let parse_hole :=
     let _     := store_word b 16 saved;
     adopt b (new_node b tree_hole 0 open close) inner
   )
+
+// A hole stays on one line, so its tokens have no margin. The lexer leaves
+// what the rows held before.
+let clear_margins :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | _ when i = token_count b -> 0
+    | _ -> (
+      let _ := put (b, token_row i + 3, 0);
+      clear_margins b (i + 1)
+    )
 
 // A separate .name is a projection function. Look only at tokens and their
 // source boundaries. Grouped imports and numeric selections keep their role.
@@ -403,6 +414,25 @@ let new_node :=
         node
       )
   )
+
+// A token whose line starts too far left is an error that holds what stands
+// there, a clause, an operand or a body, so all of it survives. The error keeps
+// the column to reach. A failed parse has no node, and address zero holds the
+// reason.
+let refuse_line :=
+  | (b : bytes) (token node : u32) : u32 -> match token_margin b token with
+    | 0 -> node
+    | _ -> (
+      let start := token_start b token;
+      let _     := count_repair b start;
+      let error := new_node b tree_error token_lost start (token_end b token);
+      match error with
+        | 0 -> 0
+        | _ -> (
+          let _ := put (b, error + 3, token_margin b token);
+          adopt b error node
+        )
+    )
 
 // Children are linked in source order. The caller keeps the last child of
 // an open list, so each append costs one store.

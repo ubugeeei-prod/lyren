@@ -10,9 +10,11 @@
 //   0   column of the steps, zero for a group and the declarations
 //   4   token row of the first step
 //   8   one once the block has its parenthesis
-//   9   one while the step holds an open clause list
+//   9   one while the step holds an open clause list, two once a bar of the
+//       list started a line
 //   10  the head that the step is in the middle of
-let block_entry_size := 12
+//   12  the column of that list, counted from one
+let block_entry_size := 16
 
 // Registers: the entry of the innermost block or group, whether the last
 // token opens a block if it ends its line, and where the next token starts.
@@ -24,7 +26,7 @@ let block_reached   := 52
 
 // A head is a bar up to its arrow, a let up to its := or a match up to its
 // with. A bar in one of them is no sibling, and only the arrow of a clause
-// has a body behind it.
+// has a body behind it. A when starts the guard of a clause.
 let head_none    := 0
 
 let head_clause  := 1
@@ -32,6 +34,8 @@ let head_clause  := 1
 let head_binding := 2
 
 let head_subject := 3
+
+let head_guard   := 4
 
 // How a token stands to the steps: inside one, the first of one, or at the
 // start of a line at the column of none.
@@ -62,22 +66,43 @@ let block_tokens :=
       | _                      -> block_tokens b end n
   )
 
-// A token at the start of a line at the column of no block is an error.
+// A token at the start of a line at the column of no block is an error. A line
+// further left than the step or the arm that it continues keeps its token and
+// gives it the column to reach, so that the parser finds what stands there. It
+// reads that column at a bar, a pipe and the first token of a body.
 let block_token :=
   | (b : bytes) (kind start end : u32) : u32 -> (
     let entry := load_word b block_innermost;
     let armed := load_word b block_armed;
-    let line  := match armed + block_column b entry with
-      | 0 -> 0
-      | _ -> block_line b start start 0;
+    let line  := match kind with
+      | 12  -> block_line b start start 0
+      | 124 -> block_line b start start 0
+      | _ when 0 < armed + block_column b entry -> block_line b start start 0
+      | _                                       -> 0;
     let _     := store_word b block_armed   0;
     let _     := store_word b block_reached start;
-    let place := block_stand  b kind line armed;
-    let _     := block_follow b kind line place;
-    match place with
-      | step_inside -> add_token b kind       start end
-      | step_first  -> add_token b kind       start end
-      | step_lost   -> add_token b token_lost start end
+    let place := block_stand b kind line armed;
+    match kind with
+      | 12  -> block_add b kind start end (block_short b entry line)
+      | 124 -> block_add b kind start end (block_bar   b entry line)
+      | _   -> (
+        let margin := match armed with
+          | 0 -> 0
+          | _ -> block_short b entry line;
+        let _ := block_follow b kind place;
+        match place with
+          | step_inside -> block_add b kind       start end margin
+          | step_first  -> block_add b kind       start end margin
+          | step_lost   -> block_add b token_lost start end 0
+      )
+  )
+
+// Add a token with the margin that its line does not reach, or zero. The
+// formatter lexes its layout again and still needs the layout bytes of the row.
+let block_add :=
+  | (b : bytes) (kind start end margin : u32) : u32 -> (
+    let _ := add_token b kind start end;
+    put (b, token_row (token_count b - 1) + 3, margin)
   )
 
 // One more than the spaces before a token that starts its line, or zero for
@@ -98,7 +123,8 @@ let block_line :=
 let block_stand :=
   | (b : bytes) (kind line armed : u32) : block_place -> (
     let column := line - 1;
-    let around := block_column b (load_word b block_innermost);
+    let entry  := load_word b block_innermost;
+    let around := block_column b entry;
     match line with
       | 0 -> step_inside
       | _ when block_continues kind -> step_inside
@@ -109,7 +135,7 @@ let block_stand :=
   )
 
 // A line that starts with a bar, a pipe, a closing sign or a separator
-// continues, and so does the end of the source.
+// starts no step, and neither does the end of the source.
 let block_continues :=
   | (kind : u32) : bool -> match kind with
     | 0   -> true
@@ -167,7 +193,7 @@ let block_next :=
 // Follow the groups, clause lists and heads. Names, literals and error tokens
 // are the most frequent kinds and change none of them.
 let block_follow :=
-  | (b : bytes) (kind line : u32) (place : block_place) : u32 -> (
+  | (b : bytes) (kind : u32) (place : block_place) : u32 -> (
     let entry  := load_word b block_innermost;
     let count  := token_count b;
     let before := match count with
@@ -179,6 +205,7 @@ let block_follow :=
       | 5   -> block_let b entry before place
       | 6   -> block_set_head   b entry head_subject
       | 7   -> block_leave_head b entry head_subject
+      | 8   -> block_guard  b entry
       | 9   -> block_define b entry
       | 10  -> block_arrow  b entry
       | 40  -> block_push b (entry + block_entry_size) 0
@@ -188,7 +215,6 @@ let block_follow :=
       | 91  -> block_push b (entry + block_entry_size) 0
       | 93  -> block_leave b entry
       | 123 -> block_push b (entry + block_entry_size) 0
-      | 124 -> block_bar b entry before line
       | 125 -> block_leave b entry
       | _   -> 0
   )
@@ -217,14 +243,23 @@ let block_define :=
     store_word b block_armed 1
   )
 
+let block_guard :=
+  | (b : bytes) (entry : u32) : u32 -> match block_head b entry with
+    | 1 -> block_set_head b entry head_guard
+    | _ -> 0
+
 // An arrow has a body behind it only at the end of a clause's head.
 let block_arrow :=
   | (b : bytes) (entry : u32) : u32 -> match block_head b entry with
-    | 1 -> (
-      let _ := block_set_head b entry head_none;
-      store_word b block_armed 1
-    )
+    | 1 -> block_open_body b entry
+    | 4 -> block_open_body b entry
     | _ -> 0
+
+let block_open_body :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let _ := block_set_head b entry head_none;
+    store_word b block_armed 1
+  )
 
 // A comma in a head separates effects. Any other separator ends the blocks
 // inside its group.
@@ -243,16 +278,27 @@ let block_leave :=
       | _ -> store_word b block_innermost (group - block_entry_size)
   )
 
+// A bar opens a clause list, starts the next clause of one or is an operator.
+// The answer is the margin that its line does not reach, or zero. Behind the
+// patterns of a clause the arrow is missing, which the parser reports.
 let block_bar :=
-  | (b : bytes) (entry before line : u32) : u32 -> match line with
-    | _ when block_lists before     -> (
-      let _ := put (b, entry + 9, 1);
-      block_set_head b entry head_clause
-    )
-    | _ when 0 < block_head b entry -> 0
-    | 0 when block_listed b entry   -> block_set_head b entry head_clause
-    | 0 -> 0
-    | _ -> block_sibling b entry
+  | (b : bytes) (entry line : u32) : u32 -> (
+    let count  := token_count b;
+    let before := match count with
+      | 0 -> 59
+      | _ -> token_kind b (count - 1);
+    match line with
+      | _ when block_lists before -> (
+        let margin := block_margin b entry;
+        let _      := put (b, entry + 9, 1);
+        block_clause b entry margin line
+      )
+      | _ when block_head b entry = head_clause -> 0
+      | _ when 0 < block_head b entry           -> block_short b entry line
+      | 0 when block_listed b entry -> block_clause b entry (block_bars b entry) 0
+      | 0 -> 0
+      | _ -> block_sibling b entry line
+  )
 
 // What a clause list can stand behind: a with, a :=, an opening sign or a
 // separator.
@@ -270,19 +316,75 @@ let block_lists :=
 // A bar at the start of a line goes to the nearest open list of its group and
 // ends the blocks inside it. Without a list it is an operator.
 let block_sibling :=
-  | (b : bytes) (entry : u32) : u32 -> match block_column b entry with
+  | (b : bytes) (entry line : u32) : u32 -> match block_column b entry with
     | _ when block_listed b entry -> (
       let _ := block_close b entry;
-      block_set_head b entry head_clause
+      block_clause b entry (block_bars b entry) line
     )
+    | 0 -> block_short b (load_word b block_innermost) line
+    | _ -> block_sibling b (entry - block_entry_size) line
+
+// The bar of a clause in the list of an entry. The first one that starts a
+// line sets the column of the list. One left of the margin sets it again, so
+// a list gives one error and not one for each clause.
+let block_clause :=
+  | (b : bytes) (entry margin line : u32) : u32 -> (
+    let column := match line with
+      | 0 -> margin
+      | _ when block_tab < line       -> margin
+      | _ when line < margin          -> line
+      | _ when get (b, entry + 9) = 2 -> margin
+      | _                             -> line;
+    let _ := match line with
+      | 0 -> 0
+      | _ when block_tab < line -> 0
+      | _                       -> put (b, entry + 9, 2);
+    let _ := store_word b (entry + 12) column;
+    let _ := block_set_head b entry head_clause;
+    block_reach b entry margin line
+  )
+
+// The margin that a line of the innermost step or arm does not reach.
+let block_short :=
+  | (b : bytes) (entry line : u32) : u32 ->
+    block_reach b entry (block_margin b entry) line
+
+// Behind a tab a line has no column. Only a block compares it.
+let block_reach :=
+  | (b : bytes) (entry margin line : u32) : u32 -> match line with
     | 0 -> 0
-    | _ -> block_sibling b (entry - block_entry_size)
+    | _ when block_tab < line -> match block_column b entry with
+      | 0 -> 0
+      | _ -> margin_unknown
+    | _ when line < margin    -> block_least margin
+    | _                       -> 0
+
+// The least column, counted from one, of a line that continues a step or an
+// arm. An arm is further right than its bar. A bar at the start of its line
+// asks for nothing, so each token can stand on a line of its own.
+let block_margin :=
+  | (b : bytes) (entry : u32) : u32 -> match block_bars b entry with
+    | 0 -> block_column b entry + 1
+    | 1 -> 1
+    | _ -> block_bars b entry + 1
+
+// The margin of a token is a byte. The last value stands for any column from
+// there on.
+let margin_unknown := 255
+
+let block_least :=
+  | (margin : u32) : u32 -> match margin with
+    | _ when margin < margin_unknown -> margin
+    | _                              -> margin_unknown
 
 let block_column :=
   | (b : bytes) (entry : u32) : u32 -> load_word b entry
 
 let block_listed :=
-  | (b : bytes) (entry : u32) : bool -> get (b, entry + 9) = 1
+  | (b : bytes) (entry : u32) : bool -> 0 < get (b, entry + 9)
+
+let block_bars :=
+  | (b : bytes) (entry : u32) : u32 -> load_word b (entry + 12)
 
 let block_head :=
   | (b : bytes) (entry : u32) : u32 -> get (b, entry + 10)
@@ -299,6 +401,7 @@ let block_leave_head :=
 let block_clear :=
   | (b : bytes) (entry : u32) : u32 -> (
     let _ := put (b, entry + 9, 0);
+    let _ := store_word b (entry + 12) 0;
     block_set_head b entry head_none
   )
 
@@ -312,7 +415,8 @@ let block_push :=
   | (b : bytes) (entry column : u32) : u32 -> (
     let _ := store_word b entry column;
     let _ := store_word b (entry + 4) (token_count b);
-    let _ := store_word b (entry + 8) 0;
+    let _ := store_word b (entry + 8)  0;
+    let _ := store_word b (entry + 12) 0;
     store_word b block_innermost entry
   )
 
@@ -358,7 +462,7 @@ let lex_text_end :=
   )
 
 let block_sign :=
-  | (b : bytes) (kind place : u32) : u32 -> add_token b kind place place
+  | (b : bytes) (kind place : u32) : u32 -> block_add b kind place place 0
 
 // The parenthesis goes behind the token that opened the block, in front of
 // the tokens of its first step.

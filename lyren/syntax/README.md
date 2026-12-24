@@ -388,8 +388,14 @@ parsed
   tokens finds them inside.
 - A line at the column of no step gives its first token the kind
   `token_lost`, which reads as an error node, and so does a tab in front of a
-  line that is compared. The editor reports it as
+  line of a block. The editor reports it as
   [N17](../lsp/README.md#next-dialect-sources).
+- A bar, a `|>` and the first token of a body that stand too far left stay what
+  they are, and the body opens its block as usual. An error node holds the
+  clause, the operand or the body that stands there, so nothing else of the
+  tree changes. The token keeps the column to reach, counted from one, in the
+  last byte before its span, and the error node in its fact. A located tree
+  prints it as in `(|> a (error |> #5 b))`.
 - A hole of a string stays on one line and has no blocks.
 
 `hidden` tells such a sign from a token of the source. Several tokens can start
