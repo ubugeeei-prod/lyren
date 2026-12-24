@@ -471,8 +471,7 @@ gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but words and the other operators,
 explicit region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
-are grouped inputs such as `(a b : u32)`, which the checker does not
-read either, options of anything but a word, as `some (some 3)`, which
+are options of anything but a word, as `some (some 3)`, which
 the checker accepts, guarded option arms, a report of a value other than
 a word, a bool, unit, text or an option of a word, the other prelude words that
 the checker reads, as `u8`, a `bool`, `str` or `string` field, a match or a

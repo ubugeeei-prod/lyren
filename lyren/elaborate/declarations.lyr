@@ -49,8 +49,8 @@ let bind_input :=
 // (x : t) binds x. A name that a type parameter spells, as in
 // (x : a) (a : u32), is unsupported, since chapter 10 reserves later names.
 let bind_typed :=
-  | (b e : bytes) (name : u32) : u32 -> (
-    let ty := type_of_tree b e (next_sibling b name);
+  | (b e : bytes) (name written : u32) : u32 -> (
+    let ty := type_of_tree b e written;
     match true with
       | _ when wildcard b name -> ty
       | _ when 0 < find_parameter b e name (load_word e 120) ->
@@ -59,24 +59,26 @@ let bind_typed :=
   )
 
 // x alone has the type that the function type of its clause accepts there.
-// Where nothing gives a type, or no signature writes it, so that a reader
-// of the image could not find it, see input_type, the input is unsupported,
-// and so is a constructor, which is a pattern.
+// The image says which type that is, see input_type. One that stands after
+// x is the type of its group, as in (x y : t), so the clause writes it.
+// Where nothing gives a type, or no signature writes it, the input is
+// unsupported, and so is a constructor, which is a pattern.
 let bind_untyped :=
   | (b e : bytes) (name accepted : u32) : u32 -> (
     let at      := node_start b name;
-    let pattern := match word_code b name - 1 < 4 with
-      | true  -> true
-      | false -> 0 < constructor_named b e name;
-    let hidden := match wildcard b name with
+    let written := input_type b name;
+    let hidden  := match wildcard b name with
       | true  -> 0
       | false -> find_parameter b e name (load_word e 120);
     match true with
-      | _ when pattern               -> unsupported e missing_binder_type at
-      | _ when 0 < hidden            -> unsupported e missing_generic     at
-      | _ when accepted = 0          -> unsupported e missing_binder_type at
-      | _ when input_type b name = 0 -> unsupported e missing_binder_type at
-      | _                            -> bind_input b e name accepted
+      | _ when word_code b name - 1 < 4 -> unsupported e missing_binder_type at
+      | _ when 0 < constructor_named b e name ->
+        unsupported e missing_binder_type at
+      | _ when at < node_start b written -> bind_typed b e name written
+      | _ when 0 < hidden                -> unsupported e missing_generic     at
+      | _ when accepted = 0              -> unsupported e missing_binder_type at
+      | _ when written = 0               -> unsupported e missing_binder_type at
+      | _                                -> bind_input b e name accepted
   )
 
 // Bind an input, which is unit, a typed name or a name alone, and return
@@ -88,7 +90,8 @@ let bind_parameter :=
     match true with
       | _ when unit_group b pattern          -> prim type_unit
       | _ when node_kind b place = tree_name -> bind_untyped b e place accepted
-      | _ when node_kind b name = tree_name  -> bind_typed b e name
+      | _ when node_kind b name = tree_name ->
+        bind_typed b e name (input_type b pattern)
       | _ -> unsupported e missing_binder_type (node_start b pattern)
   )
 
