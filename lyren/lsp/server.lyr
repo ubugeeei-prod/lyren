@@ -67,9 +67,9 @@ let replace :=
   )
 
 let changes :=
-  | (b : bytes) (src end dst item last : u32) : (u32, u32) -> match item = last with
-    | true  -> (src, end)
-    | false -> (
+  | (b : bytes) (src end dst item last : u32) : (u32, u32) -> match item with
+    | _ when item = last -> (src, end)
+    | _ -> (
       let text  := field b item (bytes "text");
       let valid := require (kind (b, text) = 34);
       let range := field b item (bytes "range");
@@ -80,40 +80,42 @@ let changes :=
     )
 
 let trailing_space :=
-  | (b : bytes) (i end : u32) : bool -> match i = end with
-    | true  -> true
-    | false -> match get (b, i) with
+  | (b : bytes) (i end : u32) : bool -> match i with
+    | _ when i = end -> true
+    | _ -> match get (b, i) with
       | 10 -> true
       | 13 -> true
       | 32 -> trailing_space b (i + 1) end
       | 9  -> trailing_space b (i + 1) end
       | _  -> false
 
+// Whether the marker stands at i and only blanks follow it on its line.
+let alone_at :=
+  | (b : bytes) (i end : u32) (marker : bytes) : bool -> (
+    let n := size marker;
+    match n with
+      | _ when end - i < n          -> false
+      | _ when equal b i marker 0 n -> trailing_space b (i + n) end
+      | _                           -> false
+  )
+
+let line_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match get (b, i) with
+      | 10 -> i
+      | 13 -> i
+      | _  -> line_end b (i + 1) end
+
+// Whether the marker is all that a line from i on holds.
 let suite_at :=
-  | (b : bytes) (i end : u32) (marker : bytes) (leading : bool) : bool ->
-    match i = end with
-    | true  -> false
-    | false -> (
-      let x := get (b, i);
-      match x with
-        | 10 -> suite_at b (i + 1) end marker true
-        | 13 -> suite_at b (i + 1) end marker true
-        | 32 -> suite_at b (i + 1) end marker leading
-        | 9  -> suite_at b (i + 1) end marker leading
-        | _ when leading -> (
-          let n     := size marker;
-          let found := match n < end - i + 1 with
-            | false -> false
-            | true  -> equal b i marker 0 n;
-          let exact := match found with
-            | true  -> trailing_space b (i + n) end
-            | false -> false;
-          match exact with
-            | true  -> true
-            | false -> suite_at b (i + 1) end marker false
-        )
-        | _              -> suite_at b (i + 1) end marker false
-    )
+  | (b : bytes) (i end : u32) (marker : bytes) : bool -> (
+    let start := skip_layout b i end;
+    match start with
+      | _ when start = end                 -> false
+      | _ when alone_at b start end marker -> true
+      | _ -> suite_at b (line_end b start end) end marker
+  )
 
 let config_uri :=
   | (b : bytes) (uri : u32) : bool -> (
@@ -134,9 +136,9 @@ let snapshot : (bytes, u32, u32, u32, u32) -> u32 :=
       | manifest_reader -> 7
       | next_dialect    -> next_operation b
       | first_dialect   -> match src with
-        | _ when dependent_source b src end -> 8
-        | _ when suite_at b src end (bytes "env.test (") true -> 14
-        | _                                                   -> 6;
+        | _ when dependent_source b src end              -> 8
+        | _ when suite_at b src end (bytes "env.test (") -> 14
+        | _                                              -> 6;
     let action := write check;
     let stamp  := write_word version;
     send (b, src, end - src)
@@ -148,12 +150,12 @@ let change :=
     let last     := following b items;
     let nonempty := require (items + 12 < last);
     let previous := word b 519996;
-    match previous + 2147483648 < version + 2147483648 with
-      | false -> 0
-      | true  -> (
+    match version with
+      | _ when previous + 2147483648 < version + 2147483648 -> (
         let edited := changes b 520000 (519996 + n) 651072 (items + 12) last;
         snapshot (b, uri, version, edited)
       )
+      | _                                                   -> 0
   )
 
 let identifier :=
@@ -206,35 +208,39 @@ let document_method :=
   | (b : bytes) (method : u32) (name : bytes) : bool -> (
     let prefix := "textDocument/";
     let at     := start_at b method + 1;
-    let sized  := match kind (b, method) with
-      | 34 -> length b method = size prefix + size name
-      | _  -> false;
-    let named := match sized with
-      | true  -> equal b at prefix 0 (size prefix)
-      | false -> false;
-    match named with
-      | true  -> equal b (at + size prefix) name 0 (size name)
-      | false -> false
+    match kind (b, method) with
+      | 34 when length b method = size prefix + size name -> match at with
+        | _ when equal b at prefix 0 (size prefix) ->
+          equal b (at + size prefix) name 0 (size name)
+        | _                                        -> false
+      | _                                                 -> false
   )
-
-let flag :=
-  | (set : bool) (value : u32) : u32 -> match set with
-    | true  -> value
-    | false -> 0
 
 // The host keeps the state that initialize writes: 1 for a plain session,
-// or 16 plus its flags. A client opts in to inlay hints by setting
-// initializationOptions.inlayHints to true, and to next-dialect sources
-// by setting initializationOptions.dialect to "next". Flag 8 records that
-// its publishDiagnostics capability accepts related information.
+// or 16 plus its flags. Flag 1 is a client that prefers Markdown. A client
+// opts in to inlay hints, flag 2, by setting
+// initializationOptions.inlayHints to true, and to next-dialect sources,
+// flag 4, by setting initializationOptions.dialect to "next". Flag 8
+// records that its publishDiagnostics capability accepts related
+// information.
 let session_state :=
-  | (rich hinted next related : bool) : u32 -> (
-    let shown := flag rich 1 + flag hinted 2;
-    let flags := shown + flag next 4 + flag related 8;
-    match flags with
-      | 0 -> 1
-      | _ -> 16 + flags
-  )
+  | (flags : u32) : u32 -> match flags with
+    | 0 -> 1
+    | _ -> 16 + flags
+
+// A session flag that the item sets when it is true, or no flag.
+let flag_when :=
+  | (b : bytes) (item flag : u32) : u32 -> match kind (b, item) with
+    | 116 -> flag
+    | _   -> 0
+
+// The first format that a client lists for a hover is the one it prefers.
+let markdown_flag :=
+  | (b : bytes) (formats : u32) : u32 -> match kind (b, formats) with
+    | 91 when formats + 12 < following b formats -> match formats with
+      | _ when matches b (formats + 12) (bytes "markdown") -> 1
+      | _                                                  -> 0
+    | _                                          -> 0
 
 // Any other dialect is no recorded choice the server could honor, so the
 // session stays uninitialized rather than guess.
@@ -242,31 +248,24 @@ let initialize :=
   | (b : bytes) (id params : u32) -> (
     let options := field b params (bytes "initializationOptions");
     let dialect := field b options (bytes "dialect");
-    let next    := matches b dialect (bytes "next");
-    let known   := match kind (b, dialect) with
-      | 0   -> true
-      | 110 -> true
-      | _   -> next;
-    match known with
-      | false -> failure b 0 id 32602 (bytes "Unknown dialect")
-      | true  -> capabilities b id params options next
+    match kind (b, dialect) with
+      | 0   -> capabilities b id params options 0
+      | 110 -> capabilities b id params options 0
+      | _ when matches b dialect (bytes "next") -> capabilities b id params options 4
+      | _ -> failure b 0 id 32602 (bytes "Unknown dialect")
   )
 
+// A session of the next dialect passes its flag, 4, and any other one 0.
 let capabilities :=
-  | (b : bytes) (id params options : u32) (next : bool) : u32 -> (
+  | (b : bytes) (id params options next : u32) : u32 -> (
     let caps      := field b params (bytes "capabilities");
     let doc       := field b caps   (bytes "textDocument");
     let info      := field b doc    (bytes "hover");
-    let formats   := field b info   (bytes "contentFormat");
-    let preferred := match kind (b, formats) with
-      | 91 when formats + 12 < following b formats ->
-        matches b (formats + 12) (bytes "markdown")
-      | _                                          -> false;
-    let hinted    := kind (b, field b options (bytes "inlayHints")) = 116;
+    let rich      := markdown_flag b (field b info (bytes "contentFormat"));
+    let hinted    := flag_when b (field b options (bytes "inlayHints")) 2;
     let published := field b doc (bytes "publishDiagnostics");
-    let related   := field b published (bytes "relatedInformation");
-    let accepted  := kind (b, related) = 116;
-    let _         := write (session_state preferred hinted next accepted);
+    let related   := flag_when b (field b published (bytes "relatedInformation")) 8;
+    let _         := write (session_state (rich + hinted + next + related));
     let _         := envelope b id;
     let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
     let _ := emit ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
@@ -274,20 +273,17 @@ let capabilities :=
     let _ := emit ",\"definitionProvider\":true,\"referencesProvider\":true";
     let _ := emit ",\"documentHighlightProvider\":true";
     let _ := match hinted with
-      | true  -> emit ",\"inlayHintProvider\":true"
-      | false -> 0;
+      | 0 -> 0
+      | _ -> emit ",\"inlayHintProvider\":true";
     let _ := match next with
-      | true  -> (
+      | 0 -> 0
+      | _ -> (
         let _ := emit ",\"documentSymbolProvider\":true,\"foldingRangeProvider\":true";
         let _ := emit ",\"selectionRangeProvider\":true";
         emit ",\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}"
-      )
-      | false -> 0;
+      );
     emit ",\"documentFormattingProvider\":true,\"hoverProvider\":true}}}"
   )
-
-let markdown_state :=
-  | (b : bytes) : bool -> get (b, 0) % 2 = 1
 
 // Inlay hints exist only after a client opts in.
 let hint_request :=
@@ -311,18 +307,15 @@ let symbols :=
     b     : bytes, start : u32, n : u32, line : u32, col : u32,
     table : bytes, i : u32, comma : u32
   ) : u32 ->
-    match i < size table with
-      | false -> comma
-      | true  -> (
+    match i with
+      | _ when size table < i + 1 -> comma
+      | _ -> (
         let name  := i + 4;
         let end   := find table name (size table) 32;
         let width := end - name;
-        let ok    := match width < n with
-          | true  -> false
-          | false -> equal b start table name n;
-        let found := match ok with
-          | false -> comma
-          | true  -> (
+        let found := match width with
+          | _ when width < n -> comma
+          | _ when equal b start table name n -> (
             let _ := match comma with
               | 0 -> 0
               | _ -> write 44;
@@ -340,7 +333,8 @@ let symbols :=
             let _ := send (table, i, 4);
             let _ := emit "\"}}";
             1
-          );
+          )
+          | _                                 -> comma;
         symbols (b, start, n, line, col, table, end + 1, found)
       )
 
@@ -384,8 +378,8 @@ let math_reply :=
 let query_flags :=
   | (b : bytes) (params asked : u32) : u32 -> (
     let rich := match asked with
-      | 0 when markdown_state b -> 1
-      | _                       -> 0;
+      | 0 -> get (b, 0) % 2
+      | _ -> 0;
     let context     := field b params (bytes "context");
     let declaration := field b context (bytes "includeDeclaration");
     let include     := match kind (b, declaration) with
@@ -424,6 +418,9 @@ let query :=
             | _                    -> 0
         )
 
+let invalid_range :=
+  | (b : bytes) (id : u32) : u32 -> failure b 1 id 32602 (bytes "Invalid range")
+
 // Inlay hints read every row of the snapshot. Their cursor word holds
 // only the flags, and the first and last requested lines follow the
 // request ID, each after a tab.
@@ -434,12 +431,10 @@ let hint_query :=
     let stop  := field b range  (bytes "end");
     let first := unsigned b (field b start (bytes "line"));
     let last  := unsigned b (field b stop  (bytes "line"));
-    let valid := match first < 2147483648 with
-      | true  -> last < 2147483648
-      | false -> false;
-    match valid with
-      | false -> failure b 1 id 32602 (bytes "Invalid range")
-      | true  -> (
+    match last with
+      | _ when 2147483647 < first -> invalid_range b id
+      | _ when 2147483647 < last  -> invalid_range b id
+      | _ -> (
         let _ := write (rows_operation b end);
         let _ := write_word (query_flags b params 4 * 131072);
         let _ := identifier b id;
@@ -461,9 +456,9 @@ let query_kind_of :=
     | _                                                   -> 4
 
 let fact_request :=
-  | (b : bytes) (method : u32) : bool -> match query_kind_of b method < 4 with
-    | true  -> true
-    | false -> hint_request b method
+  | (b : bytes) (method : u32) : bool -> match query_kind_of b method with
+    | 4 -> hint_request b method
+    | _ -> true
 
 // Neither a manifest nor a next-dialect source has facts to show yet.
 // next_hover answers hover for a next-dialect source before this.
@@ -536,10 +531,9 @@ let request : (bytes, u32, u32, u32, u32, u32) -> u32 :=
   | (b, state, phase, method, id, params) -> (
     let init := matches b method (bytes "initialize");
     match state with
-      | 0 -> match init with
-        | true  -> initialize b id params
-        | false -> failure b state id 32002 (bytes "Server not initialized")
-      | 2 -> invalid_request b state id
+      | 0 when init -> initialize b id params
+      | 0           -> failure b state id 32002 (bytes "Server not initialized")
+      | 2           -> invalid_request b state id
       | _ when init -> invalid_request b state id
       | _ when matches b method (bytes "shutdown")   -> success b 2 id (bytes "null")
       | _ when document_method b method "formatting" ->
@@ -561,24 +555,25 @@ let valid_id :=
     | 45 -> true
     | _  -> kind (b, id) - 48 < 10
 
+let valid_message :=
+  | (b : bytes) (root id : u32) : bool -> match id with
+    | _ when valid_id b id -> matches b (field b root (bytes "jsonrpc")) (bytes "2.0")
+    | _                    -> false
+
 let route :=
   | (b : bytes) (state phase root : u32) : u32 -> (
-    let version := field b root (bytes "jsonrpc");
-    let method  := field b root (bytes "method");
-    let params  := field b root (bytes "params");
-    let id      := field b root (bytes "id");
-    let valid   := match valid_id b id with
-      | false -> false
-      | true  -> matches b version (bytes "2.0");
-    match valid with
-      | false -> invalid_request b state 0
-      | true  -> match kind (b, method) with
-        | 0  -> match true with
+    let method := field b root (bytes "method");
+    let params := field b root (bytes "params");
+    let id     := field b root (bytes "id");
+    match root with
+      | _ when valid_message b root id -> match kind (b, method) with
+        | 0  -> match root with
           | _ when 0 < field b root (bytes "result") -> 0
           | _ when 0 < field b root (bytes "error")  -> 0
           | _                                        -> invalid_request b state 0
         | 34 -> dispatch b state phase method id params
         | _  -> invalid_request b state 0
+      | _                              -> invalid_request b state 0
   )
 
 let dispatch :=
@@ -598,10 +593,10 @@ let route_request :=
       | 255 -> failure b state 0 32700 (bytes "Parse error")
       | _   -> (
         let n := read_word 0;
-        match n < 262145 with
-          | false ->
+        match n with
+          | _ when 262144 < n ->
             failure b state 0 32600 (bytes "Message exceeds the server limit")
-          | true  -> (
+          | _ -> (
             let end  := receive b 1 n;
             let root := json b n;
             route b state phase root
