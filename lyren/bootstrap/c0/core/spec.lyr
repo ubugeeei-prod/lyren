@@ -1,0 +1,148 @@
+// C0 compiles a program in its own memory, then a small machine runs the
+// image. lyren test --profile //bootstrap:spec counts what the compiler
+// enters for it.
+//
+// The program counts the ways to make change for 25 with coins of 1, 5 and
+// 10. With no, one and two coins of 10 there are 6, 4 and 2 choices for the
+// coins of 5, and those of 1 make up the rest.
+let program_line :=
+  | (i : u32) : bytes -> match i with
+    | 0  -> "let coin := ("
+    | 1  -> "  | penny // the smallest coin"
+    | 2  -> "  | silver u32"
+    | 3  -> ")"
+    | 4  -> "let below :="
+    | 5  -> "  | 1 -> penny"
+    | 6  -> "  | (n : u32) -> silver (n - 1)"
+    | 7  -> "let ways :="
+    | 8  -> "  | (c : coin) (rest : u32) : u32 -> match c with"
+    | 9  -> "    | penny    -> 1"
+    | 10 -> "    | silver n -> ("
+    | 11 -> "      let fewer := ways (below n) rest;"
+    | 12 -> "      match rest < n * 5 with"
+    | 13 -> "        | true  -> fewer"
+    | 14 -> "        | false -> fewer + ways c (rest - n * 5)"
+    | 15 -> "    )"
+    | 16 -> "let main :="
+    | 17 -> "  | (_ : u32) : u32 -> write (ways (silver 2) 25)"
+    | _  -> ""
+
+let write_program :=
+  | (b : bytes) (i at : u32) : u32 -> (
+    let line := program_line i;
+    match size line with
+      | 0 -> 0
+      | _ -> (
+        let end := write_line b at line 0;
+        let _   := put (b, end, 10);
+        write_program b (i + 1) (end + 1)
+      )
+  )
+
+let write_line :=
+  | (b : bytes) (at : u32) (line : bytes) (i : u32) : u32 -> match i = size line with
+    | true  -> at + i
+    | false -> (
+      let _ := put (b, at + i, get (line, i));
+      write_line b at line (i + 1)
+    )
+
+// The machine keeps the memory of the program at zero and its stacks behind
+// that, where the compiler had the source and tokens of the unit.
+let machine_memory   := 100000
+
+let machine_operands := 200000
+
+let machine_returns  := 300000
+
+let machine_clear :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (b, n - 1, 0);
+      machine_clear b (n - 1)
+    )
+
+// Run from record at. The operand y is on top, the others end before top and
+// the return addresses before calls. Return the last byte that the program
+// wrote. The machine is one function that ends in a call of itself, so a
+// profile of this suite counts it once and shows the compiler.
+let machine_run :=
+  | (b : bytes) (at top y calls shown : u32) : u32 -> (
+    let p    := instruction_rows + at * 5;
+    let op   := get (b, p);
+    let near := get (b, p + 1) + get (b, p + 2) * 256;
+    let far  := get (b, p + 3) + get (b, p + 4) * 256;
+    let arg  := near + far * 65536;
+    let q    := top - 4;
+    let half := get (b, q + 2) + get (b, q + 3) * 256;
+    let x    := get (b, q) + get (b, q + 1) * 256 + half * 65536;
+
+    // Const, Dup and Swap leave y below the new top.
+    let slot := match op with
+      | 1 -> top
+      | 3 -> top
+      | 4 -> q
+      | _ -> machine_returns - 4;
+    let _    := put (b, slot, y % 256) + put (b, slot + 1, y / 256 % 256);
+    let high := y / 65536;
+    let _    := put (b, slot + 2, high % 256) + put (b, slot + 3, high / 256);
+    match op with
+      | 0  -> shown
+      | 1  -> machine_run b (at + 1) (top + 4) arg calls shown
+      | 2  -> machine_run b (at + 1) q x calls shown
+      | 3  -> machine_run b (at + 1) (top + 4) y calls shown
+      | 4  -> machine_run b (at + 1) top x calls shown
+      | 5  -> machine_run b (at + 1) q (x + y) calls shown
+      | 6  -> machine_run b (at + 1) q (x - y) calls shown
+      | 7  -> machine_run b (at + 1) q (x * y) calls shown
+      | 8  -> machine_run b (at + 1) q (x / y) calls shown
+      | 9  -> machine_run b (at + 1) q (x % y) calls shown
+      | 10 -> match x = y with
+        | true  -> machine_run b (at + 1) q 1 calls shown
+        | false -> machine_run b (at + 1) q 0 calls shown
+      | 11 -> match x < y with
+        | true  -> machine_run b (at + 1) q 1 calls shown
+        | false -> machine_run b (at + 1) q 0 calls shown
+      | 12 -> machine_run b arg top y calls shown
+      | 13 -> match y with
+        | 0 -> machine_run b arg q x calls shown
+        | _ -> machine_run b (at + 1) q x calls shown
+      | 14 -> (
+        let next := at + 1;
+        let _    := put (b, calls, next % 256) + put (b, calls + 1, next / 256);
+        machine_run b arg top y (calls + 2) shown
+      )
+      | 15 -> (
+        let back := get (b, calls - 2) + get (b, calls - 1) * 256;
+        machine_run b back top y (calls - 2) shown
+      )
+      | 16 -> machine_run b (at + 1) top (get (b, y)) calls shown
+      | 17 -> (
+        let _     := put (b, x, y);
+        let r     := top - 8;
+        let upper := get (b, r + 2) + get (b, r + 3) * 256;
+        let under := get (b, r) + get (b, r + 1) * 256 + upper * 65536;
+        machine_run b (at + 1) r under calls shown
+      )
+      | 19 -> machine_run b (at + 1) q x calls y
+      | _  -> 0
+  )
+
+// The runner has read all of standard input, so the compiler finds only what
+// stands in its memory.
+let ways_counted :=
+  | (_ : u32) : u32 -> (
+    let b := alloc arena_size;
+    let _ := write_program b 0 0;
+    let _ := compile_unit b;
+    let _ := machine_clear b machine_memory;
+    machine_run b 0 (machine_operands + 8) 0 machine_returns 0
+  )
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "compiles a program that counts the ways to make change"
+    | expect (ways_counted 0) to_be 12
+)

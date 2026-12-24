@@ -195,6 +195,34 @@ Dispatch S0 differential replay with a starting seed for 8,192 pairs on
 
 See the [C0 calling convention](calling-convention.md) for argument order, layouts, tail calls and frame limits.
 
+## Counting the compiler's work
+
+[spec.lyr](spec.lyr) is a suite that compiles a program in its own memory and
+runs the image. With `--profile` it shows which functions of the compiler
+that program enters, exactly and the same on every host.
+
+```
+$ lyren test --profile //bootstrap:spec
+ok compiles a program that counts the ways to make change
+1 passed
+entries 10959
+runner 40
+hot 3780 of 10959 word lyren/bootstrap/c0/core/lexer.lyr:3:14
+hot 2224 of 10959 save lyren/bootstrap/c0/core/lexer.lyr:10:14
+...
+```
+
+The machine that runs the image is one function that loops, so it counts
+once. To count a whole build of C0, give its sources to `lyren profile` both
+as the program and as its input.
+
+```bash
+c=lyren/bootstrap/c0/core work=$(mktemp -d)
+sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses,b0_entry}.lyr > "$work/c0.lyr"
+lyren profile "$work/c0.lyr" "$work/c0.b0" < "$work/c0.lyr"
+cmp "$work/c0.b0" "$c/compiler.b0"
+```
+
 ## Checking a fragment
 
 For `//compiler:check`, join [the nine core sources](#c0-core) and
