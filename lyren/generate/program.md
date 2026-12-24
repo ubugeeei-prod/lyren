@@ -20,7 +20,8 @@ let main :=
 
 Join [program.lyr](program.lyr), `process.lyr` and `host_process.lyr` of the
 [native backends](../compiler/backends/native/), runtime.lyr,
-runtime_integers.lyr and the program, and build a
+runtime_integers.lyr, [runtime_floats.lyr](runtime_floats.lyr) if the first
+line of the program ends in `with floats`, and the program, and build a
 [process image](../build/native/README.md#write-another-trusted-host) from
 them. The line `let env.memory := 15` of program.lyr must come first.
 
@@ -69,6 +70,7 @@ to `lyren`, in `workspace-tools`:
 | `next_run` | the evaluator, whose request `K` writes the [values at build time](../interpret/stages.md) into the image. A unit without `comptime` needs no such step |
 | `next_collect`, `next_generate` | the collect filter and the generator |
 | `next_runtime` | the files that such a program joins, in front of what the generator wrote |
+| `next_floats` | the runtime of floating numbers, between the two if the program asks for it |
 | `bind`, `link` | the [binder](../compiler/backends/native/process_entry.lyr) with the [wide limits](../bootstrap/c0/core/README.md#units-with-more-tokens) and the process linker |
 
 The [conformance shards](../../tests/compiler/document/shards.lyr) build both
@@ -81,8 +83,10 @@ t=$(dirname "$(cat .work/boot-path)")/workspace-tools work=$(mktemp -d)
 printf I | cat - unit.lyr | "$t/lsp_parse" > "$work/image"
 printf K | cat - "$work/image" | "$t/next_run" > "$work/plain"
 "$t/next_collect" < "$work/plain" > "$work/table"
-printf P | cat - "$work/plain" "$work/table" | "$t/next_generate" |
-  cat "$t/next_runtime" - | "$t/bind" | "$t/link" > "$work/program"
+printf P | cat - "$work/plain" "$work/table" | "$t/next_generate" > "$work/text"
+runtime=("$t/next_runtime")
+if head -n 1 "$work/text" | grep -q 'with floats$'; then runtime+=("$t/next_floats"); fi
+awk 1 "${runtime[@]}" "$work/text" | "$t/bind" | "$t/link" > "$work/program"
 chmod 700 "$work/program" && "$work/program"
 ```
 

@@ -74,6 +74,12 @@ let type_i64 := 22
 // A condition that states a proposition, see lower_statement.
 let type_statement := 11
 
+// The floating types, by their bits in IEEE 754: an f32 is a word, and an f64
+// is two, as a u64 is. See floats.lyr.
+let type_f32 := 14
+
+let type_f64 := 15
+
 // A group's status is 1 when it failed. A group that gives an option gives
 // its tag as the status and its payload as the value, so the tags stay
 // apart from a failure: none is 0 and some is 2.
@@ -169,11 +175,20 @@ let integer_type :=
 let signed_integer :=
   | (ty : u32) : bool -> ty - type_i8 < type_sum_base - type_i8
 
-// The integer types whose values are two words.
+// The number types whose values are two words.
 let wide_type :=
-  | (ty : u32) : bool -> match ty = type_u64 with
+  | (ty : u32) : bool -> match true with
+    | _ when ty = type_u64 -> true
+    | _ when ty = type_i64 -> true
+    | _                    -> ty = type_f64
+
+let float_type :=
+  | (ty : u32) : bool -> ty - type_f32 < 2
+
+let number_type :=
+  | (ty : u32) : bool -> match float_type ty with
     | true  -> true
-    | false -> ty = type_i64
+    | false -> integer_type ty
 
 let failed_pair :=
   | (_ : u32) : (u32, u32) -> (0, 0)
@@ -301,23 +316,6 @@ let true_word :=
 let false_word :=
   | (b : bytes) (node : u32) : bool -> spelled b node 5 (packed 102 97 108 115) 101
 
-// The integer type that a prelude word names, by the word's code in the
-// tree image, see find_word in lyren/elaborate/parse.lyr, or zero. The types
-// of 128 bits are not read yet. A declaration of the same name hides the word.
-let integer_word :=
-  | (b : bytes) (node : u32) : u32 -> match node_kind b node = tree_name with
-    | false -> 0
-    | true  -> match node_fact b node with
-      | 6  -> type_word
-      | 18 -> type_u8
-      | 28 -> type_u64
-      | 33 -> type_i8
-      | 34 -> type_i16
-      | 35 -> type_u16
-      | 36 -> type_i32
-      | 37 -> type_i64
-      | _  -> 0
-
 // The prelude's text types, str and string, which a declaration of the
 // same name hides, or zero.
 let text_type :=
@@ -365,6 +363,8 @@ let word_u32         := 6
 let word_async       := 14
 
 let word_decide_bool := 66
+
+let word_float       := 57
 
 let word_ieee        := 77
 
@@ -494,7 +494,7 @@ let value_type :=
     let at       := node_start b node;
     let rest     := packed 105 100 101 114;
     let prelude  := match true with
-      | _ when 0 < integer_word b head -> integer_word b head
+      | _ when 0 < number_word b head -> noted_type g (number_word b head)
       | _ when spelled b head 8 (packed 112 114 111 118) rest -> type_provider
       | _ when bool_word b head -> type_bool
       | _                       -> text_type b head;
@@ -520,6 +520,11 @@ let value_type :=
       | _ when 0 < prelude  -> match argument with
         | 0 -> prelude
         | _ -> lacking g feature at
+      | _ when prelude_code b head = word_float -> match of_words with
+        | false -> lacking g feature at
+        | true  -> match float_width b argument with
+          | 0 -> lacking g feature at
+          | _ -> noted_type g (float_width b argument)
       | _ when option_word b head -> match true with
         | _ when opposite of_words -> lacking g feature at
         | _ when value_type g b argument feature = type_word -> type_option

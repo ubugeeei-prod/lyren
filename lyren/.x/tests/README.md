@@ -538,7 +538,7 @@ cat lyren/syntax/arena.lyr "$e/tree.lyr" \
   "$g"/{expressions,applications,handlers,functions,recursion,instances}.lyr \
   "$g"/{closures,arrows,regions,boxes,matches,patterns}.lyr \
   "$g"/{decisions,comparisons,bits,integers,wide,division}.lyr \
-  "$g"/{overflow,cells,queries}.lyr \
+  "$g"/{overflow,cells,queries,floats}.lyr lyren/interpret/literals.lyr \
   lyren/compiler/layout/extents.lyr "$e/layouts.lyr" "$g/main.lyr" |
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
@@ -575,8 +575,11 @@ while read -r leaf <&3; do
         head -n 1 "$work/table" >> "$work/observed"
       elif printf V | cat - "$work/staged" "$work/table" |
         "$work/generate" > "$work/program"; then
-        cat "$g"/runtime{,_integers,_events}.lyr "$work/program" |
-          "$work/c0" | "$seed" > "$work/native"
+        runtime=("$g"/runtime{,_integers,_events}.lyr)
+        if head -n 1 "$work/program" | grep -q 'with floats$'; then
+          runtime+=("$g/runtime_floats.lyr")
+        fi
+        cat "${runtime[@]}" "$work/program" | "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"
         "$work/native" | paste -s -d ' ' - >> "$work/observed"
       else

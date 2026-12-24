@@ -1,0 +1,160 @@
+// f32 and f64. A value is its bits in IEEE 754, an f32 one word and an f64
+// two, the low and the high half, which pass and land as those of a u64 do,
+// see wide.lyr. S0 has no floating number, so runtime_floats.lyr computes on
+// the bits. The first line of a program that needs that file says so, see
+// emit_title.
+//
+// A numeral takes the type that it is checked against, as an integer does, and
+// the generator rounds its exact value once, with lyren/interpret/literals.lyr
+// as the evaluator does. The program spells it as the words of its bits.
+
+// The codes of the formats in the tree image, which literals.lyr takes.
+let format_word :=
+  | (ty : u32) : u32 -> match ty = type_f32 with
+    | true  -> 58
+    | false -> 59
+
+// The bits of the exponent and of the significand, with its leading one.
+let float_shape :=
+  | (word : u32) : (u32, u32) -> match word with
+    | 58 -> (8, 24)
+    | _  -> (11, 53)
+
+// Charge the work on long integers, a step for each eight bytes. Whether the
+// lowering may go on.
+let long_work :=
+  | (g : bytes) (count at : u32) : bool -> (
+    let _ := spend_steps g (count / 8);
+    generation_step g at
+  )
+
+// The words of a numeral's bits, low and high, at the type it was checked
+// against. An f32 has no high one. The registers keep the last numeral, whose
+// halves an f64 needs one after the other. An instance may read a numeral at
+// another type, so its type is a part of the key: nodes are 20 bytes apart.
+let float_numeral :=
+  | (g b : bytes) (numeral : u32) : (u32, u32) -> (
+    let key    := numeral + expected_type b numeral;
+    let number := unsigned_number b numeral;
+    let start  := node_start b number;
+    let width  := node_end b number - start;
+    let known  := match load_word g generate_float_numeral = key with
+      | true  -> true
+      | false -> opposite (long_work g (width * width / 32) start);
+    let _ := match known with
+      | true  -> 0
+      | false -> read_literal b g numeral number;
+    (load_word g (generate_float_numeral + 4), load_word g (generate_float_numeral + 8))
+  )
+
+// Round the significand that literals.lyr read and keep its words. An exponent
+// past 20,000 either way rounds as 20,000 does.
+let new_literal :=
+  | (b g : bytes) (numeral high low exponent : u32) : u32 -> (
+    let ty   := expected_type b numeral;
+    let word := format_word ty;
+    let kept := match true with
+      | _ when exponent < one_exponent - 20000 -> one_exponent - 20000
+      | _ when one_exponent + 20000 < exponent -> one_exponent + 20000
+      | _                                      -> exponent;
+    let (exponents, _) := float_shape word;
+    let one := float_offset + power_of_two (exponents - 1) - 1;
+    let (upper, under) := match high with
+      | 0 -> (0, 0)
+      | _ -> rounded_words word high low (one + kept - one_exponent);
+    let sign := match node_kind b numeral = tree_prefix with
+      | true  -> 2147483648
+      | false -> 0;
+    let (last, first) := match ty = type_f32 with
+      | true  -> (under + sign, 0)
+      | false -> (under, upper + sign);
+    let _ := store_word g generate_float_numeral (numeral + ty);
+    let _ := store_word g (generate_float_numeral + 4) last;
+    store_word g (generate_float_numeral + 8) first
+  )
+
+// A call of runtime_floats.lyr for the format, as f32_order or f64_order, with
+// the words of both operands.
+let emit_float_call :=
+  | (g b name : bytes) (ty first second : u32) : u32 -> (
+    let _ := match ty = type_f32 with
+      | true  -> emit_text g "f32_"
+      | false -> emit_text g "f64_";
+    let _ := emit_text g name;
+    let _ := emit_float_words g b ty first;
+    emit_float_words g b ty second
+  )
+
+let emit_float_words :=
+  | (g b : bytes) (ty operand : u32) : u32 -> match ty = type_f32 with
+    | false -> emit_halves g b operand
+    | true  -> (
+      let _ := emit_byte g 32;
+      emit_operand g b operand
+    )
+
+// The operator =, which the units of the prelude have no use for, asks whether
+// two numbers are equal.
+let operator_equal := 61
+
+// Whether two numbers stand in the order that an operator names, as a bool.
+// f32_order gives 0 for the first below the second, 1 for equal numbers, as
+// both zeros are, 2 for the first above and 3 with a NaN, which stands in no
+// order.
+let float_compared :=
+  | (g b : bytes) (ty operator first second at : u32) : (u32, u32) -> (
+    let result := fresh_variable g at;
+    let _      := emit_binding g result;
+    let _      := emit_text    g "match ";
+    let _      := emit_float_call g b "order" ty first second;
+    let _      := match operator with
+      | 60 -> emit_text g " with | 0 -> 1 | _ -> 0;"
+      | 62 -> emit_text g " with | 2 -> 1 | _ -> 0;"
+      | 61 -> emit_text g " with | 1 -> 1 | _ -> 0;"
+      | 15 -> emit_text g " with | 0 -> 1 | 1 -> 1 | _ -> 0;"
+      | _  -> emit_text g " with | 1 -> 1 | 2 -> 1 | _ -> 0;";
+    (type_bool, result)
+  )
+
+// Whether the head of a call is ieee.equal or bits.equal. The caller knows
+// whether the name before the dot is the prelude's.
+let relates_floats :=
+  | (b : bytes) (head : u32) (prelude : bool) : bool -> (
+    let family := child_of b head;
+    let named  := match true with
+      | _ when opposite prelude -> false
+      | _ when opposite (node_kind b head = tree_select) -> false
+      | _ -> prelude_code b family - word_ieee < 2;
+    match named with
+      | true  -> spelled b (sibling_of b family) 5 (packed 101 113 117 97) 108
+      | false -> false
+  )
+
+// ieee.equal compares two numbers of one format and bits.equal their bits. The
+// operands run left to right and take their types as those of < do. Operands
+// that are no floating numbers are unsupported, as in the checker.
+let lower_relation :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let head  := first_child b node;
+    let left  := next_sibling b head;
+    let right := sibling_of b left;
+    let at    := node_start b node;
+    let both  := match right with
+      | 0 -> false
+      | _ -> next_sibling b right = 0;
+    match both with
+      | false -> failed_pair (lacking g lacking_input at)
+      | true  -> (
+        let ((left_type, first), (right_type, second)) := lower_in_order g b node left;
+        let numeric := prelude_code b (child_of b head) = word_ieee;
+        match true with
+          | _ when generation_failed g -> (0, 0)
+          | _ when opposite (float_type left_type)   ->
+            not_lowered g (node_start b left)
+          | _ when opposite (right_type = left_type) ->
+            failed_pair (mismatched g b right right_type left_type)
+          | _ when numeric ->
+            float_compared g b left_type operator_equal first second at
+          | _              -> (type_bool, equated g b left_type first second at)
+      )
+  )
