@@ -204,12 +204,11 @@ not a type error.
   without a written type, as in `let n := 3;`, is unsupported: full Lyren
   solves its type from the uses of `n`, and this fragment would fix a
   `u32` at once and reject an octet use. A later binding of the same name
-  shadows an earlier one. A local is dropped at the end of its
-  sequence, so the sequence's value must hold no loan of it: a sequence
-  that binds a local gives a truth value, an integer, a text or unit, and
-  any other value, such as a loan or a function, is unsupported. Several
-  names or a pattern, `let x := mut e;` and `let _ := with h;` are
-  unsupported too.
+  shadows an earlier one. A local is dropped at the end of its sequence,
+  so the sequence's value must hold no loan of it: a sequence that binds a
+  local gives a truth value, an integer, a text or unit, and any other
+  value, such as a loan or a function, is unsupported, as are several
+  names or a pattern, `let x := mut e;` and `let _ := with h;`.
 - **Addition.** Both operands of `+` have one integer type, any of `u8`
   to `u128` and `i8` to `i128`, which the addition has too, and it wraps
   at that width, as [chapter 14](../.x/spec/14-data.md#arithmetic) asks
