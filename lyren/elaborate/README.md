@@ -83,7 +83,8 @@ The settling filter goes on after masks.lyr with these files.
    subject and that each is reachable.
 5. [external.lyr](external.lyr) checks an external binding's metadata
    record.
-6. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
+6. [spelling.lyr](spelling.lyr) spells the type of the declaration `target`.
+7. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
    the checks in the order in which the checker left them.
 
 A rule belongs in the settling filter when it only reads types that the
@@ -97,15 +98,20 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-137,900 bytes and 35,700 tokens, the settling filter 54,600 bytes
-and 15,000 tokens, and the parse filter 92,000 bytes and 25,800 tokens.
+137,900 bytes and 35,700 tokens, the settling filter 58,600 bytes
+and 16,200 tokens, and the parse filter 92,000 bytes and 25,800 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker the checked
 image `LTC1`, which [settle.lyr](settle.lyr) describes. The settling filter
 reads the checked image, then the tree image. Its request `C` prints
-`accepted` or the verdict and its source offset. Its request `E` writes,
+`accepted` or the verdict and its source offset. Its request `T` prints the
+same line and, after `accepted`, the type of the declaration `target`, as
+in `accepted : u8 -> u8`. A type that holds an effect, a region, a type
+parameter or anything else without a faithful spelling, see
+[spelling.lyr](spelling.lyr), leaves `accepted` alone, so a line never
+shows part of a type. Its request `E` writes,
 for a unit that `C` accepts, the resolutions that the reference evaluator
 reads after the tree image: `LTR1`, the number of `default` calls, then
 each call's node and the name node of the nominal declaration whose unit

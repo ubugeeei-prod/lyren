@@ -266,11 +266,15 @@ fails shows its exit status, never a verdict.
 
 - A check that names `checker := next` must hold of the checker's line
   before the line is shown, and the line then ends in `, check pass`. An
-  accept must print `accepted`. The checker prints no type yet, but it
-  gives a declaration with a signature exactly that type, and the replay
-  requires the signature of `target` to parse as the `context`. So such
-  a check may claim its `context` as `inferred`, as INF.PAT.013 does, and
-  no other type and no `zero` list.
+  accept must print `accepted`, which the type of `target` follows where
+  the checker [can spell it](../../elaborate/spelling.lyr), as in
+  `accepted : u8 -> u8` for INF.OP.014. An `inferred` type must then be
+  that text, so a type that converts to it and is written otherwise fails.
+  Where no type follows, as for the effect of EFF.FAIL.067, only the
+  `context` may stand as `inferred`: the checker gives a declaration with a
+  signature exactly that type, and the replay requires the signature of
+  `target` to parse as the `context`. The checker shows no erased input, so
+  such a check claims no `zero` list.
 - A rejection must print the word of its rule at an offset within the
   text of its `at`, as in `rejected scope@13`. The checker's
   [report.lyr](../../elaborate/report.lyr) names the words. A name that

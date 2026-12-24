@@ -197,20 +197,48 @@ let inside_finding :=
     both ((end - (size text)) < (offset + 1)) (offset < end)
   )
 
-// Whether the checker's line from s to e accepts the unit.
+// Whether the checker's line from s to e accepts the unit, as accepted or,
+// with the type of target, as accepted : u8.
 let checked_line :=
   | (b : bytes) (s e : u32) : unit_state -> match e - s with
     | 8 when occurs_at b "accepted" s 0 -> unit_accepted
-    | _                                 -> unit_refused
+    | _ when e - s < 12                 -> unit_refused
+    | _ when occurs_at b "accepted : " s 0 -> unit_accepted
+    | _                                    -> unit_refused
+
+// The type of target in an accepting line from s to e, or empty text when
+// the line gives none.
+let line_type :=
+  | (b : bytes) (s e : u32) : bytes -> match e - s with
+    | 8 -> ""
+    | _ -> slice_text b (s + 11) e
+
+// The type that an accepting check gives as inferred is the one that the
+// line spells. Where the line spells none, only the declared type of target
+// stands for it, since the checker gives a declaration with a signature
+// exactly that type.
+let next_typed :=
+  | (id inferred : bytes) (scope : check_scope) (b : bytes) (s e : u32) : u32 -> (
+    let spelled  := line_type b s e;
+    let declared := match scope with
+      | target_in context -> context
+      | entire_unit       -> "";
+    match size spelled with
+      | _ when left_out inferred -> 0
+      | 0 -> case_require id (check_same declared inferred 0)
+        "the next checker spells no type of target"
+      | _ -> case_require id (check_same spelled inferred 0)
+        (check_join "target has type " spelled)
+  )
 
 // What a check that names the next-dialect checker claims of the line from
 // s to e that the checker printed: accepted, or rejected with the word of
 // its rule at an offset within its finding, as in rejected scope@13.
 let next_required :=
-  | (id source : bytes) (verdict : check_verdict) (b : bytes) (s e : u32) : u32 ->
-    match verdict with
-    | accepts _ -> match checked_line b s e with
-      | unit_accepted -> 0
+  | (id source : bytes) (scope : check_scope) (verdict : check_verdict) (b : bytes)
+    (s e : u32) : u32 -> match verdict with
+    | accepts (inferred, _, _) -> match checked_line b s e with
+      | unit_accepted -> next_typed id inferred scope b s e
       | unit_refused  -> case_fail id "the next checker does not accept it"
     | rejects refused -> (
       let finding (rule, at) := refused;
@@ -229,11 +257,11 @@ let next_claim :=
   | (id source : bytes) (checked : check_claim) (b : bytes) (s e : u32) : bytes ->
     match checked with
     | no_check -> ""
-    | check_of (_, checker, _, verdict) -> match checker with
+    | check_of (_, checker, scope, verdict) -> match checker with
       | no_checker        -> ""
       | dependent_checker -> ""
       | next_checker -> (
-        let _ := next_required id source verdict b s e;
+        let _ := next_required id source scope verdict b s e;
         ", check pass"
       )
 
