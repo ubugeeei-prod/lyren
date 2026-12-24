@@ -228,7 +228,7 @@ gap passes as one of these rejections.
 | logical_held | held | A local of the right operand is dropped at its end, before the match: `heap+5 heap-5 heap+6`. |
 | logical_moves | arm_moves | A right operand that moves an owned value from outside is not read yet. |
 | logical_left | logical_moves | The left operand always runs, so it may move one: `heap+1 heap-1 heap+2`. |
-| logical_wide | nine_scopes | Thirteen operands joined by `&&` fit one generated function beside a match and two leaves. |
+| logical_wide | nine_scopes | Thirteen operands joined by `∧` fit one generated function beside a match and two leaves. |
 | logical_wider | logical_wide | A fourteenth reaches limit 6. |
 | typed_local | scope_end | A local of a written type drops at its scope's end as any other: `s+7 r+1 s-7`. |
 | typed_moved | twice | It moves as any other too: rejected ownership at its second use. |
@@ -293,18 +293,18 @@ generator refuses is listed with its verdict, as a case is.
 | signed_input | A signature whose input type is not the clause's. | unsupported declaration |
 | signed_effects | A signature with effects. | unsupported declaration |
 | signed_result | A body of another type than its signature's result. | rejected type at `x` |
-| bool_order | `<`, `>`, `<=` and `>=` of lower, equal and higher words on both sides of 2^31. | `value true` |
+| bool_order | `<`, `>`, `≤` and `≥` of lower, equal and higher words on both sides of 2^31. | `value true` |
 | bool_less | `u32 7 < 3`. | `value false` |
-| bool_demand | `&&` and `\|\|` run the right operand only when the left leaves the result open. | logs `a c d e g h i k`, then `value true` |
+| bool_demand | `∧` and `∨` run the right operand only when the left leaves the result open. | logs `a c d e g h i k`, then `value true` |
 | bool_flow | A bool as an input, a result, a local, a subject and a final name. | `value false` |
 | bool_word | A match on a bool gives a word. | `value 5` |
 | bool_tail | 100,001 tail calls that pass a bool. | `value false` |
 | bool_cover | No arm for `false`. | rejected coverage at `match` |
 | bool_foreign | `none` in a match on a bool. | rejected type at `none` |
 | bool_pattern | `true` in a match on a word. | rejected type at `true` |
-| bool_left | `3 && true`. | rejected type at `3` |
-| bool_right | `true \|\| 3`: the skipped operand is still checked. | rejected type at `3` |
-| bool_not | `!3`. | rejected type at `3` |
+| bool_left | `3 ∧ true`. | rejected type at `3` |
+| bool_right | `true ∨ 3`: the skipped operand is still checked. | rejected type at `3` |
+| bool_not | `¬3`. | rejected type at `3` |
 | bool_mixed | `1 < true`. | rejected type at `true` |
 | bool_order_bool | `true < false`, an order that no chapter gives. | unsupported expression at `true` |
 | bool_equal | `==`, which chapter 10 does not give this dialect. | unsupported expression at `u32` |
@@ -445,7 +445,7 @@ does not read, and rejects signed_input and signed_result for type at
 the signature, where the generator leaves the first unsupported and
 rejects the second at its body. It rejects bool_cover, bool_foreign and
 bool_pattern at the same offsets, and accepts bool_option, whose run gives
-`value some true`. It does not read comparisons, `&&`, `||`, `!` and
+`value some true`. It does not read comparisons, `∧`, `∨`, `¬` and
 constructors yet, so the `.out` files of the other bool programs come from
 the rules, worked out by hand.
 
@@ -561,7 +561,7 @@ Each of these changes made the replay fail when it was tried.
   owner`.
 - An arm that took the fields never frees the node: case mirror prints
   its eight events, then the runtime stops it with the same fault.
-- The right operand of `&&` keeps the enclosing floor of the unwind stack:
+- The right operand of `∧` keeps the enclosing floor of the unwind stack:
   case logical_failure drops `x` inside the operand and again after it,
   and the runtime stops it with `fault: drop of a slot that is not live`.
 - A decision looks for a constructor's arm from the first arm that names it,
@@ -585,9 +585,9 @@ Each of these changes made the replay fail when it was tried.
   value program cycle_inputs.
 - A function's body that is a call checks the callee's status: value program
   cycle_forward traps in the native frames.
-- `<=` and `>=` are not negated: value program bool_order prints
+- `≤` and `≥` are not negated: value program bool_order prints
   `value false`.
-- `&&` is decided by true and `||`'s word stays: value program bool_demand
+- `∧` is decided by true and `∨`'s word stays: value program bool_demand
   logs `a`, `b`, `c` and never `d`.
 
 ## Run on Apple silicon
