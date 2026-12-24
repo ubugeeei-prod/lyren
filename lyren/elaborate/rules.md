@@ -348,7 +348,8 @@ inputs, type parameters, sums, records and overload sets.
   [layout queries](README.md#layout-queries) give. `slice.at` and `slice.split_at` need a checked
   length and are missing. No slice can be constructed yet, because the
   array view of [chapter 10](../.x/spec/10-elaboration.md#application)
-  is missing. A local or declaration named `slice` hides the word.
+  is missing, so an array where a loan of such a slice belongs is
+  unsupported. A local or declaration named `slice` hides the word.
 - **Storage.** `box t` and `vector t` own what they hold and never copy, so
   a second consuming use of a place is an ownership error. `box e` and
   `box.init e` give a box of the payload's type and add the `alloc` and
