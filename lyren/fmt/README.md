@@ -162,8 +162,9 @@ let total :=
 ```
 
 keeps both of its groups and the comment with `c`. Only these blank
-lines and the one after a comment make a layout depend on the line
-breaks of its source.
+lines, the one after a comment and the groups of
+[imports](#imports-in-a-group) make a layout depend on the line breaks of
+its source.
 
 The formatter never rewrites text that it could not parse. A top-level
 declaration with a missing or error node comes back byte for byte, with
@@ -219,6 +220,34 @@ source, so every layout can be formatted, parsed and checked again. One
 that would take more fails with `Next-dialect layout exceeds 65535
 bytes`, even when its source is short: indentation can make a layout
 much longer than its source.
+
+### Imports in a group
+
+An import on the line after another stays there, so related imports form a
+group, as `lyren fmt` keeps them without `--next`. Everywhere else a
+declaration has one blank line before it: an import after a blank line, a
+comment or any other declaration, and whatever follows the imports. So in
+[imports.lyr](../../tests/compiler/fmt/imports.lyr)
+
+```text
+let env.demo.points
+let env.demo.arcs let env.demo.curves
+let origin := 0
+```
+
+becomes
+
+```text
+let env.demo.points
+let env.demo.arcs
+
+let env.demo.curves
+
+let origin := 0
+```
+
+An import has no value. The header `let env.module := env.demo.plane` has
+one, so it always stands alone, and so does an import that did not parse.
 
 ### Clause inputs
 

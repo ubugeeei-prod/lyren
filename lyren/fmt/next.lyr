@@ -378,6 +378,43 @@ let fmt_rewrite :=
       )
   )
 
+// Whether a declaration is an import, which names a path and has no value:
+// let env.path, let env.path.(name) or the same after a scope in braces.
+let fmt_import :=
+  | (b : bytes) (declaration : u32) : bool -> (
+    let first := first_child b declaration;
+    let path  := match node_kind b first = tree_group with
+      | true  -> next_sibling b first
+      | false -> first;
+    match true with
+      | _ when opposite (node_kind b path = tree_select) -> false
+      | _ when 0 < next_sibling b path -> false
+      | _                              -> opposite (node_repaired b declaration)
+  )
+
+// The line feeds from i to end, added to count.
+let fmt_line_feeds :=
+  | (b : bytes) (i end count : u32) : u32 -> match i < end with
+    | false -> count
+    | true  -> match source_byte b i with
+      | 10 -> fmt_line_feeds b (i + 1) end (count + 1)
+      | _  -> fmt_line_feeds b (i + 1) end count
+
+// An import on the line after another stays there, so related imports form
+// a group, as in fmt.lyr. Everywhere else a declaration has a blank line
+// before it.
+let fmt_join_import :=
+  | (b : bytes) (declaration next : u32) : u32 -> match next with
+    | 0 -> 0
+    | _ when opposite (fmt_import b declaration) -> 0
+    | _ when opposite (fmt_import b next)        -> 0
+    | _ -> (
+      let first := first_token b next;
+      match fmt_line_feeds b (token_end b (first - 1)) (token_start b first) 0 with
+        | 1 -> set_layout b first layout_line 0
+        | _ -> 0
+    )
+
 // Like the constructors of a sum, the fields of a record that a top-level
 // declaration spells start a line each, whatever its width. Adjust the rows
 // of each declaration that parsed completely.
@@ -386,6 +423,7 @@ let fmt_declarations :=
     | 0 -> 0
     | _ -> (
       let first := first_child b declaration;
+      let next  := next_sibling b declaration;
       let _     := match node_repaired b declaration with
         | true  -> 0
         | false -> (
@@ -394,7 +432,8 @@ let fmt_declarations :=
           let _ := fmt_declared b first;
           fmt_children b first
         );
-      fmt_declarations b (next_sibling b declaration)
+      let _ := fmt_join_import b declaration next;
+      fmt_declarations b next
     )
 
 // A recovered expression has no layout and comes back as read.
