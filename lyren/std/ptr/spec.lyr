@@ -79,9 +79,9 @@ let load_stale :=
     let _     := release heap first;
     let again := reserved_in heap 8;
     let _     := store_u32 heap again 9;
-    let same  := match address first = address again with
-      | true  -> 0
-      | false -> write 256;
+    let same  := match address first with
+      | _ when address first = address again -> 0
+      | _                                    -> write 256;
     same + loaded_as (load_u32 heap first)
   )
 
@@ -93,36 +93,45 @@ let release_twice :=
     once + released_as (release heap owner)
   )
 
-// Lend the first word of the owner for reading, then store or load through
-// the owner, and once more after the loan has ended.
-let while_shared :=
-  | (writing ended : bool) : u32 -> (
+// The time of a use: while a loan or a registration lasts, or after its end.
+let moment :=
+  (
+  | during
+  | after
+)
+
+// Lend the reservation for reading, then store or load through the owner.
+let with_share :=
+  | (purpose : access_purpose) (time : moment) : u32 -> (
     let heap  := small_pool 0;
     let owner := reserved_in heap 8;
     let _     := store_u32 heap owner 7;
     let loan  := share heap owner |> given;
-    let _     := match ended with
-      | true  -> end_loan heap loan |> released_as
-      | false -> 0;
-    access_by heap owner writing
+    let _     := loan_until heap loan time;
+    access_by heap owner purpose
   )
 
-let while_viewed :=
-  | (writing ended : bool) : u32 -> (
+// The same for an exclusive view of the first word.
+let with_view :=
+  | (purpose : access_purpose) (time : moment) : u32 -> (
     let heap  := small_pool 0;
     let owner := reserved_in heap 8;
     let _     := store_u32 heap owner 7;
     let loan  := view heap owner 1 4 |> given;
-    let _     := match ended with
-      | true  -> end_loan heap loan |> released_as
-      | false -> 0;
-    access_by heap owner writing
+    let _     := loan_until heap loan time;
+    access_by heap owner purpose
   )
 
+let loan_until :=
+  | (heap : pool) (loan : pointer) (time : moment) : u32 -> match time with
+    | during -> 0
+    | after  -> end_loan heap loan |> released_as
+
 let access_by :=
-  | (heap : pool) (p : pointer) (writing : bool) : u32 -> match writing with
-    | true  -> store_u32 heap p 8 |> stored_as
-    | false -> load_u32 heap p |> loaded_as
+  | (heap : pool) (p : pointer) (purpose : access_purpose) : u32 ->
+    match purpose with
+      | to_read  -> load_u32 heap p |> loaded_as
+      | to_write -> store_u32 heap p 8 |> stored_as
 
 // Load through a view that was made from another view, which has ended.
 let load_orphan :=
@@ -161,9 +170,9 @@ let foreign_answer :=
   )
 
 // Register the owner for callbacks and read the word through the handle that
-// came back, before or after the registration ended.
+// came back.
 let callback_load :=
-  | (ended : bool) : u32 -> (
+  | (time : moment) : u32 -> (
     let heap      := small_pool 0;
     let callbacks := create_registry 5 1;
     let owner     := reserved_in heap 8;
@@ -172,9 +181,9 @@ let callback_load :=
       | registry_full       -> 0
       | enroll_refused rule -> broken rule
       | enrolled handle -> (
-        let _ := match ended with
-          | true  -> unregister callbacks heap handle |> released_as
-          | false -> 0;
+        let _ := match time with
+          | during -> 0
+          | after  -> unregister callbacks heap handle |> released_as;
         match callback_loan callbacks handle with
           | derived loan        -> load_u32 heap loan |> loaded_as
           | derive_refused rule -> broken rule
@@ -249,11 +258,11 @@ env.test (
     | expect (release_twice 0) to_be (broken dead_origin)
 
   | it "holds the owner back while a loan lives"
-    | expect (while_shared false false) to_be 7
-    | expect (while_shared true false) to_be (broken frozen)
-    | expect (while_shared true true) to_be 0
-    | expect (while_viewed false false) to_be (broken suspended)
-    | expect (while_viewed false true) to_be 7
+    | expect (with_share to_read during) to_be 7
+    | expect (with_share to_write during) to_be (broken frozen)
+    | expect (with_share to_write after) to_be 0
+    | expect (with_view to_read during) to_be (broken suspended)
+    | expect (with_view to_read after) to_be 7
 
   | it "gives a loan no more rights than its lender has"
     | expect (store_shared 0) to_be (broken read_only)
@@ -266,8 +275,8 @@ env.test (
     | expect (foreign_answer 8) to_be (broken outside_origin)
 
   | it "gives a callback its loan until the registration ends"
-    | expect (callback_load false) to_be 7
-    | expect (callback_load true) to_be (broken stale_registration)
+    | expect (callback_load during) to_be 7
+    | expect (callback_load after) to_be (broken stale_registration)
 
   | it "reaches a device only as its contract says"
     | expect (device_load 0) to_be 7
