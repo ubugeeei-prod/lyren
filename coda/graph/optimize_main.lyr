@@ -18,6 +18,8 @@ let env.coda.graph.reader
 
 let env.coda.graph.flow
 
+let env.coda.graph.work
+
 let env.coda.graph.check
 
 let env.coda.graph.stand
@@ -33,8 +35,9 @@ let line      := stand.rest + 600
 
 let line_room := 400
 
-// A pass reads and checks each function, so the work grows with both the
-// cells and the passes. This much fits the budget of a native tool.
+// A pass reads and checks each function, so the work of the module counts
+// again for each pass, as it is by then. This much fits the budget of a
+// native tool.
 let most_work := 4500000
 
 // The module is in one of two spaces of this size, and each pass moves it
@@ -52,19 +55,17 @@ let main :=
     let b     := alloc places.extent;
     let last  := take b line;
     let first := after b line;
-    let count := count_passes b first last 0;
+    let _     := name_passes b first last;
     let kind  := match true with
       | _ when text.is_word b line "write"  -> new_module
       | _ when text.is_word b line "report" -> changes
       | _                                   -> no_output 0;
     let _    := reader.module b;
-    let _    := check.module b;
     let stop := cells.load4 b places.code_end;
     let had  := (stop - places.code) / 2;
-    let _    := match most_work < had * (45 + 20 * count) with
-      | true  -> text.stop "unsupported size"
-      | false -> 0;
-    let (at, end) := each b kind first last places.code stop;
+    let left := spend most_work (45 * work.of b places.code stop);
+    let _    := check.module b;
+    let (at, end) := each b kind first last places.code stop left;
     match kind with
       | new_module -> print.module b at end
       | changes    -> (
@@ -107,28 +108,34 @@ let after :=
     | _  -> after b (at + 1)
 
 // Every word has to name a pass, before the module is read.
-let count_passes :=
-  | (b : bytes) (word last count : u32) : u32 -> match word < last with
-    | false -> count
+let name_passes :=
+  | (b : bytes) (word last : u32) : u32 -> match word < last with
+    | false -> 0
     | true  -> (
       let _ := passes.named b word;
-      count_passes b (after b word) last (count + 1)
+      name_passes b (after b word) last
     )
+
+let spend :=
+  | (left cost : u32) : u32 -> match left < cost with
+    | true  -> text.stop "unsupported size"
+    | false -> left - cost
 
 // Run the pass of each word over the functions from one place to another.
 // Return where they stand in the end.
 let each :=
-  | (b : bytes) (kind : output) (word last at stop : u32) : (u32, u32) ->
+  | (b : bytes) (kind : output) (word last at stop left : u32) : (u32, u32) ->
     match word < last with
       | false -> (at, stop)
       | true  -> (
-        let to  := other at;
-        let _   := cells.store4 b rewrite.stop (to + room);
-        let it  := passes.named b word;
-        let _   := passes.prepare b it at stop;
-        let end := functions b it kind word at stop to;
-        let _   := place_names b to end;
-        each b kind (after b word) last to end
+        let to   := other at;
+        let _    := cells.store4 b rewrite.stop (to + room);
+        let it   := passes.named b word;
+        let rest := spend left (passes.cost it * work.of b at stop);
+        let _    := passes.prepare b it at stop;
+        let end  := functions b it kind word at stop to;
+        let _    := place_names b to end;
+        each b kind (after b word) last to end rest
       )
 
 let other :=

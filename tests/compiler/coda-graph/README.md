@@ -15,13 +15,14 @@ does not have fails the suite. ANSWER is `valid` or the whole refusal.
 
 For the module `limit`, EDIT is a request to [limits.lyr](limits.lyr), which
 writes a module of that size. Each limit has a line for the largest module
-that fits and one for the next larger one.
+that fits and one for the next larger one. A tool also refuses a module that
+could spend its budget, so rows of a few thousand blocks have such lines too.
 
 | Module | Shows |
 | --- | --- |
 | [joins](modules/joins.json) | Two branches that meet, and a block that nothing reaches |
 | [crossing](modules/crossing.json) | A branch that joins the other one halfway |
-| [entries](modules/entries.json) | A loop with two entries, whose dominators take a second pass |
+| [entries](modules/entries.json) | A loop with two entries |
 | [calls](modules/calls.json) | Calls with several results, tail calls, both types and a switch |
 | [moves](modules/moves.json) | An edge that swaps two values, recursion, and division |
 | [unknown](modules/unknown.json) | An instruction that does not exist |
@@ -31,6 +32,12 @@ so each module has a line of its own with `-`. To see whether the suite
 notices a wrong rule, change one in [check.lyr](../../../coda/graph/check.lyr)
 or [flow.lyr](../../../coda/graph/flow.lyr) and run it again. A line has to
 fail.
+
+[paths.lyr](paths.lyr) holds the dominators to their definition. It makes 300
+random graphs of up to 31 blocks, many of them with loops that have several
+entries. For each pair of blocks it looks for a way from the entry to the one
+without the other. It shares no code with
+[dominators.lyr](../../../coda/graph/dominators.lyr).
 
 [compile.txt](compile.txt) has the same form for the
 [compiler](../../../coda/graph/README.md#compile-a-module). It also refuses
