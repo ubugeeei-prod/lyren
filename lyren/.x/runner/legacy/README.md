@@ -115,15 +115,15 @@ decoded source, so `sha256sum --check` reads the bytes that adapters
 receive.
 
 An expectation is no claim that anything observes it. The checks job
-requires the literal adapter to pass every boundary ID, and the full run
-shows what it reproduces besides: R096, R155, R203 and R207 at this
-revision. Every other legacy case is pending, whatever the compiler
-adapter's report says, until an adapter checks it for its rule. An
-observation that a current rule contradicts stays as history and never
-counts as covered, whatever an adapter answers; [Labels](slices.md#labels)
-lists those found so far, and [Effects](slices.md#effects) one that waits
-for a decision. [slices.md](slices.md) records what each stage answered
-when a slice moved.
+requires the literal adapter to pass every boundary ID, and
+[laws.txt](../../../../tests/corpus/laws.txt) lists the examples of rules
+that it reproduces besides. Every other legacy case is pending, whatever
+the compiler adapter's report says, until an adapter checks it for its
+rule. An observation that a current rule contradicts stays as history and
+never counts as covered, whatever an adapter answers;
+[Labels](slices.md#labels) lists those found so far, and
+[Effects](slices.md#effects) one that waits for a decision.
+[slices.md](slices.md) records what each stage answered when a slice moved.
 
 ## Moving a slice
 

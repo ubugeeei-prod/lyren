@@ -1,29 +1,47 @@
 # Specification and corpus report
 
+The report has three parts. The first one shows the
+[evidence for each rule](#rules-and-their-evidence). Then come the matches
+of the literal adapter, by family and by specification group, and the totals
+of the [compiler adapter](../tests/corpus/README.md#compiler-adapter).
+[coverage.lyr](coverage.lyr) prints the first two.
+
 For a manual report, build the [native workspace driver](checks.md)
 through `probes pack`. Build the [runner and adapter](../tests/corpus/README.md)
-in the same private directory. Run
+in the same private directory, and
+[the lists of all shards](../lyren/.x/tests/README.md#reproduce) in
+`$work/lists`. Run
 `"$work/runner" "$work" --verify` separately to check fixtures. Run the
 full adapter on the same checkout, without a prefix, portable filter or
 verification output. Exit 2 means unsupported cases remain. Preserve any
 other nonzero exit as a CI failure even if a report can be rendered.
 
-```sh
+```bash
 "$work/runner" "$work" --adapter "$work/literals" > adapter.log
+bash .x/join.sh .x/{laws,coverage}.lyr > "$work/coverage.lyr"
 {
-  jq -r '.[] | [.id,.group] | @tsv' lyren/.x/spec/index.json
+  cat lyren/.x/spec/index.json
+  echo
+  tail -c +2 "$work/lists"
+  for suite in defaults destruction execution guards inference judgments; do
+    echo "# $suite"
+    cat "lyren/.x/tests/$suite.jsonl" "tests/compiler/$suite/"{cases.jsonl,rows.txt}
+  done
+  cat tests/corpus/laws.txt
   echo
   jq -r '[.id,.expect.status] | @tsv' "$work/rows"
   echo
   cat adapter.log
-} | "$work/lyren" exec .x/coverage.lyr > report.md
+} | "$work/lyren" exec "$work/coverage.lyr" > report.md
 ```
 
+Leave out the lines after the second `echo` for the evidence alone, as the
+document runner does. The first `U` of `$work/lists` is a request.
 `$work/rows` holds every legacy ID: the runner writes the manifest and
 the rows of the [legacy cases](../lyren/.x/runner/legacy/README.md).
 
-The first two sections describe rule IDs and case expectations. Each R
-case links to one rule by ID. The last section lists every non-pass.
+The third section describes case expectations. Each R case links to one rule
+by ID. The last section lists every non-pass.
 The runner omits individual passes, so the report infers matches from
 the remaining IDs and checks all four counts against the final dictionary
 before writing Markdown. Truncating the log, duplicating a non-pass or
@@ -39,9 +57,42 @@ next-dialect filters that the workflow builds in the same directory,
 recorded in next.log. It appends both totals to the report. They never
 fail the step.
 
-The reader accepts LF lines up to 1,023 bytes, IDs up to 12 bytes, and
+The reader accepts LF lines up to 4,095 bytes, IDs up to 12 bytes, 269 rules
+numbered from R001 without a gap, and
 246 groups with Markdown-safe names up to 111 bytes. Its fixed table
 holds 8,192 distinct IDs. Extend `family_id` and `label` for new families.
+
+## Rules and their evidence
+
+The table has a row for every rule of
+[index.json](../lyren/.x/spec/index.json): the case that the rule accepts,
+the case that it rejects, and the stages that ran each of the two. No row is
+written by hand. [laws.lyr](laws.lyr) makes them from what the cases say.
+
+| Evidence | Where it names its rule | Which stages it shows |
+| --- | --- | --- |
+| [Case families](../lyren/.x/tests/README.md#authoring) | `law := "R131"` in the case | Those of each claim that passes: parser, next checker, dependent checker, evaluator, generator or a model |
+| Rows of the suites defaults, destruction, execution, guards, inference and judgments | `"law": "R146"` behind the `"id"` of the row | Those that the pinned rows.txt lists: group analysis, next checker, dependent checker and evaluator |
+| [laws.txt](../tests/corpus/laws.txt) | The rule itself | The literal adapter, whose log must pass exactly these rules |
+
+A pending claim shows nothing. Neither does a verdict such as `limit`,
+`pending` or `unsupported`. If several cases show the same side, the table
+names the one that the later stages ran.
+
+The group filter runs before the next checker in every replay, but only the
+listing of the inference suite prints its verdict, so only a row of that
+suite can show group analysis. The S0 compiler shows no rule: the compiler
+adapter passes none of the examples R001 to R269 with it.
+
+A model and the literal adapter run no compiler. A rule that they alone show
+counts as run by models only. A model computes a value, so its case stands
+on the accepting side.
+
+The [document runner](../tests/compiler/document/shards.lyr) pins the line of
+numbers over the table. A change that adds evidence moves it, and so does one
+that loses evidence. Look for the reason before you write the new numbers.
+Many rules state a value or an order and forbid nothing, so they keep an
+empty cell for good.
 
 ## CI report driver
 
@@ -53,6 +104,7 @@ Build one LRP4 unit from [`records.lyr`](../lyren/build/native/records.lyr),
 | Source | Responsibility |
 | --- | --- |
 | [report.lyr](report.lyr) | Capture commands, store reports and render the summary |
+| [evidence.lyr](evidence.lyr) | Collect the evidence for the rules, for the document runner too |
 | [corpus.lyr](corpus.lyr) | Audit fixtures, run models and check adapter responses |
 | [replay.lyr](replay.lyr) | Check the pinned Mac seed and the languages of the tree, then compare the UTC and Tokyo runs in separate trees |
 | [standalone.lyr](standalone.lyr) | Rebuild native tools and check specialization |
@@ -62,7 +114,7 @@ Build one LRP4 unit from [`records.lyr`](../lyren/build/native/records.lyr),
 
 ```bash
 bash .x/join.sh lyren/build/native/records.lyr \
-  .x/{native_host,report,corpus,replay,standalone,compare,resources,probes}.lyr |
+  .x/{native_host,report,evidence,corpus,replay,standalone,compare,resources,probes}.lyr |
   "$work/bind" > "$work/probes.lrp"
 "$work/link" < "$work/probes.lrp" > "$work/probes"
 chmod 700 "$work/probes"

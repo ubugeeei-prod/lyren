@@ -137,25 +137,49 @@ let verify :=
     out (cat audit models literals)
   )
 
-// The cases are the rows that the runner wrote in dir.
+// Request T of the reader of case data lists the cases of a shard with the
+// rules that they name and their claims.
+let case_lists :=
+  | (dir c0 : u32) : u32 -> (
+    let last   := literal "lyren/.x/runner/pairs.lyr";
+    let unit   := joined_in 0 (append (reader_files 0) last);
+    let source := file (standalone_input dir c0 (native_seed 0) unit);
+    let reader := seed_program dir c0 "case-reader" source;
+    let shards := file (literal "lyren/.x/runner/shards.txt");
+    shard_lists dir reader (shards, buffer shards) 0 0
+  )
+
+// Append the list of every shard whose path stands from the line at i on.
+let shard_lists :=
+  | (dir reader : u32) (shards : (u32, bytes)) (i lists : u32) : u32 -> (
+    let (list, text) := shards;
+    match get (text, i) with
+      | 0 -> lists
+      | _ -> (
+        let end   := line_end text i;
+        let path  := append (literal "lyren/.x/tests/") (slice list i end);
+        let input := stage_file dir "shard" (append (literal "T") (file path));
+        let more  := append lists (run reader input);
+        shard_lists dir reader shards (end + 1) more
+      )
+  )
+
+// The evidence for the rules, the rows of the legacy cases that the runner
+// wrote in dir and the log of the literal adapter.
 let coverage_input :=
-  | (dir data : u32) : u32 -> (
-    let rules := command "jq\t-r\t.[] | [.id,.group] | @tsv\tlyren/.x/spec/index.json";
+  | (dir lists data : u32) : u32 -> (
     let query := literal "jq\t-r\t[.id,.expect.status] | @tsv\t";
     let cases := command (append query (join dir (literal "rows")));
-    let rows  := cat rules (lf 0) cases;
-    cat rows (lf 0) data
+    cat (rule_evidence lists) cases (append (lf 0) data)
   )
 
 let render_coverage :=
   | (dir data compiler : u32) : u32 -> (
-    let seed    := native_seed 0;
-    let image   := compiler_image 0;
-    let c0      := stage_exe dir "coverage-c0" (run seed image);
-    let ir      := run c0 (literal ".x/coverage.lyr");
-    let path    := stage_file dir "coverage.b0" ir;
-    let program := stage_exe dir "coverage" (run seed path);
-    let input   := stage_file dir "coverage.in" (coverage_input dir data);
+    let c0      := corpus_c0 dir;
+    let unit    := joined_in 0 (literal ".x/laws.lyr\t.x/coverage.lyr");
+    let program := seed_program dir c0 "coverage" unit;
+    let lists   := case_lists dir c0;
+    let input   := stage_file dir "coverage.in" (coverage_input dir lists data);
     record ("coverage.md", append (run program input) compiler)
   )
 

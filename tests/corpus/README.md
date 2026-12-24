@@ -21,6 +21,9 @@ printf '%s\n' '{"source_b64":"KHU4IDApICsgMQ=="}' | "$work/literals"
 
 The sample asks for the successor of zero and returns an accepted value
 of 1. The [process contract](../README.md) describes the other fields.
+[laws.txt](laws.txt) lists the examples of rules that the adapter passes.
+The [report](../../.x/coverage.md#rules-and-their-evidence) reads it and
+fails if a full run passes other ones.
 
 Integer operations use decimal digit arrays. Floating-point conversion
 normalizes a decimal ratio, rounds to binary64 with ties to even, and

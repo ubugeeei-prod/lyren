@@ -73,6 +73,7 @@ results.
   If you change a page of the book, start it by hand.
 - Rebase on main right before the merge. A new case moves the pinned totals of
   [shards.lyr](../tests/compiler/document/shards.lyr), which most conflicts
-  are about. Take both sides and count again.
+  are about. Take both sides and count again. A case that names a rule can also
+  move the line of [rules with evidence](../.x/coverage.md#rules-and-their-evidence).
 - A changed message, offset or listing has other readers. Search for its exact
   text before you push.
