@@ -19,7 +19,7 @@
 // significant byte first. A numeral that needs more precision than that,
 // more than 380 digits or an exponent past 380, or in hex more than 311
 // digits or a power of two that may take n or d to 2^1264, has no bits:
-// numeral_bits returns false and writes nothing, never a rounded guess.
+// numeral_bits writes nothing for it, never a rounded guess.
 // out keeps its write position in its first word and an overflow flag in
 // its second, as lyren/syntax/output.lyr does, so the text starts at byte 8.
 //
@@ -34,6 +34,12 @@ let numeral_inexact   := 1
 let numeral_underflow := 2
 
 let numeral_overflow  := 4
+
+// Whether a numeral has bits, with the sum of the flags of its conversion.
+let numeral_encoding := (
+  | encoded u32
+  | no_bits
+)
 
 // The rounding modes, which every conversion takes explicitly: to nearest
 // with ties to even or away from zero, toward zero, toward positive
@@ -257,13 +263,13 @@ let numeral_field :=
 // pass on the flags of the conversion.
 let numeral_encode :=
   | (out q : bytes) (sign : numeral_sign) (biased w p width flags : u32)
-    : (bool, u32) -> (
+    : numeral_encoding -> (
     let _ := numeral_field q biased (p - 1) w;
     let _ := match sign with
       | positive -> 0
       | negative -> numeral_set q (width - 1);
     let _ := numeral_hex out q (width / 4);
-    (true, flags)
+    encoded flags
   )
 
 // Round q, the quotient with remainder r over d, in mode. q and r are
@@ -295,7 +301,7 @@ let numeral_room :=
 // mode. o offsets every binary exponent so it stays unsigned.
 let numeral_finish :=
   | (out n d t r dd q : bytes) (sign : numeral_sign) (tn td w p width mode : u32)
-    : (bool, u32) -> (
+    : numeral_encoding -> (
     let o     := 65536;
     let ln    := numeral_length n tn;
     let ld    := numeral_length d td;
@@ -327,7 +333,7 @@ let numeral_finish :=
         let _    := numeral_shift dd d shift_d span;
         numeral_place out r dd t q sign e2 emin emax w p width span mode
       )
-      | _                                   -> (false, 0)
+      | _                                   -> no_bits
   )
 
 // A finite value that rounds past the largest finite one in mode, with its
@@ -335,7 +341,7 @@ let numeral_finish :=
 // or when the mode rounds the magnitude up, else the largest finite value.
 // Either way it overflows inexactly.
 let numeral_overflowed :=
-  | (out x : bytes) (sign : numeral_sign) (w p width mode : u32) : (bool, u32) -> (
+  | (out x : bytes) (sign : numeral_sign) (w p width mode : u32) : numeral_encoding -> (
     let _        := numeral_clear x 0 16;
     let flags    := numeral_overflow + numeral_inexact;
     let infinity := numeral_pow2 w - 1;
@@ -366,7 +372,7 @@ let numeral_ones :=
 // carried into another bit is the next power of two.
 let numeral_place :=
   | (out r d t q : bytes) (sign : numeral_sign)
-    (e2 emin emax w p width span mode : u32) : (bool, u32) -> (
+    (e2 emin emax w p width span mode : u32) : numeral_encoding -> (
     let _      := numeral_divide r d t q (p + 1) span;
     let exact  := numeral_length r span = 0;
     let _      := numeral_round r d t q sign exact mode span;
@@ -413,22 +419,21 @@ let numeral_short :=
 
 // Write the bits of the numeral from start to end in the format of width,
 // 16, 32, 64 or 128, rounded in mode, as hex into out, working in the
-// integers of work. Return whether it has bits, with the sum of its flags,
-// or false for a numeral that is malformed or needs more precision than
-// numeral_bytes allow, and for another width or mode.
+// integers of work. A numeral has no bits when it is malformed or needs more
+// precision than numeral_bytes allow, and at another width or mode.
 let numeral_bits :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (start end width mode : u32) : (bool, u32) -> (
+    (start end width mode : u32) : numeral_encoding -> (
     let (fits, sign, tn, td) := numeral_read b out work start end 0;
     let (n, d, t, r, dd, q) := work;
     let (w, p) := numeral_format width;
     match w with
-      | 0 -> (false, 0)
-      | _ when numeral_toward_negative < mode -> (false, 0)
+      | 0 -> no_bits
+      | _ when numeral_toward_negative < mode -> no_bits
       | _ when fits -> match numeral_length n tn with
         | 0 -> numeral_encode out n sign 0 w p width 0
         | _ -> numeral_finish out n d t r dd q sign tn td w p width mode
-      | _           -> (false, 0)
+      | _           -> no_bits
   )
 
 // Read the numeral from start to end, times 10^shift, as the exact

@@ -48,24 +48,6 @@ let decimals_hex :=
     | 27 -> ("hex_tie", "0x1p-4", 2, 2, "6", numeral_inexact)
     | _  -> ("", "", 0, 0, "", 0)
 
-let decimals_place :=
-  | (b text : bytes) (i : u32) : u32 -> match i < size text with
-    | false -> i
-    | true  -> (
-      let _ := put (b, syntax_source_base + i, get (text, i));
-      decimals_place b text (i + 1)
-    )
-
-// Whether out holds exactly the bytes of text after its header.
-let decimals_holds :=
-  | (out text : bytes) (i : u32) : bool -> match i = size text with
-    | true  -> load_word out 0 = 8 + i
-    | false -> match 8 + i < load_word out 0 with
-      | false -> false
-      | true  -> match get (out, 8 + i) = get (text, i) with
-        | true  -> decimals_holds out text (i + 1)
-        | false -> false
-
 let decimals_show :=
   | (id : bytes) (out : bytes) (flags : u32) : u32 -> (
     let _ := check_put "syntax FAIL ";
@@ -79,24 +61,21 @@ let decimals_show :=
   )
 
 // Convert literal at decimal p s in mode: the coefficient written must be
-// want, with nothing written when want is empty, and the flags flags.
+// want, with nothing written when want is empty, and the flags flags. A
+// value past the precision counts as numeral_overflow.
 let decimals_check :=
   | (id b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
     (literal want : bytes) (precision scale mode flags : u32) : u32 -> (
-    let _   := decimals_place b literal 0;
-    let end := size literal;
-    let (converted, raised) := numeral_decimal b out work 0 end precision scale mode;
-    let written := match converted with
-      | true  -> 0 < size want
-      | false -> size want = 0;
-    let agreed := match raised = flags with
-      | true  -> decimals_holds out want 0
-      | false -> false;
-    match written with
-      | true  -> match agreed with
-        | true  -> 0
-        | false -> decimals_show id out raised
-      | false -> decimals_show id out raised
+    let end  := place_text b literal 0;
+    let seen := numeral_decimal b out work 0 end precision scale mode;
+    let (wanted, raised) := match seen with
+      | coefficient raised -> (0 < size want, raised)
+      | past_precision     -> (size want = 0, numeral_overflow)
+      | no_coefficient     -> (size want = 0, 0);
+    let _ := check_require id wanted "a coefficient too few or too many";
+    match raised with
+      | _ when raised = flags -> check_text id (format_copy out) want
+      | _                     -> decimals_show id out raised
   )
 
 let decimals_cases :=
@@ -193,9 +172,9 @@ let decimals_sign :=
     | _ -> negative
 
 let decimals_width :=
-  | (m count : u32) : u32 -> match m < 10 with
-    | true  -> count
-    | false -> decimals_width (m / 10) (count + 1)
+  | (m count : u32) : u32 -> match m / 10 with
+    | 0 -> count
+    | _ -> decimals_width (m / 10) (count + 1)
 
 // Write the count lowest decimal digits of m, the highest first, from
 // offset first of the source. Return what is left of m.
@@ -241,12 +220,12 @@ let decimals_spell :=
 
 // The decimal of n, the highest digit first, after the header of x.
 let decimals_number :=
-  | (x : bytes) (n : u32) : u32 -> match n < 10 with
-    | true  -> numeral_put x (48 + n)
-    | false -> (
-      let _ := decimals_number x (n / 10);
-      numeral_put x (48 + n % 10)
-    )
+  | (x : bytes) (n : u32) : u32 -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> decimals_number x (n / 10);
+    numeral_put x (48 + n % 10)
+  )
 
 // The text the oracle expects in expect: a minus before a nonzero negative
 // coefficient, then its digits.
@@ -261,14 +240,28 @@ let decimals_expect :=
     decimals_number expect c
   )
 
+// Whether two buffers hold the same text after their headers.
 let decimals_same :=
-  | (out expect : bytes) (i : u32) : bool -> match i = load_word expect 0 with
-    | true  -> i = load_word out 0
-    | false -> match i < load_word out 0 with
-      | false -> false
-      | true  -> match get (out, i) = get (expect, i) with
-        | true  -> decimals_same out expect (i + 1)
-        | false -> false
+  | (out expect : bytes) : bool -> (
+    let end := load_word expect 0;
+    match end with
+      | _ when end = load_word out 0 -> check_bytes out expect 8 8 end
+      | _                            -> false
+  )
+
+// Whether a conversion is what the oracle found: the coefficient c with its
+// flags, as expect holds it, or nothing written for a c that reaches limit.
+let decimals_agree :=
+  | (out expect : bytes) (seen : numeral_fixed) (c limit flags : u32) : bool ->
+    match seen with
+      | no_coefficient     -> false
+      | past_precision     -> match c with
+        | _ when c < limit -> false
+        | _                -> load_word out 0 = 8
+      | coefficient raised -> match c with
+        | _ when limit < c + 1  -> false
+        | _ when raised = flags -> decimals_same out expect
+        | _                     -> false
 
 // Draw count numerals and forms with the ZX81 generator and check each
 // against the oracle. Return how many overflowed. Messages appear only on
@@ -285,36 +278,20 @@ let decimals_rounds :=
       let m         := (high % 1000 * 1000 + low % 1000) % decimals_ten digits;
       let f         := shape % 4;
       let precision := 1 + shape / 4 % 6;
-      let drawn     := shape / 24 % 4;
-      let scale     := match precision < drawn with
-        | true  -> precision
-        | false -> drawn;
-      let sign := decimals_sign (shape / 96);
-      let mode := high / 1000 % 5;
-      let end  := decimals_spell b m f sign;
-      let (converted, raised) := numeral_decimal b out work 0 end precision scale mode;
-      let (c, inexact) := decimals_oracle m f scale mode sign;
-      let overflows := decimals_ten precision < c + 1;
-      let _         := decimals_expect expect c sign;
-      let flags     := match overflows with
-        | true  -> numeral_overflow
-        | false -> inexact;
-      let written := match converted with
-        | true  -> match overflows with
-          | true  -> false
-          | false -> decimals_same out expect 8
-        | false -> match overflows with
-          | true  -> load_word out 0 = 8
-          | false -> false;
-      let agreed := match raised = flags with
-        | true  -> written
-        | false -> false;
-      let _ := match agreed with
+      let scale     := lesser precision (shape / 24 % 4);
+      let sign      := decimals_sign (shape / 96);
+      let mode      := high / 1000 % 5;
+      let end       := decimals_spell b m f sign;
+      let seen      := numeral_decimal b out work 0 end precision scale mode;
+      let (c, flags) := decimals_oracle m f scale mode sign;
+      let _     := decimals_expect expect c sign;
+      let limit := decimals_ten precision;
+      let _     := match decimals_agree out expect seen c limit flags with
         | true  -> 0
         | false -> decimals_fail b end;
-      let more := match overflows with
-        | true  -> over + 1
-        | false -> over;
+      let more := match c with
+        | _ when c < limit -> over
+        | _                -> over + 1;
       decimals_rounds b out expect work (count - 1) shape more
     )
 
@@ -405,7 +382,7 @@ let decimals_integer_cases :=
     match size id with
       | 0 -> i
       | _ -> (
-        let _     := decimals_place b literal 0;
+        let _     := place_text b literal 0;
         let found := numeral_integer b x 0 (size literal) width signed;
         let _     := match found = want with
           | true  -> 0
@@ -466,13 +443,6 @@ let decimals_integers :=
       decimals_integers b x (count - 1) shape more
     )
 
-let decimals_count :=
-  | (out : bytes) (n : u32) : u32 -> (
-    let _ := reset_output out;
-    let _ := emit_decimal out n;
-    check_span out output_start (load_word out 0)
-  )
-
 let main :=
   | (_ : u32) -> (
     let b        := alloc syntax_arena_size;
@@ -485,13 +455,13 @@ let main :=
     let _        := check_require "decimals" (modes = 10) "expected 10 mode cases";
     let over     := decimals_rounds b out expect work 1000 1 0;
     let _        := check_put "decimals: 28 cases and 10 in other modes, 1000 drawn, ";
-    let _        := decimals_count out over;
+    let _        := check_count over;
     let _        := check_put " past their precision\n";
     let x        := numeral_buffer 0;
     let integers := decimals_integer_cases b x 0;
     let _        := check_require "integers" (integers = 40) "expected 40 cases";
     let held     := decimals_integers b x 400 7 0;
     let _        := check_put "integers: 40 cases, 400 drawn, ";
-    let _        := decimals_count out held;
+    let _        := check_count held;
     check_put " in range\n"
   )
