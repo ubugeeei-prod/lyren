@@ -140,7 +140,7 @@ test runtime.
 | 655,359 bytes without comments on lines of their own and spare blanks | `E1` |
 | 163,838 tokens | `E5` |
 | 260,000 instructions before C0 removes unreachable code | `E6` |
-| 65,536 instructions of the image, to run it or to build it for another backend than `b0` | A message with their number |
+| 65,536 instructions of the image, for LLVM, WebAssembly and `lyren profile` | A message with their number |
 
 lyren drops those comments only from a unit above 655,359 bytes. The place of a
 diagnostic then refers to the shorter lines.
