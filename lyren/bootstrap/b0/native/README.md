@@ -71,8 +71,7 @@ The launcher compares the SDK, linker and bootstrap inputs and verifies
 the previous tool hashes. With unchanged sources it checks the installed
 driver and returns immediately. Otherwise the packer can reuse process
 executables whose complete input bytes still match. It regenerates
-plain filters and auxiliary files. A failed build leaves the previous
-marker in place. Use `LYREN_BOOT_REBUILD=1 ./x boot` for a clean build.
+auxiliary files. A failed build leaves the previous marker in place. Use `LYREN_BOOT_REBUILD=1 ./x boot` for a clean build.
 Keep the checkout and its private .work directory under trusted control.
 
 ## C0 recovery set

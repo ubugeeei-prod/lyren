@@ -85,20 +85,14 @@ let reuse_process :=
 
 let apple_process :=
   | (work dir : u32) (name : bytes) (sdk unit : u32) ->
-    apple_bound work dir name sdk unit "bind"
-
-// bind_wide is the binder with the limits of layout_wide.lyr.
-let apple_bound :=
-  | (work dir : u32) (name : bytes) (sdk unit : u32) (binder : bytes) : u32 -> (
     match reuse_process dir name unit with
       | true  -> under dir name
       | false -> (
         let _      := building name;
-        let table  := run_filter (under work binder) unit;
+        let table  := run_filter (under work "bind") unit;
         let object := run_filter (under work "link") table;
         link_object dir name sdk object
       )
-  )
 
 let bootstrap_pair :=
   | (work dir sdk : u32) -> (
@@ -125,23 +119,23 @@ let identify :=
 
 // Bind each filter as a buffered LRP1 process, as the Linux filter emitter
 // buffers its streams. Plain lowering spends one system call per byte of
-// input and output. The five process imports stay unused. They follow the
-// source, because its first line can ask for memory.
+// input and output. The five process imports stay unused.
 let apple_filter :=
   | (work dir : u32) (name : bytes) (sdk paths : u32) ->
-    apple_bound_filter work dir name sdk paths "bind"
+    apple_trimmed work dir name sdk (filter_source (system_call "cat\t" paths))
 
-// The next dialect's filters check much and emit little.
-let apple_wide_filter :=
-  | (work dir : u32) (name : bytes) (sdk paths : u32) ->
-    apple_bound_filter work dir name sdk paths "bind_wide"
+let apple_trimmed :=
+  | (work dir : u32) (name : bytes) (sdk source : u32) : u32 -> (
+    let unit := run_filter (under dir "trim") source;
+    identify (apple_process work dir name sdk unit)
+  )
 
-let apple_bound_filter :=
-  | (work dir : u32) (name : bytes) (sdk paths : u32) (binder : bytes) : u32 -> (
-    let imports := literal "\tlyren/compiler/backends/native/process.lyr";
-    let source  := system_call "cat\t" (append paths imports);
-    let unit    := run_filter (under dir "trim") source;
-    identify (apple_bound work dir name sdk unit binder)
+// The first line of a unit can ask for memory, and the binder looks for the
+// process imports in the last module. So they follow the source.
+let filter_source :=
+  | (source : u32) : u32 -> (
+    let imports := literal "lyren/compiler/backends/native/process.lyr";
+    append source (file imports)
   )
 
 // Stride across independent outputs. Only the parent installs lyren-tools,
@@ -163,20 +157,16 @@ let apple_next_editor :=
       | false -> 0
       | true  -> (
         let (name, paths) := next_editor_spec i;
-        let _ := apple_wide_filter work dir name sdk paths;
+        let _ := apple_filter work dir name sdk paths;
         apple_next_editor work dir sdk (i + worker_count)
       )
 
-// The binder finds the process imports in the last module, so they follow
-// the modules of an inspection tool.
 let apple_inspectors :=
   | (work dir sdk i : u32) : u32 -> match i < inspector_count with
     | false -> 0
     | true  -> (
       let (name, source) := inspector i;
-      let imports := file (literal "lyren/compiler/backends/native/process.lyr");
-      let unit    := run_filter (under dir "trim") (append source imports);
-      let _       := identify (apple_bound work dir name sdk unit "bind");
+      let _ := apple_trimmed work dir name sdk (filter_source source);
       apple_inspectors work dir sdk (i + worker_count)
     )
 
@@ -195,8 +185,8 @@ let apple_generator :=
 // once, before the first unit that needs it. lyren build uses it beside c0.
 let input_filter :=
   | (work dir sdk : u32) -> (
-    let trim := file (literal "lyren/build/native/bind_input.lyr");
-    identify (apple_generator dir dir "trim" sdk trim)
+    let source := filter_source (file (trim_source 0));
+    identify (apple_process work dir "trim" sdk source)
   )
 
 let apple_driver :=
@@ -237,7 +227,7 @@ let build_partition :=
     match index with
       | 0 -> apple_process work dir "editor" sdk (apple_unit (editor_sources 0))
       | 1 -> apple_process work dir "lsp"    sdk (apple_unit (lsp_sources    0))
-      | 2 -> apple_wide_filter work dir "fmt_next" sdk (next_formatter 0)
+      | 2 -> apple_filter work dir "fmt_next" sdk (next_formatter 0)
       | _ -> (
         let elf   := literal "lyren/compiler/backends/native/linux_x64.lyr\t";
         let entry := literal "lyren/compiler/backends/native/program_entry.lyr";
