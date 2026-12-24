@@ -124,7 +124,12 @@ changes once the evaluator can run it.
 | [remainder_sign](cases/remainder_sign.lyr) | divided | So is `%`, also when only the right operand has a type. |
 | [divided_numerals](cases/divided_numerals.lyr) | divided | `1 / 2` may be an exact fraction, which this fragment lacks. |
 | [division_numerals](cases/division_numerals.lyr) | minus_numerals | Two numerals, as for a difference. |
-| [division_dynamic](cases/division_dynamic.lyr) | difference | A divisor that may be zero needs the check of [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions), whose failure the checker does not infer yet. |
+| [division_dynamic](cases/division_dynamic.lyr) | difference | A divisor that may be zero infers the failure effect of the check that [chapter 30](../../../lyren/.x/spec/30-execution.md#operation-preconditions) asks for. |
+| [division_pure](cases/division_pure.lyr) | division_dynamic | A signature without `fail` refuses that division. |
+| [division_branch](cases/division_branch.lyr) | division_dynamic | An earlier arm proves the divisor nonzero, so inferring `fail` would be wrong, and evidence is not read yet. |
+| [division_guard](cases/division_guard.lyr) | division_branch | So may a guard. |
+| [division_both](cases/division_both.lyr) | division_branch | And so may the left operand of `&&`. |
+| [division_known](cases/division_known.lyr) | division_dynamic | A name whose declaration is a zero numeral is a known zero, unlike an input. |
 | [division_value](cases/division_value.lyr) | difference | `div` as a function value is unsupported. |
 | [division_partial](cases/division_partial.lyr) | division_value | So is a division of one operand. |
 | [less_chain](cases/less_chain.lyr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |

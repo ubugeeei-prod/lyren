@@ -367,7 +367,8 @@ generator refuses is listed with its verdict, as a case is.
 | equal_moves | An operand that moves an owned local. | unsupported expression at `empty` |
 | equal_sum | A guarded arm of a sum. | unsupported expression at `leaf` |
 | divide_model | `div`, `mod`, `quot` and `rem` by five numerals, on 0, 1, 2^31, 2^32 - 1 and four random words. | the lines that Python's integers give |
-| divide_dynamic | A divisor that may be zero, which needs a check that may fail. | unsupported expression at `y` |
+| divide_dynamic | The four by an input, on 0, 1, 2, 7, 2^31 and 2^32 - 1 and on six random pairs. | the lines that Python's integers give |
+| divide_failure | `div x y` by an input that is 0, while a box is held. | `heap+7 heap-7`, heap 1, fail zero_divisor |
 | divide_zero | `rem (u32 7) (u32 0)`. | rejected type at `u32` |
 | divide_value | `div` alone, which no call completes. | unsupported name at `div` |
 | divide_truth | `div (u32 7) true`. | rejected type at `true` |

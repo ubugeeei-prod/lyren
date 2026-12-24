@@ -193,10 +193,13 @@ inputs, type parameters, sums, records and overload sets.
 - **Division.** `div`, `mod`, `quot` and `rem` take their operands by the
   rule of `+` and give their type, by
   [chapter 16](../.x/spec/16-division.md#failure-and-evidence). A zero
-  numeral as the divisor, also under a constructor as in `u8 0`, is a type
-  error, and any other one needs no check. Every other divisor is
-  unsupported: it needs evidence or a check that requests
-  `fail zero_divisor`. So are the names without two operands. `/` and `%`
+  numeral as the divisor, also under a constructor as in `u8 0` or as the
+  value of a declaration that the divisor names, is a type error, and any
+  other one needs no check. An input or a name of an arm needs a check, so
+  the division adds the effect `fail`, if nothing in scope may say that it
+  is nonzero: no guard, no left operand of `&&` or `||`, and no match but
+  on another such name. Every other divisor is unsupported, as evidence is
+  not read yet. So are the names without two operands. `/` and `%`
   on an integer are operator errors and unsupported otherwise, like `**`.
 - **Checked sums.** `checked.add x y`, `overflowing.add x y` and
   `saturating.add x y` take their operands by the rule of `+`.
