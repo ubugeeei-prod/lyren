@@ -4,9 +4,9 @@ let claim_string :=
     let r     := case_reader (b, pos, out);
     let i     := token_index r token_string;
     let ok    := syntax_contents b out (token_start b i) (token_end b i);
-    let whole := match output_overflowed out with
-      | true  -> false
-      | false -> ok;
+    let whole := match i with
+      | _ when output_overflowed out -> false
+      | _                            -> ok;
     let _ := reader_require r whole "invalid or oversized text";
     format_copy out
   )
@@ -16,7 +16,7 @@ let present :=
   | (status : bytes) : bool -> 0 < (size status)
 
 let left_out :=
-  | (status : bytes) : bool -> (size status) = 0
+  | (status : bytes) : bool -> size status = 0
 
 let text_field :=
   | (r : case_reader) (key : bytes) : bytes -> (
@@ -30,9 +30,9 @@ let text_field :=
 // written one must not be empty, so leaving it out is the only way to say
 // that there is none.
 let optional_text :=
-  | (r : case_reader) (key : bytes) : bytes -> match peek_is r key with
-    | false -> ""
-    | true  -> (
+  | (r : case_reader) (key : bytes) : bytes -> match ahead r key with
+    | omitted -> ""
+    | follows -> (
       let value := text_field r key;
       let _     := reader_require r (present value) "empty text";
       value
@@ -89,14 +89,14 @@ let claims_tree :=
   | (syntax_claim (status, tree, recovered) : syntax_claim) : bool -> present status
 
 let read_syntax :=
-  | (r : case_reader) : syntax_claim -> match peek_is r "syntax" with
-    | false -> syntax_claim ("", "", no_finding 0)
-    | true  -> (
+  | (r : case_reader) : syntax_claim -> match ahead r "syntax" with
+    | omitted -> syntax_claim ("", "", no_finding 0)
+    | follows -> (
       let _         := product_open r "syntax";
       let status    := status_field r;
-      let recovered := match peek_is r "rule" with
-        | true  -> read_finding r
-        | false -> no_finding 0;
+      let recovered := match ahead r "rule" with
+        | follows -> read_finding r
+        | omitted -> no_finding 0;
       let tree := text_field r "tree";
       let _    := product_close r;
       syntax_claim (status, tree, recovered)
@@ -126,32 +126,35 @@ let read_scope :=
     | true  -> check_scope (true, text_field r "context")
     | false -> check_scope (false, "")
 
+// Add a name to a list whose opening parenthesis alone stands before the
+// first one.
+let add_name :=
+  | (names separator name : bytes) : bytes -> match size names with
+    | 1 -> check_join names name
+    | _ -> check_join (check_join names separator) name
+
 // A list of texts after its opening parenthesis, joined by a separator,
 // as (n, h) or () for none, such as the names of a zero list or the
 // events of a trace.
 let text_list :=
-  | (r : case_reader) (names separator : bytes) : bytes -> match peek_is r ")" with
-    | true  -> (
+  | (r : case_reader) (names separator : bytes) : bytes -> match ahead r ")" with
+    | follows -> (
       let _ := advance r;
       check_join names ")"
     )
-    | false -> (
-      let name   := claim_string r;
-      let _      := reader_require r (present name) "empty name";
-      let listed := match size names with
-        | 1 -> check_join names name
-        | _ -> check_join (check_join names separator) name;
-      let _ := match peek_is r "," with
-        | true  -> advance r
-        | false -> reader_require r (peek_is r ")") "expected , or )";
-      text_list r listed separator
+    | omitted -> (
+      let name := claim_string r;
+      let _    := reader_require r (present name) "empty name";
+      let more := add_name names separator name;
+      let _    := field_end r;
+      text_list r more separator
     )
 
 // A zero list that a case leaves out reads as empty text.
 let read_zero :=
-  | (r : case_reader) : bytes -> match peek_is r "zero" with
-    | false -> ""
-    | true  -> (
+  | (r : case_reader) : bytes -> match ahead r "zero" with
+    | omitted -> ""
+    | follows -> (
       let _     := product_open r "zero";
       let names := text_list r "(" ", ";
       let _     := field_end r;
@@ -169,16 +172,16 @@ let read_checker :=
 // that its origin is that of u64, compared by origin, not by spelling. It
 // reads as the name, a space and the origin, or empty text.
 let read_identity :=
-  | (r : case_reader) : bytes -> match peek_is r "identity" with
-    | false -> ""
-    | true  -> (
+  | (r : case_reader) : bytes -> match ahead r "identity" with
+    | omitted -> ""
+    | follows -> (
       let _      := product_open r "identity";
       let name   := text_field r "name";
       let _      := reader_require r (present name) "empty name";
       let _      := field_start r "origin";
-      let origin := match peek_is r "fresh" with
-        | true  -> take_token r token_name
-        | false -> claim_string r;
+      let origin := match ahead r "fresh" with
+        | follows -> take_token r token_name
+        | omitted -> claim_string r;
       let _ := reader_require r (present origin) "empty origin";
       let _ := field_end r;
       let _ := product_close r;
@@ -189,9 +192,9 @@ let read_identity :=
 // consumption per path". No adapter compares that prose yet, so the reader
 // requires it and keeps none.
 let read_observation :=
-  | (r : case_reader) : u32 -> match peek_is r "observation" with
-    | false -> 0
-    | true  -> (
+  | (r : case_reader) : u32 -> match ahead r "observation" with
+    | omitted -> 0
+    | follows -> (
       let said := text_field r "observation";
       reader_require r (present said) "empty observation"
     )
@@ -244,14 +247,14 @@ let read_check :=
 let run_claim := new (bytes, bytes, bytes)
 
 let read_expected :=
-  | (r : case_reader) : bytes -> match peek_is r "trace" with
-    | true  -> (
+  | (r : case_reader) : bytes -> match ahead r "trace" with
+    | follows -> (
       let _      := product_open r "trace";
       let events := text_list r "(" ",";
       let _      := field_end r;
       check_join "trace " events
     )
-    | false -> (
+    | omitted -> (
       let value := text_field r "value";
       let _     := reader_require r (present value) "missing value";
       check_join "value " value
@@ -264,13 +267,13 @@ let read_expected :=
 // destroyed. The reader keeps them as the line shows them, as in drops
 // close,main destroys handle,handle.
 let read_drops :=
-  | (r : case_reader) (label : bytes) : bytes -> match peek_is r label with
-    | false -> ""
-    | true  -> (
+  | (r : case_reader) (label : bytes) : bytes -> match ahead r label with
+    | omitted -> ""
+    | follows -> (
       let _      := product_open r label;
       let listed := text_list r "(" ",";
       let _      := field_end r;
-      let named  := slice_text listed 1 ((size listed) - 1);
+      let named  := slice_text listed 1 (size listed - 1);
       let shown  := match size named with
         | 0 -> "-"
         | _ -> named;
@@ -321,9 +324,9 @@ let read_editor :=
 
 // Model observations are independent of target checking and execution.
 let read_model :=
-  | (r : case_reader) : bytes -> match peek_is r "model" with
-    | false -> ""
-    | true  -> (
+  | (r : case_reader) : bytes -> match ahead r "model" with
+    | omitted -> ""
+    | follows -> (
       let _ := product_open r "model";
       let _ := reader_require r (check_same (status_field r) "pass" 0) "model status";
       let value := text_field r "value";
@@ -349,9 +352,9 @@ let read_dialect :=
 // syntax yet, as a registered projection, and a fresh expression needs
 // the names it uses. It reads as that name or empty text.
 let read_environment :=
-  | (r : case_reader) : bytes -> match peek_is r "environment" with
-    | false -> ""
-    | true  -> name_field r "environment"
+  | (r : case_reader) : bytes -> match ahead r "environment" with
+    | omitted -> ""
+    | follows -> name_field r "environment"
 
 // A case: its ID, the ID of an older suite that it replaces or empty
 // text, the dialect of its source, the environment that the source needs,
@@ -404,10 +407,8 @@ let suite_input :=
     let c := read 0;
     match c with
       | 4294967295 -> i
+      | _ when i = syntax_source_limit -> case_fail "suite" "too large"
       | _ -> (
-        let _ := match i < syntax_source_limit with
-          | true  -> 0
-          | false -> case_fail "suite" "too large";
         let _ := put (b, syntax_source_base + i, c);
         suite_input b (i + 1)
       )
