@@ -14,8 +14,8 @@ for the filter. Pass units over 122,879 bytes through
 
 1. [arena.lyr](arena.lyr) lays out the arena and reads its source and
    node table, all that a reader of a finished tree image needs.
-2. [tokens.lyr](tokens.lyr) holds the failure and depth registers, the
-   token table and their limits, which only a parse in progress uses.
+2. [tokens.lyr](tokens.lyr) holds the kinds of the tokens, their table, the
+   failure and depth registers and the limits, which only a parse uses.
 3. [lexer.lyr](lexer.lyr) splits the source into tokens.
 4. [expressions.lyr](expressions.lyr) reads operands, operators and selections.
 5. [groups.lyr](groups.lyr) reads groups, projections and effect rows,
@@ -187,10 +187,11 @@ and its clause list keeps its arrows unaligned.
 
 The [source profile](../.x/spec/03-syntax.md) reserves glyphs for
 canonical tokens: `→` reads as `->`, `≤` and `≥` as `<=` and `>=`, `∧`
-and `∨` as `&&` and `||`, and `¬` as `!`. `∀` and `∃` read as the names
-`forall` and `exist`. The tree shows the canonical token and the layout
-keeps the glyph. So `| x → a ∨ b | y → y` has two clauses: the glyph for
-`||` is never a bar. Each malformed UTF-8 byte is one error token, and
+and `∨` as `&&` and `||`, and `¬` as `!`. The words `forall` and `exist`
+are the tokens of `∀` and `∃`, never names. The tree shows the ASCII
+spelling and the layout [prints the glyph](../fmt/README.md#symbols), but an
+arrow as it is read. So `| x → a ∨ b | y → y` has two clauses: the glyph
+for `||` is never a bar. Each malformed UTF-8 byte is one error token, and
 any other scalar outside these sets is one error token.
 
 1. A clause body passes its bar stop to every operand and tests for it
@@ -432,13 +433,13 @@ every byte.
 
 ## Layout
 
-The formatter keeps every token and comment byte for byte and changes only
-the whitespace between them, so the formatted source parses to the same tree.
-In a unit, a declaration with a missing or error node keeps every byte, with
-the whitespace and comments before it and, if it is the last, the text after
-it. The complete ones around it lay out, after one space where a line break
-would open a multiline string, as in `"""let g`. A recovered expression stays
-unchanged.
+The formatter keeps every comment and, apart from the glyphs above, every
+token byte for byte. It changes only the whitespace between them, so the
+result parses to the same tree. In a unit, a declaration with a missing or
+error node keeps every byte, with the whitespace and comments before it and,
+if it is the last, the text after it. The complete ones around it lay out,
+after one space where a line break would open a multiline string, as in
+`"""let g`. A recovered expression stays unchanged.
 
 - A level is two spaces. A clause list puts each bar on its own line one
   level below the line of the token before the first bar, the `:=` of a

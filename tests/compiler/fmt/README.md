@@ -20,6 +20,7 @@ formatter ran.
 | Inputs | [inputs.lyr](inputs.lyr), its layout and a CRLF copy | [inputs.out](inputs.out), the same again, and CRLF |
 | Strings | [strings.lyr](strings.lyr), its layout and a CRLF copy | [strings.out](strings.out), the same again, and CRLF |
 | Expressions | [expressions.lyr](expressions.lyr), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
+| Symbols | [symbols.lyr](symbols.lyr), its layout and a CRLF copy | [symbols.out](symbols.out), the same again, and CRLF |
 | Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
 | Attachment | [attached.lyr](attached.lyr) and its layout | [attached.out](attached.out), the same again, and the same `lyren docs` page for both |
 | Recovery | [recovered.lyr](recovered.lyr), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
@@ -124,6 +125,13 @@ respaced variants of the fixture put line breaks inside its groups: a
 filter that took a line break there for a comment kept the groups of a
 variant, and a second pass then removed them.
 
+The symbols fixture spells each symbol of the source profile in ASCII,
+beside the arrow, a comment, strings, the hole of a string, names that
+start with `forall` and a declaration that did not parse, which all keep
+their bytes. With its four symbols `boundary` takes exactly 88 columns,
+while its ASCII spelling takes 91, and `past` takes 89 and moves its body,
+so the width pass measures the text it writes.
+
 The strings fixture holds multiline strings of
 [03-syntax.md](../../../lyren/.x/spec/03-syntax.md#literals), whose
 lines move together with the line that opens them, so that the closing
@@ -225,7 +233,8 @@ checker before the strings moved reported `tree changed` for the layout
 of the strings fixture. For recovery, `let g:=1` above `let f := (a` may
 become `let g := 1`, but a space inside the group or a blank line before
 `let f` must fail with `a broken declaration changed`, and `(a` alone may
-not change at all.
+not change at all. For symbols, `a && !b` may become `a ∧ ¬b` and never
+`a ∨ !b`, and `&&` in a comment stays.
 The runner prints the tally. When this was written it read
 `fmt: sources at a fixed point, 1216 laid out, 110 recovered, 0 kept, 1 over 24 KiB`.
 The recovered sources declare with `=`, as S0 and older drafts do, which
