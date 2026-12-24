@@ -40,12 +40,13 @@ between files. For the run filter, then join these files in this order.
 8. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
    `saturating.add`.
 9. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
-10. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+10. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
+11. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end.
-11. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
+12. [sums.lyr](sums.lyr) constructs values of declared sums, binds their
     payloads in patterns and takes fields out of what a match consumes.
-12. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-13. [main.lyr](main.lyr) is the run filter.
+13. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+14. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -294,8 +295,8 @@ the caller's scope, then runs the clause in a frame of its own. As
 
 `+`, `-`, `*`, `&`, `|`, `^` and the comparisons take two integers of one
 type, `~` and the shifts one, and `∧`, `∨` and `¬` take truth values.
-`checked.add`, `overflowing.add` and `saturating.add` take two integers as
-`+` does. How they run, and how an addition finds the
+`checked.add`, `overflowing.add`, `saturating.add`, `div`, `mod`, `quot` and
+`rem` take two integers as `+` does. How they run, and how an addition finds the
 width at which it wraps, are on [a page of their own](operators.md).
 
 ## Text
@@ -567,8 +568,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 103,440 of the
-655,359 bytes and about 27,500 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 106,635 of the
+655,359 bytes and about 28,400 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 37,521 bytes and about 10,600 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the

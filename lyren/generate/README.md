@@ -47,6 +47,7 @@ files follow in this order, one LF between files.
 | | [matches.lyr](matches.lyr) lowers matches on a word, a bool, an option or a sum, read in place or consumed, one group per arm. |
 | | [comparisons.lyr](comparisons.lyr) lowers `<`, `>`, `<=` and `>=` of words, `&&`, `\|\|` and `!`, `decide_bool` of an equality and the guards of match arms. |
 | | [bits.lyr](bits.lyr) lowers `&`, `\|`, `^`, `~`, `<<` and `>>` of words and writes the helpers they call. |
+| | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of words. |
 | | [main.lyr](main.lyr) is the filter. |
 
 Drop indentation, whole-line comments and spaces that separate no two
@@ -264,7 +265,8 @@ as `f () 3` for a nullary `f` would apply a word,
 `u32 e`, `a + b`, `a - b` and `a * b` of two words, which wrap modulo
 2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
 4294967295, `a & b`, `(a | b)`, `a ^ b` and `~a` of words, `a << 3` and
-`a >> 3` by a numeral below 32, `a < b`, `a > b`, `a <= b` and `a >= b` of two words, `true`,
+`a >> 3` by a numeral below 32, `div a 3`,
+`mod a 3`, `quot a 3` and `rem a 3` by a numeral but 0, `a < b`, `a > b`, `a <= b` and `a >= b` of two words, `true`,
 `false`, `a && b`, `a || b` and `!a` of bools, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
@@ -443,8 +445,8 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 4,097th byte reaches it at that literal.
 
 The arena takes 70,528 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 95,112 of the 655,359 input bytes and
-about 25,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+The generator's trimmed unit has 97,213 of the 655,359 input bytes and
+about 25,900 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
 reads, and the collect filter's 43,309 bytes and about 11,900 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
@@ -468,7 +470,8 @@ inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, guarded
 arms of a sum, `decide`, an equality of anything but words and bools or as
 a value, an arm that moves an owned value from outside the match, reading a
-handle field through a loan without consuming the value, division,
+handle field through a loan without consuming the value, a division
+by anything but a numeral,
 `==` and `!=`, since [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality)
 gives this dialect no default `==`, a chain such as `a < b < c`, an order
 on anything but words and the other operators,

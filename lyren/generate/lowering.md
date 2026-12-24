@@ -90,6 +90,11 @@ value. Status 1 means it failed and already dropped what it held.
   function that does or that calls itself: those are unsupported
   `expression`, as is a guard that moves an owned value. A guarded arm
   covers nothing.
+- **Division.** `div a 3` and `quot a 3` are `a / 3`, and `mod a 3` and
+  `rem a 3` are `a % 3`, which for words are the same pair. A zero numeral
+  is a type error, as in the checker, so no test stands before the
+  division. Any other divisor is unsupported: it needs the check of
+  [chapter 16](../.x/spec/16-division.md#failure-and-evidence).
 - **Logical demand.** `a && b` and `a || b` match the word of `a`. The
   arm that it decides is `(0, 0)` or `(0, 1)`, and the other one runs `b`
   in a group of its own, as a match arm runs, so nothing of a skipped `b`

@@ -339,6 +339,11 @@ generator refuses is listed with its verdict, as a case is.
 | equal_repeats | An operand calls a function that calls itself, whose termination the generator does not check. | unsupported expression at `spin` |
 | equal_moves | An operand that moves an owned local. | unsupported expression at `empty` |
 | equal_sum | A guarded arm of a sum. | unsupported expression at `leaf` |
+| divide_model | `div`, `mod`, `quot` and `rem` by five numerals, on 0, 1, 2^31, 2^32 - 1 and four random words. | the lines that Python's integers give |
+| divide_dynamic | A divisor that may be zero, which needs a check that may fail. | unsupported expression at `y` |
+| divide_zero | `rem (u32 7) (u32 0)`. | rejected type at `(u32 0)` |
+| divide_value | `div` alone, which no call completes. | unsupported name at `div` |
+| divide_truth | `div (u32 7) true`. | rejected type at `true` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
