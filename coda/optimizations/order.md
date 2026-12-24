@@ -65,6 +65,7 @@ threshold, but they show where the time is.
 | --- | ---: | ---: | --- |
 | Loop in B0 machine code, against the same loop in Rust | 49.64 ms | 1.21 ms | [Linux, 63037e4](../../.x/bench/performance.md#linux-measurements--2026-12-21) |
 | Checks per segment, operands in registers | 0.49 s | 0.31 s | [Darwin lowerer](../../lyren/compiler/backends/native/darwin_arm64.md#native-comparison) |
+| One function of C0 through Coda instead of B0 | 64.3 ms | 45.9 ms | [Coda on arm64](../machine/README.md#measurement), the whole compiler |
 | Small leaves inlined in C0 | 0.48 s | 0.31 s | [Inliner](../../lyren/compiler/inspect/README.md#inlining) |
 | Constants folded in B0 | 1,026 µs | 1,007 µs | [Folder](../../lyren/compiler/README.md#measurement), 218,791 µs for the pass |
 

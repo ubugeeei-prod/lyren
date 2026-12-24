@@ -38,9 +38,9 @@ One row is one optimization, whatever the projects call it.
 | Loops | 14 | 0 | 1 | 13 | 0 |
 | Vectors and parallel work | 10 | 0 | 0 | 7 | 3 |
 | Whole program | 23 | 2 | 8 | 12 | 1 |
-| Machine code | 19 | 1 | 4 | 14 | 0 |
+| Machine code | 19 | 1 | 8 | 10 | 0 |
 | JIT techniques | 13 | 1 | 4 | 4 | 4 |
-| Total | 136 | 11 | 27 | 86 | 12 |
+| Total | 136 | 11 | 31 | 82 | 12 |
 
 *Exists* means in Coda or a native lowerer. *Partial* means a narrower form,
 sometimes in a stage before Coda. *No subject* means that Lyren has nothing for
@@ -51,7 +51,7 @@ counts again.
 
 | # | Step | Why |
 | --- | --- | --- |
-| 1 | Registers instead of a stack in memory (G1, G8, G9, M1) | A loop took [49.64 ms in B0 code and 1.21 ms in Rust](../.x/bench/performance.md#linux-measurements--2026-12-21). Keeping operands in registers inside segments already took C0 from [0.49 s to 0.31 s](../lyren/compiler/backends/native/darwin_arm64.md#native-comparison). |
+| 1 | Registers instead of a stack in memory (G1, G8, G9, M1) | A loop took [49.64 ms in B0 code and 1.21 ms in Rust](../.x/bench/performance.md#linux-measurements--2026-12-21). Keeping operands in registers inside segments already took C0 from [0.49 s to 0.31 s](../lyren/compiler/backends/native/darwin_arm64.md#native-comparison). One function through Coda took it from [64.3 ms to 45.9 ms](machine/README.md#measurement) on a newer machine. |
 | 2 | Inlining with summaries (I1, I6) | Small leaves alone took C0 from [0.48 s to 0.31 s](../lyren/compiler/inspect/README.md#inlining). It also shows the values that the next rows need. |
 | 3 | Clean-up of values and branches (S1, S2, S4, S5, C1, C4) | Little by itself: the B0 folder gained [about 2 %](../lyren/compiler/README.md#measurement). It collects what steps 2, 7 and 8 leave behind. |
 | 4 | Switches from matches (C6, F15) | C0 tests the arms of a match one after another. Compilers, parsers and interpreters consist of matches. |
