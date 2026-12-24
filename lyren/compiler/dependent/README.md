@@ -119,7 +119,7 @@ Add `--ai` before `check` for one JSON object per diagnostic.
 Ordinary `lyren check`, `lyren types` and editor snapshots use the same
 [token scan](dialect.lyr). The scan skips line comments, escaped
 quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
-annotation, `forall (` or `∀ (`. S0 has no `@` or braces, so either one selects
+annotation, `∀ (` or `forall (`. S0 has no `@` or braces, so either one selects
 dependent checking at once. S0 has no `nat` or `usage` type either, so
 `: nat` and `: usage` count like `: level`. S0 declarations can bind these
 names, including forward references. For example, `let level := u32`
@@ -173,8 +173,8 @@ group       = "(" binder+ ":" (expr | "level") ")" | implicit
 implicit    = "{" binder+ ":" (expr | "level") "}"
 binder      = name ["@" quantity]
 quantity    = "0" | "1" | name | "(" quantity ")"
-expr        = clause [clause] | "forall" group+ "->" expr | equality ["->" expr]
-result      = "forall" group+ "->" result | equality
+expr        = clause [clause] | "∀" group+ "->" expr | equality ["->" expr]
+result      = "∀" group+ "->" result | equality
 equality    = pipeline ["=" pipeline]
 pipeline    = application ("|>" application)*
 application = atom argument*
@@ -187,7 +187,8 @@ name        = [a-z_][a-z0-9_]*
 decimal     = [0-9]+
 ```
 
-Use non-NUL ASCII and `//` comments. `∀` and `→` read as `forall` and `->`.
+Use non-NUL ASCII and `//` comments. The word `forall` reads as `∀` and `→` as
+`->`. No rule of this stage needs `∃`, `≤`, `≥`, `∧`, `∨` or `¬` yet (E30).
 Keywords and a lone `_` are reserved. Newlines have no grammatical role.
 `x |> f a` is `f a x`. Application and pipes associate left, arrows right.
 Parenthesize an arrow in a clause result, as in `: (a -> a) -> f`.
@@ -254,7 +255,7 @@ for an arbitrary `p`, even though this call specializes `p` to `family`.
 ## Theorems with quantifiers
 
 A proposition is a type and its proof a term, so a theorem is a
-declaration whose signature quantifies with `forall` and whose clause
+declaration whose signature quantifies with `∀` and whose clause
 binds one input per quantifier and premise. A law of a relation is a
 function from its carrier and relation to such a type, a schema over the
 levels of both. Applying the law gives the premise or result it states.
@@ -286,7 +287,7 @@ from symmetry and transitivity alone. The [deduction cases](../../.x/tests/evide
 check these and apply the laws to implication on `type 0` and to Leibniz
 equality on `u32`, deducing `same 2 3` from `same 1 2` and `same 1 3`.
 The fragment has no `prop`, so a relation takes its values in `type u`.
-Without recursion there is no induction. Each `forall` needs a type.
+Without recursion there is no induction. Each `∀` needs a type.
 
 ## Implicit inputs
 
@@ -386,7 +387,7 @@ function, so `{a := u32}` alone is a syntax error (E31).
 ## Usage annotations
 
 The [next-dialect notation](../../.x/spec/04-typed-clauses.md#usage-annotations)
-writes a usage after each binder name, in clause inputs and in `forall`
+writes a usage after each binder name, in clause inputs and in `∀`
 domains. Braces mark implicit binders. The prelude supplies `nat` and
 `usage` in `type 0` after every lexical and global name.
 
