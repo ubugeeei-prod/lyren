@@ -373,19 +373,39 @@ let top_level_sources : u32 -> argv :=
     arg (".", tests)
   )
 
-// The arena is never freed and a walk allocates for each file, so every walk
-// runs in a child. Together they would exhaust the arena.
+// The arena is never freed and each file takes some of it, so every walk runs in
+// a child, which has another one for each block of files.
 let lint_tree :=
   | (dir lint : bytes) (roots : argv) -> (
     let pid := checked (host_fork 0) "lint tree";
     match pid with
       | 0 -> (
-        let names := alloc 65536;
+        let names := alloc 131072;
         let n     := path_list dir roots names;
-        process_exit (lint_paths dir lint names 0 n)
+        process_exit (lint_blocks dir lint names 0 n)
       )
       | _ -> expect_exit pid 0 "lint tree"
   )
+
+let lint_blocks :=
+  | (dir lint names : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> 0
+    | _ -> (
+      let stop := block_end names i n 256;
+      let pid  := checked (host_fork 0) "lint block";
+      match pid with
+        | 0 -> process_exit (lint_paths dir lint names i stop)
+        | _ -> (
+          let _ := expect_exit pid 0 "lint block";
+          lint_blocks dir lint names stop n
+        )
+    )
+
+let block_end :=
+  | (names : bytes) (i n files : u32) : u32 -> match n - i with
+    | 0                -> n
+    | _ when files = 0 -> i
+    | _                -> block_end names (delimiter names i n 0 + 1) n (files - 1)
 
 let linting : bytes -> u32 :=
   | dir -> (
