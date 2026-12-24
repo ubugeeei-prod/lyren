@@ -187,6 +187,13 @@ inside its argument, nll_reborrow and nll_parent a parent's use after a
 child reborrow, and inside its argument. Each loan of these lives as
 long as its call, which every loan of the fragment does, so none of
 them tests a region that ends between two calls.
+[storage_double](../../../lyren/.x/tests/destruction/storage_double.lr) and
+[storage_raw](../../../lyren/.x/tests/destruction/storage_raw.lr) are the
+first two `storage_` rows: a box moves into the call that releases it, so
+a second release is rejected, and a copied address is no box. A single
+release is MEM.ALLOC.004 of the
+[storage shard](../../../lyren/.x/tests/ownership/allocation/storage.lr),
+since the evaluator cannot run a box here yet.
 The [writers case](cases/writers.lr) already rejects two exclusive inputs
 to one call. Compare [readers](cases/readers.lr) and [reservation](../../../lyren/.x/tests/destruction/destruction_reserve.lr).
 A passing call matrix alone does not verify region solving or reclamation.
