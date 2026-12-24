@@ -25,9 +25,9 @@ let word_at :=
   )
 
 let print_digits :=
-  | (x : u32) : u32 -> match x < 10 with
-    | true  -> write (48 + x)
-    | false -> (
+  | (x : u32) : u32 -> match x / 10 with
+    | 0 -> write (48 + x)
+    | _ -> (
       let _ := print_digits (x / 10);
       write (48 + x % 10)
     )
@@ -67,98 +67,89 @@ let start_job :=
   )
 
 let spawn_jobs :=
-  | (handles : bytes) (rounds job : u32) : u32 ->
-    match job = size handles / 4 with
-      | true  -> job
-      | false -> (
-        let handle := start_job job rounds;
-        let _      := expect (handle = job + 1) "lowest free handle\n";
-        let _      := set_word handles (4 * job) handle;
-        spawn_jobs handles rounds (job + 1)
-      )
+  | (handles : bytes) (rounds job : u32) : u32 -> match job with
+    | _ when job = size handles / 4 -> job
+    | _ -> (
+      let handle := start_job job rounds;
+      let _      := expect (handle = job + 1) "lowest free handle\n";
+      let _      := set_word handles (4 * job) handle;
+      spawn_jobs handles rounds (job + 1)
+    )
 
 let join_jobs :=
-  | (handles results : bytes) (job : u32) : u32 ->
-    match job = size handles / 4 with
-      | true  -> job
-      | false -> (
-        let record := alloc 16;
-        let (status, length) := host_join (word_at handles (4 * job), record);
-        let _ := expect (status = 0)  "worker status\n";
-        let _ := expect (length = 16) "result length\n";
-        let _ := copy_into results (16 * job) record 0;
-        join_jobs handles results (job + 1)
-      )
+  | (handles results : bytes) (job : u32) : u32 -> match job with
+    | _ when job = size handles / 4 -> job
+    | _ -> (
+      let record := alloc 16;
+      let (status, length) := host_join (word_at handles (4 * job), record);
+      let _ := expect (status = 0)  "worker status\n";
+      let _ := expect (length = 16) "result length\n";
+      let _ := copy_into results (16 * job) record 0;
+      join_jobs handles results (job + 1)
+    )
 
 // Compare every published hash with the same job computed here.
 let check_hashes :=
-  | (results : bytes) (rounds job : u32) : u32 ->
-    match job = size results / 16 with
-      | true  -> job
-      | false -> (
-        let hash := word_at results (16 * job);
-        let _    := expect (hash = churn job job rounds) "hash\n";
-        check_hashes results rounds (job + 1)
-      )
+  | (results : bytes) (rounds job : u32) : u32 -> match job with
+    | _ when job = size results / 16 -> job
+    | _ -> (
+      let hash := word_at results (16 * job);
+      let _    := expect (hash = churn job job rounds) "hash\n";
+      check_hashes results rounds (job + 1)
+    )
 
 let distinct_from :=
-  | (results : bytes) (thread job : u32) : bool ->
-    match job = size results / 16 with
-      | true  -> true
-      | false -> match word_at results (16 * job + 4) = thread with
-        | true  -> false
-        | false -> distinct_from results thread (job + 1)
+  | (results : bytes) (thread job : u32) : bool -> match job with
+    | _ when job = size results / 16                 -> true
+    | _ when word_at results (16 * job + 4) = thread -> false
+    | _ -> distinct_from results thread (job + 1)
 
 // No two workers and not the caller share a kernel thread.
 let distinct_threads :=
-  | (results : bytes) (caller job : u32) : bool ->
-    match job = size results / 16 with
-      | true  -> true
-      | false -> (
-        let thread := word_at results (16 * job + 4);
-        match true with
-          | _ when thread = caller -> false
-          | _ when distinct_from results thread (job + 1) ->
-            distinct_threads results caller (job + 1)
-          | _                                             -> false
-      )
+  | (results : bytes) (caller job : u32) : bool -> match job with
+    | _ when job = size results / 16 -> true
+    | _ -> (
+      let thread := word_at results (16 * job + 4);
+      match thread with
+        | _ when thread = caller -> false
+        | _ when distinct_from results thread (job + 1) ->
+          distinct_threads results caller (job + 1)
+        | _                                             -> false
+    )
 
 // All intervals overlap when the latest start precedes the earliest end.
 let latest_start :=
-  | (results : bytes) (job best : u32) : u32 ->
-    match job = size results / 16 with
-      | true  -> best
-      | false -> (
-        let start := word_at results (16 * job + 8);
-        let next  := match best < start with
-          | true  -> start
-          | false -> best;
-        latest_start results (job + 1) next
-      )
+  | (results : bytes) (job best : u32) : u32 -> match job with
+    | _ when job = size results / 16 -> best
+    | _ -> (
+      let start := word_at results (16 * job + 8);
+      let next  := match start with
+        | _ when best < start -> start
+        | _                   -> best;
+      latest_start results (job + 1) next
+    )
 
 let earliest_end :=
-  | (results : bytes) (job best : u32) : u32 ->
-    match job = size results / 16 with
-      | true  -> best
-      | false -> (
-        let finish := word_at results (16 * job + 12);
-        let next   := match finish < best with
-          | true  -> finish
-          | false -> best;
-        earliest_end results (job + 1) next
-      )
+  | (results : bytes) (job best : u32) : u32 -> match job with
+    | _ when job = size results / 16 -> best
+    | _ -> (
+      let finish := word_at results (16 * job + 12);
+      let next   := match finish with
+        | _ when finish < best -> finish
+        | _                    -> best;
+      earliest_end results (job + 1) next
+    )
 
 let print_hashes :=
-  | (results : bytes) (job : u32) : u32 ->
-    match job = size results / 16 with
-      | true  -> write 10
-      | false -> (
-        let _ := match job with
-          | 0 -> 0
-          | _ -> write 32;
-        let _ := print_digits (word_at results (16 * job));
-        print_hashes results (job + 1)
-      )
+  | (results : bytes) (job : u32) : u32 -> match job with
+    | _ when job = size results / 16 -> write 10
+    | _ -> (
+      let _ := match job with
+        | 0 -> 0
+        | _ -> write 32;
+      let _ := print_digits (word_at results (16 * job));
+      print_hashes results (job + 1)
+    )
 
 let report_time :=
   | (label : bytes) (start : u32) : u32 -> (
@@ -354,9 +345,9 @@ let private_copy :=
   )
 
 let fill :=
-  | (b : bytes) (i : u32) : u32 -> match i = size b with
-    | true  -> i
-    | false -> (
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size b -> i
+    | _ -> (
       let _ := put (b, i, i * 7 % 256);
       fill b (i + 1)
     )
@@ -384,10 +375,16 @@ let truncated :=
       )
   )
 
-// The caller ends without joining, normally or by a trap. Its exit path
-// waits for the worker, so the worker's file is complete afterwards.
+// How the caller ends while its worker still runs.
+let caller_end := (
+  | returns
+  | traps
+)
+
+// The caller ends without joining. Its exit path waits for the worker, so
+// the worker's file is complete afterwards.
 let drained :=
-  | (abort : bool) : u32 -> (
+  | (end : caller_end) : u32 -> (
     let handle := host_spawn 0;
     match handle with
       | 0 -> (
@@ -395,9 +392,9 @@ let drained :=
         let _ := write_file "drained" "ok\n";
         host_finish "x"
       )
-      | _ -> match abort with
-        | true  -> write 256
-        | false -> 0
+      | _ -> match end with
+        | returns -> 0
+        | traps   -> write 256
   )
 
 // A forked child has no worker threads. Its exit must not wait for the
@@ -440,8 +437,8 @@ let main :=
     | 2 when arg_is (1, "refuse")   -> refused 0
     | 2 when arg_is (1, "private")  -> private_copy 0
     | 2 when arg_is (1, "truncate") -> truncated 0
-    | 2 when arg_is (1, "drain")    -> drained false
-    | 2 when arg_is (1, "abort")    -> drained true
+    | 2 when arg_is (1, "drain")    -> drained returns
+    | 2 when arg_is (1, "abort")    -> drained traps
     | 2 when arg_is (1, "fork")     -> forked 0
     | 2 when arg_is (1, "repeat")   -> repeated 200
     | _                             -> process_exit 2

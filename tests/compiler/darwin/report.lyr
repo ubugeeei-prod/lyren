@@ -1,27 +1,33 @@
 // Link after the real workspace record store. Run with only LYREN_MARK=ok
-// in the environment. /usr/bin/printenv reads just this named variable.
+// in the environment. host_command passes it on and host_exec does not.
+let exposure := (
+  | inherited
+  | withheld
+)
+
+// /usr/bin/printenv reads just this named variable.
 let environment :=
-  | (inherit : bool) -> (
+  | (seen : exposure) -> (
     let dst := io_result (host_memfd "capture\x00");
     let pid := io_result (host_fork 0);
     match pid with
       | 0 -> (
         let _    := io_result (host_dup (dst, 1));
         let args := "/usr/bin/printenv\x00LYREN_MARK\x00";
-        let _    := match inherit with
-          | true  -> host_command args
-          | false -> host_exec args;
+        let _    := match seen with
+          | inherited -> host_command args
+          | withheld  -> host_exec args;
         process_exit 127
       )
       | _ -> (
         let status := io_result (host_wait pid);
         let output := read_fd dst;
-        match inherit with
-          | true  -> (
+        match seen with
+          | inherited -> (
             let _ := io_ensure (status = 0) "command failed\n";
             io_ensure (is output "ok\n") "lost environment\n"
           )
-          | false -> (
+          | withheld  -> (
             let _ := io_ensure (status = 256) "unexpected exec status\n";
             io_ensure (length output = 0) "leaked environment\n"
           )
@@ -117,8 +123,8 @@ let main :=
     | 1 -> (
       let _ := check_store 0;
       let _ := check_inheritance 0;
-      let _ := environment false;
-      let _ := environment true;
+      let _ := environment withheld;
+      let _ := environment inherited;
       let _ := check_cleanup 64;
       io_result (host_close (data_fd 0))
     )
