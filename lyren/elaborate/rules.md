@@ -322,6 +322,9 @@ inputs, type parameters, sums, records and overload sets.
   write through a loan without a region has it, as do writes to two
   regions together. A callee's region stands for the state of what the
   call lends, so a write to the caller's loan of `q` is `state q` there.
+  A loan keeps its region in a record or an array, so for `h.link` or
+  `xs[0]` that is a loan the state is that of this loan, also where `h`
+  or `xs` is a local.
   A write to an owned cell of the computation or to a new one hides, as
   [chapter 21](../.x/spec/21-resources.md) allows, since no one else
   observes it. A cell that a clause value or a future captured, or that a
