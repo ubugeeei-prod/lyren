@@ -162,9 +162,10 @@ let checked_source :=
       | _                                 -> fail "Invalid specialization response."
   )
 
-// Options start at argument base, after the command and its target.
-let workspace :=
-  | (cmd target base : u32) : u32 -> (
+// The root source of the workspace around the current directory, and the
+// graph that every request of this command plans against.
+let open_workspace :=
+  | (_ : u32) : (u32, planning) -> (
     let (dir, source, data, entry) := find_root (current_path 0) false;
 
     // The root rows bound the root, pins and member slots. Every task in
@@ -175,7 +176,14 @@ let workspace :=
     let _         := workspace_tools dir source activate pending;
     let graph     := workspace_graph dir data pending;
     let unchanged := load_word pending 0 == 0;
-    let inputs    := planning (dir, graph, pending, unchanged);
+    (source, planning (dir, graph, pending, unchanged))
+  )
+
+// Options start at argument base, after the command and its target.
+let workspace :=
+  | (cmd target base : u32) : u32 -> (
+    let (source, inputs) := open_workspace 0;
+    let planning (dir, graph, pending, _) := inputs;
 
     // --frozen may come first or last, around one flag or a --profile pair.
     let leading := matches (option base) "--frozen";
@@ -222,12 +230,6 @@ let workspace :=
           | 0 -> build_all inputs source mode (buffer graph) 0 0
           | _ -> build dir source (target_plan inputs target mode) target mode
       )
-      | _ when matches cmd "test"  -> (
-        let _ := ensure (flag == 0) "Expected only --frozen after test target.\n";
-        match label target with
-          | true  -> test (dir, source, test_plan inputs target, target)
-          | false -> suite (dir, graph, target)
-      )
       | _ when matches cmd "plan"  -> (
         let _ := ensure (target == 0) "Expected lr plan without arguments.\n";
         out (execute ("plan", append (literal "@plan\n") graph))
@@ -235,13 +237,12 @@ let workspace :=
       | _ when matches cmd "lint"  -> lint_workspace dir graph false 0
       | _                          -> fail "Unknown command. Try lr --help.\n";
 
-    // Only a completed run, build or test publishes the staged cache
-    // entries. A dry run, an explanation and every other command leave
-    // the cache alone.
+    // Only a completed run or build publishes the staged cache entries.
+    // A dry run, an explanation and every other command leave the cache
+    // alone.
     let update := match true with
-      | _ when matches cmd "run"   -> flag == 0
-      | _ when matches cmd "build" -> true
-      | _                          -> matches cmd "test";
+      | _ when matches cmd "run" -> flag == 0
+      | _                        -> matches cmd "build";
     let _ := match update with
       | true  -> publish dir pending (load_word pending 0)
       | false -> 0;

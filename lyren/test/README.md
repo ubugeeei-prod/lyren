@@ -48,6 +48,42 @@ unchanged and exits with status 1. On stderr it adds `lr: Test failed.`
 for a B0 suite, or the program path and its exit status for a native
 one.
 
+## Several targets
+
+`lr test A B C` runs several files, labels or `.x` scopes at once, each in
+a process of its own. `--jobs N` limits how many run at a time, from 1 to
+64. The default is the number of processors that `nproc` or `getconf`
+reports. A target listed twice runs once.
+
+```
+== sum.lr
+ok should add
+ok should multiply
+2 passed
+== wrong.lr
+FAIL should add
+  wrong.lr:5:7  expected 4, actual 5
+ok wraps
+1 passed, 1 failed
+lr: Test failed.
+FAIL wrong.lr
+targets: 1 passed, 1 failed
+```
+
+Each target's output is written whole and in the order of the arguments,
+so N never changes it. `==` names the target. Its stdout and stderr both
+follow on stdout, so a message stays below the target that it is about.
+The end names each failed target again and counts the targets. lr exits with status 1 if any failed, also when one
+does not compile or a signal stops it. An unknown label or option fails
+before any target runs.
+
+One target alone prints only its own report, as above. The
+[lanes](../lr/lanes.lr) follow those of the
+[native suites](../../tests/compiler/lanes.lr). The CLI harness replays
+[a transcript](../../tests/lanes/transcript.txt) of both forms.
+
+## Selected cases
+
 Set `LR_TEST_CASE` to run only the cases whose titles contain its text.
 `LR_TEST_CASE=wraps lr test sum.lr` prints
 
@@ -61,7 +97,8 @@ A filter that selects no case fails with `0 passed, 2 filtered out`, so
 a misspelled title cannot pass unnoticed. lr gives the text to every
 test program on stdin, a binary included. The suite runtime reads all
 of stdin as the filter and stops before the first case when it exceeds
-255 bytes, the longest title.
+255 bytes, the longest title. With several targets each one needs a
+selected case.
 
 The bootstrap accepts u32 expressions separated by a space, to_be and a
 space. Evaluation is left to right and each expression runs once.
