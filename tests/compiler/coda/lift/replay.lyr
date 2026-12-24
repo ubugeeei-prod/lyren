@@ -1,0 +1,285 @@
+// Suite 62 holds the lifter to the programs that it reads. C0 makes an image
+// of a program, the lifter makes a module of the image, and both run:
+// machine.lyr runs the image, one record after the other, and the interpreter
+// of Coda runs the module, as it is and after all passes. How the image ends
+// says what the module has to do:
+//
+//   return      It writes the same and spends the same. With one unit less
+//               both run out, and so they do with half of the units.
+//   trap        It writes the same and traps. It pays for the whole segment
+//               that traps, so it may have spent more.
+//   exhausted   It writes the same and runs out. It starts no segment that it
+//               cannot pay, so it may have spent less.
+//
+// The lines of runs.txt have the parts `NAME | PROGRAM | REQUEST | END`. A
+// request is the budget with `< INPUT` and `> OUTPUT` behind it, as in the
+// graph suites. The lines of tools.txt are `NAME | TOOL | FILE`, where a tool
+// of this repository reads the file.
+//
+// The lines of refused.txt have the parts `NAME | PROGRAM | EDITS | ANSWER`.
+// An edit is `record PLACE CODE OPERAND`, `byte PLACE VALUE` or `size BYTES`
+// for the image, with ", " before the next one. The answer is the last line
+// of the lifter.
+let main :=
+  | (_ : u32) -> (
+    let _     := select_output 2;
+    let _     := require (argc 0 = 3) "usage: coda-lift LOWER0 DIR";
+    let dir   := append_bytes (path_arg 2) "/";
+    let _     := in_child dir "tools" built;
+    let runs  := every_line dir (fixture "runs.txt") lifted;
+    let _     := report runs " programs did the same as modules\n";
+    let tools := every_line dir (fixture "tools.txt") carried;
+    let _     := report tools " runs of tools did the same as modules\n";
+    let edits := every_line dir (fixture "refused.txt") refused;
+    report edits " changed images were refused\n"
+  )
+
+// What a line is for.
+let task := (
+  | built
+  | lifted
+  | carried
+  | refused
+)
+
+let answer_line :=
+  | (dir line : bytes) (use : task) : u32 -> match use with
+    | built   -> build_tools dir
+    | lifted  -> lift_line dir line
+    | carried -> carry_line dir line
+    | refused -> refuse_line dir line
+
+let build_tools :=
+  | (dir : bytes) : u32 -> (
+    let _ := build_wide dir "coda/lift/lift_main.lyr" "lift";
+    let _ := build_graph dir "check";
+    let _ := build_graph dir "run";
+    let _ := build_wide dir "coda/graph/optimize_main.lyr" "optimize";
+    build_tool dir (fixture "machine.lyr") "machine"
+  )
+
+let fixture :=
+  | (leaf : bytes) : bytes -> append_bytes "tests/compiler/coda/lift/" leaf
+
+let lift_line :=
+  | (dir line : bytes) : u32 -> (
+    let length  := program (part line 1) |> prepare dir;
+    let request := part line 2;
+    let most    := number_from request 0 0;
+    let input   := append_bytes dir "input";
+    let _       := behind request 60 |> save input;
+    let image   := image_outcome dir input length most;
+    let _       := part line 3 |> must_end image (behind request 62);
+    compare dir input length most image
+  )
+
+let program :=
+  | (name : bytes) : bytes ->
+    append_bytes "programs/" (append_bytes name ".lyr") |> fixture
+
+let carry_line :=
+  | (dir line : bytes) : u32 -> (
+    let length := part line 1 |> prepare dir;
+    let input  := part line 2;
+    let most   := 1000000000;
+    image_outcome dir input length most |> compare dir input length most
+  )
+
+// Leave the image of a program in DIR, its module, and that after the passes.
+// Return the length of the image.
+let prepare :=
+  | (dir path : bytes) : u32 -> (
+    let length := make_image dir path;
+    let module := append_bytes dir "module.json";
+    let _      := run dir (append_bytes dir "lift") (image_path dir) module 0;
+    let _      := observe_file dir (append_bytes dir "check") module 0 (alloc 0);
+    let _      := through_passes dir module;
+    length
+  )
+
+let make_image :=
+  | (dir path : bytes) : u32 -> (
+    let unit := append_bytes dir "unit.lyr" |> join_unit path;
+    let _    := run dir (append_bytes dir "c0-wide") unit (image_path dir) 0;
+    image_path dir |> load_within 262144 |> size
+  )
+
+let image_path :=
+  | (dir : bytes) : bytes -> append_bytes dir "image.b0"
+
+// What a program wrote, how it ended and what it spent.
+let outcome := new (bytes, bytes, u32)
+
+let image_outcome :=
+  | (dir input : bytes) (length budget : u32) : outcome -> (
+    let first := append_bytes (digits budget) " ";
+    let line  := append_bytes (digits length) "\n" |> append_bytes first;
+    outcome_of dir "machine" line (image_path dir) input
+  )
+
+// The passes change neither what a module does nor what it spends.
+let module_outcome :=
+  | (dir input : bytes) (budget : u32) : outcome -> (
+    let first  := append_bytes "600000/" (digits budget);
+    let line   := append_bytes first " main\n";
+    let module := append_bytes dir   "module.json";
+    let before := outcome_of dir "run" line module input;
+    let after  := outcome_of dir "run" line (append_bytes dir "new.json") input;
+    let _      := must_match before after;
+    before
+  )
+
+// Give a tool a line and the two files behind it.
+let outcome_of :=
+  | (dir tool line file input : bytes) : outcome -> (
+    let path   := append_bytes dir "request";
+    let fd     := checked (open_file path 577 384) path;
+    let _      := write_part fd line 0 (size line);
+    let _      := source_part fd (alloc 4096) file;
+    let _      := source_part fd (alloc 4096) input;
+    let _      := checked (host_close fd) path;
+    let output := append_bytes dir "output";
+    let _      := run dir (append_bytes dir tool) path output 0;
+    load output |> parts_of
+  )
+
+// The last lines are the end and what was spent, if that is not 0. The text
+// of the program stands before them with a line break of its own.
+let parts_of :=
+  | (output : bytes) : outcome -> (
+    let stop := size output - 1;
+    let last := line_start output stop;
+    match get (output, last) with
+      | 115 -> number_from output (last + 6) 0 |> with_end output (last - 1)
+      | _   -> with_end output stop 0
+  )
+
+let with_end :=
+  | (output : bytes) (stop spent : u32) : outcome -> (
+    let start := line_start output stop;
+    let how   := slice output start stop;
+    match start with
+      | 0 -> outcome (alloc 0, how, spent)
+      | _ -> outcome (slice output 0 (start - 1), how, spent)
+  )
+
+// Where the line begins that ends at a place.
+let line_start :=
+  | (text : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when get (text, i - 1) = 10 -> i
+    | _                             -> line_start text (i - 1)
+
+// The output of a program that runs out is not stated, since it depends on
+// the records that C0 chose.
+let must_end :=
+  | (image : outcome) (text wanted : bytes) : u32 -> (
+    let outcome (wrote, how, _) := image;
+    let _ := same how wanted |> demand "the image ended with " how;
+    match get (how, 0) with
+      | 101 -> 0
+      | _   -> same wrote text |> demand "the image wrote " wrote
+  )
+
+let demand :=
+  | (words text : bytes) (ok : bool) : u32 ->
+    append_bytes words text |> require ok
+
+let compare :=
+  | (dir input : bytes) (length most : u32) (image : outcome) : u32 -> (
+    let outcome (_, how, spent) := image;
+    let module := module_outcome dir input most;
+    match get (how, 0) with
+      | 114 -> (
+        let _ := must_match image module;
+        let _ := module_outcome dir input spent |> must_match image;
+        let _ := stop_early dir input length (spent - 1);
+        stop_early dir input length (spent / 2)
+      )
+      | 116 -> must_trap    image module
+      | _   -> must_run_out image module
+  )
+
+let stop_early :=
+  | (dir input : bytes) (length budget : u32) : u32 ->
+    module_outcome dir input budget
+      |> must_run_out (image_outcome dir input length budget)
+
+let must_match :=
+  | (left right : outcome) : u32 -> (
+    let outcome (_, _, spent) := left;
+    let outcome (_, _, other) := right;
+    let _ := must_trap left right;
+    other = spent |> demand "it spent " (digits other)
+  )
+
+// The same text and the same end, but maybe more units.
+let must_trap :=
+  | (image module : outcome) : u32 -> (
+    let outcome (text, how, spent)  := image;
+    let outcome (wrote, end, other) := module;
+    let _ := same text wrote |> demand "the module wrote " wrote;
+    let _ := same how end |> demand "the module ended with " end;
+    spent < other + 1 |> demand "it spent only " (digits other)
+  )
+
+let must_run_out :=
+  | (image module : outcome) : u32 -> (
+    let outcome (text, how, spent)  := image;
+    let outcome (wrote, end, other) := module;
+    let _ := same "exhausted" how   |> demand "the image ended with "  how;
+    let _ := same "exhausted" end   |> demand "the module ended with " end;
+    let _ := same text        wrote |> demand "the module wrote "      wrote;
+    other < spent + 1 |> demand "it spent " (digits other)
+  )
+
+let refuse_line :=
+  | (dir line : bytes) : u32 -> (
+    let _      := program (part line 1) |> make_image dir;
+    let image  := image_path dir |> load;
+    let path   := append_bytes dir "changed.b0";
+    let _      := with_edits image (part line 2) 0 |> save path;
+    let output := append_bytes dir "output";
+    let _      := run dir (append_bytes dir "lift") path output 1;
+    let said   := load output;
+    let stop   := size said - 1;
+    let last   := slice said (line_start said stop) stop;
+    part line 3 |> same last |> demand "the lifter said " last
+  )
+
+let with_edits :=
+  | (image edits : bytes) (start : u32) : bytes -> (
+    let stop := find edits 44 start;
+    let next := slice edits start stop |> changed image;
+    match size edits - stop with
+      | 0 -> next
+      | _ -> with_edits next edits (stop + 2)
+  )
+
+let changed :=
+  | (image edit : bytes) : bytes -> (
+    let place := field edit 1;
+    match get (edit, 0) with
+      | 114 -> (
+        let at := 5 * place + 4;
+        let _  := put (image, at, field edit 2);
+        let n  := field edit 3;
+        let _  := put (image, at + 1, n % 256);
+        let _  := put (image, at + 2, n / 256);
+        image
+      )
+      | 98  -> (
+        let _ := put (image, place, field edit 2);
+        image
+      )
+      | _   -> slice image 0 place
+  )
+
+// The number behind the first k spaces.
+let field :=
+  | (text : bytes) (k : u32) : u32 -> field_from text k 0
+
+let field_from :=
+  | (text : bytes) (k i : u32) : u32 -> match k with
+    | 0 -> number_from text i 0
+    | _ -> field_from text (k - 1) (find text 32 i + 1)

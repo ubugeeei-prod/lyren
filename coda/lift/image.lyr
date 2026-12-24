@@ -1,0 +1,108 @@
+// A B0 image: a header of four bytes, then five for each record. The last
+// byte of the header is the memory of the program in MiB. See
+// lyren/bootstrap/b0/README.md for what the records do.
+let env.package.graph.cells
+
+let env.package.lift.room
+
+let env.package.lift.refusal
+
+let {public} operation := (
+  | add
+  | sub
+  | mul
+  | div
+  | rem
+  | equal
+  | less
+)
+
+let {public} record := (
+  | halt
+  | number u32
+  | drop
+  | copy
+  | swap
+  | compute operation
+  | jump u32
+  | unless u32
+  | call u32
+  | back
+  | load
+  | store
+  | input
+  | output
+)
+
+let {public} nth :=
+  | (b : bytes) (i : u32) : record -> match code_at b i with
+    | 0  -> halt
+    | 1  -> number (operand b i)
+    | 2  -> drop
+    | 3  -> copy
+    | 4  -> swap
+    | 5  -> compute add
+    | 6  -> compute sub
+    | 7  -> compute mul
+    | 8  -> compute div
+    | 9  -> compute rem
+    | 10 -> compute equal
+    | 11 -> compute less
+    | 12 -> jump (operand b i)
+    | 13 -> unless (operand b i)
+    | 14 -> call (operand b i)
+    | 15 -> back
+    | 16 -> load
+    | 17 -> store
+    | 18 -> input
+    | _  -> output
+
+let {public} code_at :=
+  | (b : bytes) (i : u32) : u32 -> get (b, 5 * i + 4)
+
+let {public} operand :=
+  | (b : bytes) (i : u32) : u32 -> cells.load4 b (5 * i + 5)
+
+let {public} memory :=
+  | (b : bytes) : u32 -> get (b, 3) * 1048576
+
+// Read an image from standard input. Return the number of its records.
+let {public} take :=
+  | (b : bytes) : u32 -> (
+    let stop  := fill b 0 (read 0);
+    let count := match has_header b stop with
+      | true  -> (stop - 4) / 5
+      | false -> refusal.malformed b;
+    let _ := cells.store4 b room.record_count count;
+    check b 0 count
+  )
+
+let fill :=
+  | (b : bytes) (to x : u32) : u32 -> match x with
+    | 4294967295 -> to
+    | _ when to < 5 * room.most_records + 4 -> (
+      let _ := put (b, to, x);
+      fill b (to + 1) (read 0)
+    )
+    | _                                     -> refusal.too_large b
+
+let has_header :=
+  | (b : bytes) (stop : u32) : bool -> match cells.load b 0 with
+    | _ when stop < 9            -> false
+    | _ when 0 < (stop - 4) % 5  -> false
+    | 16972 when get (b, 2) = 48 -> get (b, 3) - 1 < 15
+    | _                          -> false
+
+// Only a constant and a branch have an operand, and each branch leads to a
+// record of the image.
+let check :=
+  | (b : bytes) (i stop : u32) : u32 -> match code_at b i with
+    | _ when i = stop -> stop
+    | 1               -> check b (i + 1) stop
+    | _ when 19 < code_at b i     -> refusal.malformed b
+    | _ when code_at b i - 12 < 3 -> match operand b i with
+      | _ when operand b i < stop -> check b (i + 1) stop
+      | _                         -> refusal.malformed b
+    | _ -> match operand b i with
+      | 0 -> check b (i + 1) stop
+      | _ -> refusal.malformed b

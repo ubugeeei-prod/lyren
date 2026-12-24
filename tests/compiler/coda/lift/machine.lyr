@@ -1,0 +1,209 @@
+// Run a B0 image and count its records. The input is a line `RECORDS SIZE`,
+// then the image, which has that many bytes, and then what the program reads.
+// The output has the form of the interpreter of Coda: what the program
+// writes, how it ended, and `spent N` if it ran a record.
+//
+//   return      the program halted
+//   trap        a record had no result
+//   exhausted   no unit was left for the next record
+//
+// This shares no code with the lifter or with Coda. It takes programs with up
+// to three MiB of memory and does not look for mistakes in an image. A record
+// takes about 6,000 of its own instructions, so it asks for the budget of
+// eight MiB.
+let env.memory := 8
+
+// The memory of the program, its operands, its return addresses, whether it
+// has written something, and the image with its header of four bytes.
+let most_memory := 3145728
+
+let operands    := most_memory
+
+let returns     := operands + 16384
+
+let written     := returns + 16384
+
+let image       := written + 4
+
+let records     := image + 4
+
+let extent      := image + 1310724
+
+let main :=
+  | (_ : u32) -> (
+    let b    := alloc extent;
+    let most := number 0;
+    let stop := number 0;
+    let _    := take b image (image + stop);
+    let (how, left) := run b 0 0 0 most;
+    let _ := match get (b, written) with
+      | 0 -> 0
+      | _ -> write 10;
+    let _ := word_of how |> print 0;
+    let _ := write 10;
+    match most - left with
+      | 0 -> 0
+      | _ -> (
+        let _ := print 0 "spent ";
+        let _ := decimal (most - left);
+        write 10
+      )
+  )
+
+let number :=
+  | (n : u32) : u32 -> (
+    let digit := read 0 - 48;
+    match digit with
+      | _ when digit < 10 -> number (n * 10 + digit)
+      | _                 -> n
+  )
+
+let take :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let _ := put (b, at, read 0);
+      take b (at + 1) stop
+    )
+
+let print :=
+  | (i : u32) (text : bytes) : u32 -> match i with
+    | _ when i = size text -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      print (i + 1) text
+    )
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n / 10 with
+      | 0 -> 0
+      | _ -> decimal (n / 10);
+    write (n % 10 + 48)
+  )
+
+// How the program stands after a record.
+let state := (
+  | goes_on
+  | halted
+  | trapped
+  | exhausted
+)
+
+let word_of :=
+  | (how : state) : bytes -> match how with
+    | goes_on   -> ""
+    | halted    -> "return"
+    | trapped   -> "trap"
+    | exhausted -> "exhausted"
+
+// Every record takes one unit first. Return how many are left.
+let run :=
+  | (b : bytes) (i depth calls left : u32) : (state, u32) -> match left with
+    | 0 -> (exhausted, 0)
+    | _ -> (
+      let (how, next, words, open) := step b i depth calls;
+      match how with
+        | goes_on   -> run b next words open (left - 1)
+        | halted    -> (how, left - 1)
+        | trapped   -> (how, left - 1)
+        | exhausted -> (how, left - 1)
+    )
+
+// Do what record i says. Return the next one, the number of operands and the
+// number of open calls.
+let step :=
+  | (b : bytes) (i depth calls : u32) : (state, u32, u32, u32) ->
+    match get (b, records + 5 * i) with
+      | 0  -> (halted, i, depth, calls)
+      | 1  -> target b i |> set_operand b depth 0 |> after (i + 1) (depth + 1) calls
+      | 2  -> after (i + 1) (depth - 1) calls 0
+      | 12 -> after (target b i) depth calls 0
+      | 14 -> set_word b (returns + 4 * calls) (i + 1)
+        |> after (target b i) depth (calls + 1)
+      | 15 -> after (word b (returns + 4 * calls - 4)) depth (calls - 1) 0
+      | 18 -> read 0 |> set_operand b depth 0 |> after (i + 1) (depth + 1) calls
+      | _  -> operand_at b depth 1 |> use b i depth calls
+
+// The number in a record.
+let target :=
+  | (b : bytes) (i : u32) : u32 -> word b (records + 5 * i + 1)
+
+// Do what a record says that reads the last operand.
+let use :=
+  | (b : bytes) (i depth calls y : u32) : (state, u32, u32, u32) -> (
+    let next := i + 1;
+    match get (b, records + 5 * i) with
+      | 3 -> set_operand b depth 0 y |> after next (depth + 1) calls
+      | 4 -> (
+        let _ := operand_at b depth 2 |> set_operand b depth 1;
+        set_operand b depth 2 y |> after next depth calls
+      )
+      | 8 when y = 0  -> trap 0
+      | 9 when y = 0  -> trap 0
+      | 13 when y = 0 -> after (target b i) (depth - 1) calls 0
+      | 13            -> after next (depth - 1) calls 0
+      | 16 when y < memory b -> get (b, y) |> set_operand b depth 1
+        |> after next depth calls
+      | 16 -> trap 0
+      | 17 -> (
+        let x := operand_at b depth 2;
+        match y with
+          | _ when 255 < y      -> trap 0
+          | _ when x < memory b -> put (b, x, y) |> after next (depth - 2) calls
+          | _                   -> trap 0
+      )
+      | 19 when y < 256 -> (
+        let _ := put (b, written, 1);
+        write y |> after next (depth - 1) calls
+      )
+      | 19 -> trap 0
+      | _  -> operand_at b depth 2
+        |> compute y (get (b, records + 5 * i))
+        |> set_operand b depth 2
+        |> after next (depth - 1) calls
+  )
+
+let after :=
+  | (next depth calls _ : u32) : (state, u32, u32, u32) ->
+    (goes_on, next, depth, calls)
+
+let trap :=
+  | (_ : u32) : (state, u32, u32, u32) -> (trapped, 0, 0, 0)
+
+// The header says how many MiB the program has.
+let memory :=
+  | (b : bytes) : u32 -> get (b, image + 3) * 1048576
+
+// The operand that is so many below the top, which is 1 for the last one.
+let operand_at :=
+  | (b : bytes) (depth k : u32) : u32 -> word b (operands + 4 * (depth - k))
+
+let set_operand :=
+  | (b : bytes) (depth k n : u32) : u32 -> set_word b (operands + 4 * (depth - k)) n
+
+let compute :=
+  | (y code x : u32) : u32 -> match code with
+    | 5             -> x + y
+    | 6             -> x - y
+    | 7             -> x * y
+    | 8             -> x / y
+    | 9             -> x % y
+    | 10 when x = y -> 1
+    | 10            -> 0
+    | _ when x < y  -> 1
+    | _             -> 0
+
+let word :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let low := get (b, at) + 256 * get (b, at + 1);
+    low + 65536 * get (b, at + 2) + 16777216 * get (b, at + 3)
+  )
+
+let set_word :=
+  | (b : bytes) (at n : u32) : u32 -> (
+    let _ := put (b, at, n % 256);
+    let _ := put (b, at + 1, n / 256   % 256);
+    let _ := put (b, at + 2, n / 65536 % 256);
+    put (b, at + 3, n / 16777216)
+  )

@@ -1,6 +1,6 @@
 # Suites of Coda
 
-Four suites hold [Coda](../../../coda/README.md) to its rules. Each reads tables
+Five suites hold [Coda](../../../coda/README.md) to its rules. Each reads tables
 with one case in a line, so most new cases need no code.
 
 | Suite | Program | What it compares |
@@ -9,9 +9,10 @@ with one case in a line, so most new cases need no code.
 | 51 | [graph/runs.lyr](graph/runs.lyr) | Runs in the interpreter and in the [engine of the Wasm suite](../wasm/README.md#execution-in-the-reference-engine) with stated answers |
 | 52 | [graph/passes.lyr](graph/passes.lyr) | Modules before and after the passes |
 | 55 | [machine/replay.lyr](machine/replay.lyr) | The registers, instructions, object files and runs of the lowerer for arm64 |
+| 62 | [lift/replay.lyr](lift/replay.lyr) | Programs of C0 as images and as the modules that the lifter makes of them |
 
-The pages of the [graph](graph/README.md) and the [machine](machine/README.md)
-describe their tables. A name in a table is unique, and a failure prints it.
+The pages of the [graph](graph/README.md), the [machine](machine/README.md) and
+the [lifter](lift/README.md) describe their tables. A name in a table is unique, and a failure prints it.
 [suite.lyr](suite.lyr) has what the suites share. It builds a tool from its last
 file, because [join.sh](../../../.x/join.sh) adds the modules that it imports.
 

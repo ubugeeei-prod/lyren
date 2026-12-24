@@ -1,0 +1,166 @@
+// The text of a function. The walk goes through it twice, since the inputs
+// of a join and the length of a segment are only known behind them. The
+// first round finds them and writes nothing.
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.lift.room
+
+let env.package.lift.refusal
+
+let env.package.lift.values
+
+let {public} round := (
+  | measured
+  | written
+)
+
+let {public} round_of :=
+  | (b : bytes) : round -> match get (b, room.round) with
+    | 0 -> measured
+    | _ -> written
+
+let {public} set_round :=
+  | (b : bytes) (r : round) : u32 -> match r with
+    | measured -> put (b, room.round, 0)
+    | written  -> put (b, room.round, 1)
+
+let {public} say :=
+  | (b : bytes) (part : bytes) : u32 -> match round_of b with
+    | measured -> 0
+    | written  -> text.show part
+
+let {public} decimal :=
+  | (b : bytes) (n : u32) : u32 -> match round_of b with
+    | measured -> 0
+    | written  -> text.decimal n
+
+let {public} signed :=
+  | (b : bytes) (n : u32) : u32 -> match n / 2147483648 with
+    | 0 -> decimal b n
+    | _ -> (
+      let _ := say b "-";
+      decimal b (0 - n)
+    )
+
+// A comma stands between two items of a list. The first one has none.
+let {public} first :=
+  | (b : bytes) : u32 -> put (b, room.comma, 0)
+
+let {public} next :=
+  | (b : bytes) : u32 -> match get (b, room.comma) with
+    | 0 -> put (b, room.comma, 1)
+    | _ -> say b ","
+
+let {public} value :=
+  | (b : bytes) (v : u32) : u32 -> (
+    let _ := say b ",";
+    values.number_of b v |> decimal b
+  )
+
+// Give a constant its number in this block before something uses it.
+let {public} ready :=
+  | (b : bytes) (v : u32) : u32 -> match values.is_unwritten b v with
+    | false -> 0
+    | true  -> (
+      let _ := values.place b v;
+      let _ := next b;
+      let _ := say b "[\"const\",\"i32\",";
+      let _ := match values.meaning_of b v with
+        | values.constant n -> signed b n
+        | values.result     -> 0;
+      say b "]"
+    )
+
+let {public} begin :=
+  | (b : bytes) (word : bytes) : u32 -> (
+    let _ := next b;
+    let _ := say b "[\"";
+    let _ := say b word;
+    say b "\""
+  )
+
+// An instruction without operands, such as enter.
+let {public} plain :=
+  | (b : bytes) (word : bytes) : u32 -> (
+    let _ := begin b word;
+    say b "]"
+  )
+
+// One with a number.
+let {public} amount :=
+  | (b : bytes) (word : bytes) (n : u32) : u32 -> (
+    let _ := begin b word;
+    let _ := say b ",";
+    let _ := decimal b n;
+    say b "]"
+  )
+
+let {public} single :=
+  | (b : bytes) (word : bytes) (x : u32) : u32 -> (
+    let _ := ready b x;
+    let _ := begin b word;
+    let _ := value b x;
+    say b "]"
+  )
+
+let {public} pair :=
+  | (b : bytes) (word : bytes) (x y : u32) : u32 -> (
+    let _ := ready b x;
+    let _ := ready b y;
+    let _ := begin b word;
+    let _ := value b x;
+    let _ := value b y;
+    say b "]"
+  )
+
+// A list of so many types.
+let {public} types :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := first b;
+    let _ := say b "[";
+    let _ := types_from b n;
+    say b "]"
+  )
+
+let types_from :=
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := next b;
+      let _ := say b "\"i32\"";
+      types_from b (n - 1)
+    )
+
+// Begin a block with so many inputs.
+let {public} block :=
+  | (b : bytes) (inputs : u32) : u32 -> (
+    let n := cells.load b room.blocks;
+    let _ := match n with
+      | 4095 -> refusal.too_large b
+      | _    -> cells.store b room.blocks (n + 1);
+    let _ := match n with
+      | 0 -> 0
+      | _ -> say b ",";
+    let _ := say b "\n    {\"args\":";
+    let _ := types b inputs;
+    let _ := say b ",\"body\":[";
+    first b
+  )
+
+// The ending of a block follows this, and one bracket closes both.
+let {public} ending :=
+  | (b : bytes) (word : bytes) : u32 -> (
+    let _ := say b "],\"end\":[\"";
+    let _ := say b word;
+    say b "\""
+  )
+
+// Begin a function, which is named after its first record.
+let {public} name :=
+  | (b : bytes) (record : u32) : u32 -> (
+    let _ := say b ",\n  {\"name\":\"f";
+    let _ := decimal b record;
+    say b "\",\"results\":"
+  )

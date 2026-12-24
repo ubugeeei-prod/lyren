@@ -1,0 +1,92 @@
+# Programs of C0 as modules
+
+C0 compiles S0 to a [B0 image](../../lyren/bootstrap/b0/README.md). The lifter
+reads such an image and writes the program as a module of
+[Wire v1](../graph/README.md). So every tool of this repository can run in the
+interpreter of Coda and go through its passes, and C0 stays as it is.
+
+```sh
+lyren build //coda:lift --profile release
+lyren build //coda:evaluate --profile release
+lyren build //coda:verify --profile dev
+P=.work/release/coda
+"$P/lift" < .work/dev/coda/verify.b0 > "$P/verify.json"
+{ echo '600000/1000000000 main'; cat "$P/verify.json" coda/examples/sum.json; } \
+  | "$P/evaluate"
+```
+
+This runs the verifier in the interpreter, on an example. It prints `return`,
+since the example is valid, and `spent` with the number of records that the
+image runs.
+
+## What becomes of an image
+
+An image of C0 starts with 271 records that are always the same: a trap, seven
+routines and the entry. The functions of the program follow. The module has a
+function `main` for the entry, `alloc` for the routine that takes memory, and
+`fN` for the function whose first record is N.
+
+| In the image | In the module |
+| --- | --- |
+| A slot of a frame, a word on the stack | The value itself, without any instruction |
+| A place where several ways meet | A block. Its inputs are the words of the stack that are not the same on all ways |
+| A jump back to the start of the function | An edge back to a block, so a loop |
+| A branch to the trap | `check` |
+| The index of `get` or `put` | `lt_u` with the size, `check`, `add`, and then `load8` or `store8` |
+| A byte that is stored or written | A `check` that it is less than 256 before it |
+| A word of a sum or a list in the arena | `load32` or `store32` |
+| The count of frames at address 0 | `enter`, `leave` and `frames` |
+| The units that the records take | One `spend` for each segment |
+
+A segment is a piece of code that runs as a whole unless it traps. It begins
+with a function or a block, behind a call and behind a byte that was read or
+written.
+
+## What stays the same
+
+A program that halts writes the same as a module, and spends the same units. If
+it traps, the module traps with the same output. It has paid for the whole
+segment by then, so it may have spent more. If the units do not suffice, both
+run out, and the module does not start a segment that it cannot pay. The
+[segment generator](../../lyren/compiler/backends/native/linux_segments.lyr) for
+Linux charges in the same way.
+
+The image has three properties that the lifter takes for granted, since C0 sees
+to them:
+
+- No `bytes` value has an address below 65,536. The frames are there, and the
+  module does not write them. An image that computes such an address itself
+  reads something else there as a module.
+- A function reads a slot only after it has written it. The lifter refuses a
+  slot that has no value on some way.
+- The words on the stack fit. B0 traps above 4,096 of them, over all open
+  calls. The module has no such limit, so it goes on.
+
+## Answers
+
+| Answer | Meaning |
+| --- | --- |
+| `malformed image` | The header is wrong, a record is cut off or unknown, or a branch leaves the image |
+| `unsupported record N` | C0 does not write record N there, or the lifter does not follow it. For N = 0 the first 271 records are not the ones that it knows |
+| `unsupported size` | More than 262,144 records or 4,000 functions, or a function with more than 4,000 joins, 4,095 blocks, 16,000 segments or 60,000 values |
+
+Each of these is the last line, and the tool ends with status 1. A part of the
+module can stand before it.
+
+## Files
+
+| File | Contents |
+| --- | --- |
+| [lift_main.lyr](lift_main.lyr) | The tool, and the functions `main` and `alloc` |
+| [image.lyr](image.lyr) | Reads an image and checks its records |
+| [runtime.lyr](runtime.lyr) | The 271 records of C0 and what a call of each routine costs |
+| [functions.lyr](functions.lyr) | Finds the functions, their inputs and their results |
+| [body.lyr](body.lyr) | Walks through a function, once to find joins and segments, and once to write |
+| [joins.lyr](joins.lyr) | The places where ways meet |
+| [values.lyr](values.lyr) | What stands in the slots and on the stack |
+| [out.lyr](out.lyr) | The text of the module |
+| [refusal.lyr](refusal.lyr) | The answers that give no module |
+| [room.lyr](room.lyr) | Where all of this lies in memory |
+
+[Suite 62](../../tests/compiler/coda/lift/README.md) runs programs as images and
+as modules.

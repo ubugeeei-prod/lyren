@@ -1,0 +1,233 @@
+// The functions of an image of C0. They follow the entry one after the
+// other. Each one counts its frame first, takes its inputs from the stack
+// into slots, and has its only return at the end.
+let env.package.graph.cells
+
+let env.package.lift.room
+
+let env.package.lift.refusal
+
+let env.package.lift.image
+
+let env.package.lift.runtime
+
+let {public} count :=
+  | (b : bytes) : u32 -> cells.load4 b room.function_count
+
+// The first record of function n, or the end of the image behind the last.
+let {public} head :=
+  | (b : bytes) (n : u32) : u32 -> cells.load4 b (room.heads + 4 * n)
+
+// The record behind the ones that count the frame. A function that calls
+// itself at its end jumps back to it.
+let {public} body :=
+  | (b : bytes) (n : u32) : u32 -> head b n + 6
+
+let {public} inputs :=
+  | (b : bytes) (n : u32) : u32 -> get (b, room.shapes + 2 * n)
+
+let {public} results :=
+  | (b : bytes) (n : u32) : u32 -> get (b, room.shapes + 2 * n + 1)
+
+let set_results :=
+  | (b : bytes) (n words : u32) : u32 -> put (b, room.shapes + 2 * n + 1, words)
+
+let unknown := 255
+
+// Find the functions in an image of so many records, and how many words
+// each one takes and returns.
+let {public} find :=
+  | (b : bytes) (stop : u32) : u32 -> (
+    let first := match runtime.first_function b with
+      | runtime.behind i -> i
+      | runtime.nowhere  -> refusal.record b 0;
+    let n := list b "0DL1AW" stop 0 first;
+    let _ := cells.store4 b room.function_count n;
+    let _ := clear b 0 stop;
+    let _ := settle b n;
+    clear b 0 stop
+  )
+
+let clear :=
+  | (b : bytes) (i stop : u32) : u32 -> (
+    let _ := cells.store b (room.ways + 2 * i) 0;
+    match i with
+      | _ when i = stop -> 0
+      | _               -> clear b (i + 1) stop
+  )
+
+// Return the number of functions from record i on, with the n before it.
+let list :=
+  | (b : bytes) (start : bytes) (stop n i : u32) : u32 -> (
+    let _ := cells.store4 b (room.heads + 4 * n) i;
+    match n with
+      | _ when i = stop                -> n
+      | _ when n = room.most_functions -> refusal.too_large b
+      | _ -> (
+        let next := match runtime.behind i |> runtime.follow b start with
+          | runtime.behind k -> k
+          | runtime.nowhere  -> refusal.record b i;
+        let _ := stored b next |> put_shape b n;
+        find_return b stop next + 1 |> list b start stop (n + 1)
+      )
+  )
+
+let find_return :=
+  | (b : bytes) (stop i : u32) : u32 -> match image.code_at b i with
+    | _ when i = stop -> refusal.record b (i - 1)
+    | 15              -> i
+    | _               -> find_return b stop (i + 1)
+
+let put_shape :=
+  | (b : bytes) (n words : u32) : u32 -> (
+    let _ := put (b, room.shapes + 2 * n, words);
+    set_results b n unknown
+  )
+
+// How many inputs a function has. It stores the last one first, so the
+// first slot that it names tells their number.
+let stored :=
+  | (b : bytes) (i : u32) : u32 -> match image.code_at b (i + 1) with
+    | 14 when image.operand b (i + 1) = 4 -> match image.code_at b i with
+      | 1 when image.operand b i < 252 -> image.operand b i / 4 + 1
+      | _                              -> 0
+    | _                                   -> 0
+
+// A function returns what stands on the stack at its end. That is known
+// once the calls on some way to the end are. No way leads out of some
+// functions, and nobody uses a result of these. So a number that fits their
+// callers will do, and one word is what fits most of them.
+let settle :=
+  | (b : bytes) (n : u32) : u32 -> match sweep b n settled with
+    | settled -> 0
+    | moving  -> settle b n
+    | stuck   -> (
+      let _ := last_unknown b n |> set_one b;
+      settle b n
+    )
+
+// What a sweep over all functions has left: none without a result, some and
+// it found others, or some and it found nothing.
+let progress := (
+  | settled
+  | moving
+  | stuck
+)
+
+// Callees mostly stand behind their callers, so begin with the last.
+let sweep :=
+  | (b : bytes) (n : u32) (so_far : progress) : progress -> match n with
+    | 0 -> so_far
+    | _ when results b (n - 1) < unknown -> sweep b (n - 1) so_far
+    | _ -> (
+      let height := inputs b (n - 1) + 1 |> scan b (body b (n - 1)) (head b n - 1);
+      match height with
+        | 0 -> still so_far |> sweep b (n - 1)
+        | _ -> (
+          let _ := set_results b (n - 1) (height - 1);
+          sweep b (n - 1) moving
+        )
+    )
+
+let still :=
+  | (so_far : progress) : progress -> match so_far with
+    | settled -> stuck
+    | moving  -> moving
+    | stuck   -> stuck
+
+let last_unknown :=
+  | (b : bytes) (n : u32) : u32 -> match results b (n - 1) with
+    | _ when results b (n - 1) = unknown -> n - 1
+    | _                                  -> last_unknown b (n - 1)
+
+let set_one :=
+  | (b : bytes) (n : u32) : u32 -> set_results b n 1
+
+// Follow the records from i to stop. before is the height of the stack plus
+// one, or 0 if no known way leads there. Return what it is at stop.
+let scan :=
+  | (b : bytes) (i stop before : u32) : u32 -> (
+    let marked := cells.load b (room.ways + 2 * i);
+    let now    := match marked with
+      | 0 -> before
+      | _ -> marked;
+    match now with
+      | _ when i = stop -> now
+      | 0               -> scan b (i + 1) stop 0
+      | _               -> pass b i stop now |> scan b (i + 1) stop
+  )
+
+// The height behind record i, or 0 if the code does not go on there or if
+// nothing is known about the function that it calls.
+let pass :=
+  | (b : bytes) (i stop now : u32) : u32 -> (
+    let (takes, gives) := image.nth b i |> effect b i;
+    let left := match takes with
+      | _ when takes < now -> now - takes
+      | _                  -> refusal.record b i;
+    match image.code_at b i with
+      | _ when gives = unknown                -> 0
+      | _ when room.most_words < left + gives -> refusal.record b i
+      | 12 -> (
+        let _ := mark b i stop left;
+        0
+      )
+      | 13 -> (
+        let _ := mark b i stop left;
+        left
+      )
+      | _  -> left + gives
+  )
+
+// Note the height at the target of a branch, if that is further on in the
+// function.
+let mark :=
+  | (b : bytes) (i stop height : u32) : u32 -> (
+    let to := image.operand b i;
+    match to with
+      | _ when to - i - 1 < stop - i -> cells.store b (room.ways + 2 * to) height
+      | _                            -> 0
+  )
+
+// The words that a record takes from the stack and leaves there.
+let effect :=
+  | (b : bytes) (i : u32) (r : image.record) : (u32, u32) -> match r with
+    | image.halt      -> (refusal.record b i, 0)
+    | image.number _  -> (0, 1)
+    | image.drop      -> (1, 0)
+    | image.copy      -> (1, 2)
+    | image.swap      -> (2, 2)
+    | image.compute _ -> (2, 1)
+    | image.jump    _ -> (0, 0)
+    | image.unless  _ -> (1, 0)
+    | image.call    to -> match runtime.routine_at to with
+      | runtime.store_slot -> (2, 0)
+      | runtime.load_slot  -> (1, 1)
+      | runtime.allocate   -> (1, 2)
+      | runtime.address    -> (3, 1)
+      | runtime.store_word -> (2, 0)
+      | runtime.load_word  -> (1, 1)
+      | runtime.write_word -> (2, 1)
+      | runtime.function   -> (
+        let n := starting_at b i to;
+        (inputs b n, results b n)
+      )
+    | image.back   -> (0, 0)
+    | image.load   -> (1, 1)
+    | image.store  -> (2, 0)
+    | image.input  -> (0, 1)
+    | image.output -> (1, 0)
+
+// The function that starts at a record. The call at i asks for it.
+let {public} starting_at :=
+  | (b : bytes) (i to : u32) : u32 -> search b i to 0 (count b)
+
+let search :=
+  | (b : bytes) (i to low high : u32) : u32 -> (
+    let middle := (low + high) / 2;
+    match head b middle with
+      | _ when head b middle = to -> middle
+      | _ when middle = low       -> refusal.record b i
+      | _ when head b middle < to -> search b i to middle high
+      | _                         -> search b i to low    middle
+  )
