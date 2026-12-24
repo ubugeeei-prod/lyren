@@ -198,7 +198,8 @@ The listing of calls lowers a C string as one address and counts it as
 one parameter toward the limit, returns a C string result in rax or r0,
 and refuses one as a status payload. The adjacent resolutions bind C
 string results on both sides and refuse one imported as an address and
-one that may be null imported as never null.
+one that may be null imported as never null. The last one resolves 255
+bindings of distinct symbols, as many as the limit allows.
 
 No row names a C string, so the string program checks none and lists
 adjacent strings only. From C, ASCII text, a lone terminator and UTF-8

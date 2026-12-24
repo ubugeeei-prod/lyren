@@ -355,20 +355,21 @@ let first_fault :=
           | fault_at why -> fault_at why
       )
 
-// The bindings of the target, in order.
-let select :=
-  | (target : abi.target) (given : bindings) : bindings -> match given with
-    | no_bindings -> no_bindings
-    | binding_then (current, later) -> match service_of target current with
-      | selected -> binding_then (current, select target later)
-      | excluded -> select target later
+let reversed :=
+  | (given seen : bindings) : bindings -> match given with
+    | no_bindings -> seen
+    | binding_then (current, later) -> reversed later (binding_then (current, seen))
 
-let count_excluded :=
-  | (target : abi.target) (given : bindings) (n : u32) : u32 -> match given with
-    | no_bindings -> n
-    | binding_then (current, later) -> match service_of target current with
-      | selected -> count_excluded target later n
-      | excluded -> count_excluded target later (n + 1)
+// The bindings of the target, in order, and how many others there are. Seen
+// holds the selected ones so far, the last one first, so that no frame waits
+// for the rest of the list.
+let select :=
+  | (target : abi.target) (given seen : bindings) (others : u32) : resolution ->
+    match given with
+      | no_bindings -> resolved (reversed seen no_bindings, others)
+      | binding_then (current, later) -> match service_of target current with
+        | selected -> select target later (binding_then (current, seen)) others
+        | excluded -> select target later seen (others + 1)
 
 // Count bindings, stopping one past the limit.
 let count_bindings :=
@@ -386,5 +387,4 @@ let {public} resolve :=
         unresolved (binding_limit + 1, too_many_bindings)
       | _ -> match first_fault given given 1 target with
         | fault_at found -> unresolved found
-        | no_fault ->
-          resolved (select target given, count_excluded target given 0)
+        | no_fault       -> select target given no_bindings 0
