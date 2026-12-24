@@ -1,7 +1,7 @@
 // A phase-zero request contains the lifecycle byte, phase and JSON packet.
 // Reuse the original buffer for phase one, appending the selected snapshot.
 let route :=
-  | (server label b : bytes) (n phase doc : u32) -> (
+  | (server label b : bytes) (n phase doc : u32) : outcome -> (
     let _     := put (b, 1, phase);
     let count := match phase with
       | 255 -> 2
@@ -18,13 +18,14 @@ let route :=
   )
 
 let start_request :=
-  | (service (server, _, label, _) : service, b : bytes, n : u32, valid : bool) -> (
-    let (ok, action) := match valid with
-      | true  -> route server label b n 0 0
-      | false -> (false, 0);
-    match ok with
-      | true  -> action
-      | false -> required (route server label b n 255 0)
+  | (host : service) (b : bytes) (n : u32) (held : frame_body) : u32 -> (
+    let service (server, _, label, _) := host;
+    let routed := match held with
+      | readable  -> route server label b n 0 0
+      | malformed -> rejected 0;
+    match routed with
+      | accepted action -> action
+      | rejected _      -> required (route server label b n 255 0)
   )
 
 let snapshot_operation :=
@@ -55,9 +56,9 @@ let render_input :=
         let mode := query_mode (first_byte data);
         (mode, outline_input server label data doc (tree_of slot))
       )
-      | _ when snapshot_operation op -> match length data < 4 with
-        | true  -> (op, io_fail "Short LSP snapshot.\n")
-        | false -> (
+      | _ when snapshot_operation op -> match data with
+        | _ when length data < 4 -> (op, io_fail "Short LSP snapshot.\n")
+        | _ -> (
           let _ := remember slot uri doc data;
           (op, diagnostics op uri slot data server label tools)
         )
@@ -112,10 +113,9 @@ let resume :=
   | (host : service) (b : bytes) (n uri : u32) -> (
     let service (server, _, label, _) := host;
     let (slot, doc) := lookup uri;
-    let (ok, action) := route server label b n 1 doc;
-    match ok with
-      | false -> 0
-      | true  -> answer action uri slot doc host
+    match route server label b n 1 doc with
+      | accepted action -> answer action uri slot doc host
+      | rejected _      -> 0
   )
 
 let dispatch :=
@@ -162,11 +162,11 @@ let read_body :=
     )
 
 let read_frame :=
-  | (b : bytes) (n : u32) -> match json_limit < n with
-    | true  -> payload b n 0
-    | false -> (
+  | (b : bytes) (n : u32) : frame_body -> match n with
+    | _ when json_limit < n -> payload b n 0
+    | _ -> (
       let _ := read_body b 6 n;
-      true
+      readable
     )
 
 let session :=
@@ -176,10 +176,10 @@ let session :=
     match n with
       | 4294967295 -> 0
       | _ -> (
-        let valid  := read_frame b n;
+        let held   := read_frame b n;
         let _      := put (b, 0, state);
         let _      := store_word b 2 n;
-        let action := start_request (host, b, n, valid);
+        let action := start_request host b n held;
         let (next, reply) := dispatch host b n state action;
         let _ := send (stream, reply);
         let _ := reclaim_records host;

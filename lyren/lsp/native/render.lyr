@@ -33,7 +33,7 @@ let fragment_result :=
 // A next-dialect filter on the snapshot text, after its request byte if
 // it takes one.
 let next_on_text :=
-  | (server label : bytes) (tool request snapshot : u32) -> (
+  | (server label : bytes) (tool request snapshot : u32) : outcome -> (
     let src := io_result (host_memfd label);
     let _   := match request with
       | 0 -> 0
@@ -54,10 +54,7 @@ let next_answer :=
     let _   := match second with
       | 0 -> 0
       | _ -> emit_data src second;
-    let (answered, reply) := invoke_next server label tool src;
-    match answered with
-      | true  -> reply
-      | false -> 0
+    output_of (invoke_next server label tool src)
   )
 
 // The checker reads a tree image and writes a checked image, which the
@@ -76,15 +73,15 @@ let next_verdict :=
 // count after the magic bytes, the 35 kind codes, the source length and
 // the root: at byte 47 of the image, past the record's own length word.
 // An image shorter than its 55-byte header is left to lsp_syntax, which
-// reads it as malformed.
-let image_repaired :=
-  | (image : u32) : bool -> match length image < 55 with
-    | true  -> false
-    | false -> (
+// reads it as malformed, so it counts no repairs.
+let repair_count :=
+  | (image : u32) : u32 -> match image with
+    | _ when length image < 55 -> 0
+    | _ -> (
       let b := scratch 0;
       let _ := position_fd (data_fd 0) (image + 51);
       let _ := read_all (data_fd 0) b 12 4;
-      0 < load_word b 12
+      load_word b 12
     )
 
 // Request I of the parse filter writes a tree image, or a limit failure
@@ -96,25 +93,25 @@ let image_repaired :=
 // then. The slot keeps the image for the queries of this snapshot.
 let next_items :=
   | (server label : bytes) (slot snapshot : u32) -> (
-    let (parsed, output) := next_on_text server label next_parse_tool 73 snapshot;
-    let src := io_result (host_memfd label);
-    let _   := match parsed with
-      | true  -> (
-        let _       := keep_tree slot output;
-        let verdict := match image_repaired output with
-          | true  -> 0
-          | false -> next_verdict server label output;
+    let parsed := next_on_text server label next_parse_tool 73 snapshot;
+    let src    := io_result (host_memfd label);
+    let _      := match parsed with
+      | accepted image -> (
+        let _       := keep_tree slot image;
+        let verdict := match repair_count image with
+          | 0 -> next_verdict server label image
+          | _ -> 0;
         let n := chunk (length verdict, 32);
         let _ := send_byte src 86;
         let _ := send_byte src n;
         let _ := transfer (data_fd 0) (verdict + 4) src 0 n;
-        emit_data src output
+        emit_data src image
       )
-      | false -> (
-        let n := chunk (length output, 32);
+      | rejected limit -> (
+        let n := chunk (length limit, 32);
         let _ := send_byte src 70;
         let _ := send_byte src n;
-        let _ := transfer (data_fd 0) (output + 4) src 0 n;
+        let _ := transfer (data_fd 0) (limit + 4) src 0 n;
         transfer (data_fd 0) (snapshot + 8) src 0 (length snapshot - 4)
       );
     required (invoke_next server label next_items_tool src)
@@ -128,15 +125,13 @@ let next_items :=
 // byte before consume reuses it for the ID's length.
 let outline_input :=
   | (server label : bytes) (data snapshot tree : u32) -> (
-    let (parsed, image) := match tree with
-      | 0 -> next_on_text server label next_parse_tool 73 snapshot
-      | _ -> (true, tree);
+    let image := match tree with
+      | 0 -> output_of (next_on_text server label next_parse_tool 73 snapshot)
+      | _ -> tree;
     let fd := io_result (host_memfd label);
     let _  := transfer (data_fd 0) (data + 4) fd 0 1;
     let _  := packet fd (consume data 1);
-    let _  := match parsed with
-      | true  -> emit_data fd image
-      | false -> 0;
+    let _  := emit_data fd image;
     fd
   )
 
@@ -151,26 +146,30 @@ let check_snapshot :=
       | _  -> (fragment, 8);
     match size path with
       | 0 -> (mode, 0)
-      | _ -> (
-        let (ok, result) := analyze_source path label snapshot;
-        match ok with
-          | false -> (mode, diagnostic prefix result)
-          | true  -> match op with
-            | 6 -> (mode, 0)
-            | _ -> (fragment_result mode result, 0)
-      )
+      | _ -> match analyze_source path label snapshot with
+        | rejected result -> (mode, diagnostic prefix result)
+        | accepted result -> match op with
+          | 6 -> (mode, 0)
+          | _ -> (fragment_result mode result, 0)
   )
 
-// Whether the text of a snapshot, after its length and version words,
-// begins with the projection that marks a first-boot manifest.
-let manifest_text :=
-  | (snapshot : u32) (projection : bytes) : bool ->
-    match length snapshot - 4 < size projection with
-      | true  -> false
-      | false -> (
-        let _ := position_fd (data_fd 0) (snapshot + 8);
-        equal_literal projection 0
-      )
+// The two notations of a .config.lyr.
+let notation := (
+  | first_boot_manifest
+  | ordinary_module
+)
+
+// A first-boot manifest begins with the projection, after the length and
+// version words of its snapshot.
+let notation_of :=
+  | (snapshot : u32) (projection : bytes) : notation -> match snapshot with
+    | _ when length snapshot - 4 < size projection -> ordinary_module
+    | _ -> (
+      let _ := position_fd (data_fd 0) (snapshot + 8);
+      match snapshot with
+        | _ when equal_literal projection 0 -> first_boot_manifest
+        | _                                 -> ordinary_module
+    )
 
 // The front end reads the packaged prelude, env.std.build and its comptime
 // host, and then the module. Return that unit and the module's offset in it.
@@ -187,9 +186,9 @@ let module_unit :=
 
 // The index of the first @ in b from i, or end without one.
 let at_sign :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> end
-    | false -> match get (b, i) with
+  | (b : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> end
+    | _ -> match get (b, i) with
       | 64 -> i
       | _  -> at_sign b (i + 1) end
 
@@ -213,13 +212,13 @@ let relocated :=
     let _  := position_fd (data_fd 0) (h + 4);
     let _  := read_all (data_fd 0) b 16 n;
     let at := at_sign b 16 (16 + n);
-    match at = 16 + n with
-      | true  -> h
-      | false -> (
+    match at with
+      | _ when at = 16 + n -> h
+      | _ -> (
         let offset := decimal_value b (at + 1) (16 + n) 0;
-        let moved  := match offset < start with
-          | true  -> 0
-          | false -> offset - start;
+        let moved  := match offset with
+          | _ when offset < start -> 0
+          | _                     -> offset - start;
         append (slice h 0 (at - 16 + 1)) (digits moved)
       )
   )
@@ -231,19 +230,15 @@ let configuration_error :=
   | (label prefix : bytes) (snapshot : u32) (config : configuration) : u32 ->
     match config with
       | configuration_tools (reader, front_end, prelude, projection) ->
-        match manifest_text snapshot projection with
-          | true  -> (
-            let (accepted, result) := analyze_source reader label snapshot;
-            match accepted with
-              | true  -> 0
-              | false -> diagnostic prefix result
-          )
-          | false -> (
+        match notation_of snapshot projection with
+          | first_boot_manifest -> match analyze_source reader label snapshot with
+            | accepted _      -> 0
+            | rejected result -> diagnostic prefix result
+          | ordinary_module     -> (
             let (unit, start) := module_unit label prelude snapshot;
-            let (checked, result) := invoke (front_end, label, unit);
-            match checked with
-              | true  -> 0
-              | false -> diagnostic prefix (relocated result start)
+            match invoke (front_end, label, unit) with
+              | accepted _      -> 0
+              | rejected result -> diagnostic prefix (relocated result start)
           )
 
 let diagnostics :=
@@ -277,10 +272,10 @@ let clear_diagnostics :=
 // The formatter's text or its failure goes back to the router, which
 // replies with an edit, no edit or the failure.
 let format_reply :=
-  | (prefix label : bytes) (ok : bool) (text id snapshot : u32) -> (
-    let (op, result) := match ok with
-      | true  -> (10, text)
-      | false -> (11, diagnostic prefix text);
+  | (prefix label : bytes) (laid : outcome) (id snapshot : u32) -> (
+    let (op, result) := match laid with
+      | accepted text   -> (10, text)
+      | rejected reason -> (11, diagnostic prefix reason);
     let fd := io_result (host_memfd label);
     let _  := send_byte fd op;
     let _  := packet fd id;
@@ -296,12 +291,12 @@ let formatting :=
     let analyzers (_, _, _, fmt, _, prefix, _, _) := tools;
     match op with
       | 17 -> (
-        let (ok, text) := next_on_text server label next_layout_tool 0 snapshot;
-        format_reply (alloc 0) label ok text id snapshot
+        let laid := next_on_text server label next_layout_tool 0 snapshot;
+        format_reply (alloc 0) label laid id snapshot
       )
       | _  -> (
-        let (ok, text) := analyze_source fmt label snapshot;
-        format_reply prefix label ok text id snapshot
+        let laid := analyze_source fmt label snapshot;
+        format_reply prefix label laid id snapshot
       )
   )
 
@@ -314,21 +309,13 @@ let checked_row :=
     let _  := send_byte fd 13;
     let _  := transfer (data_fd 0) (data + 4) fd 0 4;
     let _  := packet fd snapshot;
-    let (ok, row) := invoke (render, label, fd);
-    match ok with
-      | true  -> row
-      | false -> 0
+    output_of (invoke (render, label, fd))
   )
 
 let ordinary_hover :=
   | (op data snapshot : u32) (label types render : bytes) -> match op with
     | 13 -> checked_row data snapshot label render
-    | _  -> (
-      let (checked, rows) := analyze_source types label snapshot;
-      match checked with
-        | true  -> rows
-        | false -> 0
-    )
+    | _  -> output_of (analyze_source types label snapshot)
 
 // A signature row names an original token. Use the ordinary fact renderer
 // even when the declaration surrounding that token is dependent.
@@ -337,14 +324,11 @@ let hover_source :=
     let analyzers (_, _, _, _, types, _, _, signatures) := tools;
     match size signatures with
       | 0 -> ordinary_hover op data snapshot label types render
-      | _ -> (
-        let (ok, rows) := analyze_source signatures label snapshot;
-        match ok with
-          | false -> 0
-          | true  -> match length rows with
-            | 0 -> ordinary_hover op data snapshot label types render
-            | _ -> rows
-      )
+      | _ -> match analyze_source signatures label snapshot with
+        | rejected _    -> 0
+        | accepted rows -> match length rows with
+          | 0 -> ordinary_hover op data snapshot label types render
+          | _ -> rows
   )
 
 // The router renders every hover from rows, as operation 12.
