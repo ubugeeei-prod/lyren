@@ -123,33 +123,30 @@ let member_bytes :=
     (from stop i n : u32) : u32 -> match fields with
     | abi.no_members -> n
     | abi.member (_, ty, later) -> (
-      let at     := abi.offset laid i;
-      let inside := match at < from with
-        | true  -> false
-        | false -> at < stop;
-      let counted := match inside with
-        | true  -> n + abi.scalar_size target_key ty
-        | false -> n;
+      let at      := abi.offset laid i;
+      let counted := match true with
+        | _ when at < from -> n
+        | _ when at < stop -> n + abi.scalar_size target_key ty
+        | _                -> n;
       member_bytes target_key later laid from stop (i + 1) counted
     )
 
 // Whether a register piece holds bytes of no member: padding the callee
-// ignores.
+// ignores. A piece on the stack counts as full.
 let register_padding :=
   | (target_key : abi.target) (fields : abi.members) (laid : abi.layout)
     (pieces : calls.pieces) : bool -> match pieces with
     | calls.no_pieces -> false
     | calls.piece (from, count, home, later) -> (
-      let held        := member_bytes target_key fields laid from (from + count) 0 0;
-      let in_register := match home with
-        | calls.core _           -> true
-        | calls.float_register _ -> true
-        | calls.stack_at _       -> false;
-      match in_register with
-        | true  -> match held < count with
-          | true  -> true
-          | false -> register_padding target_key fields laid later
-        | false -> register_padding target_key fields laid later
+      let held := match home with
+        | calls.core _ ->
+          member_bytes target_key fields laid from (from + count) 0 0
+        | calls.float_register _ ->
+          member_bytes target_key fields laid from (from + count) 0 0
+        | calls.stack_at _ -> count;
+      match true with
+        | _ when held < count -> true
+        | _                   -> register_padding target_key fields laid later
     )
 
 // first..last of length units starting at first.
@@ -276,13 +273,13 @@ let reg_phrases :=
         register_bits x86 fields laid argument_pieces (header_values input) 0 "";
       let at_return :=
         register_bits x86 fields laid result_pieces (header_values output) 0 "";
-      let padded := match register_padding x86 fields laid argument_pieces with
-        | true  -> true
-        | false -> register_padding x86 fields laid result_pieces;
       let phrases := listed (at_call, at_return);
-      match padded with
-        | true  -> listed (phrases, "ignore padding")
-        | false -> phrases
+      match true with
+        | _ when register_padding x86 fields laid argument_pieces ->
+          listed (phrases, "ignore padding")
+        | _ when register_padding x86 fields laid result_pieces   ->
+          listed (phrases, "ignore padding")
+        | _                                                       -> phrases
     )
     | calls.returns_nothing   -> "no result"
     | calls.returns_through _ -> returned_homes abi.linux returned
