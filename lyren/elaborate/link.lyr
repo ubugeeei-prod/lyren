@@ -9,7 +9,9 @@
 // number of its module, see name_module in lyren/syntax/arena.lyr, and an
 // imported name that of the module that declares it. A selection
 // option.map from an imported module becomes one name, which stands for the
-// name map of that module, see denoted_name there.
+// name map of that module, see denoted_name there. An import that renames,
+// as let env.path.(local := map), leaves local as it is written and has it
+// stand for the name map too.
 // Readers compare the numbers of declarations and not those of locals. The
 // last module stays open and has no number, so a unit without headers
 // keeps its image.
@@ -32,7 +34,7 @@ let export_head_base := 4096
 let import_base      := 6144
 
 // A source has at most 16,384 tokens, and an imported or exported name
-// takes two, its own and a comma, a dot or a bar.
+// takes two at least, its own and a comma, a dot or a bar.
 let export_base     := 104448
 
 let link_table_size := 202752
@@ -159,8 +161,8 @@ let published :=
         spells b (first_child b scope) (packed 112 117 98 108) (packed 105 99 0 0)
   )
 
-// The first name in the group of an import, or zero when the import has
-// none or lists anything but names.
+// The first element in the group of an import, or zero when the import has
+// none or lists anything but names and renames.
 let imported_names :=
   | (b : bytes) (select : u32) : u32 -> (
     let group := next_sibling b (first_child b select);
@@ -175,12 +177,30 @@ let imported_names :=
         | false -> 0
   )
 
+// An element is the name of a module's binding, which the import keeps, or
+// a rename local := name.
 let all_names :=
-  | (b : bytes) (node : u32) : bool -> match node with
-    | 0 -> true
-    | _ -> match node_kind b node = tree_name with
-      | true  -> all_names b (next_sibling b node)
-      | false -> false
+  | (b : bytes) (element : u32) : bool -> (
+    let local := bound_name b element;
+    let given := selected_name b element;
+    match true with
+      | _ when element = 0 -> true
+      | _ when opposite (node_kind b local = tree_name) -> false
+      | _ when opposite (node_kind b given = tree_name) -> false
+      | _ -> all_names b (next_sibling b element)
+  )
+
+let bound_name :=
+  | (b : bytes) (element : u32) : u32 ->
+    match node_kind b element = tree_assignment with
+      | true  -> first_child b element
+      | false -> element
+
+let selected_name :=
+  | (b : bytes) (element : u32) : u32 ->
+    match node_kind b element = tree_assignment with
+      | true  -> next_sibling b (first_child b element)
+      | false -> element
 
 // The first constructor of the sum that a declaration binds, or zero. A sum
 // is a group of alternatives, or one clause from its type parameters to
@@ -243,11 +263,11 @@ let export_constructors :=
 // The names of let {public} env.path.(names) keep the modules that they
 // have.
 let export_list :=
-  | (b l : bytes) (name number : u32) : u32 -> match name with
+  | (b l : bytes) (element number : u32) : u32 -> match element with
     | 0 -> 0
     | _ -> (
-      let _ := export_name b l name number;
-      export_list b l (next_sibling b name) number
+      let _ := export_name b l (bound_name b element) number;
+      export_list b l (next_sibling b element) number
     )
 
 let export_declaration :=
@@ -285,13 +305,6 @@ let find_export :=
         | _                         -> find_export b l name number next
     )
 
-// The number of the module that declares the given name, or that of no
-// module when there is none.
-let given_module :=
-  | (b : bytes) (given : u32) : u32 -> match given with
-    | 0 -> module_unresolved
-    | _ -> name_module b given
-
 // The name that the closed module at row gives under this one, or zero.
 let given_name :=
   | (b l : bytes) (name row : u32) : u32 -> (
@@ -307,6 +320,26 @@ let set_module :=
       | true  -> put (b, name + 3, 0)
       | false -> 0;
     put (b, name + 1, number)
+  )
+
+// A name stands for the one that a module gives, or for nothing when that
+// is zero. It has the module of that name and, if it is spelled in another
+// way, the name that gives it its spelling as its child. The given name may
+// stand for another one itself.
+let stand_for :=
+  | (b : bytes) (name given : u32) : u32 -> (
+    let denoted := denoted_name b given;
+    match true with
+      | _ when given = 0            -> set_module b name module_unresolved
+      | _ when alike b name denoted -> set_module b name (name_module b given)
+      | _                           -> link_to b name given
+  )
+
+let link_to :=
+  | (b : bytes) (name given : u32) : u32 -> (
+    let _ := put (b, name + 3, name_linked);
+    let _ := store_word b (name + 12) (denoted_name b given);
+    set_module b name (name_module b given)
   )
 
 // An import stands for the row of an imported module, or zero for the
@@ -342,25 +375,37 @@ let add_import :=
   | (b l : bytes) (name row : u32) : u32 ->
     enter_name l name (name_slot b name import_head_base) 4 row
 
-// Give each name of a list the module that the closed module at row gives
-// it, or the prelude, row zero. A name imported twice is unresolved, and so
-// is one that the module keeps to itself. Return how many were.
+// Have each name of a list stand for what the closed module at row gives,
+// or the prelude, row zero. A name imported twice is unresolved, and so is
+// one that the module keeps to itself. Return how many were.
 let import_list :=
-  | (b l : bytes) (name row wrong : u32) : u32 -> match name with
+  | (b l : bytes) (element row wrong : u32) : u32 -> match element with
     | 0 -> wrong
     | _ -> (
-      let known := imported_as b l name sort_name;
-      let given := match true with
-        | _ when 0 < known            -> module_unresolved
-        | _ when 0 < row              -> given_module b (given_name b l name row)
-        | _ when 0 < node_fact b name -> module_builtin
-        | _                           -> module_unresolved;
-      let _     := set_module b name given;
+      let name     := bound_name b element;
+      let selected := selected_name b element;
+      let known    := imported_as b l name sort_name;
+      let given    := match row with
+        | 0 -> prelude_word b selected
+        | _ -> given_name b l selected row;
+      let _ := stand_for b selected given;
+      let _ := match known with
+        | 0 -> stand_for b name given
+        | _ -> stand_for b name 0;
       let _     := add_import b l name 0;
-      let after := next_sibling b name;
-      match given = module_unresolved with
+      let after := next_sibling b element;
+      match name_module b name = module_unresolved with
         | true  -> import_list b l after row (wrong + 1)
         | false -> import_list b l after row wrong
+    )
+
+// The name itself when it spells a prelude word, or zero.
+let prelude_word :=
+  | (b : bytes) (name : u32) : u32 -> match node_fact b name with
+    | 0 -> 0
+    | _ -> (
+      let _ := set_module b name module_builtin;
+      name
     )
 
 // A linked header or import leaves the tree. The checker rejects one that
@@ -432,11 +477,11 @@ let own_name :=
   )
 
 let own_names :=
-  | (b l : bytes) (name number : u32) : u32 -> match name with
+  | (b l : bytes) (element number : u32) : u32 -> match element with
     | 0 -> 0
     | _ -> (
-      let _ := own_name b l name number;
-      own_names b l (next_sibling b name) number
+      let _ := own_name b l (bound_name b element) number;
+      own_names b l (next_sibling b element) number
     )
 
 let own_constructors :=
@@ -460,8 +505,8 @@ let link_imports :=
         let names := imported_names b bound;
         let _     := match names with
           | 0 -> 0
-          | _ when 0 < name_module b names -> 0
-          | _                              -> own_names b l names number;
+          | _ when 0 < name_module b (bound_name b names) -> 0
+          | _                                             -> own_names b l names number;
         link_imports b l (next_sibling b node) header number
       )
   )
@@ -482,7 +527,7 @@ let link_name :=
   | (b l : bytes) (name number : u32) : u32 -> (
     let entry := imported_as b l name sort_name;
     match true with
-      | _ when 0 < entry  -> put (b, name + 1, name_module b (load_word l entry))
+      | _ when 0 < entry  -> stand_for b name (load_word l entry)
       | _ when 0 < number -> put (b, name + 1, number)
       | _                 -> 0
   )
@@ -501,31 +546,23 @@ let link_selection :=
       | _ when opposite (node_kind b member = tree_name) ->
         link_tree b l owner number
       | _ -> (
-        let row   := load_word l (entry + 8);
-        let given := given_name b l member row;
-        match given with
-          | 0 -> unresolved_member b select member
-          | _ -> become_name b select given
+        let row := load_word l (entry + 8);
+        become_name b select member (given_name b l member row)
       )
   )
 
+// The finding points at the member if the module does not give it.
 let become_name :=
-  | (b : bytes) (select given : u32) : u32 -> (
-    let _ := put (b, select, tree_name);
-    let _ := put (b, select + 2, node_height b given);
-    let _ := put (b, select + 3, name_linked);
-    let _ := store_word b (select + 12) given;
-    set_module b select (name_module b given)
-  )
-
-// The finding points at the member, which the module does not give.
-let unresolved_member :=
-  | (b : bytes) (select member : u32) : u32 -> (
+  | (b : bytes) (select member given : u32) : u32 -> (
     let _ := put (b, select, tree_name);
     let _ := put (b, select + 2, node_height b member);
-    let _ := store_word b (select + 4) (node_start b member);
-    let _ := store_word b (select + 12) 0;
-    set_module b select module_unresolved
+    match given with
+      | 0 -> (
+        let _ := store_word b (select + 4) (node_start b member);
+        let _ := store_word b (select + 12) 0;
+        set_module b select module_unresolved
+      )
+      | _ -> link_to b select given
   )
 
 // Link the declarations of a module from node to its header. An import

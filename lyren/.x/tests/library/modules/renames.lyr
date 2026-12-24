@@ -1,0 +1,290 @@
+// LIB.MOD - 17, Discovery and scope: an import may give a name another one,
+// as let env.path.(local := exported). The left side is the name that the
+// module writes and the right side the one that the other module gives.
+
+// The renamed function runs beside one that keeps its name: 3 * 2 + 1.
+let renamed := (
+  id := "LIB.MOD.029",
+  source := raw """
+    let {public} twice : u32 -> u32 :=
+      | x -> x * 2
+
+    let {public} next : u32 -> u32 :=
+      | x -> x + 1
+
+    let env.module := env.demo.arith
+
+    let env.demo.arith.(double := twice, next)
+
+    let main :=
+      | () -> next (double 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pass),
+)
+
+// The import brings double and not twice.
+let exported_unbound := (
+  id := "LIB.MOD.030",
+  source := raw """
+    let {public} twice : u32 -> u32 :=
+      | x -> x * 2
+
+    let env.module := env.demo.arith
+
+    let env.demo.arith.(double := twice)
+
+    let main :=
+      | () -> twice 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unbound_name,
+    at := (line := 9, text := "twice"),
+    message := "This module calls twice double.",
+  ),
+)
+
+// So two modules may give a name that the program tells apart.
+let told_apart := (
+  id := "LIB.MOD.031",
+  source := raw """
+    let {public} size : u32 := 6
+
+    let env.module := env.demo.left
+
+    let {public} size : u32 := 7
+
+    let env.module := env.demo.right
+
+    let env.demo.left.(left_size := size)
+
+    let env.demo.right.(right_size := size)
+
+    let main :=
+      | () -> left_size * right_size
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "42", native := pending),
+)
+
+// The left names of a module's imports differ.
+let repeated_local := (
+  id := "LIB.MOD.032",
+  source := raw """
+    let {public} six : u32 := 6
+
+    let {public} seven : u32 := 7
+
+    let env.module := env.demo.numbers
+
+    let env.demo.numbers.(six, six := seven)
+
+    let main :=
+      | () -> six
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := duplicate_name,
+    at := (line := 7, text := "six := seven"),
+    message := "The import already has six.",
+  ),
+)
+
+// The right name has to be public.
+let private_exported := (
+  id := "LIB.MOD.033",
+  source := raw """
+    let seed := 7
+
+    let env.module := env.demo.numbers
+
+    let env.demo.numbers.(start := seed)
+
+    let main :=
+      | () -> start
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_name,
+    at := (line := 5, text := "seed"),
+    message := "seed is not public in env.demo.numbers.",
+  ),
+)
+
+// A type and its constructors take new names too, also in patterns. The
+// value keeps the constructor that made it.
+let constructors_renamed := (
+  id := "LIB.MOD.034",
+  source := raw """
+    let {public} shape := (
+      | dot
+      | line u32
+    )
+
+    let env.module := env.demo.shapes
+
+    let env.demo.shapes.(figure := shape, point := dot, bar := line)
+
+    let longer : figure -> figure :=
+      | f -> match f with
+        | point -> bar 1
+        | bar n -> bar (n + 1)
+
+    let main :=
+      | () -> longer (longer point)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "line 2", native := pending),
+)
+
+// Both constructors are still those of shape, so one arm does not cover it.
+let constructor_uncovered := (
+  id := "LIB.MOD.035",
+  source := raw """
+    let {public} shape := (
+      | dot
+      | line u32
+    )
+
+    let env.module := env.demo.shapes
+
+    let env.demo.shapes.(shape, point := dot)
+
+    let length : shape -> u32 :=
+      | s -> match s with
+        | point -> 0
+
+    let main :=
+      | () -> length point
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 11, text := "match s with"),
+    message := "No arm takes the constructor line.",
+  ),
+)
+
+// A public import passes the new name on, so an export can keep its old
+// name beside the new one.
+let passed_on_renamed := (
+  id := "LIB.MOD.036",
+  source := raw """
+    let {public} next : u32 -> u32 :=
+      | x -> x + 1
+
+    let env.module := env.demo.steps
+
+    let {public} env.demo.steps.(next, successor := next)
+
+    let env.module := env.demo.api
+
+    let env.demo.api.(next, advance := successor)
+
+    let env.demo.api
+
+    let main :=
+      | () -> api.successor (advance (next 4))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pass),
+)
+
+// Words of the prelude can be renamed as well.
+let prelude_renamed := (
+  id := "LIB.MOD.037",
+  source := raw """
+    let env.builtin.(maybe := option, just := some, nothing := none)
+
+    let or_zero : maybe u32 -> u32 :=
+      | item -> match item with
+        | nothing -> 0
+        | just x  -> x
+
+    let main :=
+      | () -> or_zero (just 5) + or_zero nothing
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pass),
+)
+
+// A local hides the renamed import, whose declaration has another name.
+let renamed_hidden := (
+  id := "LIB.MOD.038",
+  source := raw """
+    let {public} six : u32 := 6
+
+    let env.module := env.demo.numbers
+
+    let env.demo.numbers.(count := six)
+
+    let add_one :=
+      | (count : u32) -> count + 1
+
+    let main :=
+      | () -> (
+        let six : u32 := 100;
+        add_one six + count
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "107", native := pending),
+)
+
+// The module cannot declare the new name either.
+let renamed_declared := (
+  id := "LIB.MOD.039",
+  source := raw """
+    let {public} six : u32 := 6
+
+    let env.module := env.demo.numbers
+
+    let env.demo.numbers.(count := six)
+
+    let count := 5
+
+    let main :=
+      | () -> count
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := duplicate_name,
+    at := (line := 7, text := "count"),
+    message := "The import already has count.",
+  ),
+)
