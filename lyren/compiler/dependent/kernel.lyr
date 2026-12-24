@@ -10,208 +10,103 @@ let env.package.dependent.syntax.(fits_word)
 let env.package.dependent.terms
 let env.package.dependent.terms.(universe)
 
-let {super} invalid_evidence :=
-  | (b : bytes) -> arena.reject b 38 (arena.load32 b 48)
-
-let assumption :=
-  | (b : bytes) (scope key : u32) : u32 -> match scope with
-    | 0 -> 0
-    | _ when first b scope = key -> second b scope
-    | _                          -> assumption b (third b scope) key
-
-let {super} extend_scope :=
-  | (b : bytes) (scope key domain : u32) -> match tag_of b key with
-    | 1 when first b key = 0 -> match assumption b scope key with
-      | 0 -> node b 30 0 key domain scope
-      | _ -> invalid_evidence b
-    | _                      -> invalid_evidence b
-
-let verify_rank :=
-  | (b : bytes) (scope rank : u32) : u32 -> (
-    let _      := arena.enter b;
-    let base   := first b rank;
-    let result := match tag_of b rank with
-      | _ when failed b  -> 0
-      | 15 when base = 0 -> rank
-      | 15 -> match tag_of b (assumption b scope base) with
-        | 4 -> rank
-        | _ -> invalid_evidence b
-      | 16 -> (
-        let _ := verify_rank b scope base;
-        let _ := verify_rank b scope (second b rank);
-        rank
-      )
-      | _  -> invalid_evidence b;
-    arena.leave b result
+let {super} recheck :=
+  | (b : bytes) -> (
+    let _    := put (b, 25, 0);
+    let head := prepare_evidence b (arena.load32 b 20) 0;
+    let _    := verify_chain b head;
+    store32 b 52 0
   )
 
-let {super} sort_rank :=
-  | (b : bytes) (ty : u32) ->
-    match tag_of b ty with
-      | 3 -> first b ty
-      | _ -> invalid_evidence b
+let verify_chain :=
+  | (b : bytes) (item : u32) : u32 -> match item with
+    | 0               -> 0
+    | _ when failed b -> 0
+    | _ -> (
+      let end  := arena.load32 b 20;
+      let _    := store32 b 52 (item / 20 * 65536);
+      let next := match tag_of b item with
+        | 31 -> (
+          let _ := store32 b 48 (arena.at_pos b (first b item));
+          let _ := verify_entry b (second b item);
+          arena.at_pos b item
+        )
+        | 32 -> (
+          let env := call_environment b item;
+          verify_inputs b env (call_scope b env) 0 item
+        )
+        | 49 -> (
+          let _ := store32 b 48 (arena.at_pos b (third b item));
+          let _ := verify_sum b item;
+          arena.at_pos b item
+        )
+        | _  -> invalid_evidence b;
+      let _ := store32 b 20 end;
+      verify_chain b next
+    )
 
-// Normal applications have neutral heads. Only a Pi can consume a
-// value, and its result may depend on the actual argument. A declared sum
-// and its constructors can also take levels.
-let derive_call :=
-  | (b : bytes) (scope term : u32) -> (
-    let head := first b term;
-    let arg  := second b term;
-    let ty   := derive b scope head;
-    match tag_of b ty with
-      | 17 -> (
-        let rank := verify_rank b scope arg;
-        instance b ty rank
-      )
-      | 11 -> (
-        let actual := derive b scope arg;
-        match substitution.convertible b actual (second b ty) with
-          | false -> invalid_evidence b
-          | true  -> instance b ty arg
-      )
-      | _  -> invalid_evidence b
-  )
-
-// Two paths through a shared tree may reach the same node. A new scope
-// gets a fresh cache key even when the parameter names coincide. The empty
-// scope has key zero, which no index shares. A variable has no assumption
-// there, so only a sum or a constructor can head a closed application. A
-// lambda heads none, since its application would not be normal.
-let derive_shared :=
-  | (b : bytes) (scope term : u32) ->
-    match tag_of b (first b term) with
-      | 12 -> invalid_evidence b
-      | _  -> derive_neutral b scope term
-
-let derive_neutral :=
-  | (b : bytes) (scope term : u32) : u32 -> (
-    let prior := substitution.cached_application b term scope;
-    match prior with
-      | 0 -> substitution.save_application b term scope (derive_call b scope term)
-      | _ -> prior
-  )
-
-// A domain or signature only needs to inhabit some universe. Check both
-// sides of a Pi without computing their maximum. Like derive, charge one
-// depth step here, including when we delegate to derive_step.
-let verify_formation :=
-  | (b : bytes) (scope term : u32) : u32 -> (
-    let _      := arena.enter b;
-    let kind   := tag_of b term;
-    let result := match kind with
-      | _ when failed b -> 0
-      | _ when terms.primitive_type kind -> 0
-      | 11 -> (
-        let inner := binder_scope b scope term;
-        verify_formation b inner (third b term)
-      )
-      | _  -> sort_rank b (derive_step b scope term);
-    arena.leave b result
-  )
-
-let binder_scope :=
-  | (b : bytes) (scope term : u32) : u32 -> (
-    let domain := second b term;
-    let _      := verify_formation b scope domain;
-    extend_scope b scope (first b term) domain
-  )
-
-// A function type or a pair type lives in the maximum of the universes of
-// its domain and of its codomain at a variable of that domain (spec 11).
-let derive_binder :=
-  | (b : bytes) (scope term : u32) -> (
-    let domain := second b term;
-    let body   := third b term;
-    let left   := sort_rank b (derive b scope domain);
-    let inner  := extend_scope b scope (first b term) domain;
-    let right  := sort_rank b (derive b inner body);
-    universe b (terms.maximum b left right)
-  )
-
-// A path type lives in the universe of its carrier, and both endpoints
-// inhabit that carrier. refl at x, with no right endpoint, has the type
-// path x x, which must be formed the same way.
-let derive_path :=
-  | (b : bytes) (scope term : u32) -> (
-    let carrier := first b term;
-    let left    := second b term;
-    let right   := third b term;
-    let rank    := sort_rank b (derive b scope carrier);
-    let _       := verify_value b scope left carrier;
-    match right with
-      | 0 -> node b 36 0 carrier left left
-      | _ -> (
-        let _ := verify_value b scope right carrier;
-        universe b rank
-      )
-  )
-
-// The type of a motive at the given level for the paths that start where
-// goal, a path type from x at the carrier a, starts:
-// forall (z : a) -> path x z -> type rank.
-let {super} motive_type :=
-  | (b : bytes) (goal rank : u32) -> (
-    let carrier := first b goal;
-    let end     := terms.fresh b;
-    let domain  := node b 36 0 carrier (second b goal) end;
-    let family  := node b 11 0 (terms.fresh b) domain (universe b rank);
-    node b 11 0 end carrier family
-  )
-
-// What the motive gives at an end of a path and a proof that leads there.
-let {super} motive_at :=
-  | (b : bytes) (motive end proof : u32) -> apply b (apply b motive end) proof
-
-// Path induction (spec 12). Let the proof h inhabit path x y at the
-// carrier a. The motive p must map every z and every path from x to z to
-// one universe, whose level is all that its own type supplies here. The
-// method must inhabit p x refl. Then the term inhabits p y h. A term
-// whose proof is refl never gets here, since it reduced to its method.
-let derive_elimination :=
-  | (b : bytes) (scope term : u32) -> (
-    let motive := first b term;
-    let proof  := third b term;
-    let goal   := derive b scope proof;
-    let family := derive b scope motive;
-    let rank   := sort_rank b (third b (third b family));
-    let start  := second b goal;
-    let refl   := node b 36 0 (first b goal) start 0;
-    match tag_of b goal with
-      | 36 when substitution.convertible b family (motive_type b goal rank) -> (
-        let base := motive_at b motive start refl;
-        let _    := verify_value b scope (second b term) base;
-        motive_at b motive (third b goal) proof
-      )
-      | _ -> invalid_evidence b
-  )
-
-// Pairing (spec 12). The components do not determine the fiber, so a pair
-// carries its type (x : a, b x), which must be well formed. The first
-// component must inhabit a, and the second b at the first.
-let derive_pair :=
-  | (b : bytes) (scope term : u32) -> (
-    let start := first b term;
-    let claim := third b term;
+let verify_entry :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let value := first b entry;
+    let claim := second b entry;
     match tag_of b claim with
-      | 46 -> (
-        let _ := verify_formation b scope claim;
-        let _ := verify_value b scope start (second b claim);
-        let _ := verify_value b scope (second b term) (instance b claim start);
-        claim
-      )
-      | _  -> invalid_evidence b
+      | _ when 0 < tag_of b entry - 19 -> invalid_evidence b
+      | 4  -> verify_rank b 0 value
+      | 29 -> match tag_of b value with
+        | 28 -> (
+          let _ := verify_arm b (first  b value) (first  b claim);
+          let _ := verify_arm b (second b value) (second b claim);
+          verify_split b (first b claim) (second b claim) 0 (third b claim)
+        )
+        | _  -> invalid_evidence b
+      | _  -> verify_typed b 0 value claim
   )
 
-// Projection (spec 12). From p : (x : a, b x) the first component has type
-// a and the second b p.0, where p.0 is the first of the same pair.
-let derive_projection :=
-  | (b : bytes) (scope term : u32) -> (
-    let pair := first b term;
-    let ty   := derive b scope pair;
-    match tag_of b ty with
-      | 46 -> terms.component_type b ty pair (second b term)
-      | _  -> invalid_evidence b
+let verify_arm :=
+  | (b : bytes) (entry claim : u32) : u32 -> match tag_of b entry with
+    | 19 when second b entry = claim -> verify_typed b 0 (first b entry) claim
+    | _                              -> invalid_evidence b
+
+let verify_typed :=
+  | (b : bytes) (scope value claim : u32) : u32 -> match tag_of b claim with
+    | 5 when tag_of b value = 2     -> match second b value with
+      | 0 when fits_word b (first b value) -> 0
+      | _                                  -> invalid_evidence b
+    | 6 when tag_of b value - 7 < 2 -> 0
+    | _ -> (
+      let _ := verify_signature b scope claim;
+      verify_value b scope value claim
+    )
+
+let {super} verify_value :=
+  | (b : bytes) (scope value claim : u32) : u32 -> (
+    let _      := arena.enter b;
+    let result := match tag_of b claim with
+      | _ when failed b             -> 0
+      | 17 when tag_of b value = 12 -> verify_schema b scope value claim
+      | _ -> (
+        let actual := derive b scope value;
+        match substitution.convertible b actual claim with
+          | true  -> 0
+          | false -> invalid_evidence b
+      );
+    arena.leave b result
+  )
+
+// Leading level binders form a schema outside ordinary Pi formation.
+// Substitution can freshen the value and signature independently. Only a
+// declared sum and its constructors have such a type without a lambda.
+let verify_schema :=
+  | (b : bytes) (scope value claim : u32) : u32 -> (
+    let key    := first b value;
+    let domain := second b value;
+    match tag_of b value with
+      | 12 when tag_of b domain = 4 -> (
+        let inner  := extend_scope b scope key domain;
+        let target := instance b claim (terms.level b key 0);
+        verify_value b inner (third b value) target
+      )
+      | _                           -> invalid_evidence b
   )
 
 let {super} derive :=
@@ -259,6 +154,210 @@ let derive_step :=
       | 51 -> derive_induction b scope term
       | _  -> invalid_evidence b
 
+let assumption :=
+  | (b : bytes) (scope key : u32) : u32 -> match scope with
+    | 0 -> 0
+    | _ when first b scope = key -> second b scope
+    | _                          -> assumption b (third b scope) key
+
+let {super} invalid_evidence :=
+  | (b : bytes) : u32 -> arena.reject b 38 (arena.load32 b 48)
+
+let verify_rank :=
+  | (b : bytes) (scope rank : u32) : u32 -> (
+    let _      := arena.enter b;
+    let base   := first b rank;
+    let result := match tag_of b rank with
+      | _ when failed b  -> 0
+      | 15 when base = 0 -> rank
+      | 15 -> match tag_of b (assumption b scope base) with
+        | 4 -> rank
+        | _ -> invalid_evidence b
+      | 16 -> (
+        let _ := verify_rank b scope base;
+        let _ := verify_rank b scope (second b rank);
+        rank
+      )
+      | _  -> invalid_evidence b;
+    arena.leave b result
+  )
+
+// Two paths through a shared tree may reach the same node. A new scope
+// gets a fresh cache key even when the parameter names coincide. The empty
+// scope has key zero, which no index shares. A variable has no assumption
+// there, so only a sum or a constructor can head a closed application. A
+// lambda heads none, since its application would not be normal.
+let derive_shared :=
+  | (b : bytes) (scope term : u32) : u32 ->
+    match tag_of b (first b term) with
+      | 12 -> invalid_evidence b
+      | _  -> derive_neutral b scope term
+
+let derive_neutral :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let prior := substitution.cached_application b term scope;
+    match prior with
+      | 0 -> substitution.save_application b term scope (derive_call b scope term)
+      | _ -> prior
+  )
+
+// Normal applications have neutral heads. Only a Pi can consume a
+// value, and its result may depend on the actual argument. A declared sum
+// and its constructors can also take levels.
+let derive_call :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let head := first b term;
+    let arg  := second b term;
+    let ty   := derive b scope head;
+    match tag_of b ty with
+      | 17 -> (
+        let rank := verify_rank b scope arg;
+        instance b ty rank
+      )
+      | 11 -> (
+        let actual := derive b scope arg;
+        match substitution.convertible b actual (second b ty) with
+          | false -> invalid_evidence b
+          | true  -> instance b ty arg
+      )
+      | _  -> invalid_evidence b
+  )
+
+// A function type or a pair type lives in the maximum of the universes of
+// its domain and of its codomain at a variable of that domain (spec 11).
+let derive_binder :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let domain := second b term;
+    let body   := third b term;
+    let left   := sort_rank b (derive b scope domain);
+    let inner  := extend_scope b scope (first b term) domain;
+    let right  := sort_rank b (derive b inner body);
+    universe b (terms.maximum b left right)
+  )
+
+let {super} sort_rank :=
+  | (b : bytes) (ty : u32) : u32 ->
+    match tag_of b ty with
+      | 3 -> first b ty
+      | _ -> invalid_evidence b
+
+let {super} extend_scope :=
+  | (b : bytes) (scope key domain : u32) : u32 -> match tag_of b key with
+    | 1 when first b key = 0 -> match assumption b scope key with
+      | 0 -> node b 30 0 key domain scope
+      | _ -> invalid_evidence b
+    | _                      -> invalid_evidence b
+
+let binder_scope :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let domain := second b term;
+    let _      := verify_formation b scope domain;
+    extend_scope b scope (first b term) domain
+  )
+
+// A domain or signature only needs to inhabit some universe. Check both
+// sides of a Pi without computing their maximum. Like derive, charge one
+// depth step here, including when we delegate to derive_step.
+let verify_formation :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let _      := arena.enter b;
+    let kind   := tag_of b term;
+    let result := match kind with
+      | _ when failed b -> 0
+      | _ when terms.primitive_type kind -> 0
+      | 11 -> (
+        let inner := binder_scope b scope term;
+        verify_formation b inner (third b term)
+      )
+      | _  -> sort_rank b (derive_step b scope term);
+    arena.leave b result
+  )
+
+// A path type lives in the universe of its carrier, and both endpoints
+// inhabit that carrier. refl at x, with no right endpoint, has the type
+// path x x, which must be formed the same way.
+let derive_path :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let carrier := first b term;
+    let left    := second b term;
+    let right   := third b term;
+    let rank    := sort_rank b (derive b scope carrier);
+    let _       := verify_value b scope left carrier;
+    match right with
+      | 0 -> node b 36 0 carrier left left
+      | _ -> (
+        let _ := verify_value b scope right carrier;
+        universe b rank
+      )
+  )
+
+// Path induction (spec 12). Let the proof h inhabit path x y at the
+// carrier a. The motive p must map every z and every path from x to z to
+// one universe, whose level is all that its own type supplies here. The
+// method must inhabit p x refl. Then the term inhabits p y h. A term
+// whose proof is refl never gets here, since it reduced to its method.
+let derive_elimination :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let motive := first b term;
+    let proof  := third b term;
+    let goal   := derive b scope proof;
+    let family := derive b scope motive;
+    let rank   := sort_rank b (third b (third b family));
+    let start  := second b goal;
+    let refl   := node b 36 0 (first b goal) start 0;
+    match tag_of b goal with
+      | 36 when substitution.convertible b family (motive_type b goal rank) -> (
+        let base := motive_at b motive start refl;
+        let _    := verify_value b scope (second b term) base;
+        motive_at b motive (third b goal) proof
+      )
+      | _ -> invalid_evidence b
+  )
+
+// The type of a motive at the given level for the paths that start where
+// goal, a path type from x at the carrier a, starts:
+// forall (z : a) -> path x z -> type rank.
+let {super} motive_type :=
+  | (b : bytes) (goal rank : u32) : u32 -> (
+    let carrier := first b goal;
+    let end     := terms.fresh b;
+    let domain  := node b 36 0 carrier (second b goal) end;
+    let family  := node b 11 0 (terms.fresh b) domain (universe b rank);
+    node b 11 0 end carrier family
+  )
+
+// What the motive gives at an end of a path and a proof that leads there.
+let {super} motive_at :=
+  | (b : bytes) (motive end proof : u32) : u32 -> apply b (apply b motive end) proof
+
+// Pairing (spec 12). The components do not determine the fiber, so a pair
+// carries its type (x : a, b x), which must be well formed. The first
+// component must inhabit a, and the second b at the first.
+let derive_pair :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let start := first b term;
+    let claim := third b term;
+    match tag_of b claim with
+      | 46 -> (
+        let _ := verify_formation b scope claim;
+        let _ := verify_value b scope start (second b claim);
+        let _ := verify_value b scope (second b term) (instance b claim start);
+        claim
+      )
+      | _  -> invalid_evidence b
+  )
+
+// Projection (spec 12). From p : (x : a, b x) the first component has type
+// a and the second b p.0, where p.0 is the first of the same pair.
+let derive_projection :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let pair := first b term;
+    let ty   := derive b scope pair;
+    match tag_of b ty with
+      | 46 -> terms.component_type b ty pair (second b term)
+      | _  -> invalid_evidence b
+  )
+
 // Check the signature in its own scope first. A free level in the
 // signature must not become bound when we open the corresponding value.
 let {super} verify_signature :=
@@ -277,64 +376,11 @@ let {super} verify_signature :=
     arena.leave b result
   )
 
-// Leading level binders form a schema outside ordinary Pi formation.
-// Substitution can freshen the value and signature independently. Only a
-// declared sum and its constructors have such a type without a lambda.
-let verify_schema :=
-  | (b : bytes) (scope value claim : u32) -> (
-    let key    := first b value;
-    let domain := second b value;
-    match tag_of b value with
-      | 12 when tag_of b domain = 4 -> (
-        let inner  := extend_scope b scope key domain;
-        let target := instance b claim (terms.level b key 0);
-        verify_value b inner (third b value) target
-      )
-      | _                           -> invalid_evidence b
-  )
-
-let {super} verify_value :=
-  | (b : bytes) (scope value claim : u32) : u32 -> (
-    let _      := arena.enter b;
-    let result := match tag_of b claim with
-      | _ when failed b             -> 0
-      | 17 when tag_of b value = 12 -> verify_schema b scope value claim
-      | _ -> (
-        let actual := derive b scope value;
-        match substitution.convertible b actual claim with
-          | true  -> 0
-          | false -> invalid_evidence b
-      );
-    arena.leave b result
-  )
-
-let verify_typed :=
-  | (b : bytes) (scope value claim : u32) -> match tag_of b claim with
-    | 5 when tag_of b value = 2     -> match second b value with
-      | 0 when fits_word b (first b value) -> 0
-      | _                                  -> invalid_evidence b
-    | 6 when tag_of b value - 7 < 2 -> 0
-    | _ -> (
-      let _ := verify_signature b scope claim;
-      verify_value b scope value claim
-    )
-
-let verify_arm :=
-  | (b : bytes) (entry claim : u32) -> match tag_of b entry with
-    | 19 when second b entry = claim -> verify_typed b 0 (first b entry) claim
-    | _                              -> invalid_evidence b
-
-let {super} distinct_heads :=
-  | (b : bytes) (x y : u32) : bool -> match tag_of b x with
-    | 5 -> tag_of b y = 6
-    | 6 -> tag_of b y = 5
-    | _ -> false
-
 // Each signature has already checked in isolation. Rename the right
 // prefix to the left identities so dependent domains compare in one
 // scope. Only the first differing input can distinguish the arms.
 let verify_split :=
-  | (b : bytes) (x y renaming index : u32) -> (
+  | (b : bytes) (x y renaming index : u32) : u32 -> (
     let kind := tag_of b x;
     match true with
       | _ when failed b -> 0
@@ -359,34 +405,78 @@ let verify_domains :=
       | _                                                          -> invalid_evidence b
   )
 
-let verify_entry :=
-  | (b : bytes) (entry : u32) -> (
-    let value := first b entry;
-    let claim := second b entry;
-    match tag_of b claim with
-      | _ when 0 < tag_of b entry - 19 -> invalid_evidence b
-      | 4  -> verify_rank b 0 value
-      | 29 -> match tag_of b value with
-        | 28 -> (
-          let _ := verify_arm b (first  b value) (first  b claim);
-          let _ := verify_arm b (second b value) (second b claim);
-          verify_split b (first b claim) (second b claim) 0 (third b claim)
-        )
-        | _  -> invalid_evidence b
-      | _  -> verify_typed b 0 value claim
+let {super} distinct_heads :=
+  | (b : bytes) (x y : u32) : bool -> match tag_of b x with
+    | 5 -> tag_of b y = 6
+    | 6 -> tag_of b y = 5
+    | _ -> false
+
+let call_environment :=
+  | (b : bytes) (redex : u32) : u32 -> third b (third b redex)
+
+// Only consecutive calls in the same scope can reuse the head check.
+// Each argument and result still gets its own check and scratch space.
+let verify_inputs :=
+  | (b : bytes) (env scope prior item : u32) : u32 -> match tag_of b item with
+    | _ when failed b -> 0
+    | 32 when call_environment b item = env -> (
+      let end  := arena.load32 b 20;
+      let _    := store32 b 52 (item / 20 * 65536);
+      let head := first b item;
+      let _    := verify_input b scope prior head (second b item);
+      let _    := replay_reduction b scope item;
+      let _    := store32 b 20 end;
+      verify_inputs b env scope head (arena.at_pos b item)
+    )
+    | _                                     -> item
+
+let verify_input :=
+  | (b : bytes) (scope prior head arg : u32) : u32 ->
+    match tag_of b head with
+      | 12 -> (
+        let domain := second b head;
+        let _      := match head = prior with
+          | true  -> 0
+          | false -> verify_open b scope head;
+        match tag_of b domain with
+          | 4 -> verify_rank b scope arg
+          | _ -> verify_value b scope arg domain
+      )
+      | _  -> invalid_evidence b
+
+// A constant function can erase an ill-typed application. Check the
+// body with the parameter still neutral, opening any leading levels.
+let verify_open :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let _      := arena.enter b;
+    let domain := second b term;
+    let result := match tag_of b term with
+      | _ when failed b -> 0
+      | 12 when tag_of b domain = 4 -> (
+        let inner := extend_scope b scope (first b term) domain;
+        verify_open b inner (third b term)
+      )
+      | 12 -> derive b (binder_scope b scope term) (third b term)
+      | _  -> derive_step b scope term;
+    arena.leave b result
   )
 
-let scope_parameter :=
-  | (b : bytes) (scope entry : u32) -> (
-    let value  := first b entry;
-    let domain := second b entry;
-    match tag_of b domain with
-      | _ when 0 < tag_of b entry - 19 -> invalid_evidence b
-      | 4 -> match tag_of b value with
-        | 15 when second b value = 0 ->
-          extend_scope b scope (first b value) domain
-        | _                          -> invalid_evidence b
-      | _ -> binder_scope b scope entry
+// Substitution can freshen binders, so compare by conversion. Check the
+// recorded type here too. A later call can discard this result entirely.
+let replay_reduction :=
+  | (b : bytes) (scope redex : u32) : u32 -> (
+    let entry := third b redex;
+    match tag_of b entry with
+      | _ when failed b -> 0
+      | 19 when arena.at_pos b entry = redex -> (
+        let body   := third b (first b redex);
+        let normal := first b entry;
+        let claim  := second b entry;
+        match substitution.compare_open b redex body 0 normal with
+          | true  -> verify_typed b scope normal claim
+          | false -> invalid_evidence b
+      )
+      | _                                    -> invalid_evidence b
   )
 
 // Recover the call site's binders from outside in. A level parameter is
@@ -406,162 +496,18 @@ let call_scope :=
       arena.leave b inner
     )
 
-// A constant function can erase an ill-typed application. Check the
-// body with the parameter still neutral, opening any leading levels.
-let verify_open :=
-  | (b : bytes) (scope term : u32) : u32 -> (
-    let _      := arena.enter b;
-    let domain := second b term;
-    let result := match tag_of b term with
-      | _ when failed b -> 0
-      | 12 when tag_of b domain = 4 -> (
-        let inner := extend_scope b scope (first b term) domain;
-        verify_open b inner (third b term)
-      )
-      | 12 -> derive b (binder_scope b scope term) (third b term)
-      | _  -> derive_step b scope term;
-    arena.leave b result
+let scope_parameter :=
+  | (b : bytes) (scope entry : u32) : u32 -> (
+    let value  := first b entry;
+    let domain := second b entry;
+    match tag_of b domain with
+      | _ when 0 < tag_of b entry - 19 -> invalid_evidence b
+      | 4 -> match tag_of b value with
+        | 15 when second b value = 0 ->
+          extend_scope b scope (first b value) domain
+        | _                          -> invalid_evidence b
+      | _ -> binder_scope b scope entry
   )
-
-let verify_input :=
-  | (b : bytes) (scope prior head arg : u32) ->
-    match tag_of b head with
-      | 12 -> (
-        let domain := second b head;
-        let _      := match head = prior with
-          | true  -> 0
-          | false -> verify_open b scope head;
-        match tag_of b domain with
-          | 4 -> verify_rank b scope arg
-          | _ -> verify_value b scope arg domain
-      )
-      | _  -> invalid_evidence b
-
-let call_environment :=
-  | (b : bytes) (redex : u32) -> third b (third b redex)
-
-// Substitution can freshen binders, so compare by conversion. Check the
-// recorded type here too. A later call can discard this result entirely.
-let replay_reduction :=
-  | (b : bytes) (scope redex : u32) -> (
-    let entry := third b redex;
-    match tag_of b entry with
-      | _ when failed b -> 0
-      | 19 when arena.at_pos b entry = redex -> (
-        let body   := third b (first b redex);
-        let normal := first b entry;
-        let claim  := second b entry;
-        match substitution.compare_open b redex body 0 normal with
-          | true  -> verify_typed b scope normal claim
-          | false -> invalid_evidence b
-      )
-      | _                                    -> invalid_evidence b
-  )
-
-// Only consecutive calls in the same scope can reuse the head check.
-// Each argument and result still gets its own check and scratch space.
-let verify_inputs :=
-  | (b : bytes) (env scope prior item : u32) : u32 -> match tag_of b item with
-    | _ when failed b -> 0
-    | 32 when call_environment b item = env -> (
-      let end  := arena.load32 b 20;
-      let _    := store32 b 52 (item / 20 * 65536);
-      let head := first b item;
-      let _    := verify_input b scope prior head (second b item);
-      let _    := replay_reduction b scope item;
-      let _    := store32 b 20 end;
-      verify_inputs b env scope head (arena.at_pos b item)
-    )
-    | _                                     -> item
-
-let verify_chain :=
-  | (b : bytes) (item : u32) : u32 -> match item with
-    | 0               -> 0
-    | _ when failed b -> 0
-    | _ -> (
-      let end  := arena.load32 b 20;
-      let _    := store32 b 52 (item / 20 * 65536);
-      let next := match tag_of b item with
-        | 31 -> (
-          let _ := store32 b 48 (arena.at_pos b (first b item));
-          let _ := verify_entry b (second b item);
-          arena.at_pos b item
-        )
-        | 32 -> (
-          let env := call_environment b item;
-          verify_inputs b env (call_scope b env) 0 item
-        )
-        | 49 -> (
-          let _ := store32 b 48 (arena.at_pos b (third b item));
-          let _ := verify_sum b item;
-          arena.at_pos b item
-        )
-        | _  -> invalid_evidence b;
-      let _ := store32 b 20 end;
-      verify_chain b next
-    )
-
-// The first fields of a record must each name a record, so that the walk below
-// has seen all that a rule can read. Zero names nothing. One or two is the end
-// of a chain of levels or a demand. The parts of a term belong in the room
-// below it, since substitution leaves a term alone that is older than the key
-// it replaces. If one lies above, byte 25 stops that shortcut. Substitution
-// does not look into an entry (19).
-let check_fields :=
-  | (b : bytes) (at count room : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let field := arena.load32 b (at + 4 + 4 * count);
-      let slot  := field - 65620;
-      match slot % 20 with
-        | 0 when slot < room -> check_fields b at (count - 1) room
-        | 0 when slot < arena.load32 b 20 - 65620 -> (
-          let _ := match get (b, field) with
-            | 19 -> 0
-            | _  -> put (b, 25, 1);
-          check_fields b at (count - 1) room
-        )
-        | _ when field < 3 -> check_fields b at (count - 1) room
-        | _                -> arena.reject b 38 0
-    )
-
-// How many fields of a term or an entry name others. The next one can hold a
-// cache (10), a number (15, 29) or the index of a component (48). No rule
-// reads the lists of the parser and the elaborator (9, 14, 21, 52, 60).
-let field_count :=
-  | 3  -> 1
-  | 9  -> 0
-  | 10 -> 2
-  | 14 -> 0
-  | 15 -> 1
-  | 21 -> 0
-  | 26 -> 0
-  | 29 -> 2
-  | 48 -> 1
-  | 52 -> 0
-  | 60 -> 0
-  | _  -> 3
-
-// A list or an obligation can go on with a younger record.
-let check_list :=
-  | (b : bytes) (at : u32) -> check_fields b at 3 (arena.load32 b 20 - 65620)
-
-// Check the fields of a record without an obligation and clear its cache or
-// mark. The first field of a numeral is a number.
-let prepare_term :=
-  | (b : bytes) (at kind : u32) -> match kind with
-    | _ when 0 < arena.obligation kind -> arena.reject b 38 0
-    | 2  -> check_fields b (at + 4) 1 (at - 65620)
-    | 10 -> (
-      let _ := store32 b (at + 16) 0;
-      check_fields b at 2 (at - 65620)
-    )
-    | 18 -> check_list b at
-    | 50 -> (
-      let _ := put (b, at + 2, 0);
-      check_list b at
-    )
-    | _  -> check_fields b at (field_count kind) (at - 65620)
 
 // Walk back over all records. Link globals in source order, inserting each
 // call after its owner. A changed tag must not hide either record. Most
@@ -597,10 +543,64 @@ let prepare_evidence :=
         )
     )
 
-let {super} recheck :=
-  | (b : bytes) -> (
-    let _    := put (b, 25, 0);
-    let head := prepare_evidence b (arena.load32 b 20) 0;
-    let _    := verify_chain b head;
-    store32 b 52 0
-  )
+// Check the fields of a record without an obligation and clear its cache or
+// mark. The first field of a numeral is a number.
+let prepare_term :=
+  | (b : bytes) (at kind : u32) : u32 -> match kind with
+    | _ when 0 < arena.obligation kind -> arena.reject b 38 0
+    | 2  -> check_fields b (at + 4) 1 (at - 65620)
+    | 10 -> (
+      let _ := store32 b (at + 16) 0;
+      check_fields b at 2 (at - 65620)
+    )
+    | 18 -> check_list b at
+    | 50 -> (
+      let _ := put (b, at + 2, 0);
+      check_list b at
+    )
+    | _  -> check_fields b at (field_count kind) (at - 65620)
+
+// The first fields of a record must each name a record, so that the walk of
+// prepare_evidence has seen all that a rule can read. Zero names nothing. One
+// or two is the end of a chain of levels or a demand. The parts of a term
+// belong in the room below it, since substitution leaves a term alone that is
+// older than the key it replaces. If one lies above, byte 25 stops that
+// shortcut. Substitution does not look into an entry (19).
+let check_fields :=
+  | (b : bytes) (at count room : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let field := arena.load32 b (at + 4 + 4 * count);
+      let slot  := field - 65620;
+      match slot % 20 with
+        | 0 when slot < room -> check_fields b at (count - 1) room
+        | 0 when slot < arena.load32 b 20 - 65620 -> (
+          let _ := match get (b, field) with
+            | 19 -> 0
+            | _  -> put (b, 25, 1);
+          check_fields b at (count - 1) room
+        )
+        | _ when field < 3 -> check_fields b at (count - 1) room
+        | _                -> arena.reject b 38 0
+    )
+
+// A list or an obligation can go on with a younger record.
+let check_list :=
+  | (b : bytes) (at : u32) : u32 -> check_fields b at 3 (arena.load32 b 20 - 65620)
+
+// How many fields of a term or an entry name others. The next one can hold a
+// cache (10), a number (15, 29) or the index of a component (48). No rule
+// reads the lists of the parser and the elaborator (9, 14, 21, 52, 60).
+let field_count : u32 -> u32 :=
+  | 3  -> 1
+  | 9  -> 0
+  | 10 -> 2
+  | 14 -> 0
+  | 15 -> 1
+  | 21 -> 0
+  | 26 -> 0
+  | 29 -> 2
+  | 48 -> 1
+  | 52 -> 0
+  | 60 -> 0
+  | _  -> 3
