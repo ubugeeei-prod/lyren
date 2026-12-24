@@ -1,176 +1,87 @@
-// An empty line lists tasks. NAME requests records and ?NAME explains them.
-// A member's task is MEMBER#NAME, and #NAME selects NAME in every member.
-// The driver validates NAME before building either request.
-let request :=
-  | (b : bytes, i : u32) : u32 -> (
-    let x    := read 0;
-    let room := check (i < 119999) 1 1;
-    match x with
-      | 10 -> 3
-      | 63 when i = 110000 -> (
-        let _ := request (b, i + 1);
-        4
-      )
-      | _ when task_byte x -> (let _ := put (b, i, x); request (b, i + 1))
-      | _                  -> error 9 1
+// Plan the tasks of a workspace. The first line of the input is the request.
+// An empty one lists the names of all tasks. NAME asks for the rows of that
+// task and of those that it waits for, and ?NAME explains them. A member's
+// task is MEMBER#NAME, and #NAME selects NAME in every member. The driver
+// validates NAME.
+//
+// The task section of the evaluated root follows. It starts with the empty
+// line that ends the graph rows. A task row holds task, the name and then
+// the fields that lyren run --dry-run prints. The after rows that follow it
+// name the task again and one task that must finish first, in order. The
+// tool rows of the section are skipped.
+//
+// The section occupies bytes 1 to 109999 and the request bytes 110000 to
+// 119999. Byte 200000 + i holds the visit state of the task row at i.
+let main :=
+  | (_ : u32) : u32 -> (
+    let b := alloc 320000;
+    let _ := request b 110000;
+    let _ := section b 1;
+    match get (b, 110000) with
+      | 0  -> row_names b 1
+      | 63 -> planned b explained 110001
+      | _  -> planned b listed    110000
   )
 
-// Manifest rows are 18 bytes and start with their table kind. 9 is a task.
-let list_tasks :=
-  | (b : bytes) (row end : u32) : u32 -> match row = end with
-    | true  -> 0
-    | false -> (
-      let _ := match get (b, row) with
-        | 9 -> (let _ := name_out b (load b (row + 2)); write 10)
-        | _ -> 0;
-      list_tasks b (row + 18) end
-    )
+// A plan is checked first. Then it prints its rows, or a line about each of
+// its tasks. So a refusal prints nothing else.
+let view := (
+  | checked
+  | listed
+  | explained
+)
 
-// One record: name, action and the target, rule, profile and arguments
-// that the task sets, each after a tab.
-let emit_task :=
-  | (b : bytes) (row : u32) : u32 -> (
-    let _       := name_out b (load b (row + 2));
-    let _       := write 9;
-    let _       := name_out b (load b (row + 4));
-    let target  := load b (row + 6);
-    let profile := load b (row + 8);
-    let args    := load b (row + 10);
-    let rule    := load b (row + 12);
-    let _       := match target with
-      | 0 -> 0
-      | _ -> (let _ := write 9; text_out b target);
+let request :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 10                 -> 0
+      | _ when i = 119999  -> refuse "The task name is too long."
+      | 63 when i = 110000 -> request_byte b i x
+      | _ when task_byte x -> request_byte b i x
+      | _                  -> refuse "Malformed task request."
+  )
 
-    // A lint task without a rule runs the built-in linter.
-    let _ := match rule with
-      | 0 -> 0
-      | _ -> (let _ := write 9; text_out b rule);
-    let _ := match profile with
-      | 0 -> 0
-      | _ -> (let _ := write 9; name_out b profile);
-    let _ := match args with
-      | 0 -> 0
-      | _ -> arguments b (skip b (args + 1)) true;
-    write 10
+let request_byte :=
+  | (b : bytes) (i x : u32) : u32 -> (
+    let _ := put (b, i, x);
+    request b (i + 1)
+  )
+
+let section :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295        -> 0
+      | _ when i = 109999 -> refuse "The task rows take more than 109998 bytes."
+      | _ -> (
+        let _ := put (b, i, x);
+        section b (i + 1)
+      )
+  )
+
+let refuse :=
+  | (reason : bytes) : u32 -> (
+    let _ := say reason;
+    write 256
   )
 
 let say :=
-  | (s : bytes) -> copy s 0 (size s)
+  | (s : bytes) : u32 -> copy s 0 (size s)
 
-let explain_edges :=
-  | (b : bytes) (p : u32) : u32 -> match get (b, p) with
-    | 93 -> 0
-    | _  -> (
-      let _    := name_out b p;
-      let next := next_name b p;
-      match get (b, next) with
-        | 93 -> 0
-        | _  -> (
-          let item := expect b next 44;
-          let _    := match get (b, item) with
-            | 93 -> 0
-            | _  -> say ", ";
-          explain_edges b item
-        )
+let copy :=
+  | (b : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (b, i));
+      copy b (i + 1) end
     )
 
-// Preserve argument boundaries. An exec task never passes through a shell.
-let explain_args :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let end  := arg_end b (p + 1) + 1;
-    let _    := write 32;
-    let _    := copy b p end;
-    let next := skip b end;
-    match get (b, next) with
-      | 93 -> 0
-      | _  -> (
-        let item := expect b next 44;
-        match get (b, item) with
-          | 93 -> 0
-          | _  -> explain_args b item
-      )
-  )
-
-let explain_task :=
-  | (b : bytes) (row : u32) : u32 -> (
-    let _      := say "  ";
-    let _      := name_out b (load b (row + 2));
-    let _      := say "  ->  ";
-    let target := load b (row + 6);
-    let rule   := load b (row + 12);
-    let _      := match task_action b (load b (row + 4)) with
-      | 1 -> say "finish group"
-      | 2 -> match rule with
-        | 0 -> say "lint workspace"
-        | _ -> (
-          let _ := say "lint workspace with ";
-          text_out b rule
-        )
-      | 3 -> (
-        let _ := say "build ";
-        let _ := text_out b target;
-        let _ := say " using profile ";
-        name_out b (load b (row + 8))
-      )
-      | 4 -> (
-        let _ := say "test ";
-        text_out b target
-      )
-      | _ -> (
-        let _    := say "exec";
-        let args := load b (row + 10);
-        explain_args b (skip b (args + 1))
-      );
-    let p := load b (row + 16);
-    let _ := match p with
-      | 0 -> 0
-      | _ -> (
-        let first := skip b (p + 1);
-        match get (b, first) with
-          | 93 -> 0
-          | _  -> (
-            let _ := say "  (after ";
-            let _ := explain_edges b first;
-            write 41
-          )
-      );
-    write 10
-  )
-
-// Schedule each name of a [a, b] list in order.
-let prerequisites :=
-  | (b : bytes) (p pass : u32) : u32 -> match get (b, p) with
-    | 93 -> 0
-    | _  -> (
-      let _    := schedule b (locate b p) pass;
-      let next := next_name b p;
-      match get (b, next) with
-        | 93 -> 0
-        | _  -> prerequisites b (expect b next 44) pass
-    )
-
-// The spare byte after the kind tracks visitation. Finish the cycle
-// check (2) before emitting records (3) or explanations (4).
-let schedule :=
-  | (b : bytes) (row pass : u32) : u32 -> (
-    let slot  := row + 1;
-    let state := get (b, slot);
-    match state with
-      | 1 -> error 10 (load b (row + 2))
-      | _ when state = pass -> 0
-      | _ -> (
-        let visiting := put (b, slot, 1);
-        let deps     := load b (row + 16);
-        let _        := match deps with
-          | 0 -> 0
-          | _ -> prerequisites b (skip b (deps + 1)) pass;
-        let _ := put (b, slot, pass);
-        match pass with
-          | 2 -> 0
-          | 4 -> explain_task b row
-          | _ -> emit_task b row
-      )
-  )
+let name_byte :=
+  | (x : u32) : bool -> match x with
+    | 95                 -> true
+    | _ when x - 97 < 26 -> true
+    | _                  -> x - 48 < 10
 
 // A task name may name a member before #. The flat name of a nested package
 // has + between its parts.
@@ -184,50 +95,19 @@ let task_name_end :=
     | true  -> task_name_end b (i + 1)
     | false -> i
 
-// The request holds NAME, or #NAME for every member's NAME.
-let plan_header :=
-  | (b : bytes) (start : u32) : u32 -> (
-    let _ := say "Plan for ";
-    let _ := match get (b, start) with
-      | 35 -> say "-r "
-      | _  -> 0;
-    let first := match get (b, start) with
-      | 35 -> start + 1
-      | _  -> start;
-    let _ := copy b first (task_name_end b first);
-    say " (run each task once in order and stop on failure)\n"
-  )
+// Whether the word at offset i is the given one.
+let is :=
+  | (b : bytes) (i : u32) (word : bytes) : bool -> spells b i word 0
 
-// The first byte of the manifest is already read.
-let manifest_tasks :=
-  | (b : bytes) (pass start first : u32) : u32 -> (
-    let _ := match first with
-      | 4294967295 -> 0
-      | _ -> (
-        let _ := accept b 1 first;
-        ingest b 2
-      );
-    let end := parse_config b;
-    match get (b, start) with
-      | 0 when pass = 4 -> error 9 1
-      | 0               -> list_tasks b 33018 end
-      | _ -> (
-        let row   := locate b start;
-        let task  := check (get (b, row) = 9) 8 1;
-        let valid := schedule b row 2;
-        let _     := match pass with
-          | 4 -> plan_header b start
-          | _ -> 0;
-        schedule b row pass
-      )
-  )
+let spells :=
+  | (b : bytes) (i : u32) (word : bytes) (j : u32) : bool -> match size word - j with
+    | 0 -> match name_byte (get (b, i)) with
+      | true  -> false
+      | false -> true
+    | _ -> match get (b, i) = get (word, j) with
+      | true  -> spells b (i + 1) word (j + 1)
+      | false -> false
 
-// An evaluated workspace root sends its task section in place of a
-// manifest. The rows occupy 1.. like a source. A task row holds task, the
-// name and then the fields that --dry-run prints. The after rows that
-// follow it name the task again and one task that must finish first, in
-// order. Byte 200000 + offset holds the visit state of the task row at
-// that offset, as the spare byte of a declaration does above.
 let row_end :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 0  -> i
@@ -253,6 +133,19 @@ let next_field :=
 let field_out :=
   | (b : bytes) (i : u32) : u32 -> copy b i (field_end b i)
 
+let row_names :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let _ := match is b i "task" with
+        | true  -> (
+          let _ := field_out b (i + 5);
+          write 10
+        )
+        | false -> 0;
+      row_names b (row_end b i)
+    )
+
 let same_task_name :=
   | (b : bytes) (i j : u32) : bool -> (
     let x := get (b, i);
@@ -270,52 +163,139 @@ let named_row :=
     | true  -> same_task_name b (i + 5) name
     | false -> false
 
-// Return the task row with the name at offset name, or 0.
+// The first row from i on of the task with the name at offset name, or 0.
 let task_row :=
   | (b : bytes) (i name : u32) : u32 -> match get (b, i) with
     | 0 -> 0
     | _ when named_row b i name -> i
     | _                         -> task_row b (row_end b i) name
 
-let row_names :=
+// Return the offset after the # in the task name at i, or 0 for a root
+// task's name.
+let scope_end :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0 -> 0
-    | _ -> (
-      let _ := match is b i "task" with
-        | true  -> (
-          let _ := field_out b (i + 5);
-          write 10
-        )
-        | false -> 0;
-      row_names b (row_end b i)
+    | 35 -> i + 1
+    | _ when task_byte (get (b, i)) -> scope_end b (i + 1)
+    | _                             -> 0
+
+let owned_row :=
+  | (b : bytes) (i name : u32) : bool -> match is b i "task" with
+    | false -> false
+    | true  -> (
+      let own := scope_end b (i + 5);
+      match own with
+        | 0 -> false
+        | _ -> same_task_name b own name
     )
 
-// Quote each argument as a manifest does. Arguments may be empty.
-let quoted_arguments :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let end := field_end b i;
-    let _   := say " \"";
-    let _   := copy b i end;
-    let _   := write 34;
-    match get (b, end) with
-      | 9 -> quoted_arguments b (end + 1)
-      | _ -> 0
+// The first row from i on that gives a member's task that name, or 0.
+let member_row :=
+  | (b : bytes) (i name : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ when owned_row b i name -> i
+    | _                         -> member_row b (row_end b i) name
+
+// The name that a request asks for, after the # of every member's NAME.
+let request_name :=
+  | (b : bytes) (start : u32) : u32 -> match get (b, start) with
+    | 35 -> start + 1
+    | _  -> start
+
+// The first row from i on that the request selects, or 0.
+let selected_row :=
+  | (b : bytes) (i start : u32) : u32 -> match get (b, start) with
+    | 35 -> member_row b i (start + 1)
+    | _  -> task_row b i start
+
+let planned :=
+  | (b : bytes) (shown : view) (start : u32) : u32 -> (
+    let row := selected_row b 1 start;
+    match row with
+      | 0 -> unlisted b start
+      | _ -> (
+        let _ := selected b checked start row;
+        let _ := plan_header b shown start;
+        selected b shown start row
+      )
   )
 
-let after_names :=
-  | (b : bytes) (i : u32) (first : bool) : u32 -> match is b i "after" with
-    | false -> match first with
-      | true  -> 0
-      | false -> write 41
-    | true  -> (
-      let _ := match first with
-        | true  -> say "  (after "
-        | false -> say ", ";
-      let _ := field_out b (next_field b (i + 6));
-      after_names b (row_end b i) false
+// Plan the selected tasks in the order of their rows, which is member order.
+let selected :=
+  | (b : bytes) (shown : view) (start row : u32) : u32 -> match row with
+    | 0 -> 0
+    | _ -> (
+      let _ := schedule b shown row;
+      selected b shown start (selected_row b (row_end b row) start)
     )
 
-// Explain an action exactly as explain_task explains the manifest's task.
+let plan_header :=
+  | (b : bytes) (shown : view) (start : u32) : u32 -> match shown with
+    | checked   -> 0
+    | listed    -> 0
+    | explained -> (
+      let name := request_name b start;
+      let _    := match name - start with
+        | 0 -> say "Plan for "
+        | _ -> say "Plan for -r ";
+      let _ := copy b name (task_name_end b name);
+      say " (run each task once in order and stop on failure)\n"
+    )
+
+let visited :=
+  | (shown : view) : u32 -> match shown with
+    | checked   -> 2
+    | listed    -> 3
+    | explained -> 3
+
+// Visit the tasks that must finish first, then the task itself. A task that
+// several others wait for is planned once. The state of a row is 1 during
+// its visit.
+let schedule :=
+  | (b : bytes) (shown : view) (row : u32) : u32 -> (
+    let slot  := 200000 + row;
+    let state := get (b, slot);
+    match state with
+      | 1 -> malformed 0
+      | _ when state = visited shown -> 0
+      | _ -> (
+        let _ := put (b, slot, 1);
+        let _ := prerequisites b shown row (row_end b row);
+        let _ := put (b, slot, visited shown);
+        match shown with
+          | checked   -> 0
+          | listed    -> copy b (row + 5) (row_end b row)
+          | explained -> explained_row b row
+      )
+  )
+
+let prerequisites :=
+  | (b : bytes) (shown : view) (row i : u32) : u32 -> match is b i "after" with
+    | false -> 0
+    | true  -> (
+      let needed := match same_task_name b (i + 6) (row + 5) with
+        | true  -> task_row b 1 (next_field b (i + 6))
+        | false -> 0;
+      let _ := match needed with
+        | 0 -> malformed 0
+        | _ -> schedule b shown needed;
+      prerequisites b shown row (row_end b i)
+    )
+
+// The configuration host publishes only tasks that wait for listed ones,
+// without a cycle.
+let malformed :=
+  | (_ : u32) : u32 -> refuse "Malformed task rows."
+
+let explained_row :=
+  | (b : bytes) (row : u32) : u32 -> (
+    let _ := say "  ";
+    let _ := field_out b (row + 5);
+    let _ := say "  ->  ";
+    let _ := action_text b (next_field b (row + 5));
+    let _ := after_names b (row_end b row);
+    write 10
+  )
+
 let action_text :=
   | (b : bytes) (verb : u32) : u32 -> (
     let first := next_field b verb;
@@ -343,81 +323,117 @@ let action_text :=
       )
   )
 
-let explained_row :=
-  | (b : bytes) (row : u32) : u32 -> (
-    let _ := say "  ";
-    let _ := field_out b (row + 5);
-    let _ := say "  ->  ";
-    let _ := action_text b (next_field b (row + 5));
-    let _ := after_names b (row_end b row) true;
-    write 10
+// Quote each argument, so that its boundaries show. It may be empty.
+let quoted_arguments :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := field_end b i;
+    let _   := say " \"";
+    let _   := copy b i end;
+    let _   := write 34;
+    match get (b, end) with
+      | 9 -> quoted_arguments b (end + 1)
+      | _ -> 0
   )
 
-// Visit the tasks that must finish first, then the task itself, as
-// schedule does for a manifest.
-let row_schedule :=
-  | (b : bytes) (row pass : u32) : u32 -> (
-    let slot  := 200000 + row;
-    let state := get (b, slot);
-    match state with
-      | 1 -> error 10 1
-      | _ when state = pass -> 0
-      | _ -> (
-        let _ := put (b, slot, 1);
-        let _ := row_prerequisites b (row_end b row) row pass;
-        let _ := put (b, slot, pass);
-        match pass with
-          | 2 -> 0
-          | 4 -> explained_row b row
-          | _ -> copy b (row + 5) (row_end b row)
-      )
-  )
-
-let row_prerequisites :=
-  | (b : bytes) (i row pass : u32) : u32 ->
-    match is b i "after" with
-      | false -> 0
-      | true  -> (
-        let owner  := check (same_task_name b (i + 6) (row + 5)) 2 1;
-        let needed := task_row b 1 (next_field b (i + 6));
-        let known  := check (0 < needed) 8 1;
-        let _      := row_schedule b needed pass;
-        row_prerequisites b (row_end b i) row pass
-      )
-
-// Return the offset after the # in the task name at i, or 0 for a root
-// task's name.
-let scope_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 35 -> i + 1
-    | _ when task_byte (get (b, i)) -> scope_end b (i + 1)
-    | _                             -> 0
-
-let member_row :=
-  | (b : bytes) (i name : u32) : bool -> match is b i "task" with
-    | false -> false
+let after_names :=
+  | (b : bytes) (i : u32) : u32 -> match is b i "after" with
+    | false -> 0
     | true  -> (
-      let own := scope_end b (i + 5);
-      match own with
-        | 0 -> false
-        | _ -> same_task_name b own name
+      let _ := say "  (after ";
+      let _ := field_out b (next_field b (i + 6));
+      other_names b (row_end b i)
     )
 
-// Visit each member's task called name, in member order, which is the
-// order of the rows. Return how many there were.
-let member_visits :=
-  | (b : bytes) (i name pass found : u32) : u32 ->
+let other_names :=
+  | (b : bytes) (i : u32) : u32 -> match is b i "after" with
+    | false -> write 41
+    | true  -> (
+      let _ := say ", ";
+      let _ := field_out b (next_field b (i + 6));
+      other_names b (row_end b i)
+    )
+
+// The command line asks for a task that nothing lists. That is no error of
+// the configuration, so the reply has neither a code nor a place. Commands
+// such as lyren plan read like tasks, so such a name is explained first.
+let unlisted :=
+  | (b : bytes) (start : u32) : u32 -> (
+    let name := request_name b start;
+    let end  := task_name_end b name;
+    let _    := match get (b, start) with
+      | 35 -> say "No member has a task named "
+      | _  -> say "No task is named ";
+    let _       := copy b name end;
+    let _       := say ". `lyren tasks` lists them.";
+    let command := command_named command_names b name end;
+    let _       := match size command with
+      | 0 -> suggested_task b start (1 + (end - name) / 6)
+      | _ -> asked command b end end;
+    write 256
+  )
+
+let command_named :=
+  | (names : [bytes]) (b : bytes) (i end : u32) : bytes -> match names with
+    | [] -> ""
+    | [word, ..rest] -> match end - i - size word with
+      | 0 when is b i word -> word
+      | _                  -> command_named rest b i end
+
+let asked :=
+  | (command : bytes) (b : bytes) (i end : u32) : u32 -> (
+    let _ := say " Did you mean `lyren ";
+    let _ := say command;
+    let _ := copy b i end;
+    say "`?"
+  )
+
+let suggested_task :=
+  | (b : bytes) (start limit : u32) : u32 -> (
+    let run := match get (b, start) with
+      | 35 -> "run -r "
+      | _  -> "run ";
+    match nearest_task b 1 start limit no_task with
+      | no_task            -> 0
+      | near_task (row, _) -> asked run b row (task_name_end b row)
+  )
+
+// The task name nearest to the requested one and the edits between them.
+let suggestion := (
+  | no_task
+  | near_task (u32, u32)
+)
+
+let nearer :=
+  | (found : suggestion) (b : bytes) (name own limit : u32) : suggestion -> (
+    let bound := match found with
+      | no_task            -> limit
+      | near_task (_, old) -> old - 1;
+    let count := edits b name own bound;
+    match count with
+      | _ when bound < count -> found
+      | _                    -> near_task (own, count)
+  )
+
+// The name that a task row can be asked by: with -r the one that a member
+// gives its task, or 0 for a task of the root.
+let own_name :=
+  | (b : bytes) (start row : u32) : u32 -> match get (b, start) with
+    | 35 -> scope_end b (row + 5)
+    | _  -> row + 5
+
+let nearest_task :=
+  | (b : bytes) (i start limit : u32) (found : suggestion) : suggestion ->
     match get (b, i) with
       | 0 -> found
-      | _ -> (
-        let count := match member_row b i name with
-          | true  -> (
-            let _ := row_schedule b i pass;
-            found + 1
-          )
-          | false -> found;
-        member_visits b (row_end b i) name pass count
+      | _ when is b i "task" -> (
+        let name := request_name b start;
+        let own  := own_name b start i;
+        let next := match own with
+          | 0 -> found
+          | _ -> nearer found b name own limit;
+        nearest_task b (row_end b i) start limit next
       )
+      | _                    -> nearest_task b (row_end b i) start limit found
 
 // The letter of a task name at i, or 0 after its end.
 let letter :=
@@ -461,143 +477,4 @@ let edits :=
           | _ -> left;
         1 + least (least dropped inserted) (least changed swapped)
       )
-  )
-
-// The task name nearest to the requested one and the edits between them.
-let suggestion := (
-  | no_task
-  | near_task (u32, u32)
-)
-
-let nearer :=
-  | (found : suggestion) (b : bytes) (name own limit : u32) : suggestion -> (
-    let bound := match found with
-      | no_task            -> limit
-      | near_task (_, old) -> old - 1;
-    let count := edits b name own bound;
-    match count with
-      | _ when bound < count -> found
-      | _                    -> near_task (own, count)
-  )
-
-// The name that a task row can be asked by: with -r the one that a member
-// gives its task, or 0 for a task of the root.
-let own_name :=
-  | (b : bytes) (start row : u32) : u32 -> match get (b, start) with
-    | 35 -> scope_end b (row + 5)
-    | _  -> row + 5
-
-let nearest_task :=
-  | (b : bytes) (i start limit : u32) (found : suggestion) : suggestion ->
-    match get (b, i) with
-      | 0 -> found
-      | _ when is b i "task" -> (
-        let name := request_name b start;
-        let own  := own_name b start i;
-        let next := match own with
-          | 0 -> found
-          | _ -> nearer found b name own limit;
-        nearest_task b (row_end b i) start limit next
-      )
-      | _                    -> nearest_task b (row_end b i) start limit found
-
-let request_name :=
-  | (b : bytes) (start : u32) : u32 -> match get (b, start) with
-    | 35 -> start + 1
-    | _  -> start
-
-let command_named :=
-  | (names : [bytes]) (b : bytes) (i end : u32) : bytes -> match names with
-    | [] -> ""
-    | [word, ..rest] -> match end - i - size word with
-      | 0 when is b i word -> word
-      | _                  -> command_named rest b i end
-
-let asked :=
-  | (command : bytes) (b : bytes) (i end : u32) : u32 -> (
-    let _ := say " Did you mean `lyren ";
-    let _ := say command;
-    let _ := copy b i end;
-    say "`?"
-  )
-
-let suggested_task :=
-  | (b : bytes) (start limit : u32) : u32 -> (
-    let run := match get (b, start) with
-      | 35 -> "run -r "
-      | _  -> "run ";
-    match nearest_task b 1 start limit no_task with
-      | no_task            -> 0
-      | near_task (row, _) -> asked run b row (task_name_end b row)
-  )
-
-// The command line asks for a task that nothing lists. That is no error of
-// the configuration, so the reply has neither a code nor a place. Commands
-// such as lyren plan read like tasks, so such a name is explained first.
-let unlisted :=
-  | (b : bytes) (start : u32) : u32 -> (
-    let name := request_name b start;
-    let end  := task_name_end b name;
-    let _    := match get (b, start) with
-      | 35 -> say "No member has a task named "
-      | _  -> say "No task is named ";
-    let _       := copy b name end;
-    let _       := say ". `lyren tasks` lists them.";
-    let command := command_named command_names b name end;
-    let _       := match size command with
-      | 0 -> suggested_task b start (1 + (end - name) / 6)
-      | _ -> asked command b end end;
-    write 256
-  )
-
-// lyren run -r NAME plans NAME of every member that lists it as one plan.
-// Every selected task is checked for cycles before any is emitted, and a
-// task that several of them wait for runs once.
-let every_member :=
-  | (b : bytes) (pass start : u32) : u32 -> (
-    let name := start + 1;
-    let _    := match member_visits b 1 name 2 0 with
-      | 0 -> unlisted b start
-      | _ -> 0;
-    let _ := match pass with
-      | 4 -> plan_header b start
-      | _ -> 0;
-    member_visits b 1 name pass 0
-  )
-
-let section_tasks :=
-  | (b : bytes) (pass start : u32) : u32 -> (
-    let _ := ingest b 1;
-    match get (b, start) with
-      | 0 when pass = 4 -> error 9 1
-      | 0               -> row_names b 1
-      | 35              -> every_member b pass start
-      | _               -> named_task b pass start (task_row b 1 start)
-  )
-
-let named_task :=
-  | (b : bytes) (pass start row : u32) : u32 -> match row with
-    | 0 -> unlisted b start
-    | _ -> (
-      let valid := row_schedule b row 2;
-      let _     := match pass with
-        | 4 -> plan_header b start
-        | _ -> 0;
-      row_schedule b row pass
-    )
-
-// A first-boot manifest begins with its schema projection. The task
-// section of an evaluated root begins with the empty line that ends its
-// graph rows.
-let main :=
-  | (_ : u32) : u32 -> (
-    let b     := config_buffer 0;
-    let pass  := request (b, 110000);
-    let start := match pass with
-      | 4 -> 110001
-      | _ -> 110000;
-    let first := read 0;
-    match first with
-      | 10 -> section_tasks b pass start
-      | _  -> manifest_tasks b pass start first
   )

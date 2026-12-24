@@ -46,25 +46,20 @@ with the same tools. A failed control or scenario exits 1.
   clock, or forks `curl` or a generator. The adjacent valid case declares
   the same helper, but its root never reaches it.
 * **Self-hosting.** The first driver rebuilds `//bootstrap:compiler` in a
-  clean root with no cache. A copy of its tools rebuilds it again with
-  each dedicated reader tool hidden in turn, then with all of them
-  hidden. The row names the tools the build still needs. Two clean
-  self-builds can count only after the build without the reader
-  succeeds.
+  clean root with no cache. No target describes the driver yet, so its
+  output cannot repeat the build and the scenario stays unsupported.
 * **First driver.** In two clean roots, one with a space in its path, the
   first driver builds the compiler, its library interface and every
   workspace target that describes a packaged tool. The task plans, the
   error code for a missing target and every product byte must agree, and
-  the compiler must equal the checked-in image. Both builds read the
-  first-boot members with the dedicated reader, so this checks
-  reproducibility and never counts as self-hosting.
+  the compiler must equal the checked-in image. The same driver makes both
+  builds, so this checks reproducibility and never counts as self-hosting.
 * **Second generation.** Each self-built tool image must equal the image
   of the first driver's pinned sources in `.x/workspace.lyr`. That holds
-  for 19 of the 24 packaged filters. Where the package lowers images with
+  for 17 of the 21 packaged filters. Where the package lowers images with
   its own filter, as on Linux, those images and the self-built compiler
   must lower to the installed executables. The `build`, `diagnostics`,
-  `specialize`, `manifests` and `configure` filters have no workspace
-  target.
+  `specialize` and `configure` filters have no workspace target.
 
 ## Provisional spellings
 

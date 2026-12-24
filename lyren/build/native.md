@@ -232,7 +232,7 @@ keeps its original stream routines. A process without fuel writes a line
 such as `lyren: Out of fuel` to stderr and exits 1. Programs built by lyren
 retain normal stdin/stdout and receive no process imports.
 
-For manifests, package resolution, caching and tasks, build the
+For configurations, package resolution, caching and tasks, build the
 [native workspace CLI](../../.x/checks.md). Its driver uses
 LRP4 process bindings and stores records in a private seekable file.
 The standalone driver here keeps C0 and the ELF emitter in one unit.

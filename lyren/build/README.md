@@ -36,70 +36,35 @@ let {public} project := package (
 )
 ```
 
-For a larger example, [this package](.config.lyr) builds the manifest
-readers against one decoder. Its interfaces binary depends on the
-[two forms of a unit](interfaces/modules.lyr) and, through
-[what both read alike](interfaces/scan.lyr), on
-[its input reader](interfaces/input.lyr). The reader uses `{super}` for
-functions used by the parent module. Its unmarked helpers stay private to
-the child module. A dependency orders the sources, and [binding scopes](packages.md#library-exports-and-aliases)
-control which names the consumer can use.
+For a larger example, [this package](.config.lyr) builds its task reader
+and its help text from one [list of commands](command_names.lyr). Its
+interfaces binary depends on the [two forms of a unit](interfaces/modules.lyr)
+and, through [what both read alike](interfaces/scan.lyr), on [its input
+reader](interfaces/input.lyr). The reader uses `{super}` for functions used
+by the parent module. Its unmarked helpers stay private to the child module.
+A dependency orders the sources, and [binding
+scopes](packages.md#library-exports-and-aliases) control which names the
+consumer can use.
 
 Run `./x build //driver:interfaces` from the repository root to check the
 boundary. Run `"$(cat .work/boot-path)" pkg list` to inspect the targets
-and direct dependencies of both forms of configuration.
+and direct dependencies of every package.
 
-## First-boot manifests
+## How lyren reads a configuration
 
-A first-boot manifest uses the dedicated reader. The following rules apply
-to that format.
+The [configuration evaluator](../compiler/build/#in-the-workspace-driver)
+compiles each `.config.lyr`, finds the one `{public}` value that is a package
+or a workspace and runs the module to print its rows. The planner reads
+those rows. A workspace root lists its members, profiles and tasks as values,
+so reading it shows every task that lyren can run and the order of its steps.
 
-Use one binding per declaration, one field per line, a trailing comma,
-and one blank line between bindings. The binding supplies the name.
-Fields may appear in either order. Explicitly project each type and
-namespace from `env.workspace.schema`. Then declare exactly one workspace
-or package. Membership and package names must match.
-
-| Scope | Type | Required fields | Optional fields |
-| --- | --- | --- | --- |
-| Root | workspace | extension, repository | |
-| Workspace | member | path | |
-| Workspace | tool | version | |
-| Workspace | profile | backend | features (Wasm) |
-| Package root | package | edition (edition.s0_3 through edition.s0_7) | |
-| Package | binary, suite | source | deps |
-| Package | library | source | deps, exports |
-
-Choose a profile backend from `backend.native`, `backend.darwin_arm64`,
-`backend.linux_x64`, `backend.b0`, `backend.wasm1`, `backend.wasip1`,
-`backend.wasip2`, `backend.wasip3` or `backend.llvm_ir`.
-
-Source paths are relative to the package directory. A dependency is a
-local library binding or a quoted "//package:target" label. Local
-references may point forward. The planner resolves cross-package labels.
-The configuration reader implements a declarative subset of Lyren with
-labeled products and dependency lists. It accepts up to 32767 ASCII bytes
-and plain strings without spaces or escapes. General expressions, filesystem
-access and external packages are unavailable in this subset.
-
-A member's `.config.lyr` can instead be an ordinary module of
-[env.std.build](../std/build/). Every member file that does not begin
-with `let env.workspace.schema.` goes to the
-[configuration evaluator](../compiler/build/#in-the-workspace-driver),
-and the planner reads its rows like the reader's. A root can be an
-ordinary module too when its root function returns a
-[workspace](../std/build/#workspaces). It lists its members, profiles and
-tasks as values, so reading it shows every task that lyren can run and the
-order of its steps.
-
-An ordinary module with no workspace above it is a standalone package:
-the one member, named `package` at `.`, of a root in its own directory.
-Its labels are `//package:TARGET` wherever the directory is. That root
-has no pins and the native `dev` and `release` profiles.
-`lyren build` without a label builds every binary of the workspace or
-package in graph order with `dev`. Each one uses the plan, key and
-product of its own label, so a later labeled request reuses them. A
-first-boot package manifest still needs a workspace.
+A module with no workspace above it is a standalone package: the one member,
+named `package` at `.`, of a root in its own directory. Its labels are
+`//package:TARGET` wherever the directory is. That root has no pins and the
+native `dev` and `release` profiles. `lyren build` without a label builds
+every binary of the workspace or package in graph order with `dev`. Each one
+uses the plan, key and product of its own label, so a later labeled request
+reuses them.
 
 Every target of such a build has a process of its own, because hashing the
 sources and products of all of them can take more fuel than one process has.
@@ -114,50 +79,20 @@ other target starts after a failure, but lyren waits for those that are being
 built. After a trap, such as `lyren: Out of fuel`, lyren adds
 `Stopped while building //PKG:ID`.
 
-## Inspect a manifest
-
-From the repository root on Linux x86-64, run these commands in order.
-The last line reads the repository's last first-boot root manifest, kept
-as test data. Substitute another first-boot manifest to check one package.
-
-```
-set -e
-work=$(mktemp -d)
-seed=lyren/bootstrap/b0/mlir/linux0.static
-"$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
-chmod 700 "$work/c0"
-cat lyren/build/manifest.lyr lyren/build/config.lyr lyren/build/config_entry.lyr \
-  > "$work/config.lyr"
-"$work/c0" < "$work/config.lyr" > "$work/config.b0"
-"$seed" < "$work/config.b0" > "$work/config"
-chmod 700 "$work/config"
-"$work/config" < tests/compiler/workspace/data/root.txt
-```
-
-The [schema](manifest.lyr) and [reader](config.lyr) validate all declarations
-before emitting tab-separated records. Diagnostics include a zero-based
-source byte offset after the at sign.
+A mistake in the text of a module is an ordinary compiler diagnostic at its
+place, and so are C12 to C14. The values are checked when the module runs,
+so the other codes point at its first byte.
 
 | Diagnostic | Meaning |
 | --- | --- |
-| C1 | Unsupported input byte or file too large |
-| C2 | Invalid syntax |
-| C3 | Unknown type or declaration in the wrong scope |
-| C4 | Unknown field for this declaration type |
-| C5 | Invalid field value or unknown edition or backend |
-| C6 | Duplicate binding or field |
-| C7 | Missing required field |
-| C8 | Local dependency is missing or is not a library |
-| C9 | Missing schema projection or incorrect namespace |
-| C12 | An ordinary module exports no `package` or `workspace` |
-| C13 | An ordinary module exports more than one root |
-| C14 | The root of an ordinary module reaches stream I/O |
-
-A workspace command reads its uncached member manifests with one
-[batch reader](manifests_entry.lyr) process. Each input frame is a
-manifest's decimal byte count, LF and contents. Each reply is that
-manifest's records followed by an empty line. A rejected manifest ends
-the output with the same diagnostic as the single reader.
+| C1 | A request names an unknown architecture |
+| C4 | A profile names an unknown WebAssembly proposal |
+| C5 | Invalid name, path, label, version or program |
+| C6 | A list holds the same name twice |
+| C8 | A value uses a library, task or profile that is not listed |
+| C12 | The module exports no `package` or `workspace` |
+| C13 | The module exports more than one root |
+| C14 | The root of the module reaches stream I/O |
 
 ## Plan targets
 
@@ -188,33 +123,22 @@ compact lowerer, and compares their output.
 
 ## Tasks
 
-In a first-boot root manifest, project task and action from
-env.workspace.schema. A task has one action and an optional deps list
-of task bindings.
-Supported actions are action.group, action.lint, action.build (target
-and profile), action.test (target), and action.exec (argv).
-Only action.exec accepts an external argument vector. Its first item
-names a program. Each subsequent quoted string is a single argument,
-including embedded spaces. There is no interpolation or implicit shell.
-A lint task can name a [repository rule](../lint/README.md) from `.x` in `rule`.
-It then runs that program on the files that Git tracks.
+A workspace lists its [tasks](../std/build/#workspaces) as values. A task has
+a name, an action and the tasks that it waits for, in order. Its action is
+`group`, `lint`, `lint_rule`, `build`, `test` or `run`. Only `run` starts a
+program of the project. The first item of its list names the program, and
+each other one is a single argument, including embedded spaces. There is no
+interpolation or implicit shell. A `lint_rule` runs a [repository
+rule](../lint/README.md) from `.x` on the files that Git tracks.
 
-For an execution plan compile command_names.lyr, manifest.lyr, config.lyr
-and tasks.lyr in that order. Supply the task name, or nothing for a list,
-LF and the root manifest. A first pass detects cycles (C10). A second one
-emits each task once, dependencies first, as tab-separated name, action
-and arguments. Empty arguments are significant.
+Only the listed tasks are commands. The [task reader](tasks.lyr) plans them
+from the task rows of the evaluated root. To try it, compile
+command_names.lyr and tasks.lyr in that order. Supply the task name, or
+nothing for a list, then LF and what the root prints from the empty line
+after its graph rows on. It prints each task once, dependencies first, as
+tab-separated name, action and arguments. Empty arguments are significant.
 
-A typed root lists its tasks in its [workspace](../std/build/#workspaces)
-value instead. Only the listed tasks are commands, and each task names
-the tasks it waits for in order. The driver passes the task rows that the
-module published, starting with the LF that ends its graph rows, in place
-of the manifest. `lyren tasks`, `--explain` and `--dry-run` print the same
-bytes as for a manifest that declares the same tasks in the same order.
-Its tool pins select executables exactly as a manifest's `tool`
-declarations do.
-
-Each member of a typed root can list tasks of its own. `lyren tasks` names
+Each member of a workspace can list tasks of its own. `lyren tasks` names
 them `MEMBER#TASK` after the root's tasks, and `lyren run app#test` runs one
 of them. `lyren run -r test` selects `test` in every member that lists it,
 in member order, as one plan in which a shared step runs once. The plan
@@ -256,8 +180,8 @@ delegates to `lyren tasks` and `lyren run`. The [Linux replay guide](../../.x/ch
 also compares the compiler image with the seed.
 
 The nearest enclosing workspace owns the working directory. Inspect task
-plans before running unfamiliar projects. An explicit action.exec grants
-the program ordinary local process permissions. Failure stops the plan.
+plans before running unfamiliar projects. A `run` action grants the
+program ordinary local process permissions. Failure stops the plan.
 The fmt command prints formatted text to standard output: S0 by default,
 the next dialect with [--next](../fmt/README.md).
 
@@ -273,9 +197,9 @@ sources and outputs when each action runs, including after an exec task.
 
 Planning has its own cache. Each plan is stored in `.work/.config/plan.*`
 with a stamp over the planner, the request and the graph, and is
-published with the manifest entries only when the command succeeds. A
-command reuses a stored plan without running the planner only when every
-manifest came from its cache entry. Any edit to a tracked manifest plans
+published with the rows of the modules only when the command succeeds. A
+command reuses a stored plan without running the planner only when the rows
+of every module came from the cache. Any edit to a `.config.lyr` plans
 again, even one that keeps the rows, and the actions can still be reused.
 `lyren pkg` and `--frozen` lock checks always run the planner.
 
@@ -310,7 +234,7 @@ lyren --ai check tests/dependent/reject/argument.lyr
 The last command reports E37 at the argument `false`. The CLI and LSP
 [select a grammar](../compiler/dependent/#selecting-a-grammar) before
 checking. Use `lyren check --dependent FILE` to force dependent checking of a
-fragment without a marker. Use plain `lyren check .config.lyr` for manifests.
+fragment without a marker. Use plain `lyren check .config.lyr` for a configuration.
 Neither source checker executes the file.
 
 For an executable, the workspace driver selects the same grammar after
@@ -335,7 +259,7 @@ digest in [lyren-tools](native/tools/). For an S0 source check, lyren verifies
 the directory and file metadata before asking the helper to verify and
 launch the checker. Keep the installation and its ancestors trusted and
 stable throughout use. Neither the project nor PATH can supply a missing
-checker. Manifest and dependent checks use separate filters.
+checker. Configuration and dependent checks use separate filters.
 
 The checker receives the source on stdin in an empty environment. Success
 means exit 0 and empty output. A rejection is exit 1 with a single
@@ -350,11 +274,10 @@ Run `lyren new` to choose a name and template. The default `app` includes
 cross-compilation profiles. Choose `minimal` for a native development
 profile, the same example and tests. Both support `lyren run check`.
 
-The minimal template writes a [typed workspace](../std/build/#workspaces).
-Its root `.config.lyr` and `app/.config.lyr` are ordinary modules of
-env.std.build, and the root's value lists the tasks `check`, `lint`,
-`build` and `test`. `lyren run check --explain` prints the same plan for
-both templates. The app template still writes manifests.
+Both templates write a [workspace](../std/build/#workspaces) in the root
+`.config.lyr` and a package in `app/.config.lyr`. The workspace lists the
+tasks `check`, `lint`, `build` and `test`, and `lyren run check --explain`
+prints the same plan for both templates.
 
 For scripts use `lyren new demo` or `lyren new demo --template minimal`.
 Use `lyren init demo` in an existing
@@ -370,14 +293,10 @@ lyren run check
 ~~~
 
 The program prints `Hello, demo!`. A build without `--profile` uses the
-workspace's `dev` binding. Existing manifests retain their declared
-backends. New manifests use the following binding for both direct builds
-and the generated build task.
+workspace's `dev` profile. The generated build task names the same value.
 
 ~~~lyren
-let dev : profile = (
-  backend = backend.native,
-)
+let dev := profile (name := "dev", backend := native)
 ~~~
 
 | Generated profile | Binary output under `.work/PROFILE/app/` |
@@ -390,7 +309,7 @@ let dev : profile = (
 
 See [WebAssembly profiles](wasm.md#webassembly-profiles) for adapter selection.
 
-`backend.native` supports Darwin arm64 and Linux x86-64. Other hosts
+`native` supports Darwin arm64 and Linux x86-64. Other hosts
 fail during planning. To request bytecode explicitly, run
 `lyren build //app:main --profile b0`. With native dev, `lyren test //app:main`
 builds and executes `.work/dev/app/main` from the workspace root with
@@ -398,7 +317,8 @@ empty stdin and no arguments. A failed build stops before execution.
 Each new program gets a file of its own, which then takes the place of the
 earlier one. So a program may still run while its target is built again. It
 keeps the file that it was started from.
-The Lyren repository keeps its explicit `backend.b0` dev profile and
+
+The Lyren repository keeps its explicit `b0` dev profile and
 lowers binaries and suites to native code before execution. Use a B0
 profile when building a library.
 
@@ -421,7 +341,7 @@ stops the build without substituting bytecode.
 ## Local toolchains
 
 A workspace can pin exact versions of its tools and of lyren itself.
-[toolchains.md](toolchains.md) describes the `tool` declarations, the store in
+[toolchains.md](toolchains.md) describes the `tool` values, the store in
 `LYREN_HOME` and the `lyren toolchain` commands.
 
 ### Replay the native workspace
@@ -559,18 +479,16 @@ packet begins with its byte count as a little-endian u32.
 ## Workspace suites
 
 Declare a suite with `suite` in a package module, as the
-[standard library](../std/.config.lyr) does, or import suite from
-env.workspace.schema in a first-boot manifest. Give the suite a source
-file containing an env.test block and ordinary library dependencies.
-Run lyren test //std:spec for a working example. The test
-runtime, suite translator, resolved dependencies and source all contribute
-to the cache key. A binary cannot depend on a suite. With native dev,
+[standard library](../std/.config.lyr) does. Give the suite a source file
+containing an env.test block and ordinary library dependencies. Run lyren
+test //std:spec for a working example. The test runtime, suite translator,
+resolved dependencies and source all contribute to the cache key. A binary cannot depend on a suite. With native dev,
 label suites use the same output paths as binaries. File suites such as
 `lyren test tests/example.lyr` and the generated test task compile under
 `.work/dev/.suites/`. Outside a workspace, lyren lowers the file suite to a
 native program that runs from memory. `lyren --linked test FILE` runs it from a
 file in `.work/linked`, which a profiler or a debugger can open. The option
-also works for `exec`, for manifests and on Linux. Either way the suite's
+also works for `exec`, for configurations and on Linux. Either way the suite's
 [report](../test/)
 goes to stdout and names each failed expectation by file, line and
 column. A failed case makes lyren exit with status 1. Set `LYREN_TEST_CASE`

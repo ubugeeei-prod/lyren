@@ -2,7 +2,7 @@
 
 [plan.lyr](plan.lyr) is the workspace planner, a C0 filter without
 filesystem access. Its input begins with one request line, then the
-records from the root and each member manifest in declaration order.
+rows of the root and of each member in the order of the root's list.
 Discard output on any trap.
 
 ## Plan one target
@@ -40,22 +40,20 @@ A `.x` directory is a [development scope](../.x/spec/33-build.md#development-sco
 No member or source path may contain a `.x` segment. `.X` is rejected too
 because it names the same directory on a case-insensitive host. The
 workspace driver applies the same rule to every path it resolves below
-the workspace root, including manifests, sources, caches and outputs.
+the workspace root, including configurations, sources, caches and outputs.
 Symlinks remain invalid, so an alias cannot reach a development file
 either. Workspace discovery starts above the outermost `.x` component of
 the working directory, so a product command issued inside a development
-scope never reads a manifest there. A workspace inside a `.x` directory
+scope never reads a configuration there. A workspace inside a `.x` directory
 is therefore not found from within it.
 
 Only an explicit request reads a development configuration. `lyren test .x`
-or `lyren test SCOPE/.x` checks `.x/.config.lyr` and reports a broken one like
-any manifest, without planning or building anything. As for a member, a
-first-boot manifest goes to the manifest reader. An ordinary module is
-checked and evaluated by the configuration service for a package named
-`development`, and its rejection is located in the module. A valid
-configuration without targets passes. Running declared development
-targets against the product is not supported yet, so such a
-configuration fails with an explicit message rather than passing.
+or `lyren test SCOPE/.x` checks `.x/.config.lyr` and reports a broken one
+like any other, without planning or building anything. The configuration
+service evaluates it for a package named `development`, and its rejection is
+located in the module. A valid configuration without targets passes. Running
+declared development targets against the product is not supported yet, so
+such a configuration fails with an explicit message rather than passing.
 
 The driver lists a [nested package](../std/build/#nested-packages) as a
 member whose name holds its parents, so the planner reads the label
