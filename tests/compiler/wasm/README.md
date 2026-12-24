@@ -49,8 +49,7 @@ chmod 700 "$D/lower"
 chmod 700 "$D/bind" "$D/link"
 
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" tests/compiler/core.lyr \
-    "$T/cases.lyr" "$T/executions.lyr" "$T/sequences.lyr" "$T/profiles.lyr" \
-    "$T/replay.lyr" > "$D/replay.lyr"
+    "$T"/{cases,executions,sequences,profiles,observe,replay}.lyr > "$D/replay.lyr"
 "$D/bind" < "$D/replay.lyr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
 chmod 700 "$D/replay"
@@ -96,26 +95,26 @@ Malformed B0 must cause exit 1 with empty stdout and stderr on both
 targets. Signals and launch errors fail the test. Malformed fixtures never
 reach the seed.
 
-[The streaming reader](module.lyr) runs in the probe, as on Darwin
-below: the replay sends `w` or `i`, the image's length, LF, the image
-and the module, and requires exit 0 with no output. The reader checks
-the module header, section order and lengths, canonical unsigned LEBs,
-types, imports, function signatures, table, memory, globals, exports,
-every element index, every body length and instruction sequence, WASI
-iovec data and exact EOF. It decodes each signed immediate against the
-B0 operand and rejects any encoding with a redundant last byte, and each
-direct call's index as a canonical unsigned LEB. The guard check belongs
-to the address helper itself. [sequences.lyr](sequences.lyr) spells C0's
-word load and store from the pieces that the calling convention names
-and both frame steps. The fixtures place them, and the reader expects
-the slot helper or frame step body exactly where one starts, a whole
-call from a plain Const just before a Call of its first record, which
-leaves that Call ordinary, and a direct call of the helper's function
-from any other such Call. It spells shared functions 9 and 10 for those
-whole calls from the same pieces. These
-assertions deliberately pin this emitter's encoding. A change to another
-valid encoding may require updating expectations. Only the probe links
-the reader, so the replay's unit stays well within what C0 reads.
+[The streaming reader](module.lyr) and the [bodies](bodies.lyr) that it
+expects run in the probe, as on Darwin below: the replay sends `w` or `i`,
+the image's length, LF, the image and the module, and requires exit 0 with
+no output. The reader checks the module header, section order and lengths,
+canonical unsigned LEBs, types, imports, function signatures, table, memory,
+globals, exports, every element index, every body length and instruction
+sequence, WASI iovec data and exact EOF. It decodes each signed immediate
+against the B0 operand and rejects any encoding with a redundant last byte,
+and each direct call's index as a canonical unsigned LEB. The guard check
+belongs to the address helper itself. [sequences.lyr](sequences.lyr) spells
+C0's word load and store from the pieces that the calling convention names
+and both frame steps. The fixtures place them, and the reader expects the
+slot helper or frame step body exactly where one starts, a whole call from a
+plain Const just before a Call of its first record, which leaves that Call
+ordinary, and a direct call of the helper's function from any other such
+Call. It spells shared functions 9 and 10 for those whole calls from the
+same pieces. These assertions deliberately pin this emitter's encoding. A
+change to another valid encoding may require updating expectations. Only the
+probe links the reader, so the replay's unit stays well within what C0
+reads.
 
 [Plans](profiles.lyr) cover all four selectors. Preview 2 and 3
 use the same Preview 1 core before external adaptation. This suite checks
@@ -200,8 +199,7 @@ D=$(mktemp -d .work/wasm/mac.XXXXXX)
 W=lyren/compiler/backends/wasm
 SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" "$T/cases.lyr" \
-    "$T/executions.lyr" "$T/sequences.lyr" "$T/module.lyr" "$T/profiles.lyr" \
-    "$T/probe.lyr" > "$D/probe.lyr"
+    "$T"/{executions,sequences,bodies,module,profiles,probe}.lyr > "$D/probe.lyr"
 cat "$W"/{templates,lower,wasm1}.lyr > "$D/wasm1.lyr"
 cat "$W"/{templates,lower,wasi1}.lyr > "$D/wasi1.lyr"
 cat lyren/build/plan.lyr > "$D/plan.lyr"
