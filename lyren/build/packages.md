@@ -80,6 +80,9 @@ The path of a module follows from its package and its file.
 | `kit` | `kit.lyr` | `env.deps.kit` |
 | `kit` | `text/text.lyr` | `env.deps.kit.text` |
 
+A reserved word or the name of a built-in function cannot name a module, so C0
+reports `E14` for a file such as `size.lyr`.
+
 `env.package` stands for the package of the importing file, which is
 `env.deps.kit` in `kit`. In a nested package it is the outermost one, so the
 files of `std/num` also write `env.package.num.bits`.

@@ -10,7 +10,7 @@ status to a listing. Seven groups of cases each run in a process forked
 from the small starting arena: the checksum, the C0 builds
 ([replay.lyr](replay.lyr)), the inlining pass ([inline.lyr](inline.lyr)), C0
 inlined by the pass, the bounded trace ([trace.lyr](trace.lyr)), the size
-view ([size.lyr](size.lyr)) and the entry trace ([profile.lyr](profile.lyr)).
+view ([sizes.lyr](sizes.lyr)) and the entry trace ([profile.lyr](profile.lyr)).
 The entry trace helpers in [entries.lyr](entries.lyr) are shared with
 suite 50.
 
