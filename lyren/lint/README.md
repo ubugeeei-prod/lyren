@@ -126,12 +126,7 @@ readable.
 
 The [native tooling suite](../../tests/compiler/tooling/layout.lyr) runs
 the rule and the built-in linter at each boundary, with LF and CRLF line
-ends. It also counts every tracked file, including fixtures and the suite
-itself, with its own reader. The temporary
-`migration` table pins exact paths and counts in `git ls-files` order.
-Lower the count when a file shrinks. Remove its row when it reaches 666
-lines or leaves the tree, and renumber subsequent rows. Growth fails CI.
-These ceilings never suppress other lint rules or change CLI output.
+ends.
 
 ### Width feedback
 

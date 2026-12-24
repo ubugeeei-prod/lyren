@@ -132,9 +132,7 @@ when a slice moved.
 2. Write each case in the shard of its rule, with the next unused serial
    of the family and the digest from tests/cases.jsonl. List a new shard
    in shards.txt.
-3. Delete the rows and files. tests/cases.jsonl stays below 666 lines,
-   so it needs no ceiling in
-   [layout.lyr](../../../../tests/compiler/tooling/layout.lyr).
+3. Delete the rows and files.
 4. Regenerate the manifest line anchors of
    [38-rules.md](../../spec/38-rules.md) and point each moved law at its
    case.
