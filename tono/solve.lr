@@ -1,6 +1,6 @@
-// Goal dispatch and the result cache. solve hands a goal to one search,
-// returns its (status, detail, cost) and keeps a proof under the
-// problem's key for the next solve of the same problem.
+// Laws and induction, goal dispatch and the result cache. solve hands a
+// goal to one search, returns its (status, detail, cost) and keeps a proof
+// under the problem's key for the next solve of the same problem.
 //
 // Entry: key length word, key, cost, certificate length and certificate.
 let cache_lookup :=
@@ -43,13 +43,470 @@ let replay_cached :=
     checked_proof arena stop (word_at arena cost_at)
   )
 
-// A goal that is not a comparison belongs to the constructive logic.
+// The sort of a comparison picks its theory. A path has its own search and
+// any other goal belongs to the constructive logic.
 let fresh_search :=
   | (arena : bytes) (goal rules budget order : u32) : (u32, u32, u32) ->
     match compared_sort arena (goal_start 0) with
       | 1 -> solve_natural arena rules budget order
       | 2 -> solve_wrapping arena rules budget
-      | _ -> solve_logic    arena goal  budget
+      | _ -> match term_kind arena goal with
+        | 14 -> solve_law_path arena goal budget
+        | _  -> solve_logic arena budget
+
+// A path that does not follow from the facts and laws is tried by
+// induction. Both add terms behind those of the session.
+let solve_law_path :=
+  | (arena : bytes) (goal budget : u32) : (u32, u32, u32) -> (
+    let known := term_count arena;
+    let _     := set_word arena (binding_base 0 + 29) known;
+    let (status, detail, cost) := solve_path arena goal budget;
+    let result := match status == 3 with
+      | false -> (status, detail, cost)
+      | true  -> match inductive arena detail with
+        | false -> (3, detail, cost)
+        | true  -> (
+          let (_, mask) := slot_mask arena (goal_start 0) 0;
+          solve_inductive arena goal mask budget cost 0 detail
+        );
+    let _ := set_word arena 5 known;
+    result
+  )
+
+// Close the classes and use every law on them in turns, until a round of
+// the laws joins nothing.
+let derive :=
+  | (arena : bytes) (x y budget spent item : u32) : (u32, u32) -> (
+    let (closed, after) := close_paths arena x y budget spent item 0;
+    let (outcome, later) := match closed with
+      | 2 -> match permits arena 256 with
+        | true  -> use_laws arena budget after 0 0 0
+        | false -> (2, after)
+      | _ -> (closed, after);
+    match outcome with
+      | 4 -> derive arena x y budget later (assumption_count arena)
+      | _ -> (outcome, later)
+  )
+
+// Try each law in scope order on each application point. An attempt costs
+// one step. Outcome 4 says that at least one instance joins two classes.
+let use_laws :=
+  | (arena : bytes) (budget spent i n joins : u32) : (u32, u32) -> match true with
+    | _ when i == assumption_count arena -> match joins with
+      | 0 -> (2, spent)
+      | _ -> (4, spent)
+    | _ when unequal (term_kind arena (fact_term arena i)) 8 ->
+      use_laws arena budget spent (i + 1) 0 joins
+    | _ when n == point_count arena -> use_laws arena budget spent (i + 1) 0 joins
+    | _ when application arena n    -> match spent == budget with
+      | true  -> (1, spent)
+      | false -> (
+        let made := use_law arena i n;
+        match made with
+          | 3 -> (3, spent + 1)
+          | _ -> use_laws arena budget (spent + 1) i (n + 1) (joins + made)
+      )
+    | _                             -> use_laws arena budget spent i (n + 1) joins
+
+let law_path :=
+  | (arena : bytes) (law : u32) : u32 -> match term_kind arena law with
+    | 8 -> law_path arena (term_word arena law 3)
+    | _ -> law
+
+// Join the sides of the instance whose left side matches point n. Return 1
+// for a new join, 0 for none and 3 when a region is full. A left side of
+// more than 16 levels is not used. No slot stays bound between two attempts.
+let use_law :=
+  | (arena : bytes) (i n : u32) : u32 -> (
+    let law  := fact_term arena i;
+    let path := law_path arena law;
+    let left := term_word arena path 2;
+    let _    := clear_words arena (binding_base 0 + 30) 2;
+    let made := match fits_law arena law left n with
+      | false -> 0
+      | true  -> (
+        let x := build_point arena left;
+        let y := build_point arena (term_word arena path 3);
+        join_sides arena i x y
+      );
+    let _ := unbind_law arena law;
+    made
+  )
+
+let fits_law :=
+  | (arena : bytes) (law left n : u32) : bool -> match term_kind arena left with
+    | 5 -> match term_word arena left 4 < 17 with
+      | false -> false
+      | true  -> match match_application arena law left n with
+        | true  -> settled arena law
+        | false -> false
+    | _ -> false
+
+let unbind_law :=
+  | (arena : bytes) (law : u32) : u32 -> match term_kind arena law with
+    | 8 -> (
+      let slot := term_word arena (term_word arena law 2) 2;
+      let _    := set_word arena (binding_base 0 + slot) 0;
+      unbind_law arena (term_word arena law 3)
+    )
+    | _ -> 0
+
+let match_point :=
+  | (arena : bytes) (law pattern n : u32) : bool -> (
+    let class := class_of arena n;
+    let slot  := term_word arena pattern 2;
+    let bound := binding arena slot;
+    match true with
+      | _ when term_kind arena pattern == 5 ->
+        match_member arena law pattern class (binding arena 30) 0
+      | _ when lists_slot arena law slot    -> match bound with
+        | 0 -> bind_class arena pattern slot class
+        | _ -> bound % 256 == class + 1
+      | _ -> (
+        let known := find_pair arena (128 + slot) 0 0;
+        match known < point_count arena with
+          | true  -> class_of arena known == class
+          | false -> false
+      )
+  )
+
+let bind_class :=
+  | (arena : bytes) (pattern slot class : u32) : bool -> (
+    let place := 1 + binding arena 30;
+    match term_sort arena pattern == term_sort arena (point_word arena class 0) with
+      | false -> false
+      | true  -> (
+        let _ := set_word arena (binding_base 0 + 30) place;
+        let _ := set_word arena (binding_base 0 + slot) (place * 256 + class + 1);
+        true
+      )
+  )
+
+// The first application of the class that matches. One that fails gives its
+// bindings back.
+let match_member :=
+  | (arena : bytes) (law pattern class held m : u32) : bool -> match true with
+    | _ when m == point_count arena -> false
+    | _ when unequal (class_of arena m) class ->
+      match_member arena law pattern class held (m + 1)
+    | _ -> match match_application arena law pattern m with
+      | true  -> true
+      | false -> (
+        let _ := release arena held 0;
+        match_member arena law pattern class held (m + 1)
+      )
+
+let release :=
+  | (arena : bytes) (held slot : u32) : u32 -> match slot with
+    | 16 -> set_word arena (binding_base 0 + 30) held
+    | _  -> (
+      let _ := match held < binding arena slot / 256 with
+        | true  -> set_word arena (binding_base 0 + slot) 0
+        | false -> 0;
+      release arena held (slot + 1)
+    )
+
+let match_application :=
+  | (arena : bytes) (law pattern m : u32) : bool -> (
+    let compared := set_word arena (binding_base 0 + 31) (1 + binding arena 31);
+    match true with
+      | _ when 256 < compared -> false
+      | _ when application arena m ->
+        match match_side arena law pattern m 0 with
+          | true  -> match_side arena law pattern m 1
+          | false -> false
+      | _                          -> false
+  )
+
+// The function or the input of both applications.
+let match_side :=
+  | (arena : bytes) (law pattern m side : u32) : bool -> match_point arena law
+    (term_word arena pattern (2 + side)) (point_word arena m (1 + side))
+
+// Whether the left side gave every variable of the law a value.
+let settled :=
+  | (arena : bytes) (law : u32) : bool -> match term_kind arena law with
+    | 8 -> match binding arena (term_word arena (term_word arena law 2) 2) with
+      | 0 -> false
+      | _ -> settled arena (term_word arena law 3)
+    | _ -> true
+
+// The point of a term with a point in place of each bound variable. Search
+// adds the terms that it needs behind those of the session, and solve
+// removes them again.
+let build_point :=
+  | (arena : bytes) (t : u32) : u32 -> match term_kind arena t with
+    | 5 -> (
+      let f := build_point arena (term_word arena t 2);
+      let x := build_point arena (term_word arena t 3);
+      pair_point arena (term_sort arena t) f x
+    )
+    | _ -> match binding arena (term_word arena t 2) % 256 with
+      | 0 -> add_point arena t
+      | _ -> binding arena (term_word arena t 2) % 256 - 1
+
+let pair_point :=
+  | (arena : bytes) (sort_id f x : u32) : u32 -> (
+    let known := find_pair arena f x 0;
+    match known < point_count arena with
+      | true  -> known
+      | false -> (
+        let t := new_term arena 5 sort_id
+          (point_word arena f 0) (point_word arena x 0);
+        fresh_point arena t f x
+      )
+  )
+
+// Add a term if it fits, otherwise return term_limit.
+let new_term :=
+  | (arena : bytes) (kind sort_id x y : u32) : u32 -> match true with
+    | _ when term_count arena == term_limit 0          -> term_limit 0
+    | _ when depth_limit 0 < term_depth arena kind x y -> term_limit 0
+    | _ -> add_term arena kind sort_id x y
+
+// The point of a new term. Without a term the table counts as full.
+let fresh_point :=
+  | (arena : bytes) (t f x : u32) : u32 -> match t < term_limit 0 with
+    | true  -> (
+      let n := new_point arena t f x;
+      note_point arena t n
+    )
+    | false -> set_word arena 11 (point_limit 0 - 1) - 1
+
+// Join two points because of a law, or of a hypothesis when the source is
+// 64. Return 1 for a new join, 0 for none and 3 when a region is full.
+let join_sides :=
+  | (arena : bytes) (source x y : u32) : u32 -> (
+    let k := word_at arena 15;
+    match true with
+      | _ when crowded arena -> 3
+      | _ when class_of arena x == class_of arena y -> 0
+      | _ when k == instance_limit 0                -> 3
+      | _ -> (
+        let _ := set_word arena (instance_base 0 + k) source;
+        let _ := set_word arena 15 (k + 1);
+        join_points arena x y (129 + 2 * k)
+      )
+  )
+
+// Reflexivity costs one step.
+let solve_path :=
+  | (arena : bytes) (goal budget : u32) : (u32, u32, u32) -> (
+    let _ := clear_points arena;
+    let _ := add_sides arena goal;
+    let _ := add_facts arena 0;
+    let x := side_point arena goal 2;
+    let y := side_point arena goal 3;
+    let (outcome, spent) := match true with
+      | _ when crowded arena -> (3, 0)
+      | _ when budget == 0   -> (1, 0)
+      | _ when x == y        -> (0, 1)
+      | _                    -> derive arena x y budget 0 0;
+    match outcome with
+      | 0 -> emit_path arena x y spent
+      | 1 -> (3, 1, spent)
+      | 2 -> emit_classes arena spent
+      | _ -> (3, 4, spent)
+  )
+
+// Words of the binding table: each slot up to 16 has 256 times its place in
+// the order of binding plus one above a class, or zero. Word 29 keeps the
+// number of terms of the session, word 30 counts the bindings and word 31
+// the applications that one attempt has compared.
+let binding :=
+  | (arena : bytes) (slot : u32) : u32 -> word_at arena (binding_base 0 + slot)
+
+// Reasons 3 and 4 leave room for induction, which uses rules 1, 4 to 7, 9
+// and 10.
+let inductive :=
+  | (arena : bytes) (reason : u32) : bool -> match reason - 3 < 2 with
+    | false -> false
+    | true  -> match constructor_count arena with
+      | 0 -> false
+      | _ -> permits arena 1778
+
+// Try induction on each variable of the goal in the order of their slots.
+// The reason of a failure is 1 or 4 when any attempt ended so, otherwise 3.
+let solve_inductive :=
+  | (arena : bytes) (goal mask budget spent v reason : u32) : (u32, u32, u32) ->
+    match true with
+      | _ when v == slot_count arena -> (3, reason, spent)
+      | _ when has_bit mask v -> match case_of arena v 0 < constructor_count arena with
+        | false -> solve_inductive arena goal mask budget spent (v + 1) reason
+        | true  -> (
+          let _ := set_word arena 12 (certificate_header arena 0);
+          let _ := set_word arena 13 0;
+          let (outcome, after) := prove_cases arena goal v 0 0 16 budget spent;
+          match outcome with
+            | 0 -> emit_induction arena v after
+            | 1 -> (3, 1, after)
+            | 3 -> solve_inductive arena goal mask budget after (v + 1) 4
+            | _ -> solve_inductive arena goal mask budget after (v + 1) reason
+        )
+      | _ -> solve_inductive arena goal mask budget spent (v + 1) reason
+
+// The first constructor from k that builds the sort of slot v.
+let case_of :=
+  | (arena : bytes) (v k : u32) : u32 -> match true with
+    | _ when k == constructor_count arena            -> k
+    | _ when built_sort arena k == slot_word arena v -> k
+    | _                                              -> case_of arena v (k + 1)
+
+// Prove case n, which belongs to the first constructor from k. Its inputs
+// take the certificate variables from local.
+let prove_cases :=
+  | (arena : bytes) (goal v k n local budget spent : u32) : (u32, u32) -> (
+    let at := case_of arena v k;
+    match true with
+      | _ when at == constructor_count arena -> (0, spent)
+      | _ when spent == budget               -> (1, spent)
+      | _ -> (
+        let slot := constructor_slot arena at;
+        let next := local + input_count arena (slot_word arena slot) 0;
+        let (outcome, after) := match next < 33 with
+          | true  -> prove_case arena goal v slot n local budget (spent + 1)
+          | false -> (3, spent);
+        match outcome with
+          | 0 -> prove_cases arena goal v (at + 1) (n + 1) next budget after
+          | _ -> (outcome, after)
+      )
+  )
+
+// Search the case from the start with the terms of the session: its sides, the facts, then the claim about
+// each input of the same sort. Nodes of an earlier case stay in the
+// certificate, but no pair of points names them any more.
+let prove_case :=
+  | (arena : bytes) (goal v slot n local budget spent : u32) : (u32, u32) -> (
+    let sort_id := slot_word arena slot;
+    let _       := set_word arena 5 (binding arena 29);
+    let _       := clear_points arena;
+    let _       := forget_pairs arena 0;
+    let head    := variable_point arena sort_id slot;
+    let built   := build_case arena sort_id head local;
+    let _       := bind_point arena v built;
+    let x       := build_point arena (term_word arena goal 2);
+    let y       := build_point arena (term_word arena goal 3);
+    let _       := add_facts arena 0;
+    let _       := assume_claims arena goal v sort_id local;
+    let _       := set_word arena (binding_base 0 + v) 0;
+    let (outcome, after) := match crowded arena with
+      | true  -> (3, spent)
+      | false -> derive arena x y budget spent 0;
+    match outcome with
+      | 0 -> (
+        let node := prove_points arena x y 32;
+        let _    := set_word arena (case_base 0 + n) node;
+        match proof_cursor arena with
+          | 0 -> (3, after)
+          | _ -> (0, after)
+      )
+      | _ -> (outcome, after)
+  )
+
+let bind_point :=
+  | (arena : bytes) (v n : u32) : u32 -> set_word arena (binding_base 0 + v) (n + 1)
+
+// The point of the variable in a slot. A certificate variable and a
+// constructor get a term of their own, which stands for the same leaf.
+let variable_point :=
+  | (arena : bytes) (sort_id slot : u32) : u32 -> (
+    let known := find_pair arena (128 + slot) 0 0;
+    match known < point_count arena with
+      | true  -> known
+      | false ->
+        fresh_point arena (new_term arena 1 sort_id slot 0) (128 + slot) 0
+  )
+
+let forget_pairs :=
+  | (arena : bytes) (n : u32) : u32 -> match n == word_at arena 13 with
+    | true  -> n
+    | false -> (
+      let at := node_base 0 + n;
+      let _  := match word_at arena at < point_limit 0 * point_limit 0 with
+        | true  -> set_word arena at (0 - 1)
+        | false -> 0;
+      forget_pairs arena (n + 1)
+    )
+
+// Apply a constructor to the certificate variables from local.
+let build_case :=
+  | (arena : bytes) (sort_id f local : u32) : u32 -> (
+    let result := sort_of_arrow arena sort_id 1;
+    match result with
+      | 0 -> f
+      | _ -> (
+        let x := variable_point arena (sort_of_arrow arena sort_id 0) local;
+        build_case arena result (pair_point arena result f x) (local + 1)
+      )
+  )
+
+// Assume the claim about each input of the same sort as v. A claim that
+// finds no room leaves the table crowded.
+let assume_claims :=
+  | (arena : bytes) (goal v sort_id local : u32) : u32 -> (
+    let result := sort_of_arrow arena sort_id 1;
+    let domain := sort_of_arrow arena sort_id 0;
+    let _      := match domain == slot_word arena v with
+      | true  -> assume_claim arena goal v domain local
+      | false -> 0;
+    match result with
+      | 0 -> 0
+      | _ -> assume_claims arena goal v result (local + 1)
+  )
+
+let assume_claim :=
+  | (arena : bytes) (goal v sort_id local : u32) : u32 -> (
+    let _ := bind_point arena v (variable_point arena sort_id local);
+    let x := build_point arena (term_word arena goal 2);
+    let y := build_point arena (term_word arena goal 3);
+    join_sides arena 64 x y
+  )
+
+// The last node cites the cases, then lists the variable and the inputs.
+let emit_induction :=
+  | (arena : bytes) (v cost : u32) : (u32, u32, u32) -> (
+    let at     := node_start arena;
+    let cases  := count_cases  arena v 0 0;
+    let inputs := count_inputs arena v 0 0;
+    let params := at + 2 + cases;
+    let need   := params + 4 + inputs + goal_finish arena - goal_start 0;
+    match true with
+      | _ when at == 0             -> (3, 4, cost)
+      | _ when proof_room 0 < need -> (3, 4, cost)
+      | _ -> (
+        let _    := set_word arena at 10;
+        let _    := set_word arena (at + 1) cases;
+        let _    := copy_words arena (at + 2) (case_base 0) cases;
+        let _    := set_word arena params (1 + inputs);
+        let _    := set_word arena (params + 1) v;
+        let stop := append_goal arena (count_up arena (params + 2) 16 inputs);
+        let _    := set_word arena (certificate_base 0 + 3) (word_at arena 13 + 1);
+        checked_proof arena stop cost
+      )
+  )
+
+let count_up :=
+  | (arena : bytes) (at n count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> (
+      let _ := set_word arena at n;
+      count_up arena (at + 1) (n + 1) (count - 1)
+    )
+
+let count_cases :=
+  | (arena : bytes) (v k n : u32) : u32 ->
+    match case_of arena v k == constructor_count arena with
+      | true  -> n
+      | false -> count_cases arena v (case_of arena v k + 1) (n + 1)
+
+let count_inputs :=
+  | (arena : bytes) (v k n : u32) : u32 -> (
+    let at := case_of arena v k;
+    match at == constructor_count arena with
+      | true  -> n
+      | false -> count_inputs arena v (at + 1)
+        (input_count arena (slot_word arena (constructor_slot arena at)) n)
+  )
 
 let solve :=
   | (arena : bytes) (goal rules budget order : u32) : (u32, u32, u32) -> (

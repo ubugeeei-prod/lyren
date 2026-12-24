@@ -2,7 +2,9 @@
 // conversion judgement `a and b are definitionally equal`. A side of a path
 // is a name or an application in parentheses such as `(f x y)`. The member
 // symbols gives names a sort, as in `f g : key -> element`. Every other name
-// is an element unless a typed fact declared it as a proof.
+// is an element unless a typed fact declared it as a proof. A law is
+// the sign for all, then `(m n : nat) -> path (f m n) m`. It declares the
+// names that it lists. This source is ASCII, so it cannot show the sign.
 //
 // Declaration emits each name and, for a typed fact, the path it inhabits
 // followed by an element command for the proof. Emission returns the
@@ -120,6 +122,74 @@ let declare_symbol_items :=
         let _ := declare_symbols text ctx commands start stop start;
         declare_symbol_items text ctx commands symbols end (i + 1)
       )
+
+// Each item names a symbol that is a constructor of its result.
+let declare_constructors :=
+  | (text ctx commands : bytes) (names end i : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> match array_item text names end i with
+      | 0 -> i
+      | _ -> (
+        let (start, stop) := string_span text (array_item text names end i) end;
+        let known := find_name text ctx start (stop - start) 0;
+        let _     := match known < load_word ctx 3 with
+          | true  -> (
+            let _ := emit ctx commands 18;
+            emit ctx commands (name_word ctx known 2)
+          )
+          | false -> unsupported ctx;
+        declare_constructors text ctx commands names end (i + 1)
+      )
+
+// The sign for all, then `(names : sort) (names : sort) -> path a b`. The
+// sort of a group is a name. The sign has three bytes and starts with 226.
+let parse_law :=
+  | (text ctx commands : bytes) (p stop : u32) : u32 ->
+    parse_groups text ctx commands (p + 3) stop
+
+let parse_groups :=
+  | (text ctx commands : bytes) (p stop : u32) : u32 -> (
+    let (kind, after) := token_kind text (skip_spaces text p stop) stop;
+    match kind with
+      | 5  -> (
+        let close := close_of text after stop;
+        let _     := match mode ctx with
+          | 0 -> declare_symbols text ctx commands after close after
+          | _ -> 0;
+        let rest := parse_groups text ctx commands (close + 1) stop;
+        match mode ctx with
+          | 0 -> 0
+          | 1 -> list_names text ctx commands after close rest
+          | _ -> unsupported ctx
+      )
+      | 10 -> (
+        let (next, value) := parse_path text ctx commands after stop;
+        match unequal_end text next stop with
+          | true  -> unsupported ctx
+          | false -> value
+      )
+      | _  -> unsupported ctx
+  )
+
+let close_of :=
+  | (text : bytes) (p stop : u32) : u32 -> match true with
+    | _ when stop < p + 2        -> p
+    | _ when get (text, p) == 41 -> p
+    | _                          -> close_of text (p + 1) stop
+
+// The law of the first name holds the law of the names after it.
+let list_names :=
+  | (text ctx commands : bytes) (p stop value : u32) : u32 -> (
+    let start := skip_spaces text p stop;
+    let (kind, after) := token_kind text start stop;
+    match kind with
+      | 1 -> (
+        let inner := list_names text ctx commands after stop value;
+        let name  := name_value text ctx commands start after;
+        emit_term ctx commands 17 name inner 0 2
+      )
+      | _ -> value
+  )
 
 // The solver's classes as an algebra, kept in the unused command buffer:
 // the number of points, then kind, left, right and class of each. The value
@@ -293,6 +363,7 @@ let parse_abstract :=
       | 0 -> false
       | _ -> (get (text, (colon_end - 1))) == 58;
     match true with
+      | _ when get (text, p) == 226 -> parse_law text ctx commands p stop
       | _ when keyword text name name_end "path" -> (
         let (next, value) := parse_path text ctx commands p stop;
         match unequal_end text next stop with

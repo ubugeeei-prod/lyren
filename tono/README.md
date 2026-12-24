@@ -4,7 +4,7 @@
 [solver contract](../lyren/.x/spec/13-solver.md). It imports no Lyren syntax,
 compiler, kernel or backend and needs no external solver, process,
 network, libc or global allocator. Every word of state lives in regions
-the caller owns: an arena of at least 35,904 bytes, the command stream
+the caller owns: an arena of at least 36,480 bytes, the command stream
 and the output region. Exhaustion is reported as a failure code. The
 library itself never allocates.
 
@@ -15,9 +15,9 @@ library itself never allocates.
 | [linear.lr](linear.lr) | Natural rows, evaluation and variable masks |
 | [replay.lr](replay.lr) | Independent certificate replay |
 | [search.lr](search.lr) | Stable search, budgets and countermodels |
-| [paths.lr](paths.lr) | Elements, proofs of paths and congruence closure |
+| [paths.lr](paths.lr) | Points, congruence closure and the proofs of paths |
 | [logic.lr](logic.lr) | Constructive propositions and Kripke countermodels |
-| [solve.lr](solve.lr) | Goal dispatch and the result cache |
+| [solve.lr](solve.lr) | Laws, induction, goal dispatch and the result cache |
 | [session.lr](session.lr) | Session wire format |
 | [main.lr](main.lr) | Batch process interface |
 
@@ -84,7 +84,7 @@ no other knowledge of the solver:
 | `run_session arena input output` | Run the commands, return the number of output words or 0 when the output region is too small |
 | `word_at region i` | Read output word i |
 
-`arena` has at least 35,904 bytes, and more room keeps more proofs in the
+`arena` has at least 36,480 bytes, and more room keeps more proofs in the
 cache. `input` holds exactly the command words. `output` takes at most
 2,052 words per solve, 2 per replay and 3 at the end. The regions must not
 overlap. Their old contents do not matter, and nothing is kept between
@@ -99,6 +99,9 @@ can exhaust the frames of the runtime.
    conversion says they are equal. Then send the terms, one `assume` per
    local proof with a stable identity, and the goal last. Leave out a fact
    the theory cannot state. That can lose a proof but never prove more.
+   An equation that holds for all values is a [law](#laws-and-constructors).
+   Declare a type's constructors only when they are all of them: Tono
+   cannot check this, and a missing one would prove too much.
 2. **Solve** with command 11 and read the record.
 
    | Status | Meaning for the obligation |
@@ -112,6 +115,9 @@ can exhaust the frames of the runtime.
    Accept only the output 12, 0 for this command. Rebuild the proof term
    from the nodes in order: every node names earlier premises, and node
    conclusions use slots, which are the variables in declaration order.
+   Slots 16 to 31 are the variables of induction cases. Rule 8 becomes a
+   law applied to elements, rule 9 a bound hypothesis and rule 10 the
+   eliminator of the carrier.
    The kernel must then check the term against the original goal.
 4. **Undo.** Between obligations of one scope the checker can keep a
    session's words and append to them. Commands 9 and 10 bracket the facts
@@ -207,7 +213,10 @@ judgement; both take two elements of one sort, and two proofs must
 inhabit structurally equal paths. Rules 4 to 7 are reflexivity, symmetry,
 transitivity and congruence of paths. A path proof needs rule 1 and all
 four, mask 242. With another mask search still closes the facts but
-answers 3 with reason 3 instead of a proof.
+answers 3 with reason 3 instead of a proof. Version 5 adds rules 8 to 10:
+an instance of a law, a hypothesis and induction. Bit 256 lets search use
+laws and bits 512 and 1,024 let it use induction, so mask 2,046 permits
+every rule.
 
 ## Sorts and functions
 
@@ -238,8 +247,44 @@ declared before it. Declare every constructor before the first goal that
 needs induction: a proof has one case for each constructor in scope.
 Popping a scope removes the constructors declared since the push.
 
-Search does not use laws or constructors yet. With either in scope, a path
-goal without a derivation answers 3 with reason 3 and claims no model.
+[solve.lr](solve.lr) searches in this order:
+
+1. It closes the path facts as [paths](#paths) describes.
+2. Then it tries each law, in scope order, on each application among the
+   points. The law's left side is a pattern. A match joins the instance's
+   two sides, and new subterms become new points. If a round joined
+   anything, search closes the points again and starts another round.
+3. If no more follows, or a table is full, it tries induction on each
+   variable of the goal, in slot order. Each case starts again from the
+   facts. The claim about each input of the same carrier is a hypothesis,
+   so step 2 runs in every case too.
+
+Closing costs what it costs without laws. Each attempt of a law at a point
+costs one step, whether it matches or not, and so does each case of an
+induction. All of them share the one budget.
+
+This search is shallow on purpose:
+
+- An induction never starts another induction inside a case. `m + n = n + m`
+  from the two equations of `+` alone stays unknown. With `0 + n = n` and
+  `suc m + n = suc (m + n)` as further laws it is proved, and each of these
+  two laws is proved from the equations. A host proves lemmas first and
+  sends them as laws.
+- A law is used from left to right. Its left side must be an application of
+  at most 16 levels that mentions every variable of the law.
+- One attempt compares at most 256 applications, and one search uses at
+  most 64 instances and hypotheses.
+
+A goal without a derivation answers 3 with reason 3, 4 or 1 and claims no
+model, because nothing has checked the classes against the laws and the
+constructors.
+
+| Goal, from the two equations of `+` | Cost | Nodes |
+| --- | --- | --- |
+| `0 + n = n` | 47 | 9 |
+| `suc m + n = suc (m + n)` | 92 | 17 |
+| `m + n = n + m`, with both goals above as laws | 108 | 17 |
+| `(m + n) + k = m + (n + k)` | 185 | 22 |
 
 ## Paths
 

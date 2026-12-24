@@ -92,6 +92,18 @@ of `f` alone does not decide the second. `other_function` replays the
 certificate of `equal_functions` against a goal that differs in one
 function.
 
+A fact such as `∀ (m n : nat) -> path (add m (suc n)) (suc (add m n))` is a
+law, and the member `constructors` names the symbols that build their
+carrier. `zero_plus`, `suc_plus` and `plus_regroup` need induction over
+nat, `append_regroup` over lists, `mirror_twice` over trees with two
+hypotheses in one case and `swap_twice` over a sum of two names without
+any. `plus_swap` uses the first two results as laws. Three goals must stay
+unknown: `plus_absorbs` is false, `plus_unbounded` lists no constructors
+and `plus_swap_bare` would need an induction inside another. The client
+expects `unknown` there and not `open`, because no model is claimed.
+`other_sum` replays the proof of `zero_plus` for the sum with its operands
+exchanged.
+
 The `bounds_` rows need two natural facts at once. `bounds_chain`
 derives `i < n` from `i < j` and `j <= n`, `bounds_strict` from `i < j`
 and `j < n`, `bounds_sum` derives `i + j < 2 * n` from `i < n` and
@@ -109,8 +121,10 @@ bounds_chain, bounds_strict, congruence, equal_functions, orbit,
 proofs_applied), the checker diagnostic for another goal (E38) and the
 popped premise (E32), and refusals for a cyclic premise (U2), the unknown
 rule (U3), the large numerals of `double` (U7) and the pair of
-`bounds_sum`, which is no chain (U4). The input is one little-endian
-frame index followed by the phase B frames.
+`bounds_sum`, which is no chain (U4). A frame with a law or a constructor
+is refused as a whole (U3), because the adapter rebuilds none of the rules
+8 to 10. The input is one little-endian frame index followed by the phase
+B frames.
 
 ## Wire checks
 
