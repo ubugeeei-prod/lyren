@@ -127,9 +127,10 @@ let profile_suite :=
     ensure (output = 0) "Missing adapter left a component.\n"
   )
 
-// Time only the command. Validate every sample before including it.
+// Time only the command. Validate every sample before including it. The
+// first sample has no earlier output to agree with.
 let check_tasks :=
-  | (args output : u32) (build : bytes) -> (
+  | (args earlier : u32) (build : bytes) -> (
     let (start, ns) := host_monotonic 0;
     let status := capture_in args 0 0;
     let (stop, end) := host_monotonic 0;
@@ -140,9 +141,13 @@ let check_tasks :=
         let _ := log err;
         fail "Checkout task failed.\n"
       );
-    let _ := ensure (same (stream 1) output) "Unexpected checkout stdout.\n";
+    let output := stream 1;
+    let agrees := match earlier with
+      | 0 -> true
+      | _ -> same output earlier;
+    let _ := ensure agrees "Unexpected checkout stdout.\n";
     let _ := expect_text err build;
-    (err, elapsed_us start ns stop end)
+    (err, output, elapsed_us start ns stop end)
   )
 
 let warm_samples :=
@@ -150,22 +155,27 @@ let warm_samples :=
     match offset with
       | 20 -> load_word times 8
       | _  -> (
-        let (err, us) := check_tasks args output "Reused  ";
+        let (err, _, us) := check_tasks args output "Reused  ";
         let _ := no_text err "Built  ";
         let _ := insert_time times offset us;
         warm_samples args output times (offset + 4)
       )
 
 // Check the actual checkout before any other command can populate its cache.
+// Its output starts with checkout.stdout. The cases of the std packages
+// follow, which change with each of them, so only one is named here.
 let checkout_check :=
   | (driver tools : u32) : u32 -> (
-    let output := file (literal "lyren/build/tests/checkout.stdout");
-    let args   := cli_args driver "run\tcheck";
-    let image  := literal ".work/dev/bootstrap/compiler.b0";
-    let seed   := file (core_file "compiler.b0");
-    let _      := ensure (optional image = 0) "Expected a clean checkout.\n";
-    let (built, cold) := check_tasks args output "Built  ";
+    let head  := file (literal "lyren/build/tests/checkout.stdout");
+    let args  := cli_args driver "run\tcheck";
+    let image := literal ".work/dev/bootstrap/compiler.b0";
+    let seed  := file (core_file "compiler.b0");
+    let _     := ensure (optional image = 0) "Expected a clean checkout.\n";
+    let (built, output, cold) := check_tasks args 0 "Built  ";
     let _        := log built;
+    let first    := slice output 0 (length head);
+    let _        := ensure (same first head) "Unexpected checkout stdout.\n";
+    let _        := expect_text output "\nok shifts by a count below the width";
     let _        := ensure (same (file image) seed) "Checkout compiler differs.\n";
     let warm     := warm_samples args output (alloc 20) 0;
     let label    := literal "Checkout run check us, cold / warm median (5): ";
