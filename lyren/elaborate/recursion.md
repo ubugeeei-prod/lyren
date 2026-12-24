@@ -15,8 +15,8 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lyr](recursion.lyr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 80,100 bytes and
-21,600 tokens of the 163,838 that the wide compiler reads.
+so this unit does not carry them. Trimmed, it takes 82,300 bytes and
+22,200 tokens of the 163,838 that the wide compiler reads.
 
 1. [groups.lyr](groups.lyr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -32,9 +32,11 @@ so this unit does not carry them. Trimmed, it takes 80,100 bytes and
    of an effect after a result, as `log` in `u32 -> u32 / log`, is no
    reference either, so a function may be called `log`, while `failure` in
    `/ fail failure` is one, and in `x / log y` the slash divides. The
-   same walk reads the interface of each public binding, whose
-   [binding scopes](README.md#binding-scopes) recursion.lyr checks before
-   any group.
+   region `r` of `ref {r} t` and `state r` is no reference. The walk
+   detaches such a name from the unit, so no later pass finds a
+   declaration under it. The same walk reads the interface of each public
+   binding, whose [binding scopes](README.md#binding-scopes) recursion.lyr
+   checks before any group.
 3. [components.lyr](components.lyr) finds the strongly connected
    components of these references with Tarjan's search, which keeps its
    own stack, since B0 code has only 255 native frames. A component is a
@@ -68,7 +70,11 @@ positively.
   applied to the group itself, as `tree (tree a)`, is not.
 - **Functions.** The domain of a function type must be free of the
   group, so `tree -> nat` and `(tree -> nat) -> nat` are rejected: two
-  negations repair nothing. The codomain is checked in turn.
+  negations repair nothing. The codomain is checked in turn, and so is
+  what a failure after it carries, since both leave the call: in a `knot`,
+  `u32 -> u32 / fail (knot -> u32)` is rejected as
+  `u32 -> result u32 (knot -> u32)` is. The arguments of any other effect
+  are opaque.
 - **Aliases.** A transparent alias that names the group belongs to it,
   and its body is checked where it occurs. An arrow, a product of types,
   a type's name and a type parameter written with its sort are types, and

@@ -148,6 +148,13 @@ Each of these changes made the replay fail.
   is no group, and effect_payload_scope is accepted. Reading every slash
   as one before effects: cases divisor_loop and lazy_divisor_loop are no
   group.
+- Leaving an effect's name to the unit after the references are read: case
+  domain_effect_name is `rejected positivity at log`, and
+  delayed_effect_name `rejected termination at size`. Leaving the region
+  of a loan to it: case effect_region is `accepted total r`, and
+  public_region `rejected scope at r`.
+- Checking no type that a failure carries: cases negative_payload and
+  opaque_payload are `accepted inductive knot`.
 - Looking for a sum in the first clause only: case split_later becomes
   `accepted inductive nat total bad; unsupported expression`, which
   names another rule.
@@ -168,8 +175,8 @@ printf C | cat - checked image | "$t/lsp_settle"
 printf R | cat - image | "$t/next_run" | "$t/next_observe"
 ```
 
-The trimmed group filter takes 80,100 of the wide compiler's 655,359 input
-bytes and 21,600 of its 163,838 tokens. A change to any of its files, the
+The trimmed group filter takes 82,300 of the wide compiler's 655,359 input
+bytes and 22,200 of its 163,838 tokens. A change to any of its files, the
 shared ones included, must stay within them, or the suite stops at
 `recursion tools exit 1`.
 
