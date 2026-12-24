@@ -40,9 +40,9 @@ let refuse_spreads :=
   | (b : bytes) (element : u32) : u32 -> match element with
     | 0 -> 0
     | _ -> (
-      let _ := match node_kind b element = tree_spread with
-        | true  -> refuse_spread b element
-        | false -> 0;
+      let _ := match element with
+        | _ when node_kind b element = tree_spread -> refuse_spread b element
+        | _                                        -> 0;
       refuse_spreads b (next_sibling b element)
     )
 
@@ -53,16 +53,16 @@ let parse_typed :=
     let value := match cursor_kind b with
       | 124 -> parse_bar_list b
       | _   -> parse_expression b mode_arrows missing_operand;
-    let typed := match cursor_kind b = 58 with
-      | false -> value
-      | true  -> (
+    let typed := match cursor_kind b with
+      | 58 -> (
         let _          := cursor_skip b;
         let annotation := parse_expression b mode_arrows missing_operand;
         let start      := node_start b value;
         let node       := new_node b tree_ascription 0 start (cursor_after b);
         let _          := link_after b value annotation;
         adopt b node value
-      );
+      )
+      | _  -> value;
     parse_assignment b typed
   )
 
@@ -70,9 +70,8 @@ let parse_typed :=
 // second := is no separator, so the group keeps it as junk: an update
 // yields no assignable expression.
 let parse_assignment :=
-  | (b : bytes) (place : u32) : u32 -> match cursor_kind b = token_define with
-    | false -> place
-    | true  -> (
+  | (b : bytes) (place : u32) : u32 -> match cursor_kind b with
+    | 9 -> (
       let _     := cursor_skip b;
       let value := parse_expression b mode_arrows missing_value;
       let start := node_start b place;
@@ -80,132 +79,154 @@ let parse_assignment :=
       let _     := link_after b place value;
       adopt b node place
     )
+    | _ -> place
 
 // Give each assignment among a group's elements its role.
 let assign_roles :=
   | (b : bytes) (element role : u32) : u32 -> match element with
     | 0 -> 0
     | _ -> (
-      let _ := match node_kind b element = tree_assignment with
-        | true  -> put (b, element + 1, role)
-        | false -> 0;
+      let _ := match element with
+        | _ when node_kind b element = tree_assignment -> put (b, element + 1, role)
+        | _                                            -> 0;
       assign_roles b (next_sibling b element) role
     )
 
 // After a separator a let may start a local binding. A closing delimiter
 // cannot start an element.
 let element_ends :=
-  | (kind : u32) : bool -> match kind = token_let with
-    | true  -> false
-    | false -> closer kind
+  | (kind : u32) : bool -> match kind with
+    | 5 -> false
+    | _ -> closer kind
 
 // Consume a separator and read the element after it. Zero means the list
 // ends after the separator, including at a let that starts the next
 // declaration.
 let element_after :=
   | (b : bytes) : u32 -> (
-    let _ := cursor_skip b;
-    match element_ends (cursor_kind b) with
-      | true  -> 0
-      | false -> parse_element b
+    let _    := cursor_skip b;
+    let kind := cursor_kind b;
+    match kind with
+      | _ when element_ends kind -> 0
+      | _                        -> parse_element b
   )
 
-// Return the last element and whether a separator trailed it. Junk stays
-// inside the group. Any closing delimiter or declaration ends the list.
-// The loop is a direct tail call, so a long product uses no native depth.
+// Return the last element and the detail of the list, 1 after a trailing
+// separator and 0 without one. Junk stays inside the group. Any closing
+// delimiter or declaration ends the list. The loop is a direct tail call,
+// so a long product uses no native depth.
 let parse_elements :=
-  | (b : bytes) (separator last : u32) : (u32, bool) -> (
-    let kind  := cursor_kind b;
-    let going := match closer kind with
-      | true  -> false
-      | false -> step b (cursor_start b);
-    let next := match true with
-      | _ when opposite going   -> 0
-      | _ when kind = separator -> element_after b
-      | _                       -> parse_junk b mode_arrows;
-    match true with
-      | _ when opposite going -> (last, false)
-      | _ when next = 0       -> (last, true)
-      | _ -> (
-        let _ := link_after b last next;
-        parse_elements b separator next
+  | (b : bytes) (separator last : u32) : (u32, u32) -> (
+    let kind := cursor_kind b;
+    match kind with
+      | _ when closer kind -> (last, 0)
+      | _ when step b (cursor_start b) -> (
+        let next := match kind with
+          | _ when kind = separator -> element_after b
+          | _                       -> parse_junk b mode_arrows;
+        match next with
+          | 0 -> (last, 1)
+          | _ -> parse_elements b separator (link_after b last next)
       )
+      | _                              -> (last, 0)
   )
 
-// The first separator decides between a product and a sequence, and a
-// trailing one sets the detail byte. Return the first and last nodes of
-// the content.
-// In a selection a comma separates names, and an assignment renames.
-// Parentheses and braces outside a selection may make a product.
+// The form of a group decides the token that closes it and what a spread,
+// an assignment and a comma in it mean. A selection stands in parentheses
+// after a dot: its commas separate names and its assignments rename.
+let group_form := (
+  | parentheses
+  | brackets
+  | braces
+  | selection
+)
+
+let closing_kind :=
+  | (form : group_form) : u32 -> match form with
+    | parentheses -> 41
+    | brackets    -> 93
+    | braces      -> 125
+    | selection   -> 41
+
+// The role of an assignment that no semicolon makes an update.
+let named_role :=
+  | (form : group_form) : u32 -> match form with
+    | parentheses -> role_field
+    | brackets    -> role_field
+    | braces      -> role_field
+    | selection   -> role_rename
+
+// Only parentheses and braces make a product, which holds spreads.
+let settle_spreads :=
+  | (b : bytes) (form : group_form) (first : u32) : u32 -> match form with
+    | parentheses -> 0
+    | brackets    -> refuse_spreads b first
+    | braces      -> 0
+    | selection   -> refuse_spreads b first
+
+// The first separator decides between a product and a sequence. Return the
+// first and last nodes of the content.
 let parse_items :=
-  | (b : bytes) (close : u32) (selection : bool) : (u32, u32) -> (
+  | (b : bytes) (form : group_form) : (u32, u32) -> (
     let start := cursor_start b;
     let first := parse_element b;
-    let named := match selection with
-      | true  -> role_rename
-      | false -> role_field;
-    let product := match selection with
-      | true  -> false
-      | false -> opposite (close = 93);
     match cursor_kind b with
-      | 44 -> parse_listed b start first 44 named product
-      | 59 -> parse_listed b start first 59 role_update false
-      | _  -> parse_single b first close named product
+      | 44 -> parse_product b start first form
+      | 59 -> parse_sequence b start first
+      | _  -> parse_single   b first form
   )
 
-// A lone assignment in braces supplies an argument by name, and in a
-// selection it renames. Elsewhere in parentheses it is a field that lacks
-// the comma a singleton product needs, so (x := 1) and (x := (1, 2)) keep
-// a missing comma, and so does a lone spread (..a).
 let parse_single :=
-  | (b : bytes) (first close role : u32) (product : bool) : (u32, u32) -> (
-    let _ := match product with
-      | true  -> 0
-      | false -> refuse_spreads b first;
-    let kind      := node_kind b first;
-    let component := match kind = tree_assignment with
-      | true  -> true
-      | false -> kind = tree_spread;
-    let complete := match close = 125 with
-      | true  -> true
-      | false -> role = role_rename;
-    let held := match component with
-      | false -> first
-      | true  -> (
-        let _ := assign_roles b first role;
-        match complete with
-          | true  -> first
-          | false -> link_after b first (parse_missing b missing_comma)
-      );
+  | (b : bytes) (first : u32) (form : group_form) : (u32, u32) -> (
+    let _    := settle_spreads b form first;
+    let _    := assign_roles b first (named_role form);
+    let kind := node_kind b first;
+    let held := match kind with
+      | _ when kind = tree_assignment -> lone_component b first form
+      | _ when kind = tree_spread     -> lone_component b first form
+      | _                             -> first;
     let (last, _) := parse_elements b token_eof held;
     (first, last)
   )
 
-// Commas make a product of fields, spreads and values, semicolons a
-// sequence of updates and expressions. An update needs its semicolon, so
-// one that ends a sequence keeps a missing semicolon.
-let parse_listed :=
-  | (b : bytes) (start first separator role : u32) (product : bool) : (u32, u32) -> (
-    let (last, trailing) := parse_elements b separator first;
-    let _ := assign_roles b first role;
-    let _ := match product with
-      | true  -> 0
-      | false -> refuse_spreads b first;
-    let open_update := match trailing with
-      | true  -> false
-      | false -> match role = role_update with
-        | true  -> node_kind b last = tree_assignment
-        | false -> false;
-    let _ := match open_update with
-      | true  -> link_after b last (parse_missing b missing_semicolon)
-      | false -> 0;
-    let kind := match separator with
-      | 44 -> tree_tuple
-      | _  -> tree_sequence;
-    let flag := match trailing with
-      | true  -> 1
-      | false -> 0;
-    let node := new_node b kind flag start (cursor_after b);
+// A lone assignment in braces supplies an argument by name, and in a
+// selection it renames. Elsewhere it is a field that lacks the comma a
+// singleton product needs, so (x := 1) and (x := (1, 2)) keep a missing
+// comma, and so does a lone spread (..a).
+let lone_component :=
+  | (b : bytes) (component : u32) (form : group_form) : u32 -> match form with
+    | parentheses -> link_after b component (parse_missing b missing_comma)
+    | brackets    -> link_after b component (parse_missing b missing_comma)
+    | braces      -> component
+    | selection   -> component
+
+// Commas make a product of fields, spreads and values.
+let parse_product :=
+  | (b : bytes) (start first : u32) (form : group_form) : (u32, u32) -> (
+    let (_, trailing) := parse_elements b 44 first;
+    let _ := assign_roles b first (named_role form);
+    let _ := settle_spreads b form first;
+    finish_list b tree_tuple trailing start first
+  )
+
+// Semicolons make a sequence of updates and expressions. An update needs
+// its semicolon, so one that ends a sequence keeps a missing semicolon.
+let parse_sequence :=
+  | (b : bytes) (start first : u32) : (u32, u32) -> (
+    let (last, trailing) := parse_elements b 59 first;
+    let _ := assign_roles b first role_update;
+    let _ := refuse_spreads b first;
+    let _ := match trailing with
+      | 0 when node_kind b last = tree_assignment ->
+        link_after b last (parse_missing b missing_semicolon)
+      | _                                         -> 0;
+    finish_list b tree_sequence trailing start first
+  )
+
+// One node for the elements from first on, as the whole content of a group.
+let finish_list :=
+  | (b : bytes) (kind trailing start first : u32) : (u32, u32) -> (
+    let node := new_node b kind trailing start (cursor_after b);
     let list := adopt b node first;
     (list, list)
   )
@@ -219,13 +240,14 @@ let group_kind :=
 // Parentheses, brackets and braces open a fresh context in which a bar is
 // infix. A clause list inside the group sets its own stop again.
 let parse_group :=
-  | (b : bytes) (close : u32) (selection : bool) : u32 -> (
+  | (b : bytes) (form : group_form) : u32 -> (
     let start   := cursor_start b;
     let opening := cursor_kind  b;
     let _       := cursor_skip  b;
-    let (first, last) := match cursor_kind b = close with
-      | true  -> (0, 0)
-      | false -> parse_items b close selection;
+    let close   := closing_kind form;
+    let (first, last) := match close with
+      | _ when close = cursor_kind b -> (0, 0)
+      | _                            -> parse_items b form;
     let absent := expect_kind b close missing_close;
     let node   := new_node b (group_kind opening) opening start (cursor_after b);
     let _      := attach b last absent;
@@ -258,17 +280,16 @@ let parse_row :=
 // Each comma takes a step and is consumed, so the loop advances or ends.
 // A comma without an effect after it keeps a missing operand.
 let parse_effects :=
-  | (b : bytes) (mode floor last : u32) : u32 -> match cursor_kind b = 44 with
-    | false -> last
-    | true  -> match step b (cursor_start b) with
-      | false -> last
-      | true  -> (
-        let _      := cursor_skip b;
-        let effect := match operand_start (cursor_kind b) with
-          | true  -> parse_infix b mode floor
-          | false -> parse_missing b missing_operand;
-        parse_effects b mode floor (link_after b last effect)
-      )
+  | (b : bytes) (mode floor last : u32) : u32 -> match cursor_kind b with
+    | 44 when step b (cursor_start b) -> (
+      let _      := cursor_skip b;
+      let kind   := cursor_kind b;
+      let effect := match kind with
+        | _ when operand_start kind -> parse_infix b mode floor
+        | _                         -> parse_missing b missing_operand;
+      parse_effects b mode floor (link_after b last effect)
+    )
+    | _                               -> last
 
 // A string keeps its token, and each hole becomes a child that holds the
 // expression between ${ and its brace. A raw string has no holes.
@@ -277,9 +298,9 @@ let parse_string :=
     let start := cursor_start b;
     let end   := token_end b (cursor b);
     let node  := token_leaf b tree_string;
-    match lex_letter (source_byte b start) with
-      | true  -> node
-      | false -> adopt b node (parse_holes b start end 0 0)
+    match source_byte b start with
+      | 34 -> adopt b node (parse_holes b start end 0 0)
+      | _  -> node
   )
 
 // Link each hole of the literal from i after last and return the first.
@@ -287,9 +308,8 @@ let parse_string :=
 // every brace already, so lex_hole finds where each hole closes, or the
 // line break of a multiline string that left it open.
 let parse_holes :=
-  | (b : bytes) (i end first last : u32) : u32 -> match i < end with
-    | false -> first
-    | true  -> match source_byte b i with
+  | (b : bytes) (i end first last : u32) : u32 -> match i with
+    | _ when i < end -> match source_byte b i with
       | 92 -> parse_holes b (i + 2) end first last
       | 36 when source_byte b (i + 1) = 123 -> (
         let (kind, close) := lex_hole b (i + 2) end 0;
@@ -300,6 +320,7 @@ let parse_holes :=
         parse_holes b close end head hole
       )
       | _                                   -> parse_holes b (i + 1) end first last
+    | _              -> first
 
 // Lex the hole from open to close after the token table, behind a token
 // for ${ so that a missing operand sits right after it, and parse it as a
@@ -310,9 +331,9 @@ let parse_hole :=
   | (b : bytes) (open close kind : u32) : u32 -> (
     let saved := cursor b;
     let first := token_count b;
-    let (inside, closing) := match kind = hole_open with
-      | true  -> (close, missing_close)
-      | false -> (close - 1, 0);
+    let (inside, closing) := match kind with
+      | _ when kind = hole_open -> (close, missing_close)
+      | _                       -> (close - 1, 0);
     let _     := add_token b 123 open (open + 2);
     let _     := lex_tokens b (open + 2) inside;
     let _     := store_word b 16 (first + 1);
@@ -329,9 +350,9 @@ let argument_start :=
   | (b : bytes) : bool -> match cursor_kind b with
     | 46 -> (
       let next := cursor b + 1;
-      match token_kind b next = token_name with
-        | false -> false
-        | true  -> cursor_start b + 1 = token_start b next
+      match token_kind b next with
+        | 1 -> cursor_start b + 1 = token_start b next
+        | _ -> false
     )
     | _  -> atom_start (cursor_kind b)
 
@@ -345,11 +366,10 @@ let starts_projection :=
 let parse_projection :=
   | (b : bytes) : u32 -> (
     let start := cursor_start b;
-    let valid := argument_start b;
-    let _     := cursor_skip b;
-    let name  := match valid with
-      | true  -> token_leaf b tree_name
-      | false -> parse_missing b missing_name;
+    let _     := cursor_skip  b;
+    let name  := match cursor_kind b with
+      | 1 when cursor_start b = start + 1 -> token_leaf b tree_name
+      | _                                 -> parse_missing b missing_name;
     let node := new_node b tree_prefix 46 start (cursor_after b);
     adopt b node name
   )
@@ -397,13 +417,9 @@ let link_after :=
 let tallest :=
   | (b : bytes) (node most : u32) : u32 -> match node with
     | 0 -> most
-    | _ -> (
-      let height := node_height b node;
-      let higher := match most < height with
-        | true  -> height
-        | false -> most;
-      tallest b (next_sibling b node) higher
-    )
+    | _ when most < node_height b node ->
+      tallest b (next_sibling b node) (node_height b node)
+    | _                                -> tallest b (next_sibling b node) most
 
 // Every consumer of a tree recurses once per level, so the height is
 // bounded where the tree grows. A left-associated chain such as a + b + c
@@ -415,9 +431,10 @@ let adopt :=
     | _ -> (
       let height := tallest b child 0 + 1;
       let _      := store_word b (parent + 12) child;
-      match syntax_height_limit < height with
-        | true  -> syntax_fail b failed_height (node_start b parent)
-        | false -> (
+      match height with
+        | _ when syntax_height_limit < height ->
+          syntax_fail b failed_height (node_start b parent)
+        | _ -> (
           let _ := put (b, parent + 2, height);
           parent
         )
@@ -427,9 +444,9 @@ let count_repair :=
   | (b : bytes) (at : u32) : u32 -> (
     let count := repairs b + 1;
     let _     := store_word b 32 count;
-    match syntax_repair_limit < count with
-      | true  -> syntax_fail b failed_repairs at
-      | false -> count
+    match count with
+      | _ when syntax_repair_limit < count -> syntax_fail b failed_repairs at
+      | _                                  -> count
   )
 
 // Every parser loop takes a step before it inspects the next token. A
