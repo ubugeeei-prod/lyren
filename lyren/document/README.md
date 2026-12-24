@@ -4,8 +4,9 @@ The editor fragment recognizes one `let name = value` declaration per line. See
 the [native runs](tests/README.md) for the Mac build, input fixtures and Linux
 binding order. The library needs no host calls.
 
-Each file is a module that imports what it takes from the others and from
-[utf8](../std/text/utf8.lyr). They stand here in the order of their imports.
+Each file is a module that imports what it takes from the others and from the
+[standard library](../std/README.md). They stand here in the order of their
+imports.
 
 1. [snapshot.lyr](snapshot.lyr)
 2. [tokens.lyr](tokens.lyr)
@@ -26,8 +27,10 @@ of these files. A build joins every library after its dependencies.
 | `snapshot` | | `slot` and the 15 readers below |
 | `tokens` | snapshot | `token_end` |
 | `recovery` | tokens | `hole_label` |
-| `document` | snapshot, tokens, recovery and `//std/text:utf8` | `open`, `reload`, `edit` |
+| `document` | snapshot, tokens, recovery | `open`, `reload`, `edit` |
 | `format` | recovery | `format` |
+
+Each one also lists the libraries of std that its file imports.
 
 The readers of `snapshot` are `position`, `offset_at`, `byte_count`,
 `unit_count`, `line_count`, `text_copy`, `source`, `byte_start`, `marks`,

@@ -1,5 +1,8 @@
 // A caller owns a slot for each live revision. The source and all offsets
 // are local to the slot. A line ID can survive a move to another slot.
+let env.std.encoding.little
+let env.std.text.copy
+
 let {public} revision           := new (bytes, bytes, bytes, bytes, bytes, bytes)
 
 let {public} accepted           := 0
@@ -73,22 +76,16 @@ let {public} bindings :=
   | (revision (_, _, _, _, _, names) : revision) -> names
 
 let {public} version :=
-  | (doc : revision) -> wide (rows doc) 0
-
-let {package} wide :=
-  | (b : bytes) (p : u32) : u32 -> half b p + 65536 * half b (p + 2)
-
-let {package} half :=
-  | (b : bytes) (p : u32) : u32 -> get (b, p) + 256 * get (b, p + 1)
+  | (doc : revision) -> little.load (rows doc) 0
 
 let {package} rows :=
   | (revision (_, index, _, _, _, _) : revision) : bytes -> index
 
 let {public} line_count :=
-  | (doc : revision) -> half (rows doc) 8
+  | (doc : revision) -> little.load_half (rows doc) 8
 
 let {public} byte_start :=
-  | (doc : revision) (line : u32) -> half (rows doc) (line_record line)
+  | (doc : revision) (line : u32) -> field_of doc line byte_field
 
 let {public} byte_count :=
   | (doc : revision) -> byte_start doc (line_count doc)
@@ -97,15 +94,20 @@ let {public} unit_count :=
   | (doc : revision) -> unit_start doc (line_count doc)
 
 let {package} unit_start :=
-  | (doc : revision) (line : u32) : u32 -> half (rows doc) (line_record line + 2)
+  | (doc : revision) (line : u32) : u32 -> field_of doc line unit_field
+
+// The half at a field of a line's row.
+let {package} field_of :=
+  | (doc : revision) (line field : u32) : u32 ->
+    little.load_half (rows doc) (line_record line + field)
 
 let {public} line_id :=
-  | (doc : revision) (line : u32) -> wide (rows doc) (line_record line + 4)
+  | (doc : revision) (line : u32) -> little.load (rows doc) (line_record line + 4)
 
 // One unit per old or new line visited and per byte compared while
 // replaced lines looked for equal old lines. A fresh open spends none.
 let {public} adoption_cost :=
-  | (doc : revision) -> wide (rows doc) cost_field
+  | (doc : revision) -> little.load (rows doc) cost_field
 
 // The binding and recovery sequences both begin at the line's byte
 // offset in their respective buffers. Neither includes a terminator.
@@ -113,24 +115,12 @@ let {public} facts :=
   | (doc : revision) (line : u32) -> (
     let index := rows doc;
     let p     := line_record line;
-    (half index p, half index (p + 14), half index (p + 16))
+    let count := little.load_half index (p + 16);
+    (little.load_half index p, little.load_half index (p + 14), count)
   )
 
 let {public} text_copy :=
-  | (doc : revision) -> (
-    let n   := byte_count doc;
-    let out := alloc n;
-    let _   := copy_span (source doc) out 0 n 0;
-    out
-  )
-
-let {package} copy_span :=
-  | (src dst : bytes) (i end at : u32) : u32 -> match i with
-    | _ when i = end -> at
-    | _ -> (
-      let _ := put (dst, at, get (src, i));
-      copy_span src dst (i + 1) end (at + 1)
-    )
+  | (doc : revision) -> copy.take (byte_count doc) (source doc)
 
 let {public} position :=
   | (doc : revision, offset : u32) -> match offset with
@@ -152,7 +142,7 @@ let {package} containing_line :=
     let next := line_record (mid + 1) + row_field;
     match lo with
       | _ when lo = hi -> lo
-      | _ when offset < half (rows doc) next ->
+      | _ when offset < little.load_half (rows doc) next ->
         containing_line doc row_field offset lo mid
       | _ -> containing_line doc row_field offset (mid + 1) hi
   )
@@ -241,30 +231,11 @@ let terminator_units :=
     | 13 -> 1
     | _  -> 0
 
-let {package} set_wide :=
-  | (b : bytes) (p n : u32) -> (
-    let _ := set_half b p (n % 65536);
-    set_half b (p + 2) (n / 65536)
-  )
-
-let {package} set_half :=
-  | (b : bytes) (p n : u32) : u32 -> (
-    let _ := put (b, p, n % 256);
-    put (b, p + 1, n / 256)
-  )
-
-let {package} equal_span :=
-  | (a b : bytes) (i end j : u32) : bool ->
-    match true with
-      | _ when i = end                 -> true
-      | _ when get (a, i) = get (b, j) -> equal_span a b (i + 1) end (j + 1)
-      | _                              -> false
-
 let {package} heads :=
   | (revision (_, _, buckets, _, _, _) : revision) -> buckets
 
 let {package} last_id :=
-  | (doc : revision) -> wide (rows doc) 4
+  | (doc : revision) -> little.load (rows doc) 4
 
 // The byte of an absolute offset, for an edit that needs no line.
 let {package} resolve_offset :=
