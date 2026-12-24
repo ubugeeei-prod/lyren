@@ -20,6 +20,16 @@ The [proposal and acceptance cases](04-typed-clauses.md) cover dependent results
 [Stage semantics and migration](16-division.md) are settled.
 Track implementation and differential replay against the [acceptance cases](../tests/division.jsonl).
 
+## [#65](https://github.com/ubugeeei-prod/lyren/issues/65) Disambiguate clause bars, bitwise OR and nested expression boundaries
+
+[Clause boundaries](05-bars.md) and [pure guards](06-guards.md) are settled.
+The [syntax tests](../../../tests/compiler/syntax/README.md) replay all
+[bar cases](../tests/bars.jsonl). One case is left, operators without an order
+between them. It needs the operator declarations of
+[#77](https://github.com/ubugeeei-prod/lyren/issues/77).
+
+Scope — Book pp. 25–28, 45, 294, R229–R240
+
 ## [#66](https://github.com/ubugeeei-prod/lyren/issues/66) Specify generalization, default construction and ambiguity boundaries
 
 Pure let bindings can generalize, a mutable cell cannot acquire unrelated types, and coord () should use defaults. No capitalization rule or implicit spelling correction is intended.

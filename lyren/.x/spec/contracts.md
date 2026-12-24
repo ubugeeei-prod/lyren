@@ -28,7 +28,7 @@ import contract. No stable compiler release exists.
 | Area | Source | Status and boundary |
 | --- | --- | --- |
 | Bootstrap | [Stages](../../bootstrap/), [B0](../../bootstrap/b0/), [S0](s0/), [C0](../../bootstrap/c0/core/) | B0 executes images. S0 revision 7 is the compiler-writing dialect. The [early probes](../../../tests/bootstrap/c0/) preserve hand translations. |
-| Binding, application, grouping and formatting | pp. 7–13, 25–31, 285; R139–R188 | Shared syntax is a design goal. S0 has one argument per call, typed inputs, inferred or declared results and restricted patterns. |
+| Binding, application, grouping and formatting | pp. 7–13, 25–31, 285; R139–R188 | Shared syntax is a design goal. S0 has curried calls, typed inputs, inferred or declared results and restricted patterns. |
 | Ownership, allocation, destruction and concurrency | pp. 50–94, 286–289; R001–R025, R061, R069–R095 | No required tracing collector. The S0 invocation arena cannot establish full-language borrow safety. |
 | Inference, effects and proofs | pp. 32–49, 95–101, 117–125; R026–R068; [core](core.lyr), [contracts](contracts.lyr) | Draft fragments. Proof checking, higher-dimensional composition and resource-preserving transport remain incomplete. |
 | Visibility, nominal identity and standard library | pp. 102–116, 130–199 | Book examples and design proposals. No complete executable module or standard library contract. |

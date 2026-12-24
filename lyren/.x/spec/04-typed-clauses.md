@@ -347,8 +347,8 @@ explicit level and type parameters. The first differing domains must
 normalize to `u32` and `bool`, in either order. Grouped names count as
 successive inputs. A partial application that stops before the split
 needs an expected function type with a known domain at that position.
-An argument with opaque type `a` cannot select either clause. Numerals
-have only one value type, `u32`, in this fragment.
+An argument with opaque type `a` cannot select either clause. A numeral is a
+`u32` in this fragment, or a `nat` where one is expected.
 
 Ordinary `lyren check`, `lyren types` and LSP snapshots recognize a second typed
 clause or an anonymous typed lambda. A single S0 clause and ordinary
