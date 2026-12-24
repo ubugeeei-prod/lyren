@@ -23,72 +23,43 @@ let source_bound := (
   | no_back
 )
 
-// A step_by has a back over an exact input whose items are its source's
-// steps, as Rust's StepBy over an ExactSizeIterator: back pulls can then
-// find the last item aligned with the stride.
-let stepwise_back :=
-  | (inner : pipeline) : source_bound -> match steps_left inner 0 with
-    | steps _      -> back_of inner
-    | not_stepwise -> no_back
-
-// A chain of double-ended parts has ends, as Rust's Chain does. The back
-// starts at the end of other and leaves other for the end of the input
-// once it meets where other starts, as Chain::next_back moves on to its
-// first part.
-let chain_back :=
-  | (input other : pipeline) : source_bound -> match back_of input with
-    | no_back    -> no_back
-    | bound_at _ -> back_of other
-
-// Where the source under stateless stages ends. The stages that keep
-// state count from the front, so a traversal with any of them has no back,
-// and neither has a cycle, which never ends; step_by and chain are the
-// exceptions.
-let back_of :=
-  | (stages : pipeline) : source_bound -> match stages with
-    | span_until high          -> bound_at high
-    | listed (_, count)        -> bound_at count
-    | scalars_until (_, stop)  -> bound_at stop
-    | span_down low            -> bound_at low
-    | listed_down (_, low)     -> bound_at low
-    | scalars_down (_, low)    -> bound_at low
-    | filtered (_, inner)      -> back_of inner
-    | mapped (_, inner)        -> back_of inner
-    | filter_mapped (_, inner) -> back_of inner
-    | counted (_, inner)       -> back_of inner
-    | cycling _                -> no_back
-    | taking _                 -> no_back
-    | chained (_, input, other) ->
-      chain_back input other
-    | dropping _          -> no_back
-    | taking_while _      -> no_back
-    | skipping_while _    -> no_back
-    | mapping_while _     -> no_back
-    | scanning _          -> no_back
-    | stepping (_, inner) -> stepwise_back inner
-    | flattening _        -> no_back
-
-// The ends of a chain keep a third word in its state, whether the back
-// has left other for the input, so double_ended gives each chain a state
-// of its own: the traversal it came from keeps pulling as before.
-let detached_state :=
-  | (state : bytes) : bytes -> (
-    let fresh := alloc 12;
-    let _     := write_word fresh 0 (read_word state 0);
-    let _     := write_word fresh 1 (read_word state 1);
-    let _     := write_word fresh 2 0;
-    fresh
-  )
-
 let detachment := (
   | kept_as_is
   | detached_to pipeline
 )
 
-let detached_in :=
-  | (stage : outer_stage) (inner : pipeline) : detachment -> match detached inner with
-    | kept_as_is        -> kept_as_is
-    | detached_to plain -> detached_to (wrap_stage stage plain)
+// What a pull from the back looked for: the item and the ends left after
+// it, the ends meeting first, or why the source stopped.
+let {public} back_search := (
+  | found_back (u32, ends)
+  | none_back
+  | back_failed traversal_failure
+)
+
+// Both ends of the items of the traversal not yet pulled, or ends_refused
+// for one with a stage that keeps state. A take or a skip over an exact
+// input is settled into its source first, as reverse does, a step_by
+// over one keeps its state for its front pulls, and a chain gets a state
+// of its own.
+let {public} double_ended :=
+  | (traversal (stages, cursor) : traversal) : ends_made ->
+    match settled stages cursor with
+      | unchanged -> ends_from stages cursor
+      | stretched_to (plain, from) -> ends_from plain  from
+      | not_stretchable            -> ends_refused
+
+let ends_from :=
+  | (stages : pipeline) (front : u32) : ends_made -> (
+    let plain := own_chains stages;
+    match back_of plain with
+      | bound_at back -> ends_ready (ends (plain, front, back))
+      | no_back       -> ends_refused
+  )
+
+let own_chains :=
+  | (stages : pipeline) : pipeline -> match detached stages with
+    | kept_as_is        -> stages
+    | detached_to plain -> plain
 
 // The pipeline with a state of its own for every chain, or kept_as_is
 // when it has none, so that building ends allocates only for a chain.
@@ -118,158 +89,61 @@ let detached :=
     | stepping _       -> kept_as_is
     | flattening _     -> kept_as_is
 
-let own_chains :=
-  | (stages : pipeline) : pipeline -> match detached stages with
-    | kept_as_is        -> stages
-    | detached_to plain -> plain
-
-let ends_from :=
-  | (stages : pipeline) (front : u32) : ends_made -> (
-    let plain := own_chains stages;
-    match back_of plain with
-      | bound_at back -> ends_ready (ends (plain, front, back))
-      | no_back       -> ends_refused
+// The ends of a chain keep a third word in its state, whether the back
+// has left other for the input, so double_ended gives each chain a state
+// of its own: the traversal it came from keeps pulling as before.
+let detached_state :=
+  | (state : bytes) : bytes -> (
+    let fresh := alloc 12;
+    let _     := write_word fresh 0 (read_word state 0);
+    let _     := write_word fresh 1 (read_word state 1);
+    let _     := write_word fresh 2 0;
+    fresh
   )
 
-// Both ends of the items of the traversal not yet pulled, or ends_refused
-// for one with a stage that keeps state. A take or a skip over an exact
-// input is settled into its source first, as reverse does, a step_by
-// over one keeps its state for its front pulls, and a chain gets a state
-// of its own.
-let {public} double_ended :=
-  | (traversal (stages, cursor) : traversal) : ends_made ->
-    match settled stages cursor with
-      | unchanged -> ends_from stages cursor
-      | stretched_to (plain, from) -> ends_from plain  from
-      | not_stretchable            -> ends_refused
+// Where the source under stateless stages ends. The stages that keep
+// state count from the front, so a traversal with any of them has no back,
+// and neither has a cycle, which never ends; step_by and chain are the
+// exceptions.
+let back_of :=
+  | (stages : pipeline) : source_bound -> match stages with
+    | span_until high          -> bound_at high
+    | listed (_, count)        -> bound_at count
+    | scalars_until (_, stop)  -> bound_at stop
+    | span_down low            -> bound_at low
+    | listed_down (_, low)     -> bound_at low
+    | scalars_down (_, low)    -> bound_at low
+    | filtered (_, inner)      -> back_of inner
+    | mapped (_, inner)        -> back_of inner
+    | filter_mapped (_, inner) -> back_of inner
+    | counted (_, inner)       -> back_of inner
+    | cycling _                -> no_back
+    | taking _                 -> no_back
+    | chained (_, input, other) ->
+      chain_back input other
+    | dropping _          -> no_back
+    | taking_while _      -> no_back
+    | skipping_while _    -> no_back
+    | mapping_while _     -> no_back
+    | scanning _          -> no_back
+    | stepping (_, inner) -> stepwise_back inner
+    | flattening _        -> no_back
 
-// A pull that emitted item and moved its end to cursor, or that found
-// nothing left at cursor.
-let moved_to :=
-  | (stages : pipeline) (item cursor : u32) : step ->
-    step (emitted, item, traversal (stages, cursor))
+// A chain of double-ended parts has ends, as Rust's Chain does. The back
+// starts at the end of other and leaves other for the end of the input
+// once it meets where other starts, as Chain::next_back moves on to its
+// first part.
+let chain_back :=
+  | (input other : pipeline) : source_bound -> match back_of input with
+    | no_back    -> no_back
+    | bound_at _ -> back_of other
 
-let ended :=
-  | (stages : pipeline) (cursor : u32) : step ->
-    step (done, 0, traversal (stages, cursor))
-
-// The way that the cursor of the source under stages goes: up over spans
-// and listings, down over their reversals.
-let course := (
-  | rising
-  | falling
-)
-
-let course_of :=
-  | (stages : pipeline) : course -> match stages with
-    | span_until _             -> rising
-    | listed _                 -> rising
-    | scalars_until _          -> rising
-    | span_down _              -> falling
-    | listed_down _            -> falling
-    | scalars_down _           -> falling
-    | filtered (_, inner)      -> course_of inner
-    | mapped (_, inner)        -> course_of inner
-    | filter_mapped (_, inner) -> course_of inner
-    | counted (_, inner)       -> course_of inner
-    | cycling _                -> rising
-    | taking _                 -> rising
-    | chained _                -> rising
-    | dropping _               -> rising
-    | taking_while _           -> rising
-    | skipping_while _         -> rising
-    | mapping_while _          -> rising
-    | scanning _               -> rising
-    | stepping _               -> rising
-    | flattening _             -> rising
-
-// The source steps between the two ends.
-let items_between :=
-  | (way : course) (front back : u32) : u32 -> match way with
-    | rising  -> match front with
-      | _ when front < back -> back - front
-      | _                   -> 0
-    | falling -> match front with
-      | _ when back < front -> front - back
-      | _                   -> 0
-
-// A back pull of a step_by. Counted from the front, its items are the
-// one after to_drop and every stride after it, so the last of them is
-// pulled at once and the items after it are passed over, as Rust's
-// StepBy pulls nth_back. The state, which front pulls spend, stays.
-let aligned_back :=
-  | (state : bytes) (stages inner : pipeline) (front back : u32) : step -> (
-    let way     := course_of inner;
-    let count   := items_between way front back;
-    let stride  := read_word state 0;
-    let to_drop := read_word state 1;
-    match to_drop with
-      | _ when to_drop < count -> (
-        let after_first := count - 1 - to_drop;
-        let last        := to_drop + stride * (after_first / stride);
-        let new_back    := match way with
-          | rising  -> front + (last + 1)
-          | falling -> front - (last + 1);
-        rewrap stages (pull_back inner front new_back)
-      )
-      | _                      -> ended stages back
+// iter.next from the front.
+let {public} next_front :=
+  | (ends (stages, front, back) : ends) : end_step -> (
+    let step (kind, word, traversal (_, moved)) := pull_front stages front back;
+    end_step (kind, word, ends (stages, moved, back))
   )
-
-let bound_of :=
-  | (stages : pipeline) (fallback : u32) : u32 -> match back_of stages with
-    | bound_at back -> back
-    | no_back       -> fallback
-
-// A chain's state says where its ends are: word 0 whether the front has
-// switched to other, word 2 whether the back has left other for the
-// input, and word 1 where other starts. Before either has switched, the
-// front pulls the input to its own end and the back pulls other down to
-// where it starts, and the pull that finds its part spent moves on.
-let input_then_other :=
-  | (state : bytes) (stages input other : pipeline) (front back : u32) : step -> (
-    let result := pull_front input front (bound_of input front);
-    let step (kind, _, _) := result;
-    match kind with
-      | done    -> (
-        let _ := write_word state 0 1;
-        rewrap stages (pull_front other (read_word state 1) back)
-      )
-      | skipped -> rewrap stages result
-      | emitted -> rewrap stages result
-      | overflowed -> rewrap stages result
-  )
-
-let other_then_input :=
-  | (state : bytes) (stages input other : pipeline) (front back : u32) : step -> (
-    let result := pull_back other (read_word state 1) back;
-    let step (kind, _, _) := result;
-    match kind with
-      | done    -> (
-        let _ := write_word state 2 1;
-        rewrap stages (pull_back input front (bound_of input front))
-      )
-      | skipped -> rewrap stages result
-      | emitted -> rewrap stages result
-      | overflowed -> rewrap stages result
-  )
-
-// Once the front has switched, both ends are in other; once the back
-// has, both are in the input.
-let chained_front :=
-  | (state : bytes) (stages input other : pipeline) (front back : u32) : step ->
-    match read_word state 0 with
-      | 0 -> match read_word state 2 with
-        | 0 -> input_then_other state stages input other front back
-        | _ -> rewrap stages (pull_front input front back)
-      | _ -> rewrap stages (pull_front other front back)
-
-let chained_back :=
-  | (state : bytes) (stages input other : pipeline) (front back : u32) : step ->
-    match read_word state 0 with
-      | 0 -> match read_word state 2 with
-        | 0 -> other_then_input state stages input other front back
-        | _ -> rewrap stages (pull_back input front back)
-      | _ -> rewrap stages (pull_back other front back)
 
 // A front pull: the source ends at back instead of its own bound. The
 // step's cursor is the new front. double_ended refuses the stages that
@@ -318,6 +192,33 @@ let pull_front :=
       stride_item state stages (pull_front inner front back)
     | flattening _ -> ended stages front
 
+// A pull that emitted item and moved its end to cursor, or that found
+// nothing left at cursor.
+let moved_to :=
+  | (stages : pipeline) (item cursor : u32) : step ->
+    step (emitted, item, traversal (stages, cursor))
+
+let ended :=
+  | (stages : pipeline) (cursor : u32) : step ->
+    step (done, 0, traversal (stages, cursor))
+
+// Once the front has switched, both ends are in other; once the back
+// has, both are in the input.
+let chained_front :=
+  | (state : bytes) (stages input other : pipeline) (front back : u32) : step ->
+    match read_word state 0 with
+      | 0 -> match read_word state 2 with
+        | 0 -> input_then_other state stages input other front back
+        | _ -> rewrap stages (pull_front input front back)
+      | _ -> rewrap stages (pull_front other front back)
+
+// next_back: the last item left, from the back.
+let {public} next_back :=
+  | (ends (stages, front, back) : ends) : end_step -> (
+    let step (kind, word, traversal (_, moved)) := pull_back stages front back;
+    end_step (kind, word, ends (stages, front, moved))
+  )
+
 // A back pull, the mirror of pull_front. The step's cursor is the new back.
 let pull_back :=
   | (stages : pipeline) (front back : u32) : step -> match stages with
@@ -361,34 +262,39 @@ let pull_back :=
     | stepping (state, inner) -> aligned_back state stages inner front back
     | flattening _            -> ended stages back
 
-// iter.next from the front.
-let {public} next_front :=
-  | (ends (stages, front, back) : ends) : end_step -> (
-    let step (kind, word, traversal (_, moved)) := pull_front stages front back;
-    end_step (kind, word, ends (stages, moved, back))
-  )
-
-// next_back: the last item left, from the back.
-let {public} next_back :=
-  | (ends (stages, front, back) : ends) : end_step -> (
-    let step (kind, word, traversal (_, moved)) := pull_back stages front back;
-    end_step (kind, word, ends (stages, front, moved))
-  )
-
-// The items a chain's ends have left, from the front: before either end
-// has switched, a chain of the input and of other bounded at the back,
-// with a state of its own; after, the one part both ends are in.
-let chained_bounded :=
-  | (state : bytes) (input other : pipeline) (back : u32) : pipeline ->
+let chained_back :=
+  | (state : bytes) (stages input other : pipeline) (front back : u32) : step ->
     match read_word state 0 with
       | 0 -> match read_word state 2 with
-        | 0 -> (
-          let fresh := alloc 8;
-          let _     := write_word fresh 1 (read_word state 1);
-          chained (fresh, input, bounded_at other back)
-        )
-        | _ -> bounded_at input back
-      | _ -> bounded_at other back
+        | 0 -> other_then_input state stages input other front back
+        | _ -> rewrap stages (pull_back input front back)
+      | _ -> rewrap stages (pull_back other front back)
+
+let other_then_input :=
+  | (state : bytes) (stages input other : pipeline) (front back : u32) : step -> (
+    let result := pull_back other (read_word state 1) back;
+    let step (kind, _, _) := result;
+    match kind with
+      | done    -> (
+        let _ := write_word state 2 1;
+        rewrap stages (pull_back input front (bound_of input front))
+      )
+      | skipped -> rewrap stages result
+      | emitted -> rewrap stages result
+      | overflowed -> rewrap stages result
+  )
+
+let bound_of :=
+  | (stages : pipeline) (fallback : u32) : u32 -> match back_of stages with
+    | bound_at back -> back
+    | no_back       -> fallback
+
+// The items left between the ends as a traversal from the front, for the
+// stages and consumers that take one. Building it places one constructor
+// per stage in the arena, as building the pipeline did.
+let {public} remaining :=
+  | (ends (stages, front, back) : ends) : traversal ->
+    traversal (bounded_at stages back, front)
 
 // The source of stages with its bound moved to back, under the same
 // stages. The stages that keep state have no back and stay as they are,
@@ -417,21 +323,6 @@ let bounded_at :=
     | scanning _              -> stages
     | stepping (state, inner) -> stepping (state, bounded_at inner back)
     | flattening _            -> stages
-
-// The items left between the ends as a traversal from the front, for the
-// stages and consumers that take one. Building it places one constructor
-// per stage in the arena, as building the pipeline did.
-let {public} remaining :=
-  | (ends (stages, front, back) : ends) : traversal ->
-    traversal (bounded_at stages back, front)
-
-// What a pull from the back looked for: the item and the ends left after
-// it, the ends meeting first, or why the source stopped.
-let {public} back_search := (
-  | found_back (u32, ends)
-  | none_back
-  | back_failed traversal_failure
-)
 
 // rfind: pull from the back until an item passes test. The ends left do
 // not hold it, so pulls can go on from either end.
@@ -473,3 +364,112 @@ let {public} rfold :=
         | overflow      -> sink_failed (sink_overflow word)
       | overflowed -> sink_failed (item_overflow word)
   )
+
+// A step_by has a back over an exact input whose items are its source's
+// steps, as Rust's StepBy over an ExactSizeIterator: back pulls can then
+// find the last item aligned with the stride.
+let stepwise_back :=
+  | (inner : pipeline) : source_bound -> match steps_left inner 0 with
+    | steps _      -> back_of inner
+    | not_stepwise -> no_back
+
+let detached_in :=
+  | (stage : outer_stage) (inner : pipeline) : detachment -> match detached inner with
+    | kept_as_is        -> kept_as_is
+    | detached_to plain -> detached_to (wrap_stage stage plain)
+
+// The way that the cursor of the source under stages goes: up over spans
+// and listings, down over their reversals.
+let course := (
+  | rising
+  | falling
+)
+
+// A back pull of a step_by. Counted from the front, its items are the
+// one after to_drop and every stride after it, so the last of them is
+// pulled at once and the items after it are passed over, as Rust's
+// StepBy pulls nth_back. The state, which front pulls spend, stays.
+let aligned_back :=
+  | (state : bytes) (stages inner : pipeline) (front back : u32) : step -> (
+    let way     := course_of inner;
+    let count   := items_between way front back;
+    let stride  := read_word state 0;
+    let to_drop := read_word state 1;
+    match to_drop with
+      | _ when to_drop < count -> (
+        let after_first := count - 1 - to_drop;
+        let last        := to_drop + stride * (after_first / stride);
+        let new_back    := match way with
+          | rising  -> front + (last + 1)
+          | falling -> front - (last + 1);
+        rewrap stages (pull_back inner front new_back)
+      )
+      | _                      -> ended stages back
+  )
+
+let course_of :=
+  | (stages : pipeline) : course -> match stages with
+    | span_until _             -> rising
+    | listed _                 -> rising
+    | scalars_until _          -> rising
+    | span_down _              -> falling
+    | listed_down _            -> falling
+    | scalars_down _           -> falling
+    | filtered (_, inner)      -> course_of inner
+    | mapped (_, inner)        -> course_of inner
+    | filter_mapped (_, inner) -> course_of inner
+    | counted (_, inner)       -> course_of inner
+    | cycling _                -> rising
+    | taking _                 -> rising
+    | chained _                -> rising
+    | dropping _               -> rising
+    | taking_while _           -> rising
+    | skipping_while _         -> rising
+    | mapping_while _          -> rising
+    | scanning _               -> rising
+    | stepping _               -> rising
+    | flattening _             -> rising
+
+// The source steps between the two ends.
+let items_between :=
+  | (way : course) (front back : u32) : u32 -> match way with
+    | rising  -> match front with
+      | _ when front < back -> back - front
+      | _                   -> 0
+    | falling -> match front with
+      | _ when back < front -> front - back
+      | _                   -> 0
+
+// A chain's state says where its ends are: word 0 whether the front has
+// switched to other, word 2 whether the back has left other for the
+// input, and word 1 where other starts. Before either has switched, the
+// front pulls the input to its own end and the back pulls other down to
+// where it starts, and the pull that finds its part spent moves on.
+let input_then_other :=
+  | (state : bytes) (stages input other : pipeline) (front back : u32) : step -> (
+    let result := pull_front input front (bound_of input front);
+    let step (kind, _, _) := result;
+    match kind with
+      | done    -> (
+        let _ := write_word state 0 1;
+        rewrap stages (pull_front other (read_word state 1) back)
+      )
+      | skipped -> rewrap stages result
+      | emitted -> rewrap stages result
+      | overflowed -> rewrap stages result
+  )
+
+// The items a chain's ends have left, from the front: before either end
+// has switched, a chain of the input and of other bounded at the back,
+// with a state of its own; after, the one part both ends are in.
+let chained_bounded :=
+  | (state : bytes) (input other : pipeline) (back : u32) : pipeline ->
+    match read_word state 0 with
+      | 0 -> match read_word state 2 with
+        | 0 -> (
+          let fresh := alloc 8;
+          let _     := write_word fresh 1 (read_word state 1);
+          chained (fresh, input, bounded_at other back)
+        )
+        | _ -> bounded_at input back
+      | _ -> bounded_at other back

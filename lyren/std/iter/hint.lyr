@@ -14,171 +14,9 @@ let {public} upper_bound := (
 // exhaustion. A lower bound that leaves u32 stays at 4294967295.
 let {public} hint := new (u32, upper_bound)
 
-// Exactly count items, as both bounds.
-let known :=
-  | (count : u32) : hint -> hint (count, bounded count)
-
-let extent_hint :=
-  | (low high : u32) : hint -> match low with
-    | _ when low < high -> known (high - low)
-    | _                 -> known 0
-
-// text.chars: each scalar takes one to four of the bytes left.
-let scalar_hint :=
-  | (low high : u32) : hint -> match low with
-    | _ when low < high -> (
-      let bytes_left := high - low;
-      hint ((bytes_left - 1) / 4 + 1, bounded bytes_left)
-    )
-    | _                 -> known 0
-
-let fewer_of :=
-  | (first second : u32) : u32 -> match first with
-    | _ when first < second -> first
-    | _                     -> second
-
-let difference_or_zero :=
-  | (first second : u32) : u32 -> match first with
-    | _ when second < first -> first - second
-    | _                     -> 0
-
-// A lower bound only promises at least so many items, so its arithmetic
-// stops at the largest word instead of failing.
-let sum_or_most :=
-  | (first second : u32) : u32 -> match checked_add first second with
-    | exact total -> total
-    | overflow    -> 4294967295
-
-let product_or_most :=
-  | (first second : u32) : u32 -> match checked_mul first second with
-    | exact total -> total
-    | overflow    -> 4294967295
-
-// An upper bound must hold, so one that leaves u32 is none.
-let added_bound :=
-  | (first second : upper_bound) : upper_bound -> match first with
-    | unbounded    -> unbounded
-    | bounded most -> match second with
-      | unbounded    -> unbounded
-      | bounded more -> match checked_add most more with
-        | exact total -> bounded total
-        | overflow    -> unbounded
-
-let scaled_bound :=
-  | (times : u32) (upper : upper_bound) : upper_bound -> match upper with
-    | unbounded    -> unbounded
-    | bounded most -> match checked_mul most times with
-      | exact total -> bounded total
-      | overflow    -> unbounded
-
-let capped_bound :=
-  | (cap : u32) (upper : upper_bound) : upper_bound -> match upper with
-    | bounded most -> bounded (fewer_of most cap)
-    | unbounded    -> bounded cap
-
-let dropped_bound :=
-  | (to_drop : u32) (upper : upper_bound) : upper_bound -> match upper with
-    | bounded most -> bounded (difference_or_zero most to_drop)
-    | unbounded    -> unbounded
-
-// A filter may drop every item but never adds one.
-let any_fewer :=
-  | (hint (_, upper) : hint) : hint -> hint (0, upper)
-
-let added_hint :=
-  | (hint (low, high) : hint) (hint (more_low, more_high) : hint) : hint ->
-    hint (sum_or_most low more_low, added_bound high more_high)
-
-// take: at most the items its budget has left.
-let taken_hint :=
-  | (budget : bytes) (hint (lower, upper) : hint) : hint -> (
-    let left := read_word budget 0;
-    hint (fewer_of lower left, capped_bound left upper)
-  )
-
-// skip: both bounds less the items it must still drop.
-let dropped_hint :=
-  | (budget : bytes) (hint (lower, upper) : hint) : hint -> (
-    let to_drop := read_word budget 0;
-    hint (difference_or_zero lower to_drop, dropped_bound to_drop upper)
-  )
-
-// take_while, map_while and scan may end at any item, and once their
-// state records the end they emit nothing more.
-let until_ended :=
-  | (state : bytes) (inner : hint) : hint -> match read_word state 0 with
-    | 0 -> any_fewer inner
-    | _ -> known 0
-
-// skip_while may drop any item until its test fails once, and then
-// emits the rest of its input.
-let after_failing :=
-  | (state : bytes) (inner : hint) : hint -> match read_word state 0 with
-    | 0 -> any_fewer inner
-    | _ -> inner
-
-// step_by of count items: the item after the drop and every nth one
-// after it. That grows with count, so it maps each bound.
-let strided_count :=
-  | (stride to_drop count : u32) : u32 -> match to_drop with
-    | _ when to_drop < count -> 1 + (count - to_drop - 1) / stride
-    | _                      -> 0
-
-let strided_bound :=
-  | (stride to_drop : u32) (upper : upper_bound) : upper_bound -> match upper with
-    | bounded most -> bounded (strided_count stride to_drop most)
-    | unbounded    -> unbounded
-
-let strided_hint :=
-  | (state : bytes) (hint (lower, upper) : hint) : hint -> (
-    let stride  := read_word state 0;
-    let to_drop := read_word state 1;
-    hint (strided_count stride to_drop lower, strided_bound stride to_drop upper)
-  )
-
-// repeated k gives k words for each item.
-let scaled_hint :=
-  | (times : u32) (hint (lower, upper) : hint) : hint ->
-    hint (product_or_most lower times, scaled_bound times upper)
-
-// up_to and down_from expand each item into as many words as the item,
-// so only a spent input bounds the words to come.
-let open_unless_spent :=
-  | (left : u32) (hint (_, upper) : hint) : hint -> match upper with
-    | unbounded    -> hint (left, unbounded)
-    | bounded most -> match most with
-      | 0 -> known left
-      | _ -> hint (left, unbounded)
-
-// flat_map: the words left of the current expansion, then those of the
-// items to come.
-let flat_hint :=
-  | (expansion : word_expansion) (state : bytes) (inner : hint) : hint -> (
-    let left := read_word state 0;
-    match expansion with
-      | repeated times -> added_hint (known left) (scaled_hint times inner)
-      | up_to          -> open_unless_spent left inner
-      | down_from      -> open_unless_spent left inner
-  )
-
-// cycle, from its input's start: an input that is empty stays empty, one
-// with an item never ends, and one that may be either has no bound.
-let cycled_hint :=
-  | (hint (lower, upper) : hint) : hint -> match lower with
-    | 0 -> match upper with
-      | unbounded    -> hint (0, unbounded)
-      | bounded most -> match most with
-        | 0 -> known 0
-        | _ -> hint (0, unbounded)
-    | _ -> hint (4294967295, unbounded)
-
-// Before the input ends, its rest and all of other from where other
-// starts; after, the rest of other at the shared cursor.
-let chained_hint :=
-  | (state : bytes) (input other : pipeline) (cursor : u32) : hint ->
-    match read_word state 0 with
-      | 0 -> added_hint (hint_from input cursor) (hint_from other (read_word state 1))
-      | _ -> hint_from other cursor
+// iter.size_hint: at least and at most how many items t has left.
+let {public} size_hint :=
+  | (traversal (stages, cursor) : traversal) : hint -> hint_from stages cursor
 
 let hint_from :=
   | (stages : pipeline) (cursor : u32) : hint -> match stages with
@@ -207,21 +45,163 @@ let hint_from :=
     | flattening (expansion, state, inner) ->
       flat_hint expansion state (hint_from inner cursor)
 
-// iter.size_hint: at least and at most how many items t has left.
-let {public} size_hint :=
-  | (traversal (stages, cursor) : traversal) : hint -> hint_from stages cursor
+let extent_hint :=
+  | (low high : u32) : hint -> match low with
+    | _ when low < high -> known (high - low)
+    | _                 -> known 0
 
-// The smaller of two upper bounds, where none is the larger.
-let fewer_bound :=
+// Exactly count items, as both bounds.
+let known :=
+  | (count : u32) : hint -> hint (count, bounded count)
+
+// text.chars: each scalar takes one to four of the bytes left.
+let scalar_hint :=
+  | (low high : u32) : hint -> match low with
+    | _ when low < high -> (
+      let bytes_left := high - low;
+      hint ((bytes_left - 1) / 4 + 1, bounded bytes_left)
+    )
+    | _                 -> known 0
+
+// A filter may drop every item but never adds one.
+let any_fewer :=
+  | (hint (_, upper) : hint) : hint -> hint (0, upper)
+
+// cycle, from its input's start: an input that is empty stays empty, one
+// with an item never ends, and one that may be either has no bound.
+let cycled_hint :=
+  | (hint (lower, upper) : hint) : hint -> match lower with
+    | 0 -> match upper with
+      | unbounded    -> hint (0, unbounded)
+      | bounded most -> match most with
+        | 0 -> known 0
+        | _ -> hint (0, unbounded)
+    | _ -> hint (4294967295, unbounded)
+
+// take: at most the items its budget has left.
+let taken_hint :=
+  | (budget : bytes) (hint (lower, upper) : hint) : hint -> (
+    let left := read_word budget 0;
+    hint (fewer_of lower left, capped_bound left upper)
+  )
+
+let fewer_of :=
+  | (first second : u32) : u32 -> match first with
+    | _ when first < second -> first
+    | _                     -> second
+
+let capped_bound :=
+  | (cap : u32) (upper : upper_bound) : upper_bound -> match upper with
+    | bounded most -> bounded (fewer_of most cap)
+    | unbounded    -> bounded cap
+
+// skip: both bounds less the items it must still drop.
+let dropped_hint :=
+  | (budget : bytes) (hint (lower, upper) : hint) : hint -> (
+    let to_drop := read_word budget 0;
+    hint (difference_or_zero lower to_drop, dropped_bound to_drop upper)
+  )
+
+let difference_or_zero :=
+  | (first second : u32) : u32 -> match first with
+    | _ when second < first -> first - second
+    | _                     -> 0
+
+let dropped_bound :=
+  | (to_drop : u32) (upper : upper_bound) : upper_bound -> match upper with
+    | bounded most -> bounded (difference_or_zero most to_drop)
+    | unbounded    -> unbounded
+
+// take_while, map_while and scan may end at any item, and once their
+// state records the end they emit nothing more.
+let until_ended :=
+  | (state : bytes) (inner : hint) : hint -> match read_word state 0 with
+    | 0 -> any_fewer inner
+    | _ -> known 0
+
+// skip_while may drop any item until its test fails once, and then
+// emits the rest of its input.
+let after_failing :=
+  | (state : bytes) (inner : hint) : hint -> match read_word state 0 with
+    | 0 -> any_fewer inner
+    | _ -> inner
+
+let strided_hint :=
+  | (state : bytes) (hint (lower, upper) : hint) : hint -> (
+    let stride  := read_word state 0;
+    let to_drop := read_word state 1;
+    hint (strided_count stride to_drop lower, strided_bound stride to_drop upper)
+  )
+
+// step_by of count items: the item after the drop and every nth one
+// after it. That grows with count, so it maps each bound.
+let strided_count :=
+  | (stride to_drop count : u32) : u32 -> match to_drop with
+    | _ when to_drop < count -> 1 + (count - to_drop - 1) / stride
+    | _                      -> 0
+
+let strided_bound :=
+  | (stride to_drop : u32) (upper : upper_bound) : upper_bound -> match upper with
+    | bounded most -> bounded (strided_count stride to_drop most)
+    | unbounded    -> unbounded
+
+// flat_map: the words left of the current expansion, then those of the
+// items to come.
+let flat_hint :=
+  | (expansion : word_expansion) (state : bytes) (inner : hint) : hint -> (
+    let left := read_word state 0;
+    match expansion with
+      | repeated times -> added_hint (known left) (scaled_hint times inner)
+      | up_to          -> open_unless_spent left inner
+      | down_from      -> open_unless_spent left inner
+  )
+
+let added_hint :=
+  | (hint (low, high) : hint) (hint (more_low, more_high) : hint) : hint ->
+    hint (sum_or_most low more_low, added_bound high more_high)
+
+// An upper bound must hold, so one that leaves u32 is none.
+let added_bound :=
   | (first second : upper_bound) : upper_bound -> match first with
-    | unbounded    -> second
-    | bounded most -> capped_bound most second
+    | unbounded    -> unbounded
+    | bounded most -> match second with
+      | unbounded    -> unbounded
+      | bounded more -> match checked_add most more with
+        | exact total -> bounded total
+        | overflow    -> unbounded
 
-// A left item a zip holds while its right side skips is one more item.
-let held_hint :=
-  | (held : retained) (left : hint) : hint -> match held with
-    | nothing_held -> left
-    | holding _    -> added_hint (known 1) left
+// repeated k gives k words for each item.
+let scaled_hint :=
+  | (times : u32) (hint (lower, upper) : hint) : hint ->
+    hint (product_or_most lower times, scaled_bound times upper)
+
+// A lower bound only promises at least so many items, so its arithmetic
+// stops at the largest word instead of failing.
+let sum_or_most :=
+  | (first second : u32) : u32 -> match checked_add first second with
+    | exact total -> total
+    | overflow    -> 4294967295
+
+let product_or_most :=
+  | (first second : u32) : u32 -> match checked_mul first second with
+    | exact total -> total
+    | overflow    -> 4294967295
+
+let scaled_bound :=
+  | (times : u32) (upper : upper_bound) : upper_bound -> match upper with
+    | unbounded    -> unbounded
+    | bounded most -> match checked_mul most times with
+      | exact total -> bounded total
+      | overflow    -> unbounded
+
+// up_to and down_from expand each item into as many words as the item,
+// so only a spent input bounds the words to come.
+let open_unless_spent :=
+  | (left : u32) (hint (_, upper) : hint) : hint -> match upper with
+    | unbounded    -> hint (left, unbounded)
+    | bounded most -> match most with
+      | 0 -> known left
+      | _ -> hint (left, unbounded)
 
 // iter.zip: as many pairs as the side with fewer items, as Rust takes
 // the smaller of both hints.
@@ -231,6 +211,18 @@ let {public} zip_hint :=
     let hint (right_low, right_high) := size_hint right;
     hint (fewer_of left_low right_low, fewer_bound left_high right_high)
   )
+
+// A left item a zip holds while its right side skips is one more item.
+let held_hint :=
+  | (held : retained) (left : hint) : hint -> match held with
+    | nothing_held -> left
+    | holding _    -> added_hint (known 1) left
+
+// The smaller of two upper bounds, where none is the larger.
+let fewer_bound :=
+  | (first second : upper_bound) : upper_bound -> match first with
+    | unbounded    -> second
+    | bounded most -> capped_bound most second
 
 // iter.enumerate: the items of its traversal, at most as many as it has
 // indices left, since a word numbers 4294967295 items.
@@ -251,3 +243,11 @@ let {public} peeked_hint :=
       | skipped    -> size_hint rest
       | emitted    -> added_hint (known 1) (size_hint rest)
       | overflowed -> added_hint (known 1) (size_hint rest)
+
+// Before the input ends, its rest and all of other from where other
+// starts; after, the rest of other at the shared cursor.
+let chained_hint :=
+  | (state : bytes) (input other : pipeline) (cursor : u32) : hint ->
+    match read_word state 0 with
+      | 0 -> added_hint (hint_from input cursor) (hint_from other (read_word state 1))
+      | _ -> hint_from other cursor
