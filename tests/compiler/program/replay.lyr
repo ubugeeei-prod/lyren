@@ -1,0 +1,78 @@
+// Programs of a user, from request P of the generator, as native programs. A
+// line `$ NAME` of transcript.txt runs NAME.lyr of this directory. The lines up
+// to the next one are its stdout, its stderr and its exit status in brackets.
+// The filters are those that the document suite built, which runs before.
+let program_path :=
+  | (leaf : u32) : u32 -> append (literal "tests/compiler/program/") leaf
+
+// The files that a program of a user joins, in the order of the README of
+// lyren/generate. program.lyr starts with the memory that the program asks for.
+let runtime_files :=
+  | (_ : u32) : u32 -> (
+    let backends := literal "lyren/compiler/backends/native/";
+    let process  := cat (literal "\t") backends (literal "process.lyr\t");
+    let host     := append backends (literal "host_process.lyr\t");
+    let own      := literal "lyren/generate/program.lyr";
+    let shared   := literal "lyren/generate/runtime.lyr\t";
+    let integers := literal "lyren/generate/runtime_integers.lyr";
+    cat (append own process) host (append shared integers)
+  )
+
+// The generated program of a source, which every filter must accept.
+let generated :=
+  | (tools source : u32) : u32 -> (
+    let parse   := under tools "case-parse";
+    let collect := under tools "case-collect";
+    let image   := run_filter parse (append (literal "I") source);
+    let table   := run_filter collect image;
+    run_filter (under tools "case-generator") (cat (literal "P") image table)
+  )
+
+// The native program of a source.
+let built :=
+  | (tools work runtime source : u32) : u32 -> (
+    let code  := append runtime (generated tools source);
+    let unit  := under work "program.lyr";
+    let _     := save unit (run_filter (under tools "trim") code);
+    let table := under work "program.lrp";
+    let _     := save table (must_run (under work "bind") unit 0);
+    let path  := under work "program";
+    let _     := save_mode path (must_run (under work "link") table 0) 448;
+    path
+  )
+
+// An output longer than this shows its length.
+let shown :=
+  | (output : u32) : u32 -> match length output < 4096 with
+    | true  -> output
+    | false -> append (digits (length output)) (literal " bytes\n")
+
+let transcribe :=
+  | (tools work runtime want : u32) (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> 0
+    | 36 -> (
+      let end    := line_end b i;
+      let leaf   := append (slice want (i + 2) end) (literal ".lyr");
+      let path   := built tools work runtime (file (program_path leaf));
+      let code   := capture_in path 0 0;
+      let output := cat (slice want i (end + 1)) (shown (stream 1)) (stream 2);
+      let status := cat (literal "[") (digits code) (literal "]\n");
+      let later  := transcribe tools work runtime want b (end + 1);
+      cat output status later
+    )
+    | _  -> transcribe tools work runtime want b (line_end b i + 1)
+
+let main :=
+  | (_ : u32) -> (
+    let _       := initialize_driver 0;
+    let tools   := arg 1;
+    let runtime := append (unit_text (runtime_files 0)) (lf 0);
+    let want    := file (program_path (literal "transcript.txt"));
+    let actual  := transcribe tools (arg 2) runtime want (buffer want) 0;
+    match same actual want with
+      | true  -> out (literal "programs of a user: 8 passed\n")
+      | false -> (
+        let _ := log actual;
+        fail "The programs of a user printed another transcript.\n"
+      )
+  )

@@ -1,0 +1,237 @@
+// The runtime of the program of a user, beside runtime.lyr and
+// runtime_integers.lyr. A program is a process image, so it can write to its
+// error stream and choose its exit status. Join process.lyr and
+// host_process.lyr of lyren/compiler/backends/native with it.
+//
+// The machine is one block of 15 MiB, the most that a program may ask for.
+// The system gives a page when the program first touches it, so a small
+// program stays small.
+//
+//   4   slots ever used
+//   8   the first slot of the free list
+//   48  bytes of output that wait
+//
+// Providers start at 64 with 32 bytes each, generations at 8256, literal
+// texts at 9280 and their bytes at 10048. The output waits from 16384 on.
+let env.memory := 15
+
+let machine_provider_limit  := 256
+
+let machine_provider_base   := 64
+
+let machine_generation_base := 8256
+
+let machine_text_base       := 9280
+
+let machine_text_limit      := 64
+
+let machine_text_bytes      := 10048
+
+let machine_text_capacity   := 4096
+
+let machine_output_base     := 16384
+
+let machine_output_capacity := 65536
+
+let machine_slot_base       := 81920
+
+let machine_slot_limit      := 262144
+
+let machine_cell_base       := 4276224
+
+let machine_cell_limit      := 65536
+
+let machine_built_base      := 4800512
+
+let machine_built_limit     := 262144
+
+let machine_built_bytes     := 6897664
+
+let machine_built_capacity  := 8388608
+
+let machine_size            := 15286272
+
+// The heap does not count what it grants. It fails when no slot is left.
+let heap_capacity := 1
+
+// A program has no events, so its providers need no labels, and the checks of
+// a closing provider belong to the tests.
+let name_provider :=
+  | (_ : bytes) (_ : u32) (_ : bytes) : u32 -> 0
+
+let check_closing :=
+  | (_ : bytes) (_ : u32) : u32 -> 0
+
+// The keys of built texts lie above every node, which keys a literal.
+let built_key :=
+  | (index : u32) : u32 -> immediate_base + index
+
+let text_record :=
+  | (m : bytes) (key : u32) : u32 -> match immediate key with
+    | true  -> machine_built_base + (key - immediate_base) * 8
+    | false -> text_entry (text_index m key 0) + 4
+
+// A log entry is a line of the output, spelled as a value's text is. It goes
+// out at once, so a program that stops half way has shown its entries.
+let machine_log :=
+  | (m : bytes) (text : u32) : u32 -> (
+    let _ := print_text m text;
+    let _ := machine_write m 10;
+    machine_flush m 1
+  )
+
+let machine_write :=
+  | (m : bytes) (c : u32) : u32 -> (
+    let used := word_at m 48;
+    let _    := put (m, machine_output_base + used, c);
+    let _    := set_word m 48 (used + 1);
+    match used + 1 = machine_output_capacity with
+      | true  -> machine_flush m 1
+      | false -> 0
+  )
+
+// Give the output that waits to the stream, 1 or 2.
+let machine_flush :=
+  | (m : bytes) (stream : u32) : u32 -> (
+    let used := word_at m 48;
+    let _    := set_word m 48 0;
+    send_output m stream machine_output_base used
+  )
+
+// The system may take less than it is given. An error is above every count.
+let send_output :=
+  | (m : bytes) (stream at rest : u32) : u32 -> match rest with
+    | 0 -> 0
+    | _ -> (
+      let sent := host_write (stream, at, rest, m);
+      match true with
+        | _ when sent - 1 < rest -> send_output m stream (at + sent) (rest - sent)
+        | _ when stream = 2      -> process_exit 1
+        | _ -> machine_stop m "The output could not be written" "" "" 1
+    )
+
+// Main's caller ends the program: with status 0 after main's value, or with
+// the reason for which main failed and status 1.
+let machine_end :=
+  | (m : bytes) (outcome : u32) : u32 -> match outcome with
+    | 1 -> machine_stop m "main failed with " "oom" "" 1
+    | _ -> machine_flush m 1
+
+// Say on the error stream why the program ends, after all that it printed.
+let machine_stop :=
+  | (m lead what trail : bytes) (status : u32) : u32 -> (
+    let _ := machine_flush m 1;
+    let _ := machine_text m lead  0;
+    let _ := machine_text m what  0;
+    let _ := machine_text m trail 0;
+    let _ := machine_write m 10;
+    let _ := machine_flush m 2;
+    process_exit status
+  )
+
+// Only a mistake of the generator breaks a rule of the machine.
+let machine_fault :=
+  | (m rule : bytes) : u32 -> machine_stop m "Broken rule: " rule "" 1
+
+// A table of the machine is a limit of the program, as those of the evaluator
+// are, and not a failure that the program could handle.
+let machine_full :=
+  | (m table : bytes) : u32 ->
+    machine_stop m "Not completed: the " table " is full" 3
+
+// Request one slot from the selected provider and initialize it with the
+// payload. Status 1 is a provider without capacity.
+let slot_place :=
+  | (m : bytes) (layout tag first second : u32) : (u32, u32) -> (
+    let handle := grant_slot m;
+    match handle with
+      | 0 -> (1, 0)
+      | _ -> (
+        let slot := slot_record handle;
+        let _    := put (m, slot + 1, layout);
+        let _    := put (m, slot + 2, tag);
+        let _    := set_word m (slot + 4) first;
+        let _    := set_word m (slot + 8) second;
+        (0, handle)
+      )
+  )
+
+// A direct initializer fills the slot later, or slot_release returns it.
+let slot_reserve :=
+  | (m : bytes) (layout : u32) : (u32, u32) -> slot_place m layout 0 0 0
+
+let slot_fill :=
+  | (m : bytes) (handle first : u32) : u32 ->
+    set_word m (slot_record handle + 4) first
+
+let slot_release :=
+  | (m : bytes) (handle : u32) : u32 -> slot_free m handle
+
+// Free a slot whose fields a match took. It owns nothing any more.
+let slot_free :=
+  | (m : bytes) (handle : u32) : u32 -> (
+    let _ := put (m, slot_record handle + 1, 0);
+    slot_drop m handle
+  )
+
+// Drop a value. Its slot goes to the free list as it is, and take_slot drops
+// what it owns when it hands the slot out again. So a drop takes the same
+// short time for a leaf and for a long list, and needs no nested calls.
+let slot_drop :=
+  | (m : bytes) (handle : u32) : u32 -> match immediate handle with
+    | true  -> 0
+    | false -> (
+      let _ := set_word m (slot_record handle + 12) (word_at m 8);
+      set_word m 8 handle
+    )
+
+// A handle, or zero from a provider without capacity. An arena counts every
+// request, since a drop gives it nothing back. An arena that still has some
+// must not fail, so a full table then ends the program.
+let grant_slot :=
+  | (m : bytes) : u32 -> (
+    let provider := provider_number m (word_at m 0);
+    let record   := provider_record provider;
+    let capacity := word_at m record;
+    match true with
+      | _ when capacity = 0 -> 0
+      | _ when provider = 0 -> take_slot m
+      | _ -> (
+        let _      := set_word m record (capacity - 1);
+        let handle := take_slot m;
+        match handle with
+          | 0 -> machine_full m "slot table"
+          | _ -> handle
+      )
+  )
+
+let take_slot :=
+  | (m : bytes) : u32 -> (
+    let used := word_at m 4;
+    let free := word_at m 8;
+    match true with
+      | _ when 0 < free -> (
+        let slot   := slot_record free;
+        let layout := get (m, slot + 1);
+        let _      := set_word m 8 (word_at m (slot + 12));
+        let _      := match layout / 2 % 2 with
+          | 1 -> slot_drop m (word_at m (slot + 4))
+          | _ -> 0;
+        let _ := match layout / 8 % 2 with
+          | 1 -> slot_drop m (word_at m (slot + 8))
+          | _ -> 0;
+        free
+      )
+      | _ when used = machine_slot_limit -> 0
+      | _ -> (
+        let _ := set_word m 4 (used + 1);
+        used + 1
+      )
+  )
+
+// The tag that a match reads, of a constructor without a payload or of the
+// one that a slot holds.
+let slot_tag :=
+  | (m : bytes) (handle : u32) : u32 -> match immediate handle with
+    | true  -> handle - immediate_base
+    | false -> get (m, slot_record handle + 2)

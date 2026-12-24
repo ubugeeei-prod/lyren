@@ -340,14 +340,20 @@ let emit_providers :=
       emit_providers g b (index + 1)
     )
 
+// What a generated program does after main. That of a test lets its runtime
+// check the slots and print the outcome, and if reported prints main's value
+// then. The program of a user prints main's value, or why main failed, and
+// ends with the status that tells the two apart.
+let ending := (
+  | outcome_checked
+  | value_reported
+  | program_ended
+)
+
 // The entry creates the machine with the heap as provider zero, adds the
-// declared providers, runs main and lets the runtime check the slots and
-// report the outcome. A reported value follows it.
+// declared providers, runs main and ends as asked.
 let emit_main :=
-  | (g b : bytes) (index result_type : u32) (reported : bool) : u32 -> (
-    let held := match owned result_type with
-      | true  -> 1
-      | false -> 0;
+  | (g b : bytes) (index result_type : u32) (last : ending) : u32 -> (
     let _ := emit_text g "\nlet main :=\n  | (_ : u32) -> (";
     let _ := emit_text g "\n    let m := machine_new 0;";
     let _ := emit_providers g b 0;
@@ -355,11 +361,19 @@ let emit_main :=
     let _ := emit_callee g b index;
     let _ := emit_padding g b index 0;
     let _ := emit_byte g 59;
-    let _ := match reported with
-      | true  -> emit_report g result_type
-      | false -> (
-        let _ := emit_text g "\n    machine_finish m outcome result ";
-        emit_decimal g held
+    let _ := match last with
+      | outcome_checked -> match owned result_type with
+        | true  -> emit_text g "\n    machine_finish m outcome result 1"
+        | false -> emit_text g "\n    machine_finish m outcome result 0"
+      | value_reported  -> (
+        let _ := emit_text g "\n    let _ := machine_finish m outcome result 0;";
+        let _ := emit_text g "\n    ";
+        emit_report g result_type
+      )
+      | program_ended   -> (
+        let _ := emit_text   g "\n    let _ := ";
+        let _ := emit_report g result_type;
+        emit_text g ";\n    machine_end m outcome"
       );
     emit_text g "\n  )\n"
   )
@@ -368,41 +382,38 @@ let emit_main :=
 // evaluator reports it: an integer in decimal, a bool as true or false, unit
 // as (), text between quotes and an option as its constructor applies.
 let emit_report :=
-  | (g : bytes) (result_type : u32) : u32 -> (
-    let _ := emit_text g "\n    let _ := machine_finish m outcome result 0;";
-    match true with
-      | _ when result_type = type_unit   -> emit_text g "\n    report_unit m outcome"
-      | _ when result_type = type_bool   ->
-        emit_text g "\n    report_bool m outcome result"
-      | _ when result_type = type_option ->
-        emit_text g "\n    report_option m outcome result"
-      | _ when is_text result_type    ->
-        emit_text g "\n    report_text m outcome result"
-      | _ when result_type = type_u64 ->
-        emit_text g "\n    report_wide m outcome result"
-      | _ when result_type = type_i64 ->
-        emit_text g "\n    report_wide_signed m outcome result"
-      | _ when signed_integer result_type ->
-        emit_text g "\n    report_signed m outcome result"
-      | _ -> emit_text g "\n    report_word m outcome result"
-  )
+  | (g : bytes) (result_type : u32) : u32 -> match true with
+    | _ when result_type = type_unit   -> emit_text g "report_unit m outcome"
+    | _ when result_type = type_bool   -> emit_text g "report_bool m outcome result"
+    | _ when result_type = type_option -> emit_text g "report_option m outcome result"
+    | _ when is_text result_type       -> emit_text g "report_text m outcome result"
+    | _ when result_type = type_u64    -> emit_text g "report_wide m outcome result"
+    | _ when result_type = type_i64     ->
+      emit_text g "report_wide_signed m outcome result"
+    | _ when signed_integer result_type -> emit_text g "report_signed m outcome result"
+    | _                                 -> emit_text g "report_word m outcome result"
 
-// A reported value must be an integer, a bool, unit, text or an option of a
-// word. Not even an unreported one is a cell, which the runtime's last check
-// does not look into.
+// A value that a program prints must be an integer, a bool, unit, text or an
+// option of a word.
+let printable :=
+  | (ty : u32) : bool -> match true with
+    | _ when integer_type ty  -> true
+    | _ when ty = type_bool   -> true
+    | _ when ty = type_option -> true
+    | _ when is_text ty       -> true
+    | _                       -> ty = type_unit
+
+// One that a test only checks may be any but a cell, which the runtime's last
+// check does not look into.
 let reportable :=
-  | (reported : bool) (ty : u32) : bool -> match true with
-    | _ when is_cell ty        -> false
-    | _ when opposite reported -> true
-    | _ when integer_type ty   -> true
-    | _ when ty = type_bool    -> true
-    | _ when ty = type_option  -> true
-    | _ when is_text ty        -> true
-    | _                        -> ty = type_unit
+  | (last : ending) (ty : u32) : bool -> match last with
+    | outcome_checked -> opposite (is_cell ty)
+    | value_reported  -> printable ty
+    | program_ended   -> printable ty
 
 // The entry is a function main.
 let emit_entry :=
-  | (g b : bytes) (reported : bool) : u32 -> (
+  | (g b : bytes) (last : ending) : u32 -> (
     let found := find_main g b 0;
     let kind  := match found with
       | 0 -> 0
@@ -410,13 +421,13 @@ let emit_entry :=
     match true with
       | _ when generation_failed g             -> 0
       | _ when opposite (kind = kind_function) -> lacking g lacking_entry 0
-      | _                                      -> enter_main g b (found - 1) reported
+      | _                                      -> enter_main g b (found - 1) last
   )
 
 // main takes no input or the one unit input, and the build restriction
 // must admit what it reaches.
 let enter_main :=
-  | (g b : bytes) (index : u32) (reported : bool) : u32 -> (
+  | (g b : bytes) (index : u32) (last : ending) : u32 -> (
     let inputs := child_of b (child_of b (first_child b (declared_value g index)));
     let unit   := match inputs with
       | 0 -> true
@@ -427,10 +438,10 @@ let enter_main :=
     let forbidden := restricted g index;
     match true with
       | _ when opposite unit -> lacking g lacking_entry (node_start b inputs)
-      | _ when opposite (reportable reported ty) ->
+      | _ when opposite (reportable last ty) ->
         lacking g lacking_entry (node_start b (declared_name g index))
       | _ when 0 < forbidden -> refuse g violated_effect (forbidden - 1)
-      | _                    -> emit_main g b index ty reported
+      | _                    -> emit_main g b index ty last
   )
 
 // The first request main reaches that the build restriction forbids, as
@@ -483,12 +494,11 @@ let load_texts :=
       true
     )
 
-// Generate a parsed unit, whose program prints main's value after the
-// outcome when reported. A recovered tree is unsupported unless a scope
-// lacks its body. Return the verdict, zero when the whole program was
-// generated.
+// Generate a parsed unit, whose program ends as asked. A recovered tree is
+// unsupported unless a scope lacks its body. Return the verdict, zero when the
+// whole program was generated.
 let generate_unit :=
-  | (g b : bytes) (root restriction : u32) (reported : bool) : u32 -> (
+  | (g b : bytes) (root restriction : u32) (last : ending) : u32 -> (
     let _ := clear_registers g 0 generate_declaration_base;
     let _ := clear_registers g generate_bucket_base generate_local_base;
     let _ := clear_registers g generate_group_base (row_record 1);
@@ -511,7 +521,7 @@ let generate_unit :=
         let _ := lower_functions g b 0;
         let _ := emit_bit_helpers  g;
         let _ := emit_cell_helpers g;
-        emit_entry g b reported
+        emit_entry g b last
       );
     generation_verdict g
   )
