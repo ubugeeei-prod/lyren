@@ -58,7 +58,7 @@ counts again.
 | 5 | Reuse of owned storage (F1) | A pass over a tree needs no new slot. The proof exists already, as the ownership rule. |
 | 6 | Regions and stack slots (F12, M3) | Fixed offsets instead of a cursor, one release for many values. |
 | 7 | Checks decided by ranges and proofs (K1, K3, F4, F5) | A check also blocks code motion and vector lanes, so its removal pays again in step 10. |
-| 8 | Known dictionaries and fused traversals (F9, F10) | A [traversal](../lyren/std/traversal/README.md) dispatches on every stage for every item. |
+| 8 | Known dictionaries and fused traversals (F9, F10) | A [traversal](../lyren/std/iter/README.md) dispatches on every stage for every item. |
 | 9 | Loads and stores under loans (F2, M6, M7, L2) | The loans exist already. LLVM needs overlap tests at run time for the same loops. |
 | 10 | Vector loops over bytes and words (V1, V4) | Both processors have 128-bit registers, 16 bytes at a time. It needs steps 7 and 9. |
 

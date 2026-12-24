@@ -88,7 +88,7 @@ Proposal for the rule, to be confirmed with the first measurements:
 4. A pass that only prepares another one is judged together with it.
 
 The workloads need at least C0 on its own source, the formatter and the
-checker on the repository, a [traversal](../../lyren/std/traversal/README.md),
+checker on the repository, a [traversal](../../lyren/std/iter/README.md),
 a tree rewrite, a byte scanner and an arithmetic kernel. A hand-written peer
 with [equal checks](../../lyren/.x/spec/32-toolchain.md#optimization-budgets)
 shows the distance that is left.

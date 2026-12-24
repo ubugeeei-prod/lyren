@@ -1,14 +1,14 @@
 # Adapter programs
 
 These [operation programs](README.md) exercise the adapters of the
-[traversal library](../../../std/traversal/): reverse.lr, skips.lr,
+[traversal library](../../../std/iter/): reverse.lr, skips.lr,
 peek.lr, parts.lr, scans.lr, flat.lr, partial.lr, cycle.lr, compare.lr,
 picks.lr, ends.lr, rposition.lr and hint.lr. Each joins the library and
 the adapter files it names below, and [README.md](README.md) gives its
 row and how the [CLI suite](../../../build/tests/executable.lr) checks
 it.
 
-reverse.lr joins [reverse.lr](../../../std/traversal/reverse.lr) after
+reverse.lr joins [reverse.lr](../../../std/iter/reverse.lr) after
 the library and collects each reversal. The span [2, 7) gives 6 down to
 2; its even squares give 36, 16, 4 in the six pulls of a counted stage
 under the filter; a second reverse restores 2 to 6; a span pulled twice
@@ -78,7 +78,7 @@ again, as Rust's fuse promises, so `fuse` returns its traversal. A
 take_while that polls its input again after its end emits 2 of 1, 5,
 2, 9 after the end and is not fused.
 
-The peek program joins [peek.lr](../../../std/traversal/peek.lr) after
+The peek program joins [peek.lr](../../../std/iter/peek.lr) after
 the library and counts pulls with a stage under the peekable. The runs of 1, 1, 2, 2, 2, 3 are 1x2 2x3 3x1 after
 seven pulls, one per word and one for the end, so no held word is pulled
 again; an empty span has no run, and 10000 zero words are one run of
@@ -264,7 +264,7 @@ of equal keys changes three lines, and a min_by_key keeping the last of
 them two.
 
 ends.lr joins the text library of chars.lr and then
-[ends.lr](../../../std/traversal/ends.lr), and prints every pull with its
+[ends.lr](../../../std/iter/ends.lr), and prints every pull with its
 end: `f` or `b`, then the item, `~` for a skip, `!` and the word for an
 overflow, or `-` for done. Pulls from both ends of [2, 7) meet at 4 and
 then both ends are done, and back pulls alone give 6 down to 2. The even
@@ -327,7 +327,7 @@ switches three, and one whose front ignores a back already in the
 input one.
 
 rposition.lr joins the files of skips.lr and then
-[rposition.lr](../../../std/traversal/rposition.lr), and counts every
+[rposition.lr](../../../std/iter/rposition.lr), and counts every
 pull with a counted stage outermost. Over [2, 7) the last item of at
 least 5 is 6, at index 4 after one back pull, where position finds 5 at
 index 3 after four. The last item below 3 is 2, at index 0 after five
@@ -349,7 +349,7 @@ not shifted by one changes ten lines, one not counted down seven, a
 search from the front ten, and a miss that answers the index two.
 
 hint.lr joins the text library of chars.lr, then zip.lr, exact.lr,
-peek.lr, enumerate.lr and [hint.lr](../../../std/traversal/hint.lr).
+peek.lr, enumerate.lr and [hint.lr](../../../std/iter/hint.lr).
 Each line prints the hint, the exact count of exact.lr and the items
 that pulling the traversal to its end counts, which lie between the
 bounds. Spans, a listing and a reversed span have their count as both

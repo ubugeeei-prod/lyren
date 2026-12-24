@@ -22,12 +22,12 @@ tabs and line feeds. Other ASCII controls are rejected.
 
 ## Compile with C0
 
-Build a separate source filter from `lyren/std/utf8.lr` followed by
+Build a separate source filter from `lyren/std/text/utf8.lr` followed by
 `lyren/std/doc/source.lr`. It has its own `main`.
 
 Concatenate the following files in order, keeping their final newlines.
 
-1. `lyren/std/utf8.lr`
+1. `lyren/std/text/utf8.lr`
 2. `lyren/std/doc/document.lr`
 3. `lyren/std/doc/check.lr`
 4. `lyren/std/doc/html.lr`

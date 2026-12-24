@@ -2,8 +2,8 @@
 
 These programs run the traversal and transfer rows of
 [services.jsonl](../services.jsonl) through the
-[traversal library](../../../std/traversal/) and the
-[exact transfers](../../../std/io.lr). Each one is joined after
+[traversal library](../../../std/iter/) and the
+[exact transfers](../../../std/io/io.lr). Each one is joined after
 `arithmetic.lr`, the library and [io.lr](io.lr), compiled with C0 and run
 natively. Its output must match the `.out` file of the same name. The
 [CLI suite](../../../build/tests/executable.lr) builds every program
@@ -53,7 +53,7 @@ function, the call through a second one per item trapped without output
 at 400 words.
 
 The transfer programs also join the
-[exact transfers](../../../std/io.lr) and
+[exact transfers](../../../std/io/io.lr) and
 [transfer_io.lr](transfer_io.lr) after io.lr. Each case drives one
 transfer with a scripted provider: `moves n` copies up to n bytes
 between the offered range and the provider's buffer and reports n,
@@ -102,7 +102,7 @@ to standard output inside the line. Controls: restarting a stopped flush
 at byte 0, or offering every flush from byte 0, changes the stalled and
 failing lines.
 
-[entropy.lr](entropy.lr) joins [entropy.lr](../../../std/entropy.lr)
+[entropy.lr](entropy.lr) joins [entropy.lr](../../../std/random/entropy.lr)
 after the transfer library and drives each request with a scripted
 service that holds the bytes a1 b2 c3 d4 e5 f6 07 18 29. For
 crypto_short, a service that gives 5 of 8 bytes and then 0 ends the
@@ -117,7 +117,7 @@ region of a stopped read gives `secure bytes a1b2c3d4e5000000` for
 crypto_short, the predictable padding the row forbids.
 
 [counter.lr](counter.lr) joins the
-[deterministic generators](../../../std/random.lr) after io.lr and
+[deterministic generators](../../../std/random/random.lr) after io.lr and
 prints each read in hex. Besides the row it reads across several words
 of a zero seed, reads a word with distinct bytes and its successor, takes
 single bytes across a word boundary, makes an empty read that steps
@@ -154,8 +154,8 @@ lowerer and `C0` to the native compiler it makes from
 
 ```
 work=$(mktemp -d)
-lib="lyren/std/arithmetic.lr lyren/std/traversal/traversal.lr"
-lib="$lib lyren/std/traversal/stateful.lr lyren/std/traversal/sinks.lr"
+lib="lyren/std/num/arithmetic.lr lyren/std/iter/traversal.lr"
+lib="$lib lyren/std/iter/stateful.lr lyren/std/iter/sinks.lr"
 lib="$lib lyren/.x/tests/services/io.lr"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 for name in span sink bounded zero arena differential space; do
@@ -168,10 +168,10 @@ for name in span sink bounded zero arena differential space; do
 done
 ```
 
-For read, write, bad_count, stdio, read_once and flush, add `lyren/std/io.lr`,
-`lyren/std/random.lr` (the CLI suite joins it there too, to keep both joinable) and
+For read, write, bad_count, stdio, read_once and flush, add `lyren/std/io/io.lr`,
+`lyren/std/random/random.lr` (the CLI suite joins it there too, to keep both joinable) and
 `lyren/.x/tests/services/transfer_io.lr` to the end of `lib`, and for
-counter and sample add `lyren/std/random.lr`. Run stdio with
+counter and sample add `lyren/std/random/random.lr`. Run stdio with
 `< lyren/.x/tests/services/stdio.in` instead of `/dev/null`, and
 read_once with its own `read_once.in`.
 A C0 rejection appears as `E<code>@<offset>` at the start of the `.b0`
@@ -183,7 +183,7 @@ about 0.42 s of user time on an M-series Mac, within the native fuel.
 The rows services_alloc, services_target, services_runtime,
 services_clock and services_io have no program, nor does crypto_comptime;
 crypto_entropy's static part is the E11 that the
-[std README](../../../std/README.md#secure-entropy) describes, not a
+[std README](../../../std/random/README.md#secure-entropy) describes, not a
 program, and S0 has no live host entropy service, so entropy.lr scripts
 one.
 services_alloc and the no_alloc and no_heap parts of services_bounded

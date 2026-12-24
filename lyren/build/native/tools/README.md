@@ -56,7 +56,7 @@ For `lr-sys`, compile the native backend's `linux_x64.lr` followed by
 generator with empty input and save its 771-byte stdout as mode 0700.
 
 For `lr-tools`, use `tool_source` to combine the common prefix,
-`lyren/std/utf8.lr`, the generated checker binding, `argv.lr`, `policy.lr`,
+`lyren/std/text/utf8.lr`, the generated checker binding, `argv.lr`, `policy.lr`,
 `query.lr`, `output.lr`, `command.lr`, `checker.lr`, `store.lr`,
 `module.lr`, the driver's `native/paths.lr`, `select.lr`, `project.lr` and
 `main.lr` in order.

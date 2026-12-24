@@ -96,11 +96,11 @@ should land before step 6 of the [order of work](#order-of-work).
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `text` | `string.h`, `strings.h`, Go `strings` | Library: [checked views and slices](README.md#borrowed-text) | `views`, `storage` | none | medium |
+| `text` | `string.h`, `strings.h`, Go `strings` | Library: [checked views and slices](text/README.md#borrowed-text) | `views`, `storage` | none | medium |
 | `text.builder` | `open_memstream` of `stdio.h`, `strcat` of `string.h`, Go `strings.Builder` | None | `storage`, `destructors`, `failure` | alloc | medium |
 | `bytes` | `memchr`, `memcmp` and `memmem` of `string.h`, Go `bytes` | None | `storage`, `views` | none | small |
 | `text.ascii` | `ctype.h` | None | `integers` | none | small |
-| `text.utf8` | `uchar.h`, `wchar.h`, Go `unicode/utf8` | Library: [longest valid prefix](README.md) and [scalars](traversal/README.md) | `views`, `storage` | none | small |
+| `text.utf8` | `uchar.h`, `wchar.h`, Go `unicode/utf8` | Library: [longest valid prefix](README.md) and [scalars](iter/README.md) | `views`, `storage` | none | small |
 | `text.utf16` | `uchar.h`, Go `unicode/utf16` | Tool: [editor positions](../document/README.md) | `integers`, `storage` | none | small |
 | `text.unicode` | `wctype.h`, Go `unicode`, plus the clusters and NFC of [chapter 14](../.x/spec/14-data.md#text-operations) | None | `views`, `storage` | alloc for NFC | large |
 | `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
@@ -116,31 +116,31 @@ should land before step 6 of the [order of work](#order-of-work).
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](README.md#integer-division). The prelude has `checked.add`, `overflowing.add`, `saturating.add`. | `integers` | none, or fail | medium |
+| `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](num/README.md#integer-division). The prelude has `checked.add`, `overflowing.add`, `saturating.add`. | `integers` | none, or fail | medium |
 | `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | None | `integers` | none | small |
 | `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits) | `floats` | none | medium |
 | `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals) | `integers` | none, or fail | medium |
 | `num.big` | Go `math/big` | None | `exact`, `storage` | alloc | large |
 | `num.complex` | `complex.h`, Go `math/cmplx` | None | `floats`, `dictionaries` | none | medium |
 | `math` | `math.h`, `tgmath.h`, Go `math` | None | `floats` | none | large |
-| `random` | `rand` and `drand48` of `stdlib.h`, Go `math/rand`, `math/rand/v2` | Library: [one test generator](README.md#deterministic-generators) | `integers`, `storage`, `dictionaries` | none for a seeded state | medium |
-| `random.entropy` | `getentropy` of `unistd.h`, Go `crypto/rand` | Library: [the protocol, no live source](README.md#secure-entropy) | `services`, `storage` | random | small |
+| `random` | `rand` and `drand48` of `stdlib.h`, Go `math/rand`, `math/rand/v2` | Library: [one test generator](random/README.md#deterministic-generators) | `integers`, `storage`, `dictionaries` | none for a seeded state | medium |
+| `random.entropy` | `getentropy` of `unistd.h`, Go `crypto/rand` | Library: [the protocol, no live source](random/README.md#secure-entropy) | `services`, `storage` | random | small |
 | `uuid` | Go `uuid` | None | `services`, `storage` | random, clock | small |
 
 ### Collections, iteration and sorting
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `iter` | Go `iter` | Library: [traversals of words](traversal/README.md) | `parameters`, `dictionaries`, `closures`, `storage` | caller's | large |
-| `slice` | `bsearch` of `stdlib.h`, `lfind` of `search.h`, Go `slices` | Library: [word slices](README.md#fixed-storage) | `storage`, `views`, `closures` | none | medium |
+| `iter` | Go `iter` | Library: [traversals of words](iter/README.md) | `parameters`, `dictionaries`, `closures`, `storage` | caller's | large |
+| `slice` | `bsearch` of `stdlib.h`, `lfind` of `search.h`, Go `slices` | Library: [word slices](collections/README.md#fixed-storage) | `storage`, `views`, `closures` | none | medium |
 | `slice.sort` | `qsort` of `stdlib.h`, Go `sort`, `slices` | None | `storage`, `dictionaries` | caller's | medium |
-| `vector` | `realloc` of `stdlib.h`, Go `append` | Library: [fixed word vector](README.md#fixed-storage) | `parameters`, `storage`, `views`. Growth also needs `destructors`, `failure`. | alloc for growth | large |
-| `deque` | Go `container/ring` | Library: [word ring](README.md#fixed-storage) | `storage`, `views` | alloc for growth | medium |
+| `vector` | `realloc` of `stdlib.h`, Go `append` | Library: [fixed word vector](collections/README.md#fixed-storage) | `parameters`, `storage`, `views`. Growth also needs `destructors`, `failure`. | alloc for growth | large |
+| `deque` | Go `container/ring` | Library: [word ring](collections/README.md#fixed-storage) | `storage`, `views` | alloc for growth | medium |
 | `heap` | Go `container/heap` | None | `storage`, `dictionaries` | alloc for growth | small |
 | `list` | `insque` of `search.h`, Go `container/list` | None | `storage`, `destructors` | alloc | medium |
-| `map` | `hsearch` and `tsearch` of `search.h`, Go `maps` | Library: [sorted and hashed word maps](README.md#ordered-maps-and-sets) | `parameters`, `dictionaries`, `storage`, `views` | alloc for growth | large |
-| `set` | none, Go uses maps | Library: [sorted word set](README.md#ordered-maps-and-sets) | as `map` | alloc for growth | small |
-| `hash` | Go `hash`, `hash/fnv`, `hash/maphash` | Library: [a word hash](README.md#ordered-maps-and-sets) | `integers`, `dictionaries`, `storage` | none | medium |
+| `map` | `hsearch` and `tsearch` of `search.h`, Go `maps` | Library: [sorted and hashed word maps](collections/README.md#ordered-maps-and-sets) | `parameters`, `dictionaries`, `storage`, `views` | alloc for growth | large |
+| `set` | none, Go uses maps | Library: [sorted word set](collections/README.md#ordered-maps-and-sets) | as `map` | alloc for growth | small |
+| `hash` | Go `hash`, `hash/fnv`, `hash/maphash` | Library: [a word hash](collections/README.md#ordered-maps-and-sets) | `integers`, `dictionaries`, `storage` | none | medium |
 | `intern` | Go `unique` | None | `storage`, `views` | alloc, state | small |
 
 ### Memory
@@ -150,14 +150,14 @@ should land before step 6 of the [order of work](#order-of-work).
 | `mem` | `malloc` family of `stdlib.h`, `memcpy` family of `string.h`, `stddef.h`, `stdalign.h`, Go `structs` | Prelude: [`box`, `arena`, `alloc`](../elaborate/README.md#fragment) | `storage`, `destructors`, `failure` | alloc, fail oom | large |
 | `mem.map` | `sys/mman.h` | None | `services`, `pointers`, `destructors` | fs, unsafe | medium |
 | `ptr` | Go `unsafe` | Library: [addresses and origins](ptr/README.md). The prelude has `ptr`, `ptr_mut`. | `pointers` | unsafe to access | medium |
-| `rc` | Go `weak` | Library: [counted words](README.md#counted-sharing) | `storage`, `destructors`, `tasks` for `arc` | alloc | medium |
+| `rc` | Go `weak` | Library: [counted words](mem/README.md#counted-sharing) | `storage`, `destructors`, `tasks` for `arc` | alloc | medium |
 | `simd` | Go `simd`, `simd/archsimd` | None | `lanes`, `storage` | none | large |
 
 ### Input, output, files and paths
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `io` | streams of `stdio.h`, `read` and `write` of `unistd.h`, `sys/uio.h`, Go `io`, `io/ioutil`, `bufio` | Library: [exact transfers, one buffered writer](README.md#exact-transfers) | `parameters`, `dictionaries`, `storage`, `views`, `failure` | caller's | large |
+| `io` | streams of `stdio.h`, `read` and `write` of `unistd.h`, `sys/uio.h`, Go `io`, `io/ioutil`, `bufio` | Library: [exact transfers, one buffered writer](io/README.md#exact-transfers) | `parameters`, `dictionaries`, `storage`, `views`, `failure` | caller's | large |
 | `fs` | `fcntl.h`, `sys/stat.h`, `sys/statvfs.h`, `dirent.h`, `ftw.h`, file functions of `unistd.h`, `stdio.h` and `stdlib.h`, Go `os`, `io/fs` | Tool: [open, read, write, seek](../build/native_darwin.md#process-boundary) | `services`, `destructors`, `io` module | fs | large |
 | `fs.path` | `libgen.h`, `realpath` of `stdlib.h`, Go `path`, `path/filepath` | Tool: [path resolution of the build driver](../build/native/) | `views`, `storage` | none | small |
 | `fs.glob` | `glob.h` | None | `services`, `text.pattern` module | fs | small |
@@ -193,8 +193,8 @@ should land before step 6 of the [order of work](#order-of-work).
 | --- | --- | --- | --- | --- | --- |
 | `task` | `aio.h`, `poll.h`, `sys/select.h`, Go `context` | Prelude: [`future`, `.await`](../elaborate/README.md#fragment) | `tasks`, `parameters` | async | large |
 | `thread` | `threads.h`, `pthread.h`, `sched.h` | Tool: [macOS workers](../build/native_darwin.md#worker-threads) | `tasks`, `services`, `closures` | thread | large |
-| `sync` | locks of `threads.h` and `pthread.h`, `semaphore.h`, Go `sync` | Library: [word channel](README.md#word-channels) | `tasks`, `pointers`, `destructors` | sync | large |
-| `sync.atomic` | `stdatomic.h`, Go `sync/atomic` | Library: [order rules, dependent checker](README.md#atomic-orders) | `pointers`, `integers` | sync | medium |
+| `sync` | locks of `threads.h` and `pthread.h`, `semaphore.h`, Go `sync` | Library: [word channel](sync/README.md#word-channels) | `tasks`, `pointers`, `destructors` | sync | large |
+| `sync.atomic` | `stdatomic.h`, Go `sync/atomic` | Library: [order rules, dependent checker](sync/README.md#atomic-orders) | `pointers`, `integers` | sync | medium |
 
 ### Networking
 
@@ -277,8 +277,8 @@ only they need: `proofs`, `effects`, `eta` and `quotients`.
 
 | Module | Holds | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `path` | Proofs of equality and how to join them | Library: [for the dependent checker](README.md#proofs-about-paths) | `proofs` | none | small |
-| `algebra` | Laws, monoids and groups as values | Library: [for the dependent checker](README.md#operations-with-laws) | `dictionaries`, `proofs` | none | medium |
+| `path` | Proofs of equality and how to join them | Library: [for the dependent checker](proof/README.md#proofs-about-paths) | `proofs` | none | small |
+| `algebra` | Laws, monoids and groups as values | Library: [for the dependent checker](algebra/README.md#operations-with-laws) | `dictionaries`, `proofs` | none | medium |
 | `fold` | Summaries that share one pass | None | `dictionaries`, `closures` | caller's | small |
 | `focus` | Paths to the parts of nested data | None | `effects`, `closures` | caller's | medium |
 | `parser` | Parsers for text and bytes | Tool: [next-dialect parser](../syntax/README.md) | `failure`, `views`, `closures` | caller's | medium |

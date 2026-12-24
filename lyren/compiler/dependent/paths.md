@@ -73,7 +73,7 @@ let carry :=
   there has reduced to `refl` and every induction to its method. An
   induction that stays is rejected (E47).
 
-[lyren/std/path.lr](../../std/README.md#proofs-about-paths) builds transport,
+[lyren/std/proof/path.lr](../../std/proof/README.md#proofs-about-paths) builds transport,
 symmetry, transitivity and congruence on `elim`.
 
 The kernel's rule has three premises: the path has a path type, the motive

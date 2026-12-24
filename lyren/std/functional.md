@@ -17,8 +17,8 @@ fit together. It does not port names.
 
 Each example has a mark. **Checked** means that `lr check --dependent`
 accepts it today. These examples are in the library, as
-[operations with laws](README.md#operations-with-laws) after the
-[proofs about paths](README.md#proofs-about-paths). **Target** means target
+[operations with laws](algebra/README.md#operations-with-laws) after the
+[proofs about paths](proof/README.md#proofs-about-paths). **Target** means target
 notation. The formatter lays it out, but the next-dialect checker cannot read
 all of it yet. A target example shows a plan and proves nothing.
 
@@ -586,12 +586,12 @@ more:
 
 | Module | Holds | Needs | Step | Today |
 | --- | --- | --- | --- | --- |
-| `path` | `symm`, `trans`, `cong`, `start`, `to` | `base`, `proofs` | 6 | [Library](README.md#proofs-about-paths) for the dependent checker |
-| `algebra` | laws, `semigroup`, `monoid`, `group` and what follows from them | `dictionaries`, `proofs` | 6 | [Library](README.md#operations-with-laws) for the dependent checker, without `group` |
+| `path` | `symm`, `trans`, `cong`, `start`, `to` | `base`, `proofs` | 6 | [Library](proof/README.md#proofs-about-paths) for the dependent checker |
+| `algebra` | laws, `semigroup`, `monoid`, `group` and what follows from them | `dictionaries`, `proofs` | 6 | [Library](algebra/README.md#operations-with-laws) for the dependent checker, without `group` |
 | `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | None |
 | `fold` | `gather`, `fold`, `both`, `run`, `count` | `dictionaries`, `closures` | 6 | None |
 | `focus` | `focus`, `container`, `lens` | `effects`, `closures` | 6 | None |
-| `iter` | sources, stages and sinks | see the [plan](surface.md#collections-iteration-and-sorting) | 6 | [Word traversals](traversal/README.md) in S0 |
+| `iter` | sources, stages and sinks | see the [plan](surface.md#collections-iteration-and-sorting) | 6 | [Word traversals](iter/README.md) in S0 |
 | `parser` | `parser`, tokens, `many`, `chain`, `within` | `failure`, `views`, `closures` | 8 | None |
 | `testing.sample` | `sample`, `check`, `outcome` | `random` of step 8, `proofs` for the refutation | 9 | None |
 | `text.layout` | documents that fit a width, joined by a monoid | `storage`, `dictionaries` | 9 | A tool: the [formatter](../fmt/README.md) |

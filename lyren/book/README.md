@@ -9,7 +9,7 @@ From the repository root with the [native C0 compiler](../bootstrap/c0/core/)
 and the Linux x86-64 seed, use a fresh output directory.
 
 ```
-cat lyren/lsp/common.lr lyren/lsp/json.lr lyren/std/utf8.lr \
+cat lyren/lsp/common.lr lyren/lsp/json.lr lyren/std/text/utf8.lr \
   lyren/book/catalog.lr lyren/book/rules.lr > "$work/rules.lr"
 "$work/c0" < "$work/rules.lr" > "$work/rules.b0"
 lyren/bootstrap/b0/mlir/linux0.static < "$work/rules.b0" > "$work/rules"
@@ -370,7 +370,7 @@ them. Discard the whole update on failure.
 
 Use [web-link](../build/web/) with `--wasm` and these inputs in order.
 
-1. Prepend `lyren/std/utf8.lr` to the picker model above.
+1. Prepend `lyren/std/text/utf8.lr` to the picker model above.
 2. Use `tests/compiler/web/idl/picker.webidl` for the declarations.
 3. Join `lyren/std/web/{text,frame,picker_target}.lr` and
    `lyren/.x/examples/imports/event.lr` for the client.
@@ -462,7 +462,7 @@ such as `mini.html#closure`. Follow the link to C.2 to change
 the input, infer types and evaluate in the adjacent original draft.
 
 Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `data.lr`,
-`lyren/std/utf8.lr`, `catalog.lr` and `mini.lr`. Apply the document source
+`lyren/std/text/utf8.lr`, `catalog.lr` and `mini.lr`. Apply the document source
 filter, compile and link natively. Feed the draft on stdin and save
 stdout as `mini.html` only on success.
 

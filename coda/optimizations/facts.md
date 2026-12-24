@@ -278,7 +278,7 @@ operations, cleanup, effects and identity
 | | |
 | --- | --- |
 | Fact | `map f (map g t) = map (compose f g) t` for the resolved `map`, with a proof that covers pulls, failures and effects. |
-| Today | The dependent checker proves such equations between functions. The [word traversals](../../lyren/std/traversal/README.md) pull one item at a time and build no list in between. |
+| Today | The dependent checker proves such equations between functions. The [word traversals](../../lyren/std/iter/README.md) pull one item at a time and build no list in between. |
 | Missing | Iterators in the next dialect, laws as dictionary fields, and a relation on observations. An equation between values is [not enough](../../lyren/.x/spec/02-language.md#laws-and-optimization). |
 | In Coda | The rewrite happens on terms. Coda then inlines the pulls (I1), decides the tests on their state (C4) and fuses what is left (L9). |
 | Recheck | The kernel checks the law and that the old and the new term are its two sides. |
@@ -302,7 +302,7 @@ equation without a proof changes nothing.
 | | |
 | --- | --- |
 | Fact | An equation about a resolved operation: associative, commutative, a unit, or a cheaper equal form. |
-| Today | The kernel checks [paths](../../lyren/compiler/dependent/paths.md), the library [transports, reverses, joins and maps](../../lyren/std/README.md#proofs-about-paths) them, and Tono finds some by itself. |
+| Today | The kernel checks [paths](../../lyren/compiler/dependent/paths.md), the library [transports, reverses, joins and maps](../../lyren/std/proof/README.md#proofs-about-paths) them, and Tono finds some by itself. |
 | Missing | Arithmetic lemmas on machine words, and laws that travel in dictionaries. |
 | In Coda | Laws of built-in operations are part of Coda and proved once. A law of a user operation is applied to terms before Coda. |
 | Recheck | The kernel verdict, tied to the exact definition. An edit of the definition ends it. |

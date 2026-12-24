@@ -49,7 +49,7 @@ chmod 700 "$work/c0"
 "$work/c0" < "$work/backend.lr" > "$work/backend.b0"
 "$seed" < "$work/backend.b0" > "$work/wasm1"
 chmod 700 "$work/wasm1"
-{ cat lyren/std/utf8.lr; echo; cat "$doc/buffer.lr"; echo; cat "$page/locate.lr"; } \
+{ cat lyren/std/text/utf8.lr; echo; cat "$doc/buffer.lr"; echo; cat "$page/locate.lr"; } \
   > "$work/locate.lr"
 "$work/c0" < "$work/locate.lr" > "$work/locate.b0"
 "$work/wasm1" < "$core/compiler.b0" > "$work/compiler.wasm"
@@ -57,7 +57,7 @@ chmod 700 "$work/wasm1"
 "$work/wasm1" < "$work/locate.b0" > "$work/locate.wasm"
 "$work/c0" < "$page/inspect.lr" > "$work/inspect.b0"
 "$work/wasm1" < "$work/inspect.b0" > "$work/inspect.wasm"
-{ cat lyren/std/utf8.lr; echo; cat "$doc/buffer.lr"; echo; cat "$page/share.lr"; } \
+{ cat lyren/std/text/utf8.lr; echo; cat "$doc/buffer.lr"; echo; cat "$page/share.lr"; } \
   > "$work/share.lr"
 "$work/c0" < "$work/share.lr" > "$work/share.b0"
 "$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
@@ -84,7 +84,7 @@ do cat "$f"; echo; done > "$work/script.lr"
 "$seed" < "$work/script.b0" > "$work/script"
 chmod 700 "$work/script"
 "$work/script" > "$work/script.html"
-for f in lyren/std/utf8.lr "$doc"/{document,check,html}.lr "$page/limits.lr" \
+for f in lyren/std/text/utf8.lr "$doc"/{document,check,html}.lr "$page/limits.lr" \
   lyren/book/module.lr "$page"/{catalog,inputs,reference,page}.lr
 do cat "$f"; echo; done > "$work/page.lr"
 "$work/c0" < "$work/page.lr" > "$work/page.b0"

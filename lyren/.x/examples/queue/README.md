@@ -61,7 +61,7 @@ Use [lab.webidl](../../../../tests/compiler/web/idl/lab.webidl) with the
 For each pass, combine these sources and apply the document filter,
 then the [template expander](../../../compiler/macros/).
 
-1. [status.lr](status.lr), then `lyren/std/utf8.lr` and the probe or final bindings
+1. [status.lr](status.lr), then `lyren/std/text/utf8.lr` and the probe or final bindings
 2. `text.lr`, `frame.lr` and `lab_target.lr` from `lyren/std/web/`
 3. `lyren/std/doc/buffer.lr`, then `model.lr`, `input.lr` and `trace.lr`
 4. [event.lr](event.lr)
