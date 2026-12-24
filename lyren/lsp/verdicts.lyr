@@ -11,7 +11,7 @@
 //
 // lyren/interpret/observe.lyr gives a run that lyren stops the codes from N34.
 // The item covers the outermost node that starts at the verdict's offset, or
-// an operator of the first dialect there, or no bytes when neither does.
+// a rejected operator there, or no bytes when neither does.
 // Accepted adds nothing.
 let code_severity :=
   | (code : u32) : u32 -> match code with
@@ -122,22 +122,38 @@ let detail_is :=
 // report.lyr in lyren/elaborate names, ambiguous is no check, and a reader
 // of the first dialect may not know what the last two ask for.
 let around_rule :=
-  | (text : bytes) (from at : u32) : (bytes, bytes) -> match at with
+  | (b text : bytes) (from at offset : u32) : (bytes, bytes) -> match at with
     | _ when detail_is text from at "ambiguous" -> ("Rejected as ", "")
     | _ when detail_is text from at "operator"  ->
-      ("Rejected by the ", " check: write x = y, or !(x = y) for !=")
+      ("Rejected by the ", operator_hint b offset)
     | _ when detail_is text from at "decision"  ->
       ("Rejected by the ", " check: nothing decides this equality")
     | _                                         -> ("Rejected by the ", " check")
+
+// What to write for a rejected operator. No chapter gives integers / and %,
+// since the four functions of chapter 16 name how they round. The rule rejects
+// one operator with its inputs open, (_ / _), at its parenthesis.
+let operator_hint :=
+  | (b : bytes) (offset : u32) : bytes -> match source_byte b offset with
+    | 37 -> " check: write mod x y or rem x y"
+    | 40 -> " check: write div x y or quot x y"
+    | 47 -> " check: write div x y or quot x y"
+    | _  -> " check: write x = y, or !(x = y) for !="
+
+let operator_length :=
+  | (b : bytes) (offset : u32) : u32 -> match source_byte b offset with
+    | 37 -> 1
+    | 47 -> 1
+    | _  -> 2
 
 // Where a verdict at an offset ends: with the node that starts there, or
 // after an operator, which is no node.
 let verdict_end :=
   | (b text : bytes) (node from at offset : u32) : u32 -> match node with
     | 0 -> match offset with
-      | _ when source_length b < offset + 2      -> offset
-      | _ when detail_is text from at "operator" -> offset + 2
-      | _                                        -> offset
+      | _ when opposite (detail_is text from at "operator")        -> offset
+      | _ when source_length b < offset + operator_length b offset -> offset
+      | _ -> offset + operator_length b offset
     | _ -> node_end b node
 
 let verdict_found :=
@@ -145,7 +161,7 @@ let verdict_found :=
     let node := starting_at b root offset 0;
     let end  := verdict_end b text node from at offset;
     let (lead, trail) := match code with
-      | 30 -> around_rule text from at
+      | 30 -> around_rule b text from at offset
       | 31 -> ("Not checked yet: unsupported ", "")
       | _  -> ("Not checked: the checker's ", " limit was reached");
     let _ := item_start out b code offset end;
