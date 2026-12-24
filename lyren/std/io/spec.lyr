@@ -4,6 +4,29 @@ let report := (
   | failed u32
 )
 
+// What the next call is offered: its first byte and its length, as two
+// digits, or 0 once the transfer has ended.
+let next_offer :=
+  | (state : transfer_state) : u32 -> match state with
+    | transfer_complete     -> 0
+    | transfer_stopped _    -> 0
+    | transfer_pending rest -> (
+      let byte_range (_, first, count) := next_range rest;
+      first * 10 + count
+    )
+
+// Account for each report in turn until the transfer ends.
+let follow :=
+  | (reports : [report]) (state : transfer_state) : transfer_state ->
+    match state with
+      | transfer_complete     -> state
+      | transfer_stopped _    -> state
+      | transfer_pending rest -> match reports with
+        | [] -> state
+        | [next, ..others] -> match next with
+          | did count   -> progressed count rest |> follow others
+          | failed code -> provider_error code rest |> follow others
+
 // How a transfer over a region stands: 0 when it is complete, and
 // otherwise a hundreds digit for the reason, then how much has moved.
 let standing :=
@@ -19,29 +42,6 @@ let standing :=
       | count_rejected (offset, count) -> 400 + offset * 10 + count
       | provider_failed (offset, code) -> 500 + offset * 10 + code
 
-// Account for each report in turn until the transfer ends.
-let follow :=
-  | (reports : [report]) (state : transfer_state) : transfer_state ->
-    match state with
-      | transfer_complete     -> state
-      | transfer_stopped _    -> state
-      | transfer_pending rest -> match reports with
-        | [] -> state
-        | [next, ..others] -> match next with
-          | did count   -> progressed count rest |> follow others
-          | failed code -> provider_error code rest |> follow others
-
-// What the next call is offered: its first byte and its length, as two
-// digits, or 0 once the transfer has ended.
-let next_offer :=
-  | (state : transfer_state) : u32 -> match state with
-    | transfer_complete     -> 0
-    | transfer_stopped _    -> 0
-    | transfer_pending rest -> (
-      let byte_range (_, first, count) := next_range rest;
-      first * 10 + count
-    )
-
 // Where a single read ends in a region of space bytes, or 100 plus a
 // count that the reader could not have read.
 let single_read :=
@@ -54,14 +54,6 @@ let single_read :=
         | reader_failed code -> 200 + code
   )
 
-// Hold each text that fits in the writer.
-let hold :=
-  | (texts : [bytes]) (writer : buffered) : buffered -> match texts with
-    | [] -> writer
-    | [text, ..rest] -> match buffer_bytes text writer with
-      | buffer_holds next -> hold rest next
-      | buffer_full same  -> hold rest same
-
 // What a writer of six bytes offers next after a flush that went as
 // reported.
 let written :=
@@ -70,6 +62,14 @@ let written :=
     let state  := flush writer |> follow reports;
     flushed state writer |> flush |> next_offer
   )
+
+// Hold each text that fits in the writer.
+let hold :=
+  | (texts : [bytes]) (writer : buffered) : buffered -> match texts with
+    | [] -> writer
+    | [text, ..rest] -> match buffer_bytes text writer with
+      | buffer_holds next -> hold rest next
+      | buffer_full same  -> hold rest same
 
 env.test (
   let env.test.(expect, to_be);

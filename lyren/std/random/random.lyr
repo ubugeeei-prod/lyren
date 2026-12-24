@@ -32,6 +32,32 @@ let {public} stepped := new (u32, deterministic)
 // bytes already taken, and how many bytes remain.
 let {public} byte_source := new (deterministic, u32, u32)
 
+// random.distribution.sample draws from a distribution, which is data,
+// since S0 passes no functions. `uniform (low, high)` gives each word of
+// [low, high) the same probability: of the 2^32 words a step can emit, it
+// rejects the 2^32 mod (high - low) smallest and maps the rest, a whole
+// number of copies of the range, onto it by remainder.
+let {public} distribution := (
+  | uniform (u32, u32)
+)
+
+// A rejected word is replaced by the next draw, and a source can keep
+// emitting rejected words: counter32 from 0 rejects 2147483647 words
+// before the first item of a range of 2147483649 words. So a sample makes
+// at most the draws it is given, and running out of them is an error,
+// never a biased item.
+let {public} sample_error := (
+  | empty_range (u32, u32)
+  | draws_exhausted
+)
+
+// The item and the successor, or the error and the state after the draws
+// that were made. An empty range draws nothing.
+let {public} sample_result := (
+  | sampled (u32, deterministic)
+  | sample_failed (sample_error, deterministic)
+)
+
 let {public} seed_bytes :=
   | (pinned : generator) : u32 -> match pinned with
     | counter32 -> 4
@@ -60,6 +86,15 @@ let {public} generator_step :=
 let {public} source_of :=
   | (state : deterministic) : byte_source -> byte_source (state, 0, 0)
 
+// random.rng.fill_bytes: fill the whole region and return the successor
+// stream. The bytes of a word that the region had no room for stay in
+// it for the next call. An empty region steps nothing. A deterministic
+// stream cannot fail, so this returns no error.
+let {public} fill_bytes :=
+  | (region : bytes) (source : byte_source) : byte_source -> (
+    fill_bytes_from region 0 source
+  )
+
 let fill_bytes_from :=
   | (region : bytes) (index : u32) (source : byte_source) : byte_source -> (
     let byte_source (state, held, count) := source;
@@ -77,53 +112,6 @@ let fill_bytes_from :=
         )
   )
 
-// random.rng.fill_bytes: fill the whole region and return the successor
-// stream. The bytes of a word that the region had no room for stay in
-// it for the next call. An empty region steps nothing. A deterministic
-// stream cannot fail, so this returns no error.
-let {public} fill_bytes :=
-  | (region : bytes) (source : byte_source) : byte_source -> (
-    fill_bytes_from region 0 source
-  )
-
-// random.distribution.sample draws from a distribution, which is data,
-// since S0 passes no functions. `uniform (low, high)` gives each word of
-// [low, high) the same probability: of the 2^32 words a step can emit, it
-// rejects the 2^32 mod (high - low) smallest and maps the rest, a whole
-// number of copies of the range, onto it by remainder.
-let {public} distribution := (
-  | uniform (u32, u32)
-)
-
-// A rejected word is replaced by the next draw, and a source can keep
-// emitting rejected words: counter32 from 0 rejects 2147483647 words
-// before the first item of a range of 2147483649 words. So a sample makes
-// at most the draws it is given, and running out of them is an error,
-// never a biased item.
-let {public} sample_error := (
-  | empty_range (u32, u32)
-  | draws_exhausted
-)
-
-// The item and the successor, or the error and the state after the draws
-// that were made. An empty range draws nothing.
-let {public} sample_result := (
-  | sampled (u32, deterministic)
-  | sample_failed (sample_error, deterministic)
-)
-
-// Draw until a word is not below floor, with left draws to go.
-let draw_uniform :=
-  | (low width floor : u32) (left : u32) (state : deterministic) : sample_result ->
-    match left with
-      | 0 -> sample_failed (draws_exhausted, state)
-      | _ -> (
-        let stepped (word, after) := generator_step state;
-        match word with
-          | _ when word < floor -> draw_uniform low width floor (left - 1) after
-          | _                   -> sampled (low + word % width, after)
-      )
-
 // random.distribution.sample: one item of shape from state, drawing at
 // most budget words. `0 - width` wraps to 2^32 - width, so its remainder
 // is the count of rejected words, 0 when width divides 2^32.
@@ -136,3 +124,15 @@ let {public} sample :=
           draw_uniform low width ((0 - width) % width) budget state
         )
         | _                 -> sample_failed (empty_range (low, high), state)
+
+// Draw until a word is not below floor, with left draws to go.
+let draw_uniform :=
+  | (low width floor : u32) (left : u32) (state : deterministic) : sample_result ->
+    match left with
+      | 0 -> sample_failed (draws_exhausted, state)
+      | _ -> (
+        let stepped (word, after) := generator_step state;
+        match word with
+          | _ when word < floor -> draw_uniform low width floor (left - 1) after
+          | _                   -> sampled (low + word % width, after)
+      )
