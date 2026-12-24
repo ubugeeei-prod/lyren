@@ -139,6 +139,7 @@ Each case changes one thing next to a row or another case.
 | [call_values](cases/call_values.lyr) | lookup_cost | 5,555 calls fit in the 4,096 value records, since a callee and a discarded unit are shared. |
 | [call_budget](cases/call_budget.lyr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
 | [capture_budget](cases/capture_budget.lyr) | call_budget | Placing ten owned captures by their first uses in a long body spends the steps: `limit 6` where the clause value starts, with no owner left half moved. |
+| [query_budget](cases/query_budget.lyr) | call_budget | 256 queries of a nested record end with `limit 6`, since a query takes a step for each step of its walk. |
 | [capture_view](cases/capture_view.lyr) | capture_resource | A clause that names a view of a handle keeps it, since nothing can consume a loan, and the owner's frame drops the handle once. |
 | [capture_dangling](cases/capture_dangling.lyr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker accepts it. |
 | [view_subject](cases/view_subject.lyr) | capture_view | A captured view as a match subject gives a loan, and the match drops nothing. |

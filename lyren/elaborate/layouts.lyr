@@ -2,7 +2,10 @@
 // mem.size_of, mem.align_of and mem.offset_of ask for. The settling filter,
 // the reference evaluator and the generator join this file after
 // lyren/compiler/layout/extents.lyr, so what the checker accepts and the
-// numbers that the others give come from the same walk of the tree.
+// numbers that the others give come from the same walk of the tree. A name
+// means what it means elsewhere in the unit: each filter looks it up in its
+// own table t of the declarations and gives the value of the one that it
+// finds as layout_declared, or zero for a name of the prelude.
 //
 // The walk reads types that the checker accepted. Results are those of the
 // first native profile of lyren/.x/spec/35-abi.md, sysv64. A type whose
@@ -25,45 +28,34 @@ let unmeasured :=
 // Nested options and records take native frames, and aliases none.
 let layout_depth := 12
 
-// Each node of a type and each declaration that a name is compared with
-// takes a step, so a type that names the one before it twice, forty times
-// over, stays without a layout instead of running on. The smallest field
-// takes a step, so no size leaves a word either.
-let layout_step_limit := 200000
+// Each node of a type takes a step, and a name one more for every sixteen of
+// its bytes, which a lookup reads. So a type that names the one before it
+// twice, forty times over, stays without a layout instead of running on. The
+// smallest field takes a step, so no size leaves a word either.
+let layout_step_limit := 40000
+
+// The register that counts them. A parse kept its own steps there, and a
+// reader of a finished tree parses nothing.
+let layout_steps := 28
 
 let layout_step :=
-  | (b : bytes) : bool -> (
-    let taken := load_word b layout_steps + 1;
+  | (b : bytes) (node : u32) : bool -> (
+    let length := match node_kind b node with
+      | 1 -> node_end b node - node_start b node
+      | _ -> 0;
+    let taken := load_word b layout_steps + 1 + length / 16;
     store_word b layout_steps taken < layout_step_limit
   )
 
-// What the last query takes of the step budget of the filter that asked.
-// A step here is a small part of one there.
-let query_cost :=
-  | (b : bytes) : u32 -> load_word b layout_steps / 16 + 1
+// How many steps the last query took. The native fuel of a filter lasts for
+// about 150,000 of them.
+let query_steps :=
+  | (b : bytes) : u32 -> load_word b layout_steps
 
-// The value of the declaration that a type's name refers to, or zero for a
-// name of the prelude. A binding scope and a signature may stand around the
-// name, and names of the unit scope are one when they have one module too.
-let layout_declared :=
-  | (b : bytes) (name : u32) : u32 ->
-    declared_from b name (first_child b (load_word b tree_root))
-
-let declared_from :=
-  | (b : bytes) (name declaration : u32) : u32 -> (
-    let head  := first_child b declaration;
-    let bound := match node_with b head tree_group 123 with
-      | true  -> next_sibling b head
-      | false -> head;
-    let after := next_sibling b bound;
-    match true with
-      | _ when declaration = 0          -> 0
-      | _ when opposite (layout_step b) -> 0
-      | _ when same_global b name bound -> match node_kind b after with
-        | 19 -> next_sibling b after
-        | _  -> after
-      | _ -> declared_from b name (next_sibling b declaration)
-  )
+// The code of the prelude word that a name stands for, itself or as a renamed
+// import.
+let layout_word :=
+  | (b : bytes) (name : u32) : u32 -> node_fact b (denoted_name b name)
 
 // The layout of a scalar by the code of its prelude word, see words.lyr:
 // 5 bool, 6 u32, 18 u8, 28 u64, 33 to 37 i8, i16, u16, i32 and i64, 58 f32
@@ -107,41 +99,41 @@ let layout_digits :=
 // transparent alias that of the type it names, and new t that of t, which
 // chapter 10 makes its representation.
 let type_layout :=
-  | (b : bytes) (node depth : u32) : (layout, u32) -> (
+  | (b t : bytes) (node depth : u32) : (layout, u32) -> (
     let held := input_place b node;
     let head := first_child b node;
     match node_kind b node with
-      | _ when depth = 0                -> unmeasured 0
-      | _ when opposite (layout_step b) -> unmeasured 0
+      | _ when depth = 0 -> unmeasured 0
+      | _ when opposite (layout_step b node) -> unmeasured 0
       | 1 -> (
-        let value := layout_declared b node;
+        let value := layout_declared b t node;
         match value with
-          | 0 -> word_layout_of (node_fact b node)
-          | _ -> type_layout b value depth
+          | 0 -> word_layout_of (layout_word b node)
+          | _ -> type_layout b t value depth
       )
-      | 7 when node_kind b head = tree_name -> match layout_declared b head with
-        | 0 -> applied_layout b (node_fact b head) (next_sibling b head) depth
+      | 7 when node_kind b head = tree_name -> match layout_declared b t head with
+        | 0 when layout_word b head = 11 -> type_layout b t (next_sibling b head) depth
+        | 0 -> applied_layout b t (layout_word b head) (next_sibling b head) depth
         | _ -> unmeasured 0
-      | 8 when opposite (held = node) -> type_layout b held depth
+      | 8 when opposite (held = node) -> type_layout b t held depth
       | _                             -> unmeasured 0
   )
 
 // The layout of a prelude word applied to what starts at argument: 8 option,
-// 9 ref, 10 mut, 11 new, 42 layout, 49 ptr, 55 ptr_mut, 56 fin and 57 float.
+// 9 ref, 10 mut, 42 layout, 49 ptr, 55 ptr_mut, 56 fin and 57 float.
 let applied_layout :=
-  | (b : bytes) (word argument depth : u32) : (layout, u32) -> match word with
+  | (b t : bytes) (word argument depth : u32) : (layout, u32) -> match word with
     | 8  -> (
-      let (payload, known) := type_layout b argument (depth - 1);
+      let (payload, known) := type_layout b t argument (depth - 1);
       match known with
         | 0 -> unmeasured 0
         | _ -> (option_over (known = layout_inhabited) payload, layout_inhabited)
     )
-    | 9  -> reference_to b argument
-    | 10 -> reference_to b argument
-    | 11 -> type_layout b argument depth
-    | 42 -> placed_layout b argument depth
-    | 49 -> pointer_to b argument
-    | 55 -> pointer_to b argument
+    | 9  -> reference_to b t argument
+    | 10 -> reference_to b t argument
+    | 42 -> placed_layout b t argument depth
+    | 49 -> pointer_to b t argument
+    | 55 -> pointer_to b t argument
     | 56 -> (
       let (known, bound) := layout_number b argument;
       match bound with
@@ -162,19 +154,19 @@ let applied_layout :=
 // zero, and chapter 35 gives a raw pointer eight bytes. ref {r} t names the
 // region of its loan first.
 let reference_to :=
-  | (b : bytes) (argument : u32) : (layout, u32) -> (
+  | (b t : bytes) (argument : u32) : (layout, u32) -> (
     let target := match node_with b argument tree_group 123 with
       | true  -> next_sibling b argument
       | false -> argument;
-    match thin b target with
+    match thin b t target with
       | true  -> (reference_layout sysv64, layout_inhabited)
       | false -> unmeasured 0
   )
 
 let pointer_to :=
-  | (b : bytes) (argument : u32) : (layout, u32) -> (
+  | (b t : bytes) (argument : u32) : (layout, u32) -> (
     let width := pointer_bytes sysv64;
-    match thin b argument with
+    match thin b t argument with
       | true  -> (bare_layout width width, layout_inhabited)
       | false -> unmeasured 0
   )
@@ -183,33 +175,33 @@ let pointer_to :=
 // text also carry a length, and what a loan of a function, of a type
 // parameter or of another word's type holds is not settled.
 let thin :=
-  | (b : bytes) (node : u32) : bool -> (
+  | (b t : bytes) (node : u32) : bool -> (
     let held := input_place b node;
     let head := match node_kind b node with
       | 7 -> first_child b node
       | _ -> node;
     let value := match node_kind b head with
-      | 1 -> layout_declared b head
+      | 1 -> layout_declared b t head
       | _ -> 0;
     match true with
-      | _ when opposite (layout_step b) -> false
+      | _ when opposite (layout_step b node) -> false
       | _ when 0 < value -> match node_kind b value with
-        | 1 -> thin b value
-        | 7 -> thin b value
+        | 1 -> thin b t value
+        | 7 -> thin b t value
         | _ -> true
-      | _ when opposite (held = node) -> thin b held
+      | _ when opposite (held = node) -> thin b t held
       | _ when opposite (node_kind b head = tree_name) -> false
-      | _ -> match node_fact b head with
+      | _ -> match layout_word b head with
         | 8  -> true
         | 9  -> true
         | 10 -> true
-        | 11 -> thin b (next_sibling b head)
+        | 11 -> thin b t (next_sibling b head)
         | 42 -> true
         | 49 -> true
         | 55 -> true
         | 56 -> true
         | _  -> (
-          let (_, known) := word_layout_of (node_fact b head);
+          let (_, known) := word_layout_of (layout_word b head);
           0 < known
         )
   )
@@ -217,26 +209,26 @@ let thin :=
 // layout packed t for a record t, whose modifier starts at modifier. Any
 // other modifier has no layout here.
 let placed_layout :=
-  | (b : bytes) (modifier depth : u32) : (layout, u32) -> (
+  | (b t : bytes) (modifier depth : u32) : (layout, u32) -> (
     let first := match packs b modifier with
-      | true  -> written_fields b (next_sibling b modifier)
+      | true  -> written_fields b t (next_sibling b modifier)
       | false -> 0;
     match first with
       | 0 -> unmeasured 0
-      | _ -> fields_layout b first true depth (bare_layout 0 1) layout_inhabited
+      | _ -> fields_layout b t first true depth (bare_layout 0 1) layout_inhabited
   )
 
 let packs :=
-  | (b : bytes) (modifier : u32) : bool -> node_fact b modifier = 43
+  | (b : bytes) (modifier : u32) : bool -> layout_word b modifier = 43
 
 // The fields from element on after those placed so far. A product is empty
 // when a field is.
 let fields_layout :=
-  | (b : bytes) (element : u32) (tight : bool) (depth : u32)
+  | (b t : bytes) (element : u32) (tight : bool) (depth : u32)
     (placed : layout) (known : u32) : (layout, u32) -> match element with
     | 0 -> (closed placed, known)
     | _ -> (
-      let (field, found) := type_layout b (field_written b element) (depth - 1);
+      let (field, found) := type_layout b t (field_written b element) (depth - 1);
       let both := match known < found with
         | true  -> found
         | false -> known;
@@ -244,7 +236,7 @@ let fields_layout :=
         | 0 -> unmeasured 0
         | _ -> (
           let more := add_field placed field tight;
-          fields_layout b (next_sibling b element) tight depth more both
+          fields_layout b t (next_sibling b element) tight depth more both
         )
     )
 
@@ -266,8 +258,8 @@ let field_written :=
 
 // The first field of the record that a type names, or zero.
 let written_fields :=
-  | (b : bytes) (node : u32) : u32 -> (
-    let value := layout_value b node;
+  | (b t : bytes) (node : u32) : u32 -> (
+    let value := layout_value b t node;
     match node_kind b value = tree_tuple with
       | true  -> first_child b value
       | false -> 0
@@ -275,54 +267,58 @@ let written_fields :=
 
 // What a type is once the aliases and parentheses around it are gone.
 let layout_value :=
-  | (b : bytes) (node : u32) : u32 -> (
+  | (b t : bytes) (node : u32) : u32 -> (
     let held  := input_place b node;
     let value := match node_kind b node with
-      | 1 -> layout_declared b node
+      | 1 -> layout_declared b t node
       | _ -> 0;
     match true with
-      | _ when opposite (layout_step b) -> 0
-      | _ when 0 < value                -> layout_value b value
-      | _ when opposite (held = node)   -> layout_value b held
-      | _                               -> node
+      | _ when opposite (layout_step b node) -> 0
+      | _ when 0 < value              -> layout_value b t value
+      | _ when opposite (held = node) -> layout_value b t held
+      | _                             -> node
   )
 
 // Where the field that name labels starts among the fields from element on,
-// or 4294967295 without such a field.
+// or 4294967295 without such a field or once a field before it has no layout.
 let labeled_start :=
-  | (b : bytes) (element name : u32) (tight : bool) (placed : layout) : u32 ->
+  | (b t : bytes) (element name : u32) (tight : bool) (placed : layout) : u32 ->
     match element with
       | 0 -> 4294967295
       | _ -> (
         let label := first_child b (field_place b element);
-        let (field, _) := type_layout b (field_written b element) (layout_depth - 1);
-        match same_name b label name with
-          | true  -> field_start placed field tight
-          | false -> (
+        let (field, found) :=
+          type_layout b t (field_written b element) (layout_depth - 1);
+        match true with
+          | _ when found = 0              -> 4294967295
+          | _ when same_name b label name -> field_start placed field tight
+          | _ -> (
             let more := add_field placed field tight;
-            labeled_start b (next_sibling b element) name tight more
+            labeled_start b t (next_sibling b element) name tight more
           )
       )
 
+// Where a field starts in a type that has a layout, and whether it is known.
+// The name follows the type. Only layout t gives its fields places.
+let field_offset :=
+  | (b t : bytes) (written : u32) : (bool, u32) -> (
+    let modifier := next_sibling b (first_child b (layout_value b t written));
+    let first    := written_fields b t (next_sibling b modifier);
+    let name     := next_sibling b written;
+    let start    := labeled_start b t first name (packs b modifier) (bare_layout 0 1);
+    (start < 4294967295, start)
+  )
+
 // What a query gives for the type written at written, whether it is known,
-// and its number. The offset of a field needs the layout of the whole type,
-// which only layout t gives it.
+// and its number.
 let query_answer :=
-  | (b : bytes) (query written : u32) : (bool, u32) -> (
+  | (b t : bytes) (query written : u32) : (bool, u32) -> (
     let _ := store_word b layout_steps 0;
-    let (whole, known) := type_layout b written layout_depth;
+    let (whole, known) := type_layout b t written layout_depth;
     let layout (extent, align, _, _, _, _) := whole;
-    let value    := layout_value b written;
-    let modifier := next_sibling b (first_child b value);
-    let offset   := match query with
-      | 3 when 0 < known -> labeled_start b
-        (written_fields b (next_sibling b modifier))
-        (next_sibling b written) (packs b modifier) (bare_layout 0 1)
-      | _                -> 0;
     match query with
       | _ when known = 0 -> (false, 0)
       | 1                -> (true, extent)
       | 2                -> (true, align)
-      | _ when offset < 4294967295 -> (true, offset)
-      | _                          -> (false, 0)
+      | _                -> field_offset b t written
   )

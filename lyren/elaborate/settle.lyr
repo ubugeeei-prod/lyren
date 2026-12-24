@@ -21,7 +21,8 @@
 //   32  the types, the declarations, the checks and the default calls
 //
 // The types and the declarations load at the addresses that they had in
-// the checker's arena, and a table of names follows the types.
+// the checker's arena. A table of names follows the types, and after it come
+// the heads of the declarations' name buckets, which the image leaves out.
 
 // Coverage adds records of its own to the types. It gives them back, so
 // as many as the checker's own bound suffice.
@@ -29,7 +30,9 @@ let type_end          := 164992
 
 let name_base         := 164992
 
-let settle_arena_size := 214144
+let head_base         := 214144
+
+let settle_arena_size := 218240
 
 // A pattern's name that the checker found to name a constructor keeps it,
 // counted from one, in two bytes for each node. Any other name has zero.
@@ -154,13 +157,39 @@ let settle_numeral :=
       | _ -> unsupported e missing_complete_tree (node_start b numeral)
   )
 
-// A query of a type whose layout no chapter fixes has no number, see
+// The declarations of a bucket hold its chain, as add_declaration made it,
+// and only its head is missing: the last one, counted from one.
+let head_row :=
+  | (b : bytes) (name : u32) : u32 -> head_base + name_bucket b name * 4
+
+let link_heads :=
+  | (b e : bytes) (i : u32) : u32 -> match declaration_count e - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word e (head_row b (declaration_name e i)) (i + 1);
+      link_heads b e (i + 1)
+    )
+
+// The value of the declaration that a type's name refers to, or zero, for
 // layouts.lyr.
+let layout_declared :=
+  | (b e : bytes) (name : u32) : u32 -> (
+    let denoted := denoted_name b name;
+    let found   := find_in_bucket b e denoted (load_word e (head_row b denoted));
+    match found with
+      | 0 -> 0
+      | _ -> declaration_value e (found - 1)
+  )
+
+// A query of a type whose layout no chapter fixes has no number, see
+// layouts.lyr. A step there takes eight here, so the queries of a unit share
+// 50,000 of them. The generator asks each query once too, so both filters end
+// well within their native fuel.
 let settle_query :=
   | (b e : bytes) (argument query : u32) : u32 -> (
-    let (known, _) := query_answer b query argument;
+    let (known, _) := query_answer b e query argument;
     let at := node_start b argument;
-    let _  := store_word e 32 (load_word e 32 + query_cost b);
+    let _  := store_word e 32 (load_word e 32 + 8 * query_steps b);
     match true with
       | _ when opposite (elaborate_step e at) -> 0
       | _ when known -> 0
@@ -243,7 +272,10 @@ let settle_tree :=
     | 0 when opposite spelled -> 0
     | _ -> match load_tree b with
       | 0 -> write 256
-      | _ -> settle_checks b e 0 count
+      | _ -> (
+        let _ := link_heads b e 0;
+        settle_checks b e 0 count
+      )
 
 let write_resolutions :=
   | (table : bytes) (i : u32) : u32 -> match size table - i with
