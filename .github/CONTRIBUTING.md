@@ -94,7 +94,9 @@ tip, so `git reset --hard` with that commit undoes the move. Read the files
 that it lists and run `git rebase origin/main`, or `git rebase upstream/main`
 in a clone of a fork. Then run `./x boot` and format the changed sources,
 because the longer names can move an alignment. Offsets and sizes that a new
-test pins to a text with such a name need a second look.
+test pins to a text with such a name need a second look. Replace a branch that
+is on GitHub already with `git push --force-with-lease`. Do not run `git pull`
+there, since it brings the old files back.
 
 ## Keep decisions reproducible
 
