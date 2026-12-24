@@ -33,13 +33,11 @@ let sum_kind :=
     | false -> ty < type_box_base
 
 // The subject is evaluated once: an integer, a bool, an option or a sum that
-// no local holds. A match inside it, or inside a guard, names a node of its
-// own in register 100, so the register gets back what it had.
+// no local holds.
 let match_value :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let subject := first_child b node;
     let first   := child_of b (sibling_of b subject);
-    let whole   := load_word g 100;
     let (ty, operand) := lower g b subject;
     let at     := node_start b node;
     let shaped := match true with
@@ -53,7 +51,6 @@ let match_value :=
       | _ when integer_type ty     -> check_numerals g b ty first
       | _                          -> unread_match g (node_start b subject);
     let _ := lower_guards g b ty operand first;
-    let _ := store_word g 100 whole;
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when sum_kind ty         -> match_held g b ty operand first at decided
@@ -280,17 +277,20 @@ let variants :=
 
 // The status and the value of the selected arm land in two variables, and
 // the failure arm after the match undoes what the enclosing code holds. A
-// match that is a function's body checks its arms against the function's
-// written result type, and when the function holds nothing, it gives the
-// selected arm's status and value as the function's own instead. S0
-// matches the scrutinee, a word or a tag, and the arms bind from the
-// subject's operand. When number is not zero, the scrutinee is the number
-// of the arm, counted from one below number.
+// match that ends a body checks its arms against what the body is checked
+// against, and when the body holds nothing, it gives the selected arm's status
+// and value as the body's own instead. S0 matches the scrutinee, a word or a
+// tag, and the arms bind from the subject's operand. When number is not zero,
+// the scrutinee is the number of the arm, counted from one below number. The
+// arms name steps of their own in register 100, and any other match has
+// nothing to check them against, so both registers get back what they had.
 let select_arm :=
   | (g b : bytes) (subject scrutinee operand first at number : u32) : (u32, u32) -> (
-    let whole   := load_word g 100 = first;
+    let marked  := load_word g 100;
+    let written := load_word g 112;
+    let whole   := marked = first;
     let checked := match whole with
-      | true  -> load_word g 112
+      | true  -> written
       | false -> 0;
     let direct := match whole with
       | true  -> live_entries g (unwind_count g) 0 = 0
@@ -299,7 +299,10 @@ let select_arm :=
     let _  := emit_text g "match ";
     let _  := emit_operand g b scrutinee;
     let _  := emit_text g " with";
+    let _  := store_word g 112 checked;
     let ty := lower_arms g b subject operand first value checked checked number;
+    let _  := store_word g 100 marked;
+    let _  := store_word g 112 written;
     let _  := close_step g direct status at;
     landed_value g ty status value direct at
   )
@@ -350,9 +353,9 @@ let lower_arms :=
 // found it. Its pattern's names bind first. In a match that consumes its
 // subject, an arm that names a handle field takes the fields, and any
 // other arm holds the whole value. Either way the arm drops at its end
-// what it still holds, after its value. A call that is the arm's body may
-// give its status and value as the arm's, so register 100 names the
-// call's argument. An arm may not move an owned value from outside the
+// what it still holds, after its value. The step that ends the arm's body
+// may give its status and value as the arm's, so register 100 names it, see
+// last_step. An arm may not move an owned value from outside the
 // match yet, since the other arms would still hold it. C0 takes the frame
 // words of an arm's bindings back at its end, so the next arm reuses their
 // variables, and only the widest arm counts against limit 6.
@@ -376,7 +379,7 @@ let lower_arm :=
     let _ := store_word g 32 (unwind_count g);
     let _ := store_word g 40 (groups + 1);
     let _ := bind_names g b clause subject operand consuming;
-    let _ := store_word g 100 (sibling_of b (child_of b body));
+    let _ := store_word g 100 (last_step b body);
     let (ty, result) := lower g b body;
     let _ := drop_live g (unwind_count g) (node_start b body);
     let _ := store_word g 28 (unwind_floor g);

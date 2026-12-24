@@ -216,7 +216,7 @@ value. Status 1 means it failed and already dropped what it held.
 - **Types.** A function is typed by lowering it without output, a callee
   on its first call, then lowered again with output. Both passes follow
   the same path. A written result type is the function's type, and the
-  body is checked against it, as text describes. A match that is the
+  body is checked against it, as text describes. A match that ends the
   body checks each arm against it, as the checker does, so under `: str`
   the arm `"b"` lends its text. Any other mismatch rejects the function
   for type.
@@ -298,16 +298,17 @@ value. Status 1 means it failed and already dropped what it held.
   a descending argument, or lets a runtime definition carry `diverge`,
   while the generator accepts `build`, whose argument grows toward its
   arm `3`, with neither.
-- **Tail calls.** A call that is a match arm's or a function's whole body,
-  when the arm or the function holds nothing else, gives the callee's status
-  and value as its own, unchecked. A match that is a function's body, when
-  the function holds nothing, gives the selected arm's status and value as
-  the function's. So a function whose body is a match and whose arm calls the
-  function makes an S0 tail call, which runs in constant depth as
-  [rule R044](../.x/spec/index.json#L264) asks of tail calls:
+- **Tail calls.** The step that ends the body of a function or of an arm gives
+  its status and value as the body's own, unchecked, when the body holds
+  nothing else. It is a call or a match, also in parentheses or behind the
+  other steps of a sequence, and the arms of such a match end in the same way.
+  So a function that calls itself there makes an S0 tail call, which runs in
+  constant depth as [rule R044](../.x/spec/index.json#L264) asks of tail calls:
   `| (n : u32) : u32 -> match n with | 100000 -> n | _ -> count (n + 1)`
-  returns. A call that an arm outlives, as when the arm still holds an owned
-  local, lent a cell that it made or adds to the call's value, stays a step.
+  returns, and so it does with `(log "${n}"; count (n + 1))` in its arm. A call
+  that an arm outlives, as when the arm still holds an owned local, lent a cell
+  that it made or adds to the call's value, stays a step, and so does one that a
+  handler protects.
 - **Groups.** S0 keeps a frame for a tail call of another function, while
   R044's own case, `even` and `odd` calling each other, needs constant
   depth too. So functions that call each other, directly or through others,
