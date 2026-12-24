@@ -15,9 +15,9 @@ It selects the grammar as `lyren check` does, checks a dependent unit without
 running it and writes one line of JSON. The line is wrapped here.
 
 ```json
-{"status":"checked","cursor":174,
- "name":{"start":174,"text":"witness","type":"(p n)"},
- "context":{"kind":"name","start":174,"name":"witness","type":"(p n)",
+{"status":"checked","cursor":171,
+ "name":{"start":171,"text":"witness","type":"(p n)"},
+ "context":{"kind":"name","start":171,"name":"witness","type":"(p n)",
   "hypotheses":[{"names":["p"],"type":"(u32) -> type 0"},
    {"names":["n"],"type":"u32"},{"names":["witness"],"type":"(p n)"}],
   "goal":"(p n)"}}
