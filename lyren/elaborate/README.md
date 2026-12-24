@@ -268,8 +268,9 @@ sum with its argument, `provider`, `fin n`, `layout packed t`, `layout c t` or
 after it.
 A function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
-`async`, `fail`, `fail e`, `diverge`, `random`, `alloc` and `unsafe`, and
-a row names several, as in `a -> b / log, fail`. The prelude
+`async`, `fail`, `fail e`, `diverge`, `random`, `alloc`, `unsafe`, `io` and
+`fs.read`, and a row names several, as in `a -> b / log, fail`. No operation
+requests `io` or `fs.read` [yet](../std/surface.md#open-questions). The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,

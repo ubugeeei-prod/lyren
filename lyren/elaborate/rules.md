@@ -440,7 +440,7 @@ have the rules for [guards and patterns](guards.md) and for
   nothing, and `state, state r` is `state`. `diverge` counts anywhere in
   it. Effects named beside a variable are not part of what the variable
   stands for, so a function with `/ log, e` never fits where pure is
-  expected.
+  expected. `io` and `fs.read` are two effects, and neither covers the other.
 - **Effect variables.** A variable is rigid in the clause that binds it, and
   an [effect parameter](declarations.md) in its whole declaration.
   Each use of a function has variables of its own, as
