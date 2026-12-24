@@ -2,9 +2,6 @@
 // tool and runs TARGET on each. A run passes, stops at a documented limit
 // or fails. The first failure saves its source under .work/fuzz and exits
 // 1 with its seed. Each run reruns alone from that seed.
-let fuzz_usage :=
-  | (_ : u32) : bytes ->
-    "Expected lyren fuzz lsp_parse|lsp_check|fmt_next [--seed N] [--runs M]."
 
 // The filter that the runs try. The checker reads what the parser accepts.
 let fuzz_subject := (
@@ -13,6 +10,23 @@ let fuzz_subject := (
   | formatting
 )
 
+let fuzz_command :=
+  | (target : u32) : u32 -> (
+    let subject := fuzz_target target;
+    let _       := ensure (fuzz_flag (option 3)) (fuzz_usage 0);
+    let _       := ensure (fuzz_flag (option 5)) (fuzz_usage 0);
+    let _       := ensure (option 7 = 0) (fuzz_usage 0);
+    let seed    := fuzz_option "--seed" 0;
+    let runs    := fuzz_option "--runs" 100;
+    let good    := fuzz_loop subject target seed runs 0;
+    let head    := cat (literal "fuzz ") target (literal ": ");
+    let count   := append (digits runs) (literal " runs from seed ");
+    let from    := append (digits seed) (literal ", ");
+    let pass    := append (digits good) (literal " passed, ");
+    let rest    := append (digits (runs - good)) (literal " stopped at a limit\n");
+    out (cat head count (cat from pass rest))
+  )
+
 let fuzz_target :=
   | (target : u32) : fuzz_subject -> match target with
     | _ when matches target "lsp_parse" -> parsing
@@ -20,6 +34,33 @@ let fuzz_target :=
     | _ -> (
       let _ := ensure (matches target "fmt_next") (fuzz_usage 0);
       formatting
+    )
+
+let fuzz_usage :=
+  | (_ : u32) : bytes ->
+    "Expected lyren fuzz lsp_parse|lsp_check|fmt_next [--seed N] [--runs M]."
+
+// Each option slot holds nothing or a known flag, and nothing follows.
+let fuzz_flag :=
+  | (h : u32) : bool -> match true with
+    | _ when h = 0              -> true
+    | _ when matches h "--seed" -> true
+    | _                         -> matches h "--runs"
+
+// The value after flag among the two option pairs after TARGET.
+let fuzz_option :=
+  | (flag : bytes) (fallback : u32) : u32 -> match true with
+    | _ when matches (option 3) flag -> fuzz_value (option 4)
+    | _ when matches (option 5) flag -> fuzz_value (option 6)
+    | _                              -> fallback
+
+// A flag without a value leaves its slot empty.
+let fuzz_value :=
+  | (h : u32) : u32 -> match h with
+    | 0 -> fail (fuzz_usage 0)
+    | _ -> (
+      let _ := ensure (0 < length h) (fuzz_usage 0);
+      fuzz_decimal h 0 0
     )
 
 // At most nine digits, so every seed and count fits u32 with room.
@@ -33,38 +74,25 @@ let fuzz_decimal :=
       | _                 -> fuzz_decimal h (i + 1) (n * 10 + (x - 48))
   )
 
-// A flag without a value leaves its slot empty.
-let fuzz_value :=
-  | (h : u32) : u32 -> match h with
-    | 0 -> fail (fuzz_usage 0)
+// Each run leaves its buffers in the arena, and one process ran out after
+// about 3,800 parses with no word. So each run is a child, and the parent
+// keeps nothing of it but its status. Any other status, a signal
+// included, means that the run stopped without a verdict. Every pending
+// run is a tail call, so a long run takes no stack.
+let fuzz_loop :=
+  | (subject : fuzz_subject) (target seed left good : u32) : u32 -> match left with
+    | 0 -> good
     | _ -> (
-      let _ := ensure (0 < length h) (fuzz_usage 0);
-      fuzz_decimal h 0 0
+      let pid := host_fork 0;
+      let _   := match pid with
+        | 0 -> fuzz_once subject target seed
+        | _ -> 0;
+      match host_wait pid with
+        | 512   -> fuzz_loop subject target (seed + 1) (left - 1) (good + 1)
+        | 768   -> fuzz_loop subject target (seed + 1) (left - 1) good
+        | 65280 -> process_exit 1
+        | _     -> fail "A fuzz run stopped without a verdict."
     )
-
-// The value after flag among the two option pairs after TARGET.
-let fuzz_option :=
-  | (flag : bytes) (fallback : u32) : u32 -> match true with
-    | _ when matches (option 3) flag -> fuzz_value (option 4)
-    | _ when matches (option 5) flag -> fuzz_value (option 6)
-    | _                              -> fallback
-
-// Each option slot holds nothing or a known flag, and nothing follows.
-let fuzz_flag :=
-  | (h : u32) : bool -> match true with
-    | _ when h = 0              -> true
-    | _ when matches h "--seed" -> true
-    | _                         -> matches h "--runs"
-
-// Exactly one line: nonempty, with its only LF at the end.
-let fuzz_line :=
-  | (h i : u32) : bool -> (
-    let x := record_byte h i;
-    match true with
-      | _ when x = 10  -> i + 1 = length h
-      | _ when x = 256 -> false
-      | _              -> fuzz_line h (i + 1)
-  )
 
 // How a run ends. A documented limit may stop a filter early.
 let fuzz_end := (
@@ -72,6 +100,23 @@ let fuzz_end := (
   | limited
   | failed
 )
+
+// One run in a child, which exits with 2 when it passed and 3 when it
+// stopped at a limit. A failed run saves and names its source and exits
+// with 255.
+let fuzz_once :=
+  | (subject : fuzz_subject) (target seed : u32) : u32 -> (
+    let source := fuzz_source seed;
+    match fuzz_run subject source with
+      | passed  -> process_exit 2
+      | limited -> process_exit 3
+      | failed  -> fuzz_stop target seed source
+  )
+
+// The drawn expression becomes the body of one declaration.
+let fuzz_source :=
+  | (seed : u32) : u32 ->
+    append (literal "let x :=\n  ") (execute ("fuzz_source", digits seed))
 
 let fuzz_run :=
   | (subject : fuzz_subject) (source : u32) : fuzz_end -> match subject with
@@ -101,6 +146,16 @@ let fuzz_answer :=
     | _ when fuzz_line text 0 -> meaning
     | _                       -> failed
 
+// Exactly one line: nonempty, with its only LF at the end.
+let fuzz_line :=
+  | (h i : u32) : bool -> (
+    let x := record_byte h i;
+    match true with
+      | _ when x = 10  -> i + 1 = length h
+      | _ when x = 256 -> false
+      | _              -> fuzz_line h (i + 1)
+  )
+
 // The checker and its settling filter print one verdict line for every
 // image the parser writes.
 let fuzz_checked :=
@@ -127,11 +182,6 @@ let fuzz_layout :=
         | _ when same laid again -> passed
         | _                      -> failed
 
-// The drawn expression becomes the body of one declaration.
-let fuzz_source :=
-  | (seed : u32) : u32 ->
-    append (literal "let x :=\n  ") (execute ("fuzz_source", digits seed))
-
 let fuzz_stop :=
   | (target seed source : u32) : u32 -> (
     let number := digits seed;
@@ -142,53 +192,4 @@ let fuzz_stop :=
     let tail   := cat (literal " failed, saved ") path (literal "\n");
     let _      := log (cat head number tail);
     process_exit 255
-  )
-
-// One run in a child, which exits with 2 when it passed and 3 when it
-// stopped at a limit. A failed run saves and names its source and exits
-// with 255.
-let fuzz_once :=
-  | (subject : fuzz_subject) (target seed : u32) : u32 -> (
-    let source := fuzz_source seed;
-    match fuzz_run subject source with
-      | passed  -> process_exit 2
-      | limited -> process_exit 3
-      | failed  -> fuzz_stop target seed source
-  )
-
-// Each run leaves its buffers in the arena, and one process ran out after
-// about 3,800 parses with no word. So each run is a child, and the parent
-// keeps nothing of it but its status. Any other status, a signal
-// included, means that the run stopped without a verdict. Every pending
-// run is a tail call, so a long run takes no stack.
-let fuzz_loop :=
-  | (subject : fuzz_subject) (target seed left good : u32) : u32 -> match left with
-    | 0 -> good
-    | _ -> (
-      let pid := host_fork 0;
-      let _   := match pid with
-        | 0 -> fuzz_once subject target seed
-        | _ -> 0;
-      match host_wait pid with
-        | 512   -> fuzz_loop subject target (seed + 1) (left - 1) (good + 1)
-        | 768   -> fuzz_loop subject target (seed + 1) (left - 1) good
-        | 65280 -> process_exit 1
-        | _     -> fail "A fuzz run stopped without a verdict."
-    )
-
-let fuzz_command :=
-  | (target : u32) : u32 -> (
-    let subject := fuzz_target target;
-    let _       := ensure (fuzz_flag (option 3)) (fuzz_usage 0);
-    let _       := ensure (fuzz_flag (option 5)) (fuzz_usage 0);
-    let _       := ensure (option 7 = 0) (fuzz_usage 0);
-    let seed    := fuzz_option "--seed" 0;
-    let runs    := fuzz_option "--runs" 100;
-    let good    := fuzz_loop subject target seed runs 0;
-    let head    := cat (literal "fuzz ") target (literal ": ");
-    let count   := append (digits runs) (literal " runs from seed ");
-    let from    := append (digits seed) (literal ", ");
-    let pass    := append (digits good) (literal " passed, ");
-    let rest    := append (digits (runs - good)) (literal " stopped at a limit\n");
-    out (cat head count (cat from pass rest))
   )
