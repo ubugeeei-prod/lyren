@@ -119,6 +119,12 @@ changes once the evaluator can run it.
 | [both](cases/both.lr) | judgments_select | `false && (log "right"; true)` gives `false` and logs nothing. |
 | [both_number](cases/both_number.lr) | both | After a truth value the right operand of `&&` must be one too. |
 | [not_number](cases/not_number.lr) | both | `!` takes no octet. |
+| [minus_numerals](cases/minus_numerals.lr) | plus_numerals | `1 - 2` is unsupported like `4294967295 + 1`: the exact difference is no `u32`. |
+| [divided](cases/divided.lr) | difference | Division is unsupported. |
+| [less_chain](cases/less_chain.lr) | less | A comparison chain is unsupported, never read as `(1 < 2) < 3`. |
+| [unequal](cases/unequal.lr) | less_equal | `!=` is unsupported like `==`. |
+| [less_truths](cases/less_truths.lr) | less | No chapter orders truth values, so `false < true` is unsupported. |
+| [both_unknown](cases/both_unknown.lr) | both | `fail "stop"` on the left leaves the reading of `&&` open: unsupported. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
 | [chosen_value](cases/chosen_value.lr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |
