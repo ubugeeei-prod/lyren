@@ -1,20 +1,25 @@
 // Decimal magnitudes use equal-width arrays of big-endian digits.
 // Leave one spare digit for doubling and floor correction.
+// Compare two magnitudes: 0 below, 1 equal and 2 above.
 let compare_digits :=
-  | (a b : bytes) (i : u32) : u32 -> match true with
-    | _ when i = (size a)                -> 1
-    | _ when (get (a, i)) < (get (b, i)) -> 0
-    | _ when (get (b, i)) < (get (a, i)) -> 2
-    | _                                  -> compare_digits a b (i + 1)
+  | (a b : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size a              -> 1
+    | _ when get (a, i) < get (b, i) -> 0
+    | _ when get (b, i) < get (a, i) -> 2
+    | _                              -> compare_digits a b (i + 1)
 
 let significant :=
-  | (a : bytes) (i : u32) : u32 -> match true with
-    | _ when i = (size a)     -> i
-    | _ when (get (a, i)) = 0 -> significant a (i + 1)
-    | _                       -> i
+  | (a : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size a     -> i
+    | _ when get (a, i) = 0 -> significant a (i + 1)
+    | _                     -> i
+
+// How many digits follow the leading zeroes. Zero has none.
+let digit_count : bytes -> u32 :=
+  | a -> size a - significant a 0
 
 let nonzero : bytes -> bool :=
-  | a -> (significant a 0) < (size a)
+  | a -> 0 < digit_count a
 
 let twice :=
   | (a : bytes) (i carry : u32) : u32 -> match i with
@@ -26,10 +31,10 @@ let twice :=
     )
 
 let halve :=
-  | (a : bytes) (i carry : u32) : u32 -> match i = (size a) with
-    | true  -> require (carry = 0)
-    | false -> (
-      let n := (carry * 10) + (get (a, i));
+  | (a : bytes) (i carry : u32) : u32 -> match i with
+    | _ when i = size a -> require (carry = 0)
+    | _ -> (
+      let n := carry * 10 + get (a, i);
       let _ := put (a, i, n / 2);
       halve a (i + 1) (n % 2)
     )
@@ -54,20 +59,31 @@ let plus_one :=
     | _ -> put (a, i - 1, (get (a, i - 1)) + 1)
 
 let scan_digits :=
-  | (s : bytes) (i : u32) : u32 -> match ((get (s, i)) - 48) < 10 with
-    | true  -> scan_digits s (i + 1)
-    | false -> i
+  | (s : bytes) (i : u32) : u32 -> match i with
+    | _ when get (s, i) - 48 < 10 -> scan_digits s (i + 1)
+    | _                           -> i
 
 let skip_minus :=
   | (s : bytes) (i : u32) : u32 -> match get (s, i) with
     | 45 -> i + 1
     | _  -> i
 
+let number_sign := (
+  | positive
+  | negative
+)
+
+// A number is negative when its digits start after its first byte.
+let sign_before :=
+  | (start digits_at : u32) : number_sign -> match digits_at - start with
+    | 0 -> positive
+    | _ -> negative
+
 let unpack_decimal :=
-  | (s : bytes) (i end : u32) (a : bytes) (dst : u32) : u32 -> match i = end with
-    | true  -> dst
-    | false -> (
-      let _ := put (a, dst, (get (s, i)) - 48);
+  | (s : bytes) (i end : u32) (a : bytes) (dst : u32) : u32 -> match i with
+    | _ when i = end -> dst
+    | _ -> (
+      let _ := put (a, dst, get (s, i) - 48);
       unpack_decimal s (i + 1) end a (dst + 1)
     )
 
@@ -79,28 +95,42 @@ let power_of_two :=
       power_of_two a (n - 1)
     )
 
-let in_range : (bytes, bool, bool, u32) -> bool :=
-  | (a, signed, negative, width) -> (
-    let bits := match signed with
-      | true  -> width - 1
-      | false -> width;
+// Compare a magnitude with a power of two: 0 below, 1 equal and 2 above.
+let against_power :=
+  | (a : bytes) (bits : u32) : u32 -> (
     let bound := alloc (size a);
-    let _     := put (bound, (size a) - 1, 1);
-    let limit := power_of_two bound bits;
-    match signed with
-      | false -> match negative with
-        | true  -> invert (nonzero a)
-        | false -> (compare_digits a limit 0) = 0
-      | true  -> match compare_digits a limit 0 with
-        | 0 -> true
-        | 1 -> negative
-        | _ -> false
+    let _     := put (bound, size a - 1, 1);
+    compare_digits a (power_of_two bound bits) 0
   )
 
+let integer_type := (
+  | signed_type
+  | unsigned_type
+)
+
+// A signed type has one bit less for the magnitude, and only a negative
+// number may equal that power. An unsigned type takes a negative zero.
+let range_verdict :=
+  | (a : bytes) (int_type : integer_type) (sign : number_sign)
+    (width : u32) : verdict -> match int_type with
+      | signed_type   -> match against_power a (width - 1) with
+        | 0 -> accepted
+        | 1 -> match sign with
+          | positive -> rejected
+          | negative -> accepted
+        | _ -> rejected
+      | unsigned_type -> match sign with
+        | positive -> match against_power a width with
+          | 0 -> accepted
+          | _ -> rejected
+        | negative -> match digit_count a with
+          | 0 -> accepted
+          | _ -> rejected
+
 let put_digit :=
-  | (a : bytes) (i digit : u32) : u32 -> match (i + 1) = (size a) with
-    | true  -> put (a, i, digit)
-    | false -> (
+  | (a : bytes) (i digit : u32) : u32 -> match i with
+    | _ when i + 1 = size a -> put (a, i, digit)
+    | _ -> (
       let _ := put (a, i, get (a, i + 1));
       put_digit a (i + 1) digit
     )
@@ -114,61 +144,69 @@ let divide_digit :=
     )
 
 let divmod :=
-  | (q r d : bytes) (i : u32) : u32 -> match i = (size q) with
-    | true  -> 0
-    | false -> (
+  | (q r d : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size q -> 0
+    | _ -> (
       let _ := put_digit r 0 (get (q, i));
       let _ := put (q, i, divide_digit r d 0);
       divmod q r d (i + 1)
     )
 
 let emit_digits :=
-  | (a : bytes) (i : u32) : u32 -> match i = (size a) with
-    | true  -> emit "\"}\n"
-    | false -> (
-      let _ := write (48 + (get (a, i)));
+  | (a : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size a -> emit "\"}\n"
+    | _ -> (
+      let _ := write (48 + get (a, i));
       emit_digits a (i + 1)
     )
 
 let signed_value :=
-  | (a : bytes) (negative : bool) : u32 -> (
+  | (a : bytes) (sign : number_sign) : u32 -> (
     let _ := value_start 0;
-    let i := significant a 0;
-    match i = (size a) with
-      | true  -> emit "0\"}\n"
-      | false -> (
-        let _ := match negative with
-          | true  -> write 45
-          | false -> 0;
-        emit_digits a i
+    match digit_count a with
+      | 0 -> emit "0\"}\n"
+      | _ -> (
+        let _ := match sign with
+          | positive -> 0
+          | negative -> write 45;
+        emit_digits a (significant a 0)
       )
   )
+
+let quotient_sign :=
+  | (dividend divisor : number_sign) : number_sign -> match dividend with
+    | positive -> divisor
+    | negative -> match divisor with
+      | positive -> negative
+      | negative -> positive
+
+// Floor division moves a negative quotient with a remainder one further.
+let rounds_down :=
+  | (sign : number_sign) (r : bytes) : bool -> match sign with
+    | positive -> false
+    | negative -> nonzero r
 
 // Truncation gives the dividend sign to rem. Floor division gives
 // the divisor sign to mod and increments the negative quotient magnitude.
 let signed_division :=
-  | (op : u32) (q d : bytes) (left right : bool) : u32 -> match nonzero d with
-    | false -> answer false
-    | true  -> (
-      let r        := alloc (size d);
-      let _        := divmod q r d 0;
-      let negative := match left with
-        | true  -> invert right
-        | false -> right;
-      let adjust := match negative with
-        | true  -> nonzero r
-        | false -> false;
+  | (op : u32) (q d : bytes) (left right : number_sign) : u32 ->
+    match digit_count d with
+    | 0 -> answer rejected
+    | _ -> (
+      let r    := alloc (size d);
+      let _    := divmod q r d 0;
+      let sign := quotient_sign left right;
       match op with
-        | 1 -> signed_value q negative
+        | 1 -> signed_value q sign
         | 2 -> signed_value r left
-        | 3 when adjust -> (
+        | 3 when rounds_down sign r -> (
           let _ := plus_one q (size q);
-          signed_value q negative
+          signed_value q sign
         )
-        | 3 -> signed_value q negative
-        | _ when adjust -> (
+        | 3 -> signed_value q sign
+        | _ when rounds_down sign r -> (
           let _ := difference_into r d r (size d) 0;
           signed_value r right
         )
-        | _             -> signed_value r right
+        | _                         -> signed_value r right
     )
