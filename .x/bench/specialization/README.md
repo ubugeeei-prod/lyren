@@ -40,13 +40,16 @@ of benchmark sources except for the pass, which uses repository paths.
 | program | `operations.lyr`, `body.lyr`, `entry.lyr` |
 | checked | `case.lyr`, `operations.lyr`, `body.lyr`, `verify.lyr` |
 
-On Darwin arm64 use the native C0 and lowerer from the local bootstrap.
-From the repository root set `T` to their parent directory. Run each command
-only after the previous one succeeds.
+On Darwin arm64 run `./x boot` once, then these commands from the repository
+root. The checker needs the
+[wide C0](../../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens),
+which the boot builds beside the lowerer. Run each command only after the
+previous one succeeds.
 
 ```
 w=$(mktemp -d /private/tmp/lyren-scale.XXXXXXXX)
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
 b=.x/bench/specialization
 d=lyren/compiler/dependent
 cat "$b"/{case,generate}.lyr > "$w/generate.lyr"
@@ -60,8 +63,8 @@ Compile each named unit with these commands, starting with `generate` and
 
 ```
 name=generate
-"$T/clauses/c0" < "$w/$name.lyr" > "$w/$name.b0"
-"$T/seed/lower" < "$w/$name.b0" > "$w/$name.o"
+"$tools/c0_wide" < "$w/$name.lyr" > "$w/$name.b0"
+"$tools/darwin_arm64" < "$w/$name.b0" > "$w/$name.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$w/$name" "$w/$name.o"
 ```
