@@ -94,8 +94,7 @@ the unit if `title` takes `220` in place of its first text.
 - Each loop calls only itself and reads each byte once, so a fragment of
   10,000 U+00E9 or 3,000 lines decodes in constant call depth.
 
-No consumer reads fragments yet: the
-[next-dialect checker](../elaborate/) types each hole and checks the
-escapes between the holes itself, so `"${1}\q"` is a literal error at
-its backslash there too, and the
-[reference evaluator](../interpret/) logs a string's source bytes.
+The [reference evaluator](../interpret/) and the [generator](../generate/)
+decode fragments. The [next-dialect checker](../elaborate/) types each hole and
+checks the escapes between the holes itself, so `"${1}\q"` is a literal
+error at its backslash there too.

@@ -13,9 +13,8 @@ preallocated providers and the
 `let _ := with h;`. The generated program requests each payload slot
 from the selected provider, in evaluation order, and undoes what it
 holds on every failure. The [next-dialect checker](../elaborate/)
-reads only a part of this fragment, with no signature that names `alloc`
-or `fail`, so the generator resolves it itself and refuses everything
-else.
+reads only a part of this fragment, with no functions that call each other,
+so the generator resolves it itself and refuses everything else.
 
 `alloc.in p e` is the earlier stage spelling of `with (alloc p) (e)`.
 [placement.jsonl](../.x/tests/placement.jsonl) still uses it, and it
@@ -184,9 +183,10 @@ let main :=
 ```
 
 ```text
-$ printf C | cat - add_call.image | elaborate
+$ printf C | cat - add_call.image | elaborate > add_call.checked
+$ printf C | cat - add_call.checked add_call.image | settle
 accepted
-$ printf R | cat - add_call.image | interpret
+$ printf R | cat - add_call.image | interpret | observe
 entries 0 body - drops - value 5
 $ collect < add_call.image > add_call.table
 $ printf V | cat - add_call.image add_call.table | generate > add_call.s0

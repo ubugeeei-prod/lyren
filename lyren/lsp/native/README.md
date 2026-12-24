@@ -11,7 +11,7 @@ next-dialect filters only after a client chooses that dialect. A snapshot
 ## Stage the tools
 
 The [native workspace builder](../../../.x/workspace.lyr) stages the host
-and its sixteen filters. Each row goes through the
+and these filters. Each row goes through the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and the
 native file filter lowerer. All paths in this table are relative to `lyren/`. Both
 editor filters start with `lsp/common.lyr` and `lsp/response.lyr`. For the router

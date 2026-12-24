@@ -97,8 +97,8 @@ end as its unit writes it. A malformed or missing frame or a trailing
 byte exits with status 1 and no output.
 
 The page and its two scripts are separate units because C0 compiles
-every literal byte to about five instructions and counts them against
-one 65,536-instruction limit per unit. The script units write only fixed
+every literal byte to about five instructions and a unit has at most
+51,136 of them. The script units write only fixed
 text, so they use the small writer in [emit.lyr](emit.lyr) instead of the
 document library.
 

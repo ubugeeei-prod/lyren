@@ -182,10 +182,8 @@ digit of either case, may have a fraction after a point that a hex digit
 follows, and may end in a binary exponent after `p` or `P` with an
 optional sign and decimal digits. `e` is a hex digit there, so `0x1e5` is
 one number. `0X1f`, `0x` and `0x1p` join their name bytes in one error
-token, never 0 applied to a name. The checker reads a whole hex number and
-decimal digits, but a decimal exponent, like a fraction, leaves an untyped
-numeral unsupported and fails the range check against an integer type,
-even where the exact value, as of `1e5` or `2.0`, fits.
+token, never 0 applied to a name. The checker counts the exact value, so
+`1e5` and `2.0` are whole numbers that a `u32` holds, and `1.5` is none.
 
 The layout keeps every byte of a string token, so the indentation inside
 a multiline string never moves.
@@ -592,16 +590,17 @@ three files refuses.
 ## Not yet
 
 Declared precedence graphs and ranges with `..` are missing, and only
-the editor's hover asks for IEEE bits. The tree keeps a string with
+the editor's hover asks this library for IEEE bits. The evaluator
+[rounds numerals itself](../interpret/floats.md). The tree keeps a string with
 lines or the raw prefix as one leaf, and a string with holes as one
-token with a child per hole. Only the editor's hover reads literal
-contents, and no consumer reads fragments yet: the next-dialect
-checker types the expression in each hole and checks the escapes between
-the holes itself, and the reference evaluator logs a string's source
-bytes. No consumer reads a constructor's result either: the next-dialect
-checker reports a sum declaration unsupported, and the recursion groups of
-lyren/elaborate read the payloads only. The checker reports a row of effects as
-`unsupported effects` at its first effect. A group element, such as a callback parameter,
+token with a child per hole. The editor's hover reads the contents of a
+literal, and the evaluator and the generator read its fragments. The
+next-dialect checker types the expression in each hole and checks the
+escapes between the holes itself. The [recursion
+groups](../elaborate/recursion.md) check the result that a constructor
+states, which the checker reports as `unsupported type`. The checker reads a
+[row of effects](../elaborate/rules.md) with at most one variable and one
+region. A group element, such as a callback parameter,
 holds one effect after its slash, since its comma separates components, and
 the specification spells no row of several there yet. Names use the ranges
 above, not the full Unicode identifier properties, and are not normalized to
@@ -612,13 +611,12 @@ related ones. [lyren fmt --next](../fmt/README.md#next-dialect) does both: it
 text that they give.
 [The editor](../lsp/README.md#next-dialect-sources) reports syntax errors from
 these trees. The [next-dialect checker](../elaborate/) checks complete trees
-of declarations. The checker and the evaluator do not read a scope,
-brackets, an index, `?`, a chain or a spread yet, and the
-[generator](../generate/) reads only the scope. The tree image carries the
-codes of the first thirty-five kinds, up to the hole, which the editor
-reads, and a row of effects travels unchecked. The editor reports a scope's
-missing body with the message for a clause body and an open bracket as an
-open parenthesis. The specification ranks no range operator yet, so a byte
+of declarations. The checker, the evaluator and the
+[generator](../generate/) do not read brackets, an index, a chain or a
+spread yet, and the generator does not read `?` either. The tree image
+carries the codes of the first thirty-five kinds, up to the hole, which the
+editor reads, and a row of effects travels unchecked. The specification
+ranks no range operator yet, so a byte
 range such as `s[i..j]` keeps its dots as an error. The `cleanup` case
 [INF.USE.012](../.x/tests/inference/usage/contracts.lyr), written before the
 handler rules, spells `let _ := with defer (finish x);`, which rule 13

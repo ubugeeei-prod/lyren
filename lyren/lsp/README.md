@@ -329,7 +329,7 @@ framing of `common.lyr` and `response.lyr`.
   for diagnostics and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.
 
-Next-dialect sources need four more filters. `lsp_parse` is the
+Next-dialect sources need five more filters. `lsp_parse` is the
 [parse filter](../elaborate/parse.lyr) after the nine parser sources and
 `integers.lyr` of the [syntax library](../syntax/),
 [modules.lyr](../elaborate/modules.lyr) and

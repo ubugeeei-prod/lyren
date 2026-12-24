@@ -105,7 +105,8 @@ linter reports all of them in order.
 
 ## Source lint
 
-Compile lint.lyr with the revision 7 compiler and pass one source on stdin.
+`bash .x/join.sh lyren/lint/lint.lyr` joins the linter with the modules of
+`std` that it imports. Compile the result with C0 and pass one source on stdin.
 An empty output means no warnings. Diagnostics use L followed by a rule
 number, an at sign, a one-based line and a one-based byte column.
 
