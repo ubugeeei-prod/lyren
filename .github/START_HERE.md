@@ -25,9 +25,10 @@ The instructions live in the repository under `.agents/skills/`.
 1. Read the [setup and trust notes](../README.md#run-workspace-tasks).
    In a trusted checkout run `./x boot`, then `./x std_tests`. Use
    `./x check` for the workspace group. It does not run every corpus adapter.
-2. Pick a row below. Check the [open issues](https://github.com/ubugeeei-prod/lyren/issues)
-   and recent changes before editing a shared file. Tell collaborators
-   which behavior and paths you are taking. Work on a separate row if
+2. Pick a row below. Check the open pull requests, the
+   [open issues](https://github.com/ubugeeei-prod/lyren/issues) and recent
+   changes before editing a shared file. Open a draft early, so that others
+   see which behavior and paths you are taking. Work on a separate row if
    someone already owns the next step.
 3. Reproduce the gap before changing expectations. Keep a positive and a
    negative control. Follow the [review guide](CONTRIBUTING.md) and
@@ -39,45 +40,37 @@ The instructions live in the repository under `.agents/skills/`.
 
 ## Current handoff
 
-| Order | Work and entry point | Evidence and next step |
+Observed on 25 December 2026 at `fade86c0d`. Main moves every few minutes, so
+repeat an observation before you build on it. Each guide lists its gaps,
+usually under *Not yet*. The last column names steps that no pull request
+covered at that time. Look for new ones first, for example with
+`gh pr list --search "feat(generate)"`.
+
+| Area | Runs on main | Free next step |
 | --- | --- | --- |
-| Ready | [Literal contract and corpus](../tests/README.md#which-dialect-to-use) | T and N use `:=`. The partial adapter passes 1,077 boundary inputs. The [standard library suite](../lyren/std/spec.lyr) checks all 256 individual octets separately. |
-| Done | [Next-dialect checker](../lyren/elaborate/) | The [four-input probe](../tests/corpus/README.md#next-dialect-literal-probe) gives accept, reject, accept, reject. Escape errors are `rejected literal` at the backslash. No suite replays the probe yet, and byte literals are unsupported. |
-| Done | [Compiler adapter](../tests/corpus/compiler.lyr) | `compiler next` routes module checks through the parse filter, group filter and checker, reported apart from `lyren check --dependent` in coverage.md. It passes the 256 T rows and the 60 N rows, with no failure. X requires an actual hex observation. |
-| 1 | [Integer scalars](../lyren/elaborate/) | The checker reads signed decimal and hex numerals and range checks every type from u8 to i128, as the [judgment replay](../tests/compiler/judgments/README.md#numeral-matrix) pins at each edge. Next, give the [evaluator](../lyren/interpret/) negative numbers, numbers beyond 64 bits, numerals with a point or an exponent and a choice between heads by the new types, whose runs are unsupported, then add at those types. The filters go through the [wide compiler](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens), and the [resource report](../.x/coverage.md) lists how much of its limits each one takes. Compute what needs no type in the parse filter and store it as a [node fact](../lyren/elaborate/README.md). |
-| Done | [Explicit layout](../lyren/elaborate/) | The checker reads `layout packed t` for a record `t` as a distinct type with no implicit conversion, and `wire_header (...)` constructs one; the [packed shard](../lyren/.x/tests/types/layout/packed.lyr) records 8 cases. The [layout engine](../lyren/compiler/layout/) packs the two fields of `packed (a, b)` with alignment one, places the second field at offset 1 for `uint 8` then `uint 32`, and refuses a C boundary without a binding. `layout c`, `layout (align n)` and packing a non-record remain unsupported. |
-| 2 | [Declared sums](../lyren/elaborate/declarations.md) | The checker and the evaluator read sums of at most one parameter whose constructors take nothing, one field or a pair, recursive ones included, as [TYP.MATCH](../lyren/.x/tests/types/matches/sums.lyr) and [TYP.REC](../lyren/.x/tests/types/recursion/) show. Four rules need a decision in the specification first: whether storage that a recursive payload requests may stay out of a signature, which member of a mutual group holds the handle, whether a sum of copyable parts copies, and whether an unreachable arm is an error. Signatures that name `alloc` and `fail`, wider payloads and more parameters come next. |
-| Next | [Standard library](../lyren/std/surface.md) | The plan lists every module with its state and an order of work. A program can import the [modules](../lyren/elaborate/README.md#modules) joined with it. The checker and the evaluator read generic functions such as `map : (a -> b) -> option a -> option b`, so step 1, a generic `option` module, waits only for generic functions in the generator ([#239](https://github.com/ubugeeei-prod/lyren/issues/239)). |
-| Parallel | [Draft rules and pairs](../tests/README.md#which-dialect-to-use) | Migrate one R rule or P pair at a time after checking its intent. Keep this work separate from the literal checker. |
-| Parallel | [Syntax and editor](../lyren/syntax/) | Check incomplete input and recovery against the [syntax tests](../tests/compiler/syntax/). Coordinate tree image changes with the checker and evaluator. |
-| Parallel | [Evaluation](../lyren/interpret/) and [generation](../lyren/generate/) | Start with an accepted source and compare observations. Preserve unsupported cases separately from execution failures. |
-| Parallel | [Solver arithmetic](../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic) | The specification orders six steps. Step 1 runs: [Tono](../tono/README.md#differences) chains any number of natural facts under signature version 6, and the [solver replay](../tests/compiler/solver/) covers it. The kernel adapter rebuilds chains of three facts and none of four. [31 cases](../tests/elaboration/README.md#linear-arithmetic) state the other steps, and no suite reads those yet. Under version 7 the replay accepts a [node of bounds](../tono/README.md#bounds-with-products), the trusted check of the steps 2, 3 and 6. Next is a search that finds such nodes. An agent works on it, so take step 4 or ask first. About 1,100 tokens are left in Tono's unit. |
-| Next | [Command line](../lyren/build/next.md) | `lyren check --next` and `lyren exec --next` run the checker and the reference evaluator, `lyren test A B --jobs N` runs [targets in lanes](../lyren/test/README.md#several-targets) and `lyren profile` [counts entries](../lyren/compiler/inspect/README.md#session), as `lyren test --profile` does [for a suite](../lyren/test/README.md#function-entries). Neither measures time. No command runs the [generator](../lyren/generate/) yet. On a Mac the first start of each linked suite costs more than the suite, so lanes gain little past eight. Running a suite without a new program would remove that cost |
-| Parallel | [Fuzzing](../lyren/fuzz/) | `lyren fuzz lsp_parse\|lsp_check\|fmt_next` runs a filter on drawn sources. CI replays 64 runs from seed 0 per target, a regression check rather than a search, and none has failed. Run more seeds outside CI, keep a failure's saved source as a regression, and add a filter as a target with its oracle. Saved sources are not yet minimized. |
+| [Next-dialect checker](../lyren/elaborate/) | Type parameters, sums of one parameter, records, options, cells, futures, effect rows, guards, pipelines and closed [modules](../lyren/elaborate/README.md#modules), with moves, loans and regions | Higher-kinded inputs such as `{f : type -> type}`, unsupported `binder` today, with the pending cases of [INF.KIND](../lyren/.x/tests/inference/constructors/). Higher-rank inputs with those of [INF.RANK](../lyren/.x/tests/inference/rank/). Sums of several parameters and payloads of three fields. Functions that call each other, which the group filter accepts and the checker does not |
+| [Evaluator](../lyren/interpret/) | What the checker accepts, apart from its [gaps](../lyren/interpret/README.md#not-yet) | Destructors with effects, and handlers other than `attempt` |
+| [Generator](../lyren/generate/) | Words, bools, texts, options, sums and boxes with their drops, arenas and `attempt` | Records and nominal types, unsupported `declaration` today, then futures. A command that compiles a next-dialect file to a native program |
+| [Syntax](../lyren/syntax/) and [editor](../lyren/lsp/) | Lossless trees with recovery, both formatters, diagnostics, hover and definitions | Names in normal form: `é` composed and decomposed are two names today ([#77](https://github.com/ubugeeei-prod/lyren/issues/77)). Operator declarations with a partial order. Rename, and completion of names in scope ([#18](https://github.com/ubugeeei-prod/lyren/issues/18)) |
+| [Dependent checker](../lyren/compiler/dependent/) | [Levels, higher kinds and higher ranks](../lyren/compiler/dependent/polymorphism.md), dependent pairs, [sums with induction](../lyren/compiler/dependent/sums.md), [paths with induction](../lyren/compiler/dependent/paths.md) and the [faces](../lyren/compiler/dependent/faces.md) of the cubical core | The trusted base in writing: each file, the code it shares with the checker and what a bug in it would admit ([#12](https://github.com/ubugeeei-prod/lyren/issues/12)). Then a check of written usage in the kernel |
+| [Tono](../tono/) | Search with laws, induction and [chains of natural facts](../tono/README.md#differences). The replay also accepts a [node of bounds](../tono/README.md#bounds-with-products), the trusted check of the steps 2, 3 and 6 | Step 4, cases, of the [linear arithmetic](../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic). A search that finds nodes of bounds is taken |
+| [Coda](../coda/) | A verifier, an interpreter, a Wasm compiler and passes over a [graph of blocks](../coda/graph/README.md) | Any row of the [plan](../coda/optimizations.md) whose step is done. Prove a rule for 32 bits, since the suite tries 8 bits only |
+| [Standard library](../lyren/std/) | S0 packages for text, numbers, collections, encodings, checksums and time | Modules of steps 7, 8, 9 and 11 of the [plan](../lyren/std/surface.md#order-of-work) do not touch each other. The [functional library](../lyren/std/functional.md) has its own order |
+| [Conformance cases](../lyren/.x/tests/) | The cases that claim a pass, replayed by every stage that they name | A pending case, or one draft rule at a time after checking its intent, see [which dialect to use](../tests/README.md#which-dialect-to-use) |
+| [Fuzzing](../lyren/fuzz/) | `lyren fuzz lsp_parse\|lsp_check\|fmt_next` on drawn sources, 64 runs per target in CI | More seeds outside CI, a smaller source from a failing one, and the evaluator against the generator as a target |
 
-For work outside this slice, follow the [profile-to-test map](../lyren/.x/spec/01-profile.md)
-to the relevant contract and examples. [CI coverage](../.x/coverage.md)
-describes how to read adapter results. See [Coda](../coda/) for IR and
-[Tono](../tono/) for solver work.
+The [issues](https://github.com/ubugeeei-prod/lyren/issues) hold the larger
+goals. For work outside this table, follow the
+[profile-to-test map](../lyren/.x/spec/01-profile.md) to the relevant contract
+and examples. [CI coverage](../.x/coverage.md) describes how to read adapter
+results.
 
-## Literal checker acceptance
+## Land a change
 
-At the [baseline revision](https://github.com/ubugeeei-prod/lyren/commit/c2b3838)
-both `str` probes failed at name resolution and both `string` probes
-passed. The checker now accepts `str` and rejects `\x41` in both text
-types as `literal`. It also checks a surrogate, an out-of-range scalar
-and an unknown escape, and keeps NUL as `\0` or `\u{0}`. The lexer already recognizes quoted spans. Follow
-[lex_text](../lyren/syntax/lexer.lyr) through the tree image into
-[prelude words](../lyren/elaborate/words.lyr), [types](../lyren/elaborate/types.lyr)
-and [expression checking](../lyren/elaborate/expressions.lyr).
-
-- Accept the ordinary control for each type and reject its otherwise
-  identical forbidden escape. Preserve the distinction between borrowed
-  `str` and owned `string`. Check a valid scalar, NUL, a surrogate,
-  malformed source UTF-8 and byte literals as separate cases.
-- A missing type, an unsupported parser feature or a failed process must
-  never earn a passing rejection. Check the literal rule independently of
-  human-readable diagnostics. Do not infer outcomes from corpus IDs.
-- Keep the [partial adapter](../tests/corpus/literals.lyr) independent of
-  compiler results. The compiler adapter currently invokes a different
-  checker. Report each pipeline's results separately.
+- CI runs every suite on each push of a pull request in about seven minutes.
+  Run the formatter and the suite that covers your change, then push.
+- Rebase on main right before the merge. A new case moves the pinned totals of
+  [shards.lyr](../tests/compiler/document/shards.lyr), which most conflicts
+  are about. Take both sides and count again.
+- A changed message, offset or listing has other readers. Search for its exact
+  text before you push.
