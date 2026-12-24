@@ -273,8 +273,10 @@ The other 21 rows stay pending.
 
 ## Rechecking closed evidence
 
-[The kernel probe](kernel.lyr) takes a single raw byte. Compile the core
-followed by the probe. First the source must elaborate and pass
+[The kernel probe](mutations.lyr) takes a single raw byte. Compile the core
+followed by the probe and its cases: `pairs.lyr` and [kernel.lyr](kernel.lyr)
+for the bytes below 122, `sums.lyr` and `families.lyr` for the others. One unit
+cannot hold them all. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.

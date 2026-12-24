@@ -9,10 +9,14 @@ let build_filter :=
     compile_long dir unit (append_bytes "evidence-" name)
   )
 
+// The filters hold the cases before 122 and those of declared sums.
 let replay_kernel :=
-  | (dir exe : bytes) (id : u32) : u32 -> match id with
+  | (dir : bytes) (id : u32) : u32 -> match id with
     | 166 -> 0
     | _   -> (
+      let filter := match true with
+        | _ when id < 122 -> "evidence-kernel"
+        | _               -> "evidence-sums";
       let input := alloc 1;
       let _     := put (input, 0, id);
       let (status, answer) := match id with
@@ -85,9 +89,18 @@ let replay_kernel :=
         | _ when id < 142 -> (1, "E38@33\n")
         | _ when id < 151 -> (1, "E38@46\n")
         | _               -> (1, "E38@4\n");
-      let _ := observe dir exe input status answer;
-      replay_kernel dir exe (id + 1)
+      let _ := observe dir (append_bytes dir filter) input status answer;
+      replay_kernel dir (id + 1)
     )
+
+// The kernel's mutations with one half of their cases.
+let build_mutations :=
+  | (dir buffer core name first last : bytes) -> (
+    let cases := append_bytes dir "evidence-cases.lyr";
+    let frame := evidence_file "mutations.lyr";
+    let _     := join buffer cases (evidence_file first) (evidence_file last) frame;
+    build_filter dir buffer name core "" cases
+  )
 
 let prepare_filters :=
   | (dir : bytes) -> (
@@ -95,11 +108,8 @@ let prepare_filters :=
     let core   := dependent_core dir;
     let _      := build_filter dir buffer "check" core "" (dependent_file "main.lyr");
     let _      := compile_renderer dir buffer core "evidence-render";
-    let types  := append_bytes dir "kernel-types.lyr";
-    let pairs  := evidence_file "pairs.lyr";
-    let sums   := evidence_file "sums.lyr";
-    let _      := join buffer types pairs sums (evidence_file "families.lyr");
-    let _ := build_filter dir buffer "kernel" core types (evidence_file "kernel.lyr");
+    let _      := build_mutations dir buffer core "kernel" "pairs.lyr" "kernel.lyr";
+    let _      := build_mutations dir buffer core "sums"   "sums.lyr"  "families.lyr";
     let pass := dependent_file "specialize.lyr";
     let _    := build_filter
       dir buffer "stage" core pass (dependent_file "specialize_main.lyr");
@@ -330,7 +340,7 @@ let verify_wide :=
 let verify_part :=
   | (dir : bytes) (part : u32) -> match part with
     | 0 -> prepare_filters dir
-    | 1 -> replay_kernel dir (append_bytes dir "evidence-kernel") 0
+    | 1 -> replay_kernel dir 0
     | 2 -> verify_arguments dir
     | 3 -> verify_wide      dir
     | 4 -> verify_indices   dir
