@@ -7,17 +7,6 @@ let env.package.dependent.syntax.(limb)
 let env.package.dependent.terms.(fresh, globals, level, universe)
 let env.package.dependent.tests.mutations.(copy_specimen)
 
-let implication :=
-  | 0 -> "let main := | (p q : nat -> type 0) (f : forall (k : nat) -> p k -> q k)"
-  | _ -> " (k : nat) (x : p k) -> f k x"
-
-let polymorphic :=
-  | 0 -> "let t := | (a : type 0) : type 0 -> ( | c ) "
-  | _ -> "let main := | (a : type 0) (x : a) -> x"
-
-let copy_parts :=
-  | (b head tail : bytes) -> copy_specimen b tail (copy_specimen b head 0 0) 0
-
 let {super} copy_case :=
   | (b : bytes) (id : u32) : u32 -> match id with
     | 0  -> copy_parts b (implication 0) (implication 1)
@@ -30,12 +19,37 @@ let {super} copy_case :=
       copy_specimen b "let main := | (x : u32) -> (| (y : u32) -> true) x" 0 0
     | _  -> copy_parts b (polymorphic 0) (polymorphic 1)
 
+let copy_parts :=
+  | (b head tail : bytes) : u32 -> copy_specimen b tail (copy_specimen b head 0 0) 0
+
+let implication : u32 -> bytes :=
+  | 0 -> "let main := | (p q : nat -> type 0) (f : forall (k : nat) -> p k -> q k)"
+  | _ -> " (k : nat) (x : p k) -> f k x"
+
+let polymorphic : u32 -> bytes :=
+  | 0 -> "let t := | (a : type 0) : type 0 -> ( | c ) "
+  | _ -> "let main := | (a : type 0) (x : a) -> x"
+
+let {super} tamper :=
+  | (b : bytes) (id entry : u32) -> match id with
+    | 0             -> change_order b (first b entry) (second b entry)
+    | 1             -> add_member b id entry
+    | 2             -> add_member b id entry
+    | 7             -> change_usage b entry
+    | 14            -> change_kind   b id entry
+    | 15            -> change_kind   b id entry
+    | 16            -> change_kind   b id entry
+    | 18            -> change_number b id entry
+    | 19            -> apply_lambda b entry
+    | _ when id < 7 -> change_number    b id entry
+    | _             -> change_reference b id entry
+
 // From a proof of p k -> q k for each k and one of p k for a single k, prove
 // q 0. Every k is one key now, made after the application p k that holds it.
 // A substitution that takes the application for older than any place of the
 // key leaves p k as it is, so f 0 asks for p k instead of p 0.
 let change_order :=
-  | (b : bytes) (value claim : u32) -> (
+  | (b : bytes) (value claim : u32) : u32 -> (
     let outer  := third b (third b value);
     let inner  := third b outer;
     let last   := third b inner;
@@ -59,29 +73,11 @@ let change_order :=
     store32 b (result + 16) (apply b q zero)
   )
 
-// The type absurd, forall (a : type 0) -> a, from the entry of main.
-let absurd_of :=
-  | (b : bytes) (entry : u32) -> (
-    let value := first b entry;
-    let key   := first b value;
-    node b 11 0 key (second b value) key
-  )
-
-// The list of the constructors of t.
-let listed :=
-  | (b : bytes) -> globals 57 |> load32 b |> second b |> first b |> second b
-
-let change_entry :=
-  | (b : bytes) (entry value claim : u32) -> (
-    let _ := store32 b (entry + 8) value;
-    store32 b (entry + 12) claim
-  )
-
 // Add a sum without a constructor of its own to the group of t. It inhabits
 // absurd or the pair type (absurd, type 0). A family with one parameter has
 // neither type.
 let add_member :=
-  | (b : bytes) (id entry : u32) -> (
+  | (b : bytes) (id entry : u32) : u32 -> (
     let absurd := absurd_of b entry;
     let family := match id with
       | 1 -> absurd
@@ -95,31 +91,51 @@ let add_member :=
     change_entry b entry proof absurd
   )
 
-// A record that starts inside of another one, so the walk over the records
-// does not come to it. Its third field is the first word of the next record,
-// 25, which names no record.
-let hidden :=
-  | (b : bytes) (kind head tail : u32) -> (
-    let cell := node b 25 kind 0 head tail;
-    let next := node b 25 0    0 0    0;
-    cell + 4
+// The type absurd, forall (a : type 0) -> a, from the entry of main.
+let absurd_of :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let value := first b entry;
+    let key   := first b value;
+    node b 11 0 key (second b value) key
   )
 
-// A record above the end of all records. The kernel works in the room there,
-// but far below this one.
-let beyond :=
-  | (b : bytes) (kind head tail : u32) -> (
-    let end := load32 b 20;
-    let _   := store32 b 20 (end + 200000);
-    let far := node b kind 0 head tail 0;
-    let _   := store32 b 20 end;
-    far
+// The list of the constructors of t.
+let listed :=
+  | (b : bytes) : u32 -> globals 57 |> load32 b |> second b |> first b |> second b
+
+let change_entry :=
+  | (b : bytes) (entry value claim : u32) : u32 -> (
+    let _ := store32 b (entry + 8) value;
+    store32 b (entry + 12) claim
   )
+
+// Give the input a of main and of its type a usage that lies in the source.
+let change_usage :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let _ := store32 b (first b (first b entry) + 12) 256;
+    store32 b (first b (second b entry) + 12) 256
+  )
+
+// Change the tag of an entry to that of a limb. A rule must not take the
+// fields of just any record for a value and its type.
+let change_kind :=
+  | (b : bytes) (id entry : u32) : u32 -> match id with
+    | 14 -> put (b, entry, 26)
+    | 15 -> put (b, first b (first b entry), 26)
+    | _  -> put (b, second b (call_scope_of b), 26)
+
+let call_scope_of :=
+  | (b : bytes) : u32 -> third b (third b (first_call b 65620))
+
+let first_call :=
+  | (b : bytes) (at : u32) : u32 -> match get (b, at) with
+    | 32 -> at
+    | _  -> first_call b (at + 20)
 
 // A limb of more than a billion wraps around in a sum, so the level after
 // 5294967295 would be 1000000000.
 let change_number :=
-  | (b : bytes) (id entry : u32) -> (
+  | (b : bytes) (id entry : u32) : u32 -> (
     let word := node b 5  0 0 0 0;
     let nat  := node b 34 0 0 0 0;
     match id with
@@ -139,30 +155,38 @@ let change_number :=
       | _  -> change_entry b entry (node b 2 0 5 (hidden b 34 0 0) 0) nat
   )
 
-// Give the input a of main and of its type a usage that lies in the source.
-let change_usage :=
-  | (b : bytes) (entry : u32) -> (
-    let _ := store32 b (first b (first b entry) + 12) 256;
-    store32 b (first b (second b entry) + 12) 256
+// A record that starts inside of another one, so the walk over the records
+// does not come to it. Its third field is the first word of the next record,
+// 25, which names no record.
+let hidden :=
+  | (b : bytes) (kind head tail : u32) : u32 -> (
+    let cell := node b 25 kind 0 head tail;
+    let next := node b 25 0    0 0    0;
+    cell + 4
   )
 
-let first_call :=
-  | (b : bytes) (at : u32) : u32 -> match get (b, at) with
-    | 32 -> at
-    | _  -> first_call b (at + 20)
+// A record above the end of all records. The kernel works in the room there,
+// but far below this one.
+let beyond :=
+  | (b : bytes) (kind head tail : u32) : u32 -> (
+    let end := load32 b 20;
+    let _   := store32 b 20 (end + 200000);
+    let far := node b kind 0 head tail 0;
+    let _   := store32 b 20 end;
+    far
+  )
 
-let call_scope_of :=
-  | (b : bytes) -> third b (third b (first_call b 65620))
-
-// Put a hidden copy of a record in its place. Field is the place.
-let hide :=
-  | (b : bytes) (field : u32) -> (
-    let term := load32 b field;
-    store32 b field (hidden b (get (b, term)) (first b term) (second b term))
+// Apply the identity on u32 to 5.
+let apply_lambda :=
+  | (b : bytes) (entry : u32) : u32 -> (
+    let word  := node b 5 0 0 0 0;
+    let key   := fresh b;
+    let redex := node b 10 0 (node b 12 0 key word key) (node b 2 0 5 0 0) 0;
+    change_entry b entry redex word
   )
 
 let change_reference :=
-  | (b : bytes) (id entry : u32) -> (
+  | (b : bytes) (id entry : u32) : u32 -> (
     let absurd := absurd_of b entry;
     match id with
       | 8  -> change_entry b entry (hidden b 49 absurd (listed b)) absurd
@@ -174,33 +198,9 @@ let change_reference :=
       | _  -> change_entry b entry (beyond b 49 absurd (listed b)) absurd
   )
 
-// Apply the identity on u32 to 5.
-let apply_lambda :=
-  | (b : bytes) (entry : u32) -> (
-    let word  := node b 5 0 0 0 0;
-    let key   := fresh b;
-    let redex := node b 10 0 (node b 12 0 key word key) (node b 2 0 5 0 0) 0;
-    change_entry b entry redex word
+// Put a hidden copy of a record in its place. Field is the place.
+let hide :=
+  | (b : bytes) (field : u32) : u32 -> (
+    let term := load32 b field;
+    store32 b field (hidden b (get (b, term)) (first b term) (second b term))
   )
-
-// Change the tag of an entry to that of a limb. A rule must not take the
-// fields of just any record for a value and its type.
-let change_kind :=
-  | (b : bytes) (id entry : u32) -> match id with
-    | 14 -> put (b, entry, 26)
-    | 15 -> put (b, first b (first b entry), 26)
-    | _  -> put (b, second b (call_scope_of b), 26)
-
-let {super} tamper :=
-  | (b : bytes) (id entry : u32) -> match id with
-    | 0             -> change_order b (first b entry) (second b entry)
-    | 1             -> add_member b id entry
-    | 2             -> add_member b id entry
-    | 7             -> change_usage b entry
-    | 14            -> change_kind   b id entry
-    | 15            -> change_kind   b id entry
-    | 16            -> change_kind   b id entry
-    | 18            -> change_number b id entry
-    | 19            -> apply_lambda b entry
-    | _ when id < 7 -> change_number    b id entry
-    | _             -> change_reference b id entry
