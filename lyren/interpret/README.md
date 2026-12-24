@@ -63,7 +63,8 @@ the arena's registers, declarations, events and value records, as
 at the same places, so both filters must come from the same arena.lr. It
 prints as the request asks, and `unsupported tree` when the run filter
 had no tree or resolutions to run, which it shows by writing the request
-alone. A trace that ends early, goes on or counts more records than
+alone. Requests `P` and `N` print [reports for lr](#reports-for-lr).
+A trace that ends early, goes on or counts more records than
 their tables hold prints nothing, as an unknown request does in either
 filter.
 
@@ -497,6 +498,22 @@ rejected. A missing feature and an exhausted limit never count as a
 completed run or a failure. Once a run raised a failure or ended, a
 missing feature that only reflects the value it did not give is no new
 outcome.
+
+## Reports for lr
+
+`lr exec --next` runs a unit with request `P`, so the observer prints
+what the program gave: each log entry on a line of its own and, after a
+completed run, `value` and main's value. Then it replaces the first byte
+of the same trace by `N`, for which the observer prints why the run
+stopped, or nothing. That row, as `N34@81 main failed with "too large"`,
+goes to the CLI diagnostics.
+
+| Code | Severity | Run |
+| --- | --- | --- |
+| N34 | Error | a failure reached main's caller, at the `fail` that raised it |
+| N35 | Warning | unsupported, as in `Not evaluated yet: unsupported call` |
+| N36 | Warning | limit, as in `the evaluator's limit on steps was reached` |
+| N37 | Error | invalid, as in `The checker accepted a run that used a moved value` |
 
 ## Limits and cost
 

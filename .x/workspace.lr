@@ -240,7 +240,8 @@ let driver_inputs :=
     let modules  := append (src_path "workspace.lr\t") (src_path "packages.lr\t");
     let formats  := literal "lyren/fmt/command.lr\tlyren/docs/command.lr\t";
     let filters  := append formats (literal "lyren/fuzz/command.lr\t");
-    let base     := literal "lyren/lr/runtime.lr\tlyren/lint/command.lr\t";
+    let runtime  := literal "lyren/lr/runtime.lr\tlyren/lr/next.lr\t";
+    let base     := append runtime (literal "lyren/lint/command.lr\t");
     let actions  := append (src_path "new.lr\t") (src_path "commands.lr\t");
     let commands := cat base filters actions;
     let body := cat (src_path "toolchain.lr\t") commands (literal "lyren/lr/main.lr");
@@ -315,10 +316,70 @@ let next_checker :=
     cat terms places (append units output)
   )
 
-// The editor's next-dialect filters stay out of the tool archive, like
-// lsp itself. The parse filter writes the tree images that lsp_syntax, the
-// checker and lsp_hover read. All four start with the syntax arena.
-let next_editor_count := 5
+// Each name of a list separated by single spaces, as the path of a source
+// below dir followed by TAB. A list spells the directory and suffix once.
+let source_names :=
+  | (dir names : bytes) : u32 -> source_names_from dir names (literal names) 0
+
+let source_names_from :=
+  | (dir names : bytes) (list i : u32) : u32 -> (
+    let end  := source_name_end names i;
+    let path := cat (literal dir) (slice list i end) (literal ".lr\t");
+    match size names - end with
+      | 0 -> path
+      | _ -> append path (source_names_from dir names list (end + 1))
+  )
+
+let source_name_end :=
+  | (names : bytes) (i : u32) : u32 -> match true with
+    | _ when i == size names      -> i
+    | _ when get (names, i) == 32 -> i
+    | _                           -> source_name_end names (i + 1)
+
+let elaborate_names :=
+  | (names : bytes) : u32 -> source_names "lyren/elaborate/" names
+
+// The checks of scopes and recursion that a unit passes before the
+// checker reads its types, after the tree loader.
+let next_groups :=
+  | (loader : u32) : u32 -> (
+    let state := elaborate_names "words print arena scope report";
+    let rules := elaborate_names "groups references components positivity termination";
+    cat loader state (append rules (elaborate_path "recursion.lr"))
+  )
+
+// The reference evaluator in its two filters: one runs a unit and writes
+// what it observed, and the other prints that.
+let evaluator :=
+  | (loader files : u32) : u32 -> (
+    let shared := append loader (elaborate_names "words print");
+    append shared files
+  )
+
+let interpret_names :=
+  | (names : bytes) : u32 -> source_names "lyren/interpret/" names
+
+let run_files :=
+  | (_ : u32) : u32 -> (
+    let terms := interpret_names "arena values evaluate guards numerals";
+    let forms := interpret_names "records handlers operators locals sums";
+    cat terms forms (literal "lyren/interpret/run.lr\tlyren/interpret/main.lr")
+  )
+
+let observer_files :=
+  | (_ : u32) : u32 -> (
+    let state   := interpret_names "arena";
+    let decoder := source_names "lyren/syntax/" "text fragments";
+    let entry   := "lyren/interpret/observe.lr\tlyren/interpret/report.lr";
+    cat state decoder (literal entry)
+  )
+
+// The next dialect's filters stay out of the tool archive, like lsp itself.
+// The parse filter writes the tree images that every other reads but
+// fuzz_source, so all of those start with the syntax arena. The editor
+// uses the first four, lr check --next also next_groups, and lr exec
+// --next the evaluator.
+let next_editor_count := 8
 
 let next_editor_spec :=
   | (i : u32) -> (
@@ -334,7 +395,10 @@ let next_editor_spec :=
         let views := append (lsp_path "outline.lr\t") (lsp_path "fixes.lr");
         ("lsp_syntax", cat queries items views)
       )
-      | 2 -> ("lsp_check", next_checker loader)
+      | 2 -> ("lsp_check",   next_checker loader)
+      | 5 -> ("next_groups", next_groups  loader)
+      | 6 -> ("next_run", evaluator loader (run_files 0))
+      | 7 -> ("next_observe", evaluator loader (observer_files 0))
       | _ -> (
         let text     := next_syntax_path "text.lr\t";
         let integers := append text     (next_syntax_path "integers.lr\t");

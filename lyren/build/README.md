@@ -561,6 +561,11 @@ Linux, so the Darwin-specific assertions remain untested here.
 See [WebAssembly targets](wasm.md) for the available profiles, component
 adapters and per-profile feature switches.
 
+## Check and run the next dialect
+
+`lr check --next FILE` and `lr exec --next FILE` take a source of the
+next dialect. See [their results and exit statuses](next.md).
+
 ## Local packages and frozen builds
 
 See [Packages and public names](packages.md) for dependency resolution,
@@ -572,7 +577,8 @@ Run `lr help check` or `lr check --help` for command usage.
 By default a source diagnostic includes a path, a one-based line and
 byte column, a code, a source excerpt, a caret and a suggested fix.
 Use `lr --ai check FILE` or `lr --ai lint FILE` for one JSON object per
-diagnostic on stderr. The exit status records failure in both modes.
+diagnostic on stderr. The exit status records failure in both modes. It
+is 1 except for [next-dialect sources](next.md).
 Program bytes, formatted source, task plans and help stay on stdout.
 
 Located records carry severity, code, path, line, column, offset and message.

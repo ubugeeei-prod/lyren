@@ -382,6 +382,125 @@ let outcome_word :=
     | 2 -> "unsupported"
     | _ -> "limit"
 
+// How a run ended: with main's value, with a failure and the offset of
+// the fail that raised it, or early with an outcome.
+let run_end := (
+  | with_value u32
+  | with_failure (u32, u32)
+  | with_outcome u32
+)
+
+let end_of :=
+  | (v : bytes) : run_end -> match outcome v with
+    | 0 -> match raised v with
+      | 0 -> with_value (load_word v 48)
+      | _ -> with_failure (raised v, raised_offset v)
+    | _ -> with_outcome (outcome v)
+
+// Request P prints what a program gave: each log entry on a line of its
+// own, as L spells it, and main's value in the last line if the run
+// completed.
+let print_program :=
+  | (b v out : bytes) : u32 -> (
+    let _ := print_logs b v out 0;
+    match end_of v with
+      | with_value value -> (
+        let _ := print_text "value " 0;
+        let _ := print_result b v out value;
+        write 10
+      )
+      | with_failure _   -> 0
+      | with_outcome _   -> 0
+  )
+
+let print_logs :=
+  | (b v out : bytes) (i : u32) : u32 -> match event_count v - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := match event_kind v i - event_log with
+        | 0 -> (
+          let _ := print_entry b v out (event_node v i);
+          write 10
+        )
+        | _ -> 0;
+      print_logs b v out (i + 1)
+    )
+
+// Request N prints why a run did not complete, as the row that lr shows
+// at its place in the source: N<code>@<offset> and a message, with a
+// number for each outcome. A completed run prints nothing.
+//
+//   N34  a failure reached main's caller
+//   N35  the evaluator does not support something yet
+//   N36  a limit of the evaluator stopped it
+//   N37  the run broke a rule that the checker enforces
+let print_stop :=
+  | (b v out : bytes) : u32 -> match end_of v with
+    | with_value _ -> 0
+    | with_failure (value, offset) -> (
+      let _ := print_row 34 offset "main failed with ";
+      let _ := print_result b v out value;
+      write 10
+    )
+    | with_outcome kind -> match kind with
+      | 1 -> print_reason v 37 "The checker accepted a run that "
+        (broken_text (outcome_detail v)) ""
+      | 2 -> print_reason v 35 "Not evaluated yet: unsupported "
+        (lacking_text (outcome_detail v)) ""
+      | _ -> print_reason v 36 "Not completed: the evaluator's limit on "
+        (exceeded_text (outcome_detail v)) " was reached"
+
+let print_row :=
+  | (code offset : u32) (lead : bytes) : u32 -> (
+    let _ := write 78;
+    let _ := print_decimal code;
+    let _ := write 64;
+    let _ := print_decimal offset;
+    let _ := write 32;
+    print_text lead 0
+  )
+
+let print_reason :=
+  | (v : bytes) (code : u32) (lead reason trail : bytes) : u32 -> (
+    let _ := print_row code (outcome_offset v) lead;
+    let _ := print_text reason 0;
+    let _ := print_text trail  0;
+    write 10
+  )
+
+let broken_text :=
+  | (detail : u32) : bytes -> match detail with
+    | 1 -> "used a moved value"
+    | 2 -> "dropped a resource twice"
+    | 3 -> "leaked a resource"
+    | 4 -> "matched no arm"
+    | 5 -> "used a loan of a dropped resource"
+    | _ -> "had a loan conflict"
+
+let lacking_text :=
+  | (detail : u32) : bytes -> match detail with
+    | 1 -> "expression"
+    | 2 -> "call"
+    | 3 -> "loan inside another value"
+    | 4 -> "entry, expected main of ()"
+    | _ -> "capture"
+
+let exceeded_text :=
+  | (detail : u32) : bytes -> match detail with
+    | 1 -> "declarations"
+    | 2 -> "bindings"
+    | 3 -> "events"
+    | 4 -> "resources"
+    | 5 -> "values"
+    | 6 -> "steps"
+    | _ -> "depth"
+
+let print_observed :=
+  | (b v out : bytes) (request : u32) : u32 -> match request with
+    | 80 -> print_program b v out
+    | 78 -> print_stop    b v out
+    | _  -> print_outcome b v out request
+
 // A run that did not complete prints its outcome and source offset, as in
 // invalid 2@318. The detail is the broken obligation, the missing feature
 // or the exceeded limit, counted as in arena.lr.

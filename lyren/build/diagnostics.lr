@@ -99,9 +99,19 @@ let terminal :=
       terminal b (i + 1) (n - 1)
     )
 
+// The findings N31 to N33, N35 and N36 on a next-dialect source tell that
+// a tool stopped, not that the source is wrong.
 let severity :=
-  | 76 -> "warning"
-  | _  -> "error"
+  | (record (b, i, _) : record) -> match get (b, i) with
+    | 76 -> "warning"
+    | 78 -> match number b (i + 1) 0 with
+      | 31 -> "warning"
+      | 32 -> "warning"
+      | 33 -> "warning"
+      | 35 -> "warning"
+      | 36 -> "warning"
+      | _  -> "error"
+    | _  -> "error"
 
 // E37/E38 carry expected and actual types, E42/E43 the candidate signatures.
 let has_detail :=
@@ -154,6 +164,7 @@ let explain :=
     let title := find b at stop 32;
     match kind with
       | 76 when title < stop -> rule_advice b (title + 1) stop
+      | 78 when title < stop -> rule_advice b (title + 1) stop
       | _                    -> builtin_advice r kind (number b (i + 1) 0)
   )
 
@@ -173,7 +184,7 @@ let human_location :=
 
 let human_message :=
   | (record (b, i, at) : record, title : bytes, (pos, n) : (u32, u32)) -> (
-    let level   := emit (severity (get (b, i)));
+    let level   := emit (severity (record (b, i, at)));
     let open    := write 91;
     let code    := send (b, i, at - i);
     let close   := emit "] ";
@@ -217,7 +228,7 @@ let human :=
 let json_code :=
   | (record (b, i, at) : record) -> (
     let head  := emit "{\"severity\":\"";
-    let level := emit (severity (get (b, i)));
+    let level := emit (severity (record (b, i, at)));
     let label := emit "\",\"code\":";
     quote b i (at - i)
   )
@@ -424,6 +435,27 @@ let lint_rows :=
       )
   )
 
+// Each finding on a next-dialect source is one line, N<code>@<offset>, a
+// space and its title, mostly in source order. An earlier offset starts
+// over from the top.
+let next_rows :=
+  | (b : bytes) (i : u32) (previous : row) : u32 -> (
+    let end := word b 9;
+    match end - i with
+      | 0 -> 0
+      | _ -> (
+        let at    := find b i end 64;
+        let point := min (source_base + number b (at + 1) 0) (source_end b);
+        let row (start, _) := previous;
+        let from := match true with
+          | _ when point < start -> row (source_base, 1)
+          | _                    -> previous;
+        let current := line_at (b, from, point, 0);
+        let _       := show (record (b, i, at)) (position (point, current));
+        next_rows b (find b at end 10 + 1) current
+      )
+  )
+
 let last_line :=
   | (b : bytes) (i : u32) : u32 -> match true with
     | _ when i == message_base    -> i
@@ -501,12 +533,15 @@ let trimmed :=
 
 // The workspace driver starts every lint report with SOH, so even a rule's
 // output that does not start with L is checked as a report. Tool errors
-// keep their own leading LF, as in the suite reader's "\nT1@3".
+// keep their own leading LF, as in the suite reader's "\nT1@3". Findings
+// on a next-dialect source follow STX.
 let render :=
   | (b : bytes) (path end : u32) -> match path with
     | 0 -> plain b message_base (trimmed b (end - message_base))
     | _ when get (b, message_base) == 1  ->
       lint_rows b (message_base + 1) (row (source_base, 1)) 0
+    | _ when get (b, message_base) == 2  ->
+      next_rows b (message_base + 1) (row (source_base, 1))
     | _ when get (b, message_base) == 76 ->
       lint_rows b message_base (row (source_base, 1)) 0
     | _ -> (

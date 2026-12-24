@@ -68,6 +68,12 @@ without rerunning the action. It observes
 exit status, diagnostics and files on disk rather than the trace, so it
 also runs against the Darwin package.
 
+[transcript.lr](transcript.lr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
+in the directory of its sources. Each line `$ ARGS` runs `lr ARGS`, and
+its stdout, stderr and exit status must be the lines that follow. The
+driver of [check.lr](check.lr) runs it after its own checks, on Linux and
+on Darwin.
+
 The [check job](../../../.github/workflows/check.yml) builds the fixture
 executable before running the packaged CLI. Each invocation gets a fresh
 directory. The trace records execution separately from reading a tool identity
