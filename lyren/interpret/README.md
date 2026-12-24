@@ -27,7 +27,8 @@ between files. For the run filter, then join these files in this order.
 3. [guards.lr](guards.lr) runs matches and their guards, selects the
    clause that an argument takes, through the guards of its group, and
    reads the width that a written type names.
-4. [numerals.lr](numerals.lr) tests a numeral pattern against a number.
+4. [numerals.lr](numerals.lr) tests a numeral pattern against a number and
+   reads the integer scalar that a name spells.
 5. [records.lr](records.lr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
@@ -564,8 +565,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 100,556 of the
-143,359 bytes and about 26,600 of the 36,998 tokens that the
+Trimmed as the replays build them, the run filter takes 101,005 of the
+143,359 bytes and about 26,700 of the 36,998 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 35,666 bytes and about 10,000 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
@@ -589,8 +590,9 @@ top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are
 a unit that uses the name `float`, `f32` or `f64` without declaring it
-at top level, since nothing here rounds, numbers beyond 64 bits, a comparison chain, a number at an integer width that no prelude
-word names, as `u24`, hex numerals with a point or an exponent, a
+at top level, since nothing here rounds, numbers beyond 64 bits, a number at a wider integer type, as
+`u65` or `u128`, a comparison chain, hex numerals with a point or an
+exponent, a
 choice between heads by any other integer type, and the loan that a
 clause value bound in the caller's frame keeps while a later call takes
 the same place exclusively, which needs the liveness of that binding,

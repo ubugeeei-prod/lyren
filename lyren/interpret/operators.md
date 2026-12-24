@@ -65,8 +65,11 @@ an unsigned one with zeros, as
 [numeric profile 1](../.x/spec/15-numeric.md) reads signed values. So
 `u64 4000000000 + u64 1000000000` carries into the high word and is
 5000000000, and `i64 (-5) + 3` is -2, which the observer prints with
-its minus. A minus right before a number belongs to the numeral, as the
-checker reads it, so `i8 (-128)` holds -128. The evaluator keeps 64
+its minus. Every width from 1 to 64 runs the same way, whether a prelude
+word names it or not: `i7 (-64) - 1` is 63, as
+[RUN.NUM.780 to 785](../.x/tests/evaluation/numbers/widths_arbitrary.lr)
+show for a few. A minus right before a number belongs to the numeral, as
+the checker reads it, so `i8 (-128)` holds -128. The evaluator keeps 64
 bits, so a `u128` or an `i128`, as a constructor, an addition or a
 written type, is unsupported 1, never truncated. The
 [RUN.NUM cases](../.x/tests/evaluation/numbers/fixed.lr) pin each width's
