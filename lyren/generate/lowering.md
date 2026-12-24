@@ -94,7 +94,9 @@ value. Status 1 means it failed and already dropped what it held.
   unsupported. The checker does not read `let n := 3;` and `1 + 2`, since
   full Lyren solves their types from their uses. The generator reads them
   as words, and once it did, two integer types that differ are unsupported
-  instead of rejected, as in `u8 1 + n`.
+  instead of rejected, as in `u8 1 + n`, and so are a numeral that a `u32`
+  does not hold, as in `n + (-1)`, and a count that it does not shift by, as
+  in `n << 40`.
 - **Bits.** S0 has no operator on bits, so they become its arithmetic.
   `~a` is `4294967295 - a`, `a << 3` is `a * 8`, `a >> 3` is `a / 8` and a
   mask of low bits such as `a & 255` is `a % 256`. Any other `a & b`,
