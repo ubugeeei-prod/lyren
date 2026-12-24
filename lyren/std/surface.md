@@ -16,6 +16,8 @@ the work.
   from Haskell, Agda and Scala.
 - [Index](surface_index.md): every C and POSIX header and every Go package
   with the module that takes it over.
+- [Helpers that the tools repeat](helpers.md): the copies in this repository
+  that a module replaces.
 
 The two lists come from these sources, read on 2026-12-24.
 
