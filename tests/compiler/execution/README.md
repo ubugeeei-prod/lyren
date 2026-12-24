@@ -310,9 +310,9 @@ Each case changes one thing next to a row or another case.
 | [box_full](cases/box_full.lyr) | argument_failure | A full arena fails with `oom` and never falls back to the heap. The payload drops, then the box still held. |
 | [box_payload_failure](cases/box_payload_failure.lyr) | box_full | The payload of `box.init` fails after the reservation, so no second box exists. |
 | [box_caller_arena](cases/box_caller_arena.lyr) | box_full | A function allocates in an arena that its caller owns, and the box drops before the arena ends. |
-| [box_escape](cases/box_escape.lyr) | box_caller_arena | The arena ends with the call that returns its box: `invalid 5`. The checker accepts it, as MEM.ALLOC.035 records. |
-| [box_escape_cell](cases/box_escape_cell.lyr) | box_escape | A box leaves its arena's scope through a cell: `invalid 5`, MEM.ALLOC.034. |
-| [box_outlived_tree](cases/box_outlived_tree.lyr) | box_escape | A match reads a tree whose arena ended: `invalid 5`. |
+| [box_escape](cases/box_escape.lyr) | box_caller_arena | The arena ends with the call that returns its box: `invalid 5`. The checker rejects the call, as MEM.ALLOC.035 records. |
+| [box_escape_cell](cases/box_escape_cell.lyr) | box_escape | A box leaves its arena's scope through a cell: `invalid 5`. The checker rejects the write, as MEM.ALLOC.034 records. |
+| [box_outlived_tree](cases/box_outlived_tree.lyr) | box_escape | A match reads a tree whose arena ended: `invalid 5`. The type of a sum does not say where its payloads lie, so the call is unsupported `region`. |
 
 ## Controls
 
