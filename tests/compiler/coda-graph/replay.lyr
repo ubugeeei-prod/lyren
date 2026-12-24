@@ -9,8 +9,9 @@
 // `NAME | MODULE | REQUEST | ANSWER`, and the compiled module to the engine
 // of the Wasm suite. A fifth part says what the way through WebAssembly
 // answers instead. A result also has to be the same after the passes, whose
-// own output is in passes.txt and calls.txt. At last it compares the ways on
-// generated modules.
+// own output is in passes.txt and calls.txt. The lines of steps.txt say how
+// long the compiled code runs before and after them. At last it compares the
+// ways on generated modules.
 let main :=
   | (_ : u32) -> (
     let _      := select_output 2;
@@ -31,6 +32,9 @@ let main :=
     let calls  := every_line dir "calls.txt"  joined;
     let _      := show (digits (values + calls));
     let _      := show " requests got their answers from the passes\n";
+    let costs  := every_line dir "steps.txt" counted;
+    let _      := show (digits costs);
+    let _      := show " runs took the stated steps before and after them\n";
     let _      := every_line dir "sweep.txt" swept;
     let _      := show "the passes keep each operation for all 8-bit inputs\n";
     let _      := in_child dir "wrong_rule"  controlled;
@@ -50,6 +54,7 @@ let task := (
   | evaluated
   | rewritten
   | joined
+  | counted
   | swept
   | controlled
   | generated
@@ -157,6 +162,7 @@ let in_child :=
           | evaluated  -> run_line dir line
           | rewritten  -> rewrite_line dir "optimize" line
           | joined     -> rewrite_line dir "calls"    line
+          | counted    -> step_line dir line
           | swept      -> sweep_line dir line
           | controlled -> control dir line
           | generated  -> compare_line dir line;
@@ -221,13 +227,37 @@ let run_line :=
 
 // A module after passes has to give the answer that it gave before.
 let after_passes :=
-  | (dir input request whole : bytes) : u32 -> (
+  | (dir input request whole : bytes) : u32 ->
+    must_run dir (through_passes dir input) request whole
+
+// Run all passes and return the path of the new module.
+let through_passes :=
+  | (dir input : bytes) : bytes -> (
     let words := "write line inputs fold share line inputs fold share dead line";
     let first := "write inline inline loop uncalled";
     let _     := optimized dir "calls" first input "joined.json";
     let _     := optimized dir "optimize" words (append_bytes dir "joined.json")
       "new.json";
-    must_run dir (append_bytes dir "new.json") request whole
+    append_bytes dir "new.json"
+  )
+
+// The line has the steps of the compiled module, then those after the
+// passes.
+let step_line :=
+  | (dir line : bytes) : u32 -> (
+    let input := module_path dir (part line 1);
+    let _     := takes_steps dir input line 3;
+    takes_steps dir (through_passes dir input) line 4
+  )
+
+let takes_steps :=
+  | (dir input line : bytes) (k : u32) : u32 -> (
+    let _      := compiled dir input;
+    let _      := engine_answer dir (part line 2);
+    let wanted := part line k;
+    let steps  := engine_steps dir |> digits;
+    let shown  := append_bytes (append_bytes line " took ") steps;
+    require (same steps wanted) shown
   )
 
 let optimized :=
@@ -338,7 +368,8 @@ let must_answer :=
 
 // The line is a request to grow.lyr, which writes a request and a module.
 // The run has to end with a result, and so does the one of the module after
-// passes. Both modules also go through WebAssembly.
+// passes. Both modules also go through WebAssembly, where the second one may
+// not take more steps.
 let compare_line :=
   | (dir line : bytes) : u32 -> (
     let input  := append_bytes dir "seed";
@@ -356,13 +387,16 @@ let compare_line :=
     let request := slice text 0 stop;
     let module  := append_bytes dir "module.json";
     let _       := slice text (stop + 1) (size text) |> save module;
-    let _       := same_as_wasm dir line request module wanted;
+    let before  := same_as_wasm dir line request module wanted;
     let _       := after_passes dir module request wanted;
-    same_as_wasm dir line request (append_bytes dir "new.json") wanted
+    let after   := same_as_wasm dir line request (append_bytes dir "new.json") wanted;
+    match before with
+      | 0 -> 0
+      | _ -> append_bytes line " takes more steps" |> require (after < before + 1)
   )
 
 // Only an edge to any segment can make a loop that the compiler does not
-// support.
+// support. Return the steps, or 0 for such a module.
 let same_as_wasm :=
   | (dir line request module wanted : bytes) : u32 -> (
     let wasm    := append_bytes dir "case.wasm";
@@ -373,7 +407,10 @@ let same_as_wasm :=
       | failed _   -> fail line
       | signaled _ -> fail line
       | exited n   -> match n with
-        | 0 -> must_answer dir request wanted
+        | 0 -> (
+          let _ := must_answer dir request wanted;
+          engine_steps dir
+        )
         | _ -> (
           let _ := require (get (line, 0) = 119) line;
           expect line wasm "unsupported loop with two entries\n"

@@ -1,5 +1,12 @@
 // Turn a tail call of a function to itself into a jump. The function gets a
 // new first block that jumps to the old one, which can then take edges.
+//
+// In the compiled WebAssembly a tail call takes a step for each input and
+// one for the call. A jump takes two for each input, since it also puts the
+// value into its local, and one for the branch. An input that no turn
+// changes costs the jump nothing after the pass `inputs`. The new block
+// makes one more jump. So a loop pays if most of the inputs never change
+// and the function makes enough turns.
 let env.coda.graph.cells
 
 let env.coda.graph.code
@@ -8,25 +15,67 @@ let env.coda.graph.flow
 
 let env.coda.graph.stand
 
+// How many turns a call of the function is expected to make.
+let turns := 8
+
 // Return how many tail calls go.
 let {public} function :=
   | (b : bytes) (at reached : u32) : u32 -> (
-    let count := again b (cells.load b at) reached 0 0;
-    let _     := match count with
+    let given   := code.inputs b at |> cells.load b;
+    let _       := forget b 0 given;
+    let count   := again b (cells.load b at) reached 0 0;
+    let changed := changes b given 0;
+    let looped  := (turns + 1) * (2 * changed + 1);
+    match count with
       | 0 -> 0
-      | _ -> stand.set_loop b 1;
-    count
+      | _ when looped < turns * (given + 1) -> (
+        let _ := stand.set_loop b 1;
+        count
+      )
+      | _                                   -> 0
   )
 
+// A mark for each input that some turn changes.
+let mark :=
+  | (v : u32) : u32 -> stand.spare + 2 * v
+
+let forget :=
+  | (b : bytes) (v given : u32) : u32 -> match v = given with
+    | true  -> 0
+    | false -> (
+      let _ := cells.store b (mark v) 0;
+      forget b (v + 1) given
+    )
+
+let changes :=
+  | (b : bytes) (left found : u32) : u32 -> match left with
+    | 0 -> found
+    | _ -> changes b (left - 1) (found + cells.load b (mark (left - 1)))
+
+// Count the tail calls of function f to itself and mark what they change.
 let again :=
   | (b : bytes) (f reached k found : u32) : u32 -> match k = reached with
     | true  -> found
     | false -> (
       let last := flow.nth b reached k |> flow.ending b;
       let more := match code.operation b last with
-        | 25 when cells.load b (last + 2) = f -> 1
+        | 25 when cells.load b (last + 2) = f -> (
+          let _ := cells.load b (last + 4) |> compare b (last + 6) 0;
+          1
+        )
         | _                                   -> 0;
       again b f reached (k + 1) (found + more)
+    )
+
+// Mark the inputs that do not get their own value.
+let compare :=
+  | (b : bytes) (at v given : u32) : u32 -> match v = given with
+    | true  -> 0
+    | false -> (
+      let _ := match cells.load b (at + 2 * v) = v with
+        | true  -> 0
+        | false -> cells.store b (mark v) 1;
+      compare b at (v + 1) given
     )
 
 let env.module := env.coda.graph.loop
