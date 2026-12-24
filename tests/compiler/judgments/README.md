@@ -155,7 +155,7 @@ changes once the evaluator can run it.
 | [decided](cases/decided.lyr) | less_equal | `decide_bool (u8 2 = 2)` is a truth value and runs to `true`. |
 | [decided_wide](cases/decided_wide.lyr) | decided | An equality at `u128` checks, and the run is unsupported. |
 | [decided_mark](cases/decided_mark.lyr) | decided | -1 and 18446744073709551615 at `i128` share their low 64 bits: the run is unsupported, never `true`. |
-| [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` has no operand with a type: unsupported, as `4294967295 + 1` is. |
+| [decided_numerals](cases/decided_numerals.lyr) | decided | `3 = 3` is true at every type that its operands may have. The run is unsupported, since the evaluator reads none. |
 | [decided_moves](cases/decided_moves.lyr) | decided | An operand that consumes `h` is unsupported: a proposition that names an owner does not consume it. |
 | [decided_effect](cases/decided_effect.lyr) | decided | An operand that logs is unsupported outside a guard. In a guard it is an effect error, see PRF.REL.030. |
 | [decided_cell](cases/decided_cell.lyr) | decided | So is one that writes a cell from outside, since the decision is a computation of its own. |
@@ -491,31 +491,29 @@ The last cases bind locals in a sequence:
 a local is in scope from the element after its binding
 a typed local checks its value first
 an initializer does not see its own local
-a loan past a local, mut and an untyped numeral are unsupported
+the uses of a local type its numeral
+a loan past a local and mut are unsupported
 a ring of bindings ends at the limit of bindings
 ```
 
-In case local_text, `let line := "hello ${name}";` and
-`let count : u8 := 3;` are in scope in the holes of the last element,
-which the checker once reported as an unsupported expression at the
-first `let`. In case local_wide `256` is no octet, a type error at the
-numeral, byte 157, and in case local_itself the `x` of `let x := x;` is
-an unknown name at byte 130. In case local_loan, `same k` would return
-a loan of `k`, which is dropped at the end of the sequence, in case
-local_mut `let z := mut 4;` asks for a mutable place, and in case
-local_numeral `let n := 3;` leaves the numeral's type to the octet that
-the clause returns, which full Lyren solves and this fragment would fix
-as a `u32`: all three are unsupported. Linking the elements of
-local_text into a ring binds the same two locals again on each turn, so
-the check ends at the limit of 512 bindings.
+In case local_text, `let line := "hello ${name}";` and `let count : u8 := 3;`
+are in scope in the holes of the last element, which the checker once reported
+as an unsupported expression at the first `let`. In case local_wide `256` is no
+octet, a type error at the numeral, byte 157, and in case local_itself the `x`
+of `let x := x;` is an unknown name at byte 130. In case local_numeral
+`let n := 3;` leaves the numeral's type to the octet that the clause returns. In
+case local_loan, `same k` would return a loan of `k`, which is dropped at the
+end of the sequence, and in case local_mut `let z := mut 4;` asks for a mutable
+place: both are unsupported. Linking the elements of local_text into a ring
+binds the same two locals again on each turn, so the check ends at the limit of
+512 bindings.
 
-Before the walks of a call's arguments, a sequence's elements and a
-string's holes ended at the first verdict, the checker kept walking each
-ring after its first verdict until the native fuel ran out, and the
-suite stopped with `judgments-check exit 1`. A ring of elements that make no types,
-as `(1; 2)`, still runs out of fuel before the step limit, since each
-step of that walk costs about 3 µs on darwin-01 and 400,000 steps take
-longer than the fuel lasts.
+Before the walks of a call's arguments, a sequence's elements and a string's
+holes ended at the first verdict, the checker kept walking each ring after its
+first verdict until the native fuel ran out, and the suite stopped with
+`judgments-check exit 1`. A ring of elements that make no types, as `(1; 2)`,
+still runs out of fuel before the step limit, since each step of that walk costs
+about 3 µs on darwin-01 and 400,000 steps take longer than the fuel lasts.
 
 The scopes of temporary arenas follow, whose accepted and rejected forms
 are MEM.ALLOC.025 to MEM.ALLOC.033 of the

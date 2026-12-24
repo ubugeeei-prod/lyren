@@ -76,41 +76,72 @@ let operand_use := (
 // other widths and the floating types, which a sum, a difference and a
 // product have too: u8 255 + 1 is an octet. The left operand, checked first
 // as it runs first, gives the type and the right one is checked against it.
-// A numeral on the left takes the type of the right operand instead. It
-// uses no place and requests nothing, so checking it last changes neither
-// ownership nor effects. Two numerals, whose type and exact value full
-// Lyren solves from what surrounds them, are unsupported, and so is an
-// operand of another type, see operand_type. An equality only looks at its
-// operands.
+// Where a numeral leaves the type of the left one open, the right one gives
+// it, and where both are open, a later use may, see open_operands. An operand
+// of another type is unsupported, see operand_type. An equality only looks at
+// its operands.
 let synth_operands :=
   | (b e : bytes) (left : u32) (use : operand_use) : u32 ->
     typed_operands b e left (next_sibling b left) use
 
 // The operands in the order in which they run. A mismatch is reported at the
-// other operand, past its parentheses.
+// later operand, past its parentheses.
 let typed_operands :=
   | (b e : bytes) (earlier later : u32) (use : operand_use) : u32 -> (
-    let (typing, other) := match numeral_node b (unwrapped b earlier) with
-      | true  -> (later, earlier)
-      | false -> (earlier, later);
-    let open := numeral_node b (unwrapped b typing);
-    let at   := match open with
-      | true  -> node_start b earlier
-      | false -> node_start b typing;
-    let how := match use with
-      | computed  -> use_consume
-      | counted   -> use_consume
-      | divided _ -> use_consume
-      | ordered   -> use_consume
-      | compared  -> use_consume
-      | combined  -> use_consume
-      | equated   -> use_shared;
-    let ty := match open with
-      | true  -> unsupported e missing_expression at
-      | false -> operand_type e use (resolve e (synth b e typing how)) at;
-    match ty with
-      | 0 -> 0
-      | _ -> checked_as b e (unwrapped b other) ty
+    let first := resolve e (synth b e earlier (operand_mode use));
+    match is_open e first with
+      | true  -> met_operands b e first later use (node_start b earlier)
+      | false -> match operand_type e use first (node_start b earlier) with
+        | 0 -> 0
+        | _ -> checked_as b e (unwrapped b later) first
+  )
+
+let operand_mode :=
+  | (use : operand_use) : u32 -> match use with
+    | computed  -> use_consume
+    | counted   -> use_consume
+    | divided _ -> use_consume
+    | ordered   -> use_consume
+    | compared  -> use_consume
+    | combined  -> use_consume
+    | equated   -> use_shared
+
+// The type of a later operand after one of an open type, which starts at an
+// offset.
+let met_operands :=
+  | (b e : bytes) (open later : u32) (use : operand_use) (at : u32) : u32 -> (
+    let second := resolve e (synth b e later (operand_mode use));
+    let ty     := match is_open e second with
+      | true  -> open_operands e use second at
+      | false -> operand_type e use second (node_start b later);
+    match true with
+      | _ when ty = 0          -> 0
+      | _ when unify e open ty -> ty
+      | _                      -> reject_rule e rule_type at
+  )
+
+// An open type that both operands share, as in 1 + 2. What an operator asks
+// of it holds for the type that it meets later. No integer is an operand of /
+// or ieee.equal, and an open type cannot ask for that yet.
+let open_operands :=
+  | (e : bytes) (use : operand_use) (open at : u32) : u32 -> (
+    let _ := match use with
+      | computed  -> ask_open e open asks_width
+      | counted   -> ask_whole e open
+      | combined  -> ask_whole e open
+      | divided _ -> unsupported e missing_expression at
+      | ordered   -> 0
+      | compared  -> unsupported e missing_expression at
+      | equated   -> ask_open e open asks_integer;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> open
+  )
+
+let ask_whole :=
+  | (e : bytes) (open : u32) : u32 -> (
+    let _ := ask_open e open asks_integer;
+    ask_open e open asks_width
   )
 
 // What the operands are for in a call of an operator that a unit names in
@@ -126,9 +157,9 @@ let named_operator :=
   )
 
 // (_ - _) x is the function that still takes y and gives x - y. x fixes the
-// type of both, so a numeral, whose type a later input would have to fix, is
-// unsupported, and a product, which no operator takes, is a type error at
-// the operator. y |> (_ - _) x is x - y too, whose operand y runs first.
+// type of both, or y does where x is a numeral. A product, which no operator
+// takes, is a type error at the operator. y |> (_ - _) x is x - y too, whose
+// operand y runs first.
 // The other operators, more inputs and the logical ones, whose second input
 // is delayed, are unsupported here.
 let synth_named :=
@@ -157,10 +188,11 @@ let synth_named :=
 
 let open_operand :=
   | (b e : bytes) (left : u32) (use : operand_use) : u32 -> (
-    let at := node_start b left;
-    let ty := match numeral_node b (unwrapped b left) with
-      | true  -> unsupported e missing_expression at
-      | false -> operand_type e use (resolve e (synth b e left use_consume)) at;
+    let at    := node_start b left;
+    let given := resolve e (synth b e left use_consume);
+    let ty    := match is_open e given with
+      | true  -> open_operands e use given at
+      | false -> operand_type e use given at;
     match ty with
       | 0 -> 0
       | _ -> new_type e type_arrow ty (operator_result use ty) 0 at
@@ -298,6 +330,7 @@ let plain_value :=
     | _ when elaborate_failed e        -> false
     | _ when integer_type e ty         -> true
     | _ when float_type e ty           -> true
+    | _ when is_open e ty              -> true
     | _ when type_kind e ty = type_str -> true
     | _                                -> type_kind e ty < type_nominal
 

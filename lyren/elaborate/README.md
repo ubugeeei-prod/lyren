@@ -44,46 +44,48 @@ files. The second starts with the first six of them.
    which needs no type.
 6. [masks.lyr](masks.lyr) holds effect sets.
 7. [unify.lyr](unify.lyr) copies and unifies types.
-8. [candidates.lyr](candidates.lyr) selects a candidate of an overload set
+8. [numerals.lyr](numerals.lyr) solves the type of a numeral from what uses
+   it, and gives it the default last.
+9. [candidates.lyr](candidates.lyr) selects a candidate of an overload set
    by the head of its input.
-9. [literals.lyr](literals.lyr) decides which numerals a scalar type holds.
-10. [scope.lyr](scope.lyr) finds declarations and locals.
-11. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
+10. [literals.lyr](literals.lyr) decides which numerals a scalar type holds.
+11. [scope.lyr](scope.lyr) finds declarations and locals.
+12. [ownership.lyr](ownership.lyr) decides how a use treats a place, lends
     places to calls and keeps the moved states that match arms start from.
-12. [effects.lyr](effects.lyr) solves effect variables per call, unifies
+13. [effects.lyr](effects.lyr) solves effect variables per call, unifies
     effects and checks handler scopes.
-13. [expressions.lyr](expressions.lyr) checks names, applications, groups,
+14. [expressions.lyr](expressions.lyr) checks names, applications, groups,
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
-14. [operators.lyr](operators.lyr) checks the infix operators on integers
+15. [operators.lyr](operators.lyr) checks the infix operators on integers
     and truth values and `¬`.
-15. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
+16. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-16. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`.
-17. [conversions.lyr](conversions.lyr) converts between integer types and
+17. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`.
+18. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
-18. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
-19. [forms.lyr](forms.lyr) reads the type that a tree denotes.
-20. [declarations.lyr](declarations.lyr) checks clauses and declarations
+19. [guards.lyr](guards.lyr) checks match arms, their patterns and guards.
+20. [forms.lyr](forms.lyr) reads the type that a tree denotes.
+21. [declarations.lyr](declarations.lyr) checks clauses and declarations
     and provides `elaborate_unit`.
-21. [records.lyr](records.lyr) checks record declarations with field
+22. [records.lyr](records.lyr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
-22. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
+23. [sums.lyr](sums.lyr) checks declared sums, their constructors and what
     may copy.
-23. [variants.lyr](variants.lyr) checks the patterns on a sum.
-24. [results.lyr](results.lyr) checks the type `result t e`, its constructors
+24. [variants.lyr](variants.lyr) checks the patterns on a sum.
+25. [results.lyr](results.lyr) checks the type `result t e`, its constructors
     `ok` and `err` and the patterns on them.
-25. [products.lyr](products.lyr) checks products, their types and the
+26. [products.lyr](products.lyr) checks products, their types and the
     patterns that take one apart.
-26. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
+27. [futures.lyr](futures.lyr) checks `join` and `race` over a product of
     futures.
-27. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+28. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
 
-1. [scope.lyr](scope.lyr), the tenth file above, finds the declaration that a
+1. [scope.lyr](scope.lyr), the eleventh file above, finds the declaration that a
    name in a layout query refers to.
 2. [report.lyr](report.lyr) prints a verdict.
 3. [residues.lyr](residues.lyr) decides whether two numerals have one value.
@@ -111,8 +113,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-182,400 bytes and 47,200 tokens, the settling filter 86,800 bytes
-and 23,800 tokens, and the parse filter 96,100 bytes and 26,900 tokens.
+187,000 bytes and 48,400 tokens, the settling filter 88,000 bytes
+and 24,100 tokens, and the parse filter 96,100 bytes and 26,900 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -634,9 +636,10 @@ a value, candidates that split after their first input, literal clauses,
 numeral patterns of a `fin`, a floating type or a loan, joining effects
 inside a group's result and running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
-missing, although the parser reads several of them. A numeral without an expected type is a
-`u32` at once, where full Lyren solves its constraints before it
-defaults the literal. Nor do arms join their types: after an arm of a
+missing, although the parser reads several of them. A numeral whose type nothing
+fixes is a `u32`, where full Lyren keeps an exact integer, and all uses of a
+local share its type, where full Lyren may generalize it, see
+[open numerals](rules.md). Nor do arms join their types: after an arm of a
 pure function one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial

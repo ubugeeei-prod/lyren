@@ -25,19 +25,17 @@ let converts :=
     | _ when numeral_node b (unwrapped b argument) -> false
     | _                                            -> integer_type e named
 
-// The type that a call such as u8 x gives. An argument with a type of its
-// own is checked alone. Any other one takes the type that the call names, as
-// its numerals need, though a function that it calls may still give another.
+// The type that a call such as u8 x gives. The open type of a numeral takes
+// the type that the call names. Where a guard or a mask proves instead that
+// every u32 there fits, it takes u32: a conversion needs a type to start from.
 let convert :=
   | (b e : bytes) (target argument : u32) : u32 -> (
     let whole := unwrapped b argument;
     let at    := node_start b argument;
-    let found := match node_kind b whole with
-      | _ when elaborate_failed e    -> 0
-      | _ when typed_value b e whole -> synth b e argument use_consume
-      | 7 when descend e at          -> ascend e (synth_apply b e whole target)
-      | _                            -> checked_as b e argument target;
-    let ty := resolve e found;
+    let given := resolve e (synth b e argument use_consume);
+    let ty    := match is_open e given with
+      | true  -> closed_source b e whole given target
+      | false -> given;
     match true with
       | _ when elaborate_failed e -> 0
       | _ when integer_type e ty  -> match evidence_fits b e whole ty target with
@@ -48,42 +46,18 @@ let convert :=
       | _                         -> reject_rule e rule_type at
   )
 
-// Whether an expression has a type of its own, where a numeral, or a match
-// or a sequence that gives one, takes the type that is expected of it. A
-// call may take the type of its first argument, a scope that of its body and
-// a value behind the mark ? that of the result. Each turn takes a step, so
-// nodes linked into a ring end with a limit.
-let typed_value :=
-  | (b e : bytes) (written : u32) : bool -> (
-    let node  := unwrapped b written;
-    let first := first_child b node;
-    match node_kind b node with
-      | _ when opposite (elaborate_step e (node_start b node)) -> true
-      | _ when numeral_node b node -> false
-      | 1 -> match word_code b node with
-        | 0 -> true
-        | _ -> 0 < find_local b e node + find_declaration b e node
-      | 6 -> true
-      | 7 when integer_scalar b first -> true
-      | 7  -> typed_value b e (next_sibling b first)
-      | 10 -> typed_value b e (last_element b e first)
-      | 17 -> match first_child b (next_sibling b first) with
-        | 0 -> false
-        | _ -> typed_value b e
-          (clause_body b (first_child b (next_sibling b first)))
-      | 26 -> true
-      | 27 -> true
-      | 28 -> typed_value b e (next_sibling b first)
-      | 31 -> typed_value b e first
-      | _  -> false
-  )
-
-let last_element :=
-  | (b e : bytes) (element : u32) : u32 -> match next_sibling b element with
-    | 0 -> element
-    | _ -> match elaborate_step e (node_start b element) with
+let closed_source :=
+  | (b e : bytes) (whole open target : u32) : u32 -> (
+    let word  := prim type_u32;
+    let least := least_bits e word;
+    let ty    := match true with
+      | _ when bits_fit e target least (value_bits e word) -> target
+      | _ when evidence_fits b e whole word target         -> word
+      | _                                                  -> target;
+    match unify e ty open with
+      | true  -> ty
       | false -> 0
-      | true  -> last_element b e (next_sibling b element)
+  )
 
 // The bits that an integer type has for its least value, its width if it has
 // a sign and zero otherwise, then those for its greatest value. A type holds
