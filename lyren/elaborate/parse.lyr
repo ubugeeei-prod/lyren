@@ -395,6 +395,8 @@ let give_result :=
 // application of the name comptime. Each becomes parentheses around e or t
 // with a fact, see stage_mark in arena.lyr, so a reader that needs no stage
 // reads what they hold. A numeral is known as it stands, so comptime 3 is (3).
+// comptime takes the whole application after it, so comptime f x is
+// comptime (f x), and comptime f x + 1 adds 1 to that value.
 //
 // A unit that uses the name in any other way, as one that declares it, keeps
 // every use as it is. There a comptime that nothing binds has the code of a
@@ -415,14 +417,29 @@ let comptime_name :=
   | (b : bytes) (node : u32) : bool ->
     spells b node (packed 99 111 109 112) (packed 116 105 109 101)
 
-// An application of comptime to one argument.
 let comptime_use :=
   | (b : bytes) (node : u32) : bool -> match node_kind b node with
-    | 7 when comptime_name b (first_child b node) -> (
-      let argument := next_sibling b (first_child b node);
-      next_sibling b argument = 0
-    )
-    | _                                           -> false
+    | 7 -> comptime_name b (first_child b node)
+    | _ -> false
+
+// What a use of comptime applies to: its one argument, or the application of
+// the first argument to the others. That one takes the record of the name
+// comptime, which no reader needs any more.
+let staged_term :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let name := first_child b node;
+    let head := next_sibling b name;
+    match next_sibling b head with
+      | 0 -> head
+      | _ -> (
+        let _ := store_word b name (load_word b node);
+        let _ := store_word b (name + 4) (node_start b head);
+        let _ := store_word b (name + 8) (node_end   b node);
+        let _ := store_word b (name + 12) head;
+        let _ := store_word b (name + 16) 0;
+        name
+      )
+  )
 
 let count_stages :=
   | (b : bytes) (node last names uses : u32) : (u32, u32) -> match node < last with
@@ -443,7 +460,7 @@ let stage_expressions :=
       let _ := match comptime_use b node with
         | false -> 0
         | true  -> (
-          let held := next_sibling b (first_child b node);
+          let held := staged_term b node;
           let mark := match numeral_inside b held with
             | true  -> 0
             | false -> stage_value;

@@ -108,7 +108,7 @@ Trim each unit with
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
 172,400 bytes and 44,800 tokens, the settling filter 56,600 bytes
-and 15,500 tokens, and the parse filter 83,900 bytes and 23,600 tokens.
+and 15,500 tokens, and the parse filter 84,200 bytes and 23,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -443,8 +443,13 @@ each case.
 
 `comptime e` is evaluated before the program runs, as
 [Stages](../.x/spec/09-types.md#stages) asks, and the program holds its
-value. An input `(x : comptime t)` takes a value that is known then. `e`
-is an application's argument, so a call goes in parentheses.
+value. An input `(x : comptime t)` takes a value that is known then.
+`comptime` takes the whole application after it, as
+[R040](../.x/tests/effects/staging/comptime.lyr) writes it: `comptime f x`
+is `comptime (f x)`, and `comptime f x + 1` adds 1 to that value. As an
+argument it needs parentheses, `g (comptime f x)`: application associates
+left, so `g comptime x` gives `g` two arguments. The rule is one for types
+too, so `(o : comptime option u32)` needs none.
 
 ```lyren
 let scale := | (n : comptime u32) (x : u32) : u32 -> x * n
@@ -489,7 +494,8 @@ the type of an index.
 - An effect of `e` other than `fail`, `log` and `random`, as the `alloc` of
   a recursive constructor, is `unsupported effects`: no chapter says which
   ones a build admits.
-- `comptime f x` with several arguments is `unsupported type`.
+- A `comptime` that applies to nothing, as in `g comptime x`, is
+  `unsupported type`, and so is then every other use in the unit.
 
 A generated table, as `comptime (make_table 256)`, needs array types,
 literals and indexing in the checker and the evaluator, an array literal
