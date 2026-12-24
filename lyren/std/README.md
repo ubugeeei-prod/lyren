@@ -36,6 +36,8 @@ library will provide, what exists today and the order of work. The
 libraries on this page are the S0 stage of some of them. The
 [functional library](functional.md) is the design of its algebra, folds,
 optics, parsers and property tests.
+[Helpers that the tools repeat](helpers.md) says which module takes over
+which copies of a small function.
 
 | Function | Contract |
 | --- | --- |

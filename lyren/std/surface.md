@@ -16,6 +16,8 @@ the work.
   from Haskell, Agda and Scala.
 - [Index](surface_index.md): every C and POSIX header and every Go package
   with the module that takes it over.
+- [Helpers that the tools repeat](helpers.md): the copies in this repository
+  that a module replaces.
 
 The two lists come from these sources, read on 2026-12-24.
 
@@ -111,14 +113,14 @@ should land before step 6 of the [order of work](#order-of-work).
 | `text.suffix` | Go `index/suffixarray` | None | `storage`, `integers` | alloc | medium |
 | `regex` | `regex.h`, Go `regexp`, `regexp/syntax` | None | `views`, `storage` | alloc | large |
 | `fmt` | `printf` family of `stdio.h`, `wchar.h`, `inttypes.h`, `fmtmsg.h`, Go `fmt` | Prelude: [text holes](../interpret/README.md#text) for words and texts | `dictionaries`, `closures`, `floats` for floats | caller's | large |
-| `parse` | `strtol` and `strtod` of `stdlib.h`, `scanf` of `stdio.h`, `inttypes.h`, Go `strconv` | Tool: [numerals to exact bits](../../tests/compiler/syntax/numerals.md) | `parameters`, `integers`, `views` | none | medium |
+| `parse` | `strtol` and `strtod` of `stdlib.h`, `scanf` of `stdio.h`, `inttypes.h`, Go `strconv` | Library: [numerals of a word](num/README.md#numerals). Tool: [numerals to exact bits](../../tests/compiler/syntax/numerals.md) | `parameters`, `integers`, `views` | none | medium |
 
 ### Numbers
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](num/README.md#integer-division). The prelude has `checked.add`, `overflowing.add`, `saturating.add`. | `integers` | none, or fail | medium |
-| `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | None | `integers` | none | small |
+| `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | Library: [bits of a word](num/README.md#bits-of-a-word) | `integers` | none | small |
 | `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits) | `floats` | none | medium |
 | `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals) | `integers` | none, or fail | medium |
 | `num.big` | Go `math/big` | None | `exact`, `storage` | alloc | large |
