@@ -42,6 +42,7 @@ files follow in this order, one LF between files.
 | | [applications.lyr](applications.lyr) lowers constructors, options, calls, `u32` and `alloc.in`, and installs and restores providers. |
 | | [handlers.lyr](handlers.lyr) lowers handler values, scopes and bindings with a handler, and discards their results. |
 | | [functions.lyr](functions.lyr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
+| | [recursion.lyr](recursion.lyr) finds the functions that call each other and writes each such group as one S0 function. |
 | | [regions.lyr](regions.lyr) tracks which providers a value reaches and opens and closes local providers. |
 | | [boxes.lyr](boxes.lyr) lowers `box e` and the direct initializer `box.init e`. |
 | | [matches.lyr](matches.lyr) lowers matches on a word, a bool, an option or a sum, read in place or consumed, one group per arm. |
@@ -137,7 +138,8 @@ The program prints `r+1`, `r+2`, `r+N`, `heap 0` and `success`. With
 two slots it prints `r+1`, `r+2`, `r!N`, `r-2`, `r-1`, `heap 0` and
 `fail oom`.
 
-A function that writes its result type may call itself:
+A function that writes its result type may call itself, and functions may
+call each other:
 
 ```lyren
 let build :=
@@ -225,7 +227,7 @@ describes for options.
 | `let f := \| -> body` | A nullary function. |
 | `let f := \| () -> body` | A function of the unit input, which binds nothing. |
 | `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
-| `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so it may call itself. |
+| `let f := \| (n : u32) : tree u32 -> body` | A function that writes its result type, so a call may lead back to it. |
 | `let f : u32 -> string := \| n -> body` | A function whose signature types its one clause, so it may call itself too. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| () -> body` | The entry, a function of no input or of the unit input. |
@@ -425,7 +427,7 @@ A type parameter, as `a` in `let same : a -> a := ...`, is unsupported
 | 7 | 24 open groups per generated function |
 | 8 | 49,152 bytes of output |
 | 9 | 15 providers |
-| 10 | 4 functions typed within one another |
+| 10 | 4 functions typed within one another, those of a cycle included |
 | 11 | 16 local providers per function |
 | 12 | 64 decoded text literals with 4,096 bytes of text |
 | 13 | 256 arms of a match on a bool, an option or a sum |
@@ -471,10 +473,10 @@ limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
 A decision takes a level of depth for each place that it tests one inside
 another and for each guard between them, and one variable however deep it is.
 
-The arena takes 72,192 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 105,735 of the 655,359 input bytes and
-about 28,500 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 42,654 bytes and about 11,700 tokens with the
+The arena takes 74,244 bytes beside the syntax arena in each filter.
+The generator's trimmed unit has 111,698 of the 655,359 input bytes and
+about 30,100 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 42,687 bytes and about 11,700 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -509,7 +511,8 @@ a word, a bool, unit, text or an option of a word, the other prelude words that
 the checker reads, as `u8`, a `bool`, `str` or `string` field, a match or a
 sequence checked against `str`, a hole of another type than a word or a
 text, as a bool, and freeing a built text.
-Functions that call each other and a function that calls itself
-without a written result type are unsupported, termination is not
-checked, and no generated program bounds its own call depth. See the
+Recursion through a function without a written result type is
+unsupported, as is an effect that a signature writes, `u32 -> u32 / diverge`,
+which the checker asks of recursion that nothing certifies. Termination is
+not checked, and no generated program bounds its own call depth. See the
 [placement replay](../../tests/compiler/placement/README.md).

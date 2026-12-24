@@ -1,0 +1,265 @@
+// Recursive groups. A function typed on its first call nests inside its
+// caller, so the functions being typed form a chain, and a call back into
+// the chain closes a cycle: every function from the callee down to the
+// caller calls every other one, and they form one group. The group's first
+// function in the chain leads it, and a later cycle may join groups.
+//
+// S0 keeps a call of another function on the stack even in tail position,
+// while a function's tail call of itself runs in constant depth, which rule
+// R044 of the specification asks of tail calls between functions too. So a
+// group of several functions becomes one S0 function. Its first input v0
+// selects the member, whose body is one arm, and a call passes the
+// callee's number, its arguments and zeros for the inputs it lacks.
+//
+// Two tables hold a word for each declaration: the leader it was joined
+// to, and the function whose call had it typed, each as its index plus
+// one, or zero. The word after them is 1 once a function called another
+// one that was still being typed.
+let group_joined :=
+  | (index : u32) : u32 -> generate_group_base + index * 4
+
+let group_caller :=
+  | (index : u32) : u32 -> generate_group_base + 1024 + index * 4
+
+let group_pending := 74240
+
+let group_leader :=
+  | (g : bytes) (index : u32) : u32 -> (
+    let joined := load_word g (group_joined index);
+    match joined with
+      | 0 -> index
+      | _ -> group_leader g (joined - 1)
+  )
+
+// The function being lowered calls index. When the leader of index is still
+// being typed, it is in the chain, and the chain from there on is one
+// group.
+let join_group :=
+  | (g : bytes) (index : u32) : u32 -> (
+    let leader := group_leader g index;
+    match declared_state g leader with
+      | 1 -> join_chain g (load_word g 92 - 1) leader
+      | _ -> 0
+  )
+
+let join_chain :=
+  | (g : bytes) (index leader : u32) : u32 -> match index = leader with
+    | true  -> 0
+    | false -> (
+      let _ := store_word g (group_joined index) (leader + 1);
+      join_chain g (load_word g (group_caller index) - 1) leader
+    )
+
+// The type of a function whose lowering is still running, from the result
+// that its clause or its signature writes. Without one, as in
+// | (n : u32) -> body, the type is not known yet and the call unsupported.
+// Register 96 tells a call of the function itself, which settle repeats,
+// from one of another function, which settle_unit repeats.
+let recursive_type :=
+  | (g b : bytes) (index at : u32) : u32 -> (
+    let patterns := first_child b (first_child b (declared_value g index));
+    let result   := next_sibling b patterns;
+    let written  := match node_kind b result = tree_result with
+      | true  -> written_type g b (child_of b result) lacking_input
+      | false -> 0;
+    let _ := match load_word g 92 = index + 1 with
+      | true  -> store_word g 96 1
+      | false -> store_word g group_pending 1;
+    match written with
+      | 0 -> lacking g lacking_recursion at
+      | _ -> written
+  )
+
+// A function that called one still being typed read what was known of it so
+// far: the first requests and the regions of its result. So lower every
+// function again without output until none of them changes. The regions
+// only grow and a first request only moves forward, so a few passes do.
+let settle_unit :=
+  | (g b : bytes) (passes : u32) : u32 -> (
+    let changed := settle_functions g b 0 0;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when changed = 0         -> 0
+      | _ when passes = 40         -> exceeded g exceeded_steps 0
+      | _                          -> settle_unit g b (passes + 1)
+  )
+
+let settle_functions :=
+  | (g b : bytes) (index changed : u32) : u32 -> match index < declared_count g with
+    | false -> changed
+    | true  -> match declared_kind g index = kind_function with
+      | false -> settle_functions g b (index + 1) changed
+      | true  -> (
+        let requests := declared_field g index 1;
+        let served   := declared_field g index 2;
+        let regions  := declared_field g index 3;
+        let _        := lower_function g b index;
+        let same     := match true with
+          | _ when opposite (requests = declared_field g index 1) -> false
+          | _ when opposite (served = declared_field g index 2)   -> false
+          | _ -> regions = declared_field g index 3;
+        match same with
+          | true  -> settle_functions g b (index + 1) changed
+          | false -> settle_functions g b (index + 1) 1
+      )
+
+// The members of a leader's group from a declaration on, up to stop.
+let group_members :=
+  | (g : bytes) (leader index stop count : u32) : u32 -> match index < stop with
+    | false -> count
+    | true  -> (
+      let ours := match declared_kind g index = kind_function with
+        | true  -> group_leader g index = leader
+        | false -> false;
+      match ours with
+        | true  -> group_members g leader (index + 1) stop (count + 1)
+        | false -> group_members g leader (index + 1) stop count
+    )
+
+let group_size :=
+  | (g : bytes) (index : u32) : u32 ->
+    group_members g (group_leader g index) 0 (declared_count g) 0
+
+// A member's number: how many members the unit declares before it.
+let group_number :=
+  | (g : bytes) (index : u32) : u32 ->
+    group_members g (group_leader g index) 0 index 0
+
+// The member of a leader's group that the unit declares first, whose name
+// the group's S0 function takes.
+let group_first :=
+  | (g : bytes) (leader index : u32) : u32 -> match group_leader g index = leader with
+    | true  -> index
+    | false -> group_first g leader (index + 1)
+
+// The words that a function's inputs take.
+let input_words :=
+  | (g b : bytes) (pattern count : u32) : u32 -> match pattern with
+    | 0 -> count
+    | _ -> (
+      let (_, ty) := typed_input g b pattern;
+      input_words g b (next_sibling b pattern) (count + words_of ty)
+    )
+
+let function_words :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let clause := first_child b (declared_value g index);
+    input_words g b (first_child b (first_child b clause)) 0
+  )
+
+// The words that the widest member's inputs take.
+let group_width :=
+  | (g b : bytes) (leader index width : u32) : u32 ->
+    match index < declared_count g with
+      | false -> width
+      | true  -> (
+        let ours := match declared_kind g index = kind_function with
+          | true  -> group_leader g index = leader
+          | false -> false;
+        let words := match ours with
+          | true  -> function_words g b index
+          | false -> 0;
+        let wider := match width < words with
+          | true  -> words
+          | false -> width;
+        group_width g b leader (index + 1) wider
+      )
+
+// Whether a function shares its S0 function with others. While functions are
+// typed the groups still grow and nothing is written, so none does.
+let grouped :=
+  | (g : bytes) (index : u32) : bool -> match generation_quiet g with
+    | true  -> false
+    | false -> 1 < group_size g index
+
+// lr_f m, or lr_first m 1 with the number of a group's member.
+let emit_callee :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let member := grouped g index;
+    let named  := match member with
+      | true  -> group_first g (group_leader g index) 0
+      | false -> index;
+    let _ := emit_text g "lr_";
+    let _ := emit_spelling g b (declared_name g named);
+    let _ := emit_text g " m";
+    match member with
+      | false -> 0
+      | true  -> (
+        let _ := emit_byte g 32;
+        emit_decimal g (group_number g index)
+      )
+  )
+
+// Zeros for the inputs that a member lacks, after count words.
+let emit_padding :=
+  | (g b : bytes) (index count : u32) : u32 -> match grouped g index with
+    | false -> 0
+    | true  -> emit_zeros g (group_width g b (group_leader g index) 0 0 - count)
+
+let emit_zeros :=
+  | (g : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_text g " 0";
+      emit_zeros g (count - 1)
+    )
+
+// Write a function, or its whole group where the unit declares its first
+// member.
+let lower_member :=
+  | (g b : bytes) (index : u32) : u32 -> match grouped g index with
+    | false -> lower_function g b index
+    | true  -> match group_number g index with
+      | 0 -> lower_cycle g b index
+      | _ -> 0
+
+let lower_cycle :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let leader := group_leader g index;
+    let width  := group_width g b leader 0 0;
+    let _      := emit_text g "\nlet lr_";
+    let _      := emit_spelling g b (declared_name g index);
+    let _      := emit_text g " :=\n  | (m : bytes) (v0";
+    let _      := emit_members g 1 (width + 1);
+    let _      := emit_text g " : u32) : (u32, u32) -> match v0 with";
+    let _      := lower_members g b leader index;
+    emit_byte g 10
+  )
+
+let emit_members :=
+  | (g : bytes) (number stop : u32) : u32 -> match number < stop with
+    | false -> 0
+    | true  -> (
+      let _ := emit_byte     g 32;
+      let _ := emit_variable g number;
+      emit_members g (number + 1) stop
+    )
+
+let lower_members :=
+  | (g b : bytes) (leader index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let ours := match declared_kind g index = kind_function with
+        | true  -> group_leader g index = leader
+        | false -> false;
+      let _ := match ours with
+        | true  -> lower_function g b index
+        | false -> 0;
+      lower_members g b leader (index + 1)
+    )
+
+// The start of a member's arm under a note of its name. Return the variables
+// that the group's inputs take.
+let open_member :=
+  | (g b : bytes) (index : u32) : u32 -> (
+    let leader := group_leader g index;
+    let number := group_number g index;
+    let _      := emit_text g "\n    // ";
+    let _      := emit_spelling g b (declared_name g index);
+    let _      := emit_text g "\n    | ";
+    let _      := match number + 1 = group_size g index with
+      | true  -> emit_byte g 95
+      | false -> emit_decimal g number;
+    let _ := emit_text g " -> (";
+    group_width g b leader 0 0
+  )
