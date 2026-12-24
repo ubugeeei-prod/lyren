@@ -36,16 +36,28 @@ have one: `fail (u8 3)` requests `fail u8`, a function passes on what its
 body requests, a call solves an effect variable to it, and a signature may
 write it, as `: u32 / fail string`. So `with attempt (risky true)` is a
 `result u32 u32` for a `risky` that gives a `u32` or fails with 7, and a
-body that cannot fail gives `result t never`.
+body that cannot fail gives `result t never`. Failures of equal types are
+one, as those with `small` and `big 2` of one sum. Each call of a generic
+function has a failure type of its own, a recursive call included.
+
+Where a `result t e` is expected, the body checks against `t`, so a body of
+`3` gives an octet for `result u8 never`. `e` comes from the body alone,
+since [chapter 21](../.x/spec/21-resources.md#typed-failure-composition)
+finds the failures before it looks at what surrounds them. The same body is
+no `result u32 string`, a type error.
 
 An effect word has room for one region, variable or failure type. Two
-different failure types, a failure beside a region, a bare `/ fail`,
-the failure of a storage constructor and that of a record's initializer
-leave the type unknown. A scope that
-is kept is then unsupported `effects`, and so is one whose value or
-payload may hold a loan or a function, since the result outlives what the
-body dropped, and one that catches the failure of a generic function whose
-payload has the type of its parameter. A failure of one type where a
-signature writes another is unsupported too: `fail 5` is `fail u32`, and
-no chapter says whether a row of `fail u8` makes the numeral an octet.
+different failure types, a failure beside a region, a bare `/ fail`, the
+failure of a storage constructor and that of a record's initializer leave
+the type unknown, and so does a type that is open where a function without
+a written row ends, as that of `fail none`. A scope that is kept is then
+unsupported `effects`. So is one whose value or payload may hold a loan or
+a function, since the result outlives what the body dropped, and every
+record and declared sum counts as such, even one of plain numbers.
+
+A failure of another type than the one that a signature writes is
+unsupported too: `fail 5` is `fail u32`, and no chapter says whether a row
+of `fail u8` makes the numeral an octet. The same holds for such a numeral
+or text under an expected `result t u8` or `result t str`, while any other
+type of error than the expected one is a type error.
 [EFF.FAIL](../.x/tests/effects/failure/kept.lyr) shows each rule.
