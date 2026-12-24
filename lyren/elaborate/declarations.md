@@ -2,7 +2,7 @@
 
 What the [checker](README.md) asks of signatures, the inputs of clauses,
 type parameters, sums, records and overload sets. The [other rules](rules.md)
-hold inside them.
+hold inside them. [Higher kinds](#higher-kinds) are a step in progress.
 
 - **Signatures.** A written signature is the type every use sees. The
   declaration's effects must fit within the written ones, so a pure
@@ -237,3 +237,55 @@ hold inside them.
   would have to check field by field, and a subject that is no record, a
   loan of one or still unknown, as
   [TYP.MATCH](../.x/tests/types/matches/records.lyr) shows.
+
+## Higher kinds
+
+This section is the plan of a step in progress. A type parameter may stand
+for a constructor such as `option`, which takes a type and gives one:
+
+```lyren
+let keep : {f : type -> type} -> {a : type} -> f a -> f a :=
+  | x -> x
+
+let kept := keep (some 3)
+
+let empty := keep {f := option} {a := bool} none
+```
+
+- **Binders.** Braces at the start of a signature, or before the inputs of a
+  clause, name a type parameter and its sort: `{a : type}` or
+  `{f : type -> type}`, with a level as in `type 0` or `type u`. The name may
+  be longer than a letter. It holds in the rest of the signature and in the
+  clause, and there it comes before a declaration of that name.
+- **Representation.** The record of a parameter, kind 42, also keeps its
+  sort. An applied type `f a` is a record of its own, kind 47, with its head
+  and its argument. A type function, kind 48, has one parameter and a body:
+  `option` is `| x -> option x`, and an alias such as `let maybe := option`
+  and the clause `| _ -> option u8` are type functions too. An application
+  whose head becomes a type function turns into the body at once, with the
+  argument in the place of the parameter.
+- **Unification.** Each use gives `f` and `a` unknowns of their own. The rule
+  is the one of
+  [chapter 42](../.x/spec/42-inference.md#recovering-omitted-constructors):
+  `?f ?a` against `option u8` makes `?f` the constructor without its last
+  argument and equates `?a` with that argument. A type without such an
+  argument, as `bool`, a nominal type or a function, proposes nothing, so the
+  call has to write `f`. Two unknown heads wait for a later argument. The
+  checker never invents a constant function and never takes a solution back,
+  so two demands that differ are a type error in either order. Inside the
+  body `f` is rigid: `f a` agrees with `f b` only where `a` agrees with `b`.
+- **Written arguments.** `{f := option}` after the function gives a parameter
+  by its name, before any other argument is read. Its value is a type of the
+  parameter's sort, so `{f := bool}` and `{a := option}` are type errors.
+- **Levels.** Every type of this checker lives in `type 0`. A parameter of
+  `type 0` takes no universe: `{a := type 0}` is a type error, as
+  [chapter 11](../.x/spec/11-levels.md) says. Where the level is open the
+  same argument is unsupported.
+- **Other stages.** The group filter reads a name in braces as a binder and
+  no reference. Types are erased in the evaluator, which skips binders and
+  arguments in braces. The generator makes instances only for letters that
+  stand for types, so only a use of another function is unsupported there.
+- **Unsupported.** Other sorts, as `(type -> type) -> type`, sums and records
+  with such a parameter, an operation with parameters of its own as a field
+  or an input, since that is a higher rank, and a recovered head that is a
+  loan, a future or a product.
