@@ -150,6 +150,32 @@ let compile :=
     | 73 -> execute ("llvm",         c0_unit target input)
     | _  -> fail "No emitter for this profile.\n"
 
+// The interface linker refuses a name with the node of its source, a tab and
+// the place E26@OFFSET there. The plan rows, from i on, give the path of
+// that source from the workspace root. Show the place in the file itself.
+let link_units :=
+  | (linker data dir : u32) (b : bytes) (i : u32) : u32 ->
+    match end_of (run_image linker data) with
+      | finished unit -> unit
+      | stopped text  -> (
+        let t := buffer text;
+        let n := stop t 0;
+        match get (t, n) with
+          | 9 -> (
+            let path   := column b (node_row b i t (n + 1));
+            let source := source_file (join dir path);
+            fatal path source (slice text (n + 1) (length text))
+          )
+          | _ -> fatal 0 0 text
+      )
+
+// The row of the node that the first n bytes of t name, a tab included.
+let node_row :=
+  | (b : bytes) (i : u32) (t : bytes) (n : u32) : u32 ->
+    match equal_chunk b (stop b i + 1) t 0 n with
+      | true  -> i
+      | false -> node_row b (line_end b i + 1) t n
+
 // Test sources are linked with the runtime text. Use those same bytes
 // for the cache key, even though the other tools have executable IDs.
 let suite_runtime :=
@@ -219,7 +245,7 @@ let build :=
       | false -> (
         let linked := match linker with
           | 0 -> data
-          | _ -> execute_image linker data;
+          | _ -> link_units linker data dir b (first + 1);
         let input := workspace_source frontend target linked;
         let core  := match native_suite with
           | true  -> (
