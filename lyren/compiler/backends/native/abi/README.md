@@ -367,8 +367,9 @@ words of a signature, and [x64/exports.lyr](x64/exports.lyr) the export
 adapters. `exports.emit (result, params, entry, base, out)` emits
 machine code that receives a SysV call as `calls.lower` decided it and
 runs a function of a static image from the ordinary lowerer in
-[linux_x64.lyr](../linux_x64.lyr), whose first block is at `entry`. `base`
-is where the adapter is loaded. Each member of each parameter, then of
+[linux_x64.lyr](../linux_x64.lyr), whose first block is at `entry`. The image
+has one MiB of [memory](../../../../bootstrap/b0/README.md#memory), whose
+addresses the adapters hold. `base` is where the adapter is loaded. Each member of each parameter, then of
 the result, is one word of the function's flattened argument or result,
 in declaration order. An eight-byte member, an integer or an address, is
 two words, low then high, as `records.read_image` gives them, so a Lyren

@@ -39,7 +39,6 @@ native=lyren/compiler/backends/native
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 cat "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   > "$work/core.lyr"
-cat "$work/core.lyr" "$native/process_entry.lyr" > "$work/bind.lyr"
 cat "$native"/{darwin_macho,darwin_word,darwin_segment}.lyr > "$work/arm64.lyr"
 sed '/^let main :/,$d' "$native/darwin_arm64.lyr" >> "$work/arm64.lyr"
 cat "$native/darwin_host.lyr" >> "$work/arm64.lyr"
@@ -293,9 +292,10 @@ let start_job :=
 
 - `host_spawn 0` returns twice, like `host_fork`. A new thread receives 0
   and a private copy of the caller's B0 memory, both stacks and the
-  `host_scratch` slice, taken at the call. It has its own fuel and native
-  stack. The caller receives the lowest free handle from 1 to 16. Neither
-  side sees a later write by the other.
+  `host_scratch` slice, taken at the call. The copy costs more in a program
+  that [asks for more memory](../.x/spec/s0/README.md#memory). The thread has
+  its own fuel and native stack. The caller receives the lowest free handle
+  from 1 to 16. Neither side sees a later write by the other.
 - `host_finish result` copies the bytes out and ends the worker with
   status 0. A trap gives status 1. `process_exit n` ends only the worker.
   A worker has no B0 streams: Read or Write gives status 3 and the

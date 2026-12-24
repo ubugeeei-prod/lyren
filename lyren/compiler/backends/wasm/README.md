@@ -1,9 +1,12 @@
 # B0 to WebAssembly
 
 Compile [templates.lyr](templates.lyr), [lower.lyr](lower.lyr) and exactly one
-entry file ([wasm1.lyr](wasm1.lyr) or [wasi1.lyr](wasi1.lyr)) with C0. The result consumes one B0 v1 image from
-standard input and writes a WebAssembly binary. Check the process status
-before using the output. The reader validates all records before emission,
+entry file ([wasm1.lyr](wasm1.lyr) or [wasi1.lyr](wasi1.lyr)) with C0. The
+result consumes one [B0 image](../../../bootstrap/b0/) from standard input and
+writes a WebAssembly binary. It supports programs with one MiB of
+[memory](../../../bootstrap/b0/README.md#memory) and rejects an image that
+asks for more. Check the process status before using the output. The reader
+validates all records before emission,
 including unreachable instructions. The limit is 65,536 instructions.
 lower.lyr holds the validation and the lowering both targets share, and
 templates.lyr the function bodies that every module has. Each

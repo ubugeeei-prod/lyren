@@ -22,20 +22,20 @@ let linux_arg :=
 // The caller supplies an arena offset and length. Check the subtraction
 // before comparing length so a wrapped end cannot escape the arena.
 let linux_literal : u32 -> u32 :=
-  | _ -> (
+  | mib -> (
     let base      := elf_three 139 123 248;
     let len       := elf_three 139 75  252;
-    let limit     := elf_immediate 184 1048576;
-    let remaining := elf_two 41  248 + elf_guard 115;
-    let fits      := elf_two 57  200 + elf_guard 115;
-    let ptr       := elf_two 129 199 + elf_word  16777216;
+    let limit     := elf_immediate 184 (mib * 1048576);
+    let remaining := elf_two 41 248 + elf_guard 115;
+    let fits      := elf_two 57 200 + elf_guard 115;
+    let ptr       := elf_two 129 199 + elf_word (elf_base mib);
     base + len + limit + (remaining + fits + ptr)
   )
 
 let linux_arg_is : u32 -> u32 :=
-  | _ -> (
+  | mib -> (
     let arg     := linux_arg 3 116;
-    let literal := linux_literal 0;
+    let literal := linux_literal mib;
     // Stop before advancing past the argv terminator, even for a literal
     // containing NUL. Only simultaneous exhaustion counts as a match.
     let zero      := elf_two 49  192;
@@ -218,9 +218,9 @@ let linux_result : u32 -> u32 :=
 // Return the full length. A zero capacity queries the length without
 // copying. Keep RSI on argv[index], EDI on the checked destination.
 let linux_copy_arg : u32 -> u32 :=
-  | _ -> (
+  | mib -> (
     let check   := elf_require 3;
-    let buffer  := linux_literal 0;
+    let buffer  := linux_literal mib;
     let invalid := elf_immediate 184 (0 - 22);
     let index   := elf_three 139 83 244;
     let cmp     := elf_three 59  20 36;
@@ -239,10 +239,10 @@ let linux_copy_arg : u32 -> u32 :=
 
 // Both path and packed argv must end in NUL within their own region.
 // Leave ECX at the terminator. Bound exec's temporary pointer stack.
-let linux_string : u32 -> u32 :=
-  | words -> (
+let linux_string :=
+  | (mib words : u32) : u32 -> (
     let check  := elf_require words;
-    let buffer := linux_literal 0;
+    let buffer := linux_literal mib;
     let last   := elf_two 255 201;
     let limit  := elf_stack_check 249 32767 118;
     let nul    := elf_three 128 60 15 + elf_one 0;
@@ -250,8 +250,8 @@ let linux_string : u32 -> u32 :=
   )
 
 let linux_open : u32 -> u32 :=
-  | _ -> (
-    let path    := linux_string 4;
+  | mib -> (
+    let path    := linux_string mib 4;
     let flags   := elf_three 139 115 240;
     let cloexec := elf_two 129 206 + elf_word 524288;
     let mode    := elf_three 139 83 244;
@@ -261,10 +261,10 @@ let linux_open : u32 -> u32 :=
 
 // fd, offset, count, bytes. Check offset <= length, then count <=
 // length - offset before passing the slice to read or write.
-let linux_slice : u32 -> u32 :=
-  | op -> (
+let linux_slice :=
+  | (mib op : u32) : u32 -> (
     let check  := elf_require 5;
-    let buffer := linux_literal 0;
+    let buffer := linux_literal mib;
     let offset := elf_three 139 115 240;
     let length := elf_three 139 83  244;
     let left   := elf_two 41 241 + elf_guard 115;
@@ -314,9 +314,9 @@ let linux_dup : u32 -> u32 :=
 // Scan backwards from the last NUL. Push a null pointer, then each
 // string start, including empty arguments. execve(argv[0], argv, NULL).
 // Restore the initial stack on error so argc and argv remain usable.
-let linux_exec : bool -> u32 :=
-  | inherit -> (
-    let strings := linux_string 2;
+let linux_exec :=
+  | (mib : u32) (inherit : bool) : u32 -> (
+    let strings := linux_string mib 2;
     let save    := elf_three 73 137 225;
     let end     := elf_two 106 0;
     let first   := elf_two 227 15;
@@ -387,8 +387,8 @@ let linux_monotonic : u32 -> u32 :=
 // LRP4 scratch files close across exec. Keep the seek domain below 2 GiB
 // so the signed result and every byte offset fit in one S0 word.
 let linux_memfd : u32 -> u32 :=
-  | _ -> (
-    let path  := linux_string 2;
+  | mib -> (
+    let path  := linux_string mib 2;
     let flags := elf_immediate 190 1;
     let call  := linux_syscall 319;
     path + flags + (call + linux_result 2)
@@ -410,9 +410,9 @@ let linux_seek : u32 -> u32 :=
 // Reserve one checked arena slice in r14d/r15d. A zero-length argument
 // retrieves it. These registers are otherwise used only by LRP1 file I/O.
 let linux_scratch : u32 -> u32 :=
-  | _ -> (
+  | mib -> (
     let check    := elf_require 2;
-    let valid    := linux_literal 0;
+    let valid    := linux_literal mib;
     let test     := elf_two 133 201;
     let empty    := elf_two 116 8;
     let base     := elf_three 68 139 115 + elf_one 248;
@@ -430,41 +430,41 @@ let linux_target :=
   | (count slot : u32) : u32 -> count + 1 + slot * 2
 
 let linux_routines :=
-  | (slot failure end : u32) : u32 -> match slot with
+  | (mib slot failure end : u32) : u32 -> match slot with
     | _ when slot = end -> elf_fail 0
     | 7 -> (
       let error   := linux_io_error failure;
       let padding := elf_pad error 128;
-      linux_routines 8 failure end
+      linux_routines mib 8 failure end
     )
     | _ -> (
       let code := match slot with
-        | 0              -> linux_argc   0
-        | 1              -> linux_arg_is 0
+        | 0              -> linux_argc 0
+        | 1              -> linux_arg_is mib
         | 2              -> linux_open_arg (end = 8)
         | 3              -> linux_select_output 0
         | 4              -> linux_exit 0
         | 5 when end = 8 -> linux_file_read failure
         | 5              -> linux_read      failure
         | 6              -> linux_write     failure
-        | 8              -> linux_copy_arg 0
-        | 9              -> linux_open     0
-        | 10             -> linux_slice    0
-        | 11             -> linux_slice    1
+        | 8              -> linux_copy_arg mib
+        | 9              -> linux_open     mib
+        | 10             -> linux_slice mib 0
+        | 11             -> linux_slice mib 1
         | 12             -> linux_close 0
         | 13             -> linux_pipe  0
         | 14             -> elf_require 1 + linux_syscall 57 + elf_replace 0
         | 15             -> linux_dup 0
-        | 16             -> linux_exec false
-        | 17             -> linux_wait      0
+        | 16             -> linux_exec mib false
+        | 17             -> linux_wait 0
         | 18             -> linux_monotonic 0
-        | 19             -> linux_memfd     0
-        | 20             -> linux_seek      0
-        | 21             -> linux_scratch   0
-        | _              -> linux_exec true;
+        | 19             -> linux_memfd mib
+        | 20             -> linux_seek 0
+        | 21             -> linux_scratch mib
+        | _              -> linux_exec mib true;
       let ret     := elf_control 15 0 0;
       let padding := elf_pad (code + ret) 128;
-      linux_routines (slot + 1) failure end
+      linux_routines mib (slot + 1) failure end
     )
 
 // Only rewrite the private copy after elf_valid. Jump from each bound
@@ -525,7 +525,7 @@ let linux_table :=
 // Their indices are relative to the end of the original record sequence.
 // Move them past the compact code and its fallthrough trap.
 let linux_instruction :=
-  | (op arg next : u32) (addresses : bytes) (blocks : u32) -> match op with
+  | (mib op arg next : u32) (addresses : bytes) (blocks : u32) -> match op with
     | _ when op - 12 < 3 -> (
       let records := size addresses / 4 - 1;
       let target  := match arg < records with
@@ -534,13 +534,14 @@ let linux_instruction :=
       elf_branch op target next
     )
     | 4 -> elf_swap 0
-    | _ -> elf_instruction op arg 0
+    | _ -> elf_instruction mib op arg 0
 
 let linux_blocks :=
   | (image spans addresses : bytes) (i blocks : u32) : u32 ->
     match i = size spans with
       | true  -> elf_fail 0
       | false -> (
+        let mib   := get (image, 3);
         let p     := elf_record i;
         let start := elf_address addresses i;
         let next  := elf_address addresses (i + 1);
@@ -549,11 +550,11 @@ let linux_blocks :=
         let used  := match span with
           | 1 -> (
             let arg := elf_read_word image (p + 1);
-            linux_instruction (get (image, p)) arg next addresses blocks
+            linux_instruction mib (get (image, p)) arg next addresses blocks
           )
           | _ -> (
             let end := elf_address addresses (i + span);
-            elf_slot image p span fuel (end - start)
+            elf_slot mib image p span fuel (end - start)
           );
         let _ := elf_check_width (fuel + used) (next - start);
         linux_blocks image spans addresses (i + 1) blocks
@@ -561,18 +562,19 @@ let linux_blocks :=
 
 let linux_program :=
   | (image : bytes) (records routines : u32) -> (
+    let mib       := get (image, 3);
     let spans     := alloc records;
     let addresses := alloc ((records + 1) * 4);
     let (ops, cur, old) := elf_patterns 0;
     let base    := elf_block 0;
     let end     := elf_layout image spans addresses ops cur old 0 base;
     let blocks  := (end - base + 63) / 64;
-    let _       := elf_header (linux_target blocks routines);
+    let _       := elf_header mib (linux_target blocks routines);
     let _       := elf_prologue 0;
     let trap    := linux_blocks image spans addresses 0 blocks;
     let padding := elf_block blocks - end;
     let _       := elf_pad trap (padding + 64);
-    linux_routines 0 (elf_block (linux_target blocks 7)) routines
+    linux_routines mib 0 (elf_block (linux_target blocks 7)) routines
   )
 
 let main : u32 -> u32 :=

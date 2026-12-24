@@ -464,7 +464,7 @@ with the root's tool pins, and with spaces and empty arguments preserved.
 There is no implicit shell, interpolation, added filename or automatic
 linker discovery.
 
-The program reads one compiled B0 v1 image on stdin and writes one
+The program reads one compiled [B0 image](../bootstrap/b0/) on stdin and writes one
 little-endian x86-64 ELF64 `ET_EXEC` to stdout. Send diagnostics to
 stderr. The CLI checks the header, program table bounds and a nonempty
 file-backed executable load segment. These checks cannot establish that
@@ -572,7 +572,9 @@ and [inspect the resulting library](packages.md#inspect-a-standalone-artifact).
 The [archive replay](../../tests/compiler/archive/runner.lyr) tests the
 [encoder](pack.lyr) and an independent
 [decoder](../../tests/compiler/archive/expand.lyr). The installed driver reads no
-archive. Its filters are already native.
+archive. Its filters are already native. The archive does not name the
+[memory](../bootstrap/b0/README.md#memory) of a program, so the encoder refuses
+an image that asks for more than one MiB.
 
 The [test catalog](../../tests/compiler/archive/catalog.lyr) starts with
 `4c 52 41 07`. Tags 20 through 155 encode constants 0 through 135.

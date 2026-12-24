@@ -37,14 +37,13 @@ let elf_valid_records :=
         | false -> false
     )
 
+// An image starts with LB0 and the memory of its program in MiB, 1 to 15.
 let elf_valid :=
-  | (image : bytes) (len : u32) : bool -> match elf_read_word image 0 = 19939916 with
-    | false -> false
-    | true  -> match len < 9 with
-      | true  -> false
-      | false -> match (len - 4) % 5 = 0 with
-        | false -> false
-        | true  -> elf_valid_records image 0 ((len - 4) / 5)
+  | (image : bytes) (len : u32) : bool -> match elf_read_word image 0 % 16777216 with
+    | 3162700 when get (image, 3) - 1 < 15 -> match (len - 4) % 5 with
+      | 0 when 8 < len -> elf_valid_records image 0 ((len - 4) / 5)
+      | _              -> false
+    | _                                    -> false
 
 // Emitters return byte counts for fixed-size blocks.
 let elf_one : u32 -> u32 :=
@@ -90,8 +89,18 @@ let elf_segment :=
     elf_quad 4096
   )
 
-let elf_header : u32 -> u32 :=
-  | count -> (
+// One MiB of memory lies below the stacks, as the seed has it. More lies
+// above them, so the stacks have the same address in every program.
+let elf_base :=
+  | 1 -> 16777216
+  | _ -> 18874368
+
+let elf_data :=
+  | 1           -> elf_segment 1 6 16777216 0 1081344
+  | (mib : u32) -> elf_segment 1 6 17825792 0 ((mib + 1) * 1048576)
+
+let elf_header :=
+  | (mib count : u32) : u32 -> (
     let magic           := elf_word 1179403647;
     let ident           := elf_word 65794;
     let reserved        := elf_quad 0;
@@ -105,8 +114,8 @@ let elf_header : u32 -> u32 :=
     let phnum           := elf_half 3;
     let unused          := elf_repeat 6 0;
     let total           := 323 + count * 64;
-    let text            := elf_segment 1 5 4194304  total total;
-    let data            := elf_segment 1 6 16777216 0     1081344;
+    let text            := elf_segment 1 5 4194304 total total;
+    let data            := elf_data mib;
     let stack           := elf_segment 1685382481 6 0 0 0;
     elf_repeat 24 0
   )
@@ -250,15 +259,15 @@ let elf_control :=
     )
 
 let elf_address_check : u32 -> u32 :=
-  | _ -> elf_immediate 61 1048576 + elf_guard 114
+  | mib -> elf_immediate 61 (mib * 1048576) + elf_guard 114
 
-let elf_memory : u32 -> u32 :=
-  | op -> match op = 16 with
+let elf_memory :=
+  | (mib op : u32) : u32 -> match op = 16 with
     | true  -> (
       let check  := elf_require 1;
       let ptr    := elf_top 0;
-      let bounds := elf_address_check 0;
-      let load   := elf_three 15 182 128 + elf_word 16777216;
+      let bounds := elf_address_check mib;
+      let load   := elf_three 15 182 128 + elf_word (elf_base mib);
       check + ptr + (bounds + load + elf_replace 0)
     )
     | false -> (
@@ -266,8 +275,8 @@ let elf_memory : u32 -> u32 :=
       let value  := elf_three 139 75 252;
       let byte   := elf_stack_check 249 256 114;
       let ptr    := elf_three 139 67 248;
-      let bounds := elf_address_check 0;
-      let store  := elf_two 136 136 + elf_word 16777216;
+      let bounds := elf_address_check mib;
+      let store  := elf_two 136 136 + elf_word (elf_base mib);
       let drop   := elf_three 131 235 8;
       check + value + (byte + ptr) + (bounds + store + drop)
     )
@@ -310,12 +319,12 @@ let elf_output : u32 -> u32 :=
   )
 
 let elf_instruction :=
-  | (op arg i : u32) : u32 -> match op with
+  | (mib op arg i : u32) : u32 -> match op with
     | 0              -> elf_jump 4194576
     | _ when op < 5  -> elf_stack_op op arg
     | _ when op < 12 -> elf_binary op
     | _ when op < 16 -> elf_control op (elf_block arg) (elf_block (i + 1))
-    | _ when op < 18 -> elf_memory op
+    | _ when op < 18 -> elf_memory mib op
     | 18             -> elf_input  0
     | _              -> elf_output 0
 
@@ -364,14 +373,14 @@ let elf_depth : u32 -> u32 :=
   )
 
 let elf_slot :=
-  | (b : bytes) (p span fuel distance : u32) : u32 -> (
+  | (mib : u32) (b : bytes) (p span fuel distance : u32) : u32 -> (
     let check := match span with
       | 61 -> elf_stack_check 251 17842160 118
       | 18 -> elf_require 1 + elf_stack_check 251 17842160 118
       | 11 -> elf_depth 12
       | 30 -> elf_depth 12
       | _  -> elf_depth 16;
-    let base := elf_immediate 191 16777216;
+    let base := elf_immediate 191 (elf_base mib);
     let addr := match span with
       // Reload AH = frame and AL = offset on every store to allow aliasing.
       | _ when span < 18 -> elf_three 15 182 71 + elf_one 1 + elf_two
@@ -381,7 +390,7 @@ let elf_slot :=
       | 30 -> (
         // Add wraps before checking all four bytes.
         let add := elf_three 3 67 252;
-        let cmp := elf_immediate 61 1048572;
+        let cmp := elf_immediate 61 (mib * 1048576 - 4);
         add + cmp + elf_guard 118
       )
       | _ when span < 18 -> 0
@@ -420,13 +429,14 @@ let elf_blocks :=
     match i = count with
     | true  -> elf_fail 0
     | false -> (
+      let mib  := get (b, origin + 3);
       let p    := origin + elf_record i;
       let op   := get (b, p);
       let span := elf_span b p op (count - i) ops cur old;
       let fuel := elf_tick span;
       let code := match span with
-        | 1 -> elf_instruction op (elf_read_word b (p + 1)) i
-        | _ -> elf_slot b p span fuel (span * 64);
+        | 1 -> elf_instruction mib op (elf_read_word b (p + 1)) i
+        | _ -> elf_slot mib b p span fuel (span * 64);
       let padding := elf_pad (fuel + code) 64;
       elf_blocks b origin (i + 1) count ops cur old
     )

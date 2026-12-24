@@ -6,15 +6,17 @@ For records that cross a C boundary, see [C boundary records](abi/README.md).
 
 ## Linux x86-64 lowering
 
-[linux_x64.lyr](linux_x64.lyr) translates validated B0 v1 records to machine
-code. Pass a B0 image on standard input. A malformed image stops before
+[linux_x64.lyr](linux_x64.lyr) translates validated
+[B0](../../../bootstrap/b0/) records to machine code. Pass a B0 image on standard input. A malformed image stops before
 the first output byte. Always check the process result before using output.
 This is a Linux x86-64 prototype with the same input limits as the seed.
 
 The ELF has three program headers. The first maps the file read/execute at
-0x400000. The second reserves zeroed read/write memory at 0x1000000 for
-1 MiB of byte storage and two 4,096-word stacks. GNU_STACK is writable and
-non-executable. No interpreter, dynamic loader, runtime library, libc, CRT
+0x400000. The second reserves zeroed read/write memory for the byte storage
+and two 4,096-word stacks. One MiB of bytes starts at 0x1000000, before the
+stacks at 0x1100000. An image with
+[more memory](../../../bootstrap/b0/README.md#memory) has all of it at
+0x1200000, after the stacks. GNU_STACK is writable and non-executable. No interpreter, dynamic loader, runtime library, libc, CRT
 or host linker is needed by the output.
 
 The ordinary lowerer reserves 64 bytes per instruction. It maps each

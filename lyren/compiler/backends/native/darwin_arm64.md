@@ -4,7 +4,7 @@ Build `//compiler:darwin_arm64` from the [Mach-O writer](darwin_macho.lyr),
 the [word reader leaf](darwin_word.lyr), the
 [segment planner](darwin_segment.lyr) and the
 [instruction emitter](darwin_arm64.lyr). The program reads
-one raw [B0 v1 image](../../../bootstrap/b0/) from stdin and writes a
+one raw [B0 image](../../../bootstrap/b0/) from stdin and writes a
 little-endian arm64 Mach-O relocatable object defining `_main`. Check the
 exit status before linking. Malformed input traps before the first output
 byte, including bad records after Halt.
@@ -55,9 +55,10 @@ Only the five BL instructions calling libSystem have external
 `ARM64_RELOC_BRANCH26` relocations. The object contains no B0 stream or
 dispatch loop. The backend needs no external code generator.
 
-* The entry uses calloc for 1 MiB of zeroed memory, 4,096 operand words
-  and 4,096 return pointers. Bounds checks keep B0 memory accesses inside
-  the first MiB. Arithmetic wraps at 32 bits. Division, remainder and
+* The entry uses calloc for the zeroed
+  [memory of the image](../../../bootstrap/b0/README.md#memory), 4,096 operand
+  words and 4,096 return pointers. Bounds checks keep B0 memory accesses inside
+  that memory. Its size fits one MOVZ or CMP immediate up to 15 MiB. Arithmetic wraps at 32 bits. Division, remainder and
   less-than use unsigned operands.
 * Every B0 instruction spends one of 5,000,000,000 fuel units, including Halt.
   SUBS leaves carry set when the charge succeeds. CCMP checks the stack
@@ -117,7 +118,7 @@ to one shared leaf, emitted after the slot routines.
 The body spends 1222 fuel on every path that returns, and at most six
 extra operands and three return slots. The leaf requires all of them,
 three input words and a frame counter below 255. It also requires
-p + 3 to be below the size and the base plus p + 3 below 1 MiB at 64
+p + 3 to be below the size and the base plus p + 3 inside the memory at 64
 bits. The four bytes must lie outside addresses 0 and 1 and outside the
 new frame. It then writes slots 0, 4, 8, 12, 16 and 252 and byte 1 as
 the records would. It reads one unaligned word, charges 1222 and replaces
