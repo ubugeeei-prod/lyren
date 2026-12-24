@@ -1,0 +1,285 @@
+let env.memory := 8
+
+let env.package.cmp.(same)
+let env.package.text.copy
+let env.package.text.unicode.codes
+let env.package.text.unicode.normal
+let env.package.text.unicode.pages
+let env.package.text.unicode.series
+let env.package.text.unicode.tables.forms
+
+// Rows of NormalizationTest.txt: a text, its NFC and its NFD.
+let official := [
+  ("1E0A 323", "1E0C 307", "44 323 307"),
+  ("44 31B 307 323", "1E0C 31B 307", "44 31B 323 307"),
+  ("112 300", "1E14", "45 304 300"),
+  ("1E14 304", "1E14 304", "45 304 300 304"),
+  ("45 300 304", "C8 304", "45 300 304"),
+  (
+    "5B8 5B9 5B1 591 5C3 5B0 5AC 59F",
+    "5B1 5B8 5B9 591 5C3 5B0 5AC 59F",
+    "5B1 5B8 5B9 591 5C3 5B0 5AC 59F"
+  ),
+  ("1100 AC00 11A8 11A8", "1100 AC01 11A8", "1100 1100 1161 11A8 11A8"),
+  ("DDD 334", "DDD 334", "DD9 DCF 334 DCA"),
+  ("212B", "C5", "41 30A"),
+  ("344", "308 301", "308 301"),
+  ("958", "915 93C", "915 93C"),
+  ("F73", "F71 F72", "F71 F72"),
+  ("1D15E", "1D157 1D165", "1D157 1D165"),
+  ("2F81A", "51AC", "51AC"),
+  ("61 315 300 5AE 300 62", "E0 5AE 300 315 62", "61 5AE 300 300 315 62"),
+  ("61 16FF0 334 335 62", "61 334 335 16FF0 62", "61 334 335 16FF0 62"),
+  ("9C7 334 9BE", "9C7 334 9BE", "9C7 334 9BE"),
+  ("1100 334 1161", "1100 334 1161", "1100 334 1161"),
+  ("16121 1611F", "16126", "1611E 1611E 1611F"),
+  ("16121 1611E 1611F", "16121 16123", "1611E 1611E 1611E 1611F"),
+]
+
+// An accent behind a letter that has one in itself goes in front of this one if its
+// class is lower, and can join then or not. Then come accents and letters that
+// have nothing to join, the edges of the parts of Hangul, a letter that joins only
+// without an accent of its own, a few letters in a row, a zero, an accent of the
+// lowest class behind a sign of ASCII, and letters far behind the others.
+let further := [
+  ("E4 323", "1EA1 308", "61 323 308"),
+  ("E4 331", "E4 331", "61 331 308"),
+  ("E4 301", "E4 301", "61 308 301"),
+  ("323 61 301", "323 E1", "323 61 301"),
+  ("9BE 9C7 9BE 9BE", "9BE 9CB 9BE", "9BE 9C7 9BE 9BE"),
+  ("1611E 16121", "16121 1611E", "1611E 1611E 1611E"),
+  ("1112 1175 11C2", "D7A3", "1112 1175 11C2"),
+  ("AC00 11A7 11C3", "AC00 11A7 11C3", "1100 1161 11A7 11C3"),
+  ("D7A4 1113 1161", "D7A4 1113 1161", "D7A4 1113 1161"),
+  ("1100 1161 334 11A8", "AC00 334 11A8", "1100 1161 334 11A8"),
+  ("D7A4 11A8", "D7A4 11A8", "D7A4 11A8"),
+  ("DDA DCF", "DDA DCF", "DD9 DCA DCF"),
+  ("61 62 63 61 308", "61 62 63 E4", "61 62 63 61 308"),
+  ("C0 0 300 10FFFF 301", "C0 0 300 10FFFF 301", "41 300 0 300 10FFFF 301"),
+  ("3D 338", "2260", "3D 338"),
+  ("20000 301 323", "20000 323 301", "20000 323 301"),
+  ("10FFFF 301 323", "10FFFF 323 301", "10FFFF 323 301"),
+]
+
+// The number of the first wrong row, or 0. All three texts of a row have the same
+// forms.
+let wrong_row :=
+  | (known : normal.table) (rows : [(bytes, bytes, bytes)]) (number : u32) : u32 ->
+    match rows with
+      | [] -> 0
+      | [(row, composed, decomposed), ..rest] -> (
+        let nfc   := codes.text composed;
+        let nfd   := codes.text decomposed;
+        let right := fits known nfc nfd (codes.text row)
+          + fits known nfc nfd nfc + fits known nfc nfd nfd;
+        match right with
+          | 12 -> wrong_row known rest (number + 1)
+          | _  -> number
+      )
+
+// How many of the four answers about a text are right.
+let fits :=
+  | (known : normal.table) (nfc nfd text : bytes) : u32 -> (
+    let forms_right := truth (normal.nfc known text |> same nfc)
+      + truth (normal.nfd known text |> same nfd);
+    forms_right + agree (normal.is_nfc known text) (same nfc text)
+      + agree (normal.is_nfd known text) (same nfd text)
+  )
+
+let agree :=
+  | (left right : bool) : u32 -> match left with
+    | true  -> truth right
+    | false -> 1 - truth right
+
+let truth :=
+  | (answer : bool) : u32 -> match answer with
+    | true  -> 1
+    | false -> 0
+
+// Pairs of code points without a sign: next to the parts of Hangul, a syllable that is
+// full, a pair that only NFD has, a wrong order, a zero, a letter that has another
+// form itself, and a pair whose slot in the table is the last one.
+let loose := [
+  "1100 1176", "10FF 1161", "1113 1161", "D788 11A7", "D788 11C3", "D7A4 11A8",
+  "AC01 11A8", "915 93C", "300 41", "C0 0", "212B 301", "30B5 304",
+]
+
+// The number of the first row with a sign for its two code points, or 0.
+let signed_row :=
+  | (known : normal.table) (rows : [bytes]) (number : u32) : u32 -> match rows with
+    | [] -> 0
+    | [row, ..rest] -> (
+      let (first, stop) := codes.next row 0;
+      let (second, _)   := codes.next row (stop + 1);
+      match normal.compose known first second with
+        | normal.no_sign -> signed_row known rest (number + 1)
+        | normal.sign _  -> number
+    )
+
+// 1 if a form of a text is the wanted one.
+let as_nfc :=
+  | (text wanted : bytes) : u32 ->
+    normal.nfc (normal.prepare 0) text |> same wanted |> truth
+
+let as_nfd :=
+  | (text wanted : bytes) : u32 ->
+    normal.nfd (normal.prepare 0) text |> same wanted |> truth
+
+// The same for a text that has a sign so many times. The room of the table is for 186
+// code points. So 62 signs just fit into it if each stands for three, as U+0390 does,
+// and 93 if each stands for two, as U+0344 does.
+let as_nfd_times :=
+  | (count : u32) (sign wanted : bytes) : u32 ->
+    as_nfd (copy.repeat count sign) (copy.repeat count wanted)
+
+// 1 if a form of a text is the text itself.
+let kept_by_nfc :=
+  | (row : bytes) : u32 -> (
+    let text := codes.text row;
+    normal.nfc (normal.prepare 0) text |> itself text
+  )
+
+let kept_by_nfd :=
+  | (row : bytes) : u32 -> (
+    let text := codes.text row;
+    normal.nfd (normal.prepare 0) text |> itself text
+  )
+
+// A change of the one shows in the other then.
+let itself :=
+  | (text answer : bytes) : u32 -> (
+    let _ := put (text, 0, 1);
+    match get (answer, 0) with
+      | 1 -> size text = size answer |> truth
+      | _ -> 0
+  )
+
+// How often a text is in NFC if a program asks again and again. The memory of the
+// suite is too small for answers that take some of it.
+let often :=
+  | (count : u32) (row : bytes) : u32 ->
+    often_from (normal.prepare 0) (codes.text row) count 0
+
+let often_from :=
+  | (known : normal.table) (text : bytes) (left sum : u32) : u32 -> match left with
+    | 0 -> sum
+    | _ -> match normal.is_nfc known text with
+      | true  -> often_from known text (left - 1) (sum + 1)
+      | false -> sum
+
+// The letter a with so many acute accents and as many dots below, first in the wrong
+// order and then in the right one.
+let wrong_tower :=
+  | (count : u32) : bytes ->
+    copy.concat ["a", copy.repeat count "\xcc\x81", copy.repeat count "\xcc\xa3"]
+
+let right_tower :=
+  | (letter : bytes) (dots count : u32) : bytes ->
+    copy.concat [letter, copy.repeat dots "\xcc\xa3", copy.repeat count "\xcc\x81"]
+
+// One number for the facts about all code points below stop, as in spec.lyr.
+let fact_sum :=
+  | (stop : u32) (numbers : bytes) : u32 -> fact_sum_from stop numbers 0 0
+
+let fact_sum_from :=
+  | (stop : u32) (numbers : bytes) (code sum : u32) : u32 -> match code < stop with
+    | false -> sum
+    | true  -> (
+      let class    := pages.fact_at numbers 0 code;
+      let in_nfc   := pages.fact_at numbers 1 code;
+      let in_nfd   := pages.fact_at numbers 2 code;
+      let together := class * 65536 + in_nfc * 256 + in_nfd;
+      fact_sum_from stop numbers (code + 1) (sum * 31 + together)
+    )
+
+// One number for what all code points below stop stand for, and for what stands for
+// each pair of them.
+let mapping_sum :=
+  | (stop : u32) (known : normal.table) : u32 -> mapping_sum_from stop known 0 0
+
+let mapping_sum_from :=
+  | (stop : u32) (known : normal.table) (code sum : u32) : u32 -> match code < stop with
+    | false -> sum
+    | true  -> (
+      let (first, second) := normal.decompose known code;
+      let sign := match normal.compose known first second with
+        | normal.sign other -> other
+        | normal.no_sign    -> 0;
+      let more := (sum * 31 + first) * 31 + second;
+      mapping_sum_from stop known (code + 1) (more * 31 + sign)
+    )
+
+let loaded :=
+  | (rows : [bytes]) : bytes -> pages.load forms.pages forms.facts rows
+
+// The rows with the numbers of U+00C0 for the 192 code points before it.
+let changed :=
+  | (rows : [bytes]) : [bytes] -> match rows with
+    | [] -> rows
+    | [first, .._] -> (
+      let _ := put (first, 3, get (first, 3) + 1);
+      rows
+    )
+
+// The table with another first letter in the entry of U+00C0, which is the first one
+// behind the 1,035 that stand for a single code point.
+let other_letter :=
+  | (known : normal.table) : normal.table -> (
+    let normal.table (_, list, _, _) := known;
+    let _ := series.set list (1036 * 3 + 1) 66;
+    known
+  )
+
+// No code point from here on stands for others.
+let last_mapping := 196608
+
+// A program that shares no code with this package has made the sums from the files
+// UnicodeData.txt, DerivedCombiningClass.txt and DerivedNormalizationProps.txt.
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "gives the forms of the rows of NormalizationTest.txt"
+    | expect (wrong_row (normal.prepare 0) official 1) to_be 0
+
+  | it "orders accents and joins what stands side by side"
+    | expect (wrong_row (normal.prepare 0) further 1) to_be 0
+
+  | it "has no sign for two code points that stay apart"
+    | expect (signed_row (normal.prepare 0) loose 1) to_be 0
+
+  | it "knows every code point as the database does"
+    | expect (loaded forms.rows |> fact_sum 1114112) to_be 2387169887
+    | expect (normal.prepare 0 |> mapping_sum last_mapping) to_be 3494197969
+
+  | it "answers something else after a change of the table"
+    | expect (loaded forms.rows |> fact_sum 256) to_be 218972406
+    | expect (changed forms.rows |> loaded |> fact_sum 256) to_be 438708470
+    | expect (normal.prepare 0 |> mapping_sum 256) to_be 1881878599
+    | expect (normal.prepare 0 |> other_letter |> mapping_sum 256) to_be 311397606
+
+  | it "answers with the text itself if it is in the form"
+    | expect (kept_by_nfc "E4 301 AC01 995 9BE 3042 31 338") to_be 1
+    | expect (kept_by_nfc "61 308") to_be 0
+    | expect (kept_by_nfd "61 308 1100 1161 11A8 3042") to_be 1
+    | expect (kept_by_nfd "31 E4") to_be 0
+
+  | it "needs no memory for a text that is in the form"
+    | expect (often 9000 "1EB9 300 995 9BE 1611F 16121") to_be 9000
+
+  | it "orders more accents than the table has room for"
+    | expect (as_nfd (wrong_tower 999) (right_tower "a" 999 999)) to_be 1
+    | expect (as_nfc (wrong_tower 999) (right_tower "\xe1\xba\xa1" 998 999)) to_be 1
+    | expect (as_nfd_times 62 "\xce\x90" "\xce\xb9\xcc\x88\xcc\x81") to_be 1
+    | expect (as_nfd_times 63 "\xce\x90" "\xce\xb9\xcc\x88\xcc\x81") to_be 1
+    | expect (as_nfd_times 93 "\xcd\x84" "\xcc\x88\xcc\x81")         to_be 1
+    | expect (as_nfd_times 94 "\xcd\x84" "\xcc\x88\xcc\x81")         to_be 1
+
+  | it "leaves a byte that is no part of a scalar"
+    | expect (as_nfc "\xcc\x88a\xcc\x88\xcc" "\xcc\x88\xc3\xa4\xcc")  to_be 1
+    | expect (as_nfc "a\xff\xcc\x88"         "a\xff\xcc\x88")         to_be 1
+    | expect (as_nfd "\x80\xc3\xa4\xe2\x82"  "\x80a\xcc\x88\xe2\x82") to_be 1
+
+  | it "tells whether two texts are canonically equivalent"
+    | expect (normal.equal (normal.prepare 0) "\xc3\xa4" "a\xcc\x88" |> truth) to_be 1
+    | expect (normal.equal (normal.prepare 0) "\xc3\xa4" "a" |> truth) to_be 0
+)

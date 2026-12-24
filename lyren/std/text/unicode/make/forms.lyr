@@ -1,0 +1,158 @@
+// Prints ../tables/forms.lyr: what ../normal.lyr has to know of a code point, and
+// the canonical decompositions.
+let env.memory := 6
+
+let env.package.cmp.(smaller)
+let env.package.io.print
+let env.package.num.digits
+let env.package.text.find
+let env.package.text.unicode.make.lists
+let env.package.text.unicode.make.planes
+let env.package.text.unicode.make.runs
+let env.package.text.unicode.make.ucd
+let env.package.text.unicode.series
+
+// The two forms have a plane each, behind the one of the combining classes.
+let check_names := ["NFC_QC", "NFD_QC"]
+
+// This number stands in place of a class for No, and the next one for Maybe. No
+// class is so large.
+let never := 254
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let line  := alloc 1024;
+    let _     := head line;
+    let facts := planes.some 3;
+    let list  := alloc 24000;
+    let count := read_lines check_names line facts list 0;
+    let _     := runs.table facts;
+    let _     := print.text "\nlet {public} count    := " + print.decimal count;
+    let _     := print.text "\n\nlet {public} mappings := [\n";
+    let text  := alloc 12000;
+    let _     := groups_into text list count 0 0 0 |> lists.rows text;
+    print.line "]"
+  )
+
+let head :=
+  | (line : bytes) : u32 -> (
+    let _ := ucd.head line "forms" [
+      "UnicodeData.txt", "DerivedNormalizationProps.txt",
+    ];
+    let _ := print.line "// The facts are the combining class and what the quick";
+    let _ := print.line "// checks for NFC and NFD see: 254 for No, 255 for Maybe, or";
+    let _ := print.line "// else the class. The mappings with the same second code";
+    print.line "// point stand together."
+  )
+
+// UnicodeData.txt has the combining class in field 3 and the mapping in field 5. The
+// other file names a property in field 1 and has its value in field 2. The answer
+// is how many mappings stand in the list.
+let read_lines :=
+  | (names : [bytes]) (line facts list : bytes) (count : u32) : u32 ->
+    match ucd.next line with
+      | ucd.finished -> count
+      | ucd.codes (first := first, stop := stop) -> (
+        let (from, end) := ucd.field line 2;
+        let more := match ucd.name_in names line 1 with
+          | find.found which -> planes.fill facts (which + 1) (checked line) first stop
+          | find.missing     -> match end - from with
+            | 2 -> classed line facts first stop + mapping line list first count
+            | _ -> 0;
+        read_lines names line facts list (count + more)
+      )
+
+// The answer of a quick check, which is N or M. The files leave out those with Yes.
+let checked :=
+  | (line : bytes) : u32 -> (
+    let (start, _) := ucd.field line 2;
+    match get (line, start) with
+      | 78 -> never
+      | _  -> never + 1
+  )
+
+let classed :=
+  | (line facts : bytes) (first stop : u32) : u32 -> (
+    let class := class_of line;
+    let _     := planes.fill facts 0 class first stop;
+    let _     := planes.fill facts 1 class first stop;
+    planes.fill facts 2 class first stop
+  )
+
+let class_of :=
+  | (line : bytes) : u32 -> (
+    let (start, _) := ucd.field line 3;
+    match digits.read_decimal line start with
+      | digits.spells (word := word, stop := _) -> word
+      | digits.no_digit  _ -> 0
+      | digits.too_large _ -> 0
+  )
+
+// Note a canonical mapping, which has one code point or two. The other ones start
+// with a tag in <>. The answer is 1 if there is one.
+let mapping :=
+  | (line list : bytes) (code count : u32) : u32 -> (
+    let (start, stop) := ucd.field line 5;
+    match get (line, start) with
+      | _ when start = stop -> 0
+      | 60 -> 0
+      | _  -> (
+        let _ := series.set list (count * 3) code;
+        let _ := lists.codes_into list line 5 (count * 3 + 1);
+        1
+      )
+  )
+
+// More than any code point.
+let none := 1114112
+
+// Put the mappings into a text. Those with the same second code point stand
+// together, first the ones that have none. A [ and the change to the next second
+// code point stand between them.
+let groups_into :=
+  | (text list : bytes) (count before second at : u32) : u32 -> (
+    let start := match second with
+      | 0 -> at
+      | _ -> (
+        let _ := put (text, at, 91);
+        lists.change_into text before second (at + 1)
+      );
+    let end   := group_into text list count second 0 0 0 start;
+    let above := second_above list count second 0 none;
+    match above = none with
+      | true  -> end
+      | false -> groups_into text list count second above end
+  )
+
+// Each mapping has the change of its first code point from the one before it. If
+// its code point does not follow the one before it, a ! and the distance come in
+// front.
+let group_into :=
+  | (text list : bytes) (count second i follows first at : u32) : u32 ->
+    match i < count with
+      | false -> at
+      | true  -> match series.at list (i * 3 + 2) = second with
+        | false -> group_into text list count second (i + 1) follows first at
+        | true  -> (
+          let code  := series.at list (i * 3);
+          let other := series.at list (i * 3 + 1);
+          let start := match code = follows with
+            | true  -> at
+            | false -> (
+              let _ := put (text, at, 33);
+              lists.number_into text (code - follows) (at + 1)
+            );
+          lists.change_into text first other start
+            |> group_into text list count second (i + 1) (code + 1) other
+        )
+
+// The lowest second code point above one.
+let second_above :=
+  | (list : bytes) (count second i lowest : u32) : u32 -> match i < count with
+    | false -> lowest
+    | true  -> (
+      let other := series.at list (i * 3 + 2);
+      match second < other with
+        | true  -> smaller other lowest |> second_above list count second (i + 1)
+        | false -> second_above list count second (i + 1) lowest
+    )

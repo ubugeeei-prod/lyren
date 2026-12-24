@@ -9,6 +9,7 @@ pins it. No answer depends on the machine or on a language that it is set to.
 | [text.unicode](unicode.lyr) | The category and the [classes](#classes) of a code point |
 | [text.unicode.cluster](cluster.lyr) | [Clusters](#clusters), the characters that a reader sees, and the [columns](#columns) that they fill |
 | [text.unicode.case](case.lyr) | Lower, upper and title [case](#case), and case folding |
+| [text.unicode.normal](normal.lyr) | The [normal forms](#normal-forms) NFC and NFD, and the combining class |
 | [text.unicode.pages](pages.lyr) | The [form of the tables](#tables) |
 | [text.unicode.series](series.lyr) | The [form of lists](#tables), for what no table can hold |
 | [text.unicode.codes](codes.lyr) | Texts from code points in hexadecimal, for the suites |
@@ -157,7 +158,54 @@ if it has no case, as in Japanese, and about 650 ns otherwise.
   Σ and none after it. Accents, apostrophes and other code points that are
   Case_Ignorable do not count, unless they have a case too, such as U+0345.
 - `fold` does not normalize. An `é` of one code point and one of two stay
-  different.
+  different, unless a program gives `nfc` of the folded texts to a comparison.
+
+## Normal forms
+
+| Function | Answers with |
+| --- | --- |
+| `nfc`, `nfd` | A text in the form of [UAX 15](https://www.unicode.org/reports/tr15/): with a letter and its accents in one code point where there is one for them, or with all of them apart |
+| `is_nfc`, `is_nfd` | Whether a text is in the form |
+| `equal` | Whether two texts are canonically equivalent, which is what a reader cannot tell apart |
+| `decompose` | The one or two code points that a code point stands for, with 0 for no second one, and the code point itself if it stands for no others |
+| `compose` | The `sign` that stands for two code points, or `no_sign` |
+| `combining_class` | Canonical_Combining_Class, by which the accents of a letter are in order |
+
+```lyren
+let env.std.io.print
+
+let env.std.text.unicode.normal
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let table := normal.prepare 0;
+    let apart := normal.nfd table "\xc3\xa9t\xc3\xa9";
+    let _     := size apart |> print.decimal;
+    let _     := print.line " bytes";
+    normal.nfc table apart |> print.line
+  )
+```
+
+The program prints `7 bytes` and `été`, which takes 5 bytes in NFC.
+
+A text that is in the form already is the answer itself. To find that out takes no
+memory, and 13 ns for a byte of ASCII, as much as a loop that only reads it. It
+takes 40 ns for a code point of German and 110 to 170 for one of Korean, Japanese
+or Bengali. A letter that does change takes about 4 µs, since the program goes
+through these parts twice, first for the size of the answer.
+
+The standard has a quick check that sometimes answers with Maybe, for a code point
+that can join the letter before it. This module looks at that letter then, so its
+check always knows. Such a code point changes the text if it joins the letter
+without those of its accents that have a higher class. A dot below joins `ä` that
+way, since it goes in front of the two dots, and `ạ̈` comes out.
+
+- Two texts in NFC side by side need not be in NFC, since the second one can start
+  with an accent. So a program that puts texts together normalizes the whole.
+- NFKC and NFKD are not here. They also replace signs such as `ﬁ` and lose
+  something with it.
+- A run of accents can have any length. The table has room for 30, more than any
+  language needs. A longer run takes 7 bytes of memory for each accent.
 
 ## Tables
 
@@ -192,6 +240,7 @@ in this table counts it too.
 | [kinds.lyr](tables/kinds.lyr) | 48 | 3,118 | 6,288 bytes | 56 KB | 1.7 ms |
 | [clusters.lyr](tables/clusters.lyr) | 27 | 1,545 | 3,157 bytes | 42 KB | 1.1 ms |
 | [cases.lyr](tables/cases.lyr) | 191 | 1,560 | 5,051 bytes | 41 KB | 1.3 ms |
+| [forms.lyr](tables/forms.lyr) | 68 | 1,098 | 8,600 bytes | 81 KB | 1.5 ms |
 
 All syllables of Hangul would add 796 runs and 40 pages to the second table. But
 they repeat every 28 code points, so it has only the first 28. A number of the
@@ -202,6 +251,13 @@ would have 2,540 runs if what repeats did not stand there once.
 The full upper and title case of 102 code points stand in a list of
 [series.lyr](series.lyr). It has seven numbers for each and carries the
 differences between two entries.
+
+The last table has the 2,081 canonical mappings of the standard too, in 6,093 bytes
+of its text. Those with the same second code point stand together, so that the text
+has this one only once. Three numbers for each mapping would take 8,594 bytes. In
+memory a mapping takes nine bytes, and 8,192 slots of two bytes find it by its code
+point or by the two that it stands for, mostly at the first or second look. The
+syllables of Hangul need no mapping, since their numbers follow a rule.
 
 ## Make a table again
 
@@ -225,6 +281,7 @@ That program is for Linux. On a Mac lower its image as
 | [kinds.lyr](tables/kinds.lyr) | `UnicodeData.txt`, `DerivedCoreProperties.txt` |
 | [clusters.lyr](tables/clusters.lyr) | `UnicodeData.txt`, `DerivedCoreProperties.txt`, `EastAsianWidth.txt`, `auxiliary/GraphemeBreakProperty.txt`, `emoji/emoji-data.txt` |
 | [cases.lyr](tables/cases.lyr) | `UnicodeData.txt`, `DerivedCoreProperties.txt`, `SpecialCasing.txt` |
+| [forms.lyr](tables/forms.lyr) | `UnicodeData.txt`, `DerivedNormalizationProps.txt` |
 
 A program takes what it needs from each line and skips other properties. It stops
 if the input does not start with the digests of these files.
@@ -253,6 +310,12 @@ that can have a case as a text. The expected sums come from a program that reads
 its case folding from the two other cases, so the last file is a check and no
 source. Another sum covers the properties that decide about Σ. Texts with Σ and
 with letters that become longer stand in rows.
+
+`lyren test //std/text/unicode:normal_spec` has rows of every part of
+[NormalizationTest.txt](https://www.unicode.org/Public/17.0.0/ucd/NormalizationTest.txt)
+and more for what the parts leave out, such as runs of 1,998 accents and bytes that
+are no part of a scalar. It turns the facts about all code points into one number,
+and what they stand for into another one.
 
 ## Licence
 
