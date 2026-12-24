@@ -7,14 +7,26 @@ let counted :=
     append (literal header) payload
   )
 
-let codec_case :=
-  | (pack expand records expected : u32) -> (
-    let image   := append (literal "LB0\x01") records;
+// Image and payload both name the memory of the program in MiB.
+let sized_case :=
+  | (memory : bytes) (pack expand records expected : u32) : u32 -> (
+    let image   := cat (literal "LB0") (literal memory) records;
+    let coded   := append (literal memory) expected;
     let payload := run_filter pack image;
-    let _       := ensure (same payload expected) "Unexpected archive encoding.\n";
+    let _       := ensure (same payload coded) "Unexpected archive encoding.\n";
     let count   := length records / 5;
-    let result  := run_filter expand (counted (count, expected));
+    let result  := run_filter expand (counted (count, coded));
     ensure (same result image) "Unexpected expanded image.\n"
+  )
+
+let codec_case := sized_case "\x01"
+
+let memory_sizes :=
+  | (pack expand : u32) -> (
+    let halt := literal (alloc 5);
+    let code := literal (alloc 1);
+    let _    := sized_case "\x04" pack expand halt code;
+    sized_case "\x0f" pack expand halt code
   )
 
 let opcodes :=
@@ -118,7 +130,9 @@ let invalid_images :=
     let _ := reject pack (literal "LB0\x01")         false;
     let _ := reject pack (literal "LB0\x01\x01")     false;
     let _ := reject pack (literal "LB0\x01\x01\x00") false;
-    let _ := reject pack (literal "LB0\x01\x01\x00\x00\x00") false;
+    let _ := reject pack (literal "LB0\x01\x01\x00\x00\x00")     false;
+    let _ := reject pack (literal "LB0\x00\x00\x00\x00\x00\x00") false;
+    let _ := reject pack (literal "LB0\x10\x00\x00\x00\x00\x00") false;
     let _ := invalid_record pack "\x00";
     let _ := invalid_record pack "\x14\x00\x00\x00\x00";
     let _ := invalid_record pack "\x00\x01\x00\x00\x00";
@@ -129,14 +143,17 @@ let invalid_images :=
   )
 
 let invalid_payload :=
-  | (expand : u32) (payload : bytes) ->
-    reject expand (counted (1, literal payload)) true
+  | (expand : u32) (code : bytes) ->
+    reject expand (counted (1, append (literal "\x01") (literal code))) true
 
 let invalid_archives :=
   | (expand : u32) -> (
     let _ := reject expand (literal "\x01\x00\x00") true;
-    let _ := reject expand (counted (0,     0)) true;
-    let _ := reject expand (counted (65537, 0)) true;
+    let _ := reject expand (counted (0,     literal "\x01")) true;
+    let _ := reject expand (counted (65537, literal "\x01")) true;
+    let _ := reject expand (counted (1, 0)) true;
+    let _ := reject expand (counted (1, literal "\x00\x00")) true;
+    let _ := reject expand (counted (1, literal "\x10\x00")) true;
     let _ := invalid_payload expand "";
     let _ := invalid_payload expand "\x00\x00";
     let _ := invalid_payload expand "\x01\x00\x00\x00";
@@ -194,10 +211,10 @@ let invalid_pairs :=
     let prefix  := append (literal "LB0\x01") (instruction 1 0);
     let _       := reject pack (append prefix (instruction 14 4))  false;
     let _       := reject pack (append prefix (instruction 14 65)) false;
-    let _       := reject expand (counted (4, literal "\xa0\x00\x00")) true;
-    let missing := append (literal "\xc0") (literal (alloc 63));
+    let _       := reject expand (counted (4, literal "\x01\xa0\x00\x00")) true;
+    let missing := append (literal "\x01\xc0") (literal (alloc 63));
     let _       := reject expand (counted (65, missing)) true;
-    let extra   := literal "\x00\x00\x00\x00\xa0";
+    let extra   := literal "\x01\x00\x00\x00\x00\xa0";
     reject expand (counted (5, extra)) true
   )
 
@@ -341,6 +358,7 @@ let main :=
     let pack    := under tools "encode";
     let expand  := under tools "expand";
     let _       := all_tags pack expand;
+    let _       := memory_sizes pack expand;
     let _       := constants pack expand;
     let _       := calls pack expand;
     let _       := frame_pairs pack expand;
