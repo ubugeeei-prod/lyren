@@ -35,6 +35,11 @@ and compare it with the emitted Wasm in the
 [replay](../../../tests/compiler/coda-run/). Add a line to its cases.txt
 for each new behavior. Keep `inconclusive` apart from a result.
 
+[Wire v1](../../../coda/graph/README.md) has blocks, switches and tail calls.
+The [graph suite](../../../tests/compiler/coda-graph/) builds its verifier and
+has a line for each refusal. A change of a rule starts in that page and in the
+[execution rules](../../../coda/.x/spec/semantics.md#version-1).
+
 For a wire change update every producer, verifier, consumer and version
 fixture. For optimization compare observable results, traps, effect order,
 reachability and source mapping before measuring size. Check

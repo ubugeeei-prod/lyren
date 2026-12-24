@@ -1,0 +1,96 @@
+// The cells of a module. A cell has two bytes, and every place is the
+// offset of a byte in the tool's region.
+//
+//   function   name  LIST of result types  count of blocks  BLOCK...
+//   BLOCK      LIST of input types  instruction...  ending
+//   LIST       count  item...
+//
+//   literal    operation  low  high               an i64 has four cells
+//   pair       operation  value  value
+//   single     operation  value
+//   call       operation  name  LIST of values
+//
+//   return     operation  LIST of values
+//   jump       operation  EDGE
+//   switch     operation  value  count  (low  high  EDGE)...  EDGE
+//   tail       operation  name  LIST of values
+//   trap       operation
+//   EDGE       block  LIST of values
+//
+// The upper byte of an operation's cell has the type of its inputs.
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let {public} operation :=
+  | (b : bytes) (at : u32) : u32 -> get (b, at)
+
+let {public} type :=
+  | (b : bytes) (at : u32) : u32 -> get (b, at + 1)
+
+let {public} after_list :=
+  | (b : bytes) (at : u32) : u32 -> at + 2 + 2 * cells.load b at
+
+let {public} results :=
+  | (b : bytes) (function : u32) : u32 -> function + 2
+
+let {public} blocks :=
+  | (b : bytes) (function : u32) : u32 -> after_list b (function + 2)
+
+// The inputs of a function are those of its first block.
+let {public} inputs :=
+  | (b : bytes) (function : u32) : u32 -> blocks b function + 2
+
+let {public} after_edge :=
+  | (b : bytes) (at : u32) : u32 -> after_list b (at + 2)
+
+// The next instruction, or the same place at the end of a block.
+let {public} after :=
+  | (b : bytes) (at : u32) : u32 -> match words.form_of (operation b at) with
+    | words.literal  -> at + 6 + 4 * type b at
+    | words.pair     -> at + 6
+    | words.single   -> at + 4
+    | words.calling  -> after_list b (at + 4)
+    | words.formless -> at
+
+// The ending of the block whose instruction stands here.
+let {public} ending :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let next := after b at;
+    match next == at with
+      | true  -> at
+      | false -> ending b next
+  )
+
+let {public} after_ending :=
+  | (b : bytes) (at : u32) : u32 -> match words.ending_of (operation b at) with
+    | words.return  -> after_list b (at + 2)
+    | words.jump    -> after_edge b (at + 2)
+    | words.switch  -> after_cases b (at + 6) (cells.load b (at + 4))
+    | words.tail    -> after_list b (at + 4)
+    | words.trap    -> at + 2
+    | words.endless -> at
+
+let after_cases :=
+  | (b : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> after_edge b at
+    | _ -> after_cases b (after_edge b (at + 4)) (left - 1)
+
+// The edges of an ending in order: the place of one and how many are left
+// with it. The last edge of a switch has no literal in front.
+let {public} first_edge :=
+  | (b : bytes) (at : u32) : (u32, u32) -> match words.ending_of (operation b at) with
+    | words.return  -> (0, 0)
+    | words.jump    -> (at + 2, 1)
+    | words.switch  -> (at + 10, cells.load b (at + 4) + 1)
+    | words.tail    -> (0, 0)
+    | words.trap    -> (0, 0)
+    | words.endless -> (0, 0)
+
+let {public} next_edge :=
+  | (b : bytes) (at left : u32) : (u32, u32) -> match left with
+    | 1 -> (0, 0)
+    | 2 -> (after_edge b at, 1)
+    | _ -> (after_edge b at + 4, left - 1)
+
+let env.module := env.coda.graph.code

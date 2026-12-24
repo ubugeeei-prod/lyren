@@ -200,7 +200,7 @@ Each use needs its own part of the row:
 | Fact | Two calls with empty rows, or with rows on disjoint regions. |
 | Today | As for F6. |
 | Missing | A cost estimate, evidence that a value may move to another thread, and permission. |
-| In Coda | A split of the state token, two tasks, a join. The [graph rules](../.x/spec/semantics.md#graph-extension) already describe it. |
+| In Coda | A split of the state token, two tasks, a join. The [graph rules](../.x/spec/semantics.md#memory) already describe it. |
 | Recheck | The verifier checks the split. |
 | If wrong | A data race, or a result that depends on timing. |
 | Prior work | [Effect-dependent optimisations][effects] for the reordering |

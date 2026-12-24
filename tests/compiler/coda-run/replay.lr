@@ -11,7 +11,9 @@ let main :=
     let _     := build_tools dir;
     let cases := load (fixture "cases.txt");
     let _     := every_case dir cases 0;
-    let _     := every_row cases (load "coda/.x/tests/semantics.jsonl") 0;
+    let graph := load "tests/compiler/coda-graph/cases.txt";
+    let rows  := load "coda/.x/tests/semantics.jsonl";
+    let _     := every_row (append_bytes cases graph) rows 0;
     let _     := control dir;
     show "Coda modules agree in the interpreter and the engine\n"
   )
@@ -31,22 +33,6 @@ let build_tools :=
       "engine_state engine_run engine_calls engine_module engine_entry" "engine"
   )
 
-let build_tool :=
-  | (dir root parts name : bytes) : u32 -> (
-    let unit := append_bytes dir (append_bytes name ".lr");
-    let fd   := checked (open_file unit 577 384) unit;
-    let _    := source_parts fd (alloc 32768) root parts 0;
-    let _    := checked (host_close fd) unit;
-    let _    := compile dir unit name;
-    0
-  )
-
-let load :=
-  | (path : bytes) : bytes -> (
-    let buffer := alloc 65536;
-    slice buffer 0 (checked (read_file path buffer) path)
-  )
-
 // Every case runs in a process of its own, forked from this small arena.
 let every_case :=
   | (dir cases : bytes) (start : u32) : u32 -> match start < size cases with
@@ -64,30 +50,6 @@ let every_case :=
       every_case dir cases (stop + 1)
     )
 
-// The position of a byte at or after i, or the size of the text.
-let find :=
-  | (text : bytes) (byte i : u32) : u32 -> match size text - i with
-    | 0 -> i
-    | _ when get (text, i) == byte -> i
-    | _                            -> find text byte (i + 1)
-
-// Part k of a line, without the spaces around its bars.
-let part :=
-  | (line : bytes) (k : u32) : bytes -> part_from line k 0
-
-let part_from :=
-  | (line : bytes) (k start : u32) : bytes -> (
-    let bar := find line 124 start;
-    match k with
-      | 0 when bar == size line -> slice line start bar
-      | 0 -> slice line start (bar - 1)
-      | _ when bar == size line -> (
-        let _ := fail (append_bytes "missing part: " line);
-        line
-      )
-      | _                       -> part_from line (k - 1) (bar + 2)
-  )
-
 let run_line :=
   | (dir line : bytes) : u32 -> match same (part line 1) "pending" with
     | true  -> 0
@@ -102,11 +64,6 @@ let module_path :=
   | (name : bytes) : bytes -> match find name 47 0 == size name with
     | false -> name
     | true  -> append_bytes "modules/" (append_bytes name ".json") |> fixture
-
-let same :=
-  | (left right : bytes) : bool -> match size left == size right with
-    | true  -> equal_prefix left right (size left)
-    | false -> false
 
 // What an answer claims. A limit of the interpreter says nothing about the
 // engine, and a refused request says nothing about the module.
@@ -186,7 +143,8 @@ let engine_answer :=
     append_bytes "return " (slice result 12 (size result))
   )
 
-// Every acceptance row has a line, so a new row cannot go unnoticed.
+// Every acceptance row has a line here or in the table of suite 52, so a
+// new row cannot go unnoticed.
 let every_row :=
   | (cases rows : bytes) (start : u32) : u32 -> match start < size rows with
     | false -> 0
