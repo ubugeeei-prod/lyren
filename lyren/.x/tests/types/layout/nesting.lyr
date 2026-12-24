@@ -1,0 +1,231 @@
+// TYP.LAYOUT - 24, Explicit layouts: the forms compose by nesting. The inner
+// form puts the fields in their places, and layout (align n) around it raises
+// the alignment to n and rounds the size up to n. Its sizes and offsets below
+// are those of clang 17 for x86-64 Linux, whose aligned attribute on a struct
+// does the same.
+
+// The C record takes 24 bytes, and the next multiple of 16 is 32.
+let aligned_size := (
+  id := "TYP.LAYOUT.160",
+  source := raw """
+    let sample := (
+      tag : u8,
+      value : u64,
+      last : u8,
+    )
+
+    let line := layout (align 16) (layout c sample)
+
+    let main :=
+      | () -> mem.size_of line
+    """,
+  check := (status := pass, checker := next, verdict := accept,),
+  execute := (status := pass, value := "32", native := pass),
+)
+
+// The outer form gives the alignment, where the C record alone has 8.
+let aligned_align := (
+  id := "TYP.LAYOUT.161",
+  source := raw """
+    let sample := (
+      tag : u8,
+      value : u64,
+      last : u8,
+    )
+
+    let line := layout (align 16) (layout c sample)
+
+    let main :=
+      | () -> mem.align_of line
+    """,
+  check := (status := pass, checker := next, verdict := accept,),
+  execute := (status := pass, value := "16", native := pass),
+)
+
+// The field stays where layout c put it.
+let aligned_offset := (
+  id := "TYP.LAYOUT.162",
+  source := raw """
+    let sample := (
+      tag : u8,
+      value : u64,
+      last : u8,
+    )
+
+    let line := layout (align 16) (layout c sample)
+
+    let main :=
+      | () -> mem.offset_of line last
+    """,
+  check := (status := pass, checker := next, verdict := accept,),
+  execute := (status := pass, value := "16", native := pass),
+)
+
+// Ten bytes without padding, and six after them.
+let aligned_packed := (
+  id := "TYP.LAYOUT.163",
+  source := raw """
+    let sample := (
+      tag : u8,
+      value : u64,
+      last : u8,
+    )
+
+    let line := layout (align 16) (layout packed sample)
+
+    let main :=
+      | () -> mem.size_of line + mem.offset_of line last * 100
+    """,
+  check := (status := pass, checker := next, verdict := accept,),
+  execute := (status := pass, value := "916", native := pass),
+)
+
+// An aligned type may be aligned again, to no less.
+let aligned_twice := (
+  id := "TYP.LAYOUT.164",
+  source := raw """
+    let sample := (
+      tag : u8,
+      value : u64,
+      last : u8,
+    )
+
+    let cell_line := layout (align 16) (layout c sample)
+
+    let line := layout (align 64) cell_line
+
+    let main :=
+      | () -> mem.size_of line + mem.offset_of line last * 100
+    """,
+  check := (status := pass, checker := next, verdict := accept,),
+  execute := (status := pass, value := "1664", native := pass),
+)
+
+// A packed record ignores the alignment of a field, and the field keeps its
+// size: 1 + 16 + 1.
+let aligned_in_packed := (
+  id := "TYP.LAYOUT.165",
+  source := raw """
+    let part := (
+      x : u8,
+      y : u32,
+    )
+
+    let outer := (
+      first : u8,
+      inner : layout (align 16) (layout c part),
+      last : u8,
+    )
+
+    let main :=
+      | () -> mem.size_of (layout packed outer)
+    """,
+  check := (status := pass, checker := next, verdict := accept,),
+  execute := (status := pass, value := "18", native := pass),
+)
+
+// The C record needs 8 for its u64.
+let below_c := (
+  id := "TYP.LAYOUT.166",
+  source := raw """
+    let sample := (
+      tag : u8,
+      value : u64,
+      last : u8,
+    )
+
+    let line := layout (align 4) (layout c sample)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 7, text := "4"),
+    message := "The field value needs the alignment 8.",
+  ),
+)
+
+// Nor does a form lower the alignment that another one gave.
+let below_align := (
+  id := "TYP.LAYOUT.167",
+  source := raw """
+    let part := (
+      x : u8,
+      y : u32,
+    )
+
+    let line := layout (align 8) (layout (align 16) part)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 6, text := "8"),
+    message := "The inner form has the alignment 16.",
+  ),
+)
+
+// Packing gives a record the alignment one, so its u32 asks for no more.
+let above_packed := (
+  id := "TYP.LAYOUT.168",
+  source := raw """
+    let part := (
+      x : u8,
+      y : u32,
+    )
+
+    let line := layout (align 2) (layout packed part)
+
+    let main :=
+      | () -> mem.size_of line
+    """,
+  check := (status := pass, checker := next, verdict := accept,),
+  execute := (status := pass, value := "6", native := pass),
+)
+
+// The inner form is part of the type.
+let other_inner := (
+  id := "TYP.LAYOUT.169",
+  source := raw """
+    let part := (
+      x : u8,
+      y : u32,
+    )
+
+    let c_line := layout (align 16) (layout c part)
+
+    let packed_line := layout (align 16) (layout packed part)
+
+    let keep : c_line -> packed_line :=
+      | (w : c_line) -> w
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 11, text := "-> w"),
+    message := "No implicit conversion joins them.",
+  ),
+)
+
+// The labeled fields are those of the record at the bottom.
+let nested_construction := (
+  id := "TYP.LAYOUT.170",
+  source := raw """
+    let header := (
+      magic : u32 := 0,
+      flags : u8 := 0,
+    )
+
+    let line := layout (align 64) (layout c header)
+
+    let first : line := line (magic := 1,)
+
+    let magic :=
+      | (w : ref line) : u32 -> w.magic
+    """,
+  check := (status := pass, checker := next, verdict := accept,),
+)

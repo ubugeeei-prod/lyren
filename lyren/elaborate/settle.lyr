@@ -200,40 +200,45 @@ let layout_declared :=
       | _ -> declaration_value e (found - 1)
   )
 
-// A query of a type whose layout no chapter fixes has no number, see
-// layouts.lyr. A step there takes eight here, so the queries of a unit share
-// 50,000 of them. The generator asks each query once too, so both filters end
-// well within their native fuel.
+// Take the steps of a walk through the layouts, see layouts.lyr. A step there
+// takes eight here, so the walks of a unit share 50,000 of them. The generator
+// asks each query once too, so both filters end well within their native fuel.
+// Past the limit the verdict is that limit, and a later one changes nothing.
+let charge_walk :=
+  | (b e : bytes) (at : u32) : bool -> (
+    let _ := store_word e 32 (load_word e 32 + 8 * query_steps b);
+    elaborate_step e at
+  )
+
+// A query of a type whose layout no chapter fixes has no number.
 let settle_query :=
   | (b e : bytes) (argument query : u32) : u32 -> (
     let (known, _) := query_answer b e query argument;
     let at := node_start b argument;
-    let _  := store_word e 32 (load_word e 32 + 8 * query_steps b);
-    match true with
-      | _ when opposite (elaborate_step e at) -> 0
-      | _ when known -> 0
-      | _            -> unsupported e missing_type_form at
+    let _  := charge_walk b e at;
+    match known with
+      | true  -> 0
+      | false -> unsupported e missing_type_form at
   )
 
-// What layout m t asks of the record t, whose modifier starts at modifier and
-// whose first field is given: the fields of layout c must be ones that a C
-// record holds, and those of layout (align n) need no more than n.
+// What layout m t asks of the type t, see chapter 24. The fields of layout c,
+// whose first one is given, must be ones that a C record holds, and t must
+// need no more than the n of layout (align n) t, or n is an error.
 let settle_layout :=
-  | (b e : bytes) (modifier field : u32) : u32 -> (
-    let at := node_start b modifier;
+  | (b e : bytes) (modifier field : u32) : u32 ->
     match layout_modifier b modifier with
       | 1 -> 0
       | 2 -> settle_c_fields b e field
       | _ -> (
-        let _     := store_word b layout_steps 0;
-        let known := aligns_fields b e modifier layout_depth;
-        let _     := store_word e 32 (load_word e 32 + 8 * query_steps b);
-        match true with
-          | _ when opposite (elaborate_step e at) -> 0
-          | _ when known -> 0
-          | _            -> unsupported e missing_type_form at
+        let answer := suffices_alignment b e modifier layout_depth;
+        let at     := node_start b modifier;
+        let number := next_sibling b (first_child b (input_place b modifier));
+        let _      := charge_walk b e at;
+        match answer with
+          | suffices    -> 0
+          | falls_short -> reject_rule e rule_type (node_start b number)
+          | unanswered  -> unsupported e missing_type_form at
       )
-  )
 
 let settle_c_fields :=
   | (b e : bytes) (field : u32) : u32 -> match field with
@@ -245,72 +250,74 @@ let settle_c_fields :=
         | 0 -> node_start b element
         | _ -> node_start b written;
       match c_field e (field_type e field) with
-        | 0 when elaborate_step e at -> settle_c_fields b e (next_field e field)
-        | 0 -> 0
-        | 1 -> reject_rule e rule_type at
-        | _ -> unsupported e missing_type_form at
+        | admitted  -> match elaborate_step e at with
+          | true  -> settle_c_fields b e (next_field e field)
+          | false -> 0
+        | refused   -> reject_rule e rule_type at
+        | left_open -> unsupported e missing_type_form at
     )
 
-// Whether a field of this type may stand in layout c t: 0 when it may, 1 when
-// it may not and 2 when no chapter says. Chapter 35 permits integers of 8,
-// 16, 32 and 64 bits, f32, f64, thin pointers and nonempty records with the
-// C layout. It asks for a u8 in place of a bool and admits no closure. An
-// option and a fin need a codec there, and packed fields are no C record.
-// What crosses for a text, a slice, a sum, an owner, a plain record or an
-// aligned one is a rule of its own or open.
+// What chapter 35 says of a type as a field of a C record: it may stand there,
+// it has no C layout, or the chapter leaves it open.
+let admission := (
+  | admitted
+  | refused
+  | left_open
+)
+
+// Chapter 35 permits integers of 8, 16, 32 and 64 bits, f32, f64, thin
+// pointers and nonempty records with the C layout. So a bool, for which it
+// asks a u8, an option, a text, a sum, an owner or a closure is refused, and
+// so are a plain record and a packed one. Whether a C record of another
+// alignment is still such a record is open.
 let c_field :=
-  | (e : bytes) (ty : u32) : u32 -> (
+  | (e : bytes) (ty : u32) : admission -> (
     let t    := resolve e ty;
     let form := integer_form e t;
     match type_kind e t with
       | _ when 0 < form -> match form % integer_signed with
-        | 8  -> 0
-        | 16 -> 0
-        | 32 -> 0
-        | 64 -> 0
-        | _  -> 1
-      | 1 -> 1
+        | 8  -> admitted
+        | 16 -> admitted
+        | 32 -> admitted
+        | 64 -> admitted
+        | _  -> refused
       | 6 when elaborate_step e 0 -> match fields_of e t with
         | 0 -> c_field e (type_second e t)
-        | _ -> 2
-      | 7  -> 1
+        | _ -> refused
       | 8  -> thin_loan e (type_first e t)
       | 9  -> thin_loan e (type_first e t)
-      | 10 -> 1
-      | 27 -> match layout_code e t with
-        | 1 -> 1
-        | 2 -> 0
-        | _ -> 2
+      | 11 -> left_open
+      | 27 when layout_code  e t = layout_c -> admitted
+      | 27 when placing_code e t = layout_c -> left_open
       | 34 -> thin_loan e (type_first e t)
       | 35 -> thin_loan e (type_first e t)
-      | 36 -> 1
-      | 37 -> 1
-      | 38 -> 0
-      | 39 -> 0
-      | 40 -> 1
-      | _  -> 2
+      | 38 -> admitted
+      | 39 -> admitted
+      | 42 -> left_open
+      | _  -> refused
   )
 
-// A pointer to a value of known size is thin, 0. Whether one to a text, a
-// slice, a function or another type is, stays open, 2.
+// A pointer to a value of known size is thin. Whether one to a text, a slice,
+// a function or another type is stays open.
 let thin_loan :=
-  | (e : bytes) (ty : u32) : u32 -> (
+  | (e : bytes) (ty : u32) : admission -> (
     let t := resolve e ty;
     match type_kind e t with
-      | _ when integer_type e t -> 0
-      | _ when float_type e t   -> 0
-      | 1 -> 0
+      | _ when integer_type e t -> admitted
+      | _ when float_type e t   -> admitted
+      | 1 -> admitted
       | 6 when elaborate_step e 0 -> match fields_of e t with
         | 0 -> thin_loan e (type_second e t)
-        | _ -> 0
-      | 7  -> 0
-      | 8  -> 0
-      | 9  -> 0
-      | 27 -> 0
-      | 34 -> 0
-      | 35 -> 0
-      | 36 -> 0
-      | _  -> 2
+        | _ -> admitted
+      | 7  -> admitted
+      | 8  -> admitted
+      | 9  -> admitted
+      | 27 -> admitted
+      | 34 -> admitted
+      | 35 -> admitted
+      | 36 -> admitted
+      | 43 -> admitted
+      | _  -> left_open
   )
 
 let settle_check :=

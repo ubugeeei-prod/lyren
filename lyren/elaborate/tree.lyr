@@ -122,6 +122,8 @@ let equality_node :=
 // caller makes sure that no local or declaration takes the name mem.
 let query_size   := 1
 
+let query_align  := 2
+
 let query_offset := 3
 
 let layout_query :=
@@ -139,7 +141,7 @@ let layout_query :=
       | _ when opposite (node_end b family - node_start b family = 3) -> 0
       | _ when opposite (load_word b start % 16777216 = packed 109 101 109 0) -> 0
       | _ when spells_query b from length "size_of" 0   -> query_size
-      | _ when spells_query b from length "align_of" 0  -> 2
+      | _ when spells_query b from length "align_of" 0  -> query_align
       | _ when spells_query b from length "offset_of" 0 -> query_offset
       | _                                               -> 0
   )
@@ -175,8 +177,10 @@ let layout_digits :=
     )
 
 // What the modifier of layout m t asks for: 1 for packed, 2 for c, k + 3 for
-// (align n) when n is two to the k, and zero for anything else. A
-// declaration of that name does not change a modifier.
+// (align n) when n is two to the k, and zero for anything else. It is read by
+// its spelling, so neither a declaration nor an import changes a modifier. A
+// walk of types reads many of them, and a string literal would allocate for
+// each, so the bytes are compared with packed ones.
 let layout_packed := 1
 
 let layout_c      := 2
@@ -184,28 +188,44 @@ let layout_c      := 2
 let layout_modifier :=
   | (b : bytes) (node : u32) : u32 -> (
     let held := input_place b node;
-    let head := match node_kind b held with
-      | 7 -> first_child b held
-      | _ -> held;
-    let number := next_sibling b head;
+    match node_kind b held with
+      | _ when node = 0    -> 0
+      | 1 when held = node -> placing_modifier b node
+      | 7 -> aligning_modifier b (first_child b held)
+      | _ -> 0
+  )
+
+let placing_modifier :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let from   := syntax_source_base + node_start b name;
+    let length := node_end b name - node_start b name;
+    match true with
+      | _ when length = 1 -> match get (b, from) with
+        | 99 -> layout_c
+        | _  -> 0
+      | _ when opposite (length = 6) -> 0
+      | _ when opposite (load_word b from = packed 112 97 99 107) -> 0
+      | _ when load_word b (from + 2) = packed 99 107 101 100     -> layout_packed
+      | _                                                         -> 0
+  )
+
+let aligning_modifier :=
+  | (b : bytes) (head : u32) : u32 -> (
     let from   := syntax_source_base + node_start b head;
     let length := node_end b head - node_start b head;
+    let number := next_sibling b head;
     match true with
-      | _ when node = 0 -> 0
       | _ when opposite (node_kind b head = tree_name) -> 0
-      | _ when head = node -> match node_fact b node with
-        | 43 -> layout_packed
-        | _ when spells_query b from length "c" 0 -> layout_c
-        | _                                       -> 0
-      | _ when head = held -> 0
-      | _ when spells_query b from length "align" 0 -> (
-        let (known, bound) := layout_number b number;
-        match true with
-          | _ when opposite known            -> 0
-          | _ when 0 < next_sibling b number -> 0
-          | _                                -> align_code bound 3
+      | _ when opposite (length = 5) -> 0
+      | _ when opposite (load_word b from = packed 97 108 105 103) -> 0
+      | _ when opposite (get (b, from + 4) = 110) -> 0
+      | _ when 0 < next_sibling b number          -> 0
+      | _ -> (
+        let (known, n) := layout_number b number;
+        match known with
+          | true  -> align_code n 3
+          | false -> 0
       )
-      | _                                           -> 0
   )
 
 // Count the halvings of a power of two from code on, or give zero for

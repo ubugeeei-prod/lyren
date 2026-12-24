@@ -241,6 +241,8 @@ changes once the evaluator can run it.
 | [sum_then_payload](cases/sum_then_payload.lyr) | judgments_sort | So does a payload that is not read here, while the constructor before it has a payload and no type yet. |
 | [layout_budget](cases/layout_budget.lyr) | judgments_max | The offset of a field after 8^4 bytes takes more steps than a layout query has: unsupported, and never the number of a walk that was cut short. |
 | [layout_queries](cases/layout_queries.lyr) | layout_budget | 64 queries of a nested record take more steps than those of a unit have together: `limit steps`, where the checker used to run out of native fuel and print nothing. |
+| [layout_forms](cases/layout_forms.lyr) | layout_queries | Two alignments of a record of 4^6 C records take more steps than a unit has: `limit steps`, where the checker used to run out of native fuel and print nothing. |
+| [layout_extent](cases/layout_extent.lyr) | layout_budget | Four fields of 2^30 bytes each: unsupported, and never a size that wrapped to 0. |
 
 ## Types of `target`
 

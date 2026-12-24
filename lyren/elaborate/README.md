@@ -294,25 +294,29 @@ through a loan, as chapter 26 says how a projection reads through one, so
 
 ### Explicit layouts
 
-An explicit layout is a distinct type whose representation is the
-record's, so `wire_header (magic := 1,)` constructs one, but a `header`, a
+An [explicit layout](../.x/spec/24-layout.md#explicit-layouts) is a
+distinct type whose representation is the record's, so
+`wire_header (magic := 1,)` constructs one, but a `header`, a
 `layout packed header`, a `layout c header` and a `layout (align 8) header`
-do not convert, and two alignments make two types. A field of each reads by
-value when it copies. A shared use of a packed field, as an argument for a
-`ref` input, is unsupported, since no chapter gives a reference to a field
-at any address.
+do not convert, and two alignments make two types. An alignment takes
+another explicit layout too, as in `layout (align 16) (layout c header)`,
+while `packed` or `c` around one is `unsupported type`.
 
 The fields of `layout c t` must be ones that
 [chapter 35](../.x/spec/35-abi.md#native) permits in a C record: integers
 of 8, 16, 32 and 64 bits, `f32`, `f64`, thin pointers, `new t` over one of
-these and records under `layout c`. A `bool`, whose place a `u8` takes
-there, an option, a `fin`, an integer of another width, `f16`, `f128`, a
-function and a packed record are rejected at the field's type. A text, a
-slice, a sum, an owner of storage, a plain record and an aligned one are
-unsupported there. The n of `layout (align n) t` is a power of two in
-decimal, at least the alignment of every field. No chapter says what
-another n means, so it is unsupported, and so is a field whose alignment is
-not known.
+these and records under `layout c`. A field of any other type, as a `bool`,
+whose place a `u8` takes there, an option, a text, a sum, a plain record or
+a packed one, is rejected at its type. No chapter says whether a pointer to
+a text, a slice or a function is thin, or whether an aligned C record is
+still one, so these are unsupported there, and so is a type parameter.
+
+The n of `layout (align n) t` is a power of two in decimal. An n below the
+alignment that `t` or a field of a plain record `t` needs is rejected at the
+number. Another n, and a type whose alignment is not known, are unsupported.
+
+A field that copies is read by value from each of these. A shared use of a
+packed field, as an argument for a `ref` input, is unsupported.
 
 ### Layout queries
 
@@ -339,10 +343,11 @@ let main :=
 
 The program gives 6. A query answers for `bool`, `u8` to `u64`, `i8` to
 `i64`, `f32`, `f64`, `fin n`, an option of these, a thin `ref`, `mut`,
-`ptr` or `ptr_mut`, `layout packed t`, `layout c t`, and `new t` and
-aliases of any of them. `mem.align_of` also answers for
-`layout (align n) t`, whose size and offsets depend on the open order of
-its fields. `mem.size_of wire_header` is 7 and `mem.size_of (option u32)` 8.
+`ptr` or `ptr_mut`, `layout packed t`, `layout c t`, `layout (align n) t`
+over one of these two, and `new t` and aliases of any of them. Over a plain
+record `mem.align_of` alone answers for `layout (align n) t`, since the size
+and the offsets depend on the open order of the fields.
+`mem.size_of wire_header` is 7 and `mem.size_of (option u32)` 8.
 A name means what it means in the rest of the unit, also under the other
 name that an import gave it. Everything else is `unsupported type` rather
 than a number that could be wrong: a record without `layout`, since
@@ -356,12 +361,13 @@ slice or a text carries a length too. The checker has no word `f16` or
 record lacks and a value in the place of the type are rejected. A query
 without its arguments is `unsupported expression`.
 
-A query is `unsupported type` when its walk nests more than twelve records
-and options or takes more than 40,000 steps, and the queries of a unit
-share 50,000 steps. [layouts.lyr](layouts.lyr) counts one for each node of a
-type and one more for every sixteen bytes of a name. An offset walks the
-whole type first and then its fields up to the one it names, so it takes up
-to twice the steps of a size.
+A query is `unsupported type` when its walk nests more than twelve explicit
+layouts and options, takes more than 40,000 steps or meets a type of more
+than 2^30 bytes. The queries of a unit and the alignments that it asks for
+share 50,000 steps. [layouts.lyr](layouts.lyr)
+counts one for each node of a type and one more for every sixteen bytes of a
+name or an application. An offset walks the whole type first and then its
+fields up to the one it names, so it takes up to twice the steps of a size.
 
 ## Rules
 
@@ -389,7 +395,7 @@ or an exhausted limit is never a rejection.
 | `declarations` | 1,024 in 1,024 name buckets |
 | `bindings` | 512 in scope, and 512 distinct numerals in a match |
 | `types` | 4,096 records of 16 bytes. A use of a function copies the parts of its type that name a type parameter or an effect variable |
-| `steps` | 400,000 in each filter. A step of a [layout query](#layout-queries) takes eight of them |
+| `steps` | 400,000 in each filter. A step through a [layout](#layout-queries) takes eight of them |
 | `depth` | 240 native frames that nested walks take, 48 levels of a type or a parameter summary, and 37 to 74 of an expression in the checker, which starts at 16 |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
@@ -463,7 +469,7 @@ walk through 118 of them trapped without a verdict, and since each step
 searches a name, many divisions by a long chain ran out of native fuel.
 
 The arena takes 104,340 bytes beside the syntax arena, and that of the
-settling filter 214,144. On Apple silicon
+settling filter 218,240. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
 process. Parsing alone took 0.30 s. Before declaration names were

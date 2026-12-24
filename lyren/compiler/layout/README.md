@@ -124,7 +124,8 @@ the [acceptance scenarios](../../.x/tests/layout.jsonl) and on the
 Sums other than option and field reordering are not modeled. A wider
 product is a nested pair, and the inner pair keeps its own alignment as
 a nested field would. A packed product packs its two immediate fields
-only. `layout (align n)` is not modeled, and `layout c` of two fields is `pair`. Witnesses are
+only. `layout c` of two fields is `pair`, and `layout (align n)` is not
+modeled. Witnesses are
 checked one at a time, and no layout yet uses an accepted witness to
 place a code. A layout records one niche, so a pair offers only the
 niche of the field it lends. References, boxes, raw pointers, uninit

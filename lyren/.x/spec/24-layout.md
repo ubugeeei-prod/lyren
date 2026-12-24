@@ -93,6 +93,33 @@ The [Rust option guarantees](https://doc.rust-lang.org/std/option/#representatio
 and [Zig optional pointers](https://ziglang.org/documentation/0.15.2/#Optional-Pointers)
 motivate the pointer case. The finite-index rules are Lyren decisions.
 
+## Explicit layouts
+
+`layout m t` is a type of its own. It holds the values of the record t, and
+the modifier m places its fields. No conversion joins it with t or with
+another layout of t.
+
+* `layout packed t` places the fields in declaration order without padding.
+  Its alignment is one.
+* `layout c t` places the fields as the [native C profile](35-abi.md#native)
+  does. A field whose type has no C layout there is an error where the
+  layout is formed, not only at a foreign boundary. Examples are a Boolean,
+  an option, a text, a sum, a plain record and a packed one.
+* `layout (align n) t` has the alignment n, a power of two. An n below the
+  alignment that t needs is an error. A plain record needs at least the
+  alignment of each of its fields. Only `packed` removes an alignment.
+
+The forms nest. `layout (align n) (layout c t)` keeps the places of the C
+layout, raises the alignment to n and rounds the size up to n. Around a
+plain record the order of the fields stays open, and so does the size.
+
+| Type, for header := (magic : u32, tag : u8) | Size | Alignment |
+| --- | ---: | ---: |
+| layout c header | 8 | 4 |
+| layout packed header | 5 | 1 |
+| layout (align 16) (layout c header) | 16 | 16 |
+| layout (align 16) (layout packed header) | 16 | 16 |
+
 ## Using proofs in Coda
 
 Keep stored layout separate from register representation. A loop may
