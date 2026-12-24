@@ -1,0 +1,106 @@
+// The part of the stack that a function uses. The registers that it has to
+// restore are at the bottom, the one with the return address first, and the
+// slots are above them. x29 stays on the frame of the entry, whose word 13
+// has the lowest place that the stack may reach.
+let env.coda.graph.cells
+
+let env.coda.machine.registers
+
+let env.coda.machine.tables
+
+let env.coda.machine.arm64
+
+let env.coda.machine.jumps
+
+let {public} limit := 13
+
+// Count what the function needs, and return the size in bytes.
+let {public} plan :=
+  | (b : bytes) : u32 -> (
+    let saved := cells.load b tables.calls + kept b registers.first_kept 0;
+    let _     := cells.store b tables.slot_base saved;
+    let words := saved + slots b registers.first_slot;
+    8 * (words + words % 2)
+  )
+
+let is_used :=
+  | (b : bytes) (spot : u32) : u32 -> get (b, tables.used + spot)
+
+let kept :=
+  | (b : bytes) (spot found : u32) : u32 -> match registers.last_kept < spot with
+    | true  -> found
+    | false -> kept b (spot + 1) (found + is_used b spot)
+
+// Slots are taken from the first one on.
+let slots :=
+  | (b : bytes) (spot : u32) : u32 -> match is_used b spot with
+    | 0 -> spot - registers.first_slot
+    | _ -> slots b (spot + 1)
+
+let slot :=
+  | (b : bytes) (spot : u32) : u32 ->
+    cells.load b tables.slot_base + spot - registers.first_slot
+
+let {public} fetch :=
+  | (b : bytes) (d spot to : u32) : u32 -> arm64.load b d arm64.stack (slot b spot) to
+
+let {public} keep :=
+  | (b : bytes) (x spot to : u32) : u32 -> arm64.store b x arm64.stack (slot b spot) to
+
+// Only a function with a call can take part in endless recursion, so only
+// such a one looks whether there is room.
+let {public} enter :=
+  | (b : bytes) (room to : u32) : u32 -> match room with
+    | 0 -> to
+    | _ -> (
+      let next := arm64.sub_number b 1 arm64.stack arm64.stack room to;
+      let more := match cells.load b tables.calls with
+        | 0 -> next
+        | _ -> arm64.load b 16 29 limit next
+          |> arm64.compare_stack b 16
+          |> jumps.to_known b (arm64.jump_if arm64.below) tables.room;
+      each b saving registers.first_kept (held b) 0 more
+    )
+
+let {public} leave :=
+  | (b : bytes) (room to : u32) : u32 -> match room with
+    | 0 -> to
+    | _ -> each b restoring registers.first_kept (held b) 0 to
+      |> arm64.add_number b 1 arm64.stack arm64.stack room
+
+// The spot of x30 if a call changes it, or 0.
+let held :=
+  | (b : bytes) : u32 -> match cells.load b tables.calls with
+    | 0 -> 0
+    | _ -> 31
+
+let direction := (
+  | saving
+  | restoring
+)
+
+// Go through the registers and handle two at once. One of them can wait
+// for the next.
+let each :=
+  | (b : bytes) (way : direction) (spot waiting k to : u32) : u32 ->
+    match registers.last_kept < spot with
+      | true  -> match waiting with
+        | 0 -> to
+        | _ -> one b way waiting k to
+      | false -> match is_used b spot with
+        | 0 -> each b way (spot + 1) waiting k to
+        | _ -> match waiting with
+          | 0 -> each b way (spot + 1) spot k to
+          | _ -> two b way waiting spot k to |> each b way (spot + 1) 0 (k + 2)
+
+let one :=
+  | (b : bytes) (way : direction) (spot k to : u32) : u32 -> match way with
+    | saving    -> arm64.store b (spot - 1) arm64.stack k to
+    | restoring -> arm64.load  b (spot - 1) arm64.stack k to
+
+let two :=
+  | (b : bytes) (way : direction) (spot other k to : u32) : u32 -> match way with
+    | saving    -> arm64.store_two b (spot - 1) (other - 1) k to
+    | restoring -> arm64.load_two  b (spot - 1) (other - 1) k to
+
+let env.module := env.coda.machine.frame

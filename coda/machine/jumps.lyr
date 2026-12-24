@@ -1,0 +1,100 @@
+// Branches to blocks and functions. One whose target has no address yet
+// keeps the number of the branch before it that waits for the same target,
+// so the target can find them all when it gets its address.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.names
+
+let env.coda.machine.tables
+
+let env.coda.machine.arm64
+
+// An address is the number of an instruction, counted from 1.
+let number :=
+  | (at : u32) : u32 -> (at - places.other_code) / 4 + 1
+
+let place :=
+  | (n : u32) : u32 -> places.other_code + 4 * (n - 1)
+
+// The branches that wait for a function stand where the hashes of the names
+// were.
+let waiting :=
+  | (f : u32) : u32 -> places.hashes + 2 * f
+
+// No function has an address yet.
+let {public} begin :=
+  | (b : bytes) : u32 -> (
+    let count := cells.load4 b places.name_count;
+    let _     := tables.clear b (waiting 0) (waiting count);
+    unmark b 0 count
+  )
+
+let unmark :=
+  | (b : bytes) (f count : u32) : u32 -> match f = count with
+    | true  -> 0
+    | false -> (
+      let _ := names.set_mark b f 0;
+      unmark b (f + 1) count
+    )
+
+// Function f with so many blocks starts here.
+let {public} start_function :=
+  | (b : bytes) (f count at : u32) : u32 -> (
+    let _ := forget b 0 count;
+    let _ := number at |> names.set_mark b f;
+    aim b (cells.load b (waiting f)) at
+  )
+
+let forget :=
+  | (b : bytes) (n count : u32) : u32 -> match n = count with
+    | true  -> 0
+    | false -> (
+      let _ := cells.store4 b (tables.block n + 2) 0;
+      forget b (n + 1) count
+    )
+
+let {public} start_block :=
+  | (b : bytes) (n at : u32) : u32 -> (
+    let row := tables.block n;
+    let _   := number at |> cells.store b (row + 2);
+    aim b (cells.load b (row + 4)) at
+  )
+
+let aim :=
+  | (b : bytes) (n target : u32) : u32 -> match n with
+    | 0 -> target
+    | _ -> (
+      let at   := place n;
+      let w    := cells.load4 b at;
+      let link := arm64.link_of w;
+      let bare := 0 - link |> arm64.with_link w;
+      let _    := arm64.aimed bare at target |> cells.store4 b at;
+      aim b link target
+    )
+
+let branch :=
+  | (b : bytes) (w known list to : u32) : u32 -> match known with
+    | 0 -> (
+      let link := cells.load b list;
+      let _    := number to |> cells.store b list;
+      arm64.word b (arm64.with_link w link) to
+    )
+    | _ -> arm64.word b (place known |> arm64.aimed w to) to
+
+let {public} to_function :=
+  | (b : bytes) (w f to : u32) : u32 -> branch b w (names.mark b f) (waiting f) to
+
+let {public} to_block :=
+  | (b : bytes) (w n to : u32) : u32 -> (
+    let row := tables.block n;
+    branch b w (cells.load b (row + 2)) (row + 4) to
+  )
+
+// The number in the tables says where the target stands.
+let {public} to_known :=
+  | (b : bytes) (w target to : u32) : u32 ->
+    arm64.word b (cells.load4 b target |> arm64.aimed w to) to
+
+let env.module := env.coda.machine.jumps

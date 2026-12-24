@@ -1,0 +1,257 @@
+// Lower one function to arm64. The tables of the verifier describe it. Its
+// values get their spots first, and the witness has to accept those. Then
+// the blocks are written in the order of flow.lyr, so most of them follow a
+// block that leads to them.
+//
+// Inputs, results and operands of calls stand in x0 to x14, and x29 keeps
+// the frame of the entry.
+let env.coda.graph.places
+
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.text
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.machine.registers
+
+let env.coda.machine.tables
+
+let env.coda.machine.needs
+
+let env.coda.machine.spots
+
+let env.coda.machine.witness
+
+let env.coda.machine.arm64
+
+let env.coda.machine.jumps
+
+let env.coda.machine.frame
+
+let env.coda.machine.moves
+
+let env.coda.machine.compute
+
+// Write the function at this place and return the place after it.
+let {public} function :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let list    := code.inputs b at;
+    let _       := passable b list;
+    let _       := code.results b at |> passable b;
+    let reached := flow.order b 0;
+    let _       := needs.function b at reached;
+    let _       := spots.function b at reached;
+    let _       := witness.function b at reached;
+    let count   := code.blocks b at |> cells.load b;
+    let room    := frame.plan b;
+    let next    := jumps.start_function b (cells.load b at) count to
+      |> frame.enter b room
+      |> arrive b 0 (cells.load b list);
+    blocks b room reached 0 next
+  )
+
+let passable :=
+  | (b : bytes) (list : u32) : u32 ->
+    match cells.load b list < registers.last_free + 1 with
+      | true  -> 0
+      | false -> text.stop "unsupported number of inputs"
+
+// Take values from x0, x1 and so on.
+let arrive :=
+  | (b : bytes) (v count to : u32) : u32 -> (
+    let _ := moves.begin b;
+    let _ := arrive_from b v 1 (count + 1);
+    moves.settle b to
+  )
+
+let arrive_from :=
+  | (b : bytes) (v spot stop : u32) : u32 -> match spot = stop with
+    | true  -> 0
+    | false -> (
+      let _ := tables.spot b v |> moves.add b spot v;
+      arrive_from b (v + 1) (spot + 1) stop
+    )
+
+// Bring the values of a list to x0, x1 and so on.
+let pass :=
+  | (b : bytes) (list to : u32) : u32 -> (
+    let _ := moves.begin b;
+    let _ := pass_from b (list + 2) (code.after_list b list) 1;
+    moves.settle b to
+  )
+
+let pass_from :=
+  | (b : bytes) (at stop spot : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let v := cells.load b at;
+      let _ := moves.add b (tables.spot b v) v spot;
+      pass_from b (at + 2) stop (spot + 1)
+    )
+
+let blocks :=
+  | (b : bytes) (room reached k to : u32) : u32 -> match k = reached with
+    | true  -> to
+    | false -> (
+      let n        := flow.nth b reached k;
+      let list     := flow.start b n;
+      let v        := flow.first_value b n + cells.load b list;
+      let last     := flow.ending b n;
+      let follower := match k + 1 = reached with
+        | true  -> no_block
+        | false -> flow.nth b reached (k + 1);
+      jumps.start_block b n to
+        |> body b n (code.after_list b list) last v 0
+        |> ending b room last follower
+        |> blocks b room reached (k + 1)
+    )
+
+let no_block := 65535
+
+let body :=
+  | (b : bytes) (n at stop v i to : u32) : u32 -> (
+    let _ := witness.stand b n i;
+    match at = stop with
+      | true  -> to
+      | false -> (
+        let next := match code.form b at with
+          | words.literal  -> compute.instruction b at v to
+          | words.pair     -> compute.instruction b at v to
+          | words.single   -> compute.instruction b at v to
+          | words.calling  -> call b at v to
+          | words.formless -> to;
+        body b n (code.after b at) stop (v + code.defined b at) (i + 1) next
+      )
+  )
+
+let call :=
+  | (b : bytes) (at v to : u32) : u32 -> (
+    let f := cells.load b (at + 2);
+    pass b (at + 4) to
+      |> jumps.to_function b arm64.call f
+      |> arrive b v (code.defined b at)
+  )
+
+// The block that the code of the next one follows is known, so a jump to
+// it needs no instruction.
+let ending :=
+  | (b : bytes) (room at follower to : u32) : u32 -> match code.finish b at with
+    | words.return  -> pass b (at + 2) to |> frame.leave b room |> arm64.return b
+    | words.jump    -> last_edge b follower (at + 2) to
+    | words.switch  -> match witness.is_silent b at with
+      | true  -> on_flags b follower at to
+      | false -> (
+        let v := cells.load b (at + 2);
+        let (x, next)   := compute.bring b v compute.spare to;
+        let (way, left) := code.first_edge b at;
+        cases b follower x way left next
+      )
+    | words.tail    ->
+      pass b (at + 4) to
+        |> frame.leave b room
+        |> jumps.to_function b arm64.jump (cells.load b (at + 2))
+    | words.trap    -> jumps.to_known b arm64.jump tables.trap to
+    | words.endless -> to
+
+// The moves of an edge happen before its jump.
+let collect :=
+  | (b : bytes) (way : u32) : u32 -> (
+    let _ := moves.begin b;
+    cells.load b way
+      |> flow.first_value b
+      |> collect_from b (way + 4) (code.after_edge b way)
+  )
+
+let collect_from :=
+  | (b : bytes) (at stop v : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let from := cells.load b at;
+      let _    := moves.add b (tables.spot b from) from (tables.spot b v);
+      collect_from b (at + 2) stop (v + 1)
+    )
+
+let last_edge :=
+  | (b : bytes) (follower way to : u32) : u32 -> (
+    let _    := collect b way;
+    let next := moves.settle b to;
+    match cells.load b way = follower with
+      | true  -> next
+      | false -> jumps.to_block b arm64.jump (cells.load b way) next
+  )
+
+// Take an edge if the branch w goes. An edge with moves has them right
+// here, and the opposite branch goes around them.
+let case_edge :=
+  | (b : bytes) (w way to : u32) : u32 -> (
+    let _ := collect b way;
+    let n := cells.load b way;
+    match moves.count b with
+      | 0 -> jumps.to_block b w n to
+      | _ -> (
+        let next := moves.settle b (to + 4) |> jumps.to_block b arm64.jump n;
+        let _    := arm64.word b (arm64.aimed (arm64.unless w) to next) to;
+        next
+      )
+  )
+
+// Take the first edge if the branch w goes, or else the second one.
+let two_ways :=
+  | (b : bytes) (follower w yes no to : u32) : u32 ->
+    match cells.load b yes = follower with
+      | true  -> case_edge b (arm64.unless w) no to |> last_edge b follower yes
+      | false -> case_edge b w yes to |> last_edge b follower no
+
+let cases :=
+  | (b : bytes) (follower x way left to : u32) : u32 -> match left with
+    | 1 -> last_edge b follower way to
+    | _ -> (
+      let n := cells.load4 b (way - 4);
+      let (w, next)         := is_number b x n to;
+      let (following, rest) := code.next_edge b way left;
+      match rest with
+        | 1 -> two_ways b follower w way following next
+        | _ -> case_edge b w way next |> cases b follower x following rest
+    )
+
+// The branch that goes if a register has a number.
+let is_number :=
+  | (b : bytes) (x n to : u32) : (u32, u32) -> match n with
+    | 0 -> (arm64.jump_if_zero 0 x, to)
+    | _ when n < 4096 -> (
+      let next := arm64.compare_number b 0 x n to;
+      (arm64.jump_if arm64.equal, next)
+    )
+    | _ -> (
+      let y    := compute.other;
+      let next := arm64.literal b y n 0 to |> arm64.compare b 0 x y;
+      (arm64.jump_if arm64.equal, next)
+    )
+
+// A switch on the comparison in front of it, which gives 1 or 0.
+let on_flags :=
+  | (b : bytes) (follower at to : u32) : u32 -> (
+    let from := at - 6;
+    let w    := compute.condition b from |> arm64.jump_if;
+    let (way, left) := code.first_edge b at;
+    let yes := way_for b 1 way left;
+    let no  := way_for b 0 way left;
+    compute.flags b from to |> two_ways b follower w yes no
+  )
+
+let way_for :=
+  | (b : bytes) (n way left : u32) : u32 -> match left with
+    | 1 -> way
+    | _ -> match cells.load4 b (way - 4) = n with
+      | true  -> way
+      | false -> (
+        let (following, rest) := code.next_edge b way left;
+        way_for b n following rest
+      )
+
+let env.module := env.coda.machine.lower

@@ -87,9 +87,9 @@ every integer from -32768 through 32767 in Wasmtime.
 
 [Wire v1](graph/README.md) adds blocks, switches, tail calls and 64-bit words.
 It has a verifier, an interpreter, a WebAssembly compiler and
-[passes](graph/README.md#optimize-a-module) of its own. The first part of a
-[path to machine code](machine/README.md) reads it too. The tools on this page
-read version 0.
+[passes](graph/README.md#optimize-a-module) of its own. A
+[path to machine code](machine/README.md) starts from it too. The tools on
+this page read version 0.
 
 ```json
 {"version":0,"exports":["double"],"functions":[

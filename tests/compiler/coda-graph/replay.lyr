@@ -91,7 +91,7 @@ let build_tools :=
     let _     := build_writer dir "sweep";
     let sweep := append_bytes dir "sweep";
     let input := append_bytes dir "sweep.json";
-    let _     := run dir sweep (fixture "sweep.txt") input false 0;
+    let _     := run dir sweep (graph_file "sweep.txt") input false 0;
     let _     := optimized dir "optimize" "write fold dead" input "swept.json";
     build_engine dir
   )
@@ -101,35 +101,22 @@ let build_writer :=
   | (dir name : bytes) : u32 ->
     build_tool dir "tests/compiler/coda-graph/" (append_bytes "output " name) name
 
-let fixture :=
-  | (leaf : bytes) : bytes -> append_bytes "tests/compiler/coda-graph/" leaf
-
-// The second row of the table says that -1 and 1 make 0. With another
-// result the program has to name that row. Both tables also become modules
-// for runs.txt.
+// With a wrong row the program has to name it. The modules of both tables
+// are for runs.txt.
 let numbers_agree :=
   | (dir : bytes) : u32 -> (
-    let rows  := load (fixture "numbers.json");
-    let exe   := append_bytes dir "numbers";
-    let _     := observe dir exe rows 0 (alloc 0);
-    let _     := module_of_rows dir rows "numbers.json";
-    let wrong := edited rows "-1,1,0]" "-1,1,1]";
-    let _     := observe dir exe wrong 1 "2\n";
-    module_of_rows dir wrong "wrong.json"
-  )
-
-let module_of_rows :=
-  | (dir rows leaf : bytes) : u32 -> (
-    let input := append_bytes dir "rows.txt";
-    let _     := append_bytes (load (fixture "rows.txt")) rows |> save input;
-    run dir (append_bytes dir "rows") input (append_bytes dir leaf) false 0
+    let rows := load (graph_file "numbers.json");
+    let exe  := append_bytes dir "numbers";
+    let _    := observe dir exe rows 0 (alloc 0);
+    let _    := observe dir exe (with_wrong_row rows) 1 "2\n";
+    modules_of_numbers dir
   )
 
 // The tables stay in the memory that each line's process starts with, so
 // they only get the room that they need.
 let every_line :=
   | (dir leaf : bytes) (use : task) : u32 -> (
-    let lines := fixture leaf |> load_within 16384;
+    let lines := graph_file leaf |> load_within 16384;
     line_from dir lines use 0 0
   )
 
@@ -272,19 +259,6 @@ let optimized :=
     run dir (append_bytes dir tool) whole (append_bytes dir leaf) false 0
   )
 
-// Write a file with the request and then the module, whose text is too long
-// to keep in this small arena. Return its path.
-let with_request :=
-  | (dir request input : bytes) : bytes -> (
-    let path := append_bytes dir     "request";
-    let line := append_bytes request "\n";
-    let fd   := checked (open_file path 577 384) path;
-    let _    := write_part fd line 0 (size line);
-    let _    := source_part fd (alloc 4096) input;
-    let _    := checked (host_close fd) path;
-    path
-  )
-
 let must_run :=
   | (dir input request whole : bytes) : u32 ->
     observe_file dir (append_bytes dir "run") (with_request dir request input) 0 whole
@@ -336,7 +310,7 @@ let control :=
     | false -> (
       let old   := "(stand.spare + 2 * v) n";
       let _     := build_edited dir name old "(stand.spare + 2 * v) (n + 1)";
-      let input := fixture "modules/joins.json";
+      let input := graph_file "modules/joins.json";
       let exe   := append_bytes dir name;
       let whole := with_request dir "report dead" input;
       let _     := observe_file dir exe whole 0
@@ -347,10 +321,8 @@ let control :=
 
 let build_edited :=
   | (dir name old new : bytes) : u32 -> (
-    let source := load_within 163840 (append_bytes dir "optimize.lyr");
-    let unit   := append_bytes dir (append_bytes name ".lyr");
-    let _      := edited source old new |> save unit;
-    let _      := compile_wide dir unit name;
+    let unit := write_edited dir "optimize.lyr" old new name;
+    let _    := compile_wide dir unit name;
     0
   )
 
@@ -445,11 +417,3 @@ let module_file :=
         made
       )
   )
-
-// The example, a module made of rows, or a file of this suite.
-let module_path :=
-  | (dir name : bytes) : bytes -> match true with
-    | _ when same name "sum"     -> "coda/examples/sum.json"
-    | _ when same name "numbers" -> append_bytes dir "numbers.json"
-    | _ when same name "wrong"   -> append_bytes dir "wrong.json"
-    | _ -> append_bytes "modules/" (append_bytes name ".json") |> fixture

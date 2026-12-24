@@ -1,0 +1,230 @@
+// Lower the instructions of a block. A value without a spot is a literal
+// that is written where it is needed, or a result that nobody reads. An i32
+// in a register has zeros above it.
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.code
+
+let env.coda.machine.registers
+
+let env.coda.machine.tables
+
+let env.coda.machine.constants
+
+let env.coda.machine.forms
+
+let env.coda.machine.arm64
+
+let env.coda.machine.frame
+
+let env.coda.machine.jumps
+
+// Registers for operands without one, and for the division of a remainder.
+let {public} spare := 16
+
+let {public} other := 17
+
+let quotient       := 15
+
+let {public} instruction :=
+  | (b : bytes) (at v to : u32) : u32 -> match code.form b at with
+    | words.literal  -> literal b v to
+    | words.pair     -> pair b at v to
+    | words.single   -> single b at v to
+    | words.calling  -> to
+    | words.formless -> to
+
+// Bring a value into a register, which is its own or the given one.
+let {public} bring :=
+  | (b : bytes) (v given to : u32) : (u32, u32) -> (
+    let spot := tables.spot b v;
+    match spot with
+      | 0 -> (given, number b v given to)
+      | _ when spot < registers.first_slot -> (spot - 1, to)
+      | _                                  -> (given, frame.fetch b given spot to)
+  )
+
+let number :=
+  | (b : bytes) (v d to : u32) : u32 ->
+    arm64.literal b d (constants.low b v) (constants.high b v) to
+
+let operand :=
+  | (b : bytes) (place given to : u32) : (u32, u32) -> (
+    let v := cells.load b place;
+    bring b v given to
+  )
+
+// The register in which a value is computed.
+let target :=
+  | (b : bytes) (v : u32) : u32 -> match tables.spot b v < registers.first_slot with
+    | true  -> tables.spot b v - 1
+    | false -> spare
+
+let keep :=
+  | (b : bytes) (v d to : u32) : u32 -> (
+    let spot := tables.spot b v;
+    match spot < registers.first_slot with
+      | true  -> to
+      | false -> frame.keep b d spot to
+  )
+
+let literal :=
+  | (b : bytes) (v to : u32) : u32 -> match tables.spot b v with
+    | 0 -> to
+    | _ -> (
+      let d := target b v;
+      number b v d to |> keep b v d
+    )
+
+let single :=
+  | (b : bytes) (at v to : u32) : u32 -> match tables.spot b v with
+    | 0 -> to
+    | _ -> (
+      let d := target b v;
+      let (x, next) := operand b (at + 2) spare to;
+      let done := match code.operation b at |> words.conversion_of with
+        | words.wrap     -> arm64.lower_half b d x next
+        | words.extend_u -> match d = x with
+          | true  -> next
+          | false -> arm64.move b d x next
+        | words.extend_s -> arm64.with_sign b d x next;
+      keep b v d done
+    )
+
+// What an operation takes on this processor.
+let kind := (
+  | simple
+  | divides
+  | remains
+  | compares
+)
+
+let operation :=
+  | (b : bytes) (at : u32) : words.arithmetic ->
+    code.operation b at |> words.arithmetic_of
+
+let kind_of :=
+  | (b : bytes) (at : u32) : kind -> match operation b at with
+    | words.add   -> simple
+    | words.sub   -> simple
+    | words.mul   -> simple
+    | words.div_u -> divides
+    | words.rem_u -> remains
+    | words.div_s -> divides
+    | words.rem_s -> remains
+    | words.and   -> simple
+    | words.or    -> simple
+    | words.xor   -> simple
+    | words.shl   -> simple
+    | words.shr_u -> simple
+    | words.shr_s -> simple
+    | words.eq    -> compares
+    | words.ne    -> compares
+    | words.lt_u  -> compares
+    | words.lt_s  -> compares
+
+let pair :=
+  | (b : bytes) (at v to : u32) : u32 -> match tables.spot b v with
+    | 0 -> unread b at to
+    | _ -> (
+      let d    := target b v;
+      let next := compute b at d to;
+      let done := match kind_of b at with
+        | simple   -> next
+        | divides  -> next
+        | remains  -> next
+        | compares -> arm64.set_if b d (condition b at) next;
+      keep b v d done
+    )
+
+// A division whose result nobody reads can still trap.
+let unread :=
+  | (b : bytes) (at to : u32) : u32 -> match kind_of b at with
+    | simple   -> to
+    | divides  -> divisor b at to
+    | remains  -> divisor b at to
+    | compares -> to
+
+let divisor :=
+  | (b : bytes) (at to : u32) : u32 -> (
+    let (y, next) := operand b (at + 4) other to;
+    nonzero b at y next
+  )
+
+// Trap here if the divisor of a division is zero, unless it is a literal
+// that is not.
+let nonzero :=
+  | (b : bytes) (at y to : u32) : u32 -> (
+    let v := cells.load b (at + 4);
+    let n := match constants.is_known b v with
+      | false -> 0
+      | true  -> match constants.high b v with
+        | 0 -> constants.low b v
+        | _ -> 1;
+    match n with
+      | 0 -> (
+        let w := arm64.jump_if_zero (code.type b at) y;
+        jumps.to_known b w tables.trap to
+      )
+      | _ -> to
+  )
+
+// Bring the result into d. A comparison leaves it in the flags instead.
+let compute :=
+  | (b : bytes) (at d to : u32) : u32 -> match forms.held b at with
+    | 0 -> of_registers b at d to
+    | _ -> of_number b at (forms.held b at) d to
+
+let of_registers :=
+  | (b : bytes) (at d to : u32) : u32 -> (
+    let type := code.type b at;
+    let (x, then) := operand b (at + 2) spare to;
+    let (y, next) := operand b (at + 4) other then;
+    match kind_of b at with
+      | simple   -> arm64.operation b (operation b at) type d x y next
+      | divides  ->
+        nonzero b at y next |> arm64.operation b (operation b at) type d x y
+      | remains  ->
+        nonzero b at y next
+          |> arm64.operation b (operation b at) type quotient x y
+          |> arm64.multiply_subtract b type d quotient y x
+      | compares -> arm64.compare b type x y next
+  )
+
+// An operation on one operand and a number that the instruction holds.
+let of_number :=
+  | (b : bytes) (at held d to : u32) : u32 -> (
+    let type := code.type b at;
+    let (x, next) := operand b (2 * at + 6 - held) spare to;
+    match forms.of b at held with
+      | forms.absent         -> next
+      | forms.plus         n -> arm64.add_number   b type d x n next
+      | forms.minus        n -> arm64.sub_number   b type d x n next
+      | forms.left         n -> arm64.shl_number   b type d x n next
+      | forms.right        n -> arm64.shr_u_number b type d x n next
+      | forms.signed_right n -> arm64.shr_s_number b type d x n next
+      | forms.lowest       n -> arm64.keep_bits    b type d x n next
+      | forms.against      n -> arm64.compare_number b type x n next
+  )
+
+// A switch right behind a comparison only needs the flags.
+let {public} flags :=
+  | (b : bytes) (at to : u32) : u32 -> compute b at spare to
+
+// The condition that says yes after a comparison. If the instruction holds
+// the first operand, the other one is on the left.
+let {public} condition :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let yes := match code.operation b at - words.first_comparison with
+      | 0 -> arm64.equal
+      | 1 -> arm64.different
+      | 2 -> arm64.below
+      | _ -> arm64.less;
+    match forms.held b at - at with
+      | 2 -> arm64.mirrored yes
+      | _ -> yes
+  )
+
+let env.module := env.coda.machine.compute
