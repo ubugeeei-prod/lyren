@@ -169,6 +169,19 @@ rule by rule. Anything else that parses is unsupported, not rejected.
   provider, as MEM.ALLOC.025 records. The
   [placement replay](../../tests/compiler/placement/README.md) owns those
   rules in the generator.
+- **Pointers.** `ptr t` is a raw pointer that only reads and `ptr_mut t`
+  one that also writes. `ptr.from_ref` derives the first from a `ref`
+  origin and `ptr.from_mut` the second from a `mut` origin, as
+  [addresses and access authority](../.x/spec/23-provenance.md) asks.
+  Neither has an effect. `ptr.read` reads through `ptr`, `ptr.write`
+  writes through `ptr_mut`, and both request `unsafe`. A `ptr` where
+  `ptr_mut` is expected is a type error, since a write may not recover
+  permission from a shared view, and a `ptr_mut` does not narrow to a
+  `ptr` yet. The boundary `with unsafe (e)` discharges `unsafe` from `e`
+  and adds its other effects to the enclosing computation. Every other
+  handler leaves `unsafe` in place. The sequence form
+  `let _ := with unsafe;` is unsupported. A pointer keeps no loan of its
+  origin, as a `ref` result keeps none.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry

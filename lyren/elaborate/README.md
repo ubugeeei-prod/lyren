@@ -117,22 +117,24 @@ used that way.
 
 A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t`, `slice t`, `box t`, `vec t`,
-`provider`, `layout packed t` for a record `t` or a function `a -> b`.
+`ptr t`, `ptr_mut t`, `provider`, `layout packed t` for a record `t` or
+a function `a -> b`.
 The packed layout is a distinct type whose representation is the
 record's, so `wire_header (magic := 1,)` constructs one, but a `header`
 and a `layout packed header` do not convert. Only the packed modifier is
 read here; `layout c` and `layout (align n)` remain unsupported. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
-`fail`, `diverge`, `random` and `alloc`. The prelude supplies `true`,
-`false`, `some`, `none`, `cell : a -> cell a`,
+`fail`, `diverge`, `random`, `alloc` and `unsafe`. The prelude supplies
+`true`, `false`, `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
 input and never returns, a constructor for each integer type, such
 as `u8 : u8 -> u8` in `u8 3`, the storage words
 `box` and `box.init : a -> box a / alloc, fail`,
 `arena : u32 -> provider` and `alloc`, which makes a handler of a
-provider, and the failure handler `attempt`. The integer types are
+provider, the members of `ptr`, see the [rules](rules.md), the failure
+handler `attempt` and the boundary `unsafe`. The integer types are
 `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64` and `i128`.
 
 An implicit input `{e : effect}` binds an effect variable, which a
@@ -306,7 +308,8 @@ no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
 runs a program. No unit can construct a slice or a vec yet, and the
-evaluator cannot run `box`, `box.init`, `arena` or `alloc`. The
+evaluator cannot run `box`, `box.init`, `arena`, `alloc` or a pointer
+operation. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the

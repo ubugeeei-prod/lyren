@@ -5,7 +5,7 @@
 // solves stays in the effects of the call, unresolved, and no guard admits it.
 
 // An effect set is a mask with one bit per operation family. C0 has no
-// bitwise operators, so the set operations walk the eight bits.
+// bitwise operators, so the set operations walk the bits.
 let effect_log := 1
 
 let effect_state := 2
@@ -20,8 +20,17 @@ let effect_random := 32
 
 let effect_alloc := 64
 
+// A call that performs an unchecked pointer operation requests unsafe.
+// Only the unsafe boundary discharges it; another handler leaves it in
+// the enclosing computation.
+let effect_unsafe := 128
+
+// Above the mask, with room for the mark of an attempt body, an effect
+// word counts effect variables from one.
+let effect_span := 512
+
 let mask_union :=
-  | (first second bit : u32) : u32 -> match 128 < bit with
+  | (first second bit : u32) : u32 -> match (effect_span / 2) < bit with
     | true  -> 0
     | false -> (
       let rest := mask_union first second (bit * 2);
@@ -32,17 +41,17 @@ let mask_union :=
     )
 
 // A mask lies within another when their union adds nothing to it. Every
-// caller starts at bit 1 with an outer mask of the eight bits.
+// caller starts at bit 1 with an outer mask of every bit.
 let mask_within :=
   | (inner outer bit : u32) : bool -> (mask_union inner outer bit) == outer
 
-// An effect word holds a mask in its low byte and an effect variable,
+// An effect word holds a mask below effect_span and an effect variable,
 // counted from one, above it. Zero is pure.
 let effect_bits :=
-  | (word : u32) : u32 -> word % 256
+  | (word : u32) : u32 -> word % effect_span
 
 let effect_variable :=
-  | (word : u32) : u32 -> word / 256
+  | (word : u32) : u32 -> word / effect_span
 
 // The effects of the computation being checked accumulate in one effect
 // word: a mask and at most one effect variable. A second variable leaves
@@ -99,7 +108,7 @@ let merge_words :=
       | _ when right == 0 -> left
       | _ when left == right -> left
       | _ -> unresolved_variable;
-    mask + (variable * 256)
+    mask + (variable * effect_span)
   )
 
 let solve :=
@@ -178,16 +187,22 @@ let restore_effects :=
 let synth_scope :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let handler := first_child b node;
+    let body := next_sibling b handler;
     let at := node_start b node;
-    let failure := prelude_head b e (unwrapped b handler) word_attempt;
-    let found := match failure with
-      | true  -> 0
-      | false -> resolve e (synth b e handler use_consume);
+    let named := match prelude_head b e (unwrapped b handler) word_attempt with
+      | true  -> word_attempt
+      | false -> match prelude_head b e (unwrapped b handler) word_unsafe with
+        | true  -> word_unsafe
+        | false -> 0;
+    let found := match named with
+      | 0 -> resolve e (synth b e handler use_consume)
+      | _ -> 0;
     match type_kind e found with
       | _ when elaborate_failed e -> 0
-      | _ when failure -> attempt_within b e (next_sibling b handler) how at
+      | _ when named == word_attempt -> attempt_within b e body how at
+      | _ when named == word_unsafe -> unsafe_within b e body how at
       | 11 -> unsupported e missing_expression at
-      | 32 -> synth b e (next_sibling b handler) how
+      | 32 -> synth b e body how
       | _  -> reject_rule e rule_type (node_start b handler)
   )
 
@@ -195,10 +210,49 @@ let synth_scope :=
 // failure domain that this fragment does not track.
 let type_result := 33
 
-// Bit 128 of a computation's effect word marks what an attempt scope
+// Bit 256 of a computation's effect word marks what an attempt scope
 // protects, see apply_call. No effect has it, and a nested computation
 // starts without it.
-let attempt_body := 128
+let attempt_body := 256
+
+// The body of a protected scope starts with the marker its caller gives,
+// runs with that marker, and then adds its remaining effects to the
+// enclosing computation. One effect is handled: fail for attempt, unsafe
+// for the unsafe boundary. A wrap of one gives attempt's result type; the
+// unsafe boundary keeps the body's own type.
+let scope_within :=
+  | (b e : bytes) (body how at marker effect wrap : u32) : u32 -> (
+    let saved := body_effects e;
+    let _ := restore_effects e marker;
+    let ty := synth b e body how;
+    let latent := (body_effects e) - marker;
+    let _ := restore_effects e saved;
+    let handled := match mask_has (effect_bits latent) effect with
+      | true  -> latent - effect
+      | false -> latent;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 0 < (effect_variable latent) -> unsupported e missing_effect_set at
+      | _ -> (
+        let _ := add_effect_word e handled;
+        match wrap with
+          | 1 -> new_type e type_result ty 0 0 at
+          | _ -> ty
+      )
+  )
+
+// An unsafe boundary protects a body as chapter 21 asks: the body may
+// perform unchecked pointer operations, which request unsafe, and the
+// boundary discharges that request. Every other effect of the body still
+// reaches the enclosing computation, and a boundary inside an attempt
+// scope keeps the scope's mark.
+let unsafe_within :=
+  | (b e : bytes) (body how at : u32) : u32 -> (
+    let marker := match mask_has (effects e) attempt_body with
+      | true  -> attempt_body
+      | false -> 0;
+    scope_within b e body how at marker effect_unsafe 0
+  )
 
 // What attempt protects has effects of its own, which start with the mark
 // of an attempt body. attempt handles every failure in it, so its effects
@@ -209,21 +263,6 @@ let attempt_body := 128
 // failures that the result would have to tell apart, which is unsupported
 // too.
 let attempt_within :=
-  | (b e : bytes) (body how at : u32) : u32 -> (
-    let saved := body_effects e;
-    let _ := restore_effects e attempt_body;
-    let ty := synth b e body use_consume;
-    let latent := (body_effects e) - attempt_body;
-    let _ := restore_effects e saved;
-    let handled := match mask_has (effect_bits latent) effect_fail with
-      | true  -> latent - effect_fail
-      | false -> latent;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when 0 < (effect_variable latent) -> unsupported e missing_effect_set at
-      | _ when opposite (how == use_discard) -> unsupported e missing_expression at
-      | _ -> (
-        let _ := add_effect_word e handled;
-        new_type e type_result ty 0 0 at
-      )
-  )
+  | (b e : bytes) (body how at : u32) : u32 -> match how == use_discard with
+    | true  -> scope_within b e body use_consume at attempt_body effect_fail 1
+    | false -> unsupported e missing_expression at
