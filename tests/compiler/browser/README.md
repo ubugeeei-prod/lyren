@@ -82,14 +82,14 @@ case.
 
 | Page | What happens | What has to be left |
 | --- | --- | --- |
-| `search.html` | 70,000 letters in the field | All 269 rules, no search field |
+| `search.html` | 70,000 letters in the field | All 269 rules, a message, no search field |
 | `queue.html` | 70,000 letters in the field | The last result, a message, no control that does nothing |
 | `picker.html` | 70,000 letters in the filter | All 688 entries, also those that the filter had hidden. One can still choose. |
 | `playground.html` | A division by zero, a program that never ends, one that C0 rejects | A message each time. Stop ends the second one and its worker. Go to the location selects the error of the third, and the repair typed there runs. |
 
 Then a copy with a damaged first module opens. No browser compiles it. The text
-of the page has to stand without a control that does nothing. The labs and the
-picker say that nothing runs, and the playground also says why. The check of the
+of the page has to stand without a control that does nothing. Each page but the
+guide says that nothing runs, and the playground also says why. The check of the
 working page has to fail on the copy, with exactly the message that its first
 missing node gives. Last, the page opens without scripts and has to be readable
 as well.

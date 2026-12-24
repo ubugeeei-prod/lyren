@@ -140,11 +140,12 @@ conversion stays in the field. Type `所有` instead to list 12 rules.
 Three have it in the title. The others mention it in the statement,
 premise or example. The field also matches code and outcomes. Clear
 the field to hide all the result links.
-The section index and full text stay available even if Wasm cannot
-start. The native tests exercise the event bytes, the whole chapter
-and link destinations. A [browser](../../tests/compiler/browser/) takes
-these steps with 衛生 and reads the accessibility tree. Nobody has heard
-yet how a screen reader announces the count.
+If Wasm cannot start or stops later, the page says that the search is
+off. The section index and full text stay available. The native tests
+exercise the event bytes, the whole chapter and link destinations. A
+[browser](../../tests/compiler/browser/) takes these steps with 衛生 and
+reads the accessibility tree. Nobody has heard yet how a screen reader
+announces the count.
 
 ## Offline lab downloads
 
