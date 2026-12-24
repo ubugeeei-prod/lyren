@@ -71,8 +71,12 @@ compiler optimizes direct self calls in tail position. Each call has a
 frame with 62 usable word slots. A byte region occupies two slots. The
 remaining slots are scratch storage. Region bounds are checked before access.
 
-A sum can have up to 128 variants. Each sum value occupies two words
-for the tag and either an inline scalar or a pointer to its arena payload.
+A sum can have up to 128 variants. An enumeration, a sum whose variants are
+all bare names, takes one word for the tag. Any other sum takes two, the tag
+and either an inline scalar or a pointer to its arena payload. A match tests
+the tag in every arm but the last, so one over two bare names compiles to the
+[same image](../../../../tests/compiler/semantics/programs/switch.lyr) as one
+over a bool.
 Forward and mutual recursion are supported. [Tree traversal](../../../compiler/examples/tree.lyr)
 demonstrates a shared subtree. [Labels](../../../.x/spec/s0/#labeled-products)
 are part of a product's type and take no space: `components` reads types and
