@@ -154,6 +154,11 @@ in which it is positive to one in which it is negative. A natural variable
 with a negative coefficient can also be dropped from its row. Each new row
 costs one step and keeps the weight of every row that it came from.
 
+- Keep the rows in one order: the facts in scope order, the negated goal, then
+  each new row as it arises. Combine every row in which the variable is
+  positive, in this order, with every row in which it is negative, in this
+  order. The rows that only drop the variable follow in the same order. So a
+  budget or a full table always stops the search at the same row.
 - A row with a negative constant, no positive natural coefficient and no
   integer variable is a contradiction. The weight of the negated goal in it
   is the divisor of the node. The other weights are those of the premises.
