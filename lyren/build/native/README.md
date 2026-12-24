@@ -22,7 +22,7 @@ The self-test requires these files, with the exact names shown.
 
 | File | Contents in concatenation order |
 | --- | --- |
-| `bind.lyr` | [C0 sources](../../bootstrap/c0/core/), `process_entry.lyr` |
+| `bind.lyr` | [C0 sources](../../bootstrap/c0/core/), `process_entry.lyr`, without their comment lines |
 | `link.lyr` | `linux_x64.lyr`, `linux_process.lyr` |
 | `single file.lyr` | [C0 sources](../../bootstrap/c0/core/), `linux_x64.lyr`, `process.lyr`, `lyren/build/native.lyr` |
 | `lyren` | LRP1 executable built from `single file.lyr` |
@@ -48,7 +48,8 @@ chunks at a time. As with lyren, runtime traps can also exit 1.
 ## Prepare the source units
 
 Start from the repository root. Run each command only after the previous
-one succeeds. The [input filter](bind_input.lyr) removes indentation,
+one succeeds. C0 reads at most 122,879 bytes, so the binder loses its comment
+lines here. The [input filter](bind_input.lyr) removes indentation,
 whole-line comments and spaces that separate no two tokens from the
 driver before binding. Replay uses the same
 filtered file to reproduce the executable.
@@ -58,7 +59,7 @@ dir=$(mktemp -d)
 n=lyren/compiler/backends/native
 c=lyren/bootstrap/c0/core
 h=lyren/build/native
-cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" > "$dir/bind.lyr"
+sed '/^[[:space:]]*\/\//d' "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$n/process_entry.lyr" > "$dir/bind.lyr"
 cat "$n/linux_x64.lyr" "$n/linux_process.lyr" > "$dir/link.lyr"
 cat "$c"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$n"/{linux_x64,process}.lyr lyren/build/native.lyr > "$dir/driver.lyr"
