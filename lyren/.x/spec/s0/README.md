@@ -21,7 +21,7 @@ decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":=" "new" type
         | "let" name ":=" "|" group+ [":" type] "->" body
         | "let" name ":=" ("|" head [":" type] "->" body)+
-        | "let" name ":" type "->" type "=" ("|" pat "->" body | arm+)
+        | "let" name ":" type "->" type bind ("|" pat "->" body | arm+)
 head    = "(" shape ":" type ")" | shape
 shape   = decimal | "true" | "false" | name [pat] | "_"
         | "[" "]" | "[" pat "," ".." pat "]"
@@ -37,7 +37,7 @@ body    = expr | "match" expr "with" arm+
 expr    = infix ("|>" name atom*)*
 infix   = operand (op operand)*
 operand = atom | name atom+
-        | "(" ("let" pat [":" type] ("=" | ":=") body ";")+ body ")"
+        | "(" ("let" pat [":" type] bind body ";")+ body ")"
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr ("," expr)+ ")"
@@ -46,8 +46,14 @@ atom    = "bytes" quoted | decimal | "true" | "false" | name
 arm     = "|" (decimal | "_") ["when" expr] "->" body
         | "|" (name [pat] | "true" | "false") "->" body
         | "|" ("[" "]" | "[" pat "," ".." pat "]") "->" body
-op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
+op      = "+" | "-" | "*" | "/" | "%" | "<" | "=" | "=="
+bind    = ":=" | "="
 ```
+
+Write `:=` to bind and `=` to compare two numbers, as the
+[next dialect](../10-elaboration.md#binding-update-and-equality) does. The
+sign `==` for the comparison and `=` right after a name, its type or a pattern
+of `let` are earlier spellings with the same meaning.
 
 Each application supplies one argument. A product is one argument.
 [Precedence](#pipelines-and-operator-precedence) orders the operators. Resolve explicit signatures first, allowing recursion.
@@ -525,7 +531,7 @@ one that needs a further input is E21. Pipes group from the left and bind looses
 operand or an input.
 
 Application binds tighter than every operator. Then `*`, `/` and `%` bind
-tighter than `+` and `-`, and those tighter than `==` and `<`. Operators of
+tighter than `+` and `-`, and those tighter than `=` and `<`. Operators of
 one level group from the left, as `a - b - c` is `(a - b) - c`. A comparison
 returns bool, which no operator takes, so comparisons do not chain. The
 next dialect reads these forms alike. A source that was accepted before
