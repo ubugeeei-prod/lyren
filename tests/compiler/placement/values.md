@@ -290,16 +290,20 @@ the recursion of wide_flow, rejects wide_over, wide_under, wide_negative,
 wide_joined and wide_payload as the generator does and leaves wide_twice and
 wide_word unsupported. The `.out` files of the
 wide programs hold numbers worked out with integers of any size.
-text_built matches its numerals, which the checker
-does not read yet. It accepts signed_texts and signed_word, whose runs
+It does not read the recursion of text_built.
+It accepts signed_texts and signed_word, whose runs
 give the same values, and signed_effects and signed_diverge, whose runs
-give `value 3`, and rejects signed_input and signed_result for type at
-the signature, where the generator leaves the first unsupported and
-rejects the second at its body. It rejects bool_cover, bool_foreign and
-bool_pattern at the same offsets, and accepts bool_spare, whose run gives
-the same values, and bool_option, whose run gives `value some true`. It does
-not read comparisons, `∧`, `∨`, `¬` and constructors yet, so the `.out` files
-of the other bool programs come from the rules, worked out by hand.
+give `value 3`, and rejects signed_input and signed_result for type, the
+first at its input, which the generator leaves unsupported at the signature,
+and the second at the same offset. It accepts bool_order, bool_less,
+bool_demand and bool_spare, whose runs give the same values and logs, and
+bool_option and bool_field, whose runs give `value some true` and `value 3`.
+It rejects bool_cover, bool_foreign, bool_pattern, bool_left, bool_right and
+bool_not at the same offsets, and bool_equal and bool_unequal for their
+operator. It leaves bool_order_bool and bool_chain unsupported at the same
+offsets and bool_mixed at its `true`. It does not read `1 < 2`, two numerals
+without a type, in bool_flow, nor the recursion of bool_tail, so the `.out`
+files of these two come from the rules, worked out by hand.
 The checker accepts equal_words, equal_guards, equal_options and
 equal_joined, whose runs give the same values, and equal_sum. It rejects
 equal_mixed, equal_number, equal_ready and equal_cover_bool at the same
@@ -327,12 +331,10 @@ whose runs give the same values, and
 pattern_failure, whose arena the evaluator does not read. The events come
 from the rules, worked out by hand. It rejects pattern_cover,
 pattern_foreign, pattern_wide, pattern_missed and pattern_below at the same
-offsets, and leaves pattern_binders, pattern_payload and the recursion of
-pattern_deep unsupported. It accepts pattern_deeper and pattern_steps, whose
-runs give 0 and 9999, since the limits are the generator's own. It accepts pattern_spare,
-although it leaves an arm on a sum that earlier arms cover unsupported
-elsewhere: it misses some, here one whose numeral an earlier binder
-covers. The run gives `value 1`.
+offsets, and leaves pattern_binders, pattern_payload, pattern_spare and the
+recursion of pattern_deep unsupported. It accepts pattern_deeper and
+pattern_steps, whose runs give 0 and 9999, since the limits are the
+generator's own.
 The checker accepts name_float, name_input, name_held and name_passed. It
 leaves name_exact unsupported and rejects name_member and name_value at the
 same offsets.

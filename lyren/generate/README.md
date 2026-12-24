@@ -283,7 +283,8 @@ chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `u32`s and the same forms of `sub` and `mul`, `a & b`, `(a | b)`, `a ^ b` and `~a` of `u32`s, `a << 3` and
 `a >> 3` by a numeral below 32,
 `a < b`, `a > b`, `a <= b` and `a >= b` of two integers of one type, `true`,
-`false`, `a && b`, `a || b` and `!a` of bools, `cell e`, `cell.set c e`,
+`false`, `a && b`, `a || b` and `!a` of bools, `decide_bool (a = b)` of two
+integers of one type or two bools, `cell e`, `cell.set c e`,
 `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
