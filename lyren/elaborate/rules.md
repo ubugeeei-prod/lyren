@@ -102,8 +102,9 @@ inputs, type parameters, sums, records and overload sets.
   so the sequence's value must hold no loan of it: a sequence that binds
   a local gives a truth value, a number, a text, unit or a product of
   these, and any other value, such as a loan or a function, is
-  unsupported, as are several names or a pattern, `let x := mut e;` and
-  `let _ := with h;`.
+  unsupported, as are several names or a pattern, `let _ := with h;` and
+  `let x := mut e;` of anything
+  but an [array](arrays.md).
 - **Equality.** `x = y` is the type of the paths from `x` to `y`, by
   [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality).
   This fragment reads it as the condition of a guard, see Guards, and in

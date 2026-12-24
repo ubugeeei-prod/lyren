@@ -69,21 +69,21 @@ let borrow_held_by :=
       | _ -> index + 1 < borrow_word e i 5
 
 // The next use of a local reads or lends only the elements from low up to
-// high. The use takes the range, and without one it means every element.
+// high. The use takes the range, and without one it means every element. The
+// second word counts down from most_word, so zeros mean that.
 let limit_use :=
   | (e : bytes) (low high : u32) : u32 -> (
-    let _ := store_word e elaborate_part 1;
-    let _ := store_word e (elaborate_part + 4) low;
-    store_word e (elaborate_part + 8) high
+    let _ := store_word e elaborate_part low;
+    store_word e (elaborate_part + 4) (most_word - high)
   )
 
 let taken_part :=
-  | (e : bytes) : (u32, u32) -> match load_word e elaborate_part with
-    | 0 -> (0, most_word)
-    | _ -> (
-      let _ := store_word e elaborate_part 0;
-      (load_word e (elaborate_part + 4), load_word e (elaborate_part + 8))
-    )
+  | (e : bytes) : (u32, u32) -> (
+    let low  := load_word e elaborate_part;
+    let high := most_word - load_word e (elaborate_part + 4);
+    let _    := limit_use e 0 most_word;
+    (low, high)
+  )
 
 // The local, counted from one, that the operand of an index names, or zero.
 let local_operand :=
@@ -106,19 +106,17 @@ let synth_part :=
 // none. A move takes the storage from an empty one too.
 let borrow_conflicts :=
   | (e : bytes) (i owner low high how : u32) : bool -> (
-    let first := borrow_word e i 1;
-    let last  := borrow_word e i 2;
-    let mode  := borrow_word e i 3;
+    let last := borrow_word e i 2;
+    let mode := borrow_word e i 3;
+    let stop := match high < last with
+      | true  -> high
+      | false -> last;
     match true with
       | _ when opposite (borrow_word e i 0 = owner) -> false
       | _ when mode = borrow_captured               -> false
-      | _ when how = use_consume       -> true
-      | _ when opposite (first < last) -> false
-      | _ when opposite (low < high)   -> false
-      | _ when opposite (low < last)   -> false
-      | _ when opposite (first < high) -> false
-      | _ when how = use_exclusive     -> true
-      | _                              -> borrow_shared < mode
+      | _ when how = use_consume -> true
+      | _ when newer low (borrow_word e i 1) < stop -> borrow_shared < mode + how / 2
+      | _                                           -> false
   )
 
 // Two more facts of a name, see flow.lyr: it lost elements that it borrows,
@@ -268,21 +266,26 @@ let newest_part :=
       newest_part e (i + 1) (newer newest owner)
     )
 
-// Set a word of every pending loan from i on: activate starts exclusive ones,
-// and hold_borrows gives them to the bindings from first up to stop.
+// Start the exclusive loans that are pending from i on. With doubt set, each
+// pending loan may be none of the value's.
 let activate :=
-  | (e : bytes) (i : u32) : u32 -> match i < borrow_count e with
+  | (e : bytes) (i : u32) (doubt : bool) : u32 -> match i < borrow_count e with
     | false -> 0
     | true  -> (
-      let starts := match borrow_word e i 3 with
-        | 2 -> borrow_pending e i
-        | _ -> false;
-      let _ := match starts with
-        | true  -> set_borrow e i 3 borrow_exclusive
-        | false -> 0;
-      activate e (i + 1)
+      let _ := match borrow_pending e i with
+        | false -> 0
+        | true  -> (
+          let _ := match borrow_word e i 3 with
+            | 2 -> set_borrow e i 3 borrow_exclusive
+            | _ -> 0;
+          match doubt with
+            | true  -> set_borrow e i 7 1
+            | false -> 0
+        );
+      activate e (i + 1) doubt
     )
 
+// Give the pending loans from i on to the bindings from first up to stop.
 let hold_borrows :=
   | (e : bytes) (i first stop flags : u32) : u32 -> match i < borrow_count e with
     | false -> 0
@@ -312,25 +315,12 @@ let tells_loan :=
 
 // A call's result may keep every loan that its arguments took. With one
 // argument it can keep no other, and with several no one says which.
-let doubt_borrows :=
-  | (e : bytes) (i : u32) : u32 -> match i < borrow_count e with
-    | false -> 0
-    | true  -> (
-      let _ := match borrow_pending e i with
-        | true  -> set_borrow e i 7 1
-        | false -> 0;
-      doubt_borrows e (i + 1)
-    )
-
 let result_borrows :=
   | (e : bytes) (mark result : u32) (single : bool) : u32 -> (
     let certain := match single with
       | true  -> tells_loan e result
       | false -> false;
-    let _ := activate e mark;
-    match certain with
-      | true  -> 0
-      | false -> doubt_borrows e mark
+    activate e mark (opposite certain)
   )
 
 // Move the rows that stay to the front of the table from i on. next is where

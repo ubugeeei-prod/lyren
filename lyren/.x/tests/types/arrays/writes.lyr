@@ -1,0 +1,365 @@
+// TYP.ARRAY - 21, Placement and costs, and 30, Operation preconditions: a
+// write to an element of an array, of an exclusive slice and of stack.array.
+// Chapter 2 gives place := e an existing assignable place. No chapter says
+// what an element of stack.array holds before its first write, so no case
+// reads one then.
+
+// xs[i] := e writes the element of an array that mut bound.
+let place := (
+  id := "TYP.ARRAY.080",
+  source := raw """
+    let main :=
+      | () -> (let xs : array u8 4 := mut [1, 2, 3, 4]; xs[0] := 9; xs[0] + xs[1])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "11"),
+)
+
+// The value runs before the write, so it reads the old element.
+let own_value := (
+  id := "TYP.ARRAY.081",
+  source := raw """
+    let main :=
+      | () -> (let xs : array u8 4 := mut [1, 2, 3, 4]; xs[1] := xs[1] + 7; xs[1])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "9"),
+)
+
+// An exclusive slice writes the elements of its owner, which reads them once
+// the loan has ended.
+let through_slice := (
+  id := "TYP.ARRAY.082",
+  source := raw """
+    let set :=
+      | (s : mut (slice u8 2)) (n : u8) -> (s[0] := n; s[1] := n + 1;)
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := mut [1, 2, 3, 4];
+        set (mut xs[1..3]) 7;
+        xs[1] + xs[2]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "15"),
+)
+
+// Element 1 of xs[2..4] is element 3 of xs.
+let local_slice := (
+  id := "TYP.ARRAY.083",
+  source := raw """
+    let main :=
+      | () -> (
+        let xs : array u8 4 := mut [1, 2, 3, 4];
+        let s := mut xs[2..4];
+        s[1] := 9;
+        xs[2] + xs[3]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "12"),
+)
+
+// A mut loan of the whole array writes in place too.
+let whole_loan := (
+  id := "TYP.ARRAY.084",
+  source := raw """
+    let put :=
+      | (a : mut (array u8 4)) -> (a[2] := 40;)
+
+    let main :=
+      | () -> (let xs : array u8 4 := mut [1, 2, 3, 4]; put xs; xs[2])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "40"),
+)
+
+// A signed element holds a negative value.
+let signed := (
+  id := "TYP.ARRAY.085",
+  source := raw """
+    let main :=
+      | () -> (let xs : array i8 2 := mut [1, 2]; xs[1] := -7; xs[1])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "-7"),
+)
+
+// A guard proves the bound of the write, as of a read.
+let guarded := (
+  id := "TYP.ARRAY.086",
+  source := raw """
+    let put :=
+      | (s : mut (slice u8 4)) (i : u32) -> match i with
+        | n when n < 4 -> (s[n] := 9;)
+        | _            -> ()
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := mut [1, 2, 3, 4];
+        put xs[0..4] 2;
+        put xs[0..4] 4;
+        xs[2] + xs[3]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "13"),
+)
+
+// A shared slice of elements 0 and 1 lives across a write to element 3.
+let beside := (
+  id := "TYP.ARRAY.087",
+  source := raw """
+    let sum :=
+      | (s : ref (slice u8 2)) : u8 -> s[0] + s[1]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := mut [1, 2, 3, 4];
+        let s := xs[0..2];
+        xs[3] := 9;
+        sum s
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// Writing element 1 is an exclusive access, which ends the slice.
+let stale := (
+  id := "TYP.ARRAY.088",
+  source := raw """
+    let sum :=
+      | (s : ref (slice u8 2)) : u8 -> s[0] + s[1]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := mut [1, 2, 3, 4];
+        let s := xs[0..2];
+        xs[1] := 9;
+        sum s
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 8, text := "xs[1] := 9"),
+    message := "s still borrows the elements 0 and 1.",
+  ),
+)
+
+// A last use of the slice in the value comes before the write.
+let read_first := (
+  id := "TYP.ARRAY.089",
+  source := raw """
+    let sum :=
+      | (s : ref (slice u8 2)) : u8 -> s[0] + s[1]
+
+    let main :=
+      | () -> (
+        let xs : array u8 4 := mut [1, 2, 3, 4];
+        let s := xs[0..2];
+        xs[1] := sum s;
+        xs[1]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// The index is below the length, as for a read.
+let past_end := (
+  id := "TYP.ARRAY.090",
+  source := raw """
+    let main :=
+      | () -> (let xs : array u8 4 := mut [1, 2, 3, 4]; xs[4] := 9; 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "xs[4]"),
+    message := "xs has 4 elements.",
+  ),
+)
+
+// The value has the type of the elements.
+let wrong_value := (
+  id := "TYP.ARRAY.091",
+  source := raw """
+    let main :=
+      | () -> (let xs : array u8 4 := mut [1, 2, 3, 4]; xs[0] := true; 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "true"),
+    message := "An element of xs is a u8.",
+  ),
+)
+
+// A place that mut did not bind is not written by name.
+let plain_binding := (
+  id := "TYP.ARRAY.092",
+  source := raw """
+    let main :=
+      | () -> (let xs : array u8 4 := [1, 2, 3, 4]; xs[0] := 9; 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := immutable_place,
+    at := (line := 2, text := "xs[0] := 9"),
+    message := "xs is not bound with mut.",
+  ),
+)
+
+// A shared slice lends its elements for reading only.
+let shared_slice := (
+  id := "TYP.ARRAY.093",
+  source := raw """
+    let put :=
+      | (s : ref (slice u8 2)) -> (s[0] := 9;)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 2, text := "s[0]"),
+    message := "s is a shared loan.",
+  ),
+)
+
+// A write through a loan has the effect state, which this type leaves out.
+let state := (
+  id := "TYP.ARRAY.094",
+  source := raw """
+    let put : mut (slice u8 2) -> () :=
+      | s -> (s[0] := 9;)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := effect,
+    at := (line := 1, text := "put : mut (slice u8 2) -> ()"),
+    message := "put changes storage of its caller.",
+  ),
+)
+
+// An element of stack.array reads back what was written to it.
+let stored := (
+  id := "TYP.ARRAY.095",
+  source := raw """
+    let main :=
+      | () -> (let buf := mut (stack.array u8 16); buf[3] := 7; buf[3])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7"),
+)
+
+// So it does through an exclusive slice of a part.
+let stored_slice := (
+  id := "TYP.ARRAY.096",
+  source := raw """
+    let set :=
+      | (s : mut (slice u8 2)) (n : u8) -> (s[0] := n; s[1] := n + 1;)
+
+    let main :=
+      | () -> (
+        let buf := mut (stack.array u8 16);
+        set (mut buf[4..6]) 7;
+        buf[4] + buf[5]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "15"),
+)
+
+// A slice of a slice reaches the same element, here 4 + 2 + 1.
+let stored_nested := (
+  id := "TYP.ARRAY.097",
+  source := raw """
+    let main :=
+      | () -> (
+        let buf := mut (stack.array u8 16);
+        let s := mut buf[4..12];
+        let t := mut s[2..4];
+        t[1] := 9;
+        buf[7]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "9"),
+)
+
+// The size that chapter 21 shows.
+let stored_large := (
+  id := "TYP.ARRAY.098",
+  source := raw """
+    let main :=
+      | () -> (let buf := mut (stack.array u8 4096); buf[4095] := 7; buf[4095])
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7"),
+)

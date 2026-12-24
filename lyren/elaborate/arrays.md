@@ -32,14 +32,32 @@ missing, so such an argument is unsupported, while shared access to an array
 where a `mut (slice t)` belongs, or a slice of another element type, is a type
 error. [TYP.ARRAY](../.x/tests/types/arrays/elements.lyr) shows each case.
 
+`xs[i] := e;` writes an element. `xs` is a local that `let xs := mut e;`
+bound to an array, or an exclusive loan of an array or a slice, such as an
+input `s : mut (slice u8 2)`. The index has the bound rule of a read, and `e`
+runs after it and has the type of the elements. The write is an exclusive use
+of that element when `e` has run, so `e` may still use a slice that the write
+then makes stale, and a slice of other elements stays usable. Writing through
+a loan adds the effect `state`, by
+[chapter 21](../.x/spec/21-resources.md#effects-and-handlers), and a write
+through a shared loan is a type error. An array that a plain `let` or a
+declaration bound is not written by name, an ownership error, since
+[chapter 02](../.x/spec/02-language.md) gives `mut` for a mutable place. Whether
+`mut xs[a..b]` may lend such an array is open, and the checker accepts it, as
+it accepts `mut h` of a plain `h`. Writing an owned input or a name of a
+pattern is unsupported, and so are `xs[a..b] := e`, `mut e` of a value that is
+no array and an update of a whole local.
+[TYP.ARRAY](../.x/tests/types/arrays/writes.lyr) shows each case.
+
 `let buf := stack.array t n;` binds an array of `n` values of `t` in the
 frame of its function, which [chapter 21](../.x/spec/21-resources.md#placement-and-costs)
 bounds and which no loan of it leaves. It is an `array t n`, so slices, loans
 and moves follow the rules above. No chapter says what the elements hold at
-first, so `t` is an integer type, for which every content is a value. Any
-other place for the call is unsupported, as in `f (stack.array u8 4)` and
-`let buf := mut (stack.array u8 4)`, and so is a length that is no numeral. A
-local or declaration named `stack` hides the word.
+first, so `t` is an integer type, for which every content is a value, and the
+evaluator stops as unsupported at a read of an element that nothing wrote.
+`let buf := mut (stack.array t n);` also lets `buf[i] := e` write. Any other
+place for the call is unsupported, as in `f (stack.array u8 4)`, and so is a
+length that is no numeral. A local or declaration named `stack` hides the word.
 [TYP.ARRAY](../.x/tests/types/arrays/storage.lyr) shows each case.
 
 ## Slices

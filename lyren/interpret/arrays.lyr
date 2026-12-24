@@ -16,6 +16,36 @@ let first_element :=
 let element_row :=
   | (v : bytes) (array i : u32) : u32 -> value_first v array + i * 16
 
+// The record of element i, also of an array of stack.array, which has records
+// only for the elements that the run reached.
+let element_place :=
+  | (v : bytes) (array i at : u32) : u32 -> (
+    let cells  := value_third v array;
+    let wanted := value_first v array + i;
+    let known  := match cells with
+      | 0 -> element_row v array i
+      | _ -> cell_row v (value_first v cells) wanted;
+    match known with
+      | 0 when opposite (run_halted v) -> (
+        let cell := new_value v value_element 0 wanted (value_first v cells) at;
+        let _    := match run_halted v with
+          | true  -> 0
+          | false -> store_word v (cells + 4) cell;
+        cell
+      )
+      | _                              -> known
+  )
+
+let cell_row :=
+  | (v : bytes) (cell wanted : u32) : u32 -> match cell with
+    | 0 -> 0
+    | _ when run_halted v                 -> 0
+    | _ when value_second v cell = wanted -> cell
+    | _ -> (
+      let _ := take_steps v 1;
+      cell_row v (value_third v cell) wanted
+    )
+
 // Take a record for each element and give their count.
 let reserve_elements :=
   | (b v : bytes) (element count : u32) : u32 -> match element with
@@ -83,8 +113,11 @@ let evaluate_array :=
   )
 
 // The array that stack.array t n places in the frame. No chapter says what its
-// elements hold, so it has no records and zero in place of the first. A slice
-// of it has none either, and a read or a move of the elements is unsupported.
+// elements hold, so a record of their scalar links a record for each element
+// that a write or a read reached, with its value or zero, its index and the
+// next one. The array and a slice of it hold the first index in place of the
+// first record, and that record of the scalar. A read of an element that
+// nothing wrote and a move of the array are unsupported.
 let reserves_storage :=
   | (b v : bytes) (head : u32) : bool -> (
     let space := first_child b head;
@@ -99,12 +132,16 @@ let evaluate_storage :=
     let count := evaluate b v (next_sibling b element) take_consume;
     match run_halted v with
       | true  -> 0
-      | false -> new_value v value_array 0 (value_first v count) 0 at
+      | false -> (
+        let scalar := scalar_width b v element;
+        let cells  := new_value v value_element 0 scalar 0 at;
+        new_value v value_array 0 (value_first v count) cells at
+      )
   )
 
 let without_content :=
   | (v : bytes) (value : u32) : bool -> match value_kind v value = value_array with
-    | true  -> value_first v value = 0
+    | true  -> 0 < value_third v value
     | false -> false
 
 let read_whole :=
@@ -155,8 +192,22 @@ let evaluate_index :=
 
 let evaluate_element :=
   | (b v : bytes) (node : u32) : u32 -> (
+    let (row, _) := selected_row b v node;
+    let value := match run_halted v with
+      | true  -> 0
+      | false -> value_first v row;
+    match value with
+      | 0 when opposite (run_halted v) ->
+        lacking v lacking_expression (node_start b node)
+      | _                              -> value
+  )
+
+// The record of the element that xs[i] selects, and xs.
+let selected_row :=
+  | (b v : bytes) (node : u32) : (u32, u32) -> (
     let operand := first_child b node;
     let index   := first_child b (next_sibling b operand);
+    let at      := node_start b node;
     let array   := lent_value v (evaluate b v operand take_loan);
     let place   := match run_halted v with
       | true  -> 0
@@ -165,12 +216,63 @@ let evaluate_element :=
       | _ when run_halted v            -> false
       | _ when 0 < value_third v place -> false
       | _                              -> value_first v place < value_second v array;
-    match true with
+    let row := match true with
       | _ when run_halted v -> 0
       | _ when opposite (value_kind v array = value_array) ->
-        lacking v lacking_expression (node_start b node)
-      | _ when without_content v array ->
-        lacking v lacking_expression (node_start b node)
-      | _ when within -> value_first v (element_row v array (value_first v place))
-      | _             -> lacking v lacking_expression (node_start b index)
+        lacking v lacking_expression at
+      | _ when within -> element_place v array (value_first v place) at
+      | _             -> lacking v lacking_expression (node_start b index);
+    (row, array)
   )
+
+// xs[i] := e; selects the element, then runs e, and stores what it gave in the
+// record that every loan of the element reads. A number that shows no scalar
+// takes that of the element before it or of the storage. The checker keeps
+// owners out of an array, so nothing drops.
+let assign_element :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let target := first_child b node;
+    let place  := inside_parentheses b target;
+    let at     := node_start b node;
+    let (row, array) := match node_kind b place = tree_index with
+      | true  -> selected_row b v place
+      | false -> (lacking v lacking_expression at, 0);
+    let value := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v (next_sibling b target) take_consume;
+    let previous := match run_halted v with
+      | true  -> 0
+      | false -> value_first v row;
+    let scalar := match previous with
+      | _ when run_halted v -> 0
+      | 0 -> value_second v (value_third v array)
+      | _ when value_kind v previous = value_u32 -> value_second v previous
+      | _                                        -> 0;
+    let _ := match value_kind v value with
+      | _ when run_halted v             -> 0
+      | 2 when 0 < value_second v value -> 0
+      | 2 when kept_word scalar         -> sized v value scalar
+      | _                               -> 0;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when shows_scalars v value -> (
+        let _ := store_word v (row + 4) value;
+        shared_value shared_unit
+      )
+      | _                            -> lacking v lacking_expression at
+  )
+
+// Whether each number in a value that an element may hold shows its scalar. A
+// later addition would guess that of one that does not.
+let shows_scalars :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 1  -> true
+    | 2  -> 0 < value_second v value
+    | 3  -> true
+    | 4  -> true
+    | 6  -> true
+    | 7  -> shows_scalars v (value_first v value)
+    | 22 -> match value_second v value with
+      | 0 -> true
+      | _ -> shows_scalars v (value_second v value)
+    | _  -> false
