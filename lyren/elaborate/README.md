@@ -421,7 +421,8 @@ let main :=
   `option.or_one` is the declaration `or_one` in it. Only a name with a dot
   after it means the module, so a type or a value may have the same name,
   as `option` does here, but no declaration of the importing module. Before
-  a dot the module wins over a local of its name, as in S0.
+  a dot the module wins over a local of its name, as in S0, and after it a
+  local of the name `or_one` hides nothing.
 - `let {public} env.path.(name, ...)` imports the names and gives them to
   other modules too. Each keeps the declaration that it had.
 - `env.builtin` stands for the prelude, whose words stay in scope without
@@ -436,9 +437,10 @@ result into the tree image. A name of a closed module, or one imported from
 it, holds the number of the module that declares it, so the group filter,
 the checker, the evaluator and the generator compare that number with the
 spelling when they look a declaration up and need no other rule. Headers
-and imports that link are no longer in the tree, `option.or_one` is one
-name, and a unit without either has the image it had. [link.lyr](link.lyr)
-describes the table it uses.
+and imports that link are no longer in the tree, and a unit without either
+has the image it had. `option.or_one` is one name with the span of the
+selection, which no local is spelled like, and with the name that the module
+gives as its child. [link.lyr](link.lyr) describes the table it uses.
 
 These are rejected for `scope`: a name that its module does not give, at
 the name; a name imported twice, or both imported and declared, at the
