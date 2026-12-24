@@ -90,7 +90,7 @@ as covered. Cases from tests/cases keep their IDs and observations as
 | PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lyr) |
 | PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lyr) |
 | PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lyr), [induction](evidence/sums/induction.lyr) |
-| LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lyr) |
+| LIB.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope), [binding visibility](../spec/18-interfaces.md#binding-visibility) | [Imports](library/modules/imports.lyr), [patterns](library/modules/patterns.lyr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the

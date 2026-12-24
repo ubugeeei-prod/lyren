@@ -422,7 +422,8 @@ let main :=
   after it means the module, so a type or a value may have the same name,
   as `option` does here, but no declaration of the importing module. Before
   a dot the module wins over a local of its name, as in S0, and after it a
-  local of the name `or_one` hides nothing.
+  local of the name `or_one` hides nothing. A pattern selects a constructor
+  the same way, as in `| shapes.line n -> n`.
 - `let {public} env.path.(name, ...)` imports the names and gives them to
   other modules too. Each keeps the declaration that it had.
 - `env.builtin` stands for the prelude, whose words stay in scope without
@@ -450,10 +451,11 @@ unit has is the missing feature `import`, since the unit cannot tell
 whether that module exists, and so are an empty list, a rename as
 `(local := name)` and an import with any scope but `{public}`. A unit holds
 at most 126 closed modules, and a header past them is unsupported too.
-[LIB.MOD](../.x/tests/library/modules/imports.lyr) shows each rule. The
-pass hashes the names that each closed module gives. Importing 480 of
-1,200 names takes 1.47 of the 5 billion units of native fuel, 1.26 of
-them for the parse and the 1,200 declarations.
+LIB.MOD shows each rule, for [imports](../.x/tests/library/modules/imports.lyr)
+and [patterns](../.x/tests/library/modules/patterns.lyr). The pass hashes
+the names that each closed module gives. Importing 480 of 1,200 names takes
+1.47 of the 5 billion units of native fuel, 1.26 of them for the parse and
+the 1,200 declarations.
 
 ## Not yet
 
@@ -467,8 +469,8 @@ usage annotations, linear values, one-shot clause values, destructors,
 products other than records, positional and spread record arguments,
 projections that move a field or lend it exclusively, the leading-dot
 projection function `.name`, sums of several parameters, wider, labeled or
-`lazy` payloads, copying a sum, renames in an import, a constructor
-selected from a module in a pattern, scopes beyond one module and on local
+`lazy` payloads, copying a sum, renames in an import, a selected name in a
+pattern that is no constructor, scopes beyond one module and on local
 bindings, abstract types with default evidence, a constructor set used as
 a value, candidates that split after their first input, literal clauses,
 numeral patterns of a `fin`, a floating type or a loan, joining effects
