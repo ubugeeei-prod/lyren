@@ -225,12 +225,13 @@ LRP4 process prefix and these files:
 - [targets.lyr](targets.lyr) reads the environment, finds editors, names each
   target and observes it without following links.
 - [blocks.lyr](blocks.lyr) places a block in a user's file and an entry in an
-  extension registry.
+  extension registry. It decides what setup does with each target.
 - [helix.lyr](helix.lyr), [emacs.lyr](emacs.lyr), [vscode.lyr](vscode.lyr) and
   [sublime.lyr](sublime.lyr) generate their text.
 - [setup.lyr](setup.lyr) parses arguments, plans every target, reports
-  conflicts and writes.
-- [remove.lyr](remove.lyr) plans and applies the removal.
+  conflicts and applies the plan. Setup and removal share these steps.
+- [remove.lyr](remove.lyr) decides what removal does with each target. It
+  deletes files and setup's own empty directories.
 
 The [native workspace fixture](../build/tests/workspace.lyr) runs two
 programs that share the helpers in [editor.lyr](../build/tests/editor.lyr):
