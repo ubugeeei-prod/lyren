@@ -42,19 +42,32 @@ fail, and any load, may run early only with a proof.
 
 ## What every instruction does
 
-Wire v0 has only `const`, `add`, `sub`, `mul` and `call`, and all are defined
-already. This table fixes the rest before it is encoded. The third column
-names the source of the rule. "Trap" means the checked trap of the semantics.
-Lyren code reaches it only at the boundaries that
+An instruction of Coda is a machine operation. It has one result or one trap
+for every input, and [Wire v1](../graph/README.md#instructions) says which.
+Lyren is stricter for some inputs: there the operation
+[fails](../../lyren/.x/spec/30-execution.md#operation-preconditions). That is a
+rule of the language and not of the instruction. So a lowering from Lyren
+emits the comparison and the failure edge in front of the instruction, and
+drops them only on checked evidence that the input is in range.
+
+A shift shows both sides. Coda takes its count modulo the width, so it is total
+and has no undefined case. In Lyren a count of the width or more fails, and the
+shift stands behind the comparison that says so.
+
+| Input | In Coda | In Lyren | Rule of Lyren |
+| --- | --- | --- | --- |
+| Overflow in `add`, `sub`, `mul` | Modulo 2^w | The same | [chapter 14](../../lyren/.x/spec/14-data.md#arithmetic) |
+| Overflow in a checked operation | A comparison and an edge | The failure edge, no value | chapter 14 |
+| Divisor zero | Trap | The failure edge | [chapter 16](../../lyren/.x/spec/16-division.md#failure-and-evidence) |
+| Signed minimum by −1 | The minimum, remainder zero | The same | [chapter 16](../../lyren/.x/spec/16-division.md#arithmetic) |
+| Shift by the width or more | The count modulo the width | The failure edge | [chapter 30](../../lyren/.x/spec/30-execution.md#operation-preconditions) |
+
+This table fixes the rest before it is encoded. "Trap" means the checked trap
+of the semantics. Lyren code reaches it only at the boundaries that
 [chapter 30](../../lyren/.x/spec/30-execution.md#panic-free-safe-code) admits.
 
 | Input | Result | Source |
 | --- | --- | --- |
-| Overflow in `add`, `sub`, `mul` | Modulo 2^w | [Wire v0](../README.md#wire-format-v0), [chapter 14](../../lyren/.x/spec/14-data.md#arithmetic) |
-| Overflow in a checked operation | The failure edge, no value | chapter 14 |
-| Divisor zero | The failure edge | [chapter 16](../../lyren/.x/spec/16-division.md#failure-and-evidence) |
-| Signed minimum by −1 | The minimum, remainder zero | [chapter 16](../../lyren/.x/spec/16-division.md#arithmetic) |
-| Shift by the width or more | The failure edge | [chapter 30](../../lyren/.x/spec/30-execution.md#operation-preconditions) |
 | Any float operation | One result, one NaN pattern | [chapter 15](../../lyren/.x/spec/15-numeric.md#floating-semantics) |
 | Float to integer, not finite or out of range | The failure edge | chapter 15 |
 | Switch on something other than an `i32` | Does not verify | [Wire v1](../graph/README.md#endings) |

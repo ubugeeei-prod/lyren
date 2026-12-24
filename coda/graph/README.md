@@ -90,11 +90,20 @@ Every instruction of a valid module has one result or one trap for every
 input. Division traps for a divisor of zero and nowhere else: the smallest
 number divided by -1 is itself with the remainder zero, as
 [integer division](../../lyren/.x/spec/16-division.md) requires. A shift
-uses its count modulo the width. A producer whose language fails there puts
-a `switch` in front. There is no flag that promises something about an
-operation, no value that poisons others and no ending that claims it is
-never reached. The [rule for the optimizer](../optimizations/rule.md)
-lists what has no encoding and why.
+takes its count modulo the width, so it has a result for every count.
+
+A language can be stricter than the instruction. In Lyren a shift by the
+width or more [fails](../../lyren/.x/spec/30-execution.md#operation-preconditions),
+and so does a division by zero. A lowering from Lyren emits that comparison
+as a `switch` with a failure edge in front of the instruction. It drops both
+only on checked evidence that the input is in range. The [rule for the
+optimizer](../optimizations/rule.md#what-every-instruction-does) says the
+same.
+
+There is no flag that promises something about an operation, no value that
+poisons others and no ending that claims it is never reached. The rule also
+[lists](../optimizations/rule.md#what-coda-cannot-say) what has no encoding
+and why.
 
 So a pass may use only what the module shows or what a checked fact says,
 and otherwise it keeps the check. Facts will be lists beside `results` and
