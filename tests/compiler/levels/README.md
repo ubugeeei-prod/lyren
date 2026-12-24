@@ -98,7 +98,7 @@ source after its request byte.
 
 ```text
 cat lyren/compiler/dependent/{dialect,syntax,terms,substitution}.lr \
-  lyren/compiler/dependent/{kernel,check,facts,display}.lr \
+  lyren/compiler/dependent/{kernel,paths,pairs,check,facts,display}.lr \
   lyren/compiler/dependent/{specialize,executable}.lr | trim > cli.lr
 # c0, lower and ld the unit, then:
 printf 'Tlet observed : type 1 := type 0' | ./cli

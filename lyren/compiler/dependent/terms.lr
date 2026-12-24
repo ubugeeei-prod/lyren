@@ -2,7 +2,9 @@
 // 15 = level (base variable or zero, offset), 16 = maximum,
 // 17 = prenex schema, 18 = environment cell, 19 = (value, type),
 // 36 = path (carrier, endpoints), which is refl at the left endpoint
-// when the right one is zero, 39 = path induction (motive, method, proof).
+// when the right one is zero, 39 = path induction (motive, method, proof),
+// 46 = pair type, shaped like a Pi, 47 = pair (first, second, its type),
+// 48 = projection (pair, 0 or 1).
 // A neutral variable is identified by its allocation, never its spelling.
 let fresh :=
   | (b : bytes) -> node b 1 0 0 0 0
@@ -307,9 +309,17 @@ let primitive_type :=
   | 35   -> true
   | kind -> scalar_type kind
 
+// The type of a component of a pair of type ty: the domain, or the fiber
+// at the first component.
+let component_type :=
+  | (b : bytes) (ty pair index : u32) : u32 -> match index with
+    | 0 -> second b ty
+    | _ -> instance b ty (project b pair 0)
+
 // The type of a neutral term: the domain of a variable in env, what the
-// type of a call's head gives at its argument, or what a path induction's
-// motive gives at the end of its proof. Any other term has none here.
+// type of a call's head gives at its argument, what a path induction's
+// motive gives at the end of its proof, or a component of a pair's type.
+// Any other term has none here.
 let neutral_type :=
   | (b : bytes) (env term : u32) : u32 -> match tag_of b term with
     | 1  -> domain_of b env term
@@ -326,13 +336,20 @@ let neutral_type :=
         | 36 -> apply b (apply b (first b term) (third b goal)) proof
         | _  -> 0
     )
+    | 48 -> (
+      let pair := first b term;
+      let ty   := neutral_type b env pair;
+      match tag_of b ty with
+        | 46 -> component_type b ty pair (second b term)
+        | _  -> 0
+    )
     | _  -> 0
 
 // The level of the universe that holds a type: the level in the type of a
 // variable or an applied family, one above the level of a universe, zero
 // for u32, bool, nat and usage, the sort of the carrier of a path type,
-// and for a function type the maximum of its domain's sort and of its
-// codomain's with the input bound to that domain. Any other sort is
+// and for a function or pair type the maximum of its domain's sort and of
+// its codomain's with the input bound to that domain. Any other sort is
 // unknown here (zero).
 let sort_of :=
   | (b : bytes) (env ty : u32) : u32 -> (
@@ -343,19 +360,23 @@ let sort_of :=
       | 3 -> shift b (first b ty) 1
       | _ when primitive_type kind -> level b 0 0
       | 36 -> sort_of b env (first b ty)
-      | 11 -> (
-        let left := sort_of b env (second b ty);
-
-        let inner := node b 18 0 0 (typed b (first b ty) (second b ty)) env;
-
-        let right := sort_of b inner (third b ty);
-        match true with
-          | _ when left == 0  -> 0
-          | _ when right == 0 -> 0
-          | _                 -> maximum b left right
-      )
+      | 11 -> sort_of_binder b env ty
+      | 46 -> sort_of_binder b env ty
       | _  -> rank_in b (neutral_type b env ty);
     leave b result
+  )
+
+let sort_of_binder :=
+  | (b : bytes) (env ty : u32) : u32 -> (
+    let left := sort_of b env (second b ty);
+
+    let inner := node b 18 0 0 (typed b (first b ty) (second b ty)) env;
+
+    let right := sort_of b inner (third b ty);
+    match true with
+      | _ when left == 0  -> 0
+      | _ when right == 0 -> 0
+      | _                 -> maximum b left right
   )
 
 // The codomain of a function type if it is the same at every input, else
@@ -371,8 +392,8 @@ let fixed_codomain :=
 // The value of the implicit input key at which domain, the type that an
 // explicit input asks for, becomes the type actual of its argument, or
 // zero. A domain a takes actual itself and a domain type u takes its
-// level. Read a function type through its domain, then through a fixed
-// codomain, and a path type through its endpoints, then its carrier.
+// level. Read a function or pair type through its domain, then through a
+// fixed codomain, and a path type through its endpoints, then its carrier.
 let matched :=
   | (b : bytes) (key domain actual : u32) : u32 -> (
     let depth := enter b;
@@ -382,6 +403,7 @@ let matched :=
       | _ when domain == key            -> actual
       | 3 when level_of b domain == key -> rank_in b actual
       | 11 when tag_of b actual == 11   -> matched_function b key domain actual
+      | 46 when tag_of b actual == 46   -> matched_function b key domain actual
       | 36 when tag_of b actual == 36   -> matched_path     b key domain actual
       | _                               -> 0;
     leave b result

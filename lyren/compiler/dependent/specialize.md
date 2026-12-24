@@ -32,7 +32,9 @@ There is no runtime dictionary, closure or generic dispatch. A
 [path or refl](paths.md) used only as evidence disappears with them,
 as in [paths.lr](../../../tests/dependent/specialize/paths.lr). So does an
 induction, which leaves its method, as in
-[induction.lr](../../../tests/dependent/specialize/induction.lr).
+[induction.lr](../../../tests/dependent/specialize/induction.lr), and a
+[pair](pairs.md), which leaves the components that `main` uses, as in
+[pairs.lr](../../../tests/dependent/specialize/pairs.lr).
 
 ## Sharing during checking
 
@@ -115,7 +117,8 @@ sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 d=lyren/compiler/dependent
 t=tests/dependent/specialize
 cat "$d/syntax.lr" "$d/terms.lr" "$d/substitution.lr" "$d/kernel.lr" \
-    "$d/paths.lr" "$d/check.lr" "$d/facts.lr" "$d/specialize.lr" > "$work/core.lr"
+    "$d/paths.lr" "$d/pairs.lr" "$d/check.lr" "$d/facts.lr" \
+    "$d/specialize.lr" > "$work/core.lr"
 cat "$work/core.lr" "$d/specialize_main.lr" > "$work/stage.lr"
 cat "$work/core.lr" "$t/function_entry.lr" > "$work/function.lr"
 cat "$work/core.lr" "$t/rejections.lr" > "$work/rejections.lr"
