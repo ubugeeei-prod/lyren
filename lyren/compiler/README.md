@@ -96,7 +96,7 @@ Effects do not list traps. At most 512 functions fit.
 
 On Linux x86-64, `lr build //compiler:cost --profile release` at the
 root writes `.work/release/compiler/cost`, which reads one source on
-stdin. On Apple silicon, compile the seven core sources, LF and
+stdin. On Apple silicon, compile the eight core sources, LF and
 `cost.lr` with the native C0, then lower and link the image with the
 [Darwin backend][darwin].
 

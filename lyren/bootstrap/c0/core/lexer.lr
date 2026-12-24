@@ -1,6 +1,5 @@
-// C0 core. All mutable compiler state lives in the invocation arena.
-// Source [0,81920), registers 81920, bindings 82920, tokens 85920,
-// symbols 349920, output 550384. Offsets and B0 operands are little endian.
+// C0 core. All mutable compiler state lives in the invocation arena, at
+// the places layout.lr names. Offsets and B0 operands are little endian.
 let {public} word : (bytes, u32) -> u32 =
   | (b, p) -> (
     let lo = (get (b, p)) + ((get (b, p + 1)) * 256);
@@ -41,7 +40,7 @@ let ingest : (bytes, u32) -> u32 =
     let x = read 0;
     match x == 4294967295 with
       | true -> i
-      | false -> match i < 81919 with
+      | false -> match i < source_limit with
         | false -> reject (1, i)
         | true -> match (x - 1) < 127 with
           | false -> reject (2, i)
@@ -90,7 +89,7 @@ let same : (bytes, u32, u32, u32) -> bool =
 
 let intern : (bytes, u32, u32, u32, u32) -> u32 =
   | (b, start, len, hash, step) -> (
-    let slot = 349920 + (((hash + step) % 8192) * 24);
+    let slot = symbol_rows + (((hash + step) % symbol_slots) * 24);
     let n = word (b, slot + 4);
     match n == 0 with
       | true -> (
@@ -105,7 +104,7 @@ let intern : (bytes, u32, u32, u32, u32) -> u32 =
         ;
         match hit with
           | true -> slot
-          | false -> match step < 8191 with
+          | false -> match step < last_probe with
             | true -> intern (b, start, len, hash, step + 1)
             | false -> reject (3, start)
       )
@@ -126,11 +125,11 @@ let {public} identifier : (bytes, u32, u32, u32) -> u32 =
           | false -> key;
         let entry = match len == 4 with
           | true -> match hash == 2534366 with
-            | true -> save (b, 81944, id)
+            | true -> save (b, at_main, id)
             | false -> 0
           | false -> 0
         ;
-        let stop = save (b, 81948, i);
+        let stop = save (b, at_stop, i);
         id
       )
   )
@@ -140,7 +139,7 @@ let decimal : (bytes, u32, u32) -> u32 =
     let digit = (get (b, i)) - 48;
     match digit < 10 with
       | false -> (
-        let end = save (b, 81948, i);
+        let end = save (b, at_stop, i);
         acc
       )
       | true -> match acc < 429496730 with
@@ -216,7 +215,7 @@ let binding_scope :=
     | 123 when depth == 0 -> (
       let end := skip (b, pub_scope (b, skip (b, i + 1)));
       match get (b, end) with
-        | 125 -> save (b, 81948, end + 1)
+        | 125 -> save (b, at_stop, end + 1)
         | _   -> reject (10, end)
     )
     | 123 -> reject (10, i)
@@ -250,7 +249,7 @@ let quoted : (bytes, u32, u32) -> u32 =
       | true -> 0
       | false -> reject (7, i);
     match x == 34 with
-    | true -> (let end = save (b, 81948, i + 1); dst)
+    | true -> (let end = save (b, at_stop, i + 1); dst)
     | false -> match x == 92 with
       | false -> (let out = put (b, dst, x); quoted (b, i + 1, dst + 1))
       | true -> (
@@ -272,7 +271,7 @@ let quoted : (bytes, u32, u32) -> u32 =
 let lex : (bytes, u32, u32, u32) -> u32 =
   | (b, from, p, depth) -> (
     let i = skip (b, from);
-    let room = match p < 349908 with
+    let room = match p < token_last with
       | true -> 0
       | false -> reject (5, i);
     let printable = match (get (b, i)) == 0 with
@@ -303,7 +302,7 @@ let lex : (bytes, u32, u32, u32) -> u32 =
         let length = match op < 128 with
           | true -> 1
           | false -> 2;
-        let next = save (b, 81948, i + length);
+        let next = save (b, at_stop, i + length);
         op
       );
     let _ := match kind with
@@ -314,5 +313,5 @@ let lex : (bytes, u32, u32, u32) -> u32 =
       | 0  -> p
       | 40 -> lex (b, i + 1, p + 12, depth + 1)
       | 41 -> lex (b, i + 1, p + 12, depth - 1)
-      | _  -> lex (b, word (b, 81948), p + 12, depth)
+      | _  -> lex (b, word (b, at_stop), p + 12, depth)
   )

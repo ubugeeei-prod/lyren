@@ -41,7 +41,7 @@ H=lyren/build/native
 T=tests/compiler/curry
 D=.work/curry
 mkdir -p "$D"
-cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
+cat "$C"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
     "$T/cases.lr" "$T/boundaries.lr" "$T/assertions.lr" > "$D/common.lr"
@@ -102,7 +102,7 @@ sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$sdk" -lSystem -o "$D/c0" "$D/c0.o"
 cat "$D/common.lr" "$T/probe.lr" > "$D/probe.lr"
-{ cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr; printf '\n'; cat lyren/compiler/types.lr; } > "$D/types.lr"
+{ cat "$C"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr; printf '\n'; cat lyren/compiler/types.lr; } > "$D/types.lr"
 cat "$N/linux_x64.lr" "$N/lower_entry.lr" > "$D/linux.lr"
 ```
 

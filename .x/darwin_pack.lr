@@ -72,12 +72,17 @@ let reuse_process :=
   )
 
 let apple_process :=
-  | (work : u32, dir : u32, name : bytes, sdk : u32, unit : u32) -> (
+  | (work : u32, dir : u32, name : bytes, sdk : u32, unit : u32) ->
+    apple_bound work dir name sdk unit "bind"
+
+// bind_wide is the binder with the limits of layout_wide.lr.
+let apple_bound :=
+  | (work dir : u32) (name : bytes) (sdk unit : u32) (binder : bytes) : u32 -> (
     match reuse_process (dir, name, unit) with
       | true  -> under (dir, name)
       | false -> (
         let _ := building name;
-        let table := run_filter (under (work, "bind"), unit);
+        let table := run_filter (under (work, binder), unit);
         let object := run_filter (under (work, "link"), table);
         link_object (dir, name, sdk, object)
       )
@@ -110,11 +115,20 @@ let identify :=
 // buffers its streams. Plain lowering spends one system call per byte of
 // input and output. The five process imports stay unused.
 let apple_filter :=
-  | (work : u32, dir : u32, name : bytes, sdk : u32, paths : u32) -> (
+  | (work : u32, dir : u32, name : bytes, sdk : u32, paths : u32) ->
+    apple_bound_filter work dir name sdk paths "bind"
+
+// The next dialect's filters check much and emit little.
+let apple_wide_filter :=
+  | (work : u32, dir : u32, name : bytes, sdk : u32, paths : u32) ->
+    apple_bound_filter work dir name sdk paths "bind_wide"
+
+let apple_bound_filter :=
+  | (work dir : u32) (name : bytes) (sdk paths : u32) (binder : bytes) : u32 -> (
     let imports := literal "lyren/compiler/backends/native/process.lr\t";
     let source := system_call ("cat\t", append (imports, paths));
     let unit := run_filter (under (dir, "trim"), source);
-    identify (apple_process (work, dir, name, sdk, unit))
+    identify (apple_bound work dir name sdk unit binder)
   )
 
 // Stride across independent outputs. Only the parent installs lr-tools,
@@ -136,9 +150,7 @@ let apple_next_editor :=
       | false -> 0
       | true  -> (
         let (name, paths) := next_editor_spec i;
-        let _ := match i == next_check_editor with
-          | true  -> apple_plain (dir, name, sdk, paths)
-          | false -> apple_filter (work, dir, name, sdk, paths);
+        let _ := apple_wide_filter (work, dir, name, sdk, paths);
         apple_next_editor (work, dir, sdk, i + worker_count)
       )
 
@@ -151,15 +163,6 @@ let apple_generator :=
     let image := run_filter (under (dir, "c0"), source);
     let object := run_filter (under (dir, "darwin_arm64"), image);
     link_object (work, name, sdk, object)
-  )
-
-// The checker's unit sits at C0's source limit without the process
-// imports, so it lowers as a plain filter, as its own suites build it,
-// and moves its input and output a byte per system call.
-let apple_plain :=
-  | (dir : u32, name : bytes, sdk : u32, paths : u32) : u32 -> (
-    let source := run_filter (under (dir, "trim"), system_call ("cat\t", paths));
-    identify (apple_generator (dir, dir, name, sdk, source))
   )
 
 // The input filter keeps bound units within C0's source limit. Build it
@@ -203,7 +206,7 @@ let build_partition :=
     match index with
       | 0 -> apple_process (work, dir, "editor", sdk, apple_unit (editor_sources 0))
       | 1 -> apple_process (work, dir, "lsp", sdk, apple_unit (lsp_sources 0))
-      | 2 -> apple_filter (work, dir, "fmt_next", sdk, next_formatter 0)
+      | 2 -> apple_wide_filter (work, dir, "fmt_next", sdk, next_formatter 0)
       | _ -> (
         let elf := literal "lyren/compiler/backends/native/linux_x64.lr\t";
         let entry := literal "lyren/compiler/backends/native/lower_entry.lr";

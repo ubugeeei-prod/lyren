@@ -2,8 +2,8 @@
 
 Suite 36 of the [native replay](../native/) runs [replay.lr](replay.lr).
 It joins the [layout engine and its reader](../../../lyren/compiler/layout/)
-with [probes.lr](probes.lr), compiles the unit with the suite's C0 and
-runs it twice. Each run must exit 0 with empty stderr.
+with [probes.lr](probes.lr), compiles the unit with the suite's wide
+compiler and runs it twice. Each run must exit 0 with empty stderr.
 
 With [layout.jsonl](../../../lyren/.x/tests/layout.jsonl) on stdin, the
 probes print each row's id followed by checked or pending. A checked row

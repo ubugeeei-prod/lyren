@@ -72,7 +72,7 @@ on Windows. At the bootstrap revision, concatenate the sources in
 byte with `compiler.b0` after checking the exit status.
 
 ```bash
-cat lexer.lr image.lr signatures.lr expressions.lr variants.lr emit.lr \
+cat layout.lr lexer.lr image.lr signatures.lr expressions.lr variants.lr emit.lr \
     clauses.lr b0_entry.lr > "$w/core.lr"
 "$w/c0" < "$w/core.lr" > "$w/rebuilt.b0"
 cmp compiler.b0 "$w/rebuilt.b0"

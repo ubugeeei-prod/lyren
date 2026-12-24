@@ -81,7 +81,7 @@ let candidate :=
         | _ -> (count + 1, first, second)
   )
 
-// C0 keeps tokens from 85920 in rows of twelve bytes: kind or symbol, value
+// C0 keeps tokens from token_rows on, in rows of twelve bytes: kind or symbol, value
 // or checked type, then source offset. Kind 0 ends the stream. At depth
 // zero a let token starts a declaration and the next token is its name.
 let roots_from :=
@@ -102,9 +102,9 @@ let unit_end :=
       | _ -> found
   )
 
-// After analysis, instruction i holds an opcode byte at 550384 + 5i. Read
+// After analysis, instruction i holds an opcode byte at instruction_rows + 5i. Read
 // is 18 and write is 19. C0's reachability pass marks a live instruction
-// at 262144 + i, including calls in arms that a run would not take.
+// at live_rows + i, including calls in arms that a run would not take.
 let first_stream :=
   | (b : bytes, i : u32, end : u32) : u32 -> match true with
     | _ when i == end         -> end
@@ -112,18 +112,18 @@ let first_stream :=
     | _ -> first_stream (b, i + 1, end)
 
 let stream_op :=
-  | (b : bytes, i : u32) : bool -> match get (b, 262144 + i) with
+  | (b : bytes, i : u32) : bool -> match get (b, live_rows + i) with
     | 0 -> false
     | _ -> (
-      let opcode := get (b, 550384 + (i * 5));
+      let opcode := get (b, instruction_rows + (i * 5));
       (opcode - 18) < 2
     )
 
 // Every instruction from the runtime boundary on belongs to a function.
 // Functions are symbols whose input is a type, and the owner is the one
-// that starts last at or before instruction i. The table ends at 546528.
+// that starts last at or before instruction i. The table ends at symbol_end.
 let owning_function :=
-  | (b : bytes, slot : u32, i : u32, best : u32) : u32 -> match slot == 546528 with
+  | (b : bytes, slot : u32, i : u32, best : u32) : u32 -> match slot == symbol_end with
     | true  -> best
     | false -> owning_function (b, slot + 24, i, closer (b, slot, i, best))
 
@@ -143,7 +143,7 @@ let closer :=
 // Shaking reuses part of the token area, so find the root first.
 let stream_free :=
   | (b : bytes, instructions : u32, root : u32) : u32 -> (
-    let base := word (b, 81988);
+    let base := word (b, at_runtime_end);
     let starts := alloc 4;
     let _ := save (starts, 0, word (b, root + 16));
     let _ := shake_clear (b, instructions);
@@ -152,7 +152,7 @@ let stream_free :=
     let i := first_stream (b, base, instructions);
     match i == instructions with
       | true  -> 0
-      | false -> refuse (14, word (b, owning_function (b, 349920, i, 0)))
+      | false -> refuse (14, word (b, owning_function (b, symbol_rows, i, 0)))
   )
 
 // The entry reads the request, evaluates the root and publishes the
@@ -176,9 +176,9 @@ let print_text :=
 
 let main :=
   | (_ : u32) -> (
-    let b := alloc 978000;
+    let b := alloc arena_size;
     let instructions := analyze (b, false);
-    let (count, root, second) := roots_from (b, 85920, 0, (0, 0, 0));
+    let (count, root, second) := roots_from (b, token_rows, 0, (0, 0, 0));
     match count with
       | 0 -> refuse (12, second)
       | 1 -> (

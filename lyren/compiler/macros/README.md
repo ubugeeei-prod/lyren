@@ -183,7 +183,7 @@ bootstrap. It compares expanded and handwritten programs using the
 third-generation compiler and lowerer.
 
 For standalone replay, build the current process binder from the
-same seven core files followed by process_entry.lr in
+same eight core files followed by process_entry.lr in
 [the native backend](../backends/native/). Build the test runner from
 the following concatenation.
 

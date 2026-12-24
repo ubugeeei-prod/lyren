@@ -27,7 +27,7 @@ Use a shell which stops on errors and discard any output of a failed tool.
 
 Keep the standalone Darwin lowerer's declarations up to its plain B0
 entry. Append the host module and process entry in that order. The binder
-and driver use the same seven core files as Linux.
+and driver use the same eight core files as Linux.
 Use the [binder input filter](native/bind_input.lr) only on the private
 driver unit. It keeps the source within C0's 81,919-byte limit.
 
@@ -37,7 +37,7 @@ tools=$work
 core=lyren/bootstrap/c0/core
 native=lyren/compiler/backends/native
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+cat "$core"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
   > "$work/core.lr"
 cat "$work/core.lr" "$native/process_entry.lr" > "$work/bind.lr"
 cat "$native"/{darwin_macho,darwin_word,darwin_segment}.lr > "$work/arm64.lr"
@@ -344,8 +344,8 @@ then builds the [shared filters](../../.x/workspace.lr), editor, toolchain
 and workspace driver. Each filter is also a buffered LRP1 process, as on
 Linux, after the [input filter](native/bind_input.lr) keeps it within
 C0's source limit. Plain lowering would read and write one byte per
-system call. Only the editor's `lsp_check` lowers that way, since the
-checker leaves no room for the process imports.
+system call. `bind_wide` binds the next dialect's filters: it is `bind`
+with the [wide layout](../bootstrap/c0/core/README.md#units-with-more-source).
 
 Once the input filter is ready, four workers build independent tools.
 Each has its own record file and writes distinct outputs. The parent

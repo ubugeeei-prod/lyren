@@ -313,7 +313,8 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 77,361 bytes of C0's 81,919, since the trim drops
+Its trimmed unit is 77,361 of the 122,879 bytes that the
+[wide compiler](../bootstrap/c0/core/README.md#units-with-more-source) reads, since the trim drops
 the spaces that separate no two tokens. Measured as each landed, the
 width pass took 7,204 bytes, the record rule 2,250, the local groups
 1,049, the step budget 1,009, wide columns in the layout 350, the
@@ -327,8 +328,8 @@ the change also reused the lexer's line ends and byte search, compared
 new and raw as packed words and dropped each clause's alignment as it
 breaks. Its second read and write took lexer.lr and expressions.lr,
 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in 61,633 bytes
-take 0.17 s. The unit binds 21,910 of C0's 21,999 tokens, its process
-prefix included, so tokens rather than bytes bound what it can still
+take 0.17 s. The unit binds 21,910 of 35,998 tokens, its process
+prefix included. Before the wide compiler C0's 21,998 bound what it could
 take: the syntax library, which every next-dialect filter starts with,
 takes most of them, and a change there changes this count too. Folding
 four helpers into the one function that called them took the count from

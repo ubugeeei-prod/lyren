@@ -11,6 +11,7 @@ A request line holds a label. For example, the source plan for
 //compiler:native is
 
 ```
+lyren/bootstrap/c0/core/layout.lr
 lyren/bootstrap/c0/core/lexer.lr
 lyren/bootstrap/c0/core/image.lr
 lyren/bootstrap/c0/core/signatures.lr

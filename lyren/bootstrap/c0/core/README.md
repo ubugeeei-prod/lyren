@@ -1,11 +1,12 @@
 # C0 core
 
-The seven files below form one compilation unit. Their order in
+The eight files below form one compilation unit. Their order in
 [the bootstrap package](../../.config.lr) fixes the order of emitted
 functions, including forward calls between expressions and clauses.
 
 | Source | Responsibility |
 | --- | --- |
+| [layout.lr](layout.lr) | Where C0 keeps its state, and with it the limits of a unit |
 | [lexer.lr](lexer.lr) | Arena access, source offsets, diagnostics and tokenization |
 | [image.lr](image.lr) | B0 instructions, frame slots and runtime support |
 | [signatures.lr](signatures.lr) | Types, function headers, patterns and local bindings |
@@ -25,7 +26,7 @@ Compare two successive generations and execute the example.
 set -e
 work=$(mktemp -d)
 seed=../../b0/mlir/linux0.static
-cat {lexer,image,signatures,expressions,variants,emit,clauses}.lr b0_entry.lr > "$work/c0.lr"
+cat {layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr b0_entry.lr > "$work/c0.lr"
 "$seed" < compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < "$work/c0.lr" > "$work/c0.b0"
@@ -63,6 +64,30 @@ Primitive names are reserved. Program input is limited to 81,919 source bytes,
 and 65,536 output instructions. Resource exhaustion can still trap.
 The runtime reserves 64 KiB for its frames and the rest of the seed's
 1 MiB for an invocation arena. Frames do not escape a call.
+
+## Units with more source
+
+Every limit above comes from the places in layout.lr. The arena leaves no
+room to raise one of them alone, and the seed fixes its size. The file
+[layout_wide.lr](layout_wide.lr) divides it differently: 122,879
+source bytes, 35,998 tokens and 4,096 names against 44,600 instructions.
+The next dialect's filters check much and emit little, so they run out of
+tokens with most of their instructions left. Build that compiler from the
+same core and entry:
+
+```bash
+cat {layout_wide,lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+  b0_entry.lr > "$work/c0_wide.lr"
+"$work/c0" < "$work/c0_wide.lr" | "$seed" > "$work/c0_wide"
+```
+
+It accepts the same language and writes the same image for a unit that both
+read. The workspace builder uses it for the editor's next-dialect filters
+and `fmt_next`, the conformance replay for its filters and the native
+suites through `compile_wide`. Give a new place a name in both files, and
+keep a unit with much code, such as the editor process, on layout.lr.
+
+## Output and diagnostics
 
 The compiler buffers code before writing an image. A recognized rejection
 writes E followed by a decimal reason, @, a byte offset and LF to stdout,
@@ -110,7 +135,7 @@ cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
 "$BUILD/link" < "$BUILD/differential.lrp" > "$BUILD/differential"
 chmod 700 "$BUILD/differential"
 work=$(mktemp -d)
-cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$C/b0_entry.lr" > "$work/compiler.lr"
+cat "$C"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr "$C/b0_entry.lr" > "$work/compiler.lr"
 "$BUILD/differential" "$work" "$BUILD/c0" "$LOWER0" 0 64 1
 ```
 
@@ -135,7 +160,7 @@ See the [C0 calling convention](calling-convention.md) for argument order, layou
 
 ## Checking a fragment
 
-For `//compiler:check`, join [the seven core sources](#c0-core) and
+For `//compiler:check`, join [the eight core sources](#c0-core) and
 [check_entry.lr](../../../compiler/check_entry.lr) with LF and compile
 the result with `compiler.b0`. It accepts one or
 more complete declarations, including forward references, without requiring
@@ -165,7 +190,7 @@ and branch targets. It always retains the shared runtime. This works at
 function granularity. A call in an untaken arm still retains its callee.
 The instruction limit applies before compaction.
 
-For `//compiler:lib`, compile [the seven core sources](#c0-core) followed by LF and
+For `//compiler:lib`, compile [the eight core sources](#c0-core) followed by LF and
 [library_entry.lr](../../../compiler/library_entry.lr). Supply one implementation identifier per line, a blank
 line, then the source. All lines use LF. Empty exports are allowed.
 At most 8192 entries and 32768 prefix bytes including the blank line fit.

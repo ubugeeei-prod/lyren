@@ -44,7 +44,7 @@ N=lyren/compiler/backends/native
 H=lyren/build/native
 T=tests/compiler/native
 
-cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$BUILD/bind.lr"
+cat "$C"/{layout,lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$BUILD/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$BUILD/link.lr"
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
     "$T/run.lr" "$T/elf.lr" "$T/bootstrap.lr" "$T/cases.lr" \
@@ -100,6 +100,8 @@ Inspect the reported phase in main.lr and the retained files in DIR.
 | 29–31 | Compare unary overloads with explicit calls, run the full byte domain and deep tail recursion, check 24 rejections on three paths and verify type facts and diagnostic output. |
 | 32–33 | Verify lint opt-in, recovery, stable layout, L6 text and JSON and the E55 overload hint. |
 | 34–37 | Read policy JSON, reject 15 invalid objects, compare the compatibility and build models, and trap on a modified finite reference. |
+| 38 | Check declaration visibility. |
+| 39 | Compile one unit to the same image with C0 and the wide compiler, and test the latter at 122,879 and 122,880 source bytes and 35,998 and 35,999 tokens. |
 
 The existing darwin_cases.lr and darwin_frame_cases.lr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux
