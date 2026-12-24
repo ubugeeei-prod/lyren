@@ -30,18 +30,18 @@ let slot :=
   | (hash : u32) : u32 -> stand.numbers + 2 * (hash % slots)
 
 let forget :=
-  | (b : bytes) (n : u32) : u32 -> match n = slots with
-    | true  -> 0
-    | false -> (
+  | (b : bytes) (n : u32) : u32 -> match n with
+    | _ when n = slots -> 0
+    | _ -> (
       let _ := cells.store b (slot n) 0;
       forget b (n + 1)
     )
 
 // The blocks that one dominates follow it without any other between them.
 let blocks :=
-  | (b : bytes) (reached k found : u32) : u32 -> match k = reached with
-    | true  -> found
-    | false -> (
+  | (b : bytes) (reached k found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
       let n    := flow.nth b reached k;
       let list := flow.start b n;
       let v    := flow.first_value b n + cells.load b list;
@@ -51,13 +51,13 @@ let blocks :=
     )
 
 let instructions :=
-  | (b : bytes) (n at last v found : u32) : u32 -> match at = last with
-    | true  -> found
-    | false -> (
+  | (b : bytes) (n at last v found : u32) : u32 -> match at with
+    | _ when at = last -> found
+    | _ -> (
       let more := match code.form b at with
         | words.literal  -> literal_hash b at |> value b n at v
         | words.pair     -> pair_hash b at |> value b n at v
-        | words.single   -> left_of b at |> value b n at v
+        | words.single   -> operand b (at + 2) |> value b n at v
         | words.calling  -> 0
         | words.formless -> 0;
       instructions b n (code.after b at) last (v + code.defined b at) (found + more)
@@ -67,34 +67,24 @@ let literal_hash :=
   | (b : bytes) (at : u32) : u32 -> cells.load4 b (at + 2) * 31
 
 let pair_hash :=
-  | (b : bytes) (at : u32) : u32 -> left_of b at * 31 + right_of b at
-
-// The operands with the values that stand for them. Those of a commutative
-// operation are in ascending order.
-let left_of :=
   | (b : bytes) (at : u32) : u32 -> (
-    let x := cells.load b (at + 2) |> stand.carrier b;
-    match is_commutative (code.operation b at) with
-      | false -> x
-      | true  -> (
-        let y := cells.load b (at + 4) |> stand.carrier b;
-        match y < x with
-          | true  -> y
-          | false -> x
-      )
+    let (x, y) := operands b at;
+    x * 31 + y
   )
 
-let right_of :=
-  | (b : bytes) (at : u32) : u32 -> (
-    let y := cells.load b (at + 4) |> stand.carrier b;
-    match is_commutative (code.operation b at) with
-      | false -> y
-      | true  -> (
-        let x := cells.load b (at + 2) |> stand.carrier b;
-        match y < x with
-          | true  -> x
-          | false -> y
-      )
+// The value that stands for an operand.
+let operand :=
+  | (b : bytes) (at : u32) : u32 -> cells.load b at |> stand.carrier b
+
+// Both operands. Those of a commutative operation are in ascending order.
+let operands :=
+  | (b : bytes) (at : u32) : (u32, u32) -> (
+    let x := operand b (at + 2);
+    let y := operand b (at + 4);
+    match y with
+      | _ when x < y -> (x, y)
+      | _ when code.operation b at |> is_commutative -> (y, x)
+      | _                                            -> (x, y)
   )
 
 let is_commutative :=
@@ -132,33 +122,37 @@ let value :=
 let above :=
   | (b : bytes) (n next : u32) : u32 -> match next with
     | 0 -> 0
-    | _ -> match flow.dominates b (cells.load b (places.homes + 2 * next - 2)) n with
-      | true  -> next
-      | false -> cells.load b (stand.spare + 2 * next - 2) |> above b n
+    | _ when flow.dominates b (cells.load b (places.homes + 2 * next - 2)) n -> next
+    | _ -> cells.load b (stand.spare + 2 * next - 2) |> above b n
 
 let earlier :=
   | (b : bytes) (at next : u32) : u32 -> match next with
     | 0 -> 0
-    | _ -> match stand.definition b (next - 1) |> is_equal b at with
-      | true  -> next
-      | false -> cells.load b (stand.spare + 2 * next - 2) |> earlier b at
+    | _ when stand.definition b (next - 1) |> is_equal b at -> next
+    | _ -> cells.load b (stand.spare + 2 * next - 2) |> earlier b at
 
 let is_equal :=
-  | (b : bytes) (at there : u32) : bool ->
-    match cells.load b at = cells.load b there with
-    | false -> false
-    | true  -> match code.form b at with
+  | (b : bytes) (at there : u32) : bool -> match at with
+    | _ when cells.load b at = cells.load b there -> match code.form b at with
       | words.literal  -> same_cells b (at + 2) (code.after b at) (there + 2)
-      | words.pair     -> match left_of b at = left_of b there with
-        | true  -> right_of b at = right_of b there
-        | false -> false
-      | words.single   -> left_of b at = left_of b there
+      | words.pair     -> same_operands b at there
+      | words.single   -> operand b (at + 2) = operand b (there + 2)
       | words.calling  -> false
       | words.formless -> false
+    | _                                           -> false
+
+let same_operands :=
+  | (b : bytes) (at there : u32) : bool -> (
+    let (x, y) := operands b at;
+    let (v, w) := operands b there;
+    match x with
+      | _ when x = v -> y = w
+      | _            -> false
+  )
 
 let same_cells :=
-  | (b : bytes) (at stop there : u32) : bool -> match at = stop with
-    | true  -> true
-    | false -> match cells.load b at = cells.load b there with
-      | true  -> same_cells b (at + 2) stop (there + 2)
-      | false -> false
+  | (b : bytes) (at stop there : u32) : bool -> match at with
+    | _ when at = stop -> true
+    | _ when cells.load b at = cells.load b there ->
+      same_cells b (at + 2) stop (there + 2)
+    | _                                           -> false
