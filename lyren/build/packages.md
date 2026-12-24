@@ -92,7 +92,8 @@ reports `E14` for a file such as `size.lyr`.
 
 `env.package` stands for the package of the importing file, which is
 `env.deps.kit` in `kit`. In a nested package it is the outermost one, so the
-files of `std/num` also write `env.package.num.bits`.
+files of `std/num` also write `env.package.num.bits`. `let env.package` alone
+imports the root file, so the other files of `kit` then write `kit.name`.
 
 ```lyren
 let env.std.num.bits

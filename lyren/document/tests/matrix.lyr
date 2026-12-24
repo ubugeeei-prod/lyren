@@ -1,5 +1,13 @@
 // Preserve input and insertion order so each failing edit has a stable index.
 // Counts and byte offsets below are independent of the document index.
+let env.deps.test.test_runtime.(suite_eq, suite_ok)
+let env.package
+let env.package.format.(format)
+let env.package.snapshot
+let env.package.snapshot.(accepted, revision)
+let env.package.tests.compare.(both, check_identity, equal_bytes, report, same_tree)
+let env.package.tokens.(token_end)
+
 let fixture :=
   | 0 -> ("let x = (1 + 2)\nlet y=33", 24, 200)
   | 1 -> ("let \xcf\x80 = \"\xf0\x9f\x98\x83\"\r\nlet y=2", 21, 160)
@@ -19,8 +27,8 @@ let insertion :=
 
 let boundary :=
   | (sample i : u32) -> match sample with
-    | 1 when i = 10 -> (split_scalar, 0)
-    | 1 when i = 13 -> (split_crlf,   0)
+    | 1 when i = 10 -> (snapshot.split_scalar, 0)
+    | 1 when i = 13 -> (snapshot.split_crlf,   0)
     | 1 when 10 < i -> (accepted, i + 3)
     | 1 when 4  < i -> (accepted, i + 1)
     | 4 when 5 < i  -> (accepted, i + 1)
@@ -42,25 +50,25 @@ let fail_edit :=
 
 let join_tokens :=
   | (doc : revision) (text : bytes) (i end : u32) : bool -> match true with
-    | _ when i = end                -> true
-    | _ when get (marks doc, i) = 0 -> false
+    | _ when i = end -> true
+    | _ when get (snapshot.marks doc, i) = 0 -> false
     | _ -> (
       let next := token_end doc i end;
-      let _    := copy_span (source doc) text i next i;
+      let _    := snapshot.copy_span (snapshot.source doc) text i next i;
       join_tokens doc text next end
     )
 
 let round_trip :=
   | (doc : revision) (text : bytes) (at : u32) (added : bytes) -> (
-    let n      := byte_count doc;
+    let n      := snapshot.byte_count doc;
     let joined := alloc n;
     let width  := size added;
     match true with
       | _ when n = size text + width -> (
         let complete := join_tokens doc joined 0 n;
-        let prefix   := equal_span text  joined 0 at    0;
-        let middle   := equal_span added joined 0 width at;
-        let suffix   := equal_span text joined at (size text) (at + width);
+        let prefix   := snapshot.equal_span text  joined 0 at    0;
+        let middle   := snapshot.equal_span added joined 0 width at;
+        let suffix   := snapshot.equal_span text joined at (size text) (at + width);
         both (both complete prefix) (both middle suffix)
       )
       | _                            -> false
@@ -68,11 +76,11 @@ let round_trip :=
 
 let cold_parse :=
   | (inc cold : revision) -> (
-    let status := document (cold, text_copy inc, 1);
+    let status := document.open (cold, snapshot.text_copy inc, 1);
     match true with
-      | _ when 0 < status                 -> false
-      | _ when version inc = version cold -> same_tree inc cold
-      | _                                 -> false
+      | _ when 0 < status -> false
+      | _ when snapshot.version inc = snapshot.version cold -> same_tree inc cold
+      | _                                                   -> false
   )
 
 // Formatting reads only the text, marks, facts and line offsets, which
@@ -82,22 +90,22 @@ let cold_parse :=
 let fixed_point :=
   | (inc cold : revision) -> (
     let formatted := format inc;
-    let n         := byte_count inc;
+    let n         := snapshot.byte_count inc;
     let unchanged := match size formatted = n with
-      | true  -> equal_span formatted (source inc) 0 n 0
+      | true  -> snapshot.equal_span formatted (snapshot.source inc) 0 n 0
       | false -> false;
     match unchanged with
       | true  -> true
-      | false -> match document (cold, formatted, 0) with
+      | false -> match document.open (cold, formatted, 0) with
         | 0 -> equal_bytes formatted (format cold)
         | _ -> false
   )
 
 let undo :=
   | (base inc fixed : revision) (i width : u32) ->
-    match edit inc fixed 1 i (i + width) "" with
-      | 0 when version fixed = 2 -> same_tree base fixed
-      | _                        -> false
+    match document.edit inc fixed 1 i (i + width) "" with
+      | 0 when snapshot.version fixed = 2 -> same_tree base fixed
+      | _                                 -> false
 
 let exercise :=
   | (base inc scratch : revision) (text : bytes) (sample i at choice : u32) : u32 ->
@@ -105,7 +113,7 @@ let exercise :=
     | 8 -> 8
     | _ -> (
       let (added, width) := insertion choice;
-      let result := edit base inc 0 i i added;
+      let result := document.edit base inc 0 i i added;
       let _      := match result with
         | 0 -> 0
         | _ -> fail_edit sample i choice "edit";
@@ -135,7 +143,7 @@ let offsets :=
     | true  -> count
     | false -> (
       let (want, at) := boundary sample i;
-      let (status, _, _, actual) := position (base, i);
+      let (status, _, _, actual) := snapshot.position (base, i);
       let _     := suite_eq "position status" i status want;
       let edits := match status with
         | 0 -> (
@@ -151,11 +159,11 @@ let matrix :=
     | 5 -> suite_eq "total edits" 0 total 936
     | _ -> (
       let (text, end, wanted) := fixture sample;
-      let base    := new_snapshot 64 8;
-      let inc     := new_snapshot 64 8;
-      let scratch := new_snapshot 64 8;
-      let _       := suite_eq "open" sample (document (base, text, 0)) accepted;
-      let _       := suite_eq "UTF-16 length" sample (unit_count base) end;
+      let base    := snapshot.slot 64 8;
+      let inc     := snapshot.slot 64 8;
+      let scratch := snapshot.slot 64 8;
+      let _       := suite_eq "open" sample (document.open (base, text, 0)) accepted;
+      let _       := suite_eq "UTF-16 length" sample (snapshot.unit_count base) end;
       let count   := offsets (base, inc, scratch, text, sample, 0, end, 0);
       let _       := suite_eq "fixture edits" sample count wanted;
       let _       := report "fixture ";

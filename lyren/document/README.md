@@ -1,48 +1,45 @@
 # Native line documents
 
-The editor fragment recognizes one `let name = value` declaration per line.
-See the [native runs](../../tests/compiler/document/README.md) for the Mac
-build, input fixtures and Linux binding order. The library needs no host calls.
-Concatenate these files in order, followed by one consumer with `main`.
+The editor fragment recognizes one `let name = value` declaration per line. See
+the [native runs](tests/README.md) for the Mac build, input fixtures and Linux
+binding order. The library needs no host calls.
 
-1. [lyren/std/text/utf8.lyr](../std/text/utf8.lyr)
-2. [snapshot.lyr](snapshot.lyr)
-3. [tokens.lyr](tokens.lyr)
-4. [recovery.lyr](recovery.lyr)
-5. [document.lyr](document.lyr)
-6. [format.lyr](format.lyr)
+Each file is a module that imports what it takes from the others and from
+[utf8](../std/text/utf8.lyr). They stand here in the order of their imports.
+
+1. [snapshot.lyr](snapshot.lyr)
+2. [tokens.lyr](tokens.lyr)
+3. [recovery.lyr](recovery.lyr)
+4. [document.lyr](document.lyr)
+5. [format.lyr](format.lyr)
+
+A program that imports them needs no list: `bash .x/join.sh` with the path of the
+program prints the whole unit.
 
 ## Package
 
 [.config.lyr](.config.lyr) declares a typed package with one library for each
-of the last five files. A build joins every library after its dependencies.
+of these files. A build joins every library after its dependencies.
 
 | Library | Depends on | Public functions |
 | --- | --- | --- |
-| `snapshot` | | `new_snapshot` and the 15 readers below |
+| `snapshot` | | `slot` and the 15 readers below |
 | `tokens` | snapshot | `token_end` |
 | `recovery` | tokens | `hole_label` |
-| `document` | snapshot, tokens, recovery and `//std/text:utf8` | `document`, `reload`, `edit` |
+| `document` | snapshot, tokens, recovery and `//std/text:utf8` | `open`, `reload`, `edit` |
 | `format` | recovery | `format` |
 
 The readers of `snapshot` are `position`, `offset_at`, `byte_count`,
 `unit_count`, `line_count`, `text_copy`, `source`, `byte_start`, `marks`,
 `facts`, `bindings`, `holes`, `version`, `line_id` and `adoption_cost`.
-Each of these 22 functions is a `let {public}` binding. Every other binding
-is private to this directory. A consumer in another package can call only
-the functions of a library that it depends on directly. `document` is an
-exported library that also forwards the 18 public functions of snapshot,
-tokens and recovery, so a consumer opens, edits and reads documents
-through `//document:document` alone and adds `//document:format` to
-format them.
-The workspace linker [publishes only functions](../build/packages.md#library-exports-and-aliases),
-so the status names, the token kinds and the `revision` type stay inside
-this directory as well. Naming one of them from another package fails
-with E26, as a private helper does, and so does forwarding one.
+The type `revision` and the names of the statuses are public too. Every other
+name stays in this package, and naming one of them from another package fails
+with E26. `document` passes on the public names of snapshot, tokens and
+recovery, so a consumer opens, edits and reads documents through
+`//document:document` alone and adds `//document:format` to format them.
 
 The [suite](spec.lyr) checks the contracts below through these functions.
-Run `lyren test //document:spec` in a workspace that lists this directory and
-lyren/std as members. The repository root does not list this package yet.
+Run it with `lyren test //document:spec`.
 
 ## Ownership and edits
 
@@ -51,16 +48,19 @@ scratch slot for the next revision. This example keeps the broken text in
 `old` and publishes a repaired revision only after a successful edit.
 
 ```lyren
+let env.deps.document
+let env.deps.document.(accepted)
+
 let main :=
   | (_ : u32) -> (
-    let old    := new_snapshot 128 8;
-    let next   := new_snapshot 128 8;
-    let opened := document (old, "let x=(1+\r\nlet y=2", 0);
+    let old    := document.slot 128 8;
+    let next   := document.slot 128 8;
+    let opened := document.open (old, "let x=(1+\r\nlet y=2", 0);
     let status := match opened with
-      | _ when opened = accepted -> edit old next 0 9 9 "2)"
+      | _ when opened = accepted -> document.edit old next 0 9 9 "2)"
       | _                        -> opened;
     match status with
-      | _ when status = accepted -> write (48 + (version next))
+      | _ when status = accepted -> write (48 + (document.version next))
       | _                        -> write 256
   )
 ```
@@ -68,7 +68,7 @@ let main :=
 The example writes `1`. The following calls return `accepted` (zero) on success.
 Use the status names in [snapshot.lyr](snapshot.lyr) to distinguish failures.
 
-* `document (dst, text, number)` validates and copies UTF-8 into a fresh
+* `open (dst, text, number)` validates and copies UTF-8 into a fresh
   lineage. Pass zero for the default version.
 * `reload old dst text number` does the same with the previous line
   index as a reuse source. The caller chooses the version, as for the
@@ -87,7 +87,7 @@ Use the status names in [snapshot.lyr](snapshot.lyr) to distinguish failures.
 * When several checks fail, `edit` reports the first in this order. The
   version can be stale or exhausted, the range reversed or the slot
   aliased. Then come the start offset, the end offset, the byte capacity
-  and finally the replacement's UTF-8. `reload` and `document` check the
+  and finally the replacement's UTF-8. `reload` and `open` check the
   slot, then the byte capacity, then UTF-8. Each entry therefore rejects
   oversized input before it reads the new bytes. Until these checks pass,
   the destination keeps its contents. The line capacity and the ID space are
@@ -97,7 +97,7 @@ Use the status names in [snapshot.lyr](snapshot.lyr) to distinguish failures.
   that stops on either limit leaves it so, never as new rows under an old
   line count.
 
-Use only slots created by `new_snapshot byte_capacity line_capacity`.
+Use only slots created by `slot byte_capacity line_capacity`.
 Treat their buffers as read-only while published. Never pass a destination
 buffer as input. Keep counters and coordinates in the u32 domain. Check
 negative, fractional and out-of-domain protocol numbers before conversion.
@@ -168,7 +168,7 @@ line, then up to the first equal one. Each later equal line continues after
 the old line that its predecessor adopted, so m equal replaced lines cost
 O(m) visits in total. `adoption_cost doc` reports the units that the
 build of a revision spent, one per visited line and one per compared byte.
-[Mode e of the limits test](../../tests/compiler/document/limits.lyr) checks
+[Mode e of the limits test](tests/limits.lyr) checks
 that replacing m empty lines with themselves costs exactly `5 * m - 2` units
 for m from 512 to 4,096.
 
