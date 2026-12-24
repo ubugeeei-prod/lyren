@@ -347,6 +347,8 @@ generator refuses is listed with its verdict, as a case is.
 | int_below | The pattern `(-1)` of such an `n`. | unsupported expression at the pattern |
 | int_masked | `n & u8 1` of such an `n`. | unsupported expression at `u8` |
 | int_count | `n << 40` of such an `n`. | unsupported expression at `40` |
+| int_width | `u24 3`. | unsupported name at `u24` |
+| int_parameter | An input of a sum at `u24`, whose field wraps to 0. | unsupported instance at `held` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
@@ -375,8 +377,8 @@ int_wide, int_negative, int_mixed, int_word and int_arm at the
 generator's offsets, or at the parenthesis before one, and int_cover at
 its `match`. int_two and int_twice are unsupported there too, and so are
 int_guessed, int_outside, int_below, int_masked and int_count, already at
-their `let`. It accepts int_bits, int_not and int_shift, whose runs give
-1, -6 and 10.
+their `let`. It accepts int_bits, int_not, int_shift, int_width and
+int_parameter, whose runs give 1, -6, 10, 3 and `true`.
 text_built matches its numerals, which the checker
 does not read yet. It accepts signed_texts and signed_word, whose runs
 give the same values, and signed_effects, whose effects the generator
@@ -414,6 +416,8 @@ Each of these changes made the replay fail when it was tried.
   rejected for type.
 - A numeral that a word does not hold is always rejected: int_outside and
   int_below are rejected for type.
+- A sum's argument of another width counts as a word: int_parameter prints
+  `value false`.
 - A provider without capacity still grants: row first prints a grant.
 - `alloc.in` does not restore the previous provider: row nested
   requests leaf 2 from s.
