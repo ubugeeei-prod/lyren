@@ -67,7 +67,8 @@ turn, and a callback argument moves with its body. Long headers
 continue before a pattern, with a group body one level further in,
 and before the result type, with the arms of a match. A header that
 continues and still leaves no room moves its body below it, while one
-pattern longer than the limit keeps its line. A string of 76 two-byte
+pattern longer than the limit keeps its line. In `explained` a comment puts the
+arrow on a line of its own, and its body moves as well. A string of 76 two-byte
 graphemes and a code line that only a trailing comment pushes past 88
 stay, and so does a chain of additions with no group to break. A string
 keeps every byte, so an application whose only group lies in the hole of
@@ -112,7 +113,10 @@ of six and `id` by display width, moves the body of a clause whose
 string of 34 Han and kana takes 68 columns past the limit, and keeps a
 line of 80 ASCII characters. A layout that counted one column per
 grapheme padded `id` by four spaces too few and the Hangul name by one
-too few, and kept the long string on its line.
+too few, and kept the long string on its line. `é` takes one column as one
+character and as e with U+0301, and か with U+3099 takes two. U+303F, U+3248 and
+e with U+FE20 take one column, and U+303E, U+3250, U+FE19 and U+FE30 beside them
+two.
 
 The alignment fixture puts what the [alignment rules](../../../lyren/fmt/README.md#alignment)
 look for where only the tokens tell what it is: bindings, bars and arrows

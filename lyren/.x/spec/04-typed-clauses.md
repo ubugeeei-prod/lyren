@@ -40,8 +40,8 @@ The type of `id_path` is `(n : nat) -> path (id n) n`. Conversion reduces
 `id n` to `n` in the total fragment. The kernel must check the resulting
 term. Running an equality test would provide no such evidence.
 
-Keep bars one indentation level below the binding. Align arrows within a
-short group of sibling clauses. Never pad unrelated bindings. Whitespace
+Keep bars one indentation level below the binding, and
+[align related lines](02-language.md#source-and-formatting). Whitespace
 does not select a parse. The general bar boundary remains tracked in
 [#65](https://github.com/ubugeeei-prod/lyren/issues/65).
 

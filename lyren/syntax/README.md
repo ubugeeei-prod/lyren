@@ -185,8 +185,7 @@ numeral unsupported and fails the range check against an integer type,
 even where the exact value, as of `1e5` or `2.0`, fits.
 
 The layout keeps every byte of a string token, so the indentation inside
-a multiline string never moves. A header that holds one leaves its line,
-and its clause list keeps its arrows unaligned.
+a multiline string never moves.
 
 The [source profile](../.x/spec/03-syntax.md) reserves glyphs for
 canonical tokens: `→` reads as `->`, `≤` and `≥` as `<=` and `>=`, `∧`
@@ -487,14 +486,6 @@ after one space where a line break would open a multiline string, as in
   below the line of the token before the first bar, the `:=` of a declaration or
   the `with` of a match or callback, or at the level of a group element or the
   margin. A lone clause in parentheses with nothing to break stays inline.
-- Two or more sibling clauses align their arrows when every header, from
-  the bar up to the arrow, stays on its line and the widest takes at
-  most 88 columns, one per grapheme. The marks U+0300 to U+036F, U+3099,
-  U+309A and U+FE20 to U+FE2F join the scalar before them, so `é` written
-  as e and U+0301 takes one column, as the precomposed `é` does. A
-  grapheme that East Asian Width marks wide or fullwidth, such as kana,
-  Han, Hangul or a fullwidth form, takes two, so `| ユーザー -> 1` lines up
-  with `| id       -> 2`. A comment inside a header keeps the list unaligned.
 - A block puts its steps one level below the line of the arrow or the `:=` in
   front of it. A comment behind its last step stays with the steps. A source
   that spells a sequence with signs keeps them, and its group breaks as below.
@@ -504,14 +495,14 @@ after one space where a line break would open a multiline string, as in
   [stage layout](../.x/spec/02-language.md#canonical-layout). A group with such a
   chain, other clauses, a match, a sequence, a sum or a comment breaks one level
   in, aligns constructor bars and closes at its opening level.
-- One space separates tokens on a line, except after an opening delimiter
-  and before a closing one, a comma or a semicolon, and around the dot of
-  a selection. An index and a `?` keep against what they apply to. A dot
-  or `?` keeps one space after a multiline string, whose closing quotes
-  need it, and a dot after a whole number before a digit, or after `0x` a hex
-  digit, which would join the number: `x.0 . 1` lays out as `x.0 .1`. A
-  name keeps its space after such a dot, since `.f` alone is a projection,
-  and a projection's dot spaces as a name does: `0x1 . f`, `map .name`.
+- One space separates tokens on a line, also before an arrow or a `:=`, except
+  after an opening delimiter and before a closing one, a comma or a semicolon,
+  and around the dot of a selection. An index and a `?` keep against what they
+  apply to. A dot or `?` keeps one space after a multiline string, whose closing
+  quotes need it, and a dot after a whole number before a digit, or after `0x` a
+  hex digit, which would join the number: `x.0 . 1` lays out as `x.0 .1`. A name
+  keeps its space after such a dot, since `.f` alone is a projection, and a
+  projection's dot spaces as a name does: `0x1 . f`, `map .name`.
 - One blank line comes before each later declaration laid out. A comment that starts
   a line keeps doing so, a leading comment block stays with the
   declaration below it, and a token after a comment starts a new line.
@@ -606,12 +597,12 @@ lyren/elaborate read the payloads only. The checker reports a row of effects as
 holds one effect after its slash, since its comma separates components, and
 the specification spells no row of several there yet. Names use the ranges
 above, not the full Unicode identifier properties, and are not normalized to
-NFC. The layout knows no grapheme rule beyond the combining marks, gives an
-emoji one column and does not wrap long lines.
-[lyren fmt --next](../fmt/README.md#next-dialect) prints the layout after
-[breaking the lines](../fmt/README.md#line-width) that pass 88 columns between
-`syntax_lay_out` and `syntax_write`, and
-[the editor](../lsp/README.md#next-dialect-sources) reports syntax errors from
+NFC. The layout knows no widths, so it neither wraps long lines nor aligns
+related ones. [lyren fmt --next](../fmt/README.md#next-dialect) does both: it
+[breaks the lines](../fmt/README.md#line-width) that pass 88 columns between
+`syntax_lay_out` and `syntax_write`, and [aligns](../fmt/README.md#alignment) the
+text that they give.
+[The editor](../lsp/README.md#next-dialect-sources) reports syntax errors from
 these trees. The [next-dialect checker](../elaborate/) checks complete trees
 of declarations. The checker and the evaluator do not read a scope,
 brackets, an index, `?`, a chain or a spread yet, and the

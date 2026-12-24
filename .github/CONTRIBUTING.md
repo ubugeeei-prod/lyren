@@ -185,7 +185,8 @@ bindings that merely pass a result along.
   adjacent lines form a group. Keep related local bindings together. Inside a function, use blank lines only to
   separate distinct groups of work.
 - Put clauses, constructors and `match` arms on separate lines. Indent
-  and align sibling bars. Align arrows within short groups.
+  and align sibling bars. `lyren fmt` [aligns](../lyren/fmt/README.md#alignment)
+  the labels, bindings, arrows and words of related lines in both dialects.
 - Keep parentheses and matches shallow.
   [Source lint](../lyren/lint/README.md#source-lint) warns at the fourth
   nested parenthesis in an expression (L1) and the fourth nested `match`

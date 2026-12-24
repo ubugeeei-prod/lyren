@@ -94,11 +94,10 @@ It prints no tree: [laid.lyr](laid.lyr) compares the layout's parse with the
 source's as [kept.lyr](kept.lyr) does for the bars layouts, so a layout that
 glues a name to the token after it fails TYP.IDENT.003 with `tree
 changed`; one that writes `"a b"` for `"a  b"` fails with `a string changed`.
-[levels.lyr](levels.lyr) reads levels and arrow columns from the text alone, outside
-holes, as layout rules give them: one closing a group a level deeper fails
-`shared_cell`, one with bars beside their `with` fails usage `branches`,
-and one that pads no arrow fails `relation_guard`. Those two rows are now
-TYP.TERM.008 and PRF.REL.001, laid out by the corpora below.
+[levels.lyr](levels.lyr) reads levels from the text alone, outside holes, as
+layout rules give them: one closing a group a level deeper fails `shared_cell`,
+now TYP.TERM.008, laid out by the corpora below, and one with bars beside their
+`with` fails usage `branches`.
 
 ## Handlers
 
@@ -165,14 +164,15 @@ failed the circle. Every complete case also lays out at a fixed point.
 The runner checks the summary line, `sources: 25 cases`.
 
 [aligned.lyr](aligned.lyr) runs in a process of its own. Nine layouts pin
-arrow alignment, sums and callbacks: three typed
-clauses aligned like a table, guarded arms aligned with the guard, a
-single clause, a header broken by a comment and a header one byte past
-88, which stay unaligned, the `option` declaration of the
+clauses, sums and callbacks: three typed clauses, guarded arms, a
+single clause, a header broken by a comment and a header past 88
+columns, which the layout leaves on its line, the `option` declaration of the
 [language chapter](../../../lyren/.x/spec/02-language.md), one constructor
-per line, headers aligned by scalars with `α` and `→` kept, and the
+per line, headers with `α` and `→` kept, the
 constructor clauses of a `new` declaration, one level below it, and a
-block that a `with` binding scopes over. Seven more lay out the
+block that a `with` binding scopes over. One space stands before each arrow,
+since the [alignment](../../../lyren/fmt/README.md#alignment) runs after the
+layout. Seven more lay out the
 [brackets](#brackets) forms, ten the [rows of effects](#effects), nine
 the complete handler neighbors of scopes.lyr, `new u8 with` among the
 first nine, and three the [constructor results](#constructors). The
@@ -393,23 +393,18 @@ check the values of numerals; [numerals.md](numerals.md) describes them.
 [lexical.lyr](lexical.lyr) lays out those lexical forms in a process of its own.
 `let s := "${"a"}" // kept` must lay out to itself: a lexer that split the holes
 made the layout put spaces into the literal. A multiline string keeps its
-indentation when the layout joins it to its line, and a clause header that holds
-one keeps the arrows of its list unaligned. Two take CRLF from the line breaks
-between tokens alone: LF code around a raw string that holds CRLF stays LF, and
-CRLF code around a string of LF lines stays CRLF. Three layouts align `| é -> 1`
-with `| bb -> 2`: the precomposed U+00E9, e and U+0301 from `syntax_grapheme`, and
-か with the combining U+3099, each one grapheme. Both spellings of é take one
-column and pad by one space, while か takes two and its mark none. Two align quoted
-headers: U+303F, the ambiguous U+3248 and e with U+FE20 take one column, their wide
-neighbors two. Two keep a byte order mark first, before `let x := 1` and before a
-comment. Two keep `1.25e-2` and `2.5E+10` as spelled. Nine place a dot or `?`:
-after a multiline string `?` and `. n` keep the space its closing quotes need,
-`x.0 . 1` lays out as `x.0 .1` and `0x1 . f` keeps both, as `.f` is a projection,
-while `x.0.size`, `1.f`, `m.1.1.0`, `1e5.0` and `"a"?` close up. Five keep a string after the name
-`raw` on a line of its own, an argument as in `(app raw "x")`, also in a group and
-in a header, which stays unaligned, while `raw "x"` stays raw and `raw x` joins its
-line. Last, e and U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
-`lexical: 28 layouts at a fixed point, a grapheme of 2 scalars`.
+indentation when the layout joins it to its line, also in the header of a clause.
+Two take CRLF from the line breaks between tokens alone: LF code around a raw string
+that holds CRLF stays LF, and CRLF code around a string of LF lines stays CRLF. Two
+keep a byte order mark first, before `let x := 1` and before a comment. Two keep
+`1.25e-2` and `2.5E+10` as spelled. Nine place a dot or `?`: after a multiline string
+`?` and `. n` keep the space its closing quotes need, `x.0 . 1` lays out as `x.0 .1`
+and `0x1 . f` keeps both, as `.f` is a projection, while `x.0.size`, `1.f`, `m.1.1.0`,
+`1e5.0` and `"a"?` close up. Five keep a string after the name `raw` on a line of its
+own, an argument as in `(app raw "x")`, also in a group and in a header, while
+`raw "x"` stays raw and `raw x` joins its line. Last, e and U+0301 make 3 bytes,
+2 scalars and 1 grapheme. The runner checks
+`lexical: 23 layouts at a fixed point, a grapheme of 2 scalars`.
 
 [lines.lyr](lines.lyr) lays out the lines that comments, groups, callbacks and pipes
 start, in another process. Before a line-starting close five comments stay one level
@@ -468,8 +463,8 @@ checks `operators: 13 cases at a fixed point`.
 process: `visit [7,8] f` keeps the space before its
 argument, `ref xs[ 0 ]` keeps the index against `xs`, a sequence of a
 literal binding and an index breaks like any sequence,
-`request () ?` loses the space before its `?`, `frame_length` aligns
-the arrows of its two clauses, the guard `0<x<10` spaces its chain, and
+`request () ?` loses the space before its `?`, `frame_length` puts its two
+clauses on lines of their own, the guard `0<x<10` spaces its chain, and
 `( .. base ,y:=2 )` keeps the dots against `base`.
 
 ## Holes
@@ -539,8 +534,8 @@ a sibling. Six cases must recover: a result after a bare bar, a later
 one, a bare arrow, a stray arrow before another constructor, a missing
 result type and a trailing bar. Every complete case lays out at a fixed
 point. In [aligned.lyr](aligned.lyr) two written layouts keep each result
-on the line of its constructor, and a third aligns the arrows of the
-family split on its indices. The same file built from the parser before
+on the line of its constructor, and a third holds the family split on its
+indices. The same file built from the parser before
 this rule fails the indexed case, and a copy of clauses.lyr that counted
 no repair for a missing name fails the first unnamed case.
 [Limits](#limits) checks the repair limit of unnamed constructors. The
