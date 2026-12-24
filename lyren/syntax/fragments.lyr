@@ -39,9 +39,8 @@ let fragment_bounds    := 6
 // returns the offset after what it read or zero, so the loop calls only
 // itself and runs in constant call depth.
 let fragment_text :=
-  | (b out : bytes) (i stop mode : u32) : (u32, u32) -> match i < stop with
-    | false -> (fragment_decoded, stop)
-    | true  -> (
+  | (b out : bytes) (i stop mode : u32) : (u32, u32) -> match i with
+    | _ when i < stop -> (
       let c := source_byte b i;
       let (reason, next) := match c with
         | _ when 127 < c             -> (fragment_malformed, contents_source b   out i)
@@ -53,68 +52,59 @@ let fragment_text :=
         | 0 -> (reason, i)
         | _ -> fragment_text b out next stop mode
     )
+    | _               -> (fragment_decoded, stop)
 
 // The first line feed from i before stop, or stop.
 let fragment_break :=
-  | (b : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> stop
-    | true  -> match source_byte b i with
+  | (b : bytes) (i stop : u32) : u32 -> match i with
+    | _ when i < stop -> match source_byte b i with
       | 10 -> i
       | _  -> fragment_break b (i + 1) stop
+    | _               -> stop
 
-// The line break at lf stays in the text, as CRLF when crlf is set, unless
-// it ends the last content line before the closing line at close.
-let fragment_ending :=
-  | (out : bytes) (lf close : u32) (crlf : bool) : u32 -> match true with
-    | _ when lf + 1 = close -> 0
-    | _ when crlf -> (
-      let _ := contents_put out 13;
-      contents_put out 10
-    )
-    | _           -> contents_put out 10
+// Where the text of a fragment stands in its line: at the start, or after
+// a hole, where it goes on with the line as it stands.
+let line_place := (
+  | at_line_start
+  | after_hole
+)
+
+// A line is blank when only spaces and tabs come before its line break. One
+// with a hole has no line break before stop.
+let fragment_blank :=
+  | (b : bytes) (at last lf stop : u32) : bool -> match lf with
+    | _ when lf = stop -> false
+    | _                -> contents_blank b at last
 
 // Decode the lines of a multiline string from at to stop, the start of a
 // hole or the closing line at close, whose indentation is width bytes. A
-// line starts at at when line is set. It is blank when only spaces and tabs
-// come before its line break, and it then reads empty. Any other line, one
-// with a hole among them, must start with the closing indentation, which it
-// loses. Text after a hole goes on with its line as it stands.
+// blank line reads empty. Any other line that starts here, one with a hole
+// among them, must start with the closing indentation, which it loses.
 let fragment_lines :=
-  | (b out : bytes) (at stop close width mode : u32) (line : bool) : (u32, u32) ->
-    match at < stop with
-      | false -> (fragment_decoded, stop)
-      | true  -> (
+  | (b out : bytes) (at stop close width mode : u32) (place : line_place)
+    : (u32, u32) ->
+    match at with
+      | _ when at < stop -> (
         let lf   := fragment_break b at stop;
-        let crlf := match true with
-          | _ when lf = stop -> false
-          | _ when lf = at   -> false
-          | _                -> source_byte b (lf - 1) = 13;
-        let last := match crlf with
-          | true  -> lf - 1
-          | false -> lf;
-        let blank := match true with
-          | _ when lf = stop -> false
-          | _ when line      -> contents_blank b at last
-          | _                -> false;
-        let indented := match true with
-          | _ when blank -> true
-          | _ when line  -> contents_prefixed b at close width
-          | _            -> true;
-        let first := match true with
-          | _ when blank -> last
-          | _ when line  -> at + width
-          | _            -> at;
-        let (reason, failed) := match indented with
-          | true  -> fragment_text b out first last mode
-          | false -> (fragment_indent, at);
-        match true with
-          | _ when 0 < reason -> (reason, failed)
-          | _ when lf = stop  -> (fragment_decoded, stop)
-          | _ -> (
-            let _ := fragment_ending out lf close crlf;
-            fragment_lines b out (lf + 1) stop close width mode true
+        let last := match lf with
+          | _ when lf = stop -> stop
+          | _                -> contents_stop b at lf;
+        let (reason, failed) := match place with
+          | after_hole    -> fragment_text b out at last mode
+          | at_line_start -> match at with
+            | _ when fragment_blank b at last lf stop   -> (fragment_decoded, last)
+            | _ when contents_prefixed b at close width ->
+              fragment_text b out (at + width) last mode
+            | _                                         -> (fragment_indent, at);
+        match reason with
+          | 0 when lf = stop -> (fragment_decoded, stop)
+          | 0 -> (
+            let _ := contents_break b out last lf close;
+            fragment_lines b out (lf + 1) stop close width mode at_line_start
           )
+          | _ -> (reason, failed)
       )
+      | _                -> (fragment_decoded, stop)
 
 // The fragment of a multiline string with its opening run at quote, width
 // quotes long, from from to stop. The first fragment starts after the
@@ -128,24 +118,24 @@ let fragment_block :=
       | _  -> opening + 1;
     let run   := end - width;
     let close := contents_close b run;
-    let at    := match from = start with
-      | true  -> body
-      | false -> from;
-    let until := match stop = end with
-      | true  -> close
-      | false -> stop;
-    fragment_lines b out at until close (run - close) mode (from = start)
+    let (at, place) := match from with
+      | _ when from = start -> (body, at_line_start)
+      | _                   -> (from, after_hole);
+    let until := match stop with
+      | _ when stop = end -> close
+      | _                 -> stop;
+    fragment_lines b out at until close (run - close) mode place
   )
 
 // The fragment of an ordinary string from from to stop, inside its quotes.
 let fragment_quoted :=
   | (b out : bytes) (start end quote from stop mode : u32) : (u32, u32) -> (
-    let at := match from = start with
-      | true  -> quote + 1
-      | false -> from;
-    let until := match stop = end with
-      | true  -> end - 1
-      | false -> stop;
+    let at := match from with
+      | _ when from = start -> quote + 1
+      | _                   -> from;
+    let until := match stop with
+      | _ when stop = end -> end - 1
+      | _                 -> stop;
     fragment_text b out at until mode
   )
 
@@ -157,23 +147,17 @@ let fragment_quoted :=
 let syntax_fragment :=
   | (b out : bytes) (start end from stop : u32) : (u32, u32) -> (
     let kept := load_word out 0;
-    let mode := match source_byte b start with
-      | 114 -> contents_raw
-      | _   -> contents_textual;
-    let quote := match mode = contents_raw with
-      | true  -> contents_after_prefix b (start + 3)
-      | false -> start;
-    let width  := contents_run b quote - quote;
-    let inside := match true with
-      | _ when from < start -> false
-      | _ when stop < from  -> false
-      | _ when end < stop   -> false
-      | _                   -> end < source_length b + 1;
-    let (reason, at) := match inside with
-      | false -> (fragment_bounds, from)
-      | true  -> match width < 3 with
-        | true  -> fragment_quoted b out start end quote from stop mode
-        | false -> fragment_block b out start end quote width from stop mode;
+    let (mode, quote) := match source_byte b start with
+      | 114 -> (contents_raw, contents_after_prefix b (start + 3))
+      | _   -> (contents_textual, start);
+    let width := contents_run b quote - quote;
+    let (reason, at) := match width with
+      | _ when from < start          -> (fragment_bounds, from)
+      | _ when stop < from           -> (fragment_bounds, from)
+      | _ when end < stop            -> (fragment_bounds, from)
+      | _ when source_length b < end -> (fragment_bounds, from)
+      | _ when width < 3 -> fragment_quoted b out start end quote from stop mode
+      | _                -> fragment_block b out start end quote width from stop mode;
     let full := 0 < load_word out 4;
     match true with
       | _ when 0 < reason -> fragment_kept out kept reason at
