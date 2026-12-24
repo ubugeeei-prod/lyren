@@ -14,7 +14,8 @@ holds octets, and so does `[3, 4]` where `xs[0]` is an octet. Elements must
 copy, and no array is an element of another yet.
 
 `xs[i]` reads an element in place, also through a `ref` or `mut` loan, and
-lends `xs` while the index runs. By
+lends `xs` while the index runs. An element that is a loan itself is no loan
+of `xs`, so `fail xs[0]` may carry it out of the clause that owns `xs`. By
 [chapter 30](../.x/spec/30-execution.md#operation-preconditions) the index is
 below the length. A numeral or a `fin m` settles that: `xs[3]` of an
 `array u8 3` is a type error, also where the program never reads it. A
