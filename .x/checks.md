@@ -23,7 +23,7 @@ chmod 700 "$work/lower"
 bash .x/join.sh "$n"/{process_table,linux_{x64,code,records,segments,threads,process}}.lyr | sed '/^[[:space:]]*\/\//d' | "$work/c0" | "$work/lower" > "$work/link"
 chmod 700 "$work/bind" "$work/link"
 bash .x/join.sh lyren/build/native/records.lyr \
-  .x/{native_host,report,corpus,replay,standalone,compare,resources,probes}.lyr |
+  .x/{native_host,report,evidence,corpus,replay,standalone,compare,resources,probes}.lyr |
   "$work/bind" | "$work/link" > "$work/probes"
 chmod 700 "$work/probes"
 "$work/probes" pack "$work"

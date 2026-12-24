@@ -158,9 +158,13 @@ replay still parses it.
 A case that shows a rule of [index.json](../spec/index.json) names it
 after its ID and `legacy`, as `law := "R131"` in RUN.NUM.711 and 721. An
 accepted case names the rule without which its source would be refused or
-give another result, and a rejected case the rule that it breaks. Read the
-text of the rule first. Leave the field out where the rule is in doubt, or
-where only a pending claim would show it. A case names one rule.
+give another result. If the rule only forbids something, that is the nearest
+source that it still allows. A rejected case names the rule that it breaks.
+Read the text of the rule first. Leave the field out where the rule is in
+doubt, or where only a pending claim would show it. A case names one rule.
+[The report](../../../.x/coverage.md#rules-and-their-evidence) lists both
+cases of every rule. It also reads the rows of six older suites, which name
+their rule as `"law": "R146"`.
 
 ```lyren
 let output := (
@@ -573,7 +577,9 @@ Count unique obligations by phase, including pending ones. The last
 request prints them, as in
 `phases: syntax 82 pass, check 115 pass and 577 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
-claim that moves from pending to pass updates both. Report failed,
+claim that moves from pending to pass updates both. It also pins how many
+[rules have evidence](../../../.x/coverage.md#rules-and-their-evidence).
+Report failed,
 unsupported, missing and interrupted observations separately. Do not
 divide passing examples by examples selected for execution and call that
 language coverage. Keep the [historical report](../../../.x/coverage.md)
