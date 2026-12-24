@@ -19,8 +19,9 @@ the result.
 Shares use counted blob bytes, rounded independently to two decimal places.
 Empty files count toward files. Languages with zero bytes have no row.
 The filter expects Git headers of at most 128 bytes and a u32 source total.
-Truncation within a record, invalid counted sizes and overflow trap before
-output. A complete prefix is indistinguishable from a shorter tree.
+Its memory is enough for about 28,000 paths. Truncation within a record,
+invalid counted sizes, overflow and a larger tree trap before output. A
+complete prefix is indistinguishable from a shorter tree.
 
 ## Shell files
 

@@ -54,7 +54,7 @@ and the following files in order. Use the raw bytes without extra separators.
 | --- | --- |
 | [report.lyr](report.lyr) | Capture commands, store reports and render the summary |
 | [corpus.lyr](corpus.lyr) | Audit fixtures, run models and check adapter responses |
-| [replay.lyr](replay.lyr) | Check the pinned Mac seed, then compare the UTC and Tokyo runs in separate trees |
+| [replay.lyr](replay.lyr) | Check the pinned Mac seed and the languages of the tree, then compare the UTC and Tokyo runs in separate trees |
 | [standalone.lyr](standalone.lyr) | Rebuild native tools and check specialization |
 | [compare.lyr](compare.lyr) | Verify native samples and report timings and RSS |
 | [resources.lyr](resources.lyr) | Check builds, storage, smoke tests and timing limits |
