@@ -139,7 +139,7 @@ entry, as the [entry traces](../compiler/inspect/README.md#entry-traces)
 explain. The exit status is that of the suite. The profile runs an
 instrumented B0 image even when the dev profile is native, builds no
 product and takes more fuel, so a suite close to a limit can trap only
-here. A run that writes more than 2 MiB with its trace is refused with
+here. A run that writes more than 4 MiB with its trace is refused with
 `run limit`. `origins` refuses a suite with more than 512 functions or more
 than 4,096 bytes of names, the libraries and the runner included.
 

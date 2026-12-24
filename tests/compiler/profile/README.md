@@ -25,7 +25,7 @@ suite shares the helpers of [replay.lyr](../inspection/replay.lyr) and
   exactly the plain C0's image, and the report's total must equal the
   entries the suite splits from the run itself. The listing keeps the
   totals and the ten hotspots.
-- **Run limit.** A run of 2 MiB is read in full, one more byte is
+- **Run limit.** A run of 4 MiB is read in full, one more byte is
   refused with `run limit`.
 - **Sessions.** The suite binds and links
   [session.lyr](../../../lyren/compiler/inspect/session.lyr) with `./bind`
