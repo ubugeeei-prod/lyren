@@ -221,6 +221,46 @@ See the [traversal fixtures](../tests/operations/traversal/) and
 full-language obligations. The [word library](../../std/iter/)
 implements a stage-specific subset.
 
+## Optional values
+
+An option holds one value or none. A callback runs at most once, and an
+input that the result does not hold is dropped.
+
+| Path | Inputs | Result |
+| --- | --- | --- |
+| option.fold | B, A to B / F, option A | B / F |
+| option.map | A to B / F, option A | option B / F |
+| option.and_then | A to option B / F, option A | option B / F |
+| option.flatten | option (option A) | option A |
+| option.filter | ref A to bool / F, option A | option A / F |
+| option.or_value | A, option A | A |
+| option.or_else | unit to option A / F, option A | option A / F |
+
+Fold takes one answer for each constructor, in their order. Or_else runs its
+callback only for none. Filter lends the value to its callback and gives the
+same one. With `same x = x` and `compose g f x = g (f x)`:
+
+```text
+map f      = fold none (compose some f)
+and_then f = fold none f
+flatten    = fold none same
+or_value x = fold x same
+
+fold none some = same
+map same = same
+map (compose g f) = compose (map g) (map f)
+compose (and_then f) some = f
+and_then some = same
+and_then (compose (and_then g) f) = compose (and_then g) (and_then f)
+or_else nothing = same
+or_else (compose (or_else g) f) = compose (or_else g) (or_else f)
+```
+
+Here `nothing ()` is none. Both sides of a law run the same callbacks in the
+same order, so it holds with their effects too. The
+[laws](../../../tests/next/option_laws.lyr) of the [module](../../std/next/README.md#optional-values)
+run in the reference evaluator.
+
 ## Storage, text and services
 
 [Bracket indexing](30-execution.md#indexing) may request `fail bounds`.

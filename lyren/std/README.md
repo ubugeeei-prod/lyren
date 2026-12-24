@@ -21,6 +21,7 @@ joins before its own code, and [modules](#modules).
 | [io](io/README.md) | Exact transfers, a buffered writer, printing and reading |
 | [iter](iter/README.md) | Traversals, their stages and sinks |
 | [mem](mem/README.md) | Counted sharing |
+| [next](next/README.md) | Modules of the next dialect |
 | [num](num/README.md) | Checked arithmetic, integer division, bits and numerals |
 | [proof](proof/README.md) | Proofs about paths, for the dependent checker |
 | [ptr](ptr/README.md) | Addresses, origins, loans and device mappings |

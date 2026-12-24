@@ -23,6 +23,9 @@ subset [actually ships](../../../lyren/std/). An inventory entry can be a plan.
    focused positive and negative case to
    [spec.lyr](../../../lyren/std/spec.lyr).
    Preserve the stage's syntax and explicit dependency boundaries.
+   A module of the next dialect goes to
+   [lyren/std/next](../../../lyren/std/next/README.md), with a run and a
+   refused program in the [transcript](../../../tests/next/transcript.txt).
 3. Choose domain controls. For integer division check signs, extrema,
    zero and stale evidence against [division cases](../../../lyren/.x/tests/division/).
    For text separate source decoding, literal escapes and runtime octets.
