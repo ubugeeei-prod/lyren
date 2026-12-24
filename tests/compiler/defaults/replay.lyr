@@ -75,16 +75,15 @@ let build_tools :=
   )
 
 let name_stop :=
-  | (names : bytes) (i : u32) : u32 -> match i < size names with
-    | false -> i
-    | true  -> match get (names, i) with
-      | 32 -> i
-      | _  -> name_stop names (i + 1)
+  | (names : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size names      -> i
+    | _ when get (names, i) = 32 -> i
+    | _                          -> name_stop names (i + 1)
 
 let copy_name :=
-  | (names leaf : bytes) (start i : u32) : bytes -> match i < size leaf with
-    | false -> leaf
-    | true  -> (
+  | (names leaf : bytes) (start i : u32) : bytes -> match i with
+    | _ when i = size leaf -> leaf
+    | _ -> (
       let _ := put (leaf, i, get (names, start + i));
       copy_name names leaf start (i + 1)
     )
@@ -113,10 +112,26 @@ let run_input :=
     file
   )
 
-let accepted_verdict :=
-  | (said : bytes) (n : u32) : bool -> match n < 8 with
-    | true  -> false
-    | false -> equal_prefix said "accepted" 8
+// Adjacent cases are only checked. A scenario program and a pin also run
+// once the checker accepts them.
+let fixture_use := (
+  | only_checked
+  | run_if_accepted
+)
+
+// What a fixture's line holds after the checker's verdict.
+let after_verdict := (
+  | line_ends
+  | run_follows
+)
+
+let next_on_line :=
+  | (use : fixture_use) (said : bytes) (n : u32) : after_verdict -> match use with
+    | only_checked    -> line_ends
+    | run_if_accepted -> match n with
+      | _ when n < 8 -> line_ends
+      | _ when equal_prefix said "accepted" 8 -> run_follows
+      | _                                     -> line_ends
 
 // Write the fixture's tree image with the parse filter, run the checker's
 // filter on it with request C and write its verdict to the open listing
@@ -125,7 +140,8 @@ let accepted_verdict :=
 // runs the same image with them and the observation that its observer
 // prints follows the verdict on the line.
 let run_fixture :=
-  | (dir buffer : bytes) (scenario : bool) (listing : u32) (id path : bytes) : u32 -> (
+  | (dir buffer : bytes) (use : fixture_use)
+    (listing : u32) (id path : bytes) : u32 -> (
     let image   := append_bytes dir "defaults-image";
     let parse   := append_bytes dir "defaults-parse";
     let _       := run dir parse (request_input dir buffer "I" path) image false 0;
@@ -137,12 +153,9 @@ let run_fixture :=
     let _       := write_part listing id 0 (size id);
     let _       := write_part listing " " 0 1;
     let _       := write_part listing said 0 (n - 1);
-    let runs    := match scenario with
-      | true  -> accepted_verdict said n
-      | false -> false;
-    match runs with
-      | false -> write_part listing "\n" 0 1
-      | true  -> (
+    match next_on_line use said n with
+      | line_ends   -> write_part listing "\n" 0 1
+      | run_follows -> (
         let table     := append_bytes dir "defaults-table";
         let _         := settle_image dir buffer "defaults" "E" image table;
         let traced    := append_bytes dir "defaults-trace";
@@ -158,28 +171,27 @@ let run_fixture :=
   )
 
 let run_fixtures :=
-  | (dir buffer base names : bytes) (scenario : bool) (listing i : u32) : u32 ->
-    match i < size names with
-      | false -> 0
-      | true  -> (
+  | (dir buffer base names : bytes) (use : fixture_use) (listing i : u32) : u32 ->
+    match i with
+      | _ when i < size names -> (
         let stop := name_stop names i;
         let id   := copy_name names (alloc (stop - i)) i 0;
         let path := append_bytes base (append_bytes id ".lyr");
-        let _    := run_fixture dir buffer scenario listing id path;
-        run_fixtures dir buffer base names scenario listing (stop + 1)
+        let _    := run_fixture dir buffer use listing id path;
+        run_fixtures dir buffer base names use listing (stop + 1)
       )
+      | _                     -> 0
 
 let append_fixtures :=
-  | (fd : u32) (buffer base names : bytes) (i : u32) : u32 ->
-    match i < size names with
-      | false -> 0
-      | true  -> (
-        let stop := name_stop names i;
-        let leaf := copy_name names (alloc (stop - i)) i 0;
-        let path := append_bytes base (append_bytes leaf ".lyr");
-        let _    := source_part fd buffer path;
-        append_fixtures fd buffer base names (stop + 1)
-      )
+  | (fd : u32) (buffer base names : bytes) (i : u32) : u32 -> match i with
+    | _ when i < size names -> (
+      let stop := name_stop names i;
+      let leaf := copy_name names (alloc (stop - i)) i 0;
+      let path := append_bytes base (append_bytes leaf ".lyr");
+      let _    := source_part fd buffer path;
+      append_fixtures fd buffer base names (stop + 1)
+    )
+    | _                     -> 0
 
 // The verdicts and runs come first, then the rows, then every fixture.
 // Each fixture names its row in its first line. Adjacent cases are only
@@ -190,8 +202,8 @@ let comparator_input :=
     let fd    := checked (open_file path 577 384) path;
     let rows  := "lyren/.x/tests/defaults/";
     let cases := "tests/compiler/defaults/cases/";
-    let _     := run_fixtures dir buffer rows  (default_rows  0) true  fd 0;
-    let _     := run_fixtures dir buffer cases (default_cases 0) false fd 0;
+    let _     := run_fixtures dir buffer rows  (default_rows  0) run_if_accepted fd 0;
+    let _     := run_fixtures dir buffer cases (default_cases 0) only_checked    fd 0;
     let _     := source_part fd buffer "lyren/.x/tests/defaults.jsonl";
     let _     := source_part fd buffer "tests/compiler/defaults/cases.jsonl";
     let _     := append_fixtures fd buffer rows  (default_rows  0) 0;
@@ -227,7 +239,7 @@ let check_pins :=
     let listing := append_bytes dir "defaults-pins.out";
     let fd      := checked (open_file listing 577 384) listing;
     let base    := "tests/compiler/defaults/pins/";
-    let _       := run_fixtures dir buffer base (default_pins 0) true fd 0;
+    let _       := run_fixtures dir buffer base (default_pins 0) run_if_accepted fd 0;
     let _       := checked (host_close fd) listing;
     identical "tests/compiler/defaults/pins.txt" listing
   )

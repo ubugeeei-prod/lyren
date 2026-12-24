@@ -35,11 +35,11 @@ let running_cases :=
 
 // How a fixture is judged: by the next-dialect filters, by the dependent
 // checker or by the filters and then the reference evaluator.
-let judged_next      := 0
-
-let judged_dependent := 1
-
-let judged_and_run   := 2
+let judged_by := (
+  | filters_only
+  | filters_then_run
+  | dependent_checker
+)
 
 // The adjacent cases that the next-dialect filters judge, one list for
 // each row that cases.jsonl names as their neighbor. Their order changes
@@ -224,16 +224,15 @@ let build_tools :=
   )
 
 let name_stop :=
-  | (names : bytes) (i : u32) : u32 -> match i < size names with
-    | false -> i
-    | true  -> match get (names, i) with
-      | 32 -> i
-      | _  -> name_stop names (i + 1)
+  | (names : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size names      -> i
+    | _ when get (names, i) = 32 -> i
+    | _                          -> name_stop names (i + 1)
 
 let copy_name :=
-  | (names leaf : bytes) (start i : u32) : bytes -> match i < size leaf with
-    | false -> leaf
-    | true  -> (
+  | (names leaf : bytes) (start i : u32) : bytes -> match i with
+    | _ when i = size leaf -> leaf
+    | _ -> (
       let _ := put (leaf, i, get (names, start + i));
       copy_name names leaf start (i + 1)
     )
@@ -249,23 +248,30 @@ let request_input :=
     file
   )
 
+// What a filter's line begins with decides whether the next stage runs.
+let filter_reply := (
+  | accepts
+  | refuses
+)
+
 // Append the line that a filter wrote to said, without the line break, to
-// the listing. Return whether it accepted. The line goes through the join
-// buffer, which the filter's input no longer needs, so no fixture takes
-// arena space for it.
+// the listing. The line goes through the join buffer, which the filter's
+// input no longer needs, so no fixture takes arena space for it.
 let listed :=
-  | (buffer : bytes) (listing : u32) (said : bytes) : bool -> (
+  | (buffer : bytes) (listing : u32) (said : bytes) : filter_reply -> (
     let n := checked (read_file said buffer) said;
     let _ := require (0 < n) "empty verdict";
     let _ := write_part listing buffer 0 (n - 1);
-    match n < 8 with
-      | true  -> false
-      | false -> equal_prefix buffer "accepted" 8
+    match n with
+      | _ when n < 8 -> refuses
+      | _ when equal_prefix buffer "accepted" 8 -> accepts
+      | _                                       -> refuses
   )
 
 // Run a filter on the image with a request and list its line.
 let stage :=
-  | (dir buffer : bytes) (listing : u32) (tool request image : bytes) : bool -> (
+  | (dir buffer : bytes) (listing : u32)
+    (tool request image : bytes) : filter_reply -> (
     let said := append_bytes dir "inference-said";
     let exe  := append_bytes dir tool;
     let _    := run dir exe (request_input dir buffer request image) said false 0;
@@ -275,43 +281,51 @@ let stage :=
 // The evaluator's run filter writes the trace of the run that request R
 // asks for, and its observer prints the line.
 let evaluated :=
-  | (dir buffer : bytes) (listing : u32) (image : bytes) : bool -> (
+  | (dir buffer : bytes) (listing : u32) (image : bytes) : u32 -> (
     let traced   := append_bytes dir "inference-trace";
     let said     := append_bytes dir "inference-said";
     let runner   := append_bytes dir "inference-evaluate";
     let observer := append_bytes dir "inference-observe";
     let _        := run dir runner (request_input dir buffer "R" image) traced false 0;
     let _        := run dir observer traced said false 0;
-    listed buffer listing said
+    let _        := listed buffer listing said;
+    0
   )
+
+// What a fixture's line holds after an accepted verdict.
+let after_acceptance := (
+  | line_ends
+  | run_follows
+)
 
 // Write the fixture's tree image and run the group filter on it with
 // request G and, once it accepts the groups, the checker's filters with
 // request C. A fixture that runs goes on to the evaluator with request R
 // once the checker accepts it, and its observation follows the verdict.
 let run_fixture :=
-  | (dir buffer : bytes) (listing : u32) (id path : bytes) (runs : bool) : u32 -> (
-    let image        := append_bytes dir "inference-image";
-    let parse        := append_bytes dir "inference-parse";
-    let _            := run dir parse (request_input dir buffer "I" path) image false 0;
-    let _            := write_part listing id 0 (size id);
-    let _            := write_part listing " " 0 1;
-    let checked_unit := match stage dir buffer listing "inference-groups" "G" image with
-      | false -> false
-      | true  -> (
+  | (dir buffer : bytes) (listing : u32) (id path : bytes)
+    (after : after_acceptance) : u32 -> (
+    let image := append_bytes dir "inference-image";
+    let parse := append_bytes dir "inference-parse";
+    let _     := run dir parse (request_input dir buffer "I" path) image false 0;
+    let _     := write_part listing id 0 (size id);
+    let _     := write_part listing " " 0 1;
+    let reply := match stage dir buffer listing "inference-groups" "G" image with
+      | refuses -> refuses
+      | accepts -> (
         let _    := write_part listing "; " 0 2;
         let said := append_bytes dir "inference-said";
         let _    := check_image dir buffer "inference" image said;
         listed buffer listing said
       );
-    let _ := match checked_unit with
-      | true  -> match runs with
-        | true  -> (
+    let _ := match reply with
+      | refuses -> 0
+      | accepts -> match after with
+        | line_ends   -> 0
+        | run_follows -> (
           let _ := write_part listing " " 0 1;
           evaluated dir buffer listing image
-        )
-        | false -> false
-      | false -> false;
+        );
     write_part listing "\n" 0 1
   )
 
@@ -352,31 +366,30 @@ let dependent_fixture :=
   )
 
 let run_fixtures :=
-  | (dir buffer base names : bytes) (judged listing i : u32) : u32 ->
-    match i < size names with
-      | false -> 0
-      | true  -> (
+  | (dir buffer base names : bytes) (judge : judged_by) (listing i : u32) : u32 ->
+    match i with
+      | _ when i < size names -> (
         let stop := name_stop names i;
         let id   := copy_name names (alloc (stop - i)) i 0;
         let path := append_bytes base (append_bytes id ".lyr");
-        let runs := judged = judged_and_run;
-        let _    := match judged = judged_dependent with
-          | true  -> dependent_fixture dir buffer listing id path
-          | false -> run_fixture dir buffer listing id path runs;
-        run_fixtures dir buffer base names judged listing (stop + 1)
+        let _    := match judge with
+          | filters_only      -> run_fixture dir buffer listing id path line_ends
+          | filters_then_run  -> run_fixture dir buffer listing id path run_follows
+          | dependent_checker -> dependent_fixture dir buffer listing id path;
+        run_fixtures dir buffer base names judge listing (stop + 1)
       )
+      | _                     -> 0
 
 let append_fixtures :=
-  | (fd : u32) (buffer base names : bytes) (i : u32) : u32 ->
-    match i < size names with
-      | false -> 0
-      | true  -> (
-        let stop := name_stop names i;
-        let leaf := copy_name names (alloc (stop - i)) i 0;
-        let path := append_bytes base (append_bytes leaf ".lyr");
-        let _    := source_part fd buffer path;
-        append_fixtures fd buffer base names (stop + 1)
-      )
+  | (fd : u32) (buffer base names : bytes) (i : u32) : u32 -> match i with
+    | _ when i < size names -> (
+      let stop := name_stop names i;
+      let leaf := copy_name names (alloc (stop - i)) i 0;
+      let path := append_bytes base (append_bytes leaf ".lyr");
+      let _    := source_part fd buffer path;
+      append_fixtures fd buffer base names (stop + 1)
+    )
+    | _                     -> 0
 
 // The filters' lines come first, then the rows, the readings and the
 // adjacent cases, then every fixture. Each fixture names its row in its
@@ -387,11 +400,11 @@ let comparator_input :=
     let fd    := checked (open_file path 577 384) path;
     let rows  := "lyren/.x/tests/inference/";
     let cases := "tests/compiler/inference/cases/";
-    let _     := run_fixtures dir buffer rows (inference_rows 0) judged_next fd 0;
-    let _     := run_fixtures dir buffer rows (dependent_rows 0) judged_dependent fd 0;
-    let _     := run_fixtures dir buffer cases (inference_cases 0) judged_next fd 0;
-    let _ := run_fixtures dir buffer cases (dependent_cases 0) judged_dependent fd 0;
-    let _ := run_fixtures dir buffer cases (running_cases   0) judged_and_run   fd 0;
+    let _     := run_fixtures dir buffer rows (inference_rows 0) filters_only fd 0;
+    let _     := run_fixtures dir buffer rows (dependent_rows 0) dependent_checker fd 0;
+    let _     := run_fixtures dir buffer cases (inference_cases 0) filters_only fd 0;
+    let _ := run_fixtures dir buffer cases (dependent_cases 0) dependent_checker fd 0;
+    let _ := run_fixtures dir buffer cases (running_cases   0) filters_then_run  fd 0;
     let _ := source_part fd buffer "lyren/.x/tests/inference.jsonl";
     let _ := source_part fd buffer "tests/compiler/inference/readings.jsonl";
     let _ := source_part fd buffer "tests/compiler/inference/cases.jsonl";
