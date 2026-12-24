@@ -25,7 +25,8 @@ let lower_cell :=
       | _ when opposite (cell_contents ty) -> not_lowered g (node_start b argument)
       | _ -> (
         let cell := fresh_variable g at;
-        let _    := put (g, 127, 1);
+        let _    := note_effect g;
+        let _    := note_cells  g;
         let _    := emit_binding g cell;
         let _    := emit_text g "cell_new m ";
         let _    := emit_decimal g (owned_count ty);
@@ -77,14 +78,22 @@ let still_lent :=
   )
 
 // cell.set c e evaluates c, then e, then replaces the contents. A cell made
-// for the write alone is dropped after it, or when e fails.
+// for the write alone is dropped after it, or when e fails. In a pipeline
+// e |> cell.set c the input e runs first, which only shows when c is no name.
 let write_cell :=
-  | (g b : bytes) (target contents at : u32) : (u32, u32) -> (
-    let (found, cell) := match contents with
-      | 0 -> failed_pair (lacking g lacking_input at)
-      | _ -> match next_sibling b contents with
-        | 0 -> lend_cell g b target
-        | _ -> failed_pair (lacking g lacking_input at);
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let target   := next_sibling b (first_child b node);
+    let contents := sibling_of b target;
+    let at       := node_start b node;
+    let named    := node_kind b (unwrapped b target) = tree_name;
+    let first    := match named with
+      | true  -> 0
+      | false -> piped_input b node;
+    let (found, cell) := match true with
+      | _ when contents = 0                -> failed_pair (lacking g lacking_input at)
+      | _ when 0 < next_sibling b contents -> failed_pair (lacking g lacking_input at)
+      | _ when 0 < first -> not_lowered g (node_start b target)
+      | _                -> lend_cell g b target;
     let made := is_cell found;
     let lent := match made with
       | true  -> loan_type found
@@ -112,6 +121,7 @@ let write_cell :=
 // provider in the cell, which the loans of a call do not show.
 let replace_contents :=
   | (g b : bytes) (target contents cell expected at : u32) : u32 -> (
+    let _ := expect g b contents expected;
     let (ty, operand) := lower g b contents;
     let reached := region_of g cell;
     match true with
@@ -122,6 +132,8 @@ let replace_contents :=
       | _ when opposite (union_of reached (region_of g operand) = reached) ->
         lacking g lacking_expression (node_start b contents)
       | _ -> (
+        let _ := note_effect g;
+        let _ := note_cells  g;
         let _ := reserve_wildcard g at;
         let _ := emit_on_line g 0 "let _ := cell_set m ";
         let _ := emit_operand g b cell;
@@ -224,10 +236,21 @@ let drop_lent :=
       drop_lent g (count - 1) at
     )
 
-// A program that makes a cell ends with the helpers it calls, so any other
-// one does not pay for them. A record is two words: its state, 1 while it
-// holds a word and 2 while it holds an owned value, and the contents, or in
-// a free record the next free one. Word 40 of the machine is the first free
+// The program calls the helpers of cells, also in a function that takes a
+// cell when no other one makes any.
+let note_cells :=
+  | (g : bytes) : u32 -> put (g, 127, 1)
+
+let emit_cell_drop :=
+  | (g : bytes) : u32 -> (
+    let _ := note_cells g;
+    emit_text g "cell_drop m "
+  )
+
+// A program that calls these helpers ends with them, so any other one does
+// not pay for them. A record is two words: its state, 1 while it holds a
+// word and 2 while it holds an owned value, and the contents, or in a free
+// record the next free one. Word 40 of the machine is the first free
 // record, counted from one, and word 44 counts the records ever used.
 let emit_cell_helpers :=
   | (g : bytes) : u32 -> match get (g, 127) with

@@ -237,6 +237,15 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cell_order | A cell made for a call after an owned argument. | unsupported expression at `cell` |
 | cell_nested | A cell in a cell. | unsupported expression at `cell` |
 | cell_entry | A cell as the value of `main`. | unsupported entry at `main` |
+| cell_tail | A call that lends a cell made for it is the whole body of an arm and of a function, and the cell goes after the callee's log. | `log word` before `r-1`, `log wide` before `r-6` and `r-8`, then `value 8589934598` |
+| cell_unmade | Functions that write and drop a cell, in a unit that makes none. | `value 4` |
+| cell_piped | A pipeline lends a local, lends a cell made for its stage and writes one. | `value 9` |
+| cell_piped_fails | A piped cell waits for an argument that fails, and goes with it. | `empty!3 r-2`, and `r-1` after `log after` |
+| cell_cycle | Two functions that call each other pass a loan on, with `/ state q` after their results, 100,001 times. | `value 8` |
+| cell_hidden | A loan of a declared type named `cell`. | unsupported name at `ref` |
+| cell_piped_write | A piped write whose target runs a call: the input would run first. | unsupported expression at `made` |
+| cell_wide | New contents that a `u32` does not hold. | rejected type at `4294967296` |
+| cell_guard | A guard that writes a cell. | unsupported expression at `bump` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -326,11 +335,14 @@ The checker accepts name_float, name_input, name_held and name_passed. It
 leaves name_exact unsupported and rejects name_member and name_value at the
 same offsets.
 
-The checker accepts cell_region, cell_second, cell_give and cell_contents,
-whose runs give the same values and log, and cell_result, cell_nested and
-cell_entry. It rejects cell_type and cell_word at the generator's offsets
-and cell_loan and cell_moved for ownership at the `c` that moves, where
+The checker accepts cell_region, cell_second, cell_give, cell_contents,
+cell_unmade and cell_piped, whose runs give the same values and log, and
+cell_result, cell_nested, cell_entry, cell_hidden, whose run gives 3, and
+cell_piped_write, whose run logs `given`, then `made`. It rejects cell_type,
+cell_word and cell_wide at the generator's offsets, cell_guard for effect at
+`bump` and cell_loan and cell_moved for ownership at the `c` that moves, where
 the generator names the lent one. It does not read `with (alloc r)` around
-these trees, so the events of cell_owned, cell_temporary and cell_failure
-follow from the evaluator's rule that a write drops the old contents in
-the running call, worked out by hand.
+these trees, so the events of cell_owned, cell_temporary, cell_failure,
+cell_tail and cell_piped_fails follow from the evaluator's rule that a write
+drops the old contents in the running call, worked out by hand. Nor does it
+read the recursion of cell_cycle.

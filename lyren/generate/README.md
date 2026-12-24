@@ -504,9 +504,9 @@ numeral arm of a match is compared with every earlier one, which counts as
 eight steps, so 158 of them generate and one more reaches limit 4.
 
 The arena takes 74,244 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 138,300 of the 655,359 input bytes and
-about 36,800 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
-reads, and the collect filter's 46,500 bytes and about 12,700 tokens with the
+The generator's trimmed unit has 140,200 of the 655,359 input bytes and
+about 37,400 of the 163,838 tokens that the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens)
+reads, and the collect filter's 46,000 bytes and about 12,600 tokens with the
 text and fragment decoders. In one unit, before the collect filter took the declarations,
 generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
@@ -538,8 +538,9 @@ siblings on another integer than a `u32`,
 reading a cell, for which no chapter names an operation yet, a function
 that gives a loan of a cell back, a cell in a cell or in a field, new
 contents of a cell that reach a provider which its first ones do not, a
-loan of anything but a cell, explicit region annotations, a direct
-initializer that names its
+piped write `e |> cell.set c` to a `c` that is no name, a guard that calls
+a function with a cell of its own, a loan of anything but a cell, explicit
+region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are options of anything but a `u32`, as `some (some 3)` and
 `some (u8 3)`, which the checker accepts, a report of a value other than an
