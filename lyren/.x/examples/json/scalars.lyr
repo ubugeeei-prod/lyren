@@ -10,20 +10,25 @@ let json_byte :=
     | _ when i < size source -> get (source, i)
     | _                      -> 256
 
-// Four valid hex digits fit in 0..65535. Reserve the next value for
-// malformed input so the caller can identify the start of the escape.
+// Four hex digits spell a code unit. When one of them is wrong, the caller
+// names the start of the escape, not the digit.
+let hex_digits := (
+  | code_unit u32
+  | wrong_digit
+)
+
 let json_hex :=
-  | (source : bytes) (i left value : u32) : u32 -> match left with
-    | 0 -> value
+  | (source : bytes) (i left value : u32) : hex_digits -> match left with
+    | 0 -> code_unit value
     | _ -> (
       let byte  := json_byte source i;
-      let digit := match true with
+      let digit := match byte with
         | _ when (byte - 48) < 10 -> byte - 48
         | _ when (byte - 65) < 6  -> byte - 55
         | _ when (byte - 97) < 6  -> byte - 87
         | _                       -> 16;
       match digit with
-        | 16 -> 65536
+        | 16 -> wrong_digit
         | _  -> json_hex source (i + 1) (left - 1) ((value * 16) + digit)
     )
 
@@ -35,29 +40,29 @@ let json_escape := (
 )
 
 let low_surrogate :=
-  | (source : bytes) (i high : u32) -> (
-    let low  := json_hex source i 4 0;
-    let base := 65536 + ((high - 55296) * 1024);
-    match true with
-      | _ when low = 65536          -> bad_escape (i, "hex")
-      | _ when (low - 56320) < 1024 -> decoded (base + (low - 56320), i + 4)
-      | _                           -> bad_escape (i, "low surrogate")
-  )
+  | (source : bytes) (i high : u32) -> match json_hex source i 4 0 with
+    | wrong_digit   -> bad_escape (i, "hex")
+    | code_unit low -> (
+      let base := 65536 + ((high - 55296) * 1024);
+      match low with
+        | _ when (low - 56320) < 1024 -> decoded (base + (low - 56320), i + 4)
+        | _                           -> bad_escape (i, "low surrogate")
+    )
 
 let unicode_escape :=
-  | (source : bytes) (i : u32) -> (
-    let high := json_hex source i 4 0;
-    let next := i + 4;
-    match true with
-      | _ when high = 65536          -> bad_escape (i, "hex")
-      | _ when (high - 56320) < 1024 -> bad_escape (i, "unpaired surrogate")
-      | _ when (high - 55296) < 1024 ->
-        match json_byte source next with
-          | 92 when (json_byte source (next + 1)) = 117 ->
-            low_surrogate source (next + 2) high
-          | _ -> bad_escape (next, "low surrogate")
-      | _                            -> decoded (high, next)
-  )
+  | (source : bytes) (i : u32) -> match json_hex source i 4 0 with
+    | wrong_digit    -> bad_escape (i, "hex")
+    | code_unit high -> (
+      let next := i + 4;
+      match high with
+        | _ when (high - 56320) < 1024 -> bad_escape (i, "unpaired surrogate")
+        | _ when (high - 55296) < 1024 ->
+          match json_byte source next with
+            | 92 when (json_byte source (next + 1)) = 117 ->
+              low_surrogate source (next + 2) high
+            | _ -> bad_escape (next, "low surrogate")
+        | _                            -> decoded (high, next)
+    )
 
 let read_escape :=
   | (source : bytes) (i : u32) -> match json_byte source i with
@@ -137,7 +142,7 @@ let json_number :=
   )
 
 let json_literal :=
-  | (source word : bytes) (start j : u32) : json_step -> match true with
+  | (source word : bytes) (start j : u32) : json_step -> match j with
     | _ when j = (size word) -> token_end (start + j)
     | _ when (json_byte source (start + j)) = (get (word, j)) ->
       json_literal source word start (j + 1)
