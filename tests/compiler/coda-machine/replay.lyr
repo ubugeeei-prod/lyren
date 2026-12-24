@@ -1,0 +1,130 @@
+// Suite 55 gives the allocator of the machine path one module per line of
+// spots.txt and compares the spots that it chose. A line has the parts
+// `NAME | MODULE | ANSWER`, with "; " between the lines of the answer.
+//
+// Each line of refused.txt puts a mistake into the allocator. Its parts are
+// `NAME | OLD => NEW | MODULE | ANSWER`, and the answer ends with what the
+// witness says about the spots. At last the allocator gets generated
+// modules, and the witness has to accept every spot.
+let main :=
+  | (_ : u32) -> (
+    let _     := select_output 2;
+    let _     := require (argc 0 = 3) "usage: coda-machine LOWER0 DIR";
+    let dir   := append_bytes (path_arg 2) "/";
+    let _     := in_child dir "tools" built;
+    let right := every_line dir "spots.txt" placed;
+    let _     := show (digits right);
+    let _     := show " modules got the stated spots\n";
+    let wrong := every_line dir "refused.txt" refused;
+    let _     := show (digits wrong);
+    let _     := show " wrong allocators were refused\n";
+    let _     := every_seed dir "tame " 1 40;
+    let _     := every_seed dir "wild " 1 40;
+    show "80 generated modules passed the witness\n"
+  )
+
+// What a line is for.
+let task := (
+  | built
+  | placed
+  | refused
+  | generated
+)
+
+let build_tools :=
+  | (dir : bytes) : u32 -> (
+    let store := "graph/places graph/cells graph/words graph/text graph/names ";
+    let graph := "graph/reader graph/code graph/dominators graph/flow graph/work ";
+    let facts := "graph/check machine/registers machine/operands machine/tables ";
+    let forms := "machine/constants machine/forms machine/needs machine/lasts ";
+    let ends  := "machine/wishes machine/spots machine/witness machine/spots_main";
+    let list  := append_bytes facts (append_bytes forms ends);
+    let whole := append_bytes store (append_bytes graph list);
+    let _     := build_tool dir "coda/" whole "spots";
+    build_tool dir "tests/compiler/coda-graph/" "output grow" "grow"
+  )
+
+let fixture :=
+  | (leaf : bytes) : bytes -> append_bytes "tests/compiler/coda-machine/" leaf
+
+let every_line :=
+  | (dir leaf : bytes) (use : task) : u32 -> (
+    let lines := fixture leaf |> load_within 16384;
+    line_from dir lines use 0 0
+  )
+
+let line_from :=
+  | (dir lines : bytes) (use : task) (start count : u32) : u32 ->
+    match start < size lines with
+      | false -> count
+      | true  -> (
+        let stop := find lines 10 start;
+        let _    := in_child dir (slice lines start stop) use;
+        line_from dir lines use (stop + 1) (count + 1)
+      )
+
+let every_seed :=
+  | (dir kind : bytes) (seed last : u32) : u32 -> match last < seed with
+    | true  -> 0
+    | false -> (
+      let _ := in_child dir (append_bytes kind (digits seed)) generated;
+      every_seed dir kind (seed + 1) last
+    )
+
+// Memory is never given back, so every line has a process of its own.
+let in_child :=
+  | (dir line : bytes) (use : task) : u32 -> (
+    let pid := checked (host_fork 0) "case fork";
+    match pid with
+      | 0 -> (
+        let _ := match use with
+          | built     -> build_tools dir
+          | placed    -> place_line dir line
+          | refused   -> refuse_line dir line
+          | generated -> seed_line dir line;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 (slice line 0 (find line 124 0))
+  )
+
+let place_line :=
+  | (dir line : bytes) : u32 -> (
+    let input := part line 1 |> module_path |> load;
+    part line 2 |> lines_of |> observe dir (append_bytes dir "spots") input 0
+  )
+
+let refuse_line :=
+  | (dir line : bytes) : u32 -> (
+    let edit   := part line 1;
+    let arrow  := place_of edit " => " 0;
+    let old    := slice edit 0 arrow;
+    let new    := slice edit (arrow + 4) (size edit);
+    let source := load_within 131072 (append_bytes dir "spots.lyr");
+    let unit   := append_bytes dir "wrong.lyr";
+    let _      := edited source old new |> save unit;
+    let _      := compile dir unit "wrong";
+    let input  := part line 2 |> module_path |> load;
+    part line 3 |> lines_of |> observe dir (append_bytes dir "wrong") input 1
+  )
+
+// The modules are those of suite 52.
+let module_path :=
+  | (name : bytes) : bytes -> match same name "sum" with
+    | true  -> "coda/examples/sum.json"
+    | false ->
+      append_bytes "tests/compiler/coda-graph/modules/" (append_bytes name ".json")
+
+// The line is a request to grow.lyr, which writes a request to the
+// interpreter in front of its module.
+let seed_line :=
+  | (dir line : bytes) : u32 -> (
+    let input  := append_bytes dir "seed";
+    let _      := save input (append_bytes line "\n");
+    let whole  := append_bytes dir "whole";
+    let _      := run dir (append_bytes dir "grow") input whole false 0;
+    let text   := load whole;
+    let start  := find text 10 0 + 1;
+    let module := append_bytes dir "module.json";
+    let _      := slice text start (size text) |> save module;
+    run dir (append_bytes dir "spots") module (append_bytes dir "placed") false 0
+  )

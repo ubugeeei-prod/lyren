@@ -3,7 +3,8 @@
 [Plan](../optimizations.md) · [Columns and codes](../optimizations.md#how-to-read-a-row) · [Facts](facts.md) · [Rule](rule.md)
 
 These rows start where Coda ends. The native lowerers read B0 today, not Coda.
-Their techniques carry over, their input does not.
+Their techniques carry over, their input does not. The
+[machine path](../machine/README.md) of Coda has its first part.
 
 | # | Optimization | Found in | Needs | Promise in the original, and what replaces it | Today | Size |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -15,8 +16,8 @@ Their techniques carry over, their input does not.
 | G6 | **Scheduling**<br>before and after register allocation | [LLVM machine-scheduler], [V8 scheduler] | target | None. State tokens keep the order of effects. | Missing | M |
 | G7 | **Software pipelining**<br>overlapped iterations | [LLVM pipeliner] | loops, target | Loads of a later iteration run early. They need the proof that the iteration happens. | Missing | L |
 | G8 | **Register allocation**<br>global, with splitting and spill weights | [LLVM greedy], [regalloc2 ION.md], [V8 register allocator], [JSC Air greedy] | target | None. Each result is [checked](rule.md#how-a-pass-is-validated) against a witness. | Partial: [Darwin segments](../../lyren/compiler/backends/native/darwin_arm64.md#straight-line-segments) cache nine stack positions | L |
-| G9 | **Fast register allocation**<br>one pass, for development builds | [LLVM regallocfast], [regalloc2 FASTALLOC.md], [V8 maglev regalloc], [Zig register manager] | target | None. | Missing | M |
-| G10 | **Fewer moves**<br>coalescing, parallel copies | [LLVM register-coalescer], [LLVM phi-node-elimination], [LLVM machine-cp], [regalloc2 ION.md], [V8 move optimizer] | target | None. | Missing | M |
+| G9 | **Fast register allocation**<br>one pass, for development builds | [LLVM regallocfast], [regalloc2 FASTALLOC.md], [V8 maglev regalloc], [Zig register manager] | target | None. | Partial: [one spot for each value](../machine/README.md#how-a-spot-is-chosen) on arm64, with a [witness](../machine/README.md#witness). Nothing writes code with it yet | M |
+| G10 | **Fewer moves**<br>coalescing, parallel copies | [LLVM register-coalescer], [LLVM phi-node-elimination], [LLVM machine-cp], [regalloc2 ION.md], [V8 move optimizer] | target | None. | Partial: values on both ends of a move [wish](../machine/README.md#how-a-spot-is-chosen) the same register | M |
 | G11 | **Values recomputed or placed once**<br>instead of a spill | [Cranelift remat.isle], [LLVM consthoist], [JSC move constants], [JSC constant hoisting] | target | None. | Missing | S |
 | G12 | **Spill clean-up**<br>fewer reloads, later stores | [JSC obvious spills], [V8 spill placer], [regalloc2 ION.md] | target | None. | Missing | S |
 | G13 | **Frames only where needed**<br>shrink-wrapping, leaf functions | [LLVM shrink-wrap], [V8 frame elider] | target | None. | Partial: [slot helpers](../../lyren/compiler/backends/native/darwin_arm64.md#calls-to-complete-slot-helpers) run as leaves | S |

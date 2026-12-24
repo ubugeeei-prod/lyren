@@ -1,0 +1,102 @@
+// The last use of each value in one block, where the instructions count
+// from 1 and the ending comes after them.
+let env.coda.graph.cells
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.machine.operands
+
+let env.coda.machine.tables
+
+let env.coda.machine.needs
+
+let {public} of :=
+  | (b : bytes) (v : u32) : u32 -> cells.load b (tables.lasts + 2 * v)
+
+let set :=
+  | (b : bytes) (v to : u32) : u32 -> cells.store b (tables.lasts + 2 * v) to
+
+// The number for a value that a later block needs.
+let {public} beyond := 65535
+
+let {public} block :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let list := flow.start b n;
+    let v    := flow.first_value b n;
+    let next := v + cells.load b list;
+    let _    := needs.head b n |> forget_list b;
+    let _    := forget b v next;
+    let last := flow.ending b n;
+    let end  := body b (code.after_list b list) last next 1;
+    let (from, stop) := operands.at_end b last;
+    let _ := all b from stop end;
+    let (way, left) := code.first_edge b last;
+    let _ := edges b way left end;
+    targets b way left
+  )
+
+let forget_list :=
+  | (b : bytes) (entry : u32) : u32 -> match entry with
+    | 0 -> 0
+    | _ -> (
+      let _ := set b (needs.value b entry) 0;
+      needs.next b entry |> forget_list b
+    )
+
+let forget :=
+  | (b : bytes) (v stop : u32) : u32 -> match v = stop with
+    | true  -> 0
+    | false -> (
+      let _ := set b v 0;
+      forget b (v + 1) stop
+    )
+
+let body :=
+  | (b : bytes) (at stop v i : u32) : u32 -> match at = stop with
+    | true  -> i
+    | false -> (
+      let (from, end) := operands.of b at;
+      let _    := all b from end i;
+      let next := v + code.defined b at;
+      let _    := forget b v next;
+      body b (code.after b at) stop next (i + 1)
+    )
+
+let all :=
+  | (b : bytes) (at stop i : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let _ := set b (cells.load b at) i;
+      all b (at + 2) stop i
+    )
+
+let edges :=
+  | (b : bytes) (way left i : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      let _ := all b (way + 4) (code.after_edge b way) i;
+      edges b following rest i
+    )
+
+// What a later block needs outlives the ending.
+let targets :=
+  | (b : bytes) (way left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let (following, rest) := code.next_edge b way left;
+      let _ := cells.load b way |> needs.head b |> outlive b;
+      targets b following rest
+    )
+
+let outlive :=
+  | (b : bytes) (entry : u32) : u32 -> match entry with
+    | 0 -> 0
+    | _ -> (
+      let _ := set b (needs.value b entry) beyond;
+      needs.next b entry |> outlive b
+    )
+
+let env.module := env.coda.machine.lasts

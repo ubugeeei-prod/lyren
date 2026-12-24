@@ -1,0 +1,143 @@
+// Choose where each value of a function lives, for its whole life.
+//
+// The blocks are visited so that a definition comes before all uses. When a
+// value gets its spot, the values that live at that moment have theirs. Two
+// values that live at the same time meet at the definition of the later one,
+// so nothing else has to be avoided.
+let env.coda.graph.cells
+
+let env.coda.graph.text
+
+let env.coda.graph.code
+
+let env.coda.graph.flow
+
+let env.coda.machine.registers
+
+let env.coda.machine.operands
+
+let env.coda.machine.tables
+
+let env.coda.machine.needs
+
+let env.coda.machine.lasts
+
+let env.coda.machine.wishes
+
+let {public} function :=
+  | (b : bytes) (at reached : u32) : u32 -> (
+    let _ := wishes.function b at reached;
+    blocks b reached 0
+  )
+
+let blocks :=
+  | (b : bytes) (reached k : u32) : u32 -> match k = reached with
+    | true  -> 0
+    | false -> (
+      let n    := flow.nth b reached k;
+      let _    := lasts.block b n;
+      let _    := tables.clear b tables.taken (tables.taken + 256);
+      let _    := needs.head b n |> occupy b;
+      let list := flow.start b n;
+      let v    := flow.first_value b n;
+      let next := v + cells.load b list;
+      let _    := choose_all b v next;
+      let _    := body b (code.after_list b list) (flow.ending b n) next 1;
+      blocks b reached (k + 1)
+    )
+
+let is_taken :=
+  | (b : bytes) (spot : u32) : bool -> get (b, tables.taken + spot) = 1
+
+let set_taken :=
+  | (b : bytes) (v to : u32) : u32 -> put (b, tables.taken + tables.spot b v, to)
+
+let occupy :=
+  | (b : bytes) (entry : u32) : u32 -> match entry with
+    | 0 -> 0
+    | _ -> (
+      let _ := set_taken b (needs.value b entry) 1;
+      needs.next b entry |> occupy b
+    )
+
+// The operands that end here leave their spots to the results.
+let body :=
+  | (b : bytes) (at stop v i : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let (from, end) := operands.of b at;
+      let _    := release b from end i;
+      let next := v + code.defined b at;
+      let _    := choose_all b v next;
+      body b (code.after b at) stop next (i + 1)
+    )
+
+let release :=
+  | (b : bytes) (at stop i : u32) : u32 -> match at = stop with
+    | true  -> 0
+    | false -> (
+      let v := cells.load b at;
+      let _ := match lasts.of b v = i with
+        | true  -> set_taken b v 0
+        | false -> 0;
+      release b (at + 2) stop i
+    )
+
+let choose_all :=
+  | (b : bytes) (v stop : u32) : u32 -> match v = stop with
+    | true  -> 0
+    | false -> (
+      let _ := match wishes.trait b v with
+        | 0 -> 0
+        | _ -> choose b v;
+      choose_all b (v + 1) stop
+    )
+
+let choose :=
+  | (b : bytes) (v : u32) : u32 -> (
+    let trait := wishes.trait b v;
+    let hope  := wishes.of    b v;
+    let spot  := match is_open b trait hope with
+      | true  -> hope
+      | false -> match trait with
+        | 1 -> free_down b registers.last_free
+        | _ -> free_up b registers.first_kept;
+    let _ := tables.set_spot b v spot;
+    let _ := put (b, tables.used + spot, 1);
+    set_taken b v 1
+  )
+
+// Whether a value with this trait can have the register that it wishes.
+let is_open :=
+  | (b : bytes) (trait spot : u32) : bool -> match true with
+    | _ when is_taken b spot                 -> false
+    | _ when registers.last_kept < spot      -> false
+    | _ when registers.first_kept < spot + 1 -> true
+    | _ when registers.last_free < spot      -> false
+    | _ -> match spot with
+      | 0 -> false
+      | _ -> trait = wishes.needed
+
+// The upper registers first, since inputs and results use the lower ones.
+let free_down :=
+  | (b : bytes) (spot : u32) : u32 -> match spot with
+    | 0 -> free_up b registers.first_kept
+    | _ -> match is_taken b spot with
+      | false -> spot
+      | true  -> free_down b (spot - 1)
+
+let free_up :=
+  | (b : bytes) (spot : u32) : u32 -> match registers.last_kept < spot with
+    | true  -> free_slot b registers.first_slot
+    | false -> match is_taken b spot with
+      | false -> spot
+      | true  -> free_up b (spot + 1)
+
+let free_slot :=
+  | (b : bytes) (spot : u32) : u32 -> match is_taken b spot with
+    | false -> spot
+    | true  -> match spot = registers.last_slot with
+      | true  -> text.stop "unsupported number of slots"
+      | false -> free_slot b (spot + 1)
+
+let env.module := env.coda.machine.spots

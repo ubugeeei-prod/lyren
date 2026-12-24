@@ -1,0 +1,194 @@
+// What one instruction of arm64 can do. An operation with a literal may hold
+// the number in itself, and a switch right behind a comparison can use its
+// flags. Then the literal or the result of the comparison needs no spot.
+let env.coda.graph.cells
+
+let env.coda.graph.words
+
+let env.coda.graph.code
+
+let env.coda.machine.constants
+
+// What an instruction does to a value with the number that it holds: add,
+// subtract, shift, keep so many of the lowest bits, or compare. The number
+// is below 4096 or below the width.
+let {public} form := (
+  | absent
+  | plus u32
+  | minus u32
+  | left u32
+  | right u32
+  | signed_right u32
+  | lowest u32
+  | against u32
+)
+
+// The form of an operation whose operand at a place is a literal.
+let {public} of :=
+  | (b : bytes) (at place : u32) : form -> (
+    let v := cells.load b place;
+    match constants.is_known b v with
+      | false -> absent
+      | true  -> match place - at with
+        | 4 -> of_second b at v
+        | _ -> of_first  b at v
+  )
+
+let of_second :=
+  | (b : bytes) (at v : u32) : form ->
+    match code.operation b at |> words.arithmetic_of with
+      | words.add   -> sum b v
+      | words.sub   -> difference b v
+      | words.mul   -> exponent b v |> times
+      | words.div_u -> exponent b v |> divided
+      | words.rem_u -> exponent b v |> kept
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> ones b v |> kept
+      | words.or    -> absent
+      | words.xor   -> absent
+      | words.shl   -> left (count b at v)
+      | words.shr_u -> right (count b at v)
+      | words.shr_s -> signed_right (count b at v)
+      | words.eq    -> compared b v
+      | words.ne    -> compared b v
+      | words.lt_u  -> compared b v
+      | words.lt_s  -> compared b v
+
+// The operands change sides, so a comparison also has to turn around.
+let of_first :=
+  | (b : bytes) (at v : u32) : form ->
+    match code.operation b at |> words.arithmetic_of with
+      | words.add   -> sum b v
+      | words.sub   -> absent
+      | words.mul   -> exponent b v |> times
+      | words.div_u -> absent
+      | words.rem_u -> absent
+      | words.div_s -> absent
+      | words.rem_s -> absent
+      | words.and   -> ones b v |> kept
+      | words.or    -> absent
+      | words.xor   -> absent
+      | words.shl   -> absent
+      | words.shr_u -> absent
+      | words.shr_s -> absent
+      | words.eq    -> compared b v
+      | words.ne    -> compared b v
+      | words.lt_u  -> compared b v
+      | words.lt_s  -> compared b v
+
+// The place of the operand that the instruction can hold, or 0.
+let {public} held :=
+  | (b : bytes) (at : u32) : u32 -> match of b at (at + 4) |> is_absent with
+    | false -> at + 4
+    | true  -> match of b at (at + 2) |> is_absent with
+      | false -> at + 2
+      | true  -> 0
+
+let is_absent :=
+  | (it : form) : bool -> match it with
+    | absent         -> true
+    | plus _         -> false
+    | minus _        -> false
+    | left _         -> false
+    | right _        -> false
+    | signed_right _ -> false
+    | lowest _       -> false
+    | against _      -> false
+
+// A shift takes its count modulo the width.
+let count :=
+  | (b : bytes) (at v : u32) : u32 -> constants.low b v % (32 * code.type b at + 32)
+
+let compared :=
+  | (b : bytes) (v : u32) : form -> match is_small b v with
+    | true  -> against (constants.low b v)
+    | false -> absent
+
+let is_small :=
+  | (b : bytes) (v : u32) : bool -> match constants.high b v with
+    | 0 -> constants.low b v < 4096
+    | _ -> false
+
+let sum :=
+  | (b : bytes) (v : u32) : form -> match true with
+    | _ when is_small b v  -> plus (constants.low b v)
+    | _ when is_minute b v -> minus (0 - constants.low b v)
+    | _                    -> absent
+
+let difference :=
+  | (b : bytes) (v : u32) : form -> match true with
+    | _ when is_small b v  -> minus (constants.low b v)
+    | _ when is_minute b v -> plus (0 - constants.low b v)
+    | _                    -> absent
+
+// A number from -4095 to -1.
+let is_minute :=
+  | (b : bytes) (v : u32) : bool -> match 4294963200 < constants.low b v with
+    | false -> false
+    | true  -> match constants.type b v with
+      | 0 -> true
+      | _ -> constants.high b v = 4294967295
+
+// How many bits a number stands for, if it is of the kind that is asked for.
+let bits := (
+  | other
+  | exactly u32
+)
+
+let times :=
+  | (n : bits) : form -> match n with
+    | other     -> absent
+    | exactly k -> left k
+
+let divided :=
+  | (n : bits) : form -> match n with
+    | other     -> absent
+    | exactly k -> right k
+
+// No instruction keeps zero bits, so a remainder of 1 stays a division.
+let kept :=
+  | (n : bits) : form -> match n with
+    | other     -> absent
+    | exactly k -> match k with
+      | 0 -> absent
+      | _ -> lowest k
+
+// The exponent of a power of two.
+let exponent :=
+  | (b : bytes) (v : u32) : bits -> match constants.high b v with
+    | 0 -> exponent_from (constants.low b v) 0
+    | _ -> match constants.low b v with
+      | 0 -> exponent_from (constants.high b v) 32
+      | _ -> other
+
+let exponent_from :=
+  | (n k : u32) : bits -> match n with
+    | 0 -> other
+    | 1 -> exactly k
+    | _ -> match n % 2 with
+      | 0 -> exponent_from (n / 2) (k + 1)
+      | _ -> other
+
+// How many ones a number has, if they are its lowest bits and do not fill
+// its width.
+let ones :=
+  | (b : bytes) (v : u32) : bits -> match constants.low b v with
+    | 0 -> other
+    | 4294967295 -> match constants.type b v with
+      | 0 -> other
+      | _ -> exponent_from (constants.high b v + 1) 32
+    | _ -> match constants.high b v with
+      | 0 -> exponent_from (constants.low b v + 1) 0
+      | _ -> other
+
+// Whether the switch here is on a comparison right in front of it.
+let {public} is_fused :=
+  | (b : bytes) (at : u32) : bool -> (
+    let from := cells.load b (at + 2) |> constants.definition b;
+    match from + 6 = at with
+      | true  -> code.operation b from - words.first_comparison < 4
+      | false -> false
+  )
+
+let env.module := env.coda.machine.forms
