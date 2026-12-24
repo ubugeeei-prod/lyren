@@ -26,6 +26,12 @@ subset [actually ships](../../../lyren/std/). An inventory entry can be a plan.
    A module of the next dialect goes to
    [lyren/std/next](../../../lyren/std/next/README.md), with a run and a
    refused program in the [transcript](../../../tests/next/transcript.txt).
+   State its laws in chapter 43 and run them in a program such as
+   [option_laws.lyr](../../../tests/next/option_laws.lyr). It compares two
+   functions with the helpers of [laws.lyr](../../../tests/next/laws.lyr).
+   Then break each function once and see that a law fails. What turns the
+   answers into numbers must not use the module, or a broken function can
+   hide itself.
 3. Choose domain controls. For integer division check signs, extrema,
    zero and stale evidence against [division cases](../../../lyren/.x/tests/division/).
    For text separate source decoding, literal escapes and runtime octets.

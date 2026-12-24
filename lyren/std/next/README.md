@@ -7,6 +7,7 @@ header of its module, and a program imports it by that path.
 
 | File | Module |
 | --- | --- |
+| [function.lyr](function.lyr) | `env.std.function` |
 | [option.lyr](option.lyr) | `env.std.option` |
 | [num/bits.lyr](num/bits.lyr) | `env.std.num.bits` |
 
@@ -40,6 +41,52 @@ $ lyren exec --next lyren/std/next/option.lyr name.lyr
 value "Ada"
 ```
 
+## Functions
+
+A stage of a pipeline is a function. These six make one from the functions that
+a program has. [Chapter 43](../../.x/spec/43-operations.md#functions) has the
+signatures and the laws.
+
+| Function | Answer |
+| --- | --- |
+| `same` | Its input |
+| `constant x` | `x`, whatever its input is |
+| `compose g f` | `g (f x)` for the input `x` |
+| `flip f` | `f` with its first two inputs in the other order |
+| `on part f` | `f (part x) (part y)` for the inputs `x` and `y` |
+| `tap look` | Its input, after `look` has read it |
+
+```text
+$ cat fee.lyr
+let env.std.function.(flip, tap)
+
+let main :=
+  | () ->
+    10
+      |> flip minus 3
+      |> tap (note "without the fee")
+
+let minus : u32 -> u32 -> u32 :=
+  | x y -> x - y
+
+let note : string -> ref u32 -> () / log :=
+  | text _ -> log text
+$ lyren exec --next lyren/std/next/function.lyr fee.lyr
+without the fee
+value 7
+```
+
+- `flip` makes a stage of a function that takes its data first.
+- `compose` runs its last function first, so `measure |> compose weigh` measures
+  and then weighs.
+- `on age older` compares two people by their age.
+- `tap` lends its input, which may be an owner. What `look` does counts for the
+  whole pipeline, so a function with a pure signature cannot hide it.
+
+The [transcript](../../../tests/next/transcript.txt) shows the error for
+`compose` in the wrong order and the one for a hidden log, after a run of the
+[laws](../../../tests/next/function_laws.lyr).
+
 ## Optional values
 
 An option holds one value or none, and the caller has to say what happens
@@ -64,21 +111,6 @@ hold is dropped, so an option may hold a file or another owner.
 type check rejects it where one option is expected, and `and_then` is what the
 program wants. The [transcript](../../../tests/next/transcript.txt) shows that
 error after a run of the [laws](../../../tests/next/option_laws.lyr).
-
-Still missing:
-
-- **The type itself.** `option`, `some` and `none` are words of the prelude,
-  which the module passes on. `checked.add` and `slice.get` answer with that
-  type, so a sum of the module's own would be a second type of the same name.
-  It can move here once these two answer with the declared sum, and once the
-  200 or so cases and test programs that write `some` without an import have
-  one, as [chapter 17](../../.x/spec/17-library.md#discovery-and-scope) asks.
-- **Finding the file.** No command looks for the file of an import, so the
-  command line names it.
-- **Effects.** No signature here can pass on the effects of the function that
-  it takes, so only a pure one fits.
-- **Native code.** The generator refuses generic functions and functions as
-  inputs. The reference evaluator runs both.
 
 ## Bits of a word
 
@@ -111,3 +143,29 @@ Only a count that is no numeral has no operator yet.
 each function on edge words. Suite 41 runs it as a native program, and the
 [transcript](../../../tests/next/transcript.txt) runs it in the reference
 evaluator.
+
+## Still missing
+
+- **The type of an option.** `option`, `some` and `none` are words of the
+  prelude, which the module passes on. `checked.add` and `slice.get` answer with
+  that type, so a sum of the module's own would be a second type of the same
+  name. It can move here once these two answer with the declared sum, and once
+  the 200 or so cases and test programs that write `some` without an import have
+  one, as [chapter 17](../../.x/spec/17-library.md#discovery-and-scope) asks.
+- **Finding the file.** No command looks for the file of an import, so the
+  command line names it.
+- **Effects.** A signature cannot name the effects of a function that it takes,
+  as in `(a -> b / e) -> option a -> option b / e`. So the functions of
+  `option` take pure functions only. A clause can name them, and `tap` has one.
+  But the checker forgets them when such a function gets only a part of its
+  inputs. It accepts `let quiet : u32 -> u32 := tap note`, which writes to the
+  log. In a pipeline they count. `option` follows when this is repaired.
+- **Loans for a type letter.** With an `age` that takes a `ref user`, the
+  checker lets `on age older` compare two people through loans. The evaluator
+  still moves both into the call. A run that uses one of them again ends with
+  `N37`, which says that checker and evaluator disagree.
+- **Pairs.** `curry` and `uncurry` of
+  [chapter 2](../../.x/spec/02-language.md#curried-calls-and-product-adapters)
+  need a product without labels, which the checker does not read in a type.
+- **Native code.** The generator refuses generic functions and functions as
+  inputs. The reference evaluator runs both.
