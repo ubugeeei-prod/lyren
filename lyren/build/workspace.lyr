@@ -427,17 +427,19 @@ let next_member :=
       (path, line_end b i + 1)
     )
 
-// The walk shares the linter's executable and key prefix, the previous
-// stamp and the pending one. A direct command passes no previous stamp,
-// so every input runs.
+// Inputs share the linter's executable and its hash, the previous stamp and
+// the pending one. A direct command passes no previous stamp, so every
+// input runs.
 let lint_pass := new (u32, (u32, u32), u32, u32)
 
 // Only a fully clean task publishes keys. A direct lint command neither
 // reads nor stages cache entries. A task with a rule runs that program in
-// place of the built-in linter, with its own executable and stamp.
+// place of the built-in linter, with its own executable and stamp. Tasks
+// that follow each other share the rows of one walk, so all of them see the
+// same bytes and only the first one reads and hashes them.
 let lint_workspace :=
-  | (dir graph : u32) (task : bool) (rule : u32) : u32 -> (
-    let (exe, prefix, base) := match rule with
+  | (dir rows : u32) (task : bool) (rule : u32) : u32 -> (
+    let (exe, program, base) := match rule with
       | 0 -> (lint_tool 0, hash_start (tool "lint"), literal ".work/lint")
       | _ -> rule_program dir rule;
     let stamp := append base (literal ".key");
@@ -445,7 +447,7 @@ let lint_workspace :=
       | true  -> cache_file dir stamp 0
       | false -> 0;
     let fd   := io_result (host_memfd "lint\x00");
-    let _    := lint_all (lint_pass (exe, prefix, old, fd)) dir graph;
+    let _    := lint_rows (lint_pass (exe, program, old, fd)) (buffer rows) 0 0;
     let keys := read_fd fd;
     match true with
       | _ when same old keys -> 0
@@ -455,8 +457,8 @@ let lint_workspace :=
 
 // A rule lies in the root's development scope. Refuse a symlinked scope,
 // then resolve the rest like a workspace path. Build the program beside
-// its stamp on every run rather than trust an earlier executable. The key
-// prefix covers the program's bytes, so an edited rule misses every input.
+// its stamp on every run rather than trust an earlier executable. The keys
+// cover the program's bytes, so an edited rule misses every input.
 let rule_program :=
   | (dir rule : u32) : (u32, (u32, u32), u32) -> (
     let base  := append (literal ".work/lint.") (cache_key rule 0 0);
@@ -475,12 +477,30 @@ let rule_program :=
     (exe, hash_start (native_program source path exe), base)
   )
 
-let lint_all :=
-  | (pass : lint_pass) (dir graph : u32) : u32 ->
-    lint_graph (buffer graph) 0 0 dir 0 0 pass (alloc 4096)
+let lint_rows :=
+  | (pass : lint_pass) (rows : bytes) (i errors : u32) : u32 ->
+    match size rows - i with
+      | 1 -> lint_status errors
+      | _ -> lint_rows pass rows (i + 16) (errors + lint_input pass rows i)
+
+// The key is the hash of the path and the data with that of the program
+// behind it. Compare it with the previous one in place and append the same
+// bytes to the pending stamp.
+let lint_input :=
+  | (lint_pass (exe, (x, y), old, fd) : lint_pass) (rows : bytes) (i : u32) : u32 -> (
+    let a   := load_word rows (i + 8);
+    let b   := load_word rows (i + 12);
+    let key := alloc 16;
+    let _   := write_key (key, (a * 257 + x, b * 65599 + y));
+    let hit := lint_hit old (length old) (extent fd) key;
+    let _   := write_all fd key 0 (size key);
+    match hit with
+      | true  -> 0
+      | false -> lint_source exe (load_word rows i) (load_word rows (i + 4))
+  )
 
 let lint_hit :=
-  | (old limit start : u32) (key : bytes) ->
+  | (old limit start : u32) (key : bytes) : bool ->
     match limit < start + size key with
       | true  -> false
       | false -> (
@@ -488,25 +508,19 @@ let lint_hit :=
         equal_literal key 0
       )
 
-// Reopen every input. Compare the digest with the previous row in
-// place and append those same bytes to the pending stamp.
-let lint_input :=
-  | (lint_pass (exe, prefix, old, fd) : lint_pass) (path : u32) (window : bytes) -> (
-    let input := path_bytes path window;
-    let data  := read_fd (io_result (host_open (0, 0, input)));
-    let key   := key_bytes prefix path data;
-    let hit   := lint_hit old (length old) (extent fd) key;
-    let _     := write_all fd key 0 (size key);
-    match hit with
-      | true  -> 0
-      | false -> lint_source exe path data
+// Read and hash every input once. A row holds the path, the data and the
+// two halves of their hash.
+let lint_walk :=
+  | (dir graph : u32) : u32 -> (
+    let fd := io_result (host_memfd "inputs\x00");
+    let _  := lint_graph (buffer graph) 0 0 dir 0 fd (alloc 4096);
+    read_fd fd
   )
 
 let lint_graph :=
-  | (b : bytes) (i member dir base errors : u32)
-    (pass : lint_pass) (window : bytes) : u32 ->
+  | (b : bytes) (i member dir base fd : u32) (window : bytes) : u32 ->
     match get (b, i) with
-      | 0 -> lint_status errors
+      | 0 -> 0
       | _ -> (
         let tag := column b i;
         let (here, cursor) := match matches tag "package" with
@@ -515,13 +529,25 @@ let lint_graph :=
             let (rel, after) := next_member b member;
             (workspace_path dir rel window, after)
           );
-        let path  := lint_path b i tag dir here window;
-        let count := match path with
-          | 0 -> errors
-          | _ -> errors + lint_input pass path window;
-        let next := line_end b i + 1;
-        lint_graph b next cursor dir here count pass window
+        let path := lint_path b i tag dir here window;
+        let _    := match path with
+          | 0 -> 0
+          | _ -> lint_read fd path window;
+        lint_graph b (line_end b i + 1) cursor dir here fd window
       )
+
+let lint_read :=
+  | (fd path : u32) (window : bytes) : u32 -> (
+    let input := path_bytes path window;
+    let data  := read_fd (io_result (host_open (0, 0, input)));
+    let (a, b) := hash_field data (hash_start path);
+    let row := alloc 16;
+    let _   := store_word row 0  path;
+    let _   := store_word row 4  data;
+    let _   := store_word row 8  a;
+    let _   := store_word row 12 b;
+    write_all fd row 0 16
+  )
 
 let lint_path :=
   | (b : bytes) (i tag dir base : u32) (window : bytes) : u32 -> match true with
