@@ -29,15 +29,17 @@ in this order. Each file shares the same arena.
    binder creates a fresh identity even for repeated partial applications.
 4. [kernel.lr](kernel.lr) derives types from closed normal values and
    rechecks arguments and results of transparent calls in their lexical scopes.
-   It shares substitution and conversion with the checker.
+   It shares substitution and conversion with the checker. Its rules for
+   declared sums are in [kernel_sums.lr](kernel_sums.lr), the next file.
 5. [paths.lr](paths.lr) types the prelude's [path and elim](paths.md).
-6. [pairs.lr](pairs.lr) types [dependent pairs](pairs.md) and projections.
+6. [pairs.lr](pairs.lr) types [dependent pairs](pairs.md) and projections,
+   then [sums.lr](sums.lr) declares [sums](sums.md) and types induction.
 7. [check.lr](check.lr) selects clauses, checks arguments, usage and
    declarations, then submits every definition to the kernel, including
    both overload arms.
 8. [facts.lr](facts.lr) iterates checked occurrences and holds what the
    entries add: reading a request into the arena and the standalone
-   error trap. The solver's kernel adapter joins only the first seven.
+   error trap. The solver's kernel adapter stops before this file.
 
 [display.lr](display.lr) renders normal forms and diagnostic details as the
 separate `//compiler:display` library. Only units that print types link it.
@@ -160,7 +162,8 @@ Path types, `refl` and `elim` are the only proof [primitives](paths.md).
 ```text
 unit        = declaration*
 declaration = "let" name [":" (expr | "level")] ":=" initializer
-initializer = expr
+initializer = expr | "(" alternative+ ")"
+alternative = "|" name [atom]
 clause      = "|" group+ [":" result] "->" expr
 group       = "(" binder+ ":" (expr | "level") ")"
             | "{" binder+ ":" (expr | "level") "}"
@@ -613,7 +616,7 @@ for the limits of this check.
 | 34 | Invalid level, misplaced level binder or escaping schema |
 | 35 | Expected a type |
 | 36 | Argument supplied to a non-function, an implicit input or path level that the argument leaves open, `path` without an endpoint, `elim` without a motive or a pair component whose type has no known universe |
-| 37 | Argument or pair component type mismatch, or a projection of no pair |
+| 37 | Argument, method or pair component type mismatch, or a projection of no pair |
 | 38 | Declared type or result mismatch, or `refl` where no path type is expected |
 | 39 | Source, arena or recursion depth limit |
 | 40 | Overlapping variable clauses |
@@ -623,6 +626,7 @@ for the limits of this check.
 | 44 | Different numbers of declared inputs |
 | 48 | Usage annotation names no earlier usage parameter, or annotates a level |
 | 49 | Body does not use an input as its written usage requires |
+| 58 | A payload mentions its sum outside a strictly positive place |
 
 The [native CLI tests](../../build/tests/diagnostics.lr) check the four
 [examples](../../../tests/dependent/) and reject 17 invalid terms in
@@ -640,10 +644,9 @@ signature's inserted levels and the 16-byte
 [goal probe](#goals-at-a-cursor), followed by 1,024 buckets for global
 names. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
-Conversion retains the full values. Parsing,
-checking and conversion share a depth guard of 40 nested operations.
-A `u32` literal must fit 32 bits. Neither `nat` literals nor universe
-levels have a fixed numerical ceiling. Offsets below one billion are
+Conversion retains the full values. Parsing, checking and conversion share
+a depth guard of 40 nested operations. A `u32` literal must fit 32 bits.
+Neither `nat` literals nor universe levels have a fixed ceiling. Offsets below one billion are
 immediate. Larger offsets use base 10^9 limbs in the same bounded arena.
 Normalization can consume substantial space, and native programs also
 have an instruction budget. Substitution leaves an application or binder
@@ -658,9 +661,6 @@ fourteen exhaust the arena (E39). The
 
 This fragment requires written universe levels, apart from the one-letter
 level names that a signature or a declaration's clause inputs leave
-unbound. It fills implicit inputs
-from named arguments or from the next explicit argument's type, as
-described under [implicit inputs](#implicit-inputs). It omits bare `type` inference,
-usage inference beyond zero, eta conversion, local lets, patterns,
-tactics, recursion, arithmetic on values, data declarations and code generation.
-The checking rules run entirely in Lyren.
+unbound. It omits bare `type` inference, usage inference beyond zero, eta
+conversion, local lets, patterns, tactics, recursive functions, arithmetic
+on values and code generation.

@@ -1,0 +1,122 @@
+// Declared sums such as ( | leaf | fork (tree, tree) ) and induction over
+// them. The parser calls declared_sum after the first bar of a group, the
+// declaration loop calls define_sum and paths.lr calls sum_induction.
+
+// An alternative (52) holds its name, its payload type, if it has one, and
+// the next alternative. Only the group's parenthesis ends the last one.
+let declared_sum :=
+  | (b : bytes) : u32 -> (
+    let id      := name b;
+    let payload := match starts_atom (token b) with
+      | true  -> atom b
+      | false -> 0;
+    let next := match token b with
+      | 41  -> 0
+      | 124 -> (
+        let bar := advance b;
+        declared_sum b
+      )
+      | _   -> reject b 31 (here b);
+    node b 52 (at_pos b id) id payload next
+  )
+
+// let t : type u := ( | c | d a ) declares the type t (49) and one
+// constructor (50) for each alternative. A payload can mention t, which has
+// no constructor until all of them have checked.
+let define_sum :=
+  | (b : bytes) (id signature term : u32) : u32 -> match signature with
+    | 0 -> reject_at b 35 term
+    | _ -> (
+      let ty     := first b (annotation b 0 signature);
+      let former := node b 49 0 ty 0 id;
+      let bound  := declare b id (typed b former ty);
+      let rank   := rank_in b ty;
+      let items  := match rank with
+        | 0 -> reject_at b 35 signature
+        | _ -> constructors b former rank term;
+      let _ := store32 b (former + 12) items;
+      declare_constructors b items
+    )
+
+let constructors :=
+  | (b : bytes) (former rank item : u32) : u32 -> match item with
+    | 0               -> 0
+    | _ when failed b -> 0
+    | _ -> (
+      let ty   := payload_type b former rank (second b item);
+      let next := constructors b former rank (third b item);
+      node b 50 (first b item) former ty next
+    )
+
+// A payload lives in the universe of its sum or a smaller one (E38), and
+// the sum occurs in it only as a component (E58).
+let payload_type :=
+  | (b : bytes) (former rank term : u32) : u32 -> match term with
+    | 0 -> 0
+    | _ -> (
+      let entry := annotation b 0 term;
+      let ty    := first b entry;
+      let held  := rank_in b (second b entry);
+      match true with
+        | _ when failed b -> 0
+        | _ when below b held rank -> match misplaced b former ty with
+          | 0 -> ty
+          | _ -> reject_at b 58 term
+        | _ -> fits b term (typed b ty (second b entry)) (universe b rank) 38
+    )
+
+let declare_constructors :=
+  | (b : bytes) (item : u32) : u32 -> match item with
+    | 0 -> 0
+    | _ -> (
+      let id    := at_pos b item;
+      let _     := unused b id;
+      let bound := declare b id (typed b item (constructor_type b item));
+      declare_constructors b (third b item)
+    )
+
+// One key per constructor stands for its method and prints as its name.
+let method_keys :=
+  | (b : bytes) (item : u32) : u32 -> match item with
+    | 0 -> 0
+    | _ -> (
+      let key := node b 1 0 0 0 (at_pos b item);
+      node b 53 0 key (method_keys b (third b item)) 0
+    )
+
+// A function (12) or its type (11) over the methods of an induction.
+let over_methods :=
+  | (b : bytes) (kind motive item keys body : u32) : u32 -> match item with
+    | 0 -> body
+    | _ -> (
+      let rest := over_methods b kind motive (third b item) (second b keys) body;
+      node b kind 0 (first b keys) (method_type b motive item) rest
+    )
+
+// Spec 12: induction over a sum t with constructors c1 to cn. At a motive p
+// of type forall (x : t) -> type v the prelude's elim is the function
+// | (c1 : m1) ... (cn : mn) (x : t) : p x -> elim p c1 ... cn x, where mi is
+// the type that the kernel asks of a method. The motive must have that type
+// and t all of its constructors (E37). A method can run many times.
+let sum_induction :=
+  | (b : bytes) (head arg entry : u32) : u32 -> (
+    let motive := first b entry;
+    let family := second b entry;
+    let former := second b family;
+    let items  := second b former;
+    let rank   := rank_in b (third b family);
+    let valid  := match items with
+      | 0 -> reject_at b 37 arg
+      | _ -> fits b arg entry (sum_motive b former rank) 37;
+
+    let keys   := method_keys b items;
+    let target := fresh b;
+    let result := apply b motive target;
+    let step   := node b 51 0 motive keys target;
+    let ty     := over_methods
+      b 11 motive items keys (node b 11 0 target former result);
+    let term := over_methods
+      b 12 motive items keys (node b 12 0 target former step);
+    let fact := remember b head (node b 11 0 (fresh b) family ty);
+    typed b term ty
+  )

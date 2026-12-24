@@ -146,6 +146,45 @@ p.1          : b p.0
   patterns need the full rules of chapter 2 and are rejected here. Nest
   the second component instead, as in `(x : a, (y : b, x = y))`.
 
+## Declared sums
+
+The checker reads a [sum with named alternatives](02-language.md#products-sums-and-nominal-identity)
+as the whole value of a top-level declaration with a written universe. Its
+stage contract gives the sum its constructors and an induction, which has
+the prelude name `elim` like that over paths:
+
+```text
+let t : type u := (
+  | c
+  | d a
+)
+
+c      : t
+d      : a -> t
+elim p : ∀ (c : p c) (d : ∀ (y : a) -> p r -> ... -> p (d y)) (x : t) -> p x
+p      : t -> type v
+```
+
+- Each r is a component of the payload y that is of type t, in order, so d
+  receives one hypothesis for each. With `a := (t, t)` they are `p y.0` and
+  `p y.1`.
+- `elim p c d` at a constructor is the method of that constructor, applied
+  to its payload and to the inductions over the components. At any other
+  element it is neutral. An induction adds no conversion between elements.
+- Two declarations are two types, and two constructors are two values, even
+  with the same alternatives.
+- The sum must be [strictly positive](08-recursion.md#inductive-declarations)
+  in each payload. This stage takes it as the whole payload or as a
+  component of a pair, and nowhere else. Chapter 8 also admits the codomain
+  of a function, which this stage rejects until its induction exists.
+- A payload lives in the universe of its sum or a smaller one. The motive
+  can lead to any universe, so an induction can compute a type.
+- The kernel derives the universe, each constructor's type and each
+  method's type from the declaration alone. It checks the declaration
+  itself once, before any use, with its own test of strict positivity.
+- Parameters, indices, mutual groups, a sum without alternatives, `match`
+  and recursive functions over a declared sum are not part of this stage.
+
 ## Soundness obligations
 
 The trusted mathematical judgment is a small, independently specified

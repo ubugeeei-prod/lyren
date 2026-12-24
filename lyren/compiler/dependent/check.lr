@@ -10,7 +10,7 @@ let infer_at :=
 
 // Annotations are types. Names in them demand no runtime value.
 let annotation :=
-  | (b : bytes) (env term : u32) -> (
+  | (b : bytes) (env term : u32) : u32 -> (
     let entry := infer_at b env term 0;
     let rank  := sort b entry (at_pos b term);
     entry
@@ -528,6 +528,8 @@ let synthesize :=
       | 45 when tag_of b expected == 46 -> package b env term expected
       | 45 -> plain_pair b env term
       | 48 -> projected b env term
+      // Only a declaration can name the type that a sum introduces.
+      | 52 -> reject b 31 pos
       | 27 -> check_clauses b env term expected
       | 44 -> path_between b env (first b term) (second b term)
       | 13 -> (
@@ -604,17 +606,27 @@ let definition :=
         typed b (checked b env term ty 38) ty
       )
 
+let unused :=
+  | (b : bytes) (id : u32) : u32 -> match lookup b (load32 b (bucket b id)) 0 id with
+    | 0 -> 0
+    | _ -> reject_at b 33 id
+
+// Globals share the lexical lookup fields of locals (18). Tag 31 also makes
+// each declaration visible to the kernel in arena order.
+let declare :=
+  | (b : bytes) (id entry : u32) : u32 -> (
+    let fact := remember b id (second b entry);
+    let slot := bucket b id;
+    store32 b slot (node b 31 0 id entry (load32 b slot))
+  )
+
 let declarations :=
   | (b : bytes) : u32 -> match token b with
     | 0 -> 0
     | _ -> (
-      let start  := expect b 20;
-      let id     := name b;
-      let slot   := bucket b id;
-      let chain  := load32 b slot;
-      let unique := match lookup b chain 0 id with
-        | 0 -> 0
-        | _ -> reject_at b 33 id;
+      let start     := expect b 20;
+      let id        := name b;
+      let _         := unused b id;
       let signature := match token b with
         | 58 -> (
           let colon := advance b;
@@ -623,12 +635,9 @@ let declarations :=
         | _  -> 0;
       let assign := expect b 22;
       let term   := initializer b;
-      let entry  := definition b 0 signature term;
-      let fact   := remember b id (second b entry);
-
-      // Globals share the lexical lookup fields of locals (18). Tag 31
-      // also makes each declaration visible to the kernel in arena order.
-      let bound := store32 b slot (node b 31 0 id entry chain);
+      let _      := match tag_of b term with
+        | 52 -> define_sum b id signature term
+        | _  -> declare b id (definition b 0 signature term);
       declarations b
     )
 
