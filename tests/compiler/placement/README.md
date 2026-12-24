@@ -383,6 +383,13 @@ generator refuses is listed with its verdict, as a case is.
 | pattern_spare | An arm that an earlier one covers. | unsupported expression at `cons` |
 | pattern_binders | `cons (x, x)`. | unsupported expression at the second `x` |
 | pattern_payload | `cons` without a payload inside a payload. | unsupported expression at `cons` |
+| pattern_grouped | `(2)`, `(n)` and `both (_)`: parentheses change nothing. | `heap+1 heap-1`, then `value 47` |
+| pattern_named | A function named `none` hides no constructor in a pattern. | `value 4` |
+| pattern_missed | So `none` alone leaves `some 4` over. | rejected coverage at `match` |
+| pattern_below | `some (-1)`. | rejected type at the numeral |
+| pattern_deep | Seven list cells with their numerals in one pattern. | 13 requests, as many drops, then `value 10` |
+| pattern_deeper | An eighth cell. | limit 7 at `match` |
+| pattern_steps | Eight arms that each test other places of a tree of three levels. | limit 4 at an arm |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -430,11 +437,14 @@ constructors yet, so the `.out` files of the other bool programs come from
 the rules, worked out by hand.
 
 It accepts pattern_numeral, pattern_last, pattern_fall, pattern_option,
-pattern_whole, pattern_hidden and pattern_order, whose runs give the same values, and
+pattern_whole, pattern_hidden, pattern_order, pattern_grouped and pattern_named,
+whose runs give the same values, and
 pattern_failure, whose arena the evaluator does not read. The events come
 from the rules, worked out by hand. It rejects pattern_cover,
-pattern_foreign and pattern_wide at the same offsets, and leaves
-pattern_binders and pattern_payload unsupported. It accepts pattern_spare,
+pattern_foreign, pattern_wide, pattern_missed and pattern_below at the same
+offsets, and leaves pattern_binders, pattern_payload and the recursion of
+pattern_deep unsupported. It accepts pattern_deeper and pattern_steps, whose
+runs give 0 and 9999, since the limits are the generator's own. It accepts pattern_spare,
 although it leaves an arm on a sum that earlier arms cover unsupported
 elsewhere: it misses some, here one whose numeral an earlier binder
 covers. The run gives `value 1`.
@@ -540,6 +550,12 @@ Each of these changes made the replay fail when it was tried.
 - An arm that takes no field of a value never holds the value: value
   program pattern_last frees nothing, and the runtime stops it with
   `fault: a live slot has no owner`.
+- The places of a decision do not count as open groups: value program
+  pattern_deeper gives a program, and with a ninth cell C0 cannot read it.
+- The walks of a decision count no steps: the generator stops at value
+  program pattern_steps with status 1 and no verdict.
+- A declaration of any kind hides a constructor of its name in a pattern:
+  value program pattern_missed says unsupported expression at `none`.
 - `<=` and `>=` are not negated: value program bool_order prints
   `value false`.
 - `&&` is decided by true and `||`'s word stays: value program bool_demand

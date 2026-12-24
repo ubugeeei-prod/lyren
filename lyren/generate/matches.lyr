@@ -148,25 +148,29 @@ let match_sum :=
 // lets it compare. A constructor matches no number, a type error.
 let check_arms :=
   | (g b : bytes) (ty first clause : u32) : u32 -> (
-    let stepped := generation_step g (node_start b clause);
-    match stepped with
+    let next := match generation_step g (node_start b clause) with
       | false -> 0
-      | true  -> check_arm g b ty first clause
+      | true  -> check_arm g b ty first clause;
+    match next with
+      | 0 -> 0
+      | _ -> check_arms g b ty first next
   )
 
+// The arm to check after this one, or zero.
 let check_arm :=
   | (g b : bytes) (ty first clause : u32) : u32 -> (
     let patterns := child_of b clause;
-    let pattern  := child_of b patterns;
+    let written  := child_of b patterns;
+    let pattern  := unwrapped b written;
     let body     := sibling_of b patterns;
     let next     := sibling_of b clause;
     let at       := node_start b pattern;
-    let numeral  := numeral_node b (unwrapped b pattern);
+    let numeral  := numeral_node b pattern;
     let _        := match wide_type ty with
       | true  -> expect g b pattern ty
       | false -> 0;
     let fit := match numeral with
-      | true  -> numeral_fit b ty (unwrapped b pattern)
+      | true  -> numeral_fit b ty pattern
       | false -> literal_fits;
     let again := match numeral with
       | true  -> repeated g b pattern first clause
@@ -175,7 +179,7 @@ let check_arm :=
       | true  -> false
       | false -> names_value g b pattern;
     match true with
-      | _ when 0 < sibling_of b pattern      -> lacking g lacking_expression at
+      | _ when 0 < sibling_of b written      -> lacking g lacking_expression at
       | _ when node_kind b body = tree_guard -> lacking g lacking_expression at
       | _ when named -> refuse g violated_type at
       | _ when node_kind b pattern = tree_name -> last_arm g b next
@@ -184,7 +188,7 @@ let check_arm :=
       | _ when opposite (fit = literal_fits)   -> lacking g lacking_expression at
       | _ when again    -> lacking g lacking_expression at
       | _ when next = 0 -> refuse g violated_coverage at
-      | _               -> check_arms g b ty first next
+      | _               -> next
   )
 
 // A catch-all must be the last arm: C0 refuses the arms after it.
@@ -193,16 +197,22 @@ let last_arm :=
     | 0 -> 0
     | _ -> lacking g lacking_expression (node_start b next)
 
+// Work that costs as much as steps more than it takes counts as those, so it
+// ends in the step limit before it uses up the native fuel.
+let spend_steps :=
+  | (g : bytes) (steps : u32) : u32 -> store_word g 48 (load_word g 48 + steps)
+
 // Whether an arm before stop already names the numeral. Each comparison
-// takes a step, so a long list of arms ends in the step limit.
+// counts as eight steps, so a long list of arms ends in the step limit.
 let repeated :=
   | (g b : bytes) (pattern clause stop : u32) : bool -> match clause = stop with
     | true  -> false
     | false -> match generation_step g (node_start b clause) with
       | false -> false
       | true  -> (
-        let earlier := child_of b (child_of b clause);
-        let same    := match numeral_node b (unwrapped b earlier) with
+        let _       := spend_steps g 7;
+        let earlier := unwrapped b (child_of b (child_of b clause));
+        let same    := match numeral_node b earlier with
           | false -> false
           | true  -> same_numeral b earlier pattern;
         match same with
@@ -358,19 +368,17 @@ let lower_arm :=
 // the subject's operand instead of an S0 binding.
 let emit_pattern :=
   | (g b : bytes) (pattern next : u32) : u32 -> (
-    let declared := find_declared g b pattern;
-    let numeral  := unwrapped b pattern;
+    let (ty, value) := pattern_head g b pattern;
+    let numeral := unwrapped b pattern;
     match true with
       | _ when next = 0 -> emit_byte g 95
       | _ when numeral_node b numeral ->
         match wide_type (expected_type b numeral) with
           | true  -> emit_decimal g numeral
           | false -> emit_operand g b numeral
-      | _ when 0 < declared ->
-        emit_decimal g (constructor_tag (declared_meaning g (declared - 1)))
-      | _ when some_word b pattern -> emit_decimal g option_some
-      | _ when true_word b pattern -> emit_decimal g 1
-      | _                          -> emit_decimal g option_none
+      | _ when sum_kind ty ->
+        emit_decimal g (constructor_tag (declared_meaning g value))
+      | _                  -> emit_decimal g value
   )
 
 // A final name binds the word that no numeral named.
