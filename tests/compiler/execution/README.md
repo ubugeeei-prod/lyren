@@ -266,6 +266,7 @@ Each case changes one thing next to a row or another case.
 | [bound_guard](cases/bound_guard.lr) | bound_value | Two guards read an owner and a number bound before the match. |
 | [bound_fields](cases/bound_fields.lr) | record_failure | In `size (width := 7, height := width)` the second field reads the local `width`: 1. |
 | [input_fields](cases/input_fields.lr) | bound_fields | Nor does a field hide an input of its name: 1. Before: 7. |
+| [bound_numeral](cases/bound_numeral.lr) | bound_width | Numeral patterns test a local octet that wrapped to 0, and a later local takes its name: 1 + 10. |
 | [bound_budget](cases/bound_budget.lr) | call_budget | 64 locals read 5,120 times end with `limit 6`. |
 
 ## Controls
