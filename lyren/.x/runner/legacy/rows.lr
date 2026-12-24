@@ -9,9 +9,9 @@
 let legacy_member :=
   | (key value : bytes) : u32 -> (
     let _ := emit ", ";
-    let _ := quote (key, 0, size key);
+    let _ := quote key 0 (size key);
     let _ := emit ": ";
-    quote (value, 0, size value)
+    quote value 0 (size value)
   )
 
 // The texts of a trace, each ended by a line break, as the elements of a
@@ -24,7 +24,7 @@ let legacy_trace_texts :=
         let _ := match from with
           | 0 -> 0
           | _ -> emit ", ";
-        let _ := quote (items, from, i - from);
+        let _ := quote items from (i - from);
         legacy_trace_texts items (i + 1) (i + 1)
       )
       | _  -> legacy_trace_texts items from (i + 1)
@@ -32,7 +32,7 @@ let legacy_trace_texts :=
 let legacy_trace_member :=
   | (observe items : bytes) : u32 -> (
     let _ := emit ", ";
-    let _ := quote (observe, 0, size observe);
+    let _ := quote observe 0 (size observe);
     let _ := emit ": [";
     let _ := legacy_trace_texts items 0 0;
     emit "]"
@@ -43,7 +43,7 @@ let legacy_expect_object :=
   | (legacy_expect (status, observe, value, listed) : legacy_expect) : u32 -> (
     let _ := legacy_member "observe" observe;
     let _ := emit ", \"expect\": {\"status\": ";
-    let _ := quote (status, 0, size status);
+    let _ := quote status 0 (size status);
     let _ := match true with
       | _ when legacy_same observe "check" -> 0
       | _ when listed                      -> legacy_trace_member observe value
@@ -57,7 +57,7 @@ let legacy_row :=
   | (id file : bytes) (c : legacy_case) : u32 -> (
     let legacy_case (case_id, ids, form, context, digest, source, expected) := c;
     let _ := emit "{\"id\": ";
-    let _ := quote (id, 0, size id);
+    let _ := quote id 0 (size id);
     let _ := legacy_member "case" case_id;
     let _ := legacy_member "file" file;
     let _ := legacy_member "sha256" digest;
@@ -73,9 +73,9 @@ let legacy_alias_row :=
     | 0 -> 0
     | _ -> (
       let legacy_case (case_id, ids, form, context, digest, source, expected) := c;
-      let leaf := append_bytes (id, ".lr");
-      let file := append_bytes (dir, append_bytes ("/", leaf));
-      let _ := require ((write_file (file, source)) == (size source));
+      let leaf := append_bytes id ".lr";
+      let file := append_bytes dir (append_bytes "/" leaf);
+      let _ := require ((write_file file source) == (size source));
       legacy_row id file c
     )
 
@@ -111,7 +111,7 @@ let legacy_shard_list :=
 
 // The case IDs of the shards read so far, each followed by a line break.
 let legacy_taken_path :=
-  | (dir : bytes) : bytes -> append_bytes (dir, "/legacy.ids")
+  | (dir : bytes) : bytes -> append_bytes dir "/legacy.ids"
 
 // Read the shard on the line of entries that ends at stop, in a child of
 // its own: take the case IDs of the shards before it from dir, write the
@@ -123,21 +123,21 @@ let legacy_shard_child :=
     let legacy_reader (list_path, list, listed, line_at) := entries;
     let taken := legacy_none_taken 0;
     let legacy_taken (names, cursor) := taken;
-    let held := read_file (legacy_taken_path dir, names);
+    let held := read_file (legacy_taken_path dir) names;
     let _ := require (held < (size names));
-    let _ := save (cursor, 0, held);
+    let _ := save cursor 0 held;
     let relative := legacy_slice list (legacy_at entries) stop;
-    let path := append_bytes ("lyren/.x/tests/", relative);
+    let path := append_bytes "lyren/.x/tests/" relative;
     let text := alloc 65536;
-    let n := read_file (path, text);
+    let n := read_file path text;
     let whole := n < (size text);
     let _ := legacy_require entries whole "a shard that cannot be read whole";
     let at := alloc 4;
-    let _ := save (at, 0, 0);
+    let _ := save at 0 0;
     let r := legacy_reader (path, text, n, at);
     let _ := legacy_shard_rows dir r taken "" 0;
-    let claimed := legacy_slice names 0 (word (cursor, 0));
-    let _ := require ((write_file (legacy_taken_path dir, claimed)) == (size claimed));
+    let claimed := legacy_slice names 0 (word cursor 0);
+    let _ := require ((write_file (legacy_taken_path dir) claimed) == (size claimed));
     process_exit 0
   )
 
@@ -163,7 +163,7 @@ let legacy_shards :=
   )
 
 let legacy_rows_path :=
-  | (dir : bytes) : bytes -> append_bytes (dir, "/rows")
+  | (dir : bytes) : bytes -> append_bytes dir "/rows"
 
 // Write dir/legacy and the sources beside it in a child, whose standard
 // output ends with it, starting from an empty list of case IDs, then join
@@ -171,18 +171,18 @@ let legacy_rows_path :=
 // refuses stops the run here, before any audit or adapter runs.
 let legacy_rows :=
   | (dir : bytes) : bytes -> (
-    let legacy := append_bytes (dir, "/legacy");
+    let legacy := append_bytes dir "/legacy";
     let rows := legacy_rows_path dir;
-    let errors := append_bytes (dir, "/legacy.err");
+    let errors := append_bytes dir "/legacy.err";
     let child := host_fork 0;
     let _ := match child with
       | 0 -> (
-        let _ := require ((redirect (legacy, 1, 384)) == 1);
-        let _ := require ((write_file (legacy_taken_path dir, alloc 0)) == 0);
+        let _ := require ((redirect legacy 1 384) == 1);
+        let _ := require ((write_file (legacy_taken_path dir) (alloc 0)) == 0);
         let list := alloc 16384;
-        let listed := read_file (legacy_shard_list 0, list);
+        let listed := read_file (legacy_shard_list 0) list;
         let at := alloc 4;
-        let _ := save (at, 0, 0);
+        let _ := save at 0 0;
         let entries := legacy_reader (legacy_shard_list 0, list, listed, at);
         let whole := listed < (size list);
         let _ := legacy_require entries whole "a list that cannot be read whole";
@@ -192,6 +192,6 @@ let legacy_rows :=
       | _ -> success (wait_process child);
     let manifest := arg ("tests/cases.jsonl", arg (legacy, no_args));
     let joined := arg ("/bin/cat", manifest);
-    let _ := success (wait_process (spawn (joined, "/dev/null", rows, errors, false)));
+    let _ := success (wait_process (spawn joined "/dev/null" rows errors false));
     rows
   )

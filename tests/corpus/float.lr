@@ -1,88 +1,88 @@
 // A decimal literal denotes an exact ratio. Scale it to [1,2), stopping
 // at the smallest normal exponent. Keep an extra bit and the remainder.
-let grow_denominator : (bytes, bytes, u32) -> u32 =
-  | (a, d, bias) -> match bias with
+let grow_denominator :=
+  | (a d : bytes) (bias : u32) : u32 -> match bias with
     | 2047 -> 2047
     | _ -> (
-      let _ = twice (d, size d, 0);
-      match compare_digits (a, d, 0) with
+      let _ = twice d (size d) 0;
+      match compare_digits a d 0 with
         | 0 -> (
-          let _ = halve (d, 0, 0);
+          let _ = halve d 0 0;
           bias
         )
-        | _ -> grow_denominator (a, d, bias + 1)
+        | _ -> grow_denominator a d (bias + 1)
     )
 
-let normalize_ratio : (bytes, bytes, u32) -> u32 =
-  | (a, d, bias) -> match compare_digits (a, d, 0) with
+let normalize_ratio :=
+  | (a d : bytes) (bias : u32) : u32 -> match compare_digits a d 0 with
     | 0 when bias == 1 -> 0
     | 0 -> (
-      let _ = twice (a, size a, 0);
-      normalize_ratio (a, d, bias - 1)
+      let _ = twice a (size a) 0;
+      normalize_ratio a d (bias - 1)
     )
-    | _ -> grow_denominator (a, d, bias)
+    | _ -> grow_denominator a d bias
 
-let exponent_bits : (bytes, u32, u32) -> u32 =
-  | (bits, i, n) -> match i with
+let exponent_bits :=
+  | (bits : bytes) (i n : u32) : u32 -> match i with
     | 0 -> 0
     | _ -> (
       let _ = put (bits, i, n % 2);
-      exponent_bits (bits, i - 1, n / 2)
+      exponent_bits bits (i - 1) (n / 2)
     )
 
-let fraction_bits : (bytes, bytes, bytes, u32) -> u32 =
-  | (bits, a, d, i) -> match i with
+let fraction_bits :=
+  | (bits a d : bytes) (i : u32) : u32 -> match i with
     | 65 -> 0
     | _ -> (
-      let _ = twice (a, size a, 0);
-      let _ = put (bits, i, divide_digit (a, d, 0));
-      fraction_bits (bits, a, d, i + 1)
+      let _ = twice a (size a) 0;
+      let _ = put (bits, i, divide_digit a d 0);
+      fraction_bits bits a d (i + 1)
     )
 
-let carry_bit : (bytes, u32) -> u32 =
-  | (bits, i) -> match get (bits, i) with
+let carry_bit :=
+  | (bits : bytes) (i : u32) : u32 -> match get (bits, i) with
     | 0 -> put (bits, i, 1)
     | _ -> (
       let _ = put (bits, i, 0);
-      carry_bit (bits, i - 1)
+      carry_bit bits (i - 1)
     )
 
-let nearest_even : (bytes, u32, bool) -> u32 =
-  | (bits, last, sticky) -> match get (bits, last + 1) with
+let nearest_even :=
+  | (bits : bytes) (last : u32) (sticky : bool) : u32 -> match get (bits, last + 1) with
     | 0 -> 0
-    | _ when sticky -> carry_bit (bits, last)
-    | _ when (get (bits, last)) == 1 -> carry_bit (bits, last)
+    | _ when sticky -> carry_bit bits last
+    | _ when (get (bits, last)) == 1 -> carry_bit bits last
     | _ -> 0
 
-let binary64 : (bytes, bytes, bytes) -> u32 =
-  | (bits, a, d) -> (
-    let bias = normalize_ratio (a, d, 1023);
-    let _ = exponent_bits (bits, 11, bias);
+let binary64 :=
+  | (bits a d : bytes) : u32 -> (
+    let bias = normalize_ratio a d 1023;
+    let _ = exponent_bits bits 11 bias;
     match bias with
       | 2047 -> 0
       | _ -> (
-        let _ = divide_digit (a, d, 0);
-        let _ = fraction_bits (bits, a, d, 12);
-        nearest_even (bits, 63, nonzero a)
+        let _ = divide_digit a d 0;
+        let _ = fraction_bits bits a d 12;
+        nearest_even bits 63 (nonzero a)
       )
   )
 
 // The adapter converts the decimal to binary64 first, then rounds that
 // value to binary32. Include the implicit bit when entering subnormal range.
-let read_bits : (bytes, u32, u32, u32) -> u32 =
-  | (bits, i, end, n) -> match i == end with
+let read_bits :=
+  | (bits : bytes) (i end n : u32) : u32 -> match i == end with
     | true  -> n
-    | false -> read_bits (bits, i + 1, end, (n * 2) + (get (bits, i)))
+    | false -> read_bits bits (i + 1) end ((n * 2) + (get (bits, i)))
 
-let sticky_tail : (bytes, u32) -> bool =
-  | (bits, i) -> match i with
+let sticky_tail :=
+  | (bits : bytes) (i : u32) : bool -> match i with
     | 64 -> false
     | _ when (get (bits, i)) == 1 -> true
-    | _ -> sticky_tail (bits, i + 1)
+    | _ -> sticky_tail bits (i + 1)
 
-let narrow_fraction : (bytes, bytes, u32, u32) -> u32 =
-  | (dst, bits, i, shift) -> match i with
-    | 33 -> nearest_even (dst, 31, sticky_tail (bits, 36 - shift))
+let narrow_fraction :=
+  | (dst bits : bytes) (i shift : u32) : u32 -> match i with
+    | 33 -> nearest_even dst 31 (sticky_tail bits (36 - shift))
     | _ -> (
       let index = i + 3;
       let bit = match true with
@@ -90,58 +90,58 @@ let narrow_fraction : (bytes, bytes, u32, u32) -> u32 =
         | _ when index == (11 + shift) -> 1
         | _ -> get (bits, index - shift);
       let _ = put (dst, i, bit);
-      narrow_fraction (dst, bits, i + 1, shift)
+      narrow_fraction dst bits (i + 1) shift
     )
 
 let binary32 : bytes -> bytes =
   | bits -> (
     let dst = alloc 33;
     let _ = put (dst, 0, get (bits, 0));
-    let bias = read_bits (bits, 1, 12, 0);
+    let bias = read_bits bits 1 12 0;
     let _ = match true with
       | _ when bias < 873 -> 0
-      | _ when 1150 < bias -> exponent_bits (dst, 8, 255)
-      | _ when bias < 897 -> narrow_fraction (dst, bits, 9, 897 - bias)
+      | _ when 1150 < bias -> exponent_bits dst 8 255
+      | _ when bias < 897 -> narrow_fraction dst bits 9 (897 - bias)
       | _ -> (
-        let _ = exponent_bits (dst, 8, bias - 896);
-        narrow_fraction (dst, bits, 9, 0)
+        let _ = exponent_bits dst 8 (bias - 896);
+        narrow_fraction dst bits 9 0
       );
     dst
   )
 
-let emit_bits : (bytes, u32) -> u32 =
-  | (bits, i) -> match (i + 1) == (size bits) with
+let emit_bits :=
+  | (bits : bytes) (i : u32) : u32 -> match (i + 1) == (size bits) with
     | true -> value_end 0
     | false -> (
-      let _ = hex_out (read_bits (bits, i, i + 4, 0));
-      emit_bits (bits, i + 4)
+      let _ = hex_out (read_bits bits i (i + 4) 0);
+      emit_bits bits (i + 4)
     )
 
-let result_bits : (bytes, u32) -> u32 =
-  | (bits, width) -> (
+let result_bits :=
+  | (bits : bytes) (width : u32) : u32 -> (
     let _ = value_start 0;
     let _ = emit "0x";
     match width with
-      | 32 -> emit_bits (binary32 bits, 0)
-      | _  -> emit_bits (bits, 0)
+      | 32 -> emit_bits (binary32 bits) 0
+      | _  -> emit_bits bits 0
   )
 
 // Decimal point position is biased by 10000 to avoid signed arithmetic.
 // Discarding leading zeroes does not change the denominator.
-let decimal_bits : (bytes, u32, u32, u32, u32, u32, u32) -> u32 =
-  | (s, start, whole, fraction, end, scale, width) -> (
+let decimal_bits :=
+  | (s : bytes) (start whole fraction end scale width : u32) : u32 -> (
     let bits = alloc 65;
     let _ = put (bits, 0, start - 6);
     let n = (whole - start) + (end - fraction);
     let raw = alloc n;
-    let pos = unpack_decimal (s, start, whole, raw, 0);
-    let _ = unpack_decimal (s, fraction, end, raw, pos);
-    let skip = significant (raw, 0);
+    let pos = unpack_decimal s start whole raw 0;
+    let _ = unpack_decimal s fraction end raw pos;
+    let skip = significant raw 0;
     let point = (scale + (whole - start)) - skip;
     let _ = match true with
       | _ when skip == n -> 0
       | _ when point < 9677 -> 0
-      | _ when 10309 < point -> exponent_bits (bits, 11, 2047)
+      | _ when 10309 < point -> exponent_bits bits 11 2047
       | _ -> (
         let offset = match point < 10001 with
           | true  -> 10003 - point
@@ -153,17 +153,17 @@ let decimal_bits : (bytes, u32, u32, u32, u32, u32, u32) -> u32 =
           | false -> unit + 1;
         let a = alloc length_needed;
         let d = alloc length_needed;
-        let _ = load_mantissa (a, raw, offset, skip);
+        let _ = load_mantissa a raw offset skip;
         let _ = put (d, unit, 1);
-        binary64 (bits, a, d)
+        binary64 bits a d
       );
-    result_bits (bits, width)
+    result_bits bits width
   )
 
-let load_mantissa : (bytes, bytes, u32, u32) -> u32 =
-  | (dst, src, i, j) -> match j == (size src) with
+let load_mantissa :=
+  | (dst src : bytes) (i j : u32) : u32 -> match j == (size src) with
     | true -> i
     | false -> (
       let _ = put (dst, i, get (src, j));
-      load_mantissa (dst, src, i + 1, j + 1)
+      load_mantissa dst src (i + 1) (j + 1)
     )
