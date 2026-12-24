@@ -128,6 +128,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | int_word | `u8 (u32 3)`, a conversion. | unsupported expression at `u32` |
 | int_two | `u8 (1 + 2)`. | unsupported expression at `1` |
 | int_alone | `1 < 2 - 3`, which exact integers make false. | unsupported expression at `1` |
+| int_hole | A hole with `4294967295 + 1`, which exact integers render as 4294967296. | unsupported expression at `4294967295` |
 | int_guessed | `u8 1 + n` after `let n := 3;`. | unsupported expression at `n` |
 | int_arms_open | An arm `1` before an arm `i64 3`. | unsupported expression at `i64` |
 | int_arms_written | An arm `u32 1` before an arm `i64 3`. | rejected type at `i64` |
@@ -400,7 +401,8 @@ already at its `let`, int_below and int_count. It accepts int_bits, int_not,
 int_shift, int_width, int_two, int_guessed, int_masked and int_parameter, whose
 runs give 1, -6, 10, 3, 3, 4, 1 and `true`.
 It accepts int_arms_open, int_subject_open and int_payload_open, whose runs give
-1, `false` and 4, and rejects int_arms_written at the same offset.
+1, `false` and 4, and rejects int_arms_written at the same offset. It accepts
+int_alone and int_hole, whose runs give `false` and `"x=4294967296"`.
 It accepts sum_model, sum_order and sum_piped, whose runs give the same
 values and logs, and sum_width, whose run gives `none`. It rejects sum_right
 at the same offset and sum_hidden for type at `add`, since a `u32` has no
