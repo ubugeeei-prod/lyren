@@ -71,8 +71,8 @@ and standard output.
 ## Printing and reading
 
 [print.lyr](print.lyr) is the module `env.std.io.print`. It writes to the
-output of the program and needs no storage. Each function answers with the
-number of bytes that it wrote, so a sum of calls prints one after the other.
+output of the program and needs no storage. Each function is a step without a
+result and answers with 0, so a sum of calls prints one after the other.
 
 ```lyren
 let env.std.io.print
@@ -93,9 +93,10 @@ the program into a region.
 
 | Function | Answer |
 | --- | --- |
-| `fill region` | `all count` for the whole input, or `more byte` |
+| `fill region` | `all stop` for the whole input, with the index after its last byte, or `more byte` |
+| `fill_part region at stop` | The same for the bytes of the region from `at` up to `stop` |
 | `next_line region` | `line count` for a line without its break, `rest count` for the bytes after the last break, or `long byte` |
 
-`more` and `long` mean that the region is full. They hold the byte that came
+`more` and `long` mean that there is no room left. They hold the byte that came
 next, so a program can go on without a loss. `rest 0` is the end of the
 input.
