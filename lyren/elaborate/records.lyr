@@ -119,14 +119,38 @@ let field_named :=
       | true  -> field
       | false -> field_named b e (next_field e field) name
 
-// A shared use of a packed field would lend a place that may lie at any
-// address, and no chapter gives a reference to one.
-let lends_packed :=
-  | (e : bytes) (held how : u32) : bool -> match how = use_shared with
-    | false -> false
-    | true  -> match type_kind e held = type_layout_of with
-      | true  -> layout_code e held = layout_packed
-      | false -> false
+// Keep the latest projection of a place in a packed record, which may lie at
+// any address, for lend_place: a field of that record, or a part of such a
+// field that the path reaches without a loan. found is the type of the
+// receiver, and held the record that it holds or lends.
+let note_packed :=
+  | (b e : bytes) (node found held field : u32) : u32 -> (
+    let receiver := unwrapped b (first_child b node);
+    let within   := match placing_code e held = layout_packed with
+      | true  -> true
+      | false -> match found = held with
+        | true  -> load_word e elaborate_packed_place = receiver
+        | false -> false;
+    match within with
+      | false -> 0
+      | true  -> (
+        let _ := store_word e elaborate_packed_place node;
+        store_word e elaborate_packed_field field
+      )
+  )
+
+// Lend the place that an argument names to a call or a text hole. Chapter 23
+// forms no misaligned reference, so one in a packed record is lent only if its
+// type needs no alignment, which the settling filter decides.
+let lend_place :=
+  | (b e : bytes) (argument : u32) : bool -> (
+    let place := load_word e elaborate_packed_place;
+    let field := load_word e elaborate_packed_field;
+    let _     := match place = unwrapped b argument with
+      | true  -> defer b e (lends_packed argument) field
+      | false -> 0;
+    true
+  )
 
 // A projection p.name gives the field name of the record that p holds, also
 // through a ref or mut loan of it. p is read through a shared loan and
@@ -157,10 +181,12 @@ let project_field :=
     match true with
       | _ when elaborate_failed e           -> 0
       | _ when type_kind e held = type_meta -> unsupported e missing_expression at
-      | _ when field = 0               -> reject_rule e rule_type (node_start b member)
-      | _ when how = use_exclusive     -> unsupported e missing_expression at
-      | _ when lends_packed e held how -> unsupported e missing_expression at
-      | _ when how = use_shared        -> field_type e field
+      | _ when field = 0           -> reject_rule e rule_type (node_start b member)
+      | _ when how = use_exclusive -> unsupported e missing_expression at
+      | _ when how = use_shared -> (
+        let _ := note_packed b e node found held field;
+        field_type e field
+      )
       | _ when copyable e (field_type e field) -> (
         let _ := settle_loans e kept (field_type e field);
         field_type e field

@@ -372,7 +372,9 @@ inputs, type parameters, sums, records and overload sets.
   such as `f.inner.width`, and a `ref` input, which borrows a part of `p`
   for the call. So `poke s s.width`, whose first input is `mut`, is an
   ownership error at `s.width`, while a copy of `s.width` ends before the
-  call starts. A label that the record does not declare, and any field of
+  call starts. A part of a [packed record](README.md#explicit-layouts) may
+  lie at any address, so a `ref` input borrows one only when its type has the
+  alignment one. A label that the record does not declare, and any field of
   a scalar, are type errors at the label. A receiver whose type is still
   unknown is unsupported, since full Lyren waits until it is known. So is
   a field that does not copy read by value, which would move out alone,

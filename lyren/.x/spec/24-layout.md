@@ -120,6 +120,12 @@ plain record the order of the fields stays open, and so does the size.
 | layout (align 16) (layout c header) | 16 | 16 |
 | layout (align 16) (layout packed header) | 16 | 16 |
 
+A field of a packed record may lie at any address. A use of its value is
+accepted, also through a path such as w.inner.y, and relaxes alignment only.
+A reference to the field is rejected, since no operation
+[produces a misaligned reference](23-provenance.md#one-derivation-rule).
+A field whose type has the alignment one may still be lent.
+
 ## Using proofs in Coda
 
 Keep stored layout separate from register representation. A loop may
