@@ -401,14 +401,14 @@ with `| bb -> 2`: the precomposed U+00E9, e and U+0301 from `syntax_grapheme`, a
 column and pad by one space, while か takes two and its mark none. Two align quoted
 headers: U+303F, the ambiguous U+3248 and e with U+FE20 take one column, their wide
 neighbors two. Two keep a byte order mark first, before `let x := 1` and before a
-comment. Two keep `1.25e-2` and `2.5E+10` as spelled. Seven place a dot or `?`:
+comment. Two keep `1.25e-2` and `2.5E+10` as spelled. Nine place a dot or `?`:
 after a multiline string `?` and `. n` keep the space its closing quotes need,
 `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` keeps both, as `.f` is a projection,
-while `x.0.size`, `1.f` and `"a"?` close up. Five keep a string after the name
+while `x.0.size`, `1.f`, `m.1.1.0`, `1e5.0` and `"a"?` close up. Five keep a string after the name
 `raw` on a line of its own, an argument as in `(app raw "x")`, also in a group and
 in a header, which stays unaligned, while `raw "x"` stays raw and `raw x` joins its
 line. Last, e and U+0301 make 3 bytes, 2 scalars and 1 grapheme. The runner checks
-`lexical: 26 layouts at a fixed point, a grapheme of 2 scalars`.
+`lexical: 28 layouts at a fixed point, a grapheme of 2 scalars`.
 
 [lines.lyr](lines.lyr) lays out the lines that comments, groups, callbacks and pipes
 start, in another process. Before a line-starting close five comments stay one level
