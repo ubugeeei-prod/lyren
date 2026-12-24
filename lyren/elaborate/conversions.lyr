@@ -33,9 +33,10 @@ let convert :=
     let whole := unwrapped b argument;
     let at    := node_start b argument;
     let given := resolve e (synth b e argument use_consume);
-    let ty    := match is_open e given with
-      | true  -> closed_source b e whole given target
-      | false -> given;
+    let ty    := match true with
+      | _ when names_width e target given -> unsupported e missing_type_form at
+      | _ when is_open e given            -> closed_source b e whole given target
+      | _                                 -> given;
     match true with
       | _ when elaborate_failed e -> 0
       | _ when integer_type e ty  -> match evidence_fits b e whole ty target with
@@ -61,34 +62,47 @@ let closed_source :=
 
 // The bits that an integer type has for its least value, its width if it has
 // a sign and zero otherwise, then those for its greatest value. A type holds
-// every value of another one if it has as many of both.
+// every value of another one if it has as many of both. int has a bound on
+// neither side and nat none above, which side_open says.
 let least_bits :=
   | (e : bytes) (ty : u32) : u32 -> (
     let form := integer_form e ty;
-    form % integer_signed * (form / integer_signed)
+    match true with
+      | _ when form = integer_exact -> 0
+      | _ when integer_exact < form -> side_open
+      | _                           -> form % integer_signed * (form / integer_signed)
   )
 
 let value_bits :=
   | (e : bytes) (ty : u32) : u32 -> (
     let form := integer_form e ty;
-    form % integer_signed - form / integer_signed
+    match exact_type e ty with
+      | true  -> side_open
+      | false -> form % integer_signed - form / integer_signed
   )
 
 // The bits that a type needs to hold a numeral, counted in the same way. The
 // least value of a signed type is a power of two that takes the whole width,
-// which the minus records.
+// which the minus records. A numeral whose bits number_size does not count
+// bounds nothing.
 let bits_below :=
   | (b : bytes) (numeral : u32) : u32 -> (
-    let bits := number_size b (unsigned_number b numeral);
+    let bits := counted_bits b (unsigned_number b numeral);
     match node_kind b numeral with
-      | 27 when 0 < bits -> bits + 1 - node_fact b numeral
-      | _                -> 0
+      | 27 when bits = side_open -> side_open
+      | 27 when 0 < bits         -> bits + 1 - node_fact b numeral
+      | _                        -> 0
   )
 
 let bits_above :=
   | (b : bytes) (numeral : u32) : u32 -> match node_kind b numeral with
     | 27 -> 0
-    | _  -> number_size b numeral
+    | _  -> counted_bits b numeral
+
+let counted_bits :=
+  | (b : bytes) (number : u32) : u32 -> match number_size b number with
+    | 65534 -> side_open
+    | _     -> number_size b number
 
 // The bits for the greatest number below a numeral, as 8 for n < 256. The
 // image keeps no value of a numeral, so this reads decimal digits alone and
@@ -97,7 +111,7 @@ let bits_under :=
   | (b : bytes) (numeral : u32) : u32 -> match bits_above b numeral with
     | 0 -> 0
     | _ when plain_word b numeral -> bits_of (digits_of b numeral - 1) 0
-    | _                           -> number_size b numeral
+    | _                           -> counted_bits b numeral
 
 // The greatest number up to a numeral or, where under is 1, below it. Nothing
 // unsigned lies below 0, which bits_under takes for 0 too. Only a word in

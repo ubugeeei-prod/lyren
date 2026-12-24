@@ -302,6 +302,8 @@ Each case changes one thing next to a row or another case.
 | [wide_values](cases/wide_values.lyr) | wide_steps | Eight numbers of 512 value records each end with `limit 5`. |
 | [wide_unprinted](cases/wide_unprinted.lyr) | wide_steps | 2^65535 - 1 has more digits than the observer has work left for: `other`, in a log and as the value, while 7 between them prints. |
 | [wide_arms](cases/wide_arms.lyr) | wide_steps | Arms of 24 hex digits at `u256`, tried until the steps end: `limit 6`. Before: no step for the digits, and no line. |
+| [exact_numbers](cases/exact_numbers.lyr) | wide_sums | Sums, differences, products, orders and equality of `int` and `nat` at the borders of one to three words, against Python's integers. |
+| [exact_steps](cases/exact_steps.lyr) | wide_steps | No width wraps a `nat`, so squaring 3 fourteen times ends with `limit 6`. |
 | [numeral_arms](cases/numeral_arms.lyr) | call_budget | 800 calls that each try 40 arms of 20 digits stay within the native fuel: 7. Comparing signs and lengths in each arm ran out of it. |
 | [text_budget](cases/text_budget.lyr) | wide_unprinted | Ten logs of 4,096 nested empty texts: the observer renders five and prints `other` for the rest. Before: it stopped in the middle of the line. |
 | [value_budget](cases/value_budget.lyr) | text_budget | The value of `main` has a share of the observer's work that no log takes: a product of 32 texts prints six of them and then `other`, though the log before it spent the rest. |

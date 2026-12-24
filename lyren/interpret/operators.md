@@ -114,9 +114,15 @@ number too large for the run ends it with a limit, never with wrong bits:
 | Printing in decimal | 6n² + 20n of the observer's 4,750,000 units for n words, see [digits.lyr](digits.lyr) | 28,000 bits, then `value other` |
 
 The checker counts a decimal numeral of at most 380 digits past 256 bits,
-and a hex one below 2^65533. The types `nat` and `int`, whose numbers have
-no width, do not reach the evaluator, since the checker reports them as
-unsupported.
+and a hex one below 2^65533. Numbers of `nat` and `int` have no width, so an
+operator gives its exact result, within the same limits:
+`18446744073709551615 + 1` is 2^64 at both. The checker reports
+[what they lack](../elaborate/rules.md), as a division and the operators on
+bits.
+[exact_numbers](../../tests/compiler/execution/cases/exact_numbers.lyr)
+compares both types with Python's integers, and
+[exact_steps](../../tests/compiler/execution/cases/exact_steps.lyr) reaches a
+limit by squaring.
 [wide_bits](../../tests/compiler/execution/cases/wide_bits.lyr),
 [wide_sums](../../tests/compiler/execution/cases/wide_sums.lyr) and
 [wide_bounds](../../tests/compiler/execution/cases/wide_bounds.lyr) compare
