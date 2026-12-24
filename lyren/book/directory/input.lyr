@@ -1,15 +1,34 @@
+// The draft states both marks of an entry as JSON booleans.
+let stability := (
+  | stable
+  | experimental
+)
+
+let safety := (
+  | safe
+  | unsafe
+)
+
 // Each row has six primitive fields. Keep the JSON record positions of
 // the three strings, which borrow their bytes from the original arena.
-let std_item  := new (u32, u32, bool, bool, u32, u32)
+let std_item  := new (u32, u32, stability, safety, u32, u32)
 
 let row_width := 84
 
-let flag :=
-  | (b : bytes) (p : u32) -> match kind (b, p) with
-    | 116 -> true
+let stability_at :=
+  | (b : bytes) (p : u32) : stability -> match kind (b, p) with
+    | 116 -> experimental
     | _   -> (
       let _ := require (kind (b, p) = 102);
-      false
+      stable
+    )
+
+let safety_at :=
+  | (b : bytes) (p : u32) : safety -> match kind (b, p) with
+    | 116 -> unsafe
+    | _   -> (
+      let _ := require (kind (b, p) = 102);
+      safe
     )
 
 let section_number :=
@@ -23,37 +42,45 @@ let section_number :=
 
 let entry_at :=
   | (b : bytes) (row : u32) -> (
-    let _            := require (kind (b, row) = 91);
-    let _            := require (following b row = row + row_width);
-    let experimental := flag b (row + 36);
-    let unsafe       := flag b (row + 48);
-    let example      := section_number b (row + 72);
-    std_item (row + 12, row + 24, experimental, unsafe, row + 60, example)
+    let _       := require (kind (b, row) = 91);
+    let _       := require (following b row = row + row_width);
+    let status  := stability_at b (row + 36);
+    let caution := safety_at b (row + 48);
+    let example := section_number b (row + 72);
+    std_item (row + 12, row + 24, status, caution, row + 60, example)
   )
 
 let check_path :=
   | (b : bytes) (path : u32) ->
     require (directory_key b (string_start b path) (length b path))
 
+let reference_part := (
+  | link_label
+  | url_suffix
+)
+
 // Restrict both the link label and the URL suffix to the spellings used
 // in the draft. Neither field can contain an HTML delimiter or an entity.
+let reference_char :=
+  | (x : u32) (part : reference_part) -> match part with
+    | link_label -> match x with
+      | 58                 -> true
+      | _ when x - 65 < 26 -> true
+      | _                  -> name_byte x
+    | url_suffix -> match x with
+      | 35                 -> true
+      | 45                 -> true
+      | 46                 -> true
+      | 47                 -> true
+      | _ when x - 65 < 26 -> true
+      | _                  -> name_byte x
+
 let reference_chars :=
-  | (b : bytes) (i end : u32) (url : bool) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
-      let x     := get (b, i);
-      let valid := match x with
-        | 58 -> match url with
-          | true  -> false
-          | false -> true
-        | 35 -> url
-        | 45 -> url
-        | 46 -> url
-        | 47 -> url
-        | _ when x - 65 < 26 -> true
-        | _                  -> name_byte x;
-      let _ := require valid;
-      reference_chars b (i + 1) end url
+  | (b : bytes) (i end : u32) (part : reference_part) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := require (reference_char (get (b, i)) part);
+      reference_chars b (i + 1) end part
     )
 
 let check_reference :=
@@ -65,10 +92,10 @@ let check_reference :=
     match width with
       | 0 -> require (n = 0)
       | _ -> (
-        let _ := reference_chars b start (start + width) false;
+        let _ := reference_chars b start (start + width) link_label;
         let _ := require (size base < n);
         let _ := require (equal b target base 0 (size base));
-        reference_chars b (target + size base) (target + n) true
+        reference_chars b (target + size base) (target + n) url_suffix
       )
   )
 
@@ -82,9 +109,9 @@ let path_order := (
 
 let compare_paths :=
   | (a b : bytes) (i end j stop : u32) : path_order -> match true with
-    | _ when i = end  -> match j = stop with
-      | true  -> same_path
-      | false -> earlier
+    | _ when i = end  -> match stop - j with
+      | 0 -> same_path
+      | _ -> earlier
     | _ when j = stop -> later
     | _ when get (a, i) < get (b, j) -> earlier
     | _ when get (b, j) < get (a, i) -> later
@@ -107,9 +134,9 @@ let find_row :=
   )
 
 let check_entries :=
-  | (b base : bytes) (row end previous : u32) : u32 -> match row = end with
-    | true  -> 0
-    | false -> (
+  | (b base : bytes) (row end previous : u32) : u32 -> match row with
+    | _ when row = end -> 0
+    | _ -> (
       let std_item (path, label, _, _, link, _) := entry_at b row;
       let _ := check_path b path;
       let _ := check_reference b base label link;
