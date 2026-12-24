@@ -653,8 +653,7 @@ no loan of it: both need regions. Only a raise reads the loan that a
 call's result keeps, see failure payloads, so a clause that returns
 `same h` for an owned input `h` is still accepted. The checker never
 runs a program. No unit can construct a slice or a vector yet, and the
-evaluator cannot run `box`, `box.init`, `arena`, `alloc` or a pointer
-operation. The
+evaluator cannot run a pointer operation. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the

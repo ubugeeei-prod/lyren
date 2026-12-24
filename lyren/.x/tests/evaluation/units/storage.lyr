@@ -1,0 +1,433 @@
+// RUN.STORE - 25, Construction in place, 21, Placement and costs, and 26,
+// Storage obligations: a box owns one slot of the provider that the
+// nearest alloc scope selected, or of the heap, and drops its payload
+// before it returns the slot. A full arena fails with oom. drops names the
+// declaration whose frame dropped each value, in order, and destroys the
+// declaration of each value destroyed, or box where a box returned its
+// slot. Runs that end with the failure or outlive an arena are cases of
+// tests/compiler/execution, since a claim here needs a completed run.
+
+// The last box bound goes first, and each destroys its payload before it
+// returns its slot.
+let scope_end := (
+  id := "RUN.STORE.001",
+  source := raw """
+    let first := new u32
+
+    let second := new u32
+
+    let main :=
+      | () -> (
+        let a := box (first 1);
+        let b := box (second 2);
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main", "main", "main", "main"),
+    destroys := ("second", "box", "first", "box"),
+  ),
+)
+
+// peek only borrows the box, so take still gets it, and its frame drops it.
+let lent_then_moved := (
+  id := "RUN.STORE.002",
+  source := raw """
+    let handle := new u32
+
+    let peek :=
+      | (b : ref (box handle)) : u32 -> 2
+
+    let take :=
+      | (b : box handle) : u32 -> 1
+
+    let main :=
+      | () -> (
+        let b := box (handle 1);
+        let n := peek b;
+        take b + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("take", "take"),
+    destroys := ("handle", "box"),
+  ),
+)
+
+// r has one slot. The second request fails with oom, which drops the
+// second handle first and then the box that the scope still held. Nothing
+// falls back to the heap, so after never logs.
+let full_arena := (
+  id := "RUN.STORE.003",
+  source := raw """
+    let first := new u32
+
+    let second := new u32
+
+    let r := arena 1
+
+    let fill :=
+      | () -> with (alloc r) (
+        let a := box (first 1);
+        let b := box (second 2);
+        log "after";
+        0
+      )
+
+    let main :=
+      | () -> (
+        with attempt (fill ());
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    trace := (),
+    drops := ("fill", "fill", "fill"),
+    destroys := ("second", "first", "box"),
+  ),
+)
+
+// box evaluates its payload before it requests the slot, so the log runs
+// although the arena is full.
+let strict_payload := (
+  id := "RUN.STORE.004",
+  source := raw """
+    let r := arena 0
+
+    let main :=
+      | () -> (
+        with attempt (
+          with (alloc r) (
+            box (
+              log "payload";
+              1
+            )
+          )
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    trace := ("payload",),
+  ),
+)
+
+// box.init reserves the slot first, so a full arena skips the payload.
+let reserved_first := (
+  id := "RUN.STORE.005",
+  source := raw """
+    let r := arena 0
+
+    let main :=
+      | () -> (
+        with attempt (
+          with (alloc r) (
+            box.init (
+              log "payload";
+              1
+            )
+          )
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    trace := (),
+  ),
+)
+
+// The scope of r ends before the second box, which the heap serves, since
+// r has no slot left.
+let restored := (
+  id := "RUN.STORE.006",
+  source := raw """
+    let r := arena 1
+
+    let main :=
+      | () -> (
+        let a := with (alloc r) (box 1);
+        let b := box 2;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main", "main"),
+    destroys := ("box", "box"),
+  ),
+)
+
+// A failure inside the scope of r restores the heap too.
+let restored_failure := (
+  id := "RUN.STORE.007",
+  source := raw """
+    let r := arena 0
+
+    let main :=
+      | () -> (
+        with attempt (with (alloc r) (box 1));
+        let b := box 2;
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main",),
+    destroys := ("box",),
+  ),
+)
+
+// An arena is a bump provider: the slot of a dropped box stays spent, so
+// the second scope of the same handler fails.
+let spent_slot := (
+  id := "RUN.STORE.008",
+  source := raw """
+    let main :=
+      | () -> (
+        let local := alloc (arena 1);
+        with local (
+          let a := box 1;
+          log "first";
+          0
+        );
+        with attempt (
+          with local (
+            let b := box 2;
+            log "second";
+            0
+          )
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    trace := ("first",),
+    drops := ("main",),
+    destroys := ("box",),
+  ),
+)
+
+// The inner scope selects s, which has one slot, and r, which has none,
+// serves no request.
+let nearest := (
+  id := "RUN.STORE.009",
+  source := raw """
+    let r := arena 0
+
+    let s := arena 1
+
+    let main :=
+      | () -> with (alloc r) (with (alloc s) (box 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "box 1",
+    drops := ("end",),
+    destroys := ("box",),
+  ),
+)
+
+// Moving a box into a scope requests nothing, so a full arena does not
+// matter.
+let moved_in := (
+  id := "RUN.STORE.010",
+  source := raw """
+    let r := arena 0
+
+    let main :=
+      | () -> (
+        let b := box 7;
+        with (alloc r) (
+          let c := b;
+          3
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main",),
+    destroys := ("box",),
+  ),
+)
+
+// A future requests its slot where it runs, not where it is made: r is
+// full, and the heap serves the box.
+let awaited := (
+  id := "RUN.STORE.011",
+  source := raw """
+    let r := arena 0
+
+    let main :=
+      | () -> match with (alloc r) (future (box 1)) with
+        | pending -> (
+          let b := pending.await;
+          3
+        )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main",),
+    destroys := ("box",),
+  ),
+)
+
+// A directly recursive sum takes a slot for each payload, the children
+// before the parent, so three slots hold sample.
+let tree_slots := (
+  id := "RUN.STORE.012",
+  source := raw """
+    let tree := (
+      | leaf u32
+      | node (tree, tree)
+    )
+
+    let sample :=
+      | () : tree -> node (leaf 1, leaf 2)
+
+    let r := arena 3
+
+    let main :=
+      | () -> with (alloc r) (sample ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "node (leaf 1, leaf 2)",
+  ),
+)
+
+// With two slots the parent's request fails.
+let tree_full := (
+  id := "RUN.STORE.013",
+  source := raw """
+    let tree := (
+      | leaf u32
+      | node (tree, tree)
+    )
+
+    let sample :=
+      | () : tree -> node (leaf 1, leaf 2)
+
+    let r := arena 2
+
+    let main :=
+      | () -> (
+        with attempt (
+          with (alloc r) (sample ());
+          log "built"
+        );
+        3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    trace := (),
+  ),
+)
+
+// A sum that is not recursive holds its payload in line and requests no
+// slot.
+let inline_sum := (
+  id := "RUN.STORE.014",
+  source := raw """
+    let shape := (
+      | dot
+      | circle u32
+    )
+
+    let r := arena 0
+
+    let main :=
+      | () -> with (alloc r) (circle 4)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "circle 4",
+  ),
+)

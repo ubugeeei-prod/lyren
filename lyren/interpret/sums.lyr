@@ -6,7 +6,8 @@ let tree_alternative := 23
 
 // Walks of a value, such as its drop or a match of a nested pattern, nest two
 // native frames for each product or array in another one or in a payload. A
-// value of more levels than this ends the run.
+// value of more levels than this ends the run. A box counts as a level too,
+// see fill_box.
 let run_height_limit := 16
 
 // B0 code has 255 native frames, of which 31 levels of evaluation take
@@ -99,6 +100,7 @@ let made_constructor :=
 let value_height :=
   | (v : bytes) (value : u32) : u32 -> match value_kind v value with
     | 7  -> value_height v (value_first v value)
+    | 29 -> value_height v (value_first v value) + 1
     | 22 -> value_third v value
     | 23 -> value_third v value + 1
     | 27 -> value_third v value + 1
@@ -247,15 +249,19 @@ let build_sum :=
     let payload := match true with
       | _ when opposite single -> lacking v lacking_call at
       | _                      -> field_value b v sum ty argument;
-    let height := payload_height v payload + 1;
-    let fits   := admits_height v height;
+    let height  := payload_height v payload + 1;
+    let fits    := admits_height v height;
+    let granted := match fits with
+      | true  -> request_node b v sum at
+      | false -> false;
     match true with
-      | _ when run_halted v  -> 0
+      | _ when granted ->
+        mark_node v (new_value v value_sum index payload height at)
       | _ when opposite fits -> (
         let _ := exceeded v exceeded_depth at;
         drop_value v payload at
       )
-      | _                    -> new_value v value_sum index payload height at
+      | _                    -> drop_value v payload at
   )
 
 // The constructor that a pattern's head names, as a declaration plus one,
@@ -284,8 +290,10 @@ let constructed_by :=
 let dropped_resource :=
   | (v : bytes) (value : u32) : bool -> match value_kind v value with
     | 5  -> opposite (resource_state v (value_third v value) = resource_live)
-    | 7  -> dropped_resource v (value_first  v value)
-    | 13 -> dropped_resource v (value_first  v value)
+    | 7  -> dropped_resource v (value_first v value)
+    | 13 -> dropped_resource v (value_first v value)
+    | 29 -> opposite (resource_state v (value_third v value) = resource_live)
+    | 22 when node_closed v value -> true
     | 22 -> dropped_resource v (value_second v value)
     | 23 -> match dropped_resource v (value_first v value) with
       | true  -> true

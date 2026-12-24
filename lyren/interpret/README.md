@@ -43,32 +43,34 @@ these files in this order.
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
 9. [handlers.lyr](handlers.lyr) runs a handler scope, `with attempt (e)`.
-10. [operators.lyr](operators.lyr) runs the operators on integers and truth
+10. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
+    `with (alloc p) (e)`.
+11. [operators.lyr](operators.lyr) runs the operators on integers and truth
     values.
-11. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
+12. [overflow.lyr](overflow.lyr) runs `checked.add`, `overflowing.add` and
     `saturating.add`, and the same forms of `sub` and `mul`.
-12. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
-13. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
-14. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
-15. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-16. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+13. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
+14. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
+15. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
+16. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
+17. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-17. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+18. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-18. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+19. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-19. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+20. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-20. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
+21. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
     and `race`.
-21. [extents.lyr](../compiler/layout/extents.lyr) and
+22. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-22. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-23. [main.lyr](main.lyr) is the run filter.
+23. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+24. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -111,8 +113,8 @@ The guard ran once and failed, the fallback arm took the payload, and
 
 ## Ownership at run time
 
-Only a value of a nominal type, or an option that holds one, is a
-resource and moves. Every other value is shared by all of its uses. Each
+Only a value of a nominal type, a [box](storage.md), or an option that
+holds one, is a resource and moves. Every other value is shared by all of its uses. Each
 call has a frame of bindings. An owner drops what it still holds when its
 frame ends, in reverse order of acquisition, and a view never does.
 
@@ -364,6 +366,12 @@ A text literal runs to a value that keeps the literal and the value of
 each of its holes. How the holes run, how the observer prints a text and
 when it prints `other` instead are on [a page of their own](texts.md).
 
+## Storage
+
+`box e`, `box.init e`, `arena n` and the scope `with (alloc p) (e)` run as
+[boxes and arenas](storage.md) describes: the order of a request, the
+failure `oom`, the drops and what ends with an arena.
+
 ## Captures
 
 A clause value or a future captures each named binding of the frame
@@ -482,8 +490,9 @@ what they own on the way, and the scope gives `err` of the failure's
 payload, while an `e` that completes gives `ok` of its value, and the
 run goes on after the scope. Where a sequence discards the result, the
 scope gives the payload itself, which the discard drops in the running
-frame, as dropping `ok v` or `err x` drops `v` or `x`. Another handler is
-unsupported 1. EFF.FAIL.121 to 127 trace kept results.
+frame, as dropping `ok v` or `err x` drops `v` or `x`. `alloc p` selects
+the provider of [boxes](storage.md), and another handler is unsupported 1.
+EFF.FAIL.121 to 127 trace kept results.
 
 `e?` runs `e` once and gives the payload of `ok v`, or raises that of
 `err x` as `fail x` does, at the offset of `e`. EFF.FAIL.141 to 145 trace
@@ -608,15 +617,16 @@ record declares, moving a field that does not copy out by value, the
 leading-dot projection function `.name`, a number in a field of a sum's
 parameter type, or under `some`, that no written type gives the width that
 arithmetic needs, as in `match leaf 3 with | leaf r -> r + 1`, effects other
-than `log` and `fail`, handlers other than `attempt`, destructors with
-effects, constructor clauses and top-level values that hold resources are
-missing, and so is the checker's choice between heads that one value class
-does not tell apart, as `u8` and `u32` inputs, for a numeral that no written
-type reached. So are `float 128`, a comparison chain, an integer written with
-a point or an exponent, a choice between heads by any other integer type, and
-the loan that a clause value bound in the caller's frame keeps while a later
-call takes the same place exclusively, which needs the liveness of that
-binding, since a clause value that no later use reaches keeps no live loan.
+than `log` and `fail`, handlers other than `attempt` and `alloc`,
+destructors with effects, constructor clauses and top-level values that hold
+resources are missing, and so is the checker's choice between heads that one
+value class does not tell apart, as `u8` and `u32` inputs, for a numeral that
+no written type reached. So are `float 128`, a comparison chain, an integer
+written with a point or an exponent, a choice between heads by any other
+integer type, and the loan that a clause value bound in the caller's frame
+keeps while a later call takes the same place exclusively, which needs the
+liveness of that binding, since a clause value that no later use reaches
+keeps no live loan.
 The checker accepts the kept readers that the evaluator ends with invalid 6, a
 call's own input and a pending future of its caller or of a moved place's
 frame. Nor does the evaluator see that a local which views `x` is read after
