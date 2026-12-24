@@ -6,112 +6,37 @@
 
 SECONDS=0
 log=.work/x.log
-good=$'\033[1;32m' bad=$'\033[1;31m' dim=$'\033[2m' reset=$'\033[0m'
 clear=$'\r\033[J' hide=$'\033[?25l' show=$'\033[?25h'
-petals=(· ✢ ✶ ✻ ✽ ✻ ✶ ✢)
-# From violet to teal. All have a medium brightness, so the text stays
-# readable on light and on dark backgrounds.
-shades=("38;5;135" "38;5;99" "38;5;63" "38;5;32" "38;5;31")
-if (($(tput colors 2>/dev/null || echo 8) < 256)); then
-    shades=(36 36 36 36 36)
-fi
+source .x/strings.sh
 
-# The current step: its name, the text while it runs, its place, a remark
-# and the line below. An empty start time means that it is unknown.
-label= doing=Starting position= detail= below= opened=0 closed=0
-notes=() noted=0 tick=0 width=80 spelled= extra=
-
-measure() {
-    width=$(stty size <&2 2>/dev/null)
-    width=${width#* }
-    if ((width == 0)); then width=80; elif ((width < 24)); then width=24; fi
-}
+# The last 20 lines that each step wrote, and how many it wrote in all.
+notes=() noted=()
 
 title() {
-    printf '\n  \033[1;%sm◆ Lyren%s  %s%s%s\n\n' \
-        "${shades[4]}" "$reset" "$dim" "$1" "$reset" >&2
+    printf '\n  %sLyren%s  %s\n\n' "$bold" "$reset" "$1" >&2
 }
 
-# Results come back in variables because $(...) would fork in every frame.
-spell() {
-    spelled=$1s
-    if (($1 == 0)); then spelled='<1s'; fi
-    if (($1 > 59)); then spelled="$(($1 / 60))m $(($1 % 60))s"; fi
-}
-
-# Join the parts that fit into the given number of columns.
-join() {
-    local room=$1 part longer
-    shift
-    extra=
-    for part; do
-        longer="$extra${extra:+ · }$part"
-        if [[ -n $part ]] && ((${#longer} <= room)); then extra=$longer; fi
-    done
-}
-
-# Print a finished line: a mark, a name in a column and the remarks that fit.
-row() {
-    local mark=$1 column=$((width < 60 ? 0 : $2)) name=${3:0:width-14}
-    shift 3
-    join $((width - 7 - (${#name} > column ? ${#name} : column))) "$@"
-    printf '%s  %s%s %-*s  %s%s%s\n' "$clear" "$mark" "$reset" \
-        "$column" "$name" "$dim" "$extra" "$reset" >&2
-}
-
-# Begin a step. The one before it has succeeded.
-step() {
-    if [[ -n $label ]]; then close "${good}✓"; fi
-    label=$1 doing=$2 detail= below= opened=$SECONDS
-}
-
-# Replace the live lines by one line for the step and the end of its output.
-close() {
-    local i=$((noted > 20 ? noted - 20 : 0)) lead=⎿
-    spelled=
-    if [[ -n $opened ]]; then spell $((SECONDS - opened)); fi
-    row "$1" 18 "$label" "$spelled" "$detail"
-    if ((i)); then
-        printf '    %s⎿ %d earlier lines in %s%s\n' "$dim" "$i" "$log" "$reset" >&2
-        lead=' '
-    fi
-    for ((; i < noted; i++)); do
-        printf '    %s%s%s %s\n' "$dim" "$lead" "$reset" "${notes[i % 20]}" >&2
-        lead=' '
-    done
-    label= noted=0 closed=$((closed + 1))
-}
-
-# Keep a line of output until its step ends. Show it below the step meanwhile.
 note() {
-    notes[noted % 20]=$1
-    noted=$((noted + 1)) below=${1//[[:cntrl:]]/ }
+    local kept=${noted[$1]:-0}
+    notes[$1 * 20 + kept % 20]=$2
+    noted[$1]=$((kept + 1)) below=${2//[[:cntrl:]]/ }
 }
 
-# A light crosses the text from left to right while the flower opens and closes.
-draw() {
-    local text=${doing:0:width-8} lit= i far petal=$((tick / 2 % 8))
-    local at=$((tick % (${#text} + 16) - 4))
-    for ((i = 0; i < ${#text}; i++)); do
-        far=$((i > at ? i - at : at - i))
-        lit="$lit"$'\033['"${shades[far < 4 ? far : 4]}m${text:i:1}"
+# Below the strings, print what the steps wrote.
+print_notes() {
+    local i n kept
+    for ((i = 0; i < ${#names[@]}; i++)); do
+        kept=${noted[i]:-0}
+        if ((kept == 0)); then continue; fi
+        printf '\n  %s%s%s\n' "$bold" "${names[i]}" "$reset" >&2
+        if ((kept > 20)); then
+            printf '    %s%d earlier lines are in %s%s\n' \
+                "$dim" "$((kept - 20))" "$log" "$reset" >&2
+        fi
+        for ((n = kept > 20 ? kept - 20 : 0; n < kept; n++)); do
+            printf '    %s\n' "${notes[i * 20 + n % 20]}" >&2
+        done
     done
-    spell "$SECONDS"
-    join $((width - 8 - ${#text})) "$position" "$spelled" "$detail"
-    far=$((petal > 4 ? petal - 4 : 4 - petal))
-    printf '\r  \033[%sm%s %s…%s  %s%s%s\033[K\n    %s%s%s\033[K\033[A' \
-        "${shades[far]}" "${petals[petal]}" "$lit" "$reset" "$dim" "$extra" \
-        "$reset" "$dim" "${below:+⎿ ${below:0:width-8}}" "$reset" >&2
-    tick=$((tick + 1))
-}
-
-# The last line of a run.
-verdict() {
-    local word="${good}◆ $2" hint=$3
-    if (($1)); then word="${bad}✗ Failed" hint="full log in $log"; fi
-    spell "$SECONDS"
-    join $((width - 13)) "$spelled" "$hint"
-    printf '\n  %s%s  %s%s%s\n\n' "$word" "$reset" "$dim" "$extra" "$reset" >&2
 }
 
 # Stop a process and all below it. Background jobs ignore Ctrl-C.
@@ -124,9 +49,13 @@ halt() {
 
 # Restore the terminal first, so that a second signal can end the wait.
 interrupt() {
-    trap - HUP INT QUIT TERM TSTP
-    label=${label:-$doing} detail=interrupted
-    close "${bad}✗"
+    local i
+    trap - EXIT HUP INT QUIT TERM TSTP WINCH
+    for ((i = 0; i < ${#names[@]}; i++)); do
+        if [[ ${states[i]} == run ]]; then rest "$i" broken interrupted; fi
+    done
+    settle
+    print_notes
     printf '%s\n' "$show" >&2
     halt "$job"
     wait "$job" 2>/dev/null
@@ -135,7 +64,7 @@ interrupt() {
 }
 
 # Run a command and hand each line that it writes to a handler. Return the
-# status of the command.
+# status of the command. The caller ends the picture with finale.
 follow() {
     local handler=$1 alive=yes line partial= name caught=
     shift
@@ -143,18 +72,19 @@ follow() {
     # A new file, because another ./x may still write to the old one.
     rm -f "$log"
     : > "$log" || return
-    measure
     trap 'printf "%s" "$clear$show" >&2' EXIT
     "$@" <&0 >> "$log" 2>&1 &
     job=$!
     for name in HUP INT QUIT TERM; do trap "caught=$name" "$name"; done
-    trap 'printf "%s" "$clear$show" >&2; kill -STOP $$; printf "%s" "$hide" >&2' TSTP
-    trap measure WINCH
+    trap 'printf "%s" "$clear$show" >&2; kill -STOP $$
+        shown=; printf "%s" "$hide" >&2' TSTP
+    trap 'tune; printf "%s" "$clear" >&2' WINCH
     exec 3< "$log"
     # A read that times out makes the pause between frames without a
     # process. Bash 3.2 takes whole seconds only, so it has to run sleep.
     # Ctrl-Z must not stop that process, because this shell waits for it.
-    if ((BASH_VERSINFO[0] > 3)) && { [[ -p .work/idle ]] || mkfifo .work/idle; }; then
+    if ((BASH_VERSINFO[0] > 3)) && { [[ -p .work/idle ]] || mkfifo .work/idle; }
+    then
         exec 4<> .work/idle
         idle() { read -r -t .06 <&4; }
     else
@@ -172,7 +102,16 @@ follow() {
         if [[ -n $alive ]]; then draw; idle; fi
     done
     if [[ -n $partial ]]; then "$handler" "$partial"; fi
-    printf '%s' "$clear$show" >&2
     trap - HUP INT QUIT TERM TSTP WINCH
     wait "$job" 2>/dev/null
+}
+
+# End the picture with a chord if the run was long enough for one, and print
+# the summary.
+finale() {
+    if [[ -n $2 && ${LYREN_MOTION-} != reduced ]]; then chord; fi
+    settle
+    trap - EXIT
+    print_notes
+    printf '%s\n  %s\n\n' "$show" "$1" >&2
 }
