@@ -30,22 +30,25 @@ let refuse_long :=
     write 256
   )
 
+// A Const takes any operand, a branch or Call one of the n records, and
+// every other opcode zero.
+let valid_record :=
+  | (b : bytes) (i n : u32) : bool -> (
+    let p   := 4 + i * 5;
+    let op  := get (b, p);
+    let arg := word b (p + 1);
+    match op with
+      | 1 -> true
+      | _ when op - 12 < 3 -> arg < n
+      | _ when op < 20     -> arg = 0
+      | _                  -> false
+  )
+
 let validate :=
-  | (b : bytes) (i n : u32) : u32 -> match i = n with
-    | true  -> n
-    | false -> (
-      let p   := 4 + i * 5;
-      let op  := get (b, p);
-      let arg := word b (p + 1);
-      let ok  := match op with
-        | 1 -> true
-        | _ when op - 12 < 3 -> arg < n
-        | _ when op < 20     -> arg = 0
-        | _                  -> false;
-      match ok with
-        | true  -> validate b (i + 1) n
-        | false -> write 256
-    )
+  | (b : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> n
+    | _ when valid_record b i n -> validate b (i + 1) n
+    | _                         -> write 256
 
 // An image starts with LB0 and the memory of its program in MiB, 1 to 15.
 let load_image : bytes -> u32 :=
@@ -60,18 +63,18 @@ let load_image : bytes -> u32 :=
 
 let decimal : u32 -> u32 :=
   | n -> (
-    let high := match n < 10 with
-      | true  -> 0
-      | false -> decimal (n / 10);
+    let high := match n / 10 with
+      | 0 -> 0
+      | _ -> decimal (n / 10);
     write (48 + n % 10)
   )
 
 // Placeholders #, $ and ~ stand for the current PC, operand and next PC.
 // A vertical bar terminates a template. Cache offsets once per invocation.
 let render :=
-  | (s : bytes) (p i arg : u32) : u32 -> match p = size s with
-    | true  -> 0
-    | false -> (
+  | (s : bytes) (p i arg : u32) : u32 -> match size s - p with
+    | 0 -> 0
+    | _ -> (
       let x := get (s, p);
       match x with
         | 124 -> 0
@@ -262,13 +265,13 @@ let runtime : u32 -> u32 :=
 
 let append :=
   | (dest : bytes) (start : u32) (src : bytes) (i : u32) : u32 ->
-    match i = size src with
-    | true  -> (
+    match size src - i with
+    | 0 -> (
       let end       := start + i;
       let separator := put (dest, end, 124);
       end + 1
     )
-    | false -> (
+    | _ -> (
       let x := put (dest, start + i, get (src, i));
       append dest start src (i + 1)
     )
@@ -326,20 +329,19 @@ let templates : bytes -> u32 :=
   )
 
 let index_ops :=
-  | (s offsets : bytes) (p op : u32) : u32 -> match p = size s with
-    | true  -> op
-    | false -> match get (s, p) with
-      | 124 -> (
-        let lo := put (offsets, op * 2, (p + 1) % 256);
-        let hi := put (offsets, op * 2 + 1, (p + 1) / 256);
-        index_ops s offsets (p + 1) (op + 1)
-      )
-      | _   -> index_ops s offsets (p + 1) op
+  | (s offsets : bytes) (p op : u32) : u32 -> match size s - p with
+    | 0 -> op
+    | _ when get (s, p) = 124 -> (
+      let lo := put (offsets, op * 2, (p + 1) % 256);
+      let hi := put (offsets, op * 2 + 1, (p + 1) / 256);
+      index_ops s offsets (p + 1) (op + 1)
+    )
+    | _                       -> index_ops s offsets (p + 1) op
 
 let blocks :=
-  | (b s offsets : bytes) (i n : u32) : u32 -> match i = n with
-    | true  -> 0
-    | false -> (
+  | (b s offsets : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> 0
+    | _ -> (
       let p      := 4 + i * 5;
       let op     := get (b, p);
       let start  := word offsets (op * 2) % 65536;
@@ -353,9 +355,9 @@ let blocks :=
     )
 
 let returns :=
-  | (b row : bytes) (i n : u32) : u32 -> match i = n with
-    | true  -> text (bytes "  ]\n}\n")
-    | false -> (
+  | (b row : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> text (bytes "  ]\n}\n")
+    | _ -> (
       let entry := match get (b, 4 + i * 5) with
         | 14 -> render row 0 i 0
         | _  -> 0;
