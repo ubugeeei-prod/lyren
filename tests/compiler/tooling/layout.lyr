@@ -1,8 +1,8 @@
 // Preserve the presence or absence of a final newline when converting LF to CRLF.
 let crlf_bytes :=
-  | (src dst : bytes) (i at : u32) : bytes -> match i = size src with
-    | true  -> field (alloc at) dst 0 0
-    | false -> (
+  | (src dst : bytes) (i at : u32) : bytes -> match size src - i with
+    | 0 -> field (alloc at) dst 0 0
+    | _ -> (
       let c    := get (src, i);
       let next := match c with
         | 10 -> (
@@ -41,9 +41,9 @@ let layout_fixture :=
     let _      := observe_file dir fmt after  0 want;
 
     // Fixtures 0 and 1 also check bytecode equivalence and CRLF preservation.
-    match i < 2 with
-      | true  -> check_program_layout dir fmt before after want
-      | false -> 0
+    match i with
+      | _ when i < 2 -> check_program_layout dir fmt before after want
+      | _            -> 0
   )
 
 // Both tools accept at most 65,535 bytes. One more forces their fallback paths.
@@ -70,9 +70,9 @@ let layout_fallbacks :=
 // One name in every two bytes of a source of full size. A literal in the scan
 // of the names would take arena space for each of them.
 let many_names :=
-  | (text : bytes) (i : u32) : bytes -> match i = size text with
-    | true  -> text
-    | false -> (
+  | (text : bytes) (i : u32) : bytes -> match size text - i with
+    | 0 -> text
+    | _ -> (
       let _ := put (text, i, 119);
       let _ := put (text, i + 1, 32);
       many_names text (i + 2)
@@ -88,9 +88,9 @@ let unchanged_file :=
 let layout_fixture_count := 9
 
 let layout_fixtures :=
-  | (dir fmt : bytes) (i : u32) : u32 -> match i = layout_fixture_count with
-    | true  -> 0
-    | false -> (
+  | (dir fmt : bytes) (i : u32) : u32 -> match layout_fixture_count - i with
+    | 0 -> 0
+    | _ -> (
       let _ := layout_fixture dir fmt i;
       layout_fixtures dir fmt (i + 1)
     )
@@ -205,37 +205,37 @@ let lint_positions :=
     )
 
 let blank_lines :=
-  | (buf : bytes) (i : u32) : bytes -> match i = size buf with
-    | true  -> buf
-    | false -> (
-      let _ := put (buf, i, 10);
+  | (n : u32) : bytes -> fill_with (alloc n) "\n" 0 n
 
-      blank_lines buf (i + 1)
-    )
+// How long a file is, against the limit of 666 physical lines.
+let file_length := (
+  | short_enough
+  | too_long
+)
 
 // Prefix each suffix with actual blank lines. The repository rule reports L7
 // at most once. The built-in linter never does, but still reports its own
 // rules on the excess line.
 let line_case :=
-  | 0 -> (0, "", false, "")
-  | 1 -> (664, "// note", false, "")
-  | 2 -> (664, "// note\n", false, "")
-  | 3 -> (665, "// note",   false, "")
-  | 4 -> (665, "// note\n", false, "")
-  | 5 -> (666, "// note",   true,  "")
-  | 6 -> (666, "// note\n", true,  "")
-  | 7 -> (666, "\n",        true,  "")
-  | 8 -> (666, " ",         true,  "")
-  | 9 -> (666, "", false, "")
-  | _ -> (666, "((((x))))\n\n", true, "L1@667:4\n")
+  | 0 -> (0, "", short_enough, "")
+  | 1 -> (664, "// note", short_enough, "")
+  | 2 -> (664, "// note\n", short_enough, "")
+  | 3 -> (665, "// note",   short_enough, "")
+  | 4 -> (665, "// note\n", short_enough, "")
+  | 5 -> (666, "// note",   too_long,     "")
+  | 6 -> (666, "// note\n", too_long,     "")
+  | 7 -> (666, "\n",        too_long,     "")
+  | 8 -> (666, " ",         too_long,     "")
+  | 9 -> (666, "", short_enough, "")
+  | _ -> (666, "((((x))))\n\n", too_long, "L1@667:4\n")
 
-let excess_report :=
-  | true  -> (
+let length_report :=
+  | short_enough -> ""
+  | too_long     -> (
     let title := "L7@667:1 File exceeds 666 physical lines\t";
     let hint  := "Split the file by responsibility. Blank lines and comments count.\n";
     append_bytes title hint
   )
-  | false -> ""
 
 // A rule reads each file as its path, NUL, its bytes and NUL. It answers with
 // the findings of each file and NUL.
@@ -259,10 +259,10 @@ let check_boundary :=
 // One run answers every file. The line rule exempts exact paths only.
 let exempt_paths :=
   | (dir rule : bytes) : u32 -> (
-    let long   := blank_lines (alloc 667) 0;
+    let long   := blank_lines 667;
     let exempt := rule_input "lyren/.x/spec/index.json"  long;
     let others := rule_input "lyren/.x/spec/index.jsonl" long;
-    let answer := append_bytes (rule_answer "") (rule_answer (excess_report true));
+    let answer := append_bytes (rule_answer "") (rule_answer (length_report too_long));
     observe dir rule (append_bytes exempt others) 0 answer
   )
 
@@ -270,9 +270,9 @@ let line_boundaries :=
   | (dir : bytes) (tools : (bytes, bytes)) (i : u32) : u32 -> match i with
     | 11 -> 0
     | _  -> (
-      let (n, suffix, excess, builtin) := line_case i;
-      let src      := append_bytes (blank_lines (alloc n) 0) suffix;
-      let expected := (excess_report excess, builtin);
+      let (n, suffix, length, builtin) := line_case i;
+      let src      := append_bytes (blank_lines n) suffix;
+      let expected := (length_report length, builtin);
       let _        := check_boundary dir tools src expected;
       let _        := check_boundary dir tools (crlf src) expected;
       line_boundaries dir tools (i + 1)
@@ -304,9 +304,9 @@ let lint_file :=
   )
 
 let lint_paths :=
-  | (dir lint names : bytes) (i n : u32) : u32 -> match i = n with
-    | true  -> 0
-    | false -> (
+  | (dir lint names : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> 0
+    | _ -> (
       let end  := delimiter names i n 0;
       let path := field (alloc (end - i)) names i 0;
       let _    := lint_file dir lint path;
@@ -320,13 +320,15 @@ let source_files : u32 -> argv :=
     arg ("-type", arg ("f", pattern))
   )
 
-// Nested test directories include intentionally invalid input.
-let lint_roots :=
-  | true  -> (
+let product_sources : u32 -> argv :=
+  | _ -> (
     let tools := arg (".x", source_files 0);
     arg ("lyren", arg ("coda", arg ("tono", tools)))
   )
-  | false -> (
+
+// Nested test directories include intentionally invalid input.
+let top_level_sources : u32 -> argv :=
+  | _ -> (
     let files := source_files 0;
     let depth := arg ("-maxdepth", arg ("1", files));
     let tests := arg ("tests", depth);
@@ -360,8 +362,8 @@ let linting : bytes -> u32 :=
     let _    := width_rule dir;
     let _    := order_rule dir;
     let _    := lint_file dir lint "tests/compiler/tooling/layout.lyr";
-    let _    := lint_tree dir lint (lint_roots true);
-    lint_tree dir lint (lint_roots false)
+    let _    := lint_tree dir lint (product_sources 0);
+    lint_tree dir lint (top_level_sources 0)
   )
 
 // The width rule reads the sources of Lyren and its blocks in Markdown. It
