@@ -20,8 +20,10 @@ and slot cursors. A computed value of the unit is a function without inputs:
 its call takes nothing from the operand stack. The result stays on the
 operand stack while the function decrements the frame byte and returns. A
 direct self call in tail position jumps to the argument stores after
-computing every new word. The previous frame remains readable during
-evaluation, including when swapping arguments.
+computing every new word. A call in an arm is in tail position only if
+nothing follows the last arm of its match, also behind the parentheses
+around it. The previous frame remains readable during evaluation,
+including when swapping arguments.
 
 ## Layout
 
