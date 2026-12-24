@@ -1,0 +1,154 @@
+// lyren build --next FILE... [--out PROGRAM] makes a native program of a
+// next-dialect unit, and lyren exec --next --native FILE... runs it. next.lyr
+// joins and checks the files. For an accepted unit next_collect and
+// next_generate write S0, which follows the runtime of a user's program, see
+// ../generate/program.md. bind and link make the program of both.
+//
+// Below .work/next/.cache each program has the digest of its source and of the
+// tools as its name. So an unchanged unit starts no tool, and builds of two units
+// at the same time never write the same file.
+let build_next :=
+  | (files : u32) : u32 -> (
+    let place := output_path files files;
+    let (_, program, cached) := native_program files;
+    let _ := match same (optional place) program with
+      | true  -> 0
+      | false -> publish_file place program 448;
+    report_build place (length program) cached
+  )
+
+// The program takes the place of lyren and gives its own exit status.
+let exec_native :=
+  | (files : u32) : u32 -> (
+    let (path, _, _) := native_program files;
+    let _ := host_exec (buffer path);
+    fail "Could not start the program."
+  )
+
+// What follows --out behind the files, or else .work/next/NAME for a last file
+// NAME.lyr. last is the position of the file before i.
+let output_path :=
+  | (last i : u32) : u32 -> match unit_file i with
+    | 0 -> match option i with
+      | 0 -> append (literal ".work/next/") (program_name (unit_file last))
+      | _ -> (
+        let expected := "Expected --out PROGRAM after the files.";
+        let _        := ensure (0 < option (i + 1)) expected;
+        let _        := ensure (option (i + 2) = 0) expected;
+        option (i + 1)
+      )
+    | _ -> output_path i (i + 1)
+
+let program_name :=
+  | (path : u32) : u32 -> (
+    let leaf := basename path;
+    let end  := length leaf - 4;
+    match true with
+      | _ when length leaf < 5 -> leaf
+      | _ when is (slice leaf end (end + 4)) ".lyr" -> slice leaf 0 end
+      | _                                           -> leaf
+  )
+
+// Where the program is, its bytes and whether an earlier build made it. The
+// stamp beside it is the digest of these bytes, so a damaged one is made again.
+let native_program :=
+  | (files : u32) : (u32, u32, bool) -> (
+    let source := joined_source files;
+    let key    := cache_key (tools_key 0) source 0;
+    let path   := append (literal ".work/next/.cache/") key;
+    let stamp  := append path (literal ".key");
+    let old    := optional path;
+    match same (optional stamp) (cache_key old 0 0) with
+      | true  -> (path, old, true)
+      | false -> (
+        let _       := publish_code path (native_unit files source);
+        let program := file path;
+        let _       := save stamp (cache_key program 0 0);
+        (path, program, false)
+      )
+  )
+
+// What the program depends on beside its source. A Mac also has an SDK and a
+// linker, which operation 47 of the tool helper names.
+let tools_key :=
+  | (_ : u32) : u32 -> (
+    let linker := match record_byte (native_selector 0) 0 with
+      | 77 -> call_tools 47 0 0 0
+      | _  -> 0;
+    let checks := ["lsp_parse", "next_groups", "lsp_check", "lsp_settle"];
+    let makers := ["next_collect", "next_generate", "bind", "link"];
+    named_tools makers (named_tools checks (cache_key (program_runtime 0) linker 0))
+  )
+
+let named_tools :=
+  | (names : [bytes]) (key : u32) : u32 -> match names with
+    | []             -> key
+    | [unit, ..rest] -> named_tools rest (cache_key (tool unit) key 0)
+
+let program_runtime :=
+  | (_ : u32) : u32 -> file (sibling_path (literal "next_runtime"))
+
+let native_unit :=
+  | (files source : u32) : u32 -> (
+    let (image, _) := accepted_unit files source;
+    let table := generated files "next_collect" "" image;
+    let text  := generated files "next_generate" "P" (append image table);
+    assembled "link" (assembled "bind" (cat (program_runtime 0) (lf 0) text))
+  )
+
+let generated :=
+  | (files : u32) (unit request : bytes) (input : u32) : u32 ->
+    match ask unit request input with
+      | finished output -> output
+      | stopped verdict -> match length verdict with
+        | 0 -> explain files 0
+        | _ -> explain files (refused_row verdict)
+
+// The checks accepted the unit, so a verdict on its S0 is about the generator,
+// and the place in it says nothing about the source.
+let assembled :=
+  | (unit : bytes) (input : u32) : u32 ->
+    match end_of (run_image (tool unit) input) with
+      | finished output -> output
+      | stopped verdict -> match length verdict with
+        | 0 -> rejected 0 0 verdict
+        | _ -> (
+          let line := slice verdict 0 (line_end (buffer verdict) 0);
+          fatal 0 0 (append (literal "The generated program is not valid: ") line)
+        )
+
+// A verdict of the generator is one line, such as unsupported field@312 or
+// limit 4@312. It becomes the row N38 or N39 with a hint behind a TAB.
+let refused_row :=
+  | (verdict : u32) : u32 -> (
+    let b      := buffer verdict;
+    let at     := byte_after b 0 64;
+    let place  := slice verdict at (line_end b at);
+    let detail := slice verdict 0 (at - 1);
+    let (code, reason) := match starts verdict "limit " with
+      | false -> ("N38@", append (literal "Not compiled yet: ") detail)
+      | true  -> (
+        let limit := literal (generator_limit (read_count detail 6 0));
+        let lead  := literal "Not compiled: the generator's limit on ";
+        ("N39@", cat lead limit (literal " was reached"))
+      );
+    let hint := literal "\tRun it in the evaluator with lyren exec --next.\n";
+    cat (literal code) place (cat (literal " ") reason hint)
+  )
+
+// The limits by their numbers, in the words of ../generate/README.md.
+let generator_limit : u32 -> bytes :=
+  | 1  -> "declarations"
+  | 2  -> "locals in scope"
+  | 3  -> "unwind entries"
+  | 4  -> "steps"
+  | 5  -> "nested expressions and bindings"
+  | 6  -> "frame words"
+  | 7  -> "open groups"
+  | 8  -> "output"
+  | 9  -> "providers"
+  | 10 -> "functions typed within one another"
+  | 11 -> "local providers"
+  | 12 -> "text literals"
+  | 13 -> "arms of a match"
+  | _  -> "instances"

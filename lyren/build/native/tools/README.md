@@ -33,9 +33,9 @@ line of the unit. After the prefix append these sources in order, relative to
 5. `component.lyr`, `workspace_graph.lyr`, `module_lanes.lyr`, `workspace.lyr`,
    `single.lyr`, `cli/pool.lyr`, `lint_tasks.lyr`, `rules.lyr`
 6. `packages.lyr`, `toolchain.lyr`, `cli/runtime.lyr`, `cli/editor.lyr`,
-   `cli/next.lyr`, `cli/lanes.lyr`, `cli/steps.lyr`, `cli/profile.lyr`, the lint,
-   fmt, docs and fuzz command modules, `build/new.lyr`, `build/commands.lyr` and
-   `cli/main.lyr`
+   `cli/next.lyr`, `cli/program.lyr`, `cli/lanes.lyr`, `cli/steps.lyr`,
+   `cli/profile.lyr`, the lint, fmt, docs and fuzz command modules,
+   `build/new.lyr`, `build/commands.lyr` and `cli/main.lyr`
 
 The combined listing exceeds the C0 input limit. Before binding, run the
 concatenation through [bind_input.lyr](../bind_input.lyr). It drops leading

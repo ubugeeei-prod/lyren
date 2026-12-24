@@ -489,12 +489,58 @@ let unread_sources :=
     let _ := unread_source dir driver "check\t--dependent";
     let _ := unread_source dir driver "check\t--next";
     let _ := unread_source dir driver "types";
+    let _ := unread_source dir driver "build\t--next";
     let _ := unread_source dir driver "exec";
     let _ := unread_source dir driver "test";
     let _ := unread_source dir driver "profile";
     let _ := unread_source dir driver "lint";
     let _ := unread_source dir driver "fmt";
     unread_source dir driver "docs"
+  )
+
+// The report of lyren build --next names the program and its size, which
+// depends on the system.
+let program_report :=
+  | (dir driver : u32) (args state place : bytes) : u32 -> (
+    let cmd     := cat driver (literal "\tbuild\t--next\t") (literal args);
+    let shown   := check_result dir cmd 0;
+    let program := file (join dir (literal place));
+    let end     := append (digits (length program)) (literal " bytes\n");
+    let want    := cat (literal state) (literal place) (append (literal "  ") end);
+    ensure (same shown want) "Wrong report of a native program.\n"
+  )
+
+let program_prints :=
+  | (dir : u32) (program want : bytes) : u32 -> (
+    let shown := command dir (join dir (literal program));
+    ensure (is shown want) "Wrong output of a native program.\n"
+  )
+
+// A unit that has not changed keeps its program, and so does one that comes
+// back. A program that is not the one that the last build wrote is made again.
+let program_checks :=
+  | (dir driver : u32) : u32 -> (
+    let unit   := join dir (literal "total.lyr");
+    let source := file (literal "tests/next/total.lyr");
+    let _      := save unit source;
+    let place  := ".work/next/total";
+    let first  := "adds up to 42\nvalue 42\n";
+    let _      := program_report dir driver "total.lyr" "   Built  " place;
+    let _      := program_prints dir place first;
+    let chosen := "total.lyr\t--out\tadder";
+    let _      := program_report dir driver chosen "  Reused  " "adder";
+    let _      := program_prints dir "adder" first;
+    let _      := save unit (literal "let main :=\n  | () -> 7\n");
+    let _      := program_report dir driver "total.lyr" "   Built  " place;
+    let _      := program_prints dir place   "value 7\n";
+    let _      := program_prints dir "adder" first;
+    let _      := save unit source;
+    let _      := program_report dir driver "total.lyr" "  Reused  " place;
+    let _      := program_prints dir place first;
+    let damage := "for key in .work/next/.cache/*.key; do echo no > ${key%.key}; done";
+    let _      := command dir (append (literal "/bin/sh\t-c\t") (literal damage));
+    let _      := program_report dir driver chosen "   Built  " "adder";
+    program_prints dir "adder" first
   )
 
 let check_tests :=
@@ -508,5 +554,6 @@ let check_tests :=
     let _ := source_checks dir driver;
     let _ := profile_checks dir driver;
     let _ := unread_sources dir driver;
+    let _ := program_checks dir driver;
     packaged_checks dir driver
   )

@@ -121,6 +121,10 @@ fails if there are more. Any number of jobs must give the same report, for
 `lyren build` and for `lyren run`. An `exec` step between two builds fails if a
 target is linked beside it.
 
+[check.lyr](check.lyr) also builds a [native program](../next.md#native-programs)
+in a fresh directory, runs it and looks for the report of a unit that has not
+changed, of one that has and of a damaged program.
+
 [transcript.lyr](transcript.lyr) replays [next/transcript.txt](../../../tests/next/transcript.txt)
 in the directory of its sources. Each line `$ ARGS` runs `lyren ARGS`, and
 its stdout, stderr and exit status must be the lines that follow. The

@@ -1,8 +1,10 @@
-# Check and run the next dialect
+# Check, run and build the next dialect
 
 `lyren check --next FILE...` checks a unit of the
 [next dialect](../syntax/), and `lyren exec --next FILE...` runs one that the
-checks accept. S0 stays the default, and nothing infers the dialect.
+checks accept. `lyren build --next FILE...` makes a
+[native program](#native-programs) of it. S0 stays the default, and nothing
+infers the dialect.
 
 ```text
 $ lyren exec --next hello.lyr
@@ -50,12 +52,75 @@ becomes one with `_`: `my-lib/2d.lyr` is `env.my_lib._2d`, and `match.lyr` is
 
 | Exit status | Meaning | Codes |
 | --- | --- | --- |
-| 0 | accepted, and the run completed | |
+| 0 | accepted, and the run or the build completed | |
 | 1 | rejected, or a failure reached the caller of `main` | N1 to N20, N30, N33, N34, N37 |
-| 2 | not supported yet by the checker or the evaluator | N31, N35 |
-| 3 | a limit of the parser, the checker or the evaluator | N21 to N28, N32, N36 |
+| 2 | not supported yet by the checker, the evaluator or the generator | N31, N35, N38 |
+| 3 | a limit of the parser, the checker, the evaluator or the generator | N21 to N28, N32, N36, N39 |
 
 N1 to N33 are the [codes of the editor](../lsp/README.md#next-dialect-sources),
-and the evaluator gives [the others](../interpret/README.md#reports-for-lyren).
+the evaluator gives [N34 to N37](../interpret/README.md#reports-for-lyren) and
+the generator N38 and N39.
 [transcript.txt](../../tests/next/transcript.txt) records each kind.
 [cli/next.lyr](../cli/next.lyr) joins the filters.
+
+## Native programs
+
+`lyren build --next FILE... [--out PROGRAM]` checks the unit and compiles it.
+The program prints what `lyren exec --next` prints and needs nothing of Lyren
+to run:
+
+```text
+$ lyren build --next total.lyr --out total
+   Built  total  100136 bytes
+$ ./total
+adds up to 42
+value 42
+$ lyren build --next total.lyr --out total
+  Reused  total  100136 bytes
+```
+
+Without `--out` it is `.work/next/total` in the current directory, named after
+the last file. `.work/next/.cache` keeps the program of each unit under the
+digest of its source, the tools and, on a Mac, the SDK and its linker. So a
+unit that has not changed is `Reused`, and builds of two units at the same time
+do not disturb each other. You can delete the directory at any time.
+
+`lyren exec --next --native FILE...` builds the unit in the same way and runs
+the program from there.
+
+The program ends with the status that the table above gives a run. A failure
+that reaches the caller of `main` is 1 with `main failed with oom`, and a full
+table of its [machine](../generate/program.md) is 3 with
+`Not completed: the text space is full`. It names no place, since a program
+does not know its source. Two more limits end it with status 1: about 250 calls
+that wait for one another, without a message, and 75 billion instructions, with
+`Out of fuel`. A function that calls itself last is a loop and waits for
+nothing.
+
+The generator compiles less than the evaluator runs. It says N38 at the first
+part that it lacks, and N39 where it reaches one of its
+[limits](../generate/README.md#limits-and-cost):
+
+```text
+$ lyren build --next hello.lyr
+hello.lyr:1:1  warning[N38] Not compiled yet: unsupported declaration
+  | let env.std.default.(default)
+  | ^
+  = help: Run it in the evaluator with lyren exec --next.
+```
+
+It compiles functions, integers, bools, texts, options of a `u32`, sums whose
+fields are a `u32` or a sum, boxes, cells, arenas and `attempt`. It does not
+compile these yet, see the [whole list](../generate/README.md#not-yet):
+
+- products, records and other nominal types
+- functions as values
+- results, `fail` and futures
+- options and fields of other types, and constructors with three fields
+- a `main` that gives anything but an integer, a bool, a text, `()` or an
+  option of a `u32`
+- a function with more than about 25 steps in a row, which is N39
+
+[cli/program.lyr](../cli/program.lyr) joins the filters, and
+[its programs](../generate/program.md) have a page with the memory that they
+take and [how fast they are](../generate/program.md#speed).

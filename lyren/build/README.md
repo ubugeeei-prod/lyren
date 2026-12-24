@@ -485,10 +485,11 @@ Linux, so the Darwin-specific assertions remain untested here.
 See [WebAssembly targets](wasm.md) for the available profiles, component
 adapters and per-profile feature switches.
 
-## Check and run the next dialect
+## Check, run and build the next dialect
 
-`lyren check --next FILE...` and `lyren exec --next FILE...` take the files of
-one next-dialect unit. See [their results and exit statuses](next.md).
+`lyren check --next FILE...`, `lyren exec --next FILE...` and
+`lyren build --next FILE...` take the files of one next-dialect unit. See
+[their results and exit statuses](next.md).
 
 ## Local packages and frozen builds
 
