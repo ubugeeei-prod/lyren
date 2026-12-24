@@ -33,22 +33,20 @@ Use the same `| patterns -> body` clauses for anonymous functions, named functio
 
 ## Declarations and scope
 
-This table and the historical examples below use the earlier draft.
-For new language work, follow [the next dialect](10-elaboration.md#binding-and-identity).
-Its plain `:=` is transparent and `:= new` introduces nominal identity.
+A plain `:=` is transparent and `:= new` introduces nominal identity, as
+[binding and identity](10-elaboration.md#binding-and-identity) says.
 [Updates and labels](10-elaboration.md#binding-update-and-equality) also use
-`:=`. A single `=` always forms a path in the next dialect.
-Do not infer the edition from the right side.
+`:=`. A single `=` always forms a path.
 
 | Form | Meaning |
 | --- | --- |
-| `let x = e` | Bind the term. If it denotes a type this is a transparent definition. |
-| `let x : t = e` | Check e against t before binding. An annotation alone does not seal a representation. |
-| `let t := representation` | Generate a distinct type identity, possibly indexed by parameters. |
-| `let x = e; body` | Evaluate e once, then evaluate body with x in scope. |
-| `let _ = e; body` | Evaluate e and discard only if allowed by its usage contract. |
-| `let x = mut e; body` | Introduce a mutable place. Updating it requires exclusive access. |
-| `place = e` | Write an existing assignable place. Never declare a new name by assignment. |
+| `let x := e` | Bind the term. If it denotes a type this is a transparent definition. |
+| `let x : t := e` | Check e against t before binding. An annotation alone does not seal a representation. |
+| `let t := new representation` | Generate a distinct type identity, possibly indexed by parameters. |
+| `let x := e; body` | Evaluate e once, then evaluate body with x in scope. |
+| `let _ := e; body` | Evaluate e and discard only if allowed by its usage contract. |
+| `let x := mut e; body` | Introduce a mutable place. Updating it requires exclusive access. |
+| `place := e` | Write an existing assignable place. Never declare a new name by assignment. |
 
 A compilation unit contains declarations. A new top-level declaration or EOF ends the previous one. Collect module names first, check mutually dependent groups together and reject cycles demanding an initial value before it exists. A local initializer cannot see its own new binding or a later local. Top-level initialization cannot perform ambient I/O or consume randomness. Declared build inputs belong to the staging rules.
 
@@ -343,12 +341,12 @@ See [stage trees](../tests/inference/pipelines/stages.lyr),
 
 ## Products, sums and nominal identity
 
-```text
-let byte = uint 8
+```lyren
+let byte := uint 8
 
-let user_id := u64
+let user_id := new u64
 
-let uid = user_id
+let uid := user_id
 
 let option :=
   | a -> (
@@ -356,15 +354,15 @@ let option :=
     | some a
   )
 
-let coord := (
-  x = 0.0,
-  y = 0.0,
+let coord := new (
+  x : f64 := 0.0,
+  y : f64 := 0.0,
 )
 
-let origin = coord ()
+let origin := coord ()
 ```
 
-`uid` and `user_id` share identity. A second declaration `let post_id := u64` creates another identity even with equal representation. Transparent aliases unfold subject to visibility. There is no structural width subtyping. Convert a larger product by explicitly projecting and constructing the required product. Structural equality of anonymous product shapes does not introduce a subtype relation.
+`uid` and `user_id` share identity. A second declaration `let post_id := new u64` creates another identity even with equal representation. Transparent aliases unfold subject to visibility. There is no structural width subtyping. Convert a larger product by explicitly projecting and constructing the required product. Structural equality of anonymous product shapes does not introduce a subtype relation.
 
 A comma separates product components, with or without labels. A bar separates sum alternatives. `(nat | string)` admits injections `inl` and `inr`. Named alternatives carry zero or one payload, which may itself be a product. Recursive definitions can name themselves without an explicit box at every occurrence. A constructor result may refine indices, as in `nil : ilist a 0` and `cons (a, ilist a n) : ilist a (succ n)`. The shortened indexed form requires a uniquely recoverable result. A constructor's availability and the right to decompose a value follow its public interface.
 
