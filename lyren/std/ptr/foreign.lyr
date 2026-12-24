@@ -43,9 +43,9 @@ let registry_total :=
 // A registry of 1 to 4,096 slots. Any other count traps.
 let {public} create_registry :=
   | (identity count : u32) : registry -> (
-    let length := match count - 1 < 4096 with
-      | true  -> count * 44
-      | false -> pool_trap 0;
+    let length := match count with
+      | _ when count - 1 < 4096 -> count * 44
+      | _                       -> pool_trap 0;
     registry (alloc length, identity)
   )
 
@@ -116,25 +116,28 @@ let {public} register :=
     let slot  := free_record table 0 44 0 total;
     match origin_check heap from with
       | denied reason -> enroll_refused reason
-      | permitted     -> match slot = total with
-        | true  -> registry_full
-        | false -> enroll callbacks heap lender slot
+      | permitted     -> match slot with
+        | _ when slot = total -> registry_full
+        | _                   -> enroll callbacks heap lender slot
   )
 
-// Whether the handle names the current registration of its slot.
-let registration_current :=
+// What a handle names: the record of its registration while that is current.
+let named_record :=
+  (
+  | current_record u32
+  | ended_registration
+)
+
+let handle_record :=
   | (registry (table, identity) : registry)
-    (registration (owner, slot, generation) : registration) : bool -> (
+    (registration (owner, slot, generation) : registration) : named_record -> (
     let record := registry_record slot;
-    match true with
-      | _ when differs owner identity                 -> false
-      | _ when opposite (slot < registry_total table) -> false
-      | _ -> (
-        let latest := pool_word table record;
-        match record_live table record with
-          | true  -> generation = latest
-          | false -> false
-      )
+    match slot with
+      | _ when differs owner identity                 -> ended_registration
+      | _ when opposite (slot < registry_total table) -> ended_registration
+      | _ when opposite (record_live table record)    -> ended_registration
+      | _ when pool_word table record = generation    -> current_record record
+      | _                                             -> ended_registration
   )
 
 // The registered loan, for a callback holding a current handle. The loan
@@ -142,10 +145,9 @@ let registration_current :=
 let {public} callback_loan :=
   | (callbacks : registry) (handle : registration) : derivation -> (
     let registry (table, _) := callbacks;
-    let registration (_, slot, _) := handle;
-    match registration_current callbacks handle with
-      | false -> derive_refused stale_registration
-      | true  -> derived (stored_loan table (registry_record slot))
+    match handle_record callbacks handle with
+      | current_record record -> derived (stored_loan table record)
+      | ended_registration    -> derive_refused stale_registration
   )
 
 // End a registration once its callbacks are quiescent. Its loan ends, if
@@ -155,11 +157,9 @@ let {public} callback_loan :=
 let {public} unregister :=
   | (callbacks : registry) (heap : pool) (handle : registration) : release_result -> (
     let registry (table, _) := callbacks;
-    let registration (_, slot, _) := handle;
-    let record := registry_record slot;
-    match registration_current callbacks handle with
-      | false -> release_refused stale_registration
-      | true  -> (
+    match handle_record callbacks handle with
+      | ended_registration    -> release_refused stale_registration
+      | current_record record -> (
         let _ := stored_loan table record |> end_loan heap;
         let _ := end_record table record;
         released

@@ -51,6 +51,14 @@ let {public} refusal :=
   | frozen
 )
 
+// What an access is for. A write needs a permission that writes, and any
+// other live loan of its bytes stops it.
+let {package} access_purpose :=
+  (
+  | to_read
+  | to_write
+)
+
 let {package} access :=
   (
   | permitted
@@ -80,31 +88,28 @@ let {public} with_address :=
       | _                    -> derived (pointer (from, target))
   )
 
-// Whether count elements of width bytes fit in one 32-bit length.
-let {package} product_fits :=
+// Whether count elements of width bytes are more than a 32-bit length holds.
+let {package} product_wraps :=
   | (count width : u32) : bool -> match width with
-    | 0 -> true
-    | _ -> opposite (largest_word / width < count)
+    | 0 -> false
+    | _ -> largest_word / width < count
 
 // Move a pointer by count elements of width bytes. A typed offset scales
 // by the element size and must not wrap past the last address.
 let {public} offset :=
   | (p : pointer) (count width : u32) : derivation -> (
     let location := address p;
-    match product_fits count width with
-      | false -> derive_refused wrapping_range
-      | true  -> (
-        let distance := count * width;
-        match largest_word - distance < location with
-          | true  -> derive_refused wrapping_range
-          | false -> with_address p (location + distance)
-      )
+    let distance := count * width;
+    match distance with
+      | _ when product_wraps count width          -> derive_refused wrapping_range
+      | _ when largest_word - distance < location -> derive_refused wrapping_range
+      | _ -> with_address p (location + distance)
   )
 
 let writes_shared :=
-  | (writing : bool) (right : permission) : bool -> match writing with
-    | false -> false
-    | true  -> match right with
+  | (purpose : access_purpose) (right : permission) : bool -> match purpose with
+    | to_read  -> false
+    | to_write -> match right with
       | shared    -> true
       | exclusive -> false
       | owned     -> false
@@ -115,10 +120,11 @@ let writes_shared :=
 // wraps cannot pass as a short one.
 let {package} placement_check :=
   | (origin (_, _, _, low, high, right, _, _) : origin)
-    (location length alignment : u32) (writing : bool) : access -> match true with
-    | _ when largest_word - length < location -> denied wrapping_range
-    | _ when location < low           -> denied outside_origin
-    | _ when high < location + length -> denied outside_origin
-    | _ when differs (location % alignment) 0 -> denied misaligned
-    | _ when writes_shared writing right      -> denied read_only
-    | _                                       -> permitted
+    (location length alignment : u32) (purpose : access_purpose) : access ->
+    match true with
+      | _ when largest_word - length < location -> denied wrapping_range
+      | _ when location < low           -> denied outside_origin
+      | _ when high < location + length -> denied outside_origin
+      | _ when differs (location % alignment) 0 -> denied misaligned
+      | _ when writes_shared purpose right      -> denied read_only
+      | _                                       -> permitted

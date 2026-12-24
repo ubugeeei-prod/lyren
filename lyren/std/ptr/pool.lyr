@@ -58,16 +58,14 @@ let count_touched :=
 // traps before any storage exists.
 let {public} create_pool :=
   | (identity base count slot_size : u32) : pool -> (
-    let room   := largest_word - base;
-    let shaped := match true with
-      | _ when opposite (count - 1 < 4096) -> false
-      | _ when slot_size = 0               -> false
-      | _ when differs (slot_size % 8) 0   -> false
-      | _ when differs (base % 8) 0        -> false
-      | _                                  -> opposite (room / slot_size < count);
-    let total := match shaped with
-      | true  -> count * slot_size
-      | false -> pool_trap 0;
+    let room  := largest_word - base;
+    let total := match slot_size with
+      | 0 -> pool_trap 0
+      | _ when opposite (count - 1 < 4096) -> pool_trap 0
+      | _ when differs (slot_size % 8) 0   -> pool_trap 0
+      | _ when differs (base % 8) 0        -> pool_trap 0
+      | _ when room / slot_size < count    -> pool_trap 0
+      | _                                  -> count * slot_size;
     let slots := alloc (4 + count * 12);
     let loans := alloc (count * 288);
     pool (alloc total, alloc total, slots, loans, identity, base, slot_size)
@@ -145,25 +143,24 @@ let {public} release :=
     let origin (_, slot, _, _, _, _, _, _) := from;
     match origin_check heap from with
       | denied reason -> release_refused reason
-      | permitted     -> match whole_owner heap p with
-        | false -> release_refused not_owner
-        | true  -> (
+      | permitted     -> match slot with
+        | _ when whole_owner heap p -> (
           let _ := end_reservation heap slot;
           released
         )
+        | _                         -> release_refused not_owner
   )
 
 let reset_from :=
   | (heap : pool) (slot ended : u32) : u32 -> (
     let pool (_, _, slots, _, _, _, _) := heap;
-    match slot < slot_total slots with
-      | false -> ended
-      | true  -> match slot_record slot |> record_live slots with
-        | true  -> (
-          let _ := end_reservation heap slot;
-          reset_from heap (slot + 1) (ended + 1)
-        )
-        | false -> reset_from heap (slot + 1) ended
+    match slot with
+      | _ when slot = slot_total slots -> ended
+      | _ when slot_record slot |> record_live slots -> (
+        let _ := end_reservation heap slot;
+        reset_from heap (slot + 1) (ended + 1)
+      )
+      | _                                            -> reset_from heap (slot + 1) ended
   )
 
 // End every live reservation at once, as an arena reset does. Returns how
@@ -207,19 +204,20 @@ let natural_alignment :=
     | _ when width % 2 = 0 -> 2
     | _                    -> 1
 
-let lends_exclusively :=
-  | (right : permission) : bool -> match right with
-    | shared    -> false
-    | exclusive -> true
-    | owned     -> true
+// An exclusive loan forms like a write over its range and a shared one like a
+// read.
+let lending_purpose :=
+  | (right : permission) : access_purpose -> match right with
+    | shared    -> to_read
+    | exclusive -> to_write
+    | owned     -> to_write
 
-// Lend once the other live loans allow it: an exclusive loan forms like a
-// write over its range and a shared one like a read.
+// Lend once the other live loans allow it.
 let {package} lend_checked :=
   | (heap : pool) (from : origin) (low high location : u32) (right : permission)
     : derivation -> (
     let pool (_, _, _, loans, _, _, _) := heap;
-    match lends_exclusively right |> loan_conflict loans from low high with
+    match lending_purpose right |> loan_conflict loans from low high with
       | denied reason -> derive_refused reason
       | permitted     -> lend loans from low high location right
   )
@@ -234,9 +232,9 @@ let {public} view :=
     let origin (_, _, _, _, _, right, _, _) := from;
     let length    := count * width;
     let alignment := natural_alignment width;
-    let placed    := match product_fits count width with
-      | false -> denied wrapping_range
-      | true  -> placement_check from location length alignment false;
+    let placed    := match length with
+      | _ when product_wraps count width -> denied wrapping_range
+      | _ -> placement_check from location length alignment to_read;
     let finish := location + length;
     match origin_check heap from with
       | denied reason -> derive_refused reason
@@ -304,34 +302,34 @@ let read_checked :=
   | (pool (storage, shadow, slots, _, _, base, _) : pool) (location width : u32)
     : load -> (
     let pos := location - base;
-    match initialized_from shadow pos width with
-      | false -> load_refused uninitialized
-      | true  -> (
+    match pos with
+      | _ when initialized_from shadow pos width -> (
         let _ := count_touched slots width;
         loaded (gather_from storage pos width 0 1)
       )
+      | _                                        -> load_refused uninitialized
   )
 
 // Every rule an access of width bytes at location meets before its bytes,
 // in order: a live origin, its placement, then the other live loans of the
 // reservation.
 let access_check :=
-  | (heap : pool) (from : origin) (location width alignment : u32) (writing : bool)
-    : access -> (
+  | (heap : pool) (from : origin) (location width alignment : u32)
+    (purpose : access_purpose) : access -> (
     let pool (_, _, _, loans, _, _, _) := heap;
-    let placed := placement_check from location width alignment writing;
+    let placed := placement_check from location width alignment purpose;
     match origin_check heap from with
       | denied reason -> denied reason
       | permitted     -> match placed with
         | denied reason -> denied reason
-        | permitted     -> loan_conflict loans from location (location + width) writing
+        | permitted     -> loan_conflict loans from location (location + width) purpose
   )
 
 // Load width bytes, little endian, at an address that is a multiple of
 // alignment.
 let load_bytes :=
   | (heap : pool) (pointer (from, location) : pointer) (width alignment : u32)
-    : load -> match access_check heap from location width alignment false with
+    : load -> match access_check heap from location width alignment to_read with
     | denied reason -> load_refused reason
     | permitted     -> read_checked heap location width
 
@@ -348,7 +346,7 @@ let {public} load_unaligned_u32 :=
 let {public} store_u32 :=
   | (heap : pool) (pointer (from, location) : pointer) (word : u32) : store -> (
     let pool (storage, shadow, slots, _, _, base, _) := heap;
-    match access_check heap from location 4 4 true with
+    match access_check heap from location 4 4 to_write with
       | denied reason -> store_refused reason
       | permitted     -> (
         let _ := count_touched slots 4;
