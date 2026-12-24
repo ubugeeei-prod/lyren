@@ -26,23 +26,25 @@ files.
    code is its place in the table.
 3. [types.lr](types.lr) builds, copies and unifies types and selects a
    candidate of an overload set by the head of its input.
-4. [scope.lr](scope.lr) finds declarations and locals.
-5. [ownership.lr](ownership.lr) decides how a use treats a place, lends
+4. [literals.lr](literals.lr) decides which numerals a scalar type holds
+   and what a text literal denotes.
+5. [scope.lr](scope.lr) finds declarations and locals.
+6. [ownership.lr](ownership.lr) decides how a use treats a place, lends
    places to calls and keeps the moved states that match arms start from.
-6. [effects.lr](effects.lr) holds effect sets, solves effect variables
+7. [effects.lr](effects.lr) holds effect sets, solves effect variables
    per call, unifies effects and checks handler scopes.
-7. [expressions.lr](expressions.lr) checks names, applications, groups,
-   sequences and their local bindings, text literals and clause values. A
-   call checked against a type meets it before its arguments. The file
-   is two lines short of the 666-line limit.
-8. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
+8. [expressions.lr](expressions.lr) checks names, applications, groups,
+   sequences and their local bindings and clause values. A call checked
+   against a type meets it before its arguments.
+9. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
    guards.
-9. [declarations.lr](declarations.lr) reads type expressions, checks
-   clauses and declarations and provides `elaborate_unit`.
-10. [print.lr](print.lr) writes text and decimals. The evaluator and the
+10. [forms.lr](forms.lr) reads the type that a tree denotes.
+11. [declarations.lr](declarations.lr) checks clauses and declarations and
+    provides `elaborate_unit`.
+12. [print.lr](print.lr) writes text and decimals. The evaluator and the
     guard replay share it.
-11. [report.lr](report.lr) prints a verdict.
-12. [records.lr](records.lr) checks record declarations with field
+13. [report.lr](report.lr) prints a verdict.
+14. [records.lr](records.lr) checks record declarations with field
     initializers, the construction of records by label, the projection
     of their fields and the unit operation that a `default` call runs.
     It also checks the symbol of an external binding's metadata record.
