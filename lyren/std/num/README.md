@@ -101,11 +101,12 @@ the checked word. A later read of a changed place needs its own check.
 S0 cannot seal the `divisor` wrapper: a forged `divisor 0` reaches the
 machine division, which traps.
 
-`literal_word` elaborates a sign and a magnitude, returning `in_range`
-or `out_of_range` and never wrapping. `word_parts` gives the sign and
-magnitude of a word. An operand with a bit above its width, or a width
-outside 1 through 32, traps by a zero division, so `//compiler:cost`
-reports no effect and no allocation for any of these functions. The
+`literal_word` elaborates a sign and a magnitude, as `minus` and 128 for
+-128, returning `in_range` or `out_of_range` and never wrapping.
+`word_parts` gives the sign, `plus` or `minus`, and the magnitude of a
+word. An operand with a bit above its width, or a width outside 1
+through 32, traps by a zero division, so `//compiler:cost` reports no
+effect and no allocation for any of these functions. The
 [division programs](../../.x/tests/division/README.md) check every pair of
 each format up to width 8 against an independent oracle, and the
 boundary words and literals of every wider format against closed forms.
