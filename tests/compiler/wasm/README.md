@@ -201,13 +201,13 @@ SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 cat "$N/process.lyr" "$N/host_process.lyr" "$H/host.lyr" "$T/cases.lyr" \
     "$T/executions.lyr" "$T/sequences.lyr" "$T/module.lyr" "$T/profiles.lyr" \
     "$T/probe.lyr" > "$D/probe.lyr"
-{ cat "$W/lower.lyr"; echo; cat "$W/wasm1.lyr"; } > "$D/wasm1.lyr"
-{ cat "$W/lower.lyr"; echo; cat "$W/wasi1.lyr"; } > "$D/wasi1.lyr"
+cat "$W"/{templates,lower,wasm1}.lyr > "$D/wasm1.lyr"
+cat "$W"/{templates,lower,wasi1}.lyr > "$D/wasi1.lyr"
 cat lyren/build/manifest.lyr lyren/build/config.lyr lyren/build/config_entry.lyr > "$D/config.lyr"
 cat lyren/build/plan.lyr > "$D/plan.lyr"
 cat "$C"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr "$N/process_entry.lyr" > "$D/bind.lyr"
 cat "$N/linux_x64.lyr" "$N/linux_process.lyr" > "$D/link.lyr"
-for f in state run calls module entry; do cat "$T/engine_$f.lyr"; echo; done > "$D/engine.lyr"
+for f in state run wide calls module entry; do cat "$T/engine_$f.lyr"; echo; done > "$D/engine.lyr"
 ```
 
 Run this build command sequence for each of `probe`, `wasm1`, `wasi1`,
