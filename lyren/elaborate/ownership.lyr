@@ -27,7 +27,9 @@ let use_discard   := 3
 // the enclosing inputs and every capture. A place lent to a call stays
 // lent until the call returns. An external or lent place is read only,
 // so an exclusive loan or a move of it is rejected. Only a move changes a
-// place: a consuming use or a discard of a value that does not copy.
+// place: a consuming use or a discard of a value that does not copy. Each use
+// meets the loans that values keep of the place, see loans.lyr, where an
+// exclusive loan only reserves it until its call starts.
 let use_binding :=
   | (e : bytes) (index how at : u32) : u32 -> (
     let copies := match how with
@@ -39,12 +41,16 @@ let use_binding :=
       | false -> 0 < get (e, binding_row index + 9);
     match true with
       | _ when binding_moved e index -> moved_again e index at
-      | _ when copies                -> 0
+      | _ when is_stale e index      -> use_stale e index
+      | _ when copies                -> use_place e index true at
       | _ when read_only -> match how = use_exclusive with
         | true  -> reject_rule e rule_ownership at
         | false -> uncopied e (binding_type e index) at
-      | _ when how = use_exclusive -> 0
-      | _                          -> mark_moved e index
+      | _ when how = use_exclusive -> use_place e index true at
+      | _ -> (
+        let _ := use_place e index false at;
+        mark_moved e index
+      )
   )
 
 // An argument for a ref or mut input, types of kind 8 and 9, lends it to
@@ -56,12 +62,18 @@ let use_binding :=
 // inside an argument's own call, which is checked deeper, has ended by
 // then, but another argument of the same call lives as long and
 // conflicts. lent lists the call's first loans so far, each binding plus
-// one, linked through the half 3 bytes after the loan byte. Return the
-// list with this place in front when this is its first loan.
+// one, linked through the half 3 bytes after the loan byte. The second word
+// of its stale row holds the argument's offset, doubled, plus one when the
+// call's result names another region or the argument is a loan in a field.
+// Return the list with this place in front when this is its first loan. A
+// later one is shared, and the call's result may keep it past the call that
+// took the first. A name that a projection reads through passes on its
+// loans, which the type of a field does not show.
 let lend_argument :=
-  | (b e : bytes) (callee argument lent : u32) : u32 -> (
+  | (b e : bytes) (callee argument lent apart : u32) : u32 -> (
     let domain := type_kind e (resolve e (type_first e (resolve e callee)));
-    let place  := projected_place b e (unwrapped b argument);
+    let whole  := unwrapped b argument;
+    let place  := projected_place b e whole;
     let found  := match node_kind b place with
       | 1 -> find_local b e place
       | _ -> 0;
@@ -71,31 +83,129 @@ let lend_argument :=
       | 8 -> 1
       | 9 -> exclusive
       | _ -> 0;
+    let _ := match true with
+      | _ when found = 0     -> 0
+      | _ when loan = 0      -> 0
+      | _ when place = whole -> 0
+      | _                    -> copy_loans e (found - 1) held_by_value;
+    let at := node_start b argument;
     match true with
       | _ when found = 0 -> lent
       | _ when loan = 0  -> lent
       | _ when get (e, row) = exclusive ->
-        reject_rule e rule_ownership (node_start b argument)
-      | _ when 0 < get (e, row) -> lent
+        reject_rule e rule_ownership at
+      | _ when 0 < get (e, row) -> (
+        let _ := borrow_place e (found - 1) 0;
+        lent
+      )
       | _ -> (
-        let _ := put (e, row, loan);
+        let _    := put (e, row, loan);
+        let none := match selects_loan b e whole with
+          | true  -> 1
+          | false -> apart;
+        let _ := store_word e (stale_row (found - 1) + 4) (at * 2 + none);
         let _ := store_half e (row + 3) lent;
         found
       )
   )
 
-// A call's loans end when it returns, after its last argument, even if
-// its result keeps one. A result that holds a loan may keep any of them.
-// The walk is a tail call, so it nests no native frames.
+// A loan input lends its argument in the given mode. An argument that is
+// already a loan of the input's kind passes as it is. An exclusive loan
+// that a shared input cannot take whole is reborrowed for reading, and a
+// shared loan never becomes exclusive.
+// The state that a write through a lent argument has. A loan has that of
+// its region and a place behind a loan that of the loan. An owned place of
+// this computation or a new value has none, since no one else observes it.
+// An owner that a guard only reads, or that a clause value or a future
+// captured, outlives the computation, so its state stays.
+let lent_state :=
+  | (b e : bytes) (argument lent : u32) : u32 -> (
+    let whole := unwrapped b argument;
+    let place := projected_place b e whole;
+    let found := match node_kind b place with
+      | 1 -> find_local b e place
+      | _ -> 0;
+    let owner := match found with
+      | 0 -> lent
+      | _ -> resolve e (binding_type e (found - 1));
+    match type_kind e owner with
+      | 8  -> state_of (type_second e owner)
+      | 9  -> state_of (type_second e owner)
+      | 11 -> effect_state
+      | _ when type_kind e lent = type_meta -> effect_state
+      | _ when 0 < found     -> match true with
+        | _ when found - 1 < capture_floor e -> effect_state
+        | _ when found - 1 < guard_floor e   -> effect_state
+        | _                                  -> 0
+      | _ when place = whole -> 0
+      | _                    -> effect_state
+  )
+
+let lend_input :=
+  | (b e : bytes) (loan argument how : u32) : bool -> (
+    let lent   := resolve e (synth b e argument how);
+    let region := type_second e loan;
+    let _      := match true with
+      | _ when opposite (is_region region) -> false
+      | _ when region_bound e region       -> false
+      | _ -> solve e region (lent_state b e argument lent);
+    let kind  := type_kind  e lent;
+    let inner := type_first e loan;
+    let _     := lend_temporary b e argument lent;
+    match true with
+      | _ when kind = type_kind e loan -> unify_loans e loan lent
+      | _ when unify e inner lent      -> true
+      | _ when kind = type_mut         -> unify e inner (type_first e lent)
+      | _                              -> false
+  )
+
+// The domain decides how the argument is used: a shared loan for ref,
+// kind 8, an exclusive loan for mut, kind 9, or a consuming use.
+let pass_argument :=
+  | (b e : bytes) (domain argument : u32) : bool -> (
+    let d := resolve e domain;
+    match type_kind e d with
+      | 8 -> lend_input b e d argument use_shared
+      | 9 -> lend_input b e d argument use_exclusive
+      | _ -> check_against b e argument d use_consume
+  )
+
+// Lend an argument that a callee took, whose loans start at base. result is
+// what the callee gives for it and next the argument after it, or zero.
+let lend_passed :=
+  | (b e : bytes) (callee argument result next lent base : u32) : u32 -> (
+    let apart := regions_apart e (type_first e (resolve e callee))
+      (last_result b e result next);
+    let more := lend_argument b e callee argument lent apart;
+    let _    := use_value e base (node_start b argument);
+    let _    := match apart with
+      | 0 -> 0
+      | _ -> flag_loans e base loan_distant true;
+    more
+  )
+
+// A call starts after its last argument. An exclusive loan takes effect
+// then, so it meets the loans that values still keep of its place. The loans
+// end when the call returns, unless its result may keep them, which its type
+// tells. The walk is a tail call, so it nests no native frames.
 let end_loans :=
   | (e : bytes) (lent result : u32) : u32 -> match lent with
     | 0 -> result
     | _ -> (
-      let row := binding_row (lent - 1) + 9;
-      let _   := put (e, row, 0);
-      let _   := match owned_loan e (lent - 1) result with
-        | true  -> keep_loan e lent
-        | false -> 0;
+      let index := lent - 1;
+      let row   := binding_row index + 9;
+      let taken := load_word e (stale_row index + 4);
+      let flags := match get (e, row) with
+        | 1 -> 0
+        | _ -> loan_exclusive;
+      let _ := match flags with
+        | 0 -> 0
+        | _ -> use_place e index false (taken / 2);
+      let _ := put (e, row, 0);
+      let _ := match true with
+        | _ when taken % 2 = 1      -> 0
+        | _ when loan_free e result -> 0
+        | _                         -> borrow_place e index flags;
       end_loans e (load_half e (row + 3)) result
     )
 
@@ -105,78 +215,31 @@ let holds_loan :=
     | true  -> true
     | false -> holds_kind e ty type_mut
 
-// Whether a result may keep the loan of a binding: the binding owns its
-// place and the result holds a loan.
-let owned_loan :=
-  | (e : bytes) (index result : u32) : bool ->
-    match type_kind e (resolve e (binding_type e index)) with
-      | 8 -> false
-      | 9 -> false
-      | _ -> holds_loan e result
-
-// A value may keep loans of several bindings. What drops one binding, the
-// end of a scope or a failure, drops every newer one too, so the newest of
-// them, counted from one, stands for all. Word 52 holds it for the value
-// being computed.
 let newer :=
   | (left right : u32) : u32 -> match left < right with
     | true  -> right
     | false -> left
 
-let keep_loan :=
-  | (e : bytes) (newest : u32) : u32 -> store_word e 52 (newer (load_word e 52) newest)
-
-// Set the newest loan kept and return the one before. A value computed
-// apart starts from zero, and a value that a sequence drops takes its
-// loans with it.
-let swap_loans :=
-  | (e : bytes) (newest : u32) : u32 -> (
-    let kept := load_word e 52;
-    let _    := store_word e 52 newest;
-    kept
-  )
-
-// Whether a value of this type keeps no loan of what it was computed from:
-// a truth value, a number, a string or unit, or a nominal value, an
-// option, a cell, a box, a vec or an array of one, or a result of two. Any
-// other type may hold a loan, as a function does in its captures. The walk
-// is a loop on the steps, but the ok of a result takes a level of depth.
-let loan_free :=
-  | (e : bytes) (ty : u32) : bool -> (
-    let t     := resolve e ty;
-    let kind  := type_kind e t;
-    let inner := match kind with
-      | 6  -> type_second e t
-      | 7  -> type_first  e t
-      | 15 -> type_first  e t
-      | 29 -> type_first  e t
-      | 30 -> type_first  e t
-      | 45 -> type_first  e t
-      | 33 when descend e 0 -> (
-        let free := loan_free e (type_first e t);
-        let _    := ascend e 0;
-        match free with
-          | true  -> type_second e t
-          | false -> 0
-      )
-      | _                   -> 0;
-    match true with
-      | _ when kind = type_never   -> true
-      | _ when kind < type_nominal -> true
-      | _ when kind - type_u64 < 8 -> true
-      | _ when kind - type_fin < 6 -> true
-      | _ when inner = 0           -> false
-      | _ when opposite (elaborate_step e 0) -> false
-      | _                                    -> loan_free e inner
-  )
-
-// Forget the loans that a value took to compute if its type holds none.
-let settle_loans :=
-  | (e : bytes) (kept ty : u32) : u32 -> match load_word e 52 = kept with
-    | true  -> 0
-    | false -> match loan_free e ty with
-      | true  -> store_word e 52 kept
-      | false -> 0
+// What drops one binding, the end of a scope or a failure, drops every newer
+// one too, so of the owners that the loans from row i on borrow from the
+// newest, counted from one, stands for all. A loan input owns no place, and
+// a doubtful loan is no reason to reject.
+let newest_owner :=
+  | (e : bytes) (i newest : u32) : u32 -> match i < loan_count e with
+    | false -> newest
+    | true  -> (
+      let place := loan_place e i;
+      let owner := match true with
+        | _ when 0 < loan_holder e i -> 0
+        | _ when mask_has (loan_flags e i) loan_doubtful -> 0
+        | _ when place - 1 < binding_count e ->
+          match type_kind e (resolve e (binding_type e (place - 1))) with
+            | 8 -> 0
+            | 9 -> 0
+            | _ -> place
+        | _                                  -> 0;
+      newest_owner e (i + 1) (newer newest owner)
+    )
 
 // Bindings below the attempt floor were made before the innermost attempt
 // scope began, so a failure that the scope handles leaves them in place.
@@ -198,25 +261,20 @@ let raise_loans :=
       store_word e 112 (newer (load_word e 112) newest)
     | _                                   -> reject_rule e rule_ownership at
 
-// Mark the bindings from i up to stop with the newest loan that the value
-// they are bound to may keep.
-let carry_loans :=
-  | (e : bytes) (i stop newest : u32) : u32 -> match i = stop with
-    | true  -> 0
-    | false -> (
-      let _ := store_half e (binding_row i + 10) newest;
-      carry_loans e (i + 1) stop newest
-    )
-
 // A use of a local gives a value with the loans that the local's value may
-// keep, and the use may run it, which raises what the value raises.
+// keep, and the use may run it, which raises what the value raises. Inside
+// a clause value or a future the use also captures the local.
 let use_loans :=
-  | (e : bytes) (index at : u32) : u32 -> (
-    let row  := binding_row index;
-    let kept := load_word e 52;
-    let _    := keep_loan e (load_half e (row + 10));
-    let _    := settle_loans e kept (binding_type e index);
-    raise_loans e (load_half e (row + 14)) at
+  | (e : bytes) (index how at : u32) : u32 -> (
+    let exclusive := how = use_exclusive;
+    let lends     := match exclusive with
+      | true  -> true
+      | false -> how = use_shared;
+    let _ := copy_loans e index held_by_value;
+    let _ := match index < capture_floor e with
+      | true  -> capture_place e index lends exclusive
+      | false -> 0;
+    raise_loans e (load_half e (binding_row index + 14)) at
   )
 
 // The code of the prelude word fail, which words.lyr spells. The evaluator
@@ -232,27 +290,27 @@ let word_fail := 15
 // drops what they borrow. A clause value or a future made in an attempt
 // scope runs there or never, since the scope's value is discarded and no
 // cell of functions can be read. A loan of a loan input may outlive the
-// handler or not, which needs regions, so it passes unchecked. The head is
-// compared with the prelude words last, only for an arrow that fails
-// applied to such a payload. input is what a pipeline checks before the
-// rest, or zero.
+// handler or not, which needs regions, so it passes unchecked. The failure
+// gives no value here, so none keeps those loans. The head is compared with
+// the prelude words last, only for an arrow that fails applied to a payload
+// with loans. input is what a pipeline checks before the rest, or zero.
 let apply_call :=
   | (b e : bytes) (head callee payload input : u32) : u32 -> (
-    let kept := swap_loans e 0;
+    let base := loan_count e;
     let (made, lent) := match input with
       | 0 -> apply_arguments b e head callee payload 0 0
       | _ -> apply_input b e head callee payload input;
     let result := end_loans e lent made;
-    let newest := swap_loans e kept;
-    let _      := keep_loan e newest;
-    let _      := settle_loans e kept result;
+    let newest := newest_owner e base 0;
     match true with
-      | _ when newest = 0 -> result
+      | _ when loan_count e = base -> result
       | _ when opposite (effect_bits (type_effects e callee) = effect_fail) -> result
-      | _ when opposite (holds_loan e (type_first e callee))  -> result
       | _ when opposite (prelude_head b e head word_fail)     -> result
       | _ -> (
-        let _ := raise_loans e newest (node_start b payload);
+        let _ := match holds_loan e (type_first e callee) with
+          | false -> 0
+          | true  -> raise_loans e newest (node_start b payload);
+        let _ := end_value e base held_by_value false;
         result
       )
   )
@@ -320,6 +378,7 @@ let synth_piped :=
 let apply_input :=
   | (b e : bytes) (head callee argument input : u32) : (u32, u32) -> (
     let arrow := resolve e (type_after b e callee argument input);
+    let base  := loan_count e;
     let at    := node_start b head;
     let _     := match true with
       | _ when elaborate_failed e -> 0
@@ -327,7 +386,7 @@ let apply_input :=
         unsupported e missing_expression at
       | _ when pass_argument b e (type_first e arrow) input -> 0
       | _ -> reject_rule e rule_type at;
-    let lent := lend_argument b e arrow input 0;
+    let lent := lend_passed b e arrow input (type_second e arrow) 0 0 base;
     let _    := match find_local b e head with
       | 0 -> 0
       | _ -> synth b e head use_shared;
@@ -358,10 +417,11 @@ let use_declared :=
 
 // Match arms are alternatives. Each arm starts from the moved states
 // before the match, and afterwards a place counts as moved if any arm
-// moved it. A snapshot keeps two rows of one byte per visible binding:
-// the states before the match and their union with every arm so far.
+// moved it, or stale if any arm made it so. A snapshot keeps two rows of
+// one byte per visible binding: the states before the match and their
+// union with every arm so far.
 // copy_states saves the moved state of each binding in [i, end) to a
-// row, restores it from the row or adds a move to the row.
+// row, restores it from the row or keeps the higher of the two in the row.
 let states_save    := 0
 
 let states_restore := 1
@@ -377,9 +437,7 @@ let copy_states :=
       let _     := match how with
         | 0 -> put (e, saved, get (e, state))
         | 1 -> put (e, state, get (e, saved))
-        | _ -> match get (e, state) with
-          | 0 -> 0
-          | _ -> put (e, saved, 1);
+        | _ -> put (e, saved, newer (get (e, state)) (get (e, saved)));
       copy_states e row from (i + 1) end how
     )
 

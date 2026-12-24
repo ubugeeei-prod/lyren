@@ -411,8 +411,11 @@ inputs, type parameters, sums, records and overload sets.
   the loans below.
 - **Borrow-checking boundary.** The call checks below cover a fragment of
   the [target algorithm](../.x/spec/26-destruction.md#borrow-checking).
-  Call-local state cannot establish general region inference across loops,
-  escaping references or cancellation. See [Suite 48](../../tests/compiler/destruction/).
+  They follow loans forward through one clause, by place and not by field.
+  General region inference is missing: a loan written into a cell or a
+  field, and what a function's type leaves open, need it. A loop is a
+  recursive call, whose loans its signature bounds. See
+  [Suite 48](../../tests/compiler/destruction/).
 - **Loans.** A local lent to a call, perhaps in parentheses, stays lent
   until the call returns, after its later arguments. While it is lent it
   may be lent shared again or copied: moving it and lending it
@@ -421,6 +424,9 @@ inputs, type parameters, sums, records and overload sets.
   conflicts with it, as in `append stream stream` for a `mut` and a
   `ref` input. A reader inside an argument's own call has ended by then,
   so `reserve stream (size stream)` is accepted, and so is a copy.
+- **Kept loans.** A value may keep a loan past the call that took it. A
+  name whose loan a later move or exclusive loan of the owner ended is an
+  ownership error if it is used again, see [loans.md](loans.md).
 - **Pipelines.** `x |> f a` is the call `f a x`, as
   [chapter 02](../.x/spec/02-language.md#checking-and-evaluation) says, and
   `x |> (f a)` calls what `f a` gives. The input runs first, so if both
@@ -448,12 +454,10 @@ inputs, type parameters, sums, records and overload sets.
   handle`, `fail (same (same h))` and `fail (pick h g)`, while `fail h`
   moves `h` into the failure and `fail (size (same h))` raises a `u32`.
   An element that a sequence drops takes its loans with it, so
-  `fail (same h; r)` raises only `r`. A local carries the loans that its
-  value may keep, and so does a name that an arm binds in a matched
-  value. So `(let k := same h; fail k)` is an ownership error at `k`. Of
-  several loans the newest binding they borrow from stands for all, since
-  whatever drops one binding drops the newer ones too. A value of a type
-  that holds no loan, as a number, carries none.
+  `fail (same h; r)` raises only `r`. A local carries its kept loans, so
+  `(let k := same h; fail k)` is an ownership error at `k`. Of several
+  loans the newest binding they borrow from stands for all, since whatever
+  drops one binding drops the newer ones too.
 
   A clause value or a future counts as raised where it is made, unless it
   is the value of a local, as in `let f := | () : u32 -> fail (same h)`.
@@ -467,10 +471,11 @@ inputs, type parameters, sums, records and overload sets.
   function back from a cell.
 
   A number read from a field carries no loan of the record, but a loan of
-  the field does. Four loans pass unchecked: that of a loan input, that
-  of a temporary, one in a field of a record that is itself the payload,
-  and one in a future or among the captures of a clause value that is
-  itself the payload.
+  the field does. A payload that borrows a temporary owner is unsupported.
+  Four loans pass unchecked: that of a loan input, that of a temporary
+  number, one in a field of a record that is itself the payload, and one in
+  a future or among the captures of a clause value that is itself the
+  payload.
   [Ownership](../.x/tests/effects/failure/ownership.lyr),
   [discards](../.x/tests/effects/failure/discards.lyr) and
   [boundaries](../.x/tests/effects/failure/boundaries.lyr) of EFF.FAIL hold

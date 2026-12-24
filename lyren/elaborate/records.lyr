@@ -128,13 +128,19 @@ let project_field :=
     let receiver := first_child b node;
     let member   := next_sibling b receiver;
     let at       := node_start b node;
-    let kept     := load_word e 52;
+    let base     := loan_count e;
     let found    := resolve e (synth b e receiver use_shared);
     let held     := match type_kind e found with
       | 8 -> resolve e (type_first e found)
       | 9 -> resolve e (type_first e found)
       | _ -> found;
     let field := field_named b e (fields_of e held) member;
+    let _     := lend_temporary b e receiver found;
+    let _     := match 0 < field with
+      | false -> 0
+      | true  -> match type_kind e (resolve e (field_type e field)) with
+        | 8 -> drop_temporaries e base place_unused
+        | _ -> 0;
     match true with
       | _ when elaborate_failed e           -> 0
       | _ when type_kind e held = type_meta -> unsupported e missing_expression at
@@ -142,7 +148,8 @@ let project_field :=
       | _ when how = use_exclusive -> unsupported e missing_expression at
       | _ when how = use_shared    -> field_type e field
       | _ when copyable e (field_type e field) -> (
-        let _ := settle_loans e kept (field_type e field);
+        let _ := drop_temporaries e base place_unused;
+        let _ := end_value e base held_by_value true;
         field_type e field
       )
       | _                                      -> unsupported e missing_expression at
@@ -152,6 +159,33 @@ let reads_part :=
   | (b : bytes) (node : u32) : bool -> match selects b node with
     | true  -> true
     | false -> node_kind b node = tree_index
+
+// Whether a selection from a local gives a shared loan that the field
+// holds. Lending such a field passes that loan on and takes none of p.
+let selects_loan :=
+  | (b e : bytes) (node : u32) : bool -> match selects b node with
+    | false -> false
+    | true  -> type_kind e (selected_type b e node) = type_ref
+
+let selected_type :=
+  | (b e : bytes) (node : u32) : u32 -> match selects b node with
+    | false -> match node_kind b node = tree_name with
+      | false -> 0
+      | true  -> match find_local b e node with
+        | 0 -> 0
+        | _ -> resolve e (binding_type e (find_local b e node - 1))
+    | true  -> (
+      let receiver := first_child b node;
+      let whole    := selected_type b e (unwrapped b receiver);
+      let held     := match type_kind e whole with
+        | 8 -> resolve e (type_first e whole)
+        | 9 -> resolve e (type_first e whole)
+        | _ -> whole;
+      let field := field_named b e (fields_of e held) (next_sibling b receiver);
+      match field with
+        | 0 -> 0
+        | _ -> resolve e (field_type e field)
+    )
 
 // The place that a part is read from: p for p.name, p[i] and (p).name, so a
 // call's loan of p.name is a loan of p. An awaited future has moved by

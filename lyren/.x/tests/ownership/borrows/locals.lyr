@@ -1,0 +1,394 @@
+// MEM.BORROW - chapter 21, Usage and lifetime, and chapter 26, Borrow
+// checking. A name keeps the loans that its value may keep, and they last
+// until its last use. A use of the owner that conflicts with one of them is
+// rejected where it stands, once the name is used later. Each source is a
+// whole unit.
+
+// The result of view keeps its loan of x, and v is read after x moved.
+let moved_under_name := (
+  id := "MEM.BORROW.020",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let v := view x;
+        let _ := shut x;
+        size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "shut x"),
+    message := "x moved while v still uses its loan.",
+  ),
+)
+
+// The same names, with the last use of v before the move.
+let last_use_before_move := (
+  id := "MEM.BORROW.021",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let v := view x;
+        let n := size v;
+        shut x;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// A name that is never used again keeps no loan alive.
+let name_never_used := (
+  id := "MEM.BORROW.022",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let v := view x;
+        shut x;
+        u32 3
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// An exclusive loan conflicts with the shared one that v still uses.
+let lent_exclusively_under_name := (
+  id := "MEM.BORROW.023",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let bump :=
+      | (h : mut handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let v := view x;
+        bump x;
+        size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "bump x"),
+    message := "bump takes x exclusively while v still uses its loan.",
+  ),
+)
+
+// g holds x exclusively, so reading x is a conflict too.
+let read_under_exclusive_name := (
+  id := "MEM.BORROW.024",
+  source := raw """
+    let handle := new u32
+
+    let grab :=
+      | (h : mut handle) : mut handle -> h
+
+    let bump :=
+      | (h : mut handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let g := grab x;
+        let n := size x;
+        bump g;
+        n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "size x"),
+    message := "g still uses its exclusive loan of x.",
+  ),
+)
+
+// grow only reserves x until its call starts, so v may end first.
+let reader_before_activation := (
+  id := "MEM.BORROW.025",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let grow :=
+      | (h : mut handle) (n : u32) : u32 -> n
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let v := view x;
+        grow x (size v)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// w is a copy of the loan in v, so it keeps the loan of x.
+let copied_name := (
+  id := "MEM.BORROW.026",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let v := view x;
+        let w := view v;
+        shut x;
+        size w
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 17, text := "shut x"),
+    message := "x moved while w still uses its loan.",
+  ),
+)
+
+// A move in one arm counts after the match.
+let moved_in_one_arm := (
+  id := "MEM.BORROW.027",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let use :=
+      | (b : bool) : u32 -> (
+        let x := handle 1;
+        let v := view x;
+        let n := match b with
+          | true  -> close x 1
+          | false -> 2;
+        size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 17, text := "close x 1"),
+    message := "x may have moved in the true arm while v still uses its loan.",
+  ),
+)
+
+// The arm that moves x is not the one that reads v.
+let use_in_another_arm := (
+  id := "MEM.BORROW.028",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let use :=
+      | (b : bool) : u32 -> (
+        let x := handle 1;
+        let v := view x;
+        match b with
+          | true  -> close x 1
+          | false -> size v
+      )
+
+    let main :=
+      | () -> use true
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1"),
+)
+
+// The second x is another place, and v borrows from the first.
+let shadowed_owner := (
+  id := "MEM.BORROW.029",
+  source := raw """
+    let handle := new u32
+
+    let view :=
+      | (h : ref handle) : ref handle -> h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        let v := view x;
+        let x := handle 2;
+        shut x;
+        size v
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "3"),
+)
+
+// The payload that an arm binds keeps the loan of the subject.
+let found_payload := (
+  id := "MEM.BORROW.030",
+  source := raw """
+    let handle := new u32
+
+    let find :=
+      | (h : ref handle) : option (ref handle) -> some h
+
+    let shut :=
+      | (h : handle) -> ()
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        match find x with
+          | some v -> (shut x; size v)
+          | none   -> 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "x; size v"),
+    message := "x moved while v still uses its loan.",
+  ),
+)
+
+// A miss keeps no loan, so x may move there.
+let moved_on_a_miss := (
+  id := "MEM.BORROW.031",
+  source := raw """
+    let handle := new u32
+
+    let find :=
+      | (h : ref handle) : option (ref handle) -> some h
+
+    let close :=
+      | (h : handle) (n : u32) : u32 -> n
+
+    let size :=
+      | (h : ref handle) : u32 -> 3
+
+    let main :=
+      | () -> (
+        let x := handle 1;
+        match find x with
+          | some v -> size v
+          | none   -> close x 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
