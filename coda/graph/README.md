@@ -306,8 +306,11 @@ No pass runs another one. `line` and `inputs` show more to `fold` and
 `share`, which leave more to `dead`, so this order does most of the work:
 
 ```text
-write line inputs fold share line inputs fold share dead line
+line inputs fold share line inputs fold share dead line
 ```
+
+The [passes on calls](#passes-on-calls) come before all of these, as
+`inline inline loop uncalled`.
 
 A line of the report has the pass, the function and how many values and
 switches it changed. The last line has the cells before and after.
@@ -322,13 +325,7 @@ switches it changed. The last line has the cells before and after.
 
 ### Passes on calls
 
-The passes that look at more than one function are in a second tool, since
-C0 cannot compile a unit with all of them. It takes the same requests and
-gives the same answers.
-
-```sh
-{ echo 'write inline inline loop uncalled'; cat "$module"; } | "$work/calls"
-```
+These passes change how functions call each other.
 
 | Pass | What it does | Rows of the plan |
 | --- | --- | --- |
@@ -365,21 +362,16 @@ number 1 for each function that goes.
 ## Files
 
 Each file is a module `env.coda.graph.NAME`, but for the four that end in
-`_main` and for `calls`, which is `env.coda.graph.passes` in its tool. A tool
-joins the ones it needs in this order.
-
-A unit can have at most 121 lines that import or close a module. C0 traps
-without a message for more of them. `optimize` has almost as many tokens as C0
-takes, so compile it with the
-[wide layout](../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
+`_main`. A tool joins the ones that it needs. `optimize` has more tokens than
+C0 takes in its ordinary layout, so compile it with the
+[wide one](../../lyren/bootstrap/c0/core/README.md#units-with-more-tokens).
 
 | Tool | Files |
 | --- | --- |
 | `check` | `places` to `check`, then `check_main` |
 | `run` | `places` to `run`, then `run_main` |
 | `compile` | `places` to `check`, `shape`, `binary`, `wasm`, `compile_main` |
-| `optimize` | `places` to `number`, `stand`, `rewrite`, `fold`, `dead`, `share`, `inputs`, `line`, `print`, `passes`, `optimize_main` |
-| `calls` | `places` to `check`, `stand`, `rewrite`, `inline`, `loop`, `uncalled`, `print`, `calls`, `optimize_main` |
+| `optimize` | `places` to `number`, then `stand` to `passes` and `optimize_main` |
 
 | File | Contents |
 | --- | --- |
@@ -403,11 +395,10 @@ takes, so compile it with the
 | [compile_main.lyr](compile_main.lyr) | The program that compiles |
 | [stand.lyr](stand.lyr) | What a pass knows about the values of a function |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
-| [fold.lyr](fold.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes |
-| [print.lyr](print.lyr) | Cells as the text of a module |
-| [passes.lyr](passes.lyr) | The words of these passes |
+| [fold.lyr](fold.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes on one function |
 | [inline.lyr](inline.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
-| [calls.lyr](calls.lyr) | The words of the passes on calls |
+| [print.lyr](print.lyr) | Cells as the text of a module |
+| [passes.lyr](passes.lyr) | The words of the passes |
 | [optimize_main.lyr](optimize_main.lyr) | The program that runs passes and checks each new function |
 
 The [graph suite](../../tests/compiler/coda-graph/) has a case for each

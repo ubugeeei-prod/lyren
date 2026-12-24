@@ -93,18 +93,11 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | [chain](modules/chain.json), [chain_straight](modules/chain_straight.json) | Blocks join, two empty ones go, and an endless empty loop stays |
 | [series_loop](modules/series_loop.json), [series_dropped](modules/series_dropped.json) | A loop made from a tail call loses the three inputs that no turn changes |
 | [unused](modules/unused.json), [unused_gone](modules/unused_gone.json) | An input that only feeds itself goes. A division that may trap stays, and so does an unused call to endless recursion, the scenario `semantics_dead` |
-
-[calls.txt](calls.txt) has the same form for the tool with the
-[passes on calls](../../../coda/graph/README.md#passes-on-calls).
-
-| Module | Shows |
-| --- | --- |
 | [hash](modules/hash.json), [hash_joined](modules/hash_joined.json) | A loop over helper functions. After two rounds of `inline` nothing calls the helpers |
 | [series](modules/series.json), [series_loop](modules/series_loop.json) | The tail call of `series` becomes a jump, since two of its five inputs change. That of `ramp` stays, with two of four |
 
 These answers were checked by hand. Three comparisons of runs look for wrong
-numbers. The first and the last use the passes on calls and then the longest
-order of the others:
+numbers. The first and the last use the longest order of all passes:
 
 - Each run of runs.txt that ends has to give the same answer again. So `fold`
   has to agree with all 469 results of numbers.json.
@@ -152,7 +145,6 @@ may not add a step to any of them.
 | `tame` | Each has one entry, so the compiler has to support the module |
 | `wild` | An edge may lead to any segment, so some modules are unsupported |
 
-To look for faults with more seeds, build `grow`, `run`, `compile`, `calls`,
-`optimize` and `engine` as the suite does and repeat its steps. A seed that
-shows a fault becomes a module with a line in runs.txt, after it has been cut
-down.
+To look for faults with more seeds, build `grow`, `run`, `compile`, `optimize`
+and `engine` as the suite does and repeat its steps. A seed that shows a fault
+becomes a module with a line in runs.txt, after it has been cut down.
