@@ -105,6 +105,48 @@ space. Evaluation is left to right and each expression runs once.
 Names beginning with suite_ and main are reserved for generated code.
 The runtime is a module of its own, so a helper may take any other name.
 
+## Function entries
+
+`lyren test --profile` also counts how often each suite entered its functions.
+[entries.lyr](../../tests/lanes/entries.lyr) has a wrong expectation on
+line 24, and `lyren test --profile entries.lyr` reports
+
+```
+ok calls itself
+FAIL loops
+  entries.lyr:24:7  expected 14, actual 15
+1 passed, 1 failed
+entries 16
+runner 69
+hot 15 of 16 fib entries.lyr:5:5
+hot 1 of 16 suite entries.lyr:10:5
+```
+
+The suite's own report comes first, then the counts, of a failed run too.
+`entries` counts the functions that the suite and its libraries declare,
+and `runner` those that the suite runtime and the translator add, main and
+the names that start with `suite_`. Each `hot` line gives a function's
+entries out of the first number and the place of its name. The ten
+functions entered most often have one. A file suite names FILE as given.
+A label suite names each file from the workspace root, as in
+`lyren/std/mem/rc.lyr:279:5` for `//std/mem:spec`, since its libraries can come
+from other packages.
+
+These are exact counts, not times. A loop in tail position counts one
+entry, as the [entry traces](../compiler/inspect/README.md#entry-traces)
+explain. The exit status is that of the suite. The profile runs an
+instrumented B0 image even when the dev profile is native, builds no
+product and takes more fuel, so a suite close to a limit can trap only
+here. A run that writes more than 2 MiB with its trace is refused with
+`run limit`, and a suite with more than 512 functions by `origins`.
+
+`LYREN_TEST_CASE` selects cases as above, which profiles one case. Several
+targets run in lanes, each with counts of its own. The option comes before
+the first target. After a label `--profile NAME` chooses a build profile in
+`lyren build`, so `lyren test //app:main --profile b0` stays an error. A binary
+target is refused, and [`lyren profile FILE`](../compiler/inspect/README.md#session)
+counts the entries of a program.
+
 ## Expansion
 
 Compile suite.lyr and feed it the test source. On failure discard partial
@@ -127,7 +169,9 @@ starts and on which its module starts, each behind a tab. lyren appends
 [interface linker](../build/interfaces.lyr) appends the last unit's
 package-relative path and these lines. The translator escapes the path into
 a string literal and removes the mark before it reads the suite. It imports
-the runtime at the start of the module. T1 lines still count from the start
+the runtime at the start of the module. The import ends at its first blank
+line and the source around it up to env.test is unchanged, which is how
+`--profile` finds the line of a function. T1 lines still count from the start
 of the input, which for a label suite includes its libraries. Without a mark
 the report gives LINE:COLUMN alone.
 
