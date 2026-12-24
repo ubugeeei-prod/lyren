@@ -75,9 +75,9 @@ paths into conversion or unfold opaque bodies.
 This section fixes how the solver reaches a goal that needs more than two
 facts, rounding, contradictory facts, cases, signed integers or products.
 **It is a design that no solver implements in full.** [Tono](../../../tono/README.md#search)
-combines at most two facts about naturals today. Each
-[acceptance case](../../../tests/elaboration/arithmetic.jsonl) names the
-[step](#steps-of-linear-arithmetic) that it waits for.
+runs the first [step](#steps-of-linear-arithmetic), which chains any number of
+facts about naturals. Each [acceptance case](../../../tests/elaboration/arithmetic.jsonl)
+names the later step that it waits for.
 
 ### Rows and their combination
 
@@ -113,32 +113,40 @@ outside the supported range and never wrap it.
 
 ### Search
 
-First try no fact, each fact and each pair of facts, as Tono does today. A
-goal that is proved today then keeps its certificate and its cost. If these
+First try no fact, each fact and each pair of facts. A goal that these prove
+then keeps its certificate and its cost in every later step. If these
 candidates fail, run two more searches before enumerating countermodels.
 
-**Differences.** This search serves a goal `a + c <= b + d` whose sides have at
-most one variable, with coefficient one. It reads each fact of that shape,
-which bounds a - b by d - c. Zero is one more point, and `0 <= v` holds for
-each natural variable v. Starting from the left side of the goal, find the
-least bound on its difference to every other point. The goal follows if the
-bound at its right side is small enough. The facts on the way are the
-premises, each with weight one. For falsity start with the bound zero at every
-point.
+**Differences.** This search serves a goal `a + c <= b + d` whose row has at
+most one coefficient 1, at most one coefficient -1 and no other. It reads each
+fact with such a row, which bounds a - b by d - c. Zero is one more point, and
+`0 <= v` holds for each natural variable v. Starting from the left side of the
+goal, find the least bound on its difference to every other point. The goal
+follows if the bound at its right side is small enough. The facts on the way
+are the premises, each with weight one. For falsity start with the bound zero
+at every point.
 
 - One pass visits each fact in scope order, then each `0 <= v` in slot
   order. Each visit costs one step. Only a smaller bound replaces an older
   one, so the first of two equal routes wins.
-- Stop after a pass that changes nothing. With v variables a change in pass
-  v + 1 shows that the facts contradict each other. That proves a goal only
-  with the rule for falsity.
+- Stop at the first visit after which the goal follows, or after a pass that
+  changes nothing. With v variables a change in pass v + 1 shows that the facts
+  contradict each other. That proves a goal only with the rule for falsity.
+  Until then stop with unknown, because no countermodel exists.
 - With 16 variables and 64 facts this costs at most 1,360 steps. The
   candidates before it cost at most 2,081, so a proof by differences fits in
   the default budget of 4,096.
+- The certificate proves the way in two halves, so no node has more than two
+  premises and nodes nest as deep as the logarithm of the way. A half concludes
+  the sum of its facts. If the goal needs less, first the right half and then
+  the left one states a weaker bound, down to `a <= b`. The kernel adapter
+  rebuilds more of these.
 
 If the goal does not follow, the same passes over the facts and the negated
-goal give a candidate countermodel. Check it against every fact, because this
-search skips each fact of another shape.
+goal, from the bound zero at every point, give a candidate countermodel. Check
+it against every fact, because this search skips each fact of another shape. If
+it fails there, enumerate as before. With the limits above these passes cost
+up to 1,377 steps more, so the default budget can end before a countermodel.
 
 **Elimination.** Take every row and the row of the negated goal, -E - 1.
 Remove one variable at a time in slot order. Add a positive multiple of a row
@@ -332,7 +340,7 @@ its costs gets a new version of the signature.
 
 | Step | Adds | Change to the trusted check |
 | --- | --- | --- |
-| 1 | Differences over any number of facts | None |
+| 1, in Tono as version 6 | Differences over any number of facts | None |
 | 2 | Elimination and the divisor | Reads a divisor |
 | 3 | Falsity as a goal | Concludes any goal from falsity |
 | 4 | Cases | Closes the hypotheses of a case node |
@@ -342,11 +350,11 @@ its costs gets a new version of the signature.
 Three limits stay open next to these steps:
 
 - **Kernel.** Accepted replay is no kernel proof. A chain needs nodes of two
-  premises, because the adapter refuses three. With certificates written by
-  hand it rebuilds a chain of three facts and fills its arena at four, for the
-  reason that Tono gives under
+  premises, because the adapter refuses three. It rebuilds many chains of three
+  facts and none of four, for the reasons that Tono gives under
   [what the kernel lacks](../../../tono/README.md#what-the-kernel-lacks).
   Longer proofs leave the obligation open until that changes.
 - **Host.** The next-dialect checker does not call the solver yet.
 - **Size.** Tono is close to the [limit of one unit](../../../tono/README.md#limits).
-  Expect a second unit from step 4 on.
+  Step 1 took about 2,400 tokens and about 4,900 are left, so expect a second
+  unit from step 3 on at the latest.

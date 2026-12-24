@@ -1,0 +1,382 @@
+// Chains of any number of natural facts, for goals that no pair of facts
+// proves, and the dispatch of natural goals. A row b - a + w bounds a - b by
+// w. It is an edge from point a to point b. Points 0 to 15 are the slots and
+// point 16 is zero, so 0 <= v is an edge from zero to v with weight 0.
+//
+// The search follows the edges from the left side of the goal and keeps the
+// least bound on its difference to every point. A low enough bound at the
+// right side proves the goal, and the facts on the way there are the
+// premises, each with weight one. If there is no such way, the edges of the
+// facts and of the negated goal give a candidate countermodel instead.
+//
+// The tables take the region of the path points, which no natural search
+// uses. An edge has three words: both ends and its weight. A fact of another
+// shape keeps its place with the ends 17. That point never has a bound, so
+// the edge is never followed.
+let edge_word :=
+  | (arena : bytes) (e field : u32) -> word_at arena (point_base + e * 3 + field)
+
+let bound_base  := point_base + 256
+
+let reason_base := point_base + 288
+
+let route_base  := point_base + 320
+
+let bound_of :=
+  | (arena : bytes) (point : u32) -> word_at arena (bound_base + point)
+
+// Larger than every bound that the search keeps.
+let no_bound := 1073741824
+
+let write_edge :=
+  | (arena : bytes) (e from to weight : u32) : u32 -> (
+    let at := point_base + e * 3;
+    let _  := set_word arena at from;
+    let _  := set_word arena (at + 1) to;
+    let _  := set_word arena (at + 2) weight;
+    e + 1
+  )
+
+// The ends of a row with at most one coefficient 1, at most one -1 and no
+// other. A missing variable is zero. Any other row has the ends 17.
+let row_ends :=
+  | (arena : bytes) (r k from to : u32) : (u32, u32) -> match k = row_width with
+    | true  -> (from, to)
+    | false -> (
+      let entry := row_entry arena r k;
+      match true with
+        | _ when entry = 0     -> row_ends arena r (k + 1) from to
+        | _ when entry = 1     -> match to with
+          | 16 -> row_ends arena r (k + 1) from (k - 1)
+          | _  -> (17, 17)
+        | _ when entry = 0 - 1 -> match from with
+          | 16 -> row_ends arena r (k + 1) (k - 1) to
+          | _  -> (17, 17)
+        | _                    -> (17, 17)
+    )
+
+let fact_edges :=
+  | (arena : bytes) (i : u32) : u32 -> match i = assumption_count arena with
+    | true  -> i
+    | false -> (
+      let (from, to) := match fact_row arena i 45 with
+        | 0 -> (17, 17)
+        | _ -> row_ends arena 45 1 16 16;
+      let _ := write_edge arena i from to (row_entry arena 45 0);
+      fact_edges arena (i + 1)
+    )
+
+// An edge for each natural variable in the mask, from place e on. The mask
+// covers the goal and the facts. Other variables of the session are no part
+// of the problem and must not change its cost.
+let variable_edges :=
+  | (arena : bytes) (mask slot e : u32) : u32 -> match mask with
+    | 0 -> e
+    | _ -> (
+      let natural := match mask % 2 with
+        | 1 -> slot_word arena slot = 1
+        | _ -> false;
+      let next := match natural with
+        | true  -> write_edge arena e 16 slot 0
+        | false -> e;
+      variable_edges arena (mask / 2) (slot + 1) next
+    )
+
+// Give points 0 to 16 one bound and point 17 none.
+let set_bounds :=
+  | (arena : bytes) (point bound : u32) : u32 -> match point with
+    | 17 -> set_word arena (bound_base + 17) no_bound
+    | _  -> (
+      let _ := set_word arena (bound_base + point) bound;
+      set_bounds arena (point + 1) bound
+    )
+
+let at_most :=
+  | (x y : u32) : bool -> match negative (y - x) with
+    | true  -> false
+    | false -> true
+
+// Whether an edge lowers the bound of its end. A sum outside the exact range
+// is not kept, so no sum wraps.
+let follow_edge :=
+  | (arena : bytes) (e : u32) : bool -> (
+    let start := bound_of arena (edge_word arena e 0);
+    let to    := edge_word arena e 1;
+    let sum   := start + edge_word arena e 2;
+    match true with
+      | _ when start = no_bound                -> false
+      | _ when at_most (bound_of arena to) sum -> false
+      | _ when within_limit sum -> (
+        let _ := set_word arena (reason_base + to) e;
+        let _ := set_word arena (bound_base  + to) sum;
+        true
+      )
+      | _                       -> false
+  )
+
+// Visit the edges from e on. Every visit costs one step. The outcome is 0
+// as soon as the bound of the target is at most the weight, 1 when the
+// budget is spent, 3 if the pass lowered a bound and otherwise 2.
+let visit_edges :=
+  | (arena : bytes) (e edges target weight budget spent outcome : u32) : (u32, u32) ->
+    match true with
+      | _ when e = edges      -> (outcome, spent)
+      | _ when spent = budget -> (1, spent)
+      | _ -> (
+        let next := match follow_edge arena e with
+          | true  -> 3
+          | false -> outcome;
+        match at_most (bound_of arena target) weight with
+          | true  -> (0, spent + 1)
+          | false ->
+            visit_edges arena (e + 1) edges target weight budget (spent + 1) next
+      )
+
+// Repeat the pass until it lowers nothing. Then the outcome is 2. A way that
+// visits no point twice has fewer edges than there are points. So if as many
+// passes lower a bound, some way returns to a point with a smaller bound:
+// the edges contradict each other and the outcome is 3.
+let settle :=
+  | (arena : bytes) (passes edges target weight budget spent : u32) : (u32, u32) -> (
+    let (outcome, after) := visit_edges arena 0 edges target weight budget spent 2;
+    match outcome with
+      | 3 -> match passes with
+        | 1 -> (3, after)
+        | _ -> settle arena (passes - 1) edges target weight budget after
+      | _ -> (outcome, after)
+  )
+
+// Write the facts on the way from the source to a point before route word
+// n, the last fact last. Return where they start and the sum of the way. A
+// way of more than 17 edges runs in a circle and gets the sum no_bound.
+let trace_route :=
+  | (arena : bytes) (source point n steps sum : u32) : (u32, u32) -> (
+    let e     := word_at arena (reason_base + point);
+    let from  := edge_word arena e 0;
+    let total := sum + edge_word arena e 2;
+    let first := match e < assumption_count arena with
+      | false -> n
+      | true  -> (
+        let _ := set_word arena (route_base + n - 1) e;
+        n - 1
+      );
+    match true with
+      | _ when from = source -> (first, total)
+      | _ when steps = 17    -> (first, no_bound)
+      | _                    -> trace_route arena source from first (steps + 1) total
+  )
+
+// The fact at a place of the way and the sum of count facts from there.
+let route_edge :=
+  | (arena : bytes) (i field : u32) : u32 ->
+    edge_word arena (word_at arena (route_base + i)) field
+
+let route_weight :=
+  | (arena : bytes) (i count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> route_edge arena i 2 + route_weight arena (i + 1) (count - 1)
+
+// The form of a point plus a constant.
+let append_point :=
+  | (arena : bytes) (at point constant : u32) : u32 -> match point with
+    | 16 -> (
+      let _ := set_word arena at 2;
+      let _ := set_word arena (at + 1) 1;
+      let _ := set_word arena (at + 2) constant;
+      at + 3
+    )
+    | _  -> match constant with
+      | 0 -> (
+        let _ := set_word arena at 1;
+        let _ := set_word arena (at + 1) 1;
+        let _ := set_word arena (at + 2) point;
+        at + 3
+      )
+      | _ -> (
+        let _      := set_word arena at 3;
+        let _      := set_word arena (at + 1) 1;
+        let middle := append_point arena (at + 2) point 0;
+        append_point arena middle 16 constant
+      )
+
+// The length and the form of a - b <= weight. A negative weight goes to the
+// left side of a strict comparison, so a - b <= -1 reads a < b.
+let append_bound :=
+  | (arena : bytes) (at a b weight : u32) : u32 -> (
+    let (kind, left, right) := match negative weight with
+      | true  -> (6, 0 - weight - 1, 0)
+      | false -> (7, 0, weight);
+    let _      := set_word arena (at + 1) kind;
+    let middle := append_point arena (at + 2) a left;
+    let stop   := append_point arena middle b right;
+    let _      := set_word arena at (stop - (at + 1));
+    stop
+  )
+
+// The way consists of the facts from place start on. Their nodes come first,
+// in the same order.
+let route_nodes :=
+  | (arena : bytes) (at i stop : u32) : u32 -> match i = stop with
+    | true  -> at
+    | false -> (
+      let fact  := word_at arena (route_base + i);
+      let entry := fact_entry arena fact (facts_start arena);
+      route_nodes arena (assumption_node arena at entry) (i + 1) stop
+    )
+
+// How far a part with this sum may loosen its bound: up to a <= b, as far as
+// the slack goes.
+let loosened :=
+  | (sum slack : u32) : u32 -> match negative sum with
+    | true  -> smaller slack (0 - sum)
+    | false -> 0
+
+// Prove the bound weight for count facts from place i on. Two nodes prove
+// its halves, so nodes nest only as deep as the logarithm of the count and
+// none has more than two premises. From j < k and k < n follows even
+// j + 1 < n, but a kernel adapter rebuilds only j < n or j <= n. So a half
+// states no more than it must: first the second and then the first is
+// loosened while the bound of the whole leaves room. The whole way concludes
+// the goal. Return the next position, the next node and the node of the proof.
+let join_route :=
+  | (arena : bytes) (at node start i count weight : u32) : (u32, u32, u32) ->
+    match count with
+    | 1 -> (at, node, i - start)
+    | _ -> (
+      let half  := count / 2;
+      let low   := route_weight arena i half;
+      let high  := route_weight arena (i + half) (count - half);
+      let slack := weight - low - high;
+      let given := loosened high slack;
+      let rest  := loosened low (slack - given);
+      let (middle, next, left) :=
+        join_route arena at node start i half (low + rest);
+      let (stop, last, right) :=
+        join_route arena middle next start (i + half) (count - half) (high + given);
+      let _     := set_word arena stop 2;
+      let _     := set_word arena (stop + 1) 2;
+      let _     := set_word arena (stop + 2) left;
+      let _     := set_word arena (stop + 3) right;
+      let _     := set_word arena (stop + 4) 2;
+      let _     := set_word arena (stop + 5) 1;
+      let _     := set_word arena (stop + 6) 1;
+      let after := match count = 18 - start with
+        | true  -> append_goal arena (stop + 7)
+        | false -> append_bound arena (stop + 7) (route_edge arena i 0)
+          (route_edge arena (i + count - 1) 1) weight;
+      (after, last + 1, last)
+    )
+
+// A way has at least two facts here, because every single fact was tried
+// before. It has at most 16, and their certificate always fits: the forms of
+// the goal and the facts take at most 1,536 words and the rest at most 400.
+let emit_route :=
+  | (arena : bytes) (source target weight cost : u32) : (u32, u32, u32) -> (
+    let (start, sum) := trace_route arena source target 18 0 0;
+    let count := 18 - start;
+    match at_most sum weight with
+      | false -> (3, 3, cost)
+      | true  -> (
+        let at    := certificate_header arena (2 * count - 1);
+        let cited := route_nodes arena at start 18;
+        let (stop, _, _) := join_route arena cited count start start count weight;
+        checked_proof arena stop cost
+      )
+  )
+
+// Set each variable to the bound of zero minus its own. That keeps every
+// edge: a - b is then the bound of b minus the bound of a. The result is
+// false when a value leaves the exact range.
+let assign_bounds :=
+  | (arena : bytes) (slot : u32) : bool -> match slot with
+    | 16 -> true
+    | _  -> (
+      let value := bound_of arena 16 - bound_of arena slot;
+      let _     := set_word arena (value_base + slot) value;
+      match value < exact_limit with
+        | true  -> assign_bounds arena (slot + 1)
+        | false -> false
+    )
+
+let refuted_by_bounds :=
+  | (arena : bytes) : bool -> match assign_bounds arena 0 with
+    | true  -> refutes_goal arena
+    | false -> false
+
+// Settle the facts and the negated goal from the bound zero at every point.
+// The bounds refute the goal unless a fact of another shape fails, and only
+// then does the enumeration go on. If the edges contradict each other, no
+// countermodel exists, and the enumeration has nothing to find.
+let solve_apart :=
+  | (arena : bytes) (mask edges passes budget spent : u32) : (u32, u32, u32) -> (
+    let _ := set_bounds arena 0 0;
+    let (outcome, after) := settle arena passes edges 17 0 budget spent;
+    match true with
+      | _ when outcome = 1             -> (3, 1, after)
+      | _ when outcome = 3             -> (3, 3, after)
+      | _ when refuted_by_bounds arena -> emit_countermodel arena mask after
+      | _ -> natural_countermodel arena (budget - after) after
+  )
+
+// The goal row in row 44 is a - b <= weight, from its source a to its
+// target b.
+let solve_route :=
+  | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
+    let facts  := fact_edges arena 0;
+    let mask   := key_mask arena;
+    let edges  := variable_edges arena mask 0 facts;
+    let passes := edges - facts + 1;
+    let weight := row_entry arena 44 0;
+    let _      := set_bounds arena 0 no_bound;
+    let _      := set_word arena (bound_base + source) 0;
+    let (outcome, after) := settle arena passes edges target weight budget spent;
+    match outcome with
+      | 0 -> emit_route arena source target weight after
+      | 1 -> (3, 1, after)
+      | 3 -> (3, 3, after)
+      | _ -> match facts_of_sort arena 1 0 (facts_start arena) with
+        | false -> (3, 2, after)
+        | true  -> (
+          let more := write_edge arena edges target source (0 - weight - 1);
+          solve_apart arena mask more passes budget after
+        )
+  )
+
+// Version 6 of the signature adds this search between the pairs of facts and
+// the enumeration of countermodels. It needs the rules 1 and 2.
+let solve_open :=
+  | (arena : bytes) (rules budget spent : u32) : (u32, u32, u32) -> (
+    let (source, target) := row_ends arena 44 1 16 16;
+    let served := match true with
+      | _ when source = 17   -> false
+      | _ when rules % 8 < 6 -> false
+      | _                    -> chains arena;
+    match served with
+      | true  -> solve_route arena source target budget spent
+      | false -> natural_countermodel arena (budget - spent) spent
+  )
+
+// Candidates are the empty premise, each fact, then each pair of facts.
+let solve_natural :=
+  | (arena : bytes) (rules budget order : u32) : (u32, u32, u32) -> (
+    let premises := match permitted rules 2 with
+      | true  -> assumption_count arena
+      | false -> 0;
+    let singles    := premises + 1;
+    let candidates := match permitted rules 4 with
+      | true  -> singles + premises * (premises - 1) / 2
+      | false -> 0;
+    let limit := smaller budget candidates;
+    match proposition_row arena goal_start 0 with
+      | 0 -> (3, 2, 0)
+      | _ -> (
+        let _ := copy_row arena 44 0;
+        let (chosen, first, second) := match order with
+          | 0 -> forward_success arena 0 limit singles
+          | _ -> reverse_success arena limit singles (limit, 0, 0);
+        match true with
+          | _ when chosen < limit      -> emit_linear arena chosen singles first second
+          | _ when budget < candidates -> (3, 1, budget)
+          | _                          -> solve_open arena rules budget candidates
+      )
+  )

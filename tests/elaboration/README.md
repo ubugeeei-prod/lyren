@@ -179,20 +179,18 @@ form of the solver scenarios, with these additions:
 
 No suite reads this file. All cases are pending until their step moves them to
 a file that the [solver replay](../compiler/solver/) reads, together with its
-expected report. `chain_escaped`, `join_crossed`, `divisor_zero` and
-`divisor_large` give evidence that replay must refuse.
+expected report. The cases of step 1 are now the `chain_` and `two_routes` rows
+of the [adjacent scenarios](../solver/adjacent.jsonl). `join_crossed`,
+`divisor_zero` and `divisor_large` give evidence that replay must refuse.
 
 A case `x_gap` weakens a fact or strengthens the goal of `x`, and its
-`counterexample` shows that no proof may exist. The 15 facts of `chain_full`
-use all 16 variables that Tono has.
+`counterexample` shows that no proof may exist.
 
-Run through the [second client](../solver/) by hand, the solver without any of
-the steps gives this result:
+Run through the [second client](../solver/) by hand, the solver with step 1
+gives this result:
 
 | Result | Cases |
 | --- | --- |
-| As expected | `chain_gap`, `two_routes_gap`, `chain_cold`, `cancel_gap`, `halve_gap`, `middle_gap`, `subslice_gap`, `live_branch`, `scale_nat` |
-| Open instead of proved | `chain_three`, `two_routes`, `cancel`, `halve`, `middle`, `subslice`, `dead_branch` |
-| No certificate to change | `chain_escaped` |
-| No answer | `chain_full`, whose second enumeration in one session exceeds the work that one process may do |
+| As expected | `cancel_gap`, `halve_gap`, `middle_gap`, `subslice_gap`, `live_branch`, `scale_nat` |
+| Open instead of proved | `cancel`, `halve`, `middle`, `subslice`, `dead_branch` |
 | Not supported by the client or the solver | The other 18 |

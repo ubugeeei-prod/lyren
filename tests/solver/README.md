@@ -119,18 +119,36 @@ completion order. `bounds_gap` replaces the second fact by `n <= j`; no
 pair combines into the goal, and the client checks the returned
 assignment itself.
 
+The `chain_` rows need three or more natural facts, which the client's
+signature version 6 lets the solver chain. `chain_full` uses 15 facts and all
+16 variables. `two_routes` must take the longer of two ways, because the shorter
+one gives a weaker bound. `chain_gap` and `two_routes_gap` change one bound, and
+the client checks the returned assignments. In `chain_beside` the values that
+the chain search finds break `9 <= 2 * k`, a fact that it cannot read, so the
+answer must come from the enumeration after it. The facts of `chain_circle`
+contradict each other. No assignment can refute its goal, and no rule proves a
+goal from a contradiction yet, so it is open without a countermodel.
+`chain_escaped` and `chain_cold` repeat the popped premise and the empty budget
+for a chain, and `chain_schedule` the reverse completion order.
+
 ## Kernel checks
 
 [kernel.txt](kernel.txt) lists, per phase B frame, what the kernel
 adapter observed for its replay: `K` after kernel acceptance (closed,
 weaken, independent, explicit, symmetry, chain, proofs_joined,
 bounds_chain, bounds_strict, congruence, equal_functions, orbit,
-proofs_applied, long_chain and every proof by induction), the checker
-diagnostic for another goal (E38) and the popped premise (E32), and refusals
-for a cyclic premise (U2), the unknown rule (U3), the large numerals of
-`double` (U7), the pair of `bounds_sum`, which is no chain (U4), and the
-missing case (U5). The input is one little-endian frame index followed by
-the phase B frames.
+proofs_applied, long_chain, chain_three, chain_strict and every proof by
+induction), the checker diagnostic for another goal (E38) and the popped
+premise (E32), and refusals for a cyclic premise (U2), the unknown rule (U3),
+the large numerals of `double` (U7), the pair of `bounds_sum`, which is no chain
+(U4), and the missing case (U5). `chain_full` and `two_routes` are valid but
+fill the adapter's arena (E39). The goal of `chain_tight` leaves no room, so its
+inner node must state `j + 1 < n`, which the adapter does not rebuild (U4).
+`chain_strict` has room, and its inner node states only `j <= n`. On the Linux
+seed `chain_three` needs 4.5 and `chain_strict` 4.9 of the 5 billion fuel units
+of a process. If a change makes the adapter dearer, they may end without a
+line. The input is one little-endian frame index followed by the phase B
+frames.
 
 [forged.txt](forged.txt) holds the lines for the frames of
 [forged.lyr](forged.lyr), which only the adapter reads. In frame 0 the first
@@ -164,7 +182,9 @@ premise too few, a conclusion that is no application, an application at
 another sort and a form of 65 levels. For induction they replay one proof
 over zero and suc and refuse its forgeries, among them a goal that follows
 from itself and a node behind the proof whose words look like a variable.
-A mismatch traps after the name of the case and the words that came.
+For chains they fix every word of a proof from three facts under version 6,
+stop the same search one step earlier and see that version 5 still finds no
+proof. A mismatch traps after the name of the case and the words that came.
 
 [parts.lyr](parts.lyr) follows the first files of the library in a unit of
 its own. It checks what no session can show, such as the refusal of an

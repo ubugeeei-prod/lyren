@@ -16,7 +16,8 @@ library itself never allocates.
 | [linear.lyr](linear.lyr) | Natural rows, evaluation and variable masks |
 | [replay_rules.lyr](replay_rules.lyr) | Certificate rules with variables: laws, hypotheses, induction |
 | [replay.lyr](replay.lyr) | Independent certificate replay |
-| [search.lyr](search.lyr) | Stable search, budgets and countermodels |
+| [search.lyr](search.lyr) | Candidates of at most two facts, budgets and countermodels |
+| [differences.lyr](differences.lyr) | Chains of any number of natural facts |
 | [paths.lyr](paths.lyr) | Points, congruence closure and the proofs of paths |
 | [logic.lyr](logic.lyr) | Constructive propositions and Kripke countermodels |
 | [solve.lyr](solve.lyr) | Laws, induction, goal dispatch and the result cache |
@@ -43,7 +44,7 @@ indentation and whole-line comments.
 
 ```sh
 cat tono/{words,terms,forms,linear,replay_rules,replay}.lyr \
-  tono/{search,paths,logic,solve,session,main}.lyr > .work/joined.lyr
+  tono/{search,differences,paths,logic,solve,session,main}.lyr > .work/joined.lyr
 .work/trim < .work/joined.lyr > .work/solver.lyr
 "$M/compiler" < .work/solver.lyr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
@@ -64,9 +65,11 @@ it reads that none of its other dependencies reach, so search lists
 replay alone. Those dependencies and theirs hold every file that the
 library reads, so each library compiles with them alone. In a
 workspace with the member `tono`, `lyren build //tono:solver` writes the
-image that the recipe above lowers, and `lyren build //tono:session`
-writes a B0 library whose header names `run_session`. The repository
-root does not list the member yet, so build Tono here with the recipe.
+image that the recipe above lowers. `lyren build //tono:session` is meant to
+write a B0 library whose header names `run_session`, but it fails with E1: the
+library has more than the 122,879 source bytes that the driver allows here. The
+repository root does not list the member yet, so build Tono here with the
+recipe.
 
 Another package reaches Tono only through `run_session` in session.lyr
 and `word_at` and `set_word` in words.lyr, the three functions marked
@@ -220,6 +223,11 @@ an instance of a law, a hypothesis and induction. Bit 256 lets search use
 laws and bits 512 and 1,024 let it use induction, so mask 2,046 permits
 every rule.
 
+Version 6 adds no command, sort or rule. With it a natural goal is also
+searched by [differences](#differences), if the mask permits rules 1 and 2.
+Versions 1 to 5 keep their answers and costs, so a host moves to version 6
+when it is ready for other costs.
+
 ## Sorts and functions
 
 Version 4 adds declared sorts and application. Command 16 declares sort
@@ -348,7 +356,31 @@ The completion order only changes the order in which allowed attempts
 are evaluated. Order 1 evaluates them last first. Both report the
 earliest success in stable order and charge every attempt up to it.
 
-Without such a proof, search first tries values that refute most false
+### Differences
+
+Under version 6 a natural goal that no candidate proves goes to
+[differences.lyr](differences.lyr), the first step of the planned
+[linear arithmetic](../lyren/.x/spec/13-solver.md#search). It serves a goal
+whose row has at most one coefficient 1, at most one -1 and no other, such as
+`i + 2 < n`, and reads the facts of that shape. Each fact bounds one variable
+by another one or by a constant. Search follows these bounds from the left side
+of the goal and proves it as soon as the right side is close enough. A visit of
+one fact, or of `0 <= v` for one variable, costs one step.
+
+| Goal | Facts | Cost | Nodes |
+| --- | --- | --- | --- |
+| `i < n` | `i < j`, `j <= k`, `k <= n` | 10 | 5 |
+| `a <= p` | 15 facts from `a <= b` to `o <= p` | 136 | 29 |
+
+If the goal does not follow, the search repeats its passes with the negated
+goal. They end with values for every variable, which refute the goal unless a
+fact of another shape fails or a value reaches 2^28. Then the assignments below
+go on as in the earlier versions. Contradictory facts have no countermodel and no certificate can cite
+that yet, so search stops there with reason 3.
+
+### Assignments
+
+Without a proof, search first tries values that refute most false
 goals: 0, 1, the last value of the range and each constant of the goal and
 the facts with its two neighbours. It takes at most 16 values, and for
 several variables only as many as give at most 256 assignments. Each
@@ -363,6 +395,8 @@ all, search writes the rule 3 certificate at once, because its replay
 tries every assignment anyway. Only when the replay refuses it does search
 go through the assignments itself, to name the first one that refutes the
 goal. Neither verdict ever proves a negation.
+
+### Cached proofs
 
 A proof is cached under its rules, goal form and every fact in scope with
 its stable identity. A hit replays the stored certificate and charges its
@@ -442,7 +476,8 @@ depth guard of 40 limits numerals to 24 and nested path rules to about as
 many. A chain of ten facts passes, since it nests four rules deep. Each
 run checks one selected frame, so one obligation never uses the fuel of
 another. A frame takes at most 2.8 of the 5 billion fuel units, which is
-less than 0.2 s on Apple silicon. Propositions have no reconstruction:
+less than 0.2 s on Apple silicon. Lowered by the Linux seed, the costliest
+frame of the scenarios needs 4.9. Propositions have no reconstruction:
 their connectives become terms every printer refuses, so a replay that
 states one is refused with reason 6.
 
@@ -502,11 +537,13 @@ cause of each gap.
 
 | Certificate | Refusal | Cause |
 | --- | --- | --- |
+| A chain of four or more facts | E39 | Capacity, as in the next row. A chain of three needs 4.3 to 5.3 of the 5 billion fuel units, so some pass and others, such as three strict facts, end the process without a verdict. More facts in scope or larger numerals can also fill the arena. |
+| A strict bound that only the second premise gives, such as `i < n` from `i <= j` and `j < n` | U4 | A rule of the adapter that nobody has written. It drops the strictness of the second premise. |
 | Weight above one, a pair that is no chain, a wider upper bound | U4, U5 | Capacity of the [checker](../lyren/compiler/dependent/README.md). It unfolds every definition, so proofs about Church numerals grow too large. |
 | Constant above 24 | U7 | Arithmetic on `nat` literals. The kernel holds a literal of any size but has no successor, sum or order on it. Its depth guard of 40 counts each successor of a numeral. |
 | Eight-bit cases | U6 | A finite type with an eliminator, or a computation the kernel can run. One case split has up to 65,536 assignments. |
 
-The first gap is not a missing rule. Two bounds add up without an axiom
+The gap of weights is not a missing rule. Two bounds add up without an axiom
 once each variable comes with its own induction principle, the usual
 definition of a natural. The proof has to move one summand past another:
 
@@ -531,8 +568,12 @@ the guard or at the end of the arena with E39.
 
 The arena holds 16 variable slots, 256 terms, 64 facts, 16 scopes and
 64 certificate nodes. The cache key with the goal and every fact in scope
-fits in 1,536 words. Combinations use at most two premises, and the
-first multiplier of a pair stays below 9. Products need a constant
+fits in 1,536 words. A combination of more than two facts needs version 6 and
+uses each fact once. The first multiplier of a pair stays below 9. In the worst
+case 64 facts and 16 variables take 2,081 steps for the candidates, 1,360 for
+the differences and 1,377 for their countermodel, so a proof fits in 4,096
+steps and a countermodel may not. One process has work for one such search, not
+for two. Products need a constant
 factor. The eight-bit enumeration stops at two variables, which take 0.6 to
 1.0 of the 5 billion fuel units of a process.
 Propositions have countermodels of at most three worlds and no proofs.
@@ -542,10 +583,10 @@ certificate form with more is malformed. A session has 16 constructors
 and a certificate 16 variables of its own. Rational and polynomial
 theories are not implemented. The [linear arithmetic](../lyren/.x/spec/13-solver.md#linear-arithmetic)
 of the contract lifts several of these limits in [steps](../lyren/.x/spec/13-solver.md#steps-of-linear-arithmetic),
-none of which has started. The [kernel adapter](#what-the-kernel-lacks)
+the first of which is version 6. The [kernel adapter](#what-the-kernel-lacks)
 rebuilds fewer certificates than replay accepts.
 
-The solver is about 145 KB of source. Like the adapter it passes through
-the workspace's input filter, which leaves about 87 KB and 25,700 of the
+The solver is about 160 KB of source. Like the adapter it passes through
+the workspace's input filter, which leaves about 96 KB and 28,200 of the
 33,097 C0 tokens that a unit may have. A further theory will need a unit of
 its own behind the same wire format.
