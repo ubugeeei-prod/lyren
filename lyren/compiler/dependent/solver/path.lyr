@@ -12,15 +12,6 @@ let env.package.dependent.solver.check
 let env.package.dependent.solver.main
 let env.package.dependent.solver.proof
 
-let {super} sort_word :=
-  | (b : bytes) (sort_id field : u32) : u32 ->
-    solver.word b (4912 + (sort_id - 16) * 2 + field)
-
-let {super} known_sort :=
-  | (b : bytes) (sort_id : u32) : bool -> match sort_id with
-    | 4 -> true
-    | _ -> sort_id - 16 < solver.word b 7
-
 let {super} declare_sort :=
   | (b : bytes) (domain codomain : u32) : u32 -> (
     let n     := solver.word b 7;
@@ -38,22 +29,6 @@ let {super} declare_sort :=
       )
       | _             -> solver.refuse b 1
   )
-
-// Print a sort as a type: carrier for sort 4, c0 on for declared ones and
-// an arrow between two sorts, which only name earlier ones.
-let {super} sort :=
-  | (b : bytes) (sort_id : u32) : u32 -> match true with
-    | _ when sort_id = 4 -> solver.put_text b "carrier" 0
-    | _ when known_sort b sort_id -> match sort_word b sort_id 0 with
-      | 0 -> solver.put_named b "c" (sort_id - 16)
-      | _ -> (
-        let _ := solver.put_byte b 40;
-        let _ := sort b (sort_word b sort_id 0);
-        let _ := solver.put_text b " -> " 0;
-        let _ := sort b (sort_word b sort_id 1);
-        solver.put_byte b 41
-      )
-    | _                           -> solver.refuse b 6
 
 // Sort 4 needs a binder only when a variable or a function speaks about it.
 let {super} plain_carrier :=
@@ -82,6 +57,15 @@ let {super} carriers :=
         carriers b (i + 1)
       )
       | _ -> carriers b (i + 1)
+
+let {super} sort_word :=
+  | (b : bytes) (sort_id field : u32) : u32 ->
+    solver.word b (4912 + (sort_id - 16) * 2 + field)
+
+let {super} known_sort :=
+  | (b : bytes) (sort_id : u32) : bool -> match sort_id with
+    | 4 -> true
+    | _ -> sort_id - 16 < solver.word b 7
 
 // A proof slot keeps the path it inhabits above sort 5.
 let {super} proof_variable :=
@@ -117,6 +101,9 @@ let {super} elements :=
       elements b (slot + 1)
     )
 
+let marked :=
+  | (b : bytes) (slot : u32) : bool -> check.entry b 0 slot = 1
+
 let element :=
   | (b : bytes) (slot : u32) : u32 -> (
     let word := solver.word b (4976 + slot);
@@ -127,6 +114,22 @@ let element :=
       | _ -> sort b (word % 256);
     solver.put_byte b 41
   )
+
+// Print a sort as a type: carrier for sort 4, c0 on for declared ones and
+// an arrow between two sorts, which only name earlier ones.
+let {super} sort :=
+  | (b : bytes) (sort_id : u32) : u32 -> match true with
+    | _ when sort_id = 4 -> solver.put_text b "carrier" 0
+    | _ when known_sort b sort_id -> match sort_word b sort_id 0 with
+      | 0 -> solver.put_named b "c" (sort_id - 16)
+      | _ -> (
+        let _ := solver.put_byte b 40;
+        let _ := sort b (sort_word b sort_id 0);
+        let _ := solver.put_text b " -> " 0;
+        let _ := sort b (sort_word b sort_id 1);
+        solver.put_byte b 41
+      )
+    | _                           -> solver.refuse b 6
 
 // Paths print only in theory 4, whose prelude proves their rules.
 let {super} equation :=
@@ -200,14 +203,6 @@ let {super} used :=
     mark_proofs b (solver.word b 0)
   )
 
-let marked :=
-  | (b : bytes) (slot : u32) : bool -> check.entry b 0 slot = 1
-
-let mark :=
-  | (b : bytes) (slot : u32) : u32 -> match slot < 16 with
-    | true  -> solver.set b (proof.row 0 + slot) 1
-    | false -> 0
-
 let mark_constructors :=
   | (b : bytes) (k : u32) : u32 -> match k = solver.word b 8 with
     | true  -> 0
@@ -216,26 +211,10 @@ let mark_constructors :=
       mark_constructors b (k + 1)
     )
 
-let mark_facts :=
-  | (b : bytes) (i : u32) : u32 -> match i = solver.word b 2 with
-    | true  -> 0
-    | false -> (
-      let _ := mark_term b (solver.word b (1041 + i * 2));
-      mark_facts b (i + 1)
-    )
-
-// The type of a proof names only earlier slots.
-let mark_proofs :=
-  | (b : bytes) (count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let slot := count - 1;
-      let word := solver.word b (4976 + slot);
-      let _    := match word % 256 with
-        | 5 when marked b slot -> mark_term b (word / 256)
-        | _                    -> 0;
-      mark_proofs b slot
-    )
+let mark :=
+  | (b : bytes) (slot : u32) : u32 -> match slot < 16 with
+    | true  -> solver.set b (proof.row 0 + slot) 1
+    | false -> 0
 
 let mark_term :=
   | (b : bytes) (t : u32) : u32 ->
@@ -263,3 +242,24 @@ let lists :=
       | true  -> true
       | false -> lists b (form + 4) slot
     | _ -> false
+
+let mark_facts :=
+  | (b : bytes) (i : u32) : u32 -> match i = solver.word b 2 with
+    | true  -> 0
+    | false -> (
+      let _ := mark_term b (solver.word b (1041 + i * 2));
+      mark_facts b (i + 1)
+    )
+
+// The type of a proof names only earlier slots.
+let mark_proofs :=
+  | (b : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let slot := count - 1;
+      let word := solver.word b (4976 + slot);
+      let _    := match word % 256 with
+        | 5 when marked b slot -> mark_term b (word / 256)
+        | _                    -> 0;
+      mark_proofs b slot
+    )

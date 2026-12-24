@@ -9,97 +9,6 @@ let env.package.dependent.substitution.(apply, cached_application, save_applicat
 let env.package.dependent.syntax.(split_nat)
 let env.package.dependent.terms.(fresh, globals, scalar_type)
 
-let main_binding :=
-  | (b : bytes) (env : u32) : u32 -> match env with
-    | 0 -> arena.reject b 45 (arena.here b)
-    | _ -> (
-      let id    := first b env;
-      let start := 64 + at_pos b id;
-      match first b id with
-        // Little-endian "main".
-        | 4 when load32 b start = 1852399981 -> env
-        | _                                  -> main_binding b (third b env)
-    )
-
-// A wrapper can supply pure first-order operations. No free source names
-// are interpreted as primitives. Every input and result must be concrete.
-let operation_type :=
-  | (b : bytes) (ty n : u32) : bool -> (
-    let kind := tag_of b ty;
-    match kind with
-      | 11 when n < 62 -> match scalar_type (tag_of b (second b ty)) with
-        | true  -> operation_type b (third b ty) (n + 1)
-        | false -> false
-      | _              -> scalar_type kind
-  )
-
-// A returned operation can be a neutral prefix. Eta-expand only that
-// missing tail, keeping the original keys for explicit lambdas.
-let open_parameter :=
-  | (b : bytes) (value : u32) : (u32, u32) -> match tag_of b value with
-    | 12 -> (first b value, third b value)
-    | _  -> (
-      let arg := fresh b;
-      (arg, apply b value arg)
-    )
-
-// 40 = parameter (neutral key, domain, previous), position = ABI index.
-// Walk the checked Pi and value together. Zero inputs signals an invalid
-// signature, so the caller can diagnose it at the original declaration.
-let open_root :=
-  | (b : bytes) (ty value params i inputs : u32)
-    : (u32, u32, u32, u32) -> (
-    let kind   := tag_of b ty;
-    let domain := second b ty;
-    match kind with
-      | _ when failed b         -> (0, 0, 0, 0)
-      | _ when scalar_type kind -> (params, value, inputs, kind)
-      | 11 when i = 62          -> (0, 0, 0, 0)
-      | 11 when operation_type b domain 0 -> (
-        let (key, body) := open_parameter b value;
-        let next  := arena.node b 40 i key domain params;
-        let count := match scalar_type (tag_of b domain) with
-          | true  -> inputs + 1
-          | false -> inputs;
-        open_root b (third b ty) body next (i + 1) count
-      )
-      | _                                 -> (0, 0, 0, 0)
-  )
-
-let bound_parameter :=
-  | (b : bytes) (params key : u32) : u32 -> match params with
-    | 0 -> arena.reject b 47 (arena.here b)
-    | _ when first b params = key -> params
-    | _                           -> bound_parameter b (third b params) key
-
-// Intern literals (41) by tag and word, and applications (42) by ordered
-// child identities. Hash matches are only candidates. The scratch table
-// holds 512 four-byte bucket heads.
-let same_pair :=
-  | (b : bytes) (p kind x y : u32) : bool ->
-    match tag_of b p = kind with
-      | false -> false
-      | true  -> match first b p = x with
-        | false -> false
-        | true  -> second b p = y
-
-let find_pair :=
-  | (b : bytes) (p kind x y : u32) : u32 -> match p with
-    | 0 -> 0
-    | _ when same_pair b p kind x y -> p
-    | _                             -> find_pair b (third b p) kind x y
-
-let intern :=
-  | (b table : bytes) (kind x y : u32) : u32 -> (
-    let hash  := x * 2654435761 + y * 2246822519;
-    let slot  := hash / 8388608 * 4;
-    let chain := load32 table slot;
-    let found := find_pair b chain kind x y;
-    match found with
-      | 0 -> arena.store32 table slot (arena.node b kind 0 x y chain)
-      | _ -> found
-  )
-
 // The root parameter list is fresh even when the body is an alias.
 // Reuse the checker's application cache for this walk alone.
 let residual_call :=
@@ -132,6 +41,154 @@ let residual :=
     arena.leave b result
   )
 
+let bound_parameter :=
+  | (b : bytes) (params key : u32) : u32 -> match params with
+    | 0 -> arena.reject b 47 (arena.here b)
+    | _ when first b params = key -> params
+    | _                           -> bound_parameter b (third b params) key
+
+let intern :=
+  | (b table : bytes) (kind x y : u32) : u32 -> (
+    let hash  := x * 2654435761 + y * 2246822519;
+    let slot  := hash / 8388608 * 4;
+    let chain := load32 table slot;
+    let found := find_pair b chain kind x y;
+    match found with
+      | 0 -> arena.store32 table slot (arena.node b kind 0 x y chain)
+      | _ -> found
+  )
+
+let find_pair :=
+  | (b : bytes) (p kind x y : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ when same_pair b p kind x y -> p
+    | _                             -> find_pair b (third b p) kind x y
+
+// Intern literals (41) by tag and word, and applications (42) by ordered
+// child identities. Hash matches are only candidates. The scratch table
+// holds 512 four-byte bucket heads.
+let same_pair :=
+  | (b : bytes) (p kind x y : u32) : bool ->
+    match tag_of b p = kind with
+      | false -> false
+      | true  -> match first b p = x with
+        | false -> false
+        | true  -> second b p = y
+
+let {super} run_specializer :=
+  | (library : bool) : u32 -> (
+    let b      := alloc 964096;
+    let end    := ingest b 0;
+    let result := specialize b end library;
+    match failed b with
+      | true  -> report_error (load32 b 28) (load32 b 32)
+      | false -> 0
+  )
+
+let {super} specialize :=
+  | (b : bytes) (n : u32) (library : bool) : u32 -> (
+    let checked_unit := declarations.check_all b n;
+    // Base 37 with leading one, as in identifier. Check the exact spelling too.
+    let bucket_slot := globals 2534366;
+    let entry       := match failed b with
+      | true  -> 0
+      | false -> main_binding b (load32 b bucket_slot);
+    match failed b with
+      | true  -> 0
+      | false -> specialize_root b entry library
+  )
+
+let main_binding :=
+  | (b : bytes) (env : u32) : u32 -> match env with
+    | 0 -> arena.reject b 45 (arena.here b)
+    | _ -> (
+      let id    := first b env;
+      let start := 64 + at_pos b id;
+      match first b id with
+        // Little-endian "main".
+        | 4 when load32 b start = 1852399981 -> env
+        | _                                  -> main_binding b (third b env)
+    )
+
+let specialize_root :=
+  | (b : bytes) (root : u32) (library : bool) : u32 -> (
+    let entry   := second b root;
+    let ty      := second b entry;
+    let main_at := at_pos b (first b root);
+    let (params, value, inputs, result) := open_root b ty (first b entry) 0 0 0;
+    let valid := match true with
+      | _ when inputs = 0          -> false
+      | _ when library             -> true
+      | _ when 0 < at_pos b params -> false
+      | _ when result = 5          -> tag_of b (second b params) = 5
+      | _                          -> false;
+    match valid with
+      | false -> arena.reject b 46 main_at
+      | true  -> lower_root b library params value inputs result main_at
+  )
+
+// 40 = parameter (neutral key, domain, previous), position = ABI index.
+// Walk the checked Pi and value together. Zero inputs signals an invalid
+// signature, so the caller can diagnose it at the original declaration.
+let open_root :=
+  | (b : bytes) (ty value params i inputs : u32)
+    : (u32, u32, u32, u32) -> (
+    let kind   := tag_of b ty;
+    let domain := second b ty;
+    match kind with
+      | _ when failed b         -> (0, 0, 0, 0)
+      | _ when scalar_type kind -> (params, value, inputs, kind)
+      | 11 when i = 62          -> (0, 0, 0, 0)
+      | 11 when operation_type b domain 0 -> (
+        let (key, body) := open_parameter b value;
+        let next  := arena.node b 40 i key domain params;
+        let count := match scalar_type (tag_of b domain) with
+          | true  -> inputs + 1
+          | false -> inputs;
+        open_root b (third b ty) body next (i + 1) count
+      )
+      | _                                 -> (0, 0, 0, 0)
+  )
+
+// A wrapper can supply pure first-order operations. No free source names
+// are interpreted as primitives. Every input and result must be concrete.
+let operation_type :=
+  | (b : bytes) (ty n : u32) : bool -> (
+    let kind := tag_of b ty;
+    match kind with
+      | 11 when n < 62 -> match scalar_type (tag_of b (second b ty)) with
+        | true  -> operation_type b (third b ty) (n + 1)
+        | false -> false
+      | _              -> scalar_type kind
+  )
+
+// A returned operation can be a neutral prefix. Eta-expand only that
+// missing tail, keeping the original keys for explicit lambdas.
+let open_parameter :=
+  | (b : bytes) (value : u32) : (u32, u32) -> match tag_of b value with
+    | 12 -> (first b value, third b value)
+    | _  -> (
+      let arg := fresh b;
+      (arg, apply b value arg)
+    )
+
+// Report a limit of the emitted function at main, as for its signature.
+let lower_root :=
+  | (b : bytes) (library : bool) (params value inputs result main_at : u32) : u32 -> (
+    let start  := load32 b 20;
+    let body   := residual b (alloc 2048) params value;
+    let locals := match failed b with
+      | true  -> 0
+      | false -> (
+        let uses := count_uses b body false;
+        name_calls b start (load32 b 20) 0
+      );
+    match true with
+      | _ when failed b             -> 0
+      | _ when 62 < inputs + locals -> arena.reject b 39 main_at
+      | _ -> output_root b library params result body start locals
+  )
+
 // A curried prefix can feed several different calls. Count uses of calls
 // passed as arguments, and visit a prefix's arguments for every completion.
 // Marked arguments are never walked twice, so the walk needs no budget.
@@ -147,12 +204,6 @@ let count_uses :=
       count_uses b (second b term) true
     )
     | _  -> 0
-
-// The arena end is exclusive. Never fetch a tag from the next free slot.
-let residual_tag :=
-  | (b : bytes) (p end : u32) -> match p = end with
-    | true  -> 0
-    | false -> tag_of b p
 
 // Children precede parents in the arena. A local numbered from two holds a
 // shared call or a single use nesting 12 calls, which C0 parses safely. The
@@ -178,16 +229,33 @@ let {super} name_calls :=
     )
     | _  -> name_calls b (p + 20) end locals
 
-let output_type :=
-  | 5 -> print_text "u32"
-  | _ -> print_text "bool"
+// The arena end is exclusive. Never fetch a tag from the next free slot.
+let residual_tag :=
+  | (b : bytes) (p end : u32) : u32 -> match p = end with
+    | true  -> 0
+    | false -> tag_of b p
 
-let output_param :=
-  | (b : bytes) (param : u32) -> (
-    let _ := match scalar_type (tag_of b (second b param)) with
-      | true  -> write 120
-      | false -> print_text "op";
-    arena.print_num (at_pos b param)
+let output_root :=
+  | (b : bytes) (library : bool) (params result body start locals : u32) : u32 -> (
+    let _ := match library with
+      | true  -> print_text "let specialized :=\n  |"
+      | false -> print_text "let main :=\n  |";
+    let _ := output_params b params;
+    let _ := print_text " : ";
+    let _ := output_type result;
+    let _ := print_text " -> ";
+    match locals with
+      | 0 -> (
+        let _ := output_term b body false;
+        write 10
+      )
+      | _ -> (
+        let _ := print_text "(\n";
+        let _ := output_locals b start (load32 b 20);
+        let _ := print_text "    ";
+        let _ := output_term b body false;
+        print_text "\n  )\n"
+      )
   )
 
 let output_params :=
@@ -207,11 +275,17 @@ let output_params :=
         )
     )
 
-let output_local :=
-  | (index : u32) -> (
-    let _ := write 118;
-    arena.print_num (index - 2)
+let output_param :=
+  | (b : bytes) (param : u32) : u32 -> (
+    let _ := match scalar_type (tag_of b (second b param)) with
+      | true  -> write 120
+      | false -> print_text "op";
+    arena.print_num (at_pos b param)
   )
+
+let output_type : u32 -> u32 :=
+  | 5 -> print_text "u32"
+  | _ -> print_text "bool"
 
 let output_term :=
   | (b : bytes) (term : u32) (as_arg : bool) : u32 -> match tag_of b term with
@@ -237,6 +311,12 @@ let output_call :=
     output_term b (second b term) true
   )
 
+let output_local :=
+  | (index : u32) : u32 -> (
+    let _ := write 118;
+    arena.print_num (index - 2)
+  )
+
 let {super} output_locals :=
   | (b : bytes) (p end : u32) : u32 -> match residual_tag b p end with
     | _ when p = end -> 0
@@ -249,83 +329,3 @@ let {super} output_locals :=
       output_locals b (p + 20) end
     )
     | _                      -> output_locals b (p + 20) end
-
-let output_root :=
-  | (b : bytes) (library : bool) (params result body start locals : u32) -> (
-    let _ := match library with
-      | true  -> print_text "let specialized :=\n  |"
-      | false -> print_text "let main :=\n  |";
-    let _ := output_params b params;
-    let _ := print_text " : ";
-    let _ := output_type result;
-    let _ := print_text " -> ";
-    match locals with
-      | 0 -> (
-        let _ := output_term b body false;
-        write 10
-      )
-      | _ -> (
-        let _ := print_text "(\n";
-        let _ := output_locals b start (load32 b 20);
-        let _ := print_text "    ";
-        let _ := output_term b body false;
-        print_text "\n  )\n"
-      )
-  )
-
-// Report a limit of the emitted function at main, as for its signature.
-let lower_root :=
-  | (b : bytes) (library : bool) (params value inputs result main_at : u32) : u32 -> (
-    let start  := load32 b 20;
-    let body   := residual b (alloc 2048) params value;
-    let locals := match failed b with
-      | true  -> 0
-      | false -> (
-        let uses := count_uses b body false;
-        name_calls b start (load32 b 20) 0
-      );
-    match true with
-      | _ when failed b             -> 0
-      | _ when 62 < inputs + locals -> arena.reject b 39 main_at
-      | _ -> output_root b library params result body start locals
-  )
-
-let specialize_root :=
-  | (b : bytes) (root : u32) (library : bool) : u32 -> (
-    let entry   := second b root;
-    let ty      := second b entry;
-    let main_at := at_pos b (first b root);
-    let (params, value, inputs, result) := open_root b ty (first b entry) 0 0 0;
-    let valid := match true with
-      | _ when inputs = 0          -> false
-      | _ when library             -> true
-      | _ when 0 < at_pos b params -> false
-      | _ when result = 5          -> tag_of b (second b params) = 5
-      | _                          -> false;
-    match valid with
-      | false -> arena.reject b 46 main_at
-      | true  -> lower_root b library params value inputs result main_at
-  )
-
-let {super} specialize :=
-  | (b : bytes) (n : u32) (library : bool) : u32 -> (
-    let checked_unit := declarations.check_all b n;
-    // Base 37 with leading one, as in identifier. Check the exact spelling too.
-    let bucket_slot := globals 2534366;
-    let entry       := match failed b with
-      | true  -> 0
-      | false -> main_binding b (load32 b bucket_slot);
-    match failed b with
-      | true  -> 0
-      | false -> specialize_root b entry library
-  )
-
-let {super} run_specializer :=
-  | (library : bool) : u32 -> (
-    let b      := alloc 964096;
-    let end    := ingest b 0;
-    let result := specialize b end library;
-    match failed b with
-      | true  -> report_error (load32 b 28) (load32 b 32)
-      | false -> 0
-  )

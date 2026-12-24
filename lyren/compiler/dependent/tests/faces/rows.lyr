@@ -14,6 +14,46 @@ let env.package.dependent.tests.faces.problems.(answer_problem)
 let env.package.dependent.tests.faces.text
 let env.package.dependent.tests.faces.text.(emit, missing, read_face, take)
 
+let main :=
+  | (_ : u32) -> (
+    let t   := alloc 32768;
+    let _   := store32 t 0 4;
+    let end := text.read_input t 4;
+    match replay_lines (alloc 131072) t 4 end 0 with
+      | 0 -> 0
+      | _ -> write 256
+  )
+
+let replay_lines :=
+  | (b t : bytes) (at end wrong : u32) : u32 -> match end - at with
+    | 0 -> wrong
+    | _ -> (
+      let more := replay_line b t at end;
+      replay_lines b t (line_end t at + 1) end (wrong + more)
+    )
+
+// Give one for a wrong answer. An empty line stands between two files.
+let replay_line :=
+  | (b t : bytes) (at end : u32) : u32 -> (
+    let row     := name_on t "{\"id\":"   at;
+    let case    := name_on t "{\"case\":" at;
+    let reading := name_on t "{\"row\":"  at;
+    match true with
+      | _ when get (t, at) = 10 -> 0
+      | _ when 0 < row          -> replay_row b t row end
+      | _ when 0 < case         -> replay_case b t case
+      | _ when 0 < reading      -> replay_reading t reading end
+      | _                       -> write 256
+  )
+
+// The place of the name on a line that starts with a key, or zero. A space
+// can follow the key.
+let name_on :=
+  | (t key : bytes) (at : u32) : u32 -> match missing t key at 0 with
+    | 0 when get (t, at + size key) = 32 -> at + size key + 2
+    | 0 -> at + size key + 1
+    | _ -> 0
+
 // What a row asks about the face of its scenario: its normal form, whether
 // it is total or its normal form after a substitution.
 let question := (
@@ -28,33 +68,27 @@ let task := (
   | read_from u32
 )
 
-let line_end :=
-  | (t : bytes) (at : u32) : u32 -> match get (t, at) with
-    | 10 -> at
-    | _  -> line_end t (at + 1)
+let replay_row :=
+  | (b t : bytes) (name end : u32) : u32 -> (
+    let answer := open_answer t name;
+    let wrong  := match task_of t name end with
+      | pending      -> emit answer "pending" 0
+      | asked about  -> decide b t answer about
+      | read_from at -> decide_reading b t answer at;
+    let _ := print_answer answer 4;
+    wrong
+  )
 
-// Whether two texts are the same up to a byte that ends them.
-let same_until :=
-  | (t : bytes) (stop x y : u32) : bool -> match get (t, x) - get (t, y) with
-    | 0 when get (t, x) = stop -> true
-    | 0 -> same_until t stop (x + 1) (y + 1)
-    | _ -> false
-
-// The place of the name on a line that starts with a key, or zero. A space
-// can follow the key.
-let name_on :=
-  | (t key : bytes) (at : u32) : u32 -> match missing t key at 0 with
-    | 0 when get (t, at + size key) = 32 -> at + size key + 2
-    | 0 -> at + size key + 1
-    | _ -> 0
-
-// The first line that has a key and a name, or zero.
-let line_of :=
-  | (t key : bytes) (name at end : u32) : u32 -> match name_on t key at with
-    | _ when at = end -> 0
-    | 0               -> line_of t key name (line_end t at + 1) end
-    | _ when same_until t 34 name (name_on t key at) -> at
-    | _ -> line_of t key name (line_end t at + 1) end
+// Move to a name and start the answer with it.
+let open_answer :=
+  | (t : bytes) (name : u32) : bytes -> (
+    let answer := alloc 256;
+    let _      := store32 answer 0 4;
+    let _      := store32 t 0 name;
+    let _      := text.copy_string t answer;
+    let _      := emit answer " " 0;
+    answer
+  )
 
 let task_of :=
   | (t : bytes) (name end : u32) : task -> (
@@ -68,8 +102,38 @@ let task_of :=
       | _                                              -> pending
   )
 
+// The first line that has a key and a name, or zero.
+let line_of :=
+  | (t key : bytes) (name at end : u32) : u32 -> match name_on t key at with
+    | _ when at = end -> 0
+    | 0               -> line_of t key name (line_end t at + 1) end
+    | _ when same_until t 34 name (name_on t key at) -> at
+    | _ -> line_of t key name (line_end t at + 1) end
+
+let line_end :=
+  | (t : bytes) (at : u32) : u32 -> match get (t, at) with
+    | 10 -> at
+    | _  -> line_end t (at + 1)
+
+// Whether two texts are the same up to a byte that ends them.
+let same_until :=
+  | (t : bytes) (stop x y : u32) : bool -> match get (t, x) - get (t, y) with
+    | 0 when get (t, x) = stop -> true
+    | 0 -> same_until t stop (x + 1) (y + 1)
+    | _ -> false
+
+let decide :=
+  | (b t answer : bytes) (about : question) : u32 -> (
+    let start := load32 answer 0;
+    let _     := text.skip_to t "\"scenario\":\"";
+    let _     := text.accept t "face ";
+    let _     := answer_scenario b (text.new_names b) t answer about;
+    let _     := take t "\",\"expect\":\"";
+    compare_answer t answer start
+  )
+
 let answer_scenario :=
-  | (b names t answer : bytes) (about : question) -> match about with
+  | (b names t answer : bytes) (about : question) : u32 -> match about with
     | normal   -> text.emit_face b answer (read_face b names t)
     | total    -> match faces.uncovered b (faces.true_face b) (read_face b names t) with
       | 0 -> emit answer "total"     0
@@ -83,13 +147,6 @@ let answer_scenario :=
       text.emit_face b answer (faces.replaced b key term (read_face b names t))
     )
 
-// Whether the string at a place is the answer byte for byte.
-let expected :=
-  | (t answer : bytes) (at i : u32) : bool -> match load32 answer 0 - i with
-    | 0 -> get (t, at) = 34
-    | _ when get (t, at) = get (answer, i) -> expected t answer (at + 1) (i + 1)
-    | _                                    -> false
-
 // Compare the answer from a place on with the string at the cursor. If they
 // differ, add that string and give one.
 let compare_answer :=
@@ -102,45 +159,12 @@ let compare_answer :=
         1
       )
 
-let decide :=
-  | (b t answer : bytes) (about : question) : u32 -> (
-    let start := load32 answer 0;
-    let _     := text.skip_to t "\"scenario\":\"";
-    let _     := text.accept t "face ";
-    let _     := answer_scenario b (text.new_names b) t answer about;
-    let _     := take t "\",\"expect\":\"";
-    compare_answer t answer start
-  )
-
-// Solve the problem of a case or a reading.
-let solve :=
-  | (b t answer : bytes) : u32 -> (
-    let start := load32 answer 0;
-    let _     := text.skip_to t "\"problem\":\"";
-    let _     := answer_problem b (text.new_names b) t answer;
-    let _     := take t "\",\"answer\":\"";
-    compare_answer t answer start
-  )
-
-let place_of :=
-  | (t wanted : bytes) (at : u32) : u32 -> match missing t wanted at 0 with
-    | 0 -> at
-    | _ -> place_of t wanted (at + 1)
-
-let mentions :=
-  | (t wanted : bytes) (at : u32) : bool -> match get (t, at) with
-    | _ when missing t wanted at 0 = 0 -> true
-    | 10 -> false
-    | _  -> mentions t wanted (at + 1)
-
-// Whether the row and the answer to its reading both reject or both do not.
-let same_verdict :=
-  | (t answer : bytes) (row start : u32) : bool -> (
-    let left := missing answer "rejected, " start 0;
-    match mentions t "\"reject" row with
-      | true  -> left = 0
-      | false -> 0 < left
-  )
+// Whether the string at a place is the answer byte for byte.
+let expected :=
+  | (t answer : bytes) (at i : u32) : bool -> match load32 answer 0 - i with
+    | 0 -> get (t, at) = 34
+    | _ when get (t, at) = get (answer, i) -> expected t answer (at + 1) (i + 1)
+    | _                                    -> false
 
 // A reading must end with the words of its row.
 let decide_reading :=
@@ -163,6 +187,36 @@ let decide_reading :=
       )
   )
 
+let place_of :=
+  | (t wanted : bytes) (at : u32) : u32 -> match missing t wanted at 0 with
+    | 0 -> at
+    | _ -> place_of t wanted (at + 1)
+
+// Solve the problem of a case or a reading.
+let solve :=
+  | (b t answer : bytes) : u32 -> (
+    let start := load32 answer 0;
+    let _     := text.skip_to t "\"problem\":\"";
+    let _     := answer_problem b (text.new_names b) t answer;
+    let _     := take t "\",\"answer\":\"";
+    compare_answer t answer start
+  )
+
+// Whether the row and the answer to its reading both reject or both do not.
+let same_verdict :=
+  | (t answer : bytes) (row start : u32) : bool -> (
+    let left := missing answer "rejected, " start 0;
+    match mentions t "\"reject" row with
+      | true  -> left = 0
+      | false -> 0 < left
+  )
+
+let mentions :=
+  | (t wanted : bytes) (at : u32) : bool -> match get (t, at) with
+    | _ when missing t wanted at 0 = 0 -> true
+    | 10 -> false
+    | _  -> mentions t wanted (at + 1)
+
 let print_answer :=
   | (answer : bytes) (i : u32) : u32 -> match load32 answer 0 - i with
     | 0 -> write 10
@@ -170,28 +224,6 @@ let print_answer :=
       let _ := write (get (answer, i));
       print_answer answer (i + 1)
     )
-
-// Move to a name and start the answer with it.
-let open_answer :=
-  | (t : bytes) (name : u32) -> (
-    let answer := alloc 256;
-    let _      := store32 answer 0 4;
-    let _      := store32 t 0 name;
-    let _      := text.copy_string t answer;
-    let _      := emit answer " " 0;
-    answer
-  )
-
-let replay_row :=
-  | (b t : bytes) (name end : u32) : u32 -> (
-    let answer := open_answer t name;
-    let wrong  := match task_of t name end with
-      | pending      -> emit answer "pending" 0
-      | asked about  -> decide b t answer about
-      | read_from at -> decide_reading b t answer at;
-    let _ := print_answer answer 4;
-    wrong
-  )
 
 let replay_case :=
   | (b t : bytes) (name : u32) : u32 -> (
@@ -210,35 +242,3 @@ let replay_reading :=
       1
     )
     | _ -> 0
-
-// Give one for a wrong answer. An empty line stands between two files.
-let replay_line :=
-  | (b t : bytes) (at end : u32) : u32 -> (
-    let row     := name_on t "{\"id\":"   at;
-    let case    := name_on t "{\"case\":" at;
-    let reading := name_on t "{\"row\":"  at;
-    match true with
-      | _ when get (t, at) = 10 -> 0
-      | _ when 0 < row          -> replay_row b t row end
-      | _ when 0 < case         -> replay_case b t case
-      | _ when 0 < reading      -> replay_reading t reading end
-      | _                       -> write 256
-  )
-
-let replay_lines :=
-  | (b t : bytes) (at end wrong : u32) : u32 -> match end - at with
-    | 0 -> wrong
-    | _ -> (
-      let more := replay_line b t at end;
-      replay_lines b t (line_end t at + 1) end (wrong + more)
-    )
-
-let main :=
-  | (_ : u32) -> (
-    let t   := alloc 32768;
-    let _   := store32 t 0 4;
-    let end := text.read_input t 4;
-    match replay_lines (alloc 131072) t 4 end 0 with
-      | 0 -> 0
-      | _ -> write 256
-  )

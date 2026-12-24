@@ -6,22 +6,6 @@ let env.package.dependent.solver.induction
 let env.package.dependent.solver.path
 let env.package.dependent.solver.proof
 
-let {super} node :=
-  | (b : bytes) (i : u32) : u32 -> solver.word b (2800 + i)
-
-let {super} conclusion :=
-  | (b : bytes) (origin : u32) : u32 -> (
-    let params := origin + 2 + solver.word b (origin + 1);
-    params + 2 + solver.word b params
-  )
-
-let earlier :=
-  | (b : bytes) (at count i : u32) : bool -> match count with
-    | 0 -> true
-    | _ -> match solver.word b at < i with
-      | true  -> earlier b (at + 1) (count - 1) i
-      | false -> false
-
 // Record each node and check counts and premise order before printing.
 // Counts are clamped before they position a read, so an oversized one is
 // refused instead of reading past the copy.
@@ -49,19 +33,56 @@ let {super} nodes :=
         | _                                    -> solver.refuse b 2
     )
 
-// The lower bound of a comparison form: x itself for x <= y, suc x for
-// x < y. Rows put the strict successor into the constant. A term form is
-// its own lower bound.
-let lower :=
-  | (b : bytes) (form limit : u32) : u32 -> match solver.word b form with
-    | 6 -> (
-      let _    := solver.put_text b "(suc " 0;
-      let stop := solver.form b (form + 1) limit;
-      let _    := solver.put_byte b 41;
-      stop
-    )
-    | 7 -> solver.form b (form + 1) limit
-    | _ -> solver.form b form limit
+let earlier :=
+  | (b : bytes) (at count i : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match solver.word b at < i with
+      | true  -> earlier b (at + 1) (count - 1) i
+      | false -> false
+
+// From le p u where p is successor steps above g, le_down gives le g u.
+// The upper bounds must be the same words and the lower bounds must
+// differ by the steps alone.
+let linear :=
+  | (b : bytes) (form limit premise : u32) : u32 -> (
+    let cited := conclusion b (node b premise);
+    let alike := same_upper b form cited limit;
+    let upper := proof.skip b (form + 1) limit;
+    let _     := lower_row b cited limit 0;
+    let _     := lower_row b form  limit 1;
+    let steps := rise b;
+    match true with
+      | _ when 8 < steps -> solver.refuse b 4
+      | _ when alike     -> down b form upper limit 0 steps 1 premise 0
+      | _                -> solver.refuse b 4
+  )
+
+let {super} conclusion :=
+  | (b : bytes) (origin : u32) : u32 -> (
+    let params := origin + 2 + solver.word b (origin + 1);
+    params + 2 + solver.word b params
+  )
+
+let {super} node :=
+  | (b : bytes) (i : u32) : u32 -> solver.word b (2800 + i)
+
+// The upper bounds of two comparison forms are the same words.
+let same_upper :=
+  | (b : bytes) (x y limit : u32) : bool -> (
+    let upper := proof.skip b (x + 1) limit;
+    let other := proof.skip b (y + 1) limit;
+    let width := proof.skip b upper limit - upper;
+    match width = proof.skip b other limit - other with
+      | true  -> same b upper other width
+      | false -> false
+  )
+
+let same :=
+  | (b : bytes) (x y count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match solver.word b x = solver.word b y with
+      | true  -> same b (x + 1) (y + 1) (count - 1)
+      | false -> false
 
 let lower_row :=
   | (b : bytes) (form limit r : u32) : u32 -> (
@@ -73,16 +94,106 @@ let lower_row :=
     stop
   )
 
-// Repeat the lower bound under j successors.
-let raised :=
-  | (b : bytes) (form limit j : u32) : u32 -> match j with
-    | 0 -> lower b form limit
-    | _ -> (
-      let _    := solver.put_text b "(suc " 0;
-      let stop := raised b form limit (j - 1);
-      let _    := solver.put_byte b 41;
-      stop
-    )
+// Successor steps from the bound in row 1 up to the bound in row 0, or 9
+// when their coefficients differ or the first is the larger.
+let rise :=
+  | (b : bytes) : u32 -> (
+    let steps := entry b 0 0 - entry b 1 0;
+    match true with
+      | _ when 8 < steps -> 9
+      | _ when gap b 1   -> steps
+      | _                -> 9
+  )
+
+let {super} entry :=
+  | (b : bytes) (r k : u32) : u32 -> solver.word b (proof.row r + k)
+
+let gap :=
+  | (b : bytes) (k : u32) : bool -> match k with
+    | 17 -> true
+    | _  -> match entry b 0 k = entry b 1 k with
+      | true  -> gap b (k + 1)
+      | false -> false
+
+// le (suc^i g) u, where g is the lower bound of the form at base, from a
+// proof of le (suc^j g) u by j - i uses of le_down. With one premise that
+// proof is the premise, with two their link.
+let down :=
+  | (b : bytes) (base upper limit i j count former latter : u32) : u32 ->
+    match i = j with
+      | true  -> match count with
+        | 1 -> prove b former limit
+        | _ -> link b upper limit former latter
+      | false -> (
+        let _ := solver.put_text b "(le_down " 0;
+        let _ := raised b base limit i;
+        let _ := solver.put_byte b 32;
+        let _ := path.side b upper limit;
+        let _ := down b base upper limit (i + 1) j count former latter;
+        solver.put_byte b 41
+      )
+
+// Rule 1 cites a hypothesis by stable identity, rule 2 combines naturals,
+// rules 4 to 7 rebuild paths and rules 8 to 10 use laws and induction. Rule 3
+// enumerates wrapping words and is refused like every unknown rule.
+let {super} prove :=
+  | (b : bytes) (i limit : u32) : u32 -> (
+    let origin := node b i;
+    let rule   := solver.word b origin;
+    let params := origin + 2 + solver.word b (origin + 1);
+    let form   := conclusion b origin;
+    match true with
+      | _ when solver.refused b -> 0
+      | _ when rule = 1     -> match solver.word b params = 1 with
+        | true  -> solver.put_named b "h" (solver.word b (params + 1))
+        | false -> solver.refuse b 1
+      | _ when rule = 2     -> weighted b origin form limit
+      | _ when rule = 3     -> solver.refuse b 6
+      | _ when rule - 4 < 4 -> path.by_rule b rule origin form limit
+      | _ when rule = 8     -> induction.instance     b origin limit
+      | _ when rule = 9     -> induction.hypothesis   b form   16
+      | _ when rule = 10    -> induction.by_induction b origin limit
+      | _                   -> solver.refuse b 3
+  )
+
+// Rule 2 is rebuilt for a closed conclusion, for weight one on one
+// premise, or for weight one on each of two premises in a chain.
+let weighted :=
+  | (b : bytes) (origin form limit : u32) : u32 -> (
+    let premises := solver.word b (origin + 1);
+    let params   := origin + 2 + premises;
+    let former   := solver.word b (origin + 2);
+    let latter   := solver.word b (origin + 3);
+    let light    := match solver.word b (params + 1) = 1 with
+      | true  -> match premises with
+        | 2 -> solver.word b (params + 2) = 1
+        | _ -> true
+      | false -> false;
+    match true with
+      | _ when premises = 0 -> closed b form limit
+      | _ when 2 < premises -> solver.refuse b 5
+      | _ when light -> match premises with
+        | 1 -> linear b form limit former
+        | _ -> chain b form limit former latter
+      | _            -> solver.refuse b 5
+  )
+
+// A combination without premises needs a closed conclusion.
+let closed :=
+  | (b : bytes) (form limit : u32) : u32 -> (
+    let _     := lower_row b form limit 0;
+    let _     := proof.form_row b (proof.skip b (form + 1) limit) 1;
+    let low   := solver.word b (proof.row 0);
+    let high  := solver.word b (proof.row 1);
+    let fixed := match proof.constant_row b 0 1 with
+      | true  -> proof.constant_row b 1 1
+      | false -> false;
+    match true with
+      | _ when high < low     -> solver.refuse b 4
+      | _ when 8 < high - low -> solver.refuse b 4
+      | _ when fixed          -> up b form limit (high - low)
+      | _                     -> solver.refuse b 4
+  )
 
 // A proof of le g (suc^j g), built from le_refl and j uses of le_step.
 let up :=
@@ -102,78 +213,30 @@ let up :=
       solver.put_byte b 41
     )
 
-// A combination without premises needs a closed conclusion.
-let closed :=
-  | (b : bytes) (form limit : u32) : u32 -> (
-    let _     := lower_row b form limit 0;
-    let _     := proof.form_row b (proof.skip b (form + 1) limit) 1;
-    let low   := solver.word b (proof.row 0);
-    let high  := solver.word b (proof.row 1);
-    let fixed := match proof.constant_row b 0 1 with
-      | true  -> proof.constant_row b 1 1
-      | false -> false;
-    match true with
-      | _ when high < low     -> solver.refuse b 4
-      | _ when 8 < high - low -> solver.refuse b 4
-      | _ when fixed          -> up b form limit (high - low)
-      | _                     -> solver.refuse b 4
-  )
+// The lower bound of a comparison form: x itself for x <= y, suc x for
+// x < y. Rows put the strict successor into the constant. A term form is
+// its own lower bound.
+let lower :=
+  | (b : bytes) (form limit : u32) : u32 -> match solver.word b form with
+    | 6 -> (
+      let _    := solver.put_text b "(suc " 0;
+      let stop := solver.form b (form + 1) limit;
+      let _    := solver.put_byte b 41;
+      stop
+    )
+    | 7 -> solver.form b (form + 1) limit
+    | _ -> solver.form b form limit
 
-let {super} entry :=
-  | (b : bytes) (r k : u32) : u32 -> solver.word b (proof.row r + k)
-
-let gap :=
-  | (b : bytes) (k : u32) : bool -> match k with
-    | 17 -> true
-    | _  -> match entry b 0 k = entry b 1 k with
-      | true  -> gap b (k + 1)
-      | false -> false
-
-let same :=
-  | (b : bytes) (x y count : u32) : bool -> match count with
-    | 0 -> true
-    | _ -> match solver.word b x = solver.word b y with
-      | true  -> same b (x + 1) (y + 1) (count - 1)
-      | false -> false
-
-// The upper bounds of two comparison forms are the same words.
-let same_upper :=
-  | (b : bytes) (x y limit : u32) : bool -> (
-    let upper := proof.skip b (x + 1) limit;
-    let other := proof.skip b (y + 1) limit;
-    let width := proof.skip b upper limit - upper;
-    match width = proof.skip b other limit - other with
-      | true  -> same b upper other width
-      | false -> false
-  )
-
-// Successor steps from the bound in row 1 up to the bound in row 0, or 9
-// when their coefficients differ or the first is the larger.
-let rise :=
-  | (b : bytes) : u32 -> (
-    let steps := entry b 0 0 - entry b 1 0;
-    match true with
-      | _ when 8 < steps -> 9
-      | _ when gap b 1   -> steps
-      | _                -> 9
-  )
-
-// From le p u where p is successor steps above g, le_down gives le g u.
-// The upper bounds must be the same words and the lower bounds must
-// differ by the steps alone.
-let linear :=
-  | (b : bytes) (form limit premise : u32) : u32 -> (
-    let cited := conclusion b (node b premise);
-    let alike := same_upper b form cited limit;
-    let upper := proof.skip b (form + 1) limit;
-    let _     := lower_row b cited limit 0;
-    let _     := lower_row b form  limit 1;
-    let steps := rise b;
-    match true with
-      | _ when 8 < steps -> solver.refuse b 4
-      | _ when alike     -> down b form upper limit 0 steps 1 premise 0
-      | _                -> solver.refuse b 4
-  )
+// Repeat the lower bound under j successors.
+let raised :=
+  | (b : bytes) (form limit j : u32) : u32 -> match j with
+    | 0 -> lower b form limit
+    | _ -> (
+      let _    := solver.put_text b "(suc " 0;
+      let stop := raised b form limit (j - 1);
+      let _    := solver.put_byte b 41;
+      stop
+    )
 
 // Two premises le p m and le q u with weight one form a chain when q is
 // successor steps above m and u is the goal's upper bound. Their link
@@ -199,24 +262,6 @@ let chain :=
       | _                 -> solver.refuse b 4
   )
 
-// le (suc^i g) u, where g is the lower bound of the form at base, from a
-// proof of le (suc^j g) u by j - i uses of le_down. With one premise that
-// proof is the premise, with two their link.
-let down :=
-  | (b : bytes) (base upper limit i j count former latter : u32) : u32 ->
-    match i = j with
-      | true  -> match count with
-        | 1 -> prove b former limit
-        | _ -> link b upper limit former latter
-      | false -> (
-        let _ := solver.put_text b "(le_down " 0;
-        let _ := raised b base limit i;
-        let _ := solver.put_byte b 32;
-        let _ := path.side b upper limit;
-        let _ := down b base upper limit (i + 1) j count former latter;
-        solver.put_byte b 41
-      )
-
 // le_trans p m u P Q' proves le p u from the chain's premises P and Q,
 // where Q' lowers Q : le q u to le m u.
 let link :=
@@ -236,49 +281,4 @@ let link :=
     let _      := solver.put_byte b 32;
     let _      := down b middle upper limit 0 joint 1 latter 0;
     solver.put_byte b 41
-  )
-
-// Rule 2 is rebuilt for a closed conclusion, for weight one on one
-// premise, or for weight one on each of two premises in a chain.
-let weighted :=
-  | (b : bytes) (origin form limit : u32) : u32 -> (
-    let premises := solver.word b (origin + 1);
-    let params   := origin + 2 + premises;
-    let former   := solver.word b (origin + 2);
-    let latter   := solver.word b (origin + 3);
-    let light    := match solver.word b (params + 1) = 1 with
-      | true  -> match premises with
-        | 2 -> solver.word b (params + 2) = 1
-        | _ -> true
-      | false -> false;
-    match true with
-      | _ when premises = 0 -> closed b form limit
-      | _ when 2 < premises -> solver.refuse b 5
-      | _ when light -> match premises with
-        | 1 -> linear b form limit former
-        | _ -> chain b form limit former latter
-      | _            -> solver.refuse b 5
-  )
-
-// Rule 1 cites a hypothesis by stable identity, rule 2 combines naturals,
-// rules 4 to 7 rebuild paths and rules 8 to 10 use laws and induction. Rule 3
-// enumerates wrapping words and is refused like every unknown rule.
-let {super} prove :=
-  | (b : bytes) (i limit : u32) : u32 -> (
-    let origin := node b i;
-    let rule   := solver.word b origin;
-    let params := origin + 2 + solver.word b (origin + 1);
-    let form   := conclusion b origin;
-    match true with
-      | _ when solver.refused b -> 0
-      | _ when rule = 1     -> match solver.word b params = 1 with
-        | true  -> solver.put_named b "h" (solver.word b (params + 1))
-        | false -> solver.refuse b 1
-      | _ when rule = 2     -> weighted b origin form limit
-      | _ when rule = 3     -> solver.refuse b 6
-      | _ when rule - 4 < 4 -> path.by_rule b rule origin form limit
-      | _ when rule = 8     -> induction.instance     b origin limit
-      | _ when rule = 9     -> induction.hypothesis   b form   16
-      | _ when rule = 10    -> induction.by_induction b origin limit
-      | _                   -> solver.refuse b 3
   )

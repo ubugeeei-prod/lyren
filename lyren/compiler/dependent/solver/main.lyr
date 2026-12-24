@@ -15,74 +15,45 @@ let env.package.dependent.solver.induction
 let env.package.dependent.solver.path
 let env.package.dependent.solver.proof
 
-let variables :=
-  | (b : bytes) (slot : u32) : u32 -> match slot = solver.word b 0 with
-    | true  -> 0
-    | false -> (
-      let _ := match solver.word b (4976 + slot) with
-        | 1 -> 0
-        | _ -> solver.refuse b 6;
-      let _ := solver.put_named b " v" slot;
-      variables b (slot + 1)
-    )
+// Stdin holds the selected frame index as one word, then the frames.
+let main :=
+  | (_ : u32) -> frames (alloc 964096) 0 (input 0)
 
-let hypotheses :=
-  | (b : bytes) (i : u32) : u32 -> match i = solver.word b 2 with
-    | true  -> 0
-    | false -> (
-      let _ := solver.put_named b " (h" (solver.word b (1040 + i * 2));
-      let _ := solver.put_text b " : " 0;
-      let _ := proof.term_text b (solver.word b (1041 + i * 2));
-      let _ := solver.put_byte b 41;
-      hypotheses b (i + 1)
-    )
-
-// Binders are the variables and every fact in scope, in order. Paths first
-// bind their carriers. After the variables comes induction over each carrier
-// with constructors.
-let binders :=
-  | (b : bytes) : u32 -> (
-    let _ := match true with
-      | _ when solver.word b 6 = 4 -> (
-        let _ := path.plain_carrier b;
-        let _ := path.carriers b 0;
-        let _ := path.elements b 0;
-        induction.principles b 16
-      )
-      | _ when solver.word b 0 = 0 -> 0
+// Checking the prelude and one proof takes a large share of the B0 fuel
+// of a process, so each run checks the replays of one selected frame. The
+// frames before it are read and dropped, the ones after it stay unread.
+let frames :=
+  | (b : bytes) (frame selected : u32) : u32 -> (
+    let low := read 0;
+    match low with
+      | 4294967295 -> frame
       | _ -> (
-        let _ := solver.put_text b " (" 0;
-        let _ := variables b 0;
-        solver.put_text b " : nat)" 0
-      );
-    hypotheses b 0
+        let count := input_after low;
+        match frame = selected with
+          | true  -> session b frame (read_words b 0 count)
+          | false -> (
+            let _ := drop count;
+            frames b (frame + 1) selected
+          )
+      )
   )
 
-// The declared type is the original goal under its binders. Only the
-// value comes from the certificate.
-let declaration :=
-  | (b : bytes) (goal limit count : u32) : u32 -> (
-    let bound := 0 < solver.word b 0 + solver.word b 2;
-    let _     := solver.put_text b "let goal_proof :" 0;
-    let _     := match bound with
-      | true  -> (
-        let _ := solver.put_text b " forall" 0;
-        let _ := binders b;
-        solver.put_text b " ->" 0
-      )
-      | false -> 0;
-    let _ := solver.put_byte b 32;
-    let _ := proof.term_text b goal;
-    let _ := solver.put_text b " :=\n" 0;
-    let _ := match bound with
-      | true  -> (
-        let _ := solver.put_text b " |" 0;
-        let _ := binders b;
-        solver.put_text b " ->\n" 0
-      )
-      | false -> 0;
-    let _ := check.prove b (count - 1) limit;
-    solver.put_byte b 10
+let input_after :=
+  | (low : u32) : u32 -> (
+    let b := read 0;
+    let c := read 0;
+    let d := read 0;
+    match d with
+      | 4294967295 -> write 256
+      | _          -> low + b * 256 + c * 65536 + d * 16777216
+  )
+
+// The registers and the words of the certificate variables start at zero.
+let session :=
+  | (b : bytes) (frame count : u32) : u32 -> (
+    let _ := clear_bytes b 24576 24640;
+    let _ := clear_bytes b 29632 29696;
+    commands b frame 0 count
   )
 
 let clear_bytes :=
@@ -93,16 +64,22 @@ let clear_bytes :=
       clear_bytes b (at + 1) end
     )
 
-// The checker keeps its registers below 64 and its global buckets at the
-// end of the arena. Clear both so every obligation starts fresh.
-let kernel :=
-  | (b : bytes) : u32 -> (
-    let _ := clear_bytes b 0 64;
-    let _ := clear_bytes b 960000 964096;
-    let _ := declarations.check_all b (solver.word b 4);
-    match failed b with
-      | true  -> error_position (get (b, 28)) (load32 b 32)
-      | false -> write 75
+let commands :=
+  | (b : bytes) (frame at end : u32) : u32 -> match at < end with
+    | false -> 0
+    | true  -> commands b frame (command b frame at end) end
+
+// Apply one command and return the position of the next one.
+let command :=
+  | (b : bytes) (frame at end : u32) : u32 -> (
+    let opcode := frame_word b at;
+    let y      := frame_word b (at + 2);
+    let taken  := width opcode y;
+    let z      := frame_word b (at + 3);
+    let _      := apply b frame opcode at (frame_word b (at + 1)) y z;
+    match taken with
+      | 0 -> end
+      | _ -> at + taken
   )
 
 // The words of the selected frame follow the plan from arena byte 44,544 to
@@ -110,49 +87,72 @@ let kernel :=
 let frame_word :=
   | (b : bytes) (at : u32) : u32 -> load32 b ((11136 + at) * 4)
 
-let keep :=
-  | (b : bytes) (at n : u32) : u32 -> store32 b ((11136 + at) * 4) n
+// Command widths follow the session wire format. Zero ends the frame.
+let width :=
+  | (opcode length : u32) : u32 -> match opcode with
+    | 1  -> 3
+    | 2  -> 2
+    | 3  -> 3
+    | 4  -> 4
+    | 5  -> 4
+    | 6  -> 3
+    | 7  -> 3
+    | 8  -> 3
+    | 9  -> 1
+    | 10 -> 1
+    | 11 -> 5
+    | 12 -> 3 + length
+    | 13 -> 4
+    | 14 -> 2
+    | 15 -> 3
+    | 16 -> 3
+    | 17 -> 3
+    | 18 -> 2
+    | _  -> 0
 
-let copy :=
-  | (b : bytes) (from at count : u32) : u32 -> match count with
-    | 0 -> at
-    | _ -> (
-      let _ := solver.set b at (frame_word b from);
-      copy b (from + 1) (at + 1) (count - 1)
-    )
+let apply :=
+  | (b : bytes) (frame opcode at x y z : u32) : u32 -> match opcode with
+    | 2  -> variable b x
+    | 3  -> proof.add_term b 2 x y 0
+    | 4  -> operand_term b 3 x y z
+    | 5  -> operand_term b 4 x y z
+    | 6  -> operand_term b 6 3 x y
+    | 7  -> operand_term b 7 3 x y
+    | 8  -> proof.assume b x y
+    | 9  -> proof.push b
+    | 10 -> proof.pop  b
+    | 12 -> replay b frame x (at + 3) y
+    | 13 -> connective b x y z
+    | 14 -> path.proof_variable b x
+    | 15 -> path.application  b x y
+    | 16 -> path.declare_sort b x y
+    | 17 -> induction.law b x y
+    | 18 -> induction.constructor b x
+    | _  -> 0
 
-// The largest constant among the declared terms, at most 24.
-let largest :=
-  | (b : bytes) (t best : u32) : u32 -> match t = solver.word b 1 with
-    | true  -> best
-    | false -> (
-      let constant := match proof.term b t 0 with
-        | 2 -> proof.term b t 2
-        | _ -> 0;
-      let wider := match true with
-        | _ when 24 < constant   -> 24
-        | _ when best < constant -> constant
-        | _                      -> best;
-      largest b (t + 1) wider
-    )
+// Record the slot word; the variable term carries the sort alone.
+let {super} variable :=
+  | (b : bytes) (word : u32) : u32 -> (
+    let slot := solver.word b 0;
+    match slot < 16 with
+      | false -> proof.add_term b 0 0 0 0
+      | true  -> (
+        let _ := solver.set b (4976 + slot) word;
+        let _ := solver.set b 0 (slot + 1);
+        proof.add_term b 1 (word % 256) slot 0
+      )
+  )
 
-// The goal selects the theory, and only that theory's prelude precedes
-// the obligation. A natural goal needs the numerals of its constants and a
-// path the marks of the variables that its statement binds.
-let choose_theory :=
-  | (b : bytes) (goal : u32) : u32 -> (
-    let about_paths := match goal < solver.word b 1 with
-      | true  -> proof.term b goal 0 = 14
+// A reference to a later term becomes kind 0, which every printer refuses.
+let {super} operand_term :=
+  | (b : bytes) (kind sort_id x y : u32) : u32 -> (
+    let known   := solver.word b 1;
+    let earlier := match x < known with
+      | true  -> y < known
       | false -> false;
-    let theory := match about_paths with
-      | true  -> 4
-      | false -> 1;
-    let _ := solver.set     b 4      0;
-    let _ := solver.set     b 6      theory;
-    let _ := solver.prelude b theory 0;
-    match theory with
-      | 1 -> solver.numerals b 1 (largest b 0 0)
-      | _ -> path.used b goal
+    match earlier with
+      | true  -> proof.add_term b kind sort_id x y
+      | false -> proof.add_term b 0 0 0 0
   )
 
 // Copy the certificate before reading it, so every position it names
@@ -190,53 +190,129 @@ let replay :=
     solver.set b 5 prior
   )
 
-// A reference to a later term becomes kind 0, which every printer refuses.
-let {super} operand_term :=
-  | (b : bytes) (kind sort_id x y : u32) : u32 -> (
-    let known   := solver.word b 1;
-    let earlier := match x < known with
-      | true  -> y < known
+// The goal selects the theory, and only that theory's prelude precedes
+// the obligation. A natural goal needs the numerals of its constants and a
+// path the marks of the variables that its statement binds.
+let choose_theory :=
+  | (b : bytes) (goal : u32) : u32 -> (
+    let about_paths := match goal < solver.word b 1 with
+      | true  -> proof.term b goal 0 = 14
       | false -> false;
-    match earlier with
-      | true  -> proof.add_term b kind sort_id x y
-      | false -> proof.add_term b 0 0 0 0
+    let theory := match about_paths with
+      | true  -> 4
+      | false -> 1;
+    let _ := solver.set     b 4      0;
+    let _ := solver.set     b 6      theory;
+    let _ := solver.prelude b theory 0;
+    match theory with
+      | 1 -> solver.numerals b 1 (largest b 0 0)
+      | _ -> path.used b goal
   )
 
-// Record the slot word; the variable term carries the sort alone.
-let {super} variable :=
-  | (b : bytes) (word : u32) : u32 -> (
-    let slot := solver.word b 0;
-    match slot < 16 with
-      | false -> proof.add_term b 0 0 0 0
+// The largest constant among the declared terms, at most 24.
+let largest :=
+  | (b : bytes) (t best : u32) : u32 -> match t = solver.word b 1 with
+    | true  -> best
+    | false -> (
+      let constant := match proof.term b t 0 with
+        | 2 -> proof.term b t 2
+        | _ -> 0;
+      let wider := match true with
+        | _ when 24 < constant   -> 24
+        | _ when best < constant -> constant
+        | _                      -> best;
+      largest b (t + 1) wider
+    )
+
+let copy :=
+  | (b : bytes) (from at count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> (
+      let _ := solver.set b at (frame_word b from);
+      copy b (from + 1) (at + 1) (count - 1)
+    )
+
+// The declared type is the original goal under its binders. Only the
+// value comes from the certificate.
+let declaration :=
+  | (b : bytes) (goal limit count : u32) : u32 -> (
+    let bound := 0 < solver.word b 0 + solver.word b 2;
+    let _     := solver.put_text b "let goal_proof :" 0;
+    let _     := match bound with
       | true  -> (
-        let _ := solver.set b (4976 + slot) word;
-        let _ := solver.set b 0 (slot + 1);
-        proof.add_term b 1 (word % 256) slot 0
+        let _ := solver.put_text b " forall" 0;
+        let _ := binders b;
+        solver.put_text b " ->" 0
       )
+      | false -> 0;
+    let _ := solver.put_byte b 32;
+    let _ := proof.term_text b goal;
+    let _ := solver.put_text b " :=\n" 0;
+    let _ := match bound with
+      | true  -> (
+        let _ := solver.put_text b " |" 0;
+        let _ := binders b;
+        solver.put_text b " ->\n" 0
+      )
+      | false -> 0;
+    let _ := check.prove b (count - 1) limit;
+    solver.put_byte b 10
   )
 
-// Command widths follow the session wire format. Zero ends the frame.
-let width :=
-  | (opcode length : u32) : u32 -> match opcode with
-    | 1  -> 3
-    | 2  -> 2
-    | 3  -> 3
-    | 4  -> 4
-    | 5  -> 4
-    | 6  -> 3
-    | 7  -> 3
-    | 8  -> 3
-    | 9  -> 1
-    | 10 -> 1
-    | 11 -> 5
-    | 12 -> 3 + length
-    | 13 -> 4
-    | 14 -> 2
-    | 15 -> 3
-    | 16 -> 3
-    | 17 -> 3
-    | 18 -> 2
-    | _  -> 0
+// Binders are the variables and every fact in scope, in order. Paths first
+// bind their carriers. After the variables comes induction over each carrier
+// with constructors.
+let binders :=
+  | (b : bytes) : u32 -> (
+    let _ := match true with
+      | _ when solver.word b 6 = 4 -> (
+        let _ := path.plain_carrier b;
+        let _ := path.carriers b 0;
+        let _ := path.elements b 0;
+        induction.principles b 16
+      )
+      | _ when solver.word b 0 = 0 -> 0
+      | _ -> (
+        let _ := solver.put_text b " (" 0;
+        let _ := variables b 0;
+        solver.put_text b " : nat)" 0
+      );
+    hypotheses b 0
+  )
+
+let variables :=
+  | (b : bytes) (slot : u32) : u32 -> match slot = solver.word b 0 with
+    | true  -> 0
+    | false -> (
+      let _ := match solver.word b (4976 + slot) with
+        | 1 -> 0
+        | _ -> solver.refuse b 6;
+      let _ := solver.put_named b " v" slot;
+      variables b (slot + 1)
+    )
+
+let hypotheses :=
+  | (b : bytes) (i : u32) : u32 -> match i = solver.word b 2 with
+    | true  -> 0
+    | false -> (
+      let _ := solver.put_named b " (h" (solver.word b (1040 + i * 2));
+      let _ := solver.put_text b " : " 0;
+      let _ := proof.term_text b (solver.word b (1041 + i * 2));
+      let _ := solver.put_byte b 41;
+      hypotheses b (i + 1)
+    )
+
+// The checker keeps its registers below 64 and its global buckets at the
+// end of the arena. Clear both so every obligation starts fresh.
+let kernel :=
+  | (b : bytes) : u32 -> (
+    let _ := clear_bytes b 0 64;
+    let _ := clear_bytes b 960000 964096;
+    let _ := declarations.check_all b (solver.word b 4);
+    match failed b with
+      | true  -> error_position (get (b, 28)) (load32 b 32)
+      | false -> write 75
+  )
 
 // Of the connectives only a path has a reconstruction. Any other one
 // becomes kind 0, which every printer refuses.
@@ -244,66 +320,6 @@ let connective :=
   | (b : bytes) (kind x y : u32) : u32 -> match kind with
     | 14 -> operand_term b 14 3 x y
     | _  -> proof.add_term b 0 0 0 0
-
-let apply :=
-  | (b : bytes) (frame opcode at x y z : u32) : u32 -> match opcode with
-    | 2  -> variable b x
-    | 3  -> proof.add_term b 2 x y 0
-    | 4  -> operand_term b 3 x y z
-    | 5  -> operand_term b 4 x y z
-    | 6  -> operand_term b 6 3 x y
-    | 7  -> operand_term b 7 3 x y
-    | 8  -> proof.assume b x y
-    | 9  -> proof.push b
-    | 10 -> proof.pop  b
-    | 12 -> replay b frame x (at + 3) y
-    | 13 -> connective b x y z
-    | 14 -> path.proof_variable b x
-    | 15 -> path.application  b x y
-    | 16 -> path.declare_sort b x y
-    | 17 -> induction.law b x y
-    | 18 -> induction.constructor b x
-    | _  -> 0
-
-// Apply one command and return the position of the next one.
-let command :=
-  | (b : bytes) (frame at end : u32) : u32 -> (
-    let opcode := frame_word b at;
-    let y      := frame_word b (at + 2);
-    let taken  := width opcode y;
-    let z      := frame_word b (at + 3);
-    let _      := apply b frame opcode at (frame_word b (at + 1)) y z;
-    match taken with
-      | 0 -> end
-      | _ -> at + taken
-  )
-
-let commands :=
-  | (b : bytes) (frame at end : u32) : u32 -> match at < end with
-    | false -> 0
-    | true  -> commands b frame (command b frame at end) end
-
-// One little-endian word of the input. A truncated word traps.
-let input :=
-  | (_ : u32) : u32 -> input_after (read 0)
-
-let input_after :=
-  | (low : u32) : u32 -> (
-    let b := read 0;
-    let c := read 0;
-    let d := read 0;
-    match d with
-      | 4294967295 -> write 256
-      | _          -> low + b * 256 + c * 65536 + d * 16777216
-  )
-
-let drop :=
-  | (count : u32) : u32 -> match count with
-    | 0 -> 0
-    | _ -> (
-      let _ := input 0;
-      drop (count - 1)
-    )
 
 let read_words :=
   | (b : bytes) (i count : u32) : u32 -> match true with
@@ -314,33 +330,17 @@ let read_words :=
       read_words b (i + 1) count
     )
 
-// Checking the prelude and one proof takes a large share of the B0 fuel
-// of a process, so each run checks the replays of one selected frame. The
-// frames before it are read and dropped, the ones after it stay unread.
-let frames :=
-  | (b : bytes) (frame selected : u32) : u32 -> (
-    let low := read 0;
-    match low with
-      | 4294967295 -> frame
-      | _ -> (
-        let count := input_after low;
-        match frame = selected with
-          | true  -> session b frame (read_words b 0 count)
-          | false -> (
-            let _ := drop count;
-            frames b (frame + 1) selected
-          )
-      )
-  )
+let keep :=
+  | (b : bytes) (at n : u32) : u32 -> store32 b ((11136 + at) * 4) n
 
-// The registers and the words of the certificate variables start at zero.
-let session :=
-  | (b : bytes) (frame count : u32) : u32 -> (
-    let _ := clear_bytes b 24576 24640;
-    let _ := clear_bytes b 29632 29696;
-    commands b frame 0 count
-  )
+// One little-endian word of the input. A truncated word traps.
+let input :=
+  | (_ : u32) : u32 -> input_after (read 0)
 
-// Stdin holds the selected frame index as one word, then the frames.
-let main :=
-  | (_ : u32) -> frames (alloc 964096) 0 (input 0)
+let drop :=
+  | (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := input 0;
+      drop (count - 1)
+    )

@@ -14,8 +14,42 @@ let env.package.dependent.systems
 let env.package.dependent.tests.faces.text
 let env.package.dependent.tests.faces.text.(accept, emit, missing, take)
 
+// Whether two sides of a system always say the same where they meet, or two
+// values and a cell where they differ.
+let agreement := (
+  | agree
+  | differ (u32, u32, u32)
+)
+
+let {super} answer_problem :=
+  | (b names t answer : bytes) : u32 -> match missing t " : " (load32 t 0 + 1) 0 with
+    | 0 -> match declare b names t with
+      | agree -> answer_problem b names t answer
+      | differ (u, v, cell) -> (
+        let _ := text.skip_string t;
+        reject_values b answer u v cell
+      )
+    | _ -> match accept t "under " with
+      | 0 -> answer_question b names t answer (faces.true_face b)
+      | _ -> (
+        let f := text.read_face b names t;
+        let _ := take t ", ";
+        answer_question b names t answer f
+      )
+
+// Read the sides of a value up to the next part of the problem.
+let declare :=
+  | (b names t : bytes) : agreement -> (
+    let value := take_value t;
+    let _     := take t " : ";
+    let s     := read_system b names t;
+    let _     := take t "; ";
+    let _     := text.set_name names value s;
+    compare_sides b names (faces.true_face b) s (third b s)
+  )
+
 let take_value :=
-  | (t : bytes) -> (
+  | (t : bytes) : u32 -> (
     let value := text.peek t;
     let _     := text.ensure (value - 97 < 26);
     let _     := text.ensure (2 < value - 105);
@@ -44,37 +78,6 @@ let read_sides :=
       | _ -> systems.side b f value (read_sides b names t)
   )
 
-// What a value is on a cell. A side that holds there decides, if there is one.
-let value_on :=
-  | (b names : bytes) (value cell : u32) : u32 -> (
-    let found := systems.side_on b (text.named names value) cell;
-    match found with
-      | 0 -> value
-      | _ -> value_on b names (second b found) cell
-  )
-
-// The first cell of a face, as a face of its own.
-let first_cell :=
-  | (b : bytes) (f : u32) -> node b 55 0 (first b f) 0 0
-
-// The first cell of a face where two values differ, or zero.
-let difference :=
-  | (b names : bytes) (u v f : u32) : u32 -> match f with
-    | 0 -> 0
-    | _ -> (
-      let cell := first_cell b f;
-      match value_on b names u cell - value_on b names v cell with
-        | 0 -> difference b names u v (second b f)
-        | _ -> cell
-    )
-
-// Whether two sides of a system always say the same where they meet, or two
-// values and a cell where they differ.
-let agreement := (
-  | agree
-  | differ (u32, u32, u32)
-)
-
 let compare_sides :=
   | (b names : bytes) (ambient x y : u32) : agreement -> (
     let (left, right, f) := systems.next_overlap b ambient x y;
@@ -87,8 +90,32 @@ let compare_sides :=
       | _               -> differ (u, v, cell)
   )
 
+// The first cell of a face where two values differ, or zero.
+let difference :=
+  | (b names : bytes) (u v f : u32) : u32 -> match f with
+    | 0 -> 0
+    | _ -> (
+      let cell := first_cell b f;
+      match value_on b names u cell - value_on b names v cell with
+        | 0 -> difference b names u v (second b f)
+        | _ -> cell
+    )
+
+// The first cell of a face, as a face of its own.
+let first_cell :=
+  | (b : bytes) (f : u32) : u32 -> node b 55 0 (first b f) 0 0
+
+// What a value is on a cell. A side that holds there decides, if there is one.
+let value_on :=
+  | (b names : bytes) (value cell : u32) : u32 -> (
+    let found := systems.side_on b (text.named names value) cell;
+    match found with
+      | 0 -> value
+      | _ -> value_on b names (second b found) cell
+  )
+
 let reject_values :=
-  | (b answer : bytes) (u v cell : u32) -> (
+  | (b answer : bytes) (u v cell : u32) : u32 -> (
     let _ := emit answer "rejected, " 0;
     let _ := text.emit_byte answer u;
     let _ := emit answer " and " 0;
@@ -96,6 +123,18 @@ let reject_values :=
     let _ := emit answer " differ on " 0;
     text.emit_face b answer cell
   )
+
+let answer_question :=
+  | (b names t answer : bytes) (ambient : u32) : u32 -> match 0 with
+    | _ when 0 < accept t "check "   -> answer_check b names t answer ambient
+    | _ when 0 < accept t "compose " ->
+      answer_composition b names t answer (one_cell b ambient)
+    | _ -> (
+      let value := take_value t;
+      let _     := take t " at ";
+      let f     := faces.both b ambient (text.read_face b names t);
+      emit_value b names answer value (one_cell b f)
+    )
 
 // A system must agree with itself and have a value on all of a face.
 let answer_check :=
@@ -113,17 +152,17 @@ let answer_check :=
         )
   )
 
-// A value on a cell, which remains if no side decides.
-let emit_value :=
-  | (b names answer : bytes) (value cell : u32) : u32 -> (
-    let found := value_on b names value cell;
-    let _     := text.emit_byte answer found;
-    match found - value with
-      | 0 -> (
-        let _ := emit answer " at " 0;
-        text.emit_face b answer cell
-      )
-      | _ -> 0
+let answer_composition :=
+  | (b names t answer : bytes) (cell : u32) : u32 -> (
+    let k    := text.take_dimension names t;
+    let _    := take t " ";
+    let tube := read_system b names t;
+    let _    := take t " ";
+    let base := take_value t;
+    match true with
+      | _ when systems.independent b k (systems.extent_of b tube) ->
+        answer_box b names answer k tube base cell
+      | _ -> emit answer "rejected, the extent depends on the dimension" 0
   )
 
 let answer_box :=
@@ -141,62 +180,23 @@ let answer_box :=
           emit_value b names answer (second b x) end
         )
 
-let answer_composition :=
-  | (b names t answer : bytes) (cell : u32) : u32 -> (
-    let k    := text.take_dimension names t;
-    let _    := take t " ";
-    let tube := read_system b names t;
-    let _    := take t " ";
-    let base := take_value t;
-    match true with
-      | _ when systems.independent b k (systems.extent_of b tube) ->
-        answer_box b names answer k tube base cell
-      | _ -> emit answer "rejected, the extent depends on the dimension" 0
+// A value on a cell, which remains if no side decides.
+let emit_value :=
+  | (b names answer : bytes) (value cell : u32) : u32 -> (
+    let found := value_on b names value cell;
+    let _     := text.emit_byte answer found;
+    match found - value with
+      | 0 -> (
+        let _ := emit answer " at " 0;
+        text.emit_face b answer cell
+      )
+      | _ -> 0
   )
 
 // Composition and a value are asked for on a single cell.
 let one_cell :=
-  | (b : bytes) (f : u32) -> (
+  | (b : bytes) (f : u32) : u32 -> (
     let _ := text.ensure (0 < f);
     let _ := text.ensure (second b f = 0);
     f
   )
-
-let answer_question :=
-  | (b names t answer : bytes) (ambient : u32) : u32 -> match 0 with
-    | _ when 0 < accept t "check "   -> answer_check b names t answer ambient
-    | _ when 0 < accept t "compose " ->
-      answer_composition b names t answer (one_cell b ambient)
-    | _ -> (
-      let value := take_value t;
-      let _     := take t " at ";
-      let f     := faces.both b ambient (text.read_face b names t);
-      emit_value b names answer value (one_cell b f)
-    )
-
-// Read the sides of a value up to the next part of the problem.
-let declare :=
-  | (b names t : bytes) : agreement -> (
-    let value := take_value t;
-    let _     := take t " : ";
-    let s     := read_system b names t;
-    let _     := take t "; ";
-    let _     := text.set_name names value s;
-    compare_sides b names (faces.true_face b) s (third b s)
-  )
-
-let {super} answer_problem :=
-  | (b names t answer : bytes) : u32 -> match missing t " : " (load32 t 0 + 1) 0 with
-    | 0 -> match declare b names t with
-      | agree -> answer_problem b names t answer
-      | differ (u, v, cell) -> (
-        let _ := text.skip_string t;
-        reject_values b answer u v cell
-      )
-    | _ -> match accept t "under " with
-      | 0 -> answer_question b names t answer (faces.true_face b)
-      | _ -> (
-        let f := text.read_face b names t;
-        let _ := take t ", ";
-        answer_question b names t answer f
-      )
