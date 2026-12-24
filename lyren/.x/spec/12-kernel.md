@@ -92,6 +92,10 @@ equations from tactics, compiler optimizations or ownership evidence.
   unknown families and HIT signatures without checked composition and
   elimination rules. Do not assume uniqueness of identity proofs.
 
+[A library](../../compiler/dependent/faces.md) already computes with the
+faces of this section. The [dependent checker](../../compiler/dependent/)
+has no dimensions, systems or composition yet.
+
 ## Path induction
 
 The [dependent checker](../../compiler/dependent/paths.md) has no interval
