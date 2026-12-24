@@ -182,7 +182,10 @@ let semigroup :=
   | {u : level} (a : type u) : type u -> (f : a -> a -> a, associative f)
 
 let first :=
-  | {u : level} (a : type u) : semigroup a -> (| (x y : a) -> x, | (x y z : a) -> refl)
+  | {u : level} (a : type u) : semigroup a -> (
+    | (x y : a)   -> x,
+    | (x y z : a) -> refl
+  )
 ```
 
 ### Order
