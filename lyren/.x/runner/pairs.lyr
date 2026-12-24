@@ -36,11 +36,17 @@ let counting := (
 let counted_by :=
   | (request : u32) (dialect : source_dialect) (environment : bytes)
     (parsed : syntax_claim) (checked : check_claim) : counting -> match request with
-      | _ when self_contained dialect environment -> match request with
-        | _ when claims_check checked   -> counted
-        | 87 when recovered_tree parsed -> counted
-        | _                             -> passed_over
-      | _                                         -> passed_over
+      | 87 when self_contained dialect environment -> match parsed with
+        | recovered_tree _ -> counted
+        | complete_tree _  -> counts_check checked
+        | no_tree          -> counts_check checked
+      | _ when self_contained dialect environment  -> counts_check checked
+      | _                                          -> passed_over
+
+let counts_check :=
+  | (checked : check_claim) : counting -> match checked with
+    | no_check   -> passed_over
+    | check_of _ -> counted
 
 // A request wants one case. The shard reached it, or that many cases that
 // the request counts come before it.
@@ -201,12 +207,12 @@ let checked_line :=
 // s to e that the checker printed: accepted, or rejected with the word of
 // its rule at an offset within its finding, as in rejected scope@13.
 let next_required :=
-  | (id source : bytes) (check_claim (_, _, _, verdict, _, _, _, refused) : check_claim)
-    (b : bytes) (s e : u32) : u32 -> match size verdict with
-    | _ when check_same verdict "accept" 0 -> match checked_line b s e with
+  | (id source : bytes) (verdict : check_verdict) (b : bytes) (s e : u32) : u32 ->
+    match verdict with
+    | accepts _ -> match checked_line b s e with
       | unit_accepted -> 0
       | unit_refused  -> case_fail id "the next checker does not accept it"
-    | _ -> (
+    | rejects refused -> (
       let finding (rule, at) := refused;
       let head   := check_join "rejected " (check_join (next_word rule) "@");
       let start  := s + size head;
@@ -220,15 +226,16 @@ let next_required :=
 // The claim that the checker's line satisfies, empty for a check that does
 // not name the next-dialect checker.
 let next_claim :=
-  | (id source : bytes) (checked : check_claim) (b : bytes) (s e : u32) : bytes -> (
-    let checker := checker_of checked;
-    match size checker with
-      | _ when check_same checker "next" 0 -> (
-        let _ := next_required id source checked b s e;
+  | (id source : bytes) (checked : check_claim) (b : bytes) (s e : u32) : bytes ->
+    match checked with
+    | no_check -> ""
+    | check_of (_, checker, _, verdict) -> match checker with
+      | no_checker        -> ""
+      | dependent_checker -> ""
+      | next_checker -> (
+        let _ := next_required id source verdict b s e;
         ", check pass"
       )
-      | _                                  -> ""
-  )
 
 // Pair a check case with its four observation lines from s: the group
 // filter's, the checker's, the evaluator's and the native run's. A check
@@ -396,8 +403,7 @@ let blank_until :=
 // text or past it after spaces and tabs, where a missing node would be.
 // The filter checks modules, so a fragment fails at its first byte.
 let syntax_error_note :=
-  | (source : bytes) (syntax_claim (_, _, missing) : syntax_claim) (b : bytes)
-    (n : u32) : bytes -> (
+  | (source : bytes) (missing : finding) (b : bytes) (n : u32) : bytes -> (
     let finding (_, at) := missing;
     let offset := decimal_from b 4 (reply_head b 0 n) 0;
     match offset with
@@ -457,21 +463,22 @@ let accepted_as :=
 // the code of its rule within its finding. A pending check, or one that
 // names the next-dialect checker, claims nothing of the reply.
 let dependent_required :=
-  | (id source : bytes) (checked : check_claim) (b : bytes) (n : u32)
-    (kind : dependent_reply) : u32 -> (
-    let check_claim (_, _, _, verdict, inferred, erased, _, refused) := checked;
-    let accepting := "the dependent checker does not accept it";
-    let rejecting := "the dependent checker does not reject it";
-    match size verdict with
-      | _ when check_same verdict "accept" 0 -> match kind with
-        | lists_types    -> accepted_as id inferred erased b n
-        | reports_error  -> case_fail id accepting
-        | ends_otherwise -> case_fail id accepting
-      | _ -> match kind with
-        | reports_error  -> rejected_as id source refused b n
-        | lists_types    -> case_fail id rejecting
-        | ends_otherwise -> case_fail id rejecting
-  )
+  | (id source : bytes) (verdict : check_verdict) (b : bytes) (n : u32)
+    (kind : dependent_reply) : u32 -> match verdict with
+      | accepts (inferred, erased, _) -> (
+        let why := "the dependent checker does not accept it";
+        match kind with
+          | lists_types    -> accepted_as id inferred erased b n
+          | reports_error  -> case_fail id why
+          | ends_otherwise -> case_fail id why
+      )
+      | rejects refused -> (
+        let why := "the dependent checker does not reject it";
+        match kind with
+          | reports_error  -> rejected_as id source refused b n
+          | lists_types    -> case_fail id why
+          | ends_otherwise -> case_fail id why
+      )
 
 // A check that names the dependent checker accepts, with the inferred type
 // and the zero list of target when the case gives them, or rejects with
@@ -479,27 +486,26 @@ let dependent_required :=
 // names the next-dialect checker, claims nothing of the reply.
 let check_required :=
   | (id source : bytes) (checked : check_claim) (b : bytes) (n : u32)
-    (kind : dependent_reply) : bytes -> (
-    let check_claim (status, checker, _, _, _, _, _, _) := checked;
-    match size checker with
-      | _ when check_same status "pending" 0 -> ", check pending"
-      | _ when check_same checker "next" 0   -> ""
-      | _ -> (
-        let _ := dependent_required id source checked b n kind;
-        ", check pass"
-      )
-  )
+    (kind : dependent_reply) : bytes -> match checked with
+      | no_check -> ""
+      | check_of (_, checker, _, verdict) -> match checker with
+        | no_checker   -> ", check pending"
+        | next_checker -> ""
+        | dependent_checker -> (
+          let _ := dependent_required id source verdict b n kind;
+          ", check pass"
+        )
 
 // Require what a passing claim states of the reply and name that claim. A
 // recovered source is a syntax error, E31.
 let syntax_error_required :=
-  | (id source : bytes) (parsed : syntax_claim) (b : bytes) (n : u32)
+  | (id source : bytes) (missing : finding) (b : bytes) (n : u32)
     (kind : dependent_reply) : bytes -> (
     let why := "no syntax error from the dependent checker";
     match kind with
       | reports_error  -> (
         let _ := case_require id (occurs_at b "E31@" 0 0) why;
-        syntax_error_note source parsed b n
+        syntax_error_note source missing b n
       )
       | lists_types    -> (let _ := case_fail id why; "")
       | ends_otherwise -> (let _ := case_fail id why; "")
@@ -509,9 +515,11 @@ let syntax_error_required :=
 // recovered source is a syntax error, E31.
 let required_of :=
   | (id source : bytes) (parsed : syntax_claim) (checked : check_claim)
-    (b : bytes) (n : u32) (kind : dependent_reply) : bytes -> match n with
-      | _ when recovered_tree parsed -> syntax_error_required id source parsed b n kind
-      | _                            -> check_required id source checked b n kind
+    (b : bytes) (n : u32) (kind : dependent_reply) : bytes -> match parsed with
+      | no_tree         -> check_required id source checked b n kind
+      | complete_tree _ -> check_required id source checked b n kind
+      | recovered_tree (_, _, missing) ->
+        syntax_error_required id source missing b n kind
 
 // Check the reply first, then show it with the claim that it satisfies.
 let pair_reply :=
