@@ -95,6 +95,21 @@ is that of the interpreter, but without fuel.
 - Modules of [grow.lyr](../coda-graph/README.md#generated-modules) run in the
   interpreter and on the model, 40 tame ones and 40 wild ones.
 
+## Object files
+
+Each line of [objects.txt](objects.txt) lowers a module to an
+[object file](../../../coda/machine/README.md#object-file) and starts an export
+on the model.
+
+```text
+NAME | MODULE | EXPORT RESULTS HALF... | ANSWER
+```
+
+The file knows no types, so the request has the number of results and both
+halves of each input. ANSWER is what the entry returned, and after a 0 both
+halves of each result. [start.lyr](start.lyr) reads the file as its format
+says. It refuses a relocation, an unknown command and a wrong size.
+
 ## Wrong lowerers
 
 Each line of [wrong.txt](wrong.txt) puts a mistake into the lowerer and runs a

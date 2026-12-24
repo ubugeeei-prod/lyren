@@ -14,6 +14,7 @@
 // suite 52 are `NAME | MODULE | REQUEST | ANSWER`, and those of runs.txt here
 // say where the machine code has other limits. The lines of wrong.txt put a
 // mistake into the lowerer, as `NAME | OLD => NEW | MODULE | REQUEST | ANSWER`.
+// Those of objects.txt start an export of an object file instead.
 let main :=
   | (_ : u32) -> (
     let _     := select_output 2;
@@ -32,6 +33,9 @@ let main :=
     let _     := every_line dir "tests/compiler/coda-graph/runs.txt" simulated;
     let _     := every_line dir (fixture "runs.txt") limited;
     let _     := show "the machine code gave the answers of the interpreter\n";
+    let files := every_line dir (fixture "objects.txt") started;
+    let _     := show (digits files);
+    let _     := show " exports of object files were started\n";
     let fails := every_line dir (fixture "wrong.txt") mistaken;
     let _     := show (digits fails);
     let _     := show " mistakes in the lowerer were noticed\n";
@@ -49,6 +53,7 @@ let task := (
   | simulated
   | limited
   | mistaken
+  | started
   | generated
 )
 
@@ -61,18 +66,31 @@ let build_tools :=
       "spots";
     let runs  := "graph/number graph/request graph/run graph/run_main";
     let _     := build_tool dir "coda/" (append_bytes graph runs) "run";
-    let code  := append_bytes "graph/number graph/request " (code_parts 0);
-    let model := append_bytes code  "../tests/compiler/coda-machine/processor ";
-    let last  := append_bytes model "../tests/compiler/coda-machine/simulate";
-    let unit  := join_tool dir "coda/" (append_bytes large last) "simulate";
-    let _     := compile_wide dir unit "simulate";
+    let code  := append_bytes large (code_parts 0);
+    let file  := "machine/object machine/lower_main";
+    let _     := build_wide dir (append_bytes code file) "lower";
+    let model := "graph/number ../tests/compiler/coda-machine/processor ";
+    let last  := "graph/request ../tests/compiler/coda-machine/simulate";
+    let whole := append_bytes code (append_bytes model last);
+    let _     := build_wide dir whole "simulate";
     let words := "graph/places graph/cells graph/words graph/text ";
+    let first := append_bytes "machine/memory " (append_bytes words model);
+    let start := append_bytes first "../tests/compiler/coda-machine/start";
+    let _     := build_tool dir "coda/" start "start";
     let form  := "machine/arm64 ../tests/compiler/coda-machine/encode";
     let _     := build_tool dir "coda/" (append_bytes words form) "encode";
     let table := append_bytes words "../tests/compiler/coda-graph/rows";
     let _     := build_tool dir "coda/" table "rows";
     let _     := modules_of_numbers dir;
     build_tool dir "tests/compiler/coda-graph/" "output grow" "grow"
+  )
+
+// A program that is too long for C0 with its own limits.
+let build_wide :=
+  | (dir parts name : bytes) : u32 -> (
+    let unit := join_tool dir "coda/" parts name;
+    let _    := compile_wide dir unit name;
+    0
   )
 
 // The verifier, then the choice of the spots, then the code.
@@ -138,6 +156,7 @@ let in_child :=
           | simulated -> simulate_line dir line
           | limited   -> limit_line dir line
           | mistaken  -> mistake_line dir line
+          | started   -> start_line dir line
           | generated -> seed_line dir line;
         process_exit 0
       )
@@ -189,6 +208,21 @@ let mistake_line :=
     let unit := with_mistake dir "simulate.lyr" (part line 1);
     let _    := compile_wide dir unit "wrong";
     part line 4 |> answers dir "wrong" (part line 2) (part line 3)
+  )
+
+// The object file takes the place of the module behind the request.
+let start_line :=
+  | (dir line : bytes) : u32 -> (
+    let object := append_bytes dir "code.o";
+    let module := part line 1 |> module_path dir;
+    let _      := run dir (append_bytes dir "lower") module object false 0;
+    let input  := with_request dir (part line 2) object;
+    let answer := part line 3;
+    let code   := match get (answer, 0) with
+      | 110 -> 1
+      | _   -> 0;
+    append_bytes answer "\n"
+      |> observe_file dir (append_bytes dir "start") input code
   )
 
 let answers :=
