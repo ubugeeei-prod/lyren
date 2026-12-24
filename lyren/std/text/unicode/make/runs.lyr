@@ -1,27 +1,78 @@
-// Printing a table as the text that ../pages.lyr unpacks: the count of its pages,
-// the facts about its numbers, and the numbers of all code points.
+// Printing a table as the text that ../pages.lyr unpacks. All code points with the
+// same facts get one number, in the order in which the first of each comes.
 let env.package.io.print
 let env.package.num.digits
 let env.package.text.copy
+let env.package.text.unicode.make.planes
 
-// Each of the regions has a byte for each code point, or 256 for each fact.
+// The input has a plane for each fact.
 let {public} table :=
-  | (facts numbers : bytes) : u32 -> (
-    let count := pages_from numbers (alloc 256) 0 (17 + size facts / 256);
-    let _     := print.text "let {public} pages := " + print.decimal count;
-    let _     := print.text "\n\nlet {public} facts := [\n";
-    let _     := facts_from facts 0;
-    let _     := print.text "]\n\nlet {public} rows := [\n";
-    let _     := rows numbers 0 (size numbers);
+  | (facts_of : bytes) : u32 -> (
+    let numbers := alloc planes.length;
+    let count   := size facts_of / planes.length;
+    let facts   := alloc (count * 256);
+    let _       := number_from facts_of facts numbers count 0 0 1;
+    let pages   := pages_from numbers (alloc 256) 0 (17 + count);
+    let _       := print.text "let {public} pages := " + print.decimal pages;
+    let _       := print.text "\n\nlet {public} facts := [\n";
+    let _       := rows facts 0 (size facts);
+    let _       := print.text "]\n\nlet {public} rows := [\n";
+    let _       := rows numbers 0 planes.length;
     print.line "]"
   )
+
+// Number the code points from one on. The last one before it has the number last,
+// and used numbers are in use. Number 0 stands for the facts 0 from the start.
+let number_from :=
+  | (facts_of facts numbers : bytes) (count code last used : u32) : u32 ->
+    match code < planes.length with
+      | false -> used
+      | true  -> (
+        let number := match agrees facts_of facts count code last with
+          | true  -> last
+          | false -> known facts_of facts count code used 0;
+        let _ := put (numbers, code, number);
+        match number < used with
+          | true  -> number_from facts_of facts numbers count (code + 1) number used
+          | false -> (
+            let _ := note facts_of facts count code number;
+            number_from facts_of facts numbers count (code + 1) number (used + 1)
+          )
+      )
+
+let agrees :=
+  | (facts_of facts : bytes) (count code number : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> (
+      let which := count - 1;
+      let fact  := planes.at facts_of which code;
+      match fact = get (facts, which * 256 + number) with
+        | true  -> agrees facts_of facts which code number
+        | false -> false
+    )
+
+// The number with the facts of a code point, or the next free one.
+let known :=
+  | (facts_of facts : bytes) (count code used number : u32) : u32 -> match true with
+    | _ when number = used -> number
+    | _ when agrees facts_of facts count code number -> number
+    | _ -> known facts_of facts count code used (number + 1)
+
+let note :=
+  | (facts_of facts : bytes) (count code number : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let which := count - 1;
+      let _     := put (facts, which * 256 + number, planes.at facts_of which code);
+      note facts_of facts which code number
+    )
 
 // The pages behind the index and the facts: one for each 256 code points that
 // have several numbers, and one for each number that 256 have alone.
 let pages_from :=
-  | (numbers seen : bytes) (at sum : u32) : u32 -> match at with
-    | _ when at = size numbers -> sum
-    | _ -> (
+  | (numbers seen : bytes) (at sum : u32) : u32 -> match at < size numbers with
+    | false -> sum
+    | true  -> (
       let next := at + 256;
       match run_end numbers next at (at + 1) = next with
         | false -> pages_from numbers seen next (sum + 1)
@@ -33,29 +84,19 @@ let pages_from :=
         )
     )
 
-// Every fact starts a row.
-let facts_from :=
-  | (facts : bytes) (at : u32) : u32 -> match at < size facts with
-    | false -> 0
-    | true  -> (
-      let _ := rows facts at (at + 256);
-      facts_from facts (at + 256)
-    )
-
 // The most characters in a row, so that its line keeps within 88 columns.
 let columns := 82
 
 let rows :=
   | (numbers : bytes) (start stop : u32) : u32 ->
-    rows_from numbers stop (alloc 96) 0 start
+    rows_from numbers stop (alloc 128) 0 start
 
 let rows_from :=
   | (numbers : bytes) (stop : u32) (row : bytes) (used at : u32) : u32 ->
     match at < stop with
       | false -> show row used
       | true  -> (
-        let next := run_end numbers stop at (at + 1);
-        let end  := run_into row (next - at) (get (numbers, at)) used;
+        let (end, next) := part_into row numbers stop at used;
         match columns < end with
           | false -> rows_from numbers stop row end next
           | true  -> (
@@ -67,6 +108,39 @@ let rows_from :=
 let show :=
   | (row : bytes) (count : u32) : u32 ->
     print.text "  \"" + print.part row 0 count + print.line "\","
+
+// Put what comes at an index into a row: two numbers that take turns at least
+// three times, or a run of one number. The answer has the end of the row and the
+// index of what comes next.
+let part_into :=
+  | (row numbers : bytes) (stop at used : u32) : (u32, u32) -> (
+    let turns := turns_end numbers stop at (at + 2);
+    match turns - at < 6 with
+      | false -> (
+        let end := digits.put_decimal row ((turns - at) / 2) used
+          |> copy.into row "("
+          |> number_into row (get (numbers, at))
+          |> number_into row (get (numbers, at + 1))
+          |> copy.into row ")";
+        (end, turns)
+      )
+      | true  -> (
+        let next := run_end numbers stop at (at + 1);
+        (run_into row (next - at) (get (numbers, at)) used, next)
+      )
+  )
+
+// The end of the pairs that are the same as the first one. A pair of two equal
+// numbers takes no turns.
+let turns_end :=
+  | (numbers : bytes) (stop start at : u32) : u32 -> match true with
+    | _ when stop < at + 2 -> at
+    | _ when get (numbers, start) = get (numbers, start + 1) -> start
+    | _ when get (numbers, at) = get (numbers, start) ->
+      match get (numbers, at + 1) = get (numbers, start + 1) with
+        | true  -> turns_end numbers stop start (at + 2)
+        | false -> at
+    | _                                               -> at
 
 // The index after the numbers that are the same as the one at start.
 let run_end :=
