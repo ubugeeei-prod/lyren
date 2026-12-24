@@ -104,7 +104,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-149,200 bytes and 38,500 tokens, the settling filter 56,200 bytes
+151,100 bytes and 39,000 tokens, the settling filter 56,200 bytes
 and 15,500 tokens, and the parse filter 81,500 bytes and 22,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -221,11 +221,11 @@ and a `layout packed header` do not convert. Only the packed modifier is
 read here; `layout c` and `layout (align n)` remain unsupported. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `state r`,
-`async`, `fail`, `diverge`, `random`, `alloc` and `unsafe`. The prelude
+`async`, `fail`, `fail e`, `diverge`, `random`, `alloc` and `unsafe`. The prelude
 supplies `true`, `false`, `some`, `none`, `ok : t -> result t e`,
 `err : e -> result t e`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
-`log : string -> () / log`, `fail : a -> b / fail`, which raises its
+`log : string -> () / log`, `fail : a -> b / fail a`, which raises its
 input and never returns, a constructor for each integer type, such
 as `u8 : u8 -> u8` in `u8 3`, the constructors
 `f32 : f32 -> f32` and `f64 : f64 -> f64`, `checked.add`, `overflowing.add` and `saturating.add` on two integers of
@@ -253,8 +253,8 @@ a disjunction `a ∨ b`, a negation `¬a`, the decision `decide_bool (a = b)`,
 `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
 future `future e`, its postfix await `f.await`, a field projection
-`p.name`, a match or a handler scope `with h (e)`, whose value a
-sequence discards if `h` is `attempt`. An arm's pattern is a name for what it matches, `_`,
+`p.name`, a match or a handler scope `with h (e)`. An arm's pattern is a
+name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
 as in `some (some n)` or `some none`, `ok p` or `err p` for a result,
 a numeral such as `0xff` or `(-5)` for a subject of an integer type, a
@@ -514,7 +514,7 @@ Effect rows of several variables, recursion without a signature, type
 parameters of several clauses, of clause values and of values other than
 functions, copy and drop obligations on a parameter, the group filter's
 certificates in the checker, reading a cell, `sync`, written future types,
-scopes that keep the result of `attempt`, handler values outside a scope, the
+a kept `attempt` of several failure types, handler values outside a scope, the
 regions of providers, the sequence form `let _ := with h;`, randomness,
 usage annotations, linear values, one-shot clause values, destructors,
 products other than records, positional and spread record arguments,

@@ -23,3 +23,24 @@ sum, no chapter says whether a result of copyable parts copies, so its
 second use is unsupported `generic` and one that holds an owner is an
 ownership error, and none gives a variance, so two results agree both
 ways. [TYP.MATCH](../.x/tests/types/matches/results.lyr) shows each rule.
+
+## Kept scopes
+
+`with attempt (e)` keeps its result anywhere but where a sequence discards
+it. The effects of a computation name the type of its failure when they
+have one: `fail (u8 3)` requests `fail u8`, a function passes on what its
+body requests, a call solves an effect variable to it, and a signature may
+write it, as `: u32 / fail string`. So `with attempt (risky true)` is a
+`result u32 u32` for a `risky` that gives a `u32` or fails with 7, and a
+body that cannot fail gives `result t never`.
+
+An effect word has room for one region, variable or failure type. Two
+different failure types, a failure beside a region, a bare `/ fail` and
+the failure of a storage constructor leave the type unknown. A scope that
+is kept is then unsupported `effects`, and so is one whose value or
+payload may hold a loan or a function, since the result outlives what the
+body dropped, and one that catches the failure of a generic function whose
+payload has the type of its parameter. A failure of one type where a
+signature writes another is unsupported too: `fail 5` is `fail u32`, and
+no chapter says whether a row of `fail u8` makes the numeral an octet.
+[EFF.FAIL](../.x/tests/effects/failure/kept.lyr) shows each rule.
