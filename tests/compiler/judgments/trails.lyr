@@ -1,0 +1,102 @@
+// Suite 45 also checks units that leave a long trail, see trail.lyr of
+// lyren/elaborate, and a checked image that its checker never writes.
+// replay.lyr beside this file builds the filters and reads the images.
+let open_unit :=
+  | (dir : bytes) : u32 -> (
+    let source := append_bytes dir "case-long";
+    checked (open_file source 577 384) source
+  )
+
+let unit_verdict :=
+  | (dir buffer : bytes) (fd : u32) (expected : bytes) : bool -> (
+    let source := append_bytes dir "case-long";
+    let _      := checked (host_close fd) source;
+    verdict_starts dir buffer (source_image dir buffer source) expected
+  )
+
+// A line sixteen times over, since each write takes some of the suite's arena.
+let sixteen :=
+  | (line : bytes) : bytes -> (
+    let two  := append_bytes line line;
+    let four := append_bytes two  two;
+    append_bytes (append_bytes four four) (append_bytes four four)
+  )
+
+// The verdict on a unit with a match on a sum of two constructors, which has
+// these arms, and a body that runs its input 4,208 times. Each run leaves
+// two rows, so there are more rows than bytes of snapshots, 4,096.
+let long_verdict :=
+  | (dir buffer arms expected : bytes) : bool -> (
+    let fd := open_unit dir;
+    let _  := write_times fd "let light := (\n  | red\n  | green\n)\n\n" 1;
+    let _  := write_times fd "let shown :=\n  | (l : light) : u32 -> match l with\n" 1;
+    let _  := write_times fd arms 1;
+    let _  := write_times fd "\nlet busy :=\n  | (n : u32) : u32 -> (\n" 1;
+    let _  := write_times fd (sixteen "    n;\n") 263;
+    let _  := write_times fd "    n\n  )\n" 1;
+    unit_verdict dir buffer fd expected
+  )
+
+// The verdict on a unit near three limits of the parser, 65,536 bytes, 16,384
+// tokens and 24,576 nodes. A call leaves four rows for its three nodes and a
+// hole after a text two for its two, so the unit has more rows than nodes.
+let full_verdict :=
+  | (dir buffer expected : bytes) : bool -> (
+    let third := "a${n}a${n}a${n}a${n}a${n}";
+    let holes := append_bytes third (append_bytes third third);
+    let text  := append_bytes "    log \"" (append_bytes holes "\";\n");
+    let fd    := open_unit dir;
+    let _     := write_times fd "let up :=\n  | (n : u32) : u32 -> n + 1\n\n"  1;
+    let _     := write_times fd "let busy :=\n  | (n : u32) : () / log -> (\n" 1;
+    let _     := write_times fd (sixteen "    up n;\n") 169;
+    let _     := write_times fd text 420;
+    let _     := write_times fd "    log \"done\"\n  )\n" 1;
+    unit_verdict dir buffer fd expected
+  )
+
+// The first row from at on, a kind in bits 20 to 24 of its first word, that
+// uses a local, kind 8.
+let first_use :=
+  | (known : bytes) (at : u32) : u32 -> match image_word known at / 1048576 % 32 with
+    | 8 -> at
+    | _ -> first_use known (at + 8)
+
+// The verdict on a checked image whose first use names the first binding
+// instead of the second. As settle.lyr lays the image out, 32 bytes of
+// header, the types, which end at the word at 16 and start at 33920, and as
+// many declarations of 16 bytes as the word at 20 says come before the
+// trail. A row's second word is the index of the binding times four plus how
+// the use treats it.
+let misled_verdict :=
+  | (dir buffer expected : bytes) : bool -> (
+    let path   := case_image dir buffer "trail_names.lyr";
+    let _      := require (verdict_starts dir buffer path "accepted") "trail_names";
+    let known  := append_bytes dir "next-checked";
+    let n      := checked (read_file known buffer) known;
+    let image  := alloc n;
+    let _      := checked (read_file known image) known;
+    let tables := image_word image 16 - 33920 + image_word image 20 * 16;
+    let about  := first_use image (32 + tables) + 4;
+    let _      := put (image, about, get (image, about) - 4);
+    let _      := save known image;
+    let said   := append_bytes dir "case-said";
+    let _      := settle_image dir buffer "judgments" "C" path said;
+    reply_starts said expected
+  )
+
+let trail_verdicts :=
+  | (dir buffer : bytes) : bytes -> (
+    let whole   := "    | red   -> 0\n    | green -> 1\n";
+    let covered := long_verdict dir buffer whole "accepted";
+    let _       := require covered "a long unit with a match on a sum must be accepted";
+    let missed  := long_verdict dir buffer "    | red -> 0\n" "rejected coverage@";
+    let _       := require missed "a long unit must cover the sum of its match";
+    let full    := full_verdict dir buffer "limit checks@";
+    let _       := require full "a unit with too many rows must end at a limit";
+    let misled  := misled_verdict dir buffer "unsupported tree@";
+    let _       := require misled "a use must name the binding that its row counts";
+    let long    := "a match on a sum is judged after more rows than snapshots\n";
+    let limited := "a unit with more rows than the trail holds ends at a limit\n";
+    let lost    := "a use that names another binding ends as an unsupported tree\n";
+    append_bytes long (append_bytes limited lost)
+  )

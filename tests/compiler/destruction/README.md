@@ -186,6 +186,9 @@ a new owner.
 | [binding_reserved](cases/binding_reserved.lyr) | idle_reserve | `reserve h (let k := h; u32 1)` moves the reserved `h` into a local: rejected. Run anyway: invalid 6 at the inner `h`. |
 | [binding_unwound](cases/binding_unwound.lyr) | binding_order | A failure inside `with attempt` drops the locals of its sequence, then the scope's payload, and the outer local last. |
 | [binding_captured](cases/binding_captured.lyr) | binding_order | A local clause value that consumes `x` but never runs drops it in its own turn, before `y`. |
+| [region_moved](cases/region_moved.lyr) | binding_reused | The first call of `idle` checks its declaration, which binds a region name and ends it. The local after the call is still the place that is taken twice. Run anyway: invalid 1. |
+| [region_kept](cases/region_kept.lyr) | region_moved | The same call, and then `k` takes the handle once while the number `n` copies. |
+| [payload_moved](cases/payload_moved.lyr) | moved_subject | The name in `some x` owns the payload, so a second use of `x` in the arm is rejected. Run anyway: invalid 1. |
 
 ## Coverage boundary
 

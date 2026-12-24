@@ -137,6 +137,7 @@ changes once the evaluator can run it.
 | [path_mixed](cases/path_mixed.lyr) | path_value | After a truth value an equality on the right of `∧` is a type error. |
 | [decided_joined](cases/decided_joined.lyr) | decided | `decide_bool` of a disjunction and a negation of equalities runs to `true`. |
 | [decided_truths](cases/decided_truths.lyr) | decided | A conjunction of truth values is unsupported, since orders are truth values and chapter 10 states propositions with them. |
+| [decided_arm](cases/decided_arm.lyr) | decided_moves | One arm takes `h` and the next one only decides an equality. The use of `h` after the match is still the second one. |
 | [unsolved_guard](cases/unsolved_guard.lyr) | unsolved_twice | A guard copies a payload of `none`, whose type nothing solved yet: unsupported, never an ownership error. |
 | [unsolved_twice](cases/unsolved_twice.lyr) | decided | The first use solves the type of the payload, which copies, so the second one is fine. |
 | [less_truths](cases/less_truths.lyr) | less | No chapter orders truth values, so `false < true` is unsupported. |
@@ -197,6 +198,10 @@ changes once the evaluator can run it.
 | [sum_numeral_twice](cases/sum_numeral_twice.lyr) | judgments_sort | `leaf 0x10` after `leaf 16` names the same value, so no value reaches it: unsupported. |
 | [sum_unfinished](cases/sum_unfinished.lyr) | judgments_sort | A payload names a function that builds the same sum before it has all its constructors: unsupported. |
 | [parameter_call](cases/parameter_call.lyr) | judgments_bad_add | `x x` for an `x : a` is a type error: a parameter is no function. The checker trapped here before it left loans to the settling filter. |
+| [sum_then_move](cases/sum_then_move.lyr) | judgments_sort | An ownership error ends the check before the next sum has its type. A match before it covers its own sum, whose constructors the tree tells. |
+| [sum_then_scope](cases/sum_then_scope.lyr) | judgments_sort | So does an unknown name, which is the scope error of the unit. The match before it was a coverage error. |
+| [sum_then_payload](cases/sum_then_payload.lyr) | judgments_sort | So does a payload that is not read here, while the constructor before it has a payload and no type yet. |
+| [sum_layers](cases/sum_layers.lyr) | judgments_sort | Whether a value of twelve nested sums copies takes more types than the table holds: `limit types`. The match before it keeps the types that it needs. |
 
 ## Types of `target`
 
@@ -281,10 +286,33 @@ of the checker made the matrix stop the suite on its own:
   with the left one's instead of checking it against that type:
   `let n := u8 0 + 0` was rejected.
 
+## Long trails
+
+After the rows, the suite writes units that leave many
+[rows of the trail](../../../lyren/elaborate/README.md#where-a-rule-belongs).
+In the first, a function reads its input 4,208 times, which leaves two rows
+each time, more than the 4,096 bytes of snapshots. The coverage of a match
+on a sum of two constructors must not depend on them: the unit is accepted,
+and without one of the arms it is a coverage error. The second comes close
+to every limit of the parser at once and leaves more rows than the trail
+holds, so it ends with `limit checks`.
+
+Then the suite changes a checked image, which only the checker writes. The
+second row of [trail_names](cases/trail_names.lyr) that names a place counts
+the other input. Ownership of a wrong place could accept a use of a moved
+value, so the replay looks each name up again and ends as an unsupported
+tree.
+
+```text
+a match on a sum is judged after more rows than snapshots
+a unit with more rows than the trail holds ends at a limit
+a use that names another binding ends as an unsupported tree
+```
+
 ## Cyclic tree images
 
-After the rows, the suite writes the image of a case, links one node of
-it back into itself and checks it. A tree image is input like any other,
+Next, the suite writes the image of a case, links one node of it back into
+itself and checks it. A tree image is input like any other,
 so the checker must end each with a verdict instead of trapping. In case
 chosen the first arm links back to the match, so that the arm's body is
 the match itself, which ends at the depth limit. In a second image of
