@@ -485,6 +485,10 @@ scope gives the payload itself, which the discard drops in the running
 frame, as dropping `ok v` or `err x` drops `v` or `x`. Another handler is
 unsupported 1. EFF.FAIL.121 to 127 trace kept results.
 
+`e?` runs `e` once and gives the payload of `ok v`, or raises that of
+`err x` as `fail x` does, at the offset of `e`. EFF.FAIL.141 to 145 trace
+both.
+
 ```lyren
 let handle := new u32
 
@@ -584,8 +588,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 111,798 of the
-655,359 bytes and about 29,500 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 112,231 of the
+655,359 bytes and about 29,600 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
 the lexer's text decoder, 38,341 bytes and about 10,900 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the

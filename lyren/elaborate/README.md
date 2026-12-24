@@ -130,8 +130,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-134,200 bytes and 34,500 tokens, the settling filter 83,200 bytes
-and 22,700 tokens, and the parse filter 77,800 bytes and 21,700 tokens.
+134,900 bytes and 34,700 tokens, the settling filter 83,500 bytes
+and 22,800 tokens, and the parse filter 77,800 bytes and 21,700 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -275,7 +275,8 @@ that is not zero or by [an input](rules.md), a comparison with `<`, `>`, `≤` o
 a disjunction `a ∨ b`, a negation `¬a`, the decision `decide_bool (a = b)`,
 `()`, a parenthesized expression, a sequence
 `(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
-future `future e`, its postfix await `f.await`, a field projection
+future `future e`, its postfix await `f.await`, the propagation `e?` of a
+result, a field projection
 `p.name`, a match or a handler scope `with h (e)`. An arm's pattern is a
 name for what it matches, `_`,
 `none`, `true`, `false`, `some p` with a pattern `p` for the payload,
