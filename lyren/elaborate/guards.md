@@ -18,7 +18,12 @@ equality. One of any other type is unsupported. `∧`, `∨` and `¬` join
 propositions with propositions and truth values with truth values, as
 [chapter 12](../.x/spec/12-kernel.md#logical-elaboration) reads them:
 `(n = 0) ∧ ready` is a type error at `ready`, which `ready = true` would
-state. `=` binds loosest, so `n = 0 ∧ ready` equates `n` with `0 ∧ ready`.
+state. An order of two integers such as `n < 3` is a truth value and also a
+decidable bound, which chapter 10 lets a guard state. So `(n = 9) ∨ (n < 3)`
+and `ready ∧ (n < 3)` are both fine. No chapter calls an
+order of texts or of floating numbers a proposition. Beside an equality it is
+unsupported. `=` binds loosest, so `n = 0 ∧ ready` equates `n` with
+`0 ∧ ready`. [conditions.lyr](conditions.lyr) reads all of these.
 The body does not see the path that its guard decided yet.
 [PRF.REL](../.x/tests/evidence/relations/guards.lyr) shows each case.
 

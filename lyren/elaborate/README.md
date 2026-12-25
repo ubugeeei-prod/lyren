@@ -96,7 +96,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     sequences and their local bindings and clause values. A call checked
     against a type meets it before its arguments.
 21. [operators.lyr](operators.lyr) checks the infix operators on integers
-    and truth values and `¬`.
+    and truth values and `¬`, and [conditions.lyr](conditions.lyr) what a guard
+    or `decide_bool` [states](guards.md#guards).
 22. [exact.lyr](exact.lyr) checks what `nat` and `int` take less than a type
     of a fixed width, and gives numerals alone their default.
 23. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask

@@ -118,6 +118,8 @@ The programs beside the scenarios of the [replay](README.md).
 | [path_value](cases/path_value.lyr) | decided | An equality bound as a value is a type: unsupported. |
 | [path_mixed](cases/path_mixed.lyr) | path_value | After a truth value an equality on the right of `∧` is a type error. |
 | [decided_joined](cases/decided_joined.lyr) | decided | `decide_bool` of a disjunction and a negation of equalities runs to `true`. |
+| [decided_mixed](cases/decided_mixed.lyr) | decided_joined | An order of integers beside an equality is a proposition, too: `true`. |
+| [float_order_beside](cases/float_order_beside.lyr) | decided_mixed | An order of floating numbers beside one is unsupported: no chapter calls it a proposition. |
 | [decided_truths](cases/decided_truths.lyr) | decided | A conjunction of truth values is unsupported, since orders are truth values and chapter 10 states propositions with them. |
 | [unsolved_guard](cases/unsolved_guard.lyr) | unsolved_twice | A guard copies a payload of `none`, whose type nothing solved yet: unsupported, never an ownership error. |
 | [unsolved_twice](cases/unsolved_twice.lyr) | decided | The first use solves the type of the payload, which copies, so the second one is fine. |

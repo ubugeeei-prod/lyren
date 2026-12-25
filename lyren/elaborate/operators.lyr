@@ -458,102 +458,6 @@ let plain_value :=
     | _ when borrows_literal e ty -> true
     | _                           -> type_kind e ty < type_nominal
 
-// What the condition of a guard is once it is checked: a truth value, a
-// proposition with a decision procedure, as chapter 10 asks, or faulty
-// after a finding.
-let condition := (
-  | proposition
-  | boolean
-  | faulty
-)
-
-// The checked condition that a node inside a guard states. x = y is a
-// proposition, for two integers of one type or two truth values. &&, ||
-// and ! of propositions are one too, by chapter 12, and their operands
-// agree: a truth value is no proposition, so (n = 0) && ready is a type
-// error at ready, and ready && (n = 0) one at n = 0.
-let check_condition :=
-  | (b e : bytes) (node : u32) : condition -> (
-    let at := node_start b node;
-    match elaborate_step e at with
-      | false -> faulty
-      | true  -> match descend_by e 3 at with
-        | false -> faulty
-        | true  -> (
-          let found := condition_node b e (unwrapped b node);
-          let _     := ascend_by e 3 0;
-          found
-        )
-  )
-
-let condition_node :=
-  | (b e : bytes) (node : u32) : condition -> (
-    let left := first_child b node;
-    match shape_of b node with
-      | states_equality  -> match related_operands b e left equated with
-        | 0 -> faulty
-        | _ -> proposition
-      | joins_conditions -> match check_condition b e left with
-        | proposition -> check_joined b e (next_sibling b left)
-        | boolean     -> checked_truth b e (next_sibling b left)
-        | faulty      -> faulty
-      | denies_condition -> check_condition b e left
-      | tests_truth -> match truth_operand b e node with
-        | 0 -> faulty
-        | _ -> boolean
-  )
-
-// What a condition looks like, past its parentheses.
-let condition_shape := (
-  | states_equality
-  | joins_conditions
-  | denies_condition
-  | tests_truth
-)
-
-let shape_of :=
-  | (b : bytes) (node : u32) : condition_shape -> match node_kind b node with
-    | 6 -> match operation_of (node_detail b node) with
-      | equality   -> states_equality
-      | connective -> joins_conditions
-      | arithmetic -> tests_truth
-      | dividing   -> tests_truth
-      | ordering   -> tests_truth
-      | bitwise    -> tests_truth
-      | shifting   -> tests_truth
-      | foreign    -> tests_truth
-    | 27 when node_detail b node = 33 -> denies_condition
-    | _                               -> tests_truth
-
-// The right operand of a connective whose left one is a proposition.
-let check_joined :=
-  | (b e : bytes) (node : u32) : condition -> match check_condition b e node with
-    | proposition -> proposition
-    | boolean     -> misread b e node
-    | faulty      -> faulty
-
-// The right operand of a connective whose left one is a truth value.
-let checked_truth :=
-  | (b e : bytes) (node : u32) : condition -> match shape_of b (unwrapped b node) with
-    | states_equality  -> misread b e node
-    | joins_conditions -> check_boolean b e node
-    | denies_condition -> check_boolean b e node
-    | tests_truth -> match checked_as b e node (prim type_bool) with
-      | 0 -> faulty
-      | _ -> boolean
-
-let check_boolean :=
-  | (b e : bytes) (node : u32) : condition -> match check_condition b e node with
-    | proposition -> misread b e node
-    | boolean     -> boolean
-    | faulty      -> faulty
-
-let misread :=
-  | (b e : bytes) (node : u32) : condition -> (
-    let _ := reject_rule e rule_type (node_start b node);
-    faulty
-  )
-
 // Whether a bool is expected of an equality. Once its operands check that
 // is a type error at it.
 let path_for_bool :=
@@ -582,6 +486,7 @@ let synth_decision :=
       | false -> unsupported e missing_expression at
       | true  -> match shape_of b (unwrapped b argument) with
         | tests_truth      -> refuse_proposition b e argument
+        | orders_operands  -> refuse_proposition b e argument
         | states_equality  -> decide_purely b e argument
         | joins_conditions -> decide_purely b e argument
         | denies_condition -> decide_purely b e argument
@@ -603,6 +508,8 @@ let decide_purely :=
     let _  := end_value e base held_by_value false;
     let ty := match found with
       | proposition -> prim type_bool
+      | comparison  -> unsupported e missing_expression at
+      | other_order -> unsupported e missing_expression at
       | boolean     -> unsupported e missing_expression at
       | faulty      -> 0;
     let _ := match true with
