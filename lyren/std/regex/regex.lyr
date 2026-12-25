@@ -4,11 +4,17 @@
 // why nothing here refers back to what a group has found or looks ahead. Of the
 // matches that start first, the one wins that a search from left to right would
 // try first, as in Perl, Go and Python.
-// An expression owns the room that its searches need, 160 KiB at most, and each
-// match that a search answers with is new. Two threads cannot share one.
-let env.package.regex.code
+//
+// An expression owns the room that its searches need and remembers there what they
+// have learned. Each match that a search answers with is new. Two threads cannot share
+// an expression.
+let env.package.regex.engine
 
-let env.package.regex.machine
+let env.package.regex.opening
+
+let env.package.regex.search
+
+let env.package.regex.states
 
 let env.package.regex.syntax
 
@@ -30,11 +36,15 @@ let env.package.text.list.(reversed)
 
 let env.package.text.maybe
 
-// An expression that is ready. Only parse makes one.
+let env.package.regex.walk
+
+// An expression that is ready. Only parse makes one. The word is what every match
+// starts with, as far as that is plain.
 let {public} regex := new (
-  machine : machine.machine,
-  groups  : u32,
-  names   : [(bytes, u32)],
+  engine : bytes,
+  word   : bytes,
+  groups : u32,
+  names  : [(bytes, u32)],
 )
 
 let {public} reading := (
@@ -50,39 +60,12 @@ let {public} parse :=
 let compiled :=
   | (tree.pattern (tree := top, groups := groups, names := names) : tree.pattern)
       : reading ->
-    match machine_of top (2 * groups + 2) with
-      | too_long     -> wrong (at := 0, flaw := too_large)
-      | built engine ->
-        parsed (regex (machine := engine, groups := groups, names := names))
-
-let making := (
-  | built machine.machine
-  | too_long
-)
-
-// The extent is a million at most, so no number here goes past a word.
-let machine_of :=
-  | (top : tree.tree) (slots : u32) : making ->
-    let tree.tree (extent := size_of, ..) := top
-    let tree.extent (words := words, stops := stops, ..) := size_of
-    match true with
-      | _ when most_words / 2 < words -> too_long
-      | _ when most_words / (slots + 1) / 2 < stops + 1 -> too_long
-      | _ ->
-        let region := alloc (4 * (words + 1))
-        let _      := code.emit region top
-        let room   := machine.room_size (words + 1) (stops + 1) slots
-        let made   := machine.machine (
-          code  := region,
-          room  := alloc (4 * room),
-          words := words + 1,
-          stops := stops + 1,
-          slots := slots,
-        )
-        built made
-
-// How many words each of the two large parts of a room can have.
-let most_words := 20000
+    match engine.engine_of (2 * groups) states.usual top with
+      | engine.too_large  -> wrong (at := 0, flaw := too_large)
+      | engine.ready room ->
+        let word := opening.word_of top
+        let made := engine.with_word word room
+        parsed (regex (engine := made, word := word, groups := groups, names := names))
 
 // The part of a text that a group stands for. A group takes no part if the
 // match went another way, as the first one of (a)|(b) in front of b.
@@ -105,48 +88,56 @@ let {public} first :=
   | (expression : regex) (text : bytes) : place -> next expression text 0
 
 let {public} next :=
-  | (regex (machine := ready, groups := groups, ..) : regex) (text : bytes) (at : u32)
-      : place ->
-    machine.search machine.anywhere ready text at |> place_of ready groups
+  | (expression : regex) (text : bytes) (at : u32) : place -> match at with
+    | _ when size text < at -> missing
+    | _ ->
+      let regex (engine := room, word := word, ..) := expression
+      let stop := search.end_of room word text search.last_end at
+      match stop with
+        | 4294967295 -> missing
+        | _ ->
+          let start := search.start_of room text at stop
+          hit_at expression text walk.first_wins start stop |> found
 
 // The match that is the whole text, also if a shorter one would come first.
 let {public} whole :=
-  | (regex (machine := ready, groups := groups, ..) : regex) (text : bytes) : place ->
-    machine.search machine.whole ready text 0 |> place_of ready groups
+  | (expression : regex) (text : bytes) : place ->
+    let regex (engine := room, ..) := expression
+    match search.is_whole room text with
+      | false -> missing
+      | true  -> hit_at expression text walk.every_way 0 (size text) |> found
 
-let place_of :=
-  | (ready : machine.machine) (groups : u32) (outcome : machine.outcome) : place ->
-    match outcome with
-      | machine.missing -> missing
-      | machine.found   ->
-        let start := machine.place_of ready 0
-        let stop  := machine.place_of ready 1
-        found (hit (start := start, stop := stop, groups := parts_of ready groups []))
+// A match with its groups, if the expression has some.
+let hit_at :=
+  | (expression : regex) (text : bytes) (rule start stop : u32) : hit ->
+    let regex (engine := room, groups := groups, ..) := expression
+    let _ := match groups with
+      | 0 -> 0
+      | _ -> search.fill_groups room text rule start stop
+    hit (start := start, stop := stop, groups := parts_of room groups [])
 
 // The parts of the first groups, in front of those that are there already.
 let parts_of :=
-  | (ready : machine.machine) (groups : u32) (later : [part]) : [part] ->
-    match groups with
-      | 0 -> later
-      | _ ->
-        let start := machine.place_of ready (2 * groups)
-        let stop  := machine.place_of ready (2 * groups + 1)
-        let mine  := match start with
-          | _ when start = machine.no_place -> absent
-          | _                               -> taken (start := start, stop := stop)
-        parts_of ready (groups - 1) [mine, ..later]
+  | (room : bytes) (groups : u32) (later : [part]) : [part] -> match groups with
+    | 0 -> later
+    | _ ->
+      let start := search.slot_of room (2 * groups - 2)
+      let stop  := search.slot_of room (2 * groups - 1)
+      let mine  := match start with
+        | _ when start = search.no_place -> absent
+        | _                              -> taken (start := start, stop := stop)
+      parts_of room (groups - 1) [mine, ..later]
 
 // Whether an expression matches somewhere in a text.
 let {public} occurs :=
-  | (expression : regex) (text : bytes) : bool -> match first expression text with
-    | found _ -> true
-    | missing -> false
+  | (regex (engine := room, word := word, ..) : regex) (text : bytes) : bool ->
+    search.end_of room word text search.first_end 0 < search.no_place
 
 // All matches of a text that do not overlap. An empty one at the end of the one
 // before it does not count.
 let {public} all :=
   | (expression : regex) (text : bytes) : [hit] ->
-    all_from expression text 0 machine.no_place []
+    all_from expression text 0 search.no_place []
 
 let all_from :=
   | (expression : regex) (text : bytes) (at last : u32) (done : [hit]) : [hit] ->

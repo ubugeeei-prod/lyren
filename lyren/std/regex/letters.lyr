@@ -1,8 +1,7 @@
 // What a search knows about characters. It lies in the region of the terms, in the
 // gap behind the first two, and behind them for what an expression can have more or
-// less of. A byte below 128 finds its letter in the map. A byte from 128 on is only a
-// part of a character and finds the letter that comes behind the one for the end
-// of a text. No character has that letter.
+// less of. A byte below 128 finds the place of its letter in the map. A byte from 128
+// on is only a part of a character and finds the place 0, which no letter has.
 let env.package.collections.words
 
 let env.package.encoding.little
@@ -13,18 +12,18 @@ let env.package.regex.terms
 
 let env.package.text.characters
 
-// The map has a word for each byte: the letter times four, which is how far away its
-// cell is in a row of cells. Then come the number of the letters, the place of their
-// neighbors, and the place and the number of the runs of characters.
+// The map has a byte for each byte: the letter and one more, which is its place in a
+// row of cells. Then come the number of the letters, the place of their neighbors, and
+// the place and the number of the runs of characters.
 let {super} map       := terms.gap
 
-let {super} count     := 1168
+let {super} count     := 400
 
-let {super} neighbors := 1172
+let {super} neighbors := 404
 
-let {super} runs      := 1176
+let {super} runs      := 408
 
-let {super} run_count := 1180
+let {super} run_count := 412
 
 // The region has the runs at a place, and then what each letter is as a neighbor.
 let {super} bytes_for :=
@@ -39,10 +38,13 @@ let {super} put_in :=
     let _     := little.store room kinds  neighbors
     let _     := little.store room from   runs
     let _     := little.store room (size known / 8) run_count
-    let _     := fill_map room low (4 * (number + 1)) 0
+    let _     := fill_map room low 0
     let _     := fill_neighbors room known sight (size known / 8) 0
-    let _     := little.store room (alphabet.outside sight) (kinds + 4 * number)
-      |> little.store room alphabet.plain
+    let _     := little.store room alphabet.plain kinds
+    let _     := little.store
+      room
+      (alphabet.outside sight)
+      (kinds + 4 * number + 4)
     room
 
 let copy_words :=
@@ -51,14 +53,11 @@ let copy_words :=
     | _ -> little.store to (get4 (from, at)) there |> copy_words from to (at + 4)
 
 let fill_map :=
-  | (room low : bytes) (none byte : u32) : u32 -> match byte with
-    | 256 -> 0
+  | (room low : bytes) (byte : u32) : u32 -> match byte with
+    | 128 -> 0
     | _   ->
-      let cell := match byte with
-        | _ when byte < 128 -> 4 * get4 (low, 4 * byte)
-        | _                 -> none
-      let _ := little.store room cell (map + 4 * byte)
-      fill_map room low none (byte + 1)
+      let _ := put (room, map + byte, get (low, byte) + 1)
+      fill_map room low (byte + 1)
 
 // If an edge asks what a character is, all characters of a letter are the same.
 let fill_neighbors :=
@@ -68,39 +67,37 @@ let fill_neighbors :=
       | _ ->
         let letter := get4 (known, 4 * (length + place))
         let mine   := get4 (known, 4 * place) |> alphabet.neighbor_of sight
-        let _      := little.store room mine (get4 (room, neighbors) + 4 * letter)
+        let _      := little.store room mine (get4 (room, neighbors) + 4 * letter + 4)
         fill_neighbors room known sight length (place + 1)
 
 // What stands in front of a place and behind it, for the edges there.
 let {super} before :=
   | (room text : bytes) (at : u32) : u32 -> match at with
     | 0 -> get4 (room, count) |> neighbor room
-    | _ -> neighbor_at room text (at - 1)
+    | _ -> get (room, map + get (text, at - 1)) |> neighbor_at room
 
 let {super} behind :=
   | (room text : bytes) (at : u32) : u32 -> match at with
     | _ when at = size text -> get4 (room, count) |> neighbor room
-    | _                     -> neighbor_at room text at
-
-let neighbor_at :=
-  | (room text : bytes) (at : u32) : u32 ->
-    get4 (room, map + 4 * get (text, at)) / 4 |> neighbor room
+    | _                     -> get (room, map + get (text, at)) |> neighbor_at room
 
 let {super} neighbor :=
-  | (room : bytes) (letter : u32) : u32 ->
-    get4 (room, get4 (room, neighbors) + 4 * letter)
+  | (room : bytes) (letter : u32) : u32 -> neighbor_at room (letter + 1)
+
+let neighbor_at :=
+  | (room : bytes) (place : u32) : u32 ->
+    get4 (room, get4 (room, neighbors) + 4 * place)
 
 // The letter of the character at an index, and the index behind it. The end of a
 // text has a letter that no set has.
 let {super} at_index :=
   | (room text : bytes) (at : u32) : (u32, u32) -> match at with
     | _ when at = size text -> (get4 (room, count), at)
-    | _ -> match get (text, at) with
-      | _ when get (text, at) < 128 ->
-        (get4 (room, map + 4 * get (text, at)) / 4, at + 1)
-      | _ ->
+    | _ -> match get (room, map + get (text, at)) with
+      | 0 ->
         let (code, after) := characters.decode text at
         (large room code, after)
+      | _ -> (get (room, map + get (text, at)) - 1, at + 1)
 
 // The letter of the character that ends at an index, and the index of its start. The
 // character starts at the floor or behind it. If characters are read from the floor
@@ -109,13 +106,12 @@ let {super} at_index :=
 let {super} up_to_index :=
   | (room text : bytes) (floor at : u32) : (u32, u32) -> match at with
     | 0 -> (get4 (room, count), 0)
-    | _ -> match get (text, at - 1) with
-      | _ when get (text, at - 1) < 128 ->
-        (get4 (room, map + 4 * get (text, at - 1)) / 4, at - 1)
-      | _ ->
+    | _ -> match get (room, map + get (text, at - 1)) with
+      | 0 ->
         let start := start_of text floor at 4
         let (code, _) := characters.decode text start
         (large room code, start)
+      | _ -> (get (room, map + get (text, at - 1)) - 1, at - 1)
 
 let start_of :=
   | (text : bytes) (floor at length : u32) : u32 -> match length with

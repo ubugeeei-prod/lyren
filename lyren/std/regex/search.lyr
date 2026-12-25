@@ -12,6 +12,8 @@ let env.package.regex.states
 
 let env.package.regex.walk
 
+let env.package.text.find
+
 let {super} no_place := 4294967295
 
 // Which end of a match a search wants. The last one is that of the way that wins,
@@ -21,23 +23,25 @@ let {super} goal := (
   | last_end
 )
 
-// The end of the match that starts first at an index or behind it, or no_place.
+// The end of the match that starts first at an index or behind it, or no_place. All
+// matches start with the word, if there is one.
 let {super} end_of :=
-  | (room text : bytes) (wanted : goal) (at : u32) : u32 ->
+  | (room word text : bytes) (wanted : goal) (at : u32) : u32 ->
     let _    := little.store room walk.first_wins walk.rule
     let term := get4 (room, engine.anywhere)
-    begin room text wanted states.first_onward term at
+    begin room word text wanted states.first_onward term at
 
 // Whether the whole text is a match, also if a better way ends before.
 let {super} is_whole :=
   | (room text : bytes) : bool ->
     let _    := little.store room walk.every_way walk.rule
     let term := get4 (room, engine.onward)
-    begin room text last_end states.every_onward term 0 = size text
+    begin room "" text last_end states.every_onward term 0 = size text
 
 let begin :=
-  | (room text : bytes) (wanted : goal) (way term at : u32) : u32 ->
+  | (room word text : bytes) (wanted : goal) (way term at : u32) : u32 ->
     let left := letters.before room text at
+    let _    := little.store room at states.since
     match get4 (room, states.rows) with
       | 0 ->
         let list := get4 (room, engine.now)
@@ -45,22 +49,37 @@ let begin :=
         by_threads room text wanted list (get4 (room, states.spare)) left at 1 no_place
       | _ ->
         let state := states.start room way left term at
-        by_table room text wanted state at no_place
+        match state / states.special with
+          | 0 -> by_table room word text wanted state at no_place
+          | _ -> to_word room word text wanted at no_place
 
 let by_table :=
-  | (room text : bytes) (wanted : goal) (state at last : u32) : u32 ->
-    let (row, here)     := states.run room text state at
+  | (room word text : bytes) (wanted : goal) (row at last : u32) : u32 ->
+    let (state, here)   := states.run room text row at
     let (letter, after) := letters.at_index room text here
-    let cell  := states.next_cell room row letter here
+    let cell  := states.next_cell room state letter here
     let newer := match cell / states.ended % 2 with
       | 0 -> last
       | _ -> here
     let next := cell / states.special * states.special + cell % states.ended
     match next with
       | _ when is_enough wanted newer -> newer
+      | _ when next < states.special  -> by_table room word text wanted next after newer
       | 2147483648 -> newer
       | 2147483652 -> leave_table room text wanted letter after newer
-      | _          -> by_table room text wanted next after newer
+      | _          -> to_word room word text wanted after newer
+
+// Only a later start is left. Go to the next place of the word. What stands in
+// front of that place is another neighbor, so it can have another state.
+let to_word :=
+  | (room word text : bytes) (wanted : goal) (at last : u32) : u32 ->
+    match find.next word text at with
+      | find.missing     -> last
+      | find.found place ->
+        let left  := letters.before room text place
+        let term  := get4 (room, engine.anywhere)
+        let state := states.start room states.first_onward left term place
+        by_table room word text wanted (state % states.special) place last
 
 let is_enough :=
   | (wanted : goal) (last : u32) : bool -> match wanted with
@@ -93,6 +112,8 @@ let by_threads :=
 // The start of the match that ends at an index. No match may start before the
 // floor. All ways count, and the first start of all is that of the way that wins: what
 // starts there has a match, and no match starts before the one that was found first.
+// The character before the floor is only a neighbor. If it lies in several bytes, the
+// last one of them is read, which is the same neighbor.
 let {super} start_of :=
   | (room text : bytes) (floor at : u32) : u32 ->
     let _     := little.store room walk.every_way walk.rule
@@ -104,13 +125,14 @@ let {super} start_of :=
         let _    := little.store room term list
         back_by_threads room text floor list (get4 (room, states.spare)) right at 1 at
       | _ ->
+        let _     := little.store room at states.since
         let state := states.start room states.every_back right term at
         back_by_table room text floor state at at
 
 let back_by_table :=
   | (room text : bytes) (floor state at last : u32) : u32 ->
     let (row, here)    := states.run_back room text state floor at
-    let (letter, from) := letters.up_to_index room text (floor_at floor here) here
+    let (letter, from) := letters.up_to_index room text floor here
     let cell  := states.next_cell room row letter here
     let newer := match cell / states.ended % 2 with
       | 0 -> last
@@ -127,15 +149,9 @@ let back_by_table :=
         back_by_threads room text floor list other right from count newer
       | _          -> back_by_table room text floor next from newer
 
-// At the floor the character before it is still a neighbor, though no match has it.
-let floor_at :=
-  | (floor at : u32) : u32 -> match at with
-    | _ when at = floor -> 0
-    | _                 -> floor
-
 let back_by_threads :=
   | (room text : bytes) (floor list other right at count last : u32) : u32 ->
-    let (letter, from) := letters.up_to_index room text (floor_at floor at) at
+    let (letter, from) := letters.up_to_index room text floor at
     let left  := letters.neighbor room letter
     let made  := engine.advance room 0 list other left right letter count
     let newer := match get4 (room, walk.accepted) with
@@ -145,3 +161,36 @@ let back_by_threads :=
       | 0                 -> newer
       | _ when at = floor -> newer
       | _ -> back_by_threads room text floor other list left from made newer
+
+// Find what the groups have in a match that starts and stops at two places. The best
+// way through them is that of the search, so it ends at the same place again. The rule
+// says whether a way that ends before counts. The slots of the engine have the answer.
+let {super} fill_groups :=
+  | (room text : bytes) (rule start stop : u32) : u32 ->
+    let load := get4 (room, engine.slots)
+    let list := get4 (room, engine.now)
+    let _    := little.store room rule walk.rule
+    let _    := little.store room load walk.slots
+    let _ := little.store room (get4 (room, engine.onward)) list |> no_places room load
+    let left := letters.before room text start
+    let next := get4 (room, states.spare)
+    let _    := with_groups room text load list next left start stop 1
+    little.store room 0 walk.slots
+
+let no_places :=
+  | (room : bytes) (count at : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> little.store room no_place at |> no_places room (count - 1)
+
+let with_groups :=
+  | (room text : bytes) (load list other left at stop count : u32) : u32 ->
+    let (letter, after) := letters.at_index room text at
+    let right := letters.neighbor room letter
+    let _     := little.store room at walk.index
+    let made  := engine.advance room load list other left right letter count
+    match at with
+      | _ when at = stop -> made
+      | _                -> with_groups room text load other list right after stop made
+
+let {super} slot_of :=
+  | (room : bytes) (slot : u32) : u32 -> get4 (room, get4 (room, walk.best) + 4 * slot)

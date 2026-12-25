@@ -1,0 +1,62 @@
+// The plain word that every match of an expression starts with. The library finds a
+// word faster than a search reads characters, so a search with nothing behind it can
+// go to the next place of the word. A few bytes are enough to find few other
+// places, and they keep the time small in a text that repeats them.
+let env.package.regex.tree.(
+  between, captured, choice, one, repeated, sequence, shape, tree,
+)
+
+let env.package.text.characters
+
+let env.package.text.copy
+
+let env.package.text.scalar
+
+let most_bytes := 8
+
+let {super} word_of :=
+  | (top : tree) : bytes ->
+    let draft := alloc most_bytes
+    let count := filled [top] draft 0
+    copy.slice 0 count draft
+
+let filled :=
+  | (trees : [tree]) (draft : bytes) (at : u32) : u32 -> match trees with
+    | [] -> at
+    | [tree (shape := item, ..), ..rest] -> filled_by item rest draft at
+
+let filled_by :=
+  | (item : shape) (rest : [tree]) (draft : bytes) (at : u32) : u32 ->
+    match item with
+      | one set       -> with_set set rest draft at
+      | between _     -> filled rest draft at
+      | sequence all  -> filled (in_front most_bytes all rest) draft at
+      | choice _      -> at
+      | repeated (..) -> at
+      | captured (body := tree (shape := inside, ..), ..) ->
+        filled_by inside rest draft at
+
+let with_set :=
+  | (set : characters.set) (rest : [tree]) (draft : bytes) (at : u32) : u32 ->
+    match set with
+      | characters.any      -> at
+      | characters.among  _ -> at
+      | characters.except _ -> at
+      | characters.only   code -> match code with
+        | _ when most_bytes < at + width_of code -> at
+        | _ -> scalar.into draft code at |> filled rest draft
+
+// A byte that is no character of UTF-8 can also be a part of one. So a word stops
+// in front of it, as if it had no room.
+let width_of :=
+  | (code : u32) : u32 -> match code with
+    | _ when code < 1114112 -> scalar.width code
+    | _                     -> most_bytes + 1
+
+// No more items than a word can have bytes. What is behind them does not matter.
+let in_front :=
+  | (count : u32) (items rest : [tree]) : [tree] -> match items with
+    | [] -> rest
+    | [first, ..more] -> match count with
+      | 0 -> []
+      | _ -> [first, ..in_front (count - 1) more rest]

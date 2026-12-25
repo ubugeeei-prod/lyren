@@ -29,7 +29,7 @@ let twins := (
 )
 
 let task := (
-  | before (this : tree, equals : twins)
+  | all_of (items : [tree], equals : twins)
   | mark   u32
   | next_choice (
     others : [tree],
@@ -53,7 +53,7 @@ let task := (
 let {super} term_of :=
   | (sets : alphabet.alphabet) (rows : u32) (room : bytes) (toward : way)
       (top : tree) : u32 ->
-    run sets rows room toward [before (this := top, equals := merge)] terms.done
+    run sets rows room toward [all_of (items := [top], equals := merge)] terms.done
 
 // The term for a match that starts here or, if there is none, behind some more
 // characters. So a match that starts earlier is always the better one.
@@ -70,52 +70,65 @@ let run :=
       | [first, ..rest] ->
         let (more, made) := match first with
           | mark slot -> (rest, terms.in_front room terms.is_mark slot 0 term)
-          | before (this := this, equals := equals) ->
-            let tree (shape := item, ..) := this
-            put_tree sets rows room toward item equals rest term
+          | all_of (items := items, equals := equals) -> match items with
+            | [] -> (rest, term)
+            | [tree (shape := item, ..), ..others] ->
+              let later := [all_of (items := others, equals := equals), ..rest]
+              put_tree sets rows room toward equals later term item
           | next_choice (others := others, equals := equals, own := own,
               made := chosen, rest := after) ->
-            choose room others equals own [term, ..chosen] after rest
+            let ready := [term, ..chosen]
+            choose sets rows room toward others equals own ready after rest
           | repeat (least := least, most := limit, hunger := hunger, body := what,
               own := own, outer := outer, rest := after) ->
             (rest, repeated_term room own outer least limit hunger what term after)
         run sets rows room toward more made
 
-// Put a tree in front of a term, or say what to do for that.
+// Put a tree in front of a term, or go into it and say what to do then. So a group in
+// a group takes no more room here than the mark for its start.
 let put_tree :=
   | (sets : alphabet.alphabet) (rows : u32) (room : bytes) (toward : way)
-      (item : shape) (equals : twins) (rest : [task]) (term : u32) : ([task], u32) ->
+      (equals : twins) (rest : [task]) (term : u32) (item : shape) : ([task], u32) ->
     match item with
       | one set -> (rest, put_set sets rows room set term)
       | between place  ->
         let number := edge_number place
         (rest, terms.in_front room terms.is_edge number 0 term)
-      | sequence items -> match toward with
-        | onward -> (in_turn equals items rest, term)
-        | back   -> (in_turn equals (turned items []) rest, term)
-      | choice items   -> choose room items equals (number_for room equals) [] term rest
-      | captured (number := number, body := inside) ->
-        let next := before (this := inside, equals := equals)
+      | sequence items ->
+        let first := match toward with
+          | onward -> turned items []
+          | back   -> items
+        ([all_of (items := first, equals := equals), ..rest], term)
+      | choice items   ->
+        let own := number_for room equals
+        choose sets rows room toward items equals own [] term rest
+      | captured (number := number, body := tree (shape := inside, ..)) ->
         match toward with
-          | onward -> ([mark (2 * number + 1), next, mark (2 * number), ..rest], term)
-          | back   -> ([next, ..rest], term)
-      | repeated (body := inside, least := least, most := limit, appetite := hunger) ->
-        let within := body_of toward inside |> twins_in limit equals
-        let number := number_for room within
-        let ending := repeat (
-          least  := least,
-          most   := limit,
-          hunger := hunger_of toward hunger,
-          body   := body_of toward inside,
-          own    := number,
-          outer  := outer_number equals number,
-          rest   := term,
-        )
+          | back   -> put_tree sets rows room toward equals rest term inside
+          | onward ->
+            let slot := 2 * number - 2
+            let end  := terms.in_front room terms.is_mark (slot + 1) 0 term
+            put_tree sets rows room toward equals [mark slot, ..rest] end inside
+      | repeated (body := body_tree, least := least, most := limit,
+          appetite := hunger) ->
+        let tree (shape := inside, ..) := body_tree
         match copies_of least limit with
           | never  -> (rest, term)
-          | once   -> ([before (this := inside, equals := equals), ..rest], term)
+          | once   -> put_tree sets rows room toward equals rest term inside
           | varied ->
-            ([before (this := inside, equals := within), ending, ..rest], terms.done)
+            let what   := body_of toward body_tree
+            let within := twins_in limit equals what
+            let number := number_for room within
+            let ending := repeat (
+              least  := least,
+              most   := limit,
+              hunger := hunger_of toward hunger,
+              body   := what,
+              own    := number,
+              outer  := outer_number equals number,
+              rest   := term,
+            )
+            put_tree sets rows room toward within [ending, ..rest] terms.done inside
 
 // A body that comes exactly once is no repetition.
 let copying := (
@@ -135,12 +148,6 @@ let copies_of :=
       | _ -> varied
 
 // The last item of a sequence goes in front of the term first.
-let in_turn :=
-  | (equals : twins) (items : [tree]) (later : [task]) : [task] -> match items with
-    | [] -> later
-    | [first, ..rest] ->
-      in_turn equals rest [before (this := first, equals := equals), ..later]
-
 let turned :=
   | (items later : [tree]) : [tree] -> match items with
     | []              -> later
@@ -201,14 +208,15 @@ let body_of :=
         | 0 -> can_be_empty
         | _ -> fills
 
-// Go on with the first of some choices, alone, or put all of them together in
-// front of what follows. Those that are ready stand with the last one first.
+// Go on with the first of some choices in front of what follows them all, or put all
+// of them together. Those that are ready stand with the last one first.
 let choose :=
-  | (room : bytes) (others : [tree]) (equals : twins) (own : u32) (made : [u32])
-      (after : u32) (rest : [task]) : ([task], u32) ->
-    match others with
-      | [] -> (rest, terms.then room (terms.choice_of room own made) after)
-      | [first, ..more] ->
+  | (sets : alphabet.alphabet) (rows : u32) (room : bytes) (toward : way)
+      (others : [tree]) (equals : twins) (own : u32) (made : [u32]) (after : u32)
+      (rest : [task]) : ([task], u32) ->
+    match flat others with
+      | [] -> (rest, terms.choice_of room own made)
+      | [tree (shape := item, ..), ..more] ->
         let ending := next_choice (
           others := more,
           equals := equals,
@@ -216,7 +224,19 @@ let choose :=
           made   := made,
           rest   := after,
         )
-        ([before (this := first, equals := equals), ending, ..rest], terms.done)
+        put_tree sets rows room toward equals [ending, ..rest] after item
+
+// A choice that is the first member of another one has members of that one.
+let flat :=
+  | (items : [tree]) : [tree] -> match items with
+    | [] -> []
+    | [tree (shape := item, ..), ..rest] -> match item with
+      | choice inner  -> turned (turned inner []) rest |> flat
+      | one _         -> items
+      | between _     -> items
+      | sequence _    -> items
+      | repeated (..) -> items
+      | captured (..) -> items
 
 let repeated_term :=
   | (room : bytes) (own outer least : u32) (limit : most) (hunger : appetite)
@@ -225,5 +245,5 @@ let repeated_term :=
       | up_to times_most ->
         terms.counted room own hunger term least times_most rest
       | endless -> match least with
-        | 0 -> terms.then room (terms.star room own outer hunger what term) rest
-        | _ -> terms.plus room own outer least hunger term rest
+        | 0 -> terms.star room own outer hunger what   term rest
+        | _ -> terms.plus room own outer least  hunger term rest

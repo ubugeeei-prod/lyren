@@ -86,29 +86,39 @@ reads some more, which `parse` refuses here: numbers of base 8, `\p{Greek}`,
 
 ## Time and room
 
-The search goes over the text once with all ways through the expression
-together, as Pike describes it. Its time for a character is the length of the
-expression at most, so `(a*)*b` cannot stop a program. That is why there are no
-references back to a group (`\1`) and no looks ahead (`(?=x)`): `parse` refuses
-them.
+The search asks what is left of the expression behind each character. This is its
+derivative, here in the form of Antimirov: a list of terms in the order in which a
+search from left to right would try them. Such a list is a state, and a table keeps the
+steps between states. So a character costs a look into the table where the step is
+known, and one walk over the terms where it is not. If an expression leads to ever new
+states, the table is given up and each character costs a walk. The time for a character
+is the length of the expression at most, so `(a*)*b` cannot stop a program. That is why
+there are no references back to a group (`\1`) and no looks ahead (`(?=x)`): `parse`
+refuses them.
 
-An expression keeps the room for its searches. That is about a kilobyte for one of
-twenty characters, and one that needs more than 160 KiB is `too_large`. So the
-search in the next text allocates only its answer, and two threads need an
-expression each. Repetitions are written out, so `(\w{100}){10}` is a long one.
+The first pass goes forward and finds the end of the match, and the second one goes
+back to its start. The groups come from a third pass over the match alone. If the
+expression starts with a plain word, the search goes from one place of that word to the
+next. `all`, `replace` and `split` start a new search behind each match, so a text in
+which each search reads to the end, as `.*a|b` does with many `b`, still takes its
+length squared.
+
+An expression keeps the room for its searches. That is two kilobytes for `[a-z]+`, six
+for `(\d{4})-(\d\d)-(\d\d)` and seven for `(cat|dog|bird)s`. The table in it has 64 KiB
+at most. Repetitions are written out, so `(\w{100}){10}` is a long expression of 160
+KiB. An expression is `too_large` if it needs more than 12,288 terms, 40 KB for a list
+of ways with their groups, or 256 KiB for its sets. So the search in the next text
+allocates only its answer, and two threads need an expression each.
 
 | File | Holds |
 | --- | --- |
-| [tree.lyr](tree.lyr), [extents.lyr](extents.lyr) | An expression as a tree that knows how large its code gets |
+| [tree.lyr](tree.lyr), [extents.lyr](extents.lyr) | An expression as a tree that knows how many terms it needs |
 | [syntax.lyr](syntax.lyr), [classes.lyr](classes.lyr) | From the text to the tree |
-| [code.lyr](code.lyr) | From the tree to the code |
-| [machine.lyr](machine.lyr) | The search |
 | [alphabet.lyr](alphabet.lyr) | Classes of characters that an expression cannot tell apart |
 | [terms.lyr](terms.lyr), [build.lyr](build.lyr) | What is left of an expression, as terms that exist once each |
 | [walk.lyr](walk.lyr) | The step from these terms to those behind a character |
 | [states.lyr](states.lyr) | A table with the steps that a search has made before |
-| [letters.lyr](letters.lyr), [engine.lyr](engine.lyr), [search.lyr](search.lyr) | All of this in one region, and the search with it |
-
-The last five rows are the engine that comes next. No search uses it yet, and
-[drawn_spec.lyr](drawn_spec.lyr) compares it with the machine on expressions and texts
-that [drawn.lyr](drawn.lyr) draws.
+| [letters.lyr](letters.lyr), [engine.lyr](engine.lyr) | All of this in one region |
+| [opening.lyr](opening.lyr) | The plain word that every match starts with |
+| [search.lyr](search.lyr) | The end, the start and the groups of a match |
+| [code.lyr](code.lyr), [machine.lyr](machine.lyr) | The engine before this one. No search uses it, and [drawn_spec.lyr](drawn_spec.lyr) compares the two on expressions and texts that [drawn.lyr](drawn.lyr) draws. |
