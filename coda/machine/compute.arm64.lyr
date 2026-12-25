@@ -1,13 +1,12 @@
-// Lower the instructions of a block. A value without a spot is a literal
-// that is written where it is needed, or a result that nobody reads. An i32
-// in a register has zeros above it.
+// Lower the instructions of a block for arm64. An i32 in a register has zeros
+// above it.
 let env.package.graph.cells
 
 let env.package.graph.words
 
 let env.package.graph.code
 
-let env.package.machine.registers
+let env.package.machine.bank
 
 let env.package.machine.tables
 
@@ -17,20 +16,17 @@ let env.package.machine.forms
 
 let env.package.machine.arm64
 
-let env.package.machine.frame
+let env.package.machine.branches
 
 let env.package.machine.jumps
 
-// Registers for operands without one, and for the division of a remainder.
-let {public} spare := 16
+let env.package.machine.bring
 
-let {public} other := 17
-
-let quotient       := 15
+let quotient := 15
 
 let {public} instruction :=
   | (b : bytes) (at v to : u32) : u32 -> match code.form b at with
-    | words.literal  -> literal b v to
+    | words.literal  -> bring.literal b v to
     | words.pair     -> pair b at v to
     | words.single   -> single b at v to
     | words.calling  -> to
@@ -38,58 +34,19 @@ let {public} instruction :=
     | words.charging -> to
     | words.formless -> to
 
-// Bring a value into a register, which is its own or the given one.
-let {public} bring :=
-  | (b : bytes) (v given to : u32) : (u32, u32) ->
-    match tables.spot b v |> registers.home_of with
-      | registers.nowhere    -> (given, number b v given to)
-      | registers.register x -> (x, to)
-      | registers.slot     n -> (given, frame.fetch b given n to)
-
-let number :=
-  | (b : bytes) (v d to : u32) : u32 ->
-    arm64.literal b d (constants.low b v) (constants.high b v) to
-
-let {public} operand :=
-  | (b : bytes) (place given to : u32) : (u32, u32) -> (
-    let v := cells.load b place;
-    bring b v given to
-  )
-
-// The register in which a value is computed.
-let {public} target :=
-  | (b : bytes) (v : u32) : u32 -> match tables.spot b v |> registers.home_of with
-    | registers.nowhere    -> spare
-    | registers.register d -> d
-    | registers.slot     _ -> spare
-
-let {public} keep :=
-  | (b : bytes) (v d to : u32) : u32 -> match tables.spot b v |> registers.home_of with
-    | registers.nowhere    -> to
-    | registers.register _ -> to
-    | registers.slot     n -> frame.keep b d n to
-
-let literal :=
-  | (b : bytes) (v to : u32) : u32 -> match tables.spot b v with
-    | 0 -> to
-    | _ -> (
-      let d := target b v;
-      number b v d to |> keep b v d
-    )
-
 let single :=
   | (b : bytes) (at v to : u32) : u32 -> match tables.spot b v with
     | 0 -> to
     | _ -> (
-      let d := target b v;
-      let (x, next) := operand b (at + 2) spare to;
+      let d := bring.target b v;
+      let (x, next) := bring.operand b (at + 2) bank.spare to;
       let done := match code.operation b at |> words.conversion_of with
         | words.wrap     -> arm64.lower_half b d x next
         | words.extend_u -> match d with
           | _ when d = x -> next
           | _            -> arm64.move b d x next
         | words.extend_s -> arm64.with_sign b d x next;
-      keep b v d done
+      bring.keep b v d done
     )
 
 // What an operation takes on this processor.
@@ -128,14 +85,14 @@ let pair :=
   | (b : bytes) (at v to : u32) : u32 -> match tables.spot b v with
     | 0 -> unread b at to
     | _ -> (
-      let d    := target b v;
+      let d    := bring.target b v;
       let next := compute b at d to;
       let done := match kind_of b at with
         | simple   -> next
         | divides  -> next
         | remains  -> next
         | compares -> arm64.set_if b d (condition b at) next;
-      keep b v d done
+      bring.keep b v d done
     )
 
 // A division whose result nobody reads can still trap.
@@ -148,7 +105,7 @@ let unread :=
 
 let divisor :=
   | (b : bytes) (at to : u32) : u32 -> (
-    let (y, next) := operand b (at + 4) other to;
+    let (y, next) := bring.operand b (at + 4) bank.other to;
     nonzero b at y next
   )
 
@@ -160,7 +117,7 @@ let nonzero :=
     match v with
       | _ when constants.is_nonzero b v -> to
       | _ -> (
-        let w := arm64.jump_if_zero (code.type b at) y;
+        let w := branches.jump_if_zero (code.type b at) y;
         jumps.to_known b w tables.trap to
       )
   )
@@ -175,8 +132,8 @@ let compute :=
 let of_registers :=
   | (b : bytes) (at d to : u32) : u32 -> (
     let type := code.type b at;
-    let (x, then) := operand b (at + 2) spare to;
-    let (y, next) := operand b (at + 4) other then;
+    let (x, then) := bring.operand b (at + 2) bank.spare to;
+    let (y, next) := bring.operand b (at + 4) bank.other then;
     match kind_of b at with
       | simple   -> arm64.operation b (operation b at) type d x y next
       | divides  ->
@@ -192,7 +149,7 @@ let of_registers :=
 let of_number :=
   | (b : bytes) (at place held d to : u32) : u32 -> (
     let type := code.type b at;
-    let (x, next) := operand b place spare to;
+    let (x, next) := bring.operand b place bank.spare to;
     match forms.of b at held with
       | forms.absent         -> next
       | forms.plus         n -> arm64.add_number   b type d x n next
@@ -206,7 +163,7 @@ let of_number :=
 
 // A switch right behind a comparison only needs the flags.
 let {public} flags :=
-  | (b : bytes) (at to : u32) : u32 -> compute b at spare to
+  | (b : bytes) (at to : u32) : u32 -> compute b at bank.spare to
 
 // The condition that says yes after a comparison. If the instruction holds
 // the first operand, the other one is on the left.
@@ -222,3 +179,17 @@ let {public} condition :=
       | forms.first   -> arm64.mirrored yes
       | forms.second  -> yes
   )
+
+// The branch that goes if a register has a number.
+let {public} is_number :=
+  | (b : bytes) (x n to : u32) : (u32, u32) -> match n with
+    | 0 -> (branches.jump_if_zero 0 x, to)
+    | _ when n < 4096 -> (
+      let next := arm64.compare_number b 0 x n to;
+      (branches.jump_if arm64.equal, next)
+    )
+    | _ -> (
+      let y    := bank.other;
+      let next := arm64.literal b y n 0 to |> arm64.compare b 0 x y;
+      (branches.jump_if arm64.equal, next)
+    )

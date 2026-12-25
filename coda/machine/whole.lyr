@@ -1,6 +1,6 @@
-// Lower a module that the verifier has accepted. The code comes into the
+// Lower a program that the verifier has accepted. The code comes into the
 // second space for code: the ways out, then every function, and at last the
-// entries.
+// start.
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -11,36 +11,25 @@ let env.package.graph.names
 
 let env.package.graph.code
 
-let env.package.graph.check
+let env.package.machine.tables
 
 let env.package.machine.jumps
 
-let env.package.machine.frame
+let env.package.machine.sizes
 
 let env.package.machine.lower
 
-let env.package.machine.entry
-
 let env.package.machine.start
 
-// Return the place after the code. names.values has the place of each
-// export's entry, counted in instructions. Here C can call each export.
-let {public} module :=
-  | (b : bytes) : u32 -> (
-    let _    := jumps.begin b;
-    let _    := frame.measure b places.code (cells.load4 b places.code_end) 0;
-    let stop := entry.exits b places.other_code |> functions b places.code;
-    entries b 0 (cells.load b places.export_count) stop
-  )
-
-// The system starts a program, which is the only export of its module.
+// Return the place after the code. The system starts the program, which is the
+// only export of its module, and names.values has the place where it does.
 let {public} program :=
   | (b : bytes) : u32 -> (
     let f    := only_main b;
     let _    := jumps.begin b;
-    let _    := frame.measure b places.code (cells.load4 b places.code_end) 0;
-    let stop := start.exits b places.other_code |> functions b places.code;
-    let _    := note b f stop;
+    let _    := sizes.measure b places.code (cells.load4 b places.code_end) 0;
+    let stop := start.exits b places.other_code |> lower.functions b places.code;
+    let _    := jumps.steps stop |> names.set_values b f;
     start.main b f stop
   )
 
@@ -55,26 +44,3 @@ let only_main :=
         | _ -> text.stop "unsupported exports"
       | _                                 -> text.stop "unsupported exports"
   )
-
-let note :=
-  | (b : bytes) (f at : u32) : u32 ->
-    (at - places.other_code) / 4 |> names.set_values b f
-
-// The check fills the tables of one function, so it runs again before each
-// is lowered.
-let functions :=
-  | (b : bytes) (at to : u32) : u32 -> match at with
-    | _ when at = cells.load4 b places.code_end -> to
-    | _ -> (
-      let next := check.function b at;
-      lower.function b at to |> functions b next
-    )
-
-let entries :=
-  | (b : bytes) (k count to : u32) : u32 -> match k with
-    | _ when k = count -> to
-    | _ -> (
-      let f := names.exported b k;
-      let _ := note b f to;
-      entry.function b f to |> entries b (k + 1) count
-    )

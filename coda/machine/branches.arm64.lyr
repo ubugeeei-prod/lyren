@@ -1,0 +1,105 @@
+// Branches of arm64 as words without a distance, and how such a word gets one.
+// The last four bytes of a branch hold the distance, here the only word.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.machine.arm64
+
+// The code of a module is counted in steps of so many bytes.
+let {public} step := 4
+
+// Those with a condition or a register have it in bits 5 to 23, and so has
+// `adr`. The others have it in the lowest 26.
+let {public} jump := 335544320
+
+let {public} call := 2483027968
+
+let {public} jump_if :=
+  | (condition : u32) : u32 -> 1409286144 + condition
+
+let {public} jump_if_zero :=
+  | (type x : u32) : u32 -> 2147483648 * type + 872415232 + x
+
+// The same branch for the opposite case. A condition has that in its lowest
+// bit, and a branch on a register in bit 24.
+let {public} unless :=
+  | (w : u32) : u32 -> match w / 16777216 with
+    | 84 -> w - w % 16 + arm64.opposite (w % 16)
+    | _  -> match w / 16777216 % 2 with
+      | 0 -> w + 16777216
+      | _ -> w - 16777216
+
+// How far a branch gets: one with a condition or a register has 19 bits for
+// its distance, and any other one has 26.
+let reach := (
+  | near
+  | far
+)
+
+let reach_of :=
+  | (w : u32) : reach -> match w / 67108864 % 32 with
+    | 5 -> far
+    | _ -> near
+
+// Whether a branch gets from one place to another by itself. The code of a
+// module is shorter than 128 MiB, but it can be longer than 1 MiB.
+let way := (
+  | direct
+  | too_long
+)
+
+let way_of :=
+  | (w from to : u32) : way -> match reach_of w with
+    | far  -> direct
+    | near -> match (to - from + 1048576) / 2097152 with
+      | 0 -> direct
+      | _ -> too_long
+
+let aimed :=
+  | (w from to : u32) : u32 -> (
+    let distance := (to - from) / 4;
+    match reach_of w with
+      | far  -> w + distance % 67108864
+      | near -> match way_of w from to with
+        | direct   -> w + 32 * (distance % 524288)
+        | too_long -> text.stop "unsupported size"
+  )
+
+// The number that a branch without a target has in the place of the distance.
+let link_of :=
+  | (w : u32) : u32 -> match reach_of w with
+    | near -> w / 32 % 524288
+    | far  -> w % 67108864
+
+// Write a branch that waits for its target with a number.
+let {public} wait :=
+  | (b : bytes) (w link to : u32) : u32 -> (
+    let whole := match reach_of w with
+      | near -> w + 32 * link
+      | far  -> w + link;
+    arm64.word b whole to
+  )
+
+// Give the branch whose distance stands here its target, and return the number
+// that it had.
+let {public} aim :=
+  | (b : bytes) (at target : u32) : u32 -> (
+    let w    := cells.load4 b at;
+    let link := link_of w;
+    let bare := match reach_of w with
+      | near -> w - 32 * link
+      | far  -> w - link;
+    let _ := aimed bare at target |> cells.store4 b at;
+    link
+  )
+
+// The target is code that is already there. If a branch with a condition does
+// not get so far, the opposite one goes around a branch that does.
+let {public} back :=
+  | (b : bytes) (w target to : u32) : u32 -> match way_of w to target with
+    | direct   -> arm64.word b (aimed w to target) to
+    | too_long ->
+      arm64.word b (aimed (unless w) to (to + 8)) to |> back b jump target

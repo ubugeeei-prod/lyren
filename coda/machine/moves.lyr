@@ -1,11 +1,13 @@
 // Moves that happen at once, as for the operands of an edge, a call or a
 // return. The processor makes one step after the other, so a move goes
-// first if no other one still reads its target. What is left are circles,
-// and x16 keeps the first spot of each.
+// first if no bank.other one still reads its target. What is left are circles, and
+// a register that no value has keeps the first spot of each.
 //
 // The steps are done on names before they are written. Each target has to
 // end with the name of the spot that its move reads.
 let env.package.graph.cells
+
+let env.package.machine.bank
 
 let env.package.machine.registers
 
@@ -13,18 +15,9 @@ let env.package.machine.tables
 
 let env.package.machine.constants
 
+let env.package.machine.steps
+
 let env.package.machine.witness
-
-let env.package.machine.arm64
-
-let env.package.machine.frame
-
-// The registers for a circle and for a step from slot to slot.
-let spare  := 16
-
-let other  := 17
-
-let keeper := spare + 1
 
 // A spot that a move writes has the spot that the move reads, whether the
 // move is open, and a value. The source of a literal is 0.
@@ -79,7 +72,7 @@ let {public} settle :=
         let _ := ready b 0 last;
         let _ := circles b 0 last;
         let _ := replay b last;
-        steps b 0 (get4 (b, tables.step_count)) to
+        play b 0 (get4 (b, tables.step_count)) to
       )
   )
 
@@ -125,7 +118,7 @@ let circles :=
       let spot := target b k;
       let _    := match spot with
         | _ when is_open b spot -> (
-          let _ := note b spot keeper;
+          let _ := note b spot bank.keeper;
           around b spot spot
         )
         | _                     -> 0;
@@ -138,7 +131,7 @@ let around :=
     let _    := close b spot;
     let _    := put (b, tables.readers + from, 0);
     match from with
-      | _ when from = first -> note b keeper spot
+      | _ when from = first -> note b bank.keeper spot
       | _ -> (
         let _ := note b from spot;
         around b first from
@@ -200,11 +193,11 @@ let compare :=
       compare b (k + 1) last
     )
 
-let steps :=
+let play :=
   | (b : bytes) (k last to : u32) : u32 -> match k with
     | _ when k = last -> to
     | _ ->
-      write_step b (get (b, step k)) (get (b, step k + 1)) to |> steps b (k + 1) last
+      write_step b (get (b, step k)) (get (b, step k + 1)) to |> play b (k + 1) last
 
 let write_step :=
   | (b : bytes) (from spot to : u32) : u32 -> match registers.home_of spot with
@@ -216,18 +209,18 @@ let write_step :=
 let bring :=
   | (b : bytes) (from spot d to : u32) : u32 -> match registers.home_of from with
     | registers.nowhere    -> literal b spot d to
-    | registers.register x -> arm64.move b d x to
-    | registers.slot     n -> frame.fetch b d n to
+    | registers.register x -> steps.move  b d x to
+    | registers.slot     n -> steps.fetch b d n to
 
 // Bring it into a slot, and through a register if it is not in one.
 let store :=
   | (b : bytes) (from spot slot to : u32) : u32 -> match registers.home_of from with
-    | registers.nowhere    -> literal b spot other to |> frame.keep b other slot
-    | registers.register x -> frame.keep b x slot to
-    | registers.slot     n -> frame.fetch b other n to |> frame.keep b other slot
+    | registers.nowhere -> literal b spot bank.other to |> steps.keep b bank.other slot
+    | registers.register x -> steps.keep b x slot to
+    | registers.slot n -> steps.fetch b bank.other n to |> steps.keep b bank.other slot
 
 let literal :=
   | (b : bytes) (spot d to : u32) : u32 -> (
     let v := cells.load b (row spot + 2);
-    arm64.literal b d (constants.low b v) (constants.high b v) to
+    steps.literal b d (constants.low b v) (constants.high b v) to
   )

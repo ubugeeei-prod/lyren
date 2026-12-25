@@ -100,7 +100,7 @@ Lines of earlier functions can stand before a refusal.
 ## Encoder
 
 [arm64.lyr](arm64.lyr) has one function for each form of an instruction that
-the lowerer writes. A literal takes one to four instructions. A branch whose
+the lowerer writes, and [branches.arm64.lyr](branches.arm64.lyr) has the branches. A literal takes one to four instructions. A branch whose
 target has no address yet carries the number of another branch that waits for
 the same target.
 
@@ -116,7 +116,7 @@ an address.
 
 ### Operations
 
-[forms.lyr](forms.lyr) says which literal an instruction can hold. A division
+[forms.arm64.lyr](forms.arm64.lyr) says which literal an instruction can hold. A division
 by zero is a trap in Coda and zero on arm64, so there is a test in front of it.
 It is left out only for a literal other than zero. An operation without a use
 has no code, except for the test of a division.
@@ -138,13 +138,13 @@ each target (W5).
 ### Calls and frames
 
 The first 15 inputs and results stand in x0, x1 and so on. The others go
-through words above the [frame of the entry](frame.lyr), which every function
+through words above the [frame of the entry](frame.arm64.lyr), which every function
 finds with x29. The caller fills them right before it jumps, and the function
 empties them first. So one place serves all functions, and a tail call needs no
 deeper stack. A module without such values has no such words. This convention is
 private to Coda. A tail call takes down the frame and jumps.
 
-A [frame](frame.lyr) has the return address and the registers that the function
+A [frame](frame.arm64.lyr) has the return address and the registers that the function
 restores, then the slots above them. A function that calls nothing and has all
 values in x0 to x14 has no frame. The stack pointer stays a multiple of 16.
 
@@ -162,7 +162,7 @@ moving x29 to the stack pointer.
 
 ## Object file
 
-[object.lyr](object.lyr) puts the header of a Mach-O file in front of the code
+[object.arm64.lyr](object.arm64.lyr) puts the header of a Mach-O file in front of the code
 and a symbol for each export behind it. A linker for macOS 13 or later takes
 it, and a C program can call the exports.
 
@@ -235,17 +235,17 @@ These are the units that a program of C0 has with as much memory.
 
 ### Memory and streams
 
-[start.lyr](start.lyr) asks the system for one region of zeros. It has 8 MiB for
+[start.arm64.lyr](start.arm64.lyr) asks the system for one region of zeros. It has 8 MiB for
 the stack, then 64 KiB with the buffers, then the pages of the module. x28 holds
 the place where these pages begin.
 
-[actions.lyr](actions.lyr) compares each address with the size of the memory
+[actions.arm64.lyr](actions.arm64.lyr) compares each address with the size of the memory
 before it loads or stores. A word adds 3 to the address first, in 64 bits, so
 the sum cannot start again at zero. An address that is a literal is compared
 when the code is written. A `check` right behind its comparison only needs the
 flags.
 
-[streams.lyr](streams.lyr) has a routine that takes one byte of the input and
+[streams.arm64.lyr](streams.arm64.lyr) has a routine that takes one byte of the input and
 one that gives a byte to the output. Each has a buffer of 16 KiB. The routines
 change no other register than x15 to x17, so a value can stay in x0 to x14. The
 output goes out before the program waits for more input, and at the end. An
@@ -380,29 +380,51 @@ a native tool [grow with its memory](../../lyren/.x/spec/s0/README.md).
 
 | File | Contents |
 | --- | --- |
-| [registers.lyr](registers.lyr) | The registers of arm64 and the slots as numbers |
+| [registers.lyr](registers.lyr) | Registers and slots as numbers |
 | [operands.lyr](operands.lyr) | The values that an instruction or an ending uses |
 | [tables.lyr](tables.lyr) | Where the lowerer keeps what it knows |
 | [constants.lyr](constants.lyr) | Where a value is defined, and its number if it is a literal |
-| [forms.lyr](forms.lyr) | Which literals an instruction can hold, and switches on flags |
 | [needs.lyr](needs.lyr) | The values that each block needs from above |
 | [lasts.lyr](lasts.lyr) | The last use of each value in a block |
 | [wishes.lyr](wishes.lyr) | Which values need a spot, live across a call or save a move |
 | [spots.lyr](spots.lyr) | The choice |
 | [witness.lyr](witness.lyr) | The check |
 | [spots_main.lyr](spots_main.lyr) | The program that prints the spots |
-| [arm64.lyr](arm64.lyr) | The instructions as numbers |
+| [sizes.lyr](sizes.lyr) | How much of the stack a function needs |
 | [jumps.lyr](jumps.lyr) | Branches to blocks and functions that may have no address yet |
-| [frame.lyr](frame.lyr) | The part of the stack that a function uses |
+| [bring.lyr](bring.lyr) | Where an instruction finds its operands and leaves its result |
 | [moves.lyr](moves.lyr) | Moves that happen at once |
-| [compute.lyr](compute.lyr) | The instructions of a block except calls |
-| [lower.lyr](lower.lyr) | One function: its blocks, calls and edges |
-| [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
-| [actions.lyr](actions.lyr) | Memory, streams, checks and charges of a program |
-| [library.lyr](library.lyr) | The functions of the system that a program calls |
-| [streams.lyr](streams.lyr) | The buffers for input and output |
-| [start.lyr](start.lyr) | How a program starts and ends |
-| [whole.lyr](whole.lyr) | All functions and entries of a module |
-| [object.lyr](object.lyr) | The object file for macOS |
-| [lower_main.lyr](lower_main.lyr) | The program that lowers a module to functions for C |
+| [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
+| [whole.lyr](whole.lyr) | All code of a program |
 | [program_main.lyr](program_main.lyr) | The program that lowers a module to a program |
+
+### Files of a processor
+
+The files above know no processor. What differs is a module of which each
+processor has a [variant](../../lyren/build/packages.md#modules), such as
+`bank.arm64.lyr`. All variants of a module offer the same names. A target
+depends on those of its processor, and [arm64.files](arm64.files) lists them for
+tools that join the files of a unit.
+
+| Module | Contents |
+| --- | --- |
+| [bank](bank.arm64.lyr) | Which registers there are, and what each is for |
+| [branches](branches.arm64.lyr) | Branches, and how one gets its distance |
+| [steps](steps.arm64.lyr) | One step of a value between registers, slots and literals |
+| [forms](forms.arm64.lyr) | Which literals an instruction can hold, and switches on flags |
+| [frame](frame.arm64.lyr) | The part of the stack that a function uses |
+| [compute](compute.arm64.lyr) | The instructions of a block except calls |
+| [streams](streams.arm64.lyr) | The buffers for input and output |
+| [actions](actions.arm64.lyr) | Memory, streams, checks and charges of a program |
+| [start](start.arm64.lyr) | How a program starts and ends |
+| [object](object.arm64.lyr) | The file for the system |
+
+The other files belong to arm64 alone.
+
+| File | Contents |
+| --- | --- |
+| [arm64.lyr](arm64.lyr) | The instructions as numbers |
+| [library.lyr](library.lyr) | The functions of macOS that a program calls |
+| [entry.lyr](entry.lyr) | The entries of exported functions and the ways out |
+| [exports.lyr](exports.lyr) | All code of a module for C |
+| [lower_main.lyr](lower_main.lyr) | The program that lowers a module to functions for C |

@@ -11,51 +11,29 @@
 // place is enough for all functions, and a tail call needs no deeper stack.
 let env.package.graph.cells
 
-let env.package.graph.code
-
-let env.package.graph.flow
-
 let env.package.machine.registers
 
 let env.package.machine.tables
 
 let env.package.machine.arm64
 
+let env.package.machine.branches
+
 let env.package.machine.jumps
 
+let env.package.machine.sizes
+
+let env.package.machine.steps
+
 let {public} limit := 13
-
-let own_words      := 14
-
-// Find out how many words the functions of the module need for that. The stack
-// pointer has to stay a multiple of 16.
-let {public} measure :=
-  | (b : bytes) (at stop most : u32) : u32 -> match at with
-    | _ when at = stop -> cells.store b tables.passed_words (most + most % 2)
-    | _ -> (
-      let inputs  := code.inputs  b at |> cells.load b |> without_register;
-      let results := code.results b at |> cells.load b |> without_register;
-      let next    := flow.survey b at;
-      larger most inputs |> larger results |> measure b next stop
-    )
-
-let without_register :=
-  | (count : u32) : u32 -> match count with
-    | _ when count < registers.passing -> 0
-    | _                                -> count - registers.passing
-
-let larger :=
-  | (a c : u32) : u32 -> match a with
-    | _ when a < c -> c
-    | _            -> a
 
 // Open and close the frame of an entry.
 let {public} open :=
   | (b : bytes) (to : u32) : u32 -> (
     let next := match cells.load b tables.passed_words with
       | 0 -> to
-      | _ -> arm64.sub_number b 1 arm64.stack arm64.stack (passed_bytes b) to;
-    arm64.push_two b 29 30 own_words next
+      | _ -> arm64.sub_number b 1 arm64.stack arm64.stack (sizes.passed_bytes b) to;
+    arm64.push_two b 29 30 steps.own_words next
       |> callers b saving
       |> arm64.add_number b 1 29 arm64.stack 0
   )
@@ -64,58 +42,23 @@ let {public} close :=
   | (b : bytes) (to : u32) : u32 -> (
     let next := arm64.add_number b 1 arm64.stack 29 0 to
       |> callers b restoring
-      |> arm64.pop_two b 29 30 own_words;
+      |> arm64.pop_two b 29 30 steps.own_words;
     match cells.load b tables.passed_words with
       | 0 -> arm64.return b next
       | _ ->
-        arm64.add_number b 1 arm64.stack arm64.stack (passed_bytes b) next
+        arm64.add_number b 1 arm64.stack arm64.stack (sizes.passed_bytes b) next
           |> arm64.return b
   )
 
-let passed_bytes :=
-  | (b : bytes) : u32 -> 8 * cells.load b tables.passed_words
-
-// Value k of those that a call or a return passes, if it has no register.
-let {public} hand_over :=
-  | (b : bytes) (k x to : u32) : u32 -> arm64.store b x 29 (word_of k) to
-
-let {public} take_over :=
-  | (b : bytes) (k d to : u32) : u32 -> arm64.load b d 29 (word_of k) to
-
-let word_of :=
-  | (k : u32) : u32 -> own_words + k - registers.passing
-
-// Count what the function needs, and return the size in bytes.
+// Count what the function needs, and return the size in bytes. The return
+// address takes a word if there is a call.
 let {public} plan :=
   | (b : bytes) : u32 -> (
-    let saved := cells.load b tables.calls + kept b registers.first_kept 0;
+    let saved := cells.load b tables.calls + sizes.kept b;
     let _     := cells.store b tables.slot_base saved;
-    let words := saved + slots b registers.first_slot;
+    let words := saved + sizes.slots b;
     8 * (words + words % 2)
   )
-
-let is_used :=
-  | (b : bytes) (spot : u32) : u32 -> get (b, tables.used + spot)
-
-let kept :=
-  | (b : bytes) (spot found : u32) : u32 -> match spot with
-    | _ when registers.last_kept < spot -> found
-    | _                                 -> kept b (spot + 1) (found + is_used b spot)
-
-// Slots are taken from the first one on.
-let slots :=
-  | (b : bytes) (spot : u32) : u32 -> match is_used b spot with
-    | 0 -> spot - registers.first_slot
-    | _ -> slots b (spot + 1)
-
-let place :=
-  | (b : bytes) (slot : u32) : u32 -> cells.load b tables.slot_base + slot
-
-let {public} fetch :=
-  | (b : bytes) (d slot to : u32) : u32 -> arm64.load b d arm64.stack (place b slot) to
-
-let {public} keep :=
-  | (b : bytes) (x slot to : u32) : u32 -> arm64.store b x arm64.stack (place b slot) to
 
 // Only a function with a call can take part in endless recursion, so only
 // such a one looks whether there is room.
@@ -128,9 +71,13 @@ let {public} enter :=
         | 0 -> next
         | _ -> arm64.load b 16 29 limit next
           |> arm64.compare_stack b 16
-          |> jumps.to_known b (arm64.jump_if arm64.below) tables.crowded;
+          |> jumps.to_known b (branches.jump_if arm64.below) tables.crowded;
       each b saving registers.first_kept (held b) 0 more
     )
+
+// Take the frame down, and return.
+let {public} return :=
+  | (b : bytes) (room to : u32) : u32 -> leave b room to |> arm64.return b
 
 let {public} leave :=
   | (b : bytes) (room to : u32) : u32 -> match room with
@@ -157,7 +104,7 @@ let each :=
     | _ when registers.last_kept < spot -> match waiting with
       | 0 -> to
       | _ -> one b way waiting k to
-    | _ -> match is_used b spot with
+    | _ -> match sizes.is_used b spot with
       | 0 -> each b way (spot + 1) waiting k to
       | _ -> match waiting with
         | 0 -> each b way (spot + 1) spot k to
