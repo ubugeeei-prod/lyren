@@ -1,0 +1,273 @@
+// EFF.FAIL - 21, Typed failure composition: a public binding may let no private failure
+// out. It has to give another one in its place, also where its row is inferred.
+// ownership.lyr has a function of another name that fails so.
+
+// The failure may leave once its type is public too.
+let public_escape := (
+  id := "EFF.FAIL.303",
+  source := raw """
+    let {public} shown := new u16
+
+    let target :=
+      | (read : () -> result u8 u16) -> match read () with
+        | ok x  -> x
+        | err n -> fail (shown n)
+
+    let {public} expose := target
+
+    let main :=
+      | () -> match (with attempt (expose (| () -> err 7))) with
+        | ok _          -> 0
+        | err (shown n) -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pass),
+)
+
+// The clause writes its result and no row, so the failure is inferred.
+let unwritten_row := (
+  id := "EFF.FAIL.304",
+  source := raw """
+    let hidden := new u16
+
+
+    let {public} expose :=
+      | (n : u16) : u32 -> fail (hidden n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_failure,
+    at := (line := 4, text := "expose"),
+    message := "The inferred failure would expose hidden.",
+  ),
+)
+
+// A call of a private function brings its failure along.
+let escape_by_call := (
+  id := "EFF.FAIL.305",
+  source := raw """
+    let hidden := new u16
+
+
+    let target : u16 -> u32 / fail hidden :=
+      | n -> fail (hidden n)
+
+    let {public} expose :=
+      | (n : u16) -> target n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_failure,
+    at := (line := 7, text := "expose"),
+    message := "The inferred failure would expose hidden.",
+  ),
+)
+
+// expose handles the private failure and lets a public one out.
+let translated := (
+  id := "EFF.FAIL.306",
+  source := raw """
+    let hidden := new u16
+
+
+    let {public} shown := new u16
+
+    let target : u16 -> u32 / fail hidden :=
+      | 0 -> 5
+      | n -> fail (hidden n)
+
+    let {public} expose :=
+      | (n : u16) -> match (with attempt (target n)) with
+        | ok x           -> x
+        | err (hidden k) -> fail (shown (k + 1))
+
+    let main :=
+      | () -> match (with attempt (expose 7)) with
+        | ok _          -> 0
+        | err (shown n) -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "8", native := pass),
+)
+
+// Who fails may be private, as long as what it fails with is not.
+let private_body := (
+  id := "EFF.FAIL.307",
+  source := raw """
+    let check :=
+      | (n : u16) -> match n with
+        | 0 -> fail (u16 9)
+        | _ -> n
+
+    let {public} expose :=
+      | (n : u16) -> check n + 1
+
+    let main :=
+      | () -> match (with attempt (expose 0)) with
+        | ok n  -> n
+        | err n -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "9", native := pass),
+)
+
+// A part of a failure is as visible as the whole.
+let nested_payload := (
+  id := "EFF.FAIL.308",
+  source := raw """
+    let hidden := new u16
+
+
+    let {public} expose :=
+      | (n : u16) : u32 -> fail (some (hidden n))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_failure,
+    at := (line := 4, text := "expose"),
+    message := "The inferred failure would expose hidden.",
+  ),
+)
+
+// The function that expose gives fails only once somebody calls it.
+let later_failure := (
+  id := "EFF.FAIL.309",
+  source := raw """
+    let hidden := new u16
+
+
+    let {public} expose :=
+      | (n : u16) -> (| (k : u16) : u32 -> fail (hidden (n + k)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_failure,
+    at := (line := 4, text := "expose"),
+    message := "The inferred failure would expose hidden.",
+  ),
+)
+
+// Of two failures one is private.
+let one_of_two := (
+  id := "EFF.FAIL.310",
+  source := raw """
+    let hidden := new u16
+
+
+    let {public} expose :=
+      | (n : u16) : u32 -> match n with
+        | 0 -> fail (hidden n)
+        | _ -> fail n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_failure,
+    at := (line := 4, text := "expose"),
+    message := "The inferred failure would expose hidden.",
+  ),
+)
+
+// Each clause of an overloaded function is part of its interface.
+let clause_of_a_set := (
+  id := "EFF.FAIL.311",
+  source := raw """
+    let hidden := new u16
+
+
+    let {public} expose :=
+      | (n : u8) : u8     -> n
+      | (n : u16) : u16   -> fail (hidden n)
+      | (n : bool) : bool -> n
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_failure,
+    at := (line := 4, text := "expose"),
+    message := "The inferred failure would expose hidden.",
+  ),
+)
+
+// Only a call with both inputs fails.
+let second_input := (
+  id := "EFF.FAIL.312",
+  source := raw """
+    let hidden := new u16
+
+
+    let {public} expose :=
+      | (n : u16) (k : u16) : u32 -> fail (hidden (n + k))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_failure,
+    at := (line := 4, text := "expose"),
+    message := "The inferred failure would expose hidden.",
+  ),
+)
+
+// A function with a type parameter is no other.
+let polymorphic_escape := (
+  id := "EFF.FAIL.313",
+  source := raw """
+    let hidden := new u16
+
+
+    let {public} expose :=
+      | (x : a) (n : u16) : a -> match n with
+        | 0 -> x
+        | _ -> fail (hidden n)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_failure,
+    at := (line := 4, text := "expose"),
+    message := "The inferred failure would expose hidden.",
+  ),
+)
+
+// A row that has a public name shows its failures.
+let public_row := (
+  id := "EFF.FAIL.314",
+  source := raw """
+    let hidden := new u16
+
+
+    let {public} web : effect := (log, fail hidden)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := private_failure,
+    at := (line := 4, text := "web"),
+    message := "The row web would expose hidden.",
+  ),
+)

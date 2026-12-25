@@ -22,7 +22,8 @@ so this unit does not carry them. Joined, it takes 189,600 bytes and
 1. [groups.lyr](groups.lyr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
    the unit, a record, a nominal type, a transparent alias of a type, a
-   function or another value.
+   function or another value. [denoted.lyr](denoted.lyr) tells a type from a value, so
+   `u32 base` and `meters 3` are values and `option meters` is a type.
 2. [references.lyr](references.lyr) records which declarations each one
    names in its signature and value. Clause inputs, arm patterns, local
    bindings and record fields shadow declarations, since a local wins

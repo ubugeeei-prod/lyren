@@ -1,0 +1,221 @@
+// What a public binding shows of the unit, chapter 18: every name in its interface has
+// to be public too, and chapter 21 has the binding translate a private failure. The
+// group filter reads what the source writes of an interface, see recursion.lyr. A
+// binding may leave out all of it or a part, chapter 42, and that part is known only
+// once the unit is checked. This file reads it from the type of the binding.
+//
+// Nothing stands at the place of an inferred name, so a verdict points at the name of
+// the binding. A part of a type that this file does not read is unsupported.
+
+// The checks that need the types of the whole unit, from the first declaration on.
+let check_finished :=
+  | (b e : bytes) (root : u32) : u32 -> (
+    let _ := check_entry b e 0;
+    let _ := check_waiting e elaborate_type_base;
+    let _ := check_parameters e;
+    let _ := check_raised     e;
+    let _ := check_unnamed    e;
+    let _ := mark_public b e (first_child b root);
+    let _ := check_exposed b e 0;
+    check_destructors b e 0
+  )
+
+let is_public :=
+  | (e : bytes) (index : u32) : bool -> get (e, elaborate_public + index) = 1
+
+let mark_public :=
+  | (b e : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when opposite (elaborate_step e (node_start b node)) -> 0
+    | _ -> (
+      let scope := first_child b node;
+      let name  := match names_public b scope with
+        | true  -> next_sibling b scope
+        | false -> 0;
+      let found := match name with
+        | 0 -> 0
+        | _ when node_kind b name = tree_name -> find_declaration b e name
+        | _                                   -> 0;
+      let _ := match found with
+        | 0 -> 0
+        | _ -> put (e, elaborate_public + found - 1, 1);
+      mark_public b e (next_sibling b node)
+    )
+
+let check_exposed :=
+  | (b e : bytes) (index : u32) : u32 -> match index < declaration_count e with
+    | false -> 0
+    | true  -> (
+      let ty := declaration_type e index;
+      let at := node_start b (declaration_name e index);
+      let _  := match true with
+        | _ when opposite (is_public e index)   -> 0
+        | _ when opposite (shows_value e index) -> 0
+        | _ when writes_types b e index         -> show_rows e ty at
+        | _                                     -> show_type e ty at reason_exposed;
+      check_exposed b e (index + 1)
+    )
+
+// The group filter has read all of a declared type. A row is the effects of a function
+// that no program has.
+let shows_value :=
+  | (e : bytes) (index : u32) : bool -> match declaration_kind e index with
+    | 2  -> true
+    | 3  -> true
+    | 5  -> true
+    | 10 -> true
+    | _  -> false
+
+// Whether the source writes the type of a binding but for its effects.
+let writes_types :=
+  | (b e : bytes) (index : u32) : bool -> (
+    let value   := declaration_value e index;
+    let clauses := match node_kind b value = tree_clauses with
+      | true  -> first_child b value
+      | false -> 0;
+    match true with
+      | _ when 0 < declaration_signature b (declaration_name e index) -> true
+      | _ when clauses = 0 -> false
+      | _                  -> ascribed_clauses b clauses
+  )
+
+// The effects of a function and of what it gives, and of each function in a set.
+let show_rows :=
+  | (e : bytes) (ty at : u32) : u32 -> match elaborate_step e at with
+    | false -> 0
+    | true  -> (
+      let t := resolve e ty;
+      match type_kind e t with
+        | 10 -> (
+          let _ := show_row e (names_of (type_effects e t)) at;
+          show_rows e (type_second e t) at
+        )
+        | 12 -> (
+          let _ := show_rows e (type_first e t) at;
+          match type_second e t with
+            | 0 -> 0
+            | _ -> show_rows e (type_second e t) at
+        )
+        | 57 -> show_rows e (type_first e t) at
+        | _  -> 0
+    )
+
+// Every declared type in this one has to be public. The reason says where it stands.
+let show_type :=
+  | (e : bytes) (ty at reason : u32) : u32 -> match true with
+    | _ when ty = 0 -> 0
+    | _ when opposite (elaborate_step e at) -> 0
+    | _ when opposite (descend e at)        -> 0
+    | _ -> ascend e (show_parts e (resolve e ty) at reason)
+
+let show_parts :=
+  | (e : bytes) (t at reason : u32) : u32 -> (
+    let kind   := type_kind   e t;
+    let first  := type_first  e t;
+    let second := type_second e t;
+    match kind with
+      | 6  -> show_declared e t first at reason
+      | 43 -> (
+        let _ := show_declared e t second at reason;
+        show_type e first at reason
+      )
+      | 10 -> show_function e t at reason
+      | 14 -> show_function e t at reason
+      | 12 -> (
+        let _ := show_type e first at reason;
+        show_type e second at reason
+      )
+      | 27 -> show_type    e first at reason
+      | 46 -> show_type    e first at reason
+      | 66 -> show_refined e t     0  at
+      | _ when closed_kind kind           -> 0
+      | _ when opposite (holds_part kind) -> unsupported e missing_visibility at
+      | _ -> (
+        let _ := show_type e first at reason;
+        match holds_second kind with
+          | true  -> show_type e second at reason
+          | false -> 0
+      )
+  )
+
+// A scalar, a word of the language or a parameter, which name nothing of the unit.
+let closed_kind :=
+  | (kind : u32) : bool -> match kind with
+    | _ when kind < type_nominal -> true
+    | _ when kind - type_fin < 7 -> true
+    | 18 -> true
+    | 19 -> true
+    | 20 -> true
+    | 21 -> true
+    | 22 -> true
+    | 23 -> true
+    | 24 -> true
+    | 25 -> true
+    | 26 -> true
+    | 45 -> true
+    | 52 -> true
+    | 53 -> true
+    | 54 -> true
+    | 56 -> true
+    | 65 -> true
+    | 67 -> true
+    | _  -> false
+
+// A function and a future hold their effects alike.
+let show_function :=
+  | (e : bytes) (t at reason : u32) : u32 -> (
+    let _ := show_type e (type_first e t) at reason;
+    let _ := match type_kind e t = type_arrow with
+      | true  -> show_type e (type_second e t) at reason
+      | false -> 0;
+    show_row e (names_of (type_effects e t)) at
+  )
+
+let show_declared :=
+  | (e : bytes) (t index at reason : u32) : u32 -> match is_public e index with
+    | true  -> 0
+    | false -> reject_because e reason t rule_scope at
+
+// A refinement is the one of its declaration, see same_refinement. A private one may
+// stand for its carrier and its predicate, which no chapter decides.
+let show_refined :=
+  | (e : bytes) (t index at : u32) : u32 -> match true with
+    | _ when index = declaration_count e    -> unsupported e missing_visibility at
+    | _ when opposite (elaborate_step e at) -> 0
+    | _ when opposite (declares_refined e t index) -> show_refined e t (index + 1) at
+    | _                                            -> 0
+
+let declares_refined :=
+  | (e : bytes) (t index : u32) : bool -> match true with
+    | _ when opposite (is_public e index) -> false
+    | _ when opposite (declaration_kind e index = kind_type) -> false
+    | _ -> (
+      let own := declaration_type e index;
+      match type_kind e own = type_refined with
+        | true  -> same_refinement e own t
+        | false -> false
+    )
+
+// The names of a row: the types of failures, and the operations of the unit with their
+// parameters. Any other name is a letter, a region or a request to the host.
+let show_row :=
+  | (e : bytes) (names at : u32) : u32 -> match true with
+    | _ when names = 0 -> 0
+    | _ when opposite (elaborate_step e at) -> 0
+    | _ -> (
+      let name := first_name e names;
+      let _    := match true with
+        | _ when is_payload name   -> show_type e (named_payload name) at reason_leaked
+        | _ when is_operation name -> show_operation e name at
+        | _                        -> 0;
+      show_row e (later_names e names) at
+    )
+
+let show_operation :=
+  | (e : bytes) (name at : u32) : u32 -> (
+    let index := (plain_entry e name - first_operation) % operation_span - 1;
+    match is_public e index with
+      | true  -> show_type e (type_of_name e name) at reason_exposed
+      | false ->
+        reject_because e reason_asked (declaration_name e index) rule_scope at
+  )

@@ -1,0 +1,75 @@
+// Which expressions of a unit denote a type, before any type is known. The group filter
+// tells an alias from a value by it, see groups.lyr.
+
+// A name of a type: a type declaration, a prelude type or a type parameter
+// written with its sort, never another local.
+let names_type :=
+  | (b e g : bytes) (node : u32) : bool -> match node_kind b node = tree_name with
+    | false -> false
+    | true  -> (
+      let local := find_local b e node;
+      let found := find_declaration b e node;
+      match true with
+        | _ when 0 < local -> binding_type e (local - 1) = 1
+        | _ when 0 < found -> type_form (decide_alias b e g (found - 1))
+        | _                -> prelude_type b node
+    )
+
+// Whether an expression denotes a type: an arrow, a product or a sum of types, a
+// type's name or an application of one, in any parentheses that hold it
+// alone. A labeled part, as first : a, denotes a type by its own. A lone
+// local is a value, so | x -> x stays a function, while
+// | (a : type) -> (first : a, second : a) is a family. A record
+// declaration is read before any of this, so its fields name no value.
+let denotes_type :=
+  | (b e g : bytes) (node : u32) : bool -> match descend_by e 6 (node_start b node) with
+    | false -> false
+    | true  -> (
+      let bare  := alone b node;
+      let inner := first_child b bare;
+      let found := match node_kind b bare with
+        | 1 -> names_type b e g bare
+        | 6 when node_detail b bare = infix_bar -> all_types b e g inner
+        | 6  -> node_detail b bare = 10
+        | 7  -> applies_type b e g inner
+        | 9  -> all_types b e g inner
+        | 11 -> denotes_type b e g (next_sibling b inner)
+        | _  -> false;
+      let _ := ascend_by e 6 0;
+      found
+    )
+
+// Whether a name with arguments behind it is a type, as option u32 is. bool, u32 and
+// string take none, so what follows one is a value, and so is what a nominal type makes
+// of its carrier or a record of its fields.
+let applies_type :=
+  | (b e g : bytes) (head : u32) : bool -> (
+    let given := first_child b (next_sibling b head);
+    let found := match find_local b e head with
+      | 0 -> find_declaration b e head
+      | _ -> 0;
+    let form := match found with
+      | 0 -> form_value
+      | _ -> form_of g (found - 1);
+    match true with
+      | _ when opposite (names_type b e g head) -> false
+      | _ when form = form_nominal              -> false
+      | _ when form = form_record               -> opposite (gives_fields b given)
+      | _ when 0 < found -> true
+      | _                -> 2 < word_code b head - 5
+  )
+
+// Whether the first thing in an argument is a field, as in (x := 3, y := 4).
+let gives_fields :=
+  | (b : bytes) (inner : u32) : bool -> match node_kind b inner with
+    | 9  -> gives_fields b (first_child b inner)
+    | 25 -> true
+    | _  -> false
+
+// Whether each part of a product, from node on, denotes a type.
+let all_types :=
+  | (b e g : bytes) (node : u32) : bool -> match node with
+    | 0 -> true
+    | _ -> match denotes_type b e g node with
+      | true  -> all_types b e g (next_sibling b node)
+      | false -> false
