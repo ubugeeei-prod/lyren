@@ -38,7 +38,7 @@ start. What it answers with is a new text or an index, never a view.
 | [text.list](list.lyr) | Lists of texts: `length`, `reversed` |
 | [text.maybe](maybe.lyr) | [A text that can be missing](#texts-that-can-be-missing): `found text` or `missing`, and `or_value` |
 | [text.pairs](pairs.lyr) | Names with values, as `[(bytes, bytes)]`: `value_of`, `values_of`, `reversed` |
-| [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `snake` and `layout` for the names of a Lyren source and what stands between its tokens. `to_lower`, `to_upper` |
+| [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `snake` and `layout` for the names of a Lyren source and what stands between its tokens. `to_lower`, `to_upper` for a character, `lower_text`, `upper_text` for a whole text, and `same` for two texts whatever their case |
 | [text.scalar](scalar.lyr) | One scalar in UTF-8: `width`, `into` for its bytes, `is_at`, `decode` for the one at an index, and `before` for the start of the one that ends there |
 | [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, `units_of` a byte, and `units` and `place_of` for an index into UTF-8 |
 | [text.characters](characters.lyr) | Sets of characters: `any`, `only`, `among` and `except` some ranges, `has`. `class_at` reads the name of a class, such as `[:digit:]`. |
