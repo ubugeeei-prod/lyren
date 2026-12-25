@@ -73,7 +73,10 @@ let sorted : string -> result finished io_error / process :=
 
 A variable, a directory and `tool` go through `/usr/bin/env`. So a program that is not
 there is no `missing` then, but the status 127, and a directory that is not there gives
-another status from 125 on. [fed.lyr](../../../tests/next/host/fed.lyr) shows them all.
+another status from 125 on. `env` reads a word with `=` as a variable, so a name of a
+variable or a program that has one is an error and starts nothing.
+[fed.lyr](../../../tests/next/host/fed.lyr) and
+[named.lyr](../../../tests/next/host/named.lyr) show them all.
 
 `output` waits until every process that holds the output has closed it. A text that is
 no UTF-8 is `no_text`, and what is taken counts for the memory of the program.

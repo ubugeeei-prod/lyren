@@ -98,20 +98,43 @@ let {public} with_environment : command -> command :=
 
 // Set a variable for the program, beside those that it gets already.
 let {public} with_variable : string -> string -> command -> command :=
-  | name value start -> behind_env 2 "${name}=${value}\u{0}" start
+  | name value start -> (
+    let bad := match str.len (string.view name) with
+      | 0 -> "\u{0}"
+      | _ -> spoiled (string.view name);
+    behind_env 3 "--\u{0}${name}=${value}\u{0}${bad}" start
+  )
 
 // Start the program in a directory. The path of the program and the paths among its
 // arguments count from there.
 let {public} in_directory : string -> command -> command :=
-  | path start -> behind_env 3 "-C\u{0}${path}\u{0}" start
+  | path start -> behind_env 4 "-C\u{0}${path}\u{0}--\u{0}" start
 
 // env does what the words say and becomes the program. It ends with 127 if there is no
 // such program and with another number from 125 on if something else goes wrong.
 let behind_env : u32 -> string -> command -> command :=
   | parts before start -> (
-    let words := "/usr/bin/env\u{0}${before}${start.words}";
+    let bad   := spoiled (string.view start.words);
+    let words := "/usr/bin/env\u{0}${before}${start.words}${bad}";
     worded (start.parts + parts) words start.inherits start.input
   )
+
+// env takes a word with = for a variable and runs the word behind it. So if the name
+// that a text starts with has one, this gives a NUL that ends no part. The command then
+// never starts, whatever else changes it.
+let spoiled : str -> string :=
+  | text -> match assigns text 0 with
+    | true  -> "\u{0}"
+    | false -> ""
+
+let assigns : str -> u32 -> bool :=
+  | text i when i < str.len text -> (
+    match str.get i text with
+      | some 0  -> false
+      | some 61 -> true
+      | _       -> assigns text (i + 1)
+  )
+  | _ _ -> false
 
 // The program reads this text and then the end of its input.
 let {public} with_input : string -> command -> command :=
@@ -119,11 +142,15 @@ let {public} with_input : string -> command -> command :=
 
 // The program that a shell would start for a name, as git. It gets the environment of
 // this program. env searches the directories of PATH and ends with 127 if none has it.
-// Behind -- it takes no name for one of its options, as -S, which runs other words.
+// Behind -- it takes no name for one of its options, as -S, which runs other words, and
+// a name with = is refused.
 let {public} tool : string -> command :=
   | name -> (
+    let bad := spoiled (string.view name);
     let env := program "/usr/bin/env" |> with_argument "--";
-    env |> with_argument name |> with_environment
+    env
+      |> with_argument "${name}${bad}"
+      |> with_environment
   )
 
 // Run a program to its end and give its status. It has the streams of this program. A
@@ -150,7 +177,7 @@ let asked : u32 -> command -> result (u32, string) u32 / process :=
   | how start -> (
     let flags := how + passes start.inherits;
     match start.input with
-      | none      -> run_command flags start.parts start.words
+      | none -> run_command flags start.parts start.words
       | some text -> (
         let length := str.len (string.view text);
         run_command (flags + 4) start.parts "${length}\u{0}${text}${start.words}"
@@ -168,12 +195,18 @@ let passes : bool -> u32 :=
 // The value of a variable in the environment of this program, or none if it is not set.
 // printenv tells it, and puts a line feed behind it.
 let {public} variable : string -> result (option string) io_error / process :=
-  | name -> match tool "printenv" |> with_argument name |> output with
-    | err cause -> err cause
-    | ok ended  -> match ended.status with
-      | 0   -> ok (some (without_last (string.view ended.text)))
-      | 127 -> err missing
-      | _   -> ok none
+  | name -> (
+    let asking :=
+      tool "printenv"
+        |> with_argument "--"
+        |> with_argument name;
+    match output asking with
+      | err cause -> err cause
+      | ok ended  -> match ended.status with
+        | 0   -> ok (some (without_last (string.view ended.text)))
+        | 127 -> err missing
+        | _   -> ok none
+  )
 
 let without_last : str -> string :=
   | text -> match str.slice 0 (str.len text - 1) text with
