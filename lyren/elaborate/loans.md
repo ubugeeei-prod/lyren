@@ -225,7 +225,9 @@ These uses are `unsupported region`, and never accepted.
   retains a loan itself or only what it gives does, once it gave that.
 - The result of a callback that takes a loan without a region and gives a
   type parameter that may hold it, as `with_handle (handle 1) view` for
-  `with_handle : handle -> (ref handle -> b) -> b`. The spec refuses it.
+  `with_handle : handle -> (ref handle -> b) -> b`. The spec refuses it. A type
+  parameter of the function around cannot name the region of that loan, so a function
+  may hand such a callback on, and the call that says what it stands for is judged.
 - How long a temporary that owns something lives once the call that borrowed
   it has ended, as in `size (view (handle 1))`.
 - A call that may [store](#what-a-call-stores) a loan of a place of this
