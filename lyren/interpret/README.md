@@ -79,7 +79,8 @@ join these files in this order.
     `fma` for every format in the same way.
 21. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).
 22. [arrays.lyr](arrays.lyr) makes arrays and reads their elements, and
-    [array_copies.lyr](array_copies.lyr) copies them.
+    [array_copies.lyr](array_copies.lyr) copies them, unless they are the loans of
+    [array_loans.lyr](array_loans.lyr).
 23. [slices.lyr](slices.lyr) makes the slices `xs[a..b]` and runs `slice.get`.
 24. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input
