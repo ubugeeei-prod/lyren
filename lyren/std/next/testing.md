@@ -69,8 +69,6 @@ ones, [none.lyr](../../../tests/next/testing/none.lyr) has no case, and
 
 - `LYREN_TEST_CASE` and `--profile`, which `lyr test` has for
   [suites in S0](../../test/README.md), are errors for a suite of this module.
-- `lyr exec` runs a suite without compiling it, but only `lyr test` and
-  `lyr exec --native` give its status to the shell.
 - About 30 cases fit in one function of a native program, see its
   [limits](../../generate/limits.md). Put more into functions of their own, which `suite`
   calls one after the other.

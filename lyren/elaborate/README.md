@@ -46,7 +46,7 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
    are spelled once, as the table `install_prelude` of
    [leaves.lyr](leaves.lyr), so a new prelude word is one more entry, and its
    code is its place in the table.
-   [members.lyr](members.lyr) reads the operations with a dot, as `str.len`.
+   [members.lyr](members.lyr) reads `str.len`, and [exits.lyr](exits.lyr) a status.
 3. [print.lyr](print.lyr) writes text, decimals and words. The evaluator
    and the guard replay share it.
 4. [types.lyr](types.lyr) builds and reads type records.

@@ -96,9 +96,52 @@ let end_of :=
       | _ -> with_failure (raised v, raised_offset v)
     | _ -> with_outcome (outcome v)
 
+// How a program ends that completed. Chapter 30 has it print nothing of its own if the
+// result of main is let exit := ( | success | failure u8 ), which says the status.
+let program_status := (
+  | told u32
+  | untold
+)
+
+let status_of :=
+  | (b v : bytes) (value : u32) : program_status -> match value_kind v value with
+    | 22 -> match exit_alternative b v (value_first v value) 0 with
+      | no_exit  -> untold
+      | succeeds -> told 0
+      | fails    -> told (number_word v (value_second v value) 0)
+    | _  -> untold
+
+let exit_part := (
+  | no_exit
+  | succeeds
+  | fails
+)
+
+// Which constructor of that sum this one is, by the declarations from i on.
+let exit_alternative :=
+  | (b v : bytes) (constructor i : u32) : exit_part ->
+    match i = run_declaration_count v with
+      | true  -> no_exit
+      | false -> (
+        let named  := run_declaration_name v i;
+        let first  := exit_alternatives b named (run_declaration_value v i);
+        let second := match first with
+          | 0 -> 0
+          | _ -> next_sibling b first;
+        let own := match constructor < run_declaration_count v with
+          | true  -> run_declaration_value v constructor
+          | false -> 0;
+        match own with
+          | 0 -> no_exit
+          | _ when own = first  -> succeeds
+          | _ when own = second -> fails
+          | _                   -> exit_alternative b v constructor (i + 1)
+      )
+
 // Request P prints what a program gave: each log entry on a line of its
 // own, as L spells it, and main's value in the last line if the run
-// completed. After a NUL, which no such line holds, come the rows that lyr
+// completed. A status has no line there. After a NUL, which no line holds, come the row
+// exit <status> of a program that says one, and the rows that lyr
 // shows at their places in the source: N<code>@<offset> and a message, with a
 // number for each reason. The first one is why the run did not complete.
 //
@@ -110,11 +153,13 @@ let print_program :=
   | (b v out : bytes) : u32 -> (
     let _ := print_logs b v out 0;
     let _ := match end_of v with
-      | with_value value -> (
-        let _ := print_text "value " 0;
-        let _ := print_last b v out value;
-        write 10
-      )
+      | with_value value -> match status_of b v value with
+        | told _ -> 0
+        | untold -> (
+          let _ := print_text "value " 0;
+          let _ := print_last b v out value;
+          write 10
+        )
       | with_failure _   -> 0
       | with_outcome _   -> 0;
     let _ := write 0;
@@ -137,7 +182,13 @@ let print_logs :=
 
 let print_stop :=
   | (b v out : bytes) : u32 -> match end_of v with
-    | with_value _ -> 0
+    | with_value value -> match status_of b v value with
+      | untold -> 0
+      | told n -> (
+        let _ := print_text "exit " 0;
+        let _ := print_decimal n;
+        write 10
+      )
     | with_failure (value, offset) -> (
       let _ := match at_build v with
         | true  -> print_row 34 offset "comptime failed with "
