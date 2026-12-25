@@ -204,8 +204,9 @@ let unify_same :=
       | 10 -> unify_arrows   e left right
       | 14 -> unify_futures  e left right
       | 15 -> unify_contents e left right
-      | 8  -> unify_loans    e left right
-      | 9  -> unify_loans    e left right
+      | 35 -> written_as e (type_first e left) (type_first e right)
+      | 8  -> unify_loans e left right
+      | 9  -> unify_loans e left right
       | 29 -> (
         let same := unify e (type_first e left) (type_first e right);
         let _    := meet_region e left (type_second e right);
@@ -226,11 +227,14 @@ let unify_same :=
 
 // Register 72 names the effects that a comparison looks at: all of them for
 // 0, none for 1 and all but those of storage for 2, see signature_error. It
-// also holds one_way once two words that depend on the direction differed.
-let one_way := 4
+// also holds any_region while a loan fits one of any region, see written_as,
+// and one_way once two words that depend on the direction differed.
+let any_region := 4
+
+let one_way    := 8
 
 let compared_effects :=
-  | (e : bytes) (ty : u32) : u32 -> match load_word e 72 % one_way with
+  | (e : bytes) (ty : u32) : u32 -> match load_word e 72 % any_region with
     | 0 -> type_effects e ty
     | 2 -> without_storage (type_effects e ty)
     | _ -> 0
@@ -252,21 +256,29 @@ let agreement := (
 // the other direction too, and arguments nested in arguments are walked once
 // and not twice for each level.
 let compare_both :=
-  | (e : bytes) (first second : u32) : agreement -> (
+  | (e : bytes) (first second : u32) : agreement ->
+    compare_back e first second (load_word e 72 % one_way)
+
+// back is what register 72 holds while second is compared with first.
+let compare_back :=
+  | (e : bytes) (first second back : u32) : agreement -> (
     let saved := load_word e 72;
     let _     := store_word e 72 (saved % one_way);
     let there := match elaborate_steps e 4 0 with
       | true  -> unify e first second
       | false -> false;
-    let back := match load_word e 72 < one_way with
+    let returned := match load_word e 72 < one_way with
       | true  -> there
-      | false -> unify e second first;
+      | false -> (
+        let _ := store_word e 72 back;
+        unify e second first
+      );
     let _ := store_word e 72 saved;
     match there with
-      | true  -> match back with
+      | true  -> match returned with
         | true  -> agrees_both
         | false -> agrees_once
-      | false -> match back with
+      | false -> match returned with
         | true  -> agrees_once
         | false -> agrees_never
   )
@@ -314,6 +326,18 @@ let unify_contents :=
       | agrees_once  -> false
       | agrees_never -> false
 
+// The effects of what an exclusive loan or a pointer may write agree both ways
+// too: a place of a pure function takes no logging one. The region that a
+// callee gives a loan there stands for any, so regions are compared one way.
+let written_as :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let back := load_word e 72 % any_region + any_region;
+    match compare_back e left right back with
+      | agrees_both  -> true
+      | agrees_once  -> false
+      | agrees_never -> false
+  )
+
 // The effects of two arrows or futures agree. A payload that is a function
 // has effects of its own, and each such level takes the five native frames
 // that unify counts.
@@ -341,11 +365,22 @@ let unify_loans :=
     let region := type_second e left;
     let other  := type_second e right;
     let _      := note_direction e region other;
-    match true with
-      | _ when region = other        -> unify e (type_first e left) (type_first e right)
-      | _ when region_bound e region -> false
-      | _                            -> unify e (type_first e left) (type_first e right)
+    let free   := load_word e 72 / any_region % 2 = 1;
+    let fits   := match true with
+      | _ when region = other -> true
+      | _ when free           -> true
+      | _                     -> opposite (region_bound e region);
+    match fits with
+      | true  -> lends_as e left (type_first e left) (type_first e right)
+      | false -> false
   )
+
+// Whether what is lent, of the type lent, may stand where a loan names inner.
+// The holder of an exclusive loan can also write it.
+let lends_as :=
+  | (e : bytes) (loan inner lent : u32) : bool -> match type_kind e loan with
+    | 9 -> written_as e inner lent
+    | _ -> unify e inner lent
 
 // Whether an argument of type lent fits an input that takes the loan. Where
 // ordinary borrowing does not suffice, chapter 10 lets an array lend its
@@ -368,12 +403,24 @@ let takes_loan :=
     match kind with
       | _ when kind = type_kind e loan   -> unify_loans e loan lent
       | _ when hides_shared e kind inner -> false
-      | _ when unify e inner lent -> (
+      | _ when fits_place b e loan lent argument -> (
         let _ := mark_inside e base (loan_count e);
         lend_place b e argument
       )
-      | _ when kind = type_mut    -> unify e inner (type_first e lent)
-      | _                         -> false
+      | _ when kind = type_mut -> unify e inner (type_first e lent)
+      | _                      -> false
+  )
+
+// A name, or a part of what it holds, stays after the call, so the loan names
+// that place as it is. Any other argument is a new value for this call alone,
+// which may take the wider type at once.
+let fits_place :=
+  | (b e : bytes) (loan lent argument : u32) : bool -> (
+    let inner := type_first e loan;
+    let place := projected_place b e (unwrapped b argument);
+    match node_kind b place = tree_name with
+      | true  -> lends_as e loan inner lent
+      | false -> unify e inner lent
   )
 
 // An exclusive input of an unknown type would take a variable that holds a
@@ -396,7 +443,7 @@ let views_array :=
       | _ -> lent;
     match type_kind e slice with
       | 28 when type_kind e array = type_array ->
-        unify e (type_first e slice) (type_first e array)
+        lends_as e loan (type_first e slice) (type_first e array)
       | _                                      -> false
   )
 
