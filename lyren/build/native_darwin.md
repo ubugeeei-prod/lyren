@@ -307,7 +307,9 @@ code "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,em
   "$native"/{process_entry,process}.lyr > "$package/bind.lyr"
 bash .x/join.sh lyren/cli/memory.lyr lyren/build/native/records.lyr \
   .x/{native_host,build_steps,workspace}.lyr \
-  .x/{darwin_sources,darwin_units,darwin_pack}.lyr > "$package/pack.lyr"
+  .x/{darwin_sources,darwin_units,coda_tools}.lyr \
+  .x/{darwin_coda,darwin_pack}.lyr \
+  > "$package/pack.lyr"
 "$work/bind" < "$package/bind.lyr" > "$package/bind.lrp"
 "$package/link" < "$package/bind.lrp" > "$package/bind.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -316,7 +318,7 @@ bash .x/join.sh lyren/cli/memory.lyr lyren/build/native/records.lyr \
 "$package/link" < "$package/pack.lrp" > "$package/pack.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$package/pack" "$package/pack.o"
-"$package/pack" "$package" "$sdk" /usr/bin/ld 4
+"$package/pack" "$package" "$sdk" /usr/bin/ld 4 direct
 env -i PATH="$package" lyren --help
 env -i "$package/lyren" run check
 cmp .work/dev/bootstrap/compiler.b0 "$core/compiler.b0"
@@ -333,7 +335,45 @@ Plain lowering would read and write one byte per system call. On a busy Mac
 a plain input filter took 3.7 seconds for the driver's source, and the
 buffered one takes 0.03 seconds.
 
-The builder runs `bind` and `link` for every tool, so
+### Filters through Coda
+
+A filter only reads and writes bytes, so the boot makes it with
+[Coda](../../coda/README.md) and does not need `link` for it. C0 writes its
+image, [lift](../../coda/lift/README.md) reads that as a module, the
+[passes](../../coda/graph/README.md#optimize-a-module) improve it, and
+[program](../../coda/machine/README.md#programs) writes the object file.
+[darwin_coda.lyr](../../.x/darwin_coda.lyr) has these steps and
+[coda_tools.lyr](../../.x/coda_tools.lyr) the list of the passes. The driver, the
+editor and the language server call the host. They still take `bind` and `link`.
+
+Before the first filter, `bind` and `link` make Coda's three programs and
+`c0_wide`. Then these make themselves again, because Coda's code is several times
+as fast. The second ones stay in the directory `coda` of the install. The texts
+of all of them are a part of the key of an install. So a change of C0, of Coda or
+of its passes builds every tool again, and the next boot takes the programs over
+if nothing of that has changed.
+
+If Coda refuses a filter, the boot makes it with `bind` and `link` and says so:
+
+```text
+Coda refuses lsp_check: program unsupported size
+```
+
+If a tool does something wrong, find out first whether Coda is the reason. This
+builds everything with `bind` and `link` and leaves the other install beside it:
+
+```sh
+LYREN_BOOT_DIRECT=1 ./x boot
+```
+
+Run the tool again. If it is right now, the fault is in the lifter, in a pass or
+in the lowerer. The [comparison of both ways](tests/README.md) can narrow it down
+to an input. The next `./x boot` without the variable goes back to the install
+with Coda.
+
+### How the boot is built
+
+The builder runs `bind` and `link` for every process, so
 [boot.sh](../../.x/boot.sh) builds the two as buffered processes too, with a
 plain pair that it uses only for this. The seed lowers that pair. The plain
 programs write to a pipe, where a system call per byte costs little. On a file
