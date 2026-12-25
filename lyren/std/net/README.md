@@ -115,6 +115,7 @@ a % without two hexadecimal digits behind it
 | `url.parse text` | `parsed parts`, or `wrong (at := ..., flaw := ...)`. `explain flaw` says it in a few words. |
 | `url.resolve page link` | The parts of the place that a link on the page leads to |
 | `url.join parts` | The text |
+| `url.target_of parts`, `url.host_of parts` | What a [request of HTTP](http/README.md) for the URL asks for, such as `/list?page=2`, and `found text` for its field `Host`, or `missing` for a link without a server |
 | `url.port_of parts` | `at_port number` for the given port, or the usual one of `http`, `https`, `ws`, `wss` and `ftp`, or `unknown` |
 | `query.parse text`, `query.encode pairs` | A list of pairs from a text, and the text for one |
 | `query.value_of name pairs`, `query.values_of name pairs` | `found value` for the first pair with the name, or `missing`. A list with the values of all pairs with it. |
