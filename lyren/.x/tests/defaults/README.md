@@ -48,11 +48,11 @@ record's empty input, and the evaluator runs it as `retry_count ()` or
 `pooled ()` does. In row owned each call acquires its own `retry_count`,
 and `keep` drops both when it returns. Row derive resolves a default
 whose initializer acquires a `handle`, and since nothing calls it, the
-run acquires nothing; calling it instead reports `drops end,end`. In
-this fragment the acquisition of a nominal resource stands for the
-allocation of these rows, since the evaluator runs no `box` yet. In row
-guard the random source is `roll : () -> u8 / random`, whose signature
-names the effect. In row failure the initializers run in `quad`'s frame,
+run acquires nothing; calling it instead reports `drops end,end`. The
+acquisition of a nominal resource stands for the allocation of these
+rows, which are older than the boxes of the evaluator. In row guard the
+random source is `roll : () -> u8 / random`, whose signature names the
+effect. In row failure the initializers run in `quad`'s frame,
 so both drops count for `quad`, and the failure carries `reason` on to
 main's caller, which drops it at the end. Request `D` of the evaluator
 names their order, `destroys second,first,reason`, which the
@@ -65,7 +65,7 @@ the second column.
 | Rows | Missing |
 | --- | --- |
 | abstract, generic_missing | Abstract result types with default evidence supplied through the generic interface |
-| effects | Boxes in the evaluator. The checker already gives a default the effects of the entry that it calls |
+| effects | A program only. A default has the effects of the entry that it calls, and the evaluator [runs a box](../../../interpret/storage.md) |
 | shared, consume | Copyable nominal values and clause values that capture a handle as a unit entry |
 | sealed, private, foreign | Visibility of constructors and representations across modules |
 

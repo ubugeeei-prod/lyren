@@ -94,8 +94,8 @@ categories and fourteen `panic_free_` rows are pending in this suite.
 | ffi | an external declaration without a model |
 | limit, seed, revision, trace | schedules and replay manifests |
 | panic_free_expect | a program only. A match on a result without an arm for `err` is rejected for coverage |
-| panic_free_propagate | a program, and an expectation for `accept and preserve cleanup` in the table above. The operator `?` runs |
-| the other `panic_free_` rows | routines that end the program, unchecked assertions, refinements, reading a cell, an entry point's failure mapping, an index without a proof, allocation in the evaluator, foreign contracts, stack bounds and destructors |
+| panic_free_propagate, panic_free_oom | a program each, and their expectations in the table above. The operator `?` runs, and so does a request to a [full arena](../../../lyren/interpret/storage.md) |
+| the other `panic_free_` rows | routines that end the program, unchecked assertions, refinements, reading a cell, an entry point's failure mapping, an index without a proof, foreign contracts, stack bounds and destructors |
 
 ## Adjacent cases
 
