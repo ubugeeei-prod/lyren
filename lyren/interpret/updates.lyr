@@ -221,6 +221,53 @@ let pass_element :=
       )
   )
 
+// Whether a type demands an exclusive loan of this field or element itself, as the
+// result mut {r} u32 of | p -> p.y does. The checker tells, see demands.lyr there.
+let demands_loan :=
+  | (v : bytes) (node : u32) : bool -> 0 < load_word v (scalar_row node)
+
+// Where no place is written, nobody can tell the loan from the value that it lends.
+let lend_demanded :=
+  | (b v : bytes) (place : u32) : u32 -> (
+    let at := node_start b place;
+    match node_kind b place with
+      | _ when run_marked v mark_pointers -> lacking v lacking_loan at
+      | 30 when run_marked v mark_updates -> pass_element b v place
+      | 30 -> evaluate_index b v place
+      | _  -> (
+        let value := evaluate_select b v place take_loan;
+        match true with
+          | _ when run_halted v              -> 0
+          | _ when run_marked v mark_updates -> lend_part b v place reads_writes value
+          | _                                -> value
+      )
+  )
+
+// Whether a declared function gives an exclusive loan while the checker has told nothing,
+// as in a unit that it refuses. Then nobody knows which places are meant, and a write
+// through the result might go to a copy. The first use of the function asks.
+let loses_writes :=
+  | (b v : bytes) (index value : u32) : bool -> match true with
+    | _ when opposite (run_marked v mark_untold)         -> false
+    | _ when opposite (run_marked v mark_updates)        -> false
+    | _ when opposite (node_kind b value = tree_clauses) -> false
+    | _ -> gives_exclusive b v index (first_child b value)
+
+let gives_exclusive :=
+  | (b v : bytes) (index clause : u32) : bool -> (
+    let signature := next_sibling b (run_declaration_name v index);
+    let written   := past_effects b (clause_result b clause);
+    let ty        := match written with
+      | 0 when node_kind b signature = tree_signature ->
+        arrow_result b (first_child b signature) (first_input b clause)
+      | _                                             -> written;
+    match ty with
+      | 0 -> false
+      | _ -> match node_kind b ty = tree_apply with
+        | true  -> word_code b (first_child b ty) = 10
+        | false -> false
+  )
+
 // The name that a place starts with.
 let written_root :=
   | (b : bytes) (place : u32) : u32 -> match node_kind b place with

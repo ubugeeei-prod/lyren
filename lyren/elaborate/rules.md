@@ -497,10 +497,10 @@ have the rules for [guards and patterns](guards.md) and for
   alignment one. A label that the record does not declare, and any field of
   a scalar, are type errors at the label. A receiver whose type is still
   unknown is unsupported, since full Lyren waits until it is known. So is
-  a field that does not copy read by value, which would move out alone,
-  and a field for a `mut` input, which would lend its own place: both
-  need places inside a record, as
-  [INF.PROJ](../.x/tests/inference/patterns/records.lyr) shows.
+  a field that does not copy read by value, which would move out alone and
+  needs places inside a record, as
+  [INF.PROJ](../.x/tests/inference/patterns/records.lyr) shows. A field for a
+  `mut` input lends its own place, see [updates](updates.md).
 - **Fields as loans.** Where the type needed is a `ref t`, as for the result of
   `ref person -> ref (box u8)`, `p.name` lends the field where it lies, copyable
   or not, as
@@ -508,11 +508,13 @@ have the rules for [guards and patterns](guards.md) and for
   field that stores a `ref t` gives that loan instead. The value keeps the loan
   of `p`, so it cannot leave the scope of a `p` that the scope owns, and it has
   the region of the last loan on the path. Where a `mut t` is needed, a field
-  behind a `ref` is a type error, and any other is unsupported. So are a field
+  behind a `ref` is a type error, and `p.name` of a local `p : mut {r} t` lends that
+  field alone from there on, so any other loan of it ends. The same holds for `xs[i]`,
+  since indexing selects a [place](../.x/spec/30-execution.md#indexing) too. Unsupported
+  are a `mut` of a part of an own local or of a loan without a named region, one of an
+  element that is not directly in a local array or slice, a field
   of what a stored `mut` lends, a stored text or slice as a `ref`, a named region
-  that no loan on the path has, and a field of a temporary. The chapter says this
-  of fields alone, and none says whether `xs[i]` is lent outside a call. So an
-  element is unsupported where a loan is needed, while `xs[i].name` is lent. With
+  that no loan on the path has, a field of a temporary and an element of a vector. With
   no type needed, as in `| (p : ref person) -> p.name`, a field that does not copy
   is still unsupported. See [demands.lyr](demands.lyr) and its
   [cases](../.x/tests/ownership/projections/results.lyr).

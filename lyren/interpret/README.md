@@ -275,6 +275,9 @@ it changes: a write of a field makes the records on the way to it anew, so an ol
 copy of `p` keeps its fields. A `mut` input takes a loan that names the record. A field
 that goes to one gets a record of its own first, which `p` then has too. So does an
 element `xs[i]` that is a number or a truth value, and any other element is unsupported.
+The result `mut {r} u32` of `| p -> p.y` or `| xs i -> xs[i]` is such a loan as well. The
+checker tells where, and without its answers such a result is unsupported, since a copy
+would lose the writes.
 
 Such a run trusts the checker that no loan conflicts. A unit that names pointers checks
 each access instead, and there only a number or a truth value is written. An owner is
