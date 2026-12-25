@@ -123,10 +123,10 @@ crate_moved for ownership and crate_escape for region, and crate_kept is unsuppo
 | crated_contents | A cell of such a box, and `box.init` around one. | `heap 7`, then `value 3` |
 | crated_moved | A tuple is read after it moved into a box. | rejected ownership at `x` |
 | crated_escape | A box of an option leaves the scope of the arena that serves the option. | rejected region at `a` |
-| crated_array | An array in a box. | unsupported expression at `box` |
+| crated_array | Boxes of an array, of two arrays and of a cell. | `heap-N` for the one that no pattern opens, then `value (11, 17, 8)` |
+| crated_opened | A vector of pairs comes out of a box. | `r-[1]`, then `value 78` |
 | opened_crates | `box p` opens boxes of tuples, options and a sum, by a sequence and in clauses. | `heap 10`, then `value (13, 7, 8)` |
 | opened_lent | The same through a loan, twice for each box. | `heap 4`, then `value (24, 6)` |
 
 The checker accepts all of these but crated_moved, which it rejects for ownership, and
-crated_escape, which is unsupported `region` there. The evaluator runs crated_array and
-gives 4.
+crated_escape, which is unsupported `region` there.

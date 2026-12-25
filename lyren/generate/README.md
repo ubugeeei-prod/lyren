@@ -324,7 +324,7 @@ own and write its binding scope, as `let {public} f := ...` does.
 
 An input's type is `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`, `i128`,
 `f32`, `f64`, `float 32`, `float 64`, `bool`, `str`, `string`, `option t`, `provider`, a
-cell `cell t`, a box `box t` of anything but unit, an array or a cell, or a declared sum,
+cell `cell t`, a box `box t` of anything but unit, or a declared sum,
 applied or not, or the input is `()`, which matches unit. A loan is `ref t` or `ref {r}
 t`, or `mut t` of anything but a cell. The prelude's other types take no argument, so
 `str u32` is unsupported, as the checker reads it. A `u64`, an `i64` and an `f64` take
@@ -580,7 +580,7 @@ and what [arrays](arrays.md), [vectors](vectors.md#not-yet), [results](results.m
 a `none` whose type only a later arm or argument tells, a report of a value other than a
 number, a bool, unit, text or an option, a result, a product, an array or a sum of
 these, the other prelude words that the checker reads, as `nat`, an integer with a
-point or an exponent, a box of `()`, an array or a cell, a
+point or an exponent, a box of `()`, a
 match or a sequence checked against `str`, a hole of another type than an integer or a
 text, as a bool, a product with labels and freeing a built text. Recursion through a
 function without a written result type is unsupported, as is an effect other than `log`,
