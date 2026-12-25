@@ -326,6 +326,12 @@ function that nothing calls is not typed at all. So a body that holds at one
 type only, as the one of `let inc := | (x : a) : a -> true` at `inc false`,
 passes here, and only the checker rejects it.
 
+An input whose type neither the clause nor a signature writes, as `n` in
+`(| n -> n * 3)` or `let double := | n -> n + n`, has the type that an arrow says
+where the function meets one, as `u32` for `(f : u32 -> u32)`, and that of the
+argument otherwise. The argument alone tells no type that owns storage, since only
+the checker knows whether the body takes the value or borrows it.
+
 An input whose type is an arrow, as `(f : u32 -> u32)`, takes a function value:
 the name of a function, a clause in parentheses, as `(| (x : u32) -> x + k)`, or
 a call with too few arguments, as `add 4`. A result, a binding, an arm of a match
