@@ -90,6 +90,10 @@ literal needs a register. The first operand becomes the result, so it moves ther
 first unless it is already in that place. A shift by a value needs cl and a division
 rax and rdx. The lowerer puts them aside if the function has values in them.
 
+A word divided by a literal needs neither. The upper half of a product of 64 bits is
+[the quotient](quotients.lyr), and the rest is what so many times the literal leaves of
+the word.
+
 An i32 has zeros above it in every register and slot. So an operation that takes the
 result of `extend_u` takes the word itself, see [zeros.lyr](zeros.lyr).
 
@@ -169,6 +173,7 @@ the files of the unit.
 | [bank.lyr](bank.lyr) | Which registers there are, and what each is for |
 | [forms.lyr](forms.lyr) | Operations that a power of two turns into another one |
 | [encoder.lyr](encoder.lyr) | The instructions as bytes |
+| [quotients.lyr](quotients.lyr) | Quotients of a word and a literal without a division |
 | [branches.lyr](branches.lyr) | Branches, and how one gets its distance |
 | [layout.lyr](layout.lyr) | How a program divides its memory |
 | [debts.lyr](debts.lyr) | Units that the code has not paid yet |

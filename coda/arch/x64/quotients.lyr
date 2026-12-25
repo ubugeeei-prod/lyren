@@ -1,0 +1,90 @@
+// Divide a word by a number that the code has. A division takes many cycles and needs
+// rax and rdx. A product of 64 bits does not, and its upper half is the quotient.
+let env.package.graph.words
+
+let env.package.machine.constants
+
+let env.package.arch.bank
+
+let env.package.arch.encoder
+
+let env.package.arch.values
+
+// For a divisor c between 2^s and 2^(s + 1), let n be the first number above
+// 2^(32 + s) / c. It has 32 bits, and it is above by at most 1. So x * n / 2^(32 + s)
+// is the quotient of each x below 2^32 if c * n is above 2^(32 + s) by at most 2^s.
+// If not, one more bit is enough. Then n has 33 bits, of which the first one stands for
+// x itself:
+//
+//   brief (n, k)   x * n / 2^k
+//   long (n, k)    (x * n / 2^32 + x) / 2^k
+let factor := (
+  | brief (u32, u32)
+  | long  (u32, u32)
+)
+
+// The divisor is above 2, and it is no power of two.
+let factor_of :=
+  | (c : u32) : factor -> (
+    let (s, power)   := below c 0 1;
+    let (n, left)    := quotient_of c 32 0 power;
+    let (longer, _)  := quotient_of c 1 n left;
+    match c - left < power + 1 with
+      | true  -> brief (n + 1, 32 + s)
+      | false -> long (longer + 1, s + 1)
+  )
+
+// The largest power of two below c.
+let below :=
+  | (c s power : u32) : (u32, u32) -> match c / 2 < power with
+    | true  -> (s, power)
+    | false -> below c (s + 1) (power * 2)
+
+// Divide by c, so many bits further. What is left is below c.
+let quotient_of :=
+  | (c bits n left : u32) : (u32, u32) -> match bits with
+    | 0 -> (n, left)
+    | _ -> match left < c - left with
+      | true  -> quotient_of c (bits - 1) (n * 2) (left * 2)
+      | false -> quotient_of c (bits - 1) (n * 2 + 1) (left - (c - left))
+
+// The quotient comes to register q, which is not the one of x.
+let quotient :=
+  | (b : bytes) (c q x to : u32) : u32 -> match factor_of c with
+    | brief (n, k) -> product b n q x to |> encoder.shift_number b encoder.right 1 q k
+    | long (n, k)  ->
+      product b n q x to
+        |> encoder.shift_number b encoder.right 1 q 32
+        |> encoder.operation_with b words.add 1 q (values.place b x)
+        |> encoder.shift_number b encoder.right 1 q k
+
+let product :=
+  | (b : bytes) (n q x to : u32) : u32 ->
+    encoder.literal b q n 0 to
+      |> encoder.operation_with b words.mul 1 q (values.place b x)
+
+// A register for the quotient while x stays.
+let beside :=
+  | (b : bytes) (d x : u32) : u32 -> match values.register b x = d with
+    | true  -> bank.spare
+    | false -> d
+
+// The quotient of x and c comes to register d.
+let {public} divide :=
+  | (b : bytes) (c d x to : u32) : u32 -> (
+    let q := beside b d x;
+    quotient b c q x to |> values.move b d q
+  )
+
+// What is left of x comes there: x without so many times c.
+let {public} remain :=
+  | (b : bytes) (c d x to : u32) : u32 -> (
+    let q    := beside b d x;
+    let next := quotient b c q x to
+      |> encoder.multiply_number b 0 q (encoder.register q) c;
+    match q = d with
+      | true  ->
+        encoder.negate b 0 d next
+          |> encoder.operation_with b words.add 0 d (values.place b x)
+      | false -> encoder.operation_with b words.sub 0 d (encoder.register q) next
+  )
