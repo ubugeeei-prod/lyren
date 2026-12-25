@@ -1,0 +1,561 @@
+// Draw a unit of S0 from a seed, which is a decimal number. It has 24 programs, and
+// the first byte of its input says which one runs. The bytes after it are what the
+// program computes with.
+//
+// The programs are there to compare two ways to run them, so they do what a careful
+// program avoids: they divide by numbers that can be 0, leave a region, write
+// numbers above 255, call themselves until the stack is full and loop until the
+// budget is spent. Most runs still end with an answer.
+let env.memory := 8
+
+let programs := 24
+
+let main :=
+  | (_ : u32) -> (
+    let b    := alloc 1024;
+    let seed := number 0;
+    let _    := put4 (b, 0, seed * 2654435761 + 1);
+    let _    := each_program b 0;
+    let _    := show "let main :=\n  | (_ : u32) -> match read 0 with\n";
+    let _    := choices 0;
+    show "    | _ -> 0\n"
+  )
+
+let number :=
+  | (n : u32) : u32 -> (
+    let digit := read 0 - 48;
+    match digit with
+      | _ when digit < 10 -> number (n * 10 + digit)
+      | _                 -> n
+  )
+
+let choices :=
+  | (p : u32) : u32 -> match programs - p with
+    | 0 -> 0
+    | _ -> (
+      let _ := show "    | ";
+      let _ := decimal p;
+      let _ := show " -> p";
+      let _ := decimal p;
+      let _ := show " 0\n";
+      choices (p + 1)
+    )
+
+// What the text of a program needs to know while it grows.
+let program  := 4
+
+let function := 8
+
+// Variables in scope, called v0 and so on.
+let variables := 12
+
+// Calls that the function may still get. More would take too long in a loop.
+let calls := 16
+
+let each_program :=
+  | (b : bytes) (p : u32) : u32 -> match programs - p with
+    | 0 -> 0
+    | _ -> (
+      let _     := put4 (b, program, p);
+      let count := 2 + draw b 4;
+      let _     := functions b 0 count;
+      let _     := driver b (count - 1);
+      each_program b (p + 1)
+    )
+
+// A number below n.
+let draw :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let x := get4 (b, 0) * 1664525 + 1013904223;
+    let _ := put4 (b, 0, x);
+    x / 65536 % n
+  )
+
+let functions :=
+  | (b : bytes) (f count : u32) : u32 -> match count - f with
+    | 0 -> 0
+    | _ -> (
+      let _ := put4 (b, function, f);
+      let _ := put4 (b, calls,    2);
+      let _ := put4 (b, row f, inputs_of (draw b 8) (draw b 25));
+      let _ := put4 (b, row f + 4, results_of (draw b 8) (draw b 16));
+      let _ := heading b f;
+      let _ := show " ->\n";
+      let _ := match draw b 5 with
+        | _ when ends_never b (count - 1) f -> turning b f
+        | 0 -> plain b f
+        | 1 -> plain b f
+        | 2 -> turning b f
+        | 3 -> turning b f
+        | _ -> nesting b f;
+      functions b (f + 1) count
+    )
+
+// Eight bytes for each function of the program: its inputs beside the region, and
+// its results.
+let row :=
+  | (f : u32) : u32 -> 64 + 8 * f
+
+// The last function of the last program is there to spend the budget.
+let ends_never :=
+  | (b : bytes) (last f : u32) : bool -> match programs - 1 - get4 (b, program) with
+    | 0 -> f = last
+    | _ -> false
+
+// Some functions have more inputs or results than there are registers for them.
+let inputs_of :=
+  | (kind some : u32) : u32 -> match kind with
+    | 0 -> 16 + some
+    | 1 -> 12 + some % 6
+    | _ -> 1 + some % 6
+
+let results_of :=
+  | (kind some : u32) : u32 -> match kind with
+    | 0 -> 3 + some % 13
+    | 1 -> 2
+    | 2 -> 2
+    | _ -> 1
+
+let heading :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := show "let ";
+    let _ := name b f;
+    let _ := show " :=\n  | (b : bytes) (";
+    let _ := put4 (b, variables, 0);
+    let _ := inputs b (get4 (b, row f));
+    let _ := show ": u32) : ";
+    let n := get4 (b, row f + 4);
+    match n with
+      | 1 -> show "u32"
+      | _ -> (
+        let _ := show "(u32";
+        let _ := repeat ", u32" (n - 1);
+        show ")"
+      )
+  )
+
+let inputs :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := variable (fresh b);
+      let _ := write 32;
+      inputs b (left - 1)
+    )
+
+let name :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := write 112;
+    let _ := decimal (get4 (b, program));
+    let _ := show "_";
+    decimal f
+  )
+
+let variable :=
+  | (n : u32) : u32 -> (
+    let _ := write 118;
+    decimal n
+  )
+
+// The number of a new variable, which is in scope from now on.
+let fresh :=
+  | (b : bytes) : u32 -> (
+    let n := get4 (b, variables);
+    let _ := put4 (b, variables, n + 1);
+    n
+  )
+
+let plain :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := show "    (\n";
+    let _ := statements b (1 + draw b 7);
+    let _ := answer b f;
+    show "\n    )\n\n"
+  )
+
+// The function counts its first input down and calls itself in its last step. A byte
+// in 4,096 rounds shows how far it came when the budget is spent.
+let turning :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := counted b f;
+    let _ := show "let _ := match v0 % 4096 with | 0 -> write (";
+    let _ := atom b;
+    let _ := show " % 256) | _ -> 0;\n";
+    let _ := again b f;
+    show "\n      )\n\n"
+  )
+
+// Here a call waits for the next one, so the stack grows.
+let nesting :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := counted b f;
+    let _ := show "let ";
+    let _ := pattern b (get4 (b, variables)) (get4 (b, row f + 4));
+    let _ := show " := ";
+    let _ := again b f;
+    let _ := show ";\n";
+    let _ := put4 (b, variables, get4 (b, variables) + get4 (b, row f + 4));
+    let _ := answer b f;
+    show "\n      )\n\n"
+  )
+
+let counted :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := show "    match v0 with\n      | 0 -> ";
+    let _ := answer b f;
+    let _ := show "\n      | _ -> (\n";
+    statements b (1 + draw b 5)
+  )
+
+let again :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := name b f;
+    let _ := show " b (v0 - 1)";
+    arguments b (get4 (b, row f) - 1)
+  )
+
+let arguments :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 32;
+      let _ := match draw b 3 with
+        | 0 -> expression b 1
+        | _ -> atom b;
+      arguments b (left - 1)
+    )
+
+let pattern :=
+  | (b : bytes) (first count : u32) : u32 -> match count with
+    | 1 -> variable first
+    | _ -> (
+      let _ := write 40;
+      let _ := names first count;
+      write 41
+    )
+
+let names :=
+  | (first count : u32) : u32 -> (
+    let _ := variable first;
+    match count with
+      | 1 -> 0
+      | _ -> (
+        let _ := show ", ";
+        names (first + 1) (count - 1)
+      )
+  )
+
+// The results of the function.
+let answer :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let n := get4 (b, row f + 4);
+    match n with
+      | 1 -> expression b 2
+      | _ -> (
+        let _ := write 40;
+        let _ := several b n;
+        write 41
+      )
+  )
+
+let several :=
+  | (b : bytes) (count : u32) : u32 -> (
+    let _ := expression b 1;
+    match count with
+      | 1 -> 0
+      | _ -> (
+        let _ := show ", ";
+        several b (count - 1)
+      )
+  )
+
+// C0 has 62 slots for what a function binds.
+let statements :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ when 40 < get4 (b, variables) -> 0
+    | _ -> (
+      let _ := match draw b 12 with
+        | 0 -> (
+          let _ := show "let _ := write (";
+          let _ := expression b 1;
+          show " % 256);\n"
+        )
+        | 1 -> (
+          let _ := show "let _ := put4 (b, ";
+          let _ := place b 61;
+          let _ := show ", ";
+          let _ := atom b;
+          show ");\n"
+        )
+        | 2 when may_call b -> bind_call b
+        | 3 when may_call b -> bind_call b
+        | _ -> (
+          let _ := show "let ";
+          let _ := variable (get4 (b, variables));
+          let _ := show " := ";
+          let _ := expression b 3;
+          let _ := show ";\n";
+          fresh b
+        );
+      statements b (left - 1)
+    )
+
+let may_call :=
+  | (b : bytes) : bool -> match get4 (b, function) with
+    | 0 -> false
+    | _ -> 0 < get4 (b, calls)
+
+// Bind the results of an earlier function, whichever it is.
+let bind_call :=
+  | (b : bytes) : u32 -> (
+    let f := draw b (get4 (b, function));
+    let n := get4 (b, row f + 4);
+    match 44 < get4 (b, variables) + n with
+      | true  -> 0
+      | false -> (
+        let _ := show "let ";
+        let _ := pattern b (get4 (b, variables)) n;
+        let _ := show " := ";
+        let _ := call b f;
+        let _ := show ";\n";
+        put4 (b, variables, get4 (b, variables) + n)
+      )
+  )
+
+// The first argument may be a count, so it stays small.
+let call :=
+  | (b : bytes) (f : u32) : u32 -> (
+    let _ := put4 (b, calls, get4 (b, calls) - 1);
+    let _ := name b f;
+    let _ := show " b (";
+    let _ := atom b;
+    let _ := show " % 4)";
+    arguments b (get4 (b, row f) - 1)
+  )
+
+let expression :=
+  | (b : bytes) (depth : u32) : u32 -> match depth with
+    | 0 -> atom b
+    | _ -> (
+      let _ := write 40;
+      let _ := match draw b 16 with
+        | 0  -> choice b (depth - 1)
+        | 1  -> choice b (depth - 1)
+        | 2  -> cases b (depth - 1)
+        | 3  -> guards b (depth - 1)
+        | 4  -> divided b (depth - 1) " / "
+        | 5  -> divided b (depth - 1) " % "
+        | 6  -> loaded b "get (b, "  64
+        | 7  -> loaded b "get4 (b, " 61
+        | 8  -> stored b
+        | 9  -> atom b
+        | 10 -> joined b (depth - 1) " - "
+        | 11 -> joined b (depth - 1) " - "
+        | 12 -> joined b (depth - 1) " * "
+        | 13 -> joined b (depth - 1) " * "
+        | _  -> joined b (depth - 1) " + ";
+      write 41
+    )
+
+let joined :=
+  | (b : bytes) (depth : u32) (operator : bytes) : u32 -> (
+    let _ := expression b depth;
+    let _ := show operator;
+    expression b depth
+  )
+
+// One divisor in twelve can be 0.
+let divided :=
+  | (b : bytes) (depth : u32) (operator : bytes) : u32 -> (
+    let _ := expression b depth;
+    let _ := show operator;
+    match draw b 12 with
+      | 0 -> atom b
+      | 1 -> (
+        let _ := write 40;
+        let _ := expression b depth;
+        show " % 9 + 1)"
+      )
+      | 2 -> (
+        let _ := write 40;
+        let _ := atom b;
+        show " / 2 + 1)"
+      )
+      | _ -> decimal (1 + literal b % 4294967295)
+  )
+
+let choice :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let _ := show "match ";
+    let _ := test b;
+    let _ := show " with | true -> ";
+    let _ := expression b depth;
+    let _ := show " | false -> ";
+    expression b depth
+  )
+
+let test :=
+  | (b : bytes) : u32 -> (
+    let _ := atom b;
+    let _ := match draw b 3 with
+      | 0 -> show " = "
+      | _ -> show " < ";
+    atom b
+  )
+
+// Up to seven numbers, close to each other or far apart.
+let cases :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let _ := show "match ";
+    let _ := match draw b 3 with
+      | 0 -> atom b
+      | _ -> (
+        let _ := atom b;
+        show " % 8"
+      );
+    let _ := show " with";
+    let _ := arms b depth 0 (1 + draw b 7) (1 + draw b 3 * draw b 90);
+    let _ := show " | _ -> ";
+    expression b depth
+  )
+
+let arms :=
+  | (b : bytes) (depth at left step : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := show " | ";
+      let _ := decimal at;
+      let _ := show " -> ";
+      let _ := expression b (depth / 2);
+      arms b depth (at + step) (left - 1) step
+    )
+
+let guards :=
+  | (b : bytes) (depth : u32) : u32 -> (
+    let _ := show "match ";
+    let _ := atom b;
+    let _ := show " with";
+    let _ := guarded b depth (1 + draw b 3);
+    let _ := show " | _ -> ";
+    expression b depth
+  )
+
+let guarded :=
+  | (b : bytes) (depth left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := show " | _ when ";
+      let _ := test b;
+      let _ := show " -> ";
+      let _ := expression b (depth / 2);
+      guarded b depth (left - 1)
+    )
+
+// The region has 64 bytes. One place in twenty can be behind them.
+let place :=
+  | (b : bytes) (room : u32) : u32 -> match draw b 20 with
+    | 0 -> atom b
+    | 1 -> decimal (draw b room)
+    | 2 -> decimal (room - 1)
+    | _ -> (
+      let _ := atom b;
+      let _ := show " % ";
+      decimal room
+    )
+
+let loaded :=
+  | (b : bytes) (operation : bytes) (room : u32) : u32 -> (
+    let _ := show operation;
+    let _ := place b room;
+    write 41
+  )
+
+let stored :=
+  | (b : bytes) : u32 -> (
+    let _ := show "put (b, ";
+    let _ := place b 64;
+    let _ := show ", ";
+    let _ := atom b;
+    match draw b 20 with
+      | 0 -> write 41
+      | _ -> show " % 256)"
+  )
+
+let atom :=
+  | (b : bytes) : u32 -> (
+    let kind := draw b 64;
+    match kind with
+      | 0                -> show "(slack ())"
+      | 1                -> show "(read 0)"
+      | _ when kind < 16 -> decimal (literal b)
+      | _ when kind < 32 -> variable (get4 (b, variables) - 1)
+      | _                -> variable (draw b (get4 (b, variables)))
+  )
+
+// Numbers at the ends of what a word, an operand or a shift can hold.
+let literal :=
+  | (b : bytes) : u32 -> (
+    let near := draw b 3;
+    match draw b 14 with
+      | 0 -> near
+      | 1 -> 31 + near
+      | 2 -> 254 + near
+      | 3 -> 4094 + near
+      | 4 -> 65534 + near
+      | 5 -> 16777214 + near
+      | 6 -> 2147483646 + near
+      | 7 -> 4294967293 + near
+      | 8 -> draw b 65536 * 65536
+      | 9 -> draw b 65536 * 65536 + draw b 65536
+      | _ -> draw b 100
+  )
+
+// The program: six numbers from the input, some steps, and the last function, whose
+// count comes from the input too. It writes the sum of the results.
+let driver :=
+  | (b : bytes) (last : u32) : u32 -> (
+    let _ := put4 (b, variables, 0);
+    let _ := put4 (b, function, last + 1);
+    let _ := put4 (b, calls, 3);
+    let _ := show "let p";
+    let _ := decimal (get4 (b, program));
+    let _ := show " :=\n  | (_ : u32) : u32 -> (\nlet b := alloc 64;\n";
+    let _ := readings b 6;
+    let _ := statements b 4;
+    let _ := show "let ";
+    let _ := pattern b (get4 (b, variables)) (get4 (b, row last + 4));
+    let _ := show " := ";
+    let _ := name b last;
+    let _ := match draw b 4 with
+      | _ when ends_never b last last -> show " b (0 - v0 / 128)"
+      | 0 -> show " b (v0 * 256 + v1)"
+      | 1 -> show " b v0"
+      | _ -> show " b (v0 % 16)";
+    let _ := arguments b (get4 (b, row last) - 1);
+    let _ := show ";\nlet _ := put4 (b, 0, ";
+    let _ := sum (get4 (b, variables)) (get4 (b, row last + 4));
+    let _ := show ");\nlet _ := write (get (b, 0));\nlet _ := write (get (b, 1));\n";
+    show "let _ := write (get (b, 2));\nwrite (get (b, 3))\n)\n\n"
+  )
+
+let readings :=
+  | (b : bytes) (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := show "let ";
+      let _ := variable (fresh b);
+      let _ := show " := read 0;\n";
+      readings b (left - 1)
+    )
+
+let sum :=
+  | (first count : u32) : u32 -> (
+    let _ := variable first;
+    match count with
+      | 1 -> 0
+      | _ -> (
+        let _ := show " * 3 + ";
+        sum (first + 1) (count - 1)
+      )
+  )

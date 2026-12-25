@@ -1,0 +1,156 @@
+// What coda_tools.lyr does on a Mac beside making the objects. It links them and
+// compares each tool with the installed one, which a plain lowerer made. Then it
+// draws units of S0 and compares both ways to a program for them.
+//
+// Two programs do the same if they write the same bytes, tell the user the same
+// and end alike.
+
+// The tools of a build do their own work: they compile, lower and check the units
+// of all filters.
+let compare_units :=
+  | (at : place) (i jobs : u32) : u32 -> match i < darwin_unit_count with
+    | false -> 0
+    | true  -> (
+      let place (tools := tools, work := work, ..) := at;
+      let (name, kind, unit) := trimmed_unit tools i;
+      let what := literal name;
+      let _    := match kind with
+        | undigested -> 0
+        | digested   -> (
+          let _ := agree_on at "c0_wide" unit what;
+          let _ := agree_on at "fmt"     unit what;
+          agree_on at "lower" (file (kept work name ".b0")) what
+        );
+      compare_units at (i + jobs) jobs
+    )
+
+let agree_on :=
+  | (at : place) (tool : bytes) (input what : u32) : u32 -> (
+    let place (tools := tools, ..) := at;
+    let line := cat (literal tool) (literal " for ") what;
+    agree (under tools tool) (under (native_dir at) tool) input line
+  )
+
+let native_dir :=
+  | (at : place) : u32 -> (
+    let place (work := work, ..) := at;
+    under work "native"
+  )
+
+let agree :=
+  | (direct coda input what : u32) : u32 -> (
+    let wanted := filter_status direct input;
+    let output := stream 1;
+    let told   := stream 2;
+    let status := filter_status coda input;
+    let _      := must_be what (status = wanted) "It ends otherwise.\n";
+    let _      := must_be what (same (stream 1) output) "It writes something else.\n";
+    must_be what (same (stream 2) told) "It tells the user something else.\n"
+  )
+
+let build_draw :=
+  | (at : place) : u32 -> (
+    let place (tools := tools, ..) := at;
+    let output := literal "tests/compiler/coda/graph/output.lyr\t";
+    let paths  := append output (fixture "draw.lyr");
+    let image  := compile_filter tools "draw" paths;
+    let object := run_filter (under tools "darwin_arm64") image;
+    link_object at (direct_dir at) (literal "draw") object
+  )
+
+// Link the object of a tool or of a drawn unit. A program names itself in what it
+// tells the user, so both of a pair have one name in two directories.
+let link_object :=
+  | (at : place) (dir name object : u32) : u32 -> (
+    let path := join dir name;
+    let _    := save (append path (literal ".o")) object;
+    let ends := cat path (literal "\t") (append path (literal ".o"));
+    let place (kind := kind, ..) := at;
+    match kind with
+      | linux -> fail "Only a Mac links objects.\n"
+      | mac (sdk, linker) -> (
+        let _ := must_run (append (mac_flags sdk linker) ends) 0 0;
+        path
+      )
+  )
+
+let direct_dir :=
+  | (at : place) : u32 -> (
+    let place (work := work, ..) := at;
+    under work "direct"
+  )
+
+// Each drawn unit has this many programs, and each of them runs with every input.
+let program_count := 24
+
+let input_count   := 7
+
+let compare_drawn :=
+  | (at : place) (seed last jobs : u32) : u32 -> match last < seed with
+    | true  -> 0
+    | false -> (
+      let place (tools := tools, ..) := at;
+      let source := run_filter (under (direct_dir at) "draw") (digits seed);
+      let _      := match filter_status (under tools "c0_wide") source with
+        | 0 -> compare_programs at seed (stream 1)
+        | _ -> log (cat (literal "C0 refuses unit ") (digits seed) (lf 0));
+      compare_drawn at (seed + jobs) last jobs
+    )
+
+let compare_programs :=
+  | (at : place) (seed image : u32) : u32 -> (
+    let place (tools := tools, coda := coda, ..) := at;
+    let name   := append (literal "unit") (digits seed);
+    let plain  := run_filter (under tools "darwin_arm64") image;
+    let direct := link_object at (direct_dir at) name plain;
+    match object_through coda image with
+      | refused (program, why) -> must_be (cat name (literal " ") why) false program
+      | given object ->
+        each_run direct (link_object at (native_dir at) name object) seed 0
+  )
+
+let object_through :=
+  | (coda image : u32) : step -> match module_of coda image with
+    | refused why  -> refused why
+    | given module -> object_of coda module
+
+let each_run :=
+  | (direct coda seed n : u32) : u32 -> match n with
+    | _ when n = program_count * input_count -> 0
+    | _ -> (
+      let program := n / input_count;
+      let kind    := n % input_count;
+      let which   := cat (literal " program ") (digits program) (literal " input ");
+      let what    := cat (basename direct) which (digits kind);
+      let _       := agree direct coda (drawn_input seed program kind) what;
+      each_run direct coda seed (n + 1)
+    )
+
+// The first byte says which program runs.
+let drawn_input :=
+  | (seed program kind : u32) : u32 -> (
+    let count := match kind with
+      | 6 -> 3
+      | _ -> 13;
+    let b := alloc count;
+    let _ := put (b, 0, program);
+    let _ := fill b kind (seed * 7919 + program * 31 + kind) 1;
+    literal b
+  )
+
+let fill :=
+  | (b : bytes) (kind x i : u32) : u32 -> match size b - i with
+    | 0 -> 0
+    | _ -> (
+      let next := x * 1103515245 + 12345;
+      let some := next / 65536 % 256;
+      let byte := match kind with
+        | 0 -> 0
+        | 1 -> 2 * i + 1
+        | 2 -> 255
+        | 3 -> some % 4
+        | 4 -> some % 16
+        | _ -> some;
+      let _ := put (b, i, byte);
+      fill b kind next (i + 1)
+    )
