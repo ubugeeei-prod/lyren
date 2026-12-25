@@ -212,7 +212,8 @@ and then as an edge.
 | Blocks of a function | 4,096 |
 | Values of a function | 16,384 |
 | Cases of a switch | 1,024 |
-| Cells of a module | 120,000 |
+| Cells of a function | 240,000 |
+| Cells of a module | 320,000 |
 | Pages of memory | 255 |
 
 The graph stores numbers in cells of two bytes. [code.lyr](code.lyr) lists
@@ -220,13 +221,14 @@ the cells of every form. The function in the example takes 45.
 
 A native tool has a
 [budget of instructions](../../lyren/compiler/backends/native/README.md) of
-five billion units, and ends with status 1 and no answer when it has spent
-them. So each tool first counts the work for a module, which is its cells,
-sixteen more for each block and one for each result of a call. For more than
-125,000 it prints `unsupported size` and ends with status 1. Checking takes
-at most 40,000 units for each one of these. Only a text with much white
-space, or with very long names in most calls, can still spend the budget.
-None of this is a verdict about a module.
+five billion units for each MiB that it asks for, and ends with status 1 and no
+answer when it has spent them. So each tool first counts the work for a module,
+which is its cells, sixteen more for each block and one for each result of a
+call. The verifier asks for 4 MiB. For more than 500,000 it prints
+`unsupported size` and ends with status 1. Checking takes at most 40,000 units
+for each one of these. Only a text with much white space, or with very long
+names in most calls, can still spend the budget. None of this is a verdict
+about a module.
 
 ## Run a module
 
@@ -255,7 +257,7 @@ line such as `spent 40` if the module has spent any units.
 | `trap` | 0 | The run ended in a trap |
 | `exhausted` | 0 | The budget had fewer units left than the module wanted to spend |
 | `inconclusive fuel` | 0 | No unit of fuel was left, or the run took more [steps](#run-a-module) than this tool can do |
-| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 224 pages of memory |
+| `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 211 pages of memory |
 | `P...`, `G...`, `unsupported size` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
 | `malformed request` | 1 | The line does not have the form above |
 | `unknown export` | 1 | The module does not export the name |
@@ -265,7 +267,7 @@ A frame has 16 bytes and 8 for each value of its function. A tail call
 reuses the frame, so it can repeat without end.
 
 This tool asks for 15 MiB, and so it has 15 times the budget of a tool with one
-and takes modules of up to 225,000 units of [work](#refusals). It counts what its
+and takes modules of up to 375,000 units of [work](#refusals). It counts what its
 own work costs in steps and stops with `inconclusive fuel` before that budget is
 spent. A run has 3,000,000 steps less two for each unit of work for the module.
 

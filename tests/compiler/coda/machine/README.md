@@ -96,7 +96,9 @@ is that of the interpreter, but without fuel.
   trap have to end the same way. One of them computes 469 rows of numbers.
 - [runs.txt](runs.txt) has runs that show other limits, such as the 256 KiB of
   stack that the machine code may use. It also has calls with more than 16
-  inputs, which the engine of suite 51 does not take.
+  inputs, which the engine of suite 51 does not take. [far.lyr](far.lyr) writes a
+  module of more than 65,536 instructions, with calls from both ends of it to one
+  function.
 - Modules of [grow.lyr](../graph/README.md#generated-modules) run in the
   interpreter and on the model, 40 of each kind. The crowded ones have more than
   100 values in slots at once.

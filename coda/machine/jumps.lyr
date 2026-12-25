@@ -1,11 +1,12 @@
 // Branches to blocks and functions. One whose target has no address yet
 // keeps the number of the branch before it that waits for the same target,
 // so the target can find them all when it gets its address.
+//
+// Each target has four bytes: twice the number of the last branch that waits
+// for it or of none, or one more than twice the number of its own place.
 let env.package.graph.places
 
 let env.package.graph.cells
-
-let env.package.graph.names
 
 let env.package.machine.tables
 
@@ -18,48 +19,60 @@ let number :=
 let place :=
   | (n : u32) : u32 -> places.other_code + 4 * (n - 1)
 
-// The branches that wait for a function stand where the hashes of the names
-// were.
-let waiting :=
-  | (f : u32) : u32 -> places.hashes + 2 * f
+let goal := (
+  | stands u32
+  | wanted u32
+)
+
+let goal_of :=
+  | (b : bytes) (cell : u32) : goal -> (
+    let x := cells.load4 b cell;
+    match x % 2 with
+      | 0 -> wanted (x / 2)
+      | _ -> stands (x / 2)
+  )
+
+// The targets of the functions stand where the hashes of the names were, and
+// those of the blocks in the rows of the lists.
+let of_function :=
+  | (f : u32) : u32 -> places.hashes + 4 * f
+
+let of_block :=
+  | (n : u32) : u32 -> tables.block n + 2
 
 // No function has an address yet.
 let {public} begin :=
   | (b : bytes) : u32 -> (
     let count := cells.load4 b places.name_count;
-    let _     := tables.clear b (waiting 0) (waiting count);
-    unmark b 0 count
+    tables.clear b (of_function 0) (of_function count)
   )
-
-let unmark :=
-  | (b : bytes) (f count : u32) : u32 -> match f with
-    | _ when f = count -> 0
-    | _ -> (
-      let _ := names.set_mark b f 0;
-      unmark b (f + 1) count
-    )
 
 // Function f with so many blocks starts here.
 let {public} start_function :=
   | (b : bytes) (f count at : u32) : u32 -> (
     let _ := forget b 0 count;
-    let _ := number at |> names.set_mark b f;
-    aim b (cells.load b (waiting f)) at
+    settle b (of_function f) at
   )
 
 let forget :=
   | (b : bytes) (n count : u32) : u32 -> match n with
     | _ when n = count -> 0
     | _ -> (
-      let _ := cells.store4 b (tables.block n + 2) 0;
+      let _ := cells.store4 b (of_block n) 0;
       forget b (n + 1) count
     )
 
 let {public} start_block :=
-  | (b : bytes) (n at : u32) : u32 -> (
-    let row := tables.block n;
-    let _   := number at |> cells.store b (row + 2);
-    aim b (cells.load b (row + 4)) at
+  | (b : bytes) (n at : u32) : u32 -> settle b (of_block n) at
+
+// The target stands here now, so the branches that wait for it can go on.
+let settle :=
+  | (b : bytes) (cell at : u32) : u32 -> (
+    let _ := match goal_of b cell with
+      | stands _ -> 0
+      | wanted n -> aim b n at;
+    let _ := cells.store4 b cell (2 * number at + 1);
+    at
   )
 
 let aim :=
@@ -74,23 +87,19 @@ let aim :=
       aim b link target
     )
 
-let branch :=
-  | (b : bytes) (w known list to : u32) : u32 -> match known with
-    | 0 -> (
-      let link := cells.load b list;
-      let _    := number to |> cells.store b list;
-      arm64.word b (arm64.with_link w link) to
-    )
-    | _ -> arm64.word b (place known |> arm64.aimed w to) to
-
 let {public} to_function :=
-  | (b : bytes) (w f to : u32) : u32 -> branch b w (names.mark b f) (waiting f) to
+  | (b : bytes) (w f to : u32) : u32 -> branch b w (of_function f) to
 
 let {public} to_block :=
-  | (b : bytes) (w n to : u32) : u32 -> (
-    let row := tables.block n;
-    branch b w (cells.load b (row + 2)) (row + 4) to
-  )
+  | (b : bytes) (w n to : u32) : u32 -> branch b w (of_block n) to
+
+let branch :=
+  | (b : bytes) (w cell to : u32) : u32 -> match goal_of b cell with
+    | stands n    -> arm64.word b (place n |> arm64.aimed w to) to
+    | wanted last -> (
+      let _ := cells.store4 b cell (2 * number to);
+      arm64.word b (arm64.with_link w last) to
+    )
 
 // The number in the tables says where the target stands.
 let {public} to_known :=
