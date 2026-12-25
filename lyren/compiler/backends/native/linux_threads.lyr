@@ -1,8 +1,8 @@
 // The worker routines of LRP5 for linux_process.lyr. workers.md states the
 // rules, and README.md says why a worker is a thread.
 //
-// host_spawn maps a block as large as the data segment, copies the memory and
-// both stacks into it and clones a thread that runs on the copy. The code
+// host_spawn maps a block as large as the data segment, copies both stacks and what
+// the memory holds into it and clones a thread that runs on the copy. The code
 // names the addresses of the first block, and FS holds the distance from there
 // to the block of the thread. In the caller it is zero. The two pages behind
 // the return stack are a guard page and the machine stack for the routines.
@@ -127,7 +127,7 @@ let linux_end :=
     let group := linux_kernel 231;
     // mov fs:[status], edi / jmp linux_over
     let worker := code_text "\x64\x89\x3c\x25" + elf_word worker_status;
-    let over   := elf_jump (elf_block 4 + 110);
+    let over   := elf_jump (elf_block 4 + 93);
     caller + first + load + live + next + group + worker + over
   )
 
@@ -165,15 +165,13 @@ let linux_unmap :=
     block + elf_immediate 190 room + linux_kernel 11 + elf_one 195
   )
 
-// Copy the memory and both stacks and write what the worker says about
-// itself. Its return stack has other edges, and its machine stack holds argc
-// zero and the argv[0] of the caller for the report. The caller of this
-// routine has pushed three words above its own argc.
+// Copy both stacks and write what the worker says about itself. Its return stack has
+// other edges, and its machine stack holds argc zero and the argv[0] of the caller for
+// the report. The caller of this routine has pushed three words above its own argc.
 let linux_copy_block :=
   | (b : bytes) : u32 -> (
     let operands := linux_copy code_operands 2048;
     let returns  := linux_copy code_deepest  4096;
-    let memory   := linux_copy (code_arena b) (get (b, 3) * 131072);
     // mov [rbp + distance], rbp / lea rax, [rbp + top] / mov [rbp + saved], rax
     let own := code_text "\x48\x89\xad" + elf_word worker_distance;
     let top := code_text "\x48\x8d\x85" + elf_word worker_top;
@@ -186,8 +184,32 @@ let linux_copy_block :=
     // mov [rbp + rcx*8 + edges - 8], rax / dec ecx / jnz next / ret
     let store := code_text "\x48\x89\x84\xcd" + elf_word (code_edges - 8);
     let next  := code_text "\xff\xc9\x75\xe9\xc3";
-    let words := operands + returns + memory;
-    words + own + top + run + name + edge + move + store + next
+    operands + returns + own + top + run + name + edge + move + store + next
+  )
+
+// Copy each page of the memory that is not all zero. The block is new, so the others
+// are equal already, and the system gives no page for them. Most programs use little of
+// their memory, and to write 15 MiB takes ten times as long as to read zeros.
+let linux_copy_pages :=
+  | (b : bytes) : u32 -> (
+    // mov esi, memory / mov edx, pages
+    let from := elf_immediate 190 (code_arena b) + elf_immediate 186 (get (b, 3) * 256);
+    // page: pxor xmm0, xmm0 / pxor xmm1, xmm1 / mov ecx, 64
+    let page := code_text "\x66\x0f\xef\xc0\x66\x0f\xef\xc9" + elf_immediate 185 64;
+    // scan: por xmm0, [rsi] / por xmm1, [rsi + 16] / por xmm0, [rsi + 32]
+    let scan := code_text "\x66\x0f\xeb\x06\x66\x0f\xeb\x4e\x10";
+    let half := code_text "\x66\x0f\xeb\x46\x20";
+    // por xmm1, [rsi + 48] / add rsi, 64 / dec ecx / jnz scan
+    let more := code_text "\x66\x0f\xeb\x4e\x30\x48\x83\xc6\x40\xff\xc9\x75\xe5";
+    // por xmm0, xmm1 / packsswb xmm0, xmm0 / movq rax, xmm0 / test rax, rax / jz next
+    let bits := code_text "\x66\x0f\xeb\xc1\x66\x0f\x63\xc0\x66\x48\x0f\x7e\xc0";
+    let zero := code_text "\x48\x85\xc0\x74\x10";
+    // sub rsi, 4096 / lea rdi, [rsi + rbp] / mov ch, 2 / rep movsq. ecx was zero.
+    let back := code_text "\x48\x81\xee" + elf_word 4096 + code_text "\x48\x8d\x3c\x2e";
+    let copy := code_text "\xb5\x02\xf3\x48\xa5";
+    // next: dec edx / jnz page
+    let next := code_text "\xff\xca\x75\xb2";
+    from + page + scan + half + more + bits + zero + back + copy + next
   )
 
 let linux_copy :=
@@ -225,11 +247,12 @@ let linux_spawn :=
     search + args + map + test + block + go + failed + linux_replace b
   )
 
-// The second half has a slot of its own. rbp holds the distance of the new
-// block, and the machine stack the index of the handle, the return stack of
-// the caller and its fuel.
+// The second half has a slot of its own and copies the memory first. rbp holds the
+// distance of the new block, and the machine stack the index of the handle, the return
+// stack of the caller and its fuel.
 let linux_start :=
   | (b : bytes) : u32 -> (
+    let pages := linux_copy_pages b;
     // mprotect(guard, 4096, 0) / test eax, eax / jnz undo
     let page  := code_text "\x48\x8d\xbd" + elf_word worker_guard;
     let none  := elf_immediate 190 4096 + elf_two 49 210 + linux_kernel 10;
@@ -261,7 +284,7 @@ let linux_start :=
     // xor eax, eax / result:
     let own    := file + keep + elf_two 49 192;
     let worker := streams + fuel + own + linux_replace b;
-    guard + copy + clone + both + worker
+    pages + guard + copy + clone + both + worker
   )
 
 // (handle, buffer) -> (status, length). Take the handle, wait for the end of

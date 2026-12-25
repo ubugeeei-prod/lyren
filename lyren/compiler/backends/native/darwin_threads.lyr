@@ -1,6 +1,6 @@
 // LRP5 worker routines for darwin_process.lyr, appended after darwin_host.lyr
 // and process_table.lyr.
-// host_spawn copies the caller's B0 memory, both stacks and the scratch
+// host_spawn copies what the caller's B0 memory holds, both stacks and the scratch
 // slice into a new block, then resumes that copy on a pthread. Nothing is
 // shared: a worker publishes only through host_finish, and the caller sees
 // the bytes after pthread_join. Handles 1..16 index a table at x25 + 64,
@@ -212,11 +212,10 @@ let spawn_worker :=
     let _ := library_call b 1;
     let _ := condition b zero_x0 cleanup;
 
-    // memcpy(block, x19, memory + 0xc010) also takes the scratch slice at
-    // x25 + 8.
-    let _ := arm b "\xe0\x0b\x00\xf9\xe1\x03\x13\xaa";
-    let _ := instruction b (size_in 2 (load_word b 8));
-    let _ := arm b "\x02\x02\x98\xf2";
+    // Then memcpy(rest, memory end, 0xc010) also takes the scratch slice at x25 + 8.
+    let _ := arm b "\xe0\x0b\x00\xf9";
+    let _ := copy_memory b;
+    let _ := arm b "\xe0\x03\x0a\xaa\xe1\x03\x09\xaa\x02\x02\x98\xd2";
     let _ := thread_call b 25;
 
     // Record the block, the stack offsets x20 - x19 and x21 - x19 and the argument, then
@@ -237,6 +236,39 @@ let spawn_worker :=
     let _ := arm b "\x60\x05\x00\x11\xff\x83\x00\x91";
     let _ := scalar (b, 1);
     entry
+  )
+
+// Copy each 16 KiB of the memory at x19 that are not all zero to x0, which calloc has
+// cleared, so the system gives no page for the others. x9 and x10 then point behind the
+// memory and its copy.
+let copy_memory :=
+  | (b : bytes) : u32 -> (
+    // mov x9,x19 / mov x10,x0 / add x11,x19,#(256*mib),lsl #12
+    let _ := arm b "\xe9\x03\x13\xaa\xea\x03\x00\xaa";
+    let _ := instruction b (operands_at (load_word b 8) - 12);
+    // chunk: movi v0.2d,#0 / movi v1.2d,#0 / add x12,x9,#4,lsl #12
+    let chunk := host_position b;
+    let _     := arm b "\x00\xe4\x00\x6f\x01\xe4\x00\x6f\x2c\x11\x40\x91";
+    // scan: ldp q2,q3,[x9],#32 / orr v0,v0,v2 / orr v1,v1,v3 / cmp x9,x12
+    let scan := host_position b;
+    let _    := arm b "\x22\x0d\xc1\xac\x00\x1c\xa2\x4e";
+    let _    := arm b "\x21\x1c\xa3\x4e\x3f\x01\x0c\xeb";
+    let _    := condition b unequal scan;
+    // orr v0,v0,v1 / umaxp v0.4s,v0.4s,v0.4s / fmov x13,d0
+    let _     := arm b "\x00\x1c\xa1\x4e\x00\xa4\xa0\x6e\x0d\x00\x66\x9e";
+    let empty := pending b (zero_x0 + 13);
+    // sub x9,x9,#4,lsl #12 / filled: ldp q2,q3,[x9],#32 / stp q2,q3,[x10],#32 / cmp
+    let _      := arm b "\x29\x11\x40\xd1";
+    let filled := host_position b;
+    let _      := arm b "\x22\x0d\xc1\xac\x42\x0d\x81\xac\x3f\x01\x0c\xeb";
+    let _      := condition b unequal filled;
+    let next   := pending b always;
+    let _      := resolve b empty;
+    // add x10,x10,#4,lsl #12 / next: cmp x9,x11
+    let _ := arm b "\x4a\x11\x40\x91";
+    let _ := resolve b next;
+    let _ := arm b "\x3f\x01\x0b\xeb";
+    condition b unequal chunk
   )
 
 // Replace (handle, base, length) with (w9, w10). Enter at invalid for

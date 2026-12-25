@@ -37,7 +37,8 @@ numbers, and the program writes those of Linux.
 [threads.lyr](threads.lyr) runs two [workers](../../../lyren/compiler/backends/native/workers.md)
 in an LRPD program, which has all these calls. Each worker asks for a file, a socket and a
 wait of its own, and tells through a pipe that it is about to end. The program waits for
-both pipes and joins the worker that is first.
+both pipes and joins the worker that is first. The last worker finds single bytes in a
+memory that is zero otherwise, since a spawn passes over what is all zero.
 
 An LRP6 program has the same calls without those for reports. The
 [file module](../../../lyren/std/next/fs.md) of the next dialect runs on it.

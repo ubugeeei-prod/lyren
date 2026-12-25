@@ -19,8 +19,9 @@ let start_job :=
 
 - `host_spawn 0` returns twice, like `host_fork`. A new thread receives 0
   and a private copy of the caller's B0 memory, both stacks and the
-  `host_scratch` slice, taken at the call. The copy costs more in a program
-  that [asks for more memory](../../../.x/spec/s0/README.md#memory). The thread
+  `host_scratch` slice, taken at the call. Pages that are all zero cost little, since
+  the spawn only reads them. So it costs more in a program that has used more memory, or
+  that [asks for more](../../../.x/spec/s0/README.md#memory). The thread
   has its own fuel and native stack. The caller receives the lowest free handle
   from 1 to 16. Neither side sees a later write by the other.
 - `host_spawn (file + 1)` also gives the descriptor `file` to the worker, which closes
