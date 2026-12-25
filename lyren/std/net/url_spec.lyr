@@ -1,0 +1,363 @@
+let env.package.cmp.(same)
+let env.package.net.query
+let env.package.net.url
+let env.package.num.digits
+let env.package.text.copy
+
+let is :=
+  | (wanted text : bytes) : u32 -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+// The examples in section 5.4 of RFC 3986, for the page http://a/b/c/d;p?q.
+let page  := "http://a/b/c/d;p?q"
+
+let links := [
+  ("g:h", "g:h"),
+  ("g", "http://a/b/c/g"),
+  ("./g", "http://a/b/c/g"),
+  ("g/", "http://a/b/c/g/"),
+  ("/g", "http://a/g"),
+  ("//g", "http://g"),
+  ("?y", "http://a/b/c/d;p?y"),
+  ("g?y", "http://a/b/c/g?y"),
+  ("#s", "http://a/b/c/d;p?q#s"),
+  ("g#s", "http://a/b/c/g#s"),
+  ("g?y#s", "http://a/b/c/g?y#s"),
+  (";x", "http://a/b/c/;x"),
+  ("g;x", "http://a/b/c/g;x"),
+  ("g;x?y#s", "http://a/b/c/g;x?y#s"),
+  ("", "http://a/b/c/d;p?q"),
+  (".", "http://a/b/c/"),
+  ("./", "http://a/b/c/"),
+  ("..", "http://a/b/"),
+  ("../", "http://a/b/"),
+  ("../g", "http://a/b/g"),
+  ("../..", "http://a/"),
+  ("../../", "http://a/"),
+  ("../../g", "http://a/g"),
+  ("../../../g", "http://a/g"),
+  ("../../../../g", "http://a/g"),
+  ("/./g", "http://a/g"),
+  ("/../g", "http://a/g"),
+  ("g.", "http://a/b/c/g."),
+  (".g", "http://a/b/c/.g"),
+  ("g..", "http://a/b/c/g.."),
+  ("..g", "http://a/b/c/..g"),
+  ("./../g", "http://a/b/g"),
+  ("./g/.", "http://a/b/c/g/"),
+  ("g/./h", "http://a/b/c/g/h"),
+  ("g/../h", "http://a/b/c/h"),
+  ("g;x=1/./y", "http://a/b/c/g;x=1/y"),
+  ("g;x=1/../y", "http://a/b/c/y"),
+  ("g?y/./x", "http://a/b/c/g?y/./x"),
+  ("g?y/../x", "http://a/b/c/g?y/../x"),
+  ("g#s/./x", "http://a/b/c/g#s/./x"),
+  ("g#s/../x", "http://a/b/c/g#s/../x"),
+]
+
+// From the tests of net/url of Go: a page, a link on it and where it leads to.
+let more_links := [
+  ("http://foo.com/bar", "mailto:foo@example.com", "mailto:foo@example.com"),
+  ("http://foo.com/bar", "/baz", "http://foo.com/baz"),
+  ("http://foo.com/bar?a=b#f", "/baz", "http://foo.com/baz"),
+  ("http://foo.com/bar?a=b", "/baz?", "http://foo.com/baz?"),
+  ("http://foo.com/bar", "http://foo.com//baz", "http://foo.com//baz"),
+  ("http://foo.com/bar", "http://foo.com///baz/quux", "http://foo.com///baz/quux"),
+  ("http://foo.com", ".", "http://foo.com/"),
+  ("http://foo.com/bar", ".", "http://foo.com/"),
+  ("http://foo.com", "bar", "http://foo.com/bar"),
+  ("http://foo.com/bar/baz", "quux", "http://foo.com/bar/quux"),
+  ("http://foo.com/bar/baz", "../quux", "http://foo.com/quux"),
+  ("http://foo.com/bar/baz", "../../../../../quux", "http://foo.com/quux"),
+  ("http://foo.com/bar", "..", "http://foo.com/"),
+  ("http://foo.com/bar/baz", "./..", "http://foo.com/"),
+  ("http://foo.com/bar/baz", "quux/dotdot/../tail", "http://foo.com/bar/quux/tail"),
+  ("http://foo.com/bar/baz", "quux/./dotdot/../tail", "http://foo.com/bar/quux/tail"),
+  ("http://foo.com/bar/baz", "quux/./dotdot/.././tail", "http://foo.com/bar/quux/tail"),
+  ("http://foo.com/bar/baz", "quux/./dotdot/./../tail", "http://foo.com/bar/quux/tail"),
+  ("http://foo.com/dot/./dotdot/../foo/bar", "../baz", "http://foo.com/dot/baz"),
+  ("http://foo.com/bar", "...", "http://foo.com/..."),
+  ("http://foo.com/bar", ".#frag", "http://foo.com/#frag"),
+  ("http://foo.com/1/2/3", "./a%2f../../b/..%2fc", "http://foo.com/1/2/b/..%2fc"),
+  ("http:opaque?x=y#zzz", "https:/foo?a=b#frag", "https:/foo?a=b#frag"),
+  ("http:opaque?x=y#zzz", "https:foo:bar", "https:foo:bar"),
+  ("http:opaque?x=y#zzz", "https:bar/baz?a=b#frag", "https:bar/baz?a=b#frag"),
+  ("http:opaque?x=y#zzz", "?a=b#frag", "http:opaque?a=b#frag"),
+]
+
+// These have dots behind a host, and a page whose path does not start with /.
+let odd_links := [
+  ("http://a/b", "//g/../x", "http://g/x"),
+  ("http://a/b", "http://g/a/../b", "http://g/b"),
+  ("http://a/b", "mailto:a/../b", "mailto:a/../b"),
+  ("x:a", "./b/c", "x:b/c"),
+]
+
+let surprise :=
+  | (rows : [(bytes, bytes)]) (row : u32) : u32 -> match rows with
+    | [] -> 0
+    | [(link, wanted), ..rest] -> match same wanted (led page link) with
+      | true  -> surprise rest (row + 1)
+      | false -> row
+
+let surprise_of :=
+  | (rows : [(bytes, bytes, bytes)]) (row : u32) : u32 -> match rows with
+    | [] -> 0
+    | [(base, link, wanted), ..rest] -> match same wanted (led base link) with
+      | true  -> surprise_of rest (row + 1)
+      | false -> row
+
+let led :=
+  | (base link : bytes) : bytes -> match url.parse base with
+    | url.wrong  _     -> "wrong page"
+    | url.parsed start -> match url.parse link with
+      | url.wrong  _    -> "wrong link"
+      | url.parsed goal -> url.resolve start goal |> url.join
+
+let verdict := (
+  | right
+  | refused
+)
+
+// From the tests of net/url too, but for the zones of IPv6 and for %41 as a host,
+// which the RFC allows.
+let texts := [
+  ("/-._~!$&'()*+,;=:@?/?:@#/?:@", right),
+  ("http://[::1]", right),
+  ("http://[::1]:80", right),
+  ("http://[::1]:namedport", refused),
+  ("http://x:namedport", refused),
+  ("http://[::1]/", right),
+  ("http://[::1]a", refused),
+  ("http://[::1]%23", refused),
+  ("http://[::1]:", right),
+  ("http://x:", right),
+  ("http://[::1]:%38%30", refused),
+  ("http://[%10::1]", refused),
+  ("http://[::1]/%48", right),
+  ("mysql://x@y(z:123)/foo", refused),
+  ("mysql://x@y(1.2.3.4:123)/foo", refused),
+  (" http://foo.com", refused),
+  ("ht tp://foo.com", refused),
+  ("ahttp://foo.com", right),
+  ("1http://foo.com", refused),
+  ("http://a b.com/", refused),
+  ("cache_object://foo", refused),
+  ("cache_object:foo", refused),
+  ("cache_object:foo/bar", refused),
+  ("cache_object/:foo/bar", right),
+  ("http://[192.168.0.1]/", refused),
+  ("http://[192.168.0.1]:8080/", refused),
+  ("http://[::ffff:192.168.0.1]/", right),
+  ("http://[::ffff:192.168.0.1000]/", refused),
+  ("http://[::ffff:192.168.0.1]:8080/", right),
+  ("http://[::ffff:c0a8:1]/", right),
+  ("http://[not-an-ip]/", refused),
+  ("http://[fe80::1%foo]/", refused),
+  ("http://[fe80::1", refused),
+  ("http://fe80::1]/", refused),
+  ("http://[test.com]/", refused),
+  ("http://example.com[::1]", refused),
+  ("http://example.com[::1", refused),
+  ("http://[::1", refused),
+  ("http://.[::1]", refused),
+  ("http:// [::1]", refused),
+  ("hxxp://mathepqo[.]serveftp(.)com:9059", refused),
+]
+
+// The first row with another verdict, or with a text that does not come back.
+let misjudged :=
+  | (rows : [(bytes, verdict)]) (row : u32) : u32 -> match rows with
+    | [] -> 0
+    | [(text, wanted), ..rest] -> match verdict_of text with
+      | right   -> match wanted with
+        | right   -> misjudged rest (row + 1)
+        | refused -> row
+      | refused -> match wanted with
+        | right   -> row
+        | refused -> misjudged rest (row + 1)
+
+let verdict_of :=
+  | (text : bytes) : verdict -> match url.parse text with
+    | url.wrong  _  -> refused
+    | url.parsed it -> match url.join it |> same text with
+      | true  -> right
+      | false -> refused
+
+// The parts of a text, each absent one as -, or the index and the reason.
+let apart :=
+  | (text : bytes) : bytes -> match url.parse text with
+    | url.parsed it -> show it
+    | url.wrong (at := at, flaw := flaw) -> show_flaw at flaw
+
+let show :=
+  | (it : url.parts) : bytes ->
+    let url.parts (scheme := scheme, server := server, path := path, ..) := it
+    let url.parts (query := asked, fragment := fragment, ..) := it
+    let place := match server with
+      | url.nowhere -> "-"
+      | url.on (user := user, host := host, port := port) ->
+        copy.concat [word user, "@", host, ":", word port]
+    copy.join " " [word scheme, place, path, word asked, word fragment]
+
+let word :=
+  | (it : url.part) : bytes -> match it with
+    | url.given text -> text
+    | url.absent     -> "-"
+
+let show_flaw :=
+  | (at : u32) (flaw : url.flaw) : bytes ->
+    let name := match flaw with
+      | url.control_character -> " control"
+      | url.wrong_escape      -> " escape"
+      | url.wrong_scheme      -> " scheme"
+      | url.wrong_user        -> " user"
+      | url.wrong_host        -> " host"
+      | url.wrong_port        -> " port"
+    copy.append (digits.decimal at) name
+
+let port_in :=
+  | (text : bytes) : u32 -> match url.parse text with
+    | url.wrong  _  -> 99999
+    | url.parsed it -> match url.port_of it with
+      | url.at_port number -> number
+      | url.unknown        -> 88888
+
+let built :=
+  | (scheme : url.part) (server : url.authority) (path : bytes) : bytes ->
+    url.join (
+      url.parts (
+        scheme   := scheme,
+        server   := server,
+        path     := path,
+        query    := url.absent,
+        fragment := url.absent,
+      )
+    )
+
+let hostile : url.parts := url.parts (
+  scheme   := url.given "http",
+  server   := url.on (user := url.given "a@b/", host := "c?d", port := url.absent),
+  path     := "/e?f#g%h%20\r\n",
+  query    := url.given "i#j",
+  fragment := url.given "k#\xc3\xa9",
+)
+
+let tamed := "http://a%40b%2F@c%3Fd/e%3Ff%23g%25h%20%0D%0A?i%23j#k%23%C3%A9"
+
+let far   := "foo://example.com:8042/over/there?name=ferret#nose"
+
+let ldap  := "ldap -@2001:db8::7:- /c=GB objectClass?one -"
+
+let urn   := "urn - example:animal:ferret:nose - -"
+
+let foo   := "foo -@example.com:8042 /over/there name=ferret nose"
+
+let here : url.authority := url.on (
+  user := url.absent,
+  host := "::1",
+  port := url.given "80",
+)
+
+let written := "a%26b=c%3Dd&=%2B%25"
+
+// The pairs of a query with names and values as they are.
+let pairs :=
+  | (text : bytes) : bytes -> query.parse text |> show_pairs ""
+
+let show_pairs :=
+  | (done : bytes) (all : [(bytes, bytes)]) : bytes -> match all with
+    | [] -> done
+    | [(name, text), ..rest] ->
+      show_pairs (copy.concat [done, name, "=", text, ";"]) rest
+
+let value :=
+  | (name text : bytes) : bytes -> match query.parse text |> query.value_of name with
+    | query.found it -> it
+    | query.missing  -> "missing"
+
+let round :=
+  | (text : bytes) : bytes -> query.parse text |> query.encode
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "leads each link to the place that the standard says"
+    | expect (surprise    links      1) to_be 0
+    | expect (surprise_of more_links 1) to_be 0
+    | expect (surprise_of odd_links  1) to_be 0
+
+  | it "tells right texts from wrong ones and gives the right ones back"
+    | expect (misjudged texts 1) to_be 0
+
+  // Section 1.1.2 and 3 of the RFC have these.
+  | it "takes a text apart"
+    | expect (apart "ldap://[2001:db8::7]/c=GB?objectClass?one" |> is ldap) to_be 1
+    | expect (apart "urn:example:animal:ferret:nose" |> is urn) to_be 1
+    | expect (apart far |> is foo) to_be 1
+    | expect (apart "http://u:p@a:/" |> is "http u:p@a: / - -") to_be 1
+    | expect (apart "//a"  |> is "- -@a:-  - -") to_be 1
+    | expect (apart "a//b" |> is "- - a//b - -") to_be 1
+    | expect (apart ""     |> is "- -  - -")     to_be 1
+    | expect (apart "?#"   |> is "- -   ")       to_be 1
+    | expect (apart "#a?b" |> is "- -  - a?b")   to_be 1
+
+    | expect (apart "a?b:c"        |> is "- - a b:c -")       to_be 1
+    | expect (apart "a+b-c.d:e"    |> is "a+b-c.d - e - -")   to_be 1
+    | expect (apart "http://a?b/c" |> is "http -@a:-  b/c -") to_be 1
+
+  | it "says where a text is wrong"
+    | expect (apart "a b:c" |> is "0 scheme") to_be 1
+    | expect (apart ":a"    |> is "0 scheme") to_be 1
+    | expect (apart "http://a/%2g" |> is "9 escape") to_be 1
+    | expect (apart "http://a/\r\nHost: b" |> is "9 control") to_be 1
+    | expect (apart "http://a b/" |> is "8 host") to_be 1
+    | expect (apart "http://good.example\\@evil.example" |> is "19 user") to_be 1
+    | expect (apart "http://a@b@c"     |> is "10 host") to_be 1
+    | expect (apart "http://[::1"      |> is "11 host") to_be 1
+    | expect (apart "http://[1.2.3.4]" |> is "7 host")  to_be 1
+    | expect (apart "http://a:65536"   |> is "9 port")  to_be 1
+    | expect (apart "http://a:8a"      |> is "9 port")  to_be 1
+
+  | it "keeps characters that need a sign, and writes them with it"
+    | expect (apart "/a b\xc3\xa9?\"|" |> is "- - /a b\xc3\xa9 \"| -") to_be 1
+    | expect (led page "/a b\xc3\xa9?\"|" |> is "http://a/a%20b%C3%A9?%22%7C") to_be 1
+
+  | it "keeps each part in its place when it puts them together"
+    | expect (url.join hostile |> is tamed) to_be 1
+    | expect (built url.absent url.nowhere "//a/b" |> is "/.//a/b") to_be 1
+    | expect (built url.absent url.nowhere "a:b/c" |> is "./a:b/c") to_be 1
+    | expect (built url.absent url.nowhere "a/b:c" |> is "a/b:c")   to_be 1
+    | expect (built (url.given "x") url.nowhere "a:b" |> is "x:a:b") to_be 1
+    | expect (built url.absent here "a" |> is "//[::1]:80/a") to_be 1
+    | expect (built url.absent here ""  |> is "//[::1]:80")   to_be 1
+
+  | it "knows the port to connect to"
+    | expect (port_in "http://a")       to_be 80
+    | expect (port_in "HTTPS://a")      to_be 443
+    | expect (port_in "ws://a")         to_be 80
+    | expect (port_in "wss://a:")       to_be 443
+    | expect (port_in "ftp://a")        to_be 21
+    | expect (port_in "http://a:08080") to_be 8080
+    | expect (port_in "x://a:0")        to_be 0
+    | expect (port_in "httpx://a")      to_be 88888
+    | expect (port_in "//a")    to_be 88888
+    | expect (port_in "http:a") to_be 88888
+
+  // The answers of URLSearchParams of Node.
+  | it "reads the pairs of a query"
+    | expect (pairs "a=1&b=x+y%20z&&c" |> is "a=1;b=x y z;c=;") to_be 1
+    | expect (pairs "c&d=1"    |> is "c=;d=1;")   to_be 1
+    | expect (pairs "a=b=c&=d" |> is "a=b=c;=d;") to_be 1
+    | expect (pairs "%zz=%4&%26=%3D&%C3%A9=%" |> is "%zz=%4;&==;\xc3\xa9=%;") to_be 1
+    | expect (pairs "" |> is "") to_be 1
+    | expect (value "b" "a=1&b=2&b=3" |> is "2") to_be 1
+    | expect (value "c" "a=1&b=2&b=3" |> is "missing") to_be 1
+
+  | it "writes pairs that can stand in a query"
+    | expect (round "a=1&b=x+y" |> is "a=1&b=x+y") to_be 1
+    | expect (round "%00=~!%0a&*-._" |> is "%00=%7E%21%0A&*-._=") to_be 1
+    | expect (query.encode [("a&b", "c=d"), ("", "+%")] |> is written) to_be 1
+    | expect (query.encode [] |> is "") to_be 1
+)

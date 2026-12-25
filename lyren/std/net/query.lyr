@@ -1,0 +1,121 @@
+// The names and values in the query of a URL, as in q=blue+whale&page=2. A form on
+// a web page sends its fields in the same way, and this is the format
+// application/x-www-form-urlencoded of the URL standard of the WHATWG. A query is
+// a list of pairs in the order of the text, and a name can come more than once.
+// The names and values are new texts.
+let env.package.cmp.(same)
+
+let env.package.encoding.hex
+
+let env.package.num.digits
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.scan
+
+// Every text has pairs, so nothing can be wrong. A + is a space, and a percent sign
+// without two digits behind it stands for itself. Nothing between two & is no
+// pair, and one without = has an empty value.
+let {public} parse :=
+  | (text : bytes) : [(bytes, bytes)] -> pairs_from text 0 [] |> turned []
+
+let pairs_from :=
+  | (text : bytes) (at : u32) (done : [(bytes, bytes)]) : [(bytes, bytes)] ->
+    match at with
+      | _ when size text < at + 1 -> done
+      | _ ->
+        let stop := scan.until 38 text at
+        match stop with
+          | _ when stop = at -> pairs_from text (stop + 1) done
+          | _ -> pairs_from text (stop + 1) [pair_in text at stop, ..done]
+
+let pair_in :=
+  | (text : bytes) (at stop : u32) : (bytes, bytes) ->
+    let sign := scan.until_either 61 38 text at
+    (meaning text at sign, meaning text (sign + 1) stop)
+
+let turned :=
+  | (later done : [(bytes, bytes)]) : [(bytes, bytes)] -> match done with
+    | []              -> later
+    | [first, ..rest] -> turned [first, ..later] rest
+
+let meaning :=
+  | (text : bytes) (at stop : u32) : bytes ->
+    let part := copy.slice at stop text
+    let end  := decode_into part 0 0
+    copy.take end part
+
+// The meaning is never longer than the text, so it can take the same place.
+let decode_into :=
+  | (text : bytes) (from at : u32) : u32 -> match from with
+    | _ when from = size text -> at
+    | _ ->
+      let (code, next) := sign_at text from
+      let _ := put (text, at, code)
+      decode_into text next (at + 1)
+
+let sign_at :=
+  | (text : bytes) (at : u32) : (u32, u32) -> match get (text, at) with
+    | 43 -> (32, at + 1)
+    | 37 -> match hex.byte_at text (at + 1) with
+      | hex.stands byte -> (byte, at + 3)
+      | hex.fails  _    -> (37,   at + 1)
+    | _  -> (get (text, at), at + 1)
+
+// The value of the first pair with a name.
+let {public} value := (
+  | found bytes
+  | missing
+)
+
+let {public} value_of :=
+  | (name : bytes) (pairs : [(bytes, bytes)]) : value -> match pairs with
+    | [] -> missing
+    | [(first, text), ..rest] -> match same first name with
+      | true  -> found text
+      | false -> value_of name rest
+
+// The text of some pairs, which parse reads back. It has letters, digits and
+// * - . _ as they are, so it can stand in a URL and in quotes on a page.
+let {public} encode :=
+  | (pairs : [(bytes, bytes)]) : bytes ->
+    let region := alloc (width_of pairs 0)
+    let stop   := put_pairs region pairs 0
+    copy.take stop region
+
+let width_of :=
+  | (pairs : [(bytes, bytes)]) (sum : u32) : u32 -> match pairs with
+    | [] -> sum
+    | [(name, text), ..rest] -> width_of rest (sum + 3 * (size name + size text) + 2)
+
+let put_pairs :=
+  | (region : bytes) (pairs : [(bytes, bytes)]) (at : u32) : u32 -> match pairs with
+    | [] -> at
+    | [(name, text), ..rest] ->
+      let start := match at with
+        | 0 -> 0
+        | _ -> put_code region 38 at
+      let sign := put_text region name 0 start |> put_code region 61
+      put_text region text 0 sign |> put_pairs region rest
+
+let put_code :=
+  | (region : bytes) (code at : u32) : u32 ->
+    let _ := put (region, at, code)
+    at + 1
+
+let put_text :=
+  | (region text : bytes) (from at : u32) : u32 -> match from with
+    | _ when from = size text -> at
+    | _ -> put_sign region (get (text, from)) at |> put_text region text (from + 1)
+
+let put_sign :=
+  | (region : bytes) (code at : u32) : u32 -> match code with
+    | 32 -> put_code region 43   at
+    | 42 -> put_code region code at
+    | 45 -> put_code region code at
+    | 46 -> put_code region code at
+    | 95 -> put_code region code at
+    | _ when ascii.alphanumeric code -> put_code region code at
+    | _ -> put_code region 37 at
+      |> put_code region (digits.symbol (code / 16) |> ascii.to_upper)
+      |> put_code region (digits.symbol (code % 16) |> ascii.to_upper)

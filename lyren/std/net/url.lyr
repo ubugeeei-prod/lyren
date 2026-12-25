@@ -1,0 +1,508 @@
+// The parts of a URL, as RFC 3986 names them. The module takes a text apart, puts
+// parts together and finds where a link on a page leads to. A part that is not
+// there differs from an empty one, so the same text comes back. A character that
+// needs a percent sign keeps its form when a text is read, and join writes it as
+// it has to stand. The parts are new texts. Pairs of names and values are in
+// query.lyr. Nothing here looks up a host, turns a name in another script into
+// ASCII or opens a connection.
+let env.package.cmp.(smaller)
+
+let env.package.encoding.hex
+
+let env.package.net.address
+
+let env.package.num.digits
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.scan
+
+let {public} part := (
+  | given bytes
+  | absent
+)
+
+// Who answers for the URL. The host of [::1] is ::1, and an empty port is one that
+// is given.
+let {public} authority := (
+  | on (user : part, host : bytes, port : part)
+  | nowhere
+)
+
+let {public} parts := new (
+  scheme   : part,
+  server   : authority,
+  path     : bytes,
+  query    : part,
+  fragment : part,
+)
+
+let {public} flaw := (
+  | control_character
+  | wrong_escape
+  | wrong_scheme
+  | wrong_user
+  | wrong_host
+  | wrong_port
+)
+
+let {public} explain :=
+  | (what : flaw) : bytes -> match what with
+    | control_character -> "a line break or another control character"
+    | wrong_escape      -> "a % without two hexadecimal digits behind it"
+    | wrong_scheme      -> "a : behind something that is no scheme"
+    | wrong_user        -> "a character that no name of a user has"
+    | wrong_host        -> "no name or address of a host"
+    | wrong_port        -> "no port from 0 to 65535"
+
+let {public} reading := (
+  | parsed parts
+  | wrong  (at : u32, flaw : flaw)
+)
+
+// Take a URL or a link such as ../logo.png apart. Spaces and characters above 127
+// can stand in the path, the query and the fragment, as people type them.
+let {public} parse :=
+  | (text : bytes) : reading -> match check text 0 with
+    | bad (at := at, flaw := it) -> wrong (at := at, flaw := it)
+    | fine -> match start_of text with
+      | wrong_start -> wrong (at := 0, flaw := wrong_scheme)
+      | starts (scheme := scheme, after := after) ->
+        let hash     := scan.until 35 text 0
+        let question := scan.until 63 text 0 |> smaller hash
+        match server_at text after question with
+          | no_server (at := at, flaw := it) -> wrong (at := at, flaw := it)
+          | server_to (server := server, stop := stop) ->
+            parsed (
+              parts (
+                scheme   := scheme,
+                server   := server,
+                path     := copy.slice stop question text,
+                query    := part_from text (question + 1) hash,
+                fragment := part_from text (hash + 1) (size text),
+              )
+            )
+
+let verdict := (
+  | fine
+  | bad (at : u32, flaw : flaw)
+)
+
+// What no part can hold.
+let check :=
+  | (text : bytes) (at : u32) : verdict -> match at with
+    | _ when at = size text -> fine
+    | _ -> match get (text, at) with
+      | 37 -> match hex.byte_at text (at + 1) with
+        | hex.stands _ -> check text (at + 3)
+        | hex.fails  _ -> bad (at := at, flaw := wrong_escape)
+      | _ when ascii.control (get (text, at)) ->
+        bad (at := at, flaw := control_character)
+      | _                                     -> check text (at + 1)
+
+let start := (
+  | starts (scheme : part, after : u32)
+  | wrong_start
+)
+
+// A : in front of any / ? or # ends the scheme.
+let start_of :=
+  | (text : bytes) : start ->
+    let colon := scan.until_in ":/?#" text 0
+    match byte_at text colon with
+      | 58 -> match is_scheme text colon with
+        | true  -> starts (scheme := given (copy.take colon text), after := colon + 1)
+        | false -> wrong_start
+      | _  -> starts (scheme := absent, after := 0)
+
+// A byte of the text, or 256 behind its end.
+let byte_at :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at < size text -> get (text, at)
+    | _                     -> 256
+
+let is_scheme :=
+  | (text : bytes) (stop : u32) : bool -> match ascii.letter (get (text, 0)) with
+    | true  -> past_scheme text 1 = stop
+    | false -> false
+
+let past_scheme :=
+  | (text : bytes) (at : u32) : u32 -> match byte_at text at with
+    | 43 -> past_scheme text (at + 1)
+    | 45 -> past_scheme text (at + 1)
+    | 46 -> past_scheme text (at + 1)
+    | _ when ascii.alphanumeric (byte_at text at) -> past_scheme text (at + 1)
+    | _                                           -> at
+
+// The text from an index up to stop, or no part if its first sign is missing.
+let part_from :=
+  | (text : bytes) (at stop : u32) : part -> match at with
+    | _ when stop < at -> absent
+    | _                -> given (copy.slice at stop text)
+
+let found_server := (
+  | server_to (server : authority, stop : u32)
+  | no_server (at : u32, flaw : flaw)
+)
+
+let server_at :=
+  | (text : bytes) (at stop : u32) : found_server -> match byte_at text at with
+    | 47 -> match byte_at text (at + 1) with
+      | 47 ->
+        let end := scan.until 47 text (at + 2) |> smaller stop
+        user_at text (at + 2) end
+      | _  -> server_to (server := nowhere, stop := at)
+    | _  -> server_to (server := nowhere, stop := at)
+
+let user_at :=
+  | (text : bytes) (at stop : u32) : found_server ->
+    let sign := scan.until 64 text at
+    match sign with
+      | _ when sign < stop ->
+        let end := past in_user text at
+        match end with
+          | _ when end = sign ->
+            host_at text (given (copy.slice at sign text)) (sign + 1) stop
+          | _                 -> no_server (at := end, flaw := wrong_user)
+      | _                  -> host_at text absent at stop
+
+let host_at :=
+  | (text : bytes) (user : part) (at stop : u32) : found_server ->
+    match byte_at text at with
+      | 91 ->
+        let end  := scan.until 93 text at |> smaller stop
+        let host := copy.slice (at + 1) end text
+        match is_six host with
+          | true  -> port_at text user host (end + 1) stop
+          | false -> no_server (at := at, flaw := wrong_host)
+      | _  ->
+        let end := past in_host text at
+        port_at text user (copy.slice at end text) end stop
+
+let is_six :=
+  | (host : bytes) : bool -> match address.parse host with
+    | address.wrong  _  -> false
+    | address.parsed it -> match it with
+      | address.v4 _ -> false
+      | address.v6 _ -> true
+
+let port_at :=
+  | (text : bytes) (user : part) (host : bytes) (at stop : u32) : found_server ->
+    match at with
+      | _ when stop < at -> no_server (at := stop, flaw := wrong_host)
+      | _ when at = stop ->
+        let server := on (user := user, host := host, port := absent)
+        server_to (server := server, stop := stop)
+      | _ -> match get (text, at) with
+        | 58 ->
+          let port := copy.slice (at + 1) stop text
+          match is_port port with
+            | true  ->
+              let server := on (user := user, host := host, port := given port)
+              server_to (server := server, stop := stop)
+            | false -> no_server (at := at + 1, flaw := wrong_port)
+        | _  -> no_server (at := at, flaw := wrong_host)
+
+let is_port :=
+  | (port : bytes) : bool -> match digits.parse_decimal port with
+    | digits.spells (word := number, ..) -> number < 65536
+    | digits.no_digit  _                 -> size port = 0
+    | digits.too_large _                 -> false
+
+// The parts of a URL differ in what can stand in them without a percent sign.
+// All have letters, digits and ! $ & ' ( ) * + , - . ; = _ ~ and the escapes.
+let place := (
+  | in_user
+  | in_host
+  | in_path
+  | in_query
+)
+
+let past :=
+  | (room : place) (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size text -> at
+    | _ when stands_in room (get (text, at)) -> past room text (at + 1)
+    | _                                      -> at
+
+let stands_in :=
+  | (room : place) (code : u32) : bool -> match true with
+    | _ when ascii.alphanumeric code -> true
+    | _ when code - 36 < 11          -> true
+    | _ -> match code with
+      | 33  -> true
+      | 59  -> true
+      | 61  -> true
+      | 95  -> true
+      | 126 -> true
+      | _   -> stands_as_sign room code
+
+let stands_as_sign :=
+  | (room : place) (code : u32) : bool -> match room with
+    | in_host  -> false
+    | in_user  -> code = 58
+    | in_path  -> match code with
+      | 47 -> true
+      | 58 -> true
+      | _  -> code = 64
+    | in_query -> match code with
+      | 47 -> true
+      | 58 -> true
+      | 63 -> true
+      | _  -> code = 64
+
+// Put parts together. A character that cannot stand in its part becomes a percent
+// sign with two digits, and a percent sign that has two digits stays. Text from a
+// user can thus not end its part, and what parse has read comes back. A path that
+// would be read as a host or a scheme gets a dot in front. The scheme and the port
+// stand as they are.
+let {public} join :=
+  | (it : parts) : bytes ->
+    let parts (scheme := scheme, server := server, path := path, ..) := it
+    let parts (query := query, fragment := fragment, ..) := it
+    copy.concat [
+      ended scheme ":", server_text server, path_text scheme server path,
+      led "?" query, led "#" fragment,
+    ]
+
+let ended :=
+  | (it : part) (sign : bytes) : bytes -> match it with
+    | given text -> copy.append text sign
+    | absent     -> ""
+
+let led :=
+  | (sign : bytes) (it : part) : bytes -> match it with
+    | given text -> escape in_query text |> copy.append sign
+    | absent     -> ""
+
+let server_text :=
+  | (it : authority) : bytes -> match it with
+    | nowhere -> ""
+    | on (user := user, host := host, port := port) ->
+      let name := match user with
+        | given text -> copy.append (escape in_user text) "@"
+        | absent     -> ""
+      let number := match port with
+        | given text -> copy.append ":" text
+        | absent     -> ""
+      let where := match is_six host with
+        | true  -> copy.concat ["[", host, "]"]
+        | false -> escape in_host host
+      copy.concat ["//", name, where, number]
+
+let path_text :=
+  | (scheme : part) (it : authority) (path : bytes) : bytes ->
+    let text := escape in_path path
+    let lead := match it with
+      | on _    -> match byte_at text 0 with
+        | 47  -> ""
+        | 256 -> ""
+        | _   -> "/"
+      | nowhere -> match true with
+        | _ when has_empty_start text        -> "/."
+        | _ when reads_as_scheme scheme text -> "./"
+        | _                                  -> ""
+    copy.append lead text
+
+// Whether the first segment has a : that would end a scheme.
+let reads_as_scheme :=
+  | (scheme : part) (path : bytes) : bool -> match scheme with
+    | given _ -> false
+    | absent  ->
+      let stop := scan.until_either 58 47 path 0
+      byte_at path stop = 58
+
+let has_empty_start :=
+  | (path : bytes) : bool -> match byte_at path 0 with
+    | 47 -> byte_at path 1 = 47
+    | _  -> false
+
+let escape :=
+  | (room : place) (text : bytes) : bytes ->
+    let wrong_ones := count_wrong room text 0 0
+    match wrong_ones with
+      | 0 -> text
+      | _ -> put_escaped room text (alloc (size text + 2 * wrong_ones)) 0 0
+
+// How many characters need a percent sign.
+let count_wrong :=
+  | (room : place) (text : bytes) (at sum : u32) : u32 -> match at with
+    | _ when at = size text -> sum
+    | _ -> match is_right room text at with
+      | true  -> count_wrong room text (at + 1) sum
+      | false -> count_wrong room text (at + 1) (sum + 1)
+
+let is_right :=
+  | (room : place) (text : bytes) (at : u32) : bool -> match get (text, at) with
+    | 37 -> match hex.byte_at text (at + 1) with
+      | hex.stands _ -> true
+      | hex.fails  _ -> false
+    | _  -> stands_in room (get (text, at))
+
+let put_escaped :=
+  | (room : place) (text region : bytes) (from at : u32) : bytes -> match from with
+    | _ when from = size text -> region
+    | _ ->
+      let code := get (text, from)
+      let next := match is_right room text from with
+        | true  ->
+          let _ := put (region, at, code)
+          at + 1
+        | false ->
+          let _ := put (region, at, 37)
+          let _ := put (region, at + 1, digits.symbol (code / 16) |> ascii.to_upper)
+          let _ := put (region, at + 2, digits.symbol (code % 16) |> ascii.to_upper)
+          at + 3
+      put_escaped room text region (from + 1) next
+
+// Where a link on a page leads to, by section 5.2 of the RFC. The first parts are
+// those of the page and have a scheme. The segments . and .. of the path are
+// worked out, but not in a path like that of mailto:a@b.example, which does not
+// start with / and has a meaning of its own.
+let {public} resolve :=
+  | (base link : parts) : parts ->
+    let parts (scheme := scheme, server := server, path := path, ..) := link
+    let parts (query := query, fragment := fragment, ..) := link
+    let parts (scheme := own, server := home, path := from, query := asked, ..) := base
+    match scheme with
+      | given _ -> match byte_at path 0 with
+        | 47 -> target scheme server (undotted path) query fragment
+        | _  -> link
+      | absent  -> match server with
+        | on _    -> target own server (undotted path) query fragment
+        | nowhere -> match byte_at path 0 with
+          | 256 -> target own home from (either query asked) fragment
+          | 47  -> target own home (undotted path) query fragment
+          | _   -> target own home (merged home from path |> undotted) query fragment
+
+let target :=
+  | (scheme : part) (server : authority) (path : bytes) (query fragment : part)
+      : parts ->
+    parts (
+      scheme   := scheme,
+      server   := server,
+      path     := path,
+      query    := query,
+      fragment := fragment,
+    )
+
+let either :=
+  | (one other : part) : part -> match one with
+    | given _ -> one
+    | absent  -> other
+
+// The path of a link in place of the last segment of the page.
+let merged :=
+  | (home : authority) (from path : bytes) : bytes -> match home with
+    | on _    -> match size from with
+      | 0 -> copy.append "/" path
+      | _ -> copy.append (folder_of from) path
+    | nowhere -> copy.append (folder_of from) path
+
+let folder_of :=
+  | (path : bytes) : bytes -> copy.take (scan.back_until 47 path (size path)) path
+
+// The path without the segments . and .., of which the second takes the one in
+// front of it away. It is never longer than before.
+let undotted :=
+  | (path : bytes) : bytes ->
+    let region := alloc (size path)
+    let stop   := segments_into region path 0 0
+    copy.take stop region
+
+let segments_into :=
+  | (region path : bytes) (from at : u32) : u32 -> match from with
+    | _ when from = size path -> at
+    | _ ->
+      let (next, after) := segment_into region path from at
+      segments_into region path next after
+
+// One segment with the slash in front of it. The answer is where the next one
+// starts in the path, and where it goes in the region.
+let segment_into :=
+  | (region path : bytes) (from at : u32) : (u32, u32) ->
+    let lead := match get (path, from) with
+      | 47 -> 1
+      | _  -> 0
+    let stop := scan.until 47 path (from + lead)
+    match dots_in path (from + lead) stop with
+      | no_dots  -> (stop, copy.part_into region path from stop at)
+      | one_dot  -> behind_dots region path lead stop at
+      | two_dots -> without_last region at |> behind_dots region path lead stop
+
+let dots := (
+  | no_dots
+  | one_dot
+  | two_dots
+)
+
+let dots_in :=
+  | (path : bytes) (at stop : u32) : dots -> match stop - at with
+    | 1 -> match get (path, at) with
+      | 46 -> one_dot
+      | _  -> no_dots
+    | 2 -> match get (path, at) with
+      | 46 -> match get (path, at + 1) with
+        | 46 -> two_dots
+        | _  -> no_dots
+      | _  -> no_dots
+    | _ -> no_dots
+
+// Dots at the end of a path leave the slash in front of them.
+let behind_dots :=
+  | (region path : bytes) (lead stop at : u32) : (u32, u32) -> match lead with
+    | 0 -> match stop with
+      | _ when stop = size path -> (stop, at)
+      | _                       -> (stop + 1, at)
+    | _ -> match stop with
+      | _ when stop = size path ->
+        let _ := put (region, at, 47)
+        (stop, at + 1)
+      | _                       -> (stop, at)
+
+let without_last :=
+  | (region : bytes) (at : u32) : u32 -> match scan.back_until 47 region at with
+    | 0 -> 0
+    | _ -> scan.back_until 47 region at - 1
+
+// The port to connect to: the given one, or the one that the scheme has without
+// it. A URL without a server has none.
+let {public} port_number := (
+  | at_port u32
+  | unknown
+)
+
+let {public} port_of :=
+  | (it : parts) : port_number ->
+    let parts (scheme := scheme, server := server, ..) := it
+    match server with
+      | nowhere -> unknown
+      | on (port := port, ..) -> match port with
+        | absent     -> usual_port scheme
+        | given text -> match digits.parse_decimal text with
+          | digits.spells (word := number, ..) -> at_port number
+          | digits.no_digit  _                 -> usual_port scheme
+          | digits.too_large _                 -> unknown
+
+let usual_port :=
+  | (scheme : part) : port_number -> match scheme with
+    | absent     -> unknown
+    | given text -> match true with
+      | _ when is_word "http" text  -> at_port 80
+      | _ when is_word "https" text -> at_port 443
+      | _ when is_word "ws" text    -> at_port 80
+      | _ when is_word "wss" text   -> at_port 443
+      | _ when is_word "ftp" text   -> at_port 21
+      | _                           -> unknown
+
+// Letters of both cases are the same in a scheme.
+let is_word :=
+  | (word text : bytes) : bool -> match size word with
+    | _ when size word = size text -> is_word_from word text 0
+    | _                            -> false
+
+let is_word_from :=
+  | (word text : bytes) (at : u32) : bool -> match true with
+    | _ when at = size word -> true
+    | _ when ascii.to_lower (get (text, at)) = get (word, at) ->
+      is_word_from word text (at + 1)
+    | _                                                       -> false

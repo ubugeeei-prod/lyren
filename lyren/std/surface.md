@@ -206,7 +206,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `net` | `sys/socket.h`, `sys/un.h`, `netinet/in.h`, `netinet/tcp.h`, `net/if.h`, Go `net` | None | `services`, `destructors`, `tasks`, `io` module | net | large |
 | `net.address` | `arpa/inet.h`, `netinet/in.h`, Go `net/netip` | Library: [addresses and blocks](net/README.md#addresses), without zones | `integers`, `views` | none | small |
 | `net.resolve` | `netdb.h`, Go `net` | None | `services` | net | medium |
-| `net.url` | Go `net/url` | Library: [percent signs](encoding/README.md#texts-inside-of-other-texts), without the parts of a URL | `views`, `text.builder` module | none | small |
+| `net.url` | Go `net/url` | Library: [parts, links and queries](net/README.md#urls) | `views`, `text.builder` module | none | small |
 | `net.http` | Go `net/http`, `net/http/httptrace`, `net/http/httputil` | None | `net`, `task` modules, `net.tls` for HTTPS | net | large |
 | `net.http.cookie` | Go `net/http/cookiejar` | None | `map`, `time` modules | none | small |
 | `net.http.gateway` | Go `net/http/cgi`, `net/http/fcgi` | None | `net.http`, `process` modules | net, process | small |
