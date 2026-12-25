@@ -12,7 +12,9 @@
 // An input that each clause gives one name, or _, stays an input of the new
 // clause. The others are the subject, one alone or several as a product, and
 // what a clause writes there is the pattern of its arm. A set whose inputs are
-// all names stays as it is, and so does one whose type nothing gives.
+// all names stays as it is unless a guard chooses among its clauses. Then the
+// inputs whose names differ are the subject, or else the first one with a name. A
+// set whose type nothing gives stays as it is too.
 //
 // The clauses that the source writes become the arms and keep their guards
 // and bodies. A node made here has the span of the set, so a finding about the
@@ -25,7 +27,8 @@
 // clause of names an error, see settle_match in settle.lyr.
 let match_of_clauses := 1
 
-// Make a set of clauses whose type is ty one clause if an input has a pattern.
+// Make a set of clauses whose type is ty one clause if a pattern or a guard chooses
+// among them.
 let join_clauses :=
   | (b : bytes) (set ty : u32) : u32 -> (
     let first := first_child b set;
@@ -33,12 +36,46 @@ let join_clauses :=
     let (tested, parts) := match one_matrix b first ty count with
       | true  -> place_inputs b first count 0 0 0
       | false -> (0, 0);
+    let subject := match tested with
+      | 0 -> guarded_parts b first count parts
+      | _ -> parts;
     match true with
-      | _ when tested = 0                 -> 0
+      | _ when subject = 0                -> 0
       | _ when overloaded b first count 0 -> 0
-      | _ when crowded b first parts      -> 0
-      | _                                 -> make_clause b set ty count parts
+      | _ when crowded b first subject    -> 0
+      | _                                 -> make_clause b set ty count subject
   )
+
+// How many parts the subject of a set has that only its guards tell apart, or zero
+// for one without a guard.
+let guarded_parts :=
+  | (b : bytes) (first count parts : u32) : u32 -> match has_guard b first with
+    | false -> 0
+    | true  -> match parts with
+      | 0 -> split_named b 0 count
+      | _ -> parts
+
+let has_guard :=
+  | (b : bytes) (clause : u32) : bool -> match clause with
+    | 0 -> false
+    | _ -> (
+      let after := next_sibling b (first_child b clause);
+      match node_kind b after = 16 with
+        | true  -> true
+        | false -> has_guard b (next_sibling b clause)
+    )
+
+// Make the first input with a name, from position k on, the one part of the subject.
+// Return the number of parts, zero if there is none.
+let split_named :=
+  | (b : bytes) (k count : u32) : u32 -> match count - k with
+    | 0 -> 0
+    | _ -> match names_input b (load_word b (input_words + k * 4)) with
+      | false -> split_named b (k + 1) count
+      | true  -> (
+        let _ := store_word b (input_words + k * 4) 0;
+        1
+      )
 
 // Whether each clause has as many inputs and none of them yields a sum, as
 // the clauses of a family of types do.
