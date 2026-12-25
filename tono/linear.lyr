@@ -18,12 +18,7 @@ let {package} copy_row :=
     words.copy arena (row_at dest) (row_at src) row_width
 
 let {package} clear_row :=
-  | (arena : bytes) (r k : u32) : u32 -> match k = row_width with
-    | true  -> r
-    | false -> (
-      let _ := set_word arena (row_at r + k) 0;
-      clear_row arena r (k + 1)
-    )
+  | (arena : bytes) (r : u32) : u32 -> words.clear arena (row_at r) row_width
 
 // Add row src to row dest. Fail when an entry leaves the exact range.
 let {package} add_row :=
@@ -63,7 +58,7 @@ let term_row :=
   | (arena : bytes) (at depth : u32) : u32 -> (
     let kind    := word_at arena at;
     let operand := word_at arena (at + 2);
-    let _       := clear_row arena depth 0;
+    let _       := clear_row arena depth;
     match true with
       | _ when words.row_stack < depth + 3 -> 0
       | _ when kind = 1 -> (
@@ -279,9 +274,10 @@ let {package} next_bytes :=
       )
   )
 
-// A sweep moves one slot of eight bits through its 256 values. Byte x of the marks is
-// 1 as long as value x can still refute, and the narrowings below clear it.
-let marks := 4 * words.table_base
+// A sweep moves one slot of eight bits through its 256 values. The marks are eight
+// words with a bit for each value, the lowest one first. It is 1 as long as the value
+// can still refute, and the narrowings below clear it.
+let marks := words.table_base
 
 // The slot that a sweep moves, which is the first one of a mask. An empty mask leaves
 // any slot, since no term reads it.
@@ -292,25 +288,23 @@ let {package} open_sweep :=
   | (arena : bytes) : u32 -> mark_from arena 0
 
 let mark_from :=
-  | (arena : bytes) (x : u32) : u32 -> match x with
-    | 256 -> 0
-    | _   -> (
-      let _ := put4 (arena, marks + x, 16843009);
-      mark_from arena (x + 4)
+  | (arena : bytes) (i : u32) : u32 -> match i with
+    | 8 -> 0
+    | _ -> (
+      let _ := set_word arena (marks + i) 4294967295;
+      mark_from arena (i + 1)
     )
 
-// The first value from x on that is left, or 256.
+// The first value that is left, or 256.
 let {package} first_left :=
-  | (arena : bytes) (x : u32) : u32 -> match x with
-    | 256 -> 256
-    | _   -> match get4 (arena, marks + x) with
-      | 0 -> first_left arena (x + 4)
-      | _ -> first_marked arena x
+  | (arena : bytes) : u32 -> first_from arena 0
 
-let first_marked :=
-  | (arena : bytes) (x : u32) : u32 -> match get (arena, marks + x) with
-    | 0 -> first_marked arena (x + 1)
-    | _ -> x
+let first_from :=
+  | (arena : bytes) (i : u32) : u32 -> match i with
+    | 8 -> 256
+    | _ -> match word_at arena (marks + i) with
+      | 0 -> first_from arena (i + 1)
+      | _ -> 32 * i + bits.trailing_zeros (word_at arena (marks + i))
 
 // Leave the values of the slot for which a comparison of eight-bit terms holds, or
 // fails if wanted is 0. The other slots keep theirs. The result is false only if no
@@ -334,10 +328,10 @@ let {package} narrow :=
 // The degree of a term in one slot, and the position after the term.
 let degree :=
   | (arena : bytes) (slot at : u32) : (u32, u32) -> match get (arena, 4 * at) with
-    | 1    -> match get (arena, 4 * at + 8) = slot with
+    | 1 -> match get (arena, 4 * at + 8) = slot with
       | true  -> (at + 3, 1)
       | false -> (at + 3, 0)
-    | 2    -> (at + 3, 0)
+    | 2 -> (at + 3, 0)
     | _ -> (
       let (middle, x) := degree arena slot (at + 2);
       let (next, y) := degree arena slot middle;
@@ -366,12 +360,33 @@ let value_with :=
   )
 
 // Clear the marks where p is less than q. Both start at value 0 of the slot.
+//
+// Mostly one side is constant and the other one grows by one, so it takes each value
+// once. Then the marks to clear are a run of values, which may go on from 255 to 0. Let
+// a, b and tie be the upper bytes and the lowest bit of q. If p grows, those with
+// a + x < b + tie go, which are b + tie from the one with a + x = 0 on. If q grows,
+// those with a < b + x + tie go. The last one of them has b + x = 255.
 let drop_below :=
-  | (arena : bytes) (p dp ddp q dq ddq : u32) : bool -> match true with
-    | _ when keep_order p dp ddp q dq ddq -> match p < q with
-      | true  -> false
-      | false -> true
-    | _                                   -> drop_from arena marks p dp ddp q dq ddq
+  | (arena : bytes) (p dp ddp q dq ddq : u32) : bool -> (
+    let a := p / 16777216;
+    let b := q / 16777216;
+    match true with
+      | _ when keep_order p dp ddp q dq ddq -> match p < q with
+        | true  -> false
+        | false -> true
+      | _ when only_first dp ddp dq ddq     -> drop_run arena (0 - a) (b + q % 2)
+      | _ when only_first dq ddq dp ddp     -> (
+        let count := 255 - a + q % 2;
+        drop_run arena (0 - b - count) count
+      )
+      | _ -> drop_each arena 0 (word_at arena marks) p dp ddp q dq ddq
+  )
+
+// Whether the first side grows by one with each value, and the other one stays.
+let only_first :=
+  | (dx ddx dy ddy : u32) : bool -> match dx with
+    | 16777216 when dy = 0 -> ddx + ddy = 0
+    | _                    -> false
 
 // Whether p and q stay as they are, or go side by side with at most a broken tie
 // between them.
@@ -383,15 +398,64 @@ let keep_order :=
     | _ when dp = 0                -> ddp = 0
     | _                            -> false
 
-let drop_from :=
-  | (arena : bytes) (at p dp ddp q dq ddq : u32) : bool -> match at - marks with
-    | 256 -> true
-    | _   -> (
-      let _ := match p < q with
-        | true  -> put (arena, at, 0)
-        | false -> 0;
-      drop_from arena (at + 1) (p + dp) (dp + ddp) ddp (q + dq) (dq + ddq) ddq
+// Clear so many marks from a value on, which counts modulo 256.
+let drop_run :=
+  | (arena : bytes) (from count : u32) : bool -> (
+    let first := from % 256;
+    let _     := match 256 - first < count with
+      | true  -> clear_marks arena first 256 + clear_marks arena 0 (first + count - 256)
+      | false -> clear_marks arena first (first + count);
+    true
+  )
+
+// Clear the marks from one value on up to another one.
+let clear_marks :=
+  | (arena : bytes) (x stop : u32) : u32 -> match stop - x with
+    | 0 -> 0
+    | _ -> (
+      let bit  := x % 32;
+      let next := cmp.smaller stop (x - bit + 32);
+      let _    := clear_bits arena (marks + x / 32) bit (next - x);
+      clear_marks arena next stop
     )
+
+let clear_bits :=
+  | (arena : bytes) (at bit count : u32) : u32 -> match count with
+    | 32 -> set_word arena at 0
+    | _  -> (
+      let word := word_at arena at;
+      let unit := power bit;
+      word - word / unit % power count * unit |> set_word arena at
+    )
+
+// Two to the power of n below 32, a factor for each binary digit of n.
+let power :=
+  | (n : u32) : u32 -> (
+    let low := (1 + n % 2) * (1 + 3 * (n / 2 % 2)) * (1 + 15 * (n / 4 % 2));
+    low * (1 + 255 * (n / 8 % 2)) * (1 + 65535 * (n / 16))
+  )
+
+// Compare the sides at each value from x on. The word turns, so its lowest bit is the
+// mark of x and those behind that are done.
+let drop_each :=
+  | (arena : bytes) (x word p dp ddp q dq ddq : u32) : bool -> (
+    let turned := match p < q with
+      | true  -> word / 2
+      | false -> word / 2 + word % 2 * 2147483648;
+    let next := match x % 32 with
+      | 31 -> next_word arena (marks + x / 32) turned
+      | _  -> turned;
+    match x with
+      | 255 -> true
+      | _   ->
+        drop_each arena (x + 1) next (p + dp) (dp + ddp) ddp (q + dq) (dq + ddq) ddq
+  )
+
+let next_word :=
+  | (arena : bytes) (at word : u32) : u32 -> (
+    let _ := set_word arena at word;
+    word_at arena (at + 1)
+  )
 
 // Evaluate the comparison at each value from x on.
 let narrow_singly :=
@@ -401,7 +465,7 @@ let narrow_singly :=
       let _ := put (arena, 4 * (value_base + slot), x);
       let _ := match holds_byte arena form = wanted with
         | true  -> 0
-        | false -> put (arena, marks + x, 0);
+        | false -> clear_marks arena x (x + 1);
       narrow_singly arena form slot wanted (x + 1)
     )
 

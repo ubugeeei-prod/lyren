@@ -1,0 +1,133 @@
+// The goal at many assignments. A search for a countermodel tries up to 256 of them in
+// a row, and from most of them to the next only one variable changes, the first one.
+//
+// So the goal becomes a row E of bounds.lyr, which is negative exactly where the goal
+// fails. Seen from the first variable x it is a + b * x + c * x * x. The parts a, b and
+// c change only with another variable, and then each term of E counts for one of them.
+//
+// Row 0 of the table holds E. Row 1 starts with a, b and c, and two free cells follow.
+// Cell i of row 2 has the value of variable i.
+let env.package.bounds
+let env.package.bounds.(cell_at)
+let env.package.forms
+let env.package.numbers
+let env.package.numbers.(fuse, limb_count, one_cell, zero_cell)
+let env.package.words
+let env.package.words.(word_at)
+let env.std.cmp
+
+// The sort of the terms of the table.
+let sort_place := words.number_base + 3
+
+let part :=
+  | (degree : u32) : u32 -> cell_at 1 degree
+
+let scaled := cell_at 1 3
+
+let result := cell_at 1 4
+
+let value_cell :=
+  | (slot : u32) : u32 -> cell_at 2 slot
+
+// Read the goal into the table. The result is false for a goal that does not compare
+// naturals or integers, or whose terms may need more room than a number has. Then the
+// assignments have to be evaluated one after the other.
+let {package} open :=
+  | (arena : bytes) (goal : u32) : bool -> match forms.compared_sort arena goal with
+    | 1 -> open_sort arena goal 1
+    | 7 -> open_sort arena goal 7
+    | _ -> false
+
+// Nothing under this bound can spoil a number. The row has no larger parts than the
+// sides of the goal together.
+let most_bits := 238
+
+let open_sort :=
+  | (arena : bytes) (goal sort_id : u32) : bool -> (
+    let (middle, left) := bits_of arena (goal + 1);
+    let (_, right) := bits_of arena middle;
+    match cmp.larger left right < most_bits with
+      | false -> false
+      | true  -> (
+        let _ := bounds.open_numbers arena sort_id;
+        let _ := bounds.comparison_row arena goal 0;
+        match numbers.spoiled arena with
+          | true  -> false
+          | false -> true
+      )
+  )
+
+// The position behind a term, and how many bits its value takes at most if each
+// variable has a value of one word.
+let bits_of :=
+  | (arena : bytes) (at : u32) : (u32, u32) -> match word_at arena at with
+    | 1 -> (at + 3, 32)
+    | 2 -> (at + 3, 32)
+    | _ -> (
+      let (middle, left) := bits_of arena (at + 2);
+      let (next, right) := bits_of arena middle;
+      match word_at arena at with
+        | 3 -> (next, 1 + cmp.larger left right)
+        | _ -> (next, left + right)
+    )
+
+// Take the values of the variables in a mask, from a slot on, and find the parts for
+// the variable that changes.
+let {package} turn :=
+  | (arena : bytes) (mask changing : u32) : u32 -> (
+    let _ := take_values arena (word_at arena sort_place) mask 0;
+    let _ := numbers.clear arena (part 0);
+    let _ := numbers.clear arena (part 1);
+    let _ := numbers.clear arena (part 2);
+    add_terms arena (changing + 1) 0
+  )
+
+let take_values :=
+  | (arena : bytes) (sort_id mask slot : u32) : u32 -> match mask with
+    | 0 -> 0
+    | _ -> (
+      let _ := match mask % 2 with
+        | 0 -> 0
+        | _ -> bounds.put_value arena (value_cell slot) sort_id slot;
+      take_values arena sort_id (mask / 2) (slot + 1)
+    )
+
+// Add the terms of the row from column k on to the parts. The code of the changing
+// variable is own.
+let add_terms :=
+  | (arena : bytes) (own k : u32) : u32 -> match true with
+    | _ when k = bounds.column_count arena      -> 0
+    | _ when limb_count arena (cell_at 0 k) = 0 -> add_terms arena own (k + 1)
+    | _ -> (
+      let code := bounds.monomial arena k;
+      let (x, first) := factor_of (code % 32) own;
+      let (y, second) := factor_of (code / 32) own;
+      let p := part (first + second);
+      let _ := fuse arena scaled (cell_at 0 k) x zero_cell zero_cell one_cell;
+      let _ := fuse arena p p one_cell scaled y one_cell;
+      add_terms arena own (k + 1)
+    )
+
+// What a factor of a monomial multiplies a term by, and its degree in the changing
+// variable. That one stands for one here.
+let factor_of :=
+  | (code own : u32) : (u32, u32) -> match code with
+    | 0 -> (one_cell, 0)
+    | _ -> match code = own with
+      | true  -> (one_cell, 1)
+      | false -> (value_cell (code - 1), 0)
+
+// Whether the goal fails at the value that the changing variable has now.
+let {package} fails :=
+  | (arena : bytes) (changing : u32) : bool -> (
+    let x := value_cell changing;
+    let _ := bounds.put_value arena x (word_at arena sort_place) changing;
+    let b := match limb_count arena (part 2) with
+      | 0 -> part 1
+      | _ -> (
+        let _ := fuse arena scaled (part 1) one_cell (part 2) x one_cell;
+        scaled
+      );
+    let _ := fuse arena result (part 0) one_cell b x one_cell;
+    get (arena, result) = 1
+  )

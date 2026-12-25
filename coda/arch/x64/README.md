@@ -138,13 +138,13 @@ shared virtual machine, and the answers are the same byte for byte.
 | Program and input | Instructions | With Coda | Time | With Coda |
 | --- | ---: | ---: | ---: | ---: |
 | C0 compiles itself | 136.6 M | 30.9 M | 10.7 ms | 4.4 ms |
-| [Tono](../../../tono/README.md), 292 sessions of a client | 570.4 M | 132.8 M | 44.5 ms | 11.3 ms |
-| Tono, goals with bounds | 47.5 M | 9.4 M | 3.7 ms | 1.4 ms |
-| Tono, integers that wrap | 161.8 M | 34.4 M | 11.1 ms | 3.5 ms |
+| [Tono](../../../tono/README.md), 292 sessions of a client | 339.0 M | 72.6 M | 26.7 ms | 6.8 ms |
+| Tono, goals with bounds | 28.2 M | 6.6 M | 2.5 ms | 1.1 ms |
+| Tono, integers that wrap | 122.4 M | 26.1 M | 8.9 ms | 2.8 ms |
 
 The code of C0 has 117 KB instead of 256 KB. About 12 % of its instructions still
-charge units, and 6 % ask for room. Of the 4.5 ms the system takes more than 1 ms to
-start the program and to give it 1.2 MiB of memory.
+charge units, and 6 % ask for room. Without any input it takes 0.1 ms to start and to
+end.
 
 ## Files
 

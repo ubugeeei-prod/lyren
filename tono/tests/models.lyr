@@ -1,0 +1,158 @@
+// Compares the goal as a polynomial in one variable, see models.lyr, with its evaluation
+// at one assignment after the other. A round makes a comparison of two terms with up to
+// eight leaves each, of naturals or of integers. Three slots get values, and one of them
+// takes four more. Each time both have to say the same about the goal.
+//
+// The program ends with the number of rounds, how many goals had no such form, and at
+// how many assignments the others failed and held.
+let env.memory := 15
+
+let env.package.certificates.(goal_start)
+let env.package.models
+let env.package.search
+let env.package.words
+let env.package.words.(set_word, value_base, word_at)
+let env.std.io.print
+
+let rounds := 6000
+
+// Words 0 to 2 of the notes count, and word 3 is the state of the generator.
+let state := 3
+
+let main :=
+  | (_ : u32) -> (
+    let arena := alloc (4 * words.minimum);
+    let notes := alloc 16;
+    // The first version with wide numbers.
+    let _ := set_word arena 3 9;
+    let _ := refuse_wide arena;
+    let _ := round arena notes 0;
+    let _ := print.decimal rounds;
+    let _ := count notes 0;
+    let _ := count notes 1;
+    let _ := count notes 2;
+    write 10
+  )
+
+let count :=
+  | (notes : bytes) (i : u32) : u32 -> (
+    let _ := write 32;
+    print.decimal (word_at notes i)
+  )
+
+// The numbers of (2^32 - 1)^7 * (x + x) <= 5 have room in a row, but not each value of
+// its left side.
+let refuse_wide :=
+  | (arena : bytes) : u32 -> (
+    let _    := set_word arena goal_start 7;
+    let sum  := factors arena (goal_start + 1) 7;
+    let _    := set_word arena sum 3;
+    let _    := set_word arena (sum + 1) 1;
+    let next := leaf arena (sum + 2) 1 1 0;
+    let last := leaf arena next 1 1 0;
+    let _    := leaf arena last 2 1 5;
+    match models.open arena goal_start with
+      | true  -> write 256
+      | false -> 0
+  )
+
+let factors :=
+  | (arena : bytes) (at left : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let _    := set_word arena at 4;
+      let _    := set_word arena (at + 1) 1;
+      let next := leaf arena (at + 2) 2 1 4294967295;
+      factors arena next (left - 1)
+    )
+
+let leaf :=
+  | (arena : bytes) (at kind sort_id n : u32) : u32 -> (
+    let _ := set_word arena at kind;
+    let _ := set_word arena (at + 1) sort_id;
+    let _ := set_word arena (at + 2) n;
+    at + 3
+  )
+
+let round :=
+  | (arena notes : bytes) (i : u32) : u32 -> match i with
+    | _ when i = rounds -> 0
+    | _ -> (
+      let sort_id  := 1 + 6 * draw notes 2;
+      let _        := set_word arena goal_start (6 + draw notes 2);
+      let middle   := term arena notes (goal_start + 1) sort_id (draw notes 4);
+      let _        := term arena notes middle sort_id (draw notes 4);
+      let changing := draw notes 3;
+      let _        := give_values arena notes 0;
+      let _        := match models.open arena goal_start with
+        | false -> tally notes 0
+        | true  -> (
+          let _ := models.turn arena 7 changing;
+          compare arena notes changing 4
+        );
+      round arena notes (i + 1)
+    )
+
+let compare :=
+  | (arena notes : bytes) (changing left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := number notes |> set_word arena (value_base + changing);
+      let _ := match models.fails arena changing with
+        | true  -> match search.refutes_goal arena with
+          | true  -> tally notes 1
+          | false -> write 256
+        | false -> match search.refutes_goal arena with
+          | true  -> write 256
+          | false -> tally notes 2;
+      compare arena notes changing (left - 1)
+    )
+
+let tally :=
+  | (notes : bytes) (i : u32) : u32 -> set_word notes i (word_at notes i + 1)
+
+let draw :=
+  | (notes : bytes) (below : u32) : u32 -> (
+    let next := word_at notes state * 1664525 + 1013904223;
+    let _    := set_word notes state next;
+    next / 65536 % below
+  )
+
+let term :=
+  | (arena notes : bytes) (at sort_id depth : u32) : u32 -> (
+    let kind := match depth with
+      | 0 -> 1 + draw notes 5 / 3
+      | _ -> 1 + draw notes 4;
+    match kind with
+      | 1 -> leaf arena at 1 sort_id (draw notes 3)
+      | 2 -> leaf arena at 2 sort_id (number notes)
+      | _ -> (
+        let _      := set_word arena at kind;
+        let _      := set_word arena (at + 1) sort_id;
+        let middle := term arena notes (at + 2) sort_id (depth - 1);
+        term arena notes middle sort_id (depth - 1)
+      )
+  )
+
+// Mostly a number close to one where the length or the sign changes. An integer below
+// zero has its two's complement.
+let number :=
+  | (notes : bytes) : u32 -> (
+    let near := draw notes 5 - 2;
+    match draw notes 8 with
+      | 0 -> near + 32768
+      | 1 -> near + 65536
+      | 2 -> near + 268435456
+      | 3 -> near + 2147483648
+      | 4 -> near
+      | 5 -> draw notes 65536 * 65536 + draw notes 65536
+      | _ -> draw notes 5
+  )
+
+let give_values :=
+  | (arena notes : bytes) (slot : u32) : u32 -> match slot with
+    | 3 -> 0
+    | _ -> (
+      let _ := number notes |> set_word arena (value_base + slot);
+      give_values arena notes (slot + 1)
+    )

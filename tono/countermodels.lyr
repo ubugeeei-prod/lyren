@@ -1,0 +1,309 @@
+// Countermodels among the assignments that decide most goals. The corners come first,
+// then the values from the least one on, each of at most 256 assignments from version 9
+// on. Every assignment costs a step.
+let env.package.certificates
+let env.package.certificates.(goal_start)
+let env.package.forms.(operand_start)
+let env.package.linear
+let env.package.models
+let env.package.search
+let env.package.search.(
+  clear_values, corner_base, emit_countermodel, goal_sort, refutes_goal, shared_base,
+)
+let env.package.terms.(seeks_bounds)
+let env.package.words
+let env.package.words.(assumption_count, exact_limit, magnitude, set_word)
+let env.std.cmp
+let env.std.num.bits
+
+// Values that decide most goals: 0, 1, the last value, for integers -1 and the least
+// value, then each constant of the goal and of the facts with its two neighbours.
+let corner_count :=
+  | (arena : bytes) : u32 -> words.word_at arena corner_base
+
+let corner :=
+  | (arena : bytes) (i : u32) : u32 -> words.word_at arena (corner_base + 1 + i)
+
+let corner_place :=
+  | (arena : bytes) (x i : u32) : u32 -> match true with
+    | _ when i = corner_count arena -> i
+    | _ when corner arena i = x     -> i
+    | _                             -> corner_place arena x (i + 1)
+
+// Add a value that is not above the last one, unless it is known or 16 are. The
+// integers go as far below zero as above.
+let add_corner :=
+  | (arena : bytes) (last x : u32) : u32 -> (
+    let n        := corner_count arena;
+    let distance := match goal_sort arena with
+      | 7 -> magnitude x
+      | _ -> x;
+    match true with
+      | _ when n = 16 -> n
+      | _ when corner_place arena x 0 < n -> n
+      | _ when last < distance            -> n
+      | _ -> (
+        let _ := set_word arena (corner_base + 1 + n) x;
+        set_word arena corner_base (n + 1)
+      )
+  )
+
+// Add the constants of a comparison or a numeric term. Return its end.
+let add_constants :=
+  | (arena : bytes) (last at : u32) : u32 -> (
+    let kind := words.word_at arena at;
+    match kind with
+      | 1 -> at + 3
+      | 2 -> (
+        let c := words.word_at arena (at + 2);
+        let _ := add_corner arena last c;
+        let _ := add_corner arena last (c + 1);
+        let _ := add_corner arena last (c - 1);
+        at + 3
+      )
+      | _ -> (
+        let middle := add_constants arena last (operand_start kind at);
+        add_constants arena last middle
+      )
+  )
+
+let add_fact_constants :=
+  | (arena : bytes) (last left at : u32) : u32 -> match left with
+    | 0 -> at
+    | _ -> (
+      let _ := add_constants arena last (at + 2);
+      add_fact_constants arena last (left - 1) (certificates.next_fact arena at)
+    )
+
+let {package} find_corners :=
+  | (arena : bytes) (last : u32) : u32 -> (
+    let _ := set_word arena corner_base 0;
+    let _ := add_corner arena last 0;
+    let _ := add_corner arena last 1;
+    let _ := add_corner arena last last;
+    let _ := match goal_sort arena with
+      | 7 -> (
+        let _ := add_corner arena last (0 - 1);
+        add_corner arena last (0 - last)
+      )
+      | _ -> 0;
+    let _     := add_constants arena last goal_start;
+    let count := assumption_count arena;
+    let _     := add_fact_constants arena last count (certificates.facts_start arena);
+    corner_count arena
+  )
+
+// n to the power of the slots, or 257 when it is larger.
+let assignments_of :=
+  | (n slots : u32) : u32 -> match slots with
+    | 0 -> 1
+    | _ -> cmp.smaller 257 (n * assignments_of n (slots - 1))
+
+// The most corners per slot that give at most 256 assignments. Those are 16 for two
+// slots.
+let corner_width :=
+  | (n slots : u32) : u32 -> match slots < 2 with
+    | true  -> cmp.smaller n 256
+    | false -> width_from (cmp.smaller n 16) slots
+
+let width_from :=
+  | (n slots : u32) : u32 -> match assignments_of n slots < 257 with
+    | true  -> n
+    | false -> width_from (n - 1) slots
+
+let assign_corners :=
+  | (arena : bytes) (mask k width slot : u32) : u32 -> match mask with
+    | 0 -> k
+    | _ -> match mask % 2 with
+      | 1 -> (
+        let _ := set_word arena (words.value_base + slot) (corner arena (k % width));
+        assign_corners arena (mask / 2) (k / width) width (slot + 1)
+      )
+      | _ -> assign_corners arena (mask / 2) k width (slot + 1)
+
+// How an assignment is tried: through the parts of a polynomial in the variable that
+// changes, see models.lyr, or by an evaluation of the goal.
+let {package} way := (
+  | by_parts
+  | by_terms
+)
+
+let way_for :=
+  | (arena : bytes) (mask : u32) : way -> match true with
+    | _ when mask = 0 -> by_terms
+    | _ when seeks_bounds arena -> match models.open arena goal_start with
+      | true  -> by_parts
+      | false -> by_terms
+    | _                         -> by_terms
+
+// The first slot of a mask, which changes from most assignments to the next.
+let first_slot :=
+  | (mask : u32) : u32 -> bits.trailing_zeros mask % 32
+
+// Whether assignment k refutes the goal and keeps every fact. The other variables have
+// changed before it if k is a multiple of the width.
+let refutes_at :=
+  | (arena : bytes) (how : way) (first mask k width : u32) : bool -> match how with
+    | by_terms -> refutes_goal arena
+    | by_parts -> (
+      let _ := match k % width with
+        | 0 -> models.turn arena mask first
+        | _ -> 0;
+      match models.fails arena first with
+        | true  -> search.facts_hold arena 0 (assumption_count arena)
+        | false -> false
+    )
+
+// Try the corners before the full enumeration, which tries them again. So a
+// model costs at most 256 steps more than without this pass. Outcome 0 means
+// that the slots hold a countermodel, 1 that the budget is spent and 2 that
+// no model was found. Without slots, or if the corners are all values there
+// are, nothing is gained and the pass is left out.
+let {package} try_corners :=
+  | (arena : bytes) (how : way) (budget mask last : u32) : (u32, u32) -> (
+    let slots := bits.count mask;
+    let width := corner_width (corner_count arena) slots;
+    match true with
+      | _ when slots = 0 -> (2, 0)
+      | _ when width = values_up_to arena last -> (2, 0)
+      | _ when width < 2 -> (2, 0)
+      | _ -> corner_assignments arena how budget mask width (first_slot mask) 0
+  )
+
+// How many values have a magnitude of at most the last one.
+let values_up_to :=
+  | (arena : bytes) (last : u32) : u32 -> match goal_sort arena with
+    | 7 -> 2 * last + 1
+    | _ -> last + 1
+
+let corner_assignments :=
+  | (arena : bytes) (how : way) (budget mask width first k : u32) : (u32, u32) ->
+    match next_corners arena mask k width first with
+      | 0 -> match true with
+        | _ when k = budget -> (1, k)
+        | _ when refutes_at arena how first mask k width -> (0, k + 1)
+        | _ -> corner_assignments arena how budget mask width first (k + 1)
+      | _ -> (2, k)
+
+// Make assignment k from the one before it. Mostly only the first digit is new. The
+// result is zero, or something else behind the last assignment.
+let next_corners :=
+  | (arena : bytes) (mask k width first : u32) : u32 -> match k % width with
+    | 0 -> assign_corners arena mask k width 0
+    | _ -> (
+      let _ := set_word arena (words.value_base + first) (corner arena (k % width));
+      0
+    )
+
+let next_values :=
+  | (arena : bytes) (mask k least radix first : u32) : u32 -> match k % radix with
+    | 0 -> linear.assign_slots arena mask k least radix 0
+    | _ -> (
+      let _ := set_word arena (words.value_base + first) (least + k % radix);
+      0
+    )
+
+// Enumerate assignments in stable order, each slot from the least value on. Each one
+// costs a step. An exhausted range never proves the goal.
+let range_assignments :=
+  | (arena : bytes) (how : way) (budget spent mask least radix first k : u32)
+    : (u32, u32, u32) ->
+    match next_values arena mask k least radix first with
+      | 0 -> match true with
+        | _ when k = budget -> (3, 1, spent + budget)
+        | _ when refutes_at arena how first mask k radix ->
+          emit_countermodel arena mask (spent + k + 1)
+        | _ ->
+          range_assignments arena how budget spent mask least radix first (k + 1)
+      | _ -> (3, 3, spent + k)
+
+// The largest constant of a comparison or of a numeric term, without its sign.
+let constant_bound :=
+  | (arena : bytes) (at best : u32) : (u32, u32) -> (
+    let kind := words.word_at arena at;
+    match kind with
+      | 1 -> (at + 3, best)
+      | 2 -> (
+        let c := words.word_at arena (at + 2);
+        let n := match words.word_at arena (at + 1) with
+          | 7 -> magnitude c
+          | _ -> c;
+        (at + 3, cmp.larger best n)
+      )
+      | _ -> (
+        let (middle, left) := constant_bound arena (operand_start kind at) best;
+        constant_bound arena middle left
+      )
+  )
+
+let fact_bound :=
+  | (arena : bytes) (i at best : u32) : u32 -> match i = assumption_count arena with
+    | true  -> best
+    | false -> (
+      let (_, wider) := constant_bound arena (at + 2) best;
+      fact_bound arena (i + 1) (certificates.next_fact arena at) wider
+    )
+
+// The first case that needs the last value reads it and the corners. There is always
+// a corner afterwards.
+let shared_last :=
+  | (arena : bytes) : u32 -> match corner_count arena with
+    | 0 -> (
+      let last := set_word arena (shared_base + 1) (last_value arena);
+      let _    := find_corners arena last;
+      last
+    )
+    | _ -> words.word_at arena (shared_base + 1)
+
+// The last value that a search for a countermodel tries: one above the constants
+// of the problem. From version 9 on it tries every word if a constant is as large as
+// the exact range, and otherwise at least 3.
+let last_value :=
+  | (arena : bytes) : u32 -> (
+    let (_, own) := constant_bound arena goal_start 0;
+    let highest := fact_bound arena 0 (certificates.facts_start arena) own;
+    match true with
+      | _ when highest < exact_limit -> match seeks_bounds arena with
+        | true  -> cmp.larger 3 (highest + 1)
+        | false -> highest + 1
+      | _ when goal_sort arena = 7   -> 2147483647
+      | _ when seeks_bounds arena    -> 4294967295
+      | _                            -> highest + cmp.smaller 1 (4294967295 - highest)
+  )
+
+// How many values the enumeration behind the corners gives each slot. Version 9
+// stops at 256 assignments. The versions before it go on, but no problem with a
+// constant of the last word has a model there. Without slots there is one assignment.
+let value_count :=
+  | (arena : bytes) (last slots : u32) : u32 -> match true with
+    | _ when slots = 0 -> 1
+    | _ when seeks_bounds arena ->
+      corner_width (values_up_to arena (cmp.smaller 255 last)) slots
+    | _ when last = 4294967295  -> 1
+    | _                         -> last + 1
+
+// Constants are read only after every fact is known to compare terms of the sort of
+// the goal. The enumeration takes naturals from zero on and integers around it, each
+// of one word.
+let {package} exact_countermodel :=
+  | (arena : bytes) (budget spent : u32) : (u32, u32, u32) ->
+    match search.facts_of_sort arena (goal_sort arena) 0 with
+      | false -> (3, 2, spent)
+      | true  -> (
+        let _     := clear_values arena;
+        let last  := shared_last arena;
+        let mask  := search.shared_mask arena;
+        let radix := value_count arena last (bits.count mask);
+        let least := match goal_sort arena with
+          | 7 -> 0 - radix / 2
+          | _ -> 0;
+        let how   := way_for arena mask;
+        let first := first_slot mask;
+        let (outcome, tried) := try_corners arena how budget mask last;
+        let after := spent + tried;
+        let left  := budget - tried;
+        match outcome with
+          | 0 -> emit_countermodel arena mask after
+          | 1 -> (3, 1, after)
+          | _ -> range_assignments arena how left after mask least radix first 0
+      )

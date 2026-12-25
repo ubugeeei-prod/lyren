@@ -308,6 +308,11 @@ of 3^150 and the refusal of 2^240. A failure prints the name of the check to
 rests, with the evaluation of each value alone. It draws 6,000 pairs of comparisons
 with terms of degree 0 to 9. A wrong mark traps.
 
+[models.lyr](../../tono/tests/models.lyr) does the same for the goals about naturals
+and integers that become a [polynomial](../../tono/README.md#assignments) in one
+variable. It draws 6,000 of them with numbers of up to 32 bits, and each one gets four
+values.
+
 ## Changed certificates
 
 [mutants.lyr](../../tono/tests/mutants.lyr) takes the whole library of Tono in

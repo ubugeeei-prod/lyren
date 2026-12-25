@@ -21,7 +21,9 @@ reported as a failure code. The library itself never allocates.
 | [replay_rules.lyr](replay_rules.lyr) | Certificate rules with variables: laws, hypotheses, induction |
 | [replay.lyr](replay.lyr) | Independent certificate replay |
 | [certificates.lyr](certificates.lyr) | Key of a goal with its facts, and the writer of certificates |
-| [search.lyr](search.lyr) | Candidates of at most two facts, budgets and countermodels |
+| [search.lyr](search.lyr) | Candidates of at most two facts, budgets and the truth of a goal at an assignment |
+| [models.lyr](models.lyr) | A goal as a polynomial in the variable that changes |
+| [countermodels.lyr](countermodels.lyr) | The assignments that a search for a countermodel tries |
 | [wrapping.lyr](wrapping.lyr) | Eight-bit words, whose sums and products wrap |
 | [differences.lyr](differences.lyr) | Chains of any number of natural facts |
 | [pivots.lyr](pivots.lyr) | The simplex method on rows of exact integers |
@@ -53,7 +55,7 @@ names the directory that holds it as `c0_wide`, next to the native lowerer.
 
 ```sh
 bash .x/join.sh tono/{words,terms,forms,linear,numbers,bounds}.lyr \
-  tono/{replay_rules,replay,certificates,search,wrapping}.lyr \
+  tono/{replay_rules,replay,certificates,search,models,countermodels,wrapping}.lyr \
   tono/{differences,pivots,simplex,cases,paths,logic,solve,session}.lyr \
   tono/main.lyr > .work/solver.lyr
 "$M/c0_wide" < .work/solver.lyr > .work/solver.b0
@@ -65,7 +67,7 @@ bash .x/join.sh tono/{words,terms,forms,linear,numbers,bounds}.lyr \
 
 On Linux x86-64 the [native replay](../tests/compiler/solver/) builds the same
 unit and drives it through the [second client](../tests/solver/). It also builds
-the two programs in [tests](tests/), which check names that the package keeps to
+the three programs in [tests](tests/), which check names that the package keeps to
 itself.
 
 ## Package
@@ -475,7 +477,15 @@ Both go through the assignments in sweeps of 256, in which one variable takes al
 its values. A term is a polynomial in that variable. If its degree is at most two, its
 second difference is the same everywhere, also modulo 256. So
 [linear.lyr](linear.lyr) evaluates the term for the first three values, and each
-further one takes two sums. A term of a higher degree is evaluated for each value.
+further one takes two sums. Mostly one side of a comparison is constant and the other
+one takes each value once. Then the values that fail are a run, which goes at once. A
+term of a higher degree is evaluated for each value.
+
+From version 9 on, the goals about naturals and integers profit in the same way. Most
+assignments change only the first variable x. So [models.lyr](models.lyr) turns the goal
+into a row of [bounds](bounds.md), which is a + b * x + c * x * x with a, b and c from
+the other variables. A goal with terms of a higher degree, or with numbers that may have
+no room, is evaluated at each assignment.
 
 ### Cached proofs
 
