@@ -49,6 +49,6 @@ not, the system ends the program with the signal `SIGBUS`.
 
 ## Programs
 
-`//coda:loongarch64_linux` reads a module and writes a program that needs no linker and no
+`//coda/targets:loongarch64_linux` reads a module and writes a program that needs no linker and no
 library. Build and start it [as for riscv64](../riscv64/README.md#programs), with
 `qemu-loongarch64-static`.

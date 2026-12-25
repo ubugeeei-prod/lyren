@@ -30,13 +30,13 @@ needs more than that for a jump or a call is refused with `unsupported size`.
 
 ## Programs
 
-`//coda:riscv64_linux` reads a module and writes a program that needs no linker and no
+`//coda/targets:riscv64_linux` reads a module and writes a program that needs no linker and no
 library. QEMU runs it on another processor:
 
 ```sh
-lyr build //coda:riscv64_linux --profile dev
+lyr build //coda/targets:riscv64_linux --profile dev
 tools=$(dirname "$(cat .work/boot-path)")/workspace-tools
-P=.work/dev/coda
+P=.work/dev/coda+targets
 "$tools/darwin_arm64" < "$P/riscv64_linux.b0" > "$P/riscv64_linux.o"
 cc "$P/riscv64_linux.o" -o "$P/riscv64_linux"
 "$P/riscv64_linux" < coda/examples/reverse.json > "$P/reverse"

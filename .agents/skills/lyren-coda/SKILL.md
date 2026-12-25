@@ -19,9 +19,9 @@ After boot on Linux x86-64, see each tool answer. On a Mac, build them as the
 ```bash
 lyr=$(cat .work/boot-path)
 for tool in verify evaluate compile optimize; do
-  "$lyr" build "//coda:$tool" --profile release
+  "$lyr" build "//coda/graph:$tool" --profile release
 done
-P=.work/release/coda
+P=.work/release/coda+graph
 "$P/verify" < coda/examples/sum.json
 { echo '100 sum 5'; cat coda/examples/sum.json; } | "$P/evaluate"
 "$P/compile" < coda/examples/sum.json > "$P/sum.wasm"
@@ -48,9 +48,10 @@ behavior a line there:
 | How a program starts, ends, or uses memory and streams | [programs.txt](../../../tests/compiler/coda/machine/README.md#programs), and a mistake in wrong_programs.txt |
 | The [lifter](../../../coda/lift/README.md) | [runs.txt](../../../tests/compiler/coda/lift/README.md#tables), with a program of C0 whose image and module have to agree |
 
-A new file needs a target in the [configuration](../../../coda/.config.lyr).
+A new file needs a target in the configuration of its
+[package](../../../coda/README.md#packages).
 The suites join files by their imports and never read it, so build one program
-with the driver, `"$lyr" build //coda:aarch64_macos --profile dev`.
+with the driver, `"$lyr" build //coda/targets:aarch64_macos --profile dev`.
 
 CI also sends each filter of the compiler through Coda with
 [coda_tools.lyr](../../../lyren/build/tests/coda_tools.lyr). After a change of the

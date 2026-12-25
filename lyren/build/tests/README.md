@@ -86,7 +86,8 @@ and a library names an input like a function of the program. The program,
 the library and the suite must work. A program is built with each variant of a
 module, and one that has both must stop with `E59`. A program is also built with
 each variant of the directory [system](modules/app/system/), and one that mixes
-them must stop with `E66`. The image of the program must
+them must stop with `E66`. The same holds for [host](modules/app/host/), whose variants
+are packages. The image of the program must
 stay the same if its `deps` have another order. Then each edit that leaves an
 import or a scope without its module or name must stop the build with `E26` at
 that place. Two functions written in blocks can each have a step of one name,

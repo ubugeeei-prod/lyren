@@ -6,12 +6,12 @@ This directory lowers a [module](../../graph/README.md) with a `main`. With the 
 [Each boot](#the-tools-of-a-boot) makes the filters of `lyr` this way.
 
 ```sh
-for tool in lift optimize x64_linux; do
-  lyr build "//coda:$tool" --profile release
+for tool in lift:lift graph:optimize targets:x64_linux; do
+  lyr build "//coda/$tool" --profile release
 done
 P=.work/release/coda
-"$P/lift" < tool.b0 > tool.json
-{ echo all; cat tool.json; } | "$P/optimize" | "$P/x64_linux" > tool
+"$P+lift/lift" < tool.b0 > tool.json
+{ echo all; cat tool.json; } | "$P+graph/optimize" | "$P+targets/x64_linux" > tool
 chmod +x tool
 ```
 

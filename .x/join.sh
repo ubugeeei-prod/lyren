@@ -63,8 +63,10 @@ function locate(path, dir, best, last) {
     scope = match(path, /^(.*\/)?[.]x\//) ? substr(path, 1, RLENGTH) : ""
     if (scope != "") path = "x/" substr(path, RLENGTH + 1)
     else for (dir in member)
-        if (index(path, dir "/") == 1 && length(dir) > length(best)) best = dir
-    declare(best)
+        if (index(path, dir "/") == 1) {
+            declare(dir)
+            if (length(dir) > length(best)) best = dir
+        }
     all = one = ""
     for (dir in group)
         if (index(path, dir) == 1 && match(substr(path, length(dir) + 1), "/")) {

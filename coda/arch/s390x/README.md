@@ -70,7 +70,7 @@ memory, close enough for an instruction to hold the distance, see [steps.lyr](st
 
 ## Programs
 
-`//coda:s390x_linux` reads a module and writes a program that needs no linker and no
+`//coda/targets:s390x_linux` reads a module and writes a program that needs no linker and no
 library. Build and start it [as for riscv64](../riscv64/README.md#programs), with
 `qemu-s390x-static`. There is no measurement of this target, since an emulator says nothing
 about speed.

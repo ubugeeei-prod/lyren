@@ -1,5 +1,5 @@
 // The packages of the root and their directories, in the order of its
-// configuration. std is the last one and the only one with nested packages.
+// configuration.
 let root_members := [
   ("bootstrap", "lyren/bootstrap"),
   ("compiler", "lyren/compiler"),
@@ -22,23 +22,46 @@ let root_members := [
   ("std", "lyren/std"),
 ]
 
-// The packages nested in std, in the order of its child rows.
+// The packages of the root with nested ones, each with its directory and their names in
+// the order of its child rows.
 let nested := [
-  "artifact", "checksum", "cmp", "collections", "compress", "doc", "encoding", "flags",
-  "fs", "io", "iter", "mem", "net", "num", "ptr", "random", "regex", "sync", "text",
-  "thread", "time", "web",
+  ("coda", "coda", ["graph", "lift", "machine", "system", "arch", "targets"]),
+  (
+    "std",
+    "lyren/std",
+    [
+      "artifact", "checksum", "cmp", "collections", "compress", "doc", "encoding",
+      "flags", "fs", "io", "iter", "mem", "net", "num", "ptr", "random", "regex",
+      "sync", "text", "thread", "time", "web",
+    ]
+  ),
 ]
 
-// The packages nested in one of those. The driver reads them in a round of
-// their own.
-let inner := ["encoding/mime", "net/http", "text/unicode"]
+// Those with packages nested in them again, which the driver reads in a round of their
+// own.
+let inner := [
+  ("coda/machine", "coda/machine", ["flagless"]),
+  ("coda/system", "coda/system", ["linux", "macos"]),
+  (
+    "coda/arch",
+    "coda/arch",
+    ["aarch64", "loongarch64", "ppc64le", "riscv64", "s390x", "x64"]
+  ),
+  ("std/encoding", "lyren/std/encoding", ["mime"]),
+  ("std/net", "lyren/std/net", ["http"]),
+  ("std/text", "lyren/std/text", ["unicode"]),
+]
 
-let inner_rows :=
-  | (name : bytes) : bytes -> match size name with
-    | 8 when has_at name "std/text" 0 0      -> child_rows ["unicode"]
-    | 7 when has_at name "std/net" 0 0       -> child_rows ["http"]
-    | 12 when has_at name "std/encoding" 0 0 -> child_rows ["mime"]
-    | _                                      -> ""
+// The child rows of a package, which end its rows.
+let children :=
+  | (parents : [(bytes, bytes, [bytes])]) (package : bytes) : bytes ->
+    match parents with
+      | [] -> ""
+      | [(name, _, names), ..rest] -> match true with
+        | _ when size name = size package -> match has_at name package 0 0 with
+          | true  -> child_rows names
+          | false -> children rest package
+        | _                               -> children rest package
 
 // The suites of std in the order of their tasks.
 let suites := [
@@ -86,57 +109,63 @@ let packages :=
   | (dir graph : bytes) (at : u32) (left : [(bytes, bytes)]) : bytes ->
     match left with
       | [] -> (
-        let _     := require (has_at graph "profile\t" at 0) "member count";
-        let outer := append_bytes (nested_members nested) (nested_packages dir nested);
-        let last  := append_bytes (nested_members inner)  (nested_packages dir inner);
-        concat graph outer last
+        let _ := require (has_at graph "profile\t" at 0) "member count";
+        concat graph (nested_round dir nested) (nested_round dir inner)
       )
       | [(name, path), ..rest] -> (
-        let key     := concat "member\t" name "\t";
-        let line    := concat key path "\n";
-        let _       := require (has_at graph line at 0) path;
-        let records := member_rows dir name (append_bytes path "/.config.lyr");
-        let header  := concat "package\t" name "\n";
-        let _       := require (has_at records header 0 0) path;
-        let next    := append_bytes graph (declared records rest);
+        let key  := concat "member\t" name "\t";
+        let line := concat key path "\n";
+        let _    := require (has_at graph line at 0) path;
+        let next := append_bytes graph (declared dir name path);
         packages dir next (at + size line) rest
       )
 
-// The child rows of std end its rows. The driver lists a member row for
-// each after the packages of the round before, then reads their packages.
+// The rows of a package but its child rows. The driver lists a member row for each child
+// after the packages of the round before, then reads their packages.
 let declared :=
-  | (records : bytes) (later : [(bytes, bytes)]) : bytes -> match later with
-    | []       -> without_children records (child_rows nested)
-    | [_, .._] -> records
-
-let without_children :=
-  | (records children : bytes) : bytes -> (
-    let rest := size records - size children;
-    let _    := require (has_at records children rest 0) "nested packages";
+  | (dir name path : bytes) : bytes -> (
+    let records := member_rows dir name (append_bytes path "/.config.lyr");
+    let header  := concat "package\t" name "\n";
+    let _       := require (has_at records header 0 0) path;
+    let ending  := append_bytes (children nested name) (children inner name);
+    let rest    := size records - size ending;
+    let _       := require (has_at records ending rest 0) "nested packages";
     field (alloc rest) records 0 0
   )
 
+let nested_round :=
+  | (dir : bytes) (parents : [(bytes, bytes, [bytes])]) : bytes ->
+    append_bytes (nested_members parents) (nested_packages dir parents)
+
 let nested_members :=
-  | (names : [bytes]) : bytes -> match names with
+  | (parents : [(bytes, bytes, [bytes])]) : bytes -> match parents with
+    | [] -> ""
+    | [(name, path, names), ..rest] ->
+      append_bytes (member_lines name path names) (nested_members rest)
+
+let member_lines :=
+  | (parent path : bytes) (names : [bytes]) : bytes -> match names with
     | [] -> ""
     | [name, ..rest] -> (
-      let key  := concat "member\tstd/" name "\tlyren/std/";
-      let line := concat key name "\n";
-      append_bytes line (nested_members rest)
+      let label := concat "member\t" parent (append_bytes "/" name);
+      let place := concat "\t" path (concat "/" name "\n");
+      concat label place (member_lines parent path rest)
     )
 
 // Each package adds its rows in front of those of the packages after it. To
 // copy the whole graph for each of them would take most of the arena.
 let nested_packages :=
-  | (dir : bytes) (names : [bytes]) : bytes -> match names with
+  | (dir : bytes) (parents : [(bytes, bytes, [bytes])]) : bytes -> match parents with
     | [] -> ""
-    | [leaf, ..rest] -> (
-      let name    := append_bytes "std/" leaf;
-      let records := member_rows dir name (concat "lyren/" name "/.config.lyr");
-      let header  := concat "package\t" name "\n";
-      let _       := require (has_at records header 0 0) name;
-      let kept    := without_children records (inner_rows name);
-      append_bytes kept (nested_packages dir rest)
+    | [(name, path, names), ..rest] ->
+      append_bytes (children_rows dir name path names) (nested_packages dir rest)
+
+let children_rows :=
+  | (dir parent path : bytes) (names : [bytes]) : bytes -> match names with
+    | [] -> ""
+    | [name, ..rest] -> (
+      let own := declared dir (concat parent "/" name) (concat path "/" name);
+      append_bytes own (children_rows dir parent path rest)
     )
 
 // The root is an ordinary module whose value is a workspace. The driver
@@ -399,7 +428,30 @@ let directories :=
     let rows  := concat base left (append_bytes right entry);
     let _     := observe dir plan (replace request "package\tapp\n" named) 0 rows;
     let wrong := "package\tapp\nvariants\t.x/arch\n";
-    observe dir plan (replace request "package\tapp\n" wrong) 1 "E7\n"
+    let _     := observe dir plan (replace request "package\tapp\n" wrong) 1 "E7\n";
+    nested_directories dir plan
+  )
+
+// A package in a directory of variants has the row of the one around it, too, whatever
+// lies between the two. No directory of variants lies in another one.
+let nested_directories :=
+  | (dir plan : bytes) : u32 -> (
+    let outer := "member\tp\tp\npackage\tp\nvariants\tarch\nvariants\tos\n";
+    let front := append_bytes "!//p/arch/x:a\n" outer;
+    let next  := "member\tp/arch\tp/arch\npackage\tp/arch\n";
+    let last  := "member\tp/arch/x\tp/arch/x\npackage\tp/arch/x\nlibrary\ta\ta.lyr\n";
+    let rows  := "\x00p/arch/x/a.lyr\t1\t1\t^os\t^arch\t%p:arch/x/a.lyr\n";
+    let _     := observe dir plan (concat front next last) 0 rows;
+    let same  := append_bytes last "variants\tarch\n";
+    let _     := observe dir plan (concat front next same) 1 "E5\n";
+    let below := append_bytes next "variants\tx/y\n";
+    let _     := observe dir plan (concat front below last) 1 "E5\n";
+    let near  := replace front "variants\tarch\n" "variants\tarch/x/a\n";
+    let above := append_bytes next "variants\tx\n";
+    let _     := observe dir plan (concat near above last) 1 "E5\n";
+    let apart := append_bytes next "variants\tx/b\n";
+    let all := "\x00p/arch/x/a.lyr\t1\t1\t^arch/x/b\t^os\t^arch/x/a\t%p:arch/x/a.lyr\n";
+    observe dir plan (concat near apart last) 0 all
   )
 
 // Each of several requests gets the answer of a run of its own and a zero byte.
