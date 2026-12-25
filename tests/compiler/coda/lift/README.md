@@ -35,12 +35,19 @@ jump_behind | turns | record 289 12 268 | unsupported record 289
 ```
 
 `record` has the place, the operation and the operand of a record, `byte` the
-offset and the value of a byte, and `size` cuts the image.
+offset and the value of a byte, and `size` cuts the image. `table` writes a table of
+imports in front, with a number and the first record for two of them.
+
+A line of [processes.txt](processes.txt) gives [asks.lyr](programs/asks.lyr) such a table.
+Two of its functions become [imports](../../../../coda/lift/README.md#processes) this way:
+one writes bytes to a stream, the other ends the program. No interpreter of B0 can run that
+image, since the bodies come from a linker. So the line states what the module does, and
+it has to do the same after all passes.
 
 A line of [changed.txt](changed.txt) has such changes, too, but the image still
 runs. The parts behind them are the input, the output and the end. A branch enters
 the sum of [entered.lyr](programs/entered.lyr) there, so it must not become an `and`.
 
-If C0 gives [turns.lyr](programs/turns.lyr), [arms.lyr](programs/arms.lyr) or
-[entered.lyr](programs/entered.lyr) other records, the places in these two tables
-have to follow.
+If C0 gives [turns.lyr](programs/turns.lyr), [arms.lyr](programs/arms.lyr),
+[entered.lyr](programs/entered.lyr) or [asks.lyr](programs/asks.lyr) other records, the
+places in these three tables have to follow.

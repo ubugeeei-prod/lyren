@@ -18,9 +18,14 @@
 //
 // The lines of changed.txt are `NAME | PROGRAM | EDITS | INPUT | OUTPUT | END`. The
 // lines of refused.txt have the parts `NAME | PROGRAM | EDITS | ANSWER`.
-// An edit is `record PLACE CODE OPERAND`, `byte PLACE VALUE` or `size BYTES`
-// for the image, with ", " before the next one. The answer is the last line
-// of the lifter.
+// An edit is `record PLACE CODE OPERAND`, `byte PLACE VALUE`, `size BYTES` or
+// `table COUNT IMPORT RECORD IMPORT RECORD` for the image, with ", " before the next one.
+// The last one writes a table of imports in front, as the image of a process has it. The
+// answer is the last line of the lifter.
+//
+// The lines of processes.txt are `NAME | PROGRAM | EDITS | REQUEST | END`. Only a linker
+// gives the imports their code, so machine.lyr cannot run such an image, and the line
+// states what its module does.
 let main :=
   | (_ : u32) -> (
     let _     := select_output 2;
@@ -30,8 +35,10 @@ let main :=
     let runs  := every_line dir (lift_file "runs.txt") lifted;
     let _     := report runs " programs did the same as modules\n";
     let _     := in_child dir "joined" counted;
-    let _     := every_line dir (lift_file "changed.txt") changed_run;
-    let tools := every_line dir (lift_file "tools.txt")   carried;
+    let _     := every_line dir (lift_file "changed.txt")   changed_run;
+    let asks  := every_line dir (lift_file "processes.txt") asked;
+    let _     := report asks " runs of a process ended as stated\n";
+    let tools := every_line dir (lift_file "tools.txt") carried;
     let _     := report tools " runs of tools did the same as modules\n";
     let edits := every_line dir (lift_file "refused.txt") refused;
     report edits " changed images were refused\n"
@@ -45,6 +52,7 @@ let task := (
   | refused
   | counted
   | changed_run
+  | asked
 )
 
 let answer_line :=
@@ -55,6 +63,7 @@ let answer_line :=
     | refused     -> refuse_line dir line
     | counted     -> count_joined dir line
     | changed_run -> change_line dir line
+    | asked       -> ask_line dir line
 
 let build_tools :=
   | (dir : bytes) : u32 -> (
@@ -91,6 +100,19 @@ let change_line :=
     let ended  := image_outcome dir input length most;
     let _      := must_end ended (part line 4) (part line 5);
     compare dir input length most ended
+  )
+
+let ask_line :=
+  | (dir line : bytes) : u32 -> (
+    let _       := program (part line 1) |> make_image dir;
+    let image   := with_edits (image_path dir |> load) (part line 2) 0;
+    let _       := save (image_path dir) image;
+    let _       := make_module dir;
+    let request := part line 3;
+    let input   := append_bytes dir "input";
+    let _       := behind (append_bytes "< " request) 60 |> save input;
+    let ended   := module_outcome dir input 1000000;
+    must_end ended (behind request 62) (part line 4)
   )
 
 let carry_line :=
@@ -256,8 +278,22 @@ let changed :=
         let _ := put (image, place, field edit 2);
         image
       )
+      | 116 -> append_bytes (table_of edit place) image
       | _   -> slice image 0 place
   )
+
+// The table has a mark of four bytes and then four for each import. Those that the edit
+// does not name have no body.
+let table_of :=
+  | (edit : bytes) (count : u32) : bytes -> (
+    let empty := alloc (4 * count) |> append_bytes "LRP1";
+    let first := with_row edit empty 2;
+    with_row edit first 4
+  )
+
+let with_row :=
+  | (edit table : bytes) (k : u32) : bytes ->
+    field edit (k + 1) |> with_number table (4 * field edit k + 4) 4
 
 // Store a number in n bytes, the lowest one first.
 let with_number :=

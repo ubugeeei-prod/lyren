@@ -1,0 +1,107 @@
+// What a process asks of the system. In front of its image stands a table with the
+// first record of each import, see lyren/compiler/backends/native/process_table.lyr. An
+// import has a body that traps, and a linker puts code of its own in the place of that.
+// The lifter writes a body for the two that a module can do. A program that calls any
+// other one has no module.
+let env.package.graph.cells
+
+let env.package.graph.text
+
+let env.package.lift.room
+
+let env.package.lift.refusal
+
+let {public} import := (
+  | process_exit
+  | host_write
+  | other u32
+)
+
+let import_of :=
+  | (k : u32) : import -> match k with
+    | 4 -> process_exit
+    | 8 -> host_write
+    | _ -> other k
+
+let {public} count :=
+  | (b : bytes) : u32 -> cells.load b room.import_count
+
+let row :=
+  | (k : u32) : u32 -> room.import_rows + 4 * k
+
+// Read the header of the image and the table in front of it, if there is one. The table
+// starts with LRP and ends where the image does with LB0, which is above the number of
+// each record. Return the first byte behind the header.
+let {public} take :=
+  | (b : bytes) : u32 -> (
+    let _ := word b 0;
+    match cells.load b 0 with
+      | 21068 when get (b, 2) = 80 -> rows b 0
+      | _                          -> read 0
+  )
+
+let word :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 4 -> 0
+    | _ -> (
+      let x := read 0;
+      let _ := match x with
+        | 4294967295 -> refusal.malformed b
+        | _          -> put (b, i, x);
+      word b (i + 1)
+    )
+
+let rows :=
+  | (b : bytes) (k : u32) : u32 -> (
+    let _ := word b 0;
+    match cells.load b 0 with
+      | 16972 when get (b, 2) = 48   -> read 0
+      | _ when k = room.most_imports -> refusal.malformed b
+      | _ -> (
+        let _ := cells.load4 b 0 |> cells.store4 b (row k);
+        let _ := cells.store b room.import_count (k + 1);
+        rows b (k + 1)
+      )
+  )
+
+// The import whose body starts with a record.
+let {public} place := (
+  | at import
+  | nowhere
+)
+
+let {public} starting_at :=
+  | (b : bytes) (record : u32) : place -> search b record (count b)
+
+let search :=
+  | (b : bytes) (record left : u32) : place -> match left with
+    | 0 -> nowhere
+    | _ when cells.load4 b (row (left - 1)) = record -> at (import_of (left - 1))
+    | _                                              -> search b record (left - 1)
+
+// A call of an import that a module cannot do.
+let {public} called :=
+  | (b : bytes) (record : u32) : u32 -> match starting_at b record with
+    | nowhere     -> 0
+    | at imported -> match imported with
+      | process_exit -> 0
+      | host_write   -> 0
+      | other k      -> refusal.import b k
+
+// Write the blocks of an import. The bytes of host_write are a place and a size, and
+// the range has to be inside of them, first where it starts and then how long it is.
+let {public} blocks :=
+  | (it : import) : u32 -> match it with
+    | process_exit -> (
+      let _ := text.show "{\"args\":[\"i32\"],\"body\":[[\"stop\",0]],";
+      text.show "\"end\":[\"trap\"]}"
+    )
+    | host_write   -> (
+      let _ := text.show "{\"args\":[\"i32\",\"i32\",\"i32\",\"i32\",\"i32\"],";
+      let _ := text.show "\"body\":[[\"lt_u\",4,1],[\"const\",\"i32\",0],";
+      let _ := text.show "[\"eq\",5,6],[\"check\",7],[\"sub\",4,1],";
+      let _ := text.show "[\"lt_u\",8,2],[\"eq\",9,6],[\"check\",10],";
+      let _ := text.show "[\"add\",3,1],[\"send\",0,11,2]";
+      text.show "],\"end\":[\"return\",12]}"
+    )
+    | other _ -> 0
