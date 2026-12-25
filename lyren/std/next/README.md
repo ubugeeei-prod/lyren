@@ -528,8 +528,8 @@ and the native program print.
 
 `env.std.num.u8`, `u16` and `u64` have the same functions with 8, 16 or 64 in the place
 of 32. They work on the halves or the word around the number, so
-[num/u32.lyr](num/u32.lyr) stands before them. A byte has no order of bytes, so `u8`
-lacks `reverse_bytes`.
+[num/u32.lyr](num/u32.lyr) stands before them. For a byte `reverse_bytes` changes
+nothing.
 
 ```text
 $ cat rook.lyr
@@ -552,6 +552,8 @@ value (14, 1, 1, 14)
 
 Python's integers give the lines of their [programs](../../../tests/next/bits/). One
 more tries six laws on every `u16`.
+
+All these modules, `i8` to `i64` and `f64` also give the [bytes of a number](bytes.md).
 
 ## Floating numbers
 
