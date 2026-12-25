@@ -1,0 +1,88 @@
+// What a proof knows of the length of a vector that may change. A name that nobody can
+// write to has one length, as a slice has, see read_name. The others are names of a
+// mut (vector t) and of a vector that was lent exclusively once. While the unit reads
+// only the length and the elements of such a name, nothing changes the vector, since no
+// other exclusive loan may live at a use of it. So its binder keeps one step until
+//
+//   the name stands anywhere else, as in vector.push x xs, which may change it
+//   a call ends in which it stood so, as the callee runs behind the arguments
+//   a function begins or ends, whose body may run again later
+//   the reader meets a part that it does not know
+//
+// The last three forget every length at once: only steps behind sized_floor count.
+let forget_lengths :=
+  | (e p : bytes) : u32 -> store_word e sized_floor (steps.count p)
+
+// The binder of a name whose vector may change, or zero for any other expression.
+let loose_binder :=
+  | (b e : bytes) (written : u32) : u32 -> (
+    let node    := unwrapped b written;
+    let meaning := match node_kind b node = tree_name with
+      | true  -> marked_meaning e node
+      | false -> 0;
+    let binder := syntax_node_base + (meaning - 1) * 20;
+    match true with
+      | _ when meaning = 0 -> 0
+      | _ when opposite (meaning < declared_meaning) -> 0
+      | _ when opposite (holds_vector b e binder)    -> 0
+      | _ when steady b e binder -> 0
+      | _                        -> binder
+  )
+
+let holds_vector :=
+  | (b e : bytes) (binder : u32) : bool -> match marked_type b e binder with
+    | 0 -> false
+    | _ ->
+      type_kind e (lent_type e (marked_type b e binder)) = type_vector
+
+// The name stands where its vector may change.
+let pass_name :=
+  | (b e : bytes) (node : u32) : u32 -> match loose_binder b e node with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word e sized_passed (load_word e sized_passed + 1);
+      note e (loose_binder b e node) 0
+    )
+
+// The step of a value whose length is asked.
+let read_sized :=
+  | (b e p : bytes) (operand : u32) : u32 -> (
+    let binder := loose_binder b e operand;
+    match binder with
+      | 0 -> read_value b e p operand
+      | _ when load_word e sized_floor < note_of e binder -> note_of e binder
+      | _ -> (
+        let step := steps.add_free p length_form;
+        let _    := note e binder step;
+        step
+      )
+  )
+
+// Behind a part in which a name was passed on since then, no length is known.
+let end_passing :=
+  | (e p : bytes) (before : u32) : u32 ->
+    match load_word e sized_passed = before with
+      | true  -> 0
+      | false -> forget_lengths e p
+
+// Whether a head is vector.len of the prelude.
+let counts_vector :=
+  | (b : bytes) (atom : u32) : bool -> match word_code b atom = word_vector with
+    | false -> false
+    | true  -> match member_of b (next_sibling b atom) with
+      | gives_length   -> true
+      | gives_capacity -> false
+      | gives_view     -> false
+      | makes_empty    -> false
+      | pushes         -> false
+      | pops           -> false
+      | no_member      -> false
+
+// A name that a pattern binds has the step of its value, but a vector that may change
+// has no length yet.
+let note_length :=
+  | (b e : bytes) (head step : u32) : u32 -> match holds_vector b e head with
+    | false -> note e head step
+    | true  -> match steady b e head with
+      | true  -> note e head step
+      | false -> note e head 0

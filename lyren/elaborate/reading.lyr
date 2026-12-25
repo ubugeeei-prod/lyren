@@ -121,7 +121,10 @@ let read_value :=
 let read_term :=
   | (b e p : bytes) (node : u32) : u32 ->
     match node_kind b node with
-      | _ when slack () < reading_calls -> steps.add_unread p
+      | _ when slack () < reading_calls -> (
+        let _ := forget_lengths e p;
+        steps.add_unread p
+      )
       | 1  -> read_name    b e p node
       | 2  -> read_numeral b e p node
       | 6  -> read_infix   b e p node
@@ -134,10 +137,19 @@ let read_term :=
       | 25 -> read_write      b e p node
       | 27 -> read_prefix     b e p node
       | 30 -> read_element_of b e p node
+      | 26 -> read_children      b e p node
       | _  -> (
-        let _ := read_each b e p (first_child b node);
-        some_value b e p node
+        let _    := forget_lengths e p;
+        let step := read_children b e p node;
+        let _    := forget_lengths e p;
+        step
       )
+
+let read_children :=
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let _ := read_each b e p (first_child b node);
+    some_value b e p node
+  )
 
 // Read the parts of an expression for the places in them alone. A name or a numeral
 // is one where a refinement takes it.
@@ -146,7 +158,7 @@ let read_each :=
     | 0 -> 0
     | _ -> (
       let _ := match written_child b node + refined_row e node with
-        | 0 -> 0
+        | 0 -> pass_name b e node
         | _ -> read_value b e p node;
       read_each b e p (next_sibling b node)
     )
@@ -170,7 +182,10 @@ let read_name :=
     match meaning with
       | 0 -> some_value b e p node
       | _ when meaning < declared_meaning -> match steady b e binder with
-        | false -> some_value b e p node
+        | false -> (
+          let _ := pass_name b e node;
+          some_value b e p node
+        )
         | true  -> match note_of e binder with
           | 0 -> (
             let step := input_value b e p binder;
@@ -186,11 +201,6 @@ let read_name :=
         | _ -> some_value b e p node
   )
 
-// The value of the declaration that a name denotes, by its meaning.
-let declared_value :=
-  | (e : bytes) (meaning : u32) : u32 ->
-    declaration_value e (meaning - declared_meaning - 1)
-
 let steady :=
   | (b e : bytes) (binder : u32) : bool -> (
     let ty := marked_type b e binder;
@@ -201,26 +211,6 @@ let steady :=
         | 9 -> false
         | _ -> true
       | _ -> false
-  )
-
-// How many names lead from a constant to its numeral at most.
-let constant_depth := 8
-
-// The value of a declared name that is a numeral or the name of another such one.
-let read_constant :=
-  | (b e p : bytes) (node value left : u32) : u32 -> (
-    let whole   := unwrapped b value;
-    let meaning := marked_meaning e whole;
-    match node_kind b whole with
-      | _ when left = 0 -> some_value b e p node
-      | 2 -> match plain_word b whole with
-        | false -> some_value b e p node
-        | true  -> match gives_integer b e node with
-          | true  -> steps.add_number p (digits_of b whole) (number_form_of b e node)
-          | false -> steps.add_unread p
-      | 1 when names_declaration meaning ->
-        read_constant b e p node (declared_value e meaning) (left - 1)
-      | _                                -> some_value b e p node
   )
 
 // A minus right before a number makes a numeral, which is 0 less that number. The mark
@@ -335,9 +325,14 @@ let ask_count :=
 // chapter 16, and the name of an integer type, which keeps the number as it is where
 // that fits the type.
 let read_call :=
-  | (b e p : bytes) (node : u32) : u32 -> match owed_by b e (first_child b node) with
-    | 0 -> read_plain_call  b e p node
-    | _ -> read_proved_call b e p node
+  | (b e p : bytes) (node : u32) : u32 -> (
+    let before := load_word e sized_passed;
+    let step   := match owed_by b e (first_child b node) with
+      | 0 -> read_plain_call  b e p node
+      | _ -> read_proved_call b e p node;
+    let _ := end_passing e p before;
+    step
+  )
 
 let read_plain_call :=
   | (b e p : bytes) (node : u32) : u32 -> (
@@ -355,7 +350,7 @@ let read_plain_call :=
       | _ -> false;
     match division with
       | _ when form = 0     -> read_generic b e p node
-      | _ when measures     -> read_value   b e p argument
+      | _ when measures     -> read_sized   b e p argument
       | _ when argument = 0 -> read_generic b e p node
       | 0 when another = 0  -> match note_of e argument with
         | 65535 -> read_conversion b e p head argument form
@@ -367,10 +362,7 @@ let read_plain_call :=
   )
 
 let read_generic :=
-  | (b e p : bytes) (node : u32) : u32 -> (
-    let _ := read_each b e p (first_child b node);
-    some_value b e p node
-  )
+  | (b e p : bytes) (node : u32) : u32 -> read_children b e p node
 
 let read_division :=
   | (b e p : bytes) (head division dividend divisor form : u32) : u32 -> (
@@ -455,6 +447,7 @@ let read_functions :=
   | (b e p : bytes) (clause : u32) : u32 -> match clause with
     | 0 -> steps.add_unread p
     | _ -> (
+      let _ := forget_lengths e p;
       let _ := steps.open_block p;
       let _ := match node_kind b clause with
         | 13 -> (
@@ -471,6 +464,7 @@ let read_functions :=
         | 13 -> read_value b e p (last_sibling b (first_child b clause))
         | _  -> 0;
       let _ := steps.close_block p;
+      let _ := forget_lengths e p;
       read_functions b e p (next_sibling b clause)
     )
 
@@ -546,7 +540,7 @@ let read_named_pattern :=
         let _ := match step with
           | 0 when binds_refined b e head -> know_input b e p head
           | 0 -> 0
-          | _ -> know_refined b e p head step |> note e head;
+          | _ -> know_refined b e p head step |> note_length b e head;
         steps.add_truth p 1
       )
       | 65535               -> steps.add_truth p 1
@@ -609,6 +603,7 @@ let prove_unit :=
     | _ -> (
       let p := search.steps_of tools;
       let _ := goals.restart  tools;
+      let _ := forget_lengths e p;
       let _ := match declaration_value e i with
         | 0 -> 0
         | _ -> read_value b e p (declaration_value e i);
