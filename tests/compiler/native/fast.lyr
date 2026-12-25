@@ -1,0 +1,82 @@
+// The other suites get tools that the compact lowerer of the workspace made
+// from the same images. A program of lower3 calls the system for each byte that
+// it reads or writes. These buffer both streams and pack their instructions, so
+// they need about a sixtieth of the time.
+//
+// They are no part of the proof above, which stays with the plain tools. Here
+// each of them has to write the same bytes as its plain twin. A difference ends
+// suite 0, and then no other suite starts.
+let fast_tools :=
+  | (dir : bytes) : u32 -> (
+    let _ := make_directory dir "fast";
+    let _ := fast_lowerer dir;
+    let _ := fast_twin     dir "lower3"  "lower.b0"    "lower.b0"   "lower3";
+    let _ := fast_twin     dir "c3"      "c0.b0"       "c0.lyr"     "c0.b0";
+    let _ := fast_compiler dir "c0-wide" "c0-wide.lyr" "c0.lyr"     "c0.b0";
+    let _ := fast_compiler dir "lyrenc"  "direct.lyr"  "direct.lyr" "lyrenc";
+    let _ := save (append_bytes dir "fast/nothing") "";
+    fast_compiler dir "lyren-check" "check.lyr" "c0.lyr" "fast/nothing"
+  )
+
+let make_directory :=
+  | (dir name : bytes) : u32 -> (
+    let error := append_bytes dir "stderr";
+    let args  := arg ("/bin/mkdir", arg (append_bytes dir name, no_args));
+    let pid   := spawn args "/dev/null" (append_bytes dir "stdout") error false;
+    expect_quiet "/bin/mkdir" error pid 0
+  )
+
+// The lowerer of the others also makes itself, first as a plain program and
+// then as its own.
+let fast_lowerer :=
+  | (dir : bytes) : u32 -> (
+    let plain := compact_lowerer dir "compact" "filter_entry.lyr";
+    let image := append_bytes dir "program.b0";
+    let fast  := append_bytes dir "fast/compact";
+    let again := append_bytes dir "fast/again";
+    let _     := build dir plain image fast;
+    let _     := build dir fast  image again;
+    same_bytes "lowerer" fast again
+  )
+
+// Make a tool from its image and let it read what its twin has read. The other
+// names stand for files below dir.
+let fast_twin :=
+  | (dir name image input output : bytes) : u32 -> (
+    let tool   := append_bytes (append_bytes dir "fast/") name;
+    let answer := append_bytes tool ".out";
+    let lower  := append_bytes dir  "fast/compact";
+    let _      := build dir lower (append_bytes dir image) tool;
+    let _      := run dir tool (append_bytes dir input) answer 0;
+    same_bytes name (append_bytes dir output) answer
+  )
+
+// The fast c3 makes the images of the other compilers. A compiler also has to
+// reject a source at the same place.
+let fast_compiler :=
+  | (dir name source input output : bytes) : u32 -> (
+    let image  := append_bytes "fast/" (append_bytes name ".b0");
+    let c3     := append_bytes dir "fast/c3";
+    let _      := run dir c3 (append_bytes dir source) (append_bytes dir image) 0;
+    let _      := fast_twin dir name image input output;
+    let wrong  := "tests/compiler/clauses/reject/argument.lyr";
+    let plain  := append_bytes dir name;
+    let tool   := append_bytes (append_bytes dir "fast/") name;
+    let said   := append_bytes dir  "said";
+    let answer := append_bytes tool ".out";
+    let _      := run dir plain wrong said   1;
+    let _      := run dir tool  wrong answer 1;
+    same_bytes name said answer
+  )
+
+let same_bytes :=
+  | (name plain fast : bytes) : u32 -> (
+    let place := checked (compare_files plain fast) fast;
+    match place with
+      | 0 -> 0
+      | _ -> (
+        let _ := show "The compact ";
+        let _ := show name;
+        fail " writes other bytes than the plain one."
+      )
+  )

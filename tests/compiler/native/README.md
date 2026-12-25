@@ -106,6 +106,22 @@ files of suite 15 in `DIR/suite-15`, and suites with a name in the list use a
 directory of that name. It starts `./bind` and `./link`, so remove these two
 links from the checkout afterwards.
 
+### Tools of the other suites
+
+Suite 0 proves its compilers and lowerers as plain programs, whose lowerer the
+seed can start. A plain program calls the system for each byte that it reads or
+writes. The other suites run these tools thousands of times, so they get faster
+ones of the same names. [fast.lyr](fast.lyr) lowers the same images with the
+lowerer of the [workspace tools][filters] and leaves the programs in `DIR/fast`.
+A compiler that is made this way reads a byte of source in 0.07 instead of
+4.5 microseconds.
+
+The fast tools are no part of the proof. Each one must write the same bytes as
+its proved twin, the compilers for the source of C0 and for a source that they
+reject, `lower3` for its own image. Otherwise suite 0 fails, says which tool
+it was, and no suite that needs a tool starts. `c0` and `lower` come from the
+seed and stay as they are.
+
 ## Coverage and failure diagnosis
 
 The parent forks and waits for one phase at a time. Each child starts
@@ -135,6 +151,7 @@ Inspect the reported phase in main.lyr and the retained files in DIR.
 | 39 | Test the wide compiler at 163,838 and 163,839 tokens. |
 | 40 | Run a program of about 100,300 instructions from the wide compiler, more than the seed takes. |
 | 41 | Compile a unit to 259,300 instructions with the wide compiler, and reject one that passes its limit of 260,000. |
+| 42 | Make the [tools of the other suites](#tools-of-the-other-suites) and compare what they write with what the proved ones wrote. |
 
 The existing darwin_cases.lyr and darwin_frame_cases.lyr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux
