@@ -25,15 +25,15 @@ let effect_unsafe := 128
 // with storage, see storage_within. A nested computation starts without it.
 let arena_body := 256
 
-// A request that the host answers, as io or fs.read. The names of a word say which
-// ones it has, so no word has this effect without a name.
+// A request that the host answers, as io or fs.read, or a handler of the program. The
+// names of a word say which ones it has, so no word has this effect without a name.
 let effect_asks := 512
 
 // Every operation on an atomic cell synchronizes, by chapter 22 also a relaxed
 // one that only reads.
 let effect_sync := 2048
 
-// Above the mask an effect word names variables, regions and payloads, see
+// Above the mask an effect word names variables, regions, payloads and requests, see
 // names_of.
 let effect_span := 4096
 
@@ -69,13 +69,25 @@ let first_payload := 524288
 let is_payload :=
   | (name : u32) : bool -> name - first_payload < first_list - first_payload
 
-// Names from here up are regions, below the payloads. A word that names some has
+// Names from here up are regions, below the operations. A word that names some has
 // the state effect of those regions alone, and a word with the state effect and
 // no region has the state of any region.
 let first_region := 131072
 
 let is_region :=
-  | (name : u32) : bool -> name - first_region < first_payload - first_region
+  | (name : u32) : bool -> name - first_region < first_operation - first_region
+
+// Names from here up are operations of the program, below the payloads: the number of
+// the declaration, and from the second bound on that of one that never comes back.
+let first_operation := 262144
+
+let first_lost      := 393216
+
+let is_operation :=
+  | (name : u32) : bool -> name - first_operation < first_payload - first_operation
+
+let is_lost :=
+  | (name : u32) : bool -> name - first_lost < first_payload - first_lost
 
 // Names from here up are requests, below the regions, see request_of.
 let first_request := 130048
@@ -110,10 +122,11 @@ let put_name :=
 // The effect that a name tells more of, or zero for a letter.
 let told_effect :=
   | (name : u32) : u32 -> match true with
-    | _ when is_payload name -> effect_fail
-    | _ when is_region name  -> effect_state
-    | _ when is_request name -> effect_asks
-    | _                      -> 0
+    | _ when is_payload name   -> effect_fail
+    | _ when is_operation name -> effect_asks
+    | _ when is_region name    -> effect_state
+    | _ when is_request name   -> effect_asks
+    | _                        -> 0
 
 // Whether one of the names tells more of the effect, or is a letter for zero.
 let tells :=
@@ -239,11 +252,42 @@ let names_any :=
 let holds_letter :=
   | (e : bytes) (word : u32) : bool -> tells e (names_of word) 0
 
-// Whether a word names a letter or a region.
+// Whether a word names an operation of the program.
+let holds_entry :=
+  | (e : bytes) (word : u32) : bool -> holds_operation e (names_of word)
+
+let holds_operation :=
+  | (e : bytes) (names : u32) : bool -> match names with
+    | 0 -> false
+    | _ when is_operation (first_name e names) -> true
+    | _ -> holds_operation e (later_names e names)
+
+// A word without the request of one operation.
+let entry_answered :=
+  | (e : bytes) (word entry : u32) : u32 -> (
+    let left := with_names word (names_but e (names_of word) entry 0);
+    match tells e (names_of left) effect_asks with
+      | true  -> left
+      | false -> row_without e left effect_asks
+  )
+
+let names_but :=
+  | (e : bytes) (names entry kept : u32) : u32 -> match names with
+    | 0 -> kept
+    | _ -> (
+      let name := first_name e names;
+      let more := match name = entry with
+        | true  -> kept
+        | false -> put_name e name kept;
+      names_but e (later_names e names) entry more
+    )
+
+// Whether a word names a letter, a region or an operation.
 let names_open :=
-  | (e : bytes) (word : u32) : bool -> match holds_letter e word with
-    | true  -> true
-    | false -> tells e (names_of word) effect_state
+  | (e : bytes) (word : u32) : bool -> match true with
+    | _ when holds_letter e word -> true
+    | _ when holds_entry e word  -> true
+    | _                          -> tells e (names_of word) effect_state
 
 // The effects that the letters of a word stand for.
 let letters_of :=

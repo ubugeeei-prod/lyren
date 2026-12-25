@@ -1,0 +1,203 @@
+// Operations of the program and their handlers, chapter 28. The parse filter has turned
+// both into calls of words, see lyren/elaborate/handlers.lyr and operations.lyr:
+//
+//   ANSWERS (c ()) s f g    runs c () and answers its requests with f and g
+//   REQUEST x               asks for the operation whose name hangs below the word
+//
+// Three records that stand in a row keep what a handler needs while c () runs. The first
+// one holds the name of its first operation, the functions, and the handler around it.
+// The next one holds the inputs s, which each answer replaces, with the provider and the
+// scope of tasks that serve the function around the handler, and the last one the
+// declaration that runs there. A request looks for the nearest handler that names its
+// operation. Its function runs outside of that handler, so it sees what is around it.
+let value_answers := 50
+
+// The word of such a call, or zero.
+let asking_word :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let code := word_code b (first_child b node);
+    match code - word_request < 3 with
+      | true  -> code
+      | false -> 0
+  )
+
+let evaluate_asking :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let word := first_child b node;
+    let at   := node_start b node;
+    match asking_word b node with
+      | 240 -> request_answer b v word at
+      | 241 -> lacking v lacking_call at
+      | _   -> answer_requests b v word at
+  )
+
+let answer_requests :=
+  | (b v : bytes) (word at : u32) : u32 -> (
+    let run   := next_sibling b word;
+    let base  := run_binding_count v;
+    let set   := held_inputs b v (next_sibling b run);
+    let held  := taken_inputs v base at;
+    let outer := load_word v run_handlers;
+    let made  := answering_functions b v (first_child b word) set;
+    let frame := new_value v value_answers (first_child b word) made outer at;
+    let tasks := load_word v run_open_tasks;
+    let _     := new_value v value_answers held (load_word v 72) tasks at;
+    let _     := new_value v value_answers (load_word v 40) 0 0 at;
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let _     := store_word v run_handlers frame;
+        let value := evaluate b v run take_consume;
+        let _     := store_word v run_handlers outer;
+        let left  := value_first v (frame + 16);
+        match left with
+          | _ when run_halted v -> drop_inputs v left at
+          | 0 -> value
+          | _ -> product_behind v left value at
+      )
+  )
+
+// Bind the inputs of the handler without a name, which owns them, and return the first
+// set of clauses behind them.
+let held_inputs :=
+  | (b v : bytes) (input : u32) : u32 -> match input with
+    | 0 -> 0
+    | _ when node_kind b input = tree_clauses -> input
+    | _ when run_halted v -> 0
+    | _ -> (
+      let value := evaluate b v input take_consume;
+      let _     := bind_field v 0 value (node_start b input);
+      held_inputs b v (next_sibling b input)
+    )
+
+// What is bound from base on, as the arguments of a partial application. A run that
+// ends drops it.
+let taken_inputs :=
+  | (v : bytes) (base at : u32) : u32 -> match run_halted v with
+    | true  -> release v base at
+    | false -> (
+      let (chain, _) := supplied_from v (run_binding_count v) base 0 at false;
+      let _ := store_word v 16 base;
+      chain
+    )
+
+// The functions in the order of their operations.
+let answering_functions :=
+  | (b v : bytes) (name set : u32) : u32 -> match name with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let made  := evaluate b v set take_consume;
+      let later := answering_functions b v (next_sibling b name) (next_sibling b set);
+      new_value v value_supplied made later held_view (node_start b set)
+    )
+
+let drop_inputs :=
+  | (v : bytes) (held at : u32) : u32 -> match held with
+    | 0 -> 0
+    | _ -> (
+      let _ := drop_value v (value_first v held) at;
+      drop_inputs v (value_second v held) at
+    )
+
+// The product of the inputs and a value.
+let product_behind :=
+  | (v : bytes) (held value at : u32) : u32 -> match held with
+    | 0 -> new_value v value_product value 0 (value_height v value) at
+    | _ -> (
+      let rest  := product_behind v (value_second v held) value at;
+      let input := value_first  v held;
+      let own   := value_height v input;
+      let tall  := match own < value_third v rest with
+        | true  -> value_third v rest
+        | false -> own;
+      new_value v value_product input rest tall at
+    )
+
+// The inputs in such a product and the value behind them.
+let split_product :=
+  | (v : bytes) (component at : u32) : (u32, u32) -> match value_second v component with
+    | 0 -> (0, value_first v component)
+    | _ -> (
+      let own := value_first v component;
+      let (later, value) := split_product v (value_second v component) at;
+      (new_value v value_supplied own later held_owner at, value)
+    )
+
+// The nearest handler from frame on with a function for the operation, and that
+// function.
+let find_function :=
+  | (b v : bytes) (name frame : u32) : (u32, u32) -> match frame with
+    | 0 -> (0, 0)
+    | _ -> (
+      let _     := take_steps v 1;
+      let first := value_first v frame;
+      let found := function_of b v name first (value_second v frame);
+      match found with
+        | 0 -> find_function b v name (value_third v frame)
+        | _ -> (frame, found)
+    )
+
+let function_of :=
+  | (b v : bytes) (name own made : u32) : u32 -> match own with
+    | 0 -> 0
+    | _ when same_global b name own -> value_first v made
+    | _ -> function_of b v name (next_sibling b own) (value_second v made)
+
+// The function takes the inputs of the handler and then those of the request.
+let request_answer :=
+  | (b v : bytes) (word at : u32) : u32 -> (
+    let base  := run_binding_count v;
+    let _     := component_values b v (next_sibling b word);
+    let given := taken_inputs v base at;
+    let (frame, answering) := find_function b v (first_child b word)
+      (load_word v run_handlers);
+    let held := value_first v (frame + 16);
+    match true with
+      | _ when run_halted v -> 0
+      | _ when frame = 0    -> lacking v lacking_call at
+      | _ -> (
+        let all    := inputs_before v held given;
+        let _      := store_word v (frame + 20) 0;
+        let callee := new_value v value_partial answering all 0 at;
+        let result := call_outside b v callee frame at;
+        match held with
+          | _ when run_halted v -> 0
+          | 0 -> result
+          | _ -> (
+            let (later, value) := split_product v result at;
+            let _ := store_word v (frame + 20) later;
+            value
+          )
+      )
+  )
+
+// The arguments held and then more.
+let inputs_before :=
+  | (v : bytes) (held more : u32) : u32 -> match held with
+    | 0 -> more
+    | _ -> (
+      let _ := match value_second v held with
+        | 0 -> store_word v (held + 8) more
+        | _ -> inputs_before v (value_second v held) more;
+      held
+    )
+
+// Call a function that has all its inputs outside of the handler at frame.
+let call_outside :=
+  | (b v : bytes) (callee frame at : u32) : u32 -> (
+    let handlers := load_word v run_handlers;
+    let provider := load_word v 72;
+    let tasks    := load_word v run_open_tasks;
+    let running  := load_word v 40;
+    let _        := store_word v run_handlers (value_third v frame);
+    let _        := store_word v 72 (value_second v (frame + 16));
+    let _        := store_word v run_open_tasks (value_third v (frame + 16));
+    let _        := store_word v 40 (value_first v (frame + 32));
+    let result   := call_clause b v callee 0 at;
+    let _        := store_word v run_handlers handlers;
+    let _        := store_word v 72 provider;
+    let _        := store_word v run_open_tasks tasks;
+    let _        := store_word v 40 running;
+    result
+  )

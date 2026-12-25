@@ -1,0 +1,207 @@
+// The rest of a handled computation, chapter 28. A clause that answers an operation
+// that comes back ends with the rest k on every path, so nothing has to run after k.
+// The function that handlers.lyr makes of the clause gives what the last call of k
+// says, the inputs for the rest and the answer: k s v becomes (s, v), and k v without
+// an input becomes v. In v |> k s the answer runs first, so that becomes
+//
+//   let x := v; (s, x)
+//
+// where the span of x is that of the pipeline, which no name has. Every other use of k
+// is wrong or not supported here. A path without k drops the rest, though its
+// operation comes back. Two calls on one path run it twice. Work after k and a k that
+// is stored or that a function holds need a rest that is a value, which no stage has.
+
+// Where the value of an expression comes from.
+let value_place := (
+  | one_part u32
+  | each_arm u32
+  | itself
+)
+
+let value_place_of :=
+  | (b : bytes) (node : u32) : value_place -> (
+    let first := first_child b node;
+    match node_kind b node with
+      | 8 when input_place b node = node -> itself
+      | 8 -> one_part first
+      | 10 when node_detail b node = 1 -> itself
+      | 10 -> one_part (last_sibling b first)
+      | 17 -> each_arm (first_child b (next_sibling b first))
+      | _  -> itself
+  )
+
+// Whether a node is the call of the rest with its inputs and the answer.
+let calls_rest :=
+  | (b : bytes) (node rest inputs : u32) : bool -> (
+    let head := first_child b node;
+    let args := next_sibling b head;
+    match true with
+      | _ when opposite (node_kind b node = tree_apply)    -> false
+      | _ when opposite (node_kind b head = tree_name)     -> false
+      | _ when opposite (alike b head rest)                -> false
+      | _ when opposite (node_count b args 0 = inputs + 1) -> false
+      | _                                                  -> rest_uses b args rest = 0
+  )
+
+// How many ends of an expression call the rest, and the first one that does not, or
+// zero.
+let count_ends :=
+  | (b : bytes) (node rest inputs : u32) : (u32, u32) ->
+    match value_place_of b node with
+      | one_part part -> count_ends b part rest inputs
+      | each_arm arm  -> count_arms b arm rest inputs 0 0
+      | itself -> match calls_rest b node rest inputs with
+        | true  -> (1, 0)
+        | false -> (0, node)
+
+let count_arms :=
+  | (b : bytes) (arm rest inputs calls other : u32) : (u32, u32) -> match arm with
+    | 0 -> (calls, other)
+    | _ -> (
+      let body := last_sibling b (first_child b arm);
+      let (more, lost) := count_ends b body rest inputs;
+      let first := match other with
+        | 0 -> lost
+        | _ -> other;
+      count_arms b (next_sibling b arm) rest inputs (calls + more) first
+    )
+
+// How often a node, its later siblings and the nodes below them name the rest.
+let rest_uses :=
+  | (b : bytes) (node rest : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let own := match node_kind b node with
+        | 1 -> match alike b node rest with
+          | true  -> 1
+          | false -> 0
+        | _ -> rest_uses b (first_child b node) rest;
+      own + rest_uses b (next_sibling b node) rest
+    )
+
+// How many calls of the rest an expression makes on each path.
+let sure_calls :=
+  | (b : bytes) (node rest : u32) : u32 -> (
+    let first := first_child b node;
+    match node_kind b node with
+      | 6  -> match node_detail b node with
+        | 11 -> sure_calls b first rest
+        | 17 -> sure_calls b first rest
+        | _  -> sure_parts b first rest 0
+      | 7  -> match node_kind b first = tree_name with
+        | false -> sure_parts b first rest 0
+        | true  -> match alike b first rest with
+          | true  -> sure_parts b (next_sibling b first) rest 1
+          | false -> sure_parts b (next_sibling b first) rest 0
+      | 8  -> sure_parts b first rest 0
+      | 9  -> sure_parts b first rest 0
+      | 10 -> sure_parts b first rest 0
+      | 17 -> sure_calls b first rest
+      | 22 -> sure_parts b (next_sibling b first) rest 0
+      | 31 -> sure_parts b first rest 0
+      | _  -> 0
+  )
+
+let sure_parts :=
+  | (b : bytes) (part rest calls : u32) : u32 -> match part with
+    | 0 -> calls
+    | _ -> sure_parts b (next_sibling b part) rest (calls + sure_calls b part rest)
+
+// The place of a later use of the rest: what is left to skip, and the place once
+// nothing is.
+let find_use :=
+  | (b : bytes) (node rest skip : u32) : (u32, u32) -> match node with
+    | 0 -> (skip, 0)
+    | _ -> (
+      let (left, at) := match node_kind b node with
+        | 1 when opposite (alike b node rest) -> (skip, 0)
+        | 1 when skip = 0 -> (0, node)
+        | 1               -> (skip - 1, 0)
+        | _               -> find_use b (first_child b node) rest skip;
+      match at with
+        | 0 -> find_use b (next_sibling b node) rest left
+        | _ -> (left, at)
+    )
+
+let place_of_use :=
+  | (b : bytes) (node rest skip : u32) : u32 -> (
+    let (_, at) := find_use b node rest skip;
+    node_start b at
+  )
+
+// Turn the ends of the clause into the answer, or say what is wrong with its rest.
+let settle_rest :=
+  | (b : bytes) (clause rest inputs : u32) : u32 -> (
+    let patterns := first_child b clause;
+    let body     := last_sibling b patterns;
+    let (calls, other) := count_ends b body rest inputs;
+    let uses := rest_uses b patterns rest;
+    match true with
+      | _ when opposite (node_kind b rest = tree_name) ->
+        spoil b word_unfollowed (node_start b rest)
+      | _ when other + uses - calls = 0   -> answer_ends b body inputs
+      | _ when 1 < sure_calls b body rest ->
+        spoil b word_repeated (place_of_use b patterns rest 1)
+      | _ when uses = calls -> spoil b word_unkept     (node_start b other)
+      | _ when 0 < other    -> spoil b word_unfollowed (node_start b other)
+      | _                   -> spoil b word_unfollowed (place_of_use b patterns rest 0)
+  )
+
+let answer_ends :=
+  | (b : bytes) (node inputs : u32) : u32 -> match value_place_of b node with
+    | one_part part -> answer_ends b part inputs
+    | each_arm arm  -> answer_arms b arm  inputs
+    | itself        -> answer_end  b node inputs
+
+let answer_arms :=
+  | (b : bytes) (arm inputs : u32) : u32 -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let _ := answer_ends b (last_sibling b (first_child b arm)) inputs;
+      answer_arms b (next_sibling b arm) inputs
+    )
+
+// The call of the rest becomes parentheses around the answer or a product. The node
+// of the head serves as that product.
+let answer_end :=
+  | (b : bytes) (node inputs : u32) : u32 -> (
+    let head  := first_child b node;
+    let first := next_sibling b head;
+    let piped := node_detail b node = call_piped;
+    let _     := put (b, node, tree_group);
+    let _     := put (b, node + 1, 40);
+    match inputs with
+      | 0 -> hold b node first
+      | _ -> (
+        let _ := store_word b head (load_word b node);
+        let _ := put (b, head, tree_tuple);
+        let _ := put (b, head + 1, 0);
+        let _ := store_word b (head + 4) (node_start b node);
+        let _ := store_word b (head + 8) (node_end   b node);
+        let _ := store_word b (head + 16) 0;
+        match piped with
+          | false -> hold b node (hold b head first)
+          | true  -> hold b node (answer_first b head first)
+      )
+  )
+
+// let x := v; (s, x) for the inputs s and the answer v, which start at first.
+let answer_first :=
+  | (b : bytes) (tuple first : u32) : u32 -> (
+    let start    := node_start b tuple;
+    let end      := node_end   b tuple;
+    let answer   := last_sibling b first;
+    let name     := new_node b tree_name     0  start end;
+    let named    := new_node b tree_name     0  start end;
+    let patterns := new_node b tree_patterns 0  start end;
+    let binding  := new_node b tree_binding  0  start end;
+    let group    := new_node b tree_group    40 start end;
+    let sequence := new_node b tree_sequence 0  start end;
+    let _        := store_word b (sibling_before b first answer + 16) named;
+    let _        := hold b group (hold b tuple first);
+    let _        := hold b patterns name;
+    let _        := store_word b (patterns + 16) answer;
+    let _        := hold b binding patterns;
+    let _        := store_word b (binding + 16) group;
+    hold b sequence binding
+  )

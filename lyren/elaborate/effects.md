@@ -76,7 +76,8 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   enclosing computation: under a pure signature or in a guard,
   `(with attempt (risky stop); 2)` is accepted where `(risky stop; 2)`
   is an effect error, while a `log` inside the scope still reaches the
-  signature. A known value that is no handler, as `u32 3` in
+  signature. A function takes `e` as its last input, see
+  [handlers of a program](handlers.md). A known value that is no handler, as `u32 3` in
   `with (u32 3) (e)`, is a type error at it. An `alloc p` scope has the
   type and effects of `e`, see storage. An `attempt` scope gives
   `result t e`. A sequence discards that of any element but the last, and

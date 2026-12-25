@@ -12,7 +12,14 @@
 // log is 12, and whose span is the whole signature, which no source can spell. So
 // the checker compares the declared type with the one that the operation has, and
 // the evaluator and the generator run a call of a word. A name that the table does
-// not have keeps no value, and the checker reports it.
+// not have is an operation of the program if the row names it, as in
+//
+//   let ask : () -> u32 / ask
+//
+// Its clause passes the inputs on to word_request, or to word_lost if it never comes
+// back, below which hangs its name. A function whose row does not name it gets the
+// word for a broken promise as its value, which the checker rejects. Any other
+// declaration keeps no value and is not supported, as one with parameters in its entry.
 
 // The code of the first operation, see asked_operation in host_words.lyr.
 let operation_first := 200
@@ -28,6 +35,16 @@ let install_operations :=
     end + 1
   )
 
+// Give the declarations without a value what they stand for, and the scopes of handlers
+// their shape, before the rest reads clauses. Words of the prelude end before table.
+let read_operations :=
+  | (b : bytes) (root last table : u32) : u32 -> (
+    let _ := store_word b own_operations 0;
+    let _ := supply_operations b (first_child b root) table;
+    let _ := mark_values b syntax_node_base last;
+    delay_bodies b syntax_node_base last root
+  )
+
 // Give a value to each declaration that has none and names an operation. table is
 // the offset of the names.
 let supply_operations :=
@@ -41,7 +58,12 @@ let supply_operations :=
         | 0 -> 0
         | _ -> find_word b start (node_end b name - start) table operation_first;
       let _ := match code with
-        | 0 -> 0
+        | 0 -> match named_by_row b name signature with
+          | named_alone   ->
+            supply_operation b name signature (enter_operation b name signature)
+          | named_nowhere ->
+            store_word b (signature + 16) (new_word b word_unkept start)
+          | named_apart   -> 0
         | _ -> supply_operation b name signature code;
       supply_operations b (next_sibling b declaration) table
     )
@@ -70,6 +92,10 @@ let supply_operation :=
       | 0 -> 0
       | _ -> (
         let _ := put (b, head + 3, code);
+        let _ := match code with
+          | 240 -> store_word b (head + 12) (copy_node b name)
+          | 241 -> store_word b (head + 12) (copy_node b name)
+          | _   -> 0;
         let _ := store_word b (call      + 12) head;
         let _ := store_word b (clause    + 12) patterns;
         let _ := store_word b (patterns  + 16) call;
@@ -112,3 +138,116 @@ let new_input :=
       | true  -> new_node b tree_group (node_detail b domain) start (node_end b domain)
       | false -> new_node b tree_name 0 start end
   )
+
+// The operations of the program that have a clause: their number, then the name, the
+// signature and the word that requests it. The words stand after those of columns.lyr.
+let own_operations := 168256
+
+let own_rows       := 168260
+
+let own_limit      := 680
+
+// Enter an operation and return the word that requests it.
+let enter_operation :=
+  | (b : bytes) (name signature : u32) : u32 -> (
+    let count := load_word b own_operations;
+    let row   := own_rows + count * 12;
+    let asked := first_child b signature;
+    let word  := match lost_answer b (answer_type b asked) with
+      | true  -> word_lost
+      | false -> word_request;
+    let _ := store_word b row name;
+    let _ := store_word b (row + 4) signature;
+    let _ := store_word b (row + 8) word;
+    let _ := store_word b own_operations (count + 1);
+    word
+  )
+
+// Whether nobody can make an answer of this type: it is never or a letter. A letter
+// of the inputs is none that the checker supports in an operation.
+let lost_answer :=
+  | (b : bytes) (ty : u32) : bool -> (
+    let place  := input_place b ty;
+    let start  := node_start b place;
+    let length := node_end b place - start;
+    match node_kind b place with
+      | 1 when length = 1 -> source_byte b start - 97 < 26
+      | 1 when length = 5 -> node_fact b place = 71
+      | _                 -> false
+  )
+
+// Whether nobody can answer the operation, so that it never comes back.
+let never_returns :=
+  | (b : bytes) (row : u32) : bool -> load_word b (row + 8) = word_lost
+
+// The row of the operation that a name denotes, or zero.
+let operation_row :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node with
+    | 1 -> find_operation b (denoted_name b node) (load_word b own_operations)
+    | _ -> 0
+
+let find_operation :=
+  | (b : bytes) (name i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> (
+      let row := own_rows + (i - 1) * 12;
+      match same_binding b (load_word b row) name with
+        | true  -> row
+        | false -> find_operation b name (i - 1)
+    )
+
+// How the row behind the last result of a signature names the declaration: by its name,
+// not at all, or in a way that has no clause here. That is an entry with parameters, a
+// declaration of another type than a function, and one that has no room left.
+let naming := (
+  | named_alone
+  | named_nowhere
+  | named_apart
+)
+
+let named_by_row :=
+  | (b : bytes) (name signature : u32) : naming -> match signature with
+    | 0 -> named_apart
+    | _ -> (
+      let ty := first_child b signature;
+      match true with
+        | _ when explicit_arrow b ty = 0                -> named_apart
+        | _ when load_word b own_operations = own_limit -> named_apart
+        | _ when tight b 2000 -> named_apart
+        | _                   -> named_entry b name (row_behind b ty)
+    )
+
+// The row behind the last result of a function type, or zero.
+let row_behind :=
+  | (b : bytes) (ty : u32) : u32 -> (
+    let arrow := explicit_arrow b ty;
+    match arrow with
+      | 0 -> match node_kind b ty with
+        | 6 when node_detail b ty = 47 -> next_sibling b (first_child b ty)
+        | _                            -> 0
+      | _ -> row_behind b (next_sibling b (first_child b arrow))
+  )
+
+// How a row from this entry on names a declaration.
+let named_entry :=
+  | (b : bytes) (name entry : u32) : naming -> match entry with
+    | 0 -> named_nowhere
+    | _ -> (
+      let first := first_child b entry;
+      let found := match node_kind b entry with
+        | 1  -> match same_binding b name (denoted_name b entry) with
+          | true  -> named_alone
+          | false -> named_nowhere
+        | 7  -> match named_entry b name first with
+          | named_alone   -> named_apart
+          | named_nowhere -> named_nowhere
+          | named_apart   -> named_apart
+        | 8  -> named_entry b name first
+        | 9  -> named_entry b name first
+        | 36 -> named_entry b name first
+        | _  -> named_nowhere;
+      match found with
+        | named_nowhere -> named_entry b name (next_sibling b entry)
+        | named_alone   -> named_alone
+        | named_apart   -> named_apart
+    )

@@ -54,7 +54,7 @@ output and a verdict. These files follow.
 | | [variants.lyr](variants.lyr) lowers and prints a constructor of a sum that copies. |
 | | [failures.lyr](failures.lyr) lowers `fail e`, `x?` and the result of an attempt and tracks what a function raises. |
 | | [applications.lyr](applications.lyr) lowers constructors, calls and integer types. |
-| | [handlers.lyr](handlers.lyr) lowers handler values, scopes, bindings with a handler and `alloc.in`, installs and restores providers and runs what `attempt` protects. |
+| | [handlers.lyr](handlers.lyr) lowers handler values, scopes, also those of a function that takes the body, bindings with a handler and `alloc.in`, installs and restores providers and runs what `attempt` protects. |
 | | [functions.lyr](functions.lyr) loads the table, types and emits functions and provides `generate_unit`. |
 | | [entry.lyr](entry.lyr) finds `main`, writes the entry of the program and decides which value it prints. |
 | | [recursion.lyr](recursion.lyr) finds the functions that call each other and writes each such group as one S0 function. |

@@ -1,0 +1,262 @@
+// EFF.HANDLE - 28, Handlers by clauses: how a handler meets the other effects, state,
+// failures, tasks and what a program owns.
+
+// An operation leaves the row and the state effect stays in it. The body changes a
+// cell from around the scope.
+let beside_state := (
+  id := "EFF.HANDLE.035",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n -> (
+        | (ask () k) -> k n
+        | x          -> x
+      )
+
+    let main : () -> () / state :=
+      | () -> (
+        let c := cell (u32 4);
+        with (give 1) (cell.set c (ask () + 7))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "()",
+    native := pending,
+  ),
+)
+
+// A failure passes the handler on its way to attempt.
+let failed_inside := (
+  id := "EFF.HANDLE.036",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n -> (
+        | (ask () k) -> k n
+        | x          -> x
+      )
+
+    let main : () -> result u32 u32 :=
+      | () -> with attempt (with (give 9) (fail (ask ())))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 9",
+    native := pending,
+  ),
+)
+
+// A failure that attempt catches below the handler does not end its scope.
+let caught_inside := (
+  id := "EFF.HANDLE.037",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n -> (
+        | (ask () k) -> k n
+        | x          -> x
+      )
+
+    let refuse : () -> u32 / ask, fail u32 :=
+      | () -> fail (ask ())
+
+    let main : () -> (result u32 u32, u32) :=
+      | () -> with (give 9) (
+        let caught := with attempt (refuse ());
+        (caught, ask ())
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err 9, 9)",
+    native := pending,
+  ),
+)
+
+// The state may be a text, which the handler owns.
+let owned_state := (
+  id := "EFF.HANDLE.038",
+  source := raw """
+    let say : string -> () / say
+
+    let last : string -> (() -> a / (say, e)) -> (a, string) / e :=
+      | _ (say t k) -> k t ()
+      | s x         -> (x, s)
+
+    let main : () -> (u32, string) :=
+      | () -> with (last "none") (
+        say "one";
+        say "two";
+        7
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(7, \"two\")",
+    native := pending,
+  ),
+)
+
+// A clause runs outside its handler, so what it requests goes to the next one out.
+let forwarded := (
+  id := "EFF.HANDLE.039",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n -> (
+        | (ask () k) -> k n
+        | x          -> x
+      )
+
+    let twice : (() -> a / (ask, e)) -> a / (ask, e) :=
+      | (ask () k) -> k (ask () + ask ())
+      | x          -> x
+
+    let main : () -> u32 :=
+      | () -> with (give 3) (with twice (with twice (ask ())))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "12",
+    native := pending,
+  ),
+)
+
+// A task asks the handlers around its scope.
+let from_a_task := (
+  id := "EFF.HANDLE.040",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let give : u32 -> (() -> a / (ask, e)) -> a / e :=
+      | n -> (
+        | (ask () k) -> k n
+        | x          -> x
+      )
+
+    let main : () -> u32 / async :=
+      | () -> with (give 5) (
+        with scope (
+          let t := fork (future (ask ()));
+          t.await + ask ()
+        )
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "10",
+    native := pending,
+  ),
+)
+
+// A clause may choose what it does with the rest, as long as each way runs it once.
+let chosen_state := (
+  id := "EFF.HANDLE.041",
+  source := raw """
+    let get : () -> u32 / get
+
+    let doubling : u32 -> (() -> a / (get, e)) -> (a, u32) / e :=
+      | s (get () k) -> (
+        match s with
+          | 0 -> k 1 0
+          | _ -> k (s + s) s
+      )
+      | s x -> (x, s)
+
+    let main : () -> (u32, u32) :=
+      | () -> with (doubling 0) (get () + get () + get () + get ())
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(7, 8)",
+    native := pending,
+  ),
+)
+
+// A clause may run for each request, so it cannot use up what the handler holds.
+let spent_by_a_clause := (
+  id := "EFF.HANDLE.042",
+  source := raw """
+    let ask : () -> u32 / ask
+
+    let close : vector u32 -> u32 :=
+      | v -> 3
+
+    let give : vector u32 -> (() -> a / (ask, e)) -> a / e :=
+      | v -> (
+        | (ask () k) -> k (close v)
+        | x          -> x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 8, text := "|"),
+    message := "The second request would close v again.",
+  ),
+)
+
+// A handler may run its body more than once, so the body cannot use up a value either.
+let spent_by_a_body := (
+  id := "EFF.HANDLE.043",
+  source := raw """
+    let close : vector u32 -> u32 :=
+      | v -> 3
+
+    let twice : (() -> u32) -> u32 :=
+      | f -> f () + f ()
+
+    let both : vector u32 -> u32 :=
+      | v -> with twice (close v)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 8, text := "(close v)"),
+    message := "The second run would close v again.",
+  ),
+)

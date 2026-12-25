@@ -21,6 +21,9 @@ parser sources `arena.lyr`, `tokens.lyr`, `lexer.lyr`, `names.lyr`,
 [clauses by pattern](declarations.md) one clause,
 [stages.lyr](stages.lyr), which marks `comptime`,
 [operations.lyr](operations.lyr), which lets an [operation](host.md) call the host,
+[bodies.lyr](bodies.lyr), [handlers.lyr](handlers.lyr),
+[misplaced.lyr](misplaced.lyr) and [rests.lyr](rests.lyr), which make calls of the
+[handlers of a unit](handlers.md),
 and [parse.lyr](parse.lyr).
 The checker comes in two units, since one does not fit the wide
 compiler's limits with room for more rules. The first checks scopes,
@@ -135,7 +138,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     [indices.lyr](indices.lyr) computes the index of a type, binds
     `{n : nat}` and finds it from the arguments.
 47. [host_words.lyr](host_words.lyr) lists the [operations of the host](host.md), and
-    [host.lyr](host.lyr) holds their types.
+    [host.lyr](host.lyr) holds their types. [requests.lyr](requests.lyr) holds those of
+    the unit, and [scoped.lyr](scoped.lyr) checks their [handlers](handlers.md).
 48. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
