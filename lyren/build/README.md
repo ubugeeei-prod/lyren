@@ -24,15 +24,15 @@ reads two libraries. Its module also names libraries of the
 ```lyren
 let env.std.build.(binary, lib, package)
 
-let table := lib (name := "table", source := "table.lyr")
+let table := lib (name := "table")
 
-let align := lib (name := "align", source := "align.lyr", deps := [table])
+let align := lib (name := "align", deps := [table])
 
 let {public} project := package (
   targets := [
     table,
     align,
-    binary (name := "fmt", source := "fmt.lyr", deps := [align]),
+    binary (name := "fmt", deps := [align]),
   ],
 )
 ```

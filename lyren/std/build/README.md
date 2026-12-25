@@ -13,7 +13,7 @@ publishes it to the build.
 ```lyren
 let env.std.build.(binary, lib, package)
 
-let core := lib (name := "core", source := "core.lyr")
+let core := lib (name := "core")
 
 let {public} project := package (
   targets := [
@@ -36,9 +36,10 @@ name is immaterial.
 | `generated` | `name`, `output`, `tool`, `arguments` | A file that one run of a pinned tool writes |
 | `tool` | `name`, `version` | A program and its exact version |
 
-Write the fields in this order. `name`, `source`, `package`, `output`, `tool`
-and `version` are required. Every other field is a list
-that defaults to `[]`.
+Write the fields in this order. `name`, `package`, `output`, `tool` and `version` are
+required. A target without a `source` is the file of its name, so
+`lib (name := "words")` is `words.lyr`. Every other field is a list that defaults to
+`[]`.
 
 A source is a path below the package. A dependency is the value of a library
 that the package lists too, or an `external` one. An external target can only
@@ -53,9 +54,9 @@ fixture has two libraries.
 ```lyren
 let env.std.build.(lib, package)
 
-let constant := lib (name := "constant", source := "constant.lyr")
+let constant := lib (name := "constant")
 
-let facade   := lib (name := "facade",   source := "facade.lyr", deps := [constant])
+let facade   := lib (name := "facade", deps := [constant])
 
 let {public} project := package (targets := [constant, facade])
 ```
