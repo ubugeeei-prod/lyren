@@ -29,14 +29,14 @@ The two lists come from these sources, read on 2026-12-24.
 
 ## Where we stand
 
-A next-dialect program can import the [modules](../elaborate/modules.md)
-that are joined with it in one source. [lyren/std/next](next/README.md) holds
-the library modules written in that dialect, so far `function`, `option`,
-`result`, `num.bits` and `num.float`. The other libraries in [lyren/std](README.md) are
-written in S0. They hold words and bytes only, because S0 has no type
-parameters. They show the contracts and their tests, and each has to be written
-again as a generic module. Many are [modules](README.md#modules) that an S0
-program can import, and the tools of this repository [move to them](helpers.md).
+A next-dialect program can import the [modules](../elaborate/modules.md) that
+are joined with it in one source. [lyren/std/next](next/README.md) holds the
+library modules written in that dialect, and its first table names them. The
+other libraries in [lyren/std](README.md) are written in S0. They hold words
+and bytes only, because S0 has no type parameters. They show the contracts and
+their tests, and each has to be written again as a generic module. Many are
+[modules](README.md#modules) that an S0 program can import, and the tools of
+this repository [move to them](helpers.md).
 
 ## How to read the tables
 
@@ -119,7 +119,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
-| `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](num/README.md#integer-division). The prelude has `checked.add`, `overflowing.add`, `saturating.add` and the same forms of `sub` and `mul`. | `integers` | none, or fail | medium |
+| `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](num/README.md#integer-division). Next dialect: [ends, divisors, powers, roots and distances](next/README.md#numbers) of the eight integer types. The prelude has `checked.add`, `overflowing.add`, `saturating.add` and the same forms of `sub` and `mul`. | `integers` | none, or fail | medium |
 | `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | Library: [bits of a word, sets of numbers below 32](num/README.md#bits-of-a-word). Next dialect: [counts, turns and reversals](next/README.md#bits-of-a-word) of a `u32` | `integers` | none | small |
 | `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits). Next dialect: [classes, digits, neighbors and conversions](next/README.md#floating-numbers) of an `f64` | `floats` | none | medium |
 | `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals) | `integers` | none, or fail | medium |

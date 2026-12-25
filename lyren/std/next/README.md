@@ -11,6 +11,8 @@ header of its module, and a program imports it by that path.
 | [option.lyr](option.lyr) | `env.std.option` |
 | [result.lyr](result.lyr) | `env.std.result` |
 | [container.lyr](container.lyr) | `env.std.container` |
+| [num.lyr](num.lyr) | `env.std.num` |
+| [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
 | [num/bits.lyr](num/bits.lyr) | `env.std.num.bits` |
 | [num/float.lyr](num/float.lyr) | `env.std.num.float` |
 
@@ -307,6 +309,64 @@ value (ok ("Ada", 30), err "too young")
   and proves none.
 - A function that keeps the type of its item is no `map`. The
   [transcript](../../../tests/next/transcript.txt) shows the error.
+
+## Numbers
+
+Each integer type has a module of its own name, so the functions of `u64` read as
+`u64.gcd` beside the type. All eight have the same words. An answer is exact, or it
+is a cause that names the side on which the type ends. None wraps around, fails or
+allocates. [Chapter 43](../../.x/spec/43-operations.md#integers) has the signatures
+and the laws.
+
+```text
+$ cat gear.lyr
+let env.std.num.(overflow, too_large)
+let env.std.num.u64
+
+let ratio : u64 -> u64 -> (u64, u64) :=
+  | front back -> match u64.gcd front back with
+    | 0 -> (front, back)
+    | n -> (div front n, div back n)
+
+let main :=
+  | () -> (
+    log "${10 |> u64.clamp 12 53} teeth, root ${u64.root 2000000}";
+    (ratio 48 18, u64.lcm 48 18, 10 |> u64.power 20)
+  )
+$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/u64.lyr gear.lyr
+12 teeth, root 1414
+value ((8, 3), ok 144, err too_large)
+```
+
+| Function | Answer |
+| --- | --- |
+| `lowest`, `highest` | The ends of the type |
+| `least x`, `greatest x` | The smaller or the larger one of two numbers |
+| `clamp a b` | The number between `a` and `b` that is nearest to the last input |
+| `distance x` | How far two numbers are from each other, without a sign |
+| `power n` | The last input multiplied by itself `n` times, or `overflow` |
+| `gcd x`, `lcm x` | The greatest common divisor, and the least common multiple or `overflow`. Only without a sign. |
+| `root` | The whole square root, rounded down. Only without a sign. |
+| `digits` | How many decimal digits the number has. Only without a sign. |
+| `size` | The number without its sign. Only with a sign. |
+
+- `clamp` takes its two ends in either order, so no pair of them is wrong.
+- `distance` and `size` of an `i64` are a `u64`, which has room for each of them. A
+  divisor of two such numbers is one of their sizes, as in
+  `u64.gcd (i64.size x) (i64.size y)`.
+- Zero is a multiple of every number. So `gcd 0 x` is `x`, `lcm 0 x` is 0, and
+  `gcd` gives 0 only for two zeros. A match on that 0 makes the division above
+  safe, and the checker asks for it.
+- `power 0` of every number is 1. The number of products grows with the bits of `n`.
+- `overflow` of [num.lyr](num.lyr) is `too_large` or `too_small`. All eight modules
+  share it, so steps on two types join with `result.and_then` or `?`.
+- Sums, differences and products are in the prelude, as `checked.add`.
+  `result.from_option too_large` gives such a sum the same cause.
+
+The [programs](../../../tests/next/num/) call each function on the ends of its type.
+Their [transcript](../../../tests/next/num/transcript.txt) has the runs in the
+evaluator and as native programs, with the lines that Python's integers give. Two more try
+the laws on all pairs of a `u8` and of an `i8`.
 
 ## Bits of a word
 
