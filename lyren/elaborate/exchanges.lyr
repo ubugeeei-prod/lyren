@@ -39,44 +39,92 @@ let exchange_call :=
   | (b e : bytes) (node argument expected : u32) : u32 -> (
     let head     := first_child b node;
     let at       := node_start b head;
+    let around   := (load_word e apart_first, load_word e apart_second);
     let contents := fresh_meta e at;
     let callee   := exchange_type e contents (replaces b head) at;
     let _        := match true with
       | _ when opposite (count_arguments b argument 0 = 2) ->
         unsupported e missing_expression at
       | _ when replaces b head -> 0
-      | _ when perhaps_one b e argument (next_sibling b argument) ->
-        unsupported e missing_expression (node_start b argument)
-      | _                                                         -> 0;
+      | _ when opposite (perhaps_one b e argument (next_sibling b argument)) -> 0
+      | _ when tells_apart b e argument ->
+        want_apart b e head argument
+      | _ -> unsupported e missing_expression (node_start b argument);
     let _ := match expected with
       | 0 -> false
       | _ -> meet_result b e callee argument expected 64;
     let result := match elaborate_failed e with
       | true  -> 0
       | false -> apply_call b e head callee argument (earlier_input b e node);
+    let _ := set_apart e around;
     let _ := check_exchanged e contents at;
     result
   )
 
-// Whether two elements of one local are perhaps the same. A proof that the indices
-// differ is not read yet, and numerals tell by themselves.
+// Whether two parts of one local are perhaps the same. Numerals and fields tell by
+// themselves, and for other indices the prover has to show that they differ.
 let perhaps_one :=
   | (b e : bytes) (left right : u32) : bool -> (
     let one   := unwrapped b left;
     let other := unwrapped b right;
-    let owner := place_owner b e (first_child b one);
+    let owner := place_owner b e one;
     match true with
-      | _ when opposite (node_kind b one = tree_index)   -> false
-      | _ when opposite (node_kind b other = tree_index) -> false
       | _ when owner = 0 -> false
-      | _ when opposite (owner = place_owner b e (first_child b other)) -> false
-      | _ when opposite (plain_bound b (chosen_index b one))            -> true
-      | _ -> opposite (plain_bound b (chosen_index b other))
+      | _ when opposite (owner = place_owner b e other)                 -> false
+      | _ when opposite (overlap (span_of b e one) (span_of b e other)) -> false
+      | _ when open_step b e one -> true
+      | _                        -> open_step b e other
   )
 
-let chosen_index :=
-  | (b : bytes) (node : u32) : u32 ->
-    first_child b (next_sibling b (first_child b node))
+// Whether a path takes an element by an index that is no numeral.
+let open_step :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let whole := lent_node b e node;
+    let first := first_child b whole;
+    match true with
+      | _ when opposite (projects b whole)               -> false
+      | _ when opposite (elaborate_step e 0)             -> true
+      | _ when opposite (node_kind b whole = tree_index) -> open_step b e first
+      | _ when plain_bound b (first_child b (next_sibling b first)) ->
+        open_step b e first
+      | _                                                           -> true
+  )
+
+// Whether both arguments are parts of a local whose paths differ in one index at most,
+// so that a proof about this index is one about the places.
+let tells_apart :=
+  | (b e : bytes) (left : u32) : bool -> (
+    let one   := unwrapped b left;
+    let other := unwrapped b (next_sibling b left);
+    let (told, _) := telling_indices b one other;
+    match true with
+      | _ when told = 0 -> false
+      | _ when opposite (names_own_part b e one) -> false
+      | _                                        -> names_own_part b e other
+  )
+
+// The two arguments of the mem.swap being checked that need a proof, or zeros. The
+// first one has a loan of the whole local, which meets every other loan of an element,
+// and the second one has none, since that loan stands for both.
+let apart_first  := 41192
+
+let apart_second := 41196
+
+let set_apart :=
+  | (e : bytes) (places : (u32, u32)) : u32 -> (
+    let (one, other) := places;
+    let _ := store_word e apart_first one;
+    store_word e apart_second other
+  )
+
+let want_apart :=
+  | (b e : bytes) (head argument : u32) : u32 -> (
+    let one   := unwrapped b argument;
+    let other := unwrapped b (next_sibling b argument);
+    let _     := store_word e elaborate_unproved 1;
+    let _     := defer b e (needs_proof head) argument;
+    set_apart e (one, other)
+  )
 
 let exchange_type :=
   | (e : bytes) (contents : u32) (gives_old : bool) (at : u32) : u32 -> (
