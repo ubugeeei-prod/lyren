@@ -195,7 +195,11 @@ A text shows numbers and texts, and this is a function, u32 -> u32. An input may
 ```
 
 `lyr check` shows the same items with the same codes, as errors or
-warnings. It also asks the [group filter](../elaborate/README.md#recursive-groups),
+warnings. Only a missing `)`, `]` or `}` reads differently there, since a line of it
+shows one place alone. It stands at the sign that nothing closes, as
+`This ( has no ) that closes it. Write ) behind the last thing that it should hold`.
+If the `)` stands in a string that never ends, as in `f ("a)`, only the error of the
+string is shown. The command also asks the [group filter](../elaborate/README.md#recursive-groups),
 whose N31 for `let {public} n := 3` is
 `Not checked yet: unsupported visibility without a written type`.
 
