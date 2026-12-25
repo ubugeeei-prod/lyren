@@ -20,12 +20,13 @@ let main :=
     let _      := require (argc 0 = 3) "usage: coda-next LOWER0 DIR";
     let dir    := append_bytes (path_arg 2) "/";
     let _      := in_child dir "tools" built;
-    let pure_n := lower_programs dir (load (next_file "programs.txt"))        0 0;
-    let mem_n  := lower_programs dir (load (next_file "memory_programs.txt")) 0 pure_n;
-    let arr_n  := lower_programs dir (load (next_file "array_programs.txt"))  0 mem_n;
-    let str_n  := lower_programs dir (load (next_file "string_programs.txt")) 0 arr_n;
-    let eff_n  := lower_programs dir (load (next_file "effect_programs.txt")) 0 str_n;
-    let progs  := lower_programs dir (load (next_file "union_programs.txt"))  0 eff_n;
+    let pure_n := lower_programs dir (load (next_file "programs.txt"))         0 0;
+    let mem_n  := lower_programs dir (load (next_file "memory_programs.txt"))  0 pure_n;
+    let arr_n  := lower_programs dir (load (next_file "array_programs.txt"))   0 mem_n;
+    let str_n  := lower_programs dir (load (next_file "string_programs.txt"))  0 arr_n;
+    let eff_n  := lower_programs dir (load (next_file "effect_programs.txt"))  0 str_n;
+    let uni_n  := lower_programs dir (load (next_file "union_programs.txt"))   0 eff_n;
+    let progs  := lower_programs dir (load (next_file "closure_programs.txt")) 0 uni_n;
     let _     := report progs " next-dialect programs verified and matched evaluator\n";
     let cases := every_line dir (next_file "cases.txt") checked_case;
     let _     := report cases " runs agreed across evaluate, optimize and wasm\n";
@@ -284,8 +285,9 @@ let run_native_checks :=
 
 let run_native_array_checks :=
   | (dir : bytes) : u32 -> (
-    let mem_hdr := "{\"version\":1,\"memory\":16,";
-    let _       := require (equal_prefix (load (prog_json dir "arrays")) mem_hdr 25)
+    let pure_hdr := "{\"version\":1,\"exports\":[";
+    let mem_hdr  := "{\"version\":1,\"memory\":16,";
+    let _        := require (equal_prefix (load (prog_json dir "arrays")) mem_hdr 25)
       "arrays module must emit memory field";
     let _ := require (equal_prefix (load (prog_json dir "slices")) mem_hdr 25)
       "slices module must emit memory field";
@@ -295,6 +297,10 @@ let run_native_array_checks :=
       "vec_elems module must emit memory field";
     let _ := require (equal_prefix (load (prog_json dir "str_basics")) mem_hdr 25)
       "str_basics module must emit memory field";
+    let _ := require (equal_prefix (load (prog_json dir "fn_pure")) pure_hdr 24)
+      "pure closure module must omit memory field";
+    let _ := require (equal_prefix (load (prog_json dir "fn_captures")) mem_hdr 25)
+      "capturing closure module must emit memory field";
     let _ := native_one dir "arrays"         "20000 main";
     let _ := native_one dir "arrays"         "500 arr_at_dyn 3";
     let _ := native_one dir "slices"         "20000 main";
@@ -325,7 +331,12 @@ let run_native_union_checks :=
     let _ := native_one dir "unions" "5000 main";
     let _ := native_one dir "nominal_ctors" "5000 main";
     let _ := native_one dir "nominal_ctor_log" "5000 main";
-    native_one dir "array_copies" "50000 main"
+    let _ := native_one dir "array_copies"     "50000 main";
+    let _ := native_one dir "fn_pure"       "10000 main";
+    let _ := native_one dir "fn_captures"   "50000 main";
+    let _ := native_one dir "fn_containers" "20000 main";
+    let _ := native_one dir "fn_recursion"  "100000 main";
+    native_one dir "fn_effects" "20000 main"
   )
 
 let native_one :=
@@ -440,7 +451,8 @@ let run_entry_refusals :=
     let _ := failing_main dir "invalid_shift" "n << (n + 32)";
     let _ := failing_main dir "u32" "fail 7";
     let _ := kept_cell dir;
-    kept_str dir
+    let _ := kept_str  dir;
+    kept_closure dir
   )
 
 // Library mode takes a cell, see cells in memory_programs.txt. Its memory never frees
@@ -461,6 +473,16 @@ let kept_str :=
     let at     := append_bytes (digits (size head)) "\n";
     let want   := append_bytes "unsupported memory@" at;
     expect_entry_refusal dir "kept_str" source want
+  )
+
+let kept_closure :=
+  | (dir : bytes) : u32 -> (
+    let p0     := "let main : () -> u32 :=\n  | () -> (\n    let k := u32 5;\n";
+    let head   := append_bytes p0   "    let f : u32 -> u32 := ";
+    let source := append_bytes head "| x -> x + k;\n    f 3\n  )\n";
+    let at     := append_bytes (digits (size head)) "\n";
+    let want   := append_bytes "unsupported memory@" at;
+    expect_entry_refusal dir "kept_closure" source want
   )
 
 // The evaluator says `main failed with zero_divisor`, and a trap would say nothing.

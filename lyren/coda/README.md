@@ -61,6 +61,7 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | `slice t`, `slice t n` (`xs[a..b]`, `mut xs[a..b]`, `slice.len`, `slice.get`, `slice.at`) | Two `i32` words `(ptr, len)`; zero-copy sub-slicing (`ptr + from * stride`, `to - from`), bounds-checked `slice.get` returning `option`, and `slice.at` |
 | `vector t`, `provider` (`arena n`, `vector.empty_in`, `push`, `pop`, `len`, `capacity`, `view`) | `vector t` is a single `i32` header address `[buf_ptr, len, cap, prov_ptr]`; `provider` is a 4-byte `[remaining_slots]` cell; `alloc_error` is 0 words; doubling growth with provider budget checks and `err (elem, oom)` on exhaustion. A constant that holds a `provider` and a push of an element type with one value but words of its own (`fin 1`, `array t 0`, a sum with one constructor) refuse with `unsupported type@<offset>` |
 | `string`, `str` (literals, raw, multiline, `"a ${x} b"` interpolation, `string.view`, `str.len`, `str.get`) | Single `i32` flat-memory pointer to `[i32 byte_len, u8 bytes...]` (4-byte aligned); works inside tuples, records, `option`, `result`, `cell`, `box`, arrays, vectors, and recursive sums |
+| Function values & closures (`a -> b`, `\| x -> ...`, captures, partial application, over-application, higher-order calls) | Closed defunctionalization into a single `i32` word: odd immediate `fn_tag * 2 + 1` for non-capturing lambdas and top-level function references (zero alloc, no `"memory"` field for pure modules); 4-byte-aligned flat-memory `[i32 fn_tag, <captured words...>]` for capturing lambdas and non-empty partial applications; lifted `cl_<id>` functions and tail-call `cl_apply_<d>` dispatchers |
 | Flat memory (`"memory": 16`) | Emitted only when the module executes loads/stores or string helpers (zero overhead for pure modules); bump cursor at address `0` with `lt_u` + `check` bounds guard |
 | `+`, `-`, `*`, `&`, `\|`, `^`, `~` | Wrapping Coda ops + width normalization |
 | `checked.{add,sub,mul}`, `overflowing.{add,sub,mul}`, `saturating.{add,sub,mul}` | Exact overflow detection across `u1..u64` and `i1..i64` returning `option t`, `bool`, or clamped `t` |
@@ -118,17 +119,21 @@ names outside that rule and declarations from imported modules are mangled to
     `with attempt` / `with (attempt E)` / `let _ := with attempt;`, `x?`, and
     tagged-return calling/propagation conventions.
 15. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
-16. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
+16. [closures.lyr](closures.lyr) collects captures and lowers lambdas, first-class
+    function references, partial/over-applications, and closure dispatch calls.
+17. [closure_emit.lyr](closure_emit.lyr) emits lifted `cl_<id>` closures,
+    partial-application wrappers, and `cl_apply_<d>` dispatchers.
+18. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
     bindings, tuples, calls and tail calls.
-17. [unions.lyr](unions.lyr) lowers anonymous sums `(a | b)` (`inl`/`inr`),
+19. [unions.lyr](unions.lyr) lowers anonymous sums `(a | b)` (`inl`/`inr`),
     copyable flat-memory arrays, and nominal types with constructor clauses.
-18. [program_print.lyr](program_print.lyr) checks printable Program-mode types
+20. [program_print.lyr](program_print.lyr) checks printable Program-mode types
     and emits CFG/SSA value-printing IR for scalars, `string`/`str`, tuples,
     labeled products, `new t` (including constructor clauses), records, record
     families, `option`, `result`, `(a | b)`, and copy sums.
-19. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
+21. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
     and Wire v1 runtime helper and `main` wrapper emission.
-20. [main.lyr](main.lyr) is the filter entry point.
+22. [main.lyr](main.lyr) is the filter entry point.
 
 [properties.lyr](properties.lyr) comes before the builder. It lists what this filter
 relies on beyond a form. A node, a builtin, a type or an effect that it does not know is

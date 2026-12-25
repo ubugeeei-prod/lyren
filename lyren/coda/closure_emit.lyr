@@ -1,0 +1,453 @@
+// Emission of lifted lambda functions (`cl_<tag>`), partial-application wrappers
+// (`cl_<tag>`), and closed-world dispatch functions (`cl_apply_<d>`) for next_coda.
+//
+// Runs in four phases after all user top-level declarations have been lowered:
+//   1. Lower every `cl_kind_lambda` entry in a worklist loop (discovering nested
+//      lambdas, top-level function references, partial apps, and dispatch sites).
+//   2. Close `cl_entries` and `cl_dispatches` to a fixed point for over-application
+//      (`M < K`) and indirect partial application (`M > K`).
+//   3. Emit every `cl_kind_partial` wrapper function.
+//   4. Emit every `cl_apply_<d>` dispatch function (skipping tag reads & memory
+//      loads when a dispatch has a single candidate or only non-capturing targets).
+
+let coda_emit_closures :=
+  | (b e o f : bytes) : u32 -> (
+    let _ := cl_emit_lambdas b e o f 0;
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> cl_close_dispatches e f;
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> cl_emit_partials b e o f 0;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> cl_emit_dispatches b e o f 0
+  )
+
+// Phase 1: emit every lifted lambda, iterating until newly discovered nested
+// lambdas have all been emitted.
+let cl_emit_lambdas :=
+  | (b e o f : bytes) (i : u32) : u32 -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when opposite (i < load_word f cl_count_off) -> 0
+    | _ -> (
+      let _ := match load_word f (cl_entry_row i) = cl_kind_lambda with
+        | true  -> cl_emit_one_lambda b e o f i
+        | false -> 0;
+      cl_emit_lambdas b e o f (i + 1)
+    )
+
+let cl_emit_one_lambda :=
+  | (b e o f : bytes) (tag : u32) : u32 -> (
+    let _       := ir_reset f;
+    let _       := eff_reset f;
+    let row     := cl_entry_row tag;
+    let lam     := load_word f (row + 4);
+    let fn_ty   := load_word f (row + 8);
+    let cs      := load_word f (row + 16);
+    let cc      := load_word f (row + 20);
+    let has_env := load_word f (row + 24);
+    let at      := load_word f (row + 28);
+    let clause  := only_clause b lam;
+    let pats    := first_child b (first_child b clause);
+    let astart  := load_word f ir_atype_count_off;
+    let env_n   := match has_env with
+      | 0 -> 0
+      | _ -> ir_push_atype e f coda_i32 at;
+    let (pcount, res_ty, err_ty) := coda_flatten_params b e f fn_ty pats 0 at;
+    let _ := match 0 < err_ty with
+      | true  -> unsupported e missing_effect_set at
+      | false -> 0;
+    let acount := env_n + pcount;
+    let rstart := load_word f ir_atype_count_off;
+    let rcount := match elaborate_failed e with
+      | true  -> 0
+      | false -> coda_flatten_type e f res_ty at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 128 < acount       -> exhausted e limit_bindings at
+      | _ when 128 < rcount       -> exhausted e limit_bindings at
+      | _ -> (
+        let _    := store_word f ir_fres_start_off rstart;
+        let _    := store_word f ir_fres_count_off rcount;
+        let blk  := ir_new_block e f astart acount at;
+        let _    := ir_enter_block     f blk;
+        let a_v0 := ir_blk_args_vstart f blk;
+        let _    := match has_env with
+          | 0 -> 0
+          | _ -> cl_load_caps e f cs 0 cc a_v0 4 at;
+        let vstart := ir_vlist_start f;
+        let _      := ir_vlist_push_seq e f (a_v0 + env_n) pcount at;
+        let _      := coda_bind_params b e f fn_ty pats vstart at;
+        let _      := lower_expr b e f (clause_body b clause) true;
+        match elaborate_failed e with
+          | true  -> 0
+          | false -> (
+            let _ := out_put o 44;
+            ir_print_func b e o f (cl_fn_base + tag)
+          )
+      )
+  )
+
+let cl_load_caps :=
+  | (e f : bytes) (cs i cc env_ptr off at : u32) : u32 -> match i < cc with
+    | false -> off
+    | true  -> (
+      let row    := cl_cap_row (cs + i);
+      let binder := load_word f row;
+      let ty     := load_word f (row + 4);
+      let (vs, vc) := heap_load_value e f ty env_ptr off at;
+      let _ := ir_bind_node f binder vs vc;
+      cl_load_caps e f cs (i + 1) cc env_ptr (off + heap_type_bytes e f ty at) at
+    )
+
+// Phase 2: close dispatches and partial-application entries to a fixed point.
+let cl_close_dispatches :=
+  | (e f : bytes) : u32 -> (
+    let c0 := load_word f cl_count_off;
+    let d0 := load_word f cl_disp_count_off;
+    let _  := cl_close_scan_disps e f 0 d0;
+    let c1 := load_word f cl_count_off;
+    let d1 := load_word f cl_disp_count_off;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when c0 = c1 -> match d0 = d1 with
+        | true  -> 0
+        | false -> cl_close_dispatches e f
+      | _              -> cl_close_dispatches e f
+  )
+
+let cl_close_scan_disps :=
+  | (e f : bytes) (d d_end : u32) : u32 -> match true with
+    | _ when elaborate_failed e   -> 0
+    | _ when opposite (d < d_end) -> 0
+    | _ -> (
+      let _ := cl_close_one_disp e f d 0 (load_word f cl_count_off);
+      cl_close_scan_disps e f (d + 1) d_end
+    )
+
+let cl_close_one_disp :=
+  | (e f : bytes) (d c c_end : u32) : u32 -> match true with
+    | _ when elaborate_failed e   -> 0
+    | _ when opposite (c < c_end) -> 0
+    | _ -> (
+      let drow    := cl_disp_row d;
+      let call_ty := load_word f drow;
+      let k       := load_word f (drow + 4);
+      let at      := load_word f (drow + 8);
+      let crow    := cl_entry_row c;
+      let c_ty    := load_word f (crow + 8);
+      let m       := load_word f (crow + 12);
+      let _       := match cl_same_type e c_ty call_ty with
+        | false -> 0
+        | true  -> match true with
+          | _ when m = k -> 0
+          | _ when m < k -> (
+            let rem_ty := cl_arrow_after e c_ty m;
+            cl_register_dispatch e f rem_ty (k - m) at
+          )
+          | _ -> (
+            let rem_ty := cl_arrow_after e c_ty k;
+            cl_register_partial e f c false rem_ty (m - k) k at
+          );
+      cl_close_one_disp e f d (c + 1) c_end
+    )
+
+// Phase 3: emit every partial-application wrapper `cl_<tag>`.
+let cl_emit_partials :=
+  | (b e o f : bytes) (i : u32) : u32 -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when opposite (i < load_word f cl_count_off) -> 0
+    | _ -> (
+      let _ := match load_word f (cl_entry_row i) = cl_kind_partial with
+        | true  -> cl_emit_one_partial b e o f i
+        | false -> 0;
+      cl_emit_partials b e o f (i + 1)
+    )
+
+let cl_emit_one_partial :=
+  | (b e o f : bytes) (tag : u32) : u32 -> (
+    let _       := ir_reset f;
+    let _       := eff_reset f;
+    let row     := cl_entry_row tag;
+    let target  := load_word f (row + 4);
+    let fn_ty   := load_word f (row + 8);
+    let arity   := load_word f (row + 12);
+    let sup_k   := load_word f (row + 16);
+    let is_decl := load_word f (row + 20) = 1;
+    let has_env := load_word f (row + 24);
+    let at      := load_word f (row + 28);
+    let orig_ty := match is_decl with
+      | true  -> resolve e (declaration_type e target)
+      | false -> load_word f (cl_entry_row target + 8);
+    let t_has_e := match is_decl with
+      | true  -> false
+      | false -> load_word f (cl_entry_row target + 24) = 1;
+    let t_fn_id := match is_decl with
+      | true  -> target
+      | false -> cl_target_fn_id f target;
+    let astart := load_word f ir_atype_count_off;
+    let env_n  := match has_env with
+      | 0 -> 0
+      | _ -> ir_push_atype e f coda_i32 at;
+    let pcount := cl_flatten_n_arrows e f fn_ty arity at;
+    let acount := env_n + pcount;
+    let res_ty := cl_arrow_after e fn_ty arity;
+    let rstart := load_word f ir_atype_count_off;
+    let rcount := coda_flatten_type e f res_ty at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 128 < acount       -> exhausted e limit_bindings at
+      | _ when 128 < rcount       -> exhausted e limit_bindings at
+      | _ -> (
+        let _    := store_word f ir_fres_start_off rstart;
+        let _    := store_word f ir_fres_count_off rcount;
+        let blk  := ir_new_block e f astart acount at;
+        let _    := ir_enter_block     f blk;
+        let a_v0 := ir_blk_args_vstart f blk;
+        let (tvs, tvc, off0) := match t_has_e with
+          | true  -> (
+            let tev := emit_load32 e f (heap_addr_at e f a_v0 4 at) at;
+            (ir_vlist_push e f tev at, 1, 8)
+          )
+          | false -> (0, 0, 4);
+        let (svs, svc) := cl_load_arrows e f orig_ty sup_k a_v0 off0 0 0 at;
+        let all_s := ir_vlist_start f;
+        let _     := ir_vlist_push_range e f tvs tvc at;
+        let _     := ir_vlist_push_range e f svs svc at;
+        let _     := ir_vlist_push_seq e f (a_v0 + env_n) pcount at;
+        let _     := ir_end_tail f t_fn_id all_s (tvc + svc + pcount);
+        match elaborate_failed e with
+          | true  -> 0
+          | false -> (
+            let _ := out_put o 44;
+            ir_print_func b e o f (cl_fn_base + tag)
+          )
+      )
+  )
+
+let cl_load_arrows :=
+  | (e f : bytes) (ty k env_ptr off acc_s acc_c at : u32) : (u32, u32) ->
+    match k with
+      | 0 -> (acc_s, acc_c)
+      | _ -> (
+        let arrow := resolve e ty;
+        let dom   := type_first e arrow;
+        let (ps, pc) := heap_load_value e f dom env_ptr off at;
+        let ms     := ir_vlist_start f;
+        let _      := ir_vlist_push_range e f acc_s acc_c at;
+        let _      := ir_vlist_push_range e f ps    pc    at;
+        let nbytes := heap_type_bytes e f dom at;
+        cl_load_arrows e f (type_second e arrow) (k - 1) env_ptr (off + nbytes)
+          ms (acc_c + pc) at
+      )
+
+// Phase 4: emit every closed-world dispatch function `cl_apply_<d>`.
+let cl_emit_dispatches :=
+  | (b e o f : bytes) (d : u32) : u32 -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when opposite (d < load_word f cl_disp_count_off) -> 0
+    | _ -> (
+      let _ := cl_emit_one_dispatch b e o f d;
+      cl_emit_dispatches b e o f (d + 1)
+    )
+
+let cl_emit_one_dispatch :=
+  | (b e o f : bytes) (d : u32) : u32 -> (
+    let _       := ir_reset f;
+    let _       := eff_reset f;
+    let drow    := cl_disp_row d;
+    let call_ty := load_word f drow;
+    let k       := load_word f (drow + 4);
+    let at      := load_word f (drow + 8);
+    let astart  := load_word f ir_atype_count_off;
+    let _       := ir_push_atype e f coda_i32 at;
+    let pcount  := cl_flatten_n_arrows e f call_ty k at;
+    let acount  := 1 + pcount;
+    let res_ty  := cl_arrow_after e call_ty k;
+    let rstart  := load_word f ir_atype_count_off;
+    let rcount  := coda_flatten_type e f res_ty at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 128 < acount       -> exhausted e limit_bindings at
+      | _ when 128 < rcount       -> exhausted e limit_bindings at
+      | _ -> (
+        let _    := store_word f ir_fres_start_off rstart;
+        let _    := store_word f ir_fres_count_off rcount;
+        let blk  := ir_new_block e f astart acount at;
+        let _    := ir_enter_block     f blk;
+        let fn_v := ir_blk_args_vstart f blk;
+        let arg0 := fn_v + 1;
+        let _    := cl_emit_disp_body e f call_ty k fn_v arg0 pcount at;
+        match elaborate_failed e with
+          | true  -> 0
+          | false -> (
+            let _ := out_put o 44;
+            ir_print_func b e o f (cl_disp_fn_base + d)
+          )
+      )
+  )
+
+let cl_emit_disp_body :=
+  | (e f : bytes) (call_ty k fn_v arg0 pcount at : u32) : u32 -> (
+    let base := load_word f ir_scratch_top_off;
+    let (cnt, env_c, imm_c) :=
+      cl_collect_matches e f call_ty base 0 (load_word f cl_count_off) 0 0 0 at;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when cnt = 0            -> ir_end_trap f
+      | _ when cnt = 1 -> (
+        let tag := load_word f (ir_scratch_base + base * 8);
+        cl_emit_disp_arm e f tag call_ty k fn_v arg0 pcount at
+      )
+      | _ -> (
+        let _        := store_word f ir_scratch_top_off (base + cnt);
+        let tag_v    := cl_read_tag e f fn_v env_c imm_c at;
+        let cstart   := ir_case_start f;
+        let _        := cl_push_disp_cases e f base 0 cnt at;
+        let trap_blk := ir_make_trap_block e f at;
+        let _        := ir_end_switch f tag_v cstart cnt trap_blk 0 0;
+        let _        := cl_emit_disp_arms e f call_ty k fn_v arg0 pcount base 0 cnt at;
+        store_word f ir_scratch_top_off base
+      )
+  )
+
+let cl_collect_matches :=
+  | (e f : bytes) (call_ty base i n cnt env_c imm_c at : u32) : (u32, u32, u32) ->
+    match i < n with
+      | false -> (cnt, env_c, imm_c)
+      | true  -> (
+        let crow := cl_entry_row i;
+        let c_ty := load_word f (crow + 8);
+        match cl_same_type e c_ty call_ty with
+          | false -> cl_collect_matches e f call_ty base (i + 1) n cnt env_c imm_c at
+          | true  -> cl_record_match e f call_ty base i n cnt env_c imm_c at
+      )
+
+let cl_record_match :=
+  | (e f : bytes) (call_ty base i n cnt env_c imm_c at : u32) : (u32, u32, u32) ->
+    match base + cnt < 2048 with
+      | false -> (exhausted e limit_steps at, 0, 0)
+      | true  -> (
+        let _ := store_word f (ir_scratch_base + (base + cnt) * 8) i;
+        let _ := store_word f (ir_scratch_base + (base + cnt) * 8 + 4) 0;
+        match load_word f (cl_entry_row i + 24) with
+          | 0 -> cl_collect_matches e f call_ty base (i + 1) n (cnt + 1)
+            env_c (imm_c + 1) at
+          | _ -> cl_collect_matches e f call_ty base (i + 1) n (cnt + 1)
+            (env_c + 1) imm_c at
+      )
+
+// Decode `fn_tag` without touching flat memory if no capturing candidate exists.
+let cl_read_tag :=
+  | (e f : bytes) (fn_v env_c imm_c at : u32) : u32 -> match true with
+    | _ when env_c = 0 -> emit_binary e f op_shr_u fn_v (emit_const32 e f 1 at) at
+    | _ when imm_c = 0 -> emit_load32 e f fn_v at
+    | _ -> (
+      let is_imm   := emit_binary e f op_and fn_v (emit_const32 e f 1 at) at;
+      let j_atype  := load_word f ir_atype_count_off;
+      let _        := ir_push_atype e f coda_i32 at;
+      let join_blk := ir_new_block e f j_atype 1 at;
+      let imm_blk  := ir_new_block e f 0       0 at;
+      let ptr_blk  := ir_new_block e f 0       0 at;
+      let cstart   := ir_case_start f;
+      let _        := ir_push_case e f 0 ptr_blk 0 0 at;
+      let _        := ir_end_switch f is_imm cstart 1 imm_blk 0 0;
+      let _        := ir_enter_block f imm_blk;
+      let itag     := emit_binary e f op_shr_u fn_v (emit_const32 e f 1 at) at;
+      let _        := ir_end_jump f join_blk (ir_vlist_push e f itag at) 1;
+      let _        := ir_enter_block f ptr_blk;
+      let ptag     := emit_load32 e f fn_v at;
+      let _        := ir_end_jump f join_blk (ir_vlist_push e f ptag at) 1;
+      let _        := ir_enter_block f join_blk;
+      ir_blk_args_vstart f join_blk
+    )
+
+let cl_push_disp_cases :=
+  | (e f : bytes) (base i cnt at : u32) : u32 -> match i < cnt with
+    | false -> 0
+    | true  -> (
+      let slot := ir_scratch_base + (base + i) * 8;
+      let tag  := load_word f slot;
+      let blk  := ir_new_block e f 0 0 at;
+      let _    := store_word f (slot + 4) blk;
+      let _    := ir_push_case e f tag blk 0 0 at;
+      cl_push_disp_cases e f base (i + 1) cnt at
+    )
+
+let cl_emit_disp_arms :=
+  | (e f : bytes) (call_ty k fn_v arg0 pcount base i cnt at : u32) : u32 ->
+    match i < cnt with
+      | false -> 0
+      | true  -> (
+        let slot := ir_scratch_base + (base + i) * 8;
+        let tag  := load_word f slot;
+        let blk  := load_word f (slot + 4);
+        let _    := ir_enter_block f blk;
+        let _    := cl_emit_disp_arm e f tag call_ty k fn_v arg0 pcount at;
+        cl_emit_disp_arms e f call_ty k fn_v arg0 pcount base (i + 1) cnt at
+      )
+
+let cl_emit_disp_arm :=
+  | (e f : bytes) (tag call_ty k fn_v arg0 pcount at : u32) : u32 -> (
+    let row     := cl_entry_row tag;
+    let c_ty    := load_word f (row + 8);
+    let m       := load_word f (row + 12);
+    let has_env := load_word f (row + 24) = 1;
+    let fn_id   := cl_target_fn_id f tag;
+    match true with
+      | _ when m = k -> (
+        let vl := ir_vlist_start f;
+        let en := match has_env with
+          | true  -> (
+            let _ := ir_vlist_push e f fn_v at;
+            1
+          )
+          | false -> 0;
+        let _ := ir_vlist_push_seq e f arg0 pcount at;
+        ir_end_tail f fn_id vl (en + pcount)
+      )
+      | _ when m < k -> (
+        let m_words := cl_count_n_arrow_words e call_ty m at;
+        let rem_ty  := cl_arrow_after e c_ty m;
+        let sub_d   := cl_find_dispatch e f rem_ty (k - m) - 1;
+        let vl1     := ir_vlist_start f;
+        let en      := match has_env with
+          | true  -> (
+            let _ := ir_vlist_push e f fn_v at;
+            1
+          )
+          | false -> 0;
+        let _       := ir_vlist_push_seq e f arg0 m_words at;
+        let next_fn := emit_call e f fn_id vl1 (en + m_words) 1 at;
+        let vl2     := ir_vlist_start f;
+        let _       := ir_vlist_push e f next_fn at;
+        let _       := ir_vlist_push_seq e f (arg0 + m_words) (pcount - m_words) at;
+        ir_end_tail f (cl_disp_fn_base + sub_d) vl2 (1 + pcount - m_words)
+      )
+      | _ -> (
+        let pa    := cl_find_partial f tag false k - 1;
+        let arg_s := ir_vlist_start f;
+        let _     := ir_vlist_push_seq e f arg0 pcount at;
+        let v     := cl_emit_partial_val e f pa c_ty k fn_v arg_s has_env at;
+        ir_end_return f (ir_vlist_push e f v at) 1
+      )
+  )
+
+let cl_flatten_n_arrows :=
+  | (e f : bytes) (ty k at : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let arrow := resolve e ty;
+      let own   := coda_flatten_type e f (type_first e arrow) at;
+      own + cl_flatten_n_arrows e f (type_second e arrow) (k - 1) at
+    )
+
+let cl_count_n_arrow_words :=
+  | (e : bytes) (ty k at : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let arrow := resolve e ty;
+      let own   := coda_flat_count e (type_first e arrow) at;
+      own + cl_count_n_arrow_words e (type_second e arrow) (k - 1) at
+    )
