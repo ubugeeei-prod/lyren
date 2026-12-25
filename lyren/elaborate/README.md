@@ -261,7 +261,8 @@ them. For a conversion it is the other way round: the name at its head is among 
 the program has to check that the number fits, and any other number fits. The name `fork`
 is among them if its task may run on a copy of the memory, see `note_leaving` in
 [tasks.lyr](tasks.lyr). Then come the fields and elements that a value lends exclusively
-because a type demands it, as the result `mut {r} u32` of `| p -> p.y` does, and a zero.
+because a type demands it, as the result `mut {r} u32` of `| p -> p.y` does, and each
+name that passes on the exclusive loan it holds, as `k` in `let j := k;`, and a zero.
 Then comes what each use of a declaration gave its inputs `{n : nat}`, four words each,
 and a zero: where the name of the use starts and the name node of `n`, then the name
 node of an input of the declaration around the use and how often it is taken. One row
