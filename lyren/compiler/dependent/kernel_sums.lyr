@@ -13,6 +13,7 @@
 // first field of what stands for its list is the oldest sum as well.
 let env.package.dependent.arena
 let env.package.dependent.arena.(first, node, second, tag_of, third)
+let env.package.dependent.higher
 let env.package.dependent.kernel
 let env.package.dependent.kernel.(invalid_evidence, sort_rank)
 let env.package.dependent.substitution
@@ -21,23 +22,61 @@ let env.package.dependent.terms.(below, fresh, input_binder, primitive_type, uni
 
 // Induction over a sum computes on a constructor alone: its method takes
 // the inputs of the constructor, each with the result at every component
-// that is of the sum.
+// that is of the sum. Sums with paths have other elements, see higher.lyr. A rule (51)
+// has the motives, the methods and the hypotheses that stand for results (25).
 let {super} induct :=
-  | (b : bytes) (motives methods target : u32) : u32 -> (
+  | (b : bytes) (rule target : u32) : u32 -> (
     let depth  := arena.enter b;
-    let item   := head_of b target;
-    let result := match tag_of b item with
+    let result := match tag_of b (head_of b target) with
       | _ when arena.failed b -> 0
-      | 50 -> (
-        let former := first b item;
-        let method := method_for b motives (second b former) item methods;
-        let rule   := node b 51 0 motives methods 0;
-        let inputs := arguments b target - parameters b former;
-        let (fn, _, _) := run_method b rule method target inputs;
-        fn
-      )
-      | _  -> node b 51 0 motives methods target;
+      | 50 -> method_result b rule target
+      | 65 when tag_of b (head_of b (first b target)) = 50 ->
+        higher.at_point b rule target
+      | 77 when higher.is_higher b (head_of b (first b target)) ->
+        higher.at_box b rule target
+      | _ -> waiting b rule target;
     arena.leave b result
+  )
+
+let waiting :=
+  | (b : bytes) (rule target : u32) : u32 -> (
+    let given := hypothesis b (third b rule) target;
+    match given with
+      | 0 -> node b 51 0 (first b rule) (second b rule) target
+      | _ -> given
+  )
+
+// The hypothesis about a component of an input. That about a function is one as well,
+// and the result at f z is its value at z.
+let hypothesis :=
+  | (b : bytes) (known target : u32) : u32 -> (
+    let given := assumed b known target;
+    match given with
+      | _ when known = 0 -> 0
+      | 0 when tag_of b target = 10 -> (
+        let fn := hypothesis b known (first b target);
+        match fn with
+          | 0 -> 0
+          | _ -> apply b fn (second b target)
+      )
+      | _                           -> given
+  )
+
+let assumed :=
+  | (b : bytes) (known target : u32) : u32 -> match known with
+    | 0 -> 0
+    | _ when convertible b (first b known) target -> second b known
+    | _                                           -> assumed b (third b known) target
+
+// The method for a constructor at its inputs.
+let {super} method_result :=
+  | (b : bytes) (rule target : u32) : u32 -> (
+    let item   := head_of b target;
+    let former := first b item;
+    let method := method_for b (first b rule) (second b former) item (second b rule);
+    let inputs := arguments b target - parameters b former;
+    let (fn, _, _) := run_method b rule method target inputs;
+    fn
   )
 
 // The methods follow the list of constructors and leave out those of a sum
@@ -98,7 +137,7 @@ let with_results :=
     let head := motive_for b (first b rule) (head_of b declared);
     match tag_of b declared with
       | _ when 0 < head -> (
-        let result := induct b (first b rule) (second b rule) value;
+        let result := induct b rule value;
         apply b fn (bound_by b 12 scope result)
       )
       | 46 -> (
@@ -150,9 +189,10 @@ let {super} derive_induction :=
     match motive_for b motives former with
       | 0 -> invalid_evidence b
       | _ -> (
-        let own := without b ty (indices b ty);
-        let _   := verify_motives b scope own motives;
-        let _   := verify_methods b scope motives own (second b former) (second b term);
+        let own  := without b ty (indices b ty);
+        let _    := verify_motives b scope own motives;
+        let rule := node b 51 0 motives (second b term) 0;
+        let _    := verify_methods b scope rule own (second b former) (second b term);
         goal_at b motives ty (third b term)
       )
   )
@@ -214,26 +254,27 @@ let sum_motive :=
     | _  -> node b 11 0 (fresh b) own (universe b rank)
 
 let verify_methods :=
-  | (b : bytes) (scope motives own item methods : u32) : u32 -> match item with
+  | (b : bytes) (scope rule own item methods : u32) : u32 -> match item with
     | 0 when methods = 0 -> 0
     | 0 -> invalid_evidence b
-    | _ when motive_for b motives (first b item) = 0 ->
-      verify_methods b scope motives own (third b item) methods
+    | _ when motive_for b (first b rule) (first b item) = 0 ->
+      verify_methods b scope rule own (third b item) methods
     | _ when tag_of b methods = 53 -> (
-      let claim := method_at b motives own item;
+      let claim := method_at b rule own item;
       let _     := kernel.verify_value b scope (first b methods) claim;
-      verify_methods b scope motives own (third b item) (second b methods)
+      verify_methods b scope rule own (third b item) (second b methods)
     )
     | _                            -> invalid_evidence b
 
-// The type of the method for a constructor c of the group of t a.
+// The type of the method for a constructor c of the group of t a. If c is a path, it
+// names the methods of the constructors at the ends of c.
 let {super} method_at :=
-  | (b : bytes) (motives own item : u32) : u32 -> (
+  | (b : bytes) (rule own item : u32) : u32 -> (
     let n        := arguments b own;
     let value    := with_last b item own n;
     let ty       := second b item;
     let declared := declared_after b ty n;
-    method_type b motives value declared (type_at b ty own)
+    method_type b rule value declared (type_at b ty own)
   )
 
 // From the type of c a, forall (y : d) -> ... -> t a i, the method gets
@@ -243,42 +284,59 @@ let {super} method_at :=
 // component whose sum has no motive adds nothing. The inputs keep their
 // braces.
 let method_type :=
-  | (b : bytes) (motives value declared ty : u32) : u32 -> match tag_of b ty with
+  | (b : bytes) (rule value declared ty : u32) : u32 -> match tag_of b ty with
     | 11 -> (
-      let domain := second b ty;
-      let key    := renewed b (first b ty);
-      let inner  := instance b ty key;
-      let rest   := method_type b motives (apply b value key) (third b declared) inner;
-      let given  := second b declared;
-      node b 11 0 key domain (with_hypotheses b motives 0 given domain key rest)
+      let domain  := second b ty;
+      let key     := renewed b (first b ty);
+      let inner   := instance b ty key;
+      let given   := second b declared;
+      let motives := first b rule;
+      let (claims, known) := hypotheses b motives 0 given domain key (0, third b rule);
+      let added := node b 51 0 motives (second b rule) known;
+      let rest  := method_type b added (apply b value key) (third b declared) inner;
+      node b 11 0 key domain (bound_by b 11 claims rest)
     )
-    | _  -> goal_at b motives ty value
+    | 36 -> higher.path_goal b rule ty value
+    | _  -> goal_at b (first b rule) ty value
 
-// The scope holds the inputs of the functions whose result the value is.
-let with_hypotheses :=
-  | (b : bytes) (motives scope declared ty value goal : u32) : u32 -> (
+// The hypotheses for the components of one input, as cells (30) with the last one first
+// and as bindings (25) of each component to its hypothesis. The scope holds the inputs
+// of the functions whose result the value is.
+let hypotheses :=
+  | (b : bytes) (motives scope declared ty value : u32) (found : (u32, u32))
+    : (u32, u32) -> (
     let head := motive_for b motives (head_of b declared);
     match tag_of b declared with
       | _ when 0 < head -> (
+        let (claims, known) := found;
         let claim := bound_by b 11 scope (goal_at b motives ty value);
-        node b 11 0 (fresh b) claim goal
+        let key   := fresh b;
+        let part  := stem b scope value;
+        (node b 30 0 key claim claims, node b 25 0 part key known)
       )
       | 46 -> (
         let start := substitution.project b value 0;
         let end   := substitution.project b value 1;
         let fiber := instance b ty start;
-        let rest  := with_hypotheses b motives scope (third b declared) fiber end goal;
-        with_hypotheses b motives scope (second b declared) (second b ty) start rest
+        let inner := second b declared;
+        let left  := hypotheses b motives scope inner (second b ty) start found;
+        hypotheses b motives scope (third b declared) fiber end left
       )
       | 11 -> (
         let key    := renewed b (first b ty);
         let inner  := node b 30 0 key (second b ty) scope;
         let result := instance b ty key;
         let given  := third b declared;
-        with_hypotheses b motives inner given result (apply b value key) goal
+        hypotheses b motives inner given result (apply b value key) found
       )
-      | _  -> goal
+      | _  -> found
   )
+
+// The function that a value applies to all inputs in the scope.
+let stem :=
+  | (b : bytes) (scope value : u32) : u32 -> match scope with
+    | 0 -> value
+    | _ -> stem b (third b scope) (first b value)
 
 // What the motives give for an element of type t a i: p i element.
 let {super} goal_at :=
@@ -304,7 +362,7 @@ let occurs_twice :=
 // older than all of the group cannot mention it. Any other one counts as an
 // occurrence, and so does a tag that no type holds. The index of a
 // projection reads as a leaf, and a dimension mentions no sum.
-let occurrence :=
+let {super} occurrence :=
   | (b : bytes) (former term : u32) : u32 -> (
     let depth := arena.enter b;
     let found := match tag_of b term with
@@ -474,6 +532,7 @@ let {super} misfit :=
   | (b : bytes) (own ty : u32) : u32 -> match tag_of b ty with
     | 11 when misplaced b own (second b ty) = 0 -> misfit b own (third b ty)
     | 11 -> second b ty
+    | 36 -> higher.misfit_path b own ty
     | _ when head_of b ty = head_of b own -> beyond_indices b own ty
     | _                                   -> ty
 

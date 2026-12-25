@@ -112,6 +112,7 @@ effects still have to do, and counts them.
 | PRF.PATH | [Path induction](../spec/12-kernel.md#path-induction) | [Induction](evidence/paths/induction.lyr) |
 | PRF.PAIR | [Dependent pairs](../spec/12-kernel.md#dependent-pairs) | [Pairs](evidence/pairs/dependent.lyr), [structures](evidence/pairs/structures.lyr) |
 | PRF.SUM | [Declared sums](../spec/12-kernel.md#declared-sums) | [Sums](evidence/sums/declared.lyr), [induction](evidence/sums/induction.lyr), [families](evidence/sums/families.lyr), [groups](evidence/sums/groups.lyr), [functions](evidence/sums/functions.lyr) |
+| PRF.HIGHER | [Sums with paths](../spec/12-kernel.md#sums-with-paths) | [Circle, suspension, truncation](evidence/sums/higher.lyr) |
 | PRF.UNIT | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | [Order](evidence/units/order.lyr) |
 | PRF.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope) | [Modules of proofs](evidence/units/modules.lyr) |
 | PRF.NUMBER | [Numbers](../spec/12-kernel.md#numbers) | [Laws](evidence/numbers/laws.lyr), [numbers in other terms](evidence/numbers/terms.lyr) and [proofs of orders](evidence/numbers/orders.lyr) |
@@ -582,8 +583,8 @@ bash .x/join.sh lyren/generate/generate.files |
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
 bash .x/join.sh "$d"/{dialect,arena,syntax,terms,faces,substitution,arithmetic}.lyr \
-  "$d"/{composition,transport,kernel,kernel_paths,kernel_sums,uses,numbers}.lyr \
-  "$d"/{paths,modules,pairs,sums,groups,check}.lyr \
+  "$d"/{composition,transport,kernel,kernel_paths,kernel_sums}.lyr \
+  "$d"/{higher,uses,numbers,paths,modules,pairs,sums,groups,check}.lyr \
   "$d"/{declarations,facts,display,specialize,executable}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/dependent"
 chmod 700 "$work"/{cases,replay,matrix,collect,generate,dependent}

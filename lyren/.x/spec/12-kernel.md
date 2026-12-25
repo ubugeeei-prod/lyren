@@ -264,8 +264,9 @@ comp (path {| j -> a j} l r) [f -> u] p
   result is constant where f holds and u at 1 is constant.
 - **Numbers.** Over `nat`, `u32` and `bool` the result is x if each side is x at every
   i. A proof of an order is x.
-- **Sums.** Over a sum without an index, equal constructors in x and in all sides are
-  composed input by input, like a pair of the inputs.
+- **Sums.** Over a sum without an index and without [paths](#sums-with-paths), equal
+  constructors in x and in all sides are composed input by input, like a pair of the
+  inputs.
 - **What stays.** Any other composition is neutral. So is one in a universe, and one
   without a side that holds. In particular `comp a [] x` does not convert to x over a
   type that is assumed.
@@ -415,6 +416,48 @@ r           : (∀ (x : t a) -> p x, ∀ (y : s a) -> q y)
   share. This list starts with one of the oldest sum, and no sum of the group
   mentions a younger one that is not in it. So groups depend only on older
   groups.
+
+## Sums with paths
+
+An alternative of a [declared sum](#declared-sums) can end in a path between two
+elements of the sum. `elim` takes a path over the motive for it. This is the stage
+contract of the [dependent checker](../../compiler/dependent/sums.md#sums-with-paths):
+
+```text
+let t := | (a : b) : type u -> (
+  | c d
+  | s {x y : t a} (z : e) : l = r
+)
+
+s      : ∀ {a : b} -> ∀ {x y : t a} -> ∀ (z : e) -> l = r
+elim p : ∀ (c : m) (s : n) (x : t a) -> p x
+n      : ∀ {x : t a} (h : p x) {y : t a} (k : p y) (z : e) ->
+         path {| i -> p (s z i)} (elim p c s l) (elim p c s r)
+
+elim p c s (s z i) = s h k z i    with h = elim p c s x and k = elim p c s y
+elim p c s (comp (t a) [f -> u] x)
+  = box {| i -> p (to i)} [f -> elim p c s u] (elim p c s x)
+```
+
+- **Elements.** `s z` is a path without points of its own, and `s z i` is an element of
+  the sum that is l at 0 and r at 1. It is not l elsewhere, so `s z` is not `refl` by
+  conversion.
+- **Ends.** l and r are elements of `t a` made of inputs and of the constructors before
+  s. An end cannot hold an induction over t, since that would need the method for s.
+- **Methods.** In the type of a method the inductions at the ends are computed. At a
+  constructor that is its method, and at an input x the hypothesis h. At `f z`, for an
+  input f with values in t a, it is the hypothesis for f at z.
+- **Boxes.** A [composition](#composition) in such a sum is an element of its own, also
+  if its base and all sides are the same constructor. An induction gives the box of the
+  values, over `to i`, the part of the composition up to i. In a sum without paths
+  constructors are still composed input by input.
+- **Transport.** Along a line of parameters a constructor that is no path moves input by
+  input. A point of a path and a box stay.
+- **Not here.** A family with an index has no such alternative (E38), and no alternative
+  ends in a path between paths or takes a path in its own sum (E38, E58). So pushouts and
+  truncations to propositions are in, and quotients to sets are not.
+- **Kernel.** It derives l and r with the constructors before s alone. It computes the
+  type of the method from the methods that it has checked before.
 
 ## Numbers
 

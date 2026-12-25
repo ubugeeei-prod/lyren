@@ -178,6 +178,48 @@ let five : first_and_empty.0 (node (5, empty)) = 5 := refl
   the other sums count as any other payload. Two motives for one sum, or one
   for a sum of another group, are no argument of `elim` (E37).
 
+## Sums with paths
+
+An alternative can end in a path between two elements of its sum. The circle has a
+point and a path from it to itself, and `elim` takes a value for each:
+
+```lyren
+let circle : type 0 := (
+  | base
+  | loop : base = base
+)
+
+let reverse : circle -> circle := elim (
+  | (x : circle) -> circle
+) base (| i -> loop (¬i))
+
+let truncated :=
+  | (a : type 0) : type 0 -> (
+    | point  a
+    | squash {x y : truncated a} : x = y
+  )
+
+let into :=
+  | {a b : type 0} (f : a -> b) (h : ∀ (x y : b) -> x = y) : (truncated a -> b) ->
+    elim (| (x : truncated a) -> b) f (| (r s : b) -> h r s)
+```
+
+- **Declaration.** The ends are elements of the sum, made of inputs and of the
+  constructors before. Another type is an error (E38), and so is an induction over the
+  sum in an end (E58) or a later constructor (E32). An end that is a constructor takes
+  the parameters of the declaration.
+- **Method.** It is a path over the motive. Its ends are the methods of the constructors
+  at the ends, applied to the hypotheses. So `into` needs only that all elements of b
+  are equal.
+- **Computation.** `reverse (loop i)` is `loop (¬i)` by conversion. A path that runs
+  around twice is a [box](paths.md#composition), and `reverse` takes it to a box again.
+  [Every point of the circle has a loop](../examples/dependent/circle.lyr), which an
+  induction with a motive about the point gives.
+- **What is missing.** Families with an index have no paths, and there are no paths
+  between paths. [The plan](cubical.md) has them for quotients.
+- **Implementation.** [higher.lyr](higher.lyr) has the rules, and
+  [PRF.HIGHER](../../.x/tests/evidence/sums/higher.lyr) the cases.
+
 ## Equality as a family
 
 With `equal a x : a -> type 0` and `same : equal a x x` a family can state
