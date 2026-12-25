@@ -1,73 +1,28 @@
 // The tool helper resolves the workspace's pins as operation 50. It reads
 // LYREN_HOME and checks the store. The driver keeps the process-local
 // bindings and the re-entry through a pinned lyren.
+
+// These components come from validated declarations or inventory names.
+let entry_path :=
+  | (dir part : u32) : u32 -> cat dir (literal "/") part
+
 let selection_mode := (
   | show_pins
   | verify_only
   | activate
 )
 
-// These components come from validated declarations or inventory names.
-let entry_path :=
-  | (dir part : u32) : u32 -> cat dir (literal "/") part
+let toolchain :=
+  | (action : u32) : u32 -> match true with
+    | _ when matches action "list"   -> out (call_tools 50 (literal "3") 0 0)
+    | _ when matches action "show"   -> inspect_workspace show_pins
+    | _ when matches action "verify" -> inspect_workspace verify_only
+    | _ -> fail "Expected lyren toolchain show, list or verify."
 
-let add_bin :=
-  | (prefix bin : u32) : u32 -> match true with
-    | _ when prefix = 0     -> bin
-    | _ when length bin = 0 -> prefix
-    | _                     -> cat prefix (literal ":") bin
-
-// Keep the inherited search path after all selected directories. Re-entry
-// through a pinned lyren must not prepend the same directories twice.
-let child_path :=
-  | (0 : u32) : u32 -> 0
-  | (prefix : u32) : u32 -> (
-    let key   := literal "PATH";
-    let old   := read_env key;
-    let n     := length prefix;
-    let start := clipped old n;
-    match true with
-      | _ when same prefix old   -> 0
-      | _ when same prefix start -> match record_byte old n with
-        | 58 -> 0
-        | _  -> bind_child key (add_bin prefix old)
-      | _                        -> bind_child key (add_bin prefix old)
-  )
-
-let launch :=
-  | (prefix : u32, driver : u32) : u32 -> (
-    let _ := child_path prefix;
-    match driver with
-      | 0 -> 0
-      | _ when current_driver driver -> 0
-      | _                            -> delegate driver
-  )
-
-// Bind bare argv[0] to the exact executable as well as extending PATH.
-// This keeps an unrelated bin directory from shadowing another pin.
-let bind_pins :=
-  | (b : bytes, i : u32, (prefix, driver) : (u32, u32)) : (u32, u32) ->
-    match get (b, i) with
-      | 0 -> (prefix, driver)
-      | _ -> (
-        let id   := column b i;
-        let at   := stop b i + 1;
-        let exe  := column b at;
-        let bin  := column b (stop b at + 1);
-        let _    := bind_child id exe;
-        let next := match matches id "lyren" with
-          | true  -> exe
-          | false -> driver;
-        bind_pins (b, line_end b i + 1, (add_bin prefix bin, next))
-      )
-
-let select_pins :=
-  | (mode : selection_mode) (rows : u32) : u32 -> (
-    let digit := match mode with
-      | show_pins   -> literal "0"
-      | verify_only -> literal "1"
-      | activate    -> literal "2";
-    call_tools 50 digit 0 rows
+let inspect_workspace :=
+  | (mode : selection_mode) : u32 -> (
+    let (dir, section, _) := find_root (current_path 0) false;
+    workspace_tools dir section mode
   )
 
 // The task section starts with an empty line and the pin rows up to the next
@@ -94,15 +49,61 @@ let workspace_tools :=
           )
       )
 
-let inspect_workspace :=
-  | (mode : selection_mode) : u32 -> (
-    let (dir, section, _) := find_root (current_path 0) false;
-    workspace_tools dir section mode
+let select_pins :=
+  | (mode : selection_mode) (rows : u32) : u32 -> (
+    let digit := match mode with
+      | show_pins   -> literal "0"
+      | verify_only -> literal "1"
+      | activate    -> literal "2";
+    call_tools 50 digit 0 rows
   )
 
-let toolchain :=
-  | (action : u32) : u32 -> match true with
-    | _ when matches action "list"   -> out (call_tools 50 (literal "3") 0 0)
-    | _ when matches action "show"   -> inspect_workspace show_pins
-    | _ when matches action "verify" -> inspect_workspace verify_only
-    | _ -> fail "Expected lyren toolchain show, list or verify."
+let launch :=
+  | (prefix : u32, driver : u32) : u32 -> (
+    let _ := child_path prefix;
+    match driver with
+      | 0 -> 0
+      | _ when current_driver driver -> 0
+      | _                            -> delegate driver
+  )
+
+// Keep the inherited search path after all selected directories. Re-entry
+// through a pinned lyren must not prepend the same directories twice.
+let child_path :=
+  | (0 : u32) : u32 -> 0
+  | (prefix : u32) : u32 -> (
+    let key   := literal "PATH";
+    let old   := read_env key;
+    let n     := length prefix;
+    let start := clipped old n;
+    match true with
+      | _ when same prefix old   -> 0
+      | _ when same prefix start -> match record_byte old n with
+        | 58 -> 0
+        | _  -> bind_child key (add_bin prefix old)
+      | _                        -> bind_child key (add_bin prefix old)
+  )
+
+let add_bin :=
+  | (prefix bin : u32) : u32 -> match true with
+    | _ when prefix = 0     -> bin
+    | _ when length bin = 0 -> prefix
+    | _                     -> cat prefix (literal ":") bin
+
+// Bind bare argv[0] to the exact executable as well as extending PATH.
+// This keeps an unrelated bin directory from shadowing another pin.
+let bind_pins :=
+  | (b : bytes, i : u32, (prefix, driver) : (u32, u32)) : (u32, u32) ->
+    match get (b, i) with
+      | 0 -> (prefix, driver)
+      | _ -> (
+        let id   := column b i;
+        let at   := stop b i + 1;
+        let exe  := column b at;
+        let bin  := column b (stop b at + 1);
+        let _    := bind_child id exe;
+        let next := match matches id "lyren" with
+          | true  -> exe
+          | false -> driver;
+        bind_pins (b, line_end b i + 1, (add_bin prefix bin, next))
+      )

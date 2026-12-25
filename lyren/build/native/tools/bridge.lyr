@@ -12,94 +12,13 @@ let bind_child :=
     store_word b binding_head (literal row)
   )
 
-let lookup_child :=
-  | (key h : u32) : u32 -> match h with
-    | 0 -> 0
-    | _ -> (
-      let row := buffer h;
-      match same key (load_word row 4) with
-        | true  -> load_word row 8
-        | false -> lookup_child key (load_word row 0)
-    )
-
-let binding :=
-  | (key : u32) -> lookup_child key (load_word (scratch 0) binding_head)
-
-// Convert separators only in a task record, before substituting argv[0].
-// An executable path or delegated CLI argument can itself contain tabs.
-let task_args :=
-  | (argv : u32) -> (
-    let b      := alloc (length argv);
-    let _      := read_all (data_fd 0) b 0 (size b);
-    let end    := task_fields b 0 (size b);
-    let _      := ensure (0 < end) "Invalid command argument.";
-    let fields := literal b;
-    let exe    := binding (slice fields 0 end);
-    match exe with
-      | 0 -> fields
-      | _ -> append exe (slice fields end (size b))
-  )
-
-let tool_request :=
-  | (op a b : u32) -> (
-    let helper := sibling_path (literal "lyren-tools");
-    let head   := separate helper (digits op);
-    match op with
-      | 30 -> (
-        let prefix := separate (literal ".") (binding (literal "PATH"));
-        separate head (separate prefix (original_args 1 a))
-      )
-      | 43 -> separate head a
-      | 45 -> separate head a
-      | 49 -> separate head (original_args 1 a)
-      | 50 -> separate head a
-      | _ when 45 < op     -> head
-      | _ when op - 26 < 6 -> separate head a
-      | _ -> (
-        let prefix := separate a (binding (literal "PATH"));
-        let args   := match op with
-          | 36 -> b
-          | _  -> task_args b;
-        separate head (separate prefix args)
-      )
-  )
-
-// The helper writes a diagnostic to fd 3 only on failure. In particular
-// a delegated driver can return any exit code without being reclassified.
-let tool_child :=
-  | (args : bytes) (src dst err : u32) -> (
-    let _ := io_result (host_dup (src, 0));
-    let _ := io_result (host_dup (dst, 1));
-    let _ := io_result (host_dup (err, 3));
-    let _ := host_command args;
-    process_exit 127
-  )
-
-let tool_reply :=
-  | (op data : u32) -> match op with
-    | 26 -> match length data with
-      | 0 -> 0
-      | _ -> slice data 1 (length data)
-    | 27 -> record_byte data 0
-    | 28 -> match same data (driver_path 0) with
-      | true  -> 1
-      | false -> 0
-    | _  -> data
-
-// A module's rejection (48) is a result for the caller, like that of a
-// filter. Any other exit without a diagnostic is a failure.
-let tool_status :=
-  | (op status err data : u32) -> match true with
-    | _ when 0 < length err -> fatal 0 0 err
-    | _ when op = 30    -> match status % 128 with
-      | 0 -> process_exit (status / 256)
-      | _ -> process_exit (128 + status % 128)
-    | _ when status = 0 -> tool_reply op data
-    | _ when op = 48    -> 2147483648 + data
-    | _                 -> fail "Workspace tool helper failed."
+// Keep wire tags at the helper boundary. Directory and driver bindings
+// are process-local and never require a request.
+let run_task :=
+  | (dir argv : u32) -> call_tools 12 dir argv 0
 
 let call_tools :=
-  | (op a b c : u32) -> (
+  | (op a b c : u32) : u32 -> (
     let request := tool_request op a b;
     let _      := ensure (length request < 32768) "Argument list too long (os error 7)";
     let direct := match op with
@@ -130,10 +49,91 @@ let call_tools :=
       )
   )
 
-// Keep wire tags at the helper boundary. Directory and driver bindings
-// are process-local and never require a request.
-let run_task :=
-  | (dir argv : u32) -> call_tools 12 dir argv 0
+let tool_request :=
+  | (op a b : u32) : u32 -> (
+    let helper := sibling_path (literal "lyren-tools");
+    let head   := separate helper (digits op);
+    match op with
+      | 30 -> (
+        let prefix := separate (literal ".") (binding (literal "PATH"));
+        separate head (separate prefix (original_args 1 a))
+      )
+      | 43 -> separate head a
+      | 45 -> separate head a
+      | 49 -> separate head (original_args 1 a)
+      | 50 -> separate head a
+      | _ when 45 < op     -> head
+      | _ when op - 26 < 6 -> separate head a
+      | _ -> (
+        let prefix := separate a (binding (literal "PATH"));
+        let args   := match op with
+          | 36 -> b
+          | _  -> task_args b;
+        separate head (separate prefix args)
+      )
+  )
+
+let binding :=
+  | (key : u32) : u32 -> lookup_child key (load_word (scratch 0) binding_head)
+
+let lookup_child :=
+  | (key h : u32) : u32 -> match h with
+    | 0 -> 0
+    | _ -> (
+      let row := buffer h;
+      match same key (load_word row 4) with
+        | true  -> load_word row 8
+        | false -> lookup_child key (load_word row 0)
+    )
+
+// Convert separators only in a task record, before substituting argv[0].
+// An executable path or delegated CLI argument can itself contain tabs.
+let task_args :=
+  | (argv : u32) : u32 -> (
+    let b      := alloc (length argv);
+    let _      := read_all (data_fd 0) b 0 (size b);
+    let end    := task_fields b 0 (size b);
+    let _      := ensure (0 < end) "Invalid command argument.";
+    let fields := literal b;
+    let exe    := binding (slice fields 0 end);
+    match exe with
+      | 0 -> fields
+      | _ -> append exe (slice fields end (size b))
+  )
+
+// The helper writes a diagnostic to fd 3 only on failure. In particular
+// a delegated driver can return any exit code without being reclassified.
+let tool_child :=
+  | (args : bytes) (src dst err : u32) : u32 -> (
+    let _ := io_result (host_dup (src, 0));
+    let _ := io_result (host_dup (dst, 1));
+    let _ := io_result (host_dup (err, 3));
+    let _ := host_command args;
+    process_exit 127
+  )
+
+// A module's rejection (48) is a result for the caller, like that of a
+// filter. Any other exit without a diagnostic is a failure.
+let tool_status :=
+  | (op status err data : u32) : u32 -> match true with
+    | _ when 0 < length err -> fatal 0 0 err
+    | _ when op = 30    -> match status % 128 with
+      | 0 -> process_exit (status / 256)
+      | _ -> process_exit (128 + status % 128)
+    | _ when status = 0 -> tool_reply op data
+    | _ when op = 48    -> 2147483648 + data
+    | _                 -> fail "Workspace tool helper failed."
+
+let tool_reply :=
+  | (op data : u32) : u32 -> match op with
+    | 26 -> match length data with
+      | 0 -> 0
+      | _ -> slice data 1 (length data)
+    | 27 -> record_byte data 0
+    | 28 -> match same data (driver_path 0) with
+      | true  -> 1
+      | false -> 0
+    | _  -> data
 
 let filter_task :=
   | (dir argv input : u32) -> call_tools 24 dir argv input

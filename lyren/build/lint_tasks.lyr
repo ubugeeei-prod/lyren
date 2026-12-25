@@ -1,9 +1,6 @@
 // The lint tasks of a workspace and lyren lint. A walk reads the inputs, and
 // the stamp of a task keeps the keys of those that were clean.
 
-let lint_one :=
-  | (path : u32) : u32 -> lint_source (own_linter 0) path (source_file path)
-
 // The linter of the package, by its path and the bytes that start it, or the
 // program of a repository rule. A task makes these bytes once for all inputs,
 // because nothing frees a second copy.
@@ -12,23 +9,8 @@ let linter := (
   | repository ready_program
 )
 
-let own_linter :=
-  | (_ : u32) : linter -> (
-    let path := image_path (tool "lint") image_table;
-    packaged (path, buffer path)
-  )
-
-// Run a linter on a file with its input, which stays open.
-let lint_report :=
-  | (program : linter) (src : u32) : u32 -> (
-    let _ := position_fd src 0;
-    match program with
-      | repository rule -> run_prepared rule src
-      | packaged (path, exe) -> (
-        let _ := trace_tool path;
-        filter_on exe src
-      )
-  )
+let lint_one :=
+  | (path : u32) : u32 -> lint_source (own_linter 0) path (source_file path)
 
 // Run the built-in linter on one source. Count the source if it has findings.
 let lint_source :=
@@ -44,6 +26,18 @@ let lint_source :=
       | _ -> show_report path data report
   )
 
+// Run a linter on a file with its input, which stays open.
+let lint_report :=
+  | (program : linter) (src : u32) : u32 -> (
+    let _ := position_fd src 0;
+    match program with
+      | repository rule -> run_prepared rule src
+      | packaged (path, exe) -> (
+        let _ := trace_tool path;
+        filter_on exe src
+      )
+  )
+
 // A leading SOH byte marks the output as a lint report, which the renderer
 // checks record by record. Tool errors such as the suite reader's "\nT1@3"
 // never start with it.
@@ -51,6 +45,12 @@ let show_report :=
   | (path data report : u32) : u32 -> (
     let _ := diagnostic path data (append (literal "\x01") report);
     1
+  )
+
+let own_linter :=
+  | (_ : u32) : linter -> (
+    let path := image_path (tool "lint") image_table;
+    packaged (path, buffer path)
   )
 
 // The last stamp, its length and a window of it. The word behind the window is the
@@ -116,6 +116,173 @@ let open_stamp :=
     let limit  := length old;
     let _      := read_all (data_fd 0) window 0 (chunk (limit, 32768));
     old_stamp (old, limit, window)
+  )
+
+let open_pieces :=
+  | (path : bytes) : pieces -> pieces (io_result (host_memfd path), alloc 32772)
+
+let add_piece :=
+  | (pieces (fd, window) : pieces) (b : bytes) (i end : u32) : u32 -> (
+    let used := load_word window 32768;
+    let next := used + end - i;
+    match 32768 < next with
+      | false -> (
+        let _ := put_bytes window used b i end;
+        store_word window 32768 next
+      )
+      | true  -> (
+        let _ := write_all fd window 0 used;
+        let _ := store_word window 32768 0;
+        add_piece (pieces (fd, window)) b i end
+      )
+  )
+
+// The graph, the path of an input behind the directory of the workspace, which has
+// so many bytes, the text of the input, the keys of the task and the rows that the
+// walk has found. What stays in these windows costs no calls to the store.
+let input_walk := new (bytes, (bytes, u32), bytes, lint_keys, pieces)
+
+// Read and hash every input once. Return those without a key in the last stamp, in
+// rows of a path and a text.
+let lint_walk :=
+  | (dir graph : u32) (keys : lint_keys) : bytes -> (
+    let path  := alloc 32768;
+    let root  := length dir;
+    let _     := read_all (data_fd 0) path 0 root;
+    let found := open_pieces "rows\x00";
+    let walk  := input_walk (buffer graph, (path, root), alloc 65536, keys, found);
+    let _     := walk_graph walk 0 0 root 16;
+    buffer (close_pieces found)
+  )
+
+// The packages stand in the order of their member rows. So keep the place of the next
+// member, the length of the path of the package and the place in the last stamp where
+// the search for the next key starts.
+let walk_graph :=
+  | (walk : input_walk) (i member base at : u32) : u32 -> (
+    let input_walk (b, (path, root), _, _, _) := walk;
+    let next := line_end b i + 1;
+    match true with
+      | _ when get (b, i) = 0 -> 0
+      | _ when column_is b i "workspace" ->
+        walk_graph walk next member base (visit_config walk root at)
+      | _ when column_is b i "package"   -> (
+        let row  := member_row b member;
+        let here := input_path path root b (third_column b row);
+        walk_graph walk next (line_end b row + 1) here (visit_config walk here at)
+      )
+      | _ when has_source b i -> (
+        let n := input_path path base b (third_column b i);
+        walk_graph walk next member base (visit_input walk n at)
+      )
+      | _                     -> walk_graph walk next member base at
+  )
+
+let visit_config :=
+  | (walk : input_walk) (n at : u32) : u32 -> (
+    let input_walk (_, (path, _), _, _, _) := walk;
+    visit_input walk (input_path path n ".config.lyr\x00" 0) at
+  )
+
+// Return the place behind the key of the input whose path has n bytes. An input that
+// has none becomes a row, and the search goes on at the same place. Only a text
+// without room in the window goes to the store before its key is known.
+let visit_input :=
+  | (walk : input_walk) (n at : u32) : u32 -> (
+    let input_walk (b, (path, root), text, keys, found) := walk;
+    let fd    := host_open (0, 0, path);
+    let count := match fd with
+      | _ when fd < 2147483648 -> read_window fd text 0
+      | _                      -> fd;
+    let long := match count with
+      | _ when count < size text  -> (
+        let _ := io_result (host_close fd);
+        0
+      )
+      | _ when count < 2147483648 -> read_fd fd
+      | _ -> match found_at path with
+        | readable whole -> read_fd whole
+        | unopened why   -> (
+          let rel := slice (first_bytes path n) (root + 1) n;
+          unread_source why (owned_source b 0 0 0 rel)
+        );
+    let start := hash_bytes path 0 n (1, 1);
+    let hash  := match long with
+      | 0 -> hash_bytes text 0 count start
+      | _ -> hash_field long start;
+    let next := keep_key keys at hash;
+    match next with
+      | 0 -> (
+        let data := match long with
+          | 0 -> first_bytes text count
+          | _ -> long;
+        let _ := store_word text 0 (first_bytes path n);
+        let _ := store_word text 4 data;
+        let _ := add_piece found text 0 8;
+        at
+      )
+      | _ -> next
+  )
+
+// Fill b from the file and return how many bytes it has. A full one may be only the
+// start of the file.
+let read_window :=
+  | (fd : u32) (b : bytes) (i : u32) : u32 -> match size b - i with
+    | 0 -> i
+    | _ -> (
+      let n := host_read (fd, i, size b - i, b);
+      match n with
+        | 0 -> i
+        | _ when n < 2147483648 -> read_window fd b (i + n)
+        | _                     -> n
+    )
+
+// The path of a source below the workspace, with the first target that has it. The
+// walk starts at the first row. It keeps the place of the next member and the member
+// row of the package.
+let owned_source :=
+  | (b : bytes) (i member owner path : u32) : u32 -> (
+    let next := line_end b i + 1;
+    match true with
+      | _ when get (b, i) = 0 -> path
+      | _ when column_is b i "package" -> (
+        let row := member_row b member;
+        owned_source b next (line_end b row + 1) row path
+      )
+      | _ when has_source b i -> match same path (declared_source b owner i) with
+        | true  -> cat path (literal " of ") (row_label b owner i)
+        | false -> owned_source b next member owner path
+      | _                     -> owned_source b next member owner path
+  )
+
+let member_row :=
+  | (b : bytes) (i : u32) : u32 -> match column_is b i "member" with
+    | false -> member_row b (line_end b i + 1)
+    | true  -> i
+
+let has_source :=
+  | (b : bytes) (i : u32) : bool -> match true with
+    | _ when column_is b i "binary" -> true
+    | _ when column_is b i "suite"  -> true
+    | _                             -> column_is b i "library"
+
+// The path in row i, which starts at the package. That may be the workspace itself.
+let declared_source :=
+  | (b : bytes) (owner i : u32) : u32 -> (
+    let dir    := column b (third_column b owner);
+    let source := column b (third_column b i);
+    match is dir "." with
+      | true  -> source
+      | false -> cat dir (literal "/") source
+  )
+
+let third_column :=
+  | (b : bytes) (i : u32) : u32 -> stop b (stop b i + 1) + 1
+
+let row_label :=
+  | (b : bytes) (owner i : u32) : u32 -> (
+    let start := cat (literal "//") (column b (stop b owner + 1)) (literal ":");
+    append start (column b (stop b i + 1))
   )
 
 // The key of an input is the hash of its path and data with that of the
@@ -185,121 +352,6 @@ let key_place :=
     | _ when equal_chunk b i key 0 16 -> i
     | _                               -> key_place b (i + 16) end key
 
-let open_pieces :=
-  | (path : bytes) : pieces -> pieces (io_result (host_memfd path), alloc 32772)
-
-let add_piece :=
-  | (pieces (fd, window) : pieces) (b : bytes) (i end : u32) : u32 -> (
-    let used := load_word window 32768;
-    let next := used + end - i;
-    match 32768 < next with
-      | false -> (
-        let _ := put_bytes window used b i end;
-        store_word window 32768 next
-      )
-      | true  -> (
-        let _ := write_all fd window 0 used;
-        let _ := store_word window 32768 0;
-        add_piece (pieces (fd, window)) b i end
-      )
-  )
-
-// All pieces as a record.
-let close_pieces :=
-  | (pieces (fd, window) : pieces) : u32 -> (
-    let _ := write_all fd window 0 (load_word window 32768);
-    read_fd fd
-  )
-
-// The graph, the path of an input behind the directory of the workspace, which has
-// so many bytes, the text of the input, the keys of the task and the rows that the
-// walk has found. What stays in these windows costs no calls to the store.
-let input_walk := new (bytes, (bytes, u32), bytes, lint_keys, pieces)
-
-// Read and hash every input once. Return those without a key in the last stamp, in
-// rows of a path and a text.
-let lint_walk :=
-  | (dir graph : u32) (keys : lint_keys) : bytes -> (
-    let path  := alloc 32768;
-    let root  := length dir;
-    let _     := read_all (data_fd 0) path 0 root;
-    let found := open_pieces "rows\x00";
-    let walk  := input_walk (buffer graph, (path, root), alloc 65536, keys, found);
-    let _     := walk_graph walk 0 0 root 16;
-    buffer (close_pieces found)
-  )
-
-// The packages stand in the order of their member rows. So keep the place of the next
-// member, the length of the path of the package and the place in the last stamp where
-// the search for the next key starts.
-let walk_graph :=
-  | (walk : input_walk) (i member base at : u32) : u32 -> (
-    let input_walk (b, (path, root), _, _, _) := walk;
-    let next := line_end b i + 1;
-    match true with
-      | _ when get (b, i) = 0 -> 0
-      | _ when column_is b i "workspace" ->
-        walk_graph walk next member base (visit_config walk root at)
-      | _ when column_is b i "package"   -> (
-        let row  := member_row b member;
-        let here := input_path path root b (third_column b row);
-        walk_graph walk next (line_end b row + 1) here (visit_config walk here at)
-      )
-      | _ when has_source b i -> (
-        let n := input_path path base b (third_column b i);
-        walk_graph walk next member base (visit_input walk n at)
-      )
-      | _                     -> walk_graph walk next member base at
-  )
-
-let member_row :=
-  | (b : bytes) (i : u32) : u32 -> match column_is b i "member" with
-    | false -> member_row b (line_end b i + 1)
-    | true  -> i
-
-let third_column :=
-  | (b : bytes) (i : u32) : u32 -> stop b (stop b i + 1) + 1
-
-let has_source :=
-  | (b : bytes) (i : u32) : bool -> match true with
-    | _ when column_is b i "binary" -> true
-    | _ when column_is b i "suite"  -> true
-    | _                             -> column_is b i "library"
-
-// The path of a source below the workspace, with the first target that has it. The
-// walk starts at the first row. It keeps the place of the next member and the member
-// row of the package.
-let owned_source :=
-  | (b : bytes) (i member owner path : u32) : u32 -> (
-    let next := line_end b i + 1;
-    match true with
-      | _ when get (b, i) = 0 -> path
-      | _ when column_is b i "package" -> (
-        let row := member_row b member;
-        owned_source b next (line_end b row + 1) row path
-      )
-      | _ when has_source b i -> match same path (declared_source b owner i) with
-        | true  -> cat path (literal " of ") (row_label b owner i)
-        | false -> owned_source b next member owner path
-      | _                     -> owned_source b next member owner path
-  )
-
-// The path in row i, which starts at the package. That may be the workspace itself.
-let declared_source :=
-  | (b : bytes) (owner i : u32) : u32 -> (
-    let dir    := column b (third_column b owner);
-    let source := column b (third_column b i);
-    match is dir "." with
-      | true  -> source
-      | false -> cat dir (literal "/") source
-  )
-
-let row_label :=
-  | (b : bytes) (owner i : u32) : u32 -> (
-    let start := cat (literal "//") (column b (stop b owner + 1)) (literal ":");
-    append start (column b (stop b i + 1))
-  )
-
 // Put the path in a column behind the first n bytes and return the length of both.
 // The longer path of an input before this one may still stand there, so end it.
 let input_path :=
@@ -313,61 +365,9 @@ let input_path :=
     all
   )
 
-let visit_config :=
-  | (walk : input_walk) (n at : u32) : u32 -> (
-    let input_walk (_, (path, _), _, _, _) := walk;
-    visit_input walk (input_path path n ".config.lyr\x00" 0) at
+// All pieces as a record.
+let close_pieces :=
+  | (pieces (fd, window) : pieces) : u32 -> (
+    let _ := write_all fd window 0 (load_word window 32768);
+    read_fd fd
   )
-
-// Return the place behind the key of the input whose path has n bytes. An input that
-// has none becomes a row, and the search goes on at the same place. Only a text
-// without room in the window goes to the store before its key is known.
-let visit_input :=
-  | (walk : input_walk) (n at : u32) : u32 -> (
-    let input_walk (b, (path, root), text, keys, found) := walk;
-    let fd    := host_open (0, 0, path);
-    let count := match fd with
-      | _ when fd < 2147483648 -> read_window fd text 0
-      | _                      -> fd;
-    let long := match count with
-      | _ when count < size text  -> (
-        let _ := io_result (host_close fd);
-        0
-      )
-      | _ when count < 2147483648 -> read_fd fd
-      | _ -> match found_at path with
-        | readable whole -> read_fd whole
-        | unopened why   -> (
-          let rel := slice (first_bytes path n) (root + 1) n;
-          unread_source why (owned_source b 0 0 0 rel)
-        );
-    let start := hash_bytes path 0 n (1, 1);
-    let hash  := match long with
-      | 0 -> hash_bytes text 0 count start
-      | _ -> hash_field long start;
-    let next := keep_key keys at hash;
-    match next with
-      | 0 -> (
-        let data := match long with
-          | 0 -> first_bytes text count
-          | _ -> long;
-        let _ := store_word text 0 (first_bytes path n);
-        let _ := store_word text 4 data;
-        let _ := add_piece found text 0 8;
-        at
-      )
-      | _ -> next
-  )
-
-// Fill b from the file and return how many bytes it has. A full one may be only the
-// start of the file.
-let read_window :=
-  | (fd : u32) (b : bytes) (i : u32) : u32 -> match size b - i with
-    | 0 -> i
-    | _ -> (
-      let n := host_read (fd, i, size b - i, b);
-      match n with
-        | 0 -> i
-        | _ when n < 2147483648 -> read_window fd b (i + n)
-        | _                     -> n
-    )

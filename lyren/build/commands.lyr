@@ -1,25 +1,24 @@
-// The task list and graph are fixed for one invocation. A dry run and an
-// explanation plan every step as well, so they report a bad target.
-let tasks :=
-  | (dir source : u32) (inputs : planning) (id flag : u32) (choice : lane_choice)
-    : u32 -> (
-    let request := cat id (lf 0) source;
-    let marked  := match runs_steps flag with
-      | true  -> append (literal "!") request
-      | false -> request;
-    let plan  := invoke ("tasks", marked, config_path dir, source);
-    let b     := buffer plan;
-    let list  := step_list (dir, source, inputs, plan, b);
-    let rows  := step_rows b (alloc (step_count b 0 0 * 4)) 0 0;
-    let plans := plan_steps list rows;
-    match true with
-      | _ when matches flag "--explain" -> (
-        let query := append (literal "?") request;
-        out (invoke ("tasks", query, config_path dir, source))
+// A .config.lyr is checked and compiled but never run.
+let check_source :=
+  | (path : u32) (mode : bytes) : u32 -> (
+    let source := source_file path;
+    match is (basename path) ".config.lyr" with
+      | true  -> located (module_program source) path source
+      | false -> (
+        let reply := specialized mode path source;
+        match true with
+          | _ when matches reply "D" -> 0
+          | _ when matches reply "S" -> check_unit (single_unit path source)
+          | _                        -> fail "Invalid checker response."
       )
-      | _ when matches flag "--dry-run" -> out plan
-      | _                               -> run_steps list rows plans choice 0
   )
+
+// The shared Lyren filter returns S only before any checking. A failed
+// dependent check is terminal, including in a native S0 package. The filter
+// knows no modules, so it reads the file without what this one imports.
+let specialized :=
+  | (mode : bytes) (path source : u32) : u32 ->
+    invoke ("specialize", append (literal mode) source, path, source)
 
 // Resolve the checker beside this executable. Neither the project nor
 // PATH may supply a missing checker. The tool helper validates its reply, which
@@ -35,28 +34,6 @@ let check_unit :=
     match length reply with
       | 0 -> 0
       | _ -> show_single one reply
-  )
-
-// The shared Lyren filter returns S only before any checking. A failed
-// dependent check is terminal, including in a native S0 package. The filter
-// knows no modules, so it reads the file without what this one imports.
-let specialized :=
-  | (mode : bytes) (path source : u32) : u32 ->
-    invoke ("specialize", append (literal mode) source, path, source)
-
-// A .config.lyr is checked and compiled but never run.
-let check_source :=
-  | (path : u32) (mode : bytes) : u32 -> (
-    let source := source_file path;
-    match is (basename path) ".config.lyr" with
-      | true  -> located (module_program source) path source
-      | false -> (
-        let reply := specialized mode path source;
-        match true with
-          | _ when matches reply "D" -> 0
-          | _ when matches reply "S" -> check_unit (single_unit path source)
-          | _                        -> fail "Invalid checker response."
-      )
   )
 
 let source_types :=
@@ -77,6 +54,17 @@ let program_unit :=
     match program = source with
       | true  -> single_unit path source
       | false -> alone path program
+  )
+
+// Only S delegates to C0. A failed dependent check is terminal.
+let checked_source :=
+  | (reply input : u32) : u32 -> (
+    let prefix := "let main :=";
+    match true with
+      | _ when matches reply "S"          -> input
+      | _ when length reply < size prefix -> fail "Short specialization response."
+      | _ when equal_literal prefix 0     -> reply
+      | _                                 -> fail "Invalid specialization response."
   )
 
 // The program of a unit and its image, for a command that runs it. The linker
@@ -120,15 +108,94 @@ let workspace_source :=
         )
     )
 
-// Only S delegates to C0. A failed dependent check is terminal.
-let checked_source :=
-  | (reply input : u32) : u32 -> (
-    let prefix := "let main :=";
-    match true with
-      | _ when matches reply "S"          -> input
-      | _ when length reply < size prefix -> fail "Short specialization response."
-      | _ when equal_literal prefix 0     -> reply
-      | _                                 -> fail "Invalid specialization response."
+// A file suite needs the rows of the root alone, so the module of a member
+// cannot stop it. There are none outside of a workspace or for no directory.
+let open_root :=
+  | (start : u32) : planning -> (
+    let (dir, _, rows, _) := find_root start true;
+    planning (
+      dir      := dir,
+      graph    := graph_rows rows,
+      pending  := alloc 4,
+      reusable := false,
+      ledger   := open_ledger dir rows,
+    )
+  )
+
+// Options start at argument base, after the command and its target.
+let workspace :=
+  | (cmd target base : u32) : u32 -> (
+    let (source, inputs) := open_workspace 0;
+    let planning (dir := dir, graph := graph, ..) := inputs;
+
+    // --frozen may come first or last, around one flag or a pair of an option
+    // and its value.
+    let leading := matches (option base) "--frozen";
+    let offset  := match leading with
+      | true  -> base + 1
+      | false -> base;
+    let flag := option offset;
+    let tail := match true with
+      | _ when matches flag "--profile" -> offset + 2
+      | _ when matches flag "--jobs"    -> offset + 2
+      | _ when flag = 0                 -> offset
+      | _                               -> offset + 1;
+    let trailing := is (option tail) "--frozen";
+    let end      := match trailing with
+      | true  -> tail + 1
+      | false -> tail;
+    let _      := ensure (option end = 0) "Unexpected workspace option.\n";
+    let frozen := match leading with
+      | true  -> true
+      | false -> trailing;
+    let _ := match frozen with
+      | true  -> verify_packages dir graph
+      | false -> 0;
+    let result := match true with
+      | _ when matches cmd "pkg"   -> (
+        let _ := ensure (flag = 0) "Expected only --frozen after pkg action.\n";
+        packages dir graph target frozen
+      )
+      | _ when matches cmd "tasks" -> (
+        let request := append (lf 0) source;
+        out (invoke ("tasks", request, config_path dir, source))
+      )
+      | _ when matches cmd "run"   -> (
+        let usage := "Expected --dry-run, --explain or --jobs N.";
+        let _     := match true with
+          | _ when runs_steps flag          -> 0
+          | _ when matches flag "--explain" -> 0
+          | _                               -> ensure (matches flag "--dry-run") usage;
+        tasks dir source inputs (name target) flag (lanes_option offset)
+      )
+      | _ when matches cmd "build" -> (
+        let mode := match flag with
+          | 0 -> literal "dev"
+          | _ -> profile_arg flag (offset + 1);
+        match target with
+          | 0 -> build_all inputs source mode (lanes_option 2)
+          | _ -> (
+            let plan := target_plan inputs to_build (plan_request target mode) 0;
+            build inputs source plan target mode
+          )
+      )
+      | _ when matches cmd "plan"  -> (
+        let _ := ensure (target = 0) "Expected lyren plan without arguments.\n";
+        out (execute ("plan", append (literal "@plan\n") graph))
+      )
+      | _ when matches cmd "lint"  ->
+        lint_workspace dir graph false 0 (own_turns from_machine)
+      | _                          -> fail "Unknown command. Try lyren --help.\n";
+
+    // A dry run, an explanation and every command but run and build leave the
+    // cache alone.
+    let update := match true with
+      | _ when matches cmd "run" -> runs_steps flag
+      | _                        -> matches cmd "build";
+    let _ := match update with
+      | true  -> commit inputs
+      | false -> 0;
+    result
   )
 
 // The tasks of the workspace around the current directory, and the graph
@@ -155,19 +222,39 @@ let open_workspace :=
     (section, planned)
   )
 
-// A file suite needs the rows of the root alone, so the module of a member
-// cannot stop it. There are none outside of a workspace or for no directory.
-let open_root :=
-  | (start : u32) : planning -> (
-    let (dir, _, rows, _) := find_root start true;
-    planning (
-      dir      := dir,
-      graph    := graph_rows rows,
-      pending  := alloc 4,
-      reusable := false,
-      ledger   := open_ledger dir rows,
-    )
+let runs_steps :=
+  | (flag : u32) : bool -> match flag with
+    | 0 -> true
+    | _ -> matches flag "--jobs"
+
+// The task list and graph are fixed for one invocation. A dry run and an
+// explanation plan every step as well, so they report a bad target.
+let tasks :=
+  | (dir source : u32) (inputs : planning) (id flag : u32) (choice : lane_choice)
+    : u32 -> (
+    let request := cat id (lf 0) source;
+    let marked  := match runs_steps flag with
+      | true  -> append (literal "!") request
+      | false -> request;
+    let plan  := invoke ("tasks", marked, config_path dir, source);
+    let b     := buffer plan;
+    let list  := step_list (dir, source, inputs, plan, b);
+    let rows  := step_rows b (alloc (step_count b 0 0 * 4)) 0 0;
+    let plans := plan_steps list rows;
+    match true with
+      | _ when matches flag "--explain" -> (
+        let query := append (literal "?") request;
+        out (invoke ("tasks", query, config_path dir, source))
+      )
+      | _ when matches flag "--dry-run" -> out plan
+      | _                               -> run_steps list rows plans choice 0
   )
+
+// The option --jobs N at argument i, if it is there.
+let lanes_option :=
+  | (i : u32) : lane_choice -> match matches (option i) "--jobs" with
+    | true  -> lanes_given (lane_count (option (i + 1)))
+    | false -> from_machine
 
 // Without a label, build every binary of the graph. Each one uses the plan
 // slot, key and product of its own label, so a labeled request for the same
@@ -257,91 +344,4 @@ let says_why :=
       | _ when n < size line -> true
       | _ when matches (slice text (n - size line) n) line -> false
       | _                                                  -> true
-  )
-
-// The option --jobs N at argument i, if it is there.
-let lanes_option :=
-  | (i : u32) : lane_choice -> match matches (option i) "--jobs" with
-    | true  -> lanes_given (lane_count (option (i + 1)))
-    | false -> from_machine
-
-let runs_steps :=
-  | (flag : u32) : bool -> match flag with
-    | 0 -> true
-    | _ -> matches flag "--jobs"
-
-// Options start at argument base, after the command and its target.
-let workspace :=
-  | (cmd target base : u32) : u32 -> (
-    let (source, inputs) := open_workspace 0;
-    let planning (dir := dir, graph := graph, ..) := inputs;
-
-    // --frozen may come first or last, around one flag or a pair of an option
-    // and its value.
-    let leading := matches (option base) "--frozen";
-    let offset  := match leading with
-      | true  -> base + 1
-      | false -> base;
-    let flag := option offset;
-    let tail := match true with
-      | _ when matches flag "--profile" -> offset + 2
-      | _ when matches flag "--jobs"    -> offset + 2
-      | _ when flag = 0                 -> offset
-      | _                               -> offset + 1;
-    let trailing := is (option tail) "--frozen";
-    let end      := match trailing with
-      | true  -> tail + 1
-      | false -> tail;
-    let _      := ensure (option end = 0) "Unexpected workspace option.\n";
-    let frozen := match leading with
-      | true  -> true
-      | false -> trailing;
-    let _ := match frozen with
-      | true  -> verify_packages dir graph
-      | false -> 0;
-    let result := match true with
-      | _ when matches cmd "pkg"   -> (
-        let _ := ensure (flag = 0) "Expected only --frozen after pkg action.\n";
-        packages dir graph target frozen
-      )
-      | _ when matches cmd "tasks" -> (
-        let request := append (lf 0) source;
-        out (invoke ("tasks", request, config_path dir, source))
-      )
-      | _ when matches cmd "run"   -> (
-        let usage := "Expected --dry-run, --explain or --jobs N.";
-        let _     := match true with
-          | _ when runs_steps flag          -> 0
-          | _ when matches flag "--explain" -> 0
-          | _                               -> ensure (matches flag "--dry-run") usage;
-        tasks dir source inputs (name target) flag (lanes_option offset)
-      )
-      | _ when matches cmd "build" -> (
-        let mode := match flag with
-          | 0 -> literal "dev"
-          | _ -> profile_arg flag (offset + 1);
-        match target with
-          | 0 -> build_all inputs source mode (lanes_option 2)
-          | _ -> (
-            let plan := target_plan inputs to_build (plan_request target mode) 0;
-            build inputs source plan target mode
-          )
-      )
-      | _ when matches cmd "plan"  -> (
-        let _ := ensure (target = 0) "Expected lyren plan without arguments.\n";
-        out (execute ("plan", append (literal "@plan\n") graph))
-      )
-      | _ when matches cmd "lint"  ->
-        lint_workspace dir graph false 0 (own_turns from_machine)
-      | _                          -> fail "Unknown command. Try lyren --help.\n";
-
-    // A dry run, an explanation and every command but run and build leave the
-    // cache alone.
-    let update := match true with
-      | _ when matches cmd "run" -> runs_steps flag
-      | _                        -> matches cmd "build";
-    let _ := match update with
-      | true  -> commit inputs
-      | false -> 0;
-    result
   )
