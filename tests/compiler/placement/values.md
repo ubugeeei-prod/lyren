@@ -192,24 +192,6 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | pattern_whole | A final name takes the whole sum. | `heap+4 heap-4`, then `value 4` |
 | pattern_hidden | An input named `nil` hides the constructor, so `nil` is a binder. | `value 1` |
 | pattern_order | `cons (_, nil)` before `cons (3, _)`, and `cons _` for both fields. | `value 32` |
-| cycle_deep | `even 100001`, whose every call is a tail call of the other function. | `value false` |
-| cycle_lists | `odd` and `even` take a list apart in turn. | `value true` |
-| cycle_inputs | Three members with two inputs, one, and a unit beside two. | `value 22` |
-| cycle_joined | Two cycles through one function form one group of three, beside a group of two. | `value 53` |
-| cycle_main | `main` is a member of a group. | `value 4` |
-| cycle_failure | The third request fails two calls deep. | `r+2 r+8 r!0 r-8 r-2`, then `fail oom` |
-| cycle_region | A result that may lie in a closed provider only through a function still being typed. | rejected region at `a` |
-| cycle_unstated | A function without a written result type is called back. | unsupported recursion at `a` |
-| cycle_five | Five functions in a ring, one typed within another. | `value 5` |
-| cycle_nine | Nine of them. | limit 10 at `i` |
-| call_chain | Eight functions, each above the one that it calls, which the generator types from the last one up. | `value 512` |
-| call_template | A function that calls one for any type, above a chain that is typed first. | `value 40` |
-| call_unreached | Functions that main never reaches: a cycle that names a function in use and chooses an instance of its own. | `log 7 0`, then `value 10` |
-| reached_alone | Declarations that main never names, and that no native program can use yet. | `value 10` |
-| reached_many | Nine sums of 32 constructors each, of which main names one. | `value 4` |
-| cycle_forward | A member whose whole body is a call, in a ring that 100,000 rounds run. | `value 5` |
-| cycle_wide | An `i64` and nested patterns in two functions that take a list apart in turn. | the events, a log of three numbers, then `value 9223372021854775803` |
-| cycle_piped | 100,000 calls round a ring as the last stages of pipelines. | `value 249999999999999` |
 | drop_list | 2,048 cells, each the last field of the next, and the [drop](README.md#depth-of-a-drop) of them all. | 2,048 times `heap-N`, `heap 2048`, then `value 5` |
 | drop_chain | 2,048 cells, each the first field of the next: more than calls can nest. | 2,048 times `heap-N`, `heap 2048`, then `value 5` |
 | drop_tree | 128 nodes, each the last field of the next, over leaves with a number. | 128 times `heap-N`, `heap-0` to `heap-128`, `heap 257`, then `value 5` |
@@ -554,13 +536,6 @@ and equal_signs at the same offset, leaves equal_guessed unsupported at its
 `let`, and does not read the recursion of
 equal_cycle and equal_inner.
 
-It accepts cycle_lists and cycle_wide, whose runs give the same values. The other cycle
-programs recurse on words, which nothing certifies, so without a signature
-that writes `/ diverge` the checker leaves them unsupported, and their values
-come from the rules, worked out by hand. With one it accepts cycle_main and cycle_five, whose runs give 4 and 5.
-It accepts call_chain, call_unreached, reached_alone and reached_many, whose runs give
-the same values and logs.
-
 It accepts divide_model, divide_dynamic, divide_piped and divide_width, whose
 runs give the same values and 28, and divide_failure and divide_refused, whose
 runs fail as the programs do. The runs of divide_widths and divide_signs log
@@ -661,7 +636,8 @@ option_array, option_wider, marks_past, words_many and unit_doubled, whose verdi
 are the generator's own. It rejects enum_cover and enum_other at the same offsets and
 leaves enum_array and the other four open programs unsupported.
 
-The programs of [results and failures](results.md), of [slices](slices.md), of
+The programs of [functions that call each other](cycles.md), of
+[results and failures](results.md), of [slices](slices.md), of
 [wide integers](integers.md), of [writes](writes.md), of [storage](storage.md), of
 [futures and tasks](futures.md), of [pointers](pointers.md), of
 [sums that copy](variants.md) and of [lent owners](loans.md) stand on pages of
