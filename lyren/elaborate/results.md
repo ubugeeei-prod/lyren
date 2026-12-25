@@ -87,9 +87,9 @@ since [chapter 21](../.x/spec/21-resources.md#typed-failure-composition)
 finds the failures before it looks at what surrounds them. The same body is
 no `result u32 string`, a type error.
 
-A body may fail with several types. Its result would hold a
-[sum](#sums-without-a-name) of them, which this checker does not build yet. [`attempt e`](#one-failure-of-several) takes them one at
-a time, and `let _ :=` drops the result whatever the failures are. A bare
+A body may fail with several types. Its result holds a
+[sum of them](#several-failures) then. [`attempt e`](#one-failure-of-several) takes them
+one at a time, and `let _ :=` drops the result whatever the failures are. A bare
 `/ fail` and the failure of a record's initializer leave the type unknown, and so
 does a type that is open where a function without a written row ends, as that of
 `fail none`. A scope that is kept is then unsupported `effects`. So is one whose
@@ -112,6 +112,48 @@ unsupported. A text takes `string` at once and is unsupported
 under an expected `result t str`, while any other type of error than the
 expected one is a type error.
 [EFF.FAIL](../.x/tests/effects/failure/kept.lyr) shows each rule.
+
+## Several failures
+
+`with attempt (body)` around failures of two types gives an error of type `(a | b)`,
+and of three types `(a | (b | c))`, as
+[chapter 21](../.x/spec/21-resources.md#typed-failure-composition) builds it:
+
+```lyren
+let work : u64 -> u32 / alloc, fail oom, fail bounds :=
+  | i -> (
+    let xs : array u32 3 := [1, 2, 3];
+    let (box n) := box (u32 7);
+    xs[i] + n
+  )
+
+let main :=
+  | () -> match with attempt (work 9) with
+    | ok n        -> n
+    | err (inl _) -> 0
+    | err (inr _) -> 1
+```
+
+The order of the alternatives follows from the types and from nothing else, so another
+order of the requests or of the row gives the same type, and a type that is expected
+there changes no tag. The types of the prelude come in the order of their names, which
+is `bool`, `bounds`, `int`, `invalid_shift`, `oom`, `out_of_range`, `string`, `uint` and
+`zero_divisor`. `u8` is `uint 8`, so `u8`, `u16` and `u32` come in the order of their
+widths. The types that one module declares come in the order of the bytes of their
+names.
+
+[captures.lyr](captures.lyr) finds this order, and the evaluator and the generator read
+it from the [answers](README.md) of the settling filter. These bodies are unsupported
+`effects`, since the order or the type is not known:
+
+- A type of the prelude beside one that the program declares, or two types of different
+  modules. The chapter compares fully qualified names, and no chapter spells that of a
+  type of the prelude or of one in a module without a header.
+- A type that holds others, as a tuple, an option, a declared type with an argument or
+  such a sum itself, beside another type.
+- A name with letters beyond ASCII beside another one.
+- A parameter of the declaration, a numeral without a type of its own or an effect
+  variable, which may stand for one more failure.
 
 ## One failure of several
 

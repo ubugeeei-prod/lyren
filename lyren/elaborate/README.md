@@ -64,7 +64,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
    each node for the filters behind the checker, which read them with
    [marked.lyr](marked.lyr). The settling filter goes without.
    [rows.lyr](rows.lyr) compares and joins sets that name variables, regions and
-   payloads, and solves the variables of one.
+   payloads, and solves the variables of one. [captures.lyr](captures.lyr) makes the
+   sum of several failures.
 7. [unify.lyr](unify.lyr) copies and unifies types.
    [function_regions.lyr](function_regions.lyr) tells whether a function lends what
    the type that it meets says.
@@ -238,7 +239,7 @@ parameter that no binder in it makes, two effects without an order or
 anything else without a faithful spelling, see [spelling.lyr](spelling.lyr),
 leaves `accepted` alone, so a line never shows part of a type. Its request `E`
 writes, for a unit that `C` accepts, what the reference evaluator reads after the
-tree image and the generator after its table: `LTR8`, the number of `default`
+tree image and the generator after its table: `LTR9`, the number of `default`
 calls, then each call's node and the name node of the nominal declaration whose
 unit entry it runs, then the node and the type of each numeral that was checked
 against a type or got one from its uses or by default, and a zero, then each product
@@ -263,8 +264,10 @@ first, and a row with a zero and the number to add ends each index. After the ze
 the types that uses gave the type parameters which an
 [entry names](handlers.md#entries-with-parameters), and a zero: where the name of the
 use starts, the name node of the parameter and the type. `write_type` in
-[answers.lyr](answers.lyr) lists the three words of each part of a type. Any other unit
-makes `E` write nothing and trap.
+[answers.lyr](answers.lyr) lists the three words of each part of a type. Last come
+the attempts around [several failures](results.md#several-failures), each by where it
+starts and the type of its error, and a zero. Any other unit makes `E` write nothing
+and trap.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/log.lyr | parse > log.image

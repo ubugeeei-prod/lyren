@@ -1,0 +1,293 @@
+// EFF.FAIL - 21, Typed failure composition: attempt around failures of several types
+// gives the sum of them, whose order follows from the types alone.
+
+// Storage and an index fail in one body, as programs with vectors do.
+let storage_and_index := (
+  id := "EFF.FAIL.292",
+  source := raw """
+    let at_place : array u32 3 -> u64 -> u32 / fail bounds :=
+      | xs i -> xs[i]
+
+    let work : u64 -> u32 / alloc, fail oom, fail bounds :=
+      | i -> (
+        let (box m) := box (u32 7);
+        at_place [1, 2, 3] i + m
+      )
+
+    let main :=
+      | () -> (with attempt (work 1), with attempt (work 9))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(ok 9, err (inl bounds))", native := pass),
+)
+
+// The arena is full, so the second alternative holds oom.
+let storage_ends := (
+  id := "EFF.FAIL.293",
+  source := raw """
+    let at_place : array u32 3 -> u64 -> u32 / fail bounds :=
+      | xs i -> xs[i]
+
+    let work : u64 -> u32 / alloc, fail oom, fail bounds :=
+      | i -> (
+        let (box m) := box (u32 7);
+        at_place [1, 2, 3] i + m
+      )
+
+    let main :=
+      | () -> with (alloc (arena 0)) (with attempt (work 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "err (inr oom)", native := pass),
+)
+
+// The widths tell the order, and neither the row nor the clauses do.
+let three_numbers := (
+  id := "EFF.FAIL.294",
+  source := raw """
+    let f : u32 -> u8 / fail u64, fail u16, fail u32 :=
+      | 0 -> fail (u64 7)
+      | 1 -> fail (u16 8)
+      | 2 -> fail (u32 9)
+      | _ -> 5
+
+    let main :=
+      | () -> (with attempt (f 0), with attempt (f 2))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err (inr (inr 7)), err (inr (inl 9)))",
+    native := pass,
+  ),
+)
+
+// alpha comes before zeta, though the unit declares zeta first.
+let declared := (
+  id := "EFF.FAIL.295",
+  source := raw """
+    let zeta := new u32
+
+    let alpha := (
+      | lost
+      | gone u8
+    )
+
+    let f : u32 -> u8 / fail zeta, fail alpha :=
+      | 0 -> fail (zeta 7)
+      | 1 -> fail (gone 8)
+      | _ -> 5
+
+    let say : result u8 (alpha | zeta) -> u32 :=
+      | (ok _)               -> 1
+      | (err (inl lost))     -> 2
+      | (err (inl (gone n))) -> 3 + u32 n
+      | (err (inr (zeta n))) -> n
+
+    let main :=
+      | () -> (say (with attempt (f 0)), say (with attempt (f 1)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(7, 11)", native := pass),
+)
+
+// The types of the prelude come in the order of their names.
+let prelude_names := (
+  id := "EFF.FAIL.296",
+  source := raw """
+    let ratio : u32 -> u32 -> u32 / fail zero_divisor :=
+      | a b -> div a b
+
+    let at_place : array u32 3 -> u64 -> u32 / fail bounds :=
+      | xs i -> xs[i]
+
+    let f : u32 -> u32 / fail string, fail zero_divisor, fail bool, fail bounds :=
+      | 0 -> fail "text"
+      | 1 -> fail true
+      | 2 -> at_place [1, 2, 3] 3
+      | n -> ratio 6 (n - 3)
+
+    let main :=
+      | () -> (with attempt (f 0), with attempt (f 3))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err (inr (inr (inl \"text\"))), err (inr (inr (inr zero_divisor))))",
+    native := pass,
+  ),
+)
+
+// The rest of a sequence gives the same sum, and `?` raises it as one failure.
+let rest_of_sequence := (
+  id := "EFF.FAIL.297",
+  source := raw """
+    let f : u32 -> u32 / fail u16, fail u8 :=
+      | 0 -> fail (u16 7)
+      | 1 -> fail (u8 8)
+      | n -> n
+
+    let g : u32 -> result u32 (u8 | u16) :=
+      | n -> (
+        let _ := with attempt;
+        f n
+      )
+
+    let h : u32 -> u32 / fail (u8 | u16) :=
+      | n -> (g n)?
+
+    let main :=
+      | () -> (g 0, g 1, with attempt (h 0))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err (inr 7), err (inl 8), err (inr 7))",
+    native := pass,
+  ),
+)
+
+// An attempt around a call of the function that it is in.
+let recursive := (
+  id := "EFF.FAIL.298",
+  source := raw """
+    let count : u32 -> u32 / fail u16, fail u8 :=
+      | 0 -> fail (u8 1)
+      | 1 -> fail (u16 2)
+      | n -> match with attempt (count (n - 1)) with
+        | ok x        -> x
+        | err (inl _) -> 10
+        | err (inr k) -> 20 + u32 k
+
+    let main :=
+      | () -> (count 2, count 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(22, 22)", native := pass),
+)
+
+// small is u8, so there are two types and not three.
+let alias_once := (
+  id := "EFF.FAIL.299",
+  source := raw """
+    let small := u8
+
+    let f : u32 -> u32 / fail u16, fail small, fail u8 :=
+      | 0 -> fail (u16 7)
+      | 1 -> fail (small 8)
+      | n -> n
+
+    let main :=
+      | () -> (with attempt (f 0), with attempt (f 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(err (inr 7), err (inl 8))", native := pass),
+)
+
+// Each turn catches one of two failures in native code.
+let many_turns := (
+  id := "EFF.FAIL.300",
+  source := raw """
+    let f : u32 -> u32 / fail u16, fail u8 :=
+      | 0 -> fail (u16 7)
+      | 1 -> fail (u8 8)
+      | n -> n
+
+    let turn : u32 -> u32 :=
+      | n -> match with attempt (f n) with
+        | ok _        -> 1
+        | err (inl _) -> 2
+        | err (inr _) -> 3
+
+    let loop : u32 -> u32 -> u32 :=
+      | n s when 0 < n -> loop (n - 1) (s + turn (n & 1))
+      | _ s            -> s
+
+    let main :=
+      | () -> loop 100 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "250", native := pass),
+)
+
+// A type that is expected does not turn the order.
+let turned := (
+  id := "EFF.FAIL.301",
+  source := raw """
+    let f : u32 -> u32 / fail u16, fail u8 :=
+      | 0 -> fail (u16 7)
+      | 1 -> fail (u8 8)
+      | n -> n
+
+    let main : () -> result u32 (u16 | u8) :=
+      | () -> with attempt (f 0)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 7, text := "with attempt"),
+    message := "The error has the type (u8 | u16).",
+  ),
+)
+
+// The second alternative needs an arm.
+let left_out := (
+  id := "EFF.FAIL.302",
+  source := raw """
+    let f : u32 -> u32 / fail u16, fail u8 :=
+      | 0 -> fail (u16 7)
+      | 1 -> fail (u8 8)
+      | n -> n
+
+    let main :=
+      | () -> match with attempt (f 0) with
+        | ok n        -> n
+        | err (inl _) -> 1
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 7, text := "match"),
+    message := "Nothing takes err (inr _).",
+  ),
+)
