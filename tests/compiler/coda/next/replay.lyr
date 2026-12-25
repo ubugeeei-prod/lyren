@@ -6,8 +6,8 @@
 //    //coda/graph:evaluate is cross-checked against the Lyren reference evaluator
 //    (next_run + next_observe).
 // 2. Every row in cases.txt is checked in //coda/graph:evaluate, after //coda/graph:optimize
-//    (re-verified with //coda/graph:verify), and in compiled WebAssembly (//coda/graph:compile
-//    + engine).
+//    (re-verified with //coda/graph:verify), after //coda/graph:halves, which a processor of
+//    32 bits needs, and in compiled WebAssembly (//coda/graph:compile + engine).
 // 3. Selected programs are wrapped with wrap.lyr, lowered to Linux x86-64 with
 //    //coda/targets:x64_linux, executed natively, and compared with //coda/graph:evaluate.
 // 4. Every case in refusals.txt is accepted by lsp_settle and cleanly refused
@@ -29,7 +29,7 @@ let main :=
     let progs  := lower_programs dir (load (next_file "closure_programs.txt")) 0 uni_n;
     let _     := report progs " next-dialect programs verified and matched evaluator\n";
     let cases := every_line dir (next_file "cases.txt") checked_case;
-    let _     := report cases " runs agreed across evaluate, optimize and wasm\n";
+    let _     := report cases " runs agreed in evaluate, optimize, halves and wasm\n";
     let _     := in_child dir "native"        ran_native;
     let _     := in_child dir "native_arrays" ran_native_arrays;
     let _     := in_child dir "native_unions" ran_native_unions;
@@ -86,8 +86,9 @@ let build_tools :=
     let _        := build_graph dir "check";
     let _        := build_graph dir "run";
     let _        := build_graph dir "compile";
-    let _        := build_wide dir "coda/graph/optimize_main.lyr"         "optimize";
-    let _        := build_wide dir "coda/targets/x64_linux.files"         "program";
+    let _        := build_wide dir "coda/graph/optimize_main.lyr" "optimize";
+    let _        := build_wide dir "coda/graph/halves_main.lyr"   "halves";
+    let _        := build_wide dir "coda/targets/x64_linux.files" "program";
     let _        := build_tool dir "tests/compiler/coda/machine/wrap.lyr" "wrap";
     build_engine dir
   )
@@ -228,7 +229,7 @@ let prog_json :=
     append_bytes dir (append_bytes "prog-" (append_bytes name ".json"))
 
 // Check one row of cases.txt against evaluate, optimize + verify + evaluate,
-// and compile (Wasm) + engine.
+// halves + verify + evaluate, and compile (Wasm) + engine.
 let run_case :=
   | (dir line : bytes) : u32 -> (
     let prog    := part line 1;
@@ -242,8 +243,20 @@ let run_case :=
     let _   := observe_file dir (append_bytes dir "check") opt 0 "";
     let _   := observe_file dir (append_bytes dir "run")
       (with_request dir request opt) 0 want;
+    let _ := without_i64 dir json request want;
     let _ := compiled dir json;
     must_answer dir request want
+  )
+
+// A sum of 64 bits takes many steps without an i64, so the run gets more fuel: `99` goes
+// in front of the number that the request starts with.
+let without_i64 :=
+  | (dir json request want : bytes) : u32 -> (
+    let narrow := append_bytes dir  "half.json";
+    let more   := append_bytes "99" request;
+    let _      := run dir (append_bytes dir "halves") json narrow 0;
+    let _      := observe_file dir (append_bytes dir "check") narrow 0 "";
+    observe_file dir (append_bytes dir "run") (with_request dir more narrow) 0 want
   )
 
 // Wrap selected lowered modules into standalone Linux x86-64 programs via
