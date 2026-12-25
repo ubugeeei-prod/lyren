@@ -28,6 +28,45 @@ let {public} representation := (
   | packed (representation, representation)
 )
 
+// Some live value holds the code, or the bytes lie in an atomic cell, in
+// padding or storage that some value leaves inactive, in storage that need
+// not be initialized, or they are not one whole scalar.
+let {public} refusal := (
+  | live_value
+  | atomic_cell
+  | inactive_storage
+  | unset_storage
+  | no_whole_scalar
+)
+
+// The answer to a declared witness: it holds, or it is refused for a reason.
+let {public} witness := (
+  | accepted
+  | refused refusal
+)
+
+// A native domain or codec needs a foreign codec even at the same size,
+// ownership or sharing needs a declared protocol, and a target may need a C
+// profile of its own.
+let {public} binding := (
+  | foreign_codec
+  | declared_protocol
+  | target_profile
+)
+
+// The first native C profile is sysv64. Fixed 8, 16, 32 and 64 bit
+// integers, f32, f64, thin pointers and C-layout records of those fields
+// cross a C boundary directly, and a pair already places its fields as such
+// a record.
+let {public} crossing := (
+  | crosses
+  | needs binding
+)
+
+let {public} option_codec :=
+  | (t : layout_target) (payload : representation) : codec ->
+    codec_of (inhabited payload) (layout_of t payload)
+
 let {super} inhabited :=
   | (r : representation) : bool -> match r with
     | option _             -> true
@@ -42,36 +81,6 @@ let {super} inhabited :=
     | atomic inner         -> inhabited inner
     | pair (first, second) -> both_inhabited first second
     | packed (first, second) -> both_inhabited first second
-
-// A product has a value when each of its fields has one.
-let both_inhabited :=
-  | (first second : representation) : bool -> match true with
-    | _ when inhabited first -> inhabited second
-    | _                      -> false
-
-// The second field of a pair starts at the first offset after the first one
-// that meets its alignment. In a packed product it follows directly, at the
-// size of the first one.
-let {super} pair_offset :=
-  | (t : layout_target) (first second : representation) : u32 ->
-    field_start (layout_of t first) (layout_of t second) false
-
-// Fields keep declaration order, each at its own alignment, or directly
-// after the previous field with alignment one when the product is packed.
-let product_layout :=
-  | (t : layout_target) (first second : representation) (tight : bool) : layout -> (
-    let head := add_field (bare_layout 0 1) (layout_of t first) tight;
-    closed (add_field head (layout_of t second) tight)
-  )
-
-let {public} option_codec :=
-  | (t : layout_target) (payload : representation) : codec ->
-    codec_of (inhabited payload) (layout_of t payload)
-
-// Compute the payload layout once. Its spare codes decide the codec.
-let option_layout :=
-  | (t : layout_target) (payload : representation) : layout ->
-    option_over (inhabited payload) (layout_of t payload)
 
 // Options and fin come first: nested options over fin are the hot path of
 // every reader.
@@ -89,6 +98,19 @@ let {public} layout_of :=
     | atomic inner         -> without_niche (layout_of t inner)
     | pair (first, second) -> product_layout t first second false
     | packed (first, second) -> product_layout t first second true
+
+// Compute the payload layout once. Its spare codes decide the codec.
+let option_layout :=
+  | (t : layout_target) (payload : representation) : layout ->
+    option_over (inhabited payload) (layout_of t payload)
+
+// Fields keep declaration order, each at its own alignment, or directly
+// after the previous field with alignment one when the product is packed.
+let product_layout :=
+  | (t : layout_target) (first second : representation) (tight : bool) : layout -> (
+    let head := add_field (bare_layout 0 1) (layout_of t first) tight;
+    closed (add_field head (layout_of t second) tight)
+  )
 
 // The size, the alignment and the offset of a field of a representation.
 // offset_of takes a pair and a field index, zero for the first field and one
@@ -111,22 +133,12 @@ let {public} offset_of :=
       | 0 -> 0
       | _ -> pair_offset t first second
 
-// The answer to a declared witness: it holds, or it is refused for a reason.
-let {public} witness := (
-  | accepted
-  | refused refusal
-)
-
-// Some live value holds the code, or the bytes lie in an atomic cell, in
-// padding or storage that some value leaves inactive, in storage that need
-// not be initialized, or they are not one whole scalar.
-let {public} refusal := (
-  | live_value
-  | atomic_cell
-  | inactive_storage
-  | unset_storage
-  | no_whole_scalar
-)
+// The second field of a pair starts at the first offset after the first one
+// that meets its alignment. In a packed product it follows directly, at the
+// size of the first one.
+let {super} pair_offset :=
+  | (t : layout_target) (first second : representation) : u32 ->
+    field_start (layout_of t first) (layout_of t second) false
 
 // A declared witness claims that no live value of r holds code in the
 // scalar of width bytes at byte offset at, so that an enclosing sum could
@@ -197,6 +209,11 @@ let carrier_verdict :=
       | _                                      -> refused inactive_storage
   )
 
+let overlaps :=
+  | (at width start length : u32) : bool -> match at with
+    | _ when at < start + length -> start < at + width
+    | _                          -> false
+
 // A witness inside one field is that field's witness. The second field
 // starts at offset. Bytes between and after the fields are padding, and
 // bytes across a field edge are no whole scalar.
@@ -220,29 +237,6 @@ let within :=
   | (at width start length : u32) : bool -> match at with
     | _ when at < start -> false
     | _                 -> at + width < start + length + 1
-
-let overlaps :=
-  | (at width start length : u32) : bool -> match at with
-    | _ when at < start + length -> start < at + width
-    | _                          -> false
-
-// The first native C profile is sysv64. Fixed 8, 16, 32 and 64 bit
-// integers, f32, f64, thin pointers and C-layout records of those fields
-// cross a C boundary directly, and a pair already places its fields as such
-// a record.
-let {public} crossing := (
-  | crosses
-  | needs binding
-)
-
-// A native domain or codec needs a foreign codec even at the same size,
-// ownership or sharing needs a declared protocol, and a target may need a C
-// profile of its own.
-let {public} binding := (
-  | foreign_codec
-  | declared_protocol
-  | target_profile
-)
 
 let {public} c_verdict :=
   | (t : layout_target) (r : representation) : crossing -> match t with
@@ -282,3 +276,9 @@ let first_need :=
   | (x y : crossing) : crossing -> match x with
     | crosses -> y
     | needs _ -> x
+
+// A product has a value when each of its fields has one.
+let both_inhabited :=
+  | (first second : representation) : bool -> match true with
+    | _ when inhabited first -> inhabited second
+    | _                      -> false

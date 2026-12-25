@@ -13,6 +13,7 @@
 // The item covers the outermost node that starts at the verdict's offset, or
 // a rejected operator there, or no bytes when neither does.
 // Accepted adds nothing.
+
 let code_severity :=
   | (code : u32) : u32 -> match code with
     | 31 -> 4
@@ -40,17 +41,20 @@ let row_start :=
     put_byte out 32
   )
 
-let same_from :=
-  | (text word : bytes) (i j : u32) : bool -> match j with
-    | _ when j = size word -> true
-    | _ when get (text, i + j) = get (word, j) -> same_from text word i (j + 1)
-    | _                                        -> false
-
-// Whether the first end bytes of text start with word.
-let starts_with :=
-  | (text word : bytes) (end : u32) : bool -> match end with
-    | _ when end < size word -> false
-    | _                      -> same_from text word 0 0
+let verdict_items :=
+  | (out b : bytes) : u32 -> (
+    let n := read 0;
+    let _ := match n with
+      | _ when n < 33 -> 0
+      | _             -> write 256;
+    let text  := alloc 32;
+    let count := read_into text 0 n;
+    let root  := load_tree b;
+    let _     := image_items out b root;
+    match load_word out 8 with
+      | 0 -> verdict_item out b text count root
+      | _ -> 0
+  )
 
 // What the checker's line says of a unit. A verdict that adds an item
 // carries where its detail starts in the line.
@@ -62,6 +66,21 @@ let verdict := (
   | no_verdict
 )
 
+let verdict_item :=
+  | (out b text : bytes) (count root : u32) : u32 -> (
+    let end := match count with
+      | 0 -> 0
+      | _ -> match get (text, count - 1) with
+        | 10 -> count - 1
+        | _  -> count;
+    match verdict_of text end with
+      | accepted         -> 0
+      | rejected from    -> detail_item out b text root 30 from end
+      | unsupported from -> detail_item out b text root 31 from end
+      | limited from     -> detail_item out b text root 32 from end
+      | no_verdict       -> unchecked out b
+  )
+
 let verdict_of :=
   | (text : bytes) (end : u32) : verdict -> match end with
     | 8 when starts_with text "accepted" end     -> accepted
@@ -69,6 +88,30 @@ let verdict_of :=
     | _ when starts_with text "unsupported " end -> unsupported 12
     | _ when starts_with text "limit " end       -> limited 6
     | _                                          -> no_verdict
+
+// Whether the first end bytes of text start with word.
+let starts_with :=
+  | (text word : bytes) (end : u32) : bool -> match end with
+    | _ when end < size word -> false
+    | _                      -> same_from text word 0 0
+
+let same_from :=
+  | (text word : bytes) (i j : u32) : bool -> match j with
+    | _ when j = size word -> true
+    | _ when get (text, i + j) = get (word, j) -> same_from text word i (j + 1)
+    | _                                        -> false
+
+// The item of a verdict with its detail from from on to the end of the line.
+let detail_item :=
+  | (out b text : bytes) (root code from end : u32) : u32 -> (
+    let at     := letters_end text from end;
+    let digits := failure_digits text (at + 1) end;
+    let offset := failure_number text (at + 1) digits 0;
+    match code with
+      | _ when verdict_shaped b text from at digits end offset ->
+        verdict_found out b text root code from at offset
+      | _                                                      -> unchecked out b
+  )
 
 let letters_end :=
   | (text : bytes) (i end : u32) : u32 -> match i with
@@ -87,17 +130,20 @@ let verdict_shaped :=
     | _ when 5 < digits - at - 2            -> false
     | _                                     -> opposite (source_length b < offset)
 
-let unchecked :=
-  | (out b : bytes) : u32 ->
-    item out b 33 0 0 "The next-dialect checker stopped without a verdict"
-
-let put_range :=
-  | (out text : bytes) (i end : u32) : u32 -> match i with
-    | _ when i = end -> 0
-    | _ -> (
-      let _ := put_byte out (get (text, i));
-      put_range out text (i + 1) end
-    )
+let verdict_found :=
+  | (out b text : bytes) (root code from at offset : u32) : u32 -> (
+    let node := starting_at b root offset 0;
+    let end  := verdict_end b text node from at offset;
+    let (lead, trail) := match code with
+      | 30 -> around_rule b text from at offset
+      | 31 -> ("Not checked yet: unsupported ", "")
+      | _  -> ("Not checked: the checker's ", " limit was reached");
+    let _ := item_start out b code offset end;
+    let _ := put_text out lead 0;
+    let _ := put_range out text from at;
+    let _ := put_text out trail 0;
+    item_end out
+  )
 
 // The outermost node below node that starts at offset, or 0. Nodes that
 // start at one offset nest, as an infix and its left operand do, so this
@@ -112,11 +158,27 @@ let starting_at :=
       | _                                  -> starting_at b child offset taken
   )
 
+// Where a verdict at an offset ends: with the node that starts there, or
+// after an operator, which is no node.
+let verdict_end :=
+  | (b text : bytes) (node from at offset : u32) : u32 -> match node with
+    | 0 -> match offset with
+      | _ when opposite (detail_is text from at "operator")        -> offset
+      | _ when source_length b < offset + operator_length b offset -> offset
+      | _ -> offset + operator_length b offset
+    | _ -> shown_end b node
+
 // Whether the detail from from to at is this word.
 let detail_is :=
   | (text : bytes) (from at : u32) (word : bytes) : bool -> match at with
     | _ when at - from = size word -> same_from text word from 0
     | _                            -> false
+
+let operator_length :=
+  | (b : bytes) (offset : u32) : u32 -> match source_byte b offset with
+    | 37 -> 1
+    | 47 -> 1
+    | _  -> 2
 
 // The text before and after the rule that rejects a unit. Of the rules that
 // report.lyr in lyren/elaborate names, ambiguous is no check, and a reader
@@ -140,75 +202,14 @@ let operator_hint :=
     | 47 -> " check: write div x y or quot x y"
     | _  -> " check: write x = y, or !(x = y) for !="
 
-let operator_length :=
-  | (b : bytes) (offset : u32) : u32 -> match source_byte b offset with
-    | 37 -> 1
-    | 47 -> 1
-    | _  -> 2
+let put_range :=
+  | (out text : bytes) (i end : u32) : u32 -> match i with
+    | _ when i = end -> 0
+    | _ -> (
+      let _ := put_byte out (get (text, i));
+      put_range out text (i + 1) end
+    )
 
-// Where a verdict at an offset ends: with the node that starts there, or
-// after an operator, which is no node.
-let verdict_end :=
-  | (b text : bytes) (node from at offset : u32) : u32 -> match node with
-    | 0 -> match offset with
-      | _ when opposite (detail_is text from at "operator")        -> offset
-      | _ when source_length b < offset + operator_length b offset -> offset
-      | _ -> offset + operator_length b offset
-    | _ -> shown_end b node
-
-let verdict_found :=
-  | (out b text : bytes) (root code from at offset : u32) : u32 -> (
-    let node := starting_at b root offset 0;
-    let end  := verdict_end b text node from at offset;
-    let (lead, trail) := match code with
-      | 30 -> around_rule b text from at offset
-      | 31 -> ("Not checked yet: unsupported ", "")
-      | _  -> ("Not checked: the checker's ", " limit was reached");
-    let _ := item_start out b code offset end;
-    let _ := put_text out lead 0;
-    let _ := put_range out text from at;
-    let _ := put_text out trail 0;
-    item_end out
-  )
-
-// The item of a verdict with its detail from from on to the end of the line.
-let detail_item :=
-  | (out b text : bytes) (root code from end : u32) : u32 -> (
-    let at     := letters_end text from end;
-    let digits := failure_digits text (at + 1) end;
-    let offset := failure_number text (at + 1) digits 0;
-    match code with
-      | _ when verdict_shaped b text from at digits end offset ->
-        verdict_found out b text root code from at offset
-      | _                                                      -> unchecked out b
-  )
-
-let verdict_item :=
-  | (out b text : bytes) (count root : u32) : u32 -> (
-    let end := match count with
-      | 0 -> 0
-      | _ -> match get (text, count - 1) with
-        | 10 -> count - 1
-        | _  -> count;
-    match verdict_of text end with
-      | accepted         -> 0
-      | rejected from    -> detail_item out b text root 30 from end
-      | unsupported from -> detail_item out b text root 31 from end
-      | limited from     -> detail_item out b text root 32 from end
-      | no_verdict       -> unchecked out b
-  )
-
-let verdict_items :=
-  | (out b : bytes) : u32 -> (
-    let n := read 0;
-    let _ := match n with
-      | _ when n < 33 -> 0
-      | _             -> write 256;
-    let text  := alloc 32;
-    let count := read_into text 0 n;
-    let root  := load_tree b;
-    let _     := image_items out b root;
-    match load_word out 8 with
-      | 0 -> verdict_item out b text count root
-      | _ -> 0
-  )
+let unchecked :=
+  | (out b : bytes) : u32 ->
+    item out b 33 0 0 "The next-dialect checker stopped without a verdict"
