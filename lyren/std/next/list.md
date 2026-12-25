@@ -52,6 +52,7 @@ value "voters: Leo Eve Mio"
 | `any test xs`, `all test xs` | Whether some item passes, and whether none fails |
 | `at n xs` | A loan of the item behind the first `n`, or `none` |
 | `map f xs` | `f` of each item |
+| `try_map f xs` | The values where `f` gives `ok` for each item, or the first cause |
 | `filter test xs` | The items that pass |
 | `find test xs` | The first item that passes, or `none` |
 | `take n xs`, `drop n xs` | The first `n` items, and all but these |
@@ -68,17 +69,18 @@ value "voters: Leo Eve Mio"
   program that needs a list twice builds it twice.
 - The callbacks run from the first item to the last, each once, and their effects are
   those of the call. `find` and `any` stop at the first item that passes, and `all`
-  stops at the first that fails.
+  stops at the first that fails. `try_map` stops at the first `err` and drops what it
+  has.
 - `sort` takes an [order](README.md#orders) of loans and keeps the places of items that
   it finds equal, so sorting by name and then by age gives people of one age by name.
 - Nothing stops the program. `take 9` of five items is all five, and `find` says
   `none`.
 
-A new list takes one slot for each item, and `map`, `filter`, `take`, `append`, `zip`
-and `build` build it twice, since the last item is found last. `fold`, `find`, `drop`
-and the six that look take none. For `n` items `sort` makes at most `n` comparisons for
-each digit that `n` has in base two, and two slots for each comparison. Only `sort`
-calls itself before its last step, as often as `n` has digits.
+A new list takes one slot for each item, and `map`, `try_map`, `filter`, `take`,
+`append`, `zip` and `build` build it twice, since the last item is found last. `fold`,
+`find`, `drop` and the six that look take none. For `n` items `sort` makes at most `n`
+comparisons for each digit that `n` has in base two, and two slots for each comparison.
+Only `sort` calls itself before its last step, as often as `n` has digits.
 
 These laws hold for all functions and lists:
 
@@ -96,14 +98,15 @@ The [laws](../../../tests/next/list/laws.lyr) run on lists of every length from 
 which finds a broken law and proves none. The lines of the
 [rows](../../../tests/next/list/rows.lyr) and of ten [sorted
 lists](../../../tests/next/list/sorted.lyr) come from Python's lists, and
-[steps](../../../tests/next/list/steps.lyr) shows what `sort`, `map` and `find` look at
-and [looks](../../../tests/next/list/looks.lyr) where `any` and `all` stop.
+[steps](../../../tests/next/list/steps.lyr) shows what `sort`, `map` and `find` look at,
+[looks](../../../tests/next/list/looks.lyr) where `any` and `all` stop, and
+[tried](../../../tests/next/list/tried.lyr) where `try_map` does.
 The [transcript](../../../tests/next/list/transcript.txt) runs them as native programs.
 Then it shows the errors for a list that is [used
 twice](../../../tests/next/list/moved.lyr) and for an order of [another
 type](../../../tests/next/list/mixed.lyr).
 
 A native program has lists of `u32` alone so far, and calls every function but
-`flatten`, `zip` and `at`. The reference evaluator runs them all, but `at` only where
-the items own nothing. It stops at lists of more than some fifteen items, the depth of
-its calls.
+`flatten`, `zip`, `try_map` and `at`. The reference evaluator runs them all, but `at`
+only where the items own nothing. It stops at lists of more than some fifteen items,
+the depth of its calls.
