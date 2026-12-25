@@ -33,6 +33,23 @@ evaluator gives the same values, and `value 6`, `value 7`, `value 4`, `value 3` 
 reaches limit 6 at lent_turns, and it does not support the clause of lent_clause or the
 pointer of lent_written.
 
+## Changed beside an owner
+
+A `mut` loan of a record with owners may change its numbers. The boxes stay.
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| changed_passed | A `mut` loan of a record with a box is read and lent on. | `heap+1 heap-1`, then `value 14` |
+| changed_count | Numbers change through a loan and in the local, also in a record inside. | `heap+1 heap-1`, then `value 1162` |
+| changed_failing | A step fails after a write. | `heap+1 a+8 a!9 a-8 heap-1`, then `value 16` |
+| changed_fields | Fields of three types change between two boxes. | `value (7, true, 8, 0)` |
+| changed_moved | The record moves after a write. | unsupported expression at `p` |
+| changed_owner | A new box takes the place of an old one. | unsupported expression at the write |
+
+The checker accepts these but changed_owner, unsupported `region`. The evaluator gives
+the same value for changed_passed and has no writes of fields yet. So the other values
+are worked out by hand.
+
 ## Held by functions and futures
 
 | Program | Shows | Observed |
