@@ -1,0 +1,103 @@
+// The files and processes of an evaluation. Every path starts at the root of the
+// repository, where the tools run. A failure stops the tool with a message, since
+// no later step can do without the file.
+let env.deps.compiler.backends.native.host_process.(host_write)
+
+let env.deps.compiler.backends.native.process.(process_exit, select_output)
+
+let env.deps.driver.native.host
+
+let env.std.checksum.fnv
+
+let env.std.num.digits
+
+let env.std.text.copy
+let env.std.text.find
+let env.std.text.scan
+let env.std.text.split
+
+let {public} cases_root := "evals/error-quality/cases/"
+
+// The directory of the round that the first argument of the tool names, with a
+// slash. It also opens the output for what the tool prints.
+let {public} round_root :=
+  | (_ : u32) : bytes -> (
+    let _ := select_output 1;
+    let (count, name) := host.argument 1;
+    match count with
+      | _ when host.host_error count -> stop "Name a round, such as 1.\n"
+      | _ when scan.past_name name 0 = size name ->
+        copy.concat [".work/error-quality/", name, "/"]
+      | _ -> stop "The name of a round has only letters, digits and _.\n"
+  )
+
+let {public} stop :=
+  | (message : bytes) : bytes -> (
+    let _ := host_write (2, 0, size message, message);
+    let _ := process_exit 1;
+    message
+  )
+
+// Room for the largest file. The tools give the same region to every call, since
+// what alloc gives stays taken until a program ends.
+let {public} room :=
+  | (_ : u32) : bytes -> alloc 1048576
+
+let {public} is_file :=
+  | (space path : bytes) : bool ->
+    match host.host_error (host.read_file path space) with
+      | true  -> false
+      | false -> true
+
+let {public} read_text :=
+  | (space path : bytes) : bytes -> (
+    let count := host.read_file path space;
+    match host.host_error count with
+      | true  -> stop (copy.concat ["Cannot read ", path, "\n"])
+      | false -> copy.take count space
+  )
+
+let {public} write_text :=
+  | (path text : bytes) : bytes ->
+    match host.host_error (host.write_file path text) with
+      | true  -> stop (copy.concat ["Cannot write ", path, "\n"])
+      | false -> path
+
+// How a program ended, and what it wrote to its output and then to its errors.
+let {public} ended := new (status : u32, text : bytes)
+
+// Run the lyren of the last boot in a directory. The words are its arguments.
+let {public} run_lyren :=
+  | (space dir : bytes) (words : [bytes]) : ended ->
+    match read_text space ".work/boot-path" |> split.lines with
+      | []           -> ended (status := 1, text := stop "Run ./x boot first.\n")
+      | [lyren, .._] -> run space ["/usr/bin/env", "-C", dir, lyren, ..words]
+
+let {public} run :=
+  | (space : bytes) (words : [bytes]) : ended -> (
+    let output := ".work/error-quality/stdout";
+    let errors := ".work/error-quality/stderr";
+    let child  := host.spawn (arguments words) "/dev/null" output errors false;
+    let status := match host.wait_process child with
+      | host.exited   code -> code
+      | host.signaled _    -> 255
+      | host.failed   _    -> 255;
+    let shown := read_text space output;
+    ended (status := status, text := copy.append shown (read_text space errors))
+  )
+
+let arguments :=
+  | ([] : [bytes]) : host.argv -> host.no_args
+  | [word, ..rest]             -> host.arg (word, arguments rest)
+
+// What stands for a program and the message on it. A repair that was tried with
+// another program or another message says nothing about this one.
+let {public} digest :=
+  | (space root name message : bytes) : bytes -> (
+    let source := read_text space (copy.concat [cases_root, name, "/main.lyr"]);
+    let said   := match find.is_at "none" message 0 with
+      | true  -> ""
+      | false ->
+        copy.concat [root, "messages/", name, ".", message, ".txt"] |> read_text space;
+    fnv.of (copy.append source said) |> digits.hexadecimal
+  )

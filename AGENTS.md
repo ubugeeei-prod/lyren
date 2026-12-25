@@ -31,6 +31,7 @@ start with handoff. Each skill can also be selected by name.
 | [Trace the next-dialect pipeline](.agents/skills/lyren-frontend/SKILL.md) | `$lyren-frontend` |
 | [Rebuild and audit the compiler](.agents/skills/lyren-bootstrap/SKILL.md) | `$lyren-bootstrap` |
 | [Check editor and formatting behavior](.agents/skills/lyren-editor/SKILL.md) | `$lyren-editor` |
+| [Score and improve compile errors](.agents/skills/lyren-error-quality/SKILL.md) | `$lyren-error-quality` |
 | [Trace configuration, resolution and reuse](.agents/skills/lyren-packages/SKILL.md) | `$lyren-packages` |
 | [Verify Coda IR and emitted code](.agents/skills/lyren-coda/SKILL.md) | `$lyren-coda` |
 | [Check Tono and proof boundaries](.agents/skills/lyren-tono/SKILL.md) | `$lyren-tono` |

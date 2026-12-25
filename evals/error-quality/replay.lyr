@@ -1,0 +1,72 @@
+let env.memory := 15
+
+// Run what the repair packets of a round came back with. Its argument is the name
+// of the round. Item 3 of repair-2 stands in repair-2/3.lyr of the directory of the
+// round. Each one gives a line for repairs.tsv:
+//
+//     CASE TAB MESSAGE TAB DIGEST TAB OUTCOME
+//
+//     repaired   lyren accepts it, and it prints what the repair of the case prints
+//     detour     so it does, but it changes at least two lines more than that repair.
+//                It goes around the mistake, as one that takes a step out of a
+//                function instead of giving it the effect.
+//     broken     anything else
+let env.package.edits.(changed)
+
+let env.package.files.(
+  cases_root, digest, ended, is_file, read_text, room, round_root, run_lyren
+)
+
+let env.package.rows.(cell, rows_of)
+
+let env.std.cmp
+
+let env.std.io.print
+
+let env.std.text.copy.(concat, join)
+let env.std.text.find
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let root  := round_root 0;
+    let space := room 0;
+    read_text space (concat [root, "key.tsv"]) |> rows_of |> replayed space root
+  )
+
+let replayed :=
+  | (space root : bytes) (keys : [[bytes]]) : u32 -> match keys with
+    | [] -> 0
+    | [key, ..rest] -> (
+      let dir := concat [root, cell 0 key, "/"];
+      let _   := match find.is_at "repair-" (cell 0 key) 0 with
+        | false -> 0
+        | true  -> match is_file space (concat [dir, cell 1 key, ".lyr"]) with
+          | true  -> replay_one space root dir key
+          | false -> 0;
+      replayed space root rest
+    )
+
+let replay_one :=
+  | (space root dir : bytes) (key : [bytes]) : u32 -> (
+    let file     := concat [cell 1 key, ".lyr"];
+    let name     := cell 2 key;
+    let message  := cell 4 key;
+    let expected := read_text space (concat [root, "expected/", name, ".txt"]);
+    let ended (text := text, ..) := run_lyren space dir ["exec", "--next", file];
+    let outcome := match cmp.same text expected with
+      | true  -> way_of space (concat [cases_root, name, "/"]) (concat [dir, file])
+      | false -> "broken";
+    join "\t" [name, message, digest space root name message, outcome] |> print.line
+  )
+
+// One line more is another repair and no detour. An option can be opened where it is
+// made or in the function that takes it, and the two differ by a line.
+let way_of :=
+  | (space root file : bytes) : bytes -> (
+    let source   := read_text space (concat [root, "main.lyr"]);
+    let repaired := read_text space (concat [root, "repaired.lyr"]);
+    let own      := read_text space file |> changed source;
+    match own with
+      | _ when changed source repaired + 1 < own -> "detour"
+      | _                                        -> "repaired"
+  )
