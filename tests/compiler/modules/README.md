@@ -36,3 +36,9 @@ Each of these changes to the writer made the suite fail:
 | Check a signed number as an unsigned one | the last run |
 | Count no buffer that a function writes to | `buffers_at_border` |
 | Turn `≤` into `>` | `order_of_operands` |
+| Give a test of a payload the answer true | `options_at_any_depth`, `guard_on_constructor` |
+| Test only the first part of a tuple | `clauses_by_two_inputs` |
+| Let every constructor pass the test of one | `payload_of_two_words` |
+| Leave a guard on a constructor out | `guard_on_constructor` |
+| Read the payload of `ok` for that of `err` | `result_of_two_types` |
+| Call the greatest sum or product too great | `checked_words` |

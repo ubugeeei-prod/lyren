@@ -38,7 +38,11 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | A record, `new t` | A product with the same labels, `new t`. A field is read through a pattern. |
 | A sum | A sum with the same constructors |
 | `ref (array u8 n)`, `slice u8` | `bytes`. An array by itself is refused, since a `bytes` does not copy. |
-| `option t` | `option` for numbers, `option_bool` or `option_name` for others |
+| `option t` | The tuple `(bool, t)`. The bool of `some x` is true, and that of `none` is false and stands before some value of `t` that nobody reads. |
+| `result t e` | The tuple `(bool, t, e)` in the same way, with true for `ok` |
+| A match on numbers, a bool, a sum or an option with patterns of one level | The same match |
+| Any other match: a pattern inside another one, a guard on a constructor, several inputs | `match true with` and a test for each arm, behind which its names are bound |
+| `(x @ 1 : t)` | An input. How often the body uses it says nothing to S0. |
 | `checked.add`, `checked.sub` and `checked.mul` of `u32` | A function `checked_add` and so on, which the module gets with the first use |
 | `div`, `mod`, `quot` and `rem` of unsigned numbers | `/` and `%` |
 | A name of a type for another one | Nothing, unless it is public |
@@ -46,6 +50,11 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | `/ diverge` | Nothing. S0 names no effects. |
 
 A call in last position stays one, so C0 makes a loop of it.
+
+Tuples of S0 lie in the frame, and two modules agree on their types. A sum of S0 whose
+payload has several words takes memory for each value until the program ends. So a loop
+that makes a million `option (u32, u32)` runs in any memory, and one that makes as many
+values of a declared sum with such a payload may stop.
 
 A public name keeps its spelling, and the module is refused if S0 cannot read it. Any
 other name changes when S0 would refuse or mistake it: when it hides another one, is a
@@ -70,8 +79,7 @@ Everything but `let {self}` and a plain `let` is public here.
 
 Every form that the table leaves out: numbers of 64 and 128 bits, floating point, texts,
 functions as values, type parameters, ranges, arrays by themselves, cells and stores, effects other than
-`diverge`, a pattern inside another one, a guard on a constructor, `new t with` and names
-from other modules. S0 has the [limits](../bootstrap/c0/core/README.md) of C0, and a
+`diverge`, patterns on texts, `new t with` and names from other modules. S0 has the [limits](../bootstrap/c0/core/README.md) of C0, and a
 module that passes them is refused by C0 and not here: 62 words in the frame of a
 function and 48 levels of expressions.
 
@@ -83,12 +91,14 @@ there and these.
 
 1. [output.lyr](output.lyr) holds the written text and counts what the module needs.
 2. [names.lyr](names.lyr) chooses a name for each binder and declaration.
-3. [types.lyr](types.lyr) writes types and collects the options.
-4. [expressions.lyr](expressions.lyr) writes expressions, operators and bindings.
-5. [calls.lyr](calls.lyr) writes calls and the forms of the prelude.
-6. [records.lyr](records.lyr) writes constructions and reads fields.
-7. [matches.lyr](matches.lyr) writes matches and patterns.
-8. [border.lyr](border.lyr) writes the checks of public functions.
-9. [main.lyr](main.lyr) writes the declarations and is the filter.
+3. [types.lyr](types.lyr) writes types.
+4. [options.lyr](options.lyr) writes options, results and values that nobody reads.
+5. [expressions.lyr](expressions.lyr) writes expressions, operators and bindings.
+6. [calls.lyr](calls.lyr) writes calls and the forms of the prelude.
+7. [records.lyr](records.lyr) writes constructions and reads fields.
+8. [matches.lyr](matches.lyr) writes matches.
+9. [patterns.lyr](patterns.lyr) writes patterns, their tests and their names.
+10. [border.lyr](border.lyr) writes the checks of public functions.
+11. [main.lyr](main.lyr) writes the declarations and is the filter.
 
 [Suite 67](../../tests/compiler/modules/README.md) runs written modules in S0.

@@ -1,5 +1,7 @@
 // Matches. S0 matches a number against numerals and a last _, a bool and a sum with
-// one arm for each constructor, and only the first two take guards.
+// one arm for each constructor, and only the first two take guards. A match that has
+// this form keeps it. Any other one becomes a list of tests and what follows each, see
+// patterns.lyr.
 let say_match :=
   | (b e o : bytes) (node at : u32) : u32 -> (
     let written := first_child b node;
@@ -7,11 +9,13 @@ let say_match :=
     let arms    := first_child b (next_sibling b written);
     let t       := node_type b e subject;
     let source  := binder_of b e subject;
+    let simple  := simple_arms b e t arms;
     let copied  := match source with
-      | 0 -> some_name b e arms
-      | _ -> false;
+      | 0 when simple -> some_name b e arms
+      | 0             -> true
+      | _             -> false;
     let _ := match source with
-      | 0 -> set_name o node numbered_name
+      | 0 -> set_name o node made_name
       | _ -> set_name o node source;
     let _ := put_byte o 40;
     let _ := match copied with
@@ -23,17 +27,15 @@ let say_match :=
         let _ := say_expression b e o subject;
         say o "; ("
       );
-    let _ := match type_kind e t with
-      | 44 -> say_opened b e o subject arms at
-      | 6  -> say_opened b e o subject arms at
-      | _  -> (
-        let _ := say o "match ";
-        let _ := match copied with
-          | true  -> say_made o "it" node
-          | false -> say_expression b e o subject;
-        let _ := say o " with";
+    let value := match copied with
+      | true  -> node
+      | false -> subject;
+    let _ := match simple with
+      | true  -> say_simple b e o node value t arms at
+      | false -> (
+        let _ := say o "match true with";
         let _ := indent o;
-        let _ := say_arms b e o node t arms at;
+        let _ := say_tested b e o node arms at;
         outdent o
       );
     match copied with
@@ -52,11 +54,31 @@ let binder_of :=
       | means_nothing        -> 0
     | _ -> 0
 
-let some_name :=
+// Whether S0 has a match of the same form.
+let simple_arms :=
+  | (b e : bytes) (t arms : u32) : bool -> match type_kind e t with
+    | 1  -> match next_sibling b arms with
+      | 0 -> names_alone b e arms
+      | _ when plain_arms b arms -> two_truths b e arms
+      | _                        -> names_alone b e arms
+    | 7  -> each_opened b e arms
+    | 33 -> false
+    | 43 -> each_opened b e arms
+    | 44 -> plain_arm b e arms
+    | 6  -> plain_arm b e arms
+    | _ when is_word e t -> numbers_alone b e arms
+    | _                  -> true
+
+let names_alone :=
   | (b e : bytes) (arm : u32) : bool -> match arm with
-    | 0 -> false
-    | _ when binds_name b e (arm_pattern b arm) -> true
-    | _                                         -> some_name b e (next_sibling b arm)
+    | 0 -> true
+    | _ when takes_all b e (arm_head b arm) -> names_alone b e (next_sibling b arm)
+    | _                                     -> false
+
+let takes_all :=
+  | (b e : bytes) (head : u32) : bool -> match binds_name b e head with
+    | true  -> true
+    | false -> wildcard b head
 
 // Whether a pattern is a name that the arm binds.
 let binds_name :=
@@ -72,24 +94,18 @@ let binds_name :=
         | _ -> true
     | _ -> false
 
-let arm_pattern :=
-  | (b : bytes) (arm : u32) : u32 -> unwrapped b (first_child b (first_child b arm))
-
-// The only arm of a match on a product or a new type takes it apart.
-let say_opened :=
-  | (b e o : bytes) (subject arm at : u32) : u32 -> (
-    let count := binding_count e;
-    let _     := match next_sibling b arm + arm_guard b arm with
-      | 0 -> 0
-      | _ -> unsupported e missing_pattern at;
-    let _ := say o "let ";
-    let _ := say_pattern b e o (first_child b arm) at;
-    let _ := say o " := ";
-    let _ := say_expression b e o subject;
-    let _ := say o "; ";
-    let _ := say_expression b e o (clause_body b arm);
-    pop_bindings e count
+// What stands first in the pattern of an arm, see pattern_parts.
+let arm_head :=
+  | (b : bytes) (arm : u32) : u32 -> (
+    let (head, _) := pattern_parts b (first_child b arm);
+    head
   )
+
+let plain_arms :=
+  | (b : bytes) (arm : u32) : bool -> match arm with
+    | 0 -> true
+    | _ when 0 < arm_guard b arm -> false
+    | _                          -> plain_arms b (next_sibling b arm)
 
 let arm_guard :=
   | (b : bytes) (arm : u32) : u32 -> (
@@ -99,77 +115,168 @@ let arm_guard :=
       | false -> 0
   )
 
-// A pattern that always matches: a name, _, (), or a product or a new type of these.
-let say_pattern :=
-  | (b e o : bytes) (pattern at : u32) : u32 -> (
-    let (inner, held) := pattern_parts b pattern;
-    match node_kind b inner with
-      | 1 when 0 < held         -> say_wrapped b e o inner held
-      | 1 when wildcard b inner -> put_byte o 95
-      | 1 when binds_name b e inner -> (
-        let _ := introduce b e o inner;
-        say_named b e o inner at
-      )
-      | 8 when unit_group b inner   -> say o "()"
-      | 9 when next_sibling b (first_child b inner) = 0 ->
-        unsupported e missing_pattern (node_start b inner)
-      | 9 -> (
-        let _ := put_byte o 40;
-        let _ := say_patterns b e o (first_child b inner) at;
-        put_byte o 41
-      )
-      | _ -> unsupported e missing_pattern (node_start b inner)
+// true or false, then the other one, _ or a name.
+let two_truths :=
+  | (b e : bytes) (first : u32) : bool -> (
+    let second := arm_head b (next_sibling b first);
+    let word   := prelude_code b e (arm_head b first);
+    let other  := prelude_code b e second;
+    match word - 3 < 2 with
+      | false -> false
+      | true  -> match other with
+        | 0 -> takes_all b e second
+        | _ -> opposite (other = word)
   )
 
-// The name of a new type before what it holds.
-let say_wrapped :=
-  | (b e o : bytes) (head held : u32) : u32 -> (
-    let at    := node_start b head;
-    let index := declared_as b e head;
-    let known := match index with
-      | 0 -> 0
-      | _ -> declaration_kind e (index - 1);
-    match known with
-      | 0                -> unsupported e missing_pattern at
-      | _ when 1 < known -> unsupported e missing_pattern at
-      | _ -> (
-        let _ := say_named b e o (declaration_name e (index - 1)) at;
-        let _ := put_byte o 32;
-        say_pattern b e o held at
-      )
-  )
-
-let say_patterns :=
-  | (b e o : bytes) (pattern at : u32) : u32 -> (
-    let _ := say_pattern b e o pattern at;
-    match next_sibling b pattern with
-      | 0 -> 0
-      | _ -> (
-        let _ := say o ", ";
-        say_patterns b e o (next_sibling b pattern) at
-      )
-  )
-
-let say_arms :=
-  | (b e o : bytes) (node t arms at : u32) : u32 -> match type_kind e t with
-    | 1 when plain_arms b arms -> say_truths  b e o node arms at
-    | 1  -> say_guarded b e o node arms at
-    | 7  -> say_optional b e o node t arms at
-    | 43 -> say_variants b e o node t (first_constructor e (type_second e t)) arms at
-    | _ when is_word e t -> say_guarded b e o node arms at
-    | _                  -> unsupported e missing_pattern at
-
-let plain_arms :=
-  | (b : bytes) (arm : u32) : bool -> match arm with
+// Whether every arm names a constructor before a plain pattern, or takes all values.
+let each_opened :=
+  | (b e : bytes) (arm : u32) : bool -> match arm with
     | 0 -> true
     | _ when 0 < arm_guard b arm -> false
-    | _                          -> plain_arms b (next_sibling b arm)
+    | _ -> (
+      let (head, held) := pattern_parts b (first_child b arm);
+      let opened := match node_kind b head with
+        | 1 when held = 0 -> true
+        | 1               -> plain_pattern b e held
+        | _               -> false;
+      match opened with
+        | true  -> each_opened b e (next_sibling b arm)
+        | false -> false
+    )
+
+// One arm that takes a product or a new type apart.
+let plain_arm :=
+  | (b e : bytes) (arm : u32) : bool -> match next_sibling b arm + arm_guard b arm with
+    | 0 -> plain_pattern b e (first_child b arm)
+    | _ -> false
+
+let numbers_alone :=
+  | (b e : bytes) (arm : u32) : bool -> match arm with
+    | 0 -> true
+    | _ when numeral_node b (arm_head b arm) ->
+      numbers_alone b e (next_sibling b arm)
+    | _ when takes_all b e (arm_head b arm)  ->
+      numbers_alone b e (next_sibling b arm)
+    | _                                      -> false
+
+let some_name :=
+  | (b e : bytes) (arm : u32) : bool -> match arm with
+    | 0 -> false
+    | _ when binds_name b e (arm_head b arm) -> true
+    | _                                      -> some_name b e (next_sibling b arm)
+
+// value is the match itself where its subject has a name of its own.
+let say_simple :=
+  | (b e o : bytes) (node value t arms at : u32) : u32 -> match type_kind e t with
+    | 6  -> say_opened   b e o node value arms at
+    | 7  -> say_optional b e o node value arms at
+    | 44 -> say_opened   b e o node value arms at
+    | _  -> (
+      let _ := say o "match ";
+      let _ := say_subject b e o node value at;
+      let _ := say o " with";
+      let _ := indent o;
+      let _ := match type_kind e t with
+        | 1 when plain_arms b arms -> say_truths  b e o node arms at
+        | 1  -> say_guarded b e o node arms at
+        | 43 -> (
+          let first := first_constructor e (type_second e t);
+          say_variants b e o node t first arms at
+        )
+        | _ when is_word e t -> say_guarded b e o node arms at
+        | _                  -> unsupported e missing_pattern at;
+      outdent o
+    )
+
+// The only arm of a match on a product or a new type takes it apart.
+let say_opened :=
+  | (b e o : bytes) (node value arm at : u32) : u32 -> (
+    let count := binding_count e;
+    let head  := arm_head b arm;
+    let _     := match binds_name b e head with
+      | true  -> name_whole b e o head node
+      | false -> (
+        let _ := say o "let ";
+        let _ := say_pattern b e o (first_child b arm) at;
+        let _ := say o " := ";
+        let _ := say_subject b e o node value at;
+        say o "; "
+      );
+    let _ := say_expression b e o (clause_body b arm);
+    pop_bindings e count
+  )
+
+// A name that takes the whole subject is one more name for it.
+let name_whole :=
+  | (b e o : bytes) (pattern node : u32) : u32 -> match binds_name b e pattern with
+    | true  -> introduce_as b e o pattern node
+    | false -> 0
+
+let say_subject :=
+  | (b e o : bytes) (node value at : u32) : u32 -> match value = node with
+    | true  -> say_named b e o node at
+    | false -> say_expression b e o value
+
+// An option is a tuple, so both arms can read the payload.
+let say_optional :=
+  | (b e o : bytes) (node value arms at : u32) : u32 -> (
+    let count := binding_count e;
+    let given := arm_of b e 1 arms;
+    let none  := arm_of b e 2 arms;
+    let (head, held) := pattern_parts b (first_child b given);
+    let _ := match given with
+      | _ when given + none < given + 1 -> unsupported e missing_pattern at
+      | 0 -> unsupported e missing_pattern at
+      | _ -> 0;
+    let _ := say o "let (";
+    let _ := say_made o "some" node;
+    let _ := say o ", ";
+    let _ := match held with
+      | 0 -> put_byte o 95
+      | _ -> say_pattern b e o held at;
+    let _ := say o ") := ";
+    let _ := say_subject b e o node value at;
+    let _ := say o "; match ";
+    let _ := say_made o "some" node;
+    let _ := say o " with";
+    let _ := indent o;
+    let _ := line o "| true";
+    let _ := match held with
+      | 0 -> name_whole b e o head node
+      | _ -> 0;
+    let _ := say_body b e o given;
+    let _ := line o "| false";
+    let _ := name_whole b e o (arm_head b none) node;
+    let _ := say_body b e o none;
+    let _ := outdent o;
+    pop_bindings e count
+  )
+
+// The first arm for some or none, given by its code.
+let arm_of :=
+  | (b e : bytes) (word arm : u32) : u32 -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let (head, _) := pattern_parts b (first_child b arm);
+      match true with
+        | _ when prelude_code b e head = word -> arm
+        | _ when takes_all b e head           -> arm
+        | _                                   -> arm_of b e word (next_sibling b arm)
+    )
+
+let say_body :=
+  | (b e o : bytes) (arm : u32) : u32 -> (
+    let _ := say o " -> ";
+    let _ := indent o;
+    let _ := say_expression b e o (clause_body b arm);
+    outdent o
+  )
 
 let say_truths :=
   | (b e o : bytes) (node first at : u32) : u32 -> (
     let second := next_sibling b first;
     let count  := binding_count e;
-    let word   := prelude_code b e (arm_pattern b first);
+    let word   := prelude_code b e (arm_head b first);
     let _      := match word with
       | 3 -> line o "| true"
       | 4 -> line o "| false"
@@ -180,24 +287,10 @@ let say_truths :=
       | _ -> line o "| true";
     let _ := match second with
       | 0 -> unsupported e missing_pattern at
-      | _ -> name_whole b e o (arm_pattern b second) node;
+      | _ -> name_whole b e o (arm_head b second) node;
     let _ := say_body b e o second;
     pop_bindings e count
   )
-
-let say_body :=
-  | (b e o : bytes) (arm : u32) : u32 -> (
-    let _ := say o " -> ";
-    let _ := indent o;
-    let _ := say_expression b e o (clause_body b arm);
-    outdent o
-  )
-
-// A name that takes the whole subject is one more name for it.
-let name_whole :=
-  | (b e o : bytes) (pattern node : u32) : u32 -> match binds_name b e pattern with
-    | true  -> introduce_as b e o pattern node
-    | false -> 0
 
 // The arms of a number, or of a bool that has guards. S0 ends such a match with _, which
 // takes the place of the last numeral of a fin or a small integer.
@@ -205,8 +298,8 @@ let say_guarded :=
   | (b e o : bytes) (node arm at : u32) : u32 -> match arm with
     | 0 -> 0
     | _ -> (
-      let pattern := arm_pattern b arm;
-      let guard   := arm_guard   b arm;
+      let pattern := arm_head  b arm;
+      let guard   := arm_guard b arm;
       let count   := binding_count e;
       let _       := line o "| ";
       let last    := next_sibling b arm + guard = 0;
@@ -227,57 +320,6 @@ let say_guarded :=
       let _ := pop_bindings e count;
       say_guarded b e o node (next_sibling b arm) at
     )
-
-// The arms of an option: the first one for none and the first one for some.
-let say_optional :=
-  | (b e o : bytes) (node t arms at : u32) : u32 -> (
-    let _ := say_choice b e o "none" node t (arm_of b e 2 arms) at;
-    say_choice b e o "some" node t (arm_of b e 1 arms) at
-  )
-
-let say_choice :=
-  | (b e o word : bytes) (node t arm at : u32) : u32 -> (
-    let count := binding_count e;
-    let _     := line o "| ";
-    let _     := say_option b e o word t at;
-    let _     := say_payload b e o node arm (get (word, 0) = 115) at;
-    let _     := say_body b e o arm;
-    pop_bindings e count
-  )
-
-// The pattern behind a constructor in the arm that runs for it.
-let say_payload :=
-  | (b e o : bytes) (node arm : u32) (carries : bool) (at : u32) : u32 -> (
-    let (head, inner) := pattern_parts b (first_child b arm);
-    match true with
-      | _ when arm = 0             -> unsupported e missing_pattern at
-      | _ when 0 < arm_guard b arm -> unsupported e missing_pattern at
-      | _ when opposite carries    -> name_whole b e o head node
-      | _ when inner = 0 -> (
-        let _ := say o " _";
-        name_whole b e o head node
-      )
-      | _ -> (
-        let _ := put_byte o 32;
-        say_pattern b e o inner at
-      )
-  )
-
-let arm_of :=
-  | (b e : bytes) (word arm : u32) : u32 -> match arm with
-    | 0 -> 0
-    | _ -> (
-      let (head, _) := pattern_parts b (first_child b arm);
-      match true with
-        | _ when prelude_code b e head = word -> arm
-        | _ when takes_all b e head           -> arm
-        | _                                   -> arm_of b e word (next_sibling b arm)
-    )
-
-let takes_all :=
-  | (b e : bytes) (head : u32) : bool -> match binds_name b e head with
-    | true  -> true
-    | false -> wildcard b head
 
 let say_variants :=
   | (b e o : bytes) (node t constructor arms at : u32) : u32 -> (
@@ -306,3 +348,78 @@ let arm_for :=
         | _ when takes_all b e head -> arm
         | _                         -> arm_for b e constructor (next_sibling b arm)
     )
+
+// The pattern behind a constructor in the arm that runs for it.
+let say_payload :=
+  | (b e o : bytes) (node arm : u32) (carries : bool) (at : u32) : u32 -> (
+    let (head, inner) := pattern_parts b (first_child b arm);
+    match true with
+      | _ when arm = 0             -> unsupported e missing_pattern at
+      | _ when 0 < arm_guard b arm -> unsupported e missing_pattern at
+      | _ when opposite carries    -> name_whole b e o head node
+      | _ when inner = 0 -> (
+        let _ := say o " _";
+        name_whole b e o head node
+      )
+      | _ -> (
+        let _ := put_byte o 32;
+        say_pattern b e o inner at
+      )
+  )
+
+// The arms of match true with. A pattern without a guard ends the list if it matches
+// every value, and so does the last arm, since the checker has shown that some arm
+// takes each value.
+let say_tested :=
+  | (b e o : bytes) (node arm at : u32) : u32 -> (
+    let pattern := first_child b arm;
+    let guard   := arm_guard b arm;
+    let later   := next_sibling b arm;
+    let ends    := match guard with
+      | 0 when later = 0 -> true
+      | 0                -> plain_pattern b e pattern
+      | _                -> false;
+    let count := binding_count e;
+    let _     := match ends with
+      | true  -> line o "| _"
+      | false -> (
+        let _ := line o "| _ when ";
+        say_condition b e o node pattern guard at
+      );
+    let _ := say o " -> (";
+    let _ := indent o;
+    let _ := say_opens b e o pattern node at;
+    let _ := say_expression b e o (clause_body b arm);
+    let _ := outdent o;
+    let _ := put_byte o 41;
+    let _ := pop_bindings e count;
+    match ends with
+      | true  -> 0
+      | false -> match later with
+        | 0 -> unsupported e missing_pattern at
+        | _ -> say_tested b e o node later at
+  )
+
+let say_condition :=
+  | (b e o : bytes) (node pattern guard at : u32) : u32 -> match guard with
+    | 0 -> say_test b e o pattern node at
+    | _ -> match plain_pattern b e pattern with
+      | true  -> say_guard b e o node pattern guard at
+      | false -> (
+        let _ := say o "(match ";
+        let _ := say_test b e o pattern node at;
+        let _ := say o " with | true -> ";
+        let _ := say_guard b e o node pattern guard at;
+        say o " | false -> false)"
+      )
+
+// A guard may read the names of its pattern, which the body then binds again.
+let say_guard :=
+  | (b e o : bytes) (node pattern guard at : u32) : u32 -> (
+    let count := binding_count e;
+    let _     := put_byte o 40;
+    let _     := say_opens b e o pattern node at;
+    let _     := say_expression b e o (first_child b guard);
+    let _     := put_byte o 41;
+    pop_bindings e count
+  )
