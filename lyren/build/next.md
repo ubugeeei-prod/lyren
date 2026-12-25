@@ -68,9 +68,11 @@ A file and all that it imports make one unit. Each file is a
 | --- | --- |
 | `env.std.text.ascii` | `text/ascii.lyr` of the member `std` of the workspace, or else of the library that comes with `lyr` |
 | `env.deps.kit.lines` | `lines.lyr` of the package `kit` of the workspace |
+| `env.package.lines` | `lines.lyr` of the package that the importing file belongs to |
 | `env.text.lines` | `text/lines.lyr` beside the file that the command names, if that belongs to no package |
 
-`text/lines/lines.lyr` is `env.text.lines` as well. In a package, `std` too, the directory
+`text/lines/lines.lyr` is `env.text.lines` as well, and `kit.lyr` in `kit` is
+`env.package` for the other files there. In a package, `std` too, the directory
 `.x` may hold a file instead. A part of a path that is no name becomes one with `_`: the
 file `match.lyr` is `env.match_`.
 
@@ -109,6 +111,10 @@ misuse.lyr:4:18  error[N30] Expected u32, found bool
   |                  ^
 ```
 
+The last file has no header. If it asks for `env.package`, the driver puts the line
+`let env.package := env.deps.kit` [in front of it](../elaborate/modules.md), which no
+place in a finding counts.
+
 A finding names the file that holds it. [cli/unit.lyr](../cli/unit.lyr) looks for the
 files.
 
@@ -131,6 +137,23 @@ let {public} app := package (
 needs `backend := native`, with or without `optimize`, which changes nothing here. A
 target in S0 cannot depend on a library in the full dialect yet, and a library in the
 full dialect has no product of its own.
+
+### Tests
+
+`lyr test FILE...` takes a suite of either dialect, each by its place, or all by
+`--dialect`. One in the full dialect is a program with
+[env.std.testing](../std/next/testing.md), which `lyr test` compiles and runs:
+
+```lyren
+let env.package.lines.(count)
+let env.std.testing.(expect, it, suite)
+
+let main := | () -> with suite (
+  with (it "counts lines") (expect "${count "one\ntwo"}" "2")
+)
+```
+
+As a `binary` of the package it also runs with `lyr test //app:spec`.
 
 ### Expressions at compile time
 

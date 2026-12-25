@@ -106,6 +106,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 25 | Run a custom linker as for 24, then check its x86-64 ELF stdout. |
 | 30 | Forward the original CLI argument tail and working directory. |
 | 36 | Run one explicit native suite path with empty stdin. |
+| 37 | The same for the program of a file suite. |
 | 43 | Verify the pinned checker, then validate its status and diagnostic. |
 | 45 | Link PROGRAM.o for the active SDK between two Mach-O checks, then publish. |
 | 47 | Print the active SDK path and the linker path that operation 45 uses. |
@@ -130,7 +131,8 @@ pin, and mode 2 prints the ID, executable and `bin` directory that the
 driver binds. Mode 3 prints operation 31's rows for `lyr toolchain list`.
 Operation 36 gives the test program LYREN_TEST_CASE on stdin, an empty stdin
 without it, and the driver's own stdout, so its report streams as it runs. A
-failure adds only the path and exit status on fd 3.
+failure adds only the path and exit status on fd 3. Operation 37 says `Test failed.`
+there for the exit status 1.
 Operation 43 prints nothing for an accepted source and the checker's
 `E<code>@<offset>` line without its LF for a rejection. Operation 45
 takes the absolute PROGRAM path. It asks xcrun for the SDK path and

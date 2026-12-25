@@ -1,5 +1,5 @@
-// lyr test [--profile] TARGET... [--jobs N] [--frozen]. A target is a suite
-// file, a label or a development scope. One target runs in this process and
+// lyr test [--profile] TARGET... [--jobs N] [--frozen] [--dialect full|s0]. A target is
+// a suite file, a label or a development scope. One target runs in this process and
 // writes as it goes. Several run in lanes, at most N at once, and the output
 // of each is written whole, in the order of the arguments. Under --profile
 // each suite also shows how often it entered its functions (profile.lyr).
@@ -11,7 +11,7 @@ let test_command :=
     let test_request (targets, count, lanes, lock, runs) := read_request 2 start;
     let _ := ensure (0 < count) test_usage;
     let (source, planned) := scope_of targets count lock;
-    let mode  := test_mode (source, planned, runs);
+    let mode  := test_mode (source, planned, runs, files_dialect 2);
     let plans := plan_targets mode targets count;
     let _     := match count with
       | 1 -> run_target mode (load_word targets 0) (load_word plans 0)
@@ -22,13 +22,14 @@ let test_command :=
   )
 
 let test_usage : bytes := (
-  "Expected lyr test [--profile] TARGET... [--jobs N] [--frozen]."
+  "Expected lyr test [--profile] TARGET... [--jobs N] [--frozen] [--dialect full|s0]."
 )
 
 let test_word := (
   | jobs_flag
   | frozen_flag
   | profile_flag
+  | dialect_flag
   | other_flag
   | target_word
   | last_word
@@ -41,6 +42,7 @@ let word_of :=
     | _ when matches h "--jobs"    -> jobs_flag
     | _ when matches h "--frozen"  -> frozen_flag
     | _ when matches h "--profile" -> profile_flag
+    | _ when matches h "--dialect" -> dialect_flag
     | _ when starts h "-"          -> other_flag
     | _                            -> target_word
 
@@ -80,6 +82,11 @@ let read_request :=
         let next := test_request (targets, count, lanes, lock, profiled_runs);
         read_request (i + 1) next
       )
+      | dialect_flag -> (
+        // files_dialect keeps it, since it would not fit in the answer with the rest.
+        let (_, behind) := dialect_option i;
+        read_request behind request
+      )
       | other_flag   -> (
         let _ := fail test_usage;
         request
@@ -90,6 +97,17 @@ let read_request :=
         read_request (i + 1) next
       )
   )
+
+// The dialect of the files among the targets, from argument i on.
+let files_dialect :=
+  | (i : u32) : dialect_choice -> match option i with
+    | 0 -> by_place
+    | _ -> (
+      let (named, behind) := dialect_option i;
+      match behind - i with
+        | 0 -> files_dialect (i + 1)
+        | _ -> named
+    )
 
 // A target listed twice runs once, since two lanes would write one product.
 let add_target :=
@@ -143,12 +161,12 @@ let widest :=
         | development_scope -> widest targets (count - 1) kind
 
 // What every target of a request shares: what scope_of returns, and how they run.
-let test_mode := new (u32, planning, run_choice)
+let test_mode := new (u32, planning, run_choice, dialect_choice)
 
 // Plan every target before one runs, so an unknown label stops all.
 let plan_targets :=
   | (mode : test_mode) (targets : bytes) (count : u32) : bytes -> (
-    let test_mode (_, planned, _) := mode;
+    let test_mode (_, planned, _, _) := mode;
     let requests := target_requests targets (alloc (count * 4)) 0;
     target_plans mode targets requests (plans_ahead planned requests) 0
   )
@@ -171,7 +189,7 @@ let target_plans :=
     match size requests - i with
       | 0 -> plans
       | _ -> (
-        let test_mode (_, planned, runs) := mode;
+        let test_mode (_, planned, runs, dialect) := mode;
         let target := load_word targets i;
         let plan   := match kind_of target with
           | development_scope -> 0
@@ -180,14 +198,15 @@ let target_plans :=
 
           // Only a run of a suite file in a file of its own has a plan.
           | suite_file -> match runs with
-            | plain_runs    -> suite_plan planned target
+            | plain_runs    -> suite_plan dialect planned target
             | profiled_runs -> 0;
         let _ := store_word plans i plan;
         target_plans mode targets requests plans (i + 4)
       )
 
 let run_target :=
-  | (test_mode (source, planned, runs) : test_mode) (target plan : u32) : u32 -> (
+  | (test_mode (source, planned, runs, dialect) : test_mode) (target plan : u32)
+    : u32 -> (
     let planning (dir := dir, ..) := planned;
     match kind_of target with
       | development_scope -> development target
@@ -195,8 +214,11 @@ let run_target :=
         | plain_runs    -> test planned source plan target
         | profiled_runs -> profile_label planned plan target
       | suite_file -> match runs with
-        | plain_runs    -> suite dir target plan
-        | profiled_runs -> profile_file target
+        | plain_runs    -> suite dialect dir target plan
+        | profiled_runs -> match dialect_of dialect target with
+          | in_full ->
+            fail "lyr test --profile counts the entries of suites in S0 only."
+          | in_s0   -> profile_file target
   )
 
 let test_lanes :=
