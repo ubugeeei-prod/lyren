@@ -55,7 +55,7 @@ let env.std.build.(lib, package)
 
 let constant := lib (name := "constant", source := "constant.lyr")
 
-let facade   := lib (name := "facade", source := "facade.lyr", deps := [constant])
+let facade   := lib (name := "facade",   source := "facade.lyr", deps := [constant])
 
 let {public} project := package (targets := [constant, facade])
 ```
