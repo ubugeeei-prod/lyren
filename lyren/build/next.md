@@ -164,7 +164,7 @@ the generator N38 and N39.
 
 ## Native programs
 
-`lyr build FILE... [--out PROGRAM]` checks the unit and compiles it.
+`lyr build [--memory MIB] FILE... [--out PROGRAM]` checks the unit and compiles it.
 Units inside the [direct Coda fragment](../coda/README.md) compile straight
 from checked terms through `next_coda`, `optimize`, and the host target
 (`x64_linux` to a compact static ELF on Linux, `aarch64_macos` to an arm64
@@ -208,6 +208,14 @@ reads arguments, its input and files, through the [host module](../std/next/host
 $ lyr exec --native tests/next/host/cat.lyr -- notes.txt
 some notes
 ```
+
+A program of the generator has 256 MiB for its [machine](../generate/program.md) and takes
+of that what it touches. `--memory` in front of the files gives it 16, 32, 64, 128, 256, 512
+or 1,024 MiB, as `lyr exec --native --memory 64 FILE...` does. The fuel grows with the
+memory. Linux starts no program that asks for more than the computer has. A unit with this
+option does not go through Coda, whose programs have a size of their own. A program with
+[other workers](../generate/turns.md#tasks-on-other-workers) has 15 MiB and takes no
+`--memory`.
 
 A `main` that gives an [exit](../.x/spec/30-execution.md#program-entry) says the
 status of the program itself. Any other program ends with the status that the table

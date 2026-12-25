@@ -1,20 +1,21 @@
-// lyr build FILE... [--out PROGRAM] makes a native program of a unit of the full
-// dialect, and lyr exec --native FILE... [-- ARGUMENT...] runs it. next.lyr joins
-// and checks the files. Accepted units in the direct Coda fragment compile through
-// next_coda, optimize and the host target (x64_linux on Linux, aarch64_macos on Apple
-// silicon) straight to native machine code without S0 or B0. Any unit outside that
-// fragment falls back to next_collect, next_generate, bind and link, see
-// ../generate/program.md.
+// lyr build [--memory MIB] FILE... [--out PROGRAM] makes a native program of a unit of
+// the full dialect, and lyr exec --native [--memory MIB] FILE... [-- ARGUMENT...] runs it.
+// next.lyr joins and checks the files. Accepted units in the direct Coda fragment
+// compile through next_coda, optimize and the host target (x64_linux on Linux,
+// aarch64_macos on Apple silicon) straight to native machine code without S0 or B0. Any
+// unit outside that fragment falls back to next_collect, next_generate, bind and link,
+// see ../generate/program.md.
 //
 // Below .work/next/.cache each program has the digest of its source and of the
 // tools as its name, and a key beside it has all of them. So an unchanged unit starts
 // no tool, and any builds may run at the same time.
 let build_full :=
-  | (at : u32) : u32 -> (
+  | (first : u32) : u32 -> (
+    let (memory, at) := memory_option first;
     let files := unit_files at;
     let place := output_path at at;
     let _     := check_place place files;
-    let (_, program, state) := native_program 0 files;
+    let (_, program, state) := native_program 0 memory files;
     // A new file replaces an old one, which must not happen to a device.
     let _ := match place with
       | _ when is place "/dev/null"          -> 0
@@ -32,7 +33,7 @@ let full_target :=
     let _     := store_word named 0 path;
     let host  := "The full dialect needs a profile with backend := native here.";
     let _     := ensure (is_native mode) host;
-    let (_, program, state) := unit_from named |> native_program dir;
+    let (_, program, state) := unit_from named |> native_program dir usual_memory;
     let place := artifact (dir, target, profile, 0);
     let _     := match same (optional place) program with
       | true  -> 0
@@ -75,11 +76,46 @@ let spare_sources :=
 // The program takes the place of lyr and gives its own exit status. It gets the
 // environment, which it may pass on to the programs that it starts.
 let exec_native :=
-  | (at : u32) : u32 -> (
-    let (path, _, _) := unit_files at |> native_program 0;
+  | (first : u32) : u32 -> (
+    let (memory, at) := memory_option first;
+    let (path, _, _) := unit_files at |> native_program 0 memory;
     let row := append path (program_arguments (behind_files at + 1));
     let _   := host_command (buffer row);
     fail "Could not start the program."
+  )
+
+// The memory of a program: 256 MiB, or what --memory says, as a power of two in bytes.
+// A small Linux machine starts a program of 256 MiB and refuses one that asks for more
+// than it has. Memory that nobody touches costs nothing.
+let memory_choice := (
+  | usual_memory
+  | asked_memory u32
+)
+
+let memory_option :=
+  | (at : u32) : (memory_choice, u32) -> match matches (option at) "--memory" with
+    | false -> (usual_memory, at)
+    | true  -> (asked_memory (memory_power (option (at + 1))), at + 2)
+
+let memory_power :=
+  | (mib : u32) : u32 -> match mib with
+    | _ when matches mib "16"   -> 24
+    | _ when matches mib "32"   -> 25
+    | _ when matches mib "64"   -> 26
+    | _ when matches mib "128"  -> 27
+    | _ when matches mib "256"  -> 28
+    | _ when matches mib "512"  -> 29
+    | _ when matches mib "1024" -> 30
+    | _ -> fail "Expected --memory 16, 32, 64, 128, 256, 512 or 1024 for the MiB."
+
+let memory_text :=
+  | (choice : memory_choice) : u32 -> (
+    let power := match choice with
+      | usual_memory   -> 28
+      | asked_memory n -> n;
+    let byte := alloc 1;
+    let _    := put (byte, 0, power);
+    literal byte
   )
 
 // What follows -- behind the files, each argument behind a NUL, as a program gets
@@ -119,9 +155,10 @@ let names_source :=
 // Where the program is, its bytes and whether an earlier build made it. The programs of
 // a workspace stand below its directory, and any other below the current one, 0.
 let native_program :=
-  | (dir : u32) (files : bytes) : (u32, u32, product_state) -> (
+  | (dir : u32) (memory : memory_choice) (files : bytes)
+    : (u32, u32, product_state) -> (
     let source := joined_source files;
-    let input  := program_input source;
+    let input  := program_input source memory;
     let place  := append (literal ".work/next/.cache/") (digest_of input 0);
     let first  := match dir with
       | 0 -> place
@@ -129,7 +166,7 @@ let native_program :=
     let (path, old) := kept_program first input;
     match length old with
       | 0 -> (
-        let (object, state)    := native_unit files source;
+        let (object, state)    := native_unit files source memory;
         let (made_at, program) := make_program path object input;
         (made_at, program, state)
       )
@@ -179,12 +216,12 @@ let make_program :=
     (path, program)
   )
 
-// All that the program depends on: its source, the texts of the runtime and the tools,
-// each by the SHA-256 of its file. The first one is lyr itself, which decides what
-// checks a source. A Mac also has an SDK and a linker, which operation 47 of the tool
-// helper names.
+// All that the program depends on: its source, its memory, the texts of the runtime and
+// the tools, each by the SHA-256 of its file. The first one is lyr itself, which decides
+// what checks a source. A Mac also has an SDK and a linker, which operation 47 of the
+// tool helper names.
 let program_input :=
-  | (source : u32) : [u32] -> (
+  | (source : u32) (memory : memory_choice) : [u32] -> (
     let host   := record_byte (native_selector 0) 0;
     let linker := match host with
       | 77 -> call_tools 47 0 0 0
@@ -195,8 +232,11 @@ let program_input :=
       | 69 -> ["next_coda", "optimize", "x64_linux"]
       | 77 -> ["next_coda", "optimize", "aarch64_macos"]
       | _  -> [];
+    let asked := match memory with
+      | usual_memory   -> 0
+      | asked_memory _ -> memory_text memory;
     let runtime := [program_runtime 0, floats_runtime 0, workers_runtime 0];
-    let texts   := own_tools [source, linker, ..runtime];
+    let texts   := own_tools [source, asked, linker, ..runtime];
     named_tools direct (named_tools makers (named_tools checks texts))
   )
 
@@ -238,28 +278,36 @@ let asks_workers :=
     | _ when starts text "// Generated from a full-dialect unit with workers" -> true
     | _ -> starts text "// Generated from a full-dialect unit with floats and workers"
 
-// The memory of a program from the generator, a power of two in bytes: 2^28 are 256 MiB.
-// Linux starts no program that asks for more than the machine has, and a small one has
-// that much. Memory that nobody touches costs nothing.
-let program_memory := "\x1c"
-
+// Coda gives each program the same memory, so one that asks for a size goes past it.
 let native_unit :=
-  | (files : bytes) (source : u32) : (u32, product_state) -> (
+  | (files : bytes) (source : u32) (memory : memory_choice) : (u32, product_state) -> (
     let unit   := accepted_unit files source (native_aim 0);
-    let object := match staged unit with
-      | true  -> 0
-      | false -> coda_program unit;
+    let object := match memory with
+      | asked_memory _ -> 0
+      | usual_memory   -> match staged unit with
+        | true  -> 0
+        | false -> coda_program unit;
     match object with
       | 0 -> (
         let plain := valued_image files unit;
         let table := generated files "next_collect" "" [plain];
-        let input := [literal program_memory, plain, table, solution unit];
+        let input := [memory_text memory, plain, table, solution unit];
         let text  := generated files "next_generate" "P" input;
+        let _     := ensure_room memory text;
         let bound := assembled "bind" (append (joined_runtime text) text);
         (assembled "link" bound, made)
       )
       | _ -> (object, made_through_coda)
   )
+
+// Each worker of a program copies its memory, so the generator gives such a program the
+// same size always.
+let ensure_room :=
+  | (memory : memory_choice) (text : u32) : u32 -> match memory with
+    | usual_memory   -> 0
+    | asked_memory _ -> match asks_workers text with
+      | true  -> fail "A program with other workers has 15 MiB and takes no --memory."
+      | false -> 0
 
 // Try the direct Coda pipeline (lsp_check M -> next_coda P -> optimize ->
 // host target) on supported hosts. Return 0 for a unit that one of the filters

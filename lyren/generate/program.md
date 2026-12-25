@@ -60,8 +60,8 @@ An arena counts every request and gets no slot back, as
 [chapter 25](../.x/spec/25-placement.md) lets a bump arena do and as in a
 test. The heap serves as long as a slot is left and fails with `oom` then.
 
-The machine of a program has 256 MiB and touches only what it uses, so a small program
-takes 1.6 MB of a Mac. The byte behind request `P` of the generator says the size as a
+The machine of a program has 256 MiB, or what [`--memory`](../build/next.md#native-programs)
+says, and touches only what it uses, so a small program takes 1.6 MB of a Mac. The byte behind request `P` of the generator says the size as a
 power of two in bytes, from 24 for 16 MiB to 30 for 1,024. [room.lyr](room.lyr) writes the
 places that depend on it into the program as numbers, so another size costs no
 instruction.
