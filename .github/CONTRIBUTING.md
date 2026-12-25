@@ -198,7 +198,9 @@ bindings that merely pass a result along.
   distinct groups of work.
 - Put clauses, constructors and `match` arms on separate lines. Indent
   and align sibling bars. `lyren fmt` [aligns](../lyren/fmt/README.md#alignment)
-  the labels, bindings, arrows and words of related lines in both dialects.
+  the labels, bindings, arrows and words of related lines in both dialects, and
+  gives the labels of rows such as `task (name := "cmp", action := lint)`
+  [columns](../lyren/fmt/README.md#rows-of-one-shape).
 - Keep parentheses and matches shallow.
   [Source lint](../lyren/lint/README.md#source-lint) warns at the fourth
   nested parenthesis in an expression (L1) and the fourth nested `match`

@@ -12,7 +12,7 @@ WebAssembly and runs them in a worker.
 | inspect | [inspect.lyr](inspect.lyr) | Summarize the image and module that Run built |
 | share | [share.lyr](share.lyr) | Encode and decode a shared address |
 | lint | [lint.lyr](../lint/lint.lyr) itself | Lint: the source lint's L1 to L6 |
-| format | [table.lyr](../fmt/table.lyr), [lines.lyr](../fmt/lines.lyr), [align.lyr](../fmt/align.lyr), [gaps.lyr](../fmt/gaps.lyr), [imports.lyr](../fmt/imports.lyr), [steps.lyr](../compiler/steps.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
+| format | [table.lyr](../fmt/table.lyr), [labels.lyr](../fmt/labels.lyr), [lines.lyr](../fmt/lines.lyr), [align.lyr](../fmt/align.lyr), [gaps.lyr](../fmt/gaps.lyr), [imports.lyr](../fmt/imports.lyr), [steps.lyr](../compiler/steps.lyr) and [fmt.lyr](../fmt/fmt.lyr) with the [modules](../std/README.md#modules) that they import | Format: the S0 formatter |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -56,8 +56,8 @@ do
   bash .x/join.sh "$f" | "$work/c0" > "$work/$name.b0"
   "$work/wasm1" < "$work/$name.b0" > "$work/$name.wasm"
 done
-bash .x/join.sh lyren/fmt/{table,align,fmt}.lyr > "$work/format.lyr"
-"$work/c0" < "$work/format.lyr" > "$work/format.b0"
+bash .x/join.sh lyren/fmt/{table,align,fmt}.lyr | sed '/^[[:space:]]*\/\//d' |
+  "$work/c0" > "$work/format.b0"
 "$work/wasm1" < "$work/format.b0" > "$work/format.wasm"
 for f in codes worker_main scripts page
 do
@@ -74,6 +74,8 @@ for f in "$work"/{compiler,backend,locate,inspect,share,lint,format}.wasm \
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
 "$work/page" < "$work/frames" > "$work/playground.html"
 ```
+
+The formatter has more source than C0 reads, so its comment lines go first.
 
 On Apple silicon use the native C0 and lowerer from the
 [Darwin guide](../build/native_darwin.md#build-a-mac-program). Lower

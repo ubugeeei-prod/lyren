@@ -30,12 +30,12 @@ in the order of its README.
 | `next_groups` | `syntax/arena.lyr`, then `tree`, `words`, `print`, `arena`, `scope`, `report`, `groups`, `references`, `phases`, `components`, `positivity`, `termination` and `recursion` from `elaborate/`, for `lyren check --next` alone |
 | `next_run`, `next_observe` | the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
 | `next_collect`, `next_generate` | the two filters of the [generator](../../generate/), for `lyren build --next` alone |
-| `fmt_next` | `fmt/table.lyr`, `fmt/lines.lyr` and `fmt/align.lyr` with the modules of `std` that they import, then behind `--` as one module `fmt/memory.lyr`, the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr` and `fmt/next.lyr` |
+| `fmt_next` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr` and `fmt/align.lyr` with the modules of `std` that they import, then behind `--` as one module `fmt/memory.lyr`, the [syntax sources](../../syntax/) except `syntax/observe.lyr`, `fmt/width.lyr` and `fmt/next.lyr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lyr` |
 | `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lyr` |
 | `lint` | `lint/lint.lyr` and the modules of `std` that it imports |
-| `fmt` | `fmt/table.lyr`, `fmt/lines.lyr`, `fmt/align.lyr`, `fmt/gaps.lyr`, `fmt/imports.lyr`, `compiler/steps.lyr`, `fmt/fmt.lyr` and the modules of `std` that they import |
+| `fmt` | `fmt/table.lyr`, `fmt/labels.lyr`, `fmt/lines.lyr`, `fmt/align.lyr`, `fmt/gaps.lyr`, `fmt/imports.lyr`, `compiler/steps.lyr`, `fmt/fmt.lyr` and the modules of `std` that they import |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
 

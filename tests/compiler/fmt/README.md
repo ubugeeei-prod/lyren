@@ -27,6 +27,7 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Symbols | [symbols.in](symbols.in), its layout and a CRLF copy | [symbols.out](symbols.out), the same again, and CRLF |
 | Imports | [imports.in](imports.in), its layout and a CRLF copy | [imports.out](imports.out), the same again, and CRLF |
 | Alignment | [aligned.in](aligned.in), its layout and a CRLF copy | [aligned.out](aligned.out), the same again, and CRLF |
+| Labels | [labels.in](labels.in), its layout and a CRLF copy | [labels.out](labels.out), the same again, and CRLF |
 | Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
 | Attachment | [attached.in](attached.in) and its layout | [attached.out](attached.out), the same again, and the same `lyren docs` page for both |
 | Recovery | [recovered.in](recovered.in), its layout, and units with a broken group, a stray `)` and a broken last declaration | [recovered.out](recovered.out) and written layouts, the same again: each broken declaration as written, the others laid out, exit 0 |
@@ -138,6 +139,19 @@ of their own, where a name far wider than the others ends the list. `none` in
 of `drawn`, the elements of `laws` and the steps of `shown` align their words, as
 neighbors that call the same function do. A comment, another call and a string of
 more lines end their tables.
+
+The labels fixture puts the [labels](../../../lyren/fmt/README.md#rows-of-one-shape)
+of rows in columns. The rows of `tasks` leave a field out. A call of another name,
+an element without labels and a comment line end the columns of `targets`, and a
+long comment behind a row does not. A label moves by 16 columns in `near` and would
+move by 17 in `far`. The rows of `fits` take 88 columns, and those of `over`, one
+column longer, stay as they are. Steps, values behind an operator, across blank
+lines, behind a written type and in arms are rows as well. So are the records of
+`marks` and `results` without a word in front, unless they start with another label,
+and the payloads of `figure` behind different names. In `areas` the words behind the
+group have a column, but not beside a row with one more label. Strings that hold a
+comma, `:=` or kana stand in `inner` and `words`, beside records in a record. In
+`sizes` a row without the second label ends the column of the third one.
 
 The constructors fixture holds sums whose constructors state their
 result, which the parser reads since dfc5ccd7: the indexed `ilist` with

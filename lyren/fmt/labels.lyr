@@ -1,0 +1,482 @@
+// The label columns of lyren fmt. Neighboring rows that start with the same
+// words read as a table, so each of their labels starts in one column, and so
+// does what follows their group:
+//
+//   task (name := "smoke",     action := example, after := [stage]),
+//   task (name := "std_tests", after := std_suites),
+//
+// A row is a whole line, or the value behind the operator of a line. lines.lyr
+// describes the lines and align.lyr gives their operators a column first, and
+// lyren/fmt/README.md#rows-of-one-shape gives the rules.
+let env.package.table.(
+  after_name, after_symbol, atom_end, body_follows, cell, depth, depth_after,
+  label_spaces, line_indent, load_columns, lowest, max_width, next_row, other_line,
+  padded, part_of, part_spaces, row_kind, row_size, same_place, separates, set_cell,
+  spaced_width, type_padded, value_table, write_part, write_spaced, write_text,
+)
+let env.std.cmp.(larger, same_run, smaller)
+let env.std.io.print
+let env.std.text.scan
+
+// A column adds 16 spaces to a row at most. So the cell of a row counts the
+// spaces before its second label, its third one and so on in digits of base
+// 17, one more than their sum. It has room for seven digits, and it is zero in
+// a line without a row.
+let label_room   := 16
+
+let digit        := 17
+
+let most_columns := 7
+
+// The columns are made from left to right, and the parts of a row between its
+// labels are read one by one. Meanwhile a row keeps the place of its next label
+// in the cell of its lowest depth, which only the operators need. Four bytes
+// fill the cell of its table of words, which is found later: the column where its
+// part starts, the widths of this part and of the code behind it, and how many
+// columns it may share with the row above it. No width past 88 matters.
+let label_place := lowest
+
+let left        := 0
+
+let width       := 1
+
+let behind      := 2
+
+let shared      := 3
+
+let state :=
+  | (rows : bytes) (row index : u32) : u32 ->
+    get (rows, row * row_size + value_table * 4 + index)
+
+let set_state :=
+  | (rows : bytes) (row index value : u32) : u32 ->
+    put (rows, row * row_size + value_table * 4 + index, smaller value 255)
+
+// Read the bracket at i, which ends the code of its line so far. Only a line with
+// a label behind a bracket can hold a row, so its cell of spaces says so.
+let {package} past_open :=
+  | (text rows : bytes) (row i : u32) : u32 -> (
+    let _ := match is_label text (scan.past 32 text (i + 1)) with
+      | true  -> set_cell rows row label_spaces 1
+      | false -> 0;
+    let _ := set_cell rows row 1 (i + 1);
+    i + 1
+  )
+
+let {package} find :=
+  | (text rows : bytes) (count : u32) : u32 -> (
+    let _ := mark (text, rows, count) 0 (0, 0, 0);
+    let _ := columns (text, rows, count) 1 1;
+    release (text, rows, count) 0
+  )
+
+// Describe the row of each line. The last row above it comes with its start and
+// its first label.
+let mark :=
+  | (text : bytes, rows : bytes, count : u32) (row : u32)
+    (above : (u32, u32, u32)) : u32 -> match row < count with
+      | false -> 0
+      | true  -> (
+        let last := match cell rows row label_spaces with
+          | 0 -> above
+          | _ -> mark_row (text, rows, count) row above;
+        mark (text, rows, count) (row + 1) last
+      )
+
+let mark_row :=
+  | (text : bytes, rows : bytes, count : u32) (row : u32)
+    (above : (u32, u32, u32)) : (u32, u32, u32) -> (
+      let start := closed_start text rows count row;
+      let end   := cell rows row 1;
+      let label := first_label text start end;
+      let stop  := next_label text label end 1;
+      let _     := set_cell rows row label_spaces 0;
+      match is_label text stop with
+        | false -> above
+        | true  -> (
+          let _ := describe text rows row (start, stop, end);
+          let _ := relate (text, rows, count) above (row, start, label);
+          (row, start, label)
+        )
+    )
+
+// A row closes what it opens and has no body on the lines below. Any other line
+// has an empty one at its end.
+let closed_start :=
+  | (text rows : bytes) (count row : u32) : u32 -> (
+    let open := cell rows row depth;
+    match true with
+      | _ when cell rows row lowest < open      -> cell rows row 1
+      | _ when open < depth_after rows row      -> cell rows row 1
+      | _ when body_follows text rows count row -> cell rows row 1
+      | _                                       -> row_start text rows row
+  )
+
+// A row starts at the operator in front of the value of its line, or at the
+// first word of a line that has none. It is empty in a comment, in a bar without
+// an arrow or a payload, in the rest of a literal and in a line with a second
+// item.
+let row_start :=
+  | (text rows : bytes) (row : u32) : u32 -> (
+    let (sign, end) := part_of text rows row value_table;
+    match true with
+      | _ when cell rows row row_kind = other_line -> match sign with
+        | 0 -> scan.past 32 text (cell rows row 0)
+        | _ -> end
+      | _ -> match sign with
+        | 0 -> end
+        | _ -> sign
+  )
+
+// The first label that stands right behind an opening bracket, from i on, or
+// end. The labels beside it are those of the row.
+let first_label :=
+  | (text : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> (
+      let next := scan.past 32 text (past_code text i);
+      match depth_behind text i 0 with
+        | 1 when is_label text next -> next
+        | _                         -> first_label text next end
+    )
+
+// The end of the name or the literal at i, or of the sign there.
+let past_code :=
+  | (text : bytes) (i : u32) : u32 -> (
+    let end := atom_end text i;
+    match end - i with
+      | 0 -> after_symbol text i
+      | _ -> end
+  )
+
+// How many brackets are open behind the code at i, if open are before it.
+let depth_behind :=
+  | (text : bytes) (i open : u32) : u32 -> match get (text, i) with
+    | 40  -> open + 1
+    | 91  -> open + 1
+    | 123 -> open + 1
+    | 41  -> open - 1
+    | 93  -> open - 1
+    | 125 -> open - 1
+    | _   -> open
+
+// A label is a name before := or a colon.
+let is_label :=
+  | (text : bytes) (i : u32) : bool -> (
+    let end := after_name text i;
+    match end - i with
+      | 0 -> false
+      | _ -> get (text, scan.past 32 text end) = 58
+  )
+
+// The next label of a group, or what follows the group behind its last one. The
+// brackets that are open at i count from the one of the group.
+let next_label :=
+  | (text : bytes) (i end open : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> (
+      let next := scan.past 32 text (past_code text i);
+      let deep := depth_behind text i open;
+      match deep with
+        | 0 -> behind_group text (i + 1) end
+        | 1 when lists_label text i next -> next
+        | _                              -> next_label text next end deep
+    )
+
+// Whether a comma stands at i with a space and a label behind it. S0 keeps two
+// tokens without a space together, so such a label starts no part of a row.
+let lists_label :=
+  | (text : bytes) (i next : u32) : bool -> match get (text, i) with
+    | 44 when i + 1 < next -> is_label text next
+    | _                    -> false
+
+// The code behind the brackets, the comma and the semicolon that end a group, or
+// end. It starts a part of a row as well if a space stands in front of it.
+let behind_group :=
+  | (text : bytes) (i end : u32) : u32 -> (
+    let next := scan.past 32 text i;
+    match true with
+      | _ when end < next + 1               -> end
+      | _ when separates (get (text, next)) -> behind_group text (next + 1) end
+      | _ when depth_behind text next 1 = 0 -> behind_group text (next + 1) end
+      | _ when next = i -> end
+      | _               -> next
+  )
+
+let describe :=
+  | (text rows : bytes) (row : u32) (start : u32, stop : u32, end : u32) : u32 -> (
+    let column := match cell rows row 3 with
+      | 0 -> line_indent text rows row
+      | _ -> larger (cell rows row padded) (cell rows row type_padded) + 1;
+    let _ := set_cell  rows row label_spaces 1;
+    let _ := set_cell  rows row label_place  stop;
+    let _ := set_state rows row left         column;
+    let _ := set_state rows row width (part_width text start stop);
+    set_state rows row behind (spaced_width text stop end 0)
+  )
+
+// The width of a part of a row up to the label that starts the next one.
+let part_width :=
+  | (text : bytes) (i stop : u32) : u32 -> spaced_width text i (code_before text stop) 0
+
+// The end of the code before i, which stands behind other code of its line.
+let code_before :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i - 1) with
+    | 32 -> code_before text (i - 1)
+    | _  -> i
+
+// Neighbors at one place may share all columns if they start with the same
+// words and the same label.
+let relate :=
+  | (text : bytes, rows : bytes, count : u32) (last : u32, first : u32, label : u32)
+    (row : u32, start : u32, head : u32) : u32 -> match true with
+      | _ when next_row text rows count last = row ->
+        match same_place text rows last row with
+          | false -> 0
+          | true  -> match same_start text (first, label) (start, head) with
+            | false -> 0
+            | true  -> set_state rows row shared most_columns
+      | _                                          -> 0
+
+let same_start :=
+  | (text : bytes) (first : u32, label : u32) (start : u32, head : u32) : bool ->
+    match same_code text first label start head with
+      | true  -> same_name text label head
+      | false -> false
+
+// Whether the code from i to end is that from j to stop, spaces aside.
+let same_code :=
+  | (text : bytes) (i end j stop : u32) : bool -> match true with
+    | _ when i = end  -> j = stop
+    | _ when j = stop -> false
+    | _ when get (text, i) = get (text, j) -> (
+      let next  := scan.past 32 text (i + 1);
+      let other := scan.past 32 text (j + 1);
+      same_code text next end other stop
+    )
+    | _                                    -> false
+
+let same_name :=
+  | (text : bytes) (i j : u32) : bool -> (
+    let length := after_name text i - i;
+    match true with
+      | _ when after_name text j - j = length -> same_run length text i text j
+      | _                                     -> false
+  )
+
+// Put the label behind the first n ones of each row in a column, then the one
+// behind it. The unit is the place of that column in the cells of the rows.
+let columns :=
+  | (text : bytes, rows : bytes, count : u32) (n unit : u32) : u32 ->
+    match most_columns < n with
+      | true  -> 0
+      | false -> match runs (text, rows, count, n, unit) 0 0 with
+        | 0 -> 0
+        | _ -> columns (text, rows, count) (n + 1) (unit * digit)
+
+// Give each run of rows its column, and return how many runs there are. The row
+// behind a run does not share the first column, so it shares none.
+let runs :=
+  | (text : bytes, rows : bytes, count : u32, n : u32, unit : u32)
+    (row found : u32) : u32 -> match row < count with
+      | false -> found
+      | true  -> (
+        let part := state rows row width;
+        match part with
+          | 0 -> runs (text, rows, count, n, unit) (row + 1) found
+          | _ -> (
+            let start := state rows row left;
+            let range := (part, part, state rows row behind);
+            let (last, widest) := run_from (text, rows, count, n, start) row range;
+            let _ := widen (text, rows, unit, widest) row last;
+            let _ := match n with
+              | 1 -> set_state rows (next_row text rows count last) shared 0
+              | _ -> 0;
+            runs (text, rows, count, n, unit) (last + 1) (found + 1)
+          )
+      )
+
+// The last row of the run that goes on behind last, and its widest part. A row
+// that would move a label too far, or end past the last column of a line, starts
+// a run of its own.
+let run_from :=
+  | (text : bytes, rows : bytes, count : u32, n : u32, start : u32) (last : u32)
+    (low : u32, high : u32, rest : u32) : (u32, u32) -> (
+      let next := next_row text rows count last;
+      match next < count with
+        | false -> (last, high)
+        | true  -> (
+          let part  := state rows next width;
+          let least := smaller low part;
+          let most  := larger high part;
+          let after := larger rest (state rows next behind);
+          match true with
+            | _ when part = 0 -> (last, high)
+            | _ when may_share (text, rows, n) last next < n -> (last, high)
+            | _ when label_room < most - least               -> (last, high)
+            | _ when max_width < start + most + 1 + after    -> (last, high)
+            | _ when state rows next left = start ->
+              run_from (text, rows, count, n, start) next (least, most, after)
+            | _                                   -> (last, high)
+        )
+    )
+
+// How many columns a row may share with the one above it, now that both know
+// the label behind column n. A row can leave a field out, so two rows share this
+// column if its labels differ, but none behind it. No label shares a column with
+// what follows a group.
+let may_share :=
+  | (text : bytes, rows : bytes, n : u32) (last row : u32) : u32 -> (
+    let known := state rows row shared;
+    match true with
+      | _ when known < n -> known
+      | _ -> (
+        let other := cell rows last label_place;
+        let label := cell rows row  label_place;
+        let most  := match compare_labels text other label with
+          | same_label  -> known
+          | other_label -> n
+          | no_label    -> n - 1;
+        let _ := set_state rows row shared most;
+        most
+      )
+  )
+
+// How two rows go on: with the same label or both behind their groups, with two
+// labels, or one of them without a label.
+let likeness := (
+  | same_label
+  | other_label
+  | no_label
+)
+
+let compare_labels :=
+  | (text : bytes) (i j : u32) : likeness -> match is_label text i with
+    | false -> match is_label text j with
+      | true  -> no_label
+      | false -> same_label
+    | true  -> match is_label text j with
+      | false -> no_label
+      | true  -> match same_name text i j with
+        | true  -> same_label
+        | false -> other_label
+
+// Make the parts of a run as wide as the widest one, and go on to the next part
+// of each row. A blank line between two declarations has none.
+let widen :=
+  | (text : bytes, rows : bytes, unit : u32, widest : u32) (row last : u32) : u32 ->
+    match last < row with
+      | true  -> 0
+      | false -> (
+        let part := state rows row width;
+        let _    := match part with
+          | 0 -> 0
+          | _ -> (
+            let sum := cell rows row label_spaces + (widest - part) * unit;
+            let _   := set_cell rows row label_spaces sum;
+            let _   := set_state rows row left (state rows row left + widest + 1);
+            read_part text rows row
+          );
+        widen (text, rows, unit, widest) (row + 1) last
+      )
+
+// The part from the next label of a row on. Its width is zero when no other
+// label follows, so the row has no more columns.
+let read_part :=
+  | (text rows : bytes) (row : u32) : u32 -> (
+    let i    := cell rows row label_place;
+    let end  := cell rows row 1;
+    let stop := next_label text i end 1;
+    let part := match end - stop with
+      | 0 -> 0
+      | _ -> part_width text i stop;
+    let rest := larger (state rows row behind) (part + 1);
+    let _    := set_cell rows row label_place stop;
+    let _    := set_state rows row width part;
+    set_state rows row behind (rest - part - 1)
+  )
+
+// Forget what the columns needed. A value that shares no column with a neighbor
+// can still belong to a table of words.
+let release :=
+  | (text : bytes, rows : bytes, count : u32) (row : u32) : u32 ->
+    match row < count with
+      | false -> 0
+      | true  -> (
+        let _ := match cell rows row label_spaces with
+          | 0 -> 0
+          | _ -> release_row (text, rows, count) row;
+        release (text, rows, count) (row + 1)
+      )
+
+let release_row :=
+  | (text : bytes, rows : bytes, count : u32) (row : u32) : u32 -> (
+    let next  := next_row text rows count row;
+    let links := state rows row shared + state rows next shared;
+    let _     := set_cell rows row value_table 0;
+    match true with
+      | _ when 0 < links           -> 0
+      | _ when cell rows row 3 = 0 -> 0
+      | _                          -> set_cell rows row label_spaces 0
+  )
+
+// The spaces that columns add behind the operator of a line, and the spaces
+// that they add to a whole line.
+let {package} value_spaces :=
+  | (text rows values : bytes) (count row : u32) : u32 ->
+    match cell rows row label_spaces with
+      | 0 -> (
+        let _ := load_columns text rows values count row value_table;
+        part_spaces text rows values row value_table
+      )
+      | _ -> spaces rows row
+
+let {package} spaces :=
+  | (rows : bytes) (row : u32) : u32 -> match cell rows row label_spaces with
+    | 0 -> 0
+    | _ -> digit_sum (cell rows row label_spaces - 1) 0
+
+let digit_sum :=
+  | (digits sum : u32) : u32 -> match digits with
+    | 0 -> sum
+    | _ -> digit_sum (digits / digit) (sum + digits % digit)
+
+// Write the code behind the operator of a line, and a whole line.
+let {package} write_value :=
+  | (text rows values : bytes) (count row : u32) : u32 ->
+    match cell rows row label_spaces with
+      | 0 -> (
+        let _ := load_columns text rows values count row value_table;
+        write_part text rows values row value_table
+      )
+      | _ -> write_row text rows row
+
+let {package} write_line :=
+  | (text rows : bytes) (row : u32) : u32 -> (
+    let start := cell rows row 0;
+    let _     := write_text text start (scan.past 32 text start);
+    let _     := write_row text rows row;
+    write_text text (cell rows row 1) (cell rows (row + 1) 0)
+  )
+
+// Write a row with its labels in their columns and one space between all
+// other words.
+let write_row :=
+  | (text rows : bytes) (row : u32) : u32 -> (
+    let start := row_start text rows row;
+    let end   := cell rows row 1;
+    let label := first_label text start end;
+    write_parts (text, end) start label (cell rows row label_spaces - 1)
+  )
+
+let write_parts :=
+  | (text : bytes, end : u32) (i label digits : u32) : u32 -> (
+    let stop := next_label text label end 1;
+    let _    := write_spaced text i (code_before text stop);
+    match end - stop with
+      | 0 -> 0
+      | _ -> (
+        let _ := print.repeated 32 (digits % digit + 1);
+        write_parts (text, end) stop stop (digits / digit)
+      )
+  )
