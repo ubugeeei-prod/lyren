@@ -271,7 +271,7 @@ let lend_part :=
       )
   )
 
-// Whether a mut input takes a loan of xs[i], where xs is a local.
+// Whether a mut input takes a loan of an element of a local or of a part of one.
 let passes_element :=
   | (b v : bytes) (pattern argument state : u32) : bool -> match true with
     | _ when opposite (run_marked v mark_updates) -> false
@@ -279,36 +279,53 @@ let passes_element :=
     | _ when opposite (input_permission b pattern = reads_writes) -> false
     | _ -> names_element b v (read_place b v argument)
 
+// Whether a place is an element xs[i], or a field in one as xs[i].y, where a local
+// holds xs. What stands before the last index only leads to the element.
 let names_element :=
-  | (b v : bytes) (place : u32) : bool -> match node_kind b place = 30 with
-    | false -> false
-    | true  -> (
-      let (from, _) := range_bounds b place;
-      match from with
-        | 0 -> local_place b v (inside_parentheses b (first_child b place))
-        | _ -> false
-    )
+  | (b v : bytes) (place : u32) : bool -> (
+    let root := written_root b place;
+    let (from, _) := range_bounds b root;
+    match node_kind b root with
+      | 30 when from = 0 -> starts_local b v (first_child b root)
+      | _                -> false
+  )
 
-// The record of the element gets a number or a truth value that nothing else has, and
-// the loan names that one. The index runs once.
+let starts_local :=
+  | (b v : bytes) (place : u32) : bool -> (
+    let inner := inside_parentheses b place;
+    match node_kind b inner with
+      | 26 -> starts_local b v (first_child b inner)
+      | 30 -> names_element b v inner
+      | _  -> local_place b v inner
+  )
+
+// The element gets a value of its own at the place, and the loan names that one. The
+// indices run once.
 let pass_element :=
   | (b v : bytes) (place : u32) : u32 -> (
-    let at := node_start b place;
-    let (row, holder) := selected_row b v place;
-    let value := match run_halted v with
+    let at   := node_start b place;
+    let root := written_root b place;
+    let (row, holder) := selected_row b v root;
+    let element := match run_halted v with
       | true  -> 0
       | false -> value_first v row;
+    let value := match run_halted v with
+      | true  -> 0
+      | false -> place_part b v place element;
     match true with
       | _ when run_halted v -> 0
       | _ when value = 0    -> lacking v lacking_loan at
       | _ when value_kind v holder = value_vector -> lacking v lacking_loan at
       | _ when opposite (writable v value)        -> lacking v lacking_loan at
       | _ -> (
-        let own := fresh_copy v value at;
+        let own   := fresh_copy v value at;
+        let whole := match run_halted v with
+          | true  -> 0
+          | false -> with_part b v place element own at;
         match run_halted v with
           | true  -> 0
           | false -> (
-            let _ := store_word v (row + 4) own;
+            let _ := store_word v (row + 4) whole;
             exclusive_node v own at
           )
       )
@@ -319,13 +336,18 @@ let pass_element :=
 let demands_loan :=
   | (v : bytes) (node : u32) : bool -> 0 < load_word v (scalar_row node)
 
+let writes_element :=
+  | (b v : bytes) (place : u32) : bool -> match run_marked v mark_updates with
+    | true  -> node_kind b (written_root b place) = 30
+    | false -> false
+
 // Where no place is written, nobody can tell the loan from the value that it lends.
 let lend_demanded :=
   | (b v : bytes) (place : u32) : u32 -> (
     let at := node_start b place;
     match node_kind b place with
       | _ when run_marked v mark_pointers -> lacking v lacking_loan at
-      | 30 when run_marked v mark_updates -> pass_element b v place
+      | _ when writes_element b v place   -> pass_element b v place
       | 30 -> evaluate_index b v place
       | _  -> (
         let value := evaluate_select b v place take_loan;
@@ -361,13 +383,13 @@ let gives_exclusive :=
         | false -> false
   )
 
-// The name that a place starts with.
+// The name that a place starts with, or the last element on its path.
 let written_root :=
   | (b : bytes) (place : u32) : u32 -> match node_kind b place with
     | 26 -> written_root b (inside_parentheses b (first_child b place))
     | _  -> place
 
-// What the place of a root with this storage holds, or zero.
+// What the place holds where its root has this storage, or zero.
 let place_part :=
   | (b v : bytes) (place storage : u32) : u32 -> match node_kind b place with
     | 26 -> (
@@ -376,6 +398,7 @@ let place_part :=
       field_of b v held (next_sibling b atom)
     )
     | 1  -> storage
+    | 30 -> storage
     | _  -> 0
 
 // The value of the root once its part at the place is value.

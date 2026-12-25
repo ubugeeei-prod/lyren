@@ -145,7 +145,8 @@ let main :=
 A loan is of a whole place or of a range of its elements. `view xs[1]` lends one
 element of `xs` and `xs[0..2]` two, and a use of other elements meets neither. An
 index or a bound that is no numeral stands for every element, and an empty range
-for none. A copy keeps the range that was taken, and a slice of a slice borrows
+for none. A field behind an index is that field of these elements, so `xs[i].x` meets
+`xs[1]` and `xs[1].x` but not `xs[1].y`. A copy keeps the range that was taken, and a slice of a slice borrows
 from the first one and keeps its loan too. See [slices](slices.md). The loans
 that the elements themselves hold are one [part](#parts).
 
@@ -315,7 +316,8 @@ loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), also those that
 nobody [awaits](../.x/tests/ownership/borrows/drops.lyr), the parts that a call
 [passes on](../.x/tests/ownership/borrows/passed.lyr), what may leave their
 [bodies](../.x/tests/ownership/borrows/bodies.lyr), and the loans of
-[slices](../.x/tests/ownership/borrows/slices.lyr) and of the elements that a
+[slices](../.x/tests/ownership/borrows/slices.lyr), of [parts of
+elements](../.x/tests/ownership/borrows/places.lyr) and of the elements that a
 [call](../.x/tests/ownership/borrows/slice_calls.lyr) takes. The
 [stores](../.x/tests/ownership/borrows/stores.lyr) are those of a call that may
 put a loan into a cell, and [others](../.x/tests/ownership/borrows/keepers.lyr)

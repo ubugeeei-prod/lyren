@@ -13,6 +13,8 @@ evaluator say of them.
 | write_records | Elements of several words that `mut` inputs take: a record whole, by its fields and through a slice, two at once, an option and a `u64`. | `value ((2, 7, 0, some 23), (4294967297, some 4))` |
 | write_undone | A call that takes a record of an array fails after it wrote one field, which stays written. | `value (7, 8, 4, 1)` |
 | write_swapped | Callees that swap and replace what `mut` inputs lend: elements of one and of several words, and fields. | `value ((none, some 1, none, some 3), (9, 4, 5), (9, 6, 7))` |
+| write_fields | Fields of elements that `mut` inputs take: one inside another, two of one element, and one in a call that fails. | `value ((24, 5000000000, 21), (9, some 24, true), (77, 10, 5))` |
+| write_beside | Arguments that read by value what the same call lends to a `mut` input: an element, a field of it and what holds both. | `value ((1, 3, 2, 9, 9), (7, 5, 9, 9))` |
 | write_loop | 100,000 turns that write through one loan. | `value (1249950000, 1249975000, 1250000000, 1250025000)` |
 | write_fixed | A write to an array that a plain `let` bound. | rejected ownership at `xs` |
 | write_shared | A write through a shared slice. | rejected type at `s` |
@@ -26,8 +28,8 @@ evaluator say of them.
 The checker accepts write_elements, kinds, loans, failure and loop. The first, the third
 and the fourth run there and give the same values, the same log and the same failure.
 The evaluator does not store a tuple yet, and write_loop reaches its limit of values, so
-these two values come from the rules. write_records, write_undone and write_swapped pass
-the checker and the evaluator gives the same values. The checker gives the same verdicts
-as the generator, at the same offsets, for the rejected programs. It accepts
-write_unproved, whose clause without a result gets `fail bounds` from its body, and
-leaves the last two unsupported as well.
+these two values come from the rules. write_records, write_undone, write_swapped,
+write_fields and write_beside pass the checker and the evaluator gives the same values.
+The checker gives the same verdicts as the generator, at the same offsets, for the
+rejected programs. It accepts write_unproved, whose clause without a result gets `fail
+bounds` from its body, and leaves the last two unsupported as well.

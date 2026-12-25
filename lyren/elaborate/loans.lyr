@@ -106,10 +106,18 @@ let sort_of :=
     | _ -> no_place
 
 // The elements of a place that a loan or a use of it takes, from the first up
-// to but without the last. All but xs[i] and xs[a..b] take the whole place.
-let elements    := new (u32, u32)
+// to but without the last, and the fields of each of these, see span_of. The third word
+// has the first field in its low half and the last in its high half. All but a path to
+// a part and xs[a..b] take the whole place.
+let elements := new (u32, u32, u32)
 
-let whole_place := elements (0, most_word)
+// The fields that each loan takes, a word for each row of the loans. The word at 38100
+// behind them has those of the path in focus, see spans.lyr.
+let elaborate_fields_base := 34004
+
+let whole_fields          := 4294901760
+
+let whole_place           := elements (0, most_word, whole_fields)
 
 let loan_row :=
   | (i : u32) : u32 -> elaborate_loan_base + i * 20
@@ -128,7 +136,8 @@ let loan_flags :=
 
 let loan_elements :=
   | (e : bytes) (i : u32) : elements ->
-    elements (load_word e (loan_row i + 8), load_word e (loan_row i + 12))
+    elements (load_word e (loan_row i + 8), load_word e (loan_row i + 12),
+      load_word e (elaborate_fields_base + i * 4))
 
 // The mark is the offset, counted from one, of the argument that reserves an
 // exclusive loan, until its call starts, see start_loans. In the subject of a
@@ -158,6 +167,8 @@ let copy_elements :=
     let row    := loan_row i;
     let _      := store_word e (row + 8)  (load_word e (source + 8));
     let _      := store_word e (row + 12) (load_word e (source + 12));
+    let fields := load_word e (elaborate_fields_base + from * 4);
+    let _      := store_word e (elaborate_fields_base + i * 4) fields;
     store_word e (row + 16) (load_word e (source + 16))
   )
 
@@ -171,11 +182,12 @@ let lend_elements :=
     match i with
       | 1024 -> exhausted e limit_loans 0
       | _    -> (
-        let elements (first, last) := part;
+        let elements (first, last, fields) := part;
         let row := loan_row i;
         let _   := write_loan e i (held_place e place holder) holder flags;
         let _   := store_word e (row + 8)  first;
         let _   := store_word e (row + 12) last;
+        let _   := store_word e (elaborate_fields_base + i * 4) fields;
         let _   := store_word e (row + 16) 0;
         store_word e 52 (i + 1)
       )
@@ -222,13 +234,15 @@ let copy_loan :=
 // Two ranges share an element, which an empty one has none of.
 let overlap :=
   | (left right : elements) : bool -> (
-    let elements (first, last) := left;
-    let elements (low, high)   := right;
+    let elements (first, last, fields) := left;
+    let elements (low, high, others)   := right;
     match true with
       | _ when opposite (first < last) -> false
       | _ when opposite (low < high)   -> false
       | _ when opposite (first < high) -> false
-      | _                              -> low < last
+      | _ when opposite (low < last)   -> false
+      | _ when opposite (fields % 65536 < others / 65536) -> false
+      | _ -> others % 65536 < fields / 65536
   )
 
 // Whether a type is a shared loan: a ref, a str or a slice, each of which
@@ -270,14 +284,15 @@ let loan_known :=
 
 let same_loan :=
   | (e : bytes) (left right : u32) : bool -> (
-    let elements (first, last) := loan_elements e left;
-    let elements (low, high)   := loan_elements e right;
+    let elements (first, last, fields) := loan_elements e left;
+    let elements (low, high, others)   := loan_elements e right;
     match true with
       | _ when opposite (loan_place e left = loan_place e right) -> false
       | _ when opposite (loan_flags e left = loan_flags e right) -> false
-      | _ when opposite (first = low) -> false
-      | _ when opposite (last = high) -> false
-      | _                             -> loan_mark e left = loan_mark e right
+      | _ when opposite (first = low)     -> false
+      | _ when opposite (last = high)     -> false
+      | _ when opposite (fields = others) -> false
+      | _                                 -> loan_mark e left = loan_mark e right
   )
 
 // End a value whose rows start at base. If keep holds, the loans of the
