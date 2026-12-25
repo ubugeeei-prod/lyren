@@ -1,0 +1,172 @@
+// The texts about marks that stand alone on their lines are the ones that the Mustache
+// specification has for sections, where {{#boolean}} is {yes:rows} here and
+// {{/boolean}} is {end}. Those without rows follow str.format of Python.
+let env.memory := 4
+
+let env.package.cmp.(same)
+
+let env.package.num.digits
+
+let env.package.text.copy
+let env.package.text.template
+
+let is :=
+  | (wanted seen : bytes) : u32 -> match same wanted seen with
+    | true  -> 1
+    | false -> 0
+
+let values := [
+  ("name", template.words "Mio"),
+  ("name", template.words "second"),
+  ("brace", template.words "{name}"),
+  ("count", template.number 42),
+  ("yes", template.rows [[]]),
+  ("no", template.rows []),
+  ("list", template.rows [one "1", one "2", one "3"]),
+  ("teams", template.rows [team "A" ["x", "y"], team "B" [], team "C" ["z"]]),
+]
+
+let one :=
+  | (text : bytes) : [(bytes, template.value)] -> [("item", template.words text)]
+
+let team :=
+  | (label : bytes) (players : [bytes]) : [(bytes, template.value)] ->
+    [("team", template.words label), ("list", template.rows (ones players []))]
+
+let ones :=
+  | (texts : [bytes]) (done : [[(bytes, template.value)]])
+      : [[(bytes, template.value)]] -> match texts with
+    | []              -> done
+    | [first, ..rest] -> ones rest [one first, ..done]
+
+// The text, or the hole that has no value, or the place and the reason.
+let filled :=
+  | (text : bytes) : bytes ->
+    match template.parse text with
+      | template.wrong (at := place, flaw := why) ->
+        copy.concat [digits.decimal place, " ", template.explain why]
+      | template.parsed it -> match template.fill values it with
+        | template.filled done -> done
+        | template.no_value (hole := name, sort := kind) ->
+          copy.concat [name, " wants ", sort_name kind]
+
+let sort_name :=
+  | (kind : template.sort) : bytes -> match kind with
+    | template.wants_words  -> "words"
+    | template.wants_number -> "number"
+    | template.wants_rows   -> "rows"
+
+let gives :=
+  | (wanted text : bytes) : u32 -> filled text |> is wanted
+
+let fails :=
+  | (place reason text : bytes) : u32 -> gives (copy.concat [place, " ", reason]) text
+
+let hole_names :=
+  | (text : bytes) : bytes -> match template.parse text with
+    | template.wrong  _  -> "wrong"
+    | template.parsed it -> template.holes it |> names_shown ""
+
+let names_shown :=
+  | (done : bytes) (all : [(bytes, template.sort)]) : bytes -> match all with
+    | [] -> done
+    | [(path, kind), ..rest] ->
+      names_shown (copy.concat [done, "[", path, " ", sort_name kind, "]"]) rest
+
+let open_hole  := "a hole has no } at its end"
+
+let lone_brace := "a } that ends nothing has to be }}"
+
+let bad_name   := "no name of letters, digits and _ behind {"
+
+let bad_sort   := "a hole is for words, number or rows"
+
+let no_end     := "these rows have no {end}"
+
+let lone_end   := "an {end} without rows in front of it"
+
+let two_sorts  := "this hole had another sort before"
+
+let nested     := "{teams:rows}{team}:{list:rows}{item}{name}{end};{end}"
+
+let doubled    := "{yes:rows}\n* first\n{end}\n* {name}\n{yes:rows}\n* third\n{end}\n"
+
+let alone      := "| This Is\n{yes:rows}\n|\n{end}\n| A Line\n"
+
+let indented   := "| This Is\n  {yes:rows}\n|\n  {end}\n| A Line\n"
+
+let inline     := " {yes:rows}YES{end}\n {yes:rows}GOOD{end}\n"
+
+let bill       := "{a}{b:rows}{c:number}{a}{b:rows}{end}{end}{a}{c}"
+
+let bill_holes := "[a words][b rows][b.c number][b.a words][b.b rows][c words]"
+
+let many       := copy.repeat 3000 "{name}{{"
+
+let deep       := copy.concat [copy.repeat 500 "{yes:rows}", copy.repeat 500 "{end}"]
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "puts words and numbers into holes"
+    | expect (gives "Mio has 42." "{name} has {count:number}.") to_be 1
+    | expect (gives "Mio" "{name:words}") to_be 1
+    | expect (gives "" "") to_be 1
+    | expect (gives "no holes\n" "no holes\n") to_be 1
+
+  | it "writes two braces as one and fills no value again"
+    | expect (gives "{Mio} {} {name}" "{{{name}}} {{}} {brace}") to_be 1
+
+  | it "repeats what stands between rows and end"
+    | expect (gives "123" "{list:rows}{item}{end}") to_be 1
+    | expect (gives "<>"  "<{no:rows}{item}{end}>") to_be 1
+    | expect (gives "A:yMioxMio;B:;C:zMio;"     nested)  to_be 1
+    | expect (gives "* first\n* Mio\n* third\n" doubled) to_be 1
+
+  | it "drops a line that has only a mark"
+    | expect (gives "| This Is\n|\n| A Line\n" alone)    to_be 1
+    | expect (gives "| This Is\n|\n| A Line\n" indented) to_be 1
+    | expect (gives "|\r\n|" "|\r\n{yes:rows}\r\n{end}\r\n|") to_be 1
+    | expect (gives "#\n/"   "  {yes:rows}\n#{end}\n/")       to_be 1
+    | expect (gives "#\n/\n" "#{yes:rows}\n/\n  {end}")       to_be 1
+    | expect (gives "#\n"    "{yes:rows} \t\n#\n{end}  \n")   to_be 1
+
+  | it "keeps the blanks around marks inside of a line"
+    | expect (gives " | \t|\t | \n" " | {yes:rows}\t|\t{end} | \n") to_be 1
+    | expect (gives " YES\n GOOD\n" inline) to_be 1
+    | expect (gives "  Mio \n" "  {name} \n") to_be 1
+    | expect (gives "a\n\nb" "a\n{yes:rows}{end}\nb") to_be 1
+
+  | it "names the hole that has no value of its sort"
+    | expect (gives "other wants words" "{name}{other}") to_be 1
+    | expect (gives "name wants number" "{name:number}") to_be 1
+    | expect (gives "count wants words" "{count}")       to_be 1
+    | expect (gives "name wants rows"  "{name:rows}{end}")  to_be 1
+    | expect (gives "count wants rows" "{count:rows}{end}") to_be 1
+    | expect (gives "list wants words" "{list}") to_be 1
+    | expect (gives "list wants number" "{list:number}") to_be 1
+    | expect (gives "item wants words" "{list:rows}{end}{item}") to_be 1
+
+  | it "says where a template is wrong"
+    | expect (fails "2" open_hole "a {name")     to_be 1
+    | expect (fails "0" open_hole "{name:words") to_be 1
+    | expect (fails "0" open_hole  "{")     to_be 1
+    | expect (fails "1" lone_brace "a}")    to_be 1
+    | expect (fails "0" bad_name   "{}")    to_be 1
+    | expect (fails "0" bad_name   "{1a}")  to_be 1
+    | expect (fails "0" bad_name   "{a b}") to_be 1
+    | expect (fails "0" bad_name "{end:rows}") to_be 1
+    | expect (fails "0" bad_sort "{a:word}")   to_be 1
+    | expect (fails "0" bad_sort "{a:}")       to_be 1
+    | expect (fails "1" no_end "x{list:rows}{yes:rows}{end}") to_be 1
+    | expect (fails "17" lone_end "{list:rows}{end} {end}") to_be 1
+
+  | it "gives a hole one sort in one place"
+    | expect (fails "3" two_sorts "{a}{a:number}") to_be 1
+    | expect (hole_names bill     |> is bill_holes)  to_be 1
+    | expect (hole_names "{a}{a}" |> is "[a words]") to_be 1
+
+  | it "goes through long and deep templates"
+    | expect (filled many |> size) to_be 12000
+    | expect (gives "" deep) to_be 1
+)

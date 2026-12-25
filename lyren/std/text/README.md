@@ -271,3 +271,71 @@ them, not always the one that `diff` takes.
 Lines that only one of the texts has cost next to nothing. The time for the others
 grows with their number times the changes among them. In 1 MiB of `env.memory` a
 program has fuel for about 1,200 such changes, and in 15 MiB for about 4,500.
+
+## Templates
+
+[template.lyr](template.lyr) fills the holes of a text. This program writes a bill:
+
+```lyren
+let env.std.io.print
+
+let env.std.text.copy
+let env.std.text.template
+
+let bill := copy.concat [
+  "Dear {name},\n",
+  "{items:rows}\n",
+  "- {what} for {price:number} yen\n",
+  "{end}\n",
+  "In all {total:number} yen.",
+]
+
+let item :=
+  | (what : bytes) (price : u32) : [(bytes, template.value)] ->
+    [("what", template.words what), ("price", template.number price)]
+
+let values := [
+  ("name", template.words "Mio"),
+  ("items", template.rows [item "tea" 320, item "cake" 450]),
+  ("total", template.number 770),
+]
+
+let main :=
+  | (_ : u32) -> match template.parse bill with
+    | template.wrong (flaw := why, ..) -> template.explain why |> print.line
+    | template.parsed it -> match template.fill values it with
+      | template.filled text -> print.line text
+      | template.no_value (hole := name, ..) ->
+        let _ := print.text "Nothing fits into "
+        print.line name
+```
+
+```text
+Dear Mio,
+- tea for 320 yen
+- cake for 450 yen
+In all 770 yen.
+```
+
+| In a template | What comes there |
+| --- | --- |
+| `{name}` or `{name:words}` | The `words` with this name, as they are |
+| `{name:number}` | The `number` with this name, in decimal digits |
+| `{name:rows}` up to `{end}` | What stands between them, once for each of the `rows` |
+| `{{` and `}}` | One brace |
+
+| Function | Answer |
+| --- | --- |
+| `parse text` | `parsed template`, or `wrong (at, flaw)` |
+| `holes template` | The name and the sort of each hole. One inside of rows has their name in front, as in `items.price`. |
+| `fill values template` | `filled text`, or `no_value (hole, sort)` for the first hole without a value of its sort |
+| `explain flaw` | A sentence for a flaw |
+
+A hole inside of rows looks into its row first and then around it. A part that is there
+only sometimes is rows with one empty row, `[[]]`, or with none. A mark for rows or their
+end that stands alone on a line takes the line with it. A hole cannot have two sorts in
+the same place.
+
+Words go in as they are, and a value with braces is not filled again. A page needs
+[encoding.html](../encoding/README.md#texts-inside-of-other-texts) for its words first.
+The names of nested holes grow with the depth, so a thousand levels of rows take 4 MiB.
