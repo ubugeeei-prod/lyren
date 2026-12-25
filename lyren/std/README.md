@@ -16,7 +16,7 @@ joins before its own code.
 | [collections](collections/README.md) | Vectors, slices, deques, maps and sets of words, sorting |
 | [compress](compress/README.md) | DEFLATE, reading |
 | [doc](doc/README.md) | Document trees, search and HTML |
-| [encoding](encoding/README.md) | Words in bytes, LEB128, Base64 and hexadecimal text |
+| [encoding](encoding/README.md) | Words in bytes, LEB128, Base64 and hexadecimal text, tables, JSON, and [mail and forms](encoding/mime/README.md) |
 | [flags](flags/README.md) | The options of a command line |
 | [fs](fs/README.md) | Paths as text |
 | [io](io/README.md) | Exact transfers, a buffered writer, printing and reading |

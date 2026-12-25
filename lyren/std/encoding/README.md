@@ -1,7 +1,8 @@
 # Encodings
 
 How words and bytes are written into other bytes. Each source is a module,
-as `env.std.encoding.base64`.
+as `env.std.encoding.base64`. Mail and forms have [a package of their
+own](mime/README.md).
 
 ## Words
 

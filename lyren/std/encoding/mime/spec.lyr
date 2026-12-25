@@ -1,0 +1,406 @@
+// The mail with two parts is the example of RFC 2046, section 5.1.1, the long line that
+// of RFC 2045, section 6.7, the folded subject that of RFC 5322, section 2.2.3, and the
+// four media types that mean the same those of RFC 9110, section 8.3.1. What else is
+// written as quoted-printable comes from mime/quotedprintable of Go 1.26.
+let env.memory := 8
+
+let env.package.cmp.(same)
+
+let env.package.encoding.mime.fields
+let env.package.encoding.mime.media
+let env.package.encoding.mime.multipart
+let env.package.encoding.mime.quoted
+
+let env.package.num.digits
+
+let env.package.text.copy
+
+let is :=
+  | (wanted seen : bytes) : u32 -> match same wanted seen with
+    | true  -> 1
+    | false -> 0
+
+let from_mail :=
+  | (text : bytes) : bytes -> fields_of fields.joined text
+
+let fields_of :=
+  | (folds : fields.folding) (text : bytes) : bytes ->
+    match fields.parse folds text 0 with
+      | fields.wrong (at := place, flaw := why) -> failure place (fields.explain why)
+      | fields.parsed (fields := own, after := next) ->
+        pairs_shown own "" |> copy.append (copy.append (digits.decimal next) " ")
+
+let pairs_shown :=
+  | (pairs : [(bytes, bytes)]) (done : bytes) : bytes -> match pairs with
+    | [] -> done
+    | [(name, text), ..rest] ->
+      copy.concat [done, "[", name, "|", text, "]"] |> pairs_shown rest
+
+let failure :=
+  | (at : u32) (why : bytes) : bytes -> copy.concat [digits.decimal at, " ", why]
+
+let from_web :=
+  | (text : bytes) : bytes -> fields_of fields.refused text
+
+let encoded_fields :=
+  | (own : [(bytes, bytes)]) : bytes -> match fields.encode own with
+    | fields.written text   -> text
+    | fields.unfit   number -> digits.decimal number
+
+let host :=
+  | (name : bytes) : bytes ->
+    match fields.value_of name [("Host", "a"), ("host", "b"), ("To", "")] with
+      | fields.found text -> text
+      | fields.missing    -> "none"
+
+let media_of :=
+  | (text : bytes) : bytes -> match media.parse text with
+    | media.wrong  place -> digits.decimal place
+    | media.parsed it    ->
+      let media.media (name := name, parameters := own) := it
+      pairs_shown own name
+
+// The text again that a media type is written as.
+let again :=
+  | (text : bytes) : bytes -> match media.parse text with
+    | media.wrong  place -> digits.decimal place
+    | media.parsed it    -> media.text_of it
+
+let charset :=
+  | (text : bytes) : bytes -> match media.parse text with
+    | media.wrong  _  -> "wrong"
+    | media.parsed it -> match media.parameter "CharSet" it with
+      | fields.found word -> word
+      | fields.missing    -> "none"
+
+let data_of :=
+  | (text : bytes) : bytes -> match quoted.decode text with
+    | quoted.means data  -> data
+    | quoted.wrong place -> digits.decimal place
+
+// How many of the texts with one byte 300 times do not come back.
+let lost_bytes :=
+  | (byte sum : u32) : u32 -> match byte with
+    | 256 -> sum
+    | _   ->
+      let data := copy.append "a" (copy.filled byte 300)
+      match same data (quoted.encode quoted.data data |> data_of) with
+        | true  -> lost_bytes (byte + 1) sum
+        | false -> lost_bytes (byte + 1) (sum + 1)
+
+let parts_of :=
+  | (boundary text : bytes) : bytes -> match multipart.parse boundary text with
+    | multipart.parsed parts -> parts_shown parts ""
+    | multipart.wrong (at := place, flaw := why) ->
+      failure place (multipart.explain why)
+
+let parts_shown :=
+  | (parts : [multipart.part]) (done : bytes) : bytes -> match parts with
+    | [] -> done
+    | [first, ..rest] ->
+      let multipart.part (fields := own, ..) := first
+      copy.concat [done, pairs_shown own "", "<", content_of first, ">"]
+        |> parts_shown rest
+
+let content_of :=
+  | (it : multipart.part) : bytes -> match multipart.content it with
+    | multipart.holds data   -> data
+    | multipart.damaged      -> "damaged"
+    | multipart.unknown name -> copy.append "unknown " name
+
+let encoded :=
+  | (boundary : bytes) (parts : [multipart.part]) : bytes ->
+    match multipart.encode boundary parts with
+      | multipart.written text -> text
+      | multipart.bad_boundary -> "boundary"
+      | multipart.clash number ->
+        copy.append "clash " (digits.decimal number)
+      | multipart.unfit (part := number, field := field) ->
+        copy.concat ["unfit ", digits.decimal number, " ", digits.decimal field]
+
+let file := [("Content-Type", "image/png")]
+
+let note := [("Content-Type", "text/plain")]
+
+// Two parts in a part of another text, packed in the two ways.
+let nested :=
+  | (data : bytes) : bytes ->
+    let inner := encoded "in" [
+      multipart.packed multipart.as_base64 file data,
+      multipart.packed multipart.as_printable note "caf\xc3\xa9 \nend",
+    ]
+    encoded "out" [multipart.packed multipart.as_is [] inner]
+
+let nested_back :=
+  | (text : bytes) : bytes -> match multipart.parse "out" text with
+    | multipart.wrong  _     -> "wrong"
+    | multipart.parsed parts -> match parts with
+      | []         -> "empty"
+      | [one, .._] -> content_of one |> parts_of "in"
+
+let width_as_base64 :=
+  | (count : u32) : u32 ->
+    let packed := multipart.packed multipart.as_base64 [] (copy.filled 0 count)
+    let multipart.part (body := body, ..) := packed
+    size body
+
+let abcd_shown  := way_shown "base64" "abcd"
+
+let all_signs   := "!#$%&'*+-.^_`|~09azAZ"
+
+let long_text   := copy.repeat 20000 "caf\xc3\xa9 ok\r\n"
+
+let small_part  := "--b\nA: b\n\nx\n"
+
+let many_parts  := copy.append (copy.repeat 2000 small_part) "--b--"
+
+let many_fields := copy.append (copy.repeat 9000 "A: b\n")   "\n"
+
+let end_of :=
+  | (text : bytes) : u32 -> match fields.parse fields.refused text 0 with
+    | fields.wrong _ -> 0
+    | fields.parsed (after := next, ..) -> next
+
+let count_parts :=
+  | (text : bytes) : u32 -> match multipart.parse "b" text with
+    | multipart.wrong  _     -> 0
+    | multipart.parsed parts -> count_of parts 0
+
+let count_of :=
+  | (parts : [multipart.part]) (sum : u32) : u32 -> match parts with
+    | []          -> sum
+    | [_, ..rest] -> count_of rest (sum + 1)
+
+let body_of :=
+  | (body : bytes) : multipart.part -> multipart.packed multipart.as_is [] body
+
+let implicit := "This is implicitly typed plain US-ASCII text."
+
+let explicit := "This is explicitly typed.\r\nIt DOES end with a linebreak.\r\n"
+
+let mail     := copy.concat [
+  "This is the preamble.  It is to be ignored, though it\r\nis a handy place.\r\n",
+  "\r\n--simple boundary\r\n\r\n",
+  implicit,
+  "\r\n--simple boundary\r\nContent-type: text/plain; charset=us-ascii\r\n\r\n",
+  explicit,
+  "\r\n--simple boundary--\r\n\r\nThis is the epilogue.\r\n",
+]
+
+let two_parts := copy.concat [
+  "<",
+  implicit,
+  ">[Content-type|text/plain; charset=us-ascii]<",
+  explicit,
+  ">",
+]
+
+let nested_shown := copy.concat [
+  "[Content-Transfer-Encoding|base64][Content-Type|image/png]",
+  "<\x00\xff\r\n--in\r\n>",
+  "[Content-Transfer-Encoding|quoted-printable][Content-Type|text/plain]",
+  "<caf\xc3\xa9 \r\nend>",
+]
+
+let digits_ten := "1234567890"
+
+let line_of_75 := copy.append (copy.repeat 7 digits_ten) "12345"
+
+let as_lines :=
+  | (text : bytes) : bytes -> quoted.encode quoted.lines text
+
+let bad_name_at :=
+  | (place : bytes) : bytes ->
+    copy.append place " a name has a character that it cannot have"
+
+let bad_value_at :=
+  | (place : bytes) : bytes -> copy.append place " a value has a control character"
+
+let unfinished_at :=
+  | (place : bytes) : bytes -> copy.append place " the empty line at the end is missing"
+
+let a_and_c      := "A: b\r\nC: \r\n\r\n"
+
+let utf8_page    := "text/html[charset|utf-8]"
+
+let with_quotes  := "form-data; name=\"a \\\"b\\\\\"; ;x = 1 ;"
+
+let other_quotes := "Form-Data;name=\"a \\\"b\\\\\";X=\"\";y=\"z\""
+
+let quotes_again := "form-data; name=\"a \\\"b\\\\\"; x=\"\"; y=z"
+
+let cafe         := "caf\xc3\xa9 = \nok\t\r\nend "
+
+let cafe_lines   := "caf=C3=A9 =3D=20\r\nok=09\r\nend=20"
+
+let cafe_data    := "caf=C3=A9 =3D =0Aok\t=0D=0Aend=20"
+
+let loose_lines  := "a=3D=c3 \t\r\nb=20 = \t\nc\xe9 "
+
+let never_closed := "7 the last line with the boundary is missing"
+
+// What stands behind the start of a text when both are written together.
+let written_behind :=
+  | (start more : bytes) : bytes ->
+    copy.append start more |> as_lines |> copy.drop (size start)
+
+let folded_lines   := "Subject: This\r\n is a test\r\n\r\n"
+
+let folded_subject := "29 [Subject|This is a test]"
+
+let twice          := [("Host", "a"), ("X", "c"), ("HOST", "b")]
+
+let soft_breaks := copy.concat [
+  "Now's the time =\r\n",
+  "for all folk to come=\r\n",
+  " to the aid of their country.",
+]
+
+let country       := "Now's the time for all folk to come to the aid of their country."
+
+let three_from_75 := copy.drop 3 line_of_75
+
+let two_from_75   := copy.drop 2 line_of_75
+
+let almost        := "--b \n\n--bc\n x--b--\n--b--x\n--b--"
+
+let way :=
+  | (name : bytes) : bytes -> way_with name "YQ"
+
+let way_with :=
+  | (name data : bytes) : bytes ->
+    let head := copy.concat ["--b\nContent-Transfer-Encoding: ", name, "\n\n"]
+    parts_of "b" (copy.concat [head, data, "\n--b--"])
+
+let way_shown :=
+  | (name data : bytes) : bytes ->
+    copy.concat ["[Content-Transfer-Encoding|", name, "]<", data, ">"]
+
+let bad_part := multipart.packed multipart.as_is [("A", "\n")] ""
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "reads the fields in front of a text"
+    | expect (from_mail "To: a\r\nX:b : c \r\n\r\nb" |> is "19 [To|a][X|b : c]") to_be 1
+    | expect (from_mail "To:\t\n\n" |> is "6 [To|]") to_be 1
+    | expect (from_mail "\r\nTo: a" |> is "2 ") to_be 1
+    | expect (from_web "Via: \xe9\n\n" |> is "8 [Via|\xe9]") to_be 1
+
+  | it "joins the lines of a value for mail and refuses them for HTTP"
+    | expect (from_mail folded_lines |> is folded_subject) to_be 1
+    | expect (from_mail "A:\n\t b\n\t\n c\n\n" |> is "13 [A|b c]") to_be 1
+    | expect (from_web "A: b\n c\n\n" |> is "5 a line starts with a space") to_be 1
+    | expect (from_mail " b: c\n\n" |> is (bad_name_at "0")) to_be 1
+
+  | it "says where fields go wrong"
+    | expect (from_web "A: b\nCd\n\n" |> is "7 a line has no colon") to_be 1
+    | expect (from_web "A : b\n\n"      |> is (bad_name_at  "1")) to_be 1
+    | expect (from_web ": b\n\n"        |> is (bad_name_at  "0")) to_be 1
+    | expect (from_web "A: b\rC: d\n\n" |> is (bad_value_at "4")) to_be 1
+    | expect (from_web "A: b\x00\n\n"   |> is (bad_value_at "4")) to_be 1
+
+  | it "asks for more where the end is missing"
+    | expect (from_web ""         |> is (unfinished_at "0")) to_be 1
+    | expect (from_web "A: b\r\n" |> is (unfinished_at "6")) to_be 1
+    | expect (from_web "A: b\r"   |> is (unfinished_at "5")) to_be 1
+    | expect (from_web "A: b"     |> is (unfinished_at "4")) to_be 1
+    | expect (from_web "Ab"       |> is (unfinished_at "2")) to_be 1
+    | expect (from_web "Ab\r"     |> is (unfinished_at "2")) to_be 1
+
+  | it "finds fields without the case of their names"
+    | expect (host "HOST" |> is "a")    to_be 1
+    | expect (host "to"   |> is "")     to_be 1
+    | expect (host "hos"  |> is "none") to_be 1
+    | expect (fields.values_of "host" twice |> copy.join "," |> is "a,b") to_be 1
+
+  | it "writes fields and refuses what would become another line"
+    | expect (encoded_fields [("A", "b"), ("C", "")] |> is a_and_c) to_be 1
+    | expect (encoded_fields [("A", "b"), ("C", "d\r\nE: f")] |> is "1") to_be 1
+    | expect (encoded_fields [("A b", "c")] |> is "0") to_be 1
+    | expect (encoded_fields [(all_signs, ""), (":", "")] |> is "1") to_be 1
+    | expect (encoded_fields [("", "c")] |> is "0") to_be 1
+
+  | it "reads the four spellings of a media type as one"
+    | expect (media_of "text/html;charset=utf-8"      |> is utf8_page) to_be 1
+    | expect (media_of "Text/HTML;Charset=\"utf-8\""  |> is utf8_page) to_be 1
+    | expect (media_of "text/html; charset=\"utf-8\"" |> is utf8_page) to_be 1
+    | expect (charset  "text/html;charset=UTF-8"      |> is "UTF-8")   to_be 1
+    | expect (charset "text/html" |> is "none") to_be 1
+
+  | it "reads and writes parameters in quotes"
+    | expect (media_of with_quotes |> is "form-data[name|a \"b\\][x|1]") to_be 1
+    | expect (again other_quotes |> is quotes_again) to_be 1
+
+  | it "says where a media type goes wrong"
+    | expect (media_of ""         |> is "0") to_be 1
+    | expect (media_of "text/"    |> is "4") to_be 1
+    | expect (media_of "/x"       |> is "0") to_be 1
+    | expect (media_of "a/b c"    |> is "4") to_be 1
+    | expect (media_of "a; b"     |> is "4") to_be 1
+    | expect (media_of "a; =b"    |> is "3") to_be 1
+    | expect (media_of "a; b=;"   |> is "5") to_be 1
+    | expect (media_of "a; b=\"c" |> is "7") to_be 1
+
+  | it "writes lines and data as quoted-printable"
+    | expect (as_lines cafe |> is cafe_lines) to_be 1
+    | expect (quoted.encode quoted.data cafe |> is cafe_data) to_be 1
+    | expect (written_behind line_of_75    "\n"    |> is "\r\n")      to_be 1
+    | expect (written_behind line_of_75    "6"     |> is "=\r\n6")    to_be 1
+    | expect (written_behind three_from_75 "\xe9." |> is "=E9=\r\n.") to_be 1
+    | expect (written_behind two_from_75   "\xe9." |> is "=\r\n=E9.") to_be 1
+
+  | it "reads quoted-printable"
+    | expect (data_of soft_breaks |> is country) to_be 1
+    | expect (data_of loose_lines |> is "a=\xc3\r\nb  c\xe9") to_be 1
+    | expect (data_of "a =\n" |> is "a ") to_be 1
+    | expect (lost_bytes 0 0) to_be 0
+
+  | it "says where quoted-printable goes wrong"
+    | expect (data_of "ab=4"      |> is "2") to_be 1
+    | expect (data_of "ab="       |> is "2") to_be 1
+    | expect (data_of "=3Dab\x00" |> is "5") to_be 1
+    | expect (data_of "a\rb"      |> is "1") to_be 1
+
+  | it "reads the mail of RFC 2046 with its two parts"
+    | expect (parts_of "simple boundary" mail |> is two_parts) to_be 1
+
+  | it "takes only a whole line for the boundary"
+    | expect (parts_of "b" almost |> is "<--bc\n x--b--\n--b--x>") to_be 1
+    | expect (parts_of "b" "--b\n\n--b\nA: b\n\n\n--b--" |> is "<>[A|b]<>") to_be 1
+    | expect (parts_of "b" "--b--" |> is "") to_be 1
+
+  | it "says where parts go wrong"
+    | expect (parts_of "b" "--c--" |> is "5 no line has the boundary") to_be 1
+    | expect (parts_of "b" "--b\n\nx\n" |> is never_closed) to_be 1
+    | expect (parts_of "b" "--b\nA: b\n--b--\n\n" |> is (unfinished_at "9")) to_be 1
+    | expect (parts_of "b" "--b\nx\n--b--" |> is "5 a line has no colon") to_be 1
+
+  | it "brings data back through two parts in another part"
+    | expect (nested_back (nested "\x00\xff\r\n--in\r\n") |> is nested_shown) to_be 1
+
+  | it "breaks base64 into lines of 76 characters"
+    | expect (width_as_base64 57) to_be 76
+    | expect (width_as_base64 60) to_be 82
+    | expect (way_with "base64" "YW\r\nJj\n ZA==" |> is abcd_shown) to_be 1
+
+  | it "knows damaged parts and ways without a name here"
+    | expect (way "BASE64" |> is (way_shown "BASE64" "damaged")) to_be 1
+    | expect (way "8Bit" |> is (way_shown "8Bit" "YQ")) to_be 1
+    | expect (way "zip" |> is (way_shown "zip" "unknown zip")) to_be 1
+
+  | it "goes through long texts"
+    | expect (as_lines long_text |> data_of |> size) to_be 200000
+    | expect (count_parts many_parts) to_be 2000
+    | expect (end_of many_fields) to_be 45001
+
+  | it "refuses to write what would not come back"
+    | expect (encoded ""    [] |> is "boundary") to_be 1
+    | expect (encoded "a "  [] |> is "boundary") to_be 1
+    | expect (encoded "a\n" [] |> is "boundary") to_be 1
+    | expect (encoded (copy.filled 97 71) [] |> is "boundary") to_be 1
+    | expect (encoded (copy.filled 97 70) [] |> size) to_be 76
+    | expect (encoded "b" [body_of "x", body_of "x\n--b"] |> is "clash 1") to_be 1
+    | expect (encoded "b" [body_of "--b"] |> is "clash 0") to_be 1
+    | expect (encoded "b" [bad_part] |> is "unfit 0 0") to_be 1
+)

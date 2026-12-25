@@ -1,0 +1,152 @@
+// What kind of data some bytes are, as Content-Type says it: text/html; charset=utf-8.
+// Content-Disposition has the same form: attachment; filename="a b.txt". The name in
+// front and the names of the parameters come in lower case, since their case does not
+// count. Each part is a copy of its own. Parameters in several pieces or with a
+// charset of their own, such as filename*=utf-8''x of RFC 2231, stay as they are.
+let env.package.encoding.mime.fields
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.list
+let env.package.text.scan
+
+let {public} media := new (name : bytes, parameters : [(bytes, bytes)])
+
+// The name and the parameters in their order, or the index of the first byte that
+// does not fit.
+let {public} reading := (
+  | parsed media
+  | wrong  u32
+)
+
+let {public} parse :=
+  | (text : bytes) : reading ->
+    let start := scan.past_blanks text 0
+    let stop  := name_end text start
+    match stop - start with
+      | 0 -> wrong start
+      | _ -> parameters_from text stop (lower_case (copy.slice start stop text)) []
+
+// One word, or two with a slash between them. A slash with nothing behind it does not
+// belong to the name, so it is what is wrong.
+let name_end :=
+  | (text : bytes) (at : u32) : u32 ->
+    let slash := fields.past_token text at
+    match byte_at text slash with
+      | 47 when at < slash -> match fields.past_token text (slash + 1) with
+        | _ when fields.past_token text (slash + 1) = slash + 1 -> slash
+        | _ -> fields.past_token text (slash + 1)
+      | _                  -> slash
+
+let byte_at :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at < size text -> get (text, at)
+    | _                     -> 256
+
+let lower_case :=
+  | (text : bytes) : bytes ->
+    let result := alloc (size text)
+    let _      := lower_from text result 0
+    result
+
+let lower_from :=
+  | (text result : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size text -> at
+    | _ ->
+      let _ := put (result, at, ascii.to_lower (get (text, at)))
+      lower_from text result (at + 1)
+
+let parameters_from :=
+  | (text : bytes) (at : u32) (name : bytes) (done : [(bytes, bytes)]) : reading ->
+    let place := scan.past_blanks text at
+    match byte_at text place with
+      | 256 -> parsed (media (name := name, parameters := turned [] done))
+      | 59  ->
+        let start := scan.past_blanks text (place + 1)
+        let stop  := fields.past_token text start
+        match byte_at text start with
+          | 59  -> parameters_from text start name done
+          | 256 -> parameters_from text start name done
+          | _   -> match parameter_at text start stop with
+            | unfit where -> wrong where
+            | pair (key, word, after) ->
+              parameters_from text after name [(key, word), ..done]
+      | _   -> wrong place
+
+let parameter_read := (
+  | pair  (bytes, bytes, u32)
+  | unfit u32
+)
+
+// The name of a parameter ends at an index, and its value stands behind the =.
+let parameter_at :=
+  | (text : bytes) (start stop : u32) : parameter_read ->
+    let sign := scan.past_blanks text stop
+    match byte_at text sign with
+      | 61 when start < stop -> match word_at text (sign + 1) with
+        | bad where -> unfit where
+        | whole (word, after) ->
+          pair (lower_case (copy.slice start stop text), word, after)
+      | _                    -> unfit sign
+
+let turned :=
+  | (later done : [(bytes, bytes)]) : [(bytes, bytes)] -> match done with
+    | []              -> later
+    | [first, ..rest] -> turned [first, ..later] rest
+
+let piece := (
+  | whole (bytes, u32)
+  | bad   u32
+)
+
+// A value as a word of its own or in quotes, and the index behind it.
+let word_at :=
+  | (text : bytes) (place : u32) : piece ->
+    let at := scan.past_blanks text place
+    match byte_at text at with
+      | 34 -> quoted_from text (at + 1) (alloc (size text - at)) 0
+      | _  -> match fields.past_token text at with
+        | _ when fields.past_token text at = at -> bad at
+        | _ ->
+          let stop := fields.past_token text at
+          whole (copy.slice at stop text, stop)
+
+// In quotes a backslash stands in front of a quote or a backslash that is meant.
+let quoted_from :=
+  | (text : bytes) (at : u32) (region : bytes) (to : u32) : piece ->
+    match byte_at text at with
+      | 34  -> whole (copy.take to region, at + 1)
+      | 256 -> bad at
+      | 92  -> match byte_at text (at + 1) with
+        | 256 -> bad (at + 1)
+        | _   ->
+          let _ := put (region, to, get (text, at + 1))
+          quoted_from text (at + 2) region (to + 1)
+      | _   ->
+        let _ := put (region, to, get (text, at))
+        quoted_from text (at + 1) region (to + 1)
+
+// The value of a parameter. The case of its name does not count.
+let {public} parameter :=
+  | (name : bytes) (media (parameters := pairs, ..) : media) : fields.search ->
+    fields.value_of name pairs
+
+// The text that parse reads back. A value stands in quotes where it needs them. The
+// names stay as they are, and fields.encode refuses a text that breaks a line.
+let {public} text_of :=
+  | (media (name := name, parameters := parameters) : media) : bytes ->
+    pieces_of parameters [name]
+
+let pieces_of :=
+  | (parameters : [(bytes, bytes)]) (done : [bytes]) : bytes -> match parameters with
+    | [] -> list.reversed done |> copy.concat
+    | [(key, word), ..rest] -> pieces_of rest [written word, "=", key, "; ", ..done]
+
+let written :=
+  | (it : bytes) : bytes -> match size it with
+    | 0 -> "\"\""
+    | _ -> match fields.past_token it 0 with
+      | _ when fields.past_token it 0 = size it -> it
+      | _ ->
+        let safe := copy.replace "\\" "\\\\" it |> copy.replace "\"" "\\\""
+        copy.concat ["\"", safe, "\""]
