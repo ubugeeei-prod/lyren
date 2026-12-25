@@ -1,0 +1,266 @@
+// Several pieces of data in one text, with a line between them that none of them has:
+// a mail with its attachments, or the fields and files of a form. Each part has fields
+// of its own in front, and its body is a copy. A part can hold several parts again,
+// since its body is a text like any other. What stands in front of the first line of
+// this kind and behind the last one does not count. The caller chooses the boundary,
+// best from a random number.
+let env.package.encoding.base64
+let env.package.encoding.mime.fields
+let env.package.encoding.mime.quoted
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.find
+let env.package.text.list
+let env.package.text.scan
+
+let {public} part := new (fields : [(bytes, bytes)], body : bytes)
+
+let {public} flaw := (
+  | no_boundary
+  | no_close
+  | bad_fields fields.flaw
+)
+
+// The parts in their order, or the index where the text goes wrong.
+let {public} reading := (
+  | parsed [part]
+  | wrong  (at : u32, flaw : flaw)
+)
+
+let {public} parse :=
+  | (boundary text : bytes) : reading ->
+    let mark := copy.append "--" boundary
+    match next_mark mark text 0 with
+      | nowhere          -> wrong (at := size text, flaw := no_boundary)
+      | closes _         -> parsed []
+      | opens (_, after) -> parts_from mark text after []
+
+let parts_from :=
+  | (mark text : bytes) (at : u32) (done : [part]) : reading ->
+    match next_mark mark text at with
+      | nowhere     -> wrong (at := size text, flaw := no_close)
+      | closes stop -> match part_of text at stop with
+        | broken (where, why) -> wrong (at := where, flaw := bad_fields why)
+        | read_part it        -> parsed (turned [it] done)
+      | opens (stop, after) -> match part_of text at stop with
+        | broken (where, why) -> wrong (at := where, flaw := bad_fields why)
+        | read_part it        -> parts_from mark text after [it, ..done]
+
+let turned :=
+  | (later done : [part]) : [part] -> match done with
+    | []              -> later
+    | [first, ..rest] -> turned [first, ..later] rest
+
+let section := (
+  | read_part part
+  | broken    (u32, fields.flaw)
+)
+
+// The lines from an index up to the line with the boundary. The break in front of that
+// line belongs to it.
+let part_of :=
+  | (text : bytes) (start line : u32) : section ->
+    let lines := copy.slice start line text
+    match fields.parse fields.joined lines 0 with
+      | fields.wrong  (at     := at,  flaw  := why)   -> broken (start + at, why)
+      | fields.parsed (fields := own, after := first) ->
+        let body := copy.slice first (before_break lines (size lines)) lines
+        read_part (part (fields := own, body := body))
+
+let before_break :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | 0 -> 0
+    | 1 -> 0
+    | _ -> match get (text, at - 2) with
+      | 13 -> at - 2
+      | _  -> at - 1
+
+// A line that has only the boundary and maybe spaces, with its start and the index
+// behind it. The last one has two more signs behind the boundary.
+let mark_line := (
+  | opens  (u32, u32)
+  | closes u32
+  | nowhere
+)
+
+let next_mark :=
+  | (mark text : bytes) (at : u32) : mark_line -> match at < size text with
+    | false -> nowhere
+    | true  -> match find.is_at mark text at with
+      | false -> next_mark mark text (scan.next_line text at)
+      | true  -> match mark_at text at (at + size mark) with
+        | nowhere           -> next_mark mark text (scan.next_line text at)
+        | closes place      -> closes place
+        | opens (place, on) -> opens (place, on)
+
+let mark_at :=
+  | (text : bytes) (at stop : u32) : mark_line -> match line_rest text stop with
+    | 0 -> match find.is_at "--" text stop with
+      | false -> nowhere
+      | true  -> match line_rest text (stop + 2) with
+        | 0 -> nowhere
+        | _ -> closes at
+    | _ -> opens (at, line_rest text stop)
+
+// The index behind the line if only spaces and tabs are left in it, or else 0.
+let line_rest :=
+  | (text : bytes) (at : u32) : u32 ->
+    let stop := scan.past_blanks text at
+    match size text - stop with
+      | 0 -> stop
+      | 1 -> match get (text, stop) with
+        | 10 -> stop + 1
+        | _  -> 0
+      | _ -> match get (text, stop) with
+        | 10 -> stop + 1
+        | 13 -> match get (text, stop + 1) with
+          | 10 -> stop + 2
+          | _  -> 0
+        | _  -> 0
+
+// The text of some parts, which parse reads back. A boundary has 1 to 70 letters,
+// digits, spaces and signs of RFC 2046, and no space at its end. A body with a line
+// that starts like the boundary clashes, and the caller takes another boundary then.
+// A part, and a field of a part, is named by its number.
+let {public} writing := (
+  | written bytes
+  | bad_boundary
+  | clash   u32
+  | unfit   (part : u32, field : u32)
+)
+
+let {public} encode :=
+  | (boundary : bytes) (parts : [part]) : writing -> match fits boundary with
+    | false -> bad_boundary
+    | true  -> encode_from (copy.append "--" boundary) parts 0 []
+
+let encode_from :=
+  | (mark : bytes) (parts : [part]) (number : u32) (done : [bytes]) : writing ->
+    match parts with
+      | [] ->
+        written (list.reversed ["--\r\n", mark, ..done] |> copy.concat)
+      | [first, ..rest] ->
+        let part (fields := own, body := body) := first
+        match has_line mark body 0 with
+          | true  -> clash number
+          | false -> match fields.encode own with
+            | fields.unfit   field -> unfit (part := number, field := field)
+            | fields.written head  ->
+              let more := ["\r\n", body, head, "\r\n", mark, ..done]
+              encode_from mark rest (number + 1) more
+
+let has_line :=
+  | (start text : bytes) (at : u32) : bool -> match at < size text with
+    | false -> false
+    | true  -> match find.is_at start text at with
+      | true  -> true
+      | false -> has_line start text (scan.next_line text at)
+
+let fits :=
+  | (boundary : bytes) : bool -> match size boundary with
+    | 0 -> false
+    | _ when 70 < size boundary -> false
+    | _ when get (boundary, size boundary - 1) = 32 -> false
+    | _                                             -> are_signs boundary 0
+
+let are_signs :=
+  | (boundary : bytes) (at : u32) : bool -> match at with
+    | _ when at = size boundary -> true
+    | _ -> match ascii.alphanumeric (get (boundary, at)) with
+      | true  -> are_signs boundary (at + 1)
+      | false -> match scan.past_in " '()+_,-./:=?" boundary at with
+        | _ when scan.past_in " '()+_,-./:=?" boundary at = at -> false
+        | _ -> are_signs boundary (at + 1)
+
+// How the data of a part travels: as it is, as quoted-printable for a text, whose
+// line breaks become CR LF, or as lines of base64 for anything else.
+let {public} transfer := (
+  | as_is
+  | as_printable
+  | as_base64
+)
+
+let {public} packed :=
+  | (way : transfer) (own : [(bytes, bytes)]) (data : bytes) : part -> match way with
+    | as_is -> part (fields := own, body := data)
+    | as_printable -> part (
+      fields := [(way_name, "quoted-printable"), ..own],
+      body   := quoted.encode quoted.lines data,
+    )
+    | as_base64    -> part (
+      fields := [(way_name, "base64"), ..own],
+      body   := base64.encode base64.standard data |> in_lines,
+    )
+
+let way_name : bytes := "Content-Transfer-Encoding"
+
+// Lines of 76 characters.
+let in_lines :=
+  | (text : bytes) : bytes -> lines_from text 0 [] |> list.reversed |> copy.join "\r\n"
+
+let lines_from :=
+  | (text : bytes) (at : u32) (done : [bytes]) : [bytes] ->
+    match size text - at < 77 with
+      | true  -> [copy.drop at text, ..done]
+      | false -> lines_from text (at + 76) [copy.slice at (at + 76) text, ..done]
+
+// The data of a part, whichever way it has come. A part can be damaged on its way, and
+// a way can have a name that nobody knows here.
+let {public} contents := (
+  | holds   bytes
+  | damaged
+  | unknown bytes
+)
+
+let {public} content :=
+  | (part (fields := own, body := body) : part) : contents ->
+    match fields.value_of way_name own with
+      | fields.missing    -> holds body
+      | fields.found name -> match way_of name with
+        | plain_way   -> holds body
+        | other_way   -> unknown name
+        | printed_way -> match quoted.decode body with
+          | quoted.means data -> holds data
+          | quoted.wrong _    -> damaged
+        | base_way    -> match base64.decode base64.standard (without_layout body) with
+          | base64.means data -> holds data
+          | base64.wrong _    -> damaged
+
+let known_way := (
+  | plain_way
+  | printed_way
+  | base_way
+  | other_way
+)
+
+let way_of :=
+  | (name : bytes) : known_way -> match true with
+    | _ when fields.is_name "7bit" name             -> plain_way
+    | _ when fields.is_name "8bit" name             -> plain_way
+    | _ when fields.is_name "binary" name           -> plain_way
+    | _ when fields.is_name "quoted-printable" name -> printed_way
+    | _ when fields.is_name "base64" name           -> base_way
+    | _                                             -> other_way
+
+let without_layout :=
+  | (text : bytes) : bytes ->
+    let region := alloc (size text)
+    let stop   := drop_layout text region 0 0
+    copy.take stop region
+
+let drop_layout :=
+  | (text region : bytes) (at to : u32) : u32 -> match at with
+    | _ when at = size text -> to
+    | _ -> match ascii.layout (get (text, at)) with
+      | true  -> drop_layout text region (at + 1) to
+      | false ->
+        let _ := put (region, to, get (text, at))
+        drop_layout text region (at + 1) (to + 1)
+
+// Why a text has no parts, for a message.
+let {public} explain :=
+  | (it : flaw) : bytes -> match it with
+    | no_boundary    -> "no line has the boundary"
+    | no_close       -> "the last line with the boundary is missing"
+    | bad_fields why -> fields.explain why

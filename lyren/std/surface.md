@@ -228,7 +228,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `encoding.xml` | Go `encoding/xml` | None | `views`, `storage` | alloc | large |
 | `encoding.html` | Go `html` | Library: [entities](encoding/README.md#texts-inside-of-other-texts), written only, and [escaped static pages](doc/README.md) | `storage` | none | small |
 | `encoding.html.template` | Go `html/template` | None | `text.template` module | caller's | large |
-| `encoding.mime` | Go `mime`, `mime/multipart`, `mime/quotedprintable`, `net/mail` | None | `views`, `net.line` module | none | medium |
+| `encoding.mime` | Go `mime`, `mime/multipart`, `mime/quotedprintable`, `net/mail` | Library: [fields, media types, quoted-printable and parts](encoding/mime/README.md), without addresses and encoded words | `views`, `net.line` module | none | medium |
 | `encoding.pem` | Go `encoding/pem` | None | `encoding.base64` module | none | small |
 | `encoding.asn1` | Go `encoding/asn1` | None | `integers`, `storage` | none | medium |
 | `encoding.charset` | `iconv.h`, multibyte part of `wchar.h` and `stdlib.h` | None | `storage`, `views` | alloc | large |

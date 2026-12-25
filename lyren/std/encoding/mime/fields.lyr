@@ -1,0 +1,267 @@
+// Lines with a name and a value, such as Subject: Hello. They stand in front of a
+// mail, of each part of one and of a message of HTTP, and end with an empty line.
+// A name can come more than once, and its letters count without their case. Values
+// are bytes: words in the form =?utf-8?q?..?=, dates and lists stay as they are.
+// Each value is a copy of its own.
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.list
+let env.package.text.scan
+let env.package.text.split
+
+// What a line that starts with a space or a tab is. Mail continues the value of the
+// line before with it. HTTP refuses it, since not all programs see the same there.
+let {public} folding := (
+  | joined
+  | refused
+)
+
+let {public} flaw := (
+  | no_colon
+  | bad_name
+  | bad_value
+  | folded
+  | no_end
+)
+
+// The fields in their order with the index behind the empty line, or the place that
+// is wrong. no_end stands at the end of the text, so more bytes can still help.
+let {public} reading := (
+  | parsed (fields : [(bytes, bytes)], after : u32)
+  | wrong  (at : u32, flaw : flaw)
+)
+
+// Fields from an index on. A line ends with CR LF or with LF alone. The value has no
+// spaces and tabs at its ends, and no other control character inside.
+let {public} parse :=
+  | (folds : folding) (text : bytes) (at : u32) : reading ->
+    parse_from folds text at []
+
+let parse_from :=
+  | (folds : folding) (text : bytes) (at : u32) (done : [(bytes, bytes)]) : reading ->
+    match line_at text at with
+      | ended      -> wrong (at := at, flaw := no_end)
+      | empty next -> parsed (fields := turned [] done, after := next)
+      | indented -> match more_of folds text at done with
+        | fails it            -> it
+        | goes_on (now, next) -> parse_from folds text next now
+      | starts   -> match one_of text at done with
+        | fails it            -> it
+        | goes_on (now, next) -> parse_from folds text next now
+
+// The fields behind one more line, the newest one first, and the index of the next.
+let progress := (
+  | goes_on ([(bytes, bytes)], u32)
+  | fails   reading
+)
+
+let line := (
+  | ended
+  | empty u32
+  | indented
+  | starts
+)
+
+let line_at :=
+  | (text : bytes) (at : u32) : line -> match at < size text with
+    | false -> ended
+    | true  -> match get (text, at) with
+      | 32 -> indented
+      | 9  -> indented
+      | _  -> match break_at text at with
+        | 0 -> starts
+        | _ -> empty (at + break_at text at)
+
+// How many bytes the line break at an index has, or 0 if there is none.
+let break_at :=
+  | (text : bytes) (at : u32) : u32 -> match byte_at text at with
+    | 10 -> 1
+    | 13 -> match byte_at text (at + 1) with
+      | 10 -> 2
+      | _  -> 0
+    | _  -> 0
+
+// A byte of the text, or 256 behind its end.
+let byte_at :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at < size text -> get (text, at)
+    | _                     -> 256
+
+// Past the letters, digits and signs that a name can have. RFC 9110 calls such a
+// word a token.
+let {public} past_token :=
+  | (text : bytes) (at : u32) : u32 -> match in_token (byte_at text at) with
+    | true  -> past_token text (at + 1)
+    | false -> at
+
+let in_token :=
+  | (code : u32) : bool -> match code with
+    | 33  -> true
+    | 35  -> true
+    | 36  -> true
+    | 37  -> true
+    | 38  -> true
+    | 39  -> true
+    | 42  -> true
+    | 43  -> true
+    | 45  -> true
+    | 46  -> true
+    | 94  -> true
+    | 95  -> true
+    | 96  -> true
+    | 124 -> true
+    | 126 -> true
+    | _   -> ascii.alphanumeric code
+
+let one_of :=
+  | (text : bytes) (at : u32) (done : [(bytes, bytes)]) : progress ->
+    let colon := past_token text at
+    match name_at text at colon with
+      | unnamed it -> fails (wrong (at := colon, flaw := it))
+      | named -> match value_at text (colon + 1) with
+        | bad where -> fails (wrong (at := where,     flaw := bad_value))
+        | cut       -> fails (wrong (at := size text, flaw := no_end))
+        | whole (value, next) ->
+          goes_on ([(copy.slice at colon text, value), ..done], next)
+
+let more_of :=
+  | (folds : folding) (text : bytes) (at : u32) (done : [(bytes, bytes)]) : progress ->
+    match folds with
+      | refused -> fails (wrong (at := at, flaw := folded))
+      | joined  -> match done with
+        | [] -> fails (wrong (at := at, flaw := bad_name))
+        | [(name, value), ..rest] -> match value_at text at with
+          | bad where -> fails (wrong (at := where,     flaw := bad_value))
+          | cut       -> fails (wrong (at := size text, flaw := no_end))
+          | whole (more, next) ->
+            goes_on ([(name, continued value more), ..rest], next)
+
+let label := (
+  | named
+  | unnamed flaw
+)
+
+let name_at :=
+  | (text : bytes) (start stop : u32) : label -> match byte_at text stop with
+    | 58 when start < stop -> named
+    | 10  -> unnamed no_colon
+    | 256 -> unnamed no_end
+    | 13  -> match byte_at text (stop + 1) with
+      | 10  -> unnamed no_colon
+      | 256 -> unnamed no_end
+      | _   -> unnamed bad_name
+    | _   -> unnamed bad_name
+
+let content := (
+  | whole (bytes, u32)
+  | bad   u32
+  | cut
+)
+
+// The rest of a line without the blanks around it, and the index of the next line.
+let value_at :=
+  | (text : bytes) (at : u32) : content ->
+    let stop := past_value text at
+    match break_at text stop with
+      | 0 -> match byte_at text stop with
+        | 256 -> cut
+        | 13 when stop + 1 = size text -> cut
+        | _                            -> bad stop
+      | _ ->
+        let start := scan.past_blanks text at
+        whole (split.trim_end (copy.slice start stop text), stop + break_at text stop)
+
+let past_value :=
+  | (text : bytes) (at : u32) : u32 -> match byte_at text at with
+    | 9   -> past_value text (at + 1)
+    | 256 -> at
+    | _   -> match ascii.control (get (text, at)) with
+      | true  -> at
+      | false -> past_value text (at + 1)
+
+let continued :=
+  | (first more : bytes) : bytes -> match size more with
+    | 0 -> first
+    | _ -> match size first with
+      | 0 -> more
+      | _ -> copy.concat [first, " ", more]
+
+let turned :=
+  | (later done : [(bytes, bytes)]) : [(bytes, bytes)] -> match done with
+    | []              -> later
+    | [first, ..rest] -> turned [first, ..later] rest
+
+// The value of the first field with a name.
+let {public} search := (
+  | found bytes
+  | missing
+)
+
+let {public} value_of :=
+  | (name : bytes) (fields : [(bytes, bytes)]) : search -> match fields with
+    | [] -> missing
+    | [(first, text), ..rest] -> match is_name name first with
+      | true  -> found text
+      | false -> value_of name rest
+
+// The values of all fields with a name, in their order.
+let {public} values_of :=
+  | (name : bytes) (fields : [(bytes, bytes)]) : [bytes] ->
+    values_from name fields [] |> list.reversed
+
+let values_from :=
+  | (name : bytes) (fields : [(bytes, bytes)]) (done : [bytes]) : [bytes] ->
+    match fields with
+      | [] -> done
+      | [(first, text), ..rest] -> match is_name name first with
+        | true  -> values_from name rest [text, ..done]
+        | false -> values_from name rest done
+
+// Whether two names are the same without the case of their letters.
+let {public} is_name :=
+  | (a b : bytes) : bool -> match size a = size b with
+    | true  -> same_from a b 0
+    | false -> false
+
+let same_from :=
+  | (a b : bytes) (at : u32) : bool -> match at with
+    | _ when at = size a -> true
+    | _ ->
+      let one := ascii.to_lower (get (a, at))
+      match ascii.to_lower (get (b, at)) with
+        | _ when ascii.to_lower (get (b, at)) = one -> same_from a b (at + 1)
+        | _                                         -> false
+
+// The lines of some fields with the empty line behind them, or the number of the
+// first field that does not fit into a line. So no value can bring in a field of its
+// own. The lines keep their length: a mail should not have more than 998 bytes in one.
+let {public} writing := (
+  | written bytes
+  | unfit   u32
+)
+
+let {public} encode :=
+  | (fields : [(bytes, bytes)]) : writing -> encode_from fields 0 []
+
+let encode_from :=
+  | (fields : [(bytes, bytes)]) (number : u32) (done : [bytes]) : writing ->
+    match fields with
+      | [] -> written (list.reversed ["\r\n", ..done] |> copy.concat)
+      | [(name, value), ..rest] -> match fits name value with
+        | true  -> encode_from rest (number + 1) ["\r\n", value, ": ", name, ..done]
+        | false -> unfit number
+
+let fits :=
+  | (name value : bytes) : bool -> match size name with
+    | 0 -> false
+    | _ when past_token name 0 < size name -> false
+    | _                                    -> past_value value 0 = size value
+
+// Why some lines are no fields, for a message.
+let {public} explain :=
+  | (it : flaw) : bytes -> match it with
+    | no_colon  -> "a line has no colon"
+    | bad_name  -> "a name has a character that it cannot have"
+    | bad_value -> "a value has a control character"
+    | folded    -> "a line starts with a space"
+    | no_end    -> "the empty line at the end is missing"

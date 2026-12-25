@@ -1,0 +1,176 @@
+// Bytes as lines of printable ASCII, the form quoted-printable of RFC 2045: a byte
+// that is no letter, digit or sign becomes =C3, and a line has at most 76 characters.
+// A text that is mostly ASCII stays readable this way. The result has a region of its
+// own, and the search for its size takes room for three times the data.
+let env.package.encoding.hex
+
+let env.package.text.ascii
+let env.package.text.copy
+let env.package.text.scan
+
+// What a line break in the data is. A text has lines, so each break becomes CR LF.
+// In other data the two bytes of a break mean themselves, so they become =0D and =0A.
+let {public} kind := (
+  | lines
+  | data
+)
+
+let {public} encode :=
+  | (form : kind) (text : bytes) : bytes ->
+    let region := alloc (3 * size text + 3 * (size text / 24 + 1))
+    let stop   := encode_from form text region 0 0 0
+    copy.take stop region
+
+let encode_from :=
+  | (form : kind) (text region : bytes) (at to column : u32) : u32 -> match at with
+    | _ when at = size text -> to
+    | _ -> match step_at form text at with
+      | breaks width ->
+        encode_from form text region (at + width) (put_break region to) 0
+      | plain   -> match column with
+        | 75 -> encode_from form text region at (put_soft region to) 0
+        | _  ->
+          let _ := put (region, to, get (text, at))
+          encode_from form text region (at + 1) (to + 1) (column + 1)
+      | escaped -> match column < 73 with
+        | false -> encode_from form text region at (put_soft region to) 0
+        | true  ->
+          let _    := put (region, to, 61)
+          let next := put_upper region (get (text, at)) (to + 1)
+          encode_from form text region (at + 1) next (column + 3)
+
+let step := (
+  | plain
+  | escaped
+  | breaks u32
+)
+
+// A space or a tab in front of a break or of the end would get lost on the way.
+let step_at :=
+  | (form : kind) (text : bytes) (at : u32) : step -> match break_of form text at with
+    | 0 -> match get (text, at) with
+      | 61 -> escaped
+      | 32 -> blank_at form text at
+      | 9  -> blank_at form text at
+      | _  -> match ascii.visible (get (text, at)) with
+        | true  -> plain
+        | false -> escaped
+    | _ -> breaks (break_of form text at)
+
+let blank_at :=
+  | (form : kind) (text : bytes) (at : u32) : step -> match at + 1 = size text with
+    | true  -> escaped
+    | false -> match break_of form text (at + 1) with
+      | 0 -> plain
+      | _ -> escaped
+
+let break_of :=
+  | (form : kind) (text : bytes) (at : u32) : u32 -> match form with
+    | data  -> 0
+    | lines -> break_at text at
+
+// How many bytes the line break at an index has, or 0 if there is none.
+let break_at :=
+  | (text : bytes) (at : u32) : u32 -> match byte_at text at with
+    | 10 -> 1
+    | 13 -> match byte_at text (at + 1) with
+      | 10 -> 2
+      | _  -> 0
+    | _  -> 0
+
+// A byte of the text, or 256 behind its end.
+let byte_at :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at < size text -> get (text, at)
+    | _                     -> 256
+
+let put_break :=
+  | (region : bytes) (to : u32) : u32 ->
+    let _ := put (region, to, 13)
+    let _ := put (region, to + 1, 10)
+    to + 2
+
+let put_soft :=
+  | (region : bytes) (to : u32) : u32 ->
+    let _ := put (region, to, 61)
+    put_break region (to + 1)
+
+let put_upper :=
+  | (region : bytes) (byte to : u32) : u32 ->
+    let next := hex.put_byte region byte to
+    let _    := put (region, to, ascii.to_upper (get (region, to)))
+    let _    := put (region, to + 1, ascii.to_upper (get (region, to + 1)))
+    next
+
+// The bytes that a text stands for, or the index of the first one that is wrong.
+let {public} decoded := (
+  | means bytes
+  | wrong u32
+)
+
+// Breaks stay as the text has them, CR LF or LF. Spaces and tabs at the end of a line
+// go away, as RFC 2045 asks. Bytes from 128 on stand for themselves, since many
+// programs send them like that. Control characters and a = without two digits or a
+// break behind it are wrong.
+let {public} decode :=
+  | (text : bytes) : decoded -> decode_from text (alloc (size text)) 0 0 0
+
+// kept is the index behind the last byte that is no space or tab, or that stood as
+// two digits.
+let decode_from :=
+  | (text region : bytes) (at to kept : u32) : decoded -> match sort_at text at with
+    | ends   -> means (copy.take kept region)
+    | flawed -> wrong at
+    | blank  ->
+      let _ := put (region, to, get (text, at))
+      decode_from text region (at + 1) (to + 1) kept
+    | itself ->
+      let _ := put (region, to, get (text, at))
+      decode_from text region (at + 1) (to + 1) (to + 1)
+    | coded  ->
+      let _ := put (region, to, coded_byte text (at + 1))
+      decode_from text region (at + 3) (to + 1) (to + 1)
+    | soft   ->
+      let stop := scan.past_blanks text (at + 1)
+      decode_from text region (stop + break_at text stop) to to
+    | line   ->
+      let width := break_at text at
+      let next  := copy.part_into region text at (at + width) kept
+      decode_from text region (at + width) next next
+
+// What stands at an index: a byte that means itself, two digits behind a =, a = in
+// front of a break that does not count, or a break that does.
+let sort := (
+  | ends
+  | flawed
+  | blank
+  | itself
+  | coded
+  | soft
+  | line
+)
+
+let sort_at :=
+  | (text : bytes) (at : u32) : sort -> match byte_at text at with
+    | 256 -> ends
+    | 32  -> blank
+    | 9   -> blank
+    | 61  -> escape_at text at
+    | _   -> match break_at text at with
+      | 0 -> match ascii.control (get (text, at)) with
+        | true  -> flawed
+        | false -> itself
+      | _ -> line
+
+let escape_at :=
+  | (text : bytes) (at : u32) : sort -> match hex.byte_at text (at + 1) with
+    | hex.stands _ -> coded
+    | hex.fails  _ -> match break_at text (scan.past_blanks text (at + 1)) with
+      | 0 -> flawed
+      | _ -> soft
+
+// sort_at has seen that two digits stand here.
+let coded_byte :=
+  | (text : bytes) (at : u32) : u32 -> match hex.byte_at text at with
+    | hex.stands byte -> byte
+    | hex.fails  _    -> 0
