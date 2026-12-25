@@ -1,0 +1,338 @@
+// Loop-invariant code motion (L2 in coda/optimizations/loops.md).
+//
+// Find natural loops via back-edges (target dominates source). For each loop
+// whose header has a single outside predecessor ending in an unconditional
+// jump (a ready preheader), hoist strictly pure, non-trapping computations
+// whose operands are invariant (defined in blocks dominating the preheader,
+// or loop-local literal constants hoisted on demand before their users).
+// Loops are scanned outer-to-inner in dominator-tree preorder so invariants
+// in nested loops move straight to the outermost valid preheader.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.homes
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.stand
+
+// Scratch tables behind stand.hoist_end, fitting inside ranges.extent.
+let edge_room := 32768
+
+let pred_head := stand.hoist_end
+
+let pred_from := pred_head + 2 * places.block_room
+
+let pred_next := pred_from + 2 * edge_room
+
+let in_loop   := pred_next + 2 * edge_room
+
+let work      := in_loop + 2 * places.block_room
+
+let headers   := work + 2 * places.block_room
+
+let edge_used := headers + places.block_room
+
+// Return how many instructions were hoisted.
+let {public} function :=
+  | (b : bytes) (reached count values : u32) : u32 -> match reached < 2 with
+    | true  -> 0
+    | false -> (
+      let _ := cells.clear b pred_head (pred_head + 2 * count);
+      let _ := cells.clear b headers (headers + count + count % 2);
+      let _ := cells.store4 b edge_used 1;
+      match collect_edges b reached 0 0 with
+        | 0 -> 0
+        | _ when edge_room < cells.load4 b edge_used + 1 -> 0
+        | _ -> (
+          let _ := cells.clear b stand.hoist_head (stand.hoist_head + 2 * count);
+          let _ := cells.clear b stand.hoist_dest (stand.hoist_dest + 2 * values);
+          let _ := cells.clear b in_loop (in_loop + 2 * count);
+          each_header b reached 0 0
+        )
+    )
+
+// Record incoming edges for reachable blocks and mark natural loop headers.
+let collect_edges :=
+  | (b : bytes) (reached k backs : u32) : u32 -> match k with
+    | _ when k = reached -> backs
+    | _ -> (
+      let u := flow.nth b reached k;
+      let (way, left) := stand.edges b u;
+      let more := record_edges b u way left 0;
+      collect_edges b reached (k + 1) (backs + more)
+    )
+
+let record_edges :=
+  | (b : bytes) (u way left backs : u32) : u32 -> match left with
+    | 0 -> backs
+    | _ -> (
+      let to := cells.load  b way;
+      let e  := cells.load4 b edge_used;
+      let _  := match e < edge_room with
+        | false -> 0
+        | true  -> (
+          let _ := cells.store b (pred_from + 2 * e) u;
+          let _ := cells.load b (pred_head + 2 * to)
+            |> cells.store b (pred_next + 2 * e);
+          let _ := cells.store b (pred_head + 2 * to) e;
+          cells.store4 b edge_used (e + 1)
+        );
+      let more := match flow.dominates b to u with
+        | false -> 0
+        | true  -> (
+          let _ := put (b, headers + to, 1);
+          1
+        );
+      let (following, rest) := code.next_edge b way left;
+      record_edges b u following rest (backs + more)
+    )
+
+// Process natural loops outer-to-inner in dominator-tree preorder.
+let each_header :=
+  | (b : bytes) (reached k found : u32) : u32 -> match k with
+    | _ when k = reached -> found
+    | _ -> (
+      let h    := flow.nth b reached k;
+      let more := match get (b, headers + h) with
+        | 0 -> 0
+        | _ -> hoist_header b h (k + 1);
+      each_header b reached (k + 1) (found + more)
+    )
+
+// Hoist invariants from header h's loop if h has a single outside predecessor
+// ending in an unconditional jump (opcode 23) that dominates h, and the loop
+// contains no call (hoisting across calls forces callee-saved spills in native
+// backends).
+let hoist_header :=
+  | (b : bytes) (h stamp : u32) : u32 -> (
+    let found := cells.load b (pred_head + 2 * h) |> outside_pred b h 0;
+    match found with
+      | 0 -> 0
+      | _ -> (
+        let p := found - 1;
+        match flow.ending b p |> code.operation b with
+          | 23 when flow.dominates b p h -> (
+            let _     := cells.store b (in_loop + 2 * h) stamp;
+            let _     := cells.store b work h;
+            let total := cells.load b (pred_head + 2 * h)
+              |> push_latches b h stamp 1
+              |> walk_loop b stamp 1;
+            match loop_has_call b total 0 with
+              | true  -> 0
+              | false -> hoist_loop b p total 0
+          )
+          | _                            -> 0
+      )
+  )
+
+let loop_has_call :=
+  | (b : bytes) (total idx : u32) : bool -> match idx with
+    | _ when idx = total -> false
+    | _ -> (
+      let n    := cells.load b (work + 2 * idx);
+      let list := flow.start b n;
+      match block_has_call b (code.after_list b list) (flow.ending b n) with
+        | true  -> true
+        | false -> loop_has_call b total (idx + 1)
+    )
+
+let block_has_call :=
+  | (b : bytes) (at last : u32) : bool -> match at with
+    | _ when at = last                -> false
+    | _ when code.operation b at = 21 -> true
+    | _                               -> block_has_call b (code.after b at) last
+
+// Find the unique non-back-edge predecessor (plus one), or 0 if none or many.
+let outside_pred :=
+  | (b : bytes) (h found e : u32) : u32 -> match e with
+    | 0 -> found
+    | _ -> (
+      let u    := cells.load b (pred_from + 2 * e);
+      let next := cells.load b (pred_next + 2 * e);
+      match flow.dominates b h u with
+        | true  -> outside_pred b h found next
+        | false -> match found with
+          | 0 -> outside_pred b h (u + 1) next
+          | _ when found = u + 1 -> outside_pred b h found next
+          | _                    -> 0
+    )
+
+let push_latches :=
+  | (b : bytes) (h stamp total e : u32) : u32 -> match e with
+    | 0 -> total
+    | _ -> (
+      let u    := cells.load b (pred_from + 2 * e);
+      let next := cells.load b (pred_next + 2 * e);
+      let more := match flow.dominates b h u with
+        | false -> total
+        | true  -> add_to_loop b u stamp total;
+      push_latches b h stamp more next
+    )
+
+let add_to_loop :=
+  | (b : bytes) (u stamp total : u32) : u32 ->
+    match cells.load b (in_loop + 2 * u) = stamp with
+      | true  -> total
+      | false -> (
+        let _ := cells.store b (in_loop + 2 * u)     stamp;
+        let _ := cells.store b (work    + 2 * total) u;
+        total + 1
+      )
+
+let walk_loop :=
+  | (b : bytes) (stamp idx total : u32) : u32 -> match idx with
+    | _ when idx = total -> total
+    | _ -> (
+      let x    := cells.load b (work + 2 * idx);
+      let more := cells.load b (pred_head + 2 * x) |> push_preds b stamp total;
+      walk_loop b stamp (idx + 1) more
+    )
+
+let push_preds :=
+  | (b : bytes) (stamp total e : u32) : u32 -> match e with
+    | 0 -> total
+    | _ -> (
+      let u    := cells.load b (pred_from + 2 * e);
+      let next := cells.load b (pred_next + 2 * e);
+      push_preds b stamp (add_to_loop b u stamp total) next
+    )
+
+// Cap hoisted instructions per loop to bound register pressure in single-pass
+// native allocation.
+let max_per_loop := 12
+
+// Hoist loop-invariant instructions from work[0..total-1] into preheader p
+// until a fixed point or the per-loop cap is reached.
+let hoist_loop :=
+  | (b : bytes) (p total found : u32) : u32 -> match found < max_per_loop with
+    | false -> found
+    | true  -> (
+      let head := cells.load b work |> scan_block b p found;
+      let next := scan_body b p (total - 1) head;
+      match next - found with
+        | 0                -> found
+        | _ when total < 3 -> next
+        | _                -> hoist_loop b p total next
+    )
+
+let scan_body :=
+  | (b : bytes) (p idx found : u32) : u32 -> match idx with
+    | 0 -> found
+    | _ when max_per_loop < found + 1 -> found
+    | _ -> (
+      let next := cells.load b (work + 2 * idx) |> scan_block b p found;
+      scan_body b p (idx - 1) next
+    )
+
+let scan_block :=
+  | (b : bytes) (p found n : u32) : u32 -> (
+    let list := flow.start b n;
+    let v    := flow.first_value b n + cells.load b list;
+    instructions b p (code.after_list b list) (flow.ending b n) v found
+  )
+
+let instructions :=
+  | (b : bytes) (p at last v found : u32) : u32 -> match at with
+    | _ when at = last                -> found
+    | _ when max_per_loop < found + 1 -> found
+    | _ -> (
+      let def  := code.defined b at;
+      let more := try_hoist b p at v;
+      instructions b p (code.after b at) last (v + def) (found + more)
+    )
+
+// Only strictly pure, non-trapping computations may hoist: non-dividing binary
+// operations (opcodes 1..3 and 8..17) and conversions (18..20). Loop-local
+// constants (opcode 0) hoist on demand before their hoisted users. Comparisons
+// directly feeding a check or switch stay local to preserve flag fusion.
+let try_hoist :=
+  | (b : bytes) (p at v : u32) : u32 -> (
+    let op := code.operation b at;
+    match op with
+      | _ when 19 < op - 1 -> 0
+      | _ when op - 4 < 4  -> 0
+      | _ when 0 < cells.load b (stand.hoist_dest + 2 * v) -> 0
+      | _ when fused_test b op at v -> 0
+      | _ when op < 18              -> hoist_op b p at v (at + 4)
+      | _                           -> hoist_op b p at v 0
+  )
+
+let fused_test :=
+  | (b : bytes) (op at v : u32) : bool -> match op - 14 < 4 with
+    | false -> false
+    | true  -> (
+      let next := code.after     b at;
+      let kind := code.operation b next;
+      match kind with
+        | 24 -> cells.load b (next + 2) = v
+        | 31 -> cells.load b (next + 2) = v
+        | _  -> false
+    )
+
+let hoist_op :=
+  | (b : bytes) (p at v second : u32) : u32 -> (
+    let left := cells.load b (at + 2);
+    match is_invariant b p left with
+      | false -> 0
+      | true  -> match second with
+        | 0 -> (
+          let c1 := ensure_operand b p left;
+          let _  := append_hoist b v p;
+          c1 + 1
+        )
+        | _ -> (
+          let right := cells.load b second;
+          match is_invariant b p right with
+            | false -> 0
+            | true  -> (
+              let c1 := ensure_operand b p left;
+              let c2 := ensure_operand b p right;
+              let _  := append_hoist b v p;
+              c1 + c2 + 1
+            )
+        )
+  )
+
+let current_block :=
+  | (b : bytes) (v : u32) : u32 -> (
+    let to := cells.load b (stand.hoist_dest + 2 * v);
+    match to with
+      | 0 -> homes.block b v
+      | _ -> to - 1
+  )
+
+let is_invariant :=
+  | (b : bytes) (p v : u32) : bool ->
+    match flow.dominates b (current_block b v) p with
+      | true  -> true
+      | false -> (
+        let at := stand.definition b v;
+        match at with
+          | 0 -> false
+          | _ -> code.operation b at = 0
+      )
+
+let ensure_operand :=
+  | (b : bytes) (p v : u32) : u32 ->
+    match flow.dominates b (current_block b v) p with
+      | true  -> 0
+      | false -> (
+        let _ := append_hoist b v p;
+        1
+      )
+
+let append_hoist :=
+  | (b : bytes) (v to : u32) : u32 -> (
+    let _    := stand.mark_hoists b;
+    let _    := cells.store b (stand.hoist_dest + 2 * v) (to + 1);
+    let _    := cells.store b (stand.hoist_next + 2 * v) 0;
+    let last := cells.load b (stand.hoist_tail + 2 * to);
+    let _    := match cells.load b (stand.hoist_head + 2 * to) with
+      | 0 -> cells.store b (stand.hoist_head + 2 * to) (v + 1)
+      | _ -> cells.store b (stand.hoist_next + 2 * (last - 1)) (v + 1);
+    cells.store b (stand.hoist_tail + 2 * to) (v + 1)
+  )

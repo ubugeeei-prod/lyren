@@ -3,14 +3,15 @@
 [Plan](../optimizations.md) · [Columns and codes](../optimizations.md#how-to-read-a-row) · [Facts](facts.md) · [Rule](rule.md)
 
 Loops need control flow first, then trip counts. Rows that need `arrays` also
-wait for indexed storage. None of these rows exists in Coda today.
+wait for indexed storage. L2 is partially implemented for pure values in
+[hoist.lyr](../graph/hoist.lyr).
 
 ## Loops
 
 | # | Optimization | Found in | Needs | Promise in the original, and what replaces it | Today | Size |
 | --- | --- | --- | --- | --- | --- | --- |
 | L1 | **Loop form and trip count**<br>one entry, one latch, a known count | [LLVM loop-simplify], [LLVM loop-rotate], [LLVM indvars], [MLIR scf-for-loop-canonicalization], [MLIR affine-loop-normalize], [JSC loop preheaders] | SSA, loops | LLVM reads counts from `nsw`, and assumes progress under `mustprogress`. Coda reads them from `fin n`, a range or a termination measure ([F13](facts.md#f13-evaluation-at-compile-time)). | Missing | M |
-| L2 | **Invariant code out of a loop**<br>values, then loads | [LLVM licm], [MLIR loop-invariant-code-motion], [Cranelift elaborate.rs], [JSC B3 hoist], [JSC DFG LICM] | loops, state | LLVM hoists a load that is marked `dereferenceable`. Coda needs the origin live and initialized at the loop entry. | Missing | S |
+| L2 | **Invariant code out of a loop**<br>values, then loads | [LLVM licm], [MLIR loop-invariant-code-motion], [Cranelift elaborate.rs], [JSC B3 hoist], [JSC DFG LICM] | loops, state | LLVM hoists a load that is marked `dereferenceable`. Coda needs the origin live and initialized at the loop entry. | Partial: pure, non-trapping values in [hoist.lyr](../graph/hoist.lyr); loads wait for state tokens | S |
 | L3 | **Code into colder paths**<br>the opposite direction | [LLVM loop-sink], [MLIR control-flow-sink] | loops | None. Fixed guesses stand in until there is a profile. | Missing | S |
 | L4 | **Fewer and cheaper counters**<br>strength reduction, exit test on another counter | [LLVM loop-reduce], [LLVM indvars], [LLVM loop-term-fold], [JSC pre and post increments] | loops, target | LLVM drops or proves `nsw` on the new counter. Coda proves that the new counter visits each address once. | Missing | M |
 | L5 | **Unrolling**<br>full, partial, with jam | [LLVM loop-unroll], [LLVM loop-unroll-and-jam], [MLIR affine-loop-unroll], [MLIR affine-loop-unroll-jam], [V8 loop unrolling], [JSC loop unrolling], [Zig language reference] | loops | None. | Missing | M |

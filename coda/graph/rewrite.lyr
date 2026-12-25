@@ -42,11 +42,11 @@ let set_number :=
 let {public} function :=
   | (b : bytes) (at to : u32) : u32 -> (
     let reached := flow.order b 0;
-    let _       := clear b (cells.load b (code.blocks b at)) 0;
+    let list    := code.blocks b at;
+    let _       := cells.clear b stand.numbers (stand.numbers + 2 * cells.load b list);
     let _       := pen.start b;
     let _       := cells.load b at |> cells.store b owner;
     let _       := reach b 0 0 |> spread b;
-    let list    := code.blocks b at;
     let start   := copy b at list to;
     match start with
       | _ when stand.is_loop b -> (
@@ -81,14 +81,6 @@ let count_up :=
 
 let number_at :=
   | (n : u32) : u32 -> stand.numbers + 2 * n
-
-let clear :=
-  | (b : bytes) (count n : u32) : u32 -> match n with
-    | _ when n = count -> 0
-    | _ -> (
-      let _ := cells.store b (number_at n) 0;
-      clear b count (n + 1)
-    )
 
 // Mark a block that a path reaches, and keep it for a visit.
 let reach :=
@@ -221,9 +213,8 @@ let inputs :=
   | (b : bytes) (n v last to value : u32) : (u32, u32) -> match v with
     | _ when v = last -> (to, value)
     | _ when stays_input b n v -> (
-      let _    := set_number b v value;
-      let next := cell b (homes.type b v) to;
-      inputs b n (v + 1) last next (value + 1)
+      let _ := set_number b v value;
+      inputs b n (v + 1) last (cell b (homes.type b v) to) (value + 1)
     )
     | _                        -> inputs b n (v + 1) last to value
 
@@ -256,13 +247,14 @@ let literal :=
 let code_of :=
   | (b : bytes) (n at v to value : u32) : (u32, u32) -> match at with
     | _ when at = flow.ending b n -> (
+      let (mid, more) := stand.hoist_first b n |> hoisted b to value;
       let next := follower b n;
       match next with
-        | 0 -> (ending b n at to, value)
+        | 0 -> (ending b n at mid, more)
         | _ -> (
           let list := flow.start b next;
           let from := flow.first_value b next + cells.load b list;
-          code_of b next (code.after_list b list) from to value
+          code_of b next (code.after_list b list) from mid more
         )
     )
     | _ when shorter.gives_way b at (flow.ending b n) -> (
@@ -275,6 +267,16 @@ let code_of :=
       match stand.is_cut b n at with
         | true  -> (cell b 26 next, more)
         | false -> code_of b n (code.after b at) (v + code.defined b at) next more
+    )
+
+// Emit instructions hoisted into this block before its ending.
+let hoisted :=
+  | (b : bytes) (to value item : u32) : (u32, u32) -> match item with
+    | 0 -> (to, value)
+    | _ -> (
+      let v := item - 1;
+      let (next, more) := simple b (stand.definition b v) v to value;
+      cells.load b (stand.hoist_next + 2 * v) |> hoisted b next more
     )
 
 // The block whose code follows this one, or 0.
@@ -293,15 +295,19 @@ let follower :=
   )
 
 let instruction :=
-  | (b : bytes) (at v to value : u32) : (u32, u32) ->
-    match code.form b at with
-      | words.literal  -> simple b at v to value
-      | words.pair     -> simple b at v to value
-      | words.single   -> simple b at v to value
-      | words.calling  -> call b at v to value
-      | words.acting   -> action b at v to value
-      | words.charging -> charge b at to value
-      | words.formless -> (to, value)
+  | (b : bytes) (at v to value : u32) : (u32, u32) -> match code.form b at with
+    | words.literal  -> local_simple b at v to value
+    | words.pair     -> local_simple b at v to value
+    | words.single   -> local_simple b at v to value
+    | words.calling  -> call b at v to value
+    | words.acting   -> action b at v to value
+    | words.charging -> charge b at to value
+    | words.formless -> (to, value)
+
+let local_simple :=
+  | (b : bytes) (at v to value : u32) : (u32, u32) -> match stand.is_hoisted b v with
+    | true  -> (to, value)
+    | false -> simple b at v to value
 
 // An instruction with one result, which can have become a literal.
 let simple :=
@@ -312,20 +318,16 @@ let simple :=
       match code.form b at with
         | words.literal  -> (copy b at last to, value + 1)
         | words.pair     -> match shorter.order_of b at with
-          | shorter.wide -> (
-            let start := cell b (cells.load b at) to;
-            (operands b (at + 2) last start, value + 1)
-          )
+          | shorter.wide ->
+            (cell b (cells.load b at) to |> operands b (at + 2) last, value + 1)
           | shorter.under (place, n) -> (
             let _    := set_number b v (value + 1);
             let test := cell b 0 to |> word b n |> cell b 16;
             let half := operands b place (place + 2) test;
             (cell b value half, value + 2)
           )
-        | words.single   -> (
-          let start := cell b (cells.load b at) to;
-          (operands b (at + 2) last start, value + 1)
-        )
+        | words.single   ->
+          (cell b (cells.load b at) to |> operands b (at + 2) last, value + 1)
         | words.calling  -> (to, value)
         | words.acting   -> (to, value)
         | words.charging -> (to, value)
@@ -370,8 +372,7 @@ let list_of :=
       |> operands b (list + 2) (code.after_list b list)
 
 let call :=
-  | (b : bytes) (at v to value : u32) : (u32, u32) ->
-    match stand.is_settled b at with
+  | (b : bytes) (at v to value : u32) : (u32, u32) -> match stand.is_settled b at with
       | true  -> (to, value)
       | false -> (
         let g     := cells.load b (at + 2);
@@ -401,9 +402,7 @@ let given_from :=
   | (b : bytes) (g from k count to : u32) : u32 -> match k with
     | _ when k = count            -> to
     | _ when interface.goes b g k -> given_from b g (from + 2) (k + 1) count to
-    | _ -> cells.load b from
-      |> number_of b
-      |> to_cell b to
+    | _ -> cells.load b from |> number_of b |> to_cell b to
       |> given_from b g (from + 2) (k + 1) count
 
 let number_results :=
@@ -579,8 +578,7 @@ let ending :=
     | _ -> cell b 23 to |> edge b (stand.way b n)
 
 let any_ending :=
-  | (b : bytes) (at to : u32) : u32 ->
-    match code.finish b at with
+  | (b : bytes) (at to : u32) : u32 -> match code.finish b at with
       | words.return  -> cell b 22 to |> list_of b (at + 2)
       | words.jump    -> cell b 23 to |> edge    b (at + 2)
       | words.switch  -> switch b at to
