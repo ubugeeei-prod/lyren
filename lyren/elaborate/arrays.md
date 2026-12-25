@@ -56,8 +56,10 @@ declaration bound is not written by name, an ownership error, since
 [chapter 02](../.x/spec/02-language.md) gives `mut` for a mutable place, and so
 is a write in a guard. An exclusive slice of such an array is the same error, also
 where a `mut` input or `simd.store` takes `xs[a..b]`, and one of an array that an
-input or a pattern owns is unsupported. `mut h` of a plain `h` that is no array and
-no vector is still accepted. Nothing can be written through such a loan yet.
+input or a pattern owns is unsupported. No declaration of any type is lent
+exclusively. `mut h` of a plain local `h` that is no array and no vector is still
+accepted, though chapter 21 forbids it. Only `ptr.from_mut` can write through such a
+loan, and what an arm or a `let` tells about `h` ends with the loan.
 
 Writing to an owned input, a name of a pattern or what a clause value or a future
 captured is unsupported, and so are an element that is a loan or keeps storage of
