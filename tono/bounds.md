@@ -30,7 +30,7 @@ parameters has a weight, the low word first, and two factors:
 | Factor | Row |
 | --- | --- |
 | 0 | the constant 1 |
-| 1 to 16 | the natural in slot 0 to 15 |
+| 1 to 16 | the natural in slot 0 to 15, which has to exist |
 | 17 | -E - 1, the negation of the conclusion |
 | 18 + i | premise i |
 
@@ -56,8 +56,9 @@ An integer variable is no factor for the same reason. One rule serves these case
 | Product of integers | The same goal, also from `0 <= w` | The negation, the third premise times the first and the second one |
 
 No entry has more than two variables. A product of three is refused, even if it
-would cancel later. A row has room for 32 entries: the constant, the variables
-and their products. A certificate beyond a limit fails with verdict 5.
+would cancel later or its term has the weight 0. A row has room for 32 entries:
+the constant, the variables and their products. A certificate beyond a limit
+fails with verdict 5.
 
 ## Rule 13
 
