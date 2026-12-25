@@ -10,7 +10,8 @@ of `p` keeps its fields. A function in a place is such a record too. A place who
 nothing. So does a place whose value owns nothing, as a function value may have taken
 that along. A `mut` input takes a loan that names the record. A field that
 goes to one gets a record of its own first, which `p` then has too. So does an element
-`xs[i]` of what a write may replace, a field in it and an element of a field. An element
+`xs[i]` of what a write may replace, a field in it and an element of a field. One that is
+an array itself is lent as it stands. An element
 or a field that owns something keeps its record, since no copy may have the same
 resource, and the loan names that. `xs[i].y := e;` gives the element a new record with
 the other field. The result `mut {r} u32` of `| p -> p.y` or `| xs i ->

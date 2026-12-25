@@ -28,14 +28,15 @@ and reach any element in at most one step per branch level.
 ## Copies
 
 An array copies if its elements do ([chapter 21](../.x/spec/21-resources.md#copying)).
-Only a place that `let xs := mut e;` made or that a `mut` input lends is ever written. So
-a use of such a place by value copies, and so do the binding of `mut e` and a new array
-for a `mut` input. An array in a record, an option or a sum that goes into a place is
-copied, too, also into an element or a vector, see `own_arrays`: `p.xs[0] := e;` writes
-the records of the array that `p` holds. Any other use shares the records, which nobody can tell. Each element
-of a copy is a step. [array_copies.lyr](array_copies.lyr) makes the copies.
-An element that is an array itself is copied with the array around it, where `xs[i]` is
-used by value and where `xs[i] := e;` takes it, so no two arrays share such an element.
+A write replaces what a record holds, so in a unit that names `mut` each use by value of a
+name, a field or an element copies the arrays in the value, also those in an option, a
+tuple, a sum or a record and in the elements of another array. So does `cell.get`. No two
+values share an element there. In any other unit all uses share the records, which nobody
+can tell. Each element of a copy is a step, and so is each part that the search for an
+array passes. A value that is not read from a place, such as what a call gives, is copied
+where it goes into a place that a write may change, see `own_arrays`.
+[array_copies.lyr](array_copies.lyr) makes the copies, and a loan of an array
+stays the loan that it is.
 Once a `mut` input took a loan, a copy has records of its own in the elements too, see
 `copied_element`.
 
