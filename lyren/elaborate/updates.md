@@ -36,8 +36,33 @@ error, and one of any other name an ownership error.
   name each of them. An element behind a field or another index, a field of an element
   and an element of a vector are unsupported there.
 - Unsupported are a value that does not copy, whose old value would be dropped, one that
-  holds a loan or lies in an arena, a whole array, a write in a function or a future
-  that captured the place, one through a loan in a field, and `(x, y) := e`.
+  holds a loan or lies in an arena, a whole array, a write through a loan in a field, and
+  `(x, y) := e`.
+
+## Writes in a function value
+
+`| n -> (x := n;)` and `future (x := 5;)` may write a place around them. By [chapter
+28](../.x/spec/28-computation.md#functions) each call needs an exclusive environment, so
+the value has an exclusive loan of `x`, or of the field or the element that it writes,
+from where it is made to its last use.
+
+```lyren
+let main :=
+  | () -> (
+    let x : u32 := mut 1;
+    let add := | (n : u32) -> (x := x + n;);
+    add 2;
+    add 7;
+    x
+  )
+```
+
+This gives 10. In between nobody else may use `x`, a second function that writes it and a
+copy of `add` included. The function cannot leave the scope of `x`. A guard proves
+nothing of a local that a function writes, so test a copy of it.
+[`mem.replace` and `mem.swap`](#replacing-and-swapping) in a function value need their
+places the same way.
+[SYN.BIND](../.x/tests/syntax/bindings/around.lyr) shows these.
 
 ## Replacing and swapping
 

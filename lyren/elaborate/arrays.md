@@ -61,8 +61,10 @@ is a write in a guard. An exclusive slice of such an array is the same error, al
 where a `mut` input or `simd.store` takes `xs[a..b]`. So is every exclusive loan of
 a place that no `mut` made, see [mutable places](rules.md#mutable-places).
 
-Writing to an owned input, a name of a pattern or what a clause value or a future
-captured is unsupported, and so are an element that is a loan or keeps storage of
+A clause value or a future may write an element of an array around it, see
+[writes in a function value](updates.md#writes-in-a-function-value).
+
+Writing to an owned input or a name of a pattern is unsupported, and so are an element that is a loan or keeps storage of
 an arena, `xs[a..b] := e`, `xs[0][1] := e` and `r.xs[0] := e`.
 For `x := e` see [writes of a place](updates.md).
 [TYP.ARRAY](../.x/tests/types/arrays/writes.lyr) shows each case.
