@@ -216,7 +216,7 @@ changes once the evaluator can run it.
 | [convert_widened](cases/convert_widened.lyr) | convert_rerun | A `u32` holds every `u8`, so the clause value relies on no guard and the loan is fine: 3. |
 | [convert_selected](cases/convert_selected.lyr) | convert_shadow | A guard on a name that a module selects proves nothing about a local spelled like it. |
 | [convert_mark](cases/convert_mark.lyr) | convert_copied | The mark gives the `u8` of the result, which a `u32` holds. Before: a type error at the operand, which was checked against `u32`. |
-| [convert_scope](cases/convert_scope.lyr) | convert_mark | So does a scope, of its body. The evaluator runs no unsafe scope. |
+| [convert_scope](cases/convert_scope.lyr) | convert_mark | So does a scope, of its body: 3. |
 | [truth](cases/truth.lyr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lyr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
 | [chosen_value](cases/chosen_value.lyr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |
