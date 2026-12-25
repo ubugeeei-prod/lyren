@@ -3,10 +3,10 @@
 [Library modules of the next dialect](README.md)
 
 `env.std.math` holds the functions of an `f64`: whole numbers, roots, powers and
-logarithms. [Angles](#angles), [complex numbers](#complex-numbers) and
-[pairs](#pairs) have modules of their own. Each function answers for every number, and
-none can fail. Where IEEE 754 has no number for an answer, as for `sqrt (-1)`, it is a
-NaN.
+logarithms. [Angles](#angles), [complex numbers](#complex-numbers),
+[vectors](#vectors) and [pairs](#pairs) have modules of their own. Each function answers
+for every number, and none can fail. Where IEEE 754 has no number for an answer, as for
+`sqrt (-1)`, it is a NaN.
 
 ```text
 $ cat years.lyr
@@ -123,6 +123,47 @@ number in both parts. `exp` was off by up to 1.92 units in the last place and th
 part of `log` by up to 1.71, since they round more than once. The parts lay between
 2^-15 and 16. That is a measurement too: allow for three units.
 
+## Vectors
+
+`env.std.num.vector` holds an arrow in space as three parts, `x`, `y` and `z`.
+
+```text
+$ cat slope.lyr
+// The normal of a triangle and the angle at its first corner.
+let env.std.num.vector
+
+let main :=
+  | () -> (
+    let corner := vector.of 1 1 0;
+    let right  := vector.of 4 1 0 |> vector.less corner;
+    let up     := vector.of 1 1 2 |> vector.less corner;
+    let normal := vector.cross right up;
+    (vector.between right up, vector.unit normal)
+  )
+$ cd lyren/std/next
+$ lyren exec --next num/float.lyr num/wide.lyr math.lyr math/angle.lyr \
+    num/vector.lyr slope.lyr
+value (0x1.921fb54442d18p+0, some (vector (x 0, y -1, z 0)))
+```
+
+| Function | Answer |
+| --- | --- |
+| `of x y z` | The vector of these parts |
+| `plus b a`, `less b a`, `by k a` | `a + b`, `a - b` and `k` times `a` |
+| `dot a b` | The inner product, 0 at a right angle |
+| `cross a b` | The vector at a right angle to both, as long as the area between them |
+| `size a` | The length |
+| `unit a` | The vector of size 1 in that direction, or `none` for the zero vector |
+| `between a b` | The angle between two vectors, from 0 to pi |
+
+An inner product, a size and each part of `cross` and `unit` round once, also where
+their terms nearly cancel. This holds while the parts are zero or between 2^-400 and
+2^400. `between` rounds more than once: it was off by up to 2.3 units in the last place
+in 21,000 answers, a quarter of them for nearly parallel vectors.
+
+Vectors of other lengths and matrices are not here. A type of an array has no name yet,
+and a native program has no record that holds one.
+
 ## Accuracy
 
 Rounding alone costs up to half a unit in the last place. `round`, `floor`, `ceil`,
@@ -132,7 +173,8 @@ size, subnormal ones, and those next to 1 and to the ends of the range. The
 greatest error of each was 0.5000 units, so at most a few of its 200,000 answers were
 not the nearest number. It was 0.5031 units for the functions of angles, whose
 arguments go up to the greatest number and lie next to multiples of `pi / 2`, and
-some 20 in 200,000 answers were not the nearest. That is a measurement and no proof. Allow for one unit.
+some 20 in 200,000 answers were not the nearest. That is a measurement and no proof.
+Allow for one unit.
 
 The digits come from pairs of numbers, see below, and from published methods:
 
@@ -207,4 +249,5 @@ as native programs. For complex numbers
 roots with fractions and 80 digits,
 [edges.lyr](../../../tests/next/complex/edges.lyr) each function on the axes and at the
 ends of the range, and a [transcript](../../../tests/next/complex/transcript.txt) runs
-them.
+them. The [vectors](../../../tests/next/vector/transcript.txt) have the same three, with
+1,200 answers of 300 random pairs.
