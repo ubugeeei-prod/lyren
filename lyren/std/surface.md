@@ -163,7 +163,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | --- | --- | --- | --- | --- | --- |
 | `io` | streams of `stdio.h`, `read` and `write` of `unistd.h`, `sys/uio.h`, Go `io`, `io/ioutil`, `bufio` | Library: [exact transfers, one buffered writer](io/README.md#exact-transfers), [printing and reading](io/README.md#printing-and-reading) | `parameters`, `dictionaries`, `storage`, `views`, `failure` | caller's | large |
 | `fs` | `fcntl.h`, `sys/stat.h`, `sys/statvfs.h`, `dirent.h`, `ftw.h`, file functions of `unistd.h`, `stdio.h` and `stdlib.h`, Go `os`, `io/fs` | Tool: [open, read, write, seek](../build/native_darwin.md#process-boundary) | `services`, `destructors`, `io` module | fs | large |
-| `fs.path` | `libgen.h`, `realpath` of `stdlib.h`, Go `path`, `path/filepath` | Library: [paths as text](fs/README.md). Tool: [path resolution of the build driver](../build/native/) | `views`, `storage` | none | small |
+| `fs.path` | `libgen.h`, `realpath` of `stdlib.h`, Go `path`, `path/filepath` | Next dialect: [the parts of a path, joining and cleaning](next/path.md). Library: [paths as text](fs/README.md). Tool: [path resolution of the build driver](../build/native/) | `views`, `storage` | none | small |
 | `fs.glob` | `glob.h` | None | `services`, `text.pattern` module | fs | small |
 | `fs.lock` | `lockf` of `unistd.h`, `fcntl.h` | None | `services`, `destructors` | fs | small |
 | `fs.embed` | Go `embed` | None | `comptime`, `storage` | none | small |

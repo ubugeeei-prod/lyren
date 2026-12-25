@@ -18,6 +18,7 @@ header of its module, and a program imports it by that path.
 | [text.lyr](text.lyr) and [two below it](text/) | `env.std.text`, `env.std.text.ascii` and `env.std.text.utf8`, see [texts](text.md) |
 | [parse.lyr](parse.lyr) | `env.std.parse`, see [numbers from texts](parse.md) |
 | [fmt.lyr](fmt.lyr) | `env.std.fmt`, see [numbers as texts](fmt.md) |
+| [fs/path.lyr](fs/path.lyr) | `env.std.fs.path`, see [paths of files](path.md) |
 | [cmp.lyr](cmp.lyr) | `env.std.cmp` |
 | [algebra.lyr](algebra.lyr) | `env.std.algebra`, see [monoids](algebra.md) |
 | [num/bits.lyr](num/bits.lyr) and three neighbors | `env.std.num.bits`, `bits8`, `bits16` and `bits64` |
