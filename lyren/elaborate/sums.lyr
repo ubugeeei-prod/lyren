@@ -195,11 +195,12 @@ let declared_application :=
       | true  -> applied_sum b e (declared - 1) argument at
   )
 
-// Whether a type names the sum index behind another type's indirection: a
-// function, a box or a vector, but not an option, a result, a product or
-// another sum, which hold their contents in line.
-let names_behind :=
-  | (e : bytes) (ty index : u32) (behind : bool) : bool -> (
+// The shape that a payload of this type asks of the sum index. One that holds the sum
+// in line asks for a handle: an option, a result, a product and another sum hold their
+// contents so. A box or a vector breaks the cycle, as chapter 25 says, whatever stands
+// in it. The sum behind any other type, such as a function, leaves it open.
+let shape_asked :=
+  | (e : bytes) (ty index : u32) (behind : bool) : u32 -> (
     let t    := resolve e ty;
     let kind := type_kind e t;
     let own  := match kind = type_sum with
@@ -212,18 +213,21 @@ let names_behind :=
       | 44 -> behind
       | _  -> true;
     match true with
-      | _ when t = 0 -> false
-      | _ when own   -> behind
-      | _ when opposite (holds_part kind) -> false
-      | _ when opposite (descend e 0)     -> false
+      | _ when t = 0              -> sum_inline
+      | _ when kind = type_box    -> sum_inline
+      | _ when kind = type_vector -> sum_inline
+      | _ when own -> match behind with
+        | true  -> sum_open
+        | false -> sum_handle
+      | _ when opposite (holds_part kind) -> sum_inline
+      | _ when opposite (descend e 0)     -> sum_inline
       | _ -> (
-        let first := names_behind e (type_first e t) index inner;
-        let found := match true with
-          | _ when first             -> true
-          | _ when holds_second kind -> names_behind e (type_second e t) index inner
-          | _                        -> false;
+        let first  := shape_asked e (type_first e t) index inner;
+        let second := match holds_second kind with
+          | true  -> shape_asked e (type_second e t) index inner
+          | false -> sum_inline;
         let _ := ascend e 0;
-        found
+        newer first second
       )
   )
 
@@ -235,12 +239,13 @@ let payload_of_tree :=
     let ty := type_of_tree b e node;
     let at := node_start b node;
     let _  := match true with
-      | _ when elaborate_failed e            -> 0
-      | _ when holds_loan e ty               -> unsupported e missing_type_form at
-      | _ when holds_kind e ty type_cell     -> unsupported e missing_type_form at
-      | _ when is_linear e ty                -> unsupported e missing_generic   at
-      | _ when names_behind e ty index false -> raise_shape e index sum_open at
-      | _                                    -> 0;
+      | _ when elaborate_failed e        -> 0
+      | _ when holds_loan e ty           -> unsupported e missing_type_form at
+      | _ when holds_kind e ty type_cell -> unsupported e missing_type_form at
+      | _ when is_linear e ty            -> unsupported e missing_generic   at
+      | _ -> match shape_asked e ty index false with
+        | 2 -> raise_shape e index sum_open at
+        | _ -> 0;
     ty
   )
 
@@ -263,6 +268,23 @@ let read_payloads :=
       let _ := set_declaration e constructor 1 kind_constructor payload;
       read_payloads b e index (constructor + 1) (next_sibling b alternative)
     )
+
+// A sum counts as a handle from the first payload that names it on. Once all are read,
+// one that no payload holds in line needs none.
+let settle_shape :=
+  | (b e : bytes) (index constructor alternative : u32) : u32 -> match true with
+    | _ when elaborate_failed e                         -> 0
+    | _ when opposite (sum_shape e index = sum_handle)  -> 0
+    | _ when held_in_line b e index constructor alternative -> 0
+    | _ ->
+      store_word e (declaration_type e index + 12) (sum_record e index / 4 * 4)
+
+let held_in_line :=
+  | (b e : bytes) (index constructor alternative : u32) : bool -> match alternative with
+    | 0 -> false
+    | _ -> match shape_asked e (declaration_type e constructor) index false with
+      | 0 -> held_in_line b e index (constructor + 1) (next_sibling b alternative)
+      | _ -> true
 
 // A constructor without a payload is a value of the sum, and any other a
 // function from its payload.
@@ -303,6 +325,7 @@ let sum_type :=
     let _           := read_payloads b e index (constructor - 1) first;
     let _           := store_word e 96  saved;
     let _           := store_word e 100 level;
+    let _           := settle_shape b e index (constructor - 1) first;
     let _           := type_constructors b e index (constructor - 1) first;
     ty
   )

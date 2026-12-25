@@ -33,7 +33,8 @@ owned_raised and owned_shown too: `err (box 7)` and `some (box 5)`.
 
 ## Declared sums
 
-A sum that does not name itself asks for no slot, so these traces show the boxes alone.
+A sum that does not name itself, or only in a box, asks for no slot, so these traces
+show the boxes alone.
 
 | Program | Shows | Observed |
 | --- | --- | --- |
@@ -48,11 +49,14 @@ A sum that does not name itself asks for no slot, so these traces show the boxes
 | owning_kinds | One constructor holds a cell, the other a vector and a box. | `r-[2] heap-2 heap-1`, then `value 12` |
 | owning_cell | An arm takes the cell out and writes it. | `heap-1 heap-2`, then `value 4` |
 | owning_order | An arm names one part. It drops before those without a name. | `heap-1 heap-N heap-2` in the first match, then `value 1` |
+| owning_boxed | A sum names itself in a box only, so its constructor asks for nothing. | `heap+N` three times, `heap-N` three times, then `value 1` |
+| owning_boxes_refused | An arena of two slots refuses the third box of such a sum. | `r+N` twice, `r!N`, `r-N` twice, then `value 100` |
+| owning_boxed_region | Such a sum outlives the arena of its box. | rejected region at the arena |
 | owning_region | The sum outlives the arena of its box. | rejected region at the arena |
 
 The checker accepts these but owning_kinds and owning_cell, whose cell in a field is an
-unsupported `type` there, and owning_region, unsupported `region`. The evaluator gives the
-same values.
+unsupported `type` there, and owning_region and owning_boxed_region, unsupported
+`region`. The evaluator gives the same values.
 
 ## Fields with a default
 
