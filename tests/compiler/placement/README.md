@@ -216,7 +216,7 @@ gap passes as one of these rejections.
 | providers_fifteen | provider | Fifteen declared providers, r and s among them, fit: `p13+1`. |
 | providers_sixteen | providers_fifteen | A sixteenth reaches limit 9 at its capacity, and no program is printed. |
 | nesting_four | call | Four functions typed within one another fit: `heap+1`. |
-| nesting_five | nesting_four | A fifth reaches limit 10 at its name. |
+| nesting_five | nesting_four | A chain of five is typed from its last function up: `heap+1`. |
 | locals_sixteen | local_use | Sixteen local providers fit one function, two frame words each. |
 | locals_seventeen | locals_sixteen | A seventeenth reaches limit 11 at its name. |
 | mirror | match_tree | A function that takes a node's fields builds the mirrored tree and frees the node silently: `r+2 r-2 r+1 r-1`, then the new `r+N`. |
