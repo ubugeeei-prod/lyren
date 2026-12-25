@@ -29,8 +29,8 @@ declarations, and the generator reads the image and that table and
 writes the program. Both units start with the same files:
 `lyren/syntax/arena.lyr`, `lyren/elaborate/tree.lyr`,
 [arena.lyr](arena.lyr), which holds the registers, tables, limits and
-verdicts, [declarations.lyr](declarations.lyr), which finds names and
-reads written types, literals and the prelude's words,
+verdicts, [names.lyr](names.lyr), which finds names and reads numerals and the
+prelude's words, [declarations.lyr](declarations.lyr), which reads written types,
 [products.lyr](products.lyr), which keeps the types of tuples and records,
 [letters.lyr](letters.lyr), which reads what a type parameter stands for and
 the names of number types, and [report.lyr](report.lyr), which writes the output and a verdict. These

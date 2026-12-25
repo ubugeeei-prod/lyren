@@ -1,0 +1,218 @@
+// Names. Every name of a unit, constructors included, shares one scope, so a clause
+// can name a later declaration. Names hash into buckets and a lookup compares
+// spellings only within one chain. A name that the unit does not declare may be a word
+// of the prelude.
+
+// Node zero is no node. Asking it for a child or a sibling gives zero
+// instead of reading the registers at the start of the syntax arena.
+let child_of :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> first_child b node
+
+let sibling_of :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> next_sibling b node
+
+// Whether a name spells a word of up to eight bytes, itself or as the name that
+// an import lets it stand for, see text_is in lyren/elaborate/tree.lyr.
+let spelled :=
+  | (b : bytes) (node length first second : u32) : bool -> (
+    let name := denoted_name b node;
+    match node_kind b name = tree_name with
+      | true  -> text_is b name length first second
+      | false -> false
+  )
+
+let wildcard_name :=
+  | (b : bytes) (name : u32) : bool -> spelled b name 1 95 0
+
+let spelling_hash :=
+  | (b : bytes) (i stop hash : u32) : u32 -> match i < stop with
+    | false -> hash % generate_bucket_count
+    | true  -> spelling_hash b (i + 1) stop (hash * 31 + source_byte b i)
+
+let bucket_of :=
+  | (b : bytes) (name : u32) : u32 ->
+    spelling_hash b (node_start b name) (node_end b name) 0
+
+let same_bytes :=
+  | (b : bytes) (left right length i : u32) : bool -> match i = length with
+    | true  -> true
+    | false -> match source_byte b (left + i) = source_byte b (right + i) with
+      | true  -> same_bytes b left right length (i + 1)
+      | false -> false
+
+let same_spelling :=
+  | (b : bytes) (first second : u32) : bool -> (
+    let length := node_end b first - node_start b first;
+    match length = node_end b second - node_start b second with
+      | false -> false
+      | true  -> same_bytes b (node_start b first) (node_start b second) length 0
+  )
+
+// Two names of the unit scope are one when they also have one module.
+let same_global :=
+  | (b : bytes) (first second : u32) : bool ->
+    match name_module b first = name_module b second with
+      | true  -> same_spelling b first second
+      | false -> false
+
+let find_chain :=
+  | (g b : bytes) (name link : u32) : u32 -> match link with
+    | 0 -> 0
+    | _ -> match same_global b name (declared_name g (link - 1)) with
+      | true  -> link
+      | false -> find_chain g b name (declared_next g (link - 1))
+
+// The declaration index plus one, or zero. No node, as the qualifier of a head
+// that is a plain name, has no declaration. Its span would be the whole source.
+let find_declared :=
+  | (g b : bytes) (name : u32) : u32 -> match name with
+    | 0 -> 0
+    | _ -> (
+      let denoted := denoted_name b name;
+      find_chain g b denoted (bucket_head g (bucket_of b denoted))
+    )
+
+// Read a decimal literal. The status is 0 when its value fits u32, 1 when
+// it is larger and 2 when it holds a fraction or another non-digit.
+let literal_fits := 0
+
+let literal_wide := 1
+
+let literal_value :=
+  | (b : bytes) (i stop value : u32) : (u32, u32) -> match i < stop with
+    | false -> (literal_fits, value)
+    | true  -> (
+      let digit    := source_byte b i - 48;
+      let headroom := (4294967295 - digit) / 10;
+      match true with
+        | _ when 9 < digit        -> (2, 0)
+        | _ when headroom < value -> (literal_wide, 0)
+        | _                       -> literal_value b (i + 1) stop (value * 10 + digit)
+    )
+
+// arena n, a preallocated counting provider with n slots of one payload
+// each, declared or opened as a local.
+let arena_value :=
+  | (b : bytes) (value : u32) : bool -> match node_kind b value = tree_apply with
+    | false -> false
+    | true  -> spelled b (first_child b value) 5 (packed 97 114 101 110) 97
+
+// The prelude's option, some and none, which a declaration of the same
+// name hides.
+let option_word :=
+  | (b : bytes) (node : u32) : bool ->
+    spelled b node 6 (packed 111 112 116 105) (packed 111 110 0 0)
+
+let some_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 115 111 109 101) 0
+
+let none_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 110 111 110 101) 0
+
+// The prelude's bool, true and false, which a declaration of the same name
+// hides.
+let bool_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 98 111 111 108) 0
+
+let true_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 116 114 117 101) 0
+
+let false_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 5 (packed 102 97 108 115) 101
+
+// The prelude's text types, str and string, which a declaration of the
+// same name hides, or zero.
+let text_type :=
+  | (b : bytes) (node : u32) : u32 -> match true with
+    | _ when spelled b node 3 (packed 115 116 114 0) 0 -> type_str
+    | _ when spelled b node 6 (packed 115 116 114 105) (packed 110 103 0 0) ->
+      type_string
+    | _                                                                     -> 0
+
+// A text value of either type.
+let is_text :=
+  | (ty : u32) : bool -> match ty = type_string with
+    | true  -> true
+    | false -> ty = type_str
+
+// The prelude's log, which a declaration of the same name hides too.
+let log_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 3 (packed 108 111 103 0) 0
+
+let diverge_word :=
+  | (b : bytes) (node : u32) : bool ->
+    spelled b node 7 (packed 100 105 118 101) (packed 114 103 101 0)
+
+// The S0 operator for div, mod, quot and rem of two words, or zero for any other
+// name. Unsigned operands give the same pair either way, that of / and %.
+let division_operator :=
+  | (b : bytes) (head : u32) : u32 -> match true with
+    | _ when spelled b head 3 (packed 100 105 118 0) 0   -> 47
+    | _ when spelled b head 4 (packed 113 117 111 116) 0 -> 47
+    | _ when spelled b head 3 (packed 109 111 100 0) 0   -> 37
+    | _ when spelled b head 3 (packed 114 101 109 0) 0   -> 37
+    | _                                                  -> 0
+
+// The code of the prelude word that a name stands for, which an import may
+// rename, or zero. See lyren/elaborate/words.lyr. The parse filter leaves it
+// in the tree image, so a word that joins the prelude has a code here too.
+let prelude_code :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when node_kind b node = tree_name -> node_fact b (denoted_name b node)
+    | _                                   -> 0
+
+let word_u32         := 6
+
+let word_async       := 14
+
+let word_decide_bool := 66
+
+let word_float       := 57
+
+let word_ieee        := 77
+
+// What full Lyren says of a name that this generator gave no meaning: its
+// prelude has the name, so it waits here, or it names nothing where it
+// stands.
+let foreign_name := (
+  | awaited
+  | meaningless
+)
+
+// Codes 2, 7, 8 and 27 are none with an argument and the types string,
+// option and str used as a value. 51 to 54 and 63 only name a member, as
+// read in ptr.read and add in checked.add. The checker rejects the same
+// names. div and its siblings and fast have no code, see
+// lyren/elaborate/words.lyr, and wait here as values, and so do the memory
+// orders of tree.lyr.
+let foreign_sense :=
+  | (b : bytes) (node : u32) : foreign_name -> match prelude_code b node with
+    | 0 when sized_word b node            -> awaited
+    | 0 when 0 < division_operator b node -> awaited
+    | 0 when spelled b node 4 (packed 102 97 115 116) 0 -> awaited
+    | 0 when 0 < memory_order b node -> awaited
+    | 0  -> meaningless
+    | 2  -> meaningless
+    | 7  -> meaningless
+    | 8  -> meaningless
+    | 27 -> meaningless
+    | 51 -> meaningless
+    | 52 -> meaningless
+    | 53 -> meaningless
+    | 54 -> meaningless
+    | 63 -> meaningless
+    | _  -> awaited
+
+// A name that no local, declaration or word of this generator gives a
+// meaning is out of scope, unless the prelude gives it one: then it is
+// unsupported, since a missing feature is never a rejection. No list of the
+// words that wait is kept, so a new one is unsupported from the start.
+let out_of_scope :=
+  | (g b : bytes) (node : u32) : u32 -> match foreign_sense b node with
+    | awaited     -> lacking g lacking_name (node_start b node)
+    | meaningless -> refuse g violated_scope (node_start b node)
