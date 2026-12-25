@@ -148,9 +148,18 @@ let process_entry :=
     let _ := branch 335544320  124 784;
 
     // 128: set x23..x25, x20 and x21 before loading fuel.
-    let _ := word (operands_at mib);
-    let _ := raw "\xf8\x12\x40\x91\x19\x23\x40\x91";
-    raw "\xf4\x03\x17\xaa\xf5\x03\x18\xaa\xf2\xff\xff\x17\x1f\x20\x03\xd5"
+    match mib < 16 with
+      | true  -> (
+        let _ := word (operands_at mib);
+        let _ := raw "\xf8\x12\x40\x91\x19\x23\x40\x91";
+        raw "\xf4\x03\x17\xaa\xf5\x03\x18\xaa\xf2\xff\xff\x17\x1f\x20\x03\xd5"
+      )
+      | false -> (
+        // movz x23,#(16*mib),lsl #16 / add x23,x19,x23, in place of the nop
+        let _ := word (size_in 23 mib);
+        let _ := raw "\x77\x02\x17\x8b\xf8\x12\x40\x91\x19\x23\x40\x91";
+        raw "\xf4\x03\x17\xaa\xf5\x03\x18\xaa\xf1\xff\xff\x17"
+      )
   )
 
 let process_streams :=
@@ -452,18 +461,34 @@ let emit_host :=
       | _ -> emit host text_base (text_base + n)
   )
 
+// An image with more than 15 MiB differs from any other one in its fourth byte only. A
+// worker copies all of the memory, so a program with workers has no more than 15.
+let count_wide :=
+  | (image : bytes) (end slots : u32) : u32 -> (
+    let power := get (image, 3);
+    match slots with
+      | _ when 6 < power - 24 -> count image end
+      | 25 -> write 256
+      | _  -> (
+        let _ := put (image, 3, 15);
+        let n := count image end;
+        let _ := put (image, 3, power);
+        n
+      )
+  )
+
 let main :=
   | (_ : u32) -> (
     let tag   := read_table (alloc 4) 0;
     let slots := process_slots (load_word tag 0);
     let table := read_table (alloc (slots * 4)) 0;
     let (image, end) := read_image 0;
-    let n       := count image end;
+    let n       := count_wide image end slots;
     let t       := alloc table_size;
     let offsets := alloc (4 * (2 * n + 48));
     let codes   := alloc n;
     let _       := prepare_image image t offsets codes;
-    let mib     := get (image, 3);
+    let mib     := memory_mib (get (image, 3));
     let host    := host_entry mib slots;
     let _       := bind_process image offsets n table host 0;
     let exit    := exit_path host slots;

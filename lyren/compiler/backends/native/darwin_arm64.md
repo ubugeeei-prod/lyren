@@ -63,7 +63,7 @@ dispatch loop. The backend needs no external code generator.
 * The entry uses calloc for the zeroed
   [memory of the image](../../../bootstrap/b0/README.md#memory), 4,096 operand
   words and 4,096 return pointers. Bounds checks keep B0 memory accesses inside
-  that memory. Its size fits one MOVZ or CMP immediate up to 15 MiB. Arithmetic wraps at 32 bits. Division, remainder and
+  that memory. Its size fits one MOVZ or CMP immediate up to 15 MiB. For a larger one, a power of two that only the process linker takes, TST with the bits above it stands in the place of the CMP. Arithmetic wraps at 32 bits. Division, remainder and
   less-than use unsigned operands.
 * Every B0 instruction spends one fuel unit, including Halt. The program has
   5,000,000,000 of them for each MiB of its memory. SUBS leaves carry set

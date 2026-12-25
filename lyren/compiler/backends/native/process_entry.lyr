@@ -128,6 +128,53 @@ let one_root : bool -> u32 :=
   | false -> 0
   | true  -> 4
 
+// A unit asks for more than 15 MiB with let host_memory := 256, a power of two from 16 to
+// 1024. The fourth byte of its image is the power of two in bytes then, see
+// lyren/bootstrap/b0/README.md. C0 has written the image for the size of env.memory. Two
+// records of its runtime know that: the address that no program has, where each failed
+// check loads, and the end that an allocation may not pass.
+let widen :=
+  | (b : bytes) : u32 -> (
+    let id    := import_symbol b "host_memory" 0 token_rows;
+    let place := word b id;
+    let power := match word b (id + 8) + 1 with
+      | 0 when word b (id + 12) = 1 -> power_of place (word b (id + 16)) 16 24
+      | _                           -> reject 11 place;
+    let old   := memory_end b;
+    let end   := power_size power;
+    let last  := word b at_runtime_end;
+    let traps := resized b 0 last old end 0;
+    let _     := match resized b 0 last (old + 1) (end + 1) traps with
+      | 2 -> 0
+      | _ -> reject 26 place;
+    put (b, image_magic + 3, power)
+  )
+
+let power_of :=
+  | (place n mib power : u32) : u32 -> match mib with
+    | 2048           -> reject 4 place
+    | _ when n = mib -> power
+    | _              -> power_of place n (mib * 2) (power + 1)
+
+let power_size :=
+  | (power : u32) : u32 -> match power with
+    | 0 -> 1
+    | _ -> 2 * power_size (power - 1)
+
+// Give each constant from below stop another value, and count them on.
+let resized :=
+  | (b : bytes) (i stop from to count : u32) : u32 -> match i = stop with
+    | true  -> count
+    | false -> (
+      let row := instruction_rows + i * 5;
+      match get (b, row) with
+        | 1 when word b (row + 1) = from -> (
+          let _ := patch b i to;
+          resized b (i + 1) stop from to (count + 1)
+        )
+        | _                              -> resized b (i + 1) stop from to count
+    )
+
 // Whether the unit declares an import. Each name keeps 64 bytes of its own.
 let declared :=
   | (b : bytes) (place : u32) (name : bytes) : bool -> (
@@ -151,6 +198,7 @@ let main : u32 -> u32 :=
     let queues  := declared b 8  "host_queue";
     let rings   := declared b 9  "host_ring";
     let sockets := declared b 10 "host_socket";
+    let wide    := declared b 11 "host_memory";
     let waits   := one_root polls + one_root queues + one_root rings;
     let last    := one_root signals + waits + one_root sockets;
     let roots   := match host with
@@ -223,6 +271,11 @@ let main : u32 -> u32 :=
           bind_import b roots 38 "host_socket" words 1
         )
         | false -> reject 26 38;
+    let _ := match wide with
+      | false -> 0
+      | true  -> match threads with
+        | true  -> reject 26 22
+        | false -> widen b;
     let n   := shake b count roots slots;
     let tag := match slots with
       | 43 -> "LRPD"

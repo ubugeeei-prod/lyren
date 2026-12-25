@@ -144,6 +144,26 @@ two files, then executable B0. The linker validates records and import
 indices before output. Types live in the binder only. LRP1 keeps its
 original five indices and native routines.
 
+### More than 15 MiB
+
+A process may ask for 16, 32, 64, 128, 256, 512 or 1,024 MiB with a constant beside its
+header:
+
+~~~lyren
+let env.memory := 15
+
+let host_memory := 256
+~~~
+
+The binder writes the size into the [image](../../bootstrap/b0/README.md#memory). C0 has
+sent each failed check to the first address past 15 MiB, which such a program has, so the
+binder also moves that address and the end of the allocations. Another number is E4 at the
+name, and a value that is no number is E11. A unit with `host_spawn` is E26, since each
+worker copies the whole memory. The system gives a page when the program first touches it.
+Linux may refuse to start a program that asks for more than the machine has. On Apple
+silicon a power of two makes the check of an address as long as it is below 15 MiB: it
+tests the bits above the size.
+
 ### Timed native suites
 
 The Linux binder accepts an additional declaration
