@@ -82,4 +82,88 @@ let digits_from : u32 -> u32 -> u32 :=
   | n x when x < 10 -> n
   | n x             -> digits_from (n + 1) (div x 10)
 
+// The bits. Bit 0 is the lowest and bit 31 the highest. These functions answer for every
+// word with a fixed number of steps.
+
+// How many bits are 1. Each pair of bits first holds its own count, then
+// each group of four and each byte. The product adds the four bytes in its
+// highest one.
+let {public} count_ones : u32 -> u32 :=
+  | word -> (
+    let pairs : u32 := word - ((word >> 1) & 0x55555555);
+    let fours : u32 := pairs - 3 * ((pairs >> 2) & 0x33333333);
+    let bytes : u32 := (fours + (fours >> 4)) & 0x0f0f0f0f;
+    (bytes * 0x01010101) >> 24
+  )
+
+// How many bits the word needs. Zero needs none. The higher half decides unless it is
+// zero, and so on in it.
+let {public} width : u32 -> u32 :=
+  | word -> match word >> 16 with
+    | 0    -> width_16 word
+    | high -> 16 + width_16 high
+
+let width_16 : u32 -> u32 :=
+  | word -> match word >> 8 with
+    | 0    -> width_8 word
+    | high -> 8 + width_8 high
+
+let width_8 : u32 -> u32 :=
+  | word -> match word >> 4 with
+    | 0    -> width_4 word
+    | high -> 4 + width_4 high
+
+let width_4 : u32 -> u32 :=
+  | word -> match word >> 2 with
+    | 0    -> width_2 word
+    | high -> 2 + width_2 high
+
+let width_2 : u32 -> u32 :=
+  | word -> match word with
+    | 0 -> 0
+    | 1 -> 1
+    | _ -> 2
+
+// How many zeros stand above the highest 1, which are all 32 of zero.
+let {public} leading_zeros : u32 -> u32 :=
+  | word -> 32 - width word
+
+// How many zeros stand below the lowest 1, which are all 32 of zero. They
+// are the bits that word - 1 has and the word lacks.
+let {public} trailing_zeros : u32 -> u32 :=
+  | word -> count_ones (~word & (word - 1))
+
+// Move the bits in a circle, by any count. A whole turn takes a count of 32, so only
+// the five low bits of the count matter.
+let {public} rotate_left : u32 -> u32 -> u32 :=
+  | by word -> ((word << (by & 31)) | (word >> ((0 - by) & 31)))
+
+// 32 divides 2^32, so the count that wraps below zero turns the other way.
+let {public} rotate_right : u32 -> u32 -> u32 :=
+  | by word -> rotate_left (0 - by) word
+
+// The lowest byte becomes the highest one. This changes the order of the
+// bytes between little endian and big endian. A word with the higher byte h
+// and the lower byte l in each half is 256 * h + l, so 256 times the word
+// minus 65535 * h leaves 256 * l + h. Then the halves change places.
+let {public} reverse_bytes : u32 -> u32 :=
+  | word -> (
+    let bytes : u32 := (word << 8) - 65535 * ((word >> 8) & 0x00ff00ff);
+    (bytes << 16) + (bytes >> 16)
+  )
+
+// Bit 0 becomes bit 31, bit 1 becomes bit 30 and so on.
+let {public} reverse_bits : u32 -> u32 :=
+  | word -> reverse_bytes (swap_fours (swap_pairs (swap_ones word)))
+
+// Neighbors of 1, 2 or 4 bits change places as the bytes of a half do.
+let swap_ones : u32 -> u32 :=
+  | word -> (word << 1) - 3 * ((word >> 1) & 0x55555555)
+
+let swap_pairs : u32 -> u32 :=
+  | word -> (word << 2) - 15 * ((word >> 2) & 0x33333333)
+
+let swap_fours : u32 -> u32 :=
+  | word -> (word << 4) - 255 * ((word >> 4) & 0x0f0f0f0f)
+
 let env.module := env.std.num.u32

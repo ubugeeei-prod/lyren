@@ -27,7 +27,7 @@ let main :=
     | ok rest -> rational.shown rest
     | err _   -> "none"
 $ cd lyren/std/next
-$ lyren exec --next cmp.lyr num.lyr num/u64.lyr num/u128.lyr num/float.lyr \
+$ lyren exec --next cmp.lyr num.lyr num/u32.lyr num/u64.lyr num/u128.lyr num/f64.lyr \
     num/wide.lyr num/rational.lyr cake.lyr
 value "4/9"
 ```
@@ -91,7 +91,7 @@ let parts : decimal -> string :=
       "${s.extra} pay ${decimal.shown s.larger}, others ${decimal.shown s.smaller}"
     | err _ -> "none"
 $ cd lyren/std/next
-$ lyren exec --next cmp.lyr num.lyr num/u64.lyr num/u128.lyr num/decimal.lyr bill.lyr
+$ lyren exec --next cmp.lyr num.lyr num/u32.lyr num/u64.lyr num/u128.lyr num/decimal.lyr bill.lyr
 value ("41.83", "3 pay 10.46, others 10.45")
 ```
 

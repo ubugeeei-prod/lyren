@@ -119,14 +119,13 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 ### Numbers
 
 A function on a type of numbers belongs into the module of that type, as
-[chapter 18](../.x/spec/18-interfaces.md#one-operation-one-name) has it. So `num.bits`
-and its neighbors move into `num.u8` to `num.u64`, and `num.float` becomes `num.f64`.
+[chapter 15](../.x/spec/15-numeric.md#one-module-for-each-type) has it.
 
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](num/README.md#integer-division). Next dialect: [ends, divisors, powers, roots and distances](next/README.md#numbers) of the eight integer types. The prelude has `checked.add`, `overflowing.add`, `saturating.add` and the same forms of `sub` and `mul`. | `integers` | none, or fail | medium |
-| `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | Library: [bits of a word, sets of numbers below 32](num/README.md#bits-of-a-word). Next dialect: [counts, turns and reversals](next/README.md#bits-of-a-word) of a `u8`, `u16`, `u32` and `u64` | `integers` | none | small |
-| `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits). Next dialect: [classes, digits, neighbors and conversions](next/README.md#floating-numbers) of an `f64` | `floats` | none | medium |
+| Bits of `num.u8` to `num.u64` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | Library: [bits of a word, sets of numbers below 32](num/README.md#bits-of-a-word). Next dialect: [counts, turns and reversals](next/README.md#bits-of-a-word) of a `u8`, `u16`, `u32` and `u64` | `integers` | none | small |
+| `num.f64` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits). Next dialect: [classes, digits, neighbors and conversions](next/README.md#floating-numbers) of an `f64` | `floats` | none | medium |
 | `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals). Next dialect: [amounts of up to 18 places with named roundings](next/exact.md#decimals) | `integers` | none, or fail | medium |
 | `num.big` | Go `math/big` | Next dialect: [ratios](next/exact.md) with parts of 64 bits | `exact`, `storage` | alloc | large |
 | `num.complex` | `complex.h`, Go `math/cmplx` | Next dialect: [steps, roots, logarithms and polar form](next/math.md#complex-numbers), no angles of complex numbers | `floats`, `dictionaries` | none | medium |
@@ -398,11 +397,11 @@ features in bold have landed. `base` is in progress.
 | 5 | `bytes`, `text`, `text.utf8`, `text.ascii`, `text.builder` | nothing new | The byte length and the slices of the example in [chapter 14](../.x/spec/14-data.md#text-operations) |
 | 6 | `iter`, `cmp`, `default`, `hash`, all of `error`, then `fold`, `focus`, `algebra`, `path` | **`dictionaries`**, then **`effects`** for `focus` and **`proofs`** for the laws | A pipeline as in [chapter 43](../.x/spec/43-operations.md#one-traversal-protocol) collects eight names |
 | 7 | `slice.sort`, `deque`, `heap`, `list`, `map`, `set`, `intern`, `rc` | nothing new | The S0 cases of each container pass for two item types |
-| 8 | `num`, `num.bits`, `num.decimal`, `parse`, `fmt` for integers and texts, `text.scan`, `text.lines`, `parser`, `random` | nothing new | A program reads numbers from a text and prints their sum |
+| 8 | `num`, `num.u8` to `num.i64`, `num.decimal`, `parse`, `fmt` for integers and texts, `text.scan`, `text.lines`, `parser`, `random` | nothing new | A program reads numbers from a text and prints their sum |
 | 9 | `io`, `testing`, `testing.sample`, `text.layout`, `checksum`, `encoding`, `encoding.binary`, `encoding.hex`, `encoding.base64`, `encoding.pem`, `encoding.csv`, `encoding.html`, `encoding.json` for untyped values, `net.address`, `net.url`, `text.pattern`, `text.table`, `text.utf16`, `flags` | nothing new | The library tests itself with `testing` |
 | 10 | `process`, `fs`, `fs.path`, `fs.glob`, `fs.lock`, `time`, `time.calendar`, `time.zone`, `random.entropy`, `uuid`, `log`, `terminal`, `os`, `os.user`, `process.usage`, `testing.fake` for files and streams | **`services`** | A file copy that reports every failure, and the same program refused for a target without files |
 | 11 | `regex`, `text.unicode`, `text.suffix`, `encoding.xml`, `encoding.asn1`, `encoding.charset`, `net.line`, `encoding.mime`, `compress`, `archive`, `image`, `debug.object`, `doc`, `build` | nothing new | A ZIP file made by another tool is read, and the other way round |
-| 12 | `num.float`, `math`, `num.complex`, `num.big`, floats in `fmt` and `parse` | **`floats`**, **`exact`** | The [literal vectors](../.x/tests/bits.jsonl) agree at compile time and at run time |
+| 12 | `num.f64`, `math`, `num.complex`, `num.big`, floats in `fmt` and `parse` | **`floats`**, **`exact`** | The [literal vectors](../.x/tests/bits.jsonl) agree at compile time and at run time |
 | 13 | `task`, `thread`, `sync`, `sync.atomic`, `arc` of `rc`, `process.command`, `process.signal`, `metrics`, `ptr`, `mem.map` | **`tasks`**, **`pointers`** | Two tasks run, one fails, and the other is cancelled and cleaned up |
 | 14 | `net`, `net.resolve`, `net.http`, `net.http.cookie`, `net.http.gateway`, `net.rpc`, `database`, the HTTP part of `testing.fake` | nothing new | A server answers a request from another HTTP client |
 | 15 | `ffi`, raw calls of `os`, `web`, the crypto interfaces, `net.tls`, then HTTPS and `net.smtp` | **`foreign`** | One system provider passes its published digest vectors |

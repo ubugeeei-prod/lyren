@@ -18,19 +18,19 @@ decide first.
 | `complex.h` | 7.3 | [`num.complex`](surface.md#numbers) |
 | `ctype.h` | 7.4 | [`text.ascii`](surface.md#text) |
 | `errno.h` | 7.5 | [`result`](surface.md#values-and-functions), [`error`](surface.md#values-and-functions) |
-| `fenv.h` | 7.6 | [`num.float`](surface.md#numbers), [replaced](surface.md#replaced-shapes) |
-| `float.h` | 7.7 | [`num.float`](surface.md#numbers), [`num.decimal`](surface.md#numbers) |
+| `fenv.h` | 7.6 | [`num.f64`](surface.md#numbers), [replaced](surface.md#replaced-shapes) |
+| `float.h` | 7.7 | [`num.f64`](surface.md#numbers), [`num.decimal`](surface.md#numbers) |
 | `inttypes.h` | 7.8 | [`fmt`](surface.md#text), [`parse`](surface.md#text), [`num`](surface.md#numbers) |
 | `iso646.h` | 7.9 | [replaced](surface.md#replaced-shapes) |
 | `limits.h` | 7.10 | [`num`](surface.md#numbers) |
 | `locale.h` | 7.11 | [replaced](surface.md#replaced-shapes) |
-| `math.h` | 7.12 | [`num.float`](surface.md#numbers), [`num.decimal`](surface.md#numbers), [`math`](surface.md#numbers) |
+| `math.h` | 7.12 | [`num.f64`](surface.md#numbers), [`num.decimal`](surface.md#numbers), [`math`](surface.md#numbers) |
 | `setjmp.h` | 7.13 | [replaced](surface.md#replaced-shapes) |
 | `signal.h` | 7.14 | [`process.signal`](surface.md#processes-and-the-system) |
 | `stdalign.h` | 7.15 | [`mem`](surface.md#memory) |
 | `stdarg.h` | 7.16 | [replaced](surface.md#replaced-shapes) |
 | `stdatomic.h` | 7.17 | [`sync.atomic`](surface.md#concurrency) |
-| `stdbit.h` | 7.18 | [`num.bits`](surface.md#numbers) |
+| `stdbit.h` | 7.18 | [`num.u32`](surface.md#numbers) |
 | `stdbool.h` | 7.19 | [replaced](surface.md#replaced-shapes) |
 | `stdckdint.h` | 7.20 | [`num`](surface.md#numbers) |
 | `stddef.h` | 7.21 | [`mem`](surface.md#memory) |
@@ -86,7 +86,7 @@ The C headers above are part of POSIX too, except `stdbit.h` and
 | [`search.h`](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/search.h.html) | [`slice`](surface.md#collections-iteration-and-sorting), [`list`](surface.md#collections-iteration-and-sorting), [`map`](surface.md#collections-iteration-and-sorting) |
 | [`semaphore.h`](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/semaphore.h.html) | [`sync`](surface.md#concurrency) |
 | [`spawn.h`](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/spawn.h.html) | [`process.command`](surface.md#processes-and-the-system) |
-| [`strings.h`](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/strings.h.html) | [`text`](surface.md#text), [`num.bits`](surface.md#numbers) |
+| [`strings.h`](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/strings.h.html) | [`text`](surface.md#text), [`num.u32`](surface.md#numbers) |
 | [`sys/ipc.h`](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/sys_ipc.h.html) | [left out](surface.md#other-areas) |
 | [`sys/mman.h`](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/sys_mman.h.html) | [`mem.map`](surface.md#memory) |
 | [`sys/msg.h`](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/sys_msg.h.html) | [left out](surface.md#other-areas) |
@@ -300,7 +300,7 @@ Annex K go where the function without the suffix goes.
 | [`maps`](https://pkg.go.dev/maps@go1.27.5) | [`map`](surface.md#collections-iteration-and-sorting) |
 | [`math`](https://pkg.go.dev/math@go1.27.5) | [`math`](surface.md#numbers) |
 | [`math/big`](https://pkg.go.dev/math/big@go1.27.5) | [`num.big`](surface.md#numbers) |
-| [`math/bits`](https://pkg.go.dev/math/bits@go1.27.5) | [`num.bits`](surface.md#numbers) |
+| [`math/bits`](https://pkg.go.dev/math/bits@go1.27.5) | [`num.u32`](surface.md#numbers) |
 | [`math/cmplx`](https://pkg.go.dev/math/cmplx@go1.27.5) | [`num.complex`](surface.md#numbers) |
 | [`math/rand`](https://pkg.go.dev/math/rand@go1.27.5) | [`random`](surface.md#numbers) |
 | [`math/rand/v2`](https://pkg.go.dev/math/rand/v2@go1.27.5) | [`random`](surface.md#numbers) |

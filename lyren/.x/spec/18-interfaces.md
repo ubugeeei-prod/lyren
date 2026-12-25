@@ -73,7 +73,7 @@ the following declared files coexist.
 
 A package `kit` that depends on this one as `text` reaches its modules as
 `env.deps.text.json.parser`, and those of the standard library as
-`env.std.num.bits`. A file with the name of its directory is the module of that
+`env.std.num.u32`. A file with the name of its directory is the module of that
 directory, so `json/json.lyr` is `env.package.json`. Reject a second file for
 the same path.
 
