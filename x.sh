@@ -33,9 +33,25 @@ if [ -z "${LYREN:-}" ] && [ -f .work/boot-path ]; then
     # A boot from before the command was called lyren recorded the driver lr.
     [ "${lyren##*/}" = lyren ] || lyren=lyren
 fi
-if ! command -v "$lyren" >/dev/null 2>&1; then
+if ! lyren=$(command -v "$lyren"); then
     echo 'Run ./x boot first or set LYREN to an existing lyren.' >&2
     exit 127
 fi
 
-exec bash .x/tasks.sh "$lyren" "$@"
+# The driver of the last boot builds .x/tasks.lyr after a change or another boot,
+# and LYREN does if there was no boot.
+tasks=.work/tasks
+if ! [ "$tasks" -nt .x/tasks.lyr ] || ! [ "$tasks" -nt .work/boot-path ]; then
+    builder=$lyren
+    if [ -f .work/boot-path ]; then IFS= read -r builder < .work/boot-path; fi
+    [ -x "$builder" ] || builder=$lyren
+    [ -d .work ] || mkdir -m 700 .work
+    if ! said=$("$builder" build --next lyren/std/next/host.lyr \
+        lyren/std/next/text.lyr .x/tasks.lyr --out "$tasks.$$" 2>&1); then
+        printf '%s\n' "$said" >&2
+        exit 1
+    fi
+    mv -f "$tasks.$$" "$tasks"
+fi
+
+exec bash .x/task-ui.sh "$tasks" "$lyren" "$@"

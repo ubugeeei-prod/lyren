@@ -1,6 +1,11 @@
 # Show the tasks that lyren runs as strings, and count their products and tests.
-# Lines that start with a tab come from tasks.sh.
-source .x/ui.sh || return 1
+# The first argument is the program of tasks.lyr and the second is lyren. Lines that
+# start with a tab come from that program. Without a display it takes the place of
+# this shell, so its output stays as it is.
+set -u
+tasks=$1 lyren=$2
+shift 2
+if ! source .x/ui.sh; then exec "$tasks" plain "$lyren" "$@"; fi
 
 current=-1 planned= total= failed= built=0 reused=0 passed=0 product=
 
@@ -71,7 +76,7 @@ task_console() {
     string "$1"
     start 0
     current=0
-    follow task_line dispatch "$@"
+    follow task_line "$tasks" live "$lyren" "$@"
     status=$?
     if ((status)) && [[ -z $failed ]] && ((current < 0)); then current=0; fi
     task_rest "$status"
@@ -89,3 +94,9 @@ They are in .work/${product%%/*}."
     finale "$summary" "$ring"
     return "$status"
 }
+
+case "$* " in
+    ' '|'-h '*|'--help '*) task_list; exec "$tasks" plain "$lyren" "$@" ;;
+    *' --dry-run '*|*' --explain '*) exec "$tasks" plain "$lyren" "$@" ;;
+    *) task_console "$@" ;;
+esac
