@@ -65,6 +65,34 @@ borrows the function too. After `let f := edit x;` the results of `f 1` and `f 2
 are never in use at once, but `f 2` may follow the last use of `f 1`. A function
 owns nothing, so what its last call gave may outlive it.
 
+### Tasks that nobody awaits
+
+A scope may run a task until it ends, after the names of its body are gone. So
+where a task is dropped, its scope takes over its loans:
+
+```lyren
+let main :=
+  | () -> with scope (
+    let h := handle 1;
+    let _ := fork (future (size h));
+    3
+  )
+```
+
+- `_`, a step, a pattern and the end of a name on a path that does not await it
+  drop a task. A loan of a name of the scope's body is an ownership error there.
+- A failure in an `attempt` inside the scope drops the tasks made in it, while
+  the scope goes on. A call that may fail is such a place too. A failure that
+  leaves the scope cancels its tasks.
+- A place around the scope stays lent until the scope ends, so moving that place
+  or writing to it in the scope is an ownership error. A task that one arm drops
+  matters after the match and not in the other arms. After a failure that an
+  `attempt` in the scope handles, or beside an arm that fails, such a use is
+  unsupported.
+- A task whose arena ends in the body is unsupported, see
+  [regions](regions.md), and so is a pending future beside a call that may fail
+  in such an `attempt`, as in `(future (size h), box 1)`.
+
 ## Elements
 
 A loan is of a whole place or of a range of its elements. `view xs[1]` lends one
@@ -181,7 +209,8 @@ the [values](../.x/tests/ownership/borrows/values.lyr) that keep a loan, the
 [parts](../.x/tests/ownership/borrows/parts.lyr) of values, what the
 [elements](../.x/tests/ownership/borrows/elements.lyr) of arrays hold, what
 functions and futures [give](../.x/tests/ownership/borrows/given.lyr), the
-loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), the parts that a call
+loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), also those that
+nobody [awaits](../.x/tests/ownership/borrows/drops.lyr), the parts that a call
 [passes on](../.x/tests/ownership/borrows/passed.lyr), what may leave their
 [bodies](../.x/tests/ownership/borrows/bodies.lyr), and the loans of
 [slices](../.x/tests/ownership/borrows/slices.lyr) and of the elements that a

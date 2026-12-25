@@ -92,12 +92,9 @@ unsupported `region`, also in some correct programs:
 - An arena, or a value that keeps one, goes into an older cell.
 - A match binds a new arena and its arms request storage and give it on. No
   chapter says when such an arena ends. The evaluator ends it with the match.
-
-## What is still accepted
-
-A task may run up to the end of its scope, after the locals of the scope's
-body have ended. So a task that nobody awaits may use an arena of such a
-local that has ended. This program is accepted:
+- A task that nobody awaits may use an arena that ends in the body of its scope,
+  as in this program. The scope may run it after the body. So may a task that is
+  forked in an `attempt` inside the scope, since a failure may drop it.
 
 ```lyren
 let main :=
@@ -107,6 +104,8 @@ let main :=
     3
   )
 ```
+
+## Cases
 
 [MEM.ALLOC](../.x/tests/ownership/allocation/escapes.lyr) shows the rejected
 forms beside accepted ones, with the

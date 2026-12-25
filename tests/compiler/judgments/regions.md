@@ -33,7 +33,9 @@ region_nested and region_result, and so may the one that the function of
 region_arms gives. In case region_second another arena serves something in
 between. In case region_passed a call returns the arena that it was given,
 and in cases region_hidden and region_initial no type shows that a call
-makes one.
+makes one. In case region_task nobody awaits a task that uses an arena of its
+scope's body, and in case region_forked a failure may leave a task to the
+scope before a box moves that the task uses.
 
 region_made, region_consumed, region_replaced, region_counter and region_far
 are correct programs that the checker cannot tell from wrong ones. In the
