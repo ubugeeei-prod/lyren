@@ -181,7 +181,7 @@ enter an import, too.
 
 ### Checks of the generator
 
-The [archive suite](../../../../tests/compiler/archive/runner.lyr) lowers every
+The [lowering suite](../../../../tests/compiler/lowering/replay.lyr) lowers every
 opcode for both kinds of program, the [filter
 suite](../../../build/tests/filter_io.lyr) runs stack, frame and slot cases and
 records that are nearly a group, and every tool of the workspace is itself such

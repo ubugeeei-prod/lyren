@@ -127,7 +127,7 @@ after a trap are not part of the result.
 The templates of the shared functions, both helpers, both frame steps
 and both direct calls are packed four bytes to a word in
 [templates.lyr](templates.lyr). C0 compiles each literal byte to about five
-instructions, and the tool archive and the playground's backend module
+instructions, and the installed tools and the playground's backend module
 both pay for them.
 
 The initial 17-page memory holds 1 MiB of user bytes followed by

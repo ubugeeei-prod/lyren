@@ -1,0 +1,57 @@
+// The input filter in front of C0 and the binder. The fixture builder starts
+// this program with the directory of the tools and a private one.
+
+let main :=
+  | (_ : u32) -> (
+    let _    := initialize_driver 0;
+    let trim := under (arg 1) "trim";
+    let _    := filtered trim 0;
+    let text := under (arg 2) "unit.lyr";
+    let _    := refused trim text "//\x00";
+    let _    := refused trim text "//\x80";
+    out (literal "Binder input passed.\n")
+  )
+
+let filtered_count := 7
+
+let filtered :=
+  | (trim i : u32) : u32 -> match i with
+    | _ when i = filtered_count -> 0
+    | _ -> (
+      let (input, kept) := filtered_at i;
+      let actual := run_filter trim (literal input);
+      let _      := ensure (same actual (literal kept)) "Changed binder tokens.\n";
+      filtered trim (i + 1)
+    )
+
+// The binder and C0 read what the input filter leaves. Strings and divisions
+// stay, comments and most blanks go. A space stays only where dropping it
+// would join two tokens, and the blanks in front of a line only where a block
+// can be open.
+let filtered_at : u32 -> (bytes, bytes) :=
+  | 0 -> (
+    "  // note\n\tlet text := \" // \" // note \n  / 2\n  /",
+    "\nlet text:=\" // \"\n/2\n/"
+  )
+  | 1 -> ("a b - > = = : = / / x\t( y )\n", "a b- >= =: =/ /x(y)\n")
+  | 2 -> ("x // \"\\\nlet s := \"a  b\"\n", "x\nlet s:=\"a  b\"\n")
+  | 3 -> ("// no newline", "")
+  | 4 -> (
+    "let f :=\n  | x -> // )\n    g (\n  y )\n    // )\n\n    z\n",
+    "let f:=\n  |x->\n    g(\n  y)\n    \n\n    z\n"
+  )
+  | 5 -> (
+    "let a :=\n  b\n  | c\n let d := (\n  1 )\nlet e := (\n  2 )\n",
+    "let a:=\n  b\n  |c\n let d:=(\n  1)\nlet e:=(\n2)\n"
+  )
+  | _ -> ("f (g :=\r\n  h) i\r\n  j\r\n", "f(g:=\n  h)i\nj\n")
+
+// A byte that no unit may hold ends the filter with status 1. Nothing of the
+// text goes on to the binder.
+let refused :=
+  | (trim path : u32) (text : bytes) : u32 -> (
+    let _ := save path (literal text);
+    let _ := ensure (capture_in trim path 0 = 1) "Accepted an invalid byte.\n";
+    let _ := ensure (length (stream 2) = 0) "Unexpected stderr on rejection.\n";
+    ensure (length (stream 1) = 0) "Partial text escaped.\n"
+  )

@@ -37,9 +37,8 @@ filter gives up on ends the command with status 1. The files before it are done.
 
 Each command runs a filter installed beside `lyren`. The
 [workspace builder](../../.x/workspace.lyr) lists `fmt` with the shared
-filters and builds `fmt_next` beside the editor's next-dialect filters,
-which stay out of the tool archive. [The formatter
-tests](../../tests/compiler/fmt/) run both through `lyren`.
+filters and builds `fmt_next` beside the editor's next-dialect filters.
+[The formatter tests](../../tests/compiler/fmt/) run both through `lyren`.
 
 ## S0
 
@@ -612,5 +611,4 @@ expressions.lyr, 43,207 bytes, from 0.21 s to 0.26 s, and 2,800 strings in
 process prefix included. The syntax library, which every next-dialect filter
 starts with, takes most of them, so a change there changes this count too.
 Measure it as the bound unit's tokens, `trim` output plus the 68 of the process
-prefix, before adding to any of these sources. The filter stays out of the tool
-archive.
+prefix, before adding to any of these sources.

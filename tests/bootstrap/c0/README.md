@@ -2,7 +2,6 @@
 
 These hand translations exercise the [B0 instruction set](../../../lyren/bootstrap/b0/).
 The [self-build](../../../lyren/bootstrap/c0/core/) starts from `compiler.b0`.
-The word packer here predates the [CLI archive encoder](../../../lyren/build/pack.lyr).
 
 ## C0 lexer fragments
 

@@ -27,8 +27,7 @@ let resources :=
     let miss      := measure_build "miss" "Compiler build (miss), KiB RSS";
     let hit       := measure_build "hit"  "Compiler build (hit), KiB RSS";
     let dir       := join tmp (literal "workspace-tools");
-    let driver    := bytes_at (join dir (literal "lyren"));
-    let lyren     := guard "Native lyren driver, bytes" driver 917504;
+    let sizes     := tool_rows dir;
     let total_kib := command (append (literal "du\t-sk\t") dir);
     let staged    := digits (number (buffer total_kib) 0 0);
     let files     := command (append (literal "du\t-ak\t") dir);
@@ -40,15 +39,15 @@ let resources :=
     let usage     := command "du\t-sk\t.work";
     let disk      := guard "Allocated .work, KiB" (number (buffer usage) 0 0) 512;
     let _         := record ("workspace-kib.txt", command "du\t-ak\t.work");
-    let sizes     := command "git\tls-files\t--format=%(objectsize)";
-    let tracked   := digits (total (buffer sizes) 0 0);
+    let objects   := command "git\tls-files\t--format=%(objectsize)";
+    let tracked   := digits (total (buffer objects) 0 0);
     let seed      := bytes_at (native_seed 0);
     let label     := literal " bytes. Tracked source and fixture bytes: ";
     let prefix    := cat (literal "\nNative tools including staging files: ") staged
       (literal " KiB. Seed size: ");
     let note    := cat prefix (digits seed) label;
     let _       := extend "resources.md" (cat note tracked (literal ".\n"));
-    let tools   := miss + hit + (lyren + image);
+    let tools   := miss + hit + (sizes + image);
     let samples := examples + disk + units;
     ensure (tools + samples = 0) "Build resource regression. See resources.md.\n"
   )
@@ -110,6 +109,27 @@ let exceeds_budget :=
     | _ when actual = 0     -> 1
     | _ when limit < actual -> 1
     | _                     -> 0
+
+// Each row of the package's sizes is BYTES, LIMIT and NAME, separated by tabs.
+// `probes pack` refuses a tool above its limit, see .x/tool_sizes.lyr.
+let tool_rows :=
+  | (dir : u32) : u32 -> (
+    let rows := file (append dir (literal ".sizes.tsv"));
+    let _    := ensure (0 < length rows) "Missing tool sizes.\n";
+    tool_row rows (buffer rows) 0 0
+  )
+
+let tool_row :=
+  | (rows : u32) (b : bytes) (i bad : u32) : u32 -> match get (b, i) with
+    | 0 -> bad
+    | _ -> (
+      let limit_from := tab_at b i + 1;
+      let name_from  := tab_at b limit_from + 1;
+      let end        := line_end b name_from;
+      let label      := append (slice rows name_from end) (literal ", bytes");
+      let row        := guard_row label (number b i 0) (number b limit_from 0);
+      tool_row rows b (end + 1) (bad + row)
+    )
 
 let unit_room :=
   | (dir : u32) : u32 -> (

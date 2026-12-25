@@ -140,7 +140,7 @@ The standalone single-file CLI has no report imports.
 
 `probes pack` builds the [workspace tools](workspace.lyr) through a separate
 [native entry point](pack.lyr). The resource, smoke and timing steps run this
-driver with tracing disabled. The size guard covers the driver executable.
+driver with tracing disabled.
 `probes pack` also lists, beside `workspace-tools`, what C0 sees in each
 packaged filter, the binder and the linker, the `lyren` and `lsp` processes
 and the harness units the checks workflow binds, once trimmed. A row gives the
@@ -160,14 +160,16 @@ The report also shows the full staging directory size, with a breakdown in
 `native-tools-kib.txt`. The checks workflow runs the offline CLI checks and
 the manifest, linker, native test and WASI suites with this same package.
 
-The bootstrap job runs the [native archive tests](../tests/compiler/archive/).
-They check malformed images and truncated records, then pack and restore
-all 21 shared filters, the Darwin lowerer and the Linux driver. The tests
-reject stale source keys and modified images, check reuse and relink the
-driver. The catalog must fit in 512 KiB and the driver in 896 KiB. The
-catalog exists only during the test. The installed filters are separate
-native executables. The optional Rust benchmark records the compiler
-version in `compare.log` when available.
+Last, `probes pack` prints the bytes of every executable of the package beside its
+limit in [tool_sizes.lyr](tool_sizes.lyr). A tool above its limit ends the step with
+one line on standard error, which names the tool, its size and the limit. So a pull
+request that makes a tool much larger shows it before the merge. Raise the limit in
+the change that needs the room, and say there what the bytes are for. A new tool
+needs a row. A row whose tool is gone stops the step too. The report shows the same
+rows. No Mac runs in CI, so the images of the Mac have no limit.
+
+The optional Rust benchmark records the compiler version in `compare.log` when
+available.
 
 The builder feeds each B0 tool image directly to the lowerer through an
 anonymous file. It runs GNU `sha256sum` on the resulting executable and saves
