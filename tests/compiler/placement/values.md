@@ -296,6 +296,7 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | cell_entry | A cell as the value of `main`. | unsupported result at `main` |
 | cell_tail | A call that lends a cell made for it is the whole body of an arm and of a function, and the cell goes after the callee's log. | `log word` before `r-1`, `log wide` before `r-6` and `r-8`, then `value 8589934598` |
 | cell_unmade | Functions that write and drop a cell, in a unit that makes none. | `value 4` |
+| cell_absent | An option, a result and a record in an option could hold a cell, and the unit makes none. Only their drops ask for its helpers. | `heap 0`, then `value 3` |
 | cell_piped | A pipeline lends a local, lends a cell made for its stage and writes one. | `value 9` |
 | cell_piped_fails | A piped cell waits for an argument that fails, and goes with it. | `empty!3 r-2`, and `r-1` after `log after` |
 | cell_cycle | Two functions that call each other pass a loan on, with `/ state q` after their results, 100,001 times. | `value 8` |

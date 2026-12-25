@@ -481,6 +481,8 @@ Each of these changes made the replay fail when it was tried.
   C0 refuses the program of cell_tail.
 - Only a unit that makes a cell gets the helpers of cells: C0 refuses the
   program of cell_unmade.
+- The helpers of cells are written before those that drop a value: C0 refuses the
+  program of cell_absent.
 - The input of a pipeline is moved where a loan is asked for: cell_piped is
   rejected for ownership at `d`.
 - A cell that waits as the input of a pipeline goes as a slot does:
