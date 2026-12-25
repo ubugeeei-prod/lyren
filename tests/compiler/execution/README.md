@@ -199,6 +199,8 @@ Each case changes one thing next to a row or another case.
 | [future_unawaited](cases/future_unawaited.lyr) | future_own | An unstarted future still owns its handle and drops it when it is dropped. |
 | [capture_two_owners](cases/capture_two_owners.lyr) | capture_consume | Two owners move in, bound and first used in one order, and `both` takes them out of their captures. |
 | [capture_reversed_owners](cases/capture_reversed_owners.lyr) | capture_two_owners | The body first uses the owner bound second. Both move in, in the order of their first uses, and `discard`'s frame drops the clause value unrun. |
+| [future_nested](cases/future_nested.lyr) | future_own | A future made by a future takes the handle along that the outer one owns, and awaiting it moves the handle on. Before: `invalid 1`. |
+| [capture_handed](cases/capture_handed.lyr) | future_unawaited | A call of a clause value moves the handle that it owns into the future that it gives, and `main` drops it there. Before: `invalid 3`. |
 | [capture_lend_consume](cases/capture_lend_consume.lyr) | capture_consume | One consuming use among lending ones moves the handle into the clause. |
 | [future_once](cases/future_once.lyr) | capture_future | A clause that owns a future of its surroundings awaits it once. |
 | [add_order](cases/add_order.lyr) | argument_order | An addition runs its left operand first, and `u8` 200 + 60 wraps to 4. |

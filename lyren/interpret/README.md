@@ -74,8 +74,8 @@ these files in this order.
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
 26. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
-27. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
-    and `race`.
+27. [futures.lyr](futures.lyr) makes clause values and futures with their
+    captures, awaits futures and runs the children of `join` and `race`.
 28. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it.
 29. [atomics.lyr](atomics.lyr) runs the operations on atomic cells.
