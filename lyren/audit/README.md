@@ -73,6 +73,6 @@ takes no verdict of Tono: its adapter rebuilds a certificate as a term, and the
 
 ## Tests
 
-[Suite 73](../../tests/compiler/audit/README.md) makes 41 mistakes on purpose, in the
+[Suite 73](../../tests/compiler/audit/README.md) makes 43 mistakes on purpose, in the
 search and in both replays, and shows who notices each. [tests/pair.lyr](tests/pair.lyr)
 is its program. It reads sessions as Tono does and prints what each replay says.

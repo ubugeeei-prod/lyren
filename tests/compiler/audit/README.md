@@ -16,7 +16,7 @@ a product overwrites the factor of the sum around it: Tono takes 3 alone, ...
 | Mistakes in | Number | Who notices |
 | --- | --- | --- |
 | What the search of Tono and the first replay share | 14 | The second replay refuses a proof that Tono takes. |
-| The first replay alone | 9 | The same |
+| The first replay alone | 11 | The same |
 | The search alone | 3 | The search replays what it finds, so a proof is lost and nothing wrong is taken. |
 | The second replay | 15 | Tono refuses a proof that the second replay takes. |
 
