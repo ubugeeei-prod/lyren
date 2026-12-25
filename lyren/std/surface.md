@@ -142,6 +142,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `deque` | Go `container/ring` | Library: [word ring](collections/README.md#fixed-storage) | `storage`, `views` | alloc for growth | medium |
 | `heap` | Go `container/heap` | None | `storage`, `dictionaries` | alloc for growth | small |
 | `list` | `insque` of `search.h`, Go `container/list` | Next dialect: [`build`, `fold`, `look`, `map`, `sort` and twelve more](next/list.md) | `storage`, `destructors` | alloc | medium |
+| `queue` | `STAILQ` of BSD `sys/queue.h`, Haskell `Data.Sequence` | Next dialect: [`push`, `pop`, `peek` and five more](next/queue.md) | `storage`, `destructors` | alloc | small |
 | `map` | `hsearch` and `tsearch` of `search.h`, Go `maps` | Library: [sorted and hashed word maps](collections/README.md#ordered-maps-and-sets) | `parameters`, `dictionaries`, `storage`, `views` | alloc for growth | large |
 | `set` | none, Go uses maps | Library: [sorted word set](collections/README.md#ordered-maps-and-sets) | as `map` | alloc for growth | small |
 | `hash` | Go `hash`, `hash/fnv`, `hash/maphash` | Library: [a word hash](collections/README.md#ordered-maps-and-sets), [FNV-1a](checksum/README.md). Next dialect: [texts, numbers and parts](next/hash.md) | `integers`, `dictionaries`, `storage` | none | medium |
