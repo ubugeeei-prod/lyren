@@ -72,6 +72,7 @@ let access_of :=
       | _ when is_slice ty           -> shared_loan
       | _ when is_loan ty            -> shared_loan
       | _ when selects_range b place -> access_of g b (first_child b place)
+      | _ when inside_array g b place -> holder_access g b place
       | _                            -> unstated_place
   )
 
@@ -183,14 +184,29 @@ let lower_write :=
       | true  -> whole_array_type g b target
       | false -> 0;
     match true with
+      | _ when writes_flat g b node target ->
+        write_item_part g b node target (node_start b node)
       | _ when writes_part g b node target -> write_local g b node target
-      | _ when opposite named              -> lower_element_write g b node
-      | _ when selects_element b (rooted b target) -> lower_element_write g b node
+      | _ when opposite named            -> lower_element_write g b node
       | _ when whole = 0      -> write_named g b node target
       | _ -> (
         let written := sibling_of b (first_child b node);
         write_whole g b target written whole (node_start b node)
       )
+  )
+
+// Whether xs[i].y := e; writes an array, or a part of an array that a field holds.
+let writes_flat :=
+  | (g b : bytes) (node target : u32) : bool -> (
+    let part  := path_type g b target;
+    let field := node_kind b (unwrapped b (outer_array b target)) = tree_select;
+    match true with
+      | _ when opposite (node_kind b target = tree_select)              -> false
+      | _ when opposite (node_with b node tree_assignment role_update) -> false
+      | _ when opposite (inside_array g b target)                      -> false
+      | _ when is_array part                                           -> true
+      | _ when lies_flat g part                                        -> true
+      | _                                                              -> field
   )
 
 let write_named :=
@@ -205,7 +221,7 @@ let write_named :=
 
 // Whether a write names a field of an element, as xs[i].y does. The places of its words
 // lie in the block of the element, see name_element. The index runs and is checked first.
-// An array in a field of a local is left to write_element, since e may put another block
+// An array in a field of a local is left to write_item_part, since e may put another block
 // there. That of a vector in a field stays while e runs, which the checker proves.
 let writes_part :=
   | (g b : bytes) (node target : u32) : bool ->
@@ -274,7 +290,7 @@ let unnamed_vector :=
 
 let lower_element_write :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
-    let target  := unwrapped b (first_child b node) |> rooted b;
+    let target  := unwrapped b (first_child b node);
     let operand := first_child b target;
     let index   := match node_kind b target = tree_index with
       | true  -> child_of b (sibling_of b operand)
@@ -311,49 +327,44 @@ let lower_element_write :=
           | false -> write_element g b node operand index at
   )
 
-// xs[i] := e; and p.xs[i].y := e; where the words go to the block that the array has once e
-// is done.
 let write_element :=
   | (g b : bytes) (node operand index at : u32) : (u32, u32) -> (
-    let target := unwrapped b (first_child b node);
-    let root   := outer_array b operand;
-    let field  := node_kind b (unwrapped b root) = tree_select;
-    let (found, first) := match true with
-      | _ when inner_type g b operand = 0 -> lend_local g b operand
-      | _ -> lend_inner g b (unwrapped b operand);
-    let (whole, element, extent, start) := viewed g found first;
+    let root  := outer_array b operand;
+    let field := node_kind b (unwrapped b root) = tree_select;
+    let inner := inner_type g b operand;
+    let (first, element, extent, start) := match inner with
+      | 0 -> (
+        let (found, first) := lend_local g b operand;
+        let (whole, element, extent, start) := viewed g found first;
+        let _ := match true with
+          | _ when is_array whole -> 0
+          | _ when field          -> lacking g lacking_expression at
+          | _                     -> 0;
+        (first, element, extent, start)
+      )
+      | _ -> (
+        let (block, start) := name_inner g b operand;
+        (block, array_element g inner, array_length g inner + 1, start)
+      );
     let limit := length_from extent first;
-    let _     := match true with
-      | _ when is_array whole            -> 0
-      | _ when selects_element b operand -> 0
-      | _ when field                     -> lacking g lacking_expression at
-      | _                     -> 0;
     let place := match generation_failed g with
       | true  -> 0
-      | false -> lower_proved g b (rooted b target) index limit;
-    let (part, before) := match generation_failed g with
-      | true  -> (0, 0)
-      | false -> part_of_element g b target element;
+      | false -> lower_proved g b (unwrapped b (first_child b node)) index limit;
     let written := sibling_of b (first_child b node);
-    let _       := expect g b written part;
+    let _       := expect g b written element;
     let (ty, value) := match generation_failed g with
       | true  -> (0, 0)
       | false -> lower g b written;
     match true with
       | _ when generation_failed g -> (0, 0)
-      | _ when checked_type g b written ty part = 0 -> (0, 0)
+      | _ when checked_type g b written ty element = 0 -> (0, 0)
       | _ when opposite (still_lent g b root) ->
         failed_pair (refuse g violated_ownership (node_start b operand))
       | _ -> (
         let (_, block) := match field with
           | true  -> lend_field g b root
-          | false -> (found, first);
-        let _ := match node_kind b target = tree_index with
-          | true  -> fill_element g b element block start place value at
-          | false -> (
-            let _ := note_effect g;
-            fill_part g b element block start place value before (words_of part) at
-          );
+          | false -> (0, first);
+        let _ := fill_element g b element block start place value at;
         (type_unit, 0)
       )
   )
@@ -369,33 +380,25 @@ let fill_element :=
       | _ -> (
         let _ := reserve_wildcard g at;
         let _ := emit_on_line g 0 "let _ := ";
-        write_words g b element block start place width value 0
+        write_words g b (element, 0) block (start, place) width value 0
       )
   )
 
-// A field of an element has the words from i on, each with a statement of its own.
-let fill_part :=
-  | (g b : bytes) (element block start place value i left at : u32) : u32 ->
-    match left with
-      | 0 -> 0
-      | _ -> (
-        let width := words_of element;
-        let _     := reserve_wildcard g at;
-        let _     := emit_on_line g 0 "let _ := ";
-        let _     := emit_stored g b element (of_block block) start place width i value;
-        let _     := emit_byte g 59;
-        fill_part g b element block start place (value + 1) (i + 1) (left - 1) at
-      )
-
 // One statement stores all words of the element, as new_block does for a literal.
 let write_words :=
-  | (g b : bytes) (ty block start place width value i : u32) : u32 ->
+  | (g b : bytes) ((ty, skipped) : (u32, u32)) (block : u32)
+    ((start, place) : (u32, u32)) (width value i : u32) : u32 ->
     match i = width with
       | true  -> emit_byte g 59
       | false -> (
         let _ := match i with
           | 0 -> 0
           | _ -> emit_on_line g 2 "+ ";
-        let _ := emit_stored g b ty (of_block block) start place width i (value + i);
-        write_words g b ty block start place width value (i + 1)
+        let (word, array) := flat_word g ty (skipped + i);
+        let room  := flat_words g ty;
+        let whole := of_block block;
+        let _     := match array with
+          | 0 -> emit_stored      g b ty whole start place room word (value + i)
+          | _ -> emit_inner_store g b whole array start place room word (value + i);
+        write_words g b (ty, skipped) block (start, place) width value (i + 1)
       )

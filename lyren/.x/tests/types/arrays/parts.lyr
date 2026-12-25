@@ -1,0 +1,281 @@
+// TYP.ARRAY - 10 and 21, elements that are records with arrays in them. Each source is
+// a whole unit, and its run is main's value.
+
+// A write to one array leaves those beside it and the array that it came from.
+let parts_written := (
+  id := "TYP.ARRAY.261",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 3)
+
+    let main :=
+      | () -> (
+        let a := [u32 1, 2, 3];
+        let cs := mut [crate (tag := 1, cells := a), crate (tag := 2, cells := a)];
+        cs[1].cells[0] := cs[0].cells[2] + 10;
+        cs[0].cells := [7, 8, 9];
+        cs[0].tag := 5;
+        let b := (cs[0].tag, cs[0].cells[0], cs[0].cells[2]);
+        (a, b, (cs[1].tag, cs[1].cells[0], cs[1].cells[1]))
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "([1, 2, 3], (5, 7, 9), (2, 13, 2))",
+    native := pass,
+  ),
+)
+
+// Arrays of two elements are lent at the same time, then a whole element. A call that
+// fails leaves what it wrote before.
+let parts_lent := (
+  id := "TYP.ARRAY.262",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 3)
+
+    let both : mut (array u32 3) -> mut (array u32 3) -> () / state :=
+      | a b -> (
+        a[0] := b[2];
+        b[1] := a[1] + 20;
+      )
+
+    let fill : mut crate -> u32 -> () / fail bounds, state :=
+      | c i -> (
+        c.tag := 9;
+        c.cells[0] := 50;
+        c.cells[i] := 60;
+      )
+
+    let main :=
+      | () -> (
+        let cs := mut [
+          crate (tag := 1, cells := [1, 2, 3]),
+          crate (tag := 2, cells := [4, 5, 6]),
+        ];
+        both cs[1].cells cs[0].cells;
+        let a := with (attempt bounds) (fill cs[0] 3);
+        let b := with (attempt bounds) (fill cs[1] 2);
+        let c := (cs[0].tag, cs[0].cells[0], cs[0].cells[1], cs[0].cells[2]);
+        let d := (cs[1].tag, cs[1].cells[0], cs[1].cells[1], cs[1].cells[2]);
+        (a, b, c, d)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err bounds, ok (), (9, 50, 25, 3), (9, 50, 5, 60))",
+    native := pass,
+  ),
+)
+
+// Two whole elements change places and one is replaced. Later writes to an element and
+// to the old value do not reach each other.
+let parts_traded := (
+  id := "TYP.ARRAY.263",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 3)
+
+    let main :=
+      | () -> (
+        let cs := mut [
+          crate (tag := 1, cells := [1, 2, 3]),
+          crate (tag := 2, cells := [4, 5, 6]),
+        ];
+        mem.swap cs[0] cs[1];
+        let old := mut (mem.replace cs[0] (crate (tag := 9, cells := [7, 8, 9])));
+        old.cells[0] := 40;
+        cs[0].cells[1] := 80;
+        cs[1].cells[2] := 30;
+        let a := (old.tag, old.cells[0], old.cells[1]);
+        let b := (cs[0].tag, cs[0].cells[0], cs[0].cells[1]);
+        let c := (cs[1].tag, cs[1].cells[0], cs[1].cells[2]);
+        (a, b, c)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((2, 40, 5), (9, 7, 80), (1, 1, 30))",
+    native := pass,
+  ),
+)
+
+// The array of such records is a field, and so are rows of them.
+let parts_deep := (
+  id := "TYP.ARRAY.264",
+  source := raw """
+    let crate := (cells : array u32 2, tag : u32)
+
+    let store := (k : u32, cs : array crate 2, g : array (array crate 2) 2)
+
+    let made : u32 -> crate :=
+      | n -> crate (cells := [n, n + 1], tag := n + 2)
+
+    let bump : mut (array u32 2) -> () / state :=
+      | x -> (x[0] := x[0] + 9;)
+
+    let main :=
+      | () -> (
+        let p := mut (store (
+          k := 1,
+          cs := [made 10, made 20],
+          g := [[made 30, made 40], [made 50, made 60]],
+        ));
+        p.cs[1].cells[1] := 5;
+        p.g[1][0].cells[0] := 7;
+        p.g[0][1].tag := 8;
+        bump p.cs[1].cells;
+        mem.swap p.cs[0] p.cs[1];
+        let a := (p.cs[0].cells[0], p.cs[0].cells[1], p.cs[1].cells[0], p.cs[1].tag);
+        let b := (p.g[1][0].cells[0], p.g[1][0].cells[1], p.g[0][1].tag, p.g[1][1].tag);
+        (a, b)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((29, 5, 10, 12), (7, 51, 8, 62))",
+    native := pass,
+  ),
+)
+
+// A slice of such records reads and writes them, and slice.get gives one.
+let parts_viewed := (
+  id := "TYP.ARRAY.265",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 3)
+
+    let put : mut (slice crate) -> u32 -> u32 -> () / fail bounds, state :=
+      | s i j -> (
+        s[i].cells[j] := 70;
+        s[i].tag := 3;
+      )
+
+    let last : slice crate -> u32 -> u32 :=
+      | s i -> match slice.get i s with
+        | some c -> c.cells[2]
+        | none   -> 100
+
+    let main :=
+      | () -> (
+        let cs := mut [
+          crate (tag := 1, cells := [1, 2, 3]),
+          crate (tag := 2, cells := [4, 5, 6]),
+        ];
+        let a := with (attempt bounds) (put (mut cs[0..2]) 1 2);
+        let b := with (attempt bounds) (put (mut cs[0..2]) 1 3);
+        let c := with (attempt bounds) (put (mut cs[0..2]) 2 0);
+        (a, b, c, cs[1].tag, last cs[0..2] 0, last cs[0..2] 1, last cs[0..2] 2)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(ok (), err bounds, err bounds, 3, 3, 70, 100)",
+    native := pass,
+  ),
+)
+
+// Arrays of small and wide numbers, records and rows lie beside a text and an option.
+let parts_mixed := (
+  id := "TYP.ARRAY.266",
+  source := raw """
+    let point := (x : u32, y : u8)
+
+    let mixed := (
+      a : u8,
+      small : array u8 5,
+      wide : array u64 2,
+      ps : array point 2,
+      name : string,
+      n : option u32,
+      rows : array (array u8 3) 2,
+    )
+
+    let made : u8 -> mixed :=
+      | k -> mixed (
+        a := k,
+        small := [k, 2, 3, 4, 5],
+        wide := [5000000000, 7],
+        ps := [point (x := 1, y := 2), point (x := 4, y := 5)],
+        name := "old",
+        n := some 9,
+        rows := [[1, 2, 3], [4, 5, 6]],
+      )
+
+    let main :=
+      | () -> (
+        let cs := mut [made 1, made 2];
+        cs[1].small[4] := 50;
+        cs[1].wide[1] := 6000000000;
+        cs[1].ps[0].y := 77;
+        cs[1].name := "new";
+        cs[1].n := none;
+        cs[1].rows[0] := [7, 8, 9];
+        let a := (cs[1].small[4], cs[1].wide[1]);
+        let b := (cs[1].ps[0].y, cs[1].ps[1].x, cs[1].name, cs[1].n);
+        let c := (cs[1].rows[0][2], cs[1].rows[1][0], cs[0].rows[1][2]);
+        let d := (cs[0].small[4], cs[0].wide[1], cs[0].name);
+        (a, b, c, d)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((50, 6000000000), (77, 4, \"new\", none), (9, 4, 6), (5, 7, \"old\"))",
+    native := pass,
+  ),
+)
+
+// The two inputs would write the same array.
+let parts_twice := (
+  id := "TYP.ARRAY.267",
+  source := raw """
+    let crate := (tag : u8, cells : array u32 3)
+
+    let both : mut (array u32 3) -> mut (array u32 3) -> () / state :=
+      | a b -> (a[0] := b[1];)
+
+    let main :=
+      | () -> (
+        let cs := mut [
+          crate (tag := 1, cells := [1, 2, 3]),
+          crate (tag := 2, cells := [4, 5, 6]),
+        ];
+        both cs[1].cells cs[1].cells;
+        cs[1].cells[0]
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 12, text := "cs[1].cells"),
+    message := "a has the array of the element 1.",
+  ),
+)

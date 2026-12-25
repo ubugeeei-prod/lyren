@@ -14,11 +14,81 @@ let unwind_row := 114
 let holds_row :=
   | (action : u32) : bool -> action - unwind_row_lent < 2
 
-// Whether a call has a copy of a row, which its result must not lead into.
-let copies_row :=
-  | (action : u32) : bool -> match action = unwind_inner_lent with
-    | true  -> true
-    | false -> holds_row action
+// A record with arrays that an element lends to a mut input, see flat_elements.lyr. The
+// words go to records for the call, as those of other elements do, and each array has a
+// block meanwhile. The action tells the place of the type in the table of products, twice,
+// and one more while the call waits for its other arguments. The operand is the first
+// record. The two variables after the records are the block of the outer array and the
+// first word there.
+let held_part_base  := 65536
+
+// The same record as the loan of a ref input, which gets a copy.
+let shown_part_base := 196608
+
+let holds_part :=
+  | (action : u32) : bool -> action - held_part_base < 131072
+
+let shows_part :=
+  | (action : u32) : bool -> action - shown_part_base < 65536
+
+let emit_shown_drop :=
+  | (g : bytes) (action operand : u32) : u32 ->
+    emit_product_drop g (placed_type g (action - shown_part_base)) operand
+
+let emit_part_return :=
+  | (g : bytes) (action record : u32) : u32 -> (
+    let ty    := placed_type g ((action - held_part_base) / 2);
+    let words := words_of ty;
+    let _     := give_part g ty record words 0;
+    emit_place_drop g record words
+  )
+
+let give_part :=
+  | (g : bytes) (ty record words i : u32) : u32 -> match i = words with
+    | true  -> 0
+    | false -> (
+      let (word, array) := flat_word g ty i;
+      let _ := match array with
+        | 0 -> emit_text g "block_put m "
+        | _ -> emit_text g "block_fill m ";
+      let _ := emit_variable g (record + words);
+      let _ := emit_text     g " (";
+      let _ := match array with
+        | 0 -> 0
+        | _ -> emit_byte g 40;
+      let _ := emit_variable g (record + words + 1);
+      let _ := emit_offset   g " + " word;
+      let _ := match array with
+        | 0 -> 0
+        | _ -> emit_text g ") * 4";
+      let _ := emit_text   g ") ";
+      let _ := emit_record g (record + i);
+      let _ := match array with
+        | 0 -> 0
+        | _ -> (
+          let _ := emit_byte    g 32;
+          let _ := emit_decimal g (elements_size g array 1);
+          let _ := emit_text    g " + block_drop m ";
+          emit_record g (record + i)
+        );
+      let _ := emit_text g " + ";
+      give_part g ty record words (i + 1)
+    )
+
+let emit_record :=
+  | (g : bytes) (record : u32) : u32 -> (
+    let _ := emit_text     g "(cell_read m ";
+    let _ := emit_variable g record;
+    emit_byte g 41
+  )
+
+// Whether a call has a copy of a part, which its result must not lead into.
+let copies_part :=
+  | (action : u32) : bool -> match true with
+    | _ when action = unwind_inner_lent -> true
+    | _ when holds_part action          -> true
+    | _ when shows_part action          -> true
+    | _                                 -> holds_row action
 
 let borrows_row :=
   | (g b : bytes) (argument expected early : u32) : bool -> match true with
@@ -93,3 +163,9 @@ let emit_row_return :=
     let _ := emit_text g " + block_drop m ";
     emit_variable g copy
   )
+
+// Whether an entry only waits for the end of a loan.
+let lent_action :=
+  | (action : u32) : bool -> match shows_product action with
+    | true  -> true
+    | false -> copies_part action
