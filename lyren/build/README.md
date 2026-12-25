@@ -244,10 +244,14 @@ out in place, and `--check` fails if one would change.
 The driver launches native tools from its own directory. Rebuild the
 package after editing the tools. Keep the executables and their `.id`
 files together in a trusted location. Each profile writes under
-`.work/PROFILE`. The local cache compares the plan, emitter, source and
-output contents before reuse.
-For workspace builds it also includes the interface
-linker and its complete input, with metadata and a byte count per source.
+`.work/PROFILE`. The `.key` beside a product has all that the product depends on:
+the plan, the interface linker and its complete input, with metadata and a byte
+count per source, and the SHA-256 of each tool. lyren compares all of it before
+reuse. A digest of the input would not be enough, since anybody can write
+[two sources with one digest](../../tests/next/twins/README.md). The key also has the
+digest of the product, which finds a damaged one. While a build replaces a product,
+the key is empty and locked. So an interrupted build leaves nothing that counts, and
+two builds of one target cannot mix a product with the key of the other.
 The task runner keeps the validated plans for one invocation. It reads
 sources and outputs when each action runs, including after an exec task.
 

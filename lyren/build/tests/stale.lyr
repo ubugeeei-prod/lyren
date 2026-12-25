@@ -68,6 +68,7 @@ let checks :=
     let _      := stopped_case driver dir;
     let _      := edited_case driver dir;
     let _      := early_case driver dir;
+    let _      := twin_case driver dir;
     let lanes  := under (arg 2) "lanes";
     let _      := lanes_case driver (arg 1) lanes;
     let _      := steps_case driver lanes;
@@ -102,6 +103,45 @@ let answer_to :=
     buffer err
   )
 
+// Two sources of one length can have one digest, see tests/next/twins. Each of them
+// makes its own product. So does a build whose key an interrupted one has left empty or
+// cut off.
+let twin_case :=
+  | (driver dir : u32) : u32 -> (
+    let path   := under dir "many/other.lyr";
+    let key    := under dir ".work/dev/many/second.b0.key";
+    let source := file path;
+    let one    := twin_source "abbabaabbaababbabaababbaabbabaab";
+    let two    := twin_source "baababbaabbabaababbabaabbaababba";
+    let _      := ensure (length one = length two) "The twins differ in length.\n";
+    let _      := save path one;
+    let _      := after (build_second driver dir) "Built" 0;
+    let _      := lacks (build_second driver dir) "Built" 0;
+    let _      := save path two;
+    let _      := after (build_second driver dir) "Built" 0;
+    let whole  := file key;
+    let _      := save key (slice whole 0 (length whole - 1));
+    let _      := after (build_second driver dir) "Built" 0;
+    let _      := ensure (same (file key) whole) "A cut key was not repaired.\n";
+    let _      := save key (literal "");
+    let _      := after (build_second driver dir) "Built" 0;
+    let _      := lacks (build_second driver dir) "Built" 0;
+    save path source
+  )
+
+let build_second :=
+  | (driver dir : u32) : bytes -> report_of "\tbuild\t//many:second" driver dir 0
+
+// A program that has two functions and calls one of them.
+let twin_source :=
+  | (name : bytes) : u32 -> (
+    let one := "let abbabaabbaababbabaababbaabbabaab :=\n  | (_ : u32) : u32 -> 65\n\n";
+    let two := "let baababbaabbabaababbabaabbaababba :=\n  | (_ : u32) : u32 -> 66\n\n";
+    let call := "let main :=\n  | (_ : u32) : u32 -> write (";
+    let head := cat (literal one) (literal two) (literal call);
+    cat head (literal name) (literal " 0)\n")
+  )
+
 // Expect text after offset i and return the offset after it.
 let after :=
   | (b text : bytes) (i : u32) : u32 -> (
@@ -134,13 +174,15 @@ let lacks :=
 // Build every target.
 let built := report_of "\tbuild"
 
-// Three products of 16 megabytes take more fuel than one process has.
-// All are built in graph order, and the next build reuses them.
+// Three products of 16 megabytes take more fuel than one process has. lyren reads them
+// since their keys have the present input. All are built in graph order, and the next
+// build reuses them.
 let stale_case :=
   | (driver dir : u32) : u32 -> (
-    let _      := spoil dir "first.b0"  "16";
-    let _      := spoil dir "second.b0" "16";
-    let _      := spoil dir "third.b0"  "16";
+    let _      := built driver dir 0;
+    let _      := swell dir "first.b0"  "16";
+    let _      := swell dir "second.b0" "16";
+    let _      := swell dir "third.b0"  "16";
     let report := built driver dir 0;
     let first  := after report "many/first.b0 "  (after report "Built " 0);
     let second := after report "many/second.b0 " (after report "Built " first);
@@ -150,12 +192,10 @@ let stale_case :=
     lacks reused "Built" 0
   )
 
-// Give a target an old product of so many megabytes and a key that does not
-// match it.
-let spoil :=
+// Give a target an old product of so many megabytes and leave its key as it is.
+let swell :=
   | (dir : u32) (product megabytes : bytes) : u32 -> (
     let path := under (under dir ".work/dev/many") product;
-    let _    := save (append path (literal ".key")) (literal "stale");
     let copy := "/bin/dd\tif=/dev/zero\tbs=1000000\tstatus=none\tcount=";
     let args := append (literal copy) (literal megabytes);
     must_run (cat args (literal "\tof=") path) 0 0
@@ -188,16 +228,25 @@ let failed_case :=
     save path source
   )
 
+// The same with a key that does not match.
+let spoil :=
+  | (dir : u32) (product megabytes : bytes) : u32 -> (
+    let path := under (under dir ".work/dev/many") product;
+    let _    := save (append path (literal ".key")) (literal "stale");
+    swell dir product megabytes
+  )
+
 let third_is_old :=
   | (dir : u32) (reason : bytes) : u32 -> (
     let third := file (under dir ".work/dev/many/third.b0");
     ensure (length third = 1000000) reason
   )
 
-// No process has fuel for a product of this size. lyren names the target.
+// No process has fuel for a product of this size, which lyren reads since its key has
+// the present input. lyren names the target.
 let stopped_case :=
   | (driver dir : u32) : u32 -> (
-    let _      := spoil dir "second.b0" "64";
+    let _      := swell dir "second.b0" "64";
     let report := built driver dir 1;
     let first  := after report "many/first.b0 " 0;
     let reason := "lyren: Out of fuel after 20 billion steps\n";
