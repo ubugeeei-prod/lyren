@@ -257,6 +257,25 @@ The ideas come from these:
 - [Let's start functional](https://github.com/ubugeeei-prod/lets-start-functional), a
   book that builds an engine out of derivatives, one test after the other.
 
+## What is left
+
+- Nothing here is proved. That the derivative of an expression is right, and that one
+  matches the empty text when the engine says so, is only tested. A proof needs the
+  relation between an expression and the texts that it matches, first for a plain tree
+  and then for these terms.
+- `both` of two expressions and `other_than` one are written and tested, in [pull
+  request 3011](https://github.com/ubugeeei-prod/lyren/pull/3011). They wait for the
+  planner: with their three targets the graph of the workspace has more than the 65,535
+  bytes that [plan.lyr](../../build/plan.lyr) takes.
+- The engine takes characters of UTF-8 only. A module for the next dialect that takes
+  any class of characters does not exist yet.
+- An expression whose states do not fit into its table is slow.
+  `(?:a|b)*a(?:a|b){6}c` needs 1.2 microseconds for a character and
+  `(?:a|b)*a(?:a|b){12}c` needs 1.8, where `[a-z]+@x` needs .01. The table could grow
+  when it is full for the first time.
+- `\w{1000}` has 160 KB, as each of its copies has terms of its own.
+- An expression that is known when the program is built is still read when it starts.
+
 ## Files
 
 | File | Holds |
