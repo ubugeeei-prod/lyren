@@ -6,7 +6,7 @@ programs. [workers.lyr](workers.lyr) has a mode for each rule.
 [replay.lyr](replay.lyr) builds it with 1, 4 and 15 MiB of memory and compares
 exit codes, both streams and files. The program is the same on macOS and on
 Linux. A mode that returns writes `done`, because a program that ends too early
-can exit 0 as well.
+can exit 0 as well. [Below](#teams) are the checks of the module for workers.
 
 | Arguments | Checks |
 | --- | --- |
@@ -46,6 +46,30 @@ user may have one thread only, so that `clone` fails a hundred times, and
 nothing of the blocks may remain. A Mac has no such limits. Root is free of the
 one on threads, which the suite says, and `qemu-x86_64` ignores the one on
 memory. So all rows need a user on a Linux kernel for x86-64.
+
+## Teams
+
+[teams.lyr](teams.lyr) checks the laws of
+[env.std.thread](../../../lyren/std/thread/README.md#laws). It writes a line for
+each step that the program gets, and [teams](teams/) holds the lines that a run
+has to write.
+
+| Arguments | Checks |
+| --- | --- |
+| `mixed WORKERS COUNT` | Jobs that end with a result of up to seven letters, with a trap, with a status or with a Write. The lines of 24 jobs are the same for 1, 2, 5 and 16 workers, and for 0 and 4,294,967,295, which count as 1 and 16. Without jobs the team is over at once. |
+| `backward COUNT` | All jobs run at the same time and end one after the other, the last one first. The program still hears of job 0 first. Sixteen of them need every handle. |
+| `marked WORKERS COUNT` | No job starts before the one that is `WORKERS` before it has ended |
+| `closed` | A team of four closes after its third result. Six jobs have started, and all of them have ended. The third result is still in the region, the team is over, and every handle is free. |
+| `crowded` | Other workers hold 14 handles, and a team of four goes on with two. Then they hold all of them, and each job gets no thread. |
+| `nested` | A team that a worker makes gets no threads. A worker that asks the team of the program for a step stops, and so does one that closes it. One that lets the program run on to its end is done with an empty result. |
+| `spent` | A job runs out of fuel between two others |
+| `outside` | The program stops when it calls `finish` itself |
+
+On Linux `mixed` also runs with memory for two workers only, which gives the
+same lines, and as a user who may have one thread only, where each job gets no
+thread.
+
+## Run it
 
 A hang in an emulator says little. Under `qemu-x86_64` a forked child can wait
 for ever for a lock of the emulator that another thread held during the fork.
