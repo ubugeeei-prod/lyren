@@ -1,0 +1,131 @@
+// Tasks of a scope with a number, of which some go to other workers, see away.lyr of the
+// generator. The program says the same with one worker.
+let r := arena 100000
+
+let next : u32 -> u32 -> u32 / diverge :=
+  | (n : u32) (s : u32) -> match n with
+    | 0 -> s
+    | _ -> next (n - 1) (s * 31 + n)
+
+let fill : mut (vector u32) -> u32 -> u32 / alloc, state, diverge :=
+  | xs i when 0 < i -> (
+    vector.push i xs;
+    fill xs (i - 1)
+  )
+  | xs _ -> vector.len xs
+
+let sum : ref (vector u32) -> u32 -> u32 -> u32 -> u32 / fail bounds, diverge :=
+  | xs i stop s when i < stop -> sum xs (i + 1) stop (s + xs[i])
+  | _ _ _ s -> s
+
+let half : ref (vector u32) -> u32 -> u32 -> u32 / diverge :=
+  | xs i stop -> match with attempt (sum xs i stop 0) with
+    | ok total -> total
+    | err _    -> 0
+
+// The arena is there for this task alone, so it goes to a worker.
+let own : u32 -> u32 / alloc, state, diverge :=
+  | n -> (
+    let inside := arena 100;
+    let xs     := mut (vector.empty_in inside ());
+    fill xs n
+  )
+
+// r counts what it grants, so a worker gives this one back.
+let shared : u32 -> u32 / alloc, state, diverge :=
+  | n -> (
+    let xs := mut (vector.empty_in r ());
+    fill xs n
+  )
+
+let refuse : u32 -> u32 / fail u32 :=
+  | n -> fail (n + 1)
+
+let read_parts :=
+  | () -> (
+    let xs    := mut (vector.empty_in r ());
+    let n     := fill xs 20000;
+    let total := with (scope 4) (
+      let first  := fork (future (half xs 0     10000));
+      let second := fork (future (half xs 10000 20000));
+      first.await + second.await
+    );
+    let more := with (scope 4) (
+      let grown := fork (future (fill xs 5));
+      grown.await
+    );
+    (n, total, more)
+  )
+
+let make_parts :=
+  | (workers : u32) -> with (scope workers) (
+    let first  := fork (future (own    50));
+    let second := fork (future (shared 60));
+    let third  := fork (future (u8 7, next 1000 workers, true));
+    let fourth := fork (future (log "at home"));
+    let fifth  := fork (future (next 2000 workers));
+    fourth.await;
+    let (small, large, _) := third.await;
+    let last := match small with
+      | 7 -> fifth.await
+      | _ -> 0;
+    (first.await, second.await, large, last)
+  )
+
+// The other task has begun when this one fails, and the scope waits for it.
+let give_up :=
+  | () -> with attempt (
+    with (scope 2) (
+      let first  := fork (future (next 100000 1));
+      let second := fork (future (refuse 4));
+      second.await + first.await
+    )
+  )
+
+// The first task asks small for room, so it runs again at home, also after the second one
+// has failed. The words of that failure stay as they are.
+let small := arena 6
+
+let parts : u32 -> (u32, u32, u32) / alloc, state, diverge :=
+  | n -> (
+    let xs   := mut (vector.empty_in small ());
+    let size := fill xs n;
+    (size, size + 1, size + 2)
+  )
+
+let refuse_parts : u32 -> u32 / fail (u32, u32, u32) :=
+  | n -> fail (n + 1, n + 2, n + 3)
+
+let give_up_later :=
+  | (workers : u32) -> with attempt (
+    with (scope workers) (
+      let first  := fork (future (parts 3));
+      let second := fork (future (refuse_parts (workers * 100)));
+      let last   := second.await;
+      let (a, b, _) := first.await;
+      a + b + last
+    )
+  )
+
+let nested : u32 -> u32 / async, diverge :=
+  | n -> match n with
+    | 0 -> 1
+    | _ -> with (scope 3) (
+      let left  := fork (future (nested (n - 1)));
+      let right := fork (future (nested (n - 1)));
+      left.await + right.await
+    )
+
+// More tasks than there are threads.
+let again : u32 -> u32 -> u32 / async, diverge :=
+  | (n : u32) (s : u32) -> match n with
+    | 0 -> s
+    | _ -> again (n - 1) (s + nested 2)
+
+let main :=
+  | () -> (
+    let (n, total, more) := read_parts ();
+    log "${n} ${total} ${more}";
+    let parted := (give_up_later 2, parts 3, parts 3);
+    (make_parts 1, make_parts 3, give_up (), parted, nested 5, again 20 0)
+  )

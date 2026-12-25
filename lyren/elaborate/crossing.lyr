@@ -20,6 +20,10 @@ let captures_stay   := 1
 
 let captures_untold := 2
 
+// Nothing stands in the way, but the body may change a place outside. So it needs that
+// place itself, and no copy of the memory will do, see note_leaving.
+let captures_change := 7
+
 let passage := (
   | may_cross
   | never_crosses
@@ -43,6 +47,9 @@ let crossing_count := 151908
 let crossing_rows  := 151912
 
 let crossing_limit := 32
+
+// The first name, counted from one, whose place such a body may change, or zero.
+let crossing_changed := 38104
 
 // The table of the questions to callers: how many there are, and for each the type
 // that was used, the type of this use and the offset. asks_elements in the place of the
@@ -70,7 +77,15 @@ let close_crossing :=
     let _      := match around with
       | 0 -> store_word e crossing_count since
       | _ -> 0;
-    answer
+    let written := load_word e crossing_changed;
+    let _       := match around with
+      | 0 -> store_word e crossing_changed 0
+      | _ -> 0;
+    match answer = captures_cross with
+      | false -> answer
+      | true  -> match written - 1 < floor with
+        | true  -> captures_change
+        | false -> answer
   )
 
 // The first name that stays says more than one whose type does not tell.
@@ -93,6 +108,7 @@ let note_crossing :=
   | (e : bytes) (index how at : u32) : u32 -> match load_word e crossing_open with
     | 0 -> 0
     | _ -> (
+      let _       := note_change e index how;
       let arrives := match how = use_shared with
         | true  -> with_others
         | false -> for_itself;
@@ -101,6 +117,23 @@ let note_crossing :=
         | never_crosses -> add_crossing e index captures_stay   at
         | not_told      -> add_crossing e index captures_untold at
     )
+
+// A body changes a place that it lends exclusively. So it may through a loan or a
+// function that it captures, unless the value copies.
+let note_change :=
+  | (e : bytes) (index how : u32) : u32 -> (
+    let ty      := binding_type e index;
+    let changes := match true with
+      | _ when how = use_exclusive -> true
+      | _ when copyable e ty       -> false
+      | _                          -> opposite (loan_free e ty);
+    let first := load_word e crossing_changed - 1;
+    match changes with
+      | false -> 0
+      | true  -> match index < first with
+        | true  -> store_word e crossing_changed (index + 1)
+        | false -> 0
+  )
 
 // Without room for a row the last one stands for the names of all bodies.
 let add_crossing :=
@@ -235,7 +268,7 @@ let check_crossing :=
   | (e : bytes) (future : u32) (direct : bool) (at : u32) : u32 -> (
     let answer := type_second e future;
     let named  := match direct with
-      | true  -> answer = captures_cross
+      | true  -> answer % 4 = captures_cross
       | false -> false;
     let _ := match answer % 4 with
       | 1            -> reject_rule e rule_ownership (answer / 4)
@@ -361,17 +394,20 @@ let letter_question :=
 // The check of a declaration begins, perhaps inside a body of its user. Its end
 // answers what it asked.
 let start_crossings :=
-  | (e : bytes) : (u32, u32) -> (
-    let around := load_word e crossing_open;
-    let _      := store_word e crossing_open 0;
-    (around, load_word e asked_count)
+  | (e : bytes) : (u32, u32, u32) -> (
+    let around  := load_word e crossing_open;
+    let written := load_word e crossing_changed;
+    let _       := store_word e crossing_open    0;
+    let _       := store_word e crossing_changed 0;
+    (around, written, load_word e asked_count)
   )
 
 let end_crossings :=
-  | (e : bytes) (before : (u32, u32)) : u32 -> (
-    let (around, asked) := before;
+  | (e : bytes) (before : (u32, u32, u32)) : u32 -> (
+    let (around, written, asked) := before;
     let _ := answer_types e asked;
     let _ := store_word e asked_count asked;
+    let _ := store_word e crossing_changed written;
     store_word e crossing_open around
   )
 

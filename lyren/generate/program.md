@@ -31,7 +31,8 @@ Join [program.lyr](program.lyr), [program_host.lyr](program_host.lyr),
 runtime_integers.lyr, runtime_quotients.lyr, runtime_elements.lyr, runtime_vectors.lyr,
 runtime_utf8.lyr,
 the files of [floats.files](floats.files) if the first
-line of the program ends in `with floats`, and the program, and build a
+line of the program says `with floats`, those of [workers.files](workers.files) if it
+ends in `workers`, and the program, and build a
 [process image](../build/native/README.md#write-another-trusted-host) from
 them. The line `let env.memory := 15` of program.lyr must come first.
 
@@ -43,6 +44,7 @@ Its status says how it ended, as that of `lyr exec` does:
 | n | | gave the exit `failure n` |
 | 1 | `main failed with oom`, `main failed with zero_divisor` or the value that it fails with, as in `main failed with "too large"` | main failed |
 | 1 | `The output could not be written` | lost its output |
+| 1 | `A task ended on its worker without a result`, behind the line about its fuel | lost a [worker](turns.md#tasks-on-other-workers) |
 | 1 | `An argument is not text` | asked for an argument that is no UTF-8 |
 | 1 | `Broken rule: use of a cell that is not live` | broke a rule of the machine, which only a mistake of the generator does |
 | 3 | `Not completed: the text space is full` | reached a limit |
@@ -105,6 +107,7 @@ to `lyr`, in `workspace-tools`:
 | `next_collect`, `next_generate` | the collect filter and the generator |
 | `next_runtime` | the files that such a program joins, in front of what the generator wrote |
 | `next_floats` | the runtime of floating numbers, between the two if the program asks for it |
+| `next_workers` | what a program needs for [other workers](turns.md#tasks-on-other-workers), behind that one if the program asks for it |
 | `bind`, `link` | the [binder](../compiler/backends/native/process_entry.lyr) with the [wide limits](../bootstrap/c0/core/README.md#units-with-more-tokens) and the process linker |
 
 The [conformance shards](../../tests/compiler/document/shards.lyr) build both
@@ -121,7 +124,8 @@ printf C | cat - "$work/image" | "$t/lsp_check" > "$work/known"
 printf E | cat - "$work/known" "$work/image" | "$t/lsp_settle" >> "$work/table"
 printf P | cat - "$work/plain" "$work/table" | "$t/next_generate" > "$work/text"
 runtime=("$t/next_runtime")
-if head -n 1 "$work/text" | grep -q 'with floats$'; then runtime+=("$t/next_floats"); fi
+if head -n 1 "$work/text" | grep -q 'with floats'; then runtime+=("$t/next_floats"); fi
+if head -n 1 "$work/text" | grep -q 'workers$'; then runtime+=("$t/next_workers"); fi
 awk 1 "${runtime[@]}" "$work/text" | "$t/bind" | "$t/link" > "$work/program"
 chmod 700 "$work/program" && "$work/program"
 ```

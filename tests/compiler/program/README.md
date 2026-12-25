@@ -51,6 +51,7 @@ An output of 4,096 bytes or more shows its length.
 | [placed](placed.lyr) | Elements of one, two, four and nine bytes, with and without a sign, in a table, an array and a slice. [Each load and store](../../../lyren/generate/arrays.md#loads-and-stores) stands in place, and the elements beside a store stay. |
 | [placed_vectors](placed_vectors.lyr) | The same in a vector, whose index at the length or past it fails with `bounds`. |
 | [levels](levels.lyr) | Loads and stores so deep in a function that only a call has room. |
+| [spread](spread.lyr) | Tasks that [go to other workers](../../../lyren/generate/turns.md#tasks-on-other-workers): they read a vector, fill an arena of their own, and one gives its worker back. |
 
 The checker accepts all of them. The
 [placement replay](../placement/README.md#value-programs) and the
@@ -87,3 +88,7 @@ Each of these changes makes the suite fail:
   its first entry.
 - A table that takes no space: constants gives another prime.
 - Built texts that start where the tables lie: constants gives another prime.
+- A worker that serves requests for the arena of its caller: spread gives another count
+  for the next vector.
+- A task that leaves although it writes to a vector around it: spread counts the tasks
+  that may leave.

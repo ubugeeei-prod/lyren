@@ -104,17 +104,21 @@ let set_task_register :=
 let task_record :=
   | (task : u32) : u32 -> generate_task_base + 16 + task * 20
 
-// The value of e waits on the unwind stack while the tasks that are left run.
+// The value of e waits on the unwind stack while the tasks that are left run. workers is
+// the number that the scope states, whose type is zero if there is none.
 let tasks_within :=
-  | (g b : bytes) (body : u32) (rest : bool) (at : u32) : (u32, u32) -> (
+  | (g b : bytes) (body : u32) (workers : (u32, u32)) (at : u32) : (u32, u32) -> (
+    let (stated, number) := workers;
     let around := task_register g 4;
     let scope  := task_register g 0 + 1;
     let _      := set_task_register g 0 scope;
     let _      := set_task_register g 4 scope;
     let outer  := pause_register g 28;
-    let kept   := open_tasks g at;
+    let before := pause_register g away_register;
+    let kept   := open_tasks g b stated number at;
     let _      := set_pause_register g 28 kept;
-    let (ty, operand) := lower_protected g b body rest;
+    let _      := set_pause_register g away_register stated;
+    let (ty, operand) := lower_protected g b body false;
     let held := owned_count ty;
     let _    := match held with
       | 0 -> 0
@@ -125,6 +129,7 @@ let tasks_within :=
     let _       := pop_unwind g held;
     let _       := close_tasks g kept at;
     let _       := set_pause_register g 28 outer;
+    let _       := set_pause_register g away_register before;
     let _       := set_task_register g 4 around;
     let escapes := match is_task ty with
       | true  -> load_word g (task_record (ty - type_task_base)) = scope
@@ -136,9 +141,13 @@ let tasks_within :=
   )
 
 let fork_future :=
-  | (g b : bytes) (argument at : u32) : (u32, u32) -> (
+  | (g b : bytes) (head argument at : u32) : (u32, u32) -> (
     let (ty, operand) := lower g b argument;
     let known  := known_future g b ty at;
+    let leaves := may_leave g b head known at;
+    let _      := match leaves with
+      | true  -> note_leaving g
+      | false -> 0;
     let scope  := task_register g 4;
     let task   := task_register g 12;
     let record := task_record task;
@@ -153,7 +162,7 @@ let fork_future :=
       | _ when lost -> failed_pair (lacking g lacking_expression at)
       | _ -> (
         let held := match keeps_tasks g with
-          | true  -> start_task g b known operand at
+          | true  -> start_task g b known operand leaves at
           | false -> operand;
         let _ := store_word g record scope;
         let _ := keep_record g task task_waits known held argument at;
@@ -258,6 +267,12 @@ let await_task :=
       | 75 -> join_children g b task at
       | 76 -> race_children g b task at
       | 1  -> task_result g record at
+      | _ when only_leaves g -> match reaches_scope g scope with
+        | false -> failed_pair (lacking g lacking_expression at)
+        | true  -> (
+          let _ := await_all g b record at;
+          task_result g record at
+        )
       | _ when keeps_tasks g -> match reaches_scope g scope with
         | false -> failed_pair (lacking g lacking_expression at)
         | true  -> (
@@ -346,9 +361,10 @@ let race_children :=
   )
 
 let takes_turns :=
-  | (g : bytes) (child : u32) : bool -> match keeps_tasks g with
-    | false -> false
-    | true  -> is_task (load_word g (task_record child + 8))
+  | (g : bytes) (child : u32) : bool -> match true with
+    | _ when opposite (keeps_tasks g) -> false
+    | _ when only_leaves g            -> false
+    | _ -> is_task (load_word g (task_record child + 8))
 
 let others_give :=
   | (g b : bytes) (child stop ty at : u32) : bool -> match true with

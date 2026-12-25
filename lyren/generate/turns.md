@@ -139,6 +139,66 @@ no room, its answer is 0 as soon as there is some, and the library writes again.
 This way waits alike with `epoll` and `poll`. A driver that hands accept, read and write
 to io_uring can take its place, since the requests stay the same.
 
+## Tasks on other workers
+
+`with (scope n) (e)` lets up to `n - 1` tasks of `e` run at the same time as the rest of
+the program:
+
+```lyren
+let count : u32 -> u32 -> u32 / diverge :=
+  | (n : u32) (s : u32) -> match n with
+    | 0 -> s
+    | _ -> count (n - 1) (s * 31 + n)
+
+let main :=
+  | () -> with (scope 3) (
+    let left  := fork (future (count 40000000 1));
+    let right := fork (future (count 40000000 2));
+    let own   := count 1000 3;
+    own + left.await + right.await
+  )
+```
+
+Each such task gets a [thread](../compiler/backends/native/workers.md) with a copy of the
+whole memory, so it finds all that it captures where it was, and nobody sees what it
+writes. Only its result comes back. [away.lyr](away.lyr) writes the code, and
+[program_away.lyr](program_away.lyr) has what depends on the system.
+
+A task starts on its own worker at its first turn, so once the body awaits something. It
+does so if
+
+- its scope states a number, and fewer than `n - 1` of its tasks run elsewhere,
+- the source writes the future at the fork, as in `fork (future (e))`,
+- its effects are at most `async`, `diverge`, `state` and `alloc`. A `log`, a failure or
+  a request to the host would be lost,
+- it changes no place that it captures and does not own. It may read them,
+- its result is a number, a `fin`, a `bool`, `()`, an enumeration or a product of these,
+- it never pauses. Nobody can stop a thread, so a task that sleeps would hold up the end
+  of a scope that gives it up.
+
+Every other task runs on the worker of the scope, as all do without a number. The same
+holds if the system has no thread to give, for 16 of them run already, and for a scope
+inside a task that has a thread.
+
+The scope waits for the thread like for a [program](#programs-beside-the-tasks): the
+thread closes a pipe at its end, whatever ends it. If the scope fails, it waits for the
+threads too, and nobody takes their results.
+
+Some tasks cannot end on their worker. One asks an arena around it for room, which counts
+what it grants, and another finds a table full and has to say so. Then the worker ends,
+and the task runs once more on the worker of the scope, which kept the captures. It does
+so in a scope that fails too, so the arena has granted the same as with one worker. Such a
+scope asks for one worker less from then on. A worker has fuel of its own. If that ends,
+the program ends with status 1.
+
+The copy has its price: 2 to 4 milliseconds for each task on a server of 2025. So state a
+number where the tasks compute for longer than that. If the tasks of a function cannot
+lie in the machine, for example since it has too many variables, they all stay, as if the
+scope had no number.
+
+A program of a test has one worker, and so has the evaluator. So a test sees the order of
+the events that the evaluator has.
+
 ## What is unsupported
 
 A pause is an unsupported `expression`

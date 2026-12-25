@@ -6,6 +6,7 @@
 //   0   the first task that waits for a turn and 1 the last one
 //   2   the first task of its forks
 //   3   the provider and 4 the innermost handler around the scope
+//   5   how many other workers its tasks may still have, see away.lyr
 //
 // and those of a task
 //
@@ -54,8 +55,11 @@ let emit_frame_runtime :=
 
 let emit_queue_runtime :=
   | (g : bytes) : u32 -> (
-    let _ := emit_text g "\nlet tasks_open :=\n  | (m : bytes) : u32 -> (\n";
-    let _ := emit_text g "    let scope := block_zeros m 5;\n";
+    let _ := emit_text g "\nlet tasks_open :=\n";
+    let _ := emit_text g "  | (m : bytes) (workers : u32) : u32 -> (\n";
+    let _ := emit_text g "    let scope := block_zeros m 6;\n";
+    let _ := emit_text g "    let _     := match workers with\n      | 0 -> 0\n";
+    let _ := emit_text g "      | _ -> block_put m scope 5 (workers - 1);\n";
     let _ := emit_text g "    let _     := block_put m scope 3 (word_at m 0);\n";
     let _ := emit_text g "    let _     := block_put m scope 4 (word_at m 36);\n";
     let _ := emit_text g "    scope\n  )\n\nlet task_queue :=\n";
@@ -193,13 +197,17 @@ let emit_scope_runtime :=
 // The scope of a function whose tasks may pause lies in the machine, and its variable
 // is what the functions above take. Return the variable, or zero for any other scope.
 let open_tasks :=
-  | (g : bytes) (at : u32) : u32 -> match keeps_tasks g with
+  | (g b : bytes) (stated number at : u32) : u32 -> match keeps_tasks g with
     | false -> 0
     | true  -> (
       let scope := fresh_variable g at;
       let _     := emit_binding g scope;
-      let _     := emit_text    g "tasks_open m;";
-      let _     := push_unwind g unwind_tasks scope at;
+      let _     := emit_text    g "tasks_open m ";
+      let _     := match stated with
+        | 0 -> emit_byte g 48
+        | _ -> emit_operand g b number;
+      let _ := emit_byte g 59;
+      let _ := push_unwind g unwind_tasks scope at;
       scope
     )
 
@@ -225,17 +233,19 @@ let finish_tasks :=
 
 // The task owns the frame from here on. Return its variable.
 let start_task :=
-  | (g b : bytes) (known operand at : u32) : u32 -> (
+  | (g b : bytes) (known operand : u32) (leaves : bool) (at : u32) : u32 -> (
     let (frame, given) := start_frame g b known operand at;
     let task := fresh_variable g at;
     let _    := emit_binding g task;
     let _    := emit_text    g "task_fork m ";
     let _    := emit_variable g (pause_register g 28);
-    let _    := emit_byte     g 32;
-    let _    := emit_variable g frame;
-    let _    := emit_byte     g 32;
-    let _    := emit_decimal g (further_words given);
-    let _    := emit_byte g 59;
+    let _    := emit_byte g 32;
+    let _    := match leaves with
+      | true  -> wrap_frame g frame (further_words given)
+      | false -> emit_variable g frame;
+    let _ := emit_byte g 32;
+    let _ := emit_decimal g (further_words given);
+    let _ := emit_byte g 59;
     task
   )
 

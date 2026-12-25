@@ -1,0 +1,209 @@
+// Tasks that leave their worker, chapter 29. with (scope n) (e) lets n - 1 tasks of e run
+// on other workers at the same time. Such a worker is a thread with a copy of the whole
+// memory, so the task finds all that it captures where it was, and what it writes stays
+// there. Only its result comes back. So a task may leave if
+//
+//   - the checker found no effect that would be lost, see stays_inside of the checker,
+//   - it changes no place that it captures and does not own, which the checker tells too,
+//   - its result is one of plain words, which name nothing in the memory,
+//   - it never pauses. Nobody can stop a thread from outside, so a task that sleeps there
+//     would hold up the end of a scope that gives it up. At home it needs no thread.
+//
+// All other tasks stay, and so does any task whose scope has no number. The body of a
+// scope runs on the worker of the parent in any case.
+//
+// A task that may leave has a frame around the one that starts it, with the words
+//
+//   0   away_point
+//   1   the frame that starts the task
+//   2   its scope, whose word 5 says how many workers it may still ask for
+//   3   how many further words the result has
+//
+// At its first turn the task goes to a worker of its own if there is one to have, and
+// else it starts at home. Here it then waits for a request as for any other, see
+// loops.lyr. program_away.lyr has what depends on the system.
+//
+// Only the program of a user has other workers. A test runs all tasks on one, in the
+// order of the reference evaluator.
+let away_point := 16386
+
+// 1 while the innermost scope states a number of workers.
+let away_register := 1224
+
+// 1 if some task may leave, so that the program needs threads.
+let asks_register := 1228
+
+let home_register := 1232
+
+let asks_workers :=
+  | (g : bytes) : bool -> 0 < pause_register g asks_register
+
+// Whether the task that runs a future of type known may leave. head is the name fork.
+let may_leave :=
+  | (g b : bytes) (head known at : u32) : bool -> match true with
+    | _ when generation_failed g                 -> false
+    | _ when load_word g generate_call_rooms = 0 -> false
+    | _ when 0 < pause_register g home_register  -> false
+    | _ when pause_register g away_register = 0  -> false
+    | _ when opposite (node_kind b head = tree_name) -> false
+    | _ when node_height b head < 128                -> false
+    | _ when may_pause g (shape_code g known - 1)    -> false
+    | _ when opposite (all_cross g known 0)          -> false
+    | _ -> plain_words g (function_type g b (shape_code g known - 1) at)
+
+let all_cross :=
+  | (g : bytes) (ty i : u32) : bool -> match true with
+    | _ when i = part_count g ty        -> true
+    | _ when crosses (part_type g ty i) -> all_cross g ty (i + 1)
+    | _                                 -> false
+
+// What a task may capture. A place that it borrows has its loan here, and the checker saw
+// that the task only reads it. Of a function value nothing tells what it holds.
+let crosses :=
+  | (ty : u32) : bool -> match true with
+    | _ when is_loan ty       -> true
+    | _ when is_slice ty      -> true
+    | _ when shows_product ty -> true
+    | _                       -> holdable ty
+
+let plain_words :=
+  | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when number_type ty   -> true
+    | _ when is_fin ty        -> true
+    | _ when enum_kind ty     -> true
+    | _ when ty = type_bool   -> true
+    | _ when ty = type_unit   -> true
+    | _ when shows_product ty -> false
+    | _ when is_product ty    -> plain_parts g ty 0
+    | _                       -> false
+
+let plain_parts :=
+  | (g : bytes) (ty i : u32) : bool -> match true with
+    | _ when i = part_count g ty              -> true
+    | _ when plain_words g (part_type g ty i) -> plain_parts g ty (i + 1)
+    | _                                       -> false
+
+// The scope of this function keeps its tasks in the machine from now on.
+let note_leaving :=
+  | (g : bytes) : u32 -> match generation_quiet g with
+    | false -> 0
+    | true  -> add_flag g (load_word g 92 - 1) pause_away
+
+// Once all functions have their types: whether one that main reaches has such a task.
+let settle_leaving :=
+  | (g : bytes) (index : u32) : u32 -> match index < declared_count g with
+    | false -> 0
+    | true  -> (
+      let leaves := match main_reaches g index with
+        | true  -> has_flag (pause_flags g index) pause_away
+        | false -> false;
+      match leaves with
+        | false -> settle_leaving g (index + 1)
+        | true  -> (
+          let _ := set_pause_register g 32 1;
+          let _ := note_loop g loops_register;
+          set_pause_register g asks_register 1
+        )
+    )
+
+// A function whose tasks lie in the machine binds more variables, and has more rules for
+// where an await stands. A number that a scope states may make no program wrong. So a run
+// that ends without a program has another one after it, where no task leaves. Return
+// whether that is so.
+let keep_home :=
+  | (g : bytes) : bool -> match true with
+    | _ when opposite (generation_failed g) -> false
+    | _ when opposite (asks_workers g)      -> false
+    | _ -> (
+      let stop := generate_arena_size + generate_pause_size;
+      let _    := clear_registers g generate_arena_size stop;
+      0 < set_pause_register g home_register 1 + 1
+    )
+
+// The tasks of a scope lie in the machine only since one of them may leave. Then none
+// pauses, so whoever awaits one of them waits for all, as the scope does at its end.
+let only_leaves :=
+  | (g : bytes) : bool -> match generation_quiet g with
+    | true  -> false
+    | false -> (
+      let flags := pause_flags g (load_word g 92 - 1);
+      match has_flag flags pause_keeps with
+        | true  -> false
+        | false -> has_flag flags pause_away
+    )
+
+let await_all :=
+  | (g b : bytes) (record at : u32) : u32 -> (
+    let (status, _) := begin_step g at;
+    let _ := emit_text g "tasks_finish m (block_word m ";
+    let _ := emit_variable g (load_word g (record + 12));
+    let _ := emit_text g " 4)";
+    let _ := end_step g status at;
+    note_ran g b (load_word g record) 0 at
+  )
+
+let note_ran :=
+  | (g b : bytes) (scope task at : u32) : u32 -> (
+    let record := task_record task;
+    match true with
+      | _ when generation_failed g                -> 0
+      | _ when task = task_register g 12          -> 0
+      | _ when opposite (waits_in g record scope) -> note_ran g b scope (task + 1) at
+      | _ -> (
+        let ty := child_type g b (load_word g (record + 8)) at;
+        let _  := store_word g (record + 8) ty;
+        let _  := store_word g (record + 4) task_ran;
+        note_ran g b scope (task + 1) at
+      )
+  )
+
+// The frame of a task that may leave, around the one that starts it.
+let wrap_frame :=
+  | (g : bytes) (frame further : u32) : u32 -> (
+    let _ := emit_text     g "(away_frame m ";
+    let _ := emit_variable g frame;
+    let _ := emit_byte     g 32;
+    let _ := emit_variable g (pause_register g 28);
+    let _ := emit_byte    g 32;
+    let _ := emit_decimal g further;
+    emit_byte g 41
+  )
+
+let emit_away_point :=
+  | (g : bytes) : u32 -> match asks_workers g with
+    | false -> 0
+    | true  -> emit_text g "\n        | 16386 -> away_turn m f w"
+
+// A task that never starts, as after a failure, only drops what it captures. So does
+// the frame here once the worker gave the result.
+let emit_away_runtime :=
+  | (g : bytes) : u32 -> match asks_workers g with
+    | false -> 0
+    | true  -> (
+      let _ := emit_text g "\nlet away_frame :=\n";
+      let _ := emit_text g "  | (m : bytes) (child scope further : u32) : u32 -> (\n";
+      let _ := emit_text g "    let frame := block_new m 4;\n";
+      let _ := emit_text g "    let _     := block_put m frame 0 16386;\n";
+      let _ := emit_text g "    let _     := block_put m frame 1 child;\n";
+      let _ := emit_text g "    let _     := block_put m frame 2 scope;\n";
+      let _ := emit_text g "    let _     := block_put m frame 3 further;\n";
+      let _ := emit_text g "    frame\n  )\n\nlet away_turn :=\n";
+      let _ := emit_text g "  | (m : bytes) (f w : u32) : (u32, u32) -> (\n";
+      let _ := emit_text g "    let scope   := block_word m f 2;\n";
+      let _ := emit_text g "    let further := block_word m f 3;\n";
+      let _ := emit_text g "    let child   := frame_child m f;\n";
+      let _ := emit_text g "    let spare   := match w with\n";
+      let _ := emit_text g "      | 0 -> away_spare m scope\n      | _ -> 0;\n";
+      let _ := emit_text g "    match spare with\n      | 0 -> resume m child w\n";
+      let _ := emit_text g "      | _ -> away_start m child scope further\n  )\n\n";
+      let _ := emit_text g "let away_start :=\n";
+      let _ := emit_text g "  | (m : bytes) (child scope further : u32) : (u32, u32)";
+      let _ := emit_text g " -> (\n    let request := loop_submit m 0 0;\n";
+      let _ := emit_text g "    match away_spawn m request child scope further with\n";
+      let _ := emit_text g "      | 0 -> (\n";
+      let _ := emit_text g "        let (_, value) := resume m child 0;\n";
+      let _ := emit_text g "        away_end m value further\n      )\n";
+      let _ := emit_text g "      | 1 -> (3, request)\n      | _ -> (\n";
+      let _ := emit_text g "        let _ := loop_drop m request;\n";
+      emit_text g "        resume m child 0\n      )\n  )\n"
+    )
