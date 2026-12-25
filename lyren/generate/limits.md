@@ -41,9 +41,8 @@ and two levels, its binding and the group behind its failure arm. So 21
 calls in one expression fit, and 22 reach limit 7.
 A comparison or `!` takes one variable and `&&` or `||` two and a group,
 so a function that only joins names with `&&` fits twenty of them, or
-thirteen comparisons. The [guards](guards.md) of a match on a number or a text share
-their words, so any number of them fits. In a match that looks at constructors each
-guard takes a word and a level, and about forty of them fit.
+thirteen comparisons. The [guards](guards.md) of a match share their words, so any
+number of them fits.
 A shift by a numeral, `~` and a low mask take two B0 instructions beside
 the read of their operand. A call of `word_and` takes 1,605 from the budget of the
 program, where an addition takes 34, because

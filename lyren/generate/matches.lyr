@@ -60,17 +60,20 @@ let match_value :=
       | _ when named_only ty       -> check_numerals g b ty first
       | _ when bound               -> false
       | _                          -> unread_match g (node_start b subject);
-    let _ := match flat_arms ty with
-      | true  -> 0
-      | false -> lower_guards g b ty operand first;
+    let only := match bound with
+      | true  -> true
+      | false -> takes_product g b ty first;
+    let number := match true with
+      | _ when only             -> 0
+      | _ when opposite decided -> 0
+      | _                       -> chosen_arm g b ty operand first at;
     match true with
-      | _ when generation_failed g        -> (0, 0)
-      | _ when takes_product g b ty first -> lower_only_arm g b ty operand first
-      | _ when bound       -> lower_only_arm g b ty operand first
-      | _ when lent        -> select_tag g b ty operand first at false decided
-      | _ when opens_slot ty -> match_held g b ty operand first at decided
-      | _ when decided     -> select_decided g b ty operand first at
-      | _                  -> select_arm g b ty operand operand first at 0
+      | _ when generation_failed g -> (0, 0)
+      | _ when only                -> lower_only_arm g b ty operand first
+      | _ when lent                -> select_tag g b ty operand first at number false
+      | _ when opens_slot ty       -> match_held g b ty operand first at number
+      | _ when 0 < number          -> select_arm g b ty number operand first at 1
+      | _                          -> select_arm g b ty operand operand first at 0
   )
 
 // Whether some arm looks through a loan at the sum that it lends. The match then reads
@@ -87,13 +90,6 @@ let shows_sum :=
         | 0 -> shows_sum g b ty (sibling_of b clause)
         | _ -> true
     )
-
-// Whether no pattern looks inside a value of this type, so that number_arms tries its
-// guards one after the other.
-let flat_arms :=
-  | (ty : u32) : bool -> match number_type ty with
-    | true  -> true
-    | false -> named_only ty
 
 // Whether only names match a value of this type, which copies: a text, bytes, a loan, a
 // slice and a function. Guards tell the arms apart then, as in a set of clauses whose first
@@ -128,56 +124,62 @@ let unread_match :=
 // value, it drops the value once the selected arm has its own, or with
 // the rest when the match fails.
 let match_held :=
-  | (g b : bytes) (ty handle first at : u32) (nested : bool) : (u32, u32) ->
+  | (g b : bytes) (ty handle first at number : u32) : (u32, u32) ->
     match consumes g b ty first with
-      | true  -> select_tag g b ty handle first at true nested
+      | true  -> select_tag g b ty handle first at number true
       | false -> (
         let _ := push_unwind g unwind_drop handle at;
-        let (result, value) := select_tag g b ty handle first at false nested;
+        let (result, value) := select_tag g b ty handle first at number false;
         let _ := emit_statement g unwind_drop handle at;
         let _ := pop_unwind g 1;
         (result, value)
       )
 
-// A sum's tag, read from its slot in place, selects the arm, or a decision
-// does when some arm looks inside a payload. Register 108 tells the arms
-// whether they consume the subject.
+// A sum's tag, read from its slot in place, selects the arm, or the number of the arm
+// where chosen_arm gave one. Register 108 tells the arms whether they consume the
+// subject.
 let select_tag :=
-  | (g b : bytes) (ty handle first at : u32) (takes nested : bool) : (u32, u32) -> (
+  | (g b : bytes) (ty handle first at number : u32) (takes : bool) : (u32, u32) -> (
     let outer    := load_word g 108;
     let consumed := match takes with
       | true  -> handle
       | false -> 0;
     let _ := store_word g 108 consumed;
-    let (result, value) := match nested with
-      | true  -> select_decided g b ty handle first at
-      | false -> (
+    let (result, value) := match number with
+      | 0 -> (
         let tag := fresh_variable g at;
         let _   := emit_binding  g tag;
         let _   := emit_text     g "slot_tag m ";
         let _   := emit_variable g handle;
         let _   := emit_byte     g 59;
         select_arm g b ty tag handle first at 0
-      );
+      )
+      | _ -> select_arm g b ty number handle first at 1;
     let _ := store_word g 108 outer;
     (result, value)
   )
 
-// The decision gives the number of the arm, which S0 then selects.
-let select_decided :=
-  | (g b : bytes) (ty operand first at : u32) : (u32, u32) -> (
-    let number := fresh_variable g at;
-    let _      := emit_binding g number;
-    let _      := match true with
-      | _ when flat_arms ty       -> number_arms g b ty operand first
-      | _ when generation_quiet g -> 0
-      | _ -> (
-        let _ := decide_on g ty operand at;
-        decide g b first 0
-      );
-    let _ := emit_byte g 59;
-    select_arm g b ty number operand first at 1
-  )
+// The number of the arm that runs, in a variable, or zero if the head of the subject
+// selects it. Guards run in the order of the arms, so number_arms tries them in turn,
+// as it does where no pattern looks inside the subject. A decision finds the arm of
+// any other match.
+let chosen_arm :=
+  | (g b : bytes) (ty operand first at : u32) : u32 -> match generation_failed g with
+    | true  -> 0
+    | false -> (
+      let number := fresh_variable g at;
+      let _      := emit_binding g number;
+      let _      := match true with
+        | _ when number_type ty     -> number_arms g b ty operand first
+        | _ when some_guard b first -> number_arms g b ty operand first
+        | _ when generation_quiet g -> 0
+        | _ -> (
+          let _ := decide_on g ty operand at;
+          decide g b first 0
+        );
+      let _ := emit_byte g 59;
+      number
+    )
 
 // The subject that a decision reads. A match inside a guard decides on one of
 // its own, so the match around it names its subject again after its guards.
@@ -199,7 +201,7 @@ let match_sum :=
     let handle  := local_operand g index;
     let at      := node_start b node;
     let moved   := local_entry g index = 0;
-    let nested  := match true with
+    let decided := match true with
       | _ when first = 0 -> unread_match g at
       | _ when moved     ->
         0 < refuse g violated_ownership (node_start b subject)
@@ -207,9 +209,11 @@ let match_sum :=
     match generation_failed g with
       | true  -> (0, 0)
       | false -> (
-        let _ := lower_guards g b ty handle first;
+        let number := match decided with
+          | true  -> chosen_arm g b ty handle first at
+          | false -> 0;
         let _ := use_local g b index subject;
-        match_held g b ty handle first at nested
+        match_held g b ty handle first at number
       )
   )
 

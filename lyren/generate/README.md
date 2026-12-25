@@ -477,7 +477,7 @@ let mirror :=
 A box is read as a sum with one constructor, `box p`, by value and through a loan.
 Taking an owner out of a box returns the slot of the box right away and prints no event,
 as for a sum. An arm on a sum or on a box may have a guard. It runs before an arm is
-chosen, and only for a value that has the heads of its pattern: `cons (x, _) when x < 3`
+chosen, if no arm before it matched, and only for a value that has the heads of its pattern: `cons (x, _) when x < 3`
 reads no slot of `nil`, and `ok (box x) when x < 3` none of an `err`. It may lend what
 the pattern names, which stays with the value until an arm is chosen.
 

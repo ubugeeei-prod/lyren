@@ -11,6 +11,7 @@ the list of all value programs.
 | guard_lent | Guards on a text and an index, behind a loan of a sum whose number is neither. | `value (5, 1, 2, 3, 4, 5)` |
 | guard_texts | Sixty texts in the patterns of one match. | `value (1, 17, 60, 0)` |
 | guard_order | Guards after arms that match: numerals of one and two words, a match in a guard, and 100,000 turns. | `value ((1, 2, 3, 3, 4, 4, 5, 6), (1, 2, 3, 4, 6, 7), 7)` |
+| guard_loops | Guards and a decision that call functions which call themselves. | `value ((2, 1), (1, 4, 7, 9, 8), (true, false))` |
 
 The checker accepts all of them. The evaluator gives the same values, but for guard_order
 it reaches its limit on events in the 100,000 turns.
