@@ -57,8 +57,9 @@ let main :=
   The rules are those of the [loan of a cell](lowering.md): the local stays
   where it is and may not move while the later arguments run, and an array made
   for the call is dropped after it.
-- **Elements.** `xs[i]` lends `xs`, runs `i` and copies the element. The array
-  that a call gives, as in `(make ())[0]`, is dropped after that.
+- **Elements.** `xs[i]` lends `xs`, runs `i` and copies the element. The array that a
+  call gives, as in `(make ())[0]`, is dropped after that. An array in a record, as in
+  `p.xs[i]`, stays there while its element is read.
 
 ## Slices
 
@@ -142,9 +143,10 @@ let main :=
 - **One element.** For a `mut` input the words of `xs[i]`, or those of its field
   `xs[i].y` alone, go to records of their own, as a [local that is written](lowering.md)
   has them, and back into the block after the call, also where the call fails, see
-  [lent_elements.lyr](lent_elements.lyr). Unsupported are a part that owns or borrows
-  something, a slice that hides its length, a call that may pause, a partial application
-  that keeps the loan, and `mem.swap xs[i].x xs[i].y` without such a call.
+  [lent_elements.lyr](lent_elements.lyr). `xs` may be a field `p.xs` of a local too, but
+  not inside a function value. Unsupported are a part that owns or borrows something, a
+  slice that hides its length, a call that may pause, a partial application that keeps
+  the loan, and `mem.swap xs[i].x xs[i].y` without such a call.
 - **What the checker proves.** Two exclusive loans never share an element, an exclusive
   loan moves where it is bound again, and only a `ref` input reads through one. The
   generator relies on this and does not look for it again.

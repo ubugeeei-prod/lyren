@@ -80,14 +80,14 @@ let pass_element :=
       | _ when names_vector g b operand       -> false
       | _ when 0 < borrowed_local g b operand -> false
       | _ when 0 < next_sibling b index       -> false
-      | _ -> node_kind b (unwrapped b operand) = tree_name;
+      | _                                     -> true;
     let access := match plain with
-      | true  -> access_of g b operand
+      | true  -> holder_access g b operand
       | false -> unstated_place;
-    let owner := named_owner g b operand;
-    let held  := match owner with
+    let local := find_local g b (path_start b operand);
+    let held  := match local with
       | 0 -> true
-      | _ -> local_mutable g (owner - 1);
+      | _ -> may_change g (local - 1);
     let (action, record) := match access with
       | unstated_place -> not_lowered g (node_start b node)
       | shared_loan    -> failed_pair (refuse g violated_type start)
@@ -101,6 +101,33 @@ let pass_element :=
       | 0 -> 0
       | _ -> push_words g taken record action 0 at
   )
+
+// How the array of an element may be used, which a local or a field of one holds.
+let holder_access :=
+  | (g b : bytes) (operand : u32) : place_access -> (
+    let place := unwrapped b operand;
+    let local := find_local g b (path_start b operand);
+    let ty    := match local with
+      | 0 -> 0
+      | _ -> local_type g (local - 1);
+    match node_kind b place with
+      | 1  -> access_of g b operand
+      | 26 -> match true with
+        | _ when local = 0 -> unstated_place
+        | _ when local_borrowed g (local - 1) -> unstated_place
+        | _ when shows_product ty             -> shared_loan
+        | _ when places_owner ty              -> writable_place
+        | _ when holds_owner ty               -> writable_place
+        | _                                   -> unstated_place
+      | _  -> unstated_place
+  )
+
+// Whether a local is a place of mut or a loan. Any other owner stays as it is.
+let may_change :=
+  | (g : bytes) (index : u32) : bool -> match true with
+    | _ when local_mutable g index         -> true
+    | _ when lendable (local_type g index) -> false
+    | _                                    -> true
 
 let copy_element :=
   | (g b : bytes) (argument index expected : u32) : (u32, u32) -> (
