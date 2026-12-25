@@ -319,18 +319,19 @@ let linux_descriptor :=
   )
 
 // Scan backwards from the last NUL. Push a null pointer, then each
-// string start, including empty arguments. execve(argv[0], argv, NULL).
-// Restore the initial stack on error so argc and argv remain usable.
+// string start, including empty arguments. execve(argv[0], argv, NULL), or with
+// the environment of this program. An error comes back to the caller. Every routine
+// restores rsp at its end, so the strings leave the stack then.
 let linux_exec :=
   | (b : bytes) (inherit : bool) : u32 -> (
     let strings := linux_string b 2;
     let save    := elf_three 72 137 229;
     let end     := elf_two 106 0;
-    let first   := elf_two 227 15;
+    let first   := elf_two 227 13;
     let nul     := elf_three 128 124 15 + elf_two 255 0;
     let skip    := elf_two 117 4;
     let push    := elf_three 141 4 15 + elf_one 80;
-    let next    := elf_two 255 201 + elf_two 235 239;
+    let next    := elf_two 226 243;
     let path    := elf_one 87;
     let vector  := elf_three 72 137 230;
     // rbp holds the first rsp until the routine returns and finds the frame
@@ -342,16 +343,11 @@ let linux_exec :=
         let base := elf_three 72 141 84;
         argc + (base + elf_two 213 16)
       );
-    let call := elf_immediate 184 59 + elf_two 15 5;
-    // Only the report child uses inherited envp. If exec fails, trap in
-    // that child. LRP2 keeps its recoverable errno and initial stack.
-    let failure := match inherit with
-      | true  -> elf_fail 0
-      | false -> elf_three 72 137 236 + linux_result b 2;
+    let call := elf_two 106 59 + elf_one 88 + elf_two 15 5;
     let head := strings + (save + end);
     let loop := first + nul + skip + (push + next);
     let args := path + vector + env;
-    head + loop + args + (call + failure)
+    head + loop + args + (call + linux_result b 2)
   )
 
 // wait4(pid, &status, 0, NULL). Preserve the trap register across the
