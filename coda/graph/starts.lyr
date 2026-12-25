@@ -1,0 +1,80 @@
+// Where the functions of a module start, in the order of their code, and how much
+// work each of them is. So nobody has to step through one to find the next.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.names
+
+let env.package.graph.work
+
+// Eight bytes for each function: its place and its work.
+let row :=
+  | (k : u32) : u32 -> places.starts + 16 + 8 * k
+
+// The number of functions, the end of the last one and the work of all.
+let {public} count :=
+  | (b : bytes) : u32 -> cells.load4 b places.starts
+
+let {public} stop :=
+  | (b : bytes) : u32 -> cells.load4 b (places.starts + 4)
+
+let {public} total :=
+  | (b : bytes) : u32 -> cells.load4 b (places.starts + 8)
+
+let {public} at :=
+  | (b : bytes) (k : u32) : u32 -> cells.load4 b (row k)
+
+let {public} effort :=
+  | (b : bytes) (k : u32) : u32 -> cells.load4 b (row k + 4)
+
+// The place of the first function.
+let {public} first :=
+  | (b : bytes) : u32 -> match count b with
+    | 0 -> stop b
+    | _ -> at b 0
+
+// The place behind function k.
+let {public} after :=
+  | (b : bytes) (k : u32) : u32 -> match k + 1 with
+    | _ when k + 1 = count b -> stop b
+    | _                      -> at b (k + 1)
+
+let {public} set :=
+  | (b : bytes) (k place amount : u32) : u32 -> (
+    let _ := cells.store4 b (row k) place;
+    cells.store4 b (row k + 4) amount
+  )
+
+// Now there are so many functions up to a place.
+let {public} close :=
+  | (b : bytes) (functions end sum : u32) : u32 -> (
+    let _ := cells.store4 b places.starts functions;
+    let _ := cells.store4 b (places.starts + 4) end;
+    cells.store4 b (places.starts + 8) sum
+  )
+
+// Find the functions from one place to another.
+let {public} find :=
+  | (b : bytes) (from last : u32) : u32 -> find_from b from last 0 0
+
+let find_from :=
+  | (b : bytes) (from last k sum : u32) : u32 -> match from with
+    | _ when from = last -> close b k from sum
+    | _ -> (
+      let (next, amount) := work.function b from;
+      let _ := set b k from amount;
+      find_from b next last (k + 1) (sum + amount)
+    )
+
+// Tell every name where its function is, and take the marks of a pass away.
+let {public} place_names :=
+  | (b : bytes) (k : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let from := at b (k - 1);
+      let name := cells.load b from;
+      let _    := names.set_code b name from;
+      let _    := names.set_mark b name 0;
+      place_names b (k - 1)
+    )

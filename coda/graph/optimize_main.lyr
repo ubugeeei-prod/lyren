@@ -25,7 +25,11 @@ let env.package.graph.reader
 
 let env.package.graph.flow
 
+let env.package.graph.code
+
 let env.package.graph.work
+
+let env.package.graph.starts
 
 let env.package.graph.check
 
@@ -48,15 +52,15 @@ let line_room := 400
 
 // The passes that make a program of C0 fast, see README.md.
 let usual :=
-  "some ranges halt share inputs line inline given fold ranges share inputs line embed ranges line uncalled dead charges "
+  "some ranges halt inputs line inline uncalled given fold ranges share embed uncalled ranges line charges dead "
 
-// A pass reads and checks each function, so the work of the module counts
+// A pass goes through each function, so the work of the module counts
 // again for each pass, as it is by then. This much fits the budget of a
 // native tool.
 let most_work := 72000000
 
-// The module is in one of two spaces of this size, and each pass moves it
-// to the other.
+// The module is in one of two spaces of this size. A pass moves it to the other, and
+// so do several together that change one function at a time.
 let room := places.code_stop - places.code
 
 // A pass can make the module this many times larger, but no function larger than what
@@ -65,8 +69,14 @@ let most_growth := 3
 
 let most_code   := 131072
 
-// Where the new module has to end.
+// Where the new module has to end, and how many bytes the function at hand can take.
 let limit := line + line_room
+
+let span  := stand.rest + 16
+
+// A function goes back and forth between its new place and this one while several passes
+// change it.
+let scratch := ranges.extent
 
 // What the output is.
 let output := (
@@ -77,7 +87,7 @@ let output := (
 
 let main :=
   | (_ : u32) -> (
-    let b     := alloc ranges.extent;
+    let b     := alloc (scratch + most_code);
     let last  := take b line |> request_end b;
     let first := after b line;
     let _     := name_passes b first last;
@@ -89,18 +99,21 @@ let main :=
     let _    := reader.module b;
     let stop := cells.load4 b places.code_end;
     let had  := (stop - places.code) / 2;
-    let base := passes.base_cost * work.of b places.code stop;
+    let _    := starts.find b places.code stop;
+    let base := passes.base_cost * starts.total b;
     let left := match base with
       | _ when most_work < base -> too_much 0
       | _                       -> most_work - base;
-    let _ := check.module b;
-    let (at, end, word) := each b kind first last places.code stop left;
-    let _ := match word with
+    let _    := check.module b;
+    let word := each b kind first last left;
+    let _    := match word with
       | _ when word = last -> 0
       | _ -> match kind with
         | new_module   -> too_much 0
         | next_request -> request b first word last
         | changes      -> too_much 0;
+    let at  := starts.first b;
+    let end := starts.stop  b;
     match kind with
       | new_module   -> print.module b at end
       | next_request -> print.module b at end
@@ -187,35 +200,69 @@ let name_passes :=
     )
     | _                  -> 0
 
-// Run the pass of each word over the functions from one place to another, as
-// long as there is enough left for it. Return where the functions stand in the
-// end, and the word that comes next.
+// Run the passes of the words over all functions, as long as there is enough left for
+// them. Return the word that comes next. starts.lyr has the functions, before and after.
 let each :=
-  | (b : bytes) (kind : output) (word last at stop left : u32) : (u32, u32, u32) ->
+  | (b : bytes) (kind : output) (word last left : u32) : u32 -> match word with
+    | _ when word = last -> word
+    | _ -> (
+      let (behind, cost) := together b kind word last left;
+      match behind with
+        | _ when behind = word -> word
+        | _ -> (
+          let at   := starts.first b;
+          let stop := starts.stop  b;
+          let to   := other at;
+          let most := lesser room (most_growth * (stop - at));
+          let _    := cells.store4 b limit (to + most);
+          let _    := passes.prepare b (passes.named b word);
+          let _    := functions b kind word behind 0 to 0 0;
+          let _    := starts.count b |> starts.place_names b;
+          let _    := match all_hold b with
+            | true  -> 0
+            | false -> (
+              let _ := refuse b kind word;
+              let _ := starts.find b at stop;
+              starts.count b |> starts.place_names b
+            );
+          let _ := passes.finish b;
+          each b kind behind last (left - cost)
+        )
+    )
+
+// Return the word behind the passes that go over a function one after the other, and
+// what they cost. The functions are only read, checked and copied once for all of them.
+// A report has all functions of a pass together.
+let together :=
+  | (b : bytes) (kind : output) (word last left : u32) : (u32, u32) -> (
+    let it   := passes.named b word;
+    let cost := passes.cost it * starts.total b;
+    match left with
+      | _ when left < cost -> (word, 0)
+      | _ -> match kind with
+        | changes      -> (after b word, cost)
+        | new_module   -> with_next b it (after b word) last left cost
+        | next_request -> with_next b it (after b word) last left cost
+  )
+
+let with_next :=
+  | (b : bytes) (it : passes.pass) (word last left cost : u32) : (u32, u32) ->
     match word with
-      | _ when word = last -> (at, stop, word)
-      | _ -> (
-        let it   := passes.named b word;
-        let cost := passes.cost it * work.of b at stop;
-        match left with
-          | _ when left < cost -> (at, stop, word)
-          | _ -> (
-            let to   := other at;
-            let most := lesser room (most_growth * (stop - at));
-            let _    := cells.store4 b limit (to + most);
-            let _    := passes.prepare b it at stop;
-            let end  := functions b it kind word at stop to;
-            let _    := place_names b to end;
-            match all_hold b to end with
-              | true  -> each b kind (after b word) last to end (left - cost)
-              | false -> (
-                let _ := refuse b kind word;
-                let _ := place_names b at stop;
-                let _ := passes.finish b;
-                each b kind (after b word) last at stop (left - cost)
-              )
-          )
-      )
+      | _ when word = last -> (word, cost)
+      | _ -> match is_pair it (passes.named b word) with
+        | false -> (word, cost)
+        | true  -> (
+          let next := passes.named b word;
+          let sum  := cost + passes.cost next * starts.total b;
+          match left with
+            | _ when left < sum -> (word, cost)
+            | _                 -> with_next b next (after b word) last left sum
+        )
+
+let is_pair :=
+  | (first second : passes.pass) : bool -> match passes.is_local first with
+    | true  -> passes.is_local second
+    | false -> false
 
 let lesser :=
   | (x y : u32) : u32 -> match x with
@@ -227,61 +274,61 @@ let other :=
     | _ when at < places.other_code -> places.other_code
     | _                             -> places.code
 
-let place_names :=
-  | (b : bytes) (at stop : u32) : u32 -> match at with
-    | _ when at = stop -> 0
-    | _ -> (
-      let _    := names.set_code b (cells.load b at) at;
-      let _    := names.set_mark b (cells.load b at) 0;
-      let next := flow.survey b at;
-      place_names b next stop
-    )
-
 // After a change of calls and inputs together the module stays only if it is right as
 // a whole. Else the one before it does.
 let all_hold :=
-  | (b : bytes) (at stop : u32) : bool -> match passes.is_whole b with
+  | (b : bytes) : bool -> match passes.is_whole b with
     | false -> true
-    | true  -> match hold_from b at stop with
-      | true  -> (
-        let _ := passes.finish b;
-        true
-      )
-      | false -> false
+    | true  -> hold_from b 0
 
 let hold_from :=
-  | (b : bytes) (at stop : u32) : bool -> match at with
-    | _ when at = stop -> true
+  | (b : bytes) (k : u32) : bool -> match k with
+    | _ when k = starts.count b -> true
     | _ -> (
-      let next := check.examine b at;
+      let _ := starts.at b k |> check.examine b;
       match check.refused b with
-        | 0 -> hold_from b next stop
+        | 0 -> hold_from b (k + 1)
         | _ -> false
     )
 
+// Run the passes from one word to another over function k and those behind it. The
+// functions that stay so far end at `to`, and `made` and `sum` are their number and
+// their work. A row of starts.lyr is read before it is written.
 let functions :=
-  | (b : bytes) (it : passes.pass) (kind : output) (word at stop to : u32) : u32 ->
-    match at with
-      | _ when at = stop -> to
-      | _ -> (
-        let next := check.examine b at;
-        let f    := cells.load b at;
-        let _    := leave_room b (stop - next) to;
-        let (how, count, end) := match f with
-          | _ when passes.stays b it f -> function b it at next to
-          | _                          -> (changed, 1, to);
-        let _ := match kind with
-          | new_module   -> 0
-          | next_request -> 0
-          | changes      -> report b word f how count;
-        functions b it kind word next stop end
-      )
+  | (b : bytes) (kind : output) (word behind k to made sum : u32) : u32 -> match k with
+    | _ when k = starts.count b -> starts.close b made to sum
+    | _ -> (
+      let at   := starts.at     b k;
+      let next := starts.after  b k;
+      let load := starts.effort b k;
+      let f    := cells.load b at;
+      let _    := leave_room b (starts.stop b - next) to;
+      match passes.stays b (passes.named b word) f with
+        | false -> (
+          let _ := report b kind word f changed 1;
+          functions b kind word behind (k + 1) to made sum
+        )
+        | true  -> (
+          let (from, stop) := through b kind f word behind at next to;
+          let end := match from with
+            | _ when from = to -> stop
+            | _                -> cells.copy b from stop to;
+          let more := match from with
+            | _ when from = at -> load
+            | _ -> (
+              let (_, new) := work.function b to;
+              new
+            );
+          let _ := starts.set b made to more;
+          functions b kind word behind (k + 1) end (made + 1) (sum + more)
+        )
+    )
 
 // A function may not take the room of those behind it.
 let leave_room :=
   | (b : bytes) (behind to : u32) : u32 -> (
     let end := cells.load4 b limit - behind;
-    lesser end (to + most_code) |> cells.store4 b pen.stop
+    lesser (end - to) most_code |> cells.store4 b span
   )
 
 let outcome := (
@@ -291,8 +338,45 @@ let outcome := (
   | too_large
 )
 
-// Return how a function fared, how many changes there were, and the place
-// after its new or old code.
+// Run the passes over function f. Return the places of its code and behind it then.
+let through :=
+  | (b : bytes) (kind : output) (f word behind at next to : u32) : (u32, u32) ->
+    match passes.is_reading (passes.named b word) with
+      | false -> (at, next)
+      | true  -> (
+        let _ := look_at b at;
+        run b kind f word behind at next to scratch
+      )
+
+// Find the blocks of a function that was checked before.
+let look_at :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let _ := flow.survey b at;
+    code.blocks b at |> cells.load b |> flow.analyse b
+  )
+
+// The tables are those of the function as it is now. New code goes to one of two places
+// in turn.
+let run :=
+  | (b : bytes) (kind : output) (f word behind at next to spare : u32) : (u32, u32) ->
+    match word with
+      | _ when word = behind -> (at, next)
+      | _ -> (
+        let (how, count, end) := function b (passes.named b word) at next to;
+        let _    := report b kind word f how count;
+        let rest := after b word;
+        match how with
+          | unchanged -> run b kind f rest behind at next to    spare
+          | changed   -> run b kind f rest behind to end  spare to
+          | refused   -> (
+            let _ := look_at b at;
+            run b kind f rest behind at next to spare
+          )
+          | too_large -> run b kind f rest behind at next to spare
+      )
+
+// Return how a function fared, how many changes there were, and the place after its new
+// code.
 let function :=
   | (b : bytes) (it : passes.pass) (at next to : u32) : (outcome, u32, u32) ->
     match next - at with
@@ -300,14 +384,15 @@ let function :=
         let _     := stand.begin b at;
         let count := passes.find b it at;
         match count with
-          | 0 -> (unchanged, 0, keep b at next to)
-          | _ -> attempt b at next to count
+          | 0 -> (unchanged, 0, to)
+          | _ -> attempt b at to count
       )
-      | _                            -> (too_large, 0, keep b at next to)
+      | _                            -> (too_large, 0, to)
 
 // The new code only stays if the verifier accepts it.
 let attempt :=
-  | (b : bytes) (at next to count : u32) : (outcome, u32, u32) -> (
+  | (b : bytes) (at to count : u32) : (outcome, u32, u32) -> (
+    let _   := cells.store4 b pen.stop (to + cells.load4 b span);
     let end := rewrite.function b at to;
     match pen.space_of b with
       | places.fits -> match passes.is_whole b with
@@ -316,15 +401,20 @@ let attempt :=
           let _ := check.examine b to;
           match check.refused b with
             | 0 -> (changed, count, end)
-            | _ -> (refused, count, keep b at next to)
+            | _ -> (refused, count, to)
         )
-      | places.overflows -> (too_large, count, keep b at next to)
+      | places.overflows -> (too_large, count, to)
   )
 
-let keep :=
-  | (b : bytes) (at next to : u32) : u32 -> cells.copy b at next to
-
+// Only a report says what became of a function.
 let report :=
+  | (b : bytes) (kind : output) (word f : u32) (how : outcome) (count : u32) : u32 ->
+    match kind with
+      | new_module   -> 0
+      | next_request -> 0
+      | changes      -> tell b word f how count
+
+let tell :=
   | (b : bytes) (word f : u32) (how : outcome) (count : u32) : u32 -> match how with
     | unchanged -> 0
     | changed   -> (

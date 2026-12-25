@@ -55,7 +55,8 @@ fail.
 random graphs of up to 31 blocks, many of them with loops that have several
 entries. For each pair of blocks it looks for a way from the entry to the one
 without the other. It shares no code with
-[dominators.lyr](../../../../coda/graph/dominators.lyr).
+[dominators.lyr](../../../../coda/graph/dominators.lyr) and the quick search in
+[flow.lyr](../../../../coda/graph/flow.lyr), and holds both to it.
 
 [compile.txt](compile.txt) has the same form for the
 [compiler](../../../../coda/graph/README.md#compile-a-module). It also refuses

@@ -414,8 +414,8 @@ The [passes on calls](#passes-on-calls) come before all of these, as
 A program of C0 needs fewer of them. The line `all` stands for `some` with these:
 
 ```text
-ranges halt share inputs line inline given fold ranges share inputs line embed ranges
-line uncalled dead charges
+ranges halt inputs line inline uncalled given fold ranges share embed uncalled ranges
+line charges dead
 ```
 
 `./x boot` and [`lyren build`](../arch/x64/README.md#programs-of-lyren-build) use it.
@@ -452,17 +452,22 @@ register then, and `ranges` learns something about x.
 ### Size of a request
 
 A request has a price, and 72,000,000 is the most. To read, check and print the
-module costs 31 times its [work](#refusals). Each pass costs 13 to 40 times the
+module costs 31 times its [work](#refusals). Each pass costs 6 to 40 times the
 work of the module at that moment, as `cost` in [passes.lyr](passes.lyr) says. So
-any single pass fits for 1,000,000 units of work, and all passes in the first order
-above fit for 187,000.
+any single pass fits for 1,000,000 units of work, all passes in the first order above
+fit for 202,000 and those of `all` for 187,000.
+
+Passes that change one function without a look at others go over each function together
+if they follow one another, so it is only read, checked and written once. `dead`,
+`pure` and the passes on calls do not. A report has all functions of one pass together,
+so it takes longer. What it says is the same.
 
 For a larger module write `some` in the place of `write`. The answer is the module if
 all passes fit. Else it is the request for the passes that are left, with the
 module behind it, and goes into the tool once more:
 
 ```text
-some line inline given fold ranges share inputs line embed ranges line uncalled dead charges
+some fold ranges share embed uncalled ranges line charges dead
 {"version":1,"exports":["main"],"functions":[
 ...
 ```
@@ -598,8 +603,10 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [reader.lyr](reader.lyr) | The text of a module into cells |
 | [code.lyr](code.lyr) | Steps through the cells |
 | [dominators.lyr](dominators.lyr) | The block above each one, found in nearly linear time |
-| [flow.lyr](flow.lyr) | Blocks, their order and which ones dominate others |
+| [flow.lyr](flow.lyr) | Blocks, their order and which ones dominate others. A small function has a quicker search for that |
+| [homes.lyr](homes.lyr) | The block and the type of each value |
 | [work.lyr](work.lyr) | How much a tool has to do for a module |
+| [starts.lyr](starts.lyr) | The place and the work of each function |
 | [check.lyr](check.lyr) | The rules of the graph |
 | [number.lyr](number.lyr) | What each operation computes |
 | [bounds.lyr](bounds.lyr) | The least and the greatest number that an operation can give, and what a result says about the inputs |

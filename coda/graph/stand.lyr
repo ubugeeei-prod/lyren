@@ -7,17 +7,19 @@ let env.package.graph.cells
 
 let env.package.graph.words
 
+let env.package.graph.names
+
 let env.package.graph.code
 
 let env.package.graph.flow
 
-// Two bytes for each value: the number of the one that stands for it, which
-// is its own at first, or from 32768 on the row of a literal.
-let table := places.own
+let env.package.graph.homes
 
-// Two bytes for each value: the cell of its instruction, counted from the
-// start of the function, or 0 for an input of a block.
-let definitions := places.own + 32768
+// Four bytes for each value. The first two have the number of the one that stands for
+// it, which is its own at first, or from 32768 on the row of a literal. The others have
+// the cell of its instruction, counted from the start of the function, or 0 for an
+// input of a block.
+let table := places.own
 
 // Two bytes for each value that every pass can use on its own.
 let {public} spare := places.own + 65536
@@ -67,10 +69,10 @@ let {public} meaning := (
 )
 
 let direct :=
-  | (b : bytes) (v : u32) : u32 -> cells.load b (table + 2 * v)
+  | (b : bytes) (v : u32) : u32 -> cells.load b (table + 4 * v)
 
 let {public} set :=
-  | (b : bytes) (v to : u32) : u32 -> cells.store b (table + 2 * v) to
+  | (b : bytes) (v to : u32) : u32 -> cells.store b (table + 4 * v) to
 
 // The value or the literal that stands for a value in the end.
 let {public} resolve :=
@@ -123,7 +125,7 @@ let {public} set_literal :=
 // The place of the instruction that defines a value, or 0 for an input.
 let {public} definition :=
   | (b : bytes) (v : u32) : u32 -> (
-    let index := cells.load b (definitions + 2 * v);
+    let index := cells.load b (table + 4 * v + 2);
     match index with
       | 0 -> 0
       | _ -> cells.load4 b start + 2 * index
@@ -205,27 +207,28 @@ let {public} is_loop :=
 let {public} mark_loop :=
   | (b : bytes) : u32 -> put (b, loops, 1)
 
-// Start with every value standing for itself. The function was checked.
+// Start with every value standing for itself. The function was checked once, and flow.lyr
+// knows its blocks. Tell also where its values are, so nothing has to check it again.
 let {public} begin :=
   | (b : bytes) (at : u32) : u32 -> (
-    let _ := cells.store4 b start at;
-    let _ := cells.store4 b literal_count 0;
-    let _ := put (b, loops, 0);
-    code.blocks b at |> cells.load b |> blocks b 0
+    let _     := cells.store4 b start at;
+    let _     := cells.store4 b literal_count 0;
+    let _     := put (b, loops, 0);
+    let count := code.blocks b at |> cells.load b;
+    blocks b 0 count 0 |> cells.store b places.value_count
   )
 
 let blocks :=
-  | (b : bytes) (n count : u32) : u32 -> match n with
-    | _ when n = count -> 0
+  | (b : bytes) (n count v : u32) : u32 -> match n with
+    | _ when n = count -> v
     | _ -> (
-      let _     := set_way b n 0;
-      let _     := cells.store4 b (block_row n + 4) 0;
-      let list  := flow.start b n;
-      let first := flow.first_value b n;
-      let next  := first + cells.load b list;
-      let _     := define b 0 first next;
-      let _     := instructions b (code.after_list b list) (flow.ending b n) next;
-      blocks b (n + 1) count
+      let _    := set_way b n 0;
+      let _    := cells.store4 b (block_row n + 4) 0;
+      let _    := flow.set_first_value b n v;
+      let list := flow.start b n;
+      let next := define_all b n (list + 2) (code.after_list b list) 0 v;
+      instructions b n (code.after_list b list) (flow.ending b n) next
+        |> blocks b (n + 1) count
     )
 
 let settled_at :=
@@ -239,7 +242,7 @@ let {public} is_settled :=
   | (b : bytes) (at : u32) : bool -> get (b, settled_at b at) = 1
 
 // What becomes of a charge at a place: it stays, goes, or takes a new amount.
-// New amounts live at places.extent (four bytes for each cell of the function,
+// New amounts live at places.notes (four bytes for each cell of the function,
 // inside ranges.extent), which no other pass uses while charges runs.
 let {public} charge_state := (
   | charge_stays
@@ -248,7 +251,7 @@ let {public} charge_state := (
 )
 
 let charge_at :=
-  | (b : bytes) (at : u32) : u32 -> places.extent + 2 * (at - cells.load4 b start)
+  | (b : bytes) (at : u32) : u32 -> places.notes + 2 * (at - cells.load4 b start)
 
 let {public} drop_charge :=
   | (b : bytes) (at : u32) : u32 -> put (b, settled_at b at, 1)
@@ -265,31 +268,56 @@ let {public} charge_of :=
     | 1 -> charge_gone
     | _ -> cells.load4 b (charge_at b at) |> charge_changed
 
+// A value of block n. Its own instruction is at a cell with this index.
 let define :=
-  | (b : bytes) (index v stop : u32) : u32 -> match v with
-    | _ when v = stop -> 0
-    | _ -> (
-      let _ := set b v v;
-      let _ := cells.store b (definitions + 2 * v) index;
-      let _ := mark_live b v;
-      define b index (v + 1) stop
-    )
+  | (b : bytes) (n index type v : u32) : u32 -> (
+    let _ := cells.store4 b (table + 4 * v) (v + 65536 * index);
+    let _ := homes.set b v n type;
+    let _ := mark_live b v;
+    v + 1
+  )
+
+// One value for each type in the cells from one place to another.
+let define_all :=
+  | (b : bytes) (n at stop index v : u32) : u32 -> match at with
+    | _ when at = stop -> v
+    | _ -> define b n index (cells.load b at) v
+      |> define_all b n (at + 2) stop index
 
 let instructions :=
-  | (b : bytes) (at stop v : u32) : u32 -> match at with
-    | _ when at = stop -> 0
+  | (b : bytes) (n at stop v : u32) : u32 -> match at with
+    | _ when at = stop -> v
     | _ -> (
-      let next := v + code.defined b at;
-      let _    := define b ((at - cells.load4 b start) / 2) v next;
-      let _    := match code.form b at with
-        | words.literal  -> match code.type b at with
-          | 0 -> set_literal b v (cells.load4 b (at + 2)) 0
-          | _ -> cells.load4 b (at + 6) |> set_literal b v (cells.load4 b (at + 2))
-        | words.pair     -> 0
-        | words.single   -> 0
-        | words.calling  -> put (b, settled_at b at, 0)
-        | words.acting   -> put (b, settled_at b at, 0)
-        | words.charging -> put (b, settled_at b at, 0)
-        | words.formless -> 0;
-      instructions b (code.after b at) stop next
+      let index := (at - cells.load4 b start) / 2;
+      let op    := code.operation b at;
+      let next  := match words.form_of op with
+        | words.literal  -> (
+          let type := code.type b at;
+          let more := define b n index type v;
+          let _    := match type with
+            | 0 -> set_literal b v (cells.load4 b (at + 2)) 0
+            | _ -> cells.load4 b (at + 6) |> set_literal b v (cells.load4 b (at + 2));
+          more
+        )
+        | words.pair     -> match op with
+          | _ when op < words.first_comparison -> define b n index (code.type b at) v
+          | _                                  -> define b n index 0 v
+        | words.single   -> define b n index (1 - words.single_type op) v
+        | words.calling  -> (
+          let _    := put (b, settled + index, 0);
+          let list := cells.load b (at + 2) |> names.code b |> code.results b;
+          define_all b n (list + 2) (code.after_list b list) index v
+        )
+        | words.acting   -> (
+          let _ := put (b, settled + index, 0);
+          match words.given op with
+            | 0 -> v
+            | _ -> define b n index 0 v
+        )
+        | words.charging -> (
+          let _ := put (b, settled + index, 0);
+          v
+        )
+        | words.formless -> v;
+      instructions b n (code.after b at) stop next
     )
