@@ -637,7 +637,7 @@ a scope, a task in any value but a product, the regions of providers,
 updates of [products with labels](products.md) that no
 record declares, positional and spread record arguments, projections that move a
 field or lend it exclusively, the leading-dot projection function `.name`, labeled or
-`lazy` payloads, copying an array, a record with parameters that holds one of its
+`lazy` payloads, a record with parameters that holds one of its
 own type, a loan or a cell by its declaration, selections inside an import list,
 a selected name in a pattern that is no constructor, scopes beyond one module
 and on local bindings, abstract types with default evidence, a constructor set

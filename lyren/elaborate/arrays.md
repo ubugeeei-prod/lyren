@@ -40,8 +40,11 @@ end, as in the arm for `false` of `match n < 4`, the index is a type error. With
 proof either way the program checks the index and fails with `bounds`, where the [row of
 effects](effects.md#checks) lets it. Indexing a text is a type error, by
 [chapter 14](../.x/spec/14-data.md#text-representations). An array copies if its elements
-do ([chapter 21](../.x/spec/21-resources.md#copying)). A second use of an option, a tuple
-or a record that holds an array is unsupported.
+do ([chapter 21](../.x/spec/21-resources.md#copying)), and so do an option, a tuple, a
+result, a sum and a record that hold one. `let q := p;` and `let c := p.xs;` give copies
+that no write to `p` changes, see [held arrays](../.x/tests/types/arrays/held.lyr). A
+pattern below a loan still lends such a part instead of copying it. Native code
+copies all of them but a sum of the unit.
 [Chapter 10](../.x/spec/10-elaboration.md#application) lends the
 elements of an array where a loan of a slice of them belongs. That view is
 missing, so such an argument is unsupported, while shared access to an array
