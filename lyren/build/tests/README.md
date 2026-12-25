@@ -68,9 +68,10 @@ development configurations leaves a warm build untouched, that a build
 requested from inside nested `.x` directories ignores them, that `lyren test
 .x` reports them, and that an edited configuration which keeps the plan
 replans without rerunning the action. rules.lyr covers lint tasks that run a
-rule of the repository, also in a checkout that it makes with `git init`. The
-program observes exit status, diagnostics and files on disk rather than the
-trace, so it also runs against the Darwin package.
+rule of the repository, also in a checkout that it makes with `git init`. A lint
+task, a build and a task must also name a missing source and its target in the same
+words. The program observes exit status, diagnostics and files on disk rather than
+the trace, so it also runs against the Darwin package.
 
 [nested.lyr](nested.lyr) runs as its own program on the workspace in
 [nested](nested/.config.lyr), whose package `kit` lists a package that lists

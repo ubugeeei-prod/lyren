@@ -559,8 +559,10 @@ For E19 the caret points at the unresolved identifier. Lint displays up to 200
 findings per file and reports truncation. Workspace build positions refer to
 the concatenated target source. Type errors in generated test code refer to the
 expanded suite. Host failures without a source location carry the CLI code. Their
-message names a source that lyren cannot read or that a tool stopped on. A tool
-without fuel first writes a plain line such as `fmt: Out of fuel`.
+message names a source that lyren cannot read or that a tool stopped on. If a
+target has the source, its label follows, as in
+`Missing source file app/core.lyr of //app:core`. A tool without fuel first writes
+a plain line such as `fmt: Out of fuel`.
 
 Build the renderer in this order.
 

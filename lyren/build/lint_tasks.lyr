@@ -266,6 +266,40 @@ let has_source :=
     | _ when column_is b i "suite"  -> true
     | _                             -> column_is b i "library"
 
+// The path of a source below the workspace, with the first target that has it. The
+// walk starts at the first row. It keeps the place of the next member and the member
+// row of the package.
+let owned_source :=
+  | (b : bytes) (i member owner path : u32) : u32 -> (
+    let next := line_end b i + 1;
+    match true with
+      | _ when get (b, i) = 0 -> path
+      | _ when column_is b i "package" -> (
+        let row := member_row b member;
+        owned_source b next (line_end b row + 1) row path
+      )
+      | _ when has_source b i -> match same path (declared_source b owner i) with
+        | true  -> cat path (literal " of ") (row_label b owner i)
+        | false -> owned_source b next member owner path
+      | _                     -> owned_source b next member owner path
+  )
+
+// The path in row i, which starts at the package. That may be the workspace itself.
+let declared_source :=
+  | (b : bytes) (owner i : u32) : u32 -> (
+    let dir    := column b (third_column b owner);
+    let source := column b (third_column b i);
+    match is dir "." with
+      | true  -> source
+      | false -> cat dir (literal "/") source
+  )
+
+let row_label :=
+  | (b : bytes) (owner i : u32) : u32 -> (
+    let start := cat (literal "//") (column b (stop b owner + 1)) (literal ":");
+    append start (column b (stop b i + 1))
+  )
+
 // Put the path in a column behind the first n bytes and return the length of both.
 // The longer path of an input before this one may still stand there, so end it.
 let input_path :=
@@ -290,7 +324,7 @@ let visit_config :=
 // without room in the window goes to the store before its key is known.
 let visit_input :=
   | (walk : input_walk) (n at : u32) : u32 -> (
-    let input_walk (_, (path, _), text, keys, found) := walk;
+    let input_walk (b, (path, root), text, keys, found) := walk;
     let fd    := host_open (0, 0, path);
     let count := match fd with
       | _ when fd < 2147483648 -> read_window fd text 0
@@ -301,7 +335,12 @@ let visit_input :=
         0
       )
       | _ when count < 2147483648 -> read_fd fd
-      | _                         -> source_file (first_bytes path n);
+      | _ -> match found_at path with
+        | readable whole -> read_fd whole
+        | unopened why   -> (
+          let rel := slice (first_bytes path n) (root + 1) n;
+          unread_source why (owned_source b 0 0 0 rel)
+        );
     let start := hash_bytes path 0 n (1, 1);
     let hash  := match long with
       | 0 -> hash_bytes text 0 count start

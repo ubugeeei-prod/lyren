@@ -50,21 +50,44 @@ let lint_rule :=
     checked_status (dir, lyren_request driver dir "\tlint", 0)
   )
 
-// The inputs of the built-in linter share the buffer of their paths. A source that
-// names the directory of its package must not pass as the module before it.
+// A source that nobody can read stops every command with the same words, which name
+// the target that has it. The inputs of the built-in linter share the buffer of their
+// paths, so a source that names the directory of its package must not pass as the
+// module before it.
 let unread_inputs :=
   | (driver work : u32) : u32 -> (
-    let dir := fixture_copy work "unread inputs";
-    let _   := unread_input driver dir "\".\"" "Cannot read source file ";
-    unread_input driver dir "\"none.lyr\"" "Missing source file "
+    let dir     := fixture_copy work "unread inputs";
+    let _       := app_source dir "\".\"";
+    let _       := refuses driver dir "\tlint" "Cannot read source file app\n";
+    let _       := app_source dir "\"none.lyr\"";
+    let missing := "Missing source file app/none.lyr of //app:run\n";
+    let _       := refuses driver dir "\tlint" missing;
+    let _       := refuses driver dir "\tbuild\t//app:run" missing;
+    let _       := refuses driver dir "\trun\tcheck" missing;
+    let _       := system_call "/bin/mkdir\t" (under dir "app/none.lyr");
+    let closed  := "Cannot read source file app/none.lyr of //app:run\n";
+    let _       := refuses driver dir "\tlint" closed;
+    let _       := refuses driver dir "\tbuild\t//app:run" closed;
+    unread_library driver (under work "unread package")
   )
 
-let unread_input :=
-  | (driver dir : u32) (source reason : bytes) : u32 -> (
-    let _     := app_source dir source;
-    let found := checked_status (dir, lyren_request driver dir "\tlint", 1);
-    let _     := expect_text found reason;
-    expect_text found "/unread inputs/app"
+// A package without a workspace is its own member. Its program depends on a library
+// whose source is gone.
+let unread_library :=
+  | (driver dir : u32) : u32 -> (
+    let _      := system_call "/bin/cp\t-R\tlyren/build/tests/packages/shared\t" dir;
+    let _      := system_call "/bin/rm\t" (under dir "constant.lyr");
+    let config := under dir ".config.lyr";
+    let named  := replace (file config) "(lib" "(binary, lib";
+    let _      := save config (replace named "lib (name := \"f" "binary (name := \"f");
+    let reason := "Missing source file constant.lyr of //package:constant\n";
+    refuses driver dir "\tbuild\t//package:facade" reason
+  )
+
+let refuses :=
+  | (driver dir : u32) (request reason : bytes) : u32 -> (
+    let found := checked_status (dir, lyren_request driver dir request, 1);
+    expect_text found reason
   )
 
 // The rule's stamp is named after its path. The rule leaves nothing else on
