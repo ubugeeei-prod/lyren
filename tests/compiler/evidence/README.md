@@ -160,6 +160,7 @@ helpers of [binders.lyr](binders.lyr).
 | `declaration`, `keyword`, `between`, `commented_keyword` | A declaration's header, from its `let`, has an empty scope, also with a comment between `let` and the name. Spacing before `let` leaves the previous declaration in place. |
 | `declared`, `signed_binder`, `introduced` | A written signature is the declaration's goal. Each binder of its clause expects the rest of it. |
 | `group_body`, `usage`, `shadowed`, `second_arm` | Grouped lines, written usage, a hidden outer binder and a fresh clause scope |
+| `inserted_level` | A level that a clause inserts stands before the input that names it. |
 | `used_before`, `used_above`, `read_ahead` | A name that stands further down has its type at a use above it. |
 | `dimension` | A dimension stands in the context with the type `dimension`. Its term can have ASCII signs. |
 | `mismatch`, `within_error`, `unparsed`, `comment` | Partial state after E38, E31 and E30 in the cursor's own declaration |
