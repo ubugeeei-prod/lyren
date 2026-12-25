@@ -197,8 +197,9 @@ generic function. The `()` of `get ()` does not tell the type, so the checker do
 of the [settling filter](README.md) hands over what each use gave the parameters that an
 entry names, and [told.lyr](../generate/told.lyr) makes the instances from it. A clause
 of a handler has no written type for the inputs of such an operation, see `type_open` in
-[arena.lyr](../syntax/arena.lyr). Its handler tells the generator what they are. Uses of
-other functions hand over nothing.
+[arena.lyr](../syntax/arena.lyr). Its handler tells the generator what they are. A use of
+any other function hands over the parameters that none of its inputs names, as the `a`
+of `empty : () -> tree a`, see `ask_untold` in [indices.lyr](indices.lyr).
 
 ## In native code
 
