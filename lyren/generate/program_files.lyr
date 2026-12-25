@@ -1,0 +1,356 @@
+// What the program of a user asks of the file system beside whole files, see
+// program_host.lyr. The names of the calls are those of file_process.lyr.
+
+// The number that Linux has for octets that are no UTF-8. macOS uses it for a number
+// that is too large for its field, which none of these calls gives, so it means the
+// same there.
+let not_text := 84
+
+// The octets of a text as a name of the system, and whether they are one. The system
+// would end a name at a zero octet and take another file.
+let system_name :=
+  | (m : bytes) (text room : u32) : (bool, bytes) -> (
+    let (start, length) := text_span m text;
+    let named := count_zeros m start (start + length) 0 = 0;
+    (named, copy_behind m start length (length + 1 + room))
+  )
+
+// Two names in one region and where the second one starts.
+let system_names :=
+  | (m : bytes) (first second : u32) : (bool, u32, bytes) -> (
+    let (start, length)  := text_span m first;
+    let (after, further) := text_span m second;
+    let zeros := count_zeros m start (start + length) 0;
+    let later := count_zeros m after (after + further) 0;
+    let names := name_bytes m (length + further + 2);
+    let _     := copy_out m names start 0 length;
+    let _     := copy_behind_name m names after (length + 1) further;
+    (zeros + later = 0, length + 1, names)
+  )
+
+let copy_behind_name :=
+  | (m to : bytes) (from at count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (to, at, get (m, from));
+      copy_behind_name m to (from + 1) (at + 1) (count - 1)
+    )
+
+// An answer of the system as the words of a result that holds nothing.
+let settled :=
+  | (answer : u32) : (u32, u32) -> match host_failed answer with
+    | true  -> (1, 0 - answer)
+    | false -> (0, 0)
+
+let refused_name := 4294967274
+
+let host_make :=
+  | (m : bytes) (mode path : u32) : (u32, u32) -> (
+    let (named, name) := system_name m path 0;
+    match named with
+      | true  -> settled (host_make_folder (mode, name))
+      | false -> settled refused_name
+  )
+
+let host_mode :=
+  | (m : bytes) (mode path : u32) : (u32, u32) -> (
+    let (named, name) := system_name m path 0;
+    match named with
+      | true  -> settled (host_set_mode (mode, name))
+      | false -> settled refused_name
+  )
+
+let host_drop_file :=
+  | (m : bytes) (path : u32) : (u32, u32) -> (
+    let (named, name) := system_name m path 0;
+    match named with
+      | true  -> settled (host_remove_file name)
+      | false -> settled refused_name
+  )
+
+let host_drop_folder :=
+  | (m : bytes) (path : u32) : (u32, u32) -> (
+    let (named, name) := system_name m path 0;
+    match named with
+      | true  -> settled (host_remove_folder name)
+      | false -> settled refused_name
+  )
+
+let host_move :=
+  | (m : bytes) (from to : u32) : (u32, u32) -> (
+    let (named, second, names) := system_names m from to;
+    match named with
+      | true  -> settled (host_rename (second, names))
+      | false -> settled refused_name
+  )
+
+let host_link_path :=
+  | (m : bytes) (from to : u32) : (u32, u32) -> (
+    let (named, second, names) := system_names m from to;
+    match named with
+      | true  -> settled (host_link (second, names))
+      | false -> settled refused_name
+  )
+
+let host_point :=
+  | (m : bytes) (target path : u32) : (u32, u32) -> (
+    let (named, second, names) := system_names m target path;
+    match named with
+      | true  -> settled (host_symlink (second, names))
+      | false -> settled refused_name
+  )
+
+// The octets behind the built texts as the words of a result with a text.
+let text_answer :=
+  | (m : bytes) (start length : u32) : (u32, u32) ->
+    match utf8_end m start (start + length) = start + length with
+      | true  -> (0, text_over m (built_octets m length) length)
+      | false -> (1, not_text)
+
+let host_text :=
+  | (m : bytes) (path : u32) : (u32, u32) -> (
+    let file := open_named m path 0 0;
+    match host_failed file with
+      | true  -> (1, 0 - file)
+      | false -> (
+        let count := read_whole m file 0;
+        let _     := host_close file;
+        match host_failed count with
+          | true  -> (1, 0 - count)
+          | false -> text_answer m (built_room m count) count
+      )
+  )
+
+// Most links hold a short path, and none more than 4,095 octets. One that fills the
+// room is read again with more, since nothing gives room for names back.
+let host_link_text :=
+  | (m : bytes) (path : u32) : (u32, u32) -> (
+    let (count, second, name) := read_link m path 256;
+    match count with
+      | 256 -> (
+        let (whole, start, longer) := read_link m path 4096;
+        link_answer m whole start longer
+      )
+      | _   -> link_answer m count second name
+  )
+
+let read_link :=
+  | (m : bytes) (path room : u32) : (u32, u32, bytes) -> (
+    let (named, name) := system_name m path room;
+    let second := size name - room;
+    match named with
+      | true  -> (host_readlink (second, name), second, name)
+      | false -> (refused_name, second, name)
+  )
+
+let link_answer :=
+  | (m : bytes) (count second : u32) (name : bytes) : (u32, u32) ->
+    match host_failed count with
+      | true  -> (1, 0 - count)
+      | false -> (
+        let start := built_room m count;
+        let _     := copy_in m name second start count;
+        text_answer m start count
+      )
+
+let copy_in :=
+  | (m from : bytes) (i to count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (m, to, get (from, i));
+      copy_in m from (i + 1) (to + 1) (count - 1)
+    )
+
+// The folder in which the program runs.
+let host_working :=
+  | (m : bytes) : (u32, u32) -> (
+    let name   := name_bytes m 4096;
+    let answer := host_folder name;
+    match host_failed answer with
+      | true  -> (1, 0 - answer)
+      | false -> (
+        let count := name_length name 0;
+        let start := built_room m count;
+        let _     := copy_in m name 0 start count;
+        text_answer m start count
+      )
+  )
+
+let name_length :=
+  | (name : bytes) (i : u32) : u32 -> match get (name, i) with
+    | 0 -> i
+    | _ -> name_length name (i + 1)
+
+// What the system says about a file: its mode, the nanoseconds of its last change, its
+// size and the seconds of that change, each of the last two with the low word first.
+// follow is 1 for the file to which a link leads, and 0 for the link itself.
+let host_facts :=
+  | (m : bytes) (follow path : u32) : (u32, u32, u32, u32, u32, u32, u32) -> (
+    let (named, name) := system_name m path 144;
+    let second := size name - 144;
+    let answer := match named with
+      | true  -> match follow with
+        | 0 -> host_lstat (second, name)
+        | _ -> host_stat  (second, name)
+      | false -> refused_name;
+    match host_failed answer with
+      | true  -> (1, 0 - answer, 0, 0, 0, 0, 0)
+      | false -> match get (name, second) with
+        | 4 -> (
+          let mode := word_at name (second + 4) % 65536;
+          given_facts name mode (second + 96) (second + 48)
+        )
+        | _ -> (
+          let mode := word_at name (second + 24);
+          given_facts name mode (second + 48) (second + 88)
+        )
+  )
+
+let given_facts :=
+  | (from : bytes) (mode length time : u32) : (u32, u32, u32, u32, u32, u32, u32) -> (
+    let nanos := word_at from (time + 8);
+    let low   := word_at from length;
+    let high  := word_at from (length + 4);
+    (0, mode, nanos, low, high, word_at from time, word_at from (time + 4))
+  )
+
+// What a folder holds, as one text: for each name a letter for its kind, the name and
+// a zero octet. The records of the system lie where the text grows, and each of them
+// is longer than its part of the text.
+let host_names :=
+  | (m : bytes) (path : u32) : (u32, u32) -> (
+    let folder := open_named m path 0 0;
+    match host_failed folder with
+      | true  -> (1, 0 - folder)
+      | false -> (
+        let count := read_names m folder 0;
+        let _     := host_close folder;
+        match host_failed count with
+          | true  -> (1, 0 - count)
+          | false -> text_answer m (built_room m count) count
+      )
+  )
+
+let read_names :=
+  | (m : bytes) (folder count : u32) : u32 -> (
+    let at := built_room m (count + 32768) + count;
+    let n  := host_entries (folder, at, 32768, m);
+    match n with
+      | 0 -> count
+      | _ when host_failed n -> n
+      | _ -> (
+        let end := keep_names m (get (m, at)) at (at + n) at;
+        read_names m folder (count + end - at)
+      )
+  )
+
+// Turn the records from i to stop into text at to, and return where that ends. named
+// is the place of a name in its record.
+let keep_names :=
+  | (m : bytes) (named i stop to : u32) : u32 -> match i < stop with
+    | false -> to
+    | true  -> (
+      let next := i + get (m, i + 16) + get (m, i + 17) * 256;
+      let name := i + named;
+      match names_folder m name with
+        | true  -> keep_names m named next stop to
+        | false -> (
+          let kind := kind_letter (get (m, name - 1));
+          let _    := put (m, to, kind);
+          let end  := keep_name m name (to + 1);
+          keep_names m named next stop end
+        )
+    )
+
+// Whether a name is . or .., which every folder has.
+let names_folder :=
+  | (m : bytes) (name : u32) : bool -> match get (m, name) with
+    | 46 -> match get (m, name + 1) with
+      | 0  -> true
+      | 46 -> get (m, name + 2) = 0
+      | _  -> false
+    | _  -> false
+
+let keep_name :=
+  | (m : bytes) (name to : u32) : u32 -> (
+    let octet := get (m, name);
+    let _     := put (m, to, octet);
+    match octet with
+      | 0 -> to + 1
+      | _ -> keep_name m (name + 1) (to + 1)
+  )
+
+// f for a file, d for a folder, l for a link, o for anything else and ? if the file
+// system does not say.
+let kind_letter :=
+  | (kind : u32) : u32 -> match kind with
+    | 0  -> 63
+    | 4  -> 100
+    | 8  -> 102
+    | 10 -> 108
+    | _  -> 111
+
+// How a file is opened: 0 for a new one or in place of an old one, 1 to add to its
+// end and 2 for a new one alone.
+let host_save_bytes :=
+  | (m : bytes) (how path start length : u32) : (u32, u32) -> match how with
+    | 0 -> save_octets m path 577  438 start length
+    | 1 -> save_octets m path 1089 438 start length
+    | 2 -> save_octets m path 193  438 start length
+    | _ -> settled refused_name
+
+let host_save_text :=
+  | (m : bytes) (how path text : u32) : (u32, u32) -> (
+    let (start, length) := text_span m text;
+    host_save_bytes m how path start length
+  )
+
+// Copy a file and its mode. The pieces lie behind the built texts for a while, so a
+// file of any size takes no room.
+let host_copy :=
+  | (m : bytes) (from to : u32) : (u32, u32) -> (
+    let (tag, facts, _, _, _, _, _) := host_facts m 1 from;
+    match tag with
+      | 0 -> (
+        let mode := facts % 4096;
+        let file := open_named m from 0 0;
+        match host_failed file with
+          | true  -> (1, 0 - file)
+          | false -> (
+            let (failed, cause) := copy_opened m file to mode;
+            let _ := host_close file;
+            (failed, cause)
+          )
+      )
+      | _ -> (1, facts)
+  )
+
+let copy_opened :=
+  | (m : bytes) (file to mode : u32) : (u32, u32) -> (
+    let target := open_named m to 577 mode;
+    match host_failed target with
+      | true  -> (1, 0 - target)
+      | false -> (
+        let (tag, cause) := copy_pieces m file target;
+        let closed := host_close target;
+        match tag with
+          | 0 when host_failed closed -> (1, 0 - closed)
+          | 0                         -> host_mode m mode to
+          | _                         -> (tag, cause)
+      )
+  )
+
+let copy_pieces :=
+  | (m : bytes) (file target : u32) : (u32, u32) -> (
+    let at := built_room m 65536;
+    let n  := host_read (file, at, 65536, m);
+    match n with
+      | 0 -> (0, 0)
+      | _ when host_failed n -> (1, 0 - n)
+      | _ -> (
+        let (tag, cause) := give_rest m target at n;
+        match tag with
+          | 0 -> copy_pieces m file target
+          | _ -> (tag, cause)
+      )
+  )

@@ -22,8 +22,9 @@ If `main` gives an `exit` as [chapter 30](../.x/spec/30-execution.md#program-ent
 has it, the program prints no value. The entry ends with
 `machine_exit m outcome result` then, and the status is the one that `main` says.
 
-Join [program.lyr](program.lyr), [program_host.lyr](program_host.lyr), `process.lyr` and `host_process.lyr` of the
-[native backends](../compiler/backends/native/), runtime.lyr,
+Join [program.lyr](program.lyr), [program_host.lyr](program_host.lyr),
+[program_files.lyr](program_files.lyr), `process.lyr`, `host_process.lyr` and
+`file_process.lyr` of the [native backends](../compiler/backends/native/), runtime.lyr,
 runtime_integers.lyr, runtime_quotients.lyr, runtime_vectors.lyr, runtime_utf8.lyr,
 [runtime_floats.lyr](runtime_floats.lyr) if the first
 line of the program ends in `with floats`, and the program, and build a
@@ -72,13 +73,15 @@ billion instructions, after which the program says `Out of fuel` and has status
 
 ## Operations of the host
 
-[program_host.lyr](program_host.lyr) answers the
-[operations of the host](../elaborate/host.md). What it reads goes straight behind
+[program_host.lyr](program_host.lyr) and [program_files.lyr](program_files.lyr) answer
+the [operations of the host](../elaborate/host.md). What it reads goes straight behind
 the built texts, and the text or the bytes that the program gets are a record of it.
 What it writes is written from there without a copy, so `cat` moves each byte once.
 Nothing gives this room back: a program that reads more than 6 MiB in all ends with
 `Not completed: the text space is full`. The system reads a path and the words of a
-command from bytes of their own, for which 400,000 bytes are left.
+command from bytes of their own, for which 400,000 bytes are left. Each call takes
+the length of its path and 16 bytes from them, `take_facts` 144 more and `take_link`
+256 more. A copy goes through the free end of the built texts and takes nothing there.
 
 A program is started as `host_run` does it: a child process gets the streams and
 calls `host_exec`. A pipe between the two closes when that succeeds and carries the

@@ -26,6 +26,21 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `run_program` | `u32 -> string -> result u32 u32 / process` | Runs a program to its end and gives its status |
 | `take_time` | `() -> (u32, u32) / clock` | Seconds and nanoseconds of a clock that never goes back |
 | `take_random` | `u32 -> result bytes u32 / random` | As many bytes that nobody can guess |
+| `take_text` | `string -> result string u32 / fs.read` | The text of a file, or `err 84` if it is no UTF-8 |
+| `take_facts` | `u32 -> string -> result (u32, u32, u32, u32, u32, u32) u32 / fs.read` | The mode, the nanoseconds of the last change, the size and the seconds of that change. The last two are two words each, the low one first. A first input of 1 goes along a link and 0 does not |
+| `take_names` | `string -> result string u32 / fs.read` | What a directory holds: for each name a letter for its kind, the name and a NUL. The letters are `f`, `d`, `l` for a link, `o` for anything else and `?` if the file system does not say |
+| `take_link` | `string -> result string u32 / fs.read` | The text that a link keeps |
+| `take_folder` | `() -> result string u32 / fs.read` | The directory in which the program runs |
+| `make_folder` | `u32 -> string -> result () u32 / fs.write` | Makes a directory with this mode |
+| `set_mode` | `u32 -> string -> result () u32 / fs.write` | Gives what stands at the path this mode |
+| `drop_file` | `string -> result () u32 / fs.write` | Removes a file or a link |
+| `drop_folder` | `string -> result () u32 / fs.write` | Removes an empty directory |
+| `move_path` | `string -> string -> result () u32 / fs.write` | Gives a file or a directory another path |
+| `link_path` | `string -> string -> result () u32 / fs.write` | Gives a file a second path |
+| `point_path` | `string -> string -> result () u32 / fs.write` | Makes a link with the first text at the second path |
+| `save_text` | `u32 -> string -> string -> result () u32 / fs.write` | The text becomes the file, goes to its end or becomes a new file: 0, 1 or 2 |
+| `save_bytes` | `u32 -> string -> bytes -> result () u32 / fs.write` | The same for bytes |
+| `copy_path` | `string -> string -> result () u32 / fs.read, fs.write` | The second path gets the bytes and the mode of the first |
 
 - An `err` holds the number that the system gives the error.
 - The name chooses the operation, in whatever module it stands. The declaration
@@ -54,6 +69,7 @@ machine. Without one they stop at the first operation.
 | An argument that is no UTF-8 | The program ends with status 1 and `An argument is not text`, since a `string` holds text |
 | The input | Comes in pieces of at most 64 KiB |
 | A path with a NUL | `err 22`, without asking the system, which would open the file of the part before it |
+| A name in a directory or a link that is no UTF-8 | `err 84` |
 | A stream other than 1 and 2 | `err 9` |
 | A started program | Has the three streams of this one and an empty environment. Its path is used as it is, without a search. One that a signal ends has the status 128 and the number of the signal |
 | A program that does not start | An `err`, never a status that the program could have given |
@@ -76,7 +92,8 @@ the ordinary rules compare it with the signature. A declaration is an ordinary
 function then: a program names it, passes it and calls it with a part of its inputs.
 
 In a native program such a call is one of a function of
-[program_host.lyr](../generate/program_host.lyr), as `host_file`, see
+[program_host.lyr](../generate/program_host.lyr) or
+[program_files.lyr](../generate/program_files.lyr), as `host_file`, see
 `operation_function` in [host.lyr](../generate/host.lyr) of the generator. That of a
 test joins the functions of the same names in
 [test_host.lyr](../generate/test_host.lyr), and the evaluator has `ask_host` in
@@ -86,6 +103,9 @@ An effect word has one bit for all requests of a row, `effect_asks`, and names w
 ones they are, as it names the regions that a row writes to. So `io` and `clock` are
 two names of one bit, and `/ clock, e` leaves `io` for the letter. See
 [masks.lyr](masks.lyr) and [rows.lyr](rows.lyr).
+
+The text of `install_operations` gives the length of each name by one character
+before it, `0` for none up to `9` for nine and then `:` for ten and `;` for eleven.
 
 To add an operation, give it a name in `install_operations`, a code in
 `asked_operation` of [host_words.lyr](host_words.lyr), a type in `operation_type`, a
