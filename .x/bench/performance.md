@@ -152,13 +152,39 @@ A first version of this table had a unit with sixteen colors. The evaluator of
 
 These are the instructions of the filters on the unit with sixteen colors, in millions:
 
-| Filter | `326a01cdd` | With the [lowerer](../../coda/arch/x64/README.md) of the last row | The last row |
+| Filter | `326a01cdd` | With the [lowerer](../../coda/arch/x64/README.md) of the last row above | The last row above |
 | --- | ---: | ---: | ---: |
 | `lsp_parse` | 29.4 | 28.4 | 19.2 |
 | `next_groups` | 12.9 | 11.7 | 10.0 |
 | `lsp_check` | 31.5 | 30.1 | 28.3 |
 | `lsp_settle` | 7.1 | 5.7 | 4.3 |
 | `next_collect` | 8.8 | 7.6 | 6.3 |
+
+### Several bytes at once
+
+Later on the same day the machine was faster, so this table starts again with the first
+revision. The numbers come about as those above.
+
+| Revision | `lyren check` | `lyren exec` | `lyren build` |
+| --- | ---: | ---: | ---: |
+| `b5a15f33f` | 38.3 | 55.2 | 91.4 |
+| `1f9b2e499` | 12.3 | 17.7 | 27.7 |
+| The next ones, with [streaks](../../coda/arch/x64/README.md#streaks) | 11.0 | 16.0 | 27.2 |
+
+The filters hand trees of 223 KB to each other. These are their instructions on the unit
+with sixteen colors, in millions:
+
+| Filter | `1f9b2e499` | With streaks |
+| --- | ---: | ---: |
+| `lsp_parse` | 19.2 | 16.1 |
+| `next_groups` | 10.0 | 7.4 |
+| `lsp_check` | 28.7 | 26.1 |
+| `lsp_settle` | 4.6 | 1.5 |
+| `next_run` | 32.0 | 26.0 |
+| `next_observe` | 4.6 | 1.4 |
+| `next_coda` | 8.2 | 4.8 |
+| `next_collect` | 7.5 | 4.8 |
+| `next_generate` | 15.7 | 12.8 |
 
 ## Linux measurements · 2026-12-21
 

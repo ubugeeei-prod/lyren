@@ -153,6 +153,8 @@ shared virtual machine, and the answers are the same byte for byte.
 | Tono, goals with bounds | 28.2 M | 6.4 M | 2.5 ms | 1.0 ms |
 | Tono, integers that wrap | 122.4 M | 25.0 M | 8.9 ms | 2.7 ms |
 
+Since then streaks have saved C0 another 6 % of the instructions, and Tono 2 % to 6 %.
+
 The code of C0 has 112 KB instead of 261 KB. About 12 % of its instructions still
 charge units, and 6 % ask for room. Without any input it takes 0.1 ms to start and to
 end.
