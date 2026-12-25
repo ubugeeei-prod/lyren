@@ -1,6 +1,6 @@
-// The literals of options, results, sums, records and functions, for built.lyr: what a
-// program writes for them, as some 3, circle 2 or point (x := 1, y := 2). A declared
-// name in one stands for its declaration as a selection from a module does, see
+// The literals of options, results, sums, records, bytes and functions, for built.lyr:
+// what a program writes for them, as some 3, circle 2 or point (x := 1, y := 2). A
+// declared name in one stands for its declaration as a selection from a module does, see
 // name_linked in lyren/syntax/arena.lyr. So no local around it takes the name.
 let composed_literal :=
   | (b v : bytes) (at value word : u32) : u32 -> match value_kind v value with
@@ -13,6 +13,9 @@ let composed_literal :=
     | 8  -> declared_literal b v at (value_first v value)
     | 5  -> record_literal   b v at value word
     | 22 -> sum_literal      b v at value word
+    | 44 -> octets_literal b v at value
+    | 17 -> partial_literal b v at value
+    | 11 -> clause_literal b v at value
     | _  -> lacking v lacking_expression at
 
 let word_none := 2
@@ -130,13 +133,58 @@ let labelled_literal :=
 
 // The function or constructor head before what the value held is.
 let applied_literal :=
-  | (b v : bytes) (at head held word : u32) : u32 -> (
+  | (b v : bytes) (at head held word : u32) : u32 ->
+    join_application b v at head (grouped_literal b v at held word)
+
+let grouped_literal :=
+  | (b v : bytes) (at held word : u32) : u32 -> (
     let open     := join_text b v at "(";
     let argument := literal_of b v at held word;
     let _        := join_text b v at ")";
     let kind     := tree_group + 40 * 256 + 196608;
-    let group    := new_record b v at kind open (source_length b) argument;
-    join_application b v at head group
+    new_record b v at kind open (source_length b) argument
+  )
+
+// add (40), the function before the arguments that it has so far. The type of an input
+// tells that of a number which has none yet.
+let partial_literal :=
+  | (b v : bytes) (at value : u32) : u32 -> (
+    let head := literal_of b v at (value_first v value) 0;
+    join_application b v at head (supplied_literals b v at (value_second v value))
+  )
+
+let supplied_literals :=
+  | (b v : bytes) (at supplied : u32) : u32 -> match supplied with
+    | _ when run_halted v -> 0
+    | 0 -> 0
+    | _ -> (
+      let held := value_first v supplied;
+      let word := match value_kind v held + value_second v held with
+        | 2 -> word_u32
+        | _ -> 0;
+      let given := grouped_literal b v at held word;
+      let later := supplied_literals b v at (value_second v supplied);
+      let _     := link_literal b v given later;
+      given
+    )
+
+// A clause value that holds nothing is its clauses again, below a node of their own. It
+// stands in the comptime e that gives it. A name in one from elsewhere could mean a
+// local around e.
+let clause_literal :=
+  | (b v : bytes) (at value : u32) : u32 -> (
+    let node  := value_first v value;
+    let apart := match true with
+      | _ when 0 < value_second v value -> true
+      | _ when node_start b node < at   -> true
+      | _                               -> load_word v 84 < node_end b node;
+    match apart with
+      | true  -> lacking v lacking_expression at
+      | false -> (
+        let start := node_start b node;
+        let end   := node_end   b node;
+        new_record b v at (load_word b node) start end (first_child b node)
+      )
   )
 
 let join_application :=

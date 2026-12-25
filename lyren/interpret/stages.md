@@ -21,7 +21,9 @@ floating number as its bits, `bits.f64 4602678819172646912` for 0.5, which also 
 an infinity and each NaN.
 [composed_literals.lyr](composed_literals.lyr) writes `()`, options, results, sums, records
 and functions of the unit, as a program would: `some 3`, `circle 2` or
-`point (x := 1, y := 2)`. A name in one stands for its declaration, whatever a local
+`point (x := 1, y := 2)`. Bytes are `bytes "a\xff"`, a function with some of its arguments
+is `add (40)`, and clauses that hold nothing are written in `comptime e` itself, where
+their names mean the same, so they stay as they are. A name in one stands for its declaration, whatever a local
 there is called. An integer of another type than
 `u32` stands after the name of its type, as in `u8 7`, and in an array the first
 element alone does, as in `[u8 7, 9]`. Under the written type of a `let` a number
@@ -31,7 +33,7 @@ declaration tells its type.
 Any other value is unsupported there. One is a number that no type shows, as in
 `comptime [1, 2]`: [chapter 14](../.x/spec/14-data.md) makes it an integer of any
 size, which the generator does not have. A `float 16`, a `float 128` and a fast type,
-clause values, partial applications and `bytes` are others. A unit that
+clauses that hold a local or that a function of the unit gives are others. A unit that
 binds `bits`, `f32` or `f64` itself, also as a local, has no literal for a floating number. A value that owns a resource, a loan or a future is unsupported for
 every request, since the program may use it many times. A function value can
 still keep a view of a resource that the build dropped. Resources get their
