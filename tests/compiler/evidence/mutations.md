@@ -58,8 +58,8 @@ occurrences and every run must restore the original arena cursor.
 | 44 | Change only the recorded result index to one | 1, E38@4 and LF |
 | 45 | Put a boolean value in a function domain | 1, E38@4 and LF |
 | 46 | Use the bound number as the result type | 1, E38@4 and LF |
-| 47 | A signature of depth 40 disagrees with the number | 1, E38@4 and LF |
-| 48 | One more binder exhausts the depth budget | 1, E39@13 and LF |
+| 47 | A signature with 100 inputs disagrees with the number | 1, E38@4 and LF |
+| 48 | A signature with 250 inputs exhausts the calls that can nest | 1, E39@13 and LF |
 | 49 | The function type `u32 -> type 0` inhabits `type 1` | 0, K |
 | 50 | Claim that same function type inhabits `type 0` | 1, E38@4 and LF |
 | 51 | Replace the lambda's parameter by the literal zero | 1, E38@4 and LF |
@@ -228,7 +228,7 @@ declaration of `nil`. Several checks refuse case 146.
 
 A filter of its own holds [evidence that no source leads to](../../../lyren/compiler/dependent/tests/cases.records.lyr), so
 that a fault of the elaborator could not pass either. Each run must exit 1 with
-E38 at the position that [replay.lyr](replay.lyr) lists and LF.
+E38 at the position that [replay.lyr](replay.lyr) lists and LF, apart from case 31.
 
 | Byte | Evidence |
 | --- | --- |
@@ -254,12 +254,21 @@ E38 at the position that [replay.lyr](replay.lyr) lists and LF.
 | 27 | Let a level schema bind a `nat` |
 | 28–29 | Give such a schema a function of a `nat` or no function at all |
 | 30 | Let a call apply the type of a function |
+| 31 | Leave an opaque definition as it is, which gives 0 and K |
+| 32 | Let an opaque definition be its own value |
+| 33 | Give an older opaque definition the value of a younger one |
+| 34 | Give an opaque `u32` the value `true` |
+| 35 | Clear the obligation byte of an opaque definition |
+| 36 | Let an opaque definition hold the input x of `main` |
 
 Case 0 starts from a rule `p k -> q k` for each k and a proof of `p k` for one k.
 It makes a new key for k and stores it in the older application `p k`.
 Substitution leaves a term alone that is older than the key it replaces, so the
 rule at 0 would still ask for `p k`. The kernel turns this shortcut off when it
 finds a term with a newer part. Without that the case gives K.
+
+Cases 32 and 33 give K if the kernel takes the type of an opaque definition that
+it has not verified yet, and cases 34 and 36 if it never verifies one.
 
 The sums of cases 1 and 2 have no constructor of their own. Both cases give K if
 only the constructors of a sum have its family checked, and case 2 if a pair

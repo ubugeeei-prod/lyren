@@ -113,16 +113,34 @@ let {super} symbol_width :=
 let {super} token :=
   | (b : bytes) -> get (b, 4)
 
-let {super} enter :=
+// An expression nests 40 times at most, since the table of open blocks has room
+// for that many.
+let {super} nest :=
   | (b : bytes) -> (
     let depth := get (b, 24);
     match depth < 40 with
-      | true  -> (
-        let next := depth + 1;
-        let _    := put (b, 24, next);
-        next
-      )
+      | true  -> put (b, 24, depth + 1)
       | false -> reject b 39 (here b)
+  )
+
+let {super} unnest :=
+  | (b : bytes) (result : u32) -> match get (b, 28) with
+    | 0 -> (
+      let _ := put (b, 24, get (b, 24) - 1);
+      result
+    )
+    | _ -> 0
+
+// Every walk over the parts of a term asks here before it goes deeper. A program
+// has 255 calls to nest. No walk nests more than 17 before it asks again, apart
+// from those that follow the inputs of one function, so 40 free ones are enough.
+// Give the number in use. It only grows on the way down.
+let {super} enter :=
+  | (b : bytes) -> (
+    let free := slack ();
+    match free < 40 with
+      | true  -> reject b 39 (here b)
+      | false -> 255 - free
   )
 
 let {super} here :=
@@ -132,10 +150,7 @@ let {super} here :=
 // error without a call.
 let {super} leave :=
   | (b : bytes) (result : u32) -> match get (b, 28) with
-    | 0 -> (
-      let _ := put (b, 24, get (b, 24) - 1);
-      result
-    )
+    | 0 -> result
     | _ -> 0
 
 // Fixed-size records end before the open blocks and the 1024 top-level name buckets.
@@ -172,6 +187,7 @@ let {super} obligation : u32 -> u32 :=
   | 31 -> 31
   | 32 -> 32
   | 49 -> 49
+  | 67 -> 67
   | _  -> 0
 
 // The tag that a record starts with. The null record's tag is zero.

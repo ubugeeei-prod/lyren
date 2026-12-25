@@ -467,7 +467,7 @@ Conversion compares terms in a common checked type. Normalize only the
 required parts of total, transparent definitions, with fresh neutral
 identities for open binders. Normalization by evaluation is the preferred
 implementation. Conversion must have the same answer independently of
-unfolding caches. Opaque bodies stay closed. A simplification theorem,
+unfolding caches. [Opaque bodies](12-kernel.md#opaque-definitions) stay closed. A simplification theorem,
 Boolean test or successful tactic never adds a reduction rule. `refl`
 requires convertible endpoints. A supplied path justifies explicit
 transport. A Boolean guard refines a proposition only via checked reflection.

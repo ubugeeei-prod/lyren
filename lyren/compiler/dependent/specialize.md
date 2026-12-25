@@ -38,6 +38,11 @@ induction, which leaves its method, as in
 [declared sum](sums.md), whose inductions all run, as in
 [sums.lyr](../../../tests/dependent/specialize/sums.lyr).
 
+An [opaque function](README.md#opaque-definitions) stays a call during normalization.
+The pass puts in its body where code calls it, as in
+[opaque.lyr](../../../tests/dependent/specialize/opaque.lyr). An induction that has to
+look into an opaque value has no code yet (E47).
+
 ## Sharing during checking
 
 Substituting into `combine x x` can make both arguments point to the
