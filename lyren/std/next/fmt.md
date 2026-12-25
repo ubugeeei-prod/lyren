@@ -46,11 +46,15 @@ value ()
 | `zeros width` | The text with zeros behind its sign, up to `width` characters |
 | `right width` | The text behind blanks, up to `width` characters |
 | `left width` | The text with blanks behind it, up to `width` characters |
+| `wrap width` | The words of a `str` in lines of at most `width` characters |
 
-- All but `based` take a text and give a text, so they follow one another and work for
-  every type of number. The number itself is a type error: write `"${n}"`.
+- `based` takes a number and `wrap` a paragraph. The others take the text of a number
+  and give one, so they follow one another and work for every type of number. The number
+  itself is a type error: write `"${n}"`.
 - A text that is wider than its column stays whole. The column moves, and no digit is
   lost.
+- `wrap` puts one blank between two words and a line feed between two lines. It cuts no
+  word, so a word that is wider than `width` has a line of its own.
 - `grouped` counts from the end of the first run of digits. So a sign, a unit and the
   digits behind a point stay as they are: `-1234.5678` gives `-1,234.5678`.
 - `based` writes no prefix and small letters. The hole `0x${...}` adds the prefix and
@@ -69,5 +73,5 @@ utf8.count (right w t) = the larger one of w and utf8.count t, and the same for 
 ```
 
 The [programs](../../../tests/next/fmt/) try chosen numbers and the laws. Python's
-`format`, `zfill`, `rjust` and `ljust` give the lines of their
+`format`, `zfill`, `rjust`, `ljust` and `textwrap` give the lines of their
 [transcript](../../../tests/next/fmt/transcript.txt).
