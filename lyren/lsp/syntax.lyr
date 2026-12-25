@@ -518,14 +518,16 @@ let opening := (
 )
 
 // A missing close points back to the opening token of its group, which
-// the walk entered one level up. A row for lyr stays plain, and so does an
-// item without that group, as at the root of a malformed image. Only the
+// the walk entered one level up. A row has told it there, and an item without
+// that group stays plain, as at the root of a malformed image. Only the
 // renderer knows the document URI: it writes the URI in place of byte 1,
 // and drops what bytes 2 and 3 enclose for a long URI.
 let report_unclosed :=
   | (out b : bytes) (at parent depth : u32) (message : bytes) : u32 ->
     match opening_of out parent depth with
-      | no_opening -> item out b 5 at at message
+      | no_opening -> match told_open out b parent with
+        | true  -> 0
+        | false -> item out b 5 at at message
       | opened_at (line, column) -> (
         let _ := item_start out b 5 at at;
         let _ := put_text out message 0;
@@ -538,6 +540,15 @@ let report_unclosed :=
         let _ := put_text out (opening_message b parent) 0;
         put_text out "\"}]\x03}" 0
       )
+
+// Whether enter_group wrote the row of a missing close. A hole has no sign to show.
+let told_open :=
+  | (out b : bytes) (parent : u32) : bool -> match form_of out with
+    | json_items -> false
+    | row_items  -> match node_kind b parent with
+      | 8  -> true
+      | 29 -> true
+      | _  -> false
 
 let opening_of :=
   | (out : bytes) (parent depth : u32) : opening -> (
@@ -568,8 +579,16 @@ let missing_code :=
     | _                  -> 19
 
 // Preorder enters a group before anything inside it is reported, so the
-// position of its opening token keeps the walk's count moving forward.
+// position of its opening token keeps the walk's count moving forward. A row shows
+// one place alone. So a missing close has its row here, at the sign that lacks it.
 let enter_group :=
+  | (out b : bytes) (node depth : u32) : u32 -> match form_of out with
+    | json_items -> keep_opening out b node depth
+    | row_items  -> match lacks_close b node 0 (first_child b node) with
+      | true  -> report_open out b node
+      | false -> 0
+
+let keep_opening :=
   | (out b : bytes) (node depth : u32) : u32 -> (
     let (line, column) := locate out b (node_start b node);
     let slot := editor_groups + depth * 12;
