@@ -384,3 +384,143 @@ let other_field := (
     message := "Only the length of p.a is known.",
   ),
 )
+
+// Two mut inputs are never one place, so a call that takes the other one keeps the length.
+let other_called := (
+  id := "MEM.ALLOC.256",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let cut : mut (vector u32) -> () / state :=
+      | xs -> (
+        let _ := vector.pop xs;
+        ()
+      )
+
+    let f : mut (vector u32) -> mut (vector u32) -> u32 -> u32 / state :=
+      | xs ys i when i < vector.len xs -> (
+        cut ys;
+        xs[i]
+      )
+      | _ _ _ -> 77
+
+    let main :=
+      | () -> (
+        let xs := mut (of 1 2);
+        let ys := mut (of 3 4);
+        let a := f xs ys 1;
+        (a, vector.len xs, vector.len ys)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 2, 1)",
+    native := pass,
+  ),
+)
+
+// The same for a vector in a field.
+let other_record_called := (
+  id := "MEM.ALLOC.257",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let held := (n : u32, xs : vector u32)
+
+    let cut : mut held -> () / state :=
+      | p -> (
+        let _ := vector.pop p.xs;
+        ()
+      )
+
+    let f : mut held -> mut held -> u32 -> u32 / state :=
+      | p q i when i < vector.len p.xs -> (
+        cut q;
+        p.xs[i]
+      )
+      | _ _ _ -> 77
+
+    let main :=
+      | () -> (
+        let p := mut (held (n := 5, xs := of 1 2));
+        let q := mut (held (n := 6, xs := of 3 4));
+        let a := f p q 1;
+        (a, vector.len p.xs, vector.len q.xs)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(2, 2, 1)",
+    native := pass,
+  ),
+)
+
+// The callee runs behind its arguments, so the length that one of them asked is gone.
+let asked_in_call := (
+  id := "MEM.ALLOC.258",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let shorter : u32 -> mut (vector u32) -> u32 / state :=
+      | n xs -> (
+        let _ := vector.pop xs;
+        n
+      )
+
+    let f : mut (vector u32) -> u32 -> u32 / state :=
+      | xs i -> (
+        let n := shorter (vector.len xs) xs;
+        match i < n with
+          | true  -> xs[i]
+          | false -> 77
+      )
+
+    let main :=
+      | () -> (
+        let xs := mut (of 1 2);
+        f xs 1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := unhandled_failure,
+    at := (line := 21, text := "xs[i]"),
+    message := "n is the length before the pop.",
+  ),
+)

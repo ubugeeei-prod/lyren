@@ -114,10 +114,13 @@ No row of `double` names `fail`, since the guard proves both accesses. A vector 
 a `ref`, or one that nobody lends exclusively, has one length. That of any other holds
 as long as its name stands only in `vector.len xs`, `xs[i]` and `xs[i] := e;`.
 [sized.lyr](sized.lyr) forgets it where the name stands anywhere else, as in
-`vector.pop xs`, behind a call or an arm in which it did, and where a function begins or
-ends, since its body may run again after the vector changed. The
+`vector.pop xs`, or in an arm before, and where a function begins or ends, since its body
+may run again after the vector changed. A call that takes another vector or record, as
+`cut ys`, keeps the length of `xs`: no two exclusive loans that are in use are of one
+place. A length that an argument asked ends with a call that takes a vector or a record
+in this way, since the callee runs behind the arguments. The
 [guards](../.x/tests/evaluation/units/vector_guards.lyr) show what is proved, and the
-attacks `index_*` of the [soundness tests](../../tests/soundness/README.md) what is not.
+attacks `index_*` and `length_*` of the [soundness tests](../../tests/soundness/README.md) what is not.
 
 In a field, `i < vector.len p.xs` proves `p.xs[i]` in the same way, also in `q.p.xs`.
 Behind a `ref`, or in a local that nobody lends exclusively, the length stays, whatever

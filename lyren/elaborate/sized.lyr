@@ -5,11 +5,12 @@
 // other exclusive loan may live at a use of it. So its binder keeps one step until
 //
 //   the name stands anywhere else, as in vector.push x xs, which may change it
-//   a call ends in which it stood so, as the callee runs behind the arguments
+//   a call ends that passes on some name, if an argument asked for the length, as the
+//   callee runs behind the arguments
 //   a function begins or ends, whose body may run again later
 //   the reader meets a part that it does not know
 //
-// The last three forget every length at once: only steps behind sized_floor count.
+// The last two forget every length at once: only steps behind sized_floor count.
 let forget_lengths :=
   | (e p : bytes) : u32 -> store_word e sized_floor (steps.count p)
 
@@ -60,17 +61,33 @@ let read_sized :=
       )
   )
 
-// Behind a part in which a name was passed on since then, no length is known.
+// The callee runs behind its arguments, so a length that one of them asked may be gone if
+// a name was passed on since then. A name that was passed on has lost its older length by
+// then. A name that no argument passes keeps it: nobody else has an exclusive loan of
+// what it stands for, since each use of it ends the others.
 let end_passing :=
-  | (b e p : bytes) (before : u32) : u32 -> (
-    let now := load_word e sized_passed;
-    let _   := match now / field_passed = before / field_passed with
+  | (b e p : bytes) (node before start : u32) : u32 ->
+    match load_word e sized_passed = before with
       | true  -> 0
-      | false -> drop_fields b e 0 (load_word e field_count);
-    match now % field_passed = before % field_passed with
-      | true  -> 0
-      | false -> forget_lengths e p
-  )
+      | false -> (
+        let _ := forget_asked b e p (first_child b node) start;
+        forget_fields_from e start (load_word e field_count)
+      )
+
+// Forget the lengths behind the step start of the names in this node and in those that
+// follow it.
+let forget_asked :=
+  | (b e p : bytes) (node start : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when slack () < reading_calls -> forget_lengths e p
+    | _ -> (
+      let binder := loose_binder b e node;
+      let _      := match binder with
+        | 0 -> forget_asked b e p (written_child b node) start
+        | _ when start < note_of e binder -> note e binder 0
+        | _                               -> 0;
+      forget_asked b e p (next_sibling b node) start
+    )
 
 // Whether a head is vector.len of the prelude.
 let counts_vector :=
