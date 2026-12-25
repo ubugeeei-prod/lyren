@@ -32,6 +32,7 @@ evaluator say of them.
 | stored_shown | main gives a function. | unsupported result at `main` |
 | stored_once | The function takes a captured box. | unsupported expression at the function |
 | stored_many | 129 functions in places. | `value 8385` |
+| stored_beside_request | Functions out of an option and a pair where a handler answers a request. | `value 16` |
 | stored_other | A function of a text for an arrow from a number. | unsupported expression at the function |
 
 The checker rejects stored_other as a type error at the function, and accepts the
