@@ -154,7 +154,7 @@ Then [goals.lyr](goals.lyr) sends every row of
 [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
-must exit 0 with empty stderr. All 41 rows must pass. With the acceptance
+must exit 0 with empty stderr. Every row must run and pass. With the acceptance
 rows these checks would pass the 81,919 bytes that C0 once bound, so
 [reports.lyr](reports.lyr) runs them in a unit of their own, with the row
 helpers of [binders.lyr](binders.lyr).
@@ -258,10 +258,10 @@ fail at the place that is wrong:
 [memory scenarios](../../../lyren/.x/tests/memory.jsonl) through the same
 CLI filter with request byte D. The fragment has no imports, so each
 source follows the [atomic interface](../../../lyren/std/sync/atomic.lyr)
-and one LF. A row runs when [tests/dependent/atomic](../../dependent/atomic/)
-holds a source named by its id. An accepted row must return D with status
-0. A rejected row must exit 1 with E37 at the evidence `trivial`, so no
-other error can stand in for the order rule. Exactly six rows run.
+and one LF. The program lists the ids of the rows that run, and each has a
+source of that name in [tests/dependent/atomic](../../dependent/atomic/). An
+accepted row must return D with status 0. A rejected row must exit 1 with E37
+at the evidence `trivial`, so no other error can stand in for the order rule.
 
 | Rows | Observation |
 | --- | --- |

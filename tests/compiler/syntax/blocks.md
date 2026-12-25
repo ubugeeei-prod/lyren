@@ -3,17 +3,18 @@
 Two programs of the [syntax tests](README.md) check
 [the layout of sequences](../../../lyren/.x/spec/03-syntax.md#layout-of-sequences).
 [blocks.txt](blocks.txt) holds sources with blocks beside their explicit forms,
-and [blocks.lyr](blocks.lyr) reads them on standard input. Each of the 25
-sources gives the tree of its explicit form, with LF and with CRLF, and keeps
+and [blocks.lyr](blocks.lyr) reads them on standard input. Each such
+source gives the tree of its explicit form, with LF and with CRLF, and keeps
 that tree through its layout, which is written out too unless the source is
-its own layout. Twenty-four more must recover with the trees written beside
-them. They have a line at the column of no step, a missing body, a `let` without
+its own layout. The sources marked `broken` must recover with the trees written
+beside them. They have a line at the column of no step, a missing body, a `let` without
 a step behind it, a stray semicolon, or a bar, a pipe or a body further left
 than what it continues. The tree of such a line shows the column to reach and
 holds what stands there. The program itself writes the sources with tabs, one
 with columns above 255, and a bar in the hole of a string, which must not take
-the column of a bar that the arena held before. The summary is
-`blocks: 25 programs read as their signs, 24 recovered`. Each kind of token that
+the column of a bar that the arena held before. The summary, such as
+`blocks: 25 programs read as their signs, 24 recovered`, must have the numbers of
+the lines that start a case, which the runner counts. Each kind of token that
 starts no step has a line here that fails without its rule.
 
 The `b` mode of [drawn.lyr](drawn.lyr) draws 120 programs and writes each twice

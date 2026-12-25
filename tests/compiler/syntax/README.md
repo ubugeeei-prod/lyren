@@ -88,9 +88,8 @@ reason, such as an update without write permission, parses completely.
 The [identity cases](../../../lyren/.x/tests/types/identity/origins.lyr)
 keep the other rows. The checker decides four of them. The two of the draft
 dialect and the two that only state an identity stay pending. [corpora.lyr](corpora.lyr)
-lays out their 6 next-dialect sources, each of which must parse completely
-and lay out at a fixed point with the same tree:
-`corpora: 6 next rows settle, 0 rejected at parse`.
+lays out their next-dialect sources, each of which must parse completely
+and lay out at a fixed point with the same tree.
 It prints no tree: [laid.lyr](laid.lyr) compares the layout's parse with the
 source's as [kept.lyr](kept.lyr) does for the bars layouts, so a layout that
 glues a name to the token after it fails TYP.IDENT.003 with `tree
@@ -390,19 +389,12 @@ outcome, including the brackets of `bound`, `once` and `many`, the `?` of
 `failed` and `cleanup`, and the `α` and `→` of INF.NAME.002. Like
 settled.lyr it compares trees with [laid.lyr](laid.lyr) and prints none,
 and the same faulty layout fails TYP.USAGE.007, once `binder_ordinary`.
-The runner checks one line per input. Erasure adds three client modules,
-the rank and runtime index shards share an input, and so do the binding,
-relation, name and term shards, then the identity, usage inference and view shards:
-
-```text
-corpora: 16 next rows settle, 3 rejected at parse
-corpora: 22 next rows settle, 0 rejected at parse
-corpora: 22 next rows settle, 0 rejected at parse
-corpora: 54 next rows settle, 3 rejected at parse
-corpora: 6 next rows settle, 0 rejected at parse
-corpora: 22 next rows settle, 0 rejected at parse
-corpora: 22 next rows settle, 0 rejected at parse
-```
+Erasure adds three client modules, the rank and runtime index shards share
+an input, and so do the binding, relation, name and term shards. The program
+prints one line per input, such as
+`corpora: 19 next rows, 3 of them rejected at parse`. The runner counts the
+lines that begin a case in the text of the shards and requires the same number
+of rows, so a new case needs no change here.
 
 ## Limits
 

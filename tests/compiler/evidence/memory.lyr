@@ -1,9 +1,9 @@
 // Replay lyren/.x/tests/memory.jsonl through the CLI filter. The fragment
 // has no imports, so the typed interface lyren/std/sync/atomic.lyr precedes
-// every source. A row runs when tests/dependent/atomic holds a source named
-// by its id, and exactly six rows do. The others need executions, effects,
-// address spaces or targets that the checker lacks. The helpers for a row
-// come from binders.lyr.
+// every source. The rows that running_row names have a source of that name in
+// tests/dependent/atomic. The others need executions, effects, address spaces
+// or targets that the checker lacks. The helpers for a row come from
+// binders.lyr.
 
 // The reference model is an S0 program of its own. Run it with the suite's
 // compiler to obtain the table, then compare the checker's verdicts.
@@ -29,39 +29,42 @@ let memory_replay :=
     let _       := require (size table = 45) "reference table is not 45 digits";
     let library := read_text "lyren/std/sync/atomic.lyr";
     let rows    := read_text "lyren/.x/tests/memory.jsonl";
-    let tally   := memory_rows dir cli library rows 0 0;
-    let _       := require (tally = 6) "expected 6 checked memory rows";
+    let _       := memory_rows dir cli library rows 0;
     let _       := forwarding dir cli library;
     order_table dir cli library table "" 0
   )
 
 let memory_rows :=
-  | (dir cli library rows : bytes) (i tally : u32) : u32 -> match i with
-    | _ when i < size rows -> (
-      let end     := row_end rows i;
-      let id      := field rows i end "\"id\":\"";
-      let text    := atomic_fixture id;
-      let counted := match size text with
-        | 0 -> 0
-        | _ -> (
-          let wanted := field rows i end "\"expect\":\"";
-          let seen   := legality_of dir cli library text;
-          let _      := require_row id (same_text (legality_word seen) wanted);
-          1
-        );
-      memory_rows dir cli library rows (end + 1) (tally + counted)
-    )
-    | _                    -> tally
+  | (dir cli library rows : bytes) (i : u32) : u32 -> (
+    let id := running_row i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let key    := append_bytes "\"id\":\"" (append_bytes id "\"");
+        let start  := key_end rows 0 (size rows) key;
+        let _      := require_row id (0 < start);
+        let wanted := field rows start (row_end rows start) "\"expect\":\"";
+        let seen   := legality_of dir cli library (atomic_fixture id);
+        let _      := require_row id (same_text (legality_word seen) wanted);
+        memory_rows dir cli library rows (i + 1)
+      )
+  )
 
-// ENOENT marks a row without a source. Every other read error fails.
+let running_row :=
+  | (i : u32) : bytes -> match i with
+    | 0 -> "memory_invalid_load"
+    | 1 -> "memory_invalid_store"
+    | 2 -> "memory_bad_fence"
+    | 3 -> "memory_cas_release"
+    | 4 -> "memory_cas_sc"
+    | 5 -> "memory_order"
+    | _ -> ""
+
 let atomic_fixture :=
   | (id : bytes) : bytes -> (
     let path   := append_bytes "tests/dependent/atomic/" (append_bytes id ".lyr");
     let buffer := alloc 2048;
-    let n      := read_file path buffer;
-    match 0 - n with
-      | 2 -> alloc 0
-      | _ -> slice buffer 0 (checked n path)
+    slice buffer 0 (checked (read_file path buffer) path)
   )
 
 // The verdict on the memory orders of a probe. A row writes it as a word.
