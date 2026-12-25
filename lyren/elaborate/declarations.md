@@ -24,7 +24,8 @@ overload sets. The [other rules](rules.md) hold inside them.
   and so is an input more than the signature has. Of several clauses the
   signature chooses those whose first input has the head that it accepts, as
   of an overload set, and says nothing about the others. Without a signature a
-  name alone is unsupported `binder`, and so is a pattern.
+  name alone is unsupported `binder`, unless a function states a
+  [polymorphic type](#polymorphic-inputs) for it, and so is a pattern.
 - **Clause values without a type.** A name alone also takes its type from a
   function type that the checker knows and no signature writes beside it, as
   in `twice (| x -> x + 1)` for `twice : (u32 -> u32) -> u32`, in a field of a
@@ -383,13 +384,14 @@ let main :=
   | () -> use (| x -> x)
 ```
 
-- **The type.** Binders in braces before a function type make a polymorphic
-  one. It is the type of an input, as `(({a : type} -> a -> a) -> b) -> b` nests
-  them, or of an alias such as `poly`. As any other type, such as a result, a
-  part of an `option` or the type of a declaration, it is unsupported `type`,
-  or `generic` where an alias names it. The function type has to name each parameter, since a use could
-  not tell it otherwise. It may name letters of the signature around it too,
-  as `b` in `({a : type} -> a -> b) -> b`, and those are one type for all uses.
+- **The type.** Binders in braces before a function type make a polymorphic one.
+  It is the type of an input, also in a product of inputs, as
+  `(({a : type} -> a -> a) -> b) -> b` nests them, or of an alias such as
+  `poly`. As any other type, such as a result, a part of an `option` or the type
+  of a declaration, it is unsupported `type`, or `generic` where an alias names
+  it. The function type has to name each parameter, since a use could not tell
+  it otherwise. It may name letters of the signature around it too, as `b` in
+  `({a : type} -> a -> b) -> b`, and those are one type for all uses.
 - **A use** of the input gives each parameter an unknown of its own, as a use of
   a declared function does. Two uses are apart, but a local such as `let g := f`
   is one use.
@@ -399,6 +401,14 @@ let main :=
   input, where the names of the parameters do not count. A function on `u32`
   alone is a type error. So is one that lets the unknown type out, into the
   result of the call, the payload of a failure or a cell around the argument.
+- **An input without a type** takes the one that declared functions state where
+  the clause hands them the input itself, as `use` does in
+  `| f -> (f true, use f)`. All calls in the clause count, so earlier uses of the
+  input meet that type too. Two functions that state different types are a type
+  error at the input, whichever comes first. A type that names a parameter of its
+  function tells nothing, and neither does a function that a name in the clause
+  hides. An input that no function tells is unsupported `binder`, also if a
+  function takes it as `u32 -> u32`.
 - **Clause values** write no type for such an input, since no name stands for
   it. `| x -> x` takes its argument. An input of a type such as `ref a`, which
   lends, needs a declared function that says so.
@@ -419,8 +429,7 @@ let main :=
   runs such a program as any other. The [generator](../generate/) says that an
   input of such a type is unsupported.
 - **Unsupported.** A level or an effect as a parameter, more than 16
-  parameters, a name that the signature has already, a named region, and the
-  type of an input that only its uses tell, as in `| f -> (f true, use f)`. So
-  is a function that takes a polymorphic input over `type` where one over
+  parameters, a name that the signature has already and a named region. So is a
+  function that takes a polymorphic input over `type` where one over
   `type 0` is asked for, or the other way round, since this checker compares no
   levels.

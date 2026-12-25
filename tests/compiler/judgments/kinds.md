@@ -37,3 +37,5 @@ What it accepts and rejects is in
 | [rank_option](cases/rank_option.lyr) | rank_letter | An `option` would hold a function that keeps its parameter: unsupported. |
 | [rank_unnamed](cases/rank_unnamed.lyr) | kind_open | The function type does not name `a`, so no use of `f` would tell it: unsupported. |
 | [rank_shared](cases/rank_shared.lyr) | kind_named | The later stages read a name in a type without its scope, so a second `a` is unsupported. |
+| [rank_hidden](cases/rank_hidden.lyr) | rank_open | The input `use` hides the function `use`, so nothing tells the type of `f`: unsupported. |
+| [rank_open](cases/rank_open.lyr) | rank_hidden | `choose` states a type that names its own `b`, which this use would have to find out: unsupported. |

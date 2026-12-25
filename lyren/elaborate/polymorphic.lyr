@@ -310,3 +310,137 @@ let newly_held :=
   | (e : bytes) (ty since : u32) : bool -> match ty < since with
     | true  -> false
     | false -> holds e ty (since + 1)
+
+// An input without a type takes the polymorphic type that declared functions state
+// where they get the input itself, as use does in | f -> (f true, use f), by chapter
+// 10. Where none states one, its type is unknown here.
+let bind_demanded :=
+  | (b e : bytes) (name : u32) : u32 -> (
+    let at     := node_start b name;
+    let clause := clause_around b e name (name + 20);
+    let domain := match true with
+      | _ when wildcard b name -> 0
+      | _ when clause = 0      -> 0
+      | _ when binds_from b e name clause (at + 1) (name + 20) -> 0
+      | _ -> demanded b e name clause (name + 20) 0;
+    match domain with
+      | 0 -> unsupported e missing_binder_type at
+      | _ -> bind_input b e name domain
+  )
+
+// The parser's code of a clause, which no other reader needs by name.
+let tree_clause := 13
+
+// The clause of an input. A clause follows all that it holds, and the first one
+// behind the input that starts before it is its own.
+let clause_around :=
+  | (b e : bytes) (name on : u32) : u32 -> match true with
+    | _ when opposite (elaborate_step e (node_start b name)) -> 0
+    | _ when opposite (node_kind b on = tree_clause) -> clause_around b e name (on + 20)
+    | _ when node_start b name < node_start b on     -> clause_around b e name (on + 20)
+    | _                                              -> on
+
+// Whether a pattern in the clause that starts at floor or later binds the name, from
+// the record at on.
+let binds_from :=
+  | (b e : bytes) (name clause floor on : u32) : bool -> match true with
+    | _ when on = clause -> false
+    | _ when opposite (elaborate_step e (node_start b name)) -> false
+    | _ when opposite (node_kind b on = tree_patterns) ->
+      binds_from b e name clause floor (on + 20)
+    | _ when node_start b on < floor -> binds_from b e name clause floor (on + 20)
+    | _ when spells_in b e name on (on - 20) -> true
+    | _ -> binds_from b e name clause floor (on + 20)
+
+let spells_in :=
+  | (b e : bytes) (name whole on : u32) : bool -> match true with
+    | _ when on < syntax_node_base                -> false
+    | _ when node_start b on < node_start b whole -> false
+    | _ when opposite (elaborate_step e (node_start b name)) -> false
+    | _ when names_input b name on -> true
+    | _                            -> spells_in b e name whole (on - 20)
+
+let names_input :=
+  | (b : bytes) (name node : u32) : bool -> match node_kind b node = tree_name with
+    | true  -> same_name b name node
+    | false -> false
+
+// The type that the calls from the record at on demand of the input, if one does.
+let demanded :=
+  | (b e : bytes) (name clause on found : u32) : u32 -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when on = clause        -> found
+    | _ when opposite (elaborate_step e (node_start b name)) -> 0
+    | _ when node_kind b on = tree_apply -> (
+      let head  := first_child b on;
+      let first := explicit_from b (next_sibling b head);
+      let next  := demanded_by b e name clause head first 0 found;
+      demanded b e name clause (on + 20) next
+    )
+    | _                                  -> demanded b e name clause (on + 20) found
+
+let demanded_by :=
+  | (b e : bytes) (name clause head argument place found : u32) : u32 ->
+    match argument with
+      | 0 -> found
+      | _ -> (
+        let domain := match names_input b name (unwrapped b argument) with
+          | true  -> stated_domain b e name clause head place
+          | false -> 0;
+        let kept := join_demands e found domain (node_start b name);
+        let next := next_sibling b argument;
+        demanded_by b e name clause head next (place + 1) kept
+      )
+
+// Two functions that get the input have to take one type, whatever its binders are
+// called, and none of them comes first.
+let join_demands :=
+  | (e : bytes) (found domain at : u32) : u32 -> match true with
+    | _ when domain = 0 -> found
+    | _ when found = 0  -> domain
+    | _ -> match compare_both e found domain with
+      | agrees_both  -> found
+      | agrees_once  -> reject_rule e rule_type at
+      | agrees_never -> reject_rule e rule_type at
+
+// The polymorphic type of an input of a declared function, or zero. No name in the
+// clause hides the function, and its type is known without this use.
+let stated_domain :=
+  | (b e : bytes) (name clause head place : u32) : u32 -> (
+    let declared := match true with
+      | _ when opposite (node_kind b head = tree_name) -> 0
+      | _ when 0 < find_local b e head                 -> 0
+      | _ when binds_from b e head clause 0 (name + 20) -> 0
+      | _                                               -> find_declaration b e head;
+    match declared with
+      | 0 -> 0
+      | _ -> (
+        let ty     := check_declaration b e (declared - 1);
+        let domain := input_at e ty place;
+        match polymorphic e domain with
+          | false -> 0
+          | true  -> match stands_alone e (parameters_of e (declared - 1)) domain with
+            | true  -> resolve e domain
+            | false -> 0
+      )
+  )
+
+let input_at :=
+  | (e : bytes) (ty place : u32) : u32 -> (
+    let t := resolve e ty;
+    match place with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (type_kind e t = type_arrow) -> 0
+      | _ when opposite (elaborate_step e 0)         -> 0
+      | 0 -> type_first e t
+      | _ -> input_at e (type_second e t) (place - 1)
+  )
+
+// Whether the type names none of these parameters of its declaration, which a use
+// would have to find out first. An effect parameter may be in it.
+let stands_alone :=
+  | (e : bytes) (parameter domain : u32) : bool -> match parameter with
+    | 0 -> true
+    | _ when opposite (type_kind e parameter = type_parameter) -> false
+    | _ when holds e domain parameter -> false
+    | _                               -> stands_alone e (type_second e parameter) domain
