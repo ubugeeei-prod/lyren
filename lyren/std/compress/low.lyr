@@ -1,0 +1,46 @@
+// The bits of a region with the lowest bit of each byte first, as DEFLATE has
+// them. The index of a bit counts from the lowest bit of the first byte.
+//
+// S0 has no shifts, so every function takes a region whose first 64 bytes hold
+// the powers of two. What stands behind them belongs to the caller.
+let env.package.encoding.little
+
+let {public} prepare :=
+  | (room : bytes) : bytes -> powers room 0 1
+
+let powers :=
+  | (room : bytes) (at power : u32) : bytes -> match at with
+    | 64 -> room
+    | _  -> powers room (little.store room power at) (power * 2)
+
+// Two to a power below 16.
+let {public} two_to :=
+  | (room : bytes) (power : u32) : u32 -> little.load room (power * 4)
+
+// The bits from an index on, the first one lowest. At least 25 of them count.
+// Bits past the end are 0.
+let {public} load :=
+  | (room data : bytes) (bit : u32) : u32 -> match bit / 8 with
+    | _ when bit / 8 + 3 < size data ->
+      little.load data (bit / 8) / two_to room (bit % 8)
+    | _ -> (
+      let at   := bit / 8;
+      let low  := byte_at data at + byte_at data (at + 1) * 256;
+      let high := byte_at data (at + 2) + byte_at data (at + 3) * 256;
+      (high * 65536 + low) / two_to room (bit % 8)
+    )
+
+let byte_at :=
+  | (data : bytes) (at : u32) : u32 -> match at with
+    | _ when at < size data -> get (data, at)
+    | _                     -> 0
+
+// Put a value of up to 24 bits in front of what the region has there. The
+// bits behind it become 0, up to three bytes past the last one. The answer is
+// the index after the value.
+let {public} store :=
+  | (room region : bytes) (value count bit : u32) : u32 -> (
+    let word := get (region, bit / 8) + value * two_to room (bit % 8);
+    let _    := little.store region word (bit / 8);
+    bit + count
+  )

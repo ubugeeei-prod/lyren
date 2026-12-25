@@ -1,0 +1,200 @@
+let env.memory := 15
+
+let env.package.checksum.crc32
+
+let env.package.cmp.(same)
+
+let env.package.compress.deflate
+
+let env.package.encoding.base64
+
+let env.package.encoding.hex
+
+let env.package.num.bits
+
+let env.package.num.digits
+
+let env.package.text.copy
+
+// The packed bytes come from zlib 1.2.12 by way of Python, and so do the
+// checksums. The farthest copy is made by hand, since zlib never writes one,
+// and zlib unpacks it.
+let rose :=
+  | (_ : u32) : bytes -> from_hex "4b5428ca2f4e55c82c564844630100"
+
+let long := "05e0819224499224c97e2b128b9a4756cfdefb7f00008007dabdeff7f7efbffffddffffbfffe7fff7f"
+
+let empty := "\x03\x00"
+
+let plain := "\x01\x06\x00\xf9\xffstored"
+
+let three_blocks :=
+  | (_ : u32) : bytes ->
+    from_hex "cacf4b5500000000ffff2a29cf5700000000ffff2bc9284a4d0500"
+
+let numbers :=
+  | (_ : u32) : bytes ->
+    from_base64 [
+      "DY4HAcAwEAKtnIQAT4Z/Y62AGwthwlA2h8tDCwkZBQ0q2uigix5e+GeMgwcXb3zwxY8sIvIr",
+      "Q4aUbHLIJY9ZjBgzf3GYMps5zGUeXVTUNPQfKt300EsfHw==",
+    ]
+
+let farthest :=
+  | (_ : u32) : bytes ->
+    from_base64 [
+      "S0waBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEo",
+      "GAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgF",
+      "o2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNg",
+      "FIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsHo/f8A",
+    ]
+
+let from_hex :=
+  | (text : bytes) : bytes -> match hex.decode text with
+    | hex.means data -> data
+    | hex.wrong _    -> "no hexadecimal text"
+
+let from_base64 :=
+  | (lines : [bytes]) : bytes ->
+    match copy.concat lines |> base64.decode base64.standard with
+      | base64.means data -> data
+      | base64.wrong _    -> "no base64 text"
+
+let told :=
+  | (text : bytes) : deflate.decoded -> from_hex text |> deflate.decode 99
+
+let is :=
+  | (wanted : bytes) (answer : deflate.decoded) : u32 ->
+    match shown answer |> same wanted with
+      | true  -> 1
+      | false -> 0
+
+// What a stream means in one text, with the place of the damage.
+let shown :=
+  | (answer : deflate.decoded) : bytes -> match answer with
+    | deflate.means data   -> copy.append "+" data
+    | deflate.wrong reason -> match reason with
+      | deflate.cut        -> "cut"
+      | deflate.damaged at -> digits.decimal at |> copy.append "damaged "
+      | deflate.too_large  -> "too large"
+
+let damage :=
+  | (text : bytes) : u32 -> match told text with
+    | deflate.means _ -> 0
+    | deflate.wrong reason -> match reason with
+      | deflate.cut       -> 0
+      | deflate.damaged _ -> 1
+      | deflate.too_large -> 0
+
+let sum_of :=
+  | (answer : deflate.decoded) : u32 -> match answer with
+    | deflate.means data -> crc32.of (crc32.prepare 0) data
+    | deflate.wrong _    -> 0
+
+// A plus and the text 0 1 2 and so on, up to a stop.
+let counted :=
+  | (stop : u32) : bytes -> counting (alloc 999) stop 0 0 |> copy.append "+"
+
+let counting :=
+  | (region : bytes) (stop number at : u32) : bytes -> match number with
+    | _ when number = stop -> copy.take at region
+    | _ -> digits.put_decimal region number at
+      |> copy.into region " "
+      |> counting region stop (number + 1)
+
+// How many of the shorter parts of a stream are not answered with cut.
+let not_cut :=
+  | (stream : bytes) (count sum : u32) : u32 -> match count with
+    | _ when count = size stream -> sum
+    | _ -> match copy.take count stream |> deflate.decode 100000 with
+      | deflate.means _ -> not_cut stream (count + 1) (sum + 1)
+      | deflate.wrong reason -> match reason with
+        | deflate.cut       -> not_cut stream (count + 1) sum
+        | deflate.damaged _ -> not_cut stream (count + 1) (sum + 1)
+        | deflate.too_large -> not_cut stream (count + 1) (sum + 1)
+
+// Change each bit of a stream in turn. The answers go into one checksum: the
+// data and an m, a c for cut or a d for damaged.
+let changed :=
+  | (tables : crc32.tables) (stream : bytes) (bit sum : u32) : u32 -> match bit / 8 with
+    | _ when bit / 8 = size stream -> sum
+    | _ -> (
+      let copied := copy.take (size stream) stream;
+      let byte   := get (stream, bit / 8) |> bits.xor (bits.bit (bit % 8));
+      let _      := put (copied, bit / 8, byte);
+      let next   := match deflate.decode 100000 copied with
+        | deflate.means data   -> crc32.extend tables data 0 (size data) sum
+          |> crc32.extend tables "m" 0 1
+        | deflate.wrong reason -> match reason with
+          | deflate.cut       -> crc32.extend tables "c" 0 1 sum
+          | deflate.damaged _ -> crc32.extend tables "d" 0 1 sum
+          | deflate.too_large -> crc32.extend tables "l" 0 1 sum;
+      changed tables stream (bit + 1) next
+    )
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "unpacks each kind of block"
+    | expect (deflate.decode 0 empty |> is "+") to_be 1
+    | expect (deflate.decode 6 plain |> is "+stored") to_be 1
+    | expect (deflate.decode 99 (rose 0) |> is "+a rose is a rose is a rose") to_be 1
+    | expect (deflate.decode 99 (three_blocks 0) |> is "+one two three") to_be 1
+    | expect (deflate.decode 999 (numbers 0) |> is (counted 60)) to_be 1
+
+  | it "reads codes of one bit and of fifteen"
+    | expect (told "05c0010500000000a0ffaf03" |> is "+") to_be 1
+    | expect (told "0dc0010100000082a0adf87f44a11b" |> is "+abbbb") to_be 1
+    | expect (told long |> is "+abcdefghijklmno") to_be 1
+
+  | it "copies from 32768 bytes back"
+    | expect (deflate.decode 33026 (farthest 0) |> sum_of) to_be 1969552505
+
+  | it "stops at the limit"
+    | expect (deflate.decode 5 plain |> is "too large") to_be 1
+    | expect (deflate.decode 25    (rose     0) |> is "too large") to_be 1
+    | expect (deflate.decode 0     (rose     0) |> is "too large") to_be 1
+    | expect (deflate.decode 169   (numbers  0) |> is "too large") to_be 1
+    | expect (deflate.decode 33025 (farthest 0) |> is "too large") to_be 1
+
+  | it "says cut for each shorter part of a stream"
+    | expect (not_cut plain 0 0) to_be 0
+    | expect (not_cut (rose         0) 0 0) to_be 0
+    | expect (not_cut (numbers      0) 0 0) to_be 0
+    | expect (not_cut (three_blocks 0) 0 0) to_be 0
+
+  | it "answers as zlib does when one bit is different"
+    | expect (changed (crc32.prepare 0) plain 0 0) to_be 3011386306
+    | expect (changed (crc32.prepare 0) (rose     0)    0 0) to_be 193657098
+    | expect (changed (crc32.prepare 0) (numbers  0)    0 0) to_be 2790329654
+    | expect (changed (crc32.prepare 0) (from_hex long) 0 0) to_be 1983121228
+
+  | it "says where the damage is"
+    | expect (deflate.decode 99 "\x03\x00\x00" |> is "damaged 2") to_be 1
+    | expect (deflate.decode 99 "\x07" |> is "damaged 0") to_be 1
+    | expect (deflate.decode 99 "\x01\x01\x00\xfe\xfea" |> is "damaged 1") to_be 1
+
+  | it "refuses what zlib refuses"
+    // A bit that no distance has.
+    | expect (damage "0dc0010100000082a0adf87f44a107000c") to_be 1
+    // A copy in a block without distances.
+    | expect (damage "0dc0810900000083a05bedff23367400000000") to_be 1
+    // Codes that leave bits over, and too many codes.
+    | expect (damage "05c0010900000002a0adf67f4428") to_be 1
+    | expect (damage "05c0010900000080a0adfa7f4400") to_be 1
+    // No code for the end of the block.
+    | expect (damage "05c08100000000009056fe2b04") to_be 1
+    // 31 distances and 287 lengths.
+    | expect (damage "0dde010100000082a0adf87f44c11203") to_be 1
+    | expect (damage "f5c1010100000082a0adf87f442d0103") to_be 1
+    // A length repeats the one before, but it is the first.
+    | expect (damage "0dc0870100000082a07128fe5f18") to_be 1
+    // A length repeats past the last symbol.
+    | expect (damage "0dc1870100000082a05bf1ff238a6d") to_be 1
+    // The code of the lengths leaves bits over.
+    | expect (damage "0dc0810d000000c3b058a9fc83b069") to_be 1
+    // The symbols 286 for a length and 30 for a distance.
+    | expect (damage "4b1c03000000") to_be 1
+    | expect (damage "4b043e000000") to_be 1
+    // A copy from before the start.
+    | expect (damage "4b044200") to_be 1
+)
