@@ -87,8 +87,6 @@ these and the others beside them, and shows the type error for an order where `r
 wants [a place](../../../tests/next/tree/unplaced.lyr).
 
 There is no walk over a part of the order yet. A native program has trees of any item,
-as [maps](map.md) use them, if something tells the type of an empty tree before a
-pipeline goes on. So `tree.insert order x (tree.empty ())` runs, and
-`tree.empty () |> tree.insert order x` is unsupported unless the stage is a function
-with a written type. The reference evaluator runs both, and stops at trees of more than
-a few items, the depth of its calls.
+as [maps](map.md) use them. A pipeline may start from an empty tree, as in
+`tree.empty () |> tree.insert order x`, and its stages tell the type of the items. The
+reference evaluator stops at trees of more than a few items, the depth of its calls.
