@@ -39,6 +39,8 @@ start. What it answers with is a new text or an index, never a view.
 | [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `snake` and `layout` for the names of a Lyren source and what stands between its tokens. `to_lower`, `to_upper` |
 | [text.scalar](scalar.lyr) | One scalar in UTF-8: `width`, `into` for its bytes, `is_at`, `decode` for the one at an index, and `before` for the start of the one that ends there |
 | [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, `units_of` a byte, and `units` and `place_of` for an index into UTF-8 |
+| [text.characters](characters.lyr) | Sets of characters: `any`, `only`, `among` and `except` some ranges, `has`. `class_at` reads the name of a class, such as `[:digit:]`. |
+| [text.pattern](pattern.lyr) | [Patterns](#patterns) for names, as `*.lyr` and `src/**`: `for_text`, `for_path`, `matches`, `chosen`, `escape` |
 | [text.unicode](unicode/README.md) | What Unicode 17.0.0 says about text: the category and the classes of a code point, clusters, columns in a terminal, upper and lower case, and the normal forms NFC and NFD. This is the nested package `//std/text/unicode`. |
 
 `find.is_at "let " text at` tells whether a part stands at an index, and
@@ -87,3 +89,69 @@ let assignment :=
 `split.by`, `split.lines` and `split.fields` copy every part. A program that
 only looks for the parts keeps the text whole and goes from index to index
 with `text.find`.
+
+## Patterns
+
+[text.pattern](pattern.lyr) reads the patterns that a shell and `.gitignore` have
+for names. This program prints the names that one of them stands for:
+
+```lyren
+let env.std.io.print
+
+let env.std.text.pattern
+
+let sources := ["fmt.lyr", "README.md", "tests/a.lyr", "tests/old/b.lyr"]
+
+let show :=
+  | (words : bytes) : u32 -> match pattern.for_path words with
+    | pattern.parsed glob -> pattern.chosen glob sources |> print_all
+    | pattern.wrong (at := at, flaw := what) ->
+      let _ := print.text    words
+      let _ := print.text    " is wrong at "
+      let _ := print.decimal at
+      let _ := print.text    ": "
+      pattern.explain what |> print.line
+
+let print_all :=
+  | (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] ->
+      let _ := print.line name
+      print_all rest
+
+let main :=
+  | (_ : u32) ->
+    let _ := show "tests/**/*.lyr"
+    show "[a-z.lyr"
+```
+
+```text
+tests/a.lyr
+tests/old/b.lyr
+[a-z.lyr is wrong at 0: [ has no ]
+```
+
+| Sign | Stands for |
+| --- | --- |
+| `*` | Any run of characters, also an empty one |
+| `?` | One character |
+| `[a-z_]`, `[!a-z]`, `[^a-z]` | One character that is in the class, or that is not. `]` as the first member and `-` as the first or the last one stand for themselves. |
+| `[[:digit:]]` | A class of `ctype.h`, with characters below 128 |
+| `\*` | The sign itself |
+| `**` | In a path, any number of names. At the end of the pattern at least one. |
+
+| Function | Answer |
+| --- | --- |
+| `for_text text` | `parsed glob`, or `wrong (at := ..., flaw := ...)` with the index of what is wrong. `*` goes over a `/`, as in `fnmatch`. |
+| `for_path text` | The same for a path. Only a `/` of the pattern stands for a `/`, as in `path.Match` of Go. |
+| `matches glob text` | Whether the pattern stands for the whole text |
+| `chosen glob texts` | The texts that it stands for, in their order |
+| `escape text` | The pattern that stands for this text alone |
+| `explain flaw` | What is wrong, in a few words |
+
+A pattern that fails in many ways, such as `a*a*a*a*b`, takes no longer than the
+length of the text times that of the pattern. A character is a Unicode scalar, so
+`?` stands for `é` too. In a path a class has no `/`: `[!a]` does not stand for one,
+as POSIX says and other than in Go, and `[a/b]` is wrong because the `/` ends the
+name. A `.` at the start of a name is a character like the others. The
+alternatives `{a,b}` of a shell are two patterns here.

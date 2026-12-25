@@ -1,0 +1,245 @@
+// What a pattern stands for comes from other programs: rows of paths from
+// path.Match of Go 1.26, rows of texts from fnmatch of the C library and from
+// bash, and rows with ** from path.matchesGlob of Node.js 24.
+let env.package.cmp.(same)
+
+let env.package.text.copy
+
+let env.package.text.pattern
+
+let verdict := (
+  | fits
+  | misses
+  | broken
+)
+
+// A pattern, a text and whether they fit.
+let row := new (bytes, bytes, verdict)
+
+// How many rows go otherwise than wanted.
+let surprises :=
+  | (rows : [row]) (kind : reader) (sum : u32) : u32 -> match rows with
+    | [] -> sum
+    | [row (words, text, wanted), ..rest] ->
+      let seen := match reading_of kind words with
+        | pattern.wrong  _    -> broken
+        | pattern.parsed glob -> match pattern.matches glob text with
+          | true  -> fits
+          | false -> misses
+      surprises rest kind (sum + distance wanted seen)
+
+let distance :=
+  | (a b : verdict) : u32 -> match rank a with
+    | _ when rank a = rank b -> 0
+    | _                      -> 1
+
+let rank :=
+  | (one : verdict) : u32 -> match one with
+    | fits   -> 0
+    | misses -> 1
+    | broken -> 2
+
+let reader := (
+  | in_text
+  | in_path
+)
+
+let reading_of :=
+  | (kind : reader) (words : bytes) : pattern.reading -> match kind with
+    | in_text -> pattern.for_text words
+    | in_path -> pattern.for_path words
+
+let paths := [
+  row ("a*", "abc", fits),
+  row ("a*", "ab/c", misses),
+  row ("a*/b", "abc/b", fits),
+  row ("a*/b", "a/c/b", misses),
+  row ("a*b*c*d*e*/f", "axbxcxdxexxx/f", fits),
+  row ("a*b*c*d*e*/f", "axbxcxdxe/xxx/f", misses),
+  row ("a*b?c*x", "abxbbxdbxebxczzx", fits),
+  row ("a*b?c*x", "abxbbxdbxebxczzy", misses),
+  row ("ab[b-d]", "abc", fits),
+  row ("ab[^b-d]", "abc", misses),
+  row ("a\\*b", "a*b", fits),
+  row ("a\\*b", "ab", misses),
+  row ("a?b", "a\xe2\x98\xbab", fits),
+  row ("a???b", "a\xe2\x98\xbab", misses),
+  row ("[a-\xce\xb6]*", "\xce\xb1", fits),
+  row ("a?b", "a/b", misses),
+  row ("[\\]a]", "]", fits),
+  row ("[x\\-]", "-", fits),
+  row ("[x\\-]", "z", misses),
+  row ("*x", "xxx", fits),
+  row ("a/*/b", "a//b", fits),
+  row ("/*", "/a", fits),
+  row ("*", "/a", misses),
+  row ("a", "a/", misses),
+  row ("a/", "a/", fits),
+  row ("a/", "a", misses),
+  row ("", "", fits),
+  row ("", "a", misses),
+  row ("*", "", fits),
+  row ("?", "", misses),
+  row ("a[", "a", broken),
+  row ("[a/b]", "a", broken),
+  row ("\\", "\\", broken),
+  row ("a/b\\", "a/b", broken),
+]
+
+let texts := [
+  row ("a*", "ab/c", fits),
+  row ("a?b", "a/b", fits),
+  row ("*.lyr", ".lyr", fits),
+  row ("*.lyr", "a.lyr.out", misses),
+  row ("[!a]", "/", fits),
+  row ("[]a]", "]", fits),
+  row ("[!]a]", "]", misses),
+  row ("[!]a]", "b", fits),
+  row ("[a-]", "-", fits),
+  row ("[-a]", "-", fits),
+  row ("[a-]", "b", misses),
+  row ("[[:digit:]x]", "7", fits),
+  row ("[[:digit:]x]", "x", fits),
+  row ("[[:digit:]x]", "y", misses),
+  row ("[![:space:]]", "\t", misses),
+  row ("[[:xdigit:]]", "g", misses),
+  row ("[[:punct:]]", "_", fits),
+  row ("*[!\xc3\xa9]", "\xc3\xa9", misses),
+  row ("**", "a/b", fits),
+]
+
+// As many names of a path as a ** takes, at each place that it can have.
+let deep := [
+  row ("src/**/x.lyr", "src/x.lyr", fits),
+  row ("src/**/x.lyr", "src/a/b/x.lyr", fits),
+  row ("src/**/x.lyr", "lib/x.lyr", misses),
+  row ("**/a", "a", fits),
+  row ("**/a", "b/c/a", fits),
+  row ("**/a", "b/ca", misses),
+  row ("a/**", "a/b/c", fits),
+  row ("a/**", "a", misses),
+  row ("a/**/b/**/c", "a/x/b/b/y/z/c", fits),
+  row ("a/**/b/**/c", "a/x/c/y/b", misses),
+  row ("**/a*/b", "ab/a/ab/b", fits),
+  row ("**/**/a", "a", fits),
+  row ("a**/b", "ax/b", fits),
+  row ("a**/b", "a/x/b", misses),
+]
+
+// The characters below 256 for which a pattern of one character stands.
+let members :=
+  | (words : bytes) : u32 -> match pattern.for_text words with
+    | pattern.wrong  _    -> 1000
+    | pattern.parsed glob -> members_from glob (alloc 1) 0 0
+
+let members_from :=
+  | (glob : pattern.glob) (text : bytes) (code sum : u32) : u32 -> match code with
+    | 256 -> sum
+    | _   ->
+      let _ := put (text, 0, code)
+      match pattern.matches glob text with
+        | true  -> members_from glob text (code + 1) (sum + 1)
+        | false -> members_from glob text (code + 1) sum
+
+// Where a pattern is wrong and why, or 1000.
+let refusal :=
+  | (words : bytes) : u32 -> match pattern.for_path words with
+    | pattern.parsed _ -> 1000
+    | pattern.wrong (at := at, flaw := what) -> match what with
+      | pattern.open_class    -> 100 + at
+      | pattern.unknown_class -> 200 + at
+      | pattern.backwards     -> 300 + at
+      | pattern.lone_escape   -> 400 + at
+
+let chosen :=
+  | (words : bytes) (names : [bytes]) : bytes -> match pattern.for_path words with
+    | pattern.wrong  _    -> "wrong"
+    | pattern.parsed glob -> pattern.chosen glob names |> copy.join " "
+
+let is :=
+  | (wanted text : bytes) : u32 -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+// Whether the pattern that a text escapes to stands for the text and not for
+// the same text with another first character.
+let alone :=
+  | (text : bytes) : u32 -> match pattern.escape text |> pattern.for_text with
+    | pattern.wrong  _    -> 9
+    | pattern.parsed glob ->
+      let other := copy.drop 1 text |> copy.append "z"
+      match pattern.matches glob text with
+        | false -> 8
+        | true  -> match pattern.matches glob other with
+          | true  -> 7
+          | false -> 1
+
+// A pattern with many * and a text that nearly fits. Trying each way to share
+// the text among them would not end.
+let hard :=
+  | (count : u32) : u32 ->
+    let words := copy.append (copy.repeat count "a*") "b"
+    match pattern.for_text words with
+      | pattern.wrong  _    -> 9
+      | pattern.parsed glob -> match copy.repeat 2000 "a" |> pattern.matches glob with
+        | true  -> 1
+        | false -> 0
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "stands for the paths that path.Match finds"
+    | expect (surprises paths in_path 0) to_be 0
+
+  | it "stands for the texts that fnmatch finds"
+    | expect (surprises texts in_text 0) to_be 0
+
+  | it "takes any number of names for **"
+    | expect (surprises deep in_path 0) to_be 0
+
+  | it "has the classes of ctype.h"
+    | expect (members "[[:alnum:]]")  to_be 62
+    | expect (members "[[:alpha:]]")  to_be 52
+    | expect (members "[[:blank:]]")  to_be 2
+    | expect (members "[[:cntrl:]]")  to_be 33
+    | expect (members "[[:digit:]]")  to_be 10
+    | expect (members "[[:graph:]]")  to_be 94
+    | expect (members "[[:lower:]]")  to_be 26
+    | expect (members "[[:print:]]")  to_be 95
+    | expect (members "[[:punct:]]")  to_be 32
+    | expect (members "[[:space:]]")  to_be 6
+    | expect (members "[[:upper:]]")  to_be 26
+    | expect (members "[[:xdigit:]]") to_be 22
+    | expect (members "[![:print:]]") to_be 161
+
+  | it "keeps two bytes that are no UTF-8 apart"
+    | expect (members "?")    to_be 256
+    | expect (members "\xff") to_be 1
+    | expect (members "[\xfe-\xff]") to_be 2
+
+  | it "says where a pattern is wrong"
+    | expect (refusal "ab[c") to_be 102
+    | expect (refusal "[")    to_be 100
+    | expect (refusal "[a-")  to_be 100
+    | expect (refusal "[]")   to_be 100
+    | expect (refusal "a/[!") to_be 102
+    | expect (refusal "[a[:letter:]]") to_be 202
+    | expect (refusal "[[:digit]")     to_be 201
+    | expect (refusal "x[b-a]")        to_be 302
+    | expect (refusal "ab\\")  to_be 402
+    | expect (refusal "[a\\")  to_be 402
+    | expect (refusal "[a-\\") to_be 403
+
+  | it "chooses the texts of a list in their order"
+    | expect (chosen "*.md" ["a.md", "b", "d/e.md", "c.md"] |> is "a.md c.md") to_be 1
+    | expect (chosen "x" ["a"] |> is "") to_be 1
+
+  | it "escapes a text to the pattern for it alone"
+    | expect (pattern.escape "a[1]*?\\" |> is "a\\[1]\\*\\?\\\\") to_be 1
+    | expect (alone "*a[b]?\\") to_be 1
+    | expect (alone "plain")    to_be 1
+    | expect (pattern.escape "" |> is "") to_be 1
+
+  | it "takes no longer for a pattern with many stars"
+    | expect (hard 40) to_be 0
+)

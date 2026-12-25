@@ -107,7 +107,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `text.unicode` | `wctype.h`, Go `unicode`, plus the clusters and NFC of [chapter 14](../.x/spec/14-data.md#text-operations) | Library: [classes, clusters, case, NFC and NFD](text/unicode/README.md) | `views`, `storage` | alloc for NFC | large |
 | `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Library: [ends of runs](text/README.md#modules). Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
 | `text.lines` | `Position` of Go `text/scanner` and `go/token` | Library: [lines and the places in them](text/README.md#modules). Tool: [table of line starts](../document/README.md) | `views` | none | small |
-| `text.pattern` | `fnmatch.h`, Go `path.Match` | None | `views` | none | small |
+| `text.pattern` | `fnmatch.h`, Go `path.Match` | Library: [patterns for texts and paths](text/README.md#patterns) | `views` | none | small |
 | `text.table` | Go `text/tabwriter` | Tool: [table alignment of the formatter](../fmt/README.md) | `storage` | caller's | small |
 | `text.template` | Go `text/template`, `text/template/parse` | None | `dictionaries`, `comptime` | caller's | large |
 | `text.suffix` | Go `index/suffixarray` | None | `storage`, `integers` | alloc | medium |
