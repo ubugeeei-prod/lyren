@@ -1,5 +1,5 @@
-// Values of several words. A value takes as many words as words_of says, in
-// consecutive variables, and its operand names the first: the tag and the payload
+// Values of several words. A value takes as many words as words_of says, whose operands
+// follow each other, and its operand names the first: the tag and the payload
 // of an option, the halves of a u64 and what a function value holds.
 //
 // A generated function gives two words, its status and the first word of its value,
@@ -8,28 +8,6 @@
 // reads it as the first thing after the step that ran the group, so no other value
 // comes between. A failure gives (1, 0) as always, and a pair that passes through a
 // tail call leaves the words where they are.
-
-// The words that wait on top of the unwind stack become the value of node. One that
-// ends the body of a function or of an arm, see last_step, leaves it at once and
-// needs no variables, as long as nothing below the words waits for its drop.
-let land_words :=
-  | (g b : bytes) (node ty words at : u32) : u32 -> (
-    let below := unwind_count g - words;
-    match true with
-      | _ when opposite (load_word g 100 = node) -> gather_words g b words at
-      | _ when owned ty             -> gather_words g b words at
-      | _ when further_words ty = 0 -> gather_words g b words at
-      | _ when 0 < live_entries g below 0 -> gather_words g b words at
-      | _ -> (
-        let _ := emit_on_line g 0 "(0, ";
-        let _ := emit_operand g b (unwind_operand g (below + 1));
-        let _ := leave_words g b (below + 2) 0 (words - 1);
-        let _ := emit_byte g 41;
-        let _ := store_word g 104 1;
-        let _ := pop_unwind g words;
-        0
-      )
-  )
 
 // The words that wait from entry on go to the machine, each as one more term.
 let leave_words :=
@@ -40,42 +18,22 @@ let leave_words :=
       leave_words g b entry (index + 1) count
     )
 
-// The words that wait on top of the unwind stack become one value. Variables in a
-// row are one already. Each one keeps what it reaches, see regions.lyr.
+// The words that wait on top of the unwind stack become one value, with
+// numbers in a row, see aliases.lyr. Each one keeps what it reaches, see regions.lyr.
 let gather_words :=
-  | (g b : bytes) (count at : u32) : u32 -> (
-    let entry := unwind_count g - count + 1;
-    let first := unwind_operand g entry;
-    let value := match count with
-      | 0 -> 0
-      | 1 -> first
-      | _ when in_a_row g entry count first -> first
-      | _ -> (
-        let copy := begin_words g count at;
-        let _    := emit_waiting g b entry count 0;
-        let _    := keep_regions g entry copy count;
-        copy
-      );
-    let _ := pop_unwind g count;
-    value
-  )
-
-// New variables from copy on reach what the words that wait from entry on do.
-let keep_regions :=
-  | (g : bytes) (entry copy count : u32) : u32 -> match count with
+  | (g b : bytes) (count at : u32) : u32 -> match count with
     | 0 -> 0
-    | _ -> (
-      let _ := set_region g copy (region_of g (unwind_operand g entry));
-      keep_regions g (entry + 1) (copy + 1) (count - 1)
+    | 1 -> (
+      let value := unwind_operand g (unwind_count g);
+      let _     := pop_unwind g 1;
+      value
     )
-
-let in_a_row :=
-  | (g : bytes) (entry count operand : u32) : bool -> match count with
-    | 0 -> true
-    | _ when operand = 0 -> false
-    | _ when unwind_operand g entry = operand ->
-      in_a_row g (entry + 1) (count - 1) (operand + 1)
-    | _                                       -> false
+    | _ -> (
+      let entry := unwind_count g - count + 1;
+      let first := fill_aliases g b entry (make_aliases g count at) count;
+      let _     := pop_unwind g count;
+      first
+    )
 
 // New variables in a row, whose values the caller writes: let v1 := for one of them
 // and let (v1, v2) := for more. Return the first.
@@ -98,18 +56,6 @@ let emit_fresh :=
         | _ -> note_flat g 1;
       let _ := emit_variable g (fresh_variable g at);
       emit_fresh g count (i + 1) at
-    )
-
-let emit_waiting :=
-  | (g b : bytes) (entry count i : u32) : u32 -> match i = count with
-    | true  -> (
-      let _ := end_list g count;
-      emit_byte g 59
-    )
-    | false -> (
-      let _ := emit_comma g count i;
-      let _ := emit_operand g b (unwind_operand g (entry + i));
-      emit_waiting g b entry count (i + 1)
     )
 
 // What stands before item i of a list of count items: one alone has no parentheses.
@@ -158,8 +104,8 @@ let emit_keep :=
 
 // The value of a step that ran a group: status and value are its variables. An
 // option is its tag, the status, and its payload, the value, so it names the status.
-// Further words land right after the first one, which is copied when other variables
-// were made since, as by the arms of a match. A step that gives its pair on as it is
+// Further words land behind the first one, which gets a row with them when other
+// variables were made since, as by the arms of a match. A step that gives its pair on as it is
 // binds nothing.
 let landed_value :=
   | (g : bytes) (ty status value : u32) (direct : bool) (at : u32) : (u32, u32) -> (
@@ -170,17 +116,11 @@ let landed_value :=
       | _ when ty = type_option -> (ty, status)
       | 0 -> (ty, value)
       | _ -> (
-        let first := match load_word g 36 = value with
+        let rest  := begin_words g further at;
+        let _     := emit_landed g further 0;
+        let first := match rest = value + 1 with
           | true  -> value
-          | false -> (
-            let copy := fresh_variable g at;
-            let _    := emit_binding  g copy;
-            let _    := emit_variable g value;
-            let _    := emit_byte     g 59;
-            copy
-          );
-        let _ := begin_words g further at;
-        let _ := emit_landed g further 0;
+          | false -> alias_landed g value rest further at;
         let _ := match holds_owner ty with
           | true  -> spread_result g ty first (region_of g value)
           | false -> 0;

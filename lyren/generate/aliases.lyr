@@ -1,0 +1,191 @@
+// Rows of words that stand elsewhere. A value of several words has the operands from its
+// first one on, see values.lyr. Where its words are variables in a row they are that
+// value. Any other words get numbers in a row here, each of which stands for an operand:
+// the output names that operand, so the value takes no variable and no line of its own.
+//
+// The numbers start at alias_first, above every variable and below every node. After two
+// registers, how many there are and how many the functions around this one have, each
+// one has two words: the variable that it stands for, or alias_literal, and the number
+// of a literal. It has a region of its own too, as if the word were copied. An arm and
+// a function give theirs back at their end. A program whose functions need more than
+// all of them at once ends with limit 6.
+//
+// The first number is the distance from generate_region_base to generate_alias_regions
+// in words, so region_record finds the region of a number as that of a variable.
+let alias_first := 153579
+
+let generate_alias_base  := 577572
+
+let generate_alias_words := 6144
+
+// Their regions, at the place that region_record gives for such a number.
+let generate_alias_regions := 626732
+
+let alias_record :=
+  | (number : u32) : u32 -> generate_alias_base + 8 + (number - alias_first) * 8
+
+let aliases_used :=
+  | (g : bytes) : u32 -> load_word g generate_alias_base
+
+let aliases_around :=
+  | (g : bytes) : u32 -> load_word g (generate_alias_base + 4)
+
+let is_alias :=
+  | (operand : u32) : bool -> operand - alias_first < generate_alias_words
+
+// The operand that this one stands for.
+let named_word :=
+  | (g : bytes) (operand : u32) : u32 -> match is_alias operand with
+    | true  -> load_word g (alias_record operand)
+    | false -> operand
+
+// A literal has its number, and a constant table its handle.
+let alias_literal := 4294967037
+
+let alias_table := 4294967038
+
+// Numbers for count words. Return the first.
+let make_aliases :=
+  | (g : bytes) (count at : u32) : u32 -> (
+    let used := aliases_used g;
+    match generate_alias_words < used + count with
+      | true  -> exceeded g exceeded_variables at
+      | false -> (
+        let _ := store_word g generate_alias_base (used + count);
+        alias_first + used
+      )
+  )
+
+// The value whose first word is a variable and whose others are the count variables
+// from rest on.
+let alias_landed :=
+  | (g : bytes) (value rest count at : u32) : u32 -> (
+    let first := make_aliases g (count + 1) at;
+    match first with
+      | 0 -> 0
+      | _ -> (
+        let _ := set_alias g first value 0 (region_of g value);
+        alias_variables g first rest count
+      )
+  )
+
+let alias_variables :=
+  | (g : bytes) (first rest count : u32) : u32 -> match count with
+    | 0 -> first
+    | _ -> (
+      let word := rest + count - 1;
+      let _    := set_alias g (first + count) word 0 (region_of g word);
+      alias_variables g first rest (count - 1)
+    )
+
+let set_alias :=
+  | (g : bytes) (number operand literal region : u32) : u32 -> (
+    let record := alias_record number;
+    let _      := store_word g record operand;
+    let _      := set_region g number region;
+    store_word g (record + 4) literal
+  )
+
+// The words that wait from entry on get the numbers from this one on, unless there were
+// none left.
+let fill_aliases :=
+  | (g b : bytes) (entry number count : u32) : u32 -> match number * count with
+    | 0 -> number
+    | _ -> (
+      let operand := unwind_operand g entry;
+      let region  := region_of g operand;
+      let (word, literal) := aliased_word g b operand;
+      let _ := set_alias g number word literal region;
+      let _ := fill_aliases g b (entry + 1) (number + 1) (count - 1);
+      number
+    )
+
+// The variable that an operand is, or one of the numbers below, and that of a literal.
+// A word that stands for a literal has its number, since a drop has no tree to read it
+// from.
+let aliased_word :=
+  | (g b : bytes) (operand : u32) : (u32, u32) -> match true with
+    | _ when operand - 1 < syntax_node_base - 1 -> variable_word g operand
+    | _ when is_table b operand -> (alias_table, table_handle g operand)
+    | _                         -> (alias_literal, literal_number g b operand)
+
+let variable_word :=
+  | (g : bytes) (operand : u32) : (u32, u32) -> match is_alias operand with
+    | true  -> (named_word g operand, load_word g (alias_record operand + 4))
+    | false -> (operand, 0)
+
+let is_table :=
+  | (b : bytes) (operand : u32) : bool -> match true with
+    | _ when operand < syntax_node_base  -> false
+    | _ when constant_base < operand + 1 -> false
+    | _ when 0 < word_place operand      -> false
+    | _                                  -> node_kind b operand = tree_array
+
+// A function that is typed in the middle of another one has rows of its own. Return
+// where those of the other one start.
+let enter_aliases :=
+  | (g : bytes) : u32 -> (
+    let around := aliases_around g;
+    let _      := store_word g (generate_alias_base + 4) (aliases_used g);
+    around
+  )
+
+let leave_aliases :=
+  | (g : bytes) (around : u32) : u32 -> (
+    let _ := store_word g generate_alias_base (aliases_around g);
+    store_word g (generate_alias_base + 4) around
+  )
+
+// The rows of the function around a part and their regions, see parts.lyr.
+let keep_aliases :=
+  | (g : bytes) : bytes -> (
+    let first := alias_first + aliases_around g;
+    let count := aliases_used g - aliases_around g;
+    let kept  := alloc (4 + count * 12);
+    let _     := store_word kept 0 count;
+    let _     := move_words kept g 4 (alias_record first) (count * 8);
+    let _     := move_words kept g (4 + count * 8) (region_record g first) (count * 4);
+    kept
+  )
+
+let restore_aliases :=
+  | (g kept : bytes) : u32 -> (
+    let count := load_word kept 0;
+    let first := alias_first + aliases_around g;
+    let _     := store_word g generate_alias_base (aliases_around g + count);
+    let _     := move_words g kept (alias_record first) 4 (count * 8);
+    move_words g kept (region_record g first) (4 + count * 8) (count * 4)
+  )
+
+let move_words :=
+  | (out from : bytes) (to start count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word out to (load_word from start);
+      move_words out from (to + 4) (start + 4) (count - 4)
+    )
+
+// In a part each variable has the number that the plan gives it.
+let rename_aliases :=
+  | (g : bytes) (index : u32) : u32 -> match index < aliases_used g with
+    | false -> 0
+    | true  -> (
+      let record  := alias_record (alias_first + index);
+      let operand := load_word g record;
+      let _       := match is_variable operand with
+        | false -> 0
+        | true  -> match new_number g operand with
+          | 0 -> store_word g record operand_left
+          | _ -> store_word g record (new_number g operand)
+        ;
+      rename_aliases g (index + 1)
+    )
+
+// Whether a word of a local did not go to the part.
+let left_behind :=
+  | (g : bytes) (operand count : u32) : bool -> match true with
+    | _ when operand = operand_left     -> true
+    | _ when opposite (is_alias operand) -> false
+    | _ when count = 0                  -> false
+    | _ when named_word g operand = operand_left -> true
+    | _ -> left_behind g (operand + 1) (count - 1)

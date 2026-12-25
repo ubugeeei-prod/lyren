@@ -9,7 +9,7 @@ evaluator say of them. tuple_long, record_long and option_wider there have one w
 | row_tuple | A tuple of 40 words, the most that a value has. | `value (1, 2, 3, ..., 40)` |
 | row_option | A result with 39 words behind its tag. | `value err (1, 2, 3, ..., 39)` |
 | row_full | A record of 40 words is made, given on and held by a function value. | `value 5000001010` |
-| row_parts | A function value holds 40 words and its call follows, so the function goes on in parts. | `value 40` |
+| row_parts | A function value holds 40 words that a call gave and its call follows, so the function goes on in parts. | `value 46` |
 | row_owner | The last of 40 words is a box. | `heap+5 heap-5 heap+6 heap-6`, then `value 90` |
 | row_given | An input whose last word of 40 is a box. | `heap+5 heap-5`, then `value 1` |
 | row_last | A box at the 14th word of the inputs. | `heap+20 heap-20`, then `value 20` |
