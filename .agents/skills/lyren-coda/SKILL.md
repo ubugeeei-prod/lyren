@@ -51,6 +51,11 @@ A new file needs a target in the [configuration](../../../coda/.config.lyr).
 The suites join files by their imports and never read it, so build one program
 with the driver, `"$lyren" build //coda:program --profile dev`.
 
+CI also sends each filter of the compiler through Coda with
+[coda_tools.lyr](../../../lyren/build/tests/coda_tools.lyr). After a change of the
+lifter, the passes or the lowerer, look at that step first. It names each filter
+that Coda refuses, and each run that differs from the installed filter.
+
 A change of a rule starts in the page of the format and in the execution rules.
 Then change every producer, the verifier, the interpreter, the compiler and the
 lowerer. An optimization is a [pass](../../../coda/graph/README.md#optimize-a-module)
