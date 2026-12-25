@@ -1,0 +1,116 @@
+// Scopes of tasks, chapter 29. with scope (body) runs its body, and fork f in
+// that body gives the scope a future to run, so the scope ends once the last of
+// them has. fork f itself is a task, which .await consumes like a future.
+//
+// The scope may run a task from its fork until the scope ends. So the effects of
+// a task are those of the scope and not of an await, and a failure that leaves a
+// task ends the scope, whatever attempt stands around the await.
+//
+// The type of a task holds its result, its scope and the effects that an await
+// adds, none for fork f. The scope has a record of that kind too, with the node
+// of its body in place of a result and the effects of its tasks. A scope inside
+// another one is made after it, so its record stands behind the other's.
+// Register 88 tells which scope the computation being checked forks to, see
+// arena.lyr.
+
+// with scope (body). A task of the scope that is part of the value would outlive
+// it. One of a scope around it does not. An expected type that is still unknown
+// says nothing, and it would hide such a task, see solves.
+let tasks_within :=
+  | (b e : bytes) (node body expected : u32) : u32 -> (
+    let at     := node_start b node;
+    let saved  := load_word e 88;
+    let scope  := new_type e type_task (unwrapped b body) 0 0 at;
+    let _      := store_word e 88 (capture_floor e + scope / 16 * open_scope);
+    let wanted := match type_kind e (resolve e expected) with
+      | 11 -> 0
+      | _  -> expected;
+    let ty := scope_body b e body use_consume wanted;
+    let _  := store_word e 88 saved;
+    let _  := add_effect_word e (type_effects e scope);
+    let _  := check_awaited e (type_effects e scope);
+    match true with
+      | _ when elaborate_failed e      -> 0
+      | _ when task_scope e ty < scope -> ty
+      | _                              -> reject_rule e rule_region at
+  )
+
+// The innermost scope that a task in a value of this type has, or zero. Only a
+// product holds one as a part: no unknown stands for such a type, see solves.
+let task_scope :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 51 -> type_second e t
+      | 44 when branch e 0 -> (
+        let first := ascend e (task_scope e (type_first e t));
+        inner_scope first (task_scope e (type_second e t))
+      )
+      | _                  -> 0
+  )
+
+let inner_scope :=
+  | (first second : u32) : u32 -> match first < second with
+    | true  -> second
+    | false -> first
+
+// Whether a value that a sequence gives takes a task out of its scope, since the
+// sequence is the body of it.
+let leaves_scope :=
+  | (e : bytes) (ty sequence : u32) : bool -> (
+    let scope := task_scope e ty;
+    match scope with
+      | 0 -> false
+      | _ -> type_first e scope = sequence
+  )
+
+// fork f, a call that the scope around it handles. No function says in its type
+// that it forks, and a clause value or a future in the body runs apart from it, so
+// there fork is unsupported.
+let fork_task :=
+  | (b e : bytes) (head argument : u32) : u32 -> (
+    let at    := node_start b argument;
+    let given := resolve e (synth b e argument use_consume);
+    let scope := load_word e 88 / open_scope * 16;
+    match type_kind e given with
+      | _ when elaborate_failed e -> 0
+      | 14 when 0 < scope -> (
+        let all := merge_words e (type_effects e scope) (type_effects e given);
+        let _   := store_word e (scope + 12) all;
+        let _   := add_effect_word e effect_async;
+        new_type e type_task (type_first e given) scope 0 at
+      )
+      | 14 -> unsupported e missing_expression (node_start b head)
+      | 11 -> unsupported e missing_expression at
+      | 51 -> unsupported e missing_expression at
+      | _  -> reject_rule e rule_type at
+  )
+
+// The provider around a scope serves its tasks, and an await may run all of them
+// that wait. So the box that it gives may lie in the arena of that provider, which
+// the rules of regions.md read from this effect.
+let task_requests :=
+  | (e : bytes) (task : u32) : u32 ->
+    match may_have (type_effects e (type_second e task)) effect_alloc with
+      | true  -> effect_alloc
+      | false -> 0
+
+// What join and race make of tasks is a task of the innermost scope among
+// theirs, and a future for no scope.
+let bound_to :=
+  | (e : bytes) (scope future at : u32) : u32 -> match scope with
+    | _ when elaborate_failed e -> 0
+    | 0 -> future
+    | _ -> new_type e type_task (type_first e future) scope (type_effects e future) at
+
+// Two types of different kinds do not agree. A task beside a future, as in two
+// arms or as the input of a function, is unsupported, since no chapter says how
+// the type of a future tells a scope that it may not leave.
+let unlike_kinds :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let other := type_kind e right;
+    match type_kind e left with
+      | 14 when other = type_task   -> 0 < unsupported e missing_region nowhere
+      | 51 when other = type_future -> 0 < unsupported e missing_region nowhere
+      | _                           -> false
+  )

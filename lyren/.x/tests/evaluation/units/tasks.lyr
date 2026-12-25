@@ -1,0 +1,367 @@
+// RUN.UNIT - 29, Scope arbitration: what a run of with scope and fork shows. A task
+// waits until the body awaits a task of its scope or has given its value. Then the
+// tasks that wait run in the order of their forks. No task here waits for an event,
+// so each one completes in its turn.
+
+// The body goes on until it awaits a task. The await of the second runs the first
+// before it.
+let scope_order := (
+  id := "RUN.UNIT.065",
+  source := raw """
+    let main :=
+      | () -> with scope (
+        let _   := fork (future (log "a"; 1));
+        let job := fork (future (log "b"; 2));
+        log "body";
+        let _ := job.await;
+        log "end"
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("body", "a", "b", "end"), native := pending),
+)
+
+// Nothing awaits the task, so the scope runs it before what follows the scope.
+let scope_waits := (
+  id := "RUN.UNIT.066",
+  source := raw """
+    let main :=
+      | () -> (
+        with scope (
+          let _ := fork (future (log "a"; 1));
+          log "body"
+        );
+        log "after"
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("body", "a", "after"), native := pending),
+)
+
+// The awaits may come in any order, and each gives the result of its own task.
+let scope_value := (
+  id := "RUN.UNIT.067",
+  source := raw """
+    let main :=
+      | () -> with scope (
+        let first  := fork (future (u8 9));
+        let second := fork (future (u8 4));
+        let least  := second.await;
+        first.await - least
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5", native := pending),
+)
+
+// The second task fails. The scope drops what the third one captured, which never
+// starts, and the failure goes to the attempt around the scope.
+let failed_task := (
+  id := "RUN.UNIT.068",
+  source := raw """
+    let handle := new u32
+
+    let close :=
+      | (h : handle) -> 1
+
+    let run :=
+      | (x : result u8 u8) (h : handle) -> with attempt (
+        with scope (
+          let first := fork (future (u8 1));
+          let _     := fork (future (x?));
+          let _     := fork (future (close h));
+          first.await
+        )
+      )
+
+    let main :=
+      | () -> run (err 9) (handle 3)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 9",
+    drops := ("run",),
+    destroys := ("handle",),
+    native := pending,
+  ),
+)
+
+// The first task has its result when the second one fails, and the await never gets it.
+// So the scope that fails drops it.
+let undelivered_result := (
+  id := "RUN.UNIT.069",
+  source := raw """
+    let left := new u32
+
+    let close :=
+      | (h : left) -> 1
+
+    let run :=
+      | (x : result u8 u8) -> with attempt (
+        with scope (
+          let job := fork (future (left 1));
+          let _   := fork (future (x?));
+          close job.await
+        )
+      )
+
+    let main :=
+      | () -> run (err 9)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 9",
+    drops := ("run",),
+    destroys := ("left",),
+    native := pending,
+  ),
+)
+
+// The failure of a task ends its scope, so an attempt around the await does not catch
+// it.
+let failure_of_the_scope := (
+  id := "RUN.UNIT.070",
+  source := raw """
+    let run :=
+      | (x : result u8 u8) -> with attempt (
+        with scope (
+          let job := fork (future (log "job"; x?));
+          let _   := with attempt (job.await);
+          log "never"
+        )
+      )
+
+    let main :=
+      | () -> (
+        let _ := run (err 9);
+        ()
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, trace := ("job",), native := pending),
+)
+
+// A task that catches its own failure gives it as data, and the scope goes on.
+let failure_as_data := (
+  id := "RUN.UNIT.071",
+  source := raw """
+    let run :=
+      | (x : result u8 u8) -> with scope (
+        let job := fork (future (with attempt (x?)));
+        match job.await with
+          | ok n  -> n
+          | err n -> n - 2
+      )
+
+    let main :=
+      | () -> run (err 9)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7", native := pending),
+)
+
+// The failure ends the inner scope alone. The task of the outer one still runs.
+let inner_failure := (
+  id := "RUN.UNIT.072",
+  source := raw """
+    let run :=
+      | (x : result u8 u8) -> with scope (
+        let _ := fork (future (log "outer"; 1));
+        let _ := with attempt (
+          with scope (
+            let _ := fork (future (log "inner"; x?));
+            log "body"
+          )
+        );
+        log "end"
+      )
+
+    let main :=
+      | () -> run (err 9)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("body", "inner", "end", "outer"),
+    native := pending,
+  ),
+)
+
+// The body fails before it awaits a task, so none starts. The scope drops what they
+// captured from the first to the last.
+let failed_body := (
+  id := "RUN.UNIT.073",
+  source := raw """
+    let first  := new u32
+
+    let second := new u32
+
+    let close_first :=
+      | (h : first) -> 1
+
+    let close_second :=
+      | (h : second) -> 2
+
+    let run :=
+      | (x : result u8 u8) (a : first) (b : second) -> with attempt (
+        with scope (
+          let _ := fork (future (close_first  a));
+          let _ := fork (future (close_second b));
+          x?
+        )
+      )
+
+    let main :=
+      | () -> run (err 9) (first 1) (second 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "err 9",
+    drops := ("run", "run"),
+    destroys := ("first", "second"),
+    native := pending,
+  ),
+)
+
+// A result that nothing awaits drops as its task ends. The other drops with the name of
+// its task, at the end of the body.
+let results_without_owner := (
+  id := "RUN.UNIT.074",
+  source := raw """
+    let left  := new u32
+
+    let right := new u32
+
+    let main :=
+      | () -> with scope (
+        let _    := fork (future (left  1));
+        let kept := fork (future (right 2));
+        let last := fork (future (u8    3));
+        last.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "3",
+    drops := ("main", "main"),
+    destroys := ("left", "right"),
+    native := pending,
+  ),
+)
+
+// An await in the inner scope runs the tasks of the outer scope that wait, and not
+// those of the inner one.
+let task_of_the_outer_scope := (
+  id := "RUN.UNIT.075",
+  source := raw """
+    let main :=
+      | () -> with scope (
+        let outer := fork (future (log "outer"; 1));
+        with scope (
+          let _ := fork (future (log "inner"; 2));
+          let _ := outer.await;
+          log "body"
+        );
+        log "end"
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    trace := ("outer", "body", "inner", "end"),
+    native := pending,
+  ),
+)
+
+// A task may have a scope of its own.
+let nested_tasks := (
+  id := "RUN.UNIT.076",
+  source := raw """
+    let main :=
+      | () -> with scope (
+        let job := fork (
+          future (
+            with scope (
+              let first  := fork (future (u8 5));
+              let second := fork (future (u8 6));
+              first.await + second.await
+            )
+          )
+        );
+        job.await + 1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "12", native := pending),
+)
+
+// join gives each result at the place of its task, whichever was forked first.
+let joined_tasks := (
+  id := "RUN.UNIT.077",
+  source := raw """
+    let main :=
+      | () -> with scope (
+        let second := fork (future (u8  2));
+        let first  := fork (future (u16 1));
+        (join (first, second)).await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 2)", native := pending),
+)

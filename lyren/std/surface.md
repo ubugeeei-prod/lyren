@@ -76,7 +76,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `exact` | `nat`, `int` and `rational` values in a running program | `unsupported type` | [#71](https://github.com/ubugeeei-prod/lyren/issues/71) |
 | `services` | Effects for the host, as `fs.read`, and providers that a target supplies | the effect names are `log`, `state`, `async`, `fail`, `diverge`, `random`, `alloc` and `unsafe` | [#74](https://github.com/ubugeeei-prod/lyren/issues/74) |
 | `foreign` | Calls to system libraries from the next dialect | S0 only, [C boundary](../../tests/compiler/abi/README.md) | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
-| `tasks` | Scopes, `fork`, written future types, and the `send` and `sync` obligations | `future`, `.await`, `join` and `race` run in eval, gen `unsupported name` at `future` and `unsupported expression` at the others | [#73](https://github.com/ubugeeei-prod/lyren/issues/73) |
+| `tasks` | A task in an option, a record or a function, a function that forks for its caller, written future types, and the `send` and `sync` obligations | `future`, `.await`, `join`, `race`, `with scope` and `fork` run in eval, gen `unsupported name` at `future`, `unsupported handler` at `with scope` and `unsupported expression` at the others | [#73](https://github.com/ubugeeei-prod/lyren/issues/73) |
 | `pointers` | Raw pointers in eval and gen, and atomic cells | gen `unsupported name` | [#75](https://github.com/ubugeeei-prod/lyren/issues/75) |
 | `comptime` | Code made from the [description of a type](../.x/spec/40-reflection.md) | nothing runs it | [#336](https://github.com/ubugeeei-prod/lyren/issues/336) |
 | `lanes` | SIMD lane types | nothing runs them | none |

@@ -406,9 +406,9 @@ let restore_effects :=
 
 // Handler scopes, chapter 28. A handler is an ordinary value: with h
 // (body) evaluates h once in the enclosing computation and runs the body
-// under it. attempt, the prelude's handler of failure, is the one handler
-// of this fragment. Any other value of a known type is no handler, so with
-// (u32 3) (x) is a type error at u32, while an unknown, kind 11, may be
+// under it. The prelude's handlers are attempt for failure, unsafe, scope for
+// tasks and alloc p for storage. Any other value of a known type is no handler,
+// so with (u32 3) (x) is a type error at u32, while an unknown, kind 11, may be
 // one. A handler that a declaration or a local of the same name hides is
 // that name's value.
 let synth_scope :=
@@ -416,32 +416,31 @@ let synth_scope :=
     let handler := first_child b node;
     let body    := next_sibling b handler;
     let at      := node_start b node;
-    let named   := match prelude_head b e (unwrapped b handler) word_attempt with
-      | true  -> word_attempt
-      | false -> match prelude_head b e (unwrapped b handler) word_unsafe with
-        | true  -> word_unsafe
-        | false -> 0;
-    let found := match named with
+    let named   := prelude_handler b e (unwrapped b handler);
+    let found   := match named with
       | 0 -> resolve e (synth b e handler use_consume)
       | _ -> 0;
     match type_kind e found with
       | _ when elaborate_failed e   -> 0
       | _ when named = word_attempt -> attempt_within b e body how expected at
       | _ when named = word_unsafe  -> unsafe_within b e body how expected at
+      | _ when named = word_scope   -> tasks_within b e node body expected
       | 11 -> unsupported e missing_expression at
       | 32 -> storage_within b e handler found body how at
       | _  -> reject_rule e rule_type (node_start b handler)
   )
 
-// Whether node is a scope that uses its body as the scope is used, so that an
-// argument lends the place that the body names. attempt consumes what its
-// body gives, and its result is a new value.
-let lends_body :=
-  | (b e : bytes) (node : u32) : bool -> (
-    let handler := unwrapped b (first_child b node);
-    match node_kind b node with
-      | 28 -> opposite (prelude_head b e handler word_attempt)
-      | _  -> false
+// The prelude word of the handler that a scope names, or zero for any other
+// expression.
+let prelude_handler :=
+  | (b e : bytes) (handler : u32) : u32 -> (
+    let code := word_code b handler;
+    match code with
+      | _ when opposite (prelude_head b e handler code) -> 0
+      | 40 -> code
+      | 50 -> code
+      | 79 -> code
+      | _  -> 0
   )
 
 // Bit 256 of a computation's effect word marks what a scope of a known
@@ -477,6 +476,7 @@ let scope_within :=
         let _ := add_effect_word e handled;
         match handled with
           | _ when effect = effect_unsafe -> ty
+          | _ when 0 < task_scope e ty    -> unsupported e missing_region at
           | _ -> new_type e type_result ty (caught_type e latent at) 0 at
       )
   )

@@ -276,6 +276,28 @@ have the rules for [guards and patterns](guards.md) and for
   so is `race ()`, which has no winner, at the call. A component that is no
   future is a type error at it. `join` or `race` as a value of its own and a
   product with labels are unsupported.
+- **Scopes of tasks.** `with scope (e)` runs `e`, and `fork f` in `e` gives the
+  scope a future to run. The scope ends once its tasks have, so none outlives
+  it, see [chapter 29](../.x/spec/29-concurrency.md#scope-arbitration).
+  `fork f` is a task, which `.await`, `join` and `race` take like a future. The
+  scope may run a task from the fork on until it ends itself. So `async` and the
+  effects of the task are those of the scope, also when nothing awaits the task,
+  and an await of it adds `async` alone. The failure of a task is one of its
+  scope: an `attempt` around the scope catches it, and one in `e` around the
+  await does not. A task that catches its own failure, as
+  `fork (future (with attempt (e)))`, gives it as data.
+
+  A task in the value of its scope, alone or in a product, or a join of one is a
+  `region` error at the scope. A task of a scope further out may leave the inner
+  one. No other type tells the scope of a task in it. So a task in an option, a
+  result, an array or a cell, one that a future or a clause value uses, and one
+  where a function takes a future or a value of any type are unsupported. So is
+  a task beside a future in the arms of a match. `fork` goes to the scope around
+  it in the same function. Where there is none, as in a clause value or in
+  another future, it is unsupported, since no effect row says that a function
+  forks. No loan of a task is checked, as none of a future is, nor that a task
+  uses no cell, owner or arena of a local of `e`, which is gone before the last
+  tasks run.
 - **Cells.** A cell owns its contents and never copies. `cell.set`
   needs only a shared loan, yet it replaces the contents, so it adds
   `state`: shared access does not make interior mutation pure, see

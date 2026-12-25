@@ -42,7 +42,8 @@ these files in this order.
 8. [records.lyr](records.lyr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
-9. [handlers.lyr](handlers.lyr) runs a handler scope, `with attempt (e)`.
+9. [handlers.lyr](handlers.lyr) finds the handler of a scope `with h (e)` and
+   runs `with attempt (e)`.
 10. [storage.lyr](storage.lyr) makes boxes and arenas and runs the scope
     `with (alloc p) (e)`.
 11. [operators.lyr](operators.lyr) runs the operators on integers and truth
@@ -66,12 +67,14 @@ these files in this order.
 21. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
 22. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
     and `race`.
-23. [extents.lyr](../compiler/layout/extents.lyr) and
+23. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
+    gives it.
+24. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-24. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-25. [main.lyr](main.lyr) is the run filter.
+25. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+26. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -189,6 +192,17 @@ frame ends, in reverse order of acquisition, and a view never does.
   order, as [chapter 29](../.x/spec/29-concurrency.md#closing-and-publication)
   orders the reports of independent children. A scope that nothing awaits
   drops its children as a product does, the last one first.
+- `fork f` in `with scope (e)` makes a task that waits, and `e` goes on. The
+  await of a task that waits runs all waiting tasks of its scope, in the order
+  of their forks, and then gives the result of that one. When `e` has given its
+  value and its locals are gone, the scope runs the tasks that are left. The
+  owner of a task owns its result, so dropping it before the task ran does not
+  stop the task, whose result then drops at once. The provider that serves the
+  scope serves its tasks. A failure of `e` or of a task ends the scope: the tasks
+  that still wait never start, and the scope drops what they captured in the
+  order of the forks. No attempt inside a scope that the failure of its task ends
+  catches that failure. An inner scope that it ends as well drops what waits
+  there first.
 - A clause value or a future captures the places it may use where it is
   made, as [functions](../.x/spec/28-computation.md#functions) retain
   places. See [captures](#captures).
@@ -525,7 +539,7 @@ first one decides the exit status.
 | depth | 31, less what the value of the most levels reserves, nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 104,528 bytes beside the syntax arena. A value is never
+The arena takes 104,532 bytes beside the syntax arena. A value is never
 freed during a run. Unit, the Booleans, none and each prelude word have
 one shared value, and a function, a constructor or a top-level value is
 made at its first use and shared by every later one, so a call or a
@@ -548,10 +562,10 @@ steps leave about an eighth of the fuel. On darwin-01 they take 0.26 s of
 user time. Asking whether the run has halted reads one byte, which every
 evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 189,200 of the
-655,359 bytes and about 50,300 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 192,900 of the
+655,359 bytes and about 51,300 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 49,900 bytes and about 14,000 tokens. A written byte
+the lexer's text decoder, 50,000 bytes and about 14,000 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on darwin-01.
 
@@ -567,7 +581,7 @@ declares, moving a field that does not copy out by value, the leading-dot
 projection function `.name`, a number in a field of a sum's
 parameter type, or under `some`, that no written type gives the width that
 arithmetic needs, as in `match leaf 3 with | leaf r -> r + 1`, effects other
-than `log` and `fail`, handlers other than `attempt` and `alloc`,
+than `log` and `fail`, handlers other than `attempt`, `alloc` and `scope`,
 destructors with effects, constructor clauses and top-level values that hold
 resources are missing, and so is the checker's choice between heads that one
 value class does not tell apart, as `u8` and `u32` inputs, for a numeral that
