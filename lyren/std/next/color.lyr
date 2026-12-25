@@ -1,0 +1,233 @@
+// env.std.color: the color of a pixel, how much light it is, how well two of them stand
+// out against each other, and its text.
+//
+// An rgb has the three bytes of sRGB, so every value is a color. Its steps are even to
+// the eye and not in light: 128 is about a fifth of the light of 255. So whatever adds
+// light, as a mix does, works on the light type. The hsl type has the hue, saturation
+// and lightness of CSS. Opacity, names of colors and other color spaces are not in here.
+let env.std.math
+
+let env.std.num.float
+
+let env.std.num.i64.(greatest, least)
+
+let {public} rgb := (
+  red   : u8,
+  green : u8,
+  blue  : u8,
+)
+
+// The light of each part, from 0 to 1 on a screen.
+let {public} light := (
+  red   : f64,
+  green : f64,
+  blue  : f64,
+)
+
+let {public} light_of : ref rgb -> light :=
+  | c ->
+    light (red := expanded c.red, green := expanded c.green, blue := expanded c.blue,)
+
+// The curve of sRGB, IEC 61966-2-1.
+let expanded : u8 -> f64 :=
+  | byte -> match number byte / 255 with
+    | x when x ≤ 0.04045 -> x / 12.92
+    | x -> math.power 2.4 ((x + 0.055) / 1.055)
+
+let number : u8 -> f64 :=
+  | byte -> float.of_i64 (i64 byte)
+
+// The color nearest to this light, or none if a part of it is no number or no byte is
+// near it, as for more light than a screen has.
+let {public} of_light : ref light -> option rgb :=
+  | l -> colored (compressed l.red) (compressed l.green) (compressed l.blue)
+
+let compressed : f64 -> f64 :=
+  | x -> match x with
+    | _ when x ≤ 0.0031308 -> x * 12.92
+    | _                    -> 1.055 * math.power 0x1.aaaaaaaaaaaabp-2 x - 0.055
+
+let colored : f64 -> f64 -> f64 -> option rgb :=
+  | r g b -> match (byte_near r, byte_near g, byte_near b) with
+    | (some red, some green, some blue) ->
+      some (rgb (red := red, green := green, blue := blue))
+    | _                                 -> none
+
+let byte_near : f64 -> option u8 :=
+  | x -> byte_of (
+    x * 255
+      |> math.round
+      |> float.to_i64
+  )
+
+let byte_of : option i64 -> option u8 :=
+  | found -> match found with
+    | some n when (0 ≤ n) ∧ (n ≤ 255) -> some (u8 (mod n 256))
+    | _                               -> none
+
+// The color with this share of the light of b and the rest of that of a, or none if
+// no screen can show it. For a share from 0 to 1 there always is one.
+let {public} mixed : f64 -> ref rgb -> ref rgb -> option rgb :=
+  | share a b -> blended share (light_of a) (light_of b)
+
+let blended : f64 -> ref light -> ref light -> option rgb :=
+  | share a b -> (
+    let red   := a.red   + share * (b.red   - a.red);
+    let green := a.green + share * (b.green - a.green);
+    let blue  := a.blue  + share * (b.blue  - a.blue);
+    colored (compressed red) (compressed green) (compressed blue)
+  )
+
+// How bright a color is to the eye, from 0 for black to 1 for white: the relative
+// luminance of WCAG 2.
+let {public} luminance : ref rgb -> f64 :=
+  | c -> 0.2126 * expanded c.red + 0.7152 * expanded c.green + 0.0722 * expanded c.blue
+
+// How well a text in one color stands out on the other, from 1 for the same color to
+// 21 for black on white: the contrast ratio of WCAG 2. The order does not count.
+let {public} contrast : ref rgb -> ref rgb -> f64 :=
+  | a b -> match (luminance a + 0.05, luminance b + 0.05) with
+    | (x, y) when x < y -> y / x
+    | (x, y)            -> x / y
+
+// The hue is an angle in degrees with red at 0, green at 120 and blue at 240. The other
+// two go from 0 to 1.
+let {public} hsl := (
+  hue        : f64,
+  saturation : f64,
+  lightness  : f64,
+)
+
+// A gray has no hue. It gets 0, as in CSS.
+let {public} hsl_of : ref rgb -> hsl :=
+  | c -> (
+    let r := i64 c.red;
+    let g := i64 c.green;
+    let b := i64 c.blue;
+    placed (hue_of r g b) (least r g |> least b) (greatest r g |> greatest b)
+  )
+
+let placed : f64 -> i64 -> i64 -> hsl :=
+  | hue low high ->
+    hsl (
+      hue        := hue,
+      saturation := over (high - low) (255 - far (high + low - 255)),
+      lightness  := over (high + low) 510,
+    )
+
+// The turn from the strongest part toward the next one: 60 degrees times the
+// difference of the two others, in parts of the whole range.
+let hue_of : i64 -> i64 -> i64 -> f64 :=
+  | r g b -> (
+    let range := (greatest r g |> greatest b) - (least r g |> least b);
+    match r with
+      | _ when (b ≤ g) ∧ (g ≤ r) -> over (60 * (g - b)) range
+      | _ when (g ≤ r) ∧ (b ≤ r) -> over (60 * (g - b) + 360 * range) range
+      | _ when b ≤ g             -> over (60 * (b - r) + 120 * range) range
+      | _                        -> over (60 * (r - g) + 240 * range) range
+  )
+
+// A quotient of two whole numbers, and 0 for the 0 / 0 of black and white.
+let over : i64 -> i64 -> f64 :=
+  | a b -> match a with
+    | 0 -> 0
+    | _ -> float.of_i64 a / float.of_i64 b
+
+let far : i64 -> i64 :=
+  | n -> greatest n (0 - n)
+
+// The nearest color, or none if saturation or lightness is not from 0 to 1. Each hue
+// that is a finite number is one, since 360 degrees more are the same.
+let {public} of_hsl : ref hsl -> option rgb :=
+  | c -> match (within c.saturation, within c.lightness) with
+    | (true, true) -> turned c.hue c.saturation c.lightness
+    | _            -> none
+
+let within : f64 -> bool :=
+  | x -> (0 ≤ x) ∧ (x ≤ 1)
+
+let turned : f64 -> f64 -> f64 -> option rgb :=
+  | hue s l -> (
+    let sector := math.remainder 360 hue / 30;
+    let reach  := s * lower l (1 - l);
+    let red    := part l reach sector;
+    let green  := part l reach (sector + 8);
+    let blue   := part l reach (sector + 4);
+    colored red green blue
+  )
+
+// One part by the formula of CSS Color 4: it lies reach above or below the lightness
+// and changes over a sixth of the circle, which has 12 steps here.
+let part : f64 -> f64 -> f64 -> f64 :=
+  | l reach at -> (
+    let k     := around at;
+    let slope := lower (k - 3) (9 - k) |> lower 1;
+    match slope < -1 with
+      | true  -> l + reach
+      | false -> l - reach * slope
+  )
+
+let around : f64 -> f64 :=
+  | at -> match math.remainder 12 at with
+    | k when k < 0 -> k + 12
+    | k            -> k
+
+let lower : f64 -> f64 -> f64 :=
+  | a b -> match a < b with
+    | true  -> a
+    | false -> b
+
+// The text of a color as in CSS, such as #1e90ff.
+let {public} show : ref rgb -> string :=
+  | c -> "#${pair c.red}${pair c.green}${pair c.blue}"
+
+let pair : u8 -> string :=
+  | byte -> "${digit (byte >> 4)}${digit (byte & 15)}"
+
+let digit : u8 -> str :=
+  | n -> match str.slice (u32 n) (u32 n + 1) "0123456789abcdef" with
+    | ok s  -> s
+    | err _ -> ""
+
+// The color in a text such as #1e90ff or #19f, which is short for #1199ff, or none.
+// The letters may be capital ones.
+let {public} read : str -> option rgb :=
+  | s -> match (str.get 0 s, str.len s) with
+    | (some 35, 7) -> long (value 6 1 0 s)
+    | (some 35, 4) -> short (value 3 1 0 s)
+    | _            -> none
+
+let long : option u32 -> option rgb :=
+  | found -> match found with
+    | some n -> some (parted n)
+    | none   -> none
+
+let short : option u32 -> option rgb :=
+  | found -> match found with
+    | some n -> (
+      let spread := (n & 3840) << 8 | (n & 240) << 4 | n & 15;
+      some (parted (spread * 17))
+    )
+    | none   -> none
+
+let parted : u32 -> rgb :=
+  | n -> rgb (red := low (n >> 16), green := low (n >> 8), blue := low n)
+
+let low : u32 -> u8 :=
+  | n -> u8 (mod n 256)
+
+// The number that so many hexadecimal digits from a place on write.
+let value : u32 -> u32 -> u32 -> str -> option u32 :=
+  | 0 _ sum _     -> some sum
+  | left at sum s -> match digit_at at s with
+    | some n -> value (left - 1) (at + 1) (sum * 16 + n) s
+    | none   -> none
+
+let digit_at : u32 -> str -> option u32 :=
+  | at s -> match str.get at s with
+    | some c when (48 ≤ c) ∧ (c ≤ 57)  -> some (u32 c - 48)
+    | some c when (65 ≤ c) ∧ (c ≤ 70)  -> some (u32 c - 55)
+    | some c when (97 ≤ c) ∧ (c ≤ 102) -> some (u32 c - 87)
+    | _                                -> none
+
+let env.module := env.std.color
