@@ -1,0 +1,347 @@
+// The instructions of x86-64 that the lowerer writes. Every function here takes
+// the place to write to last and returns the one after it. A type of 1 means 64
+// bits, and a register has the number of the manual, from rax with 0 to r15. An
+// instruction on 32 bits clears the upper half of its result.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.text
+
+let {public} rax   := 0
+
+let {public} rcx   := 1
+
+let {public} rdx   := 2
+
+let {public} stack := 4
+
+let {public} rsi   := 6
+
+let {public} rdi   := 7
+
+// Write the lowest bytes of a word. The others fall on free bytes, which the
+// next instruction writes again.
+let some_bytes :=
+  | (b : bytes) (w count to : u32) : u32 -> match to with
+    | _ when to < places.other_stop - 4 -> (
+      let _ := cells.store4 b to w;
+      to + count
+    )
+    | _                                 -> text.stop "unsupported size"
+
+let {public} byte :=
+  | (b : bytes) (n to : u32) : u32 -> some_bytes b n 1 to
+
+let {public} word :=
+  | (b : bytes) (n to : u32) : u32 -> some_bytes b n 4 to
+
+// An instruction has an opcode, and then often a byte with a register and an
+// operand that is another register or stands in memory. The opcodes that begin
+// with 15 have 256 more here.
+let long := 256
+
+// A prefix stands in front of the opcode if there is one.
+let opcode :=
+  | (b : bytes) (prefix op to : u32) : u32 -> match prefix with
+    | 0 -> match op with
+      | _ when op < long -> some_bytes b op 1 to
+      | _                -> some_bytes b (15 + 256 * (op - long)) 2 to
+    | _ -> match op with
+      | _ when op < long -> some_bytes b (prefix + 256 * op) 2 to
+      | _                -> some_bytes b (prefix + 3840 + 65536 * (op - long)) 3 to
+
+// The prefix says that the operands have 64 bits, and it has the highest bit of
+// both registers.
+let prefix_of :=
+  | (type r x : u32) : u32 -> match 8 * type + 4 * (r / 8) + x / 8 with
+    | 0 -> 0
+    | _ -> 64 + 8 * type + 4 * (r / 8) + x / 8
+
+// The lowest byte of rsp to rdi needs a prefix. Without one the same number means
+// the second byte of another register.
+let byte_prefix :=
+  | (narrow r x : u32) : u32 -> match narrow / 4 with
+    | 1 -> 64 + 4 * (r / 8) + x / 8
+    | _ -> prefix_of 0 r x
+
+let two :=
+  | (r x : u32) : u32 -> 192 + 8 * (r % 8) + x % 8
+
+let on_two :=
+  | (b : bytes) (op type r x to : u32) : u32 ->
+    opcode b (prefix_of type r x) op to |> byte b (two r x)
+
+// A number whose sign fills the bytes above its lowest one takes only that.
+let is_short :=
+  | (n : u32) : bool -> n + 128 < 256
+
+// The same opcode with 2 more takes a short number.
+let on_number :=
+  | (b : bytes) (op type r x n to : u32) : u32 -> match is_short n with
+    | true  -> on_two b (op + 2) type r x to |> byte b n
+    | false -> on_two b op type r x to |> word b n
+
+// `op x, y` puts the result into x. A comparison only sets the flags.
+let {public} operation :=
+  | (b : bytes) (op : words.arithmetic) (type x y to : u32) : u32 ->
+    match row_of op with
+      | 9 -> on_two b (long + 175) type x y to
+      | _ -> on_two b (8 * row_of op + 1) type y x to
+
+// `op x, #n`. With 64 bits the sign of the number fills the upper half.
+let {public} operation_number :=
+  | (b : bytes) (op : words.arithmetic) (type x n to : u32) : u32 ->
+    match row_of op with
+      | 9 -> multiply_number b type x x n to
+      | _ -> on_number b 129 type (row_of op) x n to
+
+// The number of an operation among those that have the same shape. The product
+// has a shape of its own.
+let row_of :=
+  | (op : words.arithmetic) : u32 -> match op with
+    | words.add   -> 0
+    | words.sub   -> 5
+    | words.mul   -> 9
+    | words.div_u -> text.stop "unsupported instruction"
+    | words.rem_u -> text.stop "unsupported instruction"
+    | words.div_s -> text.stop "unsupported instruction"
+    | words.rem_s -> text.stop "unsupported instruction"
+    | words.and   -> 4
+    | words.or    -> 1
+    | words.xor   -> 6
+    | words.shl   -> text.stop "unsupported instruction"
+    | words.shr_u -> text.stop "unsupported instruction"
+    | words.shr_s -> text.stop "unsupported instruction"
+    | words.eq    -> comparison
+    | words.ne    -> comparison
+    | words.lt_u  -> comparison
+    | words.lt_s  -> comparison
+
+let comparison := 7
+
+// `imul d, x, #n`.
+let {public} multiply_number :=
+  | (b : bytes) (type d x n to : u32) : u32 -> on_number b 105 type d x n to
+
+// `cmp x, y`, and `cmp x, #n`.
+let {public} compare :=
+  | (b : bytes) (type x y to : u32) : u32 -> operation b words.eq type x y to
+
+let {public} compare_number :=
+  | (b : bytes) (type x n to : u32) : u32 -> match n with
+    | 0 -> compare_zero b type x to
+    | _ -> operation_number b words.eq type x n to
+
+// `test x, x` sets the flags that a comparison with zero sets.
+let {public} compare_zero :=
+  | (b : bytes) (type x to : u32) : u32 -> on_two b 133 type x x to
+
+// The three shifts by a number below the width, and by the lowest byte of rcx. The
+// processor takes that one modulo the width.
+let {public} left         := 4
+
+let {public} right        := 5
+
+let {public} signed_right := 7
+
+let {public} shift_number :=
+  | (b : bytes) (way type x n to : u32) : u32 -> match n with
+    | 1 -> on_two b 209 type way x to
+    | _ -> on_two b 193 type way x to |> byte b n
+
+let {public} shift :=
+  | (b : bytes) (way type x to : u32) : u32 -> on_two b 211 type way x to
+
+// Divide rdx and rax together by y. The quotient comes into rax and the remainder
+// into rdx. The processor faults if y is zero or the quotient does not fit.
+let {public} divide :=
+  | (b : bytes) (type y to : u32) : u32 -> on_two b 247 type 6 y to
+
+let {public} divide_signed :=
+  | (b : bytes) (type y to : u32) : u32 -> on_two b 247 type 7 y to
+
+// `cdq` and `cqo` fill rdx with the sign of rax.
+let {public} spread_sign :=
+  | (b : bytes) (type to : u32) : u32 -> opcode b (prefix_of type 0 0) 153 to
+
+let {public} negate :=
+  | (b : bytes) (type x to : u32) : u32 -> on_two b 247 type 3 x to
+
+let {public} move :=
+  | (b : bytes) (type d x to : u32) : u32 -> on_two b 137 type x d to
+
+// `movsxd d, x` copies the sign into the upper half.
+let {public} with_sign :=
+  | (b : bytes) (d x to : u32) : u32 -> on_two b 99 1 d x to
+
+// Only the lowest 8 or 16 bits of x.
+let {public} low_byte :=
+  | (b : bytes) (d x to : u32) : u32 ->
+    opcode b (byte_prefix x d x) (long + 182) to |> byte b (two d x)
+
+let {public} low_half :=
+  | (b : bytes) (d x to : u32) : u32 -> on_two b (long + 183) 0 d x to
+
+// `lea d, [x + y]`, a sum that leaves the flags and both operands alone. Neither is
+// the stack pointer.
+let {public} sum :=
+  | (b : bytes) (type d x y to : u32) : u32 -> match x % 8 with
+    | 5 -> sum_with b 68 type d x y to |> byte b 0
+    | _ -> sum_with b 4 type d x y to
+
+let sum_with :=
+  | (b : bytes) (mode type d x y to : u32) : u32 -> (
+    let prefix := 64 + 8 * type + 4 * (d / 8) + 2 * (y / 8) + x / 8;
+    let next   := match prefix with
+      | 64 -> opcode b 0 141 to
+      | _  -> opcode b prefix 141 to;
+    byte b (mode + 8 * (d % 8)) next |> byte b (8 * (y % 8) + x % 8)
+  )
+
+// `lea d, [x + #n]`.
+let {public} sum_number :=
+  | (b : bytes) (type d x n to : u32) : u32 -> on_memory b 141 type d (at (x, n)) to
+
+// The conditions after a comparison of x and y.
+let {public} equal     := 4
+
+let {public} different := 5
+
+let {public} below     := 2
+
+let {public} not_below := 3
+
+let {public} above     := 7
+
+let {public} less      := 12
+
+let {public} greater   := 15
+
+let {public} at_most   := 14
+
+// The condition for the same operands in the other order.
+let {public} mirrored :=
+  | (condition : u32) : u32 -> match condition with
+    | 2  -> above
+    | 12 -> greater
+    | _  -> condition
+
+// Make 1 or 0 of a condition. The first instruction writes only the lowest byte.
+let {public} set_if :=
+  | (b : bytes) (d condition to : u32) : u32 ->
+    opcode b (byte_prefix d 0 d) (long + 144 + condition) to
+      |> byte b (two 0 d)
+      |> low_byte b d d
+
+// A literal takes the shortest of three forms. A zero changes the flags.
+let {public} literal :=
+  | (b : bytes) (d low high to : u32) : u32 -> match high with
+    | 0 -> match low with
+      | 0 -> operation b words.xor 0 d d to
+      | _ -> opcode b (prefix_of 0 0 d) (184 + d % 8) to |> word b low
+    | 4294967295 when 2147483647 < low -> on_two b 199 1 0 d to |> word b low
+    | _ ->
+      opcode b (prefix_of 1 0 d) (184 + d % 8) to |> word b low |> word b high
+
+// A place in memory: a register and a number with a sign, or a number alone. The
+// slots of the frame are at the stack pointer.
+let {public} place := (
+  | at    (u32, u32)
+  | fixed u32
+)
+
+let on_memory :=
+  | (b : bytes) (op type r : u32) (it : place) (to : u32) : u32 -> match it with
+    | at (x, n) -> opcode b (prefix_of type r x) op to |> beside b r x n
+    | fixed n   -> opcode b (prefix_of type r 0) op to |> alone b r n
+
+// The same for an access to a byte in a register.
+let on_byte :=
+  | (b : bytes) (op r : u32) (it : place) (to : u32) : u32 -> match it with
+    | at (x, n) -> opcode b (byte_prefix r r x) op to |> beside b r x n
+    | fixed n   -> opcode b (byte_prefix r r 0) op to |> alone b r n
+
+let beside :=
+  | (b : bytes) (r x n to : u32) : u32 -> match n with
+    | 0 when x % 8 - 5 = 0 -> based b 64 r x to |> byte b 0
+    | 0 -> based b 0 r x to
+    | _ -> match is_short n with
+      | true  -> based b 64  r x to |> byte b n
+      | false -> based b 128 r x to |> word b n
+
+// The stack pointer and r12 need a byte more, since their number says that there
+// is one.
+let based :=
+  | (b : bytes) (mode r x to : u32) : u32 -> (
+    let first := mode + 8 * (r % 8) + x % 8;
+    match x % 8 with
+      | 4 -> some_bytes b (first + 9216) 2 to
+      | _ -> byte b first to
+  )
+
+let alone :=
+  | (b : bytes) (r n to : u32) : u32 ->
+    some_bytes b (9476 + 8 * (r % 8)) 2 to |> word b n
+
+let {public} load :=
+  | (b : bytes) (type d : u32) (it : place) (to : u32) : u32 ->
+    on_memory b 139 type d it to
+
+let {public} store :=
+  | (b : bytes) (type x : u32) (it : place) (to : u32) : u32 ->
+    on_memory b 137 type x it to
+
+// A byte with zeros above it.
+let {public} load_byte :=
+  | (b : bytes) (d : u32) (it : place) (to : u32) : u32 ->
+    on_memory b (long + 182) 0 d it to
+
+let {public} store_byte :=
+  | (b : bytes) (x : u32) (it : place) (to : u32) : u32 -> on_byte b 136 x it to
+
+// The four bytes of a number, and its lowest byte.
+let {public} store_number :=
+  | (b : bytes) (n : u32) (it : place) (to : u32) : u32 ->
+    on_memory b 199 0 0 it to |> word b n
+
+let {public} store_byte_number :=
+  | (b : bytes) (n : u32) (it : place) (to : u32) : u32 ->
+    on_memory b 198 0 0 it to |> byte b n
+
+// `cmp x, [place]`.
+let {public} compare_with :=
+  | (b : bytes) (type x : u32) (it : place) (to : u32) : u32 ->
+    on_memory b 59 type x it to
+
+let {public} push :=
+  | (b : bytes) (x to : u32) : u32 -> opcode b (prefix_of 0 0 x) (80 + x % 8) to
+
+let {public} pop :=
+  | (b : bytes) (x to : u32) : u32 -> opcode b (prefix_of 0 0 x) (88 + x % 8) to
+
+let {public} return :=
+  | (b : bytes) (to : u32) : u32 -> byte b 195 to
+
+// Ask the system. The number of the request is in rax, and so is the answer. It
+// changes rcx and r11 and no other register.
+let {public} system_call :=
+  | (b : bytes) (to : u32) : u32 -> opcode b 0 (long + 5) to
+
+// A jump over a few instructions that follow, if a condition holds. Its last byte
+// gets the distance once the place behind them is known.
+let {public} skip_if :=
+  | (b : bytes) (condition to : u32) : u32 -> some_bytes b (112 + condition) 2 to
+
+let {public} skip :=
+  | (b : bytes) (to : u32) : u32 -> some_bytes b 235 2 to
+
+let {public} land :=
+  | (b : bytes) (from to : u32) : u32 -> match to - from < 128 with
+    | true  -> (
+      let _ := put (b, from - 1, to - from);
+      to
+    )
+    | false -> text.stop "unsupported size"
