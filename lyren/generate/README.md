@@ -88,10 +88,12 @@ constructors' fields, as they lie in the generator's arena. A recovered tree or 
 empty table, so the generator reports it. The generator reads a request byte,
 the image and the table, and prints the program. What request `E` of the
 [settling filter](../elaborate/settle.lyr) wrote for the same unit may follow
-the table. It names the conversions of integers whose numbers fit, and without
-it only a conversion of a number to its own type runs. Either filter prints one
-verdict line instead and traps, so no partial table or program escapes, and a verdict
-of the collect filter is the generator's: the first verdict wins, as in
+the table. It names the types that the checker found for numerals and the
+conversions of integers whose numbers fit. Without it a numeral that no written
+type meets is a `u32` and only a conversion of a number to its own type runs.
+Either filter prints one verdict line instead and traps, so no partial table or
+program escapes, and a verdict of the collect filter is the generator's: the
+first verdict wins, as in
 one filter. The request names the build restriction: `G` none, `H`
 `no_heap`, `A` `no_alloc`. `V` has none, and its program also prints
 main's value after the outcome, see [Values](#values). These four write
