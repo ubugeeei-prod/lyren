@@ -105,12 +105,14 @@ files. The second starts with the first six of them.
     futures.
 39. [tasks.lyr](tasks.lyr) checks `with scope (e)` and `fork f` in it.
 40. [atomics.lyr](atomics.lyr) checks atomic cells and the orders of operations.
-41. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
+41. [vectors.lyr](vectors.lyr) checks the operations on a
+    [vector](vectors.md) and what an element may hold.
+42. [regions.lyr](regions.lyr), [storage.lyr](storage.lyr),
     [writes.lyr](writes.lyr), [arenas.lyr](arenas.lyr), [owners.lyr](owners.lyr)
-    and [raises.lyr](raises.lyr), in this order, reject a box that outlives its
-    [arena](regions.md). The last one also checks `.await`.
-42. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
-43. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
+    and [raises.lyr](raises.lyr), in this order, reject a box or a vector that
+    outlives its [arena](regions.md). The last one also checks `.await`.
+43. [constants.lyr](constants.lyr) checks `comptime e` and the index of a type.
+44. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
 
 The settling filter goes on after masks.lyr with these files.
@@ -146,8 +148,8 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-357,900 bytes and 90,800 tokens, the settling filter 113,000 bytes
-and 30,200 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
+394,600 bytes and 100,000 tokens, the settling filter 114,600 bytes
+and 30,600 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -428,7 +430,8 @@ fields up to the one it names, so it takes up to twice the steps of a size.
 and [declarations.md](declarations.md) what it asks of signatures, clauses,
 type parameters, sums, records and overload sets. [Results](results.md),
 [products](products.md), [arrays](arrays.md), [slices](slices.md),
-[arenas](regions.md), [atomic cells](atomics.md), [named operators](operators.md) and
+[vectors](vectors.md), [arenas](regions.md), [atomic cells](atomics.md),
+[named operators](operators.md) and
 [values at build time](stages.md) have rules of their own.
 
 ### Bytes
@@ -645,9 +648,9 @@ followed inside one clause. Each is a loan of a whole name, or of some of its
 elements, and not of a field in it, and a call's result keeps loans by its
 type alone, see [kept loans](loans.md), which lists the uses that are
 unsupported. A clause value that owns a future and never runs still ends that
-future's loan unchecked. The checker never runs a program. No unit can
-construct a vector yet, and the [reference evaluator](../interpret/), which
-runs what the checker accepted, cannot run a pointer operation. The
+future's loan unchecked. The checker never runs a program. The
+[reference evaluator](../interpret/), which runs what the checker accepted,
+cannot run every pointer operation. The
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the
 [judgment replay](../../tests/compiler/judgments/README.md) and the

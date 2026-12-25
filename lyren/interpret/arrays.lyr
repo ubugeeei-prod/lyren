@@ -203,9 +203,8 @@ let array_argument :=
       | _                                               -> next_sibling b head
   )
 
-// xs[i] reads the element where it is, through a loan of the array too. The
-// array is selected before the index runs. The checker has proven the index
-// below the length, and the run never reads past it.
+// xs[i] reads the element where it is, through a loan of the array or the
+// vector too.
 let evaluate_index :=
   | (b v : bytes) (node : u32) : u32 -> (
     let (from, to) := range_bounds b node;
@@ -226,44 +225,88 @@ let evaluate_element :=
       | _                              -> value
   )
 
-// The record of the element that xs[i] selects, and xs.
+// The record of the element that xs[i] selects, and what holds it. xs is
+// selected before the index runs. The checker has proven the index of an array
+// below the length, and the run never reads past it. That of a vector is
+// checked here, before any use of the slot.
 let selected_row :=
   | (b v : bytes) (node : u32) : (u32, u32) -> (
     let operand := first_child b node;
     let index   := first_child b (next_sibling b operand);
-    let array   := lent_value v (evaluate b v operand take_loan);
-    let place   := match run_halted v with
+    let at      := node_start b node;
+    let held    := lent_value v (evaluate b v operand take_loan);
+    let array   := match value_kind v held = value_vector with
+      | true  -> value_first v held
+      | false -> held;
+    let place := match run_halted v with
       | true  -> 0
       | false -> evaluate b v index take_consume;
     let within := match true with
       | _ when run_halted v            -> false
-      | _ when 0 < value_third v place -> false
-      | _                              -> value_first v place < value_second v array;
+      | _ when number_negative v place -> false
+      | _ when words_left v place 1    -> false
+      | _                              -> number_word v place 0 < value_second v array;
     let row := match true with
       | _ when run_halted v -> 0
       | _ when opposite (value_kind v array = value_array) ->
-        lacking v lacking_expression (node_start b node)
-      | _ when within -> element_place v array (value_first v place) (node_start b node)
-      | _             -> lacking v lacking_expression (node_start b index);
-    (row, array)
+        lacking v lacking_expression at
+      | _ when within       -> element_place v array (number_word v place 0) at
+      | _ when held = array -> lacking v lacking_expression (node_start b index)
+      | _                   -> raise v (shared_value shared_bounds) at;
+    (row, held)
+  )
+
+// Whether a number has more than its words before the one at i. The words that a
+// negative one keeps are in two's complement and may all be zero, as those of
+// -2 ** 64, so its sign is asked before.
+let words_left :=
+  | (v : bytes) (number i : u32) : bool -> match i < number_count v number with
+    | false -> false
+    | true  -> match number_word v number i with
+      | 0 -> words_left v number (i + 1)
+      | _ -> true
+
+// Whether an expression reads a value that stays with its owner: a place, see
+// in_place, an element of what stays or a field of either. The index of an
+// element still runs.
+let stays_put :=
+  | (b v : bytes) (atom : u32) : bool -> (
+    let inner := read_place b v atom;
+    let first := first_child b inner;
+    let (from, _) := range_bounds b inner;
+    match node_kind b inner with
+      | 30 when 0 < from -> false
+      | 26 when word_code b (next_sibling b first) = word_await -> false
+      | 26 -> stays_put b v first
+      | 30 -> stays_put b v first
+      | _  -> in_place b v inner
   )
 
 // xs[i] := e; selects the element, then runs e, and stores what it gave in the
 // record that every loan of the element reads. A number that shows no scalar
 // takes that of the element before it or of the storage. The checker keeps owners
-// out of an array, so nothing drops.
+// out of an array, so nothing drops there. A vector may hold some, see
+// replace_element.
 let assign_element :=
   | (b v : bytes) (node : u32) : u32 -> (
     let target := first_child b node;
     let place  := inside_parentheses b target;
     let at     := node_start b node;
-    let (row, array) := match node_kind b place = tree_index with
+    let (row, holder) := match node_kind b place = tree_index with
       | true  -> selected_row b v place
       | false -> (lacking v lacking_expression at, 0);
-    let value := match run_halted v with
-      | true  -> 0
-      | false -> evaluate b v (next_sibling b target) take_consume;
-    let _ := match true with
+    let value := next_sibling b target;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when value_kind v holder = value_vector ->
+        replace_element b v holder row value at
+      | _ -> write_element b v holder row value at
+  )
+
+let write_element :=
+  | (b v : bytes) (array row written at : u32) : u32 -> (
+    let value := evaluate b v written take_consume;
+    let _     := match true with
       | _ when run_halted v -> 0
       | _ when opposite (unsettled_number v value) -> 0
       | _ when stored_array v array ->

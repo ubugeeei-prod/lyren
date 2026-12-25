@@ -1,0 +1,521 @@
+// Growable vectors of chapter 43. A vector holds its slots, the provider that
+// empty_in fixed and its resource.
+//
+// The slots are two records. The first is laid out as an array is, so
+// selected_row reads both: the first of the element records, which stand one
+// after another, the length and the greatest height of an element. The record
+// after it holds the type that was written for the elements, or zero, the
+// capacity and how many element records there are.
+let slots_type :=
+  | (v : bytes) (slots : u32) : u32 -> value_first v (slots + 16)
+
+let slots_capacity :=
+  | (v : bytes) (slots : u32) : u32 -> value_second v (slots + 16)
+
+let slots_records :=
+  | (v : bytes) (slots : u32) : u32 -> value_third v (slots + 16)
+
+// Whether the head of a call selects a member of the prelude's vector, which
+// only a call names.
+let selects_member :=
+  | (b v : bytes) (head : u32) : bool -> match named_member b v head with
+    | makes_empty    -> true
+    | gives_length   -> true
+    | gives_capacity -> true
+    | pushes         -> true
+    | no_member      -> false
+
+let apply_vector :=
+  | (b v : bytes) (head argument at : u32) : u32 -> match named_member b v head with
+    | makes_empty    -> empty_vector b v argument at
+    | gives_length   -> measure_vector b v argument its_length   at
+    | gives_capacity -> measure_vector b v argument its_capacity at
+    | pushes         -> push_argument b v argument at
+    | no_member      -> lacking v lacking_expression at
+
+// The member that the head of a call selects. A local or a declaration takes
+// the name vector.
+let named_member :=
+  | (b v : bytes) (head : u32) : vector_member -> (
+    let family := first_child b head;
+    match true with
+      | _ when opposite (node_kind b head = tree_select)   -> no_member
+      | _ when opposite (word_code b family = word_vector) -> no_member
+      | _ when local_place b v family            -> no_member
+      | _ when 0 < lookup_declaration b v family -> no_member
+      | _                                        -> member_of b (next_sibling b family)
+  )
+
+// An empty vector fixes its provider and requests nothing. The provider must
+// live until the vector returns its storage, so it counts the vector from here
+// on, as it counts a box.
+let empty_vector :=
+  | (b v : bytes) (from at : u32) : u32 -> (
+    let provider := evaluate b v from take_consume;
+    let _        := match run_halted v with
+      | true  -> 0
+      | false -> evaluate b v (next_sibling b from) take_consume;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when opposite (value_kind v provider = value_provider) ->
+        lacking v lacking_call at
+      | _ when arena_closed v provider -> broken v broken_dangling at
+      | _ -> (
+        let slots    := new_value v value_array   0 0 0 at;
+        let _        := new_value v value_element 0 0 0 at;
+        let resource := make_resource v at;
+        let _        := count_box v provider 1;
+        new_value v value_vector slots provider resource at
+      )
+  )
+
+// Whether the call that lends a vector to a member also made it. Then it drops
+// the vector once the member is done.
+let lender := (
+  | place_lends
+  | call_lends
+)
+
+let lent_vector :=
+  | (b v : bytes) (argument : u32) : (u32, lender) -> (
+    let state  := argument_state b v argument take_loan;
+    let target := evaluate b v argument take_loan;
+    let vector := lent_value v target;
+    let from   := match state = held_lent with
+      | false -> place_lends
+      | true  -> match vector = target with
+        | true  -> call_lends
+        | false -> place_lends;
+    let _ := match value_kind v vector = value_vector with
+      | true  -> 0
+      | false -> lacking v lacking_call (node_start b argument);
+    (vector, from)
+  )
+
+let end_lent :=
+  | (v : bytes) (vector : u32) (from : lender) (at : u32) : u32 -> match from with
+    | place_lends -> 0
+    | call_lends  -> drop_value v vector at
+
+// len and capacity, as a u32.
+let measure := (
+  | its_length
+  | its_capacity
+)
+
+let measure_vector :=
+  | (b v : bytes) (argument : u32) (of : measure) (at : u32) : u32 -> (
+    let (vector, from) := lent_vector b v argument;
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let slots := value_first v vector;
+        let count := match of with
+          | its_length   -> value_second v slots
+          | its_capacity -> slots_capacity v slots;
+        let _ := end_lent v vector from at;
+        new_value v value_u32 count word_u32 0 at
+      )
+  )
+
+// push x xs runs x and then xs. A hidden owner holds x meanwhile and drops it
+// when xs fails.
+let push_argument :=
+  | (b v : bytes) (first at : u32) : u32 -> (
+    let element := kept_element b v first;
+    let holder  := match run_halted v with
+      | true  -> 0
+      | false -> bind_value v 0 element held_owner at;
+    let (vector, from) := match run_halted v with
+      | true  -> (0, place_lends)
+      | false -> lent_vector b v (next_sibling b first);
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let _      := set_held v holder held_moved;
+        let result := push_element b v vector element at;
+        let _      := end_lent v vector from at;
+        result
+      )
+  )
+
+// The value of an element, which keeps no loan and no future.
+let kept_element :=
+  | (b v : bytes) (argument : u32) : u32 -> (
+    let value := evaluate b v argument take_consume;
+    let at    := node_start b argument;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when value_kind v value = value_loan -> lacking v lacking_loan at
+      | _ when holds_future v value            -> lacking v lacking_expression at
+      | _                                      -> value
+  )
+
+// A provider that refuses a slot leaves the vector as it is, and the caller
+// gets the element back with the cause, chapter 43.
+let push_element :=
+  | (b v : bytes) (vector element at : u32) : u32 -> (
+    let slots := value_first v vector;
+    let _     := admit_element b v slots element at;
+    let found := match run_halted v with
+      | true  -> slot_refused
+      | false -> find_slot b v vector element at;
+    let row := match found with
+      | slot_refused -> 0
+      | slot_granted -> next_row v slots at;
+    match true with
+      | _ when run_halted v -> drop_value v element at
+      | _ when row = 0      -> refuse_element v element at
+      | _ -> (
+        let _ := store_word v (row + 4) element;
+        let _ := store_word v (slots + 8) (value_second v slots + 1);
+        made_result v word_ok (shared_value shared_unit) at
+      )
+  )
+
+let refuse_element :=
+  | (v : bytes) (element at : u32) : u32 -> (
+    let cause := plain_value v value_oom 0 at;
+    let rest  := new_value v value_product cause 0 0 at;
+    let tall  := value_height v element;
+    made_result v word_err (new_value v value_product element rest tall at) at
+  )
+
+// Give the numbers of a new element the scalars of the type written for the
+// elements, and note its height.
+let admit_element :=
+  | (b v : bytes) (slots element at : u32) : u32 -> (
+    let _      := written_as b v (slots_type v slots) element;
+    let height := value_height v element;
+    match true with
+      | _ when run_halted v                 -> 0
+      | _ when admits_height v (height + 1) -> raise_height v slots height
+      | _                                   -> exceeded v exceeded_depth at
+  )
+
+let grant := (
+  | slot_granted
+  | slot_refused
+)
+
+// The capacity of a vector whose elements take no storage, the greatest index
+// that this evaluator gives.
+let most_slots := 4294967295
+
+// A full vector grows. An element without size needs no storage, so the vector
+// asks nobody for it.
+let find_slot :=
+  | (b v : bytes) (vector element at : u32) : grant -> (
+    let slots    := value_first  v vector;
+    let length   := value_second v slots;
+    let capacity := slots_capacity v slots;
+    match true with
+      | _ when length < capacity -> slot_granted
+      | _ when 0 < capacity      -> request_slots v vector at
+      | _ -> match element_footprint b v (slots_type v slots) element at with
+        | takes_bytes   -> request_slots v vector at
+        | takes_nothing -> grow_to v slots most_slots
+        | takes_unknown -> slot_refused
+  )
+
+// Ask the provider that the vector was made with, never the one of a
+// surrounding scope, for twice the slots and at least one. An arena counts slots
+// and does not rewind, so the old ones stay spent until it ends.
+let request_slots :=
+  | (v : bytes) (vector at : u32) : grant -> (
+    let slots    := value_first  v vector;
+    let provider := value_second v vector;
+    let next     := greater 1 (value_second v slots * 2);
+    let left     := value_first v provider;
+    match true with
+      | _ when arena_closed v provider -> (
+        let _ := broken v broken_dangling at;
+        slot_refused
+      )
+      | _ when left < next -> slot_refused
+      | _ -> (
+        let _ := store_word v (provider + 4) (left - next);
+        grow_to v slots next
+      )
+  )
+
+let grow_to :=
+  | (v : bytes) (slots capacity : u32) : grant -> (
+    let _ := store_word v (slots + 24) capacity;
+    slot_granted
+  )
+
+// The record for one more element. When all of them are in use, twice as many
+// take their place. The elements move in order, and nothing of the program
+// runs.
+let next_row :=
+  | (v : bytes) (slots at : u32) : u32 -> (
+    let length := value_second v slots;
+    let _      := match length = slots_records v slots with
+      | false -> 0
+      | true  -> (
+        let first := load_word v 12;
+        let count := greater 1 (length * 2);
+        let _     := make_rows v count at;
+        let _     := move_elements v (value_first v slots) first length;
+        let _     := store_word v (slots + 4) first;
+        store_word v (slots + 28) count
+      );
+    element_row v slots length
+  )
+
+let make_rows :=
+  | (v : bytes) (count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let _ := new_value v value_element 0 0 0 at;
+      make_rows v (count - 1) at
+    )
+
+let move_elements :=
+  | (v : bytes) (from into count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let _ := take_steps v 1;
+      let _ := store_word v (into + 4) (value_first v from);
+      move_elements v (from + 16) (into + 16) (count - 1)
+    )
+
+// Whether a type has a size, as one of its values tells.
+let footprint := (
+  | takes_bytes
+  | takes_nothing
+  | takes_unknown
+)
+
+// The written type tells what the value does not. Without either answer the
+// run is unsupported.
+let element_footprint :=
+  | (b v : bytes) (written element at : u32) : footprint ->
+    match value_footprint b v element written with
+      | takes_bytes   -> takes_bytes
+      | takes_nothing -> takes_nothing
+      | takes_unknown -> match written with
+        | 0 -> (
+          let _ := lacking v lacking_expression at;
+          takes_unknown
+        )
+        | _ -> match value_first v (evaluate_query b v 1 written at) with
+          | _ when run_halted v -> takes_unknown
+          | 0 -> takes_nothing
+          | _ -> takes_bytes
+
+// Unit has no size, and no more have a product, a record and an array of such
+// parts. By chapter 24 a sum drops the alternatives without a value, and one
+// alternative alone needs no tag. So none, or a constructor whose payload has
+// no size, tells the size only where every type has a value. The number 0 may
+// be the one value of fin 1, and any other number takes bytes. No chapter gives
+// the size of a cell or of an alloc_error, 32.
+let value_footprint :=
+  | (b v : bytes) (value written : u32) : footprint -> match value_kind v value with
+    | 2  -> match true with
+      | _ when 0 < value_second v value -> takes_bytes
+      | _ when 0 < value_first v value  -> takes_bytes
+      | _ when 0 < value_third v value  -> takes_bytes
+      | _                               -> inhabited_footprint b v written
+    | 4  -> takes_nothing
+    | 5  -> value_footprint b v (value_second v value) written
+    | 6  -> inhabited_footprint b v written
+    | 13 -> match value_footprint b v (value_first v value) written with
+      | takes_bytes   -> takes_bytes
+      | takes_nothing -> takes_unknown
+      | takes_unknown -> takes_unknown
+    | 14 -> parts_footprint b v (value_first v value) written
+    | 22 -> sum_footprint b v value written
+    | 23 -> parts_footprint b v value written
+    | 27 -> match value_second v value with
+      | 0 -> takes_nothing
+      | _ -> value_footprint b v (value_first v (element_row v value 0)) written
+    | 32 -> takes_unknown
+    | _  -> takes_bytes
+
+let parts_footprint :=
+  | (b v : bytes) (part written : u32) : footprint -> match part with
+    | 0 -> takes_nothing
+    | _ -> (
+      let rest := value_second v part;
+      match value_footprint b v (value_first v part) written with
+        | takes_bytes   -> takes_bytes
+        | takes_nothing -> parts_footprint b v rest written
+        | takes_unknown -> match parts_footprint b v rest written with
+          | takes_bytes   -> takes_bytes
+          | takes_nothing -> takes_unknown
+          | takes_unknown -> takes_unknown
+    )
+
+let sum_footprint :=
+  | (b v : bytes) (value written : u32) : footprint -> (
+    let payload     := value_second v value;
+    let constructor := value_first  v value;
+    let own         := match payload with
+      | 0 -> takes_nothing
+      | _ -> value_footprint b v payload written;
+    let alone := match constructor < result_base with
+      | false -> false
+      | true  -> (
+        let sum   := sum_of b v constructor 0;
+        let first := sum_declared b (run_declaration_value v (sum - 1));
+        next_sibling b (first_child b first) = 0
+      );
+    match alone with
+      | true  -> own
+      | false -> match own with
+        | takes_bytes   -> takes_bytes
+        | takes_nothing -> inhabited_footprint b v written
+        | takes_unknown -> inhabited_footprint b v written
+  )
+
+// Bytes in a unit where every type has a value and no number type has only one.
+// The words fin and never write the others. attempt gives one, without its name,
+// to a computation that cannot fail, which no written type is.
+let inhabited_footprint :=
+  | (b v : bytes) (written : u32) : footprint ->
+    match names_empty b v written syntax_node_base with
+      | true  -> takes_unknown
+      | false -> takes_bytes
+
+let names_empty :=
+  | (b v : bytes) (written node : u32) : bool -> (
+    let _    := take_steps v 1;
+    let last := node = load_word b 20;
+    let word := match last with
+      | true  -> 0
+      | false -> word_code b node;
+    match word with
+      | 40 when written = 0 -> true
+      | 56          -> true
+      | 71          -> true
+      | _ when last -> false
+      | _ when run_step_limit < load_word v 24 -> false
+      | _                                      -> names_empty b v written (node + 20)
+  )
+
+// xs[i] := e; has selected the row of the element in a vector and checked the
+// index, and now runs e. Only then is the old element dropped, so a failure of any
+// of them stores nothing.
+let replace_element :=
+  | (b v : bytes) (vector row written at : u32) : u32 -> (
+    let element := kept_element b v written;
+    let _       := match run_halted v with
+      | true  -> 0
+      | false -> admit_element b v (value_first v vector) element at;
+    match run_halted v with
+      | true  -> drop_value v element at
+      | false -> (
+        let previous := value_first v row;
+        let _        := store_word v (row + 4) element;
+        let _        := drop_value v previous at;
+        shared_value shared_unit
+      )
+  )
+
+// Destroy the elements, the last one first as the fields of a record, and then
+// return the slots.
+let drop_vector :=
+  | (v : bytes) (vector at : u32) : u32 -> (
+    let resource := value_third v vector;
+    let slots    := value_first v vector;
+    match resource_state v resource = resource_live with
+      | false -> broken v broken_dropped at
+      | true  -> (
+        let _ := set_resource v resource resource_dropped;
+        let _ := drop_elements v slots (value_second v slots) at;
+        let _ := count_box v (value_second v vector) (0 - 1);
+        observe v event_drop vector (load_word v 40) at
+      )
+  )
+
+let drop_elements :=
+  | (v : bytes) (slots count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := take_steps v 1;
+      let _ := drop_value v (value_first v (element_row v slots (count - 1))) at;
+      drop_elements v slots (count - 1) at
+    )
+
+// The first element from i on that holds a node in an arena that is gone, see
+// lost_node, or zero.
+let lost_element :=
+  | (v : bytes) (slots i : u32) : u32 -> match i = value_second v slots with
+    | true  -> 0
+    | false -> match lost_node v (value_first v (element_row v slots i)) with
+      | 0 -> lost_element v slots (i + 1)
+      | _ -> element_row v slots i
+
+// A type vector t written for a vector gives it the type of its elements,
+// unless it has one, and the numbers that it holds their scalars. bound and
+// argument are those of sized_within. Return whole.
+let size_vector :=
+  | (b v : bytes) (ty bound argument vector whole : u32) : u32 -> (
+    let written := vector_argument b v ty;
+    let named   := match true with
+      | _ when bound = 0   -> false
+      | _ when written = 0 -> false
+      | _ when node_kind b written = tree_name -> same_name b bound written
+      | _                                      -> false;
+    let element := match named with
+      | true  -> argument
+      | false -> written;
+    let slots := value_first v vector;
+    match true with
+      | _ when element = 0            -> whole
+      | _ when 0 < slots_type v slots -> whole
+      | _ when opposite (closed_type b v element (node_start b element)) -> whole
+      | _ -> (
+        let _ := store_word v (slots + 20) element;
+        size_slots b v slots 0 whole
+      )
+  )
+
+let size_slots :=
+  | (b v : bytes) (slots i whole : u32) : u32 -> match i = value_second v slots with
+    | true  -> whole
+    | false -> (
+      let _ := take_steps v 1;
+      let _ := written_as b v (slots_type v slots)
+        (value_first v (element_row v slots i));
+      size_slots b v slots (i + 1) whole
+    )
+
+// The type t of vector t, also behind ref or mut, or zero for any other type.
+let vector_argument :=
+  | (b v : bytes) (written : u32) : u32 -> (
+    let ty    := inside_parentheses b written;
+    let head  := first_child b ty;
+    let after := next_sibling b head;
+    let inner := match after with
+      | 0 -> 0
+      | _ when braced b after -> next_sibling b after
+      | _                     -> after;
+    match word_code b head with
+      | _ when opposite (node_kind b ty = tree_apply) -> 0
+      | _ when 0 < lookup_declaration b v head        -> 0
+      | 9  -> vector_argument b v inner
+      | 10 -> vector_argument b v inner
+      | 46 -> inside_parentheses b inner
+      | _  -> 0
+  )
+
+// Whether each name in a written type, from its last node back to the offset
+// first, is one of the unit or of the prelude, so that the type says the same
+// for every call.
+let closed_type :=
+  | (b v : bytes) (node first : u32) : bool -> (
+    let named := match true with
+      | _ when node < syntax_node_base                 -> 1
+      | _ when opposite (node_kind b node = tree_name) -> 1
+      | _ -> word_code b node + lookup_declaration b v node;
+    match true with
+      | _ when node < syntax_node_base   -> true
+      | _ when node_start b node < first -> true
+      | _ when named = 0                 -> false
+      | _                                -> closed_type b v (node - 20) first
+  )

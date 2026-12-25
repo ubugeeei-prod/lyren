@@ -322,15 +322,16 @@ let reaching :=
 let loan_free :=
   | (e : bytes) (ty : u32) : bool -> free_of e ty any_loan
 
-// What a walk over a type looks for: a loan of any sort, or only a function or
-// a pending future, each of which may retain some. A task, kind 51, is a future
-// that its scope runs. The other two are for what a call may store, see
+// What a walk over a type looks for: a loan of any sort, only a function or a
+// pending future, each of which may retain some, or a vector. A task, kind 51, is
+// a future that its scope runs. The other two are for what a call may store, see
 // stores.lyr: a place that takes a loan in what somebody else lends, and a loan
 // that leads to one.
 let sought := (
   | any_loan
   | a_function
   | a_future
+  | a_vector
   | a_store
   | a_link
 )
@@ -379,10 +380,11 @@ let free_within :=
       | 15 -> free_cell e t what inside depth left
       | 27 -> free_within e (type_first e t) what inside depth left
       | 29 -> free_within e (type_first e t) what inside depth left
-      | 30 -> free_within e (type_first e t) what inside depth left
+      | 30 -> free_vector e t what inside depth left
       | 46 -> free_within e (type_first e t) what inside depth left
       | 50 -> left
       | 52 -> left
+      | 56 -> left
       | 16 -> free_fields e (type_first e t) what inside depth left
       | 8  -> free_holder e t what inside depth left
       | 9  -> free_holder e t what inside depth left
@@ -423,6 +425,7 @@ let free_cell :=
       | any_loan   -> free_within e held what     inside depth left
       | a_function -> free_within e held what     inside depth left
       | a_future   -> free_within e held what     inside depth left
+      | a_vector   -> free_within e held what     inside depth left
   )
 
 // Whether a type leads to no such place: a function cannot look into a value of
@@ -442,6 +445,7 @@ let stores_nothing :=
       | any_loan   -> false
       | a_function -> false
       | a_future   -> false
+      | a_vector   -> false
   )
 
 let free_fields :=
@@ -476,6 +480,24 @@ let free_holder :=
         | 18 -> left
         | 55 -> left
         | _  -> free_within e (type_first e t) what inside depth left
+      | a_vector   -> match kind with
+        | 10 -> 0
+        | 14 -> 0
+        | 51 -> 0
+        | _  -> left
+  )
+
+// An element of a vector holds no loan, but its type may still be open.
+let free_vector :=
+  | (e : bytes) (t : u32) (what : sought) (inside depth left : u32) : u32 -> (
+    let element := type_first e t;
+    match what with
+      | a_vector   -> 0
+      | any_loan   -> free_within e element what inside depth left
+      | a_function -> free_within e element what inside depth left
+      | a_future   -> free_within e element what inside depth left
+      | a_store    -> free_within e element what inside depth left
+      | a_link     -> free_within e element what inside depth left
   )
 
 // What a loan leads to: an exclusive one lets its holder replace all of it, and
@@ -504,6 +526,7 @@ let free_digit :=
     | a_future   -> 16
     | a_store    -> 64
     | a_link     -> 256
+    | a_vector   -> 1024
 
 let unsure_free :=
   | (e : bytes) (left : u32) : u32 -> (

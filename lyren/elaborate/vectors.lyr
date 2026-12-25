@@ -1,0 +1,259 @@
+// Growable vectors of chapter 43. A vector t owns its elements and the slots
+// that its provider granted for them. The members of the prelude's vector that
+// this fragment has are
+//
+//   empty_in : provider -> () -> vector t
+//   len, capacity : ref (vector t) -> u32
+//   push : t -> mut (vector t) -> result () (t, alloc_error) / alloc, state
+//
+// where u32 stands for the index type of the target, as for slice.get. A vector
+// never copies. The element xs[i] is read by value where it copies and lent
+// anywhere else, see arrays.lyr, and xs[i] := e; replaces it.
+
+// Whether the head of a call selects from the prelude's vector. A local or a
+// declaration takes that name.
+let vector_head :=
+  | (b e : bytes) (head : u32) : bool -> match node_kind b head = tree_select with
+    | true  -> prelude_head b e (first_child b head) word_vector
+    | false -> false
+
+// A call of a member with all of its arguments. A member with fewer, or as a
+// value, is unsupported. push takes the element first, so the vector that comes
+// after it gives the element its type, as the type of an input does. The first
+// element gives an open vector its type instead. The type of the result.
+let vector_call :=
+  | (b e : bytes) (node argument expected : u32) : u32 -> (
+    let head   := first_child b node;
+    let at     := node_start b head;
+    let member := member_of b (next_sibling b (first_child b head));
+    let given  := count_arguments b argument 0;
+    let named  := match given with
+      | 2 -> known_vector b e (next_sibling b argument)
+      | _ -> 0;
+    let held := match named with
+      | 0 -> new_type e type_vector (fresh_meta e at) 0 0 at
+      | _ -> named;
+    let callee := member_type e member held at;
+    let _      := match given = member_inputs member with
+      | true  -> 0
+      | false -> unsupported e missing_expression at;
+    let _ := match expected with
+      | 0 -> false
+      | _ -> meet_result b e callee argument expected 64;
+    let result := match elaborate_failed e with
+      | true  -> 0
+      | false -> apply_call b e head callee argument (earlier_input b e node);
+    let _ := finish_member e member (type_first e held) (node_start b argument);
+    result
+  )
+
+let member_inputs :=
+  | (member : vector_member) : u32 -> match member with
+    | makes_empty    -> 2
+    | gives_length   -> 1
+    | gives_capacity -> 1
+    | pushes         -> 2
+    | no_member      -> 0
+
+// The type of a member for a vector of this type. push writes to the vector, and
+// a write to storage of a region has the state of that region, chapter 21, which
+// a caller that lent the vector observes.
+let member_type :=
+  | (e : bytes) (member : vector_member) (held at : u32) : u32 -> (
+    let unit := prim type_unit;
+    match member with
+      | makes_empty    -> new_type e type_arrow (new_provider e 0 at)
+        (new_type e type_arrow unit held 0 at) 0 at
+      | gives_length   -> measure_type e held at
+      | gives_capacity -> measure_type e held at
+      | pushes    -> (
+        let element := type_first e held;
+        let region  := fresh_region e;
+        let cause   := new_type e type_alloc_error 0       0       0 at;
+        let rest    := new_type e type_product     cause   0       0 at;
+        let refused := new_type e type_product     element rest    0 at;
+        let given   := new_type e type_result      unit    refused 0 at;
+        let lent    := new_type e type_mut         held    region  0 at;
+        let writes  := effect_alloc + state_of region;
+        new_type e type_arrow element (new_type e type_arrow lent given writes at) 0 at
+      )
+      | no_member -> unsupported e missing_expression at
+  )
+
+let measure_type :=
+  | (e : bytes) (held at : u32) : u32 ->
+    new_type e type_arrow (new_type e type_ref held 0 0 at) (prim type_u32) 0 at
+
+// The type of the vector that an operand names, also behind a loan, once its
+// elements have a type, or zero. Two unknowns do not meet: in push xs xs the type
+// of xs would then hold itself.
+let known_vector :=
+  | (b e : bytes) (operand : u32) : u32 -> (
+    let held := named_vector b e operand;
+    match held with
+      | 0 -> 0
+      | _ -> match type_kind e (resolve e (type_first e held)) with
+        | 11 -> 0
+        | _  -> held
+  )
+
+let named_vector :=
+  | (b e : bytes) (operand : u32) : u32 -> (
+    let found := named_local b e operand;
+    let held  := match found with
+      | 0 -> 0
+      | _ -> resolve e (lent_type e (binding_type e (found - 1)));
+    match type_kind e held with
+      | _ when held = 0 -> 0
+      | 30              -> held
+      | _               -> 0
+  )
+
+let finish_member :=
+  | (e : bytes) (member : vector_member) (element at : u32) : u32 -> match member with
+    | makes_empty    -> 0
+    | gives_length   -> 0
+    | gives_capacity -> 0
+    | pushes         -> keeps_element e element at
+    | no_member      -> 0
+
+// An element stays in the vector past the call that put it there. One that may
+// hold a loan would need the region of the vector, and a vector in a vector that
+// of its provider, so both are unsupported.
+let keeps_element :=
+  | (e : bytes) (element at : u32) : u32 -> match true with
+    | _ when elaborate_failed e             -> 0
+    | _ when opposite (loan_free e element) -> unsupported e missing_region at
+    | _ when opposite (free_of e element a_vector) -> unsupported e missing_region at
+    | _                                            -> 0
+
+// The region of a vector is that of its provider, and push moves its element into
+// the vector, as cell.set moves one into a cell, see writes.lyr. A push that the
+// provider refuses gives the element back. The type of the result.
+let place_member :=
+  | (b e : bytes) (head ty at : u32) : u32 -> (
+    let argument := next_sibling b head;
+    match member_of b (next_sibling b (first_child b head)) with
+      | makes_empty    -> mark_vector b e ty (node_start b argument)
+      | gives_length   -> ty
+      | gives_capacity -> ty
+      | pushes    -> (
+        let given := load_word e region_given;
+        let _     := check_move b e (next_sibling b argument);
+        marked b e ty (loosened given) at
+      )
+      | no_member -> ty
+  )
+
+// The vector must not outlive the arena that the provider brought, which ends with
+// the call for one that no name holds, as arena n.
+let mark_vector :=
+  | (b e : bytes) (ty at : u32) : u32 -> (
+    let t      := resolve e ty;
+    let word   := load_word e region_given;
+    let given  := load_word e region_from;
+    let region := match type_kind e given with
+      | 31 when 0 < given -> region_of e (type_first e given) given at
+      | _ when word = 0   -> 0
+      | _                 -> region_of e (loosened word) 0 at;
+    let _ := match mask_has word arena_new with
+      | true  -> escape_at e region at
+      | false -> 0;
+    rebuilt e t (noted_word e t) (type_first e t) region at
+  )
+
+// Insertion needs exclusive access to a mutable place, chapter 43, see
+// place_mutable. A vector that no name holds is new.
+let lend_vector :=
+  | (b e : bytes) (argument : u32) : u32 -> (
+    let found := named_local b e argument;
+    let at    := node_start b argument;
+    match get (e, elaborate_open + found) with
+      | _ when found = 0 -> 0
+      | 4                -> 0
+      | 8                -> reject_rule e rule_ownership at
+      | _                -> unsupported e missing_expression at
+  )
+
+// The index of a vector is checked as the program runs. Chapter 30 asks for a
+// nonnegative index below the current length and lets a check that nothing
+// decides request fail bounds, as division does for zero_divisor. An index that
+// no index type holds is refuted, and one past u32 is not read yet.
+let check_bounds :=
+  | (b e : bytes) (operand index at : u32) : u32 -> (
+    let whole   := unwrapped b index;
+    let start   := node_start b index;
+    let numeral := numeral_node b whole;
+    let ty      := match numeral with
+      | true  -> prim type_u32
+      | false -> resolve e (synth b e index use_consume);
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when numeral -> match numeral_holds b e whole ty with
+        | true  -> request_bounds b e operand at
+        | false -> match numeral_holds b e whole (later_scalar type_target_index) with
+          | true  -> unsupported e missing_expression start
+          | false -> reject_rule e rule_type start
+      | _ when type_kind e ty = type_meta -> unsupported e missing_expression start
+      | _ when is_open e ty -> (
+        let _ := ask_open e ty asks_integer;
+        request_bounds b e operand at
+      )
+      | _ when type_kind e ty = type_fin -> request_bounds b e operand at
+      | _ when integer_type e ty         -> request_bounds b e operand at
+      | _                                -> reject_rule e rule_type start
+  )
+
+// Where the scope may decide the index, after a guard or before the first push,
+// the element is unsupported.
+let request_bounds :=
+  | (b e : bytes) (operand at : u32) : u32 -> match length_open b e operand with
+    | true  -> add_effect_word e effect_fail
+    | false -> unsupported e missing_expression at
+
+// Whether nothing in scope can tell the length of the vector that an operand
+// names, so that no proof decides an index: an open input, see zero_state, or a
+// mutable place that was lent alone before.
+let length_open :=
+  | (b e : bytes) (operand : u32) : bool -> (
+    let found := named_local b e operand;
+    match get (e, elaborate_open + found) with
+      | _ when opposite (load_word e elaborate_floor < found) -> false
+      | 1 -> true
+      | 4 -> lent_exclusively e (found - 1)
+      | _ -> false
+  )
+
+// xs[i] := e; is a call that lends xs alone, then runs the index, its check and
+// e, and stores. So e may read xs, and any other exclusive use of it conflicts.
+// The write has the state that a push has. See assign_element.
+let store_element :=
+  | (b e : bytes) (node operand held : u32) : u32 -> (
+    let at      := node_start b node;
+    let target  := first_child b node;
+    let index   := first_child b (next_sibling b operand);
+    let element := type_first e held;
+    let base    := loan_count e;
+    let domain  := new_type e type_mut held 0 0 at;
+    let callee  := new_type e type_arrow domain (prim type_unit) 0 at;
+    let owner   := binding_type e (named_local b e operand - 1);
+    let value   := next_sibling b target;
+    let around  := open_call e;
+    let _       := match lend_input b e domain operand use_exclusive with
+      | true  -> 0
+      | false -> reject_rule e rule_type at;
+    let lent := end_argument b e callee operand 0 1 base;
+    let _    := check_bounds b e operand index at;
+    let _    := match elaborate_failed e with
+      | true  -> 0
+      | false -> checked_as b e value element;
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> check_move b e operand;
+    let _ := close_call e around;
+    let _ := end_loans e lent (prim type_unit);
+    let _ := end_value e base held_by_value false;
+    let _ := keeps_element e element at;
+    let _ := add_effect_word e (lent_state b e operand (resolve e owner));
+    prim type_unit
+  )

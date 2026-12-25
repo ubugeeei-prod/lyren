@@ -1,15 +1,17 @@
 # Storage regions in the next-dialect checker
 
 What the [checker](README.md) asks of arenas, beside the
-[other rules](rules.md). A box may not outlive the arena that serves it, as
+[other rules](rules.md). A box or a [vector](vectors.md) may not outlive the
+arena that serves it, as
 [regions and checking](../.x/spec/25-placement.md#regions-and-checking)
-asks. Six files follow an arena through the values that keep it.
+asks. What this page says of a box holds for a vector too. Six files follow an
+arena through the values that keep it.
 
-- [regions.lyr](regions.lyr) records in the type of a box the region that
-  served it, and in that of a provider where its arena ends.
+- [regions.lyr](regions.lyr) records in the type of a box or a vector the
+  region that serves it, and in that of a provider where its arena ends.
 - [arenas.lyr](arenas.lyr) tells which arena a value of any other type may
-  keep. The type of a function, a future, a record, a sum or a vector notes
-  it beside its kind.
+  keep. The type of a function, a future, a record or a sum notes it beside
+  its kind.
 - [owners.lyr](owners.lyr) says what becomes of that arena where the value
   goes: into a name, a call, an arm, a clause value or a signature.
 - [storage.lyr](storage.lyr) checks the scopes of a handler `alloc p`,
@@ -43,7 +45,7 @@ serves the box, or at the pattern that takes it out of a value:
 - `cell.set` moves the box into a cell bound before the arena or behind an
   input's loan, also from a clause value that captured the box. The box may
   come from one arm of a match, or from a pattern that takes it out of a
-  record or a sum.
+  record or a sum. So do `vector.push` and `xs[i] := e;` with an older vector.
 - `fail` raises a box of an arena made after its `attempt` began, or of one
   made in this function if no `attempt` in it handles the failure.
 - The box comes from a function that owns the arena or was given it, as `f`
@@ -51,6 +53,7 @@ serves the box, or at the pattern that takes it out of a value:
 - The arena is that of a scope whose provider a call made, as in
   `with (alloc (mk ())) (…)`, or a field of a record that has no other field
   to keep one.
+- `vector.empty_in (arena n) ()` takes an arena that ends with the call.
 - A call gives a type parameter one type, and a parameter that stands for `box`
   one region. So `pick old new` for `pick : f a -> f a -> f a` gives a box of the
   arena that ends first, see [higher kinds](declarations.md#higher-kinds).
@@ -92,7 +95,7 @@ unsupported `region`, also in some correct programs:
 - A clause of a constructor, a field initializer or a recursive function
   makes an arena, or a function that makes one goes where a function type is
   expected that does not say so.
-- An arena, or a value that keeps one, goes into an older cell.
+- An arena, or a value that keeps one, goes into an older cell or vector.
 - A match binds a new arena and its arms request storage and give it on. No
   chapter says when such an arena ends. The evaluator ends it with the match.
 - A task that nobody awaits may use an arena that ends in the body of its scope,

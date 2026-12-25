@@ -76,15 +76,16 @@ these files in this order.
 26. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it.
 27. [atomics.lyr](atomics.lyr) runs the operations on atomic cells.
-28. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+28. [vectors.lyr](vectors.lyr) runs [growable vectors](storage.md#vectors).
+29. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree, see
     [values at build time](stages.md).
-29. [extents.lyr](../compiler/layout/extents.lyr) and
+30. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-30. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-31. [main.lyr](main.lyr) is the run filter.
+31. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+32. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -375,8 +376,8 @@ when it prints `other` instead are on [a page of their own](texts.md).
 ## Storage
 
 `box e`, `box.init e`, `arena n` and the scope `with (alloc p) (e)` run as
-[boxes and arenas](storage.md) describes: the order of a request, the
-failure `oom`, the drops and what ends with an arena.
+[boxes, arenas and vectors](storage.md) describes: the order of a request, the
+failure `oom`, the drops, what ends with an arena and how a `vector t` grows.
 
 ## Pointers
 
@@ -609,10 +610,10 @@ steps leave about an eighth of the fuel. On darwin-01 they take 0.26 s of
 user time. Asking whether the run has halted reads one byte, which every
 evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 203,500 of the
-655,359 bytes and about 54,000 of the 163,838 tokens that the
+Trimmed as the replays build them, the run filter takes 256,700 of the
+655,359 bytes and about 68,100 of the 163,838 tokens that the
 [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens) reads, and the observer, with
-the lexer's text decoder, 53,200 bytes and about 14,900 tokens. A written byte
+the lexer's text decoder, 53,300 bytes and about 15,000 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on darwin-01.
 
