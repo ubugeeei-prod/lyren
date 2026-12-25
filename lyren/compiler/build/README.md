@@ -317,9 +317,14 @@ the rows to the workspace graph for the planner. A member's module that
 returns a workspace is an error. After a rejection nothing runs and nothing is
 published. `lyren check .config.lyr` runs only the check.
 
-The rows are cached in `.work/.config/MEMBER` under a key over the module
-source, the front end, the prelude, the host and what runs the program. A warm
-build reads them back without evaluating. Any edit evaluates and plans again.
+The rows are cached in `.work/.config/MEMBER`, and those of the root in
+`root.key` beside it. Each file starts with all that its rows depend on: the
+SHA-256 of `lyren`, of its helper, of the front end, of the prelude and of what
+runs the program, then the host, the path of the module and its whole source. A
+warm build compares all of that and reads the rows back without evaluating. A
+digest of the source would not do, since anybody can write
+[two sources with one](../../../tests/next/twins/README.md). The stamp of 16 digits
+in front only finds a damaged file. Any edit evaluates and plans again.
 
 ## Limits
 
