@@ -36,6 +36,7 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `set_mode` | `u32 -> string -> result () u32 / fs.write` | Gives what stands at the path this mode |
 | `drop_file` | `string -> result () u32 / fs.write` | Removes a file or a link |
 | `drop_folder` | `string -> result () u32 / fs.write` | Removes an empty directory |
+| `drop_tree` | `string -> result () u32 / fs.read, fs.write` | Removes a directory and all that is in it. It opens each directory below the one that holds it and goes along no link, so another program cannot lead it elsewhere |
 | `move_path` | `string -> string -> result () u32 / fs.write` | Gives a file or a directory another path |
 | `link_path` | `string -> string -> result () u32 / fs.write` | Gives a file a second path |
 | `point_path` | `string -> string -> result () u32 / fs.write` | Makes a link with the first text at the second path |
@@ -139,8 +140,9 @@ first, see [handlers.md](handlers.md#how-it-works). Without such a clause nothin
 for one.
 
 In a native program such a call is one of a function of
-[program_host.lyr](../generate/program_host.lyr) or
-[program_files.lyr](../generate/program_files.lyr), as `host_file`, see
+[program_host.lyr](../generate/program_host.lyr),
+[program_files.lyr](../generate/program_files.lyr) or
+[program_tree.lyr](../generate/program_tree.lyr), as `host_file`, see
 `operation_function` in [host.lyr](../generate/host.lyr) of the generator. That of a
 test joins the functions of the same names in
 [test_host.lyr](../generate/test_host.lyr), and the evaluator has `ask_host` in

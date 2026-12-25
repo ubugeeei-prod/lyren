@@ -11,7 +11,7 @@ byte, including bad records after Halt.
 
 For a standalone Mac `lyr` with argv, files and buffered streams, see the
 [Darwin process linker and replay](../../../build/native_darwin.md).
-That entry accepts LRP1 through LRP9 and LRPA through LRPD. The plain lowerer here accepts only B0.
+That entry accepts LRP1 through LRP9 and LRPA through LRPE. The plain lowerer here accepts only B0.
 
 ## Build and run on Apple silicon
 

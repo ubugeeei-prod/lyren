@@ -1,4 +1,4 @@
-# Calls for files, folders, signals, waits, sockets and threads
+# Calls for files, folders, signals, waits, sockets, trees and threads
 
 Suite 71 checks the [calls](../../../lyren/compiler/backends/native/file_process.lyr) that
 an LRP7 program has for files, folders and links.
@@ -34,8 +34,20 @@ system without them, or a Linux before 6.5, says `no rings`, and the suite passe
 ends of one connection over the address 127.0.0.1. The errors of the two systems have other
 numbers, and the program writes those of Linux.
 
+[trees.lyr](trees.lyr) asks for the
+[calls below an open folder](../../../lyren/compiler/backends/native/tree_process.lyr) that
+LRPD adds. It gives a folder that it holds open another name, puts a link in its place and
+sees that the calls stay with the folder. A place outside of its region ends the program.
+
+[swaps.lyr](swaps.lyr) is the race of
+[CVE-2022-21658](https://nvd.nist.gov/vuln/detail/CVE-2022-21658). It removes a tree of
+eight folders 1,000 times with [host_drop_tree](../../../lyren/generate/program_tree.lyr),
+as `fs.remove_dir_all` does. Meanwhile a second process swaps one folder after another for
+a link to a folder with files of the same names. None of those may go. With a linker whose
+`openat` follows links, the test loses one of them within a second.
+
 [threads.lyr](threads.lyr) runs two [workers](../../../lyren/compiler/backends/native/workers.md)
-in an LRPD program, which has all these calls. Each worker asks for a file, a socket and a
+in an LRPE program, which has all these calls. Each worker asks for a file, a socket and a
 wait of its own, and tells through a pipe that it is about to end. The program waits for
 both pipes and joins the worker that is first. The last worker finds single bytes in a
 memory that is zero otherwise, since a spawn passes over what is all zero.

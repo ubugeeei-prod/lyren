@@ -248,7 +248,8 @@ separate from these process tests.
 | LRPA | 36 | LRP9 and `queue_process.lyr` |
 | LRPB | 37 | LRPA and `ring_process.lyr` |
 | LRPC | 38 | LRPB and `socket_process.lyr` |
-| LRPD | 42 | LRPC and all of `thread_process.lyr` |
+| LRPD | 41 | LRPC and `tree_process.lyr` |
+| LRPE | 45 | LRPD and all of `thread_process.lyr` |
 
 [darwin_host.lyr](../compiler/backends/native/darwin_host.lyr) emits the extra
 routines before B0 layout and records each libSystem call for relocation.
@@ -338,9 +339,19 @@ same. It turns an address into the form that macOS has, sets by hand what Linux 
 `socket`, and asks for the error of a connection before it connects again, since a second
 `connect` does not tell it here. The errors keep their numbers.
 
+### Below an open folder
+
+LRPD adds the three calls of
+[tree_process.lyr](../compiler/backends/native/tree_process.lyr): open a folder, remove a
+file and remove a folder, each by a name below a folder that is open. They are `openat`
+and `unlinkat` on both systems. The routine here puts -2 in place of -100, the number that
+Linux has for the folder in which the program runs. With them a program can empty a folder
+in which others put links meanwhile, see
+[program_tree.lyr](../generate/program_tree.lyr).
+
 ### Worker threads
 
-LRP5 and LRPD run [scoped workers](../compiler/backends/native/workers.md) by the same
+LRP5 and LRPE run [scoped workers](../compiler/backends/native/workers.md) by the same
 rules as on Linux. A worker is a POSIX thread here, and its routines are in
 [darwin_threads.lyr](../compiler/backends/native/darwin_threads.lyr).
 

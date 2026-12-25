@@ -1,0 +1,210 @@
+// Remove a folder and all that is in it, see lyren/std/next/fs.md. Each folder is
+// opened below the one that holds it, never through a link, and stays open until it is
+// empty.
+// So another program can move folders and put links in their places meanwhile, and
+// still nothing behind a link is touched.
+//
+// The names wait behind the built texts, so they take no room afterwards. Each folder
+// that is open has a level there:
+//
+//   0   its descriptor
+//   4   the level of the folder that holds it, and zero for the first one
+//   8   where the entry starts that goes next
+//   12  where the entries end
+//   16  how often a folder in this one may still turn out not to be empty
+//   20  the entries: a letter for the kind, the name and a zero octet
+//
+// The first level holds one entry alone, the path from the program with the letter t.
+// It starts in the folder in which the program runs. No function here waits for another
+// one of these, so a deep tree takes descriptors, which run out with an error of the
+// system, but no frames.
+let host_drop_tree :=
+  | (m : bytes) (path : u32) : (u32, u32) -> (
+    let (start, length) := text_span m path;
+    match count_zeros m start (start + length) 0 with
+      | 0 -> (
+        let level := (built_room m (length + 32) + 3) / 4 * 4;
+        let first := level + level_entries;
+        let _     := put (m, first, first_letter);
+        let _     := copy_in m m start (first + 1) length;
+        let _     := put (m, first + 1 + length, 0);
+        let _     := begin_level m level 0 running_folder;
+        let _     := set_word m (level + 12) (first + 2 + length);
+        drop_next m level
+      )
+      | _ -> settled refused_name
+  )
+
+let running_folder := 4294967196
+
+let level_entries  := 20
+
+let first_letter   := 116
+
+// Some systems leave out names if others go while they are read. Such a folder is read
+// again, and one that another program fills all the time is not empty in the end.
+let level_rounds := 64
+
+let entries_read := 8192
+
+let begin_level :=
+  | (m : bytes) (level above folder : u32) : u32 -> (
+    let _ := set_word m level folder;
+    let _ := set_word m (level + 4) above;
+    let _ := set_word m (level + 8)  (level + level_entries);
+    let _ := set_word m (level + 12) (level + level_entries);
+    set_word m (level + 16) level_rounds
+  )
+
+let drop_next :=
+  | (m : bytes) (level : u32) : (u32, u32) -> (
+    let entry := word_at m (level + 8);
+    match entry < word_at m (level + 12) with
+      | true  -> drop_entry m level entry
+      | false -> match word_at m (level + 4) with
+        | 0 -> (0, 0)
+        | _ -> read_level m level
+  )
+
+// The kind of an entry is only what the system said a while ago. A folder is what opens
+// as one, and a link does not.
+let drop_entry :=
+  | (m : bytes) (level entry : u32) : (u32, u32) -> (
+    let name   := entry + 1;
+    let count  := name_length m name - name + 1;
+    let folder := word_at m level;
+    match may_be_folder (get (m, entry)) with
+      | false -> drop_plain m level entry count
+      | true  -> (
+        let opened := host_open_below (folder, name, count, m);
+        match host_failed opened with
+          | false -> (
+            let below := (word_at m (level + 12) + 3) / 4 * 4;
+            enter_level m below level opened
+          )
+          | true  -> match no_folder (0 - opened) with
+            | false -> after_entry m level entry count opened
+            | true  -> drop_no_folder m level entry count
+      )
+  )
+
+let may_be_folder : u32 -> bool :=
+  | 100 -> true
+  | 116 -> true
+  | 63  -> true
+  | _   -> false
+
+let not_folder := 20
+
+// ENOTDIR, or ELOOP with the number of Linux or of macOS.
+let no_folder : u32 -> bool :=
+  | 20 -> true
+  | 40 -> true
+  | 62 -> true
+  | _  -> false
+
+// The path from the program has to name a folder.
+let drop_no_folder :=
+  | (m : bytes) (level entry count : u32) : (u32, u32) -> match get (m, entry) with
+    | 116 -> leave_tree m level not_folder
+    | _   -> drop_plain m level entry count
+
+let drop_plain :=
+  | (m : bytes) (level entry count : u32) : (u32, u32) -> (
+    let folder := word_at m level;
+    let answer := host_remove_below (folder, entry + 1, count, m);
+    after_entry m level entry count answer
+  )
+
+// What has gone in the meantime needs no removal, but the first one had to be there.
+let after_entry :=
+  | (m : bytes) (level entry count answer : u32) : (u32, u32) -> (
+    let next := entry + 1 + count;
+    match 0 - answer with
+      | 2 when may_be_gone (get (m, entry)) -> pass_entry m level next
+      | _ when host_failed answer           -> leave_tree m level (0 - answer)
+      | _                                   -> pass_entry m level next
+  )
+
+let may_be_gone : u32 -> bool :=
+  | 116 -> false
+  | _   -> true
+
+let pass_entry :=
+  | (m : bytes) (level next : u32) : (u32, u32) -> (
+    let _ := set_word m (level + 8)  next;
+    let _ := set_word m (level + 16) level_rounds;
+    drop_next m level
+  )
+
+// A tree so deep that its names have no room is an error too, ENOMEM.
+let enter_level :=
+  | (m : bytes) (level above folder : u32) : (u32, u32) -> (
+    let end := machine_built_bytes + built_capacity m;
+    match end < level + level_entries + entries_read with
+      | true  -> (
+        let _ := host_close folder;
+        leave_tree m above 12
+      )
+      | false -> (
+        let _ := begin_level m level above folder;
+        read_level m level
+      )
+  )
+
+let read_level :=
+  | (m : bytes) (level : u32) : (u32, u32) -> (
+    let at := level + level_entries;
+    let n  := host_entries (word_at m level, at, entries_read, m);
+    match n with
+      | 0 -> end_level m level
+      | _ when host_failed n -> leave_tree m level (0 - n)
+      | _ -> (
+        let end := keep_names m (get (m, at)) at (at + n) at;
+        let _   := set_word m (level + 8)  at;
+        let _   := set_word m (level + 12) end;
+        drop_next m level
+      )
+  )
+
+// All entries have gone, and so the folder can go. If it is not empty after all, or if
+// something else has its name now, look at that name again.
+let end_level :=
+  | (m : bytes) (level : u32) : (u32, u32) -> (
+    let _      := host_close (word_at m level);
+    let above  := word_at m (level + 4);
+    let entry  := word_at m (above + 8);
+    let rounds := word_at m (above + 16);
+    let count  := name_length m (entry + 1) - entry;
+    let answer := host_remove_folder_below (word_at m above, entry + 1, count, m);
+    let again  := match rounds with
+      | 0 -> false
+      | _ -> looks_again (0 - answer);
+    match again with
+      | false -> after_entry m above entry count answer
+      | true  -> (
+        let _ := set_word m (above + 16) (rounds - 1);
+        drop_entry m above entry
+      )
+  )
+
+// ENOTEMPTY of Linux and of macOS, EEXIST, which some file systems give for it, and
+// ENOTDIR.
+let looks_again : u32 -> bool :=
+  | 39 -> true
+  | 66 -> true
+  | 17 -> true
+  | 20 -> true
+  | _  -> false
+
+// End with an error and close every folder that is still open.
+let leave_tree :=
+  | (m : bytes) (level cause : u32) : (u32, u32) -> (
+    let above := word_at m (level + 4);
+    match above with
+      | 0 -> (1, cause)
+      | _ -> (
+        let _ := host_close (word_at m level);
+        leave_tree m above cause
+      )
+  )

@@ -29,6 +29,8 @@ let file_name :=
   | 24 -> "_send\x00"
   | 25 -> "_recv\x00"
   | 26 -> "_bind\x00"
+  | 27 -> "_openat\x00"
+  | 28 -> "_unlinkat\x00"
   | _  -> ""
 
 let path_call :=
@@ -238,5 +240,43 @@ let file_routine :=
       | 14 -> missing_call b 5
       | 15 -> missing_call b 5
       | 16 -> socket_calls b index
+      | 17 -> open_below b (index + 10)
+      | 18 -> remove_below b (index + 10) 0
+      | 19 -> remove_below b (index + 9)  4096
       | _  -> write 256
+  )
+
+// The folder and a name that ends in its slice in x0 and x1. The folder in which the
+// program runs is -2 here.
+let name_below :=
+  | (b : bytes) : u32 -> (
+    let _ := slice_place b;
+    // subs w9,w2,#1
+    let _ := arm b "\x49\x04\x00\x71";
+    let _ := condition b below trap;
+    // ldrb w13,[x1,w9,uxtw] / cmp w13,#0
+    let _ := arm b "\x2d\x48\x69\x38\xbf\x01\x00\x71";
+    let _ := condition b unequal trap;
+    // cmn w0,#100 / mov w9,#-2 / csel w0,w9,w0,eq
+    arm b "\x1f\x90\x01\x31\x29\x00\x80\x12\x20\x01\x80\x1a"
+  )
+
+// openat (folder, name, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+let open_below :=
+  | (b : bytes) (index : u32) : u32 -> (
+    let retry := host_position b;
+    let _     := name_below b;
+    // mov w2,#0x100 / movk w2,#0x110,lsl #16
+    let _ := arm b "\x02\x20\x80\x52\x02\x22\xa0\x72";
+    let _ := library_call b index;
+    checked_result b 5 retry
+  )
+
+// unlinkat (folder, name, 0 or AT_REMOVEDIR), where flag is that of mov w2,#n.
+let remove_below :=
+  | (b : bytes) (index flag : u32) : u32 -> (
+    let _ := name_below b;
+    let _ := instruction b (1384120322 + flag);
+    let _ := library_call b index;
+    checked_result b 5 0
   )

@@ -25,9 +25,11 @@ has it, the program prints no value. The entry ends with
 Join [program.lyr](program.lyr), [program_host.lyr](program_host.lyr),
 [program_loop.lyr](program_loop.lyr), [program_ring.lyr](program_ring.lyr),
 [program_net.lyr](program_net.lyr),
-[program_files.lyr](program_files.lyr), `process.lyr`, `host_process.lyr`,
-`report_process.lyr`, `file_process.lyr`, `signal_process.lyr`, `poll_process.lyr`,
-`queue_process.lyr`, `ring_process.lyr` and `socket_process.lyr` of the [native backends](../compiler/backends/native/), runtime.lyr,
+[program_files.lyr](program_files.lyr), [program_tree.lyr](program_tree.lyr),
+`process.lyr`, `host_process.lyr`, `report_process.lyr`, `file_process.lyr`,
+`signal_process.lyr`, `poll_process.lyr`, `queue_process.lyr`, `ring_process.lyr`,
+`socket_process.lyr` and `tree_process.lyr` of the
+[native backends](../compiler/backends/native/), runtime.lyr,
 runtime_integers.lyr, runtime_quotients.lyr, runtime_elements.lyr, runtime_vectors.lyr,
 runtime_utf8.lyr,
 the files of [floats.files](floats.files) if the first
@@ -95,8 +97,9 @@ five billion instructions for each MiB. After 1,280 billion a program with 256 M
 
 ## Operations of the host
 
-[program_host.lyr](program_host.lyr) and [program_files.lyr](program_files.lyr) answer
-the [operations of the host](../elaborate/host.md). What it reads goes straight behind
+[program_host.lyr](program_host.lyr), [program_files.lyr](program_files.lyr) and
+[program_tree.lyr](program_tree.lyr) answer the
+[operations of the host](../elaborate/host.md). What it reads goes straight behind
 the built texts, and the text or the bytes that the program gets are a record of it.
 What it writes is written from there without a copy, so `cat` moves each byte once.
 Nothing gives this room back: a program that reads more than 158 MB in all, less what its
@@ -104,7 +107,8 @@ arrays take, ends with
 `Not completed: the text space is full`. The system reads a path and the words of a
 command from bytes of their own, for which 355,000 bytes are left. Each call takes
 the length of its path and 16 bytes from them, `take_facts` 144 more and `take_link`
-256 more. A copy goes through the free end of the built texts and takes nothing there.
+256 more. A copy and the removal of a tree go through the free end of the built texts and
+take nothing there.
 
 A program is started as `host_run` does it: a child process gets the streams and
 calls `host_exec`, or `host_command` to pass the environment on. A pipe between the two
