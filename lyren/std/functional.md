@@ -472,7 +472,7 @@ more:
 | --- | --- | --- | --- | --- |
 | `path` | `symm`, `trans`, `cong`, `start`, `to` | `base`, `proofs` | 6 | [Library](proof/README.md#proofs-about-paths) for the dependent checker |
 | `algebra` | laws, `semigroup`, `monoid`, `group` and what follows from them | `dictionaries`, `proofs` | 6 | [Library](algebra/README.md#operations-with-laws) for the dependent checker, without `group` |
-| `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | None |
+| `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | [Orders](next/README.md#orders) as functions without proofs, in the next dialect |
 | `fold` | `gather`, `fold`, `both`, `run`, `count` | `dictionaries`, `closures` | 6 | None |
 | `focus` | `focus`, `lens` | `effects`, `closures` | 6 | None |
 | `container` | `container`, `both`, `via` and the laws of a `map` | `effects`, `dictionaries`, `proofs` | 6 | [Functions](next/README.md#containers) that take the `map`, in the next dialect |

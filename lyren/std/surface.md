@@ -91,7 +91,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `result` | `errno.h` | Next dialect: [`map`, `and_then`, `fold` and eight more](next/README.md#results). Prelude: [`result`, `ok`, `err`](../elaborate/results.md) | `closures`, `failure` | caller's | small |
 | `error` | `errno.h` (messages), Go `errors` | None | `parameters`, `dictionaries` | none | medium |
 | `function` | none, [chapter 2](../.x/spec/02-language.md) names it | Next dialect: [`compose`, `flip`, `tap` and five more](next/README.md#functions) | `closures` | caller's | small |
-| `cmp` | Go `cmp` | Library: [order of words and texts](cmp/README.md) | `dictionaries`, `integers` | none | small |
+| `cmp` | Go `cmp` | Next dialect: [orders of values, by a key, reversed and one after another](next/README.md#orders). S0: [order of words and texts](cmp/README.md) | `dictionaries`, `integers` | none | small |
 | `default` | `calloc` and Go zero values | Prelude: [`default`](../elaborate/README.md#fragment) | `dictionaries` | caller's | small |
 
 ### Text

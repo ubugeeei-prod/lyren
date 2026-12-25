@@ -14,6 +14,7 @@ header of its module, and a program imports it by that path.
 | [host.lyr](host.lyr) | `env.std.host` |
 | [num.lyr](num.lyr) | `env.std.num` |
 | [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
+| [cmp.lyr](cmp.lyr) | `env.std.cmp` |
 | [num/bits.lyr](num/bits.lyr) and three neighbors | `env.std.num.bits`, `bits8`, `bits16` and `bits64` |
 | [num/float.lyr](num/float.lyr) | `env.std.num.float` |
 | [hash.lyr](hash.lyr) | `env.std.hash`, see [hashes](hash.md) |
@@ -369,6 +370,83 @@ The [programs](../../../tests/next/num/) call each function on the ends of its t
 Their [transcript](../../../tests/next/num/transcript.txt) has the runs in the
 evaluator and as native programs, with the lines that Python's integers give. Two
 more try the laws on all pairs of a `u8` and of an `i8`.
+
+## Orders
+
+An order is a pure function that says what the first of two values is to the second:
+`less`, `equal` or `greater`. `env.std.cmp` has the orders of a word, a text and a
+`bool`, and makes new ones from them.
+
+```text
+$ cat winner.lyr
+let env.std.cmp.(by, larger, ordering, reversed, texts, then, words)
+
+let player := (
+  name  : string,
+  score : u32,
+)
+
+let main :=
+  | () -> (
+    let ada    := player (name := "Ada", score := 90);
+    let grace  := player (name := "Grace", score := 90);
+    let winner := larger rank ada grace;
+    winner.name
+  )
+
+let rank : ref player -> ref player -> ordering :=
+  | x y -> (words |> by score |> then (texts |> reversed |> by name)) x y
+
+let score : ref player -> u32 :=
+  | p -> p.score
+
+let name : ref player -> str :=
+  | p -> string.view p.name
+$ lyren exec --next lyren/std/next/cmp.lyr winner.lyr
+value "Ada"
+```
+
+Both have 90 points, so `then` asks for the name. The reversed order puts `"Grace"`
+first and `"Ada"` last, and `larger` gives the last one.
+
+| Function | Answer |
+| --- | --- |
+| `words`, `texts`, `flags` | The order of two `u32`, two `str` or two `bool` |
+| `by key order` | `order` for what `key` gives for each value |
+| `reversed order` | The same order from the other end |
+| `first \|> then second` | `first`, and `second` for two values that are equal there |
+| `pairs first second` | The first parts of two pairs, then the second parts |
+| `options order` | No value first, then `order` for two values |
+| `before order x y` | Whether `x` comes before `y` |
+| `smaller order x y`, `larger order x y` | One of both values |
+
+- The caller names the order. Nothing looks one up by a type, since most types have
+  several: players may stand by score or by name.
+- `texts` compares bytes, so `"Z"` comes before `"a"` and `"10"` before `"9"`. It
+  knows no language.
+- `then` asks twice about the same values, and `smaller` and `larger` give back what
+  they compared. So these three take orders of loans, as `by score` with a `score` that
+  takes a `ref player`. For two plain numbers `env.std.num` has its own functions.
+- Of two equal values `smaller` gives the first and `larger` the second. So both
+  together give each value once.
+- An order of floating numbers is missing. A NaN is neither less than a number nor
+  equal to itself, so it has no place in one.
+
+These laws hold for all total orders `o`, `p` and `r`, as the three of the module are.
+The [orders](../../../tests/next/cmp/orders.lyr), the
+[laws](../../../tests/next/cmp/laws.lyr) and the
+[choices](../../../tests/next/cmp/choices.lyr) run on every pair or triple of twelve
+values as native programs.
+
+```text
+reversed (reversed o) = o
+o |> then p |> then r = o |> then (p |> then r)
+reversed (o |> then p) = reversed o |> then (reversed p)
+```
+
+The lines of the [table](../../../tests/next/cmp/table.lyr) come from the order of
+tuples in Python. An order of teams does not compare
+[players](../../../tests/next/cmp/mixed.lyr), which the type check says.
 
 ## Bits of a word
 
