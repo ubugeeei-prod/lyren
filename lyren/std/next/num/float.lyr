@@ -1,0 +1,190 @@
+// env.std.num.float: what an f64 is made of. It tells the classes of numbers and
+// their signs apart, takes a number to its digits and its power of two and back,
+// steps to the next number up or down and counts the steps between two numbers. It
+// also goes to and from an i64 and an f32.
+//
+// Nothing here owns, allocates or fails. What has no answer gives none: a zero has
+// no leading digit, and 2.5 is no i64. No function rounds more than once, to
+// nearest with ties to even. The functions of numbers, as floor and sqrt, are in
+// env.std.math.
+
+// What a number is. A subnormal one lies so close to zero that it has fewer than
+// 53 bits.
+let {public} class := (
+  | nan
+  | infinite
+  | normal
+  | subnormal
+  | zero
+)
+
+let {public} class_of : f64 -> class :=
+  | x -> match bits.u64 x << 1 with
+    | 0 -> zero
+    | n when n < 0x20000000000000   -> subnormal
+    | n when n < 0xffe0000000000000 -> normal
+    | n when n = 0xffe0000000000000 -> infinite
+    | _                             -> nan
+
+let {public} sign := (
+  | minus
+  | plus
+)
+
+// The sign of any number, also of a zero and a NaN.
+let {public} sign_of : f64 -> sign :=
+  | x -> match bits.u64 x >> 63 with
+    | 0 -> plus
+    | _ -> minus
+
+// The number with this sign.
+let {public} signed : sign -> f64 -> f64 :=
+  | s x -> match s with
+    | plus  -> bits.f64 (bits.u64 x & 0x7fffffffffffffff)
+    | minus -> bits.f64 ((bits.u64 x & 0x7fffffffffffffff) + 0x8000000000000000)
+
+// The digits of a number and its power of two, so that x is digits * 2^power. The
+// digits lie from 1 up to 2 and have the sign of x. None for a zero, an infinite
+// number and a NaN, which have no first digit.
+let {public} split : f64 -> option (f64, i32) :=
+  | x -> match class_of x with
+    | normal    -> some (digits x, power x)
+    | subnormal -> some (digits (x * 0x1p54), power (x * 0x1p54) - 54)
+    | _         -> none
+
+let digits : f64 -> f64 :=
+  | x -> bits.f64 ((bits.u64 x & 0x800fffffffffffff) + 0x3ff0000000000000)
+
+let power : f64 -> i32 :=
+  | x -> i32 (bits.u64 x >> 52 & 2047) - 1023
+
+// x * 2^n, rounded once. It is infinite past the greatest number, and a zero below
+// half of the least.
+let {public} scale : i32 -> f64 -> f64 :=
+  | n x -> match n with
+    | _ when 2046 < n  -> x * 0x1p1023 * 0x1p1023 * two_to (least 1023 (n - 2046))
+    | _ when 1023 < n  -> x * 0x1p1023 * two_to (n - 1023)
+    | _ when n < -1991 -> x * 0x1p-969 * 0x1p-969 * two_to (greatest (-1022) (n + 1938))
+    | _ when n < -1022 -> x * 0x1p-969 * two_to (n + 969)
+    | _                -> x * two_to n
+
+// 2^n for an n from -1022 to 1023.
+let two_to : i32 -> f64 :=
+  | n -> bits.f64 (u64 (n + 1023 & 2047) << 52)
+
+let least : i32 -> i32 -> i32 :=
+  | m n -> match m with
+    | _ when m < n -> m
+    | _            -> n
+
+let greatest : i32 -> i32 -> i32 :=
+  | m n -> match m with
+    | _ when m < n -> n
+    | _            -> m
+
+// The least number above x and the greatest one below it. An infinite number lies
+// above every finite one, and nothing lies above it, so it stays. So does a NaN.
+let {public} above : f64 -> f64 :=
+  | x -> match x with
+    | _ when x < 0     -> bits.f64 (bits.u64 x - 1)
+    | _ when x < 1e999 -> bits.f64 (bits.u64 (x + 0) + 1)
+    | _                -> x
+
+let {public} below : f64 -> f64 :=
+  | x -> 0 - above (0 - x)
+
+// How many numbers one passes on the way from x to y, whichever is greater: 0 for
+// equal ones, 1 for neighbors. Both zeros are one number, and an infinite one is a
+// step past the greatest. None with a NaN, which stands in no order.
+let {public} steps : f64 -> f64 -> option u64 :=
+  | x y -> match (place x, place y) with
+    | (some m, some n) when m < n -> some (n - m)
+    | (some m, some n)            -> some (m - n)
+    | _                           -> none
+
+// Whether y is at most n steps away from x, as in y |> near 2 x. A NaN is near
+// nothing.
+let {public} near : u64 -> f64 -> f64 -> bool :=
+  | n x y -> match steps x y with
+    | some m -> m ≤ n
+    | none   -> false
+
+// The place of a number in the order of them all.
+let place : f64 -> option u64 :=
+  | x -> match x with
+    | _ when x < 0 -> some (0x8000000000000000 - (bits.u64 x & 0x7fffffffffffffff))
+    | _ when x ≥ 0 -> some (0x8000000000000000 + (bits.u64 x & 0x7fffffffffffffff))
+    | _            -> none
+
+// The number nearest to n. Up to 2^53 it is n itself.
+let {public} of_i64 : i64 -> f64 :=
+  | n -> (
+    let low  := u64 (n & 0xffffffff);
+    let high := u64 (n & 0x7fffffffffffffff) >> 32;
+    let sign := match n with
+      | _ when n < 0 -> f64 0x1p63
+      | _            -> 0;
+    of_word high * 0x1p32 - sign + of_word low
+  )
+
+// A word below 2^52 as a number: it stands in the low bits of 2^52 + n.
+let of_word : u64 -> f64 :=
+  | n -> bits.f64 (n + 0x4330000000000000) - 0x1p52
+
+// The i64 that x is, or none for a fraction, a number that no i64 holds, an
+// infinite one and a NaN. Round x first to get the i64 beside it, as in
+// x |> math.floor |> float.to_i64.
+let {public} to_i64 : f64 -> option i64 :=
+  | x -> match x with
+    | _ when x < -0x1p63 -> none
+    | _ when x < 0x1p63  -> joined (whole (x * 0x1p-32)) x
+    | _                  -> none
+
+let joined : f64 -> f64 -> option i64 :=
+  | high x -> (
+    let rest := x - high * 0x1p32;
+    match rest with
+      | _ when ieee.equal rest (whole rest) ->
+        some (small high * 0x100000000 + small rest)
+      | _                                   -> none
+  )
+
+// The whole number beside a number below 2^51, and the same as an i64. The digits
+// of a sum with 1.5 * 2^52 end at the ones.
+let whole : f64 -> f64 :=
+  | x -> x + 0x1.8p52 - 0x1.8p52
+
+let small : f64 -> i64 :=
+  | x -> i64 (bits.u64 (x + 0x1.8p52) & 0xfffffffffffff) - 0x8000000000000
+
+// Every f32 is an f64 too.
+let {public} of_f32 : f32 -> f64 :=
+  | x -> (
+    let n    := bits.u32 x & 0x7fffffff;
+    let sign := u64 (bits.u32 x & 0x80000000) << 32;
+    match n with
+      | _ when n < 0x800000   -> bits.f64 (sign + bits.u64 (of_word (u64 n) * 0x1p-149))
+      | _ when n < 0x7f800000 -> bits.f64 (sign + (u64 n << 29) + 0x3800000000000000)
+      | _ when n = 0x7f800000 -> bits.f64 (sign + 0x7ff0000000000000)
+      | _                     -> bits.f64 0x7ff8000000000000
+  )
+
+// The f32 nearest to x. It is infinite past the greatest f32.
+let {public} to_f32 : f64 -> f32 :=
+  | x -> (
+    let n    := bits.u64 x & 0x7fffffffffffffff;
+    let sign := u32 (bits.u64 x >> 32 & 0x80000000);
+    match n with
+      | _ when n < 0x3810000000000000 ->
+        bits.f32 (sign + u32 (bits.u64 (bits.f64 n + 0x1p-97) & 0xffffff))
+      | _ when n < 0x47f0000000000000 ->
+        bits.f32 (sign + u32 (shortened (n - 0x3800000000000000) & 0x7fffffff))
+      | _ when n ≤ 0x7ff0000000000000 -> bits.f32 (sign + 0x7f800000)
+      | _                             -> bits.f32 0x7fc00000
+  )
+
+// The bits above the lowest 29, rounded to nearest with ties to even.
+let shortened : u64 -> u64 :=
+  | n -> n + 0xfffffff + (n >> 29 & 1) >> 29
+
+let env.module := env.std.num.float

@@ -12,6 +12,7 @@ header of its module, and a program imports it by that path.
 | [result.lyr](result.lyr) | `env.std.result` |
 | [container.lyr](container.lyr) | `env.std.container` |
 | [num/bits.lyr](num/bits.lyr) | `env.std.num.bits` |
+| [num/float.lyr](num/float.lyr) | `env.std.num.float` |
 
 Name the file of a module before the program that uses it, and before a module
 that imports it, as `option` before `result`:
@@ -338,6 +339,59 @@ Only a count that is no numeral has no operator yet.
 each function on edge words. Suite 41 runs it as a native program, and the
 [transcript](../../../tests/next/transcript.txt) runs it in the reference
 evaluator.
+
+## Floating numbers
+
+`env.std.num.float` tells what an `f64` is made of. It answers for every number,
+and what has no answer gives `none`.
+
+```text
+$ cat sum.lyr
+let env.std.num.float
+
+let sum := f64 0.1 + 0.2
+
+let main :=
+  | () -> (
+    float.split 10,
+    sum |> float.near 1 0.3,
+    2.5 |> float.to_i64,
+    sum |> float.to_f32
+  )
+$ lyren exec --next lyren/std/next/num/float.lyr sum.lyr
+value (some (0x1.4p+0, 3), true, none, 0x1.333334p-2)
+```
+
+| Function | Answer |
+| --- | --- |
+| `class_of x` | `nan`, `infinite`, `normal`, `subnormal` or `zero` |
+| `sign_of x`, `signed s x` | `minus` or `plus`, also of a zero, and the number with that sign |
+| `split x` | The digits from 1 up to 2 with the sign of `x`, and the power of two beside them |
+| `scale n x` | `x * 2^n`, rounded once |
+| `above x`, `below x` | The next number up and the next one down |
+| `steps x y` | How many numbers one passes from `x` to `y`, `none` with a NaN |
+| `near n x y` | Whether `y` is at most `n` steps from `x` |
+| `of_i64 n`, `of_f32 x` | The nearest `f64`, which is always `x` itself for an `f32` |
+| `to_i64 x` | The `i64` that `x` is, or `none` |
+| `to_f32 x` | The nearest `f32` |
+
+These laws hold for every finite number:
+
+- `scale n m` is `x` for the `m` and the `n` that `split x` gives.
+- `below (above x)` is `x`, up to the sign of a zero, and `steps x (above x)` is
+  `some 1`.
+- `to_f32 (of_f32 y)` is `y`, and `to_i64 (of_i64 n)` is `some n` where 53 bits
+  hold `n`.
+
+`near` counts numbers and not a distance, so it means the same for tiny and for
+huge ones. It suits a test whose rounding is known. For a measured value compare
+the difference with what the measurement allows.
+
+Three programs show it: the [edges](../../../tests/next/float_edges.lyr) of `f64`,
+the [scales, steps and conversions](../../../tests/next/float_moves.lyr), both
+against Python's `math` module, and the [laws](../../../tests/next/float_laws.lyr) on
+2,000 numbers each. The [transcript](../../../tests/next/transcript.txt) runs them
+as native programs, and the first two in the reference evaluator.
 
 ## Still missing
 

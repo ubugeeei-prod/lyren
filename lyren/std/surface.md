@@ -32,7 +32,7 @@ The two lists come from these sources, read on 2026-12-24.
 A next-dialect program can import the [modules](../elaborate/modules.md)
 that are joined with it in one source. [lyren/std/next](next/README.md) holds
 the library modules written in that dialect, so far `function`, `option`,
-`result` and `num.bits`. The other libraries in [lyren/std](README.md) are
+`result`, `num.bits` and `num.float`. The other libraries in [lyren/std](README.md) are
 written in S0. They hold words and bytes only, because S0 has no type
 parameters. They show the contracts and their tests, and each has to be written
 again as a generic module. Many are [modules](README.md#modules) that an S0
@@ -121,7 +121,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | --- | --- | --- | --- | --- | --- |
 | `num` | `limits.h`, `stdint.h`, `inttypes.h`, `stdckdint.h`, `div` of `stdlib.h` | Library: [checked arithmetic](README.md), [division](num/README.md#integer-division). The prelude has `checked.add`, `overflowing.add`, `saturating.add` and the same forms of `sub` and `mul`. | `integers` | none, or fail | medium |
 | `num.bits` | `stdbit.h`, `ffs` of `strings.h`, Go `math/bits` | Library: [bits of a word, sets of numbers below 32](num/README.md#bits-of-a-word). Next dialect: [counts, turns and reversals](next/README.md#bits-of-a-word) of a `u32` | `integers` | none | small |
-| `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits) | `floats` | none | medium |
+| `num.float` | `float.h`, `fenv.h`, classification in `math.h` | Tool: [rounding modes and flags of numerals](../../tests/compiler/syntax/numerals.md#bits). Next dialect: [classes, digits, neighbors and conversions](next/README.md#floating-numbers) of an `f64` | `floats` | none | medium |
 | `num.decimal` | the decimal types of `float.h` and `math.h` | Tool: [fixed decimal numerals](../../tests/compiler/syntax/numerals.md#decimals) | `integers` | none, or fail | medium |
 | `num.big` | Go `math/big` | None | `exact`, `storage` | alloc | large |
 | `num.complex` | `complex.h`, Go `math/cmplx` | None | `floats`, `dictionaries` | none | medium |
