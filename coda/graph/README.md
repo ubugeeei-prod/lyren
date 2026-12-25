@@ -349,6 +349,15 @@ A WebAssembly engine has its own limit for the depth of calls and for
 memory size. Where the interpreter says `inconclusive room`, an engine
 traps or stops at another depth.
 
+[wasi_main.lyr](wasi_main.lyr) (`//coda:compile_wasi`) compiles a module
+with an exported `main : () -> ()` to a standalone WASI Preview 1 command
+module. It exports `_start` (calling `main`), `memory` and the module's
+exports, imports `wasi_snapshot_preview1.fd_read` and `fd_write` only when
+used, and places a 16-byte iovec scratch area at page `M` (`M * 65536`)
+with bounds checks against `M * 65536` when user memory is present. It
+refuses with `unsupported missing main`, `unsupported main signature` or
+`unsupported memory export` when the entry contract is not met.
+
 ## Optimize a module
 
 [optimize_main.lyr](optimize_main.lyr) verifies a module, runs passes over it
@@ -591,6 +600,7 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [check_main.lyr](check_main.lyr) | `//coda:verify` |
 | [run_main.lyr](run_main.lyr) | `//coda:evaluate` |
 | [compile_main.lyr](compile_main.lyr) | `//coda:compile` |
+| [wasi_main.lyr](wasi_main.lyr) | `//coda:compile_wasi` |
 | [optimize_main.lyr](optimize_main.lyr) | `//coda:optimize` runs passes and checks each new function |
 
 | File | Contents |

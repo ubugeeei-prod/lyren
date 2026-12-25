@@ -16,6 +16,8 @@ let main :=
     let _    := report runs " runs got the same answers from the engine\n";
     let acts := every_line dir (graph_file "actions.txt") evaluated;
     let _    := report acts " runs with actions got their answers\n";
+    let wasi := every_line dir (graph_file "wasi.txt") wasi_checked;
+    let _    := report wasi " WASI runs got their answers\n";
     let _    := in_child dir "wrong_compiler" controlled;
     let _    := show "a wrong compiler was noticed\n";
     let _    := in_child dir "scenarios" searched;
@@ -25,21 +27,24 @@ let main :=
 let task := (
   | built
   | evaluated
+  | wasi_checked
   | controlled
   | searched
 )
 
 let answer_line :=
   | (dir line : bytes) (use : task) : u32 -> match use with
-    | built      -> build_tools dir
-    | evaluated  -> run_line dir line
-    | controlled -> control dir
-    | searched   -> scenarios_known 0
+    | built        -> build_tools dir
+    | evaluated    -> run_line dir line
+    | wasi_checked -> wasi_line dir line
+    | controlled   -> control dir
+    | searched     -> scenarios_known 0
 
 let build_tools :=
   | (dir : bytes) : u32 -> (
     let _ := build_graph dir "run";
     let _ := build_graph dir "compile";
+    let _ := build_graph dir "wasi";
     let _ := build_rows dir;
     let _ := modules_of_numbers dir;
     build_engine dir
@@ -119,6 +124,22 @@ let engine_line :=
       let core := slice answer 0 (find answer 59 0);
       must_answer dir request (output_of request core)
     )
+
+// Each line of wasi.txt has the parts `NAME | MODULE | EDIT | REQUEST | ANSWER`.
+// A `-` request expects the WASI compiler to refuse the module with ANSWER.
+let wasi_line :=
+  | (dir line : bytes) : u32 -> (
+    let input   := module_file dir (part line 1) (part line 2);
+    let request := part line 3;
+    let answer  := part line 4;
+    let tool    := append_bytes dir "wasi";
+    match same request "-" with
+      | true  -> observe_file dir tool input 1 (append_bytes answer "\n")
+      | false -> (
+        let _ := run dir tool input (append_bytes dir "case.wasm") 0;
+        must_answer dir request (output_of request answer)
+      )
+  )
 
 // Let the compiler write an addition for each subtraction.
 let control :=

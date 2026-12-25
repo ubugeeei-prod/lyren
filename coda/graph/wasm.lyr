@@ -31,7 +31,7 @@ let parts         := places.own + 49152
 
 let flags         := parts + 10 * 3 * 4096
 
-let {public} room := flags + 8
+let {public} room := flags + 16
 
 let {public} has_read :=
   | (b : bytes) : u32 -> get (b, flags)
@@ -50,7 +50,17 @@ let {public} has_spend :=
 let {public} scan :=
   | (b : bytes) : u32 -> (
     let _ := cells.store4 b flags 0;
-    scan_functions b places.code
+    let _ := scan_functions b places.code;
+    set_io b 0 (has_read b) 0
+  )
+
+// Configure the helper function indices for read and write, and an optional
+// upper bound in bytes for user memory accesses (0 disables extra checks).
+let {public} set_io :=
+  | (b : bytes) (read_fn write_fn limit : u32) : u32 -> (
+    let _ := cells.store b (flags + 4) read_fn;
+    let _ := cells.store b (flags + 6) write_fn;
+    cells.store4 b (flags + 8) limit
   )
 
 let scan_functions :=
@@ -382,17 +392,23 @@ let instructions :=
 let action :=
   | (b : bytes) (op place value at : u32) : u32 ->
     match words.action_of op with
-      | words.load8     ->
-        get_local b (cells.load b (place + 2)) at
+      | words.load8     -> (
+        let addr := cells.load b (place + 2);
+        bounds_check b addr 0 at
+          |> get_local b addr
           |> memory_op b 45
           |> set_local b value
-      | words.load32    ->
-        get_local b (cells.load b (place + 2)) at
+      )
+      | words.load32    -> (
+        let addr := cells.load b (place + 2);
+        bounds_check b addr 3 at
+          |> get_local b addr
           |> memory_op b 40
           |> set_local b value
+      )
       | words.input     ->
         binary.byte b 16 at
-          |> binary.number b 0
+          |> binary.number b (cells.load b (flags + 4))
           |> set_local b value
       | words.room_left ->
         get_global b 0 at
@@ -409,15 +425,38 @@ let action :=
           |> binary.signed b 255 0
           |> binary.byte   b 113
           |> binary.byte   b 16
-          |> binary.number b (has_read b)
-      | words.store8    ->
-        get_local b (cells.load b (place + 2)) at
+          |> binary.number b (cells.load b (flags + 6))
+      | words.store8    -> (
+        let addr := cells.load b (place + 2);
+        bounds_check b addr 0 at
+          |> get_local b addr
           |> get_local b (cells.load b (place + 4))
           |> memory_op b 58
-      | words.store32   ->
-        get_local b (cells.load b (place + 2)) at
+      )
+      | words.store32   -> (
+        let addr := cells.load b (place + 2);
+        bounds_check b addr 3 at
+          |> get_local b addr
           |> get_local b (cells.load b (place + 4))
           |> memory_op b 54
+      )
+
+// When an extra page holds host scratch bytes behind user memory, check the
+// address against the module's declared byte limit before accessing memory.
+let bounds_check :=
+  | (b : bytes) (addr pad at : u32) : u32 -> (
+    let limit := cells.load4 b (flags + 8);
+    match limit with
+      | 0 -> at
+      | _ ->
+        get_local b addr at
+          |> binary.byte   b 65
+          |> binary.signed b (limit - pad) 0
+          |> binary.byte   b 79
+          |> opening       b 4
+          |> binary.byte   b 0
+          |> binary.byte   b 11
+  )
 
 let memory_op :=
   | (b : bytes) (op at : u32) : u32 ->
