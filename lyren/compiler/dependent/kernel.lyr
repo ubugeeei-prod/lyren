@@ -15,10 +15,14 @@ let env.package.dependent.terms.(universe)
 let {super} recheck :=
   | (b : bytes) -> (
     let _    := put (b, 25, 0);
+    let _    := store32 b 52 first_round;
     let head := prepare_evidence b (arena.load32 b 20) 0;
     let _    := verify_chain b head;
     store32 b 52 0
   )
+
+// The number of the first round is above every address in the arena.
+let first_round := 5242880
 
 let verify_chain :=
   | (b : bytes) (item : u32) : u32 -> match item with
@@ -26,7 +30,7 @@ let verify_chain :=
     | _ when failed b -> 0
     | _ -> (
       let end  := arena.load32 b 20;
-      let _    := store32 b 52 (item / 20 * 65536);
+      let _    := next_round b;
       let next := match tag_of b item with
         | 31 -> (
           let _ := store32 b 48 (arena.at_pos b (first b item));
@@ -45,12 +49,23 @@ let verify_chain :=
         | 67 -> (
           let _ := store32 b 48 (arena.at_pos b (third b item));
           let _ := verify_typed b 0 (first b item) (second b item);
+          let _ := put (b, item + 2, 1);
           arena.at_pos b item
         )
         | _  -> invalid_evidence b;
       let _ := store32 b 20 end;
       verify_chain b next
     )
+
+// The walk goes round once for each declaration and each argument. Slot 52 numbers the
+// rounds in steps of 2^18, which is more than the arena has records.
+let next_round :=
+  | (b : bytes) : u32 -> (
+    let round := arena.load32 b 52;
+    match round with
+      | 4294705152 -> arena.reject b 39 (arena.load32 b 48)
+      | _          -> store32 b 52 (round + 262144)
+  )
 
 let verify_entry :=
   | (b : bytes) (entry : u32) : u32 -> (
@@ -159,9 +174,9 @@ let derive_step :=
       | 48 -> derive_projection b scope term
       // The sum itself is an entry of its own, which verify_sum checks.
       | 49 -> first b term
-      // An opaque definition is a constant of its type. The walk has verified all that
-      // are older than the one at hand (52), so none is evidence for itself.
-      | 67 when term / 20 * 65536 < arena.load32 b 52 -> second b term
+      // An opaque definition is a constant of its type. The walk marks each one that it
+      // has verified, so none is evidence for itself or for an older one.
+      | 67 when get (b, term + 2) = 1 -> second b term
       | 50 -> derive_constructor b term
       | 51 -> derive_induction b scope term
       | 68 -> arithmetic.derive_number    b scope term
@@ -384,7 +399,7 @@ let verify_inputs :=
     | _ when failed b -> 0
     | 32 when call_environment b item = env -> (
       let end  := arena.load32 b 20;
-      let _    := store32 b 52 (item / 20 * 65536);
+      let _    := next_round b;
       let head := first b item;
       let _    := verify_input b scope prior head (second b item);
       let _    := replay_reduction b scope item;
@@ -503,6 +518,9 @@ let prepare_evidence :=
         )
         | _  -> (
           let _ := check_list b at;
+          let _ := match kind with
+            | 67 -> put (b, at + 2, 0)
+            | _  -> 0;
           let _ := store32 b (at + 4) next;
           prepare_evidence b at at
         )

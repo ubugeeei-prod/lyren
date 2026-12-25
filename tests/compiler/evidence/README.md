@@ -51,7 +51,7 @@ Under `lyren/compiler/dependent/`, core consists of `arena.lyr`, `syntax.lyr`,
 The editor prefix joins `lyren/lsp/common.lyr` and `lyren/lsp/response.lyr`.
 
 Every part of the replay and every case runs in a child process. A process
-never frees its 1 MiB arena. Case 19 fills nearly half of one with its
+never frees its 1 MiB of memory. Case 19 fills nearly half of one with its
 requests of 64 KiB, and checking the image of each compiled program takes
 another 8 KiB.
 
@@ -199,6 +199,7 @@ helpers of [binders.lyr](binders.lyr).
 | `later_error`, `duplicate`, `unread_name` | A rejected declaration after the cursor, a second one of the same name (E33) and an unknown name next to a part that was not read |
 | `skipped_reference`, `mutual`, `own_first` | The error of the cursor's own declaration follows the others, also when two functions use each other or when it is the first one in the text. |
 | `eight_skips`, `ninth_skip` | Eight rejected declarations are listed. A ninth one is not and the goal stays complete. |
+| `full_arena` | A declaration that fills the arena ends the check with E39. Nothing after it is checked, so the reply has no recovery. |
 | `s0` | Source that selects S0 reports no goals. |
 
 A unit of 65,535 bytes checks and one byte more reports E39 at offset
@@ -206,11 +207,9 @@ A unit of 65,535 bytes checks and one byte more reports E39 at offset
 source each exit 1 with empty stdout. Built with the checker before the
 probe, the first row already reports a scope of garbage and fails.
 
-Two more parts bound what follows an error. At the source limit `let b := u32`
+One more part bounds what follows an error. At the source limit `let b := u32`
 at the end still has its header after a rejected first declaration. In 65,600
-bytes, with `b` past the limit, nothing is checked. 606 identity declarations
-need more records than the arena has, and the reply must keep that capacity
-error (E39) without a recovery, wherever the arena fills.
+bytes, with `b` past the limit, nothing is checked.
 
 ## The VS Code companion
 

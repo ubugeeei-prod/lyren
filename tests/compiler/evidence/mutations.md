@@ -264,6 +264,7 @@ E38 at the position that [replay.lyr](replay.lyr) lists and LF, apart from case 
 | 34 | Give an opaque `u32` the value `true` |
 | 35 | Clear the obligation byte of an opaque definition |
 | 36 | Let an opaque definition hold the input x of `main` |
+| 37 | Let one be its own value and bear the mark of a verified one |
 
 Case 0 starts from a rule `p k -> q k` for each k and a proof of `p k` for one k.
 It makes a new key for k and stores it in the older application `p k`.
@@ -272,7 +273,8 @@ rule at 0 would still ask for `p k`. The kernel turns this shortcut off when it
 finds a term with a newer part. Without that the case gives K.
 
 Cases 32 and 33 give K if the kernel takes the type of an opaque definition that
-it has not verified yet, and cases 34 and 36 if it never verifies one.
+it has not verified yet, and cases 34 and 36 if it never verifies one. Case 37 gives K
+if a mark from before the check counts.
 
 The sums of cases 1 and 2 have no constructor of their own. Both cases give K if
 only the constructors of a sum have its family checked, and case 2 if a pair

@@ -222,7 +222,7 @@ and RSS with `TIMEFMT='%*E %M'`. Output bytes matched in every pair.
 | Dead | 109 → 14 | 1984 → 1840 | 46 |
 
 The large case previously exhausted the arena at byte 694. It now emits
-453 bytes. The fixed arena allocation remains 964,096 bytes.
+453 bytes. The arena had 964,096 bytes in both runs.
 
 ### Placing locals after sharing
 
