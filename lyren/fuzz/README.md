@@ -6,7 +6,7 @@ Seeds and counts have at most nine digits. It prints one tally:
 
 ```text
 $ lyr fuzz lsp_parse --runs 64
-fuzz lsp_parse: 64 runs from seed 0, 62 passed, 2 stopped at a limit
+fuzz lsp_parse: 64 runs from seed 0, 63 passed, 1 stopped at a limit
 ```
 
 A run passes, stops at a documented limit or fails. The first failure

@@ -17,6 +17,11 @@ the column of a bar that the arena held before. The summary, such as
 the lines that start a case, which the runner counts. Each kind of token that
 starts no step has a line here that fails without its rule.
 
+A second run reads [unclosed.txt](unclosed.txt), whose sources lack a closing sign.
+Their trees were written by hand from the
+[rules for such groups](../../../lyren/syntax/unclosed.md). Each keeps the steps, clauses and
+elements behind the group, and has no other missing node or error.
+
 The `b` mode of [drawn.lyr](drawn.lyr) draws 120 programs and writes each twice
 from the same draws, once with signs and once with columns, comments and line
 breaks at random places. A bar, a pipe and a body start no line further left

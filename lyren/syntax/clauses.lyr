@@ -301,12 +301,14 @@ let parse_handled :=
       (leave b (parse_expression_from b mode_arrows first), detail)
     )
 
-// The end of input or a let, before which every declaration ends.
+// The end of input or a let, before which every declaration ends, also behind groups
+// that lack their closing sign.
 let ends_declaration :=
-  | (kind : u32) : bool -> match kind with
-    | 0 -> true
-    | 5 -> true
-    | _ -> false
+  | (b : bytes) (i : u32) : bool -> match token_kind b i with
+    | 0  -> true
+    | 5  -> true
+    | 25 -> ends_declaration b (i + 1)
+    | _  -> false
 
 // A local binding starts an element of a group: let, its patterns, an
 // optional type, := and the value. A semicolon follows, since the binding
@@ -339,7 +341,7 @@ let parse_binding :=
     let below := step_below b start;
     let local := match below with
       | true  -> true
-      | false -> opposite (ends_declaration next);
+      | false -> opposite (ends_declaration b (cursor b));
     match next with
       | _ when opposite local -> (
         let _ := store_word b 16 saved;
@@ -358,13 +360,17 @@ let parse_binding :=
 
 // Keep junk until a token of the kind boundary or the end token. Inside a
 // unit the next let is the boundary, so a broken declaration never consumes
-// the declaration after it.
+// the declaration after it. A group that ended before its let leaves its end behind.
 let parse_trailing :=
   | (b : bytes) (boundary last : u32) : u32 -> (
     let kind := cursor_kind b;
     match kind with
       | 0 -> last
       | _ when kind = boundary -> last
+      | 25 -> (
+        let _ := cursor_skip b;
+        parse_trailing b boundary last
+      )
       | _ when step b (cursor_start b) ->
         parse_trailing b boundary (link_after b last (parse_junk b mode_arrows))
       | _                              -> last
@@ -455,8 +461,8 @@ let parse_declaration :=
       | 1 -> parse_selection b (token_leaf b tree_name)
       | _ -> parse_missing b missing_name;
     let last := match node_kind b name with
-      | 26 when ends_declaration (cursor_kind b) -> name
-      | _                                        -> parse_definition b name;
+      | 26 when ends_declaration b (cursor b) -> name
+      | _                                     -> parse_definition b name;
     let _    := parse_trailing b token_let last;
     let node := new_node b tree_declaration 0 start (cursor_after b);
     match scope with
