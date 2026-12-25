@@ -388,7 +388,7 @@ fails shows its exit status, never a verdict.
   only names what an earlier one took is `coverage` at its bar, so
   `unreached_clause` is coverage, as TYP.CLAUSE.022 observes. A use at run time
   of `x @ 0`, a second use of `x @ 1` and a path without one are `usage`, so
-  `erased_use`, `repeated_linear` and `unused_linear` are usage, as
+  `erased_use`, `repeated_linear` and `missing_use` are usage, as
   TYP.ERASE.026 and TYP.USAGE.021 and 023 observe. An effect that
   a signature does not admit is `effect`, as EFF.FAIL.146 observes, and so
   is `unhandled_failure`, as EFF.FAIL.132 observes. A guard that states an
