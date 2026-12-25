@@ -20,150 +20,6 @@ let {super} at_code   := 1197000
 
 let {super} at_names  := 1200000
 
-let {super} emit :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> 0
-    | false -> (
-      let _ := write (get (b, i));
-      emit b (i + 1) end
-    )
-
-// Refuse any other input with E26, the workspace's interface diagnostic.
-let {super} require :=
-  | true : u32  -> 0
-  | false : u32 -> (
-    let _ := emit "E26\n" 0 4;
-    write 256
-  )
-
-// The driver shows an answer without a place as it is.
-let within :=
-  | true : u32  -> 0
-  | false : u32 -> (
-    let _ := emit "The sources of this target exceed 1000000 bytes.\n" 0 49;
-    write 256
-  )
-
-let {super} load :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let high := get (b, p + 2) * 65536;
-    let mid  := get (b, p + 1) * 256;
-    high + (get (b, p) + mid)
-  )
-
-let {super} store :=
-  | (b : bytes) (p n : u32) : u32 -> (
-    let _ := put (b, p, n % 256);
-    let _ := put (b, p + 1, n / 256 % 256);
-    put (b, p + 2, n / 65536)
-  )
-
-let line :=
-  | (b : bytes, i : u32, x : u32) : u32 -> (
-    let _ := within (i + 1 < source_limit);
-    let _ := require (x < 128);
-    let _ := put (b, i, x);
-    match x with
-      | 10 -> i + 1
-      | _  -> line (b, i + 1, read 0)
-  )
-
-let copy :=
-  | (b : bytes) (i end : u32) : u32 -> match i = end with
-    | true  -> i
-    | false -> (
-      let x := read 0;
-      let _ := require (x - 1 < 127);
-      let _ := put (b, i, x);
-      copy b (i + 1) end
-    )
-
-let {super} number :=
-  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
-    | 9  -> n
-    | 10 -> n
-    | _  -> (
-      let _     := require (n < source_limit);
-      let digit := get (b, i) - 48;
-      let _     := require (digit < 10);
-      number b (i + 1) (n * 10 + digit)
-    )
-
-let {super} stop :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) < 32 with
-    | true  -> i
-    | false -> stop b (i + 1)
-
-// Directory lengths include the last slash. A prefix comparison then
-// distinguishes core/ from core_extra/ without copying. The package root
-// has length zero, also the default for plans without a path field.
-let directory :=
-  | (b : bytes, start : u32, i : u32) : u32 -> match get (b, i) with
-    | 10 -> start
-    | 47 -> directory (b, i + 1, i + 1)
-    | _  -> directory (b, start, i + 1)
-
-let {super} dependency :=
-  | (b : bytes) (id : u32) -> (
-    let _      := require (id < 65536);
-    let record := load b (unit_rows + id * 3);
-    let _      := require (0 < record);
-    record
-  )
-
-// The planner validates path segments. Detach the final TAB %path from
-// the dependencies without moving any source bytes. The name of the
-// outermost package and a colon can precede the path.
-let save_path :=
-  | (b : bytes) (p tab : u32) -> (
-    let path := after_colon b (tab + 2) (tab + 2);
-    let end  := stop b path;
-    let _    := require (get (b, end) = 10);
-    let dir  := directory (b, path, path);
-    let _    := require (dir < end);
-    let _    := store b (p + 12) path;
-    let _    := store b (p + 15) (dir - path);
-    put (b, tab, 10)
-  )
-
-let after_colon :=
-  | (b : bytes) (start i : u32) : u32 -> match get (b, i) with
-    | 58 -> i + 1
-    | _ when get (b, i) < 32 -> start
-    | _                      -> after_colon b start (i + 1)
-
-// Register the unit after this walk. Every dependency must lead to an
-// earlier unit.
-let module_path :=
-  | (b : bytes) (p i : u32) : u32 -> match get (b, i) with
-    | 10 -> 0
-    | 9 when get (b, i + 1) = 37 -> save_path b p i
-    | 9 when get (b, i + 1) = 64 -> (
-      let _ := dependency b (number b (i + 2) 0);
-      module_path b p (stop b (i + 1))
-    )
-    | _                          -> require false
-
-// Eight three-byte fields per source. Next, package, list of dependencies,
-// source, path, directory length, first and last bare public function.
-let register_unit :=
-  | (b : bytes) (p meta : u32) -> (
-    let id     := number b meta 0;
-    let _      := require (id < 65536);
-    let node   := unit_rows + id * 3;
-    let _      := require (load b node = 0);
-    let tab    := stop b meta;
-    let _      := require (get (b, tab) = 9);
-    let owner  := tab + 1;
-    let pkg    := number b owner 0;
-    let _      := require (pkg < 65536);
-    let _      := store b (p + 3) pkg;
-    let fields := stop b owner;
-    let _      := store b (p + 6) fields;
-    let _      := module_path b p fields;
-    store b node p
-  )
-
 // An empty line ends the rows, too.
 let {super} ingest :=
   | (b : bytes) (p prev : u32) : u32 -> (
@@ -183,4 +39,148 @@ let {super} ingest :=
         let _         := store b prev p;
         ingest b (end + 1) p
       )
+  )
+
+let line :=
+  | (b : bytes, i : u32, x : u32) : u32 -> (
+    let _ := within (i + 1 < source_limit);
+    let _ := require (x < 128);
+    let _ := put (b, i, x);
+    match x with
+      | 10 -> i + 1
+      | _  -> line (b, i + 1, read 0)
+  )
+
+// The driver shows an answer without a place as it is.
+let within :=
+  | true : u32  -> 0
+  | false : u32 -> (
+    let _ := emit "The sources of this target exceed 1000000 bytes.\n" 0 49;
+    write 256
+  )
+
+let {super} emit :=
+  | (b : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (b, i));
+      emit b (i + 1) end
+    )
+
+// Refuse any other input with E26, the workspace's interface diagnostic.
+let {super} require :=
+  | true : u32  -> 0
+  | false : u32 -> (
+    let _ := emit "E26\n" 0 4;
+    write 256
+  )
+
+let {super} number :=
+  | (b : bytes) (i n : u32) : u32 -> match get (b, i) with
+    | 9  -> n
+    | 10 -> n
+    | _  -> (
+      let _     := require (n < source_limit);
+      let digit := get (b, i) - 48;
+      let _     := require (digit < 10);
+      number b (i + 1) (n * 10 + digit)
+    )
+
+let copy :=
+  | (b : bytes) (i end : u32) : u32 -> match i = end with
+    | true  -> i
+    | false -> (
+      let x := read 0;
+      let _ := require (x - 1 < 127);
+      let _ := put (b, i, x);
+      copy b (i + 1) end
+    )
+
+// Eight three-byte fields per source. Next, package, list of dependencies,
+// source, path, directory length, first and last bare public function.
+let register_unit :=
+  | (b : bytes) (p meta : u32) : u32 -> (
+    let id     := number b meta 0;
+    let _      := require (id < 65536);
+    let node   := unit_rows + id * 3;
+    let _      := require (load b node = 0);
+    let tab    := stop b meta;
+    let _      := require (get (b, tab) = 9);
+    let owner  := tab + 1;
+    let pkg    := number b owner 0;
+    let _      := require (pkg < 65536);
+    let _      := store b (p + 3) pkg;
+    let fields := stop b owner;
+    let _      := store b (p + 6) fields;
+    let _      := module_path b p fields;
+    store b node p
+  )
+
+let {super} load :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let high := get (b, p + 2) * 65536;
+    let mid  := get (b, p + 1) * 256;
+    high + (get (b, p) + mid)
+  )
+
+let {super} stop :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) < 32 with
+    | true  -> i
+    | false -> stop b (i + 1)
+
+let {super} store :=
+  | (b : bytes) (p n : u32) : u32 -> (
+    let _ := put (b, p, n % 256);
+    let _ := put (b, p + 1, n / 256 % 256);
+    put (b, p + 2, n / 65536)
+  )
+
+// Register the unit after this walk. Every dependency must lead to an
+// earlier unit.
+let module_path :=
+  | (b : bytes) (p i : u32) : u32 -> match get (b, i) with
+    | 10 -> 0
+    | 9 when get (b, i + 1) = 37 -> save_path b p i
+    | 9 when get (b, i + 1) = 64 -> (
+      let _ := dependency b (number b (i + 2) 0);
+      module_path b p (stop b (i + 1))
+    )
+    | _                          -> require false
+
+// The planner validates path segments. Detach the final TAB %path from
+// the dependencies without moving any source bytes. The name of the
+// outermost package and a colon can precede the path.
+let save_path :=
+  | (b : bytes) (p tab : u32) : u32 -> (
+    let path := after_colon b (tab + 2) (tab + 2);
+    let end  := stop b path;
+    let _    := require (get (b, end) = 10);
+    let dir  := directory (b, path, path);
+    let _    := require (dir < end);
+    let _    := store b (p + 12) path;
+    let _    := store b (p + 15) (dir - path);
+    put (b, tab, 10)
+  )
+
+let after_colon :=
+  | (b : bytes) (start i : u32) : u32 -> match get (b, i) with
+    | 58 -> i + 1
+    | _ when get (b, i) < 32 -> start
+    | _                      -> after_colon b start (i + 1)
+
+// Directory lengths include the last slash. A prefix comparison then
+// distinguishes core/ from core_extra/ without copying. The package root
+// has length zero, also the default for plans without a path field.
+let directory :=
+  | (b : bytes, start : u32, i : u32) : u32 -> match get (b, i) with
+    | 10 -> start
+    | 47 -> directory (b, i + 1, i + 1)
+    | _  -> directory (b, start, i + 1)
+
+let {super} dependency :=
+  | (b : bytes) (id : u32) : u32 -> (
+    let _      := require (id < 65536);
+    let record := load b (unit_rows + id * 3);
+    let _      := require (0 < record);
+    record
   )

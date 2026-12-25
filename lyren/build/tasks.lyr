@@ -1,3 +1,12 @@
+// A plan is checked first. Then it prints its rows, or a line about each of
+// its tasks. So a refusal prints nothing else.
+let view := (
+  | checked
+  | listed
+  | linked
+  | explained
+)
+
 // Plan the tasks of a workspace. The first line of the input is the request.
 // An empty one lists the names of all tasks. NAME asks for the rows of that
 // task and of those that it waits for, and ?NAME explains them. !NAME also asks
@@ -25,15 +34,6 @@ let main :=
       | _  -> planned b listed    110000
   )
 
-// A plan is checked first. Then it prints its rows, or a line about each of
-// its tasks. So a refusal prints nothing else.
-let view := (
-  | checked
-  | listed
-  | linked
-  | explained
-)
-
 let request :=
   | (b : bytes) (i : u32) : u32 -> (
     let x := read 0;
@@ -44,24 +44,6 @@ let request :=
       | 33 when i = 110000 -> request_byte b i x
       | _ when task_byte x -> request_byte b i x
       | _                  -> refuse "Malformed task request."
-  )
-
-let request_byte :=
-  | (b : bytes) (i x : u32) : u32 -> (
-    let _ := put (b, i, x);
-    request b (i + 1)
-  )
-
-let section :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 4294967295        -> 0
-      | _ when i = 109999 -> refuse "The task rows take more than 109998 bytes."
-      | _ -> (
-        let _ := put (b, i, x);
-        section b (i + 1)
-      )
   )
 
 let refuse :=
@@ -81,12 +63,6 @@ let copy :=
       copy b (i + 1) end
     )
 
-let name_byte :=
-  | (x : u32) : bool -> match x with
-    | 95                 -> true
-    | _ when x - 97 < 26 -> true
-    | _                  -> x - 48 < 10
-
 // A task name may name a member before #. The flat name of a nested package
 // has + between its parts.
 let task_byte :=
@@ -94,48 +70,23 @@ let task_byte :=
   | (43 : u32) : bool -> true
   | (x  : u32) : bool -> name_byte x
 
-let task_name_end :=
-  | (b : bytes) (i : u32) : u32 -> match task_byte (get (b, i)) with
-    | true  -> task_name_end b (i + 1)
-    | false -> i
+let name_byte :=
+  | (x : u32) : bool -> match x with
+    | 95                 -> true
+    | _ when x - 97 < 26 -> true
+    | _                  -> x - 48 < 10
 
-// Whether the word at offset i is the given one.
-let is :=
-  | (b : bytes) (i : u32) (word : bytes) : bool -> spells b i word 0
-
-let spells :=
-  | (b : bytes) (i : u32) (word : bytes) (j : u32) : bool -> match size word - j with
-    | 0 -> match name_byte (get (b, i)) with
-      | true  -> false
-      | false -> true
-    | _ -> match get (b, i) = get (word, j) with
-      | true  -> spells b (i + 1) word (j + 1)
-      | false -> false
-
-let row_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 10 -> i + 1
-    | _  -> row_end b (i + 1)
-
-// A field ends at a tab or at the end of its row.
-let field_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 9  -> i
-    | 10 -> i
-    | _  -> field_end b (i + 1)
-
-let next_field :=
+let section :=
   | (b : bytes) (i : u32) : u32 -> (
-    let end := field_end b i;
-    match get (b, end) with
-      | 9 -> end + 1
-      | _ -> end
+    let x := read 0;
+    match x with
+      | 4294967295        -> 0
+      | _ when i = 109999 -> refuse "The task rows take more than 109998 bytes."
+      | _ -> (
+        let _ := put (b, i, x);
+        section b (i + 1)
+      )
   )
-
-let field_out :=
-  | (b : bytes) (i : u32) : u32 -> copy b i (field_end b i)
 
 let row_names :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
@@ -150,66 +101,35 @@ let row_names :=
       row_names b (row_end b i)
     )
 
-let same_task_name :=
-  | (b : bytes) (i j : u32) : bool -> (
-    let x := get (b, i);
-    match task_byte x with
-      | true  -> match x = get (b, j) with
-        | true  -> same_task_name b (i + 1) (j + 1)
-        | false -> false
-      | false -> match task_byte (get (b, j)) with
-        | true  -> false
-        | false -> true
-  )
+// Whether the word at offset i is the given one.
+let is :=
+  | (b : bytes) (i : u32) (word : bytes) : bool -> spells b i word 0
 
-let named_row :=
-  | (b : bytes) (i name : u32) : bool -> match is b i "task" with
-    | true  -> same_task_name b (i + 5) name
-    | false -> false
+let spells :=
+  | (b : bytes) (i : u32) (word : bytes) (j : u32) : bool -> match size word - j with
+    | 0 -> match name_byte (get (b, i)) with
+      | true  -> false
+      | false -> true
+    | _ -> match get (b, i) = get (word, j) with
+      | true  -> spells b (i + 1) word (j + 1)
+      | false -> false
 
-// The first row from i on of the task with the name at offset name, or 0.
-let task_row :=
-  | (b : bytes) (i name : u32) : u32 -> match get (b, i) with
-    | 0 -> 0
-    | _ when named_row b i name -> i
-    | _                         -> task_row b (row_end b i) name
+let field_out :=
+  | (b : bytes) (i : u32) : u32 -> copy b i (field_end b i)
 
-// Return the offset after the # in the task name at i, or 0 for a root
-// task's name.
-let scope_end :=
+// A field ends at a tab or at the end of its row.
+let field_end :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 35 -> i + 1
-    | _ when task_byte (get (b, i)) -> scope_end b (i + 1)
-    | _                             -> 0
+    | 0  -> i
+    | 9  -> i
+    | 10 -> i
+    | _  -> field_end b (i + 1)
 
-let owned_row :=
-  | (b : bytes) (i name : u32) : bool -> match is b i "task" with
-    | false -> false
-    | true  -> (
-      let own := scope_end b (i + 5);
-      match own with
-        | 0 -> false
-        | _ -> same_task_name b own name
-    )
-
-// The first row from i on that gives a member's task that name, or 0.
-let member_row :=
-  | (b : bytes) (i name : u32) : u32 -> match get (b, i) with
-    | 0 -> 0
-    | _ when owned_row b i name -> i
-    | _                         -> member_row b (row_end b i) name
-
-// The name that a request asks for, after the # of every member's NAME.
-let request_name :=
-  | (b : bytes) (start : u32) : u32 -> match get (b, start) with
-    | 35 -> start + 1
-    | _  -> start
-
-// The first row from i on that the request selects, or 0.
-let selected_row :=
-  | (b : bytes) (i start : u32) : u32 -> match get (b, start) with
-    | 35 -> member_row b i (start + 1)
-    | _  -> task_row b i start
+let row_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 10 -> i + 1
+    | _  -> row_end b (i + 1)
 
 let planned :=
   | (b : bytes) (shown : view) (start : u32) : u32 -> (
@@ -223,6 +143,198 @@ let planned :=
       )
   )
 
+// The first row from i on that the request selects, or 0.
+let selected_row :=
+  | (b : bytes) (i start : u32) : u32 -> match get (b, start) with
+    | 35 -> member_row b i (start + 1)
+    | _  -> task_row b i start
+
+// The first row from i on that gives a member's task that name, or 0.
+let member_row :=
+  | (b : bytes) (i name : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ when owned_row b i name -> i
+    | _                         -> member_row b (row_end b i) name
+
+let owned_row :=
+  | (b : bytes) (i name : u32) : bool -> match is b i "task" with
+    | false -> false
+    | true  -> (
+      let own := scope_end b (i + 5);
+      match own with
+        | 0 -> false
+        | _ -> same_task_name b own name
+    )
+
+// Return the offset after the # in the task name at i, or 0 for a root
+// task's name.
+let scope_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 35 -> i + 1
+    | _ when task_byte (get (b, i)) -> scope_end b (i + 1)
+    | _                             -> 0
+
+let same_task_name :=
+  | (b : bytes) (i j : u32) : bool -> (
+    let x := get (b, i);
+    match task_byte x with
+      | true  -> match x = get (b, j) with
+        | true  -> same_task_name b (i + 1) (j + 1)
+        | false -> false
+      | false -> match task_byte (get (b, j)) with
+        | true  -> false
+        | false -> true
+  )
+
+// The first row from i on of the task with the name at offset name, or 0.
+let task_row :=
+  | (b : bytes) (i name : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ when named_row b i name -> i
+    | _                         -> task_row b (row_end b i) name
+
+let named_row :=
+  | (b : bytes) (i name : u32) : bool -> match is b i "task" with
+    | true  -> same_task_name b (i + 5) name
+    | false -> false
+
+// The command line asks for a task that nothing lists. That is no error of
+// the configuration, so the reply has neither a code nor a place. Commands
+// such as lyren plan read like tasks, so such a name is explained first.
+let unlisted :=
+  | (b : bytes) (start : u32) : u32 -> (
+    let name := request_name b start;
+    let end  := task_name_end b name;
+    let _    := match get (b, start) with
+      | 35 -> say "No member has a task named "
+      | _  -> say "No task is named ";
+    let _       := copy b name end;
+    let _       := say ". `lyren tasks` lists them.";
+    let command := command_named command_names b name end;
+    let _       := match size command with
+      | 0 -> suggested_task b start (1 + (end - name) / 6)
+      | _ -> asked command b end end;
+    write 256
+  )
+
+// The name that a request asks for, after the # of every member's NAME.
+let request_name :=
+  | (b : bytes) (start : u32) : u32 -> match get (b, start) with
+    | 35 -> start + 1
+    | _  -> start
+
+let task_name_end :=
+  | (b : bytes) (i : u32) : u32 -> match task_byte (get (b, i)) with
+    | true  -> task_name_end b (i + 1)
+    | false -> i
+
+let command_named :=
+  | (names : [bytes]) (b : bytes) (i end : u32) : bytes -> match names with
+    | [] -> ""
+    | [word, ..rest] -> match end - i - size word with
+      | 0 when is b i word -> word
+      | _                  -> command_named rest b i end
+
+// The task name nearest to the requested one and the edits between them.
+let suggestion := (
+  | no_task
+  | near_task (u32, u32)
+)
+
+let suggested_task :=
+  | (b : bytes) (start limit : u32) : u32 -> (
+    let run := match get (b, start) with
+      | 35 -> "run -r "
+      | _  -> "run ";
+    match nearest_task b 1 start limit no_task with
+      | no_task            -> 0
+      | near_task (row, _) -> asked run b row (task_name_end b row)
+  )
+
+let nearest_task :=
+  | (b : bytes) (i start limit : u32) (found : suggestion) : suggestion ->
+    match get (b, i) with
+      | 0 -> found
+      | _ when is b i "task" -> (
+        let name := request_name b start;
+        let own  := own_name b start i;
+        let next := match own with
+          | 0 -> found
+          | _ -> nearer found b name own limit;
+        nearest_task b (row_end b i) start limit next
+      )
+      | _                    -> nearest_task b (row_end b i) start limit found
+
+// The name that a task row can be asked by: with -r the one that a member
+// gives its task, or 0 for a task of the root.
+let own_name :=
+  | (b : bytes) (start row : u32) : u32 -> match get (b, start) with
+    | 35 -> scope_end b (row + 5)
+    | _  -> row + 5
+
+let nearer :=
+  | (found : suggestion) (b : bytes) (name own limit : u32) : suggestion -> (
+    let bound := match found with
+      | no_task            -> limit
+      | near_task (_, old) -> old - 1;
+    let count := edits b name own bound;
+    match count with
+      | _ when bound < count -> found
+      | _                    -> near_task (own, count)
+  )
+
+// How many letters to drop, insert, change or swap with their neighbor so
+// that the name at i becomes the name at j. When that takes more than left,
+// the result is above left.
+let edits :=
+  | (b : bytes) (i j left : u32) : u32 -> (
+    let x := letter b i;
+    let y := letter b j;
+    match left with
+      | _ when x + y = 0 -> 0
+      | _ when x = y     -> edits b (i + 1) (j + 1) left
+      | 0                -> 1
+      | _ -> (
+        let next     := after_letter i x;
+        let onward   := after_letter j y;
+        let dropped  := edits b next j      (left - 1);
+        let inserted := edits b i    onward (left - 1);
+        let changed  := edits b next onward (left - 1);
+        let turned   := letter b next * 256 + letter b onward;
+        let swapped  := match turned - (y * 256 + x) with
+          | 0 -> edits b (next + 1) (onward + 1) (left - 1)
+          | _ -> left;
+        1 + least (least dropped inserted) (least changed swapped)
+      )
+  )
+
+// The letter of a task name at i, or 0 after its end.
+let letter :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x := get (b, i);
+    match task_byte x with
+      | true  -> x
+      | false -> 0
+  )
+
+let after_letter :=
+  | (i x : u32) : u32 -> match x with
+    | 0 -> i
+    | _ -> i + 1
+
+let least :=
+  | (x y : u32) : u32 -> match x < y with
+    | true  -> x
+    | false -> y
+
+let asked :=
+  | (command : bytes) (b : bytes) (i end : u32) : u32 -> (
+    let _ := say " Did you mean `lyren ";
+    let _ := say command;
+    let _ := copy b i end;
+    say "`?"
+  )
+
 // Plan the selected tasks in the order of their rows, which is member order.
 let selected :=
   | (b : bytes) (shown : view) (start row : u32) : u32 -> match row with
@@ -231,27 +343,6 @@ let selected :=
       let _ := schedule b shown row;
       selected b shown start (selected_row b (row_end b row) start)
     )
-
-let plan_header :=
-  | (b : bytes) (shown : view) (start : u32) : u32 -> match shown with
-    | checked   -> 0
-    | listed    -> 0
-    | linked    -> 0
-    | explained -> (
-      let name := request_name b start;
-      let _    := match name - start with
-        | 0 -> say "Plan for "
-        | _ -> say "Plan for -r ";
-      let _ := copy b name (task_name_end b name);
-      say " (run each task once in order and stop on failure)\n"
-    )
-
-let visited :=
-  | (shown : view) : u32 -> match shown with
-    | checked   -> 2
-    | listed    -> 3
-    | linked    -> 3
-    | explained -> 3
 
 // Visit the tasks that must finish first, then the task itself. A task that
 // several others wait for is planned once. The state of a row is 1 during
@@ -279,33 +370,17 @@ let schedule :=
       )
   )
 
-let prerequisites :=
-  | (b : bytes) (shown : view) (row i : u32) : u32 -> match is b i "after" with
-    | false -> 0
-    | true  -> (
-      let needed := match same_task_name b (i + 6) (row + 5) with
-        | true  -> task_row b 1 (next_field b (i + 6))
-        | false -> 0;
-      let _ := match needed with
-        | 0 -> malformed 0
-        | _ -> schedule b shown needed;
-      prerequisites b shown row (row_end b i)
-    )
-
 // The configuration host publishes only tasks that wait for listed ones,
 // without a cycle.
 let malformed :=
   | (_ : u32) : u32 -> refuse "Malformed task rows."
 
-let explained_row :=
-  | (b : bytes) (row : u32) : u32 -> (
-    let _ := say "  ";
-    let _ := field_out b (row + 5);
-    let _ := say "  ->  ";
-    let _ := action_text b (next_field b (row + 5));
-    let _ := after_names b (row_end b row);
-    write 10
-  )
+let visited :=
+  | (shown : view) : u32 -> match shown with
+    | checked   -> 2
+    | listed    -> 3
+    | linked    -> 3
+    | explained -> 3
 
 let linked_rows :=
   | (b : bytes) (i : u32) : u32 -> match is b i "after" with
@@ -316,6 +391,24 @@ let linked_rows :=
       let _ := write 10;
       linked_rows b (row_end b i)
     )
+
+let next_field :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := field_end b i;
+    match get (b, end) with
+      | 9 -> end + 1
+      | _ -> end
+  )
+
+let explained_row :=
+  | (b : bytes) (row : u32) : u32 -> (
+    let _ := say "  ";
+    let _ := field_out b (row + 5);
+    let _ := say "  ->  ";
+    let _ := action_text b (next_field b (row + 5));
+    let _ := after_names b (row_end b row);
+    write 10
+  )
 
 let action_text :=
   | (b : bytes) (verb : u32) : u32 -> (
@@ -374,128 +467,35 @@ let other_names :=
       other_names b (row_end b i)
     )
 
-// The command line asks for a task that nothing lists. That is no error of
-// the configuration, so the reply has neither a code nor a place. Commands
-// such as lyren plan read like tasks, so such a name is explained first.
-let unlisted :=
-  | (b : bytes) (start : u32) : u32 -> (
-    let name := request_name b start;
-    let end  := task_name_end b name;
-    let _    := match get (b, start) with
-      | 35 -> say "No member has a task named "
-      | _  -> say "No task is named ";
-    let _       := copy b name end;
-    let _       := say ". `lyren tasks` lists them.";
-    let command := command_named command_names b name end;
-    let _       := match size command with
-      | 0 -> suggested_task b start (1 + (end - name) / 6)
-      | _ -> asked command b end end;
-    write 256
+let plan_header :=
+  | (b : bytes) (shown : view) (start : u32) : u32 -> match shown with
+    | checked   -> 0
+    | listed    -> 0
+    | linked    -> 0
+    | explained -> (
+      let name := request_name b start;
+      let _    := match name - start with
+        | 0 -> say "Plan for "
+        | _ -> say "Plan for -r ";
+      let _ := copy b name (task_name_end b name);
+      say " (run each task once in order and stop on failure)\n"
+    )
+
+let request_byte :=
+  | (b : bytes) (i x : u32) : u32 -> (
+    let _ := put (b, i, x);
+    request b (i + 1)
   )
 
-let command_named :=
-  | (names : [bytes]) (b : bytes) (i end : u32) : bytes -> match names with
-    | [] -> ""
-    | [word, ..rest] -> match end - i - size word with
-      | 0 when is b i word -> word
-      | _                  -> command_named rest b i end
-
-let asked :=
-  | (command : bytes) (b : bytes) (i end : u32) : u32 -> (
-    let _ := say " Did you mean `lyren ";
-    let _ := say command;
-    let _ := copy b i end;
-    say "`?"
-  )
-
-let suggested_task :=
-  | (b : bytes) (start limit : u32) : u32 -> (
-    let run := match get (b, start) with
-      | 35 -> "run -r "
-      | _  -> "run ";
-    match nearest_task b 1 start limit no_task with
-      | no_task            -> 0
-      | near_task (row, _) -> asked run b row (task_name_end b row)
-  )
-
-// The task name nearest to the requested one and the edits between them.
-let suggestion := (
-  | no_task
-  | near_task (u32, u32)
-)
-
-let nearer :=
-  | (found : suggestion) (b : bytes) (name own limit : u32) : suggestion -> (
-    let bound := match found with
-      | no_task            -> limit
-      | near_task (_, old) -> old - 1;
-    let count := edits b name own bound;
-    match count with
-      | _ when bound < count -> found
-      | _                    -> near_task (own, count)
-  )
-
-// The name that a task row can be asked by: with -r the one that a member
-// gives its task, or 0 for a task of the root.
-let own_name :=
-  | (b : bytes) (start row : u32) : u32 -> match get (b, start) with
-    | 35 -> scope_end b (row + 5)
-    | _  -> row + 5
-
-let nearest_task :=
-  | (b : bytes) (i start limit : u32) (found : suggestion) : suggestion ->
-    match get (b, i) with
-      | 0 -> found
-      | _ when is b i "task" -> (
-        let name := request_name b start;
-        let own  := own_name b start i;
-        let next := match own with
-          | 0 -> found
-          | _ -> nearer found b name own limit;
-        nearest_task b (row_end b i) start limit next
-      )
-      | _                    -> nearest_task b (row_end b i) start limit found
-
-// The letter of a task name at i, or 0 after its end.
-let letter :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let x := get (b, i);
-    match task_byte x with
-      | true  -> x
-      | false -> 0
-  )
-
-let after_letter :=
-  | (i x : u32) : u32 -> match x with
-    | 0 -> i
-    | _ -> i + 1
-
-let least :=
-  | (x y : u32) : u32 -> match x < y with
-    | true  -> x
-    | false -> y
-
-// How many letters to drop, insert, change or swap with their neighbor so
-// that the name at i becomes the name at j. When that takes more than left,
-// the result is above left.
-let edits :=
-  | (b : bytes) (i j left : u32) : u32 -> (
-    let x := letter b i;
-    let y := letter b j;
-    match left with
-      | _ when x + y = 0 -> 0
-      | _ when x = y     -> edits b (i + 1) (j + 1) left
-      | 0                -> 1
-      | _ -> (
-        let next     := after_letter i x;
-        let onward   := after_letter j y;
-        let dropped  := edits b next j      (left - 1);
-        let inserted := edits b i    onward (left - 1);
-        let changed  := edits b next onward (left - 1);
-        let turned   := letter b next * 256 + letter b onward;
-        let swapped  := match turned - (y * 256 + x) with
-          | 0 -> edits b (next + 1) (onward + 1) (left - 1)
-          | _ -> left;
-        1 + least (least dropped inserted) (least changed swapped)
-      )
-  )
+let prerequisites :=
+  | (b : bytes) (shown : view) (row i : u32) : u32 -> match is b i "after" with
+    | false -> 0
+    | true  -> (
+      let needed := match same_task_name b (i + 6) (row + 5) with
+        | true  -> task_row b 1 (next_field b (i + 6))
+        | false -> 0;
+      let _ := match needed with
+        | 0 -> malformed 0
+        | _ -> schedule b shown needed;
+      prerequisites b shown row (row_end b i)
+    )
