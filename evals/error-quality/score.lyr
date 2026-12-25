@@ -1,0 +1,462 @@
+let env.memory := 15
+
+// Report how a round went, as Markdown on standard output. Its argument is the name
+// of the round. The report says how far the rubric can be trusted: whether two
+// judges agree, whether a clear message gets more than a wrong one, and whether
+// people repaired more programs with the messages that got more. Then it says which
+// messages of the compiler are the worst.
+//
+// A judge answers with a line for each item and criterion:
+//
+//     ITEM TAB CRITERION TAB SCORE TAB REASON
+let env.package.files.(digest, read_text, room, round_root, stop)
+
+let env.package.measures.(apart_of, beyond_chance, mean, nothing, pairs_of, same_of)
+let env.package.measures.(tally, with_pair)
+
+let env.package.rows.(cell, rows_of, turned)
+
+let env.std.cmp
+
+let env.std.io.print
+
+let env.std.num.digits.(decimal)
+
+let env.std.text.copy.(concat, drop, join)
+let env.std.text.find
+let env.std.text.list
+let env.std.text.split
+let env.std.text.table
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let root     := round_root 0;
+    let space    := room 0;
+    let rubric   := read_text space (concat [root, "rubric.md"]) |> split.lines;
+    let criteria := named rubric [];
+    let keys     := rows_of (read_text space (concat [root, "key.tsv"]));
+    let sheets   := all_sheets space root 6 [];
+    let pairs    := all_pairs keys sheets criteria [];
+    let names    := cases_of keys [];
+    let known    := rows_of (read_text space "evals/error-quality/repairs.tsv");
+    let tries    := current space root known [];
+    let _        := print.line "# Report";
+    let _        := print_criteria "tune" criteria pairs;
+    let _        := print_criteria "held" criteria pairs;
+    let _        := print_totals names pairs (list.length criteria);
+    let _        := print_repairs names pairs tries;
+    let _        := print.line "\n## Where the judges differ\n";
+    let _        := print_differences pairs;
+    print_worst names pairs (list.length criteria)
+  )
+
+// The criteria are the headings of the third level in the rubric.
+let named :=
+  | (lines done : [bytes]) : [bytes] -> match lines with
+    | [] -> list.reversed done
+    | [line, ..rest] -> match find.after "### " line 0 with
+      | find.found at -> named rest [drop at line, ..done]
+      | find.missing  -> named rest done
+
+// What one judge wrote.
+let sheet := new (packet : bytes, rows : [[bytes]])
+
+let all_sheets :=
+  | (space root : bytes) (number : u32) (done : [sheet]) : [sheet] -> match number with
+    | 0 -> done
+    | _ -> (
+      let packet := concat ["judge-", decimal number];
+      let rows   := rows_of (read_text space (concat [root, packet, ".tsv"]));
+      let one    := sheet (packet := packet, rows := rows);
+      all_sheets space root (number - 1) [one, ..done]
+    )
+
+// What two judges say of one message on one criterion.
+let pair := new (
+  name      : bytes,
+  set       : bytes,
+  message   : bytes,
+  criterion : bytes,
+  first     : u32,
+  second    : u32,
+  why       : bytes,
+  other_why : bytes,
+)
+
+// The second judge of a message stands further down in the keys than the first.
+let all_pairs :=
+  | (keys : [[bytes]]) (sheets : [sheet]) (criteria : [bytes]) (done : [pair])
+      : [pair] -> match keys with
+    | [] -> in_order done []
+    | [key, ..rest] -> (
+      let other := partner key rest;
+      match list.length other with
+        | 0 -> all_pairs rest sheets criteria done
+        | _ -> paired key other sheets criteria done |> all_pairs rest sheets criteria
+    )
+
+let in_order :=
+  | (pairs done : [pair]) : [pair] -> match pairs with
+    | []              -> done
+    | [first, ..rest] -> in_order rest [first, ..done]
+
+let partner :=
+  | (key : [bytes]) (keys : [[bytes]]) : [bytes] -> match keys with
+    | [] -> []
+    | [other, ..rest] -> match same_message key other with
+      | true  -> other
+      | false -> partner key rest
+
+let same_message :=
+  | (key other : [bytes]) : bool -> match find.is_at "judge-" (cell 0 other) 0 with
+    | false -> false
+    | true  -> match cmp.same (cell 2 key) (cell 2 other) with
+      | false -> false
+      | true  -> cmp.same (cell 4 key) (cell 4 other)
+
+let paired :=
+  | (key other : [bytes]) (sheets : [sheet]) (criteria : [bytes]) (done : [pair])
+      : [pair] -> match criteria with
+    | [] -> done
+    | [criterion, ..rest] -> (
+      let mine   := answer key   criterion sheets;
+      let theirs := answer other criterion sheets;
+      let one    := pair (
+        name      := cell 2 key,
+        set       := cell 3 key,
+        message   := cell 4 key,
+        criterion := criterion,
+        first     := score_in key   mine,
+        second    := score_in other theirs,
+        why       := cell 3 mine,
+        other_why := cell 3 theirs,
+      );
+      paired key other sheets rest [one, ..done]
+    )
+
+// The line of a judge on an item and a criterion.
+let answer :=
+  | (key : [bytes]) (criterion : bytes) (sheets : [sheet]) : [bytes] ->
+    match sheets with
+      | [] -> []
+      | [first, ..rest] -> (
+        let sheet (packet := packet, rows := rows) := first;
+        match cmp.same packet (cell 0 key) with
+          | true  -> line_on (cell 1 key) criterion rows
+          | false -> answer key criterion rest
+      )
+
+let line_on :=
+  | (item criterion : bytes) (rows : [[bytes]]) : [bytes] -> match rows with
+    | [] -> ["", criterion]
+    | [row, ..rest] -> match cmp.same item (cell 0 row) with
+      | false -> line_on item criterion rest
+      | true  -> match cmp.same criterion (cell 1 row) with
+        | false -> line_on item criterion rest
+        | true  -> row
+
+// A judge who left a score out has not judged the message, so no report follows.
+let score_in :=
+  | (key row : [bytes]) : u32 -> (
+    let text := cell 2 row;
+    match true with
+      | _ when cmp.same text "0" -> 0
+      | _ when cmp.same text "1" -> 1
+      | _ when cmp.same text "2" -> 2
+      | _ -> (
+        let place := concat [cell 0 key, ": item ", cell 1 key, ", ", cell 1 row];
+        let _     := stop (concat [place, " needs a score of 0, 1 or 2\n"]);
+        0
+      )
+  )
+
+// The names of the cases, in the order of the keys of the first repair packet, which
+// has each one once.
+let cases_of :=
+  | (keys : [[bytes]]) (done : [bytes]) : [bytes] -> match keys with
+    | [] -> list.reversed done
+    | [key, ..rest] -> match cmp.same (cell 0 key) "repair-1" with
+      | true  -> cases_of rest [cell 2 key, ..done]
+      | false -> cases_of rest done
+
+// The repairs that were tried with the programs and messages of this round.
+let current :=
+  | (space root : bytes) (rows done : [[bytes]]) : [[bytes]] -> match rows with
+    | [] -> done
+    | [row, ..rest] ->
+      match cmp.same (digest space root (cell 0 row) (cell 1 row)) (cell 2 row) with
+        | true  -> current space root rest [row, ..done]
+        | false -> current space root rest done
+
+let print_criteria :=
+  | (set : bytes) (criteria : [bytes]) (pairs : [pair]) : u32 -> (
+    let _    := print.line (concat ["\n## Criteria on the ", set, " cases\n"]);
+    let head := [
+      "criterion",
+      "pairs",
+      "same",
+      "2 apart",
+      "beyond chance",
+      "actual",
+      "clear",
+      "wrong",
+    ];
+    let rows := criteria_rows set criteria pairs [head];
+    print.text (table.markdown [table.left, ..all_right 7] rows)
+  )
+
+let all_right :=
+  | (count : u32) : [table.side] -> match count with
+    | 0 -> []
+    | _ -> [table.right, ..all_right (count - 1)]
+
+let criteria_rows :=
+  | (set : bytes) (criteria : [bytes]) (pairs : [pair]) (done : [[bytes]])
+    : [[bytes]] -> match criteria with
+      | [] -> turned done []
+      | [criterion, ..rest] -> (
+        let all := counted set criterion "" pairs nothing;
+        let row := [
+          criterion,
+          decimal (pairs_of all),
+          decimal (same_of all),
+          decimal (apart_of all),
+          beyond_chance all,
+          mean (counted set criterion "actual" pairs nothing),
+          mean (counted set criterion "clear" pairs nothing),
+          mean (counted set criterion "wrong" pairs nothing),
+        ];
+        criteria_rows set rest pairs [row, ..done]
+      )
+
+// Count the scores on a criterion in one set. No message stands for all of them.
+let counted :=
+  | (set criterion message : bytes) (pairs : [pair]) (sum : tally) : tally ->
+    match pairs with
+      | [] -> sum
+      | [one, ..rest] -> (
+        let pair (first := first, second := second, ..) := one;
+        let next := match counts set criterion message one with
+          | true  -> with_pair first second sum
+          | false -> sum;
+        counted set criterion message rest next
+      )
+
+let counts :=
+  | (set criterion message : bytes) (one : pair) : bool -> (
+    let pair (set := own_set, message := own_message, criterion := own, ..) := one;
+    match true with
+      | _ when differ set own_set   -> false
+      | _ when differ criterion own -> false
+      | _ when size message = 0     -> true
+      | _                           -> cmp.same message own_message
+  )
+
+let differ :=
+  | (one other : bytes) : bool -> match cmp.same one other with
+    | true  -> false
+    | false -> true
+
+// Both judges together give a message at most 4 for each criterion.
+let print_totals :=
+  | (names : [bytes]) (pairs : [pair]) (criteria : u32) : u32 -> (
+    let most := decimal (criteria * 4);
+    let _    := print.line (concat ["\n## Totals of ", most, "\n"]);
+    let head := ["case", "actual", "clear", "wrong", "order"];
+    let rows := total_rows names pairs [head];
+    let _    := print.text (table.markdown [table.left, ..all_right 3] rows);
+    0
+  )
+
+let total_rows :=
+  | (names : [bytes]) (pairs : [pair]) (done : [[bytes]]) : [[bytes]] ->
+    match names with
+      | [] -> turned done []
+      | [name, ..rest] -> (
+        let actual := total name "actual" pairs 0;
+        let clear  := total name "clear"  pairs 0;
+        let wrong  := total name "wrong"  pairs 0;
+        let order  := match clear with
+          | _ when clear < wrong + 1 -> "wrong is not below clear"
+          | _ when clear < actual    -> "actual is above clear"
+          | _                        -> "";
+        let row := [name, decimal actual, decimal clear, decimal wrong, order];
+        total_rows rest pairs [row, ..done]
+      )
+
+let total :=
+  | (name message : bytes) (pairs : [pair]) (sum : u32) : u32 -> match pairs with
+    | [] -> sum
+    | [one, ..rest] -> (
+      let pair (name := own_name, message := own, first := first, second := second, ..)
+        := one;
+      match true with
+        | _ when differ name own_name -> total name message rest sum
+        | _ when differ message own   -> total name message rest sum
+        | _                           -> total name message rest (sum + first + second)
+    )
+
+let print_repairs :=
+  | (names : [bytes]) (pairs : [pair]) (tries : [[bytes]]) : u32 -> (
+    let _    := print.line "\n## Repairs\n";
+    let rows := [
+      ["message", "repaired", "detour", "broken"],
+      repairs_row "none"   tries,
+      repairs_row "wrong"  tries,
+      repairs_row "actual" tries,
+      repairs_row "clear"  tries,
+    ];
+    let _ := print.text (table.markdown [table.left, ..all_right 3] rows);
+    let _ := print.line "\nPairs of messages of a case, one with the better repairs:\n";
+    let (up, level, down) := ordered names pairs tries (0, 0, 0);
+    let _ := print_count up    "times it also has the higher total";
+    let _ := print_count level "times both have the same total";
+    let _ := print_count down  "times it has the lower total";
+    0
+  )
+
+let repairs_row :=
+  | (message : bytes) (tries : [[bytes]]) : [bytes] -> [
+    message,
+    decimal (tried "" message "repaired" tries 0),
+    decimal (tried "" message "detour" tries 0),
+    decimal (tried "" message "broken" tries 0),
+  ]
+
+// How many repairs with a message ended so. An empty text stands for any.
+let tried :=
+  | (name message outcome : bytes) (tries : [[bytes]]) (sum : u32) : u32 ->
+    match tries with
+      | [] -> sum
+      | [row, ..rest] -> match true with
+        | _ when unlike name (cell 0 row)    -> tried name message outcome rest sum
+        | _ when unlike message (cell 1 row) -> tried name message outcome rest sum
+        | _ when unlike outcome (cell 3 row) -> tried name message outcome rest sum
+        | _ -> tried name message outcome rest (sum + 1)
+
+let unlike :=
+  | (wanted text : bytes) : bool -> match size wanted with
+    | 0 -> false
+    | _ -> differ wanted text
+
+let ordered :=
+  | (names : [bytes]) (pairs : [pair]) (tries : [[bytes]]) (sums : (u32, u32, u32))
+      : (u32, u32, u32) -> match names with
+    | [] -> sums
+    | [name, ..rest] ->
+      compared name "actual" "clear" pairs tries sums
+        |> compared name "actual" "wrong" pairs tries
+        |> compared name "clear" "wrong" pairs tries
+        |> ordered rest pairs tries
+
+// A repair counts 2 and a detour 1. Compare the means a/b and c/d as a * d with c * b.
+// A message that nobody has tried says nothing, since both products are 0 then.
+let compared :=
+  | (name one other : bytes) (pairs : [pair]) (tries : [[bytes]])
+      (sums : (u32, u32, u32)) : (u32, u32, u32) -> (
+    let left  := worth name one   tries * tried name other "" tries 0;
+    let right := worth name other tries * tried name one   "" tries 0;
+    let mine  := total name one   pairs 0;
+    let its   := total name other pairs 0;
+    match true with
+      | _ when left = right -> sums
+      | _ when left < right -> judged name other one   pairs its  mine sums
+      | _                   -> judged name one   other pairs mine its  sums
+  )
+
+let worth :=
+  | (name message : bytes) (tries : [[bytes]]) : u32 -> (
+    let straight := tried name message "repaired" tries 0;
+    straight * 2 + tried name message "detour" tries 0
+  )
+
+// Count a pair by the totals of the message with the better repairs and of the other.
+// Name the case if the totals say the opposite.
+let judged :=
+  | (name better worse : bytes) (pairs : [pair]) (more less : u32)
+      ((up, level, down) : (u32, u32, u32)) : (u32, u32, u32) -> match true with
+    | _ when less < more -> (up + 1, level, down)
+    | _ when less = more -> (up, level + 1, down)
+    | _ -> (
+      let _ := match is_tuned name pairs with
+        | false -> 0
+        | true  -> print_reversed name better worse;
+      (up, level, down + 1)
+    )
+
+let is_tuned :=
+  | (name : bytes) (pairs : [pair]) : bool -> match pairs with
+    | [] -> false
+    | [one, ..rest] -> (
+      let pair (name := own_name, set := set, ..) := one;
+      match cmp.same name own_name with
+        | true  -> cmp.same set "tune"
+        | false -> is_tuned name rest
+    )
+
+let print_reversed :=
+  | (name better worse : bytes) : u32 -> (
+    let words := [": ", better, " repairs better than ", worse, " and has less"];
+    print.line (concat ["- ", name, ..words])
+  )
+
+let print_count :=
+  | (count : u32) (words : bytes) : u32 ->
+    print.line (concat ["- ", decimal count, " ", words])
+
+// Only the cases to tune with. Whoever changes the rubric after a look at the others
+// has no case left that tells whether the change holds.
+let print_differences :=
+  | (pairs : [pair]) : u32 -> match pairs with
+    | [] -> 0
+    | [one, ..rest] -> (
+      let pair (set := set, first := first, second := second, ..) := one;
+      let _ := match true with
+        | _ when first = second    -> 0
+        | _ when differ set "tune" -> 0
+        | _                        -> print_difference one;
+      print_differences rest
+    )
+
+let print_difference :=
+  | (one : pair) : u32 -> (
+    let pair (
+      name      := name,
+      message   := message,
+      criterion := criterion,
+      first     := first,
+      second    := second,
+      why       := why,
+      other_why := other_why,
+      ..
+    ) := one;
+    let _ := print.line (concat ["- ", criterion, " of ", name, ", ", message]);
+    let _ := print.line (concat ["  - ", decimal first, ": ", why]);
+    print.line (concat ["  - ", decimal second, ": ", other_why])
+  )
+
+// The messages of the compiler, the one with the lowest total first.
+let print_worst :=
+  | (names : [bytes]) (pairs : [pair]) (criteria : u32) : u32 -> (
+    let _ := print.line "\n## Messages of the compiler, worst first\n";
+    print_worst_from names pairs 0 (criteria * 4 + 1)
+  )
+
+let print_worst_from :=
+  | (names : [bytes]) (pairs : [pair]) (sum most : u32) : u32 -> match most - sum with
+    | 0 -> 0
+    | _ -> (
+      let _ := print_with_total names pairs sum;
+      print_worst_from names pairs (sum + 1) most
+    )
+
+let print_with_total :=
+  | (names : [bytes]) (pairs : [pair]) (sum : u32) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] -> (
+      let _ := match true with
+        | _ when total name "actual" pairs 0 = sum ->
+          print.line (concat ["- ", decimal sum, " ", name])
+        | _                                        -> 0;
+      print_with_total rest pairs sum
+    )

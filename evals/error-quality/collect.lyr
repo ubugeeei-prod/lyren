@@ -1,0 +1,291 @@
+let env.memory := 15
+
+// Start a round: run the compiler on every case, then write the packets for the
+// judges and for those who repair. Its argument is
+// the name of the round, which gets a directory below .work/error-quality with
+//
+//     judge-1.md to judge-6.md     what each judge reads, with the rubric
+//     repair-1.md to repair-4.md   what each one reads who repairs
+//     rubric.md                    the rubric of today
+//     key.tsv                      packet, item, case, set and message of each item
+//     messages/CASE.MESSAGE.txt    the messages
+//     expected/CASE.txt            what the repaired program prints
+//
+// Everyone sees a case once, so nobody compares two messages of one program. Two
+// judges read each message, in another order.
+let env.package.files.(cases_root, ended, read_text, room, round_root, run)
+let env.package.files.(run_lyren, stop, write_text)
+
+let env.package.messages.(field, written)
+
+let env.std.num.digits.(decimal)
+
+let env.std.text.copy.(concat, join)
+let env.std.text.list
+let env.std.text.split
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let root  := round_root 0;
+    let space := room 0;
+    let _     := new_directory space root;
+    let names := listed space;
+    let cases := all_cases space root names [];
+    let judge := read_text space "evals/error-quality/prompts/judge.md";
+    let rules := read_text space "evals/error-quality/rubric.md";
+    let guide := concat [judge, "\n", rules];
+    let _     := write_text (concat [root, "rubric.md"]) rules;
+    let count := list.length names;
+    let keys  := judge_packets root guide cases count 0 [];
+    let task  := read_text space "evals/error-quality/prompts/repair.md";
+    let all   := repair_packets root task cases count 0 keys;
+    let _     := write_text (concat [root, "key.tsv"]) (list.reversed all |> concat);
+    0
+  )
+
+// An older round stays as it is, since its judges have read other packets.
+let new_directory :=
+  | (space root : bytes) : u32 -> (
+    let _ := run space ["/bin/mkdir", "-p", ".work/error-quality"];
+    let ended (status := status, text := text) := run space ["/bin/mkdir", root];
+    let _ := match status with
+      | 0 -> root
+      | _ -> stop (concat [text, "Give the round a name that is free.\n"]);
+    let made := [concat [root, "messages"], concat [root, "expected"]];
+    let _    := run space ["/bin/mkdir", ..made];
+    0
+  )
+
+let listed :=
+  | (space : bytes) : [bytes] -> (
+    let ended (text := names, ..) := run space ["/bin/ls", cases_root];
+    split.lines names
+  )
+
+// A case with all that a packet can show of it.
+let example := new (
+  name     : bytes,
+  set      : bytes,
+  cause    : bytes,
+  source   : bytes,
+  repaired : bytes,
+  actual   : bytes,
+  clear    : bytes,
+  wrong    : bytes,
+)
+
+let all_cases :=
+  | (space root : bytes) (names : [bytes]) (done : [example]) : [example] ->
+    match names with
+      | [] -> in_order done []
+      | [name, ..rest] ->
+        all_cases space root rest [read_case space root name, ..done]
+
+let in_order :=
+  | (cases done : [example]) : [example] -> match cases with
+    | []              -> done
+    | [first, ..rest] -> in_order rest [first, ..done]
+
+let read_case :=
+  | (space root name : bytes) : example -> (
+    let dir      := concat [cases_root, name, "/"];
+    let source   := read_text space (concat [dir, "main.lyr"]);
+    let repaired := read_text space (concat [dir, "repaired.lyr"]);
+    let notes    := read_text space (concat [dir, "case.txt"]) |> split.lines;
+    let actual   := rejection space name dir;
+    let clear    := written "clear" source notes;
+    let wrong    := written "wrong" source notes;
+    let _        := write_text (concat [root, "messages/", name, ".actual.txt"]) actual;
+    let _        := write_text (concat [root, "messages/", name, ".clear.txt"])  clear;
+    let _        := write_text (concat [root, "messages/", name, ".wrong.txt"])  wrong;
+    let path     := concat [root, "expected/", name, ".txt"];
+    let _        := output space name dir |> write_text path;
+    example (
+      name     := name,
+      set      := field "set"   notes,
+      cause    := field "cause" notes,
+      source   := source,
+      repaired := repaired,
+      actual   := actual,
+      clear    := clear,
+      wrong    := wrong,
+    )
+  )
+
+// What the compiler says of the broken program. A case that it accepts by now, or
+// one that stops the compiler without a word, has no message to judge.
+let rejection :=
+  | (space name dir : bytes) : bytes -> (
+    let ended (status := status, text := text) :=
+      run_lyren space dir ["check", "--next", "main.lyr"];
+    match status with
+      | 0 -> stop (concat [name, ": the compiler accepts main.lyr\n"])
+      | _ when size text = 0 -> stop (concat [name, ": the compiler says nothing\n"])
+      | _                    -> text
+  )
+
+let output :=
+  | (space name dir : bytes) : bytes -> (
+    let ended (status := status, text := text) :=
+      run_lyren space dir ["exec", "--next", "repaired.lyr"];
+    match status with
+      | 0 -> text
+      | _ -> stop (concat [name, ": repaired.lyr does not run\n", text])
+  )
+
+// Judges 1 to 3 read each case with another message. Judges 4 to 6 read the same
+// as they do.
+let judge_packets :=
+  | (root guide : bytes) (cases : [example]) (count at : u32) (keys : [bytes])
+      : [bytes] -> match at with
+    | 6 -> keys
+    | _ -> (
+      let packet := concat ["judge-", decimal (at + 1)];
+      let step   := coprime (5 + at / 3 * 2) count;
+      let items  := judge_items cases count step at 0 [];
+      let _      := write_text (concat [root, packet, ".md"]) (concat [guide, ..items]);
+      judge_keys packet cases count step at 0 keys
+        |> judge_packets root guide cases count (at + 1)
+    )
+
+let coprime :=
+  | (step count : u32) : u32 -> match divisor step count with
+    | 1 -> step
+    | _ -> coprime (step + 1) count
+
+let divisor :=
+  | (a b : u32) : u32 -> match b with
+    | 0 -> a
+    | _ -> divisor b (a % b)
+
+// The items of a packet from the last to the first. Item k is the case at k steps,
+// so a step without a common divisor meets each case once.
+let judge_items :=
+  | (cases : [example]) (count step at done : u32) (items : [bytes]) : [bytes] ->
+    match count - done with
+      | 0 -> list.reversed items
+      | _ -> (
+        let index := (done * step + at) % count;
+        let one   := example_at cases index;
+        let text  := judge_item one (done + 1) (scored (index + at));
+        judge_items cases count step at (done + 1) [text, ..items]
+      )
+
+let example_at :=
+  | (cases : [example]) (index : u32) : example -> match cases with
+    | [] -> no_example
+    | [first, ..rest] -> match index with
+      | 0 -> first
+      | _ -> example_at rest (index - 1)
+
+let no_example : example := example (
+  name     := "",
+  set      := "",
+  cause    := "",
+  source   := "",
+  repaired := "",
+  actual   := "",
+  clear    := "",
+  wrong    := "",
+)
+
+// The message that a judge gets of a case.
+let scored :=
+  | (turn : u32) : bytes -> match turn % 3 with
+    | 0 -> "actual"
+    | 1 -> "clear"
+    | _ -> "wrong"
+
+let judge_item :=
+  | (one : example) (number : u32) (message : bytes) : bytes -> (
+    let example (cause := cause, source := source, repaired := repaired, ..) := one;
+    concat [
+      "\n## Item ",
+      decimal number,
+      "\n\nThe program main.lyr:\n",
+      fenced source,
+      "\nWhat is wrong with it: ",
+      cause,
+      "\n\nA repair that the compiler accepts:\n",
+      fenced repaired,
+      "\nThe message to score:\n",
+      message_of one message |> fenced,
+    ]
+  )
+
+let fenced :=
+  | (text : bytes) : bytes -> concat ["\n~~~text\n", text, "~~~\n"]
+
+let message_of :=
+  | (one : example) (message : bytes) : bytes -> (
+    let example (actual := actual, clear := clear, wrong := wrong, ..) := one;
+    match get (message, 0) with
+      | 97  -> actual
+      | 99  -> clear
+      | 119 -> wrong
+      | _   -> ""
+  )
+
+let judge_keys :=
+  | (packet : bytes) (cases : [example]) (count step at done : u32) (keys : [bytes])
+      : [bytes] -> match count - done with
+    | 0 -> keys
+    | _ -> (
+      let index := (done * step + at) % count;
+      let row   := key packet (example_at cases index) (done + 1) (scored (index + at));
+      judge_keys packet cases count step at (done + 1) [row, ..keys]
+    )
+
+let key :=
+  | (packet : bytes) (one : example) (number : u32) (message : bytes) : bytes -> (
+    let example (name := name, set := set, ..) := one;
+    let cells := join "\t" [packet, decimal number, name, set, message];
+    concat [cells, "\n"]
+  )
+
+// Those who repair see each case once, too. One of four gets no message, which
+// shows how far the program alone leads.
+let repair_packets :=
+  | (root task : bytes) (cases : [example]) (count at : u32) (keys : [bytes])
+      : [bytes] -> match at with
+    | 4 -> keys
+    | _ -> (
+      let packet := concat ["repair-", decimal (at + 1)];
+      let items  := repair_items cases count at 0 [];
+      let _      := write_text (concat [root, packet, ".md"]) (concat [task, ..items]);
+      repair_keys packet cases count at 0 keys
+        |> repair_packets root task cases count (at + 1)
+    )
+
+let repair_items :=
+  | (cases : [example]) (count at done : u32) (items : [bytes]) : [bytes] ->
+    match count - done with
+      | 0 -> list.reversed items
+      | _ -> (
+        let text := repair_item (example_at cases done) (done + 1) (shown (done + at));
+        repair_items cases count at (done + 1) [text, ..items]
+      )
+
+let shown :=
+  | (turn : u32) : bytes -> match turn % 4 with
+    | 3 -> "none"
+    | _ -> scored (turn % 4)
+
+let repair_item :=
+  | (one : example) (number : u32) (message : bytes) : bytes -> (
+    let example (source := source, ..) := one;
+    let text := message_of one message;
+    let said := match size text with
+      | 0 -> "\nThe compiler refuses it without a message.\n"
+      | _ -> concat ["\nThe compiler says:\n", fenced text];
+    concat ["\n## Item ", decimal number, "\n", fenced source, said]
+  )
+
+let repair_keys :=
+  | (packet : bytes) (cases : [example]) (count at done : u32) (keys : [bytes])
+      : [bytes] -> match count - done with
+    | 0 -> keys
+    | _ -> (
+      let row := key packet (example_at cases done) (done + 1) (shown (done + at));
+      repair_keys packet cases count at (done + 1) [row, ..keys]
+    )
