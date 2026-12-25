@@ -21,11 +21,19 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `take_file` | `string -> result bytes u32 / fs.read` | All bytes of a file |
 | `give_bytes` | `u32 -> bytes -> result () u32 / io` | Writes the bytes to a stream: 1 is the output, 2 the error stream |
 | `give_text` | `u32 -> string -> result () u32 / io` | The same for a text |
+| `put_file` | `string -> bytes -> result () u32 / fs.write` | The bytes become the whole file, which is new or loses what it held |
+| `put_text` | `string -> string -> result () u32 / fs.write` | The same for a text |
+| `run_program` | `u32 -> string -> result u32 u32 / process` | Runs a program to its end and gives its status |
+| `take_time` | `() -> (u32, u32) / clock` | Seconds and nanoseconds of a clock that never goes back |
+| `take_random` | `u32 -> result bytes u32 / random` | As many bytes that nobody can guess |
 
 - An `err` holds the number that the system gives the error.
 - The name chooses the operation, in whatever module it stands. The declaration
   must have the type and the effect of the table. So a program may declare an
   operation itself, but it cannot say that reading a file does something less.
+- `run_program` gets its words in one text, the path first, each with a NUL behind
+  it, and the number of the words. If the text holds another number of them, a word
+  has a NUL inside, and the answer is `err 22`.
 - Any other name without a value is `unsupported effects`. An operation of the unit
   needs a handler, and no form of a handler is checked yet.
 
@@ -46,6 +54,8 @@ A [native program](../generate/program.md) asks the system. The
 | The input | Comes in pieces of at most 64 KiB |
 | A path with a NUL | `err 22`, without asking the system, which would open the file of the part before it |
 | A stream other than 1 and 2 | `err 9` |
+| A started program | Has the three streams of this one and an empty environment. Its path is used as it is, without a search. One that a signal ends has the status 128 and the number of the signal |
+| A program that does not start | An `err`, never a status that the program could have given |
 | Order | An entry of `log` is written out before an operation writes |
 | Room | All texts and bytes that a program builds or reads share 6 MiB, and it says that the text space is full after that |
 
@@ -64,10 +74,16 @@ operation, as the code of `log` is 12. [host.lyr](host.lyr) gives that word its 
 the ordinary rules compare it with the signature. A declaration is an ordinary
 function then: a program names it, passes it and calls it with a part of its inputs.
 
-In a native program such a call is one of `host_argument`, `host_input`, `host_file`
-and `host_give` of [program_host.lyr](../generate/program_host.lyr), see
-[host.lyr](../generate/host.lyr) of the generator.
+In a native program such a call is one of a function of
+[program_host.lyr](../generate/program_host.lyr), as `host_file`, see
+`operation_function` in [host.lyr](../generate/host.lyr) of the generator.
+
+An effect word has one bit for all requests of a row, `effect_asks`, and names which
+ones they are, as it names the regions that a row writes to. So `io` and `clock` are
+two names of one bit, and `/ clock, e` leaves `io` for the letter. See
+[masks.lyr](masks.lyr) and [rows.lyr](rows.lyr).
 
 To add an operation, give it a name in `install_operations`, a code in
-`asked_operation` of [tree.lyr](tree.lyr), a type in `operation_type` and a function
-of the runtime in `operation_function`.
+`asked_operation` of [host_words.lyr](host_words.lyr), a type in `operation_type` and
+a function of the runtime in `operation_function`. A new effect is a word of
+`host_effect_of` in [tree.lyr](tree.lyr) and a name in `request_of`.

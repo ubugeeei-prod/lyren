@@ -43,7 +43,7 @@ requests goes to the host, so the row `e` may name only what a host can answer:
 
 | In the row | What the host does |
 | --- | --- |
-| `io`, `fs.read` and the effects of its other [operations](28-computation.md#operations) | It performs the operation and answers with a value. An error is an answer too. |
+| `io`, `fs.read`, `fs.write`, `process`, `clock` and `random`, the effects of its [operations](28-computation.md#operations) | It performs the operation and answers with a value. An error is an answer too. |
 | `log` | It writes each entry on a line of the output. |
 | `fail`, `fail t` | It names the failure on the error stream and leaves with status 1. |
 | `alloc`, `state`, `async`, `sync`, `diverge` | Nothing to answer: the program has its heap, its cells and its tasks for itself, and it may run without an end. |

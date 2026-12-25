@@ -25,11 +25,9 @@ let effect_unsafe := 128
 // with storage, see storage_within. A nested computation starts without it.
 let arena_body := 256
 
-// The effects that chapters 10 and 21 name for the host, io and fs.read.
-// Nothing requests them yet but a function that a caller passes.
-let effect_io      := 512
-
-let effect_fs_read := 1024
+// A request that the host answers, as io or fs.read. The names of a word say which
+// ones it has, so no word has this effect without a name.
+let effect_asks := 512
 
 // Every operation on an atomic cell synchronizes, by chapter 22 also a relaxed
 // one that only reads.
@@ -79,9 +77,15 @@ let first_region := 131072
 let is_region :=
   | (name : u32) : bool -> name - first_region < first_payload - first_region
 
+// Names from here up are requests, below the regions, see request_of.
+let first_request := 130048
+
+let is_request :=
+  | (name : u32) : bool -> name - first_request < first_region - first_request
+
 // Whether a name is a letter, which stands for the effects of a function.
 let is_row :=
-  | (name : u32) : bool -> name - 1 < first_region - 1
+  | (name : u32) : bool -> name - 1 < first_request - 1
 
 // From here up, names are a list. The rest is the place of a record among the
 // types, which holds the first name and the names behind it.
@@ -108,6 +112,7 @@ let told_effect :=
   | (name : u32) : u32 -> match true with
     | _ when is_payload name -> effect_fail
     | _ when is_region name  -> effect_state
+    | _ when is_request name -> effect_asks
     | _                      -> 0
 
 // Whether one of the names tells more of the effect, or is a letter for zero.
@@ -179,6 +184,16 @@ let raised_failure :=
 let state_of :=
   | (region : u32) : u32 -> effect_state + region * effect_span
 
+// The effect of one kind of request to the host, or nothing.
+let request_of :=
+  | (asked : host_effect) : u32 -> match asked with
+    | host_io       -> name_effects first_request
+    | host_fs_read  -> name_effects (first_request + 1)
+    | host_fs_write -> name_effects (first_request + 2)
+    | host_process  -> name_effects (first_request + 3)
+    | host_clock    -> name_effects (first_request + 4)
+    | host_none     -> 0
+
 // The effects of one name.
 let name_effects :=
   | (name : u32) : u32 -> told_effect name + name * effect_span
@@ -233,8 +248,9 @@ let names_open :=
 // The effects that the letters of a word stand for.
 let letters_of :=
   | (e : bytes) (word : u32) : u32 -> (
-    let others := names_without e (names_of word) effect_fail;
-    with_names 0 (names_without e others effect_state)
+    let others  := names_without e (names_of word) effect_fail;
+    let letters := names_without e others effect_state;
+    with_names 0 (names_without e letters effect_asks)
   )
 
 // Whether a computation with these effects may have the given one. The effects

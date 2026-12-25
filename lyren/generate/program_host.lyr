@@ -1,6 +1,13 @@
 // What the program of a user asks of the system, see lyren/elaborate/host.md. The
 // octets that the system gives become a built text of the machine, and an error is
 // the number that the system has for it.
+
+// The clock is an import that the binder looks for behind those of host_process.lyr,
+// as the one of report_process.lyr, whose other imports no program needs.
+let host_monotonic : u32 -> (u32, u32) :=
+  | _ -> (write 256, 0)
+
+// Whether an answer of the system is an error.
 let host_failed :=
   | (answer : u32) : bool -> 4294963200 < answer
 
@@ -104,40 +111,67 @@ let host_input :=
 
 let host_file :=
   | (m : bytes) (path : u32) : (u32, u32) -> (
-    let file := open_named m path;
+    let file := open_named m path 0 0;
+    match host_failed file with
+      | true  -> (1, 0 - file)
+      | false -> read_text m file
+  )
+
+// The whole file as a built text. It closes the file.
+let read_text :=
+  | (m : bytes) (file : u32) : (u32, u32) -> (
+    let count := read_whole m file 0;
+    let _     := host_close file;
+    match host_failed count with
+      | true  -> (1, 0 - count)
+      | false -> (0, built_octets m count)
+  )
+
+// The octets become the file, which a new one gets the access that the system gives
+// it, 438 without what the umask takes. 577 creates a file and empties an old one.
+let host_put :=
+  | (m : bytes) (path data : u32) : (u32, u32) -> (
+    let file := open_named m path 577 438;
     match host_failed file with
       | true  -> (1, 0 - file)
       | false -> (
-        let count := read_whole m file 0;
-        let _     := host_close file;
-        match host_failed count with
-          | true  -> (1, 0 - count)
-          | false -> (0, built_octets m count)
+        let record := text_record m data;
+        let length := word_at m (record + 4);
+        let (tag, cause) := give_rest m file (word_at m record) length;
+        let closed := host_close file;
+        match tag with
+          | 0 when host_failed closed -> (1, 0 - closed)
+          | _                         -> (tag, cause)
       )
   )
 
 // The system would end a path at a zero octet and open another file, so such a path
 // is EINVAL.
 let open_named :=
-  | (m : bytes) (path : u32) : u32 -> (
+  | (m : bytes) (path flags mode : u32) : u32 -> (
     let record := text_record m path;
     let start  := word_at m record;
     let length := word_at m (record + 4);
-    match holds_zero m start (start + length) with
-      | true  -> 0 - 22
-      | false -> (
-        let name := name_bytes m (length + 1);
-        let _    := copy_out m name start 0 length;
-        host_open (0, 0, name)
-      )
+    match count_zeros m start (start + length) 0 with
+      | 0 -> host_open (flags, mode, copy_behind m start length (length + 1))
+      | _ -> 0 - 22
   )
 
-let holds_zero :=
-  | (m : bytes) (i stop : u32) : bool -> match i < stop with
-    | false -> false
+// A copy of the octets behind the machine, where the system reads a name. What room
+// has beyond them is zero.
+let copy_behind :=
+  | (m : bytes) (start length room : u32) : bytes -> (
+    let name := name_bytes m room;
+    let _    := copy_out m name start 0 length;
+    name
+  )
+
+let count_zeros :=
+  | (m : bytes) (i stop found : u32) : u32 -> match i < stop with
+    | false -> found
     | true  -> match get (m, i) with
-      | 0 -> true
-      | _ -> holds_zero m (i + 1) stop
+      | 0 -> count_zeros m (i + 1) stop (found + 1)
+      | _ -> count_zeros m (i + 1) stop found
 
 let copy_out :=
   | (m to : bytes) (from i count : u32) : u32 -> match i < count with
@@ -179,4 +213,89 @@ let give_rest :=
         | 0 -> (1, 5)
         | _ when host_failed n -> (1, 0 - n)
         | _                    -> give_rest m stream (at + n) (rest - n)
+    )
+
+// Run a program to its end with the streams of this one. The text has its path and
+// its arguments, each with a zero octet behind it, and count says how many there are,
+// so an argument that holds a zero itself is EINVAL and never two arguments. A
+// program that a signal ended has the status of a shell, 128 more than the signal.
+let host_run :=
+  | (m : bytes) (count text : u32) : (u32, u32) -> (
+    let record := text_record m text;
+    let start  := word_at m record;
+    let stop   := start + word_at m (record + 4);
+    match true with
+      | _ when count = 0 -> (1, 22)
+      | _ when count_zeros m start stop 0 = count -> match get (m, stop - 1) with
+        | 0 -> run_child m (copy_behind m start (stop - start) (stop - start))
+        | _ -> (1, 22)
+      | _                                         -> (1, 22)
+  )
+
+// The pipe closes when the program starts, and has the error if it does not, so no
+// status of the program can be taken for an error.
+let run_child :=
+  | (m arguments : bytes) : (u32, u32) -> (
+    let (reader, writer) := host_pipe 0;
+    match host_failed reader with
+      | true  -> (1, 0 - reader)
+      | false -> (
+        let child := host_fork 0;
+        match child with
+          | 0 -> (tell_failure writer (0 - host_exec arguments), 0)
+          | _ -> (
+            let _      := host_close writer;
+            let told   := name_bytes m 4;
+            let count  := host_read (reader, 0, 4, told);
+            let _      := host_close reader;
+            let status := match host_failed child with
+              | true  -> child
+              | false -> host_wait child;
+            match true with
+              | _ when host_failed status -> (1, 0 - status)
+              | _ when count = 4          -> (1, word_at told 0)
+              | _ when status % 128 = 0   -> (0, status / 256 % 256)
+              | _                         -> (0, 128 + status % 128)
+          )
+      )
+  )
+
+let tell_failure :=
+  | (writer cause : u32) : u32 -> (
+    let told := alloc 4;
+    let _    := set_word told 0 cause;
+    let _    := host_write (writer, 0, 4, told);
+    process_exit 127
+  )
+
+// Seconds and nanoseconds of a clock that never goes back. Its start says nothing.
+let host_time :=
+  | (_ : bytes) : (u32, u32) -> host_monotonic 0
+
+// Octets from the entropy of the system, which nobody can guess from earlier ones.
+let host_random :=
+  | (m : bytes) (count : u32) : (u32, u32) -> (
+    let at   := built_room m count;
+    let file := host_open (0, 0, "/dev/urandom\x00");
+    match host_failed file with
+      | true  -> (1, 0 - file)
+      | false -> (
+        let cause := fill_from file m at count;
+        let _     := host_close file;
+        match cause with
+          | 0 -> (0, built_octets m count)
+          | _ -> (1, cause)
+      )
+  )
+
+// Read count octets to the place at. Return zero, or the error.
+let fill_from :=
+  | (file : u32) (m : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let n := host_read (file, at, count, m);
+      match n with
+        | 0 -> 5
+        | _ when host_failed n -> 0 - n
+        | _                    -> fill_from file m (at + n) (count - n)
     )

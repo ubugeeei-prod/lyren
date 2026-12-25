@@ -84,14 +84,14 @@ the whole have a track of their own. No tool needs them.
 | eff.3 | `attempt e` picks one failure of several | `EFF.FAIL.025-032`, `RUN.PROG.301-303` |
 | eff.4 | `oom`, `zero_divisor`, `bounds`, `invalid_shift` and `out_of_range` are names | `EFF.FAIL.224-229`, `RUN.PROG.304-307`, `RUN.PROG.310` |
 | eff.5 | A function that builds a tree says `/ alloc, fail oom` | `RUN.PROG.308-309` |
-| eff.6 | Host operations have rows: arguments, streams, files, processes, clock, random numbers and the exit status | `EFF.HOST` |
+| eff.6 | Host operations have rows: arguments, streams, files, processes, clock, random numbers and the exit status | `EFF.HOST.001-009`, `EFF.HOST.013-024` |
 | eff.7 | The evaluator runs them on recorded answers | none |
-| eff.8 | A program declares an operation and handles it: reader, state, writer, exceptions | `EFF.HANDLE` |
+| eff.8 | A program declares an operation and handles it: reader, state, writer, exceptions | `EFF.HANDLE`, `EFF.HOST.010` |
 | eff.9 | `let _ := with h;` handles the rest of a sequence | `EFF.HANDLE.021`, `RUN.PROG.311-312` |
 | eff.10 | `defer` and a destructor have effects and run on each way out | `RUN.PROG.313-315` |
 | eff.11 | `scope`, `fork`, `join`, `race` and `unsafe` | `EFF.TASK`, `EFF.BATCH.251-285`, `RUN.UNIT.054-084`, `RUN.PROG.041` |
 | eff.12 | Handlers that wait, `lazy`, `retry` and `timeout` | `RUN.PROG.316-317` |
-| eff.13 | A rule says which effects may leave `main` | none |
+| eff.13 | A rule says which effects may leave `main` | `EFF.HOST.011-012` |
 | eff.14 | The kernel knows rows | none |
 
 ## Use in this repository

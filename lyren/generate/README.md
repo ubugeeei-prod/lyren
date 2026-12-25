@@ -79,7 +79,7 @@ output and a verdict. These files follow.
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of integers of at most 64 bits. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of integers and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
-| | [host.lyr](host.lyr) calls the [operations of the host](../elaborate/host.md) and finds the `exit` of a `main`. |
+| | [host.lyr](host.lyr) calls the [operations of the host](../elaborate/host.md), which [host_words.lyr](../elaborate/host_words.lyr) lists, and finds the `exit` of a `main`. |
 | | [pointers.lyr](pointers.lyr) lowers the members of `ptr` and keeps the locals that they write. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
 | | [slices.lyr](slices.lyr) lowers `xs[a..b]`. |
@@ -375,8 +375,8 @@ which the parse filter put into the image. The collect filter compares the
 signature with what the clause writes, and the generator checks the body
 against the result, so `let f : u32 -> string := | x -> x` is rejected for type
 at the body, where the checker rejects it too. The result may name the effects
-`log`, `state`, `state r`, `fail e`, `async`, `diverge`, `alloc`, `unsafe`, `io` and
-`fs.read` and effect parameters, one or several, as in
+`log`, `state`, `state r`, `fail e`, `async`, `diverge`, `alloc`, `unsafe`, those of
+the [host](../elaborate/host.md) and effect parameters, one or several, as in
 `ref {r} (cell u32) -> u32 / log, state r` or `(a -> b / e) -> a -> b / e`. The
 generator only takes the type of a failure from them: the checker decides
 whether the body stays within them. A signature that differs from its clause,
@@ -656,7 +656,7 @@ point or an exponent, a box of anything but a `u32`, an enumeration or an owner,
 match or a sequence checked against `str`, a hole of another type than an integer or a
 text, as a bool, and freeing a built text. Recursion through a function without a
 written result type is unsupported, as is an effect other than `log`, `state`, `fail
-e`, `async`, `diverge`, `unsafe`, `io`, `fs.read` and a parameter that a signature
+e`, `async`, `diverge`, `unsafe`, those of the host and a parameter that a signature
 writes, and an implicit input `{e : effect}`. The checker asks for `diverge`, as in
 `u32 -> u32 / diverge`, of recursion that nothing certifies. Termination is not
 checked here, and the program of a test does not bound its call depth. See the

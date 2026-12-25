@@ -106,10 +106,10 @@ You can delete the directory when no build runs.
 
 `lyren exec --next --native FILE... [-- ARGUMENT...]` builds the unit in the same
 way and runs the program from there with these arguments. Only a native program
-reads arguments, its input and files, through the [host module](../std/next/README.md#the-host):
+reads arguments, its input and files, through the [host module](../std/next/host.md):
 
 ```text
-$ lyren exec --next --native lyren/std/next/host.lyr tests/next/cat.lyr -- notes.txt
+$ lyren exec --next --native lyren/std/next/host.lyr tests/next/host/cat.lyr -- notes.txt
 some notes
 ```
 

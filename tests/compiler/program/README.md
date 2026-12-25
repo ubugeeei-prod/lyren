@@ -29,6 +29,8 @@ An output of 4,096 bytes or more shows its length.
 | [raised](raised.lyr) | A failure that leaves such a `main`. |
 | [streams](streams.lyr) | A program without an argument and with an empty input that writes to both streams, and to one that it does not have. |
 | [files](files.lyr) | A [file](short.txt), one that is missing and a directory. |
+| [saved](saved.lyr) | A file that the program writes, reads and removes. |
+| [started](started.lyr) | Other programs with their status, a clock and random bytes. |
 | [texts](texts.lyr) | A limit of the program, with status 3. |
 
 The checker accepts all of them. The
