@@ -65,12 +65,13 @@ of the writer. It then ends in the number of its node, as `count_at41`.
 
 ## Imports
 
-The unit holds the module as its last one, without a header, and before it every module
-that it needs, each with its header as in any [unit](../elaborate/modules.md). Only the
-last one is written. Its text imports each module that it takes a name from, by the path
-in the header, and writes the name behind the last one of the path. So it does not
-matter how the source spells an import, and a type can come from a module that the source
-does not import at all, where only a function of a third one gives it.
+The unit holds the module as its last one and before it every module that it needs, each
+with its header as in any [unit](../elaborate/modules.md). Only the last one is written.
+It may have a header too, if nothing follows that. The text has no header. It imports
+each module that it takes a name from, by the path in the header, and writes the name
+behind the last one of the path. So it does not matter how the source spells an import,
+and a type can come from a module that the source does not import at all, where only a
+function of a third one gives it.
 
 Write the other modules in the same way, each at the end of its own unit. Join the texts
 with a header behind each. Two written modules agree on every type, since each stays

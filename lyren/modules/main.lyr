@@ -12,14 +12,18 @@ let main :=
     let _     := link_names b e 0;
     let first := first_child b root;
     let _     := find_modules b o first;
-    let own   := first_open b first;
-    let _     := check_passed_on b e (last_path b o module_first 0) (open_start b own);
-    let _     := name_declarations b e o first;
-    let _     := say_declarations b e o own;
-    let _     := say_helpers o;
-    let body  := load_word o 0;
-    let _     := say_opening b o;
-    let _     := match load_word o 0 with
+    let own   := first_own b o first;
+    let last  := others_end b first own 0;
+    let _     := match own with
+      // Imports alone behind the last header are no module.
+      | 0 when 0 < first -> unsupported e missing_import (skip_blank b last)
+      | _                -> check_passed_on b e last (open_start b own);
+    let _    := name_declarations b e o first;
+    let _    := say_declarations b e o own;
+    let _    := say_helpers o;
+    let body := load_word o 0;
+    let _    := say_opening b o;
+    let _    := match load_word o 0 with
       | _ when load_word o 0 = text_limit -> exhausted e limit_steps 0
       | _                                 -> 0;
     match verdict e with
@@ -44,13 +48,6 @@ let link_names :=
       link_names b e (i + 1)
     )
 
-// The first declaration of the module that is written.
-let first_open :=
-  | (b : bytes) (node : u32) : u32 -> match node with
-    | 0 -> 0
-    | _ when module_of b node = 0 -> node
-    | _                           -> first_open b (next_sibling b node)
-
 // Name each declaration of the module and its constructors before the first use.
 let name_declarations :=
   | (b e o : bytes) (node : u32) : u32 -> match node with
@@ -61,7 +58,7 @@ let name_declarations :=
       let public := is_public b node;
       let index  := find_declaration b e name;
       let _      := match index with
-        | 0 when 0 < name_module b name -> 0
+        | 0 when opposite (is_own b o name) -> 0
         | 0 ->
           unsupported e missing_expression (node_start b name)
         | _ -> (
@@ -108,9 +105,9 @@ let is_public :=
 
 let name_declared :=
   | (b e o : bytes) (name : u32) (public : bool) : u32 ->
-    match name_module b name with
-      | 0 -> name_own b e o name public
-      | _ -> match public with
+    match is_own b o name with
+      | true  -> name_own b e o name public
+      | false -> match public with
         | true  -> set_name o name imported_name
         | false -> 0
 
@@ -131,9 +128,9 @@ let name_own :=
 
 let note_private :=
   | (b e o : bytes) (index : u32) : u32 ->
-    match name_module b (declaration_name e index) with
-      | 0 -> put (o, private_row index, 1)
-      | _ -> 0
+    match is_own b o (declaration_name e index) with
+      | true  -> put (o, private_row index, 1)
+      | false -> 0
 
 // A public function whose inputs need checks has a private twin, which gets a number.
 // S0 has to read the labels of a public record.
@@ -142,8 +139,8 @@ let offer_declared :=
     let name := declaration_name e index;
     let ty   := resolve e (declaration_type e index);
     match declaration_kind e index with
-      | _ when opposite public        -> 0
-      | _ when 0 < name_module b name -> 0
+      | _ when opposite public            -> 0
+      | _ when opposite (is_own b o name) -> 0
       | 1 -> readable_labels b e (fields_of e ty)
       | 2 when 0 < input_asks e ty (node_start b name) ->
         set_name o name numbered_name
