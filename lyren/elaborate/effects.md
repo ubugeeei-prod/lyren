@@ -59,12 +59,15 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   and log too. Neither is the better, and
   [chapter 28](../.x/spec/28-computation.md#effects) asks for an annotation.
   Here every such partial application is unsupported `effects`, also one
-  whose wider type would be the better. So are a row with several open variables
-  that meets one with more effects than the variables name, since no rule says
-  which of them takes the rest, and a failure that meets a payload of another
-  type through a variable. A local whose effects a call left open gives each use
-  effects of its own. A cell and a local that is lent exclusively are one
-  place for all uses, and [chapter 9](../.x/spec/09-types.md#inference-contract)
+  whose wider type would be the better. A row with several open variables
+  takes the effects that the arguments before it gave to them, as `f` in
+  `run : (a -> a / e) -> (a -> a / d) -> (f : a -> a / (e, d)) -> ...` does
+  after two functions that log and fail. With any other effect it is unsupported,
+  since no rule says which variable takes the rest. So is a failure that meets a
+  payload of another type through a variable. A local whose effects a call left
+  open gives each use effects of its own. A cell and a local that is lent
+  exclusively are one place for all uses, and
+  [chapter 9](../.x/spec/09-types.md#inference-contract)
   never generalizes what can be written. So such a use is unsupported until the
   local states its type, as `let held : cell (u32 -> u32 / log) := cell (make 1)`
   does.
