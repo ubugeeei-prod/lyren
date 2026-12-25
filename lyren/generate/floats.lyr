@@ -96,20 +96,24 @@ let emit_float_words :=
       emit_operand g b operand
     )
 
+// Start the step that names a number of the format, and give its variable.
+let begin_float :=
+  | (g : bytes) (ty at : u32) : u32 -> match ty = type_f32 with
+    | true  -> (
+      let word := fresh_variable g at;
+      let _    := emit_binding g word;
+      word
+    )
+    | false -> (
+      let (low, _) := begin_step g at;
+      low
+    )
+
 // The value of two numbers of one format under an operator, rounded once.
 let float_operation :=
   | (g b : bytes) (ty operator first second at : u32) : (u32, u32) -> (
-    let result := match ty = type_f32 with
-      | true  -> (
-        let word := fresh_variable g at;
-        let _    := emit_binding g word;
-        word
-      )
-      | false -> (
-        let (low, _) := begin_step g at;
-        low
-      );
-    let _ := match operator with
+    let result := begin_float g ty at;
+    let _      := match operator with
       | 43 -> emit_float_call g b "sum"        ty first second
       | 45 -> emit_float_call g b "difference" ty first second
       | 42 -> emit_float_call g b "product"    ty first second
@@ -137,6 +141,70 @@ let lower_quotient :=
             failed_pair (mismatched g b (sibling_of b left) right_type left_type)
         )
       | _  -> not_lowered g at
+  )
+
+// fma x y z, which is x * y + z rounded once. The operands run left to right, but the
+// input of a pipeline, which is z, runs first. So does any z after two numerals, which
+// run nothing: then z shows the type, and one of x and y does otherwise.
+let lower_fused :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let first  := next_sibling b (first_child b node);
+    let second := sibling_of b first;
+    let third  := sibling_of b second;
+    let at     := node_start b node;
+    let whole  := match third with
+      | 0 -> false
+      | _ -> next_sibling b third = 0;
+    let input := piped_input b node;
+    let early := match true with
+      | _ when opposite whole       -> false
+      | _ when open_operand b third -> false
+      | _ when 0 < input            -> true
+      | _                           -> untyped_operands b first;
+    match true with
+      | _ when opposite whole -> failed_pair (lacking g lacking_input at)
+      | _ when early -> (
+        let addend := lower g b third;
+        let (ty, _) := addend;
+        let left  := lower_as g b first  ty;
+        let right := lower_as g b second ty;
+        fused_numbers g b node (left, right, addend)
+      )
+      | _ -> (
+        let (left, right) := lower_operands g b first;
+        let (ty, _)       := left;
+        let addend := lower_as g b third ty;
+        fused_numbers g b node (left, right, addend)
+      )
+  )
+
+let lower_as :=
+  | (g b : bytes) (operand ty : u32) : (u32, u32) -> (
+    let _ := expect g b operand ty;
+    lower g b operand
+  )
+
+let fused_numbers :=
+  | (g b : bytes) (node : u32) (operands : ((u32, u32), (u32, u32), (u32, u32)))
+    : (u32, u32) -> (
+    let ((ty, x), (other, y), (last, z)) := operands;
+    let first  := next_sibling b (first_child b node);
+    let second := next_sibling b first;
+    let at     := node_start b node;
+    match true with
+      | _ when generation_failed g      -> (0, 0)
+      | _ when opposite (float_type ty) -> not_lowered g (node_start b first)
+      | _ when opposite (other = ty) ->
+        failed_pair (mismatched g b second other ty)
+      | _ when opposite (last = ty)  ->
+        failed_pair (mismatched g b (next_sibling b second) last ty)
+      | _ -> (
+        let result := begin_float g ty at;
+        let _      := emit_float_call g b "fused" ty x y;
+        let _      := emit_float_words g b ty z;
+        let _      := emit_byte g 59;
+        (ty, result)
+      )
   )
 
 // The operator =, which the units of the prelude have no use for, asks whether

@@ -68,7 +68,8 @@ join these files in this order.
 19. [wide.lyr](wide.lyr) runs numbers of more than 64 bits, and
     [quotients.lyr](quotients.lyr) divides them.
 20. [quadruple.lyr](quadruple.lyr) rounds to `float 128` and runs its
-    operators, with whole numbers of any size.
+    operators, with whole numbers of any size. [fused.lyr](fused.lyr) runs
+    `fma` for every format in the same way.
 21. [lanes.lyr](lanes.lyr) runs [vectors and masks](operators.md#lanes).
 22. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
 23. [slices.lyr](slices.lyr) makes the slices `xs[a..b]` and runs `slice.get`.

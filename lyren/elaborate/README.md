@@ -100,7 +100,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     of a fixed width, and gives numerals alone their default.
 23. [bits.lyr](bits.lyr) checks the shifts, `~` and what `&`, `|` and `^` ask
     beyond the rule of a sum.
-24. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`.
+24. [division.lyr](division.lyr) checks `div`, `mod`, `quot` and `rem`, and
+    [fused.lyr](fused.lyr) `fma`.
 25. [lanes.lyr](lanes.lyr) checks [vectors and masks](lanes.md).
 26. [conversions.lyr](conversions.lyr) converts between integer types and
     finds in the guards around a conversion that the value fits.
@@ -382,7 +383,7 @@ input and never returns, a constructor for each integer type, such
 as `u8 : u8 -> u8` in `u8 3`, the constructors
 `f32 : f32 -> f32` and `f64 : f64 -> f64`, `checked.add`, `overflowing.add` and `saturating.add` on two integers of
 one type and the same forms of `sub` and `mul`, `ieee.equal` and `bits.equal`
-on two numbers of one floating type, `bits.u32`, `bits.u64`, `bits.f32` and
+on two numbers of one floating type, [`fma`](rules.md) on three, `bits.u32`, `bits.u64`, `bits.f32` and
 `bits.f64`, which join a number and its bits, the storage words `box` and
 `box.init : a -> box a / alloc, fail oom`, `arena : u32 -> provider` and `alloc`,
 which makes a handler of a provider, the types `oom`, `zero_divisor`, `bounds`,

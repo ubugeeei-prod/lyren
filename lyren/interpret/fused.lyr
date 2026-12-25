@@ -1,0 +1,201 @@
+// Run fma x y z of chapter 14: x * y + z, exact, and rounded once as chapter 15 asks.
+// The product and the sum are whole numbers of wide.lyr times a power of two, so one
+// path serves every format.
+
+// Whether a call's head is the prelude's fma.
+let names_fused :=
+  | (b v : bytes) (head : u32) : bool -> match true with
+    | _ when opposite (fused_word b head) -> false
+    | _ when local_place b v head         -> false
+    | _                                   -> lookup_declaration b v head = 0
+
+// The operands run from left to right, but the input of a pipeline, which is z, runs
+// first, see run_input. All of them run before a numeral takes their format, which any
+// other operand shows.
+let evaluate_fused :=
+  | (b v : bytes) (left at : u32) : u32 -> (
+    let right := operand_after b left;
+    let last  := operand_after b right;
+    let whole := match last with
+      | 0 -> false
+      | _ -> next_sibling b last = 0;
+    match whole with
+      | false -> lacking v lacking_call at
+      | true  -> (
+        let first  := run_operand b v left;
+        let second := run_operand b v right;
+        let third  := run_operand b v last;
+        let shown  := shown_format b v left  first  0;
+        let seen   := shown_format b v right second shown;
+        let word   := shown_format b v last  third  seen;
+        let _      := match run_halted v with
+          | true  -> 0
+          | false -> (
+            let _ := settled_operand v first  word at;
+            let _ := settled_operand v second word at;
+            settled_operand v third word at
+          );
+        match true with
+          | _ when run_halted v               -> 0
+          | _ when opposite (float_word word) -> lacking v lacking_expression at
+          | _ -> fused_result v word first second third at
+      )
+  )
+
+let operand_after :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> next_sibling b node
+
+let run_operand :=
+  | (b v : bytes) (node : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> evaluate b v node take_consume
+
+// The format that an earlier operand showed, or else the one that this operand does:
+// where it is written, or in its value. Zero is none.
+let shown_format :=
+  | (b v : bytes) (node value seen : u32) : u32 -> match seen with
+    | _ when run_halted v -> 0
+    | 0 -> match value_kind v value = value_float with
+      | true  -> value_second v value
+      | false -> addition_width b v node
+    | _ -> seen
+
+// A NaN gives the quiet NaN, and so do an infinity times zero and an infinity less an
+// infinity. Where the product is zero or z is infinite, z itself is the result, but two
+// zeros give a negative one only if both are negative.
+let fused_result :=
+  | (v : bytes) (word first second third at : u32) : u32 -> (
+    let (minus, high,  low)   := float_parts v word first;
+    let (less,  upper, lower) := float_parts v word second;
+    let (last,  top,   rest)  := float_parts v word third;
+    let left     := float_rank word high  low;
+    let right    := float_rank word upper lower;
+    let added    := float_rank word top   rest;
+    let negative := opposite (same_sign minus less);
+    let same     := same_sign negative last;
+    let endless  := 2 < left + right;
+    match true with
+      | _ when left = rank_nan  -> quiet_nan v word at
+      | _ when right = rank_nan -> quiet_nan v word at
+      | _ when added = rank_nan -> quiet_nan v word at
+      | _ when 1 = left * right -> match added with
+        | 2 -> third
+        | _ -> fused_sum v word first second (third, added) (negative, last) at
+      | _ when left + right = 2 -> quiet_nan v word at
+      | _ when endless -> match added with
+        | 2 when opposite same -> quiet_nan v word at
+        | _                    -> infinite_float v word negative at
+      | _ when rank_zero < added -> third
+      | _ when same              -> third
+      | _                        -> signed_float v word 0 0 false at
+  )
+
+// The exact product of two finite numbers that are not zero, and z, which comes with
+// its rank. Each sign follows. The records from free on are left for the work.
+let fused_sum :=
+  | (v : bytes) (word first second : u32) (third : (u32, u32)) (signs : (bool, bool))
+    (at : u32) : u32 -> (
+    let (addend, rank)   := third;
+    let (negative, last) := signs;
+    let free := load_word v 12;
+    let _    := take_steps v 16;
+    let (x, left)        := fused_opened v word first  at;
+    let (y, right)       := fused_opened v word second at;
+    let product := wide_times v x y 0 at;
+    let unit    := left + right - fused_one word;
+    match rank with
+      | _ when run_halted v -> 0
+      | 0 -> fused_rounded v word product unit negative free at
+      | _ -> (
+        let (z, below) := fused_opened v word addend at;
+        let whole := (product, unit, negative);
+        match unit < below with
+          | true  -> fused_joined v word (z, below, last) whole free at
+          | false -> fused_joined v word whole (z, below, last) free at
+      )
+  )
+
+// The significand of a finite number that is not zero as a whole number, and the
+// exponent of its lowest bit. fused_one is that of the number one.
+let fused_opened :=
+  | (v : bytes) (word value at : u32) : (u32, u32) -> match quad_word word with
+    | true  -> (
+      let (whole, field) := quad_opened v value at;
+      (whole, float_offset + field)
+    )
+    | false -> (
+      let (_, high, low)    := float_parts v word value;
+      let (upper, lower, e) := opened_float word (high, low);
+      (new_value v value_u32 lower 0 upper at, e - 63)
+    )
+
+let fused_one :=
+  | (word : u32) : u32 -> match quad_word word with
+    | true  -> float_offset + quad_bias
+    | false -> float_one word
+
+// The sum of two numbers, each a whole number, its exponent and its sign, the one with
+// the higher exponent first. It moves up until its lowest bit stands where that of the
+// other does. A product has at most 226 bits. So past 342 bits the other one stays
+// below the lowest bit of the first one moved up by 116, which is more than a format
+// keeps, and only tells that something is there.
+let fused_joined :=
+  | (v : bytes) (word : u32) (above under : (u32, u32, bool)) (free at : u32) : u32 -> (
+    let (large, high, minus) := above;
+    let (small, low,  less)  := under;
+    let far := 342 < high - low;
+    let (moved, added) := match true with
+      | _ when run_halted v -> (0, 0)
+      | _ when far          -> (116, new_value v value_u32 1 0 0 at)
+      | _                   -> (high - low, small);
+    let lifted := match run_halted v with
+      | true  -> 0
+      | false -> wide_shift v large moved true 0 at;
+    let order := match run_halted v with
+      | true  -> order_below
+      | false -> number_order v lifted added;
+    let same := same_sign minus less;
+    let sign := match order = order_below with
+      | true  -> less
+      | false -> minus;
+    let (more, rest) := match order = order_below with
+      | true  -> (added, lifted)
+      | false -> (lifted, added);
+    let operator := match same with
+      | true  -> 43
+      | false -> 45;
+    let zero := match order = order_same with
+      | true  -> opposite same
+      | false -> false;
+    match true with
+      | _ when run_halted v -> 0
+      | _ when zero -> (
+        let _ := store_word v 12 free;
+        signed_float v word 0 0 false at
+      )
+      | _ -> (
+        let whole := wide_joined v operator more rest 0 at;
+        fused_rounded v word whole (high - moved) sign free at
+      )
+  )
+
+// The number nearest to a whole number above zero whose lowest bit has an exponent. The
+// records from free on held only the work and are free again.
+let fused_rounded :=
+  | (v : bytes) (word whole exponent : u32) (negative : bool) (free at : u32) : u32 ->
+    match true with
+      | _ when run_halted v   -> 0
+      | _ when quad_word word -> quad_rounded v word whole exponent negative free at
+      | _ -> (
+        let (high, low, unit) := match number_apart v whole with
+          | 0 -> numeral_bits v whole exponent
+          | _ -> wide_bits v whole exponent at;
+        match run_halted v with
+          | true  -> 0
+          | false -> (
+            let _ := store_word v 12 free;
+            rounded_float v word high low unit negative at
+          )
+      )

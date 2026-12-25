@@ -80,7 +80,7 @@ output and a verdict. These files follow.
 | | [wide.lyr](wide.lyr) reads the numerals of numbers of more than one word and lowers what these numbers need. |
 | | [helpers.lyr](helpers.lyr) lists the functions that the operations of long integers call, and writes each once. |
 | | [bounds.lyr](bounds.lyr) writes those that add, subtract and multiply. |
-| | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers `+`, `-`, `*`, `/`, the orders, `ieee.equal` and `bits.equal`. `bits.u64 x` and its siblings give the variables of the number another type. |
+| | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers `+`, `-`, `*`, `/`, `fma`, the orders, `ieee.equal` and `bits.equal`. `bits.u64 x` and its siblings give the variables of the number another type. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of integers. |
 | | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of integers and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
@@ -117,7 +117,7 @@ after the outcome, see [Values](#values). These four write the program of a test
 [runtime_vectors.lyr](runtime_vectors.lyr), [runtime_events.lyr](runtime_events.lyr)
 and the program with one LF between them and compile the result with C0. If the first
 line of the program says `with floats`, also join
-[runtime_floats.lyr](runtime_floats.lyr) after runtime_quotients.lyr, and if it ends in
+the files of [floats.files](floats.files) after runtime_quotients.lyr, and if it ends in
 `with host` the files of a [recorded run](../interpret/record.md#who-reads-it) before
 the program. `P` has no restriction either and writes the program of a user, which joins
 [another runtime](program.md). A malformed image, table or answer of `E` is an

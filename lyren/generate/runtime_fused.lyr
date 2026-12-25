@@ -1,0 +1,230 @@
+// fma x y z of the program: x * y + z, exact, and rounded once. It joins after
+// runtime_floats.lyr, which describes a significand and rounds it. A number of 128 bits
+// is four words here, the lowest one first.
+
+// What the operands ask for, given what each of them is and whether the product and z
+// have one sign. A NaN has no result, and neither has an infinity times zero or less
+// an infinity.
+let fused_invalid  := 0
+
+let fused_infinite := 1
+
+let fused_addend   := 2
+
+let fused_zero     := 3
+
+let fused_product  := 4
+
+let fused_both     := 5
+
+let fused_sense :=
+  | (left right added : u32) (alike : bool) : u32 -> match true with
+    | _ when left = rank_nan  -> fused_invalid
+    | _ when right = rank_nan -> fused_invalid
+    | _ when added = rank_nan -> fused_invalid
+    | _ when left * right = 1 -> match added with
+      | 0 -> fused_product
+      | 1 -> fused_both
+      | _ -> fused_addend
+    | _ when left + right = 2 -> fused_invalid
+    | _ when 2 < left + right -> match added with
+      | 2 -> match alike with
+        | true  -> fused_infinite
+        | false -> fused_invalid
+      | _ -> fused_infinite
+    | _ when 0 < added -> fused_addend
+    | _ -> match alike with
+      | true  -> fused_addend
+      | false -> fused_zero
+
+let f32_fused :=
+  | (x y z : u32) : u32 -> (
+    let sign  := float_sign x + float_sign y;
+    let left  := f32_rank (float_magnitude x);
+    let right := f32_rank (float_magnitude y);
+    let added := f32_rank (float_magnitude z);
+    match fused_sense left right added (sign = float_sign z) with
+      | 0 -> 2143289344
+      | 1 -> sign + 2139095040
+      | 2 -> z
+      | 3 -> 0
+      | 4 -> f32_product x y
+      | _ -> f32_fused_sum x y z
+  )
+
+// The product of two significands of 24 bits is exact in two words. Both it and z move
+// down a bit, which holds nothing, so that the sum has room, and the one of the lower
+// exponent on to that of the other one. It loses a bit only when it moves by more than
+// fifteen, and then a difference keeps all but two of its bits.
+let f32_fused_sum :=
+  | (x y z : u32) : u32 -> (
+    let (field, first)  := f32_significand (float_magnitude x);
+    let (other, second) := f32_significand (float_magnitude y);
+    let (last,  addend) := f32_significand (float_magnitude z);
+    let (low, high)     := word_product first second;
+    let unit  := field + other - 4222;
+    let sign  := float_sign x + float_sign y;
+    let above := match unit < last with
+      | true  -> last
+      | false -> unit;
+    let (a, b)    := f64_lowered low high   (above - unit + 1);
+    let (c, d)    := f64_lowered 0   addend (above - last + 1);
+    let (e, f, s) := fused_pair (a, b) (c, d) sign (float_sign z);
+    match jammed e f with
+      | 0 -> 0
+      | _ -> (
+        let (exponent, under, upper) := f64_raised (above + 1) e f;
+        f32_rounded s exponent (jammed upper under)
+      )
+  )
+
+// The sum of two magnitudes with their signs, and its sign.
+let fused_pair :=
+  | (first second : (u32, u32)) (sign other : u32) : (u32, u32, u32) -> (
+    let (a, b) := first;
+    let (c, d) := second;
+    match true with
+      | _ when sign = other -> (
+        let (low, high) := wide_sum a b c d;
+        (low, high, sign)
+      )
+      | _ when wide_below a b c d -> (
+        let (low, high) := wide_difference c d a b;
+        (low, high, other)
+      )
+      | _ -> (
+        let (low, high) := wide_difference a b c d;
+        (low, high, sign)
+      )
+  )
+
+let f64_fused :=
+  | (low high other other_high last last_high : u32) : (u32, u32) -> (
+    let sign  := float_sign high + float_sign other_high;
+    let left  := f64_rank low   (float_magnitude high);
+    let right := f64_rank other (float_magnitude other_high);
+    let added := f64_rank last  (float_magnitude last_high);
+    match fused_sense left right added (sign = float_sign last_high) with
+      | 0 -> (0, 2146959360)
+      | 1 -> (0, sign + 2146435072)
+      | 2 -> (last, last_high)
+      | 3 -> (0, 0)
+      | 4 -> f64_product low high other other_high
+      | _ -> f64_fused_sum sign (low, high) (other, other_high) (last, last_high)
+  )
+
+// As f32_fused_sum, with an exact product of 106 bits in four words. The one of the
+// lower exponent loses a bit only when it moves by more than 21.
+let f64_fused_sum :=
+  | (sign : u32) (x y z : (u32, u32)) : (u32, u32) -> (
+    let (low,   high)       := x;
+    let (other, other_high) := y;
+    let (last,  last_high)  := z;
+    let (field, a, b)       := f64_significand low   (float_magnitude high);
+    let (least, c, d)       := f64_significand other (float_magnitude other_high);
+    let (added, e, f)       := f64_significand last  (float_magnitude last_high);
+    let unit  := field + least - 5118;
+    let above := match unit < added with
+      | true  -> added
+      | false -> unit;
+    let first  := fused_lowered (fused_words (a, b) (c, d)) (above - unit + 1);
+    let second := fused_lowered (0, 0, e, f) (above - added + 1);
+    let (whole, s) := fused_total first second sign (float_sign last_high);
+    let (p, q, r, t) := whole;
+    match jammed (jammed p q) (jammed r t) with
+      | 0 -> (0, 0)
+      | _ -> fused_rounded s (above + 1) whole
+  )
+
+// The exact product of two numbers of 64 bits.
+let fused_words :=
+  | (first second : (u32, u32)) : (u32, u32, u32, u32) -> (
+    let (a, b) := first;
+    let (c, d) := second;
+    let (lowest, carry)   := word_product a c;
+    let (inner, inner_up) := word_product b c;
+    let (outer, outer_up) := word_product a d;
+    let (whole, whole_up) := word_product b d;
+    let (part, part_up)   := wide_sum inner inner_up carry 0;
+    let (rest, rest_up)   := wide_sum outer outer_up part  0;
+    let (half, half_up)   := wide_sum whole whole_up part_up 0;
+    let (under, upper)    := wide_sum half half_up rest_up 0;
+    (lowest, rest, under, upper)
+  )
+
+// Shifted right by any count, with the bits lost jammed.
+let fused_lowered :=
+  | (words : (u32, u32, u32, u32)) (count : u32) : (u32, u32, u32, u32) -> (
+    let (a, b, c, d) := words;
+    match true with
+      | _ when 127 < count -> (
+        let under := jammed (jammed 0 a) b;
+        (jammed (jammed under c) d, 0, 0, 0)
+      )
+      | _ when 31 < count  -> fused_lowered (jammed b a, c, d, 0) (count - 32)
+      | _ when count = 0   -> words
+      | _ -> (
+        let scale := float_power count;
+        let up    := float_power (32 - count);
+        let last  := jammed (a / scale + b % scale * up) (a % scale);
+        (last, b / scale + c % scale * up, c / scale + d % scale * up, d / scale)
+      )
+  )
+
+// As fused_pair, on four words.
+let fused_total :=
+  | (first second : (u32, u32, u32, u32)) (sign other : u32)
+    : ((u32, u32, u32, u32), u32) -> match true with
+    | _ when sign = other             -> (fused_sum first second, sign)
+    | _ when fused_below first second -> (fused_difference second first,  other)
+    | _                               -> (fused_difference first  second, sign)
+
+let fused_below :=
+  | (first second : (u32, u32, u32, u32)) : bool -> (
+    let (a, b, c, d) := first;
+    let (e, f, g, h) := second;
+    match wide_same c d g h with
+      | true  -> wide_below a b e f
+      | false -> wide_below c d g h
+  )
+
+let fused_sum :=
+  | (first second : (u32, u32, u32, u32)) : (u32, u32, u32, u32) -> (
+    let (a, b, c, d) := first;
+    let (e, f, g, h) := second;
+    let (low, next)   := wide_sum a b e f;
+    let (third, last) := wide_sum c d g h;
+    let (under, over) := match wide_below low next a b with
+      | true  -> wide_sum third last 1 0
+      | false -> (third, last);
+    (low, next, under, over)
+  )
+
+let fused_difference :=
+  | (first second : (u32, u32, u32, u32)) : (u32, u32, u32, u32) -> (
+    let (a, b, c, d) := first;
+    let (e, f, g, h) := second;
+    let (low, next)   := wide_difference a b e f;
+    let (third, last) := wide_difference c d g h;
+    let (under, over) := match wide_below a b e f with
+      | true  -> wide_difference third last 1 0
+      | false -> (third, last);
+    (low, next, under, over)
+  )
+
+// Raise the highest bit of a number that is not zero to the top. Then its upper half
+// keeps all that a format does.
+let fused_rounded :=
+  | (sign exponent : u32) (words : (u32, u32, u32, u32)) : (u32, u32) -> (
+    let (a, b, c, d) := words;
+    match true with
+      | _ when d = 0 -> fused_rounded sign (exponent - 32) (0, a, b, c)
+      | _ when 2147483647 < d ->
+        f64_rounded sign exponent (jammed (jammed c b) a) d
+      | _ -> (
+        let next := c * 2 + b / 2147483648;
+        let last := b * 2 + a / 2147483648;
+        fused_rounded sign (exponent - 1)
+          (a * 2, last, next, d * 2 + c / 2147483648)
+      )
+  )
