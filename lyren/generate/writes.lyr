@@ -169,11 +169,21 @@ let lower_write :=
       | false -> 0;
     match true with
       | _ when opposite named -> lower_element_write g b node
-      | _ when whole = 0      -> write_local g b node target
+      | _ when whole = 0      -> write_named g b node target
       | _ -> (
         let written := sibling_of b (first_child b node);
         write_whole g b target written whole (node_start b node)
       )
+  )
+
+let write_named :=
+  | (g b : bytes) (node target : u32) : (u32, u32) -> (
+    let (held, record) := match node_kind b target = tree_select with
+      | true  -> part_records g b target
+      | false -> (0, 0);
+    match is_array held with
+      | true  -> write_array_field g b node target held record
+      | false -> write_local g b node target
   )
 
 // x := e; and p.y := e; of a value each of whose words has a record in the table of the
@@ -218,11 +228,14 @@ let lower_element_write :=
       | false -> 0;
     let at    := node_start b node;
     let start := node_start b operand;
-    let owner := named_owner g b operand;
+    let root  := match inner_type g b operand with
+      | 0 -> operand
+      | _ -> outer_array b operand;
+    let owner := named_owner g b root;
     let fixed := match owner with
       | 0 -> false
       | _ -> opposite (local_mutable g (owner - 1));
-    let named := node_kind b (unwrapped b operand) = tree_name;
+    let named := node_kind b (unwrapped b root) = tree_name;
     let plain := match true with
       | _ when index = 0              -> false
       | _ when selects_range b target -> false
@@ -230,7 +243,7 @@ let lower_element_write :=
       | _ when node_with b node tree_assignment role_update -> named
       | _                                                   -> false;
     let access := match plain with
-      | true  -> access_of g b operand
+      | true  -> access_of g b root
       | false -> unstated_place;
     match access with
       | unstated_place -> not_lowered g at
@@ -244,7 +257,9 @@ let lower_element_write :=
 
 let write_element :=
   | (g b : bytes) (node operand index at : u32) : (u32, u32) -> (
-    let (found, block) := lend_local g b operand;
+    let (found, block) := match inner_type g b operand with
+      | 0 -> lend_local g b operand
+      | _ -> lend_inner g b (unwrapped b operand);
     let (_, element, extent, start) := viewed g found block;
     let limit := length_from extent block;
     let place := match generation_failed g with
@@ -258,7 +273,7 @@ let write_element :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when checked_type g b written ty element = 0 -> (0, 0)
-      | _ when opposite (still_lent g b operand) ->
+      | _ when opposite (still_lent g b (outer_array b operand)) ->
         failed_pair (refuse g violated_ownership (node_start b operand))
       | _ -> (
         let _ := fill_element g b element block start place value at;
