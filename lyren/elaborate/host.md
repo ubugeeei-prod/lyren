@@ -76,7 +76,7 @@ A port and a connection are numbers, which the system gives. A program should us
 | --- | --- | --- |
 | `open_port` | `string -> u32 -> result u32 u32 / net` | Listens at an address and a port, where 0 stands for a free one |
 | `read_port` | `u32 -> result u32 u32 / net` | The number of the port at which a listener is |
-| `drop_peer` | `u32 -> result () u32 / net` | Closes a listener or a connection |
+| `drop_peer` | `u32 -> result () u32 / net` | Closes a listener or a connection. Any other descriptor stays open and is an error |
 | `take_peer` | `u32 -> result u32 u32 / async, net` | The next caller of a listener |
 | `call_peer` | `string -> u32 -> result u32 u32 / async, net` | A connection to an address and a port |
 | `hear_peer` | `u32 -> u32 -> result bytes u32 / async, net` | The next bytes, at most as many as the second input says and at most 65,536. None mean that the other end sends no more |
@@ -85,6 +85,8 @@ A port and a connection are numbers, which the system gives. A program should us
 An address has the form `127.0.0.1`. Another text is `err 22`, and so is a port above
 65,535. The four with `async` have no form without it, and the other tasks run until they
 are complete, see [connections beside the tasks](../generate/turns.md#connections-beside-the-tasks).
+The number of an error is that of the system, so nobody at a port is `err 111` on Linux and
+`err 61` on macOS. `named` of `env.std.host` knows both.
 
 ## Handlers and recorded runs
 

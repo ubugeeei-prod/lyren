@@ -11,9 +11,10 @@
 // The kinds are 4 for take_peer, 5 for call_peer, 6 for hear_peer and 7 for tell_peer. A
 // request that has its answer is of kind 8, and its last three words are the answer.
 //
-// The errors of Linux that are none here: 11, there is nothing yet, 103, a caller has
-// left before the program took it, 106, the connection stands, and 114 and 115, it
-// does not stand yet.
+// These errors are none here. The first number is that of Linux and the second one that
+// of macOS, and neither system gives one of the other here: 11 and 35, there is nothing
+// yet, 103 and 53, a caller has left before the program took it, 106 and 56, the
+// connection stands, 114 and 37, and 115 and 36, it does not stand yet.
 
 // A stream that does not block and that closes at exec.
 let stream_kind := 526337
@@ -96,18 +97,20 @@ let host_read_port :=
     let _      := set_word place 0  0;
     let _      := set_word place 32 28;
     let at     := host_ring (0, 0, 0, place);
-    let answer := host_socket (102, socket, at, at + 32, "");
+    let answer := host_socket (102, socket, at, at + 32, place);
     match host_failed answer with
       | true  -> (1, 0 - answer)
       | false -> (0, get (place, 2) * 256 + get (place, 3))
   )
 
-// First end both ways, since a task that waits holds a second descriptor.
+// First end both ways, since a task that waits holds a second descriptor. That also
+// tells what is no socket, 88 or 38, which stays open, since it is not of the program.
 let host_drop_peer :=
-  | (_ : bytes) (socket : u32) : (u32, u32) -> (
-    let _ := host_socket (96, socket, 2, 0, "");
-    settled (host_close socket)
-  )
+  | (_ : bytes) (socket : u32) : (u32, u32) ->
+    match 0 - host_socket (96, socket, 2, 0, "") with
+      | 38 -> (1, 38)
+      | 88 -> (1, 88)
+      | _  -> settled (host_close socket)
 
 let driver_net :=
   | (m : bytes) (request first second third : u32) : u32 ->
@@ -117,13 +120,19 @@ let driver_net :=
       | 6 -> ask_later m request second third
       | _ -> (
         let given := host_socket (89, first, second, third, m);
-        match given with
-          | 4294967285 -> (
+        match nothing_yet given with
+          | true  -> (
             let _ := block_put m request 7 first;
             wait_ready m request
           )
-          | _          -> settle_net m request given
+          | false -> settle_net m request given
       )
+
+let nothing_yet :=
+  | (answer : u32) : bool -> match 0 - answer with
+    | 11 -> true
+    | 35 -> true
+    | _  -> false
 
 let ask_later :=
   | (m : bytes) (request socket count : u32) : u32 -> (
@@ -161,7 +170,10 @@ let call_again :=
     let answer := host_socket (85, socket, 0, 16, place);
     match 0 - answer with
       | 0   -> 1
+      | 56  -> 1
       | 106 -> 1
+      | 36  -> wait_ready m request
+      | 37  -> wait_ready m request
       | 114 -> wait_ready m request
       | 115 -> wait_ready m request
       | _   -> (
@@ -225,6 +237,8 @@ let take_caller :=
     let caller := host_socket (86, block_word m request 7, 0, 0, "");
     match 0 - caller with
       | 11  -> wait_ready m request
+      | 35  -> wait_ready m request
+      | 53  -> take_caller m request
       | 103 -> take_caller m request
       | _ when host_failed caller -> settle_net m request caller
       | _ -> (
@@ -242,9 +256,9 @@ let hear_octets :=
       | true  -> wanted
       | false -> 65536;
     let at    := built_room m count;
-    let given := host_read (block_word m request 7, at, count, m);
+    let given := host_socket (91, block_word m request 7, at, count, m);
     match given with
-      | 4294967285               -> wait_ready m request
+      | _ when nothing_yet given -> wait_ready m request
       | _ when host_failed given -> settle_net m request given
       | _                        -> answer_net m request 0 (built_octets m given) given
   )

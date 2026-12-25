@@ -64,5 +64,3 @@ The way there:
    until they change.
 
 The [operations of the host](../../elaborate/host.md#connections) stay as they are.
-
-macOS has no connections yet, and each function gives an error there.

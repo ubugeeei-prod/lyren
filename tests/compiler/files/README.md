@@ -31,8 +31,8 @@ system without them, or a Linux before 6.5, says `no rings`, and the suite passe
 
 [sockets.lyr](sockets.lyr) asks for the
 [sockets](../../../lyren/compiler/backends/native/socket_process.lyr) that LRPC adds, both
-ends of one connection over the address 127.0.0.1. macOS says `no sockets` until it has
-that call, see [no_sockets.txt](no_sockets.txt).
+ends of one connection over the address 127.0.0.1. The errors of the two systems have other
+numbers, and the program writes those of Linux.
 
 An LRP6 program has the same calls without those for reports. The
 [file module](../../../lyren/std/next/fs.md) of the next dialect runs on it.

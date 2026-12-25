@@ -1,0 +1,184 @@
+// The routine of socket_process.lyr on macOS, appended after darwin_files.lyr. It takes
+// the calls of host_socket by their numbers on Linux and asks the library for the same.
+// The name of socket has the place index, and the others follow it as the arms here do.
+//
+// An error keeps the number that macOS gives it. The program ignores SIGPIPE from its
+// start, so no send has to ask for that.
+let socket_calls :=
+  | (b : bytes) (index : u32) : u32 -> (
+    let _ := region (b, 6);
+    let _ := socket_open b index;
+    let _ := socket_state b index;
+    let _ := socket_names b (index + 4);
+    let _ := socket_flags b;
+    let _ := socket_connect b (index + 6);
+    let _ := socket_places  b (index + 8);
+    // Any other call: mov w0,#-22
+    let _ := arm b "\xa0\x02\x80\x12";
+    scalar (b, 6)
+  )
+
+// Go on behind this arm unless the call has the number. The place stays in x11 and its
+// size in w12 until the first call of the library.
+let when_call :=
+  | (b : bytes) (number : u32) : u32 -> (
+    // ldur w9,[x20,#-24] / cmp w9,#number
+    let _ := arm b "\x89\x82\x5e\xb8";
+    let _ := instruction b (1895825727 + 1024 * number);
+    pending b unequal
+  )
+
+let end_call :=
+  | (b : bytes) (index other : u32) : u32 -> (
+    let _ := library_call b index;
+    let _ := checked_result b 6 0;
+    resolve b other
+  )
+
+// A stream that closes at exec and does not block, which takes two more calls here:
+// fcntl (socket, F_SETFD, FD_CLOEXEC) and fcntl (socket, F_SETFL, O_NONBLOCK).
+let socket_open :=
+  | (b : bytes) (index : u32) : u32 -> (
+    let other := when_call b 82;
+    // ldur w0,[x20,#-20] / mov w1,#1 / mov w2,#0
+    let _ := arm b "\x80\xc2\x5e\xb8\x21\x00\x80\x52\x02\x00\x80\x52";
+    let _ := library_call b index;
+    // cmn w0,#1
+    let _      := arm b "\x1f\x04\x00\x31";
+    let failed := pending b equal;
+    // str w0,[sp,#128] / mov w1,#2 / mov w9,#1
+    let _ := arm b "\xe0\x83\x00\xb9\x41\x00\x80\x52\x29\x00\x80\x52";
+    let _ := pushed_call b 10;
+    // ldr w0,[sp,#128] / mov w1,#4 / mov w9,#4
+    let _ := arm b "\xe0\x83\x40\xb9\x81\x00\x80\x52\x89\x00\x80\x52";
+    let _ := pushed_call b 10;
+    // ldr w0,[sp,#128]
+    let _ := arm b "\xe0\x83\x40\xb9";
+    let _ := scalar (b, 6);
+    let _ := resolve b failed;
+    let _ := checked_result b 6 0;
+    resolve b other
+  )
+
+// The argument of fcntl that varies goes on the stack:
+// str x9,[sp,#-16]! / call / add sp,sp,#16
+let pushed_call :=
+  | (b : bytes) (index : u32) : u32 -> (
+    let _ := arm b "\xe9\x0f\x1f\xf8";
+    let _ := library_call b index;
+    arm b "\xff\x43\x00\x91"
+  )
+
+// accept without the address of the caller, shutdown and listen.
+let socket_state :=
+  | (b : bytes) (index : u32) : u32 -> (
+    let accepts := when_call b 86;
+    // ldur w0,[x20,#-20] / mov x1,#0 / mov x2,#0
+    let _    := arm b "\x80\xc2\x5e\xb8\x01\x00\x80\xd2\x02\x00\x80\xd2";
+    let _    := end_call b (index + 1) accepts;
+    let ends := when_call b 96;
+    // ldp w0,w1,[x20,#-20]
+    let _       := arm b "\x80\x86\x7d\x29";
+    let _       := end_call b (index + 2) ends;
+    let listens := when_call b 100;
+    let _       := arm b "\x80\x86\x7d\x29";
+    end_call b (index + 3) listens
+  )
+
+// getsockname writes to the start of the place, whose size lies at 32. setsockopt
+// sets SO_REUSEADDR, the only option that a program asks for.
+let socket_names :=
+  | (b : bytes) (index : u32) : u32 -> (
+    let names := when_call b 102;
+    // cmp w12,#36
+    let _ := arm b "\x9f\x91\x00\x71";
+    let _ := condition b below trap;
+    // ldur w0,[x20,#-20] / mov x1,x11 / add x2,x11,#32
+    let _    := arm b "\x80\xc2\x5e\xb8\xe1\x03\x0b\xaa\x62\x81\x00\x91";
+    let _    := end_call b index names;
+    let sets := when_call b 108;
+    // cmp w12,#4
+    let _ := arm b "\x9f\x11\x00\x71";
+    let _ := condition b below trap;
+    // ldur w0,[x20,#-20] / mov w1,#0xffff / mov w2,#4 / mov x3,x11 / mov w4,#4
+    let _ := arm b "\x80\xc2\x5e\xb8\xe1\xff\x9f\x52\x82\x00\x80\x52";
+    let _ := arm b "\xe3\x03\x0b\xaa\x84\x00\x80\x52";
+    end_call b (index + 1) sets
+  )
+
+// F_DUPFD_CLOEXEC is 67 and not 1030, and O_NONBLOCK 4 and not 2048.
+let socket_flags :=
+  | (b : bytes) : u32 -> (
+    let other := when_call b 144;
+    // ldp w0,w1,[x20,#-20] / ldur w9,[x20,#-12]
+    let _ := arm b "\x80\x86\x7d\x29\x89\x42\x5f\xb8";
+    // cmp w1,#1030 / mov w10,#67 / csel w1,w10,w1,eq
+    let _ := arm b "\x3f\x18\x10\x71\x6a\x08\x80\x52\x41\x01\x81\x1a";
+    // cmp w9,#2048 / mov w10,#4 / csel w9,w10,w9,eq
+    let _ := arm b "\x3f\x01\x20\x71\x8a\x00\x80\x52\x49\x01\x89\x1a";
+    let _ := pushed_call b 10;
+    let _ := checked_result b 6 0;
+    resolve b other
+  )
+
+// A second connect does not tell here why the first one failed, so ask for that before:
+// getsockopt (socket, SOL_SOCKET, SO_ERROR, place, size). index is that of getsockopt,
+// which connect follows.
+let socket_connect :=
+  | (b : bytes) (index : u32) : u32 -> (
+    let other := when_call b 85;
+    // mov w9,#4 / stp wzr,w9,[sp,#128] / ldur w0,[x20,#-20] / mov w1,#0xffff
+    let _ := arm b "\x89\x00\x80\x52\xff\x27\x10\x29\x80\xc2\x5e\xb8\xe1\xff\x9f\x52";
+    // mov w2,#0x1007 / add x3,sp,#128 / add x4,sp,#132
+    let _ := arm b "\xe2\x00\x82\x52\xe3\x03\x02\x91\xe4\x13\x02\x91";
+    let _ := library_call b index;
+    // ldr w9,[sp,#128] / cmp w9,#0
+    let _    := arm b "\xe9\x83\x40\xb9\x3f\x01\x00\x71";
+    let well := pending b equal;
+    // neg w0,w9
+    let _ := arm b "\xe0\x03\x09\x4b";
+    let _ := scalar (b, 6);
+    let _ := resolve b well;
+    let _ := region (b, 6);
+    let _ := socket_place   b;
+    let _ := socket_address b;
+    end_call b (index + 1) other
+  )
+
+let socket_places :=
+  | (b : bytes) (index : u32) : u32 -> (
+    let sends := when_call b 89;
+    let _     := socket_place b;
+    let _     := end_call b index sends;
+    let hears := when_call b 91;
+    let _     := socket_place b;
+    let _     := end_call b (index + 1) hears;
+    let binds := when_call b 99;
+    let _     := socket_place   b;
+    let _     := socket_address b;
+    end_call b (index + 2) binds
+  )
+
+// The socket, the part of the place and its size in x0, x1 and x2, and no flags in x3.
+let socket_place :=
+  | (b : bytes) : u32 -> (
+    // ldp w1,w2,[x20,#-16] / subs w10,w12,w1
+    let _ := arm b "\x81\x0a\x7e\x29\x8a\x01\x01\x6b";
+    let _ := condition b below trap;
+    // cmp w2,w10
+    let _ := arm b "\x5f\x00\x0a\x6b";
+    let _ := condition b above trap;
+    // add x1,x11,x1 / ldur w0,[x20,#-20] / mov w3,#0
+    arm b "\x61\x01\x01\x8b\x80\xc2\x5e\xb8\x03\x00\x80\x52"
+  )
+
+// An address starts with its size and the family here, an octet each, where Linux has
+// the family in two.
+let socket_address :=
+  | (b : bytes) : u32 -> (
+    // cmp w2,#16
+    let _ := arm b "\x5f\x40\x00\x71";
+    let _ := condition b unequal trap;
+    // mov w10,#528 / strh w10,[x1]
+    arm b "\x0a\x42\x80\x52\x2a\x00\x00\x79"
+  )

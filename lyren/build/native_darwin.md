@@ -48,7 +48,7 @@ cat "$native/darwin_host.lyr" >> "$work/arm64.lyr"
 bash .x/join.sh "$core"/{layout_wide,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$native/process_entry.lyr" > "$work/bind.lyr"
 bash .x/join.sh "$native/memory.lyr" "$work/arm64.lyr" \
-  "$native"/{process_table,darwin_threads,darwin_files,darwin_process}.lyr > "$work/link.lyr"
+  "$native"/{process_table,darwin_threads,darwin_files,darwin_sockets,darwin_process}.lyr > "$work/link.lyr"
 bash .x/join.sh "$core"/{layout,lexer,modules,image,signatures,expressions,variants,emit,clauses}.lyr \
   "$native"/{linux_x64,process}.lyr lyren/build/native.lyr > "$work/lyr.lyr"
 
@@ -331,7 +331,11 @@ on Linux. Here each request answers ENOSYS too, and the program reads its files 
 
 LRPC adds `host_socket` of
 [socket_process.lyr](../compiler/backends/native/socket_process.lyr), the calls for
-connections. Here each request answers ENOSYS for now, so a program cannot open one.
+connections, by their numbers on Linux.
+[darwin_sockets.lyr](../compiler/backends/native/darwin_sockets.lyr) asks libSystem for the
+same. It turns an address into the form that macOS has, sets by hand what Linux takes with
+`socket`, and asks for the error of a connection before it connects again, since a second
+`connect` does not tell it here. The errors keep their numbers.
 
 ### Worker threads
 
