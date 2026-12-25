@@ -57,7 +57,9 @@ let later :=
 
 Each word has its own [region](README.md). Of two boxes from different arenas in one
 pair, the one of the longer arena may leave the shorter one. Only a call and a match
-join what their results reach, since they give one value for all paths.
+join what their results reach, since they give one value for all paths. If such a result
+has several owners, `region_shared` marks what they reach. One of them may reach less,
+so if it leaves an arena of that set, the program is unsupported and not rejected.
 
 ## Not yet
 
