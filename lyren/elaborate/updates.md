@@ -37,6 +37,8 @@ error, and one of any other name an ownership error.
   element of a field and `f xs[0][i]` one of an element. `xs[i].x` and `xs[j].y` are
   never the same place, and `xs[i].y` may lie in `xs[1]`. What stands behind a second
   index is not told apart. An element of a [vector](vectors.md) is lent likewise.
+  No type tells the length of one in a field, so there the numerals below 4096 have places
+  of their own, and `f p.xs[4096]` is unsupported.
 - `xs[i].y := e;` writes a field of an element, where `f xs[i].y` could take it. The index
   runs before `e`, as in `xs[i] := e;`. In a vector the field is lent until the write is
   done, so `e` may read `xs` and may not push to it, take an element out or write the

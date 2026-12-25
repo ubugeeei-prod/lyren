@@ -52,8 +52,8 @@ let main :=
   `e` may write `p.n`, but not `p` or `p.xs`. No proof reads the length of such a vector
   yet. So its index requests `fail bounds`, and behind a guard such as
   `i < vector.len p.xs` a row without that failure is still an effect error.
-  `f p.xs[0]` for a `mut` input, `mem.swap p.xs[0] p.xs[1]` and `p.ys[0].x := e;` are
-  unsupported.
+  `f p.xs[0]` for a `mut` input, `mem.swap p.xs[0] p.xs[1]` and `p.ys[0].x := e;` work
+  as without the field, but `p.rows[0][1] := e;` for a vector of arrays is unsupported.
 - **Lending an element.** `f xs[i]` for a `mut` input lends the element where it lies,
   and `f xs[i].x` a field of it, as in an [array](updates.md). While the loan lives, a
   push, a pop, a move of `xs`, a call that takes `xs` and any index that may be `i` are
@@ -143,4 +143,5 @@ show which index is refuted, and those of
 [loans](../.x/tests/ownership/allocation/vector_lent.lyr) which element may be lent.
 Those of [fields](../.x/tests/ownership/allocation/vector_fields.lyr) show a write in an
 element and a loan of one that owns something, and those of
-[places](../.x/tests/ownership/allocation/vector_places.lyr) a vector in a field.
+[places](../.x/tests/ownership/allocation/vector_places.lyr) and
+[their parts](../.x/tests/ownership/allocation/vector_field_parts.lyr) a vector in a field.

@@ -1,0 +1,450 @@
+// MEM.ALLOC - 26, Usage and lifetime, and 43, Collection storage: a mut input, an exchange
+// and a write of a field that take an element of a vector which a field holds.
+
+// Each index is checked against the length of then.
+let lent := (
+  id := "MEM.ALLOC.236",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let held := (n : u32, xs : vector u32)
+
+    let next : mut u32 -> () / state :=
+      | n -> (n := n + 1;)
+
+    let twice : mut held -> u32 -> () / state, fail bounds :=
+      | p i -> (
+        next p.xs[i];
+        next p.xs[i];
+      )
+
+    let main :=
+      | () -> (
+        let p := mut (held (n := 5, xs := of 1 2));
+        next p.xs[0];
+        twice p 1;
+        let a := with (attempt bounds) (twice p 2);
+        (a, p.xs[0], p.xs[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err bounds, 2, 4)",
+    native := pass,
+  ),
+)
+
+// Two numerals name two elements, and another field is apart from both.
+let pair_lent := (
+  id := "MEM.ALLOC.237",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let held := (n : u32, xs : vector u32)
+
+    let add : mut u32 -> mut u32 -> () / state :=
+      | a b -> (
+        a := a + b;
+        b := 0;
+      )
+
+    let main :=
+      | () -> (
+        let p := mut (held (n := 5, xs := of 1 2));
+        add p.xs[0] p.xs[1];
+        add p.xs[1] p.n;
+        (p.xs[0], p.xs[1], p.n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(3, 5, 0)",
+    native := pass,
+  ),
+)
+
+// An exchange takes an element and a field, and e may write the other field.
+let exchanged := (
+  id := "MEM.ALLOC.238",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let held := (n : u32, xs : vector u32)
+
+    let main :=
+      | () -> (
+        let p := mut (held (n := 5, xs := of 1 2));
+        let a := mem.replace p.xs[0] 9;
+        let b := mem.replace p.xs[1] (
+          p.n := 7;
+          a + p.xs[0]
+        );
+        mem.swap p.xs[0] p.xs[1];
+        mem.swap p.xs[1] p.n;
+        let c := with (attempt bounds) (mem.replace p.xs[2] 9);
+        (a, b, c, p.xs[0], p.xs[1], p.n)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(1, 2, err bounds, 10, 7, 9)",
+    native := pass,
+  ),
+)
+
+// A write of one field leaves the rest of the element. The index is checked first.
+let part_written := (
+  id := "MEM.ALLOC.239",
+  source := raw """
+    let slots := arena 99
+
+    let point := (x : u32, y : u8)
+
+    let line := (n : u32, ps : vector point)
+
+    let make : () -> line / alloc, state :=
+      | () -> (
+        let ps := mut (vector.empty_in slots ());
+        vector.push (point (x := 1, y := 2)) ps;
+        vector.push (point (x := 3, y := 4)) ps;
+        line (n := 5, ps := ps)
+      )
+
+    let main :=
+      | () -> (
+        let p := mut (make ());
+        p.ps[0].x := 9;
+        p.ps[1].y := p.ps[0].y + 5;
+        let a := with (attempt bounds) (
+          p.ps[2].x := (
+            p.n := 0;
+            1
+          );
+        );
+        let n := p.n;
+        p.ps[1].x := (
+          p.n := 6;
+          p.ps[0].x + 1
+        );
+        (a, n, p.n, p.ps[0].x, p.ps[0].y, p.ps[1].x, p.ps[1].y)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err bounds, 5, 6, 9, 2, 10, 7)",
+    native := pass,
+  ),
+)
+
+// The callee drops the old box, and the vector keeps the new one.
+let owner_lent := (
+  id := "MEM.ALLOC.240",
+  source := raw """
+    let slots := arena 99
+
+    let hold := (n : u32, xs : vector (box u32))
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let make : () -> hold / alloc, state, fail oom :=
+      | () -> (
+        let xs := mut (vector.empty_in slots ());
+        vector.push (box 1) xs;
+        vector.push (box 2) xs;
+        hold (n := 5, xs := xs)
+      )
+
+    let put : mut (box u32) -> u32 -> () / alloc, state, fail oom :=
+      | b n -> (b := box n;)
+
+    let main :=
+      | () -> (
+        let p := mut (make ());
+        put p.xs[0] 7;
+        (look p.xs[0], look p.xs[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(7, 2)",
+    destroys := ("box", "hold", "box", "box", "vector",),
+    native := pass,
+  ),
+)
+
+// A right side that fails leaves the old box.
+let owner_kept := (
+  id := "MEM.ALLOC.241",
+  source := raw """
+    let slots := arena 99
+
+    let hold := (n : u32, xs : vector (box u32))
+
+    let look : ref (box u32) -> u32 :=
+      | (box n) -> n
+
+    let make : () -> hold / alloc, state, fail oom :=
+      | () -> (
+        let xs := mut (vector.empty_in slots ());
+        vector.push (box 1) xs;
+        vector.push (box 2) xs;
+        hold (n := 5, xs := xs)
+      )
+
+    let main :=
+      | () -> (
+        let p := mut (make ());
+        let a := with (attempt bounds) (p.xs[0] := box (look p.xs[5]););
+        p.xs[1] := box 6;
+        (a, look p.xs[0], look p.xs[1])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err bounds, 1, 6)",
+    destroys := ("box", "hold", "box", "box", "vector",),
+    native := pass,
+  ),
+)
+
+// One element may not go to two inputs.
+let one_twice := (
+  id := "MEM.ALLOC.242",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let held := (n : u32, xs : vector u32)
+
+    let add : mut u32 -> mut u32 -> () / state :=
+      | a b -> (
+        a := a + b;
+        b := 0;
+      )
+
+    let main :=
+      | () -> (
+        let p := mut (held (n := 5, xs := of 1 2));
+        add p.xs[0] p.xs[0];
+        p.n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 22, text := "p.xs[0] p.xs[0]"),
+    message := "Both inputs would write one element.",
+  ),
+)
+
+// An index that is no numeral may name any element.
+let any_element := (
+  id := "MEM.ALLOC.243",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let held := (n : u32, xs : vector u32)
+
+    let add : mut u32 -> mut u32 -> () / state :=
+      | a b -> (
+        a := a + b;
+        b := 0;
+      )
+
+    let main :=
+      | () -> (
+        let p := mut (held (n := 5, xs := of 1 2));
+        let i := u32 1;
+        add p.xs[0] p.xs[i];
+        p.n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 23, text := "p.xs[0] p.xs[i]"),
+    message := "Nothing tells i apart from 0 here.",
+  ),
+)
+
+// A push could move the element that a loan names.
+let push_during := (
+  id := "MEM.ALLOC.244",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let held := (n : u32, xs : vector u32)
+
+    let same : mut {r} u32 -> mut {r} u32 :=
+      | x -> x
+
+    let main :=
+      | () -> (
+        let p := mut (held (n := 5, xs := of 1 2));
+        let k := same p.xs[0];
+        vector.push 3 p.xs;
+        k := 5;
+        p.n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 20, text := "p.xs"),
+    message := "k is still in use.",
+  ),
+)
+
+// The right side of a write of a field may not push either.
+let push_inside := (
+  id := "MEM.ALLOC.245",
+  source := raw """
+    let slots := arena 99
+
+    let point := (x : u32, y : u8)
+
+    let line := (n : u32, ps : vector point)
+
+    let make : () -> line / alloc, state :=
+      | () -> (
+        let ps := mut (vector.empty_in slots ());
+        vector.push (point (x := 1, y := 2)) ps;
+        vector.push (point (x := 3, y := 4)) ps;
+        line (n := 5, ps := ps)
+      )
+
+    let main :=
+      | () -> (
+        let p := mut (make ());
+        p.ps[0].x := (
+          vector.push (point (x := 0, y := 0)) p.ps;
+          1
+        );
+        p.n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 19, text := "p.ps"),
+    message := "The write still has a loan of p.ps[0].x.",
+  ),
+)
+
+// A shared loan of the record lends its elements only for reading.
+let shared := (
+  id := "MEM.ALLOC.246",
+  source := raw """
+    let r := arena 400
+
+    let of : u32 -> u32 -> vector u32 / alloc, state :=
+      | a b -> (
+        let xs := mut (vector.empty_in r ());
+        vector.push a xs;
+        vector.push b xs;
+        xs
+      )
+
+    let held := (n : u32, xs : vector u32)
+
+    let next : mut u32 -> () / state :=
+      | n -> (n := n + 1;)
+
+    let set : ref held -> () / state, fail bounds :=
+      | p -> next p.xs[0]
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 17, text := "p.xs[0]"),
+    message := "next needs a mut loan.",
+  ),
+)
