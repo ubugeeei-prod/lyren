@@ -173,7 +173,10 @@ shasum -a 256 -c native.sha256
 Run from this directory on x86-64 Linux. The seed translates B0 records
 to ELF. It takes no path argument. Compile the backend with native C0,
 then reproduce both tools with the freshly built backend. Neither MLIR
-nor clang is needed for this path.
+nor clang is needed for this path. The seed does not know the
+[routines](../../c0/core/calling-convention.md#runtime) that C0 writes today, so its
+programs differ from those of the backend, which reproduces itself from its
+second generation on.
 
 ```
 set -e
@@ -192,10 +195,14 @@ sed '/^[[:space:]]*\/\//d' "$core"/{layout,lexer,modules,image,signatures,expres
   "$core/b0_entry.lyr" > "$work/compiler.lyr"
 "$work/c0" < "$work/compiler.lyr" > "$work/rebuilt.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
-"$work/lower" < "$work/rebuilt.b0" > "$work/c0.next"
 "$work/lower" < "$work/linux.b0" > "$work/lower.next"
-cmp "$work/c0" "$work/c0.next"
-cmp "$work/lower" "$work/lower.next"
+chmod 700 "$work/lower.next"
+"$work/lower.next" < "$work/linux.b0" > "$work/lower.last"
+cmp "$work/lower.next" "$work/lower.last"
+"$work/lower.next" < "$work/rebuilt.b0" > "$work/c0.next"
+chmod 700 "$work/c0.next"
+"$work/c0.next" < "$work/compiler.lyr" > "$work/last.b0"
+cmp "$core/compiler.b0" "$work/last.b0"
 ```
 
 The [standalone build](../../../../.x/standalone.lyr) checks the same

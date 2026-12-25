@@ -8,6 +8,13 @@
 # The seed does not recognize the helper functions that C0 writes today. What it
 # lowers is right, but takes about eight times the instructions. So the seed
 # lowers only C0 and the lowerer, whose own code for both is fast again.
+#
+# A new seed, made from the lowerer of this tree, would lower them as fast. Then
+# these second steps can go: the two lines below that start with "$w/lower" and
+# lower.b0 with them, the second `lower` and `c0` of linux_tools in .x/boot.sh, and
+# those of .x/standalone.lyr. The suites could take the seed again, see
+# first_lowerer in tests/compiler/schedule.lyr. A seed that takes `env.memory`
+# could lower the linker, too.
 set -euo pipefail
 w=$1
 c=lyren/bootstrap/c0/core
