@@ -57,7 +57,9 @@ value (2, 2, 7, 11)
 - **Taking.** `vector.pop xs`, in [pops.lyr](pops.lyr), gives the last element as an
   option. The vector forgets it first, and its slot serves the next push.
 - **Writing.** `xs[i] := e;` checks i before it runs e, so a failure of either leaves
-  the old element. It is dropped once the new one stands in its place. `xs[i].y := e;`
+  the old element. It is dropped once the new one stands in its place. `xs` may be a
+  field, as in `p.xs[i] := e;`: e may write `p.n` and nothing that holds the vector, so
+  the word of the vector is read once, before the index. `xs[i].y := e;`
   does the same with the words of one field and keeps the others.
 - **Lending.** `f xs[i]` for a `mut` input checks i, then takes the words of the element
   out of the buffer and puts them back after the call, also after one that fails, as for
