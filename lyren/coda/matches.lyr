@@ -57,20 +57,23 @@ let lower_match :=
   )
 
 // Fast switch check: unguarded match on bool, i32-sized int, option, result,
-// or inline sum with at least one literal/tag arm before any catch-all.
+// inline sum, or recursive sum with at least one literal/tag arm before catch-all.
 let coda_can_switch :=
   | (b e : bytes) (ty arms : u32) : bool -> (
-    let ok_ty := match type_kind e ty with
+    let st    := coda_unloan e ty;
+    let ok_ty := match type_kind e st with
       | 1  -> true
       | 7  -> true
       | 33 -> true
-      | 43 -> coda_is_inline_sum e ty
-      | _  -> match coda_is_int e ty with
-        | true  -> opposite (coda_is_wide e ty)
+      | 43 -> match coda_is_inline_sum e st with
+        | true  -> true
+        | false -> coda_is_heap_sum e st
+      | _  -> match coda_is_int e st with
+        | true  -> opposite (coda_is_wide e st)
         | false -> false;
     match ok_ty with
       | false -> false
-      | true  -> coda_switch_arms_ok b e ty arms 0
+      | true  -> coda_switch_arms_ok b e st arms 0
   )
 
 let coda_switch_arms_ok :=
@@ -125,19 +128,23 @@ let coda_arm_guard :=
 let lower_match_switch :=
   | (b e f : bytes) (subj_ty svs arms join_blk : u32) (tail : bool) (at : u32)
     : bool -> (
+    let st   := coda_unloan e subj_ty;
     let base := load_word f ir_scratch_top_off;
-    let (count, def_arm) := coda_collect_cases b e f base subj_ty arms 0 at;
+    let (count, def_arm) := coda_collect_cases b e f base st arms 0 at;
     match true with
       | _ when elaborate_failed e -> false
       | _ when count = 0          -> false
       | _ -> (
-        let _       := store_word f ir_scratch_top_off (base + count);
-        let _       := coda_sort_cases f base 1 count;
+        let _     := store_word f ir_scratch_top_off (base + count);
+        let _     := coda_sort_cases f base 1 count;
+        let scrut := match coda_is_heap_sum e st with
+          | true  -> heap_read_sum_tag e f st (ir_vlist_at f svs) at
+          | false -> ir_vlist_at f svs;
         let cstart  := ir_case_start f;
         let _       := coda_push_switch_blks e f base 0 count at;
         let def_blk := ir_new_block e f 0 0 at;
-        let _       := ir_end_switch f (ir_vlist_at f svs) cstart count def_blk 0 0;
-        let r1      := coda_emit_switch_arms b e f subj_ty svs base cstart 0 count
+        let _       := ir_end_switch f scrut cstart count def_blk 0 0;
+        let r1      := coda_emit_switch_arms b e f st svs base cstart 0 count
           join_blk tail at;
         let _  := store_word f ir_scratch_top_off base;
         let _  := ir_enter_block f def_blk;
@@ -147,7 +154,7 @@ let lower_match_switch :=
             false
           )
           | _ -> (
-            let _ := coda_bind_pattern b e f (first_child b def_arm) subj_ty svs at;
+            let _ := coda_bind_pattern b e f (first_child b def_arm) st svs at;
             coda_lower_arm_body b e f (clause_body b def_arm) join_blk tail
           );
         match r1 with
@@ -370,7 +377,7 @@ let coda_lower_arm_body :=
 let coda_test_pattern :=
   | (b e f : bytes) (pat ty vstart at : u32) : (u32, u32) -> (
     let (head, held) := pattern_parts b pat;
-    let t := resolve e ty;
+    let t := coda_unloan e ty;
     match true with
       | _ when elaborate_failed e -> (0, 0)
       | _ when coda_plain_pattern b e pat ->
@@ -416,25 +423,26 @@ let coda_test_held_name :=
       | 1  -> (
         let t_ok := emit_binary e f op_eq (ir_vlist_at f vstart)
           (emit_const32 e f 1 at) at;
-        let (p_ok, pw) := coda_test_pattern b e f held (type_first e t)
-          (vstart + 1) at;
-        (emit_binary e f op_and t_ok p_ok at, 1 + pw)
+        let pty := type_first e t;
+        let pw  := coda_flat_count e pty at;
+        (coda_short_and_test b e f t_ok held pty (vstart + 1) at, 1 + pw)
       )
       | 69 -> (
         let t_ok := emit_binary e f op_eq (ir_vlist_at f vstart)
           (emit_const32 e f 1 at) at;
-        let (p_ok, ok_w) := coda_test_pattern b e f held (type_first e t)
-          (vstart + 1) at;
+        let ok_t  := type_first e t;
+        let ok_w  := coda_flat_count e ok_t at;
         let err_w := coda_flat_count e (type_second e t) at;
-        (emit_binary e f op_and t_ok p_ok at, 1 + ok_w + err_w)
+        (coda_short_and_test b e f t_ok held ok_t (vstart + 1) at, 1 + ok_w + err_w)
       )
       | 70 -> (
         let t_ok := emit_binary e f op_eq (ir_vlist_at f vstart)
           (emit_const32 e f 0 at) at;
-        let ok_w := coda_flat_count e (type_first e t) at;
-        let (p_ok, err_w) := coda_test_pattern b e f held (type_second e t)
-          (vstart + 1 + ok_w) at;
-        (emit_binary e f op_and t_ok p_ok at, 1 + ok_w + err_w)
+        let ok_w  := coda_flat_count e (type_first e t) at;
+        let err_t := type_second e t;
+        let err_w := coda_flat_count e err_t at;
+        (coda_short_and_test b e f t_ok held err_t (vstart + 1 + ok_w) at,
+          1 + ok_w + err_w)
       )
       | 0 when coda_opens_nominal b e head     -> (
         let inner := match 0 < fields_of e t with
@@ -450,19 +458,21 @@ let coda_test_held_name :=
       )
 
 let coda_test_ctor :=
-  | (b e f : bytes) (ctor held t vstart at : u32) : (u32, u32) -> (
-    let (tag, poff, _) := coda_ctor_info e t ctor at;
-    let tot  := coda_flat_count e t at;
-    let t_ok := emit_binary e f op_eq (ir_vlist_at f vstart)
-      (emit_const32 e f tag at) at;
-    match held with
-      | 0 -> (t_ok, tot)
-      | _ -> (
-        let pty := coda_ctor_payload e ctor t at;
-        let (p_ok, _) := coda_test_pattern b e f held pty (vstart + poff) at;
-        (emit_binary e f op_and t_ok p_ok at, tot)
+  | (b e f : bytes) (ctor held t vstart at : u32) : (u32, u32) ->
+    match coda_is_heap_sum e t with
+      | true  -> heap_test_ctor b e f ctor held t (ir_vlist_at f vstart) at
+      | false -> (
+        let (tag, poff, _) := coda_ctor_info e t ctor at;
+        let tot  := coda_flat_count e t at;
+        let t_ok := emit_binary e f op_eq (ir_vlist_at f vstart)
+          (emit_const32 e f tag at) at;
+        match held with
+          | 0 -> (t_ok, tot)
+          | _ -> (
+            let pty := coda_ctor_payload e ctor t at;
+            (coda_short_and_test b e f t_ok held pty (vstart + poff) at, tot)
+          )
       )
-  )
 
 let coda_test_tuple_or_rec :=
   | (b e f : bytes) (elem t vstart at : u32) : (u32, u32) -> match elem with
@@ -519,7 +529,7 @@ let coda_test_tuple :=
 let coda_bind_pattern :=
   | (b e f : bytes) (pat ty vstart at : u32) : u32 -> (
     let (head, held) := pattern_parts b pat;
-    let t := resolve e ty;
+    let t := coda_unloan e ty;
     match true with
       | _ when elaborate_failed e -> 0
       | _ -> match node_kind b head with
@@ -578,11 +588,15 @@ let coda_bind_held_name :=
       )
       | 0 when 0 < coda_declared_ctor b e head -> (
         let ctor := coda_declared_ctor b e head - 1;
-        let (_, poff, _) := coda_ctor_info e t ctor at;
-        let tot := coda_flat_count e t at;
-        let _   := coda_bind_pattern b e f held (coda_ctor_payload e ctor t at)
-          (vstart + poff) at;
-        tot
+        match coda_is_heap_sum e t with
+          | true  -> heap_bind_ctor b e f ctor held t (ir_vlist_at f vstart) at
+          | false -> (
+            let (_, poff, _) := coda_ctor_info e t ctor at;
+            let tot := coda_flat_count e t at;
+            let _   := coda_bind_pattern b e f held (coda_ctor_payload e ctor t at)
+              (vstart + poff) at;
+            tot
+          )
       )
       | _ -> unsupported e missing_pattern (node_start b head)
 

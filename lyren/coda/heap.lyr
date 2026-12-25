@@ -1,0 +1,439 @@
+// Flat-memory runtime for next_coda: bump allocator, multi-word value load/store
+// (supporting both i32 and i64 words), cells (`cell`, `cell.get`, `cell.set`,
+// `cell.replace`), boxes (`box`, `box.init`), and recursive sum nodes.
+//
+// Memory layout (16 Wire v1 pages = 1,048,576 bytes, zero-initialized at start):
+//   [0..4)     bump cursor offset from base 4 (starts at 0, always multiple of 4)
+//   [4..end)   allocated cells, boxes, and recursive sum nodes (4-byte aligned)
+//
+// Recursive sum representation (1 i32 word):
+//   - nullary constructor with tag k: immediate odd integer `k * 2 + 1` (no alloc)
+//   - payload constructor with tag k: 4-byte aligned address `addr >= 4` holding
+//     `[i32 tag, <flattened payload words...>]`
+
+let heap_pages := 16
+
+let heap_bytes := 1048576
+
+let heap_base  := 4
+
+// Lower `cell e`: allocate flat memory for e's flattened words and store them.
+let lower_cell_new :=
+  | (b e f : bytes) (arg ty at : u32) : (u32, u32) -> match true with
+    | _ when opposite (type_kind e ty = type_cell) -> (
+      let _ := unsupported e missing_type_form at;
+      (0, 0)
+    )
+    | _ when arg = 0 -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | _ when 0 < next_sibling b arg -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | _ -> (
+      let inner := resolve e (type_first e ty);
+      let (vs, _) := lower_expr b e f arg false;
+      match elaborate_failed e with
+        | true  -> (0, 0)
+        | false -> ir_vlist_one e f (heap_alloc_and_store e f inner vs at) at
+    )
+
+// Lower `box e`: evaluate e, then allocate flat memory and store e's words.
+let lower_box_new :=
+  | (b e f : bytes) (arg ty at : u32) : (u32, u32) -> match true with
+    | _ when opposite (type_kind e ty = type_box) -> (
+      let _ := unsupported e missing_type_form at;
+      (0, 0)
+    )
+    | _ when arg = 0 -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | _ when 0 < next_sibling b arg -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | _ -> (
+      let inner := resolve e (type_first e ty);
+      let (vs, _) := lower_expr b e f arg false;
+      match elaborate_failed e with
+        | true  -> (0, 0)
+        | false -> ir_vlist_one e f (heap_alloc_and_store e f inner vs at) at
+    )
+
+// Lower `box.init e`: reserve the slot before evaluating e, then store e's words.
+let lower_box_select :=
+  | (b e f : bytes) (head arg ty at : u32) : (u32, u32) -> (
+    let family := first_child b head;
+    match true with
+      | _ when opposite (label_is b family "init")  -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ when opposite (type_kind e ty = type_box) -> (
+        let _ := unsupported e missing_type_form at;
+        (0, 0)
+      )
+      | _ when arg = 0 -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ when 0 < next_sibling b arg -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ -> (
+        let inner  := resolve e (type_first e ty);
+        let nbytes := heap_min_bytes (heap_type_bytes e f inner at);
+        let addr   := heap_alloc e f nbytes at;
+        let (vs, _) := lower_expr b e f arg false;
+        match elaborate_failed e with
+          | true  -> (0, 0)
+          | false -> (
+            let _ := heap_store_value e f inner addr 0 vs at;
+            ir_vlist_one e f addr at
+          )
+      )
+  )
+
+// Lower `cell.get`, `cell.set`, and `cell.replace`.
+let lower_cell_op :=
+  | (b e f : bytes) (node head arg ty at : u32) : (u32, u32) -> (
+    let family := first_child b head;
+    match cell_member_of b family with
+      | copies_contents   -> lower_cell_get b e f arg ty at
+      | stores_contents   -> lower_cell_write b e f node arg false at
+      | swaps_contents    -> lower_cell_write b e f node arg true  at
+      | no_cell_operation -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+  )
+
+let lower_cell_get :=
+  | (b e f : bytes) (arg ty at : u32) : (u32, u32) -> match true with
+    | _ when arg = 0 -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | _ when 0 < next_sibling b arg -> (
+      let _ := unsupported e missing_expression at;
+      (0, 0)
+    )
+    | _ -> (
+      let inner := coda_cell_inner e (coda_node_type b e arg);
+      let elem  := match inner with
+        | 0 -> ty
+        | _ -> inner;
+      let addr := lower_scalar b e f arg at;
+      match elaborate_failed e with
+        | true  -> (0, 0)
+        | false -> heap_load_value e f elem addr 0 at
+    )
+
+let lower_cell_write :=
+  | (b e f : bytes) (node target : u32) (swaps : bool) (at : u32) : (u32, u32) -> (
+    let val_node := match target with
+      | 0 -> 0
+      | _ -> next_sibling b target;
+    let inner := match target with
+      | 0 -> 0
+      | _ -> coda_cell_inner e (coda_node_type b e target);
+    match true with
+      | _ when val_node = 0                -> (unsupported e missing_expression at, 0)
+      | _ when 0 < next_sibling b val_node -> (unsupported e missing_expression at, 0)
+      | _ when inner = 0 -> (unsupported e missing_type_form  at, 0)
+      | _ -> (
+        let (addr, vs) := match node_detail b node = call_piped with
+          | true  -> (
+            let (ns, _) := lower_expr b e f val_node false;
+            let a := lower_scalar b e f target at;
+            (a, ns)
+          )
+          | false -> (
+            let a := lower_scalar b e f target at;
+            let (ns, _) := lower_expr b e f val_node false;
+            (a, ns)
+          );
+        match true with
+          | _ when elaborate_failed e -> (0, 0)
+          | _ when swaps -> (
+            let old := heap_load_value e f inner addr 0 at;
+            let _   := heap_store_value e f inner addr 0 vs at;
+            old
+          )
+          | _ -> (
+            let _ := heap_store_value e f inner addr 0 vs at;
+            (0, 0)
+          )
+      )
+  )
+
+// Lower a nullary constructor of a recursive sum as immediate `tag * 2 + 1`.
+let lower_heap_nullary :=
+  | (e f : bytes) (ty index at : u32) : (u32, u32) -> (
+    let tag := coda_ctor_tag e ty index;
+    ir_vlist_one e f (emit_const32 e f (tag * 2 + 1) at) at
+  )
+
+// Lower a payload constructor of a recursive sum as `[tag, payload...]` in heap.
+let lower_heap_ctor :=
+  | (b e f : bytes) (index ty arg at : u32) : (u32, u32) ->
+    match 0 < next_sibling b arg with
+    | true  -> (unsupported e missing_expression at, 0)
+    | false -> (
+      let pty := coda_ctor_payload e index ty at;
+      let (pvs, _) := lower_expr b e f arg false;
+      match elaborate_failed e with
+        | true  -> (0, 0)
+        | false -> (
+          let pbytes := heap_type_bytes e f pty at;
+          let addr   := heap_alloc e f (4 + pbytes) at;
+          let tag    := emit_const32 e f (coda_ctor_tag e ty index) at;
+          let _      := emit_store32 e f addr tag at;
+          let _      := heap_store_value e f pty addr 4 pvs at;
+          ir_vlist_one e f addr at
+        )
+    )
+
+// Test whether a recursive sum value `v` matches constructor `ctor` and `held`.
+// Short-circuits on the tag check before loading any payload from memory.
+let heap_test_ctor :=
+  | (b e f : bytes) (ctor held t v at : u32) : (u32, u32) -> (
+    let tag := coda_ctor_tag e t ctor;
+    match held with
+      | 0 -> (
+        let imm := emit_const32 e f (tag * 2 + 1) at;
+        (emit_binary e f op_eq v imm at, 1)
+      )
+      | _ -> (
+        let tag_v := heap_read_sum_tag e f t v at;
+        let t_ok  := emit_binary e f op_eq tag_v (emit_const32 e f tag at) at;
+        match coda_plain_pattern b e held with
+          | true  -> (t_ok, 1)
+          | false -> (
+            let pty      := coda_ctor_payload e ctor t at;
+            let j_atype  := load_word f ir_atype_count_off;
+            let _        := ir_push_atype e f coda_i32 at;
+            let join_blk := ir_new_block e f j_atype 1 at;
+            let hit_blk  := ir_new_block e f 0 0 at;
+            let z_vl     := ir_vlist_push e f (emit_const32 e f 0 at) at;
+            let cstart   := ir_case_start f;
+            let _        := ir_push_case e f 0 join_blk z_vl 1 at;
+            let _        := ir_end_switch f t_ok cstart 1 hit_blk 0 0;
+            let _        := ir_enter_block f hit_blk;
+            let (pvs, _) := heap_load_value e f pty v 4 at;
+            let (p_ok, _) := coda_test_pattern b e f held pty pvs at;
+            let pvl := ir_vlist_push e f p_ok at;
+            let _   := ir_end_jump f join_blk pvl 1;
+            let _   := ir_enter_block f join_blk;
+            (ir_blk_args_vstart f join_blk, 1)
+          )
+      )
+  )
+
+// Extract the constructor tag of a recursive sum value `v`.
+// If the sum has any nullary constructor, odd `v` decodes as `v >> 1`, while
+// even `v` loads `load32(v)`. Otherwise `v` is always a heap pointer.
+let heap_read_sum_tag :=
+  | (e f : bytes) (t v at : u32) : u32 -> match coda_sum_has_nullary e t with
+    | false -> emit_load32 e f v at
+    | true  -> (
+      let is_imm   := emit_binary e f op_and v (emit_const32 e f 1 at) at;
+      let j_atype  := load_word f ir_atype_count_off;
+      let _        := ir_push_atype e f coda_i32 at;
+      let join_blk := ir_new_block e f j_atype 1 at;
+      let imm_blk  := ir_new_block e f 0       0 at;
+      let ptr_blk  := ir_new_block e f 0       0 at;
+      let cstart   := ir_case_start f;
+      let _        := ir_push_case e f 0 ptr_blk 0 0 at;
+      let _        := ir_end_switch f is_imm cstart 1 imm_blk 0 0;
+      let _        := ir_enter_block f imm_blk;
+      let itag     := emit_binary e f op_shr_u v (emit_const32 e f 1 at) at;
+      let ivl      := ir_vlist_push e f itag at;
+      let _        := ir_end_jump f join_blk ivl 1;
+      let _        := ir_enter_block f ptr_blk;
+      let ptag     := emit_load32 e f v at;
+      let pvl      := ir_vlist_push e f ptag at;
+      let _        := ir_end_jump f join_blk pvl 1;
+      let _        := ir_enter_block f join_blk;
+      ir_blk_args_vstart f join_blk
+    )
+
+// Bind `held` against the heap payload of recursive sum value `v`.
+let heap_bind_ctor :=
+  | (b e f : bytes) (ctor held t v at : u32) : u32 -> (
+    let pty := coda_ctor_payload e ctor t at;
+    let (pvs, _) := heap_load_value e f pty v 4 at;
+    let _ := coda_bind_pattern b e f held pty pvs at;
+    1
+  )
+
+// Short-circuit `t_ok && test(held)` so a payload (which may hold a zeroed
+// recursive-sum pointer in `none` / wrong variant) is never dereferenced when
+// `t_ok` is 0.
+let coda_short_and_test :=
+  | (b e f : bytes) (t_ok held pty vstart at : u32) : u32 ->
+    match coda_plain_pattern b e held with
+      | true  -> t_ok
+      | false -> (
+        let j_atype  := load_word f ir_atype_count_off;
+        let _        := ir_push_atype e f coda_i32 at;
+        let join_blk := ir_new_block e f j_atype 1 at;
+        let hit_blk  := ir_new_block e f 0 0 at;
+        let z_vl     := ir_vlist_push e f (emit_const32 e f 0 at) at;
+        let cstart   := ir_case_start f;
+        let _        := ir_push_case e f 0 join_blk z_vl 1 at;
+        let _        := ir_end_switch f t_ok cstart 1 hit_blk 0 0;
+        let _        := ir_enter_block f hit_blk;
+        let (p_ok, _) := coda_test_pattern b e f held pty vstart at;
+        let pvl := ir_vlist_push e f p_ok at;
+        let _   := ir_end_jump f join_blk pvl 1;
+        let _   := ir_enter_block f join_blk;
+        ir_blk_args_vstart f join_blk
+      )
+
+let heap_alloc_and_store :=
+  | (e f : bytes) (ty vs at : u32) : u32 -> (
+    let nbytes := heap_min_bytes (heap_type_bytes e f ty at);
+    let addr   := heap_alloc e f nbytes at;
+    let _      := heap_store_value e f ty addr 0 vs at;
+    addr
+  )
+
+let heap_min_bytes :=
+  | (n : u32) : u32 -> match n < 4 with
+    | true  -> 4
+    | false -> n
+
+// Load all flattened words of `ty` from `base + byte_off` into a fresh vlist.
+let heap_load_value :=
+  | (e f : bytes) (ty base byte_off at : u32) : (u32, u32) -> (
+    let at_start := load_word f ir_atype_count_off;
+    let vc       := coda_flatten_type e f ty at;
+    let out_s    := ir_vlist_start f;
+    let _        := heap_load_words e f at_start 0 vc base byte_off at;
+    let _        := store_word f ir_atype_count_off at_start;
+    (out_s, vc)
+  )
+
+let heap_load_words :=
+  | (e f : bytes) (at_start i vc base byte_off at : u32) : u32 -> match i < vc with
+    | false -> 0
+    | true  -> match get (f, ir_atype_base + at_start + i) with
+      | 0 -> (
+        let p := heap_addr_at e f base byte_off at;
+        let v := emit_load32 e f p at;
+        let _ := ir_vlist_push e f v at;
+        heap_load_words e f at_start (i + 1) vc base (byte_off + 4) at
+      )
+      | _ -> (
+        let v := heap_load_i64 e f base byte_off at;
+        let _ := ir_vlist_push e f v at;
+        heap_load_words e f at_start (i + 1) vc base (byte_off + 8) at
+      )
+
+let heap_load_i64 :=
+  | (e f : bytes) (base byte_off at : u32) : u32 -> (
+    let p0   := heap_addr_at e f base byte_off at;
+    let lo32 := emit_load32 e f p0 at;
+    let p1   := heap_addr_at e f base (byte_off + 4) at;
+    let hi32 := emit_load32 e f p1 at;
+    let lo64 := emit_unary e f op_extend_u lo32 at;
+    let hi64 := emit_unary e f op_extend_u hi32 at;
+    let sh   := emit_binary e f op_shl hi64 (emit_const64 e f 32 0 at) at;
+    emit_binary e f op_or lo64 sh at
+  )
+
+// Store all flattened words of `ty` from vlist `vs` at `base + byte_off`.
+let heap_store_value :=
+  | (e f : bytes) (ty base byte_off vs at : u32) : u32 -> (
+    let at_start := load_word f ir_atype_count_off;
+    let vc       := coda_flatten_type e f ty at;
+    let _        := heap_store_words e f at_start 0 vc base byte_off vs at;
+    store_word f ir_atype_count_off at_start
+  )
+
+let heap_store_words :=
+  | (e f : bytes) (at_start i vc base byte_off vs at : u32) : u32 -> match i < vc with
+    | false -> 0
+    | true  -> (
+      let vid := ir_vlist_at f (vs + i);
+      match get (f, ir_atype_base + at_start + i) with
+        | 0 -> (
+          let p := heap_addr_at e f base byte_off at;
+          let _ := emit_store32 e f p vid at;
+          heap_store_words e f at_start (i + 1) vc base (byte_off + 4) vs at
+        )
+        | _ -> (
+          let _ := heap_store_i64 e f base byte_off vid at;
+          heap_store_words e f at_start (i + 1) vc base (byte_off + 8) vs at
+        )
+    )
+
+let heap_store_i64 :=
+  | (e f : bytes) (base byte_off vid at : u32) : u32 -> (
+    let lo   := emit_unary e f op_wrap vid at;
+    let hi64 := emit_binary e f op_shr_u vid (emit_const64 e f 32 0 at) at;
+    let hi   := emit_unary e f op_wrap hi64 at;
+    let p0   := heap_addr_at e f base byte_off at;
+    let _    := emit_store32 e f p0 lo at;
+    let p1   := heap_addr_at e f base (byte_off + 4) at;
+    emit_store32 e f p1 hi at
+  )
+
+// Byte footprint of flattened `ty` (4 bytes per i32, 8 bytes per i64).
+let heap_type_bytes :=
+  | (e f : bytes) (ty at : u32) : u32 -> (
+    let at_start := load_word f ir_atype_count_off;
+    let vc       := coda_flatten_type e f ty at;
+    let total    := heap_atype_bytes f at_start 0 vc 0;
+    let _        := store_word f ir_atype_count_off at_start;
+    total
+  )
+
+let heap_atype_bytes :=
+  | (f : bytes) (start i count acc : u32) : u32 -> match i < count with
+    | false -> acc
+    | true  -> (
+      let step := match get (f, ir_atype_base + start + i) with
+        | 0 -> 4
+        | _ -> 8;
+      heap_atype_bytes f start (i + 1) count (acc + step)
+    )
+
+// Bump-allocate `nbytes` (multiple of 4, >= 4) from flat memory with an
+// overflow-free bounds check (`cur < heap_bytes - heap_base - nbytes + 1`).
+let heap_alloc :=
+  | (e f : bytes) (nbytes at : u32) : u32 -> (
+    let c0    := emit_const32 e f 0  at;
+    let cur   := emit_load32  e f c0 at;
+    let bound := emit_const32 e f (heap_bytes - heap_base - nbytes + 1) at;
+    let ok    := emit_binary e f op_lt_u cur bound at;
+    let _     := emit_check e f ok at;
+    let next  := emit_binary e f op_add cur (emit_const32 e f nbytes at) at;
+    let _     := emit_store32 e f c0 next at;
+    emit_binary e f op_add cur (emit_const32 e f heap_base at) at
+  )
+
+let heap_addr_at :=
+  | (e f : bytes) (base off at : u32) : u32 -> match off with
+    | 0 -> base
+    | _ -> emit_binary e f op_add base (emit_const32 e f off at) at
+
+let emit_load32 :=
+  | (e f : bytes) (addr at : u32) : u32 -> (
+    let _ := store_word f ir_uses_mem_off 1;
+    ir_emit e f op_load32 addr 0 0 1 at
+  )
+
+let emit_store32 :=
+  | (e f : bytes) (addr val at : u32) : u32 -> (
+    let _ := store_word f ir_uses_mem_off 1;
+    ir_emit e f op_store32 addr val 0 0 at
+  )
+
+let emit_check :=
+  | (e f : bytes) (cond at : u32) : u32 -> ir_emit e f op_check cond 0 0 0 at

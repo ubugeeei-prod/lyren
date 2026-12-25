@@ -1,0 +1,184 @@
+=== cells
+// Mutable cells: cell, cell.get, cell.set, cell.replace, ref {r}, i64, records.
+let {public} pair := (
+  x : i32,
+  y : i64,
+)
+
+let {public} add_into : ref {r} (cell u32) -> u32 -> () / state r :=
+  | c n -> cell.set c (cell.get c + n)
+
+let {public} sum_cell : ref {r} (cell u32) -> u32 -> u32 / state r, diverge :=
+  | c 0 -> cell.get c
+  | c n -> (
+    add_into c n;
+    sum_cell c (n - 1)
+  )
+
+let {public} bump_pair : ref (cell pair) -> i32 -> i64 -> pair / state :=
+  | c dx dy -> (
+    let p := cell.get c;
+    cell.replace c (pair (x := p.x + dx, y := p.y + dy))
+  )
+
+let {public} pipe_cell : u32 -> u32 / state :=
+  | start -> (
+    let c := cell start;
+    let old := cell.replace c (start + 10);
+    cell.set c (old + 5);
+    cell.get c + old
+  )
+
+let {public} main : () -> i32 / state, diverge :=
+  | () -> (
+    let acc := cell (u32 0);
+    let s := sum_cell acc 10;
+    let p := cell (pair (x := 3, y := 1000000000000));
+    let old_p := bump_pair p 4 (-500000000000);
+    let cur_p := cell.get p;
+    let u := cell ();
+    let _ := cell.get u;
+    cell.set u ();
+    let opt : cell (option u32) := cell none;
+    cell.set opt (some 19);
+    let ov := match cell.get opt with
+      | some n -> n
+      | none   -> 0;
+    let ok64 := decide_bool (old_p.y = 1000000000000) &&
+      decide_bool (cur_p.y = 500000000000);
+    let bonus := match ok64 with
+      | true  -> i32 100
+      | false -> 0;
+    let pc := pipe_cell 7;
+    let ui := match s + ov + pc with
+      | 93 -> i32 93
+      | _  -> 0;
+    ui + old_p.x + cur_p.x + bonus
+  )
+
+=== boxes
+// Heap boxes: box, box.init, ref (box t), options/cells of boxes, wide payloads.
+let {public} peek_box : ref (box u32) -> u32 :=
+  | _ -> 11
+
+let {public} keep_wide : i64 -> box i64 / alloc, fail oom :=
+  | n -> box (n + 1)
+
+let {public} init_nested : u32 -> box (box u32) / alloc, fail oom :=
+  | n -> box.init (box (n * 2))
+
+let {public} swap_box_cell : ref (cell (box u32)) -> u32 -> u32 / alloc, fail oom, state :=
+  | c n -> (
+    let old := cell.replace c (box n);
+    peek_box old + peek_box (cell.replace c (box (n + 1)))
+  )
+
+let {public} main : () -> i32 / alloc, fail oom, state :=
+  | () -> (
+    let a := box (u32 7);
+    let b := init_nested 5;
+    let w := keep_wide 4294967298;
+    let c := cell (box (u32 1));
+    let s := swap_box_cell c 9;
+    let o := some (box (u32 3));
+    let ov := match o with
+      | some x -> peek_box x
+      | none   -> 0;
+    let _ := (b, w);
+    let tot := peek_box a + s + ov;
+    match tot with
+      | 44 -> 44
+      | _  -> 0
+  )
+
+=== rec_sums
+// Recursive sums: monomorphic & generic lists, binary trees (no nullary ctor),
+// nested patterns, guards, option of list, ref traversal, and cell of list.
+let {public} list :=
+  | a -> (
+    | nil
+    | cons (a, list a)
+  )
+
+let {public} tree :=
+  | k v -> (
+    | tip (k, v)
+    | node (tree k v, tree k v)
+  )
+
+let {public} len_u32 : list u32 -> u32 / diverge :=
+  | nil          -> 0
+  | cons (_, xs) -> 1 + len_u32 xs
+
+let {public} sum_acc : list u32 -> u32 -> u32 / diverge :=
+  | xs acc -> match xs with
+    | nil          -> acc
+    | cons (x, tl) -> sum_acc tl (acc + x)
+
+let {public} len_ref : ref (list u32) -> u32 / diverge :=
+  | nil          -> 0
+  | cons (_, xs) -> 1 + len_ref xs
+
+let {public} count_trues : list bool -> u32 / diverge :=
+  | nil               -> 0
+  | cons (true, rest) -> 1 + count_trues rest
+  | cons (_,    rest) -> count_trues rest
+
+let {public} pair_head : list u32 -> u32 :=
+  | cons (x, cons (y, _)) when x < y -> x + y * 10
+  | cons (x, cons (y, _))            -> x * 10 + y
+  | cons (x, nil)                    -> x
+  | nil                              -> 0
+
+let {public} opt_head : option (list u32) -> u32 :=
+  | some (cons (x, _)) -> x
+  | some nil           -> 1
+  | none               -> 2
+
+let {public} tree_sum : tree u8 i64 -> i64 / diverge :=
+  | tip (_, n)  -> n
+  | node (l, r) -> tree_sum l + tree_sum r
+
+let {public} tree_depth : ref (tree u8 i64) -> u32 / diverge :=
+  | tip (_, _)  -> 1
+  | node (l, r) -> (
+    let dl := tree_depth l;
+    let dr := tree_depth r;
+    match dl < dr with
+      | true  -> 1 + dr
+      | false -> 1 + dl
+  )
+
+let {public} build_rev : u32 -> list u32 -> list u32 / alloc, fail oom, diverge :=
+  | n acc -> match n with
+    | 0 -> acc
+    | _ -> build_rev (n - 1) (cons (n, acc))
+
+let {public} main : () -> i32 / alloc, fail oom, state, diverge :=
+  | () -> (
+    let xs := build_rev 5 nil;
+    let lr := len_ref xs;
+    let s1 := sum_acc xs 0;
+    let l1 := len_u32 (build_rev 5 nil);
+    let bs := cons (true, cons (false, cons (true, nil)));
+    let ct := count_trues bs;
+    let ph := pair_head (cons (2, cons (7, nil))) +
+      pair_head (cons (7, cons (2, nil))) +
+      pair_head (cons (9, nil)) + pair_head nil;
+    let oh := opt_head none + opt_head (some nil) + opt_head (some (cons (13, nil)));
+    let tr := node (tip (1, 5000000000), node (tip (2, -5000000000), tip (3, 42)));
+    let td := tree_depth tr;
+    let ts := tree_sum tr;
+    let st : cell (list u32) := cell nil;
+    cell.set st (cons (10, cons (20, nil)));
+    let popped := cell.replace st (cons (5, nil));
+    let popped2 := cell.replace st nil;
+    let sp := sum_acc popped 0 + sum_acc popped2 0;
+    let ok_tree := match decide_bool (ts = 42) with
+      | true  -> u32 42
+      | false -> 0;
+    let total := lr + s1 + l1 + ct + ph + oh + td + sp + ok_tree;
+    match total with
+      | 276 -> 276
+      | _   -> 0
+  )
