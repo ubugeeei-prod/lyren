@@ -1,0 +1,50 @@
+// The charges of a program on aarch64: take from a register, and leave if there was not
+// enough. An instruction holds a number below 4096, or one of pages.
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let {public} spend :=
+  | (b : bytes) (n to : u32) : u32 ->
+    take b 1 bank.budget n to
+      |> jumps.to_known b (branches.jump_if encoder.below) tables.exhausted
+
+let {public} enter :=
+  | (b : bytes) (n to : u32) : u32 ->
+    take b 0 bank.room n to
+      |> jumps.to_known b (branches.jump_if encoder.below) tables.trap
+
+let {public} leave :=
+  | (b : bytes) (n to : u32) : u32 -> give b bank.room n to
+
+// How an instruction can hold a number: as it is, as pages, or not at all.
+let amount := (
+  | held u32
+  | wide
+)
+
+let amount_of :=
+  | (n : u32) : amount -> match n with
+    | _ when n < 4096     -> held n
+    | _ when n < 16777216 -> match n % 4096 with
+      | 0 -> held (encoder.pages + n / 4096)
+      | _ -> wide
+    | _                   -> wide
+
+let take :=
+  | (b : bytes) (type x n to : u32) : u32 -> match amount_of n with
+    | held k -> encoder.take_number b type x x k to
+    | wide   ->
+      encoder.literal b bank.spare n 0 to |> encoder.take b type x x bank.spare
+
+let give :=
+  | (b : bytes) (x n to : u32) : u32 -> match amount_of n with
+    | held k -> encoder.add_number b 0 x x k to
+    | wide   ->
+      encoder.literal b bank.spare n 0 to |> encoder.add b 0 x x bank.spare

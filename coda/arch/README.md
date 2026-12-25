@@ -50,10 +50,7 @@ use the same names for the same work.
 | --- | --- |
 | `encoder` | The instructions as bytes. Each function has a line in the [table of its suite](../../tests/compiler/coda/machine/README.md#instructions) |
 | `frame` | The part of the stack that a function uses, and values that are passed without a register |
-| `moves` | The ordered moves as instructions |
-| `compute` | Operations and comparisons |
-| `actions` | Memory, streams, checks and charges |
-| `lower` | A function: its blocks, calls and edges |
+| `lower` | The functions. This can be the [shared lowerer](#with-the-shared-lowerer) |
 | `streams` | The buffers for input and output |
 | `linux`, `macos` | What this system has to know about the processor. A processor without such a file has no programs for the system |
 | `layout`, `faults` | For Linux: how a program divides its region, and what happens when an access faults |
@@ -65,7 +62,31 @@ only this processor needs, and `functions` writes the functions. `streams` has
 [calls](../system/README.md#what-a-system-provides) and fill the entries `flush`, `input`
 and `output` of [tables.lyr](../machine/tables.lyr).
 
-Both keep [what a module means](../.x/spec/semantics.md). Where the processors
+### With the shared lowerer
+
+A processor that computes in registers only, such as aarch64, takes the
+[shared lowerer](../machine/README.md#registers-only). Its `lower` has one line for that,
+and these modules write the instructions.
+
+| Module | Names | Work |
+| --- | --- | --- |
+| `bank` | `spare`, `other` | Two registers for operands that have none |
+| | `room` | The register with the room for frames |
+| `steps` | `move`, `fetch`, `keep` | Bring a value from register to register, and between registers and slots |
+| | `literal`, `number` | Write a literal into a register, or name one that has it |
+| | `hand_over`, `take_over` | Pass a value that has no register |
+| `operations` | `on_registers`, `on_number` | An operation or a comparison with its result. A test for a divisor of zero is already there |
+| | `branch`, `branch_number` | A comparison without a result, and the branch that goes if it says yes |
+| | `is_number`, `convert` | The branch for a case of a switch, and the three conversions |
+| `access` | `reach` | Test an address, and say how an instruction gets to it |
+| | `load`, `store`, `stored` | The access itself, and the register whose value a store takes |
+| `charges` | `spend`, `enter`, `leave` | Units and room |
+| `branches` | `jump`, `call`, `jump_if_zero`, `unless` | Branches as numbers, and the one for the opposite case |
+| `frame` | `plan`, `enter`, `leave`, `return` | Open and close the frame of a function |
+
+## What a module means
+
+Every processor keeps [what a module means](../.x/spec/semantics.md). Where the processors
 differ from it, the lowerer writes a test or another instruction.
 
 | Case | Meaning | aarch64 | x86-64 |
@@ -81,7 +102,8 @@ differ from it, the lowerer writes a test or another instruction.
    an assembler, see [the suite](../../tests/compiler/coda/machine/README.md#instructions).
 2. Add `bank`, `forms` and `branches`. Then `//coda:spots` with these files shows
    and checks the choice of registers.
-3. Add the modules of the second table. For Linux the module `linux` has the numbers
+3. Add the modules of the second table, and those for the
+   [shared lowerer](#with-the-shared-lowerer) if it fits. For Linux the module `linux` has the numbers
    and steps that [start.lyr](../system/linux/start.lyr) puts together. If the code
    compares each address and each frame, `faults` has nothing to do.
 4. [Add the target](../targets/README.md#add-a-target). Its list has one file of the

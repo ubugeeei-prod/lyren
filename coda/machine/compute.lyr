@@ -1,0 +1,140 @@
+// Lower the instructions of a block that only compute, on a processor that computes in
+// registers only. Its module `operations` writes them once their operands are there.
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.code
+
+let env.package.arch.bank
+
+let env.package.machine.tables
+
+let env.package.machine.constants
+
+let env.package.arch.forms
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.machine.bring
+
+let env.package.arch.operations
+
+let {public} instruction :=
+  | (b : bytes) (at v to : u32) : u32 -> match code.form b at with
+    | words.literal  -> bring.literal b v to
+    | words.pair     -> pair b at v to
+    | words.single   -> single b at v to
+    | words.calling  -> to
+    | words.acting   -> to
+    | words.charging -> to
+    | words.formless -> to
+
+let single :=
+  | (b : bytes) (at v to : u32) : u32 -> match tables.spot b v with
+    | 0 -> to
+    | _ -> (
+      let d := bring.target b v;
+      let (x, next) := bring.operand b (at + 2) bank.spare to;
+      operations.convert b at d x next |> bring.keep b v d
+    )
+
+let pair :=
+  | (b : bytes) (at v to : u32) : u32 -> match tables.spot b v with
+    | 0 -> unread b at to
+    | _ -> (
+      let d := bring.target b v;
+      value b at d to |> bring.keep b v d
+    )
+
+// A division traps if the divisor is zero.
+let trap := (
+  | never
+  | on_zero
+)
+
+let trap_of :=
+  | (b : bytes) (at : u32) : trap ->
+    match code.operation b at |> words.arithmetic_of with
+      | words.add   -> never
+      | words.sub   -> never
+      | words.mul   -> never
+      | words.div_u -> on_zero
+      | words.rem_u -> on_zero
+      | words.div_s -> on_zero
+      | words.rem_s -> on_zero
+      | words.and   -> never
+      | words.or    -> never
+      | words.xor   -> never
+      | words.shl   -> never
+      | words.shr_u -> never
+      | words.shr_s -> never
+      | words.eq    -> never
+      | words.ne    -> never
+      | words.lt_u  -> never
+      | words.lt_s  -> never
+
+// A division whose result nobody reads can still trap.
+let unread :=
+  | (b : bytes) (at to : u32) : u32 -> match trap_of b at with
+    | never   -> to
+    | on_zero -> (
+      let (y, next) := bring.operand b (at + 4) bank.other to;
+      nonzero b at y next
+    )
+
+// Trap here if the divisor of a division is zero, unless it is a literal
+// that is not.
+let nonzero :=
+  | (b : bytes) (at y to : u32) : u32 -> (
+    let v := cells.load b (at + 4);
+    match v with
+      | _ when constants.is_nonzero b v -> to
+      | _ -> (
+        let w := branches.jump_if_zero (code.type b at) y;
+        jumps.to_known b w tables.trap to
+      )
+  )
+
+// Bring the result into d. The instruction may hold one of the operands.
+let value :=
+  | (b : bytes) (at d to : u32) : u32 -> match forms.held b at with
+    | forms.neither -> (
+      let (x, y, next) := both b at to;
+      operations.on_registers b at d x y next
+    )
+    | forms.first   -> (
+      let (x, next) := bring.operand b (at + 4) bank.spare to;
+      operations.on_number b at (at + 2) d x next
+    )
+    | forms.second  -> (
+      let (x, next) := bring.operand b (at + 2) bank.spare to;
+      operations.on_number b at (at + 4) d x next
+    )
+
+let both :=
+  | (b : bytes) (at to : u32) : (u32, u32, u32) -> (
+    let (x, then) := bring.operand b (at + 2) bank.spare to;
+    let (y, next) := bring.operand b (at + 4) bank.other then;
+    match trap_of b at with
+      | never   -> (x, y, next)
+      | on_zero -> (x, y, nonzero b at y next)
+  )
+
+// The branch that goes if the comparison here says yes. No register gets the answer.
+let {public} goes :=
+  | (b : bytes) (at to : u32) : (u32, u32) -> match forms.held b at with
+    | forms.neither -> (
+      let (x, y, next) := both b at to;
+      operations.branch b at x y next
+    )
+    | forms.first   -> (
+      let (x, next) := bring.operand b (at + 4) bank.spare to;
+      operations.branch_number b at (at + 2) x next
+    )
+    | forms.second  -> (
+      let (x, next) := bring.operand b (at + 2) bank.spare to;
+      operations.branch_number b at (at + 4) x next
+    )
