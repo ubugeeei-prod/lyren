@@ -1,0 +1,216 @@
+// What next_coda relies on beyond the form of a node, a builtin or a type.
+//
+// A form that it does not know is unsupported by construction: lower_node, lower_name,
+// lower_prelude_call, lower_select_call, coda_flat_count_in and coda_check_effects list
+// what they take and refuse the rest. That is no guard for a known form whose rule says
+// more than its words, or for one that the checker starts to allow in more places. So
+// each such property has a list of its own here, and what is not on it is refused:
+//
+//   - coda_hands_on      a use by value may hand on the words of the place that it reads
+//   - coda_remakes       each use of a constant may make its value again
+//   - coda_count_values  an element of a vector takes a slot of the provider
+
+// Whether a node may stand where its value is taken. A literal, a call of a declared
+// function and a constant give a value of their own, and the parts of a group, a tuple,
+// a sequence and a match come by here one by one. Everything else may read a place that
+// keeps its value, and so does each call that gives a loan.
+let coda_hands_on :=
+  | (b e : bytes) (node at : u32) : bool -> (
+    let ty := coda_node_type b e node;
+    match node_kind b node with
+      | 8  -> true
+      | 9  -> true
+      | 10 -> true
+      | 17 -> true
+      | 29 -> true
+      | 1 when names_declared b e node   -> true
+      | 7 when calls_for_new b e node ty -> true
+      | _ when ty = 0 -> true
+      | _             -> coda_type_hands_on e (coda_unloan e ty) at
+  )
+
+let names_declared :=
+  | (b e : bytes) (node : u32) : bool -> match node_kind b node = tree_name with
+    | false -> false
+    | true  -> match marked_meaning e node with
+      | means_declared _ -> true
+      | means_local _    -> false
+      | means_prelude    -> false
+      | means_nothing    -> false
+
+let calls_for_new :=
+  | (b e : bytes) (node ty : u32) : bool -> match type_kind e ty with
+    | 8 -> false
+    | 9 -> false
+    | _ -> names_declared b e (first_child b node)
+
+// A value that is its words may be handed on. One that is the address of memory that
+// can change has one owner, and a second address of it would show the writes through
+// the first. That holds as long as the checker lets no value of the type copy. Once it
+// does, a copy needs memory of its own, which next_coda does not make.
+let coda_type_hands_on :=
+  | (e : bytes) (t at : u32) : bool -> match coda_is_words e t at with
+    | true  -> true
+    | false -> opposite (copyable e t)
+
+// Whether a copy of the words of a value is a copy of the value. A shared loan, a slice
+// and a provider are addresses too, but all their copies mean the same place.
+let coda_is_words :=
+  | (e : bytes) (ty at : u32) : bool -> (
+    let t := resolve e ty;
+    match true with
+      | _ when t = 0 -> false
+      | _ when opposite (descend_by e 4 at) -> false
+      | _ -> (
+        let held := coda_is_words_in e t at;
+        let _    := ascend_by e 4 0;
+        held
+      )
+  )
+
+let coda_is_words_in :=
+  | (e : bytes) (t at : u32) : bool -> match type_kind e t with
+    | 1  -> true
+    | 3  -> true
+    | 4  -> true
+    | 6  -> coda_nominal_is_words e t at
+    | 7  -> coda_is_words e (type_first e t) at
+    | 8  -> true
+    | 18 -> true
+    | 28 -> true
+    | 31 -> true
+    | 33 -> coda_pair_is_words e t at
+    | 43 -> coda_sum_is_words  e t at
+    | 44 -> coda_pair_is_words e t at
+    | 56 -> true
+    | _  -> coda_is_int e t
+
+let coda_nominal_is_words :=
+  | (e : bytes) (t at : u32) : bool -> match true with
+    | _ when 0 < constructors_of e t -> false
+    | _ when 0 < fields_of e t       -> coda_fields_are_words e (fields_of e t) at
+    | _                              -> coda_is_words e (type_second e t) at
+
+let coda_pair_is_words :=
+  | (e : bytes) (t at : u32) : bool -> match coda_is_words e (type_first e t) at with
+    | false -> false
+    | true  -> match type_second e t with
+      | 0 -> true
+      | _ -> coda_is_words e (type_second e t) at
+
+let coda_sum_is_words :=
+  | (e : bytes) (t at : u32) : bool -> (
+    let index := type_second e t;
+    match true with
+      | _ when family_record e index -> coda_fields_are_words e (fields_of e t) at
+      | _ when 0 < sum_shape e index -> false
+      | _ -> coda_ctors_are_words e t (first_constructor e index) at
+  )
+
+let coda_fields_are_words :=
+  | (e : bytes) (field at : u32) : bool -> match field with
+    | 0 -> true
+    | _ -> match coda_is_words e (field_type e field) at with
+      | true  -> coda_fields_are_words e (next_field e field) at
+      | false -> false
+
+let coda_ctors_are_words :=
+  | (e : bytes) (t ctor at : u32) : bool -> match ctor with
+    | 0 -> true
+    | _ -> (
+      let payload := coda_ctor_payload e ctor t at;
+      let held    := match payload with
+        | 0 -> true
+        | _ -> coda_is_words e payload at;
+      match held with
+        | false -> false
+        | true  -> coda_ctors_are_words e t
+          (later_constructor e (type_second e t) ctor) at
+    )
+
+// Whether each use of a constant may make its value again, as the function does that it
+// becomes. Nobody can tell two equal numbers, texts or arrays that nothing writes. An
+// arena is one place for the whole program, so its uses would each get a new one.
+let coda_remakes :=
+  | (e : bytes) (ty at : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t = type_array with
+      | true  -> coda_remakes e (type_first e t) at
+      | false -> coda_can_print e t at
+  )
+
+// How many values a type has: none, one, or 2 for more. A type with one value takes no
+// storage (chapter 43), so a vector of it asks its provider for nothing. Here such a
+// value may still have words, as fin 1 does, and lower_vector_push_eval refuses it
+// instead of taking a slot. An unknown form counts as one value.
+let coda_count_values :=
+  | (e : bytes) (ty at : u32) : u32 -> (
+    let t := resolve e ty;
+    match true with
+      | _ when t = 0 -> 1
+      | _ when opposite (descend_by e 4 at) -> 1
+      | _ -> ascend_by e 4 (coda_count_values_in e t at)
+  )
+
+let coda_count_values_in :=
+  | (e : bytes) (t at : u32) : u32 -> match type_kind e t with
+    | 1  -> 2
+    | 3  -> 2
+    | 6  -> match fields_of e t with
+      | 0 -> coda_count_values e (type_second e t) at
+      | _ -> coda_count_field_values e (fields_of e t) 1 at
+    | 7  -> coda_most_two (1 + coda_count_values e (type_first e t) at)
+    | 8  -> coda_count_values e (type_first e t) at
+    | 15 -> 2
+    | 18 -> 2
+    | 28 -> 2
+    | 29 -> 2
+    | 30 -> 2
+    | 31 -> 2
+    | 33 -> coda_most_two (coda_count_values e (type_first e t) at +
+      coda_count_values e (type_second e t) at)
+    | 36 -> match closed_index (index_of e t) with
+      | true  -> coda_most_two (index_of e t)
+      | false -> 1
+    | 43 -> coda_count_sum_values e t at
+    | 44 -> match type_second e t with
+      | 0 -> coda_count_values e (type_first e t) at
+      | _ -> coda_most_two (coda_count_values e (type_first e t) at *
+        coda_count_values e (type_second e t) at)
+    | 45 -> 0
+    | 46 when index_of e t = 0 -> 1
+    | 46 -> coda_count_values e (type_first e t) at
+    | _ when coda_is_int e t -> 2
+    | _                      -> 1
+
+let coda_count_sum_values :=
+  | (e : bytes) (t at : u32) : u32 -> (
+    let index := type_second e t;
+    match true with
+      | _ when family_record e index -> coda_count_field_values e (fields_of e t) 1 at
+      | _ when sum_shape e index = sum_handle -> 2
+      | _ -> coda_count_ctor_values e t (first_constructor e index) 0 at
+  )
+
+let coda_count_field_values :=
+  | (e : bytes) (field count at : u32) : u32 -> match field with
+    | 0 -> count
+    | _ -> coda_count_field_values e (next_field e field)
+      (coda_most_two (count * coda_count_values e (field_type e field) at)) at
+
+let coda_count_ctor_values :=
+  | (e : bytes) (t ctor count at : u32) : u32 -> match ctor with
+    | 0 -> count
+    | _ -> (
+      let payload := coda_ctor_payload e ctor t at;
+      let own     := match payload with
+        | 0 -> 1
+        | _ -> coda_count_values e payload at;
+      coda_count_ctor_values e t (later_constructor e (type_second e t) ctor)
+        (coda_most_two (count + own)) at
+    )
+
+let coda_most_two :=
+  | (count : u32) : u32 -> match count < 2 with
+    | true  -> count
+    | false -> 2

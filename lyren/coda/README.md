@@ -120,6 +120,14 @@ names outside that rule and declarations from imported modules are mangled to
     and Wire v1 runtime helper and `main` wrapper emission.
 18. [main.lyr](main.lyr) is the filter entry point.
 
+[properties.lyr](properties.lyr) comes before the builder. It lists what this filter
+relies on beyond a form. A node, a builtin, a type or an effect that it does not know is
+unsupported, because the functions that dispatch on them refuse the rest. A known form can
+still get a new rule: the checker lets its values copy, an element takes no storage, or a
+constant names one place. So each such property has a list there, and a form that is not on
+it is refused. `lower_expr` takes a value and asks `coda_hands_on`. Only a loan may use
+`lower_lent`, which reads an address without a second owner.
+
 [Suite 75](../../tests/compiler/coda/next/replay.lyr) verifies lowered modules
 with `//coda:verify`, evaluates them with `//coda:evaluate`, cross-checks them
 against the Lyren reference evaluator, compiles them to WebAssembly and Linux
