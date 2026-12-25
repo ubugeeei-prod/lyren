@@ -11,6 +11,7 @@ together are a [target](../targets/README.md).
 | [ppc64le](ppc64le/README.md) | ppc64le, POWER8 or later | [Linux](../system/README.md#linux) | Programs |
 | [riscv64](riscv64/README.md) | riscv64, the base rv64im | [Linux](../system/README.md#linux) | Programs |
 | [s390x](s390x/README.md) | s390x, z13 or later | [Linux](../system/README.md#linux) | Programs |
+| [thumbv7m](thumbv7m/README.md) | Cortex-M3, the Thumb instructions of ARMv7-M | None yet | Nothing yet, there are only its instructions |
 | [x64](x64/README.md) | x86-64 | [Linux](../system/README.md#linux) | Programs |
 
 Files of the same name are [variants](../../lyren/build/packages.md#modules) of one

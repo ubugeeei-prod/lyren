@@ -1,0 +1,104 @@
+// The functions of encoder.lyr and branches.lyr of the Cortex-M3 that a line can name. An
+// operation starts with its number in the format, a number that an instruction holds is
+// given as it is, and a branch ends with its own place and that of its target.
+let env.deps.coda.graph.places
+
+let env.deps.coda.graph.words
+
+let env.deps.coda.arch.encoder
+
+let env.deps.coda.arch.branches
+
+let env.package.compiler.coda.machine.asked.(number, asks)
+
+let {public} encode :=
+  | (b : bytes) (to : u32) : u32 -> (
+    let c := number b 0;
+    let d := number b 1;
+    let x := number b 2;
+    let y := number b 3;
+    match get (b, 0) with
+      | _ when asks b "operation" ->
+        encoder.operation b (words.arithmetic_of c) d x y to
+      | _ when asks b "multiply_subtract" -> encoder.multiply_subtract b c d x y to
+      | _ when asks b "move"              -> encoder.move    b c d to
+      | _ when asks b "literal"           -> encoder.literal b c d to
+      | _ when asks b "compare"           -> encoder.compare b c d to
+      | _ when asks b "set_if"            -> encoder.set_if  b c d to
+      | _ when asks b "set_unless"   ->
+        encoder.set_if b c (encoder.opposite d) to
+      | _ when asks b "set_mirrored" ->
+        encoder.set_if b c (encoder.mirrored d) to
+      | _ when asks b "take"         -> encoder.take         b c d x to
+      | _ when asks b "take_on"      -> encoder.take_on      b c d x to
+      | _ when asks b "add_number"   -> encoder.add_number   b c d x to
+      | _ when asks b "sub_number"   -> encoder.sub_number   b c d x to
+      | _ when asks b "shl_number"   -> encoder.shl_number   b c d x to
+      | _ when asks b "shr_u_number" -> encoder.shr_u_number b c d x to
+      | _ when asks b "shr_s_number" -> encoder.shr_s_number b c d x to
+      | _ when asks b "keep_bits"    -> encoder.keep_bits    b c d x to
+      | _ when asks b "and_bits"     -> encoder.and_bits     b c d (bits_of x) to
+      | _ when asks b "or_bits"      -> encoder.or_bits      b c d (bits_of x) to
+      | _ when asks b "xor_bits"     -> encoder.xor_bits     b c d (bits_of x) to
+      | _ when asks b "take_bits"    -> encoder.take_bits    b c d (bits_of x) to
+      | _ when asks b "take_on_bits" -> encoder.take_on_bits b c d (bits_of x) to
+      | _ when asks b "compare_bits" -> encoder.compare_bits b c (bits_of d) to
+      | _                            -> access b c d x to
+  )
+
+// The bits with which an instruction holds a number. Any other number is no request.
+let bits_of :=
+  | (n : u32) : u32 -> match encoder.number_of n with
+    | encoder.held bits -> bits
+    | encoder.wide      -> write 256
+
+let access :=
+  | (b : bytes) (c d x to : u32) : u32 -> match get (b, 0) with
+    | _ when asks b "load"          -> encoder.load         b c d x to
+    | _ when asks b "store"         -> encoder.store        b c d x to
+    | _ when asks b "load_byte"     -> encoder.load_byte    b c d x to
+    | _ when asks b "store_byte"    -> encoder.store_byte   b c d x to
+    | _ when asks b "load_at"       -> encoder.load_at      b c d x to
+    | _ when asks b "store_at"      -> encoder.store_at     b c d x to
+    | _ when asks b "load_byte_at"  -> encoder.load_byte_at b c d x to
+    | _ when asks b "store_byte_at" -> encoder.store_byte_at b c d x to
+    | _ when asks b "push"          -> encoder.push b c to
+    | _ when asks b "pop"           -> encoder.pop  b c to
+    | _ when asks b "return"        -> encoder.return b to
+    | _ when asks b "settle"        -> encoder.settle b to
+    | _ when asks b "pause"         -> encoder.pause  b to
+    | _                             -> branch b c d x to
+
+let branch :=
+  | (b : bytes) (c d x to : u32) : u32 -> match get (b, 0) with
+    | _ when asks b "jump"    -> aim b branches.jump c d to
+    | _ when asks b "call"    -> aim b branches.call c d to
+    | _ when asks b "jump_if" -> aim b (branches.jump_if c) d x to
+    | _ when asks b "jump_unless" ->
+      aim b (branches.jump_if c |> branches.unless) d x to
+    | _ when asks b "back_if"     ->
+      branches.back b (branches.jump_if c) (to + x - d) to
+    | _                           -> write 256
+
+// A branch first waits with a number, which has to come out again. A wrong one stops the
+// program. The numbers count the steps of the code. The distances from here have each of
+// their 20 bits once set and once not.
+let aim :=
+  | (b : bytes) (w from target to : u32) : u32 -> (
+    let here := (to - places.other_code) / branches.step + 1;
+    let _    := waits b w 0 to;
+    let _    := waits b w (here - 1048575) to;
+    let _    := waits b w (here - 699050)  to;
+    let _    := waits b w (here - 349525)  to;
+    branches.wait b w (here - 5) to |> aimed b (here - 5) (to + target - from)
+  )
+
+let waits :=
+  | (b : bytes) (w link to : u32) : u32 ->
+    branches.wait b w link to |> aimed b link to
+
+let aimed :=
+  | (b : bytes) (link target next : u32) : u32 ->
+    match branches.aim b (next - 4) target - link with
+      | 0 -> next
+      | _ -> write 256

@@ -48,8 +48,9 @@ new rule of the allocator, and see that it is refused.
 [encoder](../../../../coda/arch/aarch64/README.md#encoder) for aarch64,
 [words.riscv64.txt](words.riscv64.txt), [words.loongarch64.txt](words.loongarch64.txt) and
 [words.ppc64le.txt](words.ppc64le.txt) those for riscv64, loongarch64 and ppc64le.
-[bytes.txt](bytes.txt) and [words.s390x.txt](words.s390x.txt) state the bytes for x86-64 and
-s390x, whose instructions have different lengths.
+[bytes.txt](bytes.txt), [words.s390x.txt](words.s390x.txt) and
+[words.thumbv7m.txt](words.thumbv7m.txt) state the bytes for x86-64, s390x and the
+Cortex-M3, whose instructions have different lengths.
 
 ```text
 REQUEST | ASSEMBLY | CODE
@@ -58,7 +59,7 @@ REQUEST | ASSEMBLY | CODE
 [encode.lyr](encode.lyr) answers the request. It names a function of the encoder
 and its numbers, and a variant of `requests` for each processor calls the
 function. The assembly was written from the meaning of the request. The code comes from
-an assembler: Apple clang 17.0.0, and GNU as 2.42 for the four others. The suite needs no
+an assembler: Apple clang 17.0.0, and GNU as 2.42 for the five others. The suite needs no
 assembler. To compare the last two columns again on macOS, print both and look for a
 difference:
 
@@ -87,7 +88,7 @@ cut -d'|' -f3 $here/bytes.txt | tr -s ' ' '\n' | grep . > "$work/table"
 diff "$work/clang" "$work/table"
 ```
 
-Apple clang does not know the four others. On Ubuntu the packages
+Apple clang does not know the next four. On Ubuntu the packages
 `binutils-riscv64-linux-gnu`, `binutils-loongarch64-linux-gnu`,
 `binutils-powerpc64le-linux-gnu` and `binutils-s390x-linux-gnu` have an assembler. For loongarch64 leave out the first line and
 the options of `as`:
@@ -125,6 +126,23 @@ cut -d'|' -f2 $here/words.$p.txt | tr ';' '\n' > "$work/d.s"
 $p-linux-gnu-as -march=z13 "$work/d.s" -o "$work/d.o"
 $p-linux-gnu-objcopy -O binary -j .text "$work/d.o" "$work/d.bin"
 od -An -v -tx1 "$work/d.bin" | tr -s ' ' '\n' | grep . > "$work/gnu"
+cut -d'|' -f3 $here/words.$p.txt | tr -s ' ' '\n' | grep . > "$work/table"
+diff "$work/gnu" "$work/table"
+```
+
+For the Cortex-M3 the package is `binutils-arm-none-eabi`. The assembly has the syntax that
+is the same for all processors of Arm. It says with `.n` or `.w` how many bytes an
+instruction has where the assembler could choose:
+
+```bash
+p=thumbv7m
+{
+  printf '%s\n' '.syntax unified' .thumb
+  cut -d'|' -f2 $here/words.$p.txt | tr ';' '\n'
+} > "$work/f.s"
+arm-none-eabi-as -mcpu=cortex-m3 "$work/f.s" -o "$work/f.o"
+arm-none-eabi-objcopy -O binary -j .text "$work/f.o" "$work/f.bin"
+od -An -v -tx1 "$work/f.bin" | tr -s ' ' '\n' | grep . > "$work/gnu"
 cut -d'|' -f3 $here/words.$p.txt | tr -s ' ' '\n' | grep . > "$work/table"
 diff "$work/gnu" "$work/table"
 ```
