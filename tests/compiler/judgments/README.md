@@ -470,6 +470,15 @@ a verdict. Now all of them lead to the first, and the suite writes one of
 a literal of 2001 open numerals is accepted
 ```
 
+A call may give a value that holds a loan, so the checker looks for one in the
+payloads of a declared sum. When each call walked nested sums again, fewer
+than 40 calls that give a sum five deep and six wide took all native fuel. Now
+the answer for a sum is kept, and the suite writes 400 such calls.
+
+```text
+400 calls that give a sum of nested sums are accepted
+```
+
 A constant that names another one, as `let other := three`, is the same
 number as a divisor. The checker follows at most eight of them, since each
 takes a search. The suite writes chains of 8 and of 119 constants. The first
