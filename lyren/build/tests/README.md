@@ -135,8 +135,7 @@ and the reason. Put that line into
 reason here. A line there that Coda no longer needs stops the test too. A run ends with
 the lines that it left out.
 
-`riscv64_linux` refuses `lsp_check` and `next_generate`, since a jump of this processor
-[reaches 1 MiB](../../../coda/arch/riscv64/README.md) and their code is longer.
+In December 2026 no line stands there.
 
 Then [coda_native.lyr](coda_native.lyr) compares each program of Coda with one that
 is made without it: on a Mac by the binder and the process linker, and on Linux by

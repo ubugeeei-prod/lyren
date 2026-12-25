@@ -45,7 +45,8 @@ once](../../../../coda/arch/x64/README.md#streaks) until the units end between t
 goes over the ends of both buffers. A module `limit EDIT` comes from
 [limits.lyr](../graph/limits.lyr). It is large in one way, and a lowerer has to come to its end
 within its own budget. The largest one, `tests_many`, takes several runs and shows whether
-the [prices](../../../../coda/machine/README.md#prices) are still high enough. Another
+the [prices](../../../../coda/machine/README.md#prices) are still high enough. In
+`far_across` functions call others that are more than 1 MiB away on riscv64. Another
 program writes to a pipe that nobody reads.
 
 ```text
@@ -76,6 +77,11 @@ of it.
 ```text
 NAME | OLD => NEW | MODULE | REQUEST | END
 ```
+
+A target can have tables of the same form whose changes are no mistakes. The one for riscv64,
+[riscv64_linux.reach.txt](riscv64_linux.reach.txt), lets a jump get only 2 or 4 KiB far. So
+small programs have [far jumps and islands](../../../../coda/arch/riscv64/README.md#branches)
+as well, and must still do the same.
 
 [wrapped.lyr](../wrapped.lyr) has what this suite shares with
 [suite 64](../machine/README.md#programs), which runs programs for aarch64 on a model.

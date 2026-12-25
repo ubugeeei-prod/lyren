@@ -1,0 +1,77 @@
+// Jumps and calls beyond 1 MiB. They take two instructions: `auipc x, n` adds 4096 times n
+// to its own place, and `jalr d, m(x)` goes m bytes further. A call can use x1 for that,
+// since its way back goes there anyway. For a jump it is x7, which has no value between
+// two blocks, in front of a function and on the way to a trap.
+//
+// A branch to code that stands takes this form only if it has to. One that goes forward
+// cannot know, so it stays short, and islands.lyr helps it if its target is too far.
+let env.package.graph.cells
+
+let env.package.machine.kinds
+
+let env.package.machine.links
+
+let env.package.arch.bank
+
+let env.package.arch.distances
+
+let env.package.arch.encoder
+
+let {public} back :=
+  | (b : bytes) (w target to : u32) : u32 -> match links.way_of w (target - to) with
+    | links.direct   -> links.back b w target to
+    | links.too_long -> match distances.kind_of w with
+      | kinds.jumps       -> in_two b w target to
+      | kinds.conditional -> around b w target to
+
+// The opposite branch goes around a jump in either form.
+let around :=
+  | (b : bytes) (w target to : u32) : u32 -> (
+    let jump := distances.jump;
+    match links.way_of jump (target - to - 4) with
+      | links.direct   -> links.over b w 8 to |> links.back b jump target
+      | links.too_long -> links.over b w 12 to |> in_two b jump target
+  )
+
+let in_two :=
+  | (b : bytes) (w target to : u32) : u32 -> (
+    let n := target - to;
+    match w with
+      | _ when w = distances.call -> pair b bank.return bank.return n to
+      | _                         -> pair b bank.zero jump_place n to
+  )
+
+let jump_place := 7
+
+// The way back goes into d. The second number has a sign, so the first one is rounded.
+let pair :=
+  | (b : bytes) (d x n to : u32) : u32 ->
+    encoder.place_above b x (encoder.upper_of n) to |> encoder.go_to b d x n
+
+// A jump of this form that waits for its target. It has the count in the first word, and
+// the second one tells that it is not a short one.
+let {public} wait :=
+  | (b : bytes) (link to : u32) : u32 ->
+    encoder.place_above b jump_place (links.count_to (to + 4) link) to
+      |> encoder.go_to b bank.zero jump_place 0
+
+let {public} form := (
+  | short
+  | far
+)
+
+// The form of the branch whose last word stands here.
+let {public} form_of :=
+  | (b : bytes) (at : u32) : form -> match cells.load b at % 128 with
+    | 103 -> far
+    | _   -> short
+
+let {public} aim :=
+  | (b : bytes) (at target : u32) : u32 -> match form_of b at with
+    | short -> links.aim b at target
+    | far   -> (
+      let first := at - 4;
+      let count := cells.load4 b first / 4096;
+      let _     := in_two b distances.jump target first;
+      links.link_of at count
+    )
