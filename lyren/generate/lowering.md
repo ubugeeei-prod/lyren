@@ -116,9 +116,10 @@ value. Status 1 means it failed and already dropped what it held.
   group for its two words. A wide integer and a function value that holds more
   have no word that is free to mean a failure, and the type of a group is not
   known yet where its first failure arm is written. So every group gives a
-  pair, and a value leaves it as `(0, keep m 0 v2 v1)`, the status and the
-  first word. `keep` writes the other one into the machine, and there is one
-  more `keep` around it for each further word. The code after the step reads
+  pair, and a value leaves it as `(0, v1 + keep m 0 v2)`, the status and the
+  first word. `keep` writes the other one into the machine and gives zero, and
+  each further word adds one more to the chain, which takes a single level of C0
+  for any number of words. The code after the step reads
   them first: `let (v3, v4) := lr_f m v1 v2;`, the failure arm, then
   `let v5 := kept m 0;`, or `let (v5, v6) := (kept m 0, kept m 1);` for a
   value of three words. Drops at the end of a group come before `keep` and
@@ -131,7 +132,8 @@ value. Status 1 means it failed and already dropped what it held.
   right, and the words of each wait on the unwind stack, as those of a call's
   arguments do. Then the tuple is an argument and its words are the next
   parameters, `lr_turn m 3 v1 1`, or they get variables in a row, unless they lie
-  in one. A pattern `(x, y)` of an input or an arm names these words and copies
+  in one. A tuple that ends a body leaves at once as `(0, v2 + keep m 0 v4)` and
+  needs none. A pattern `(x, y)` of an input or an arm names these words and copies
   none. So an arm that takes every value tests nothing, and its body stands where
   the match does: `match split 47 with | (tens, ones) -> ones * 10 + tens` is
   `let v4 := v3 * 10; let v5 := v4 + v2;` after the call. Any other arm tests its
@@ -155,7 +157,7 @@ value. Status 1 means it failed and already dropped what it held.
   the lowered `next 5`, where no local and no type parameter around the use is in
   scope. The checker allows it no effect, so nobody can tell that it runs at each
   use. A value that uses another one twice doubles the work and the text: a chain
-  of five such values reaches limit 6.
+  of six such values reaches limit 7.
 - **Floating numbers.** S0 has none, so the program computes on the bits of
   IEEE 754. An `f32` is a word and an `f64` is two, which pass, return and land
   as the halves of a `u64` do. The generator rounds the exact value of a

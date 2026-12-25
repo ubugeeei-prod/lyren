@@ -9,6 +9,36 @@
 // comes between. A failure gives (1, 0) as always, and a pair that passes through a
 // tail call leaves the words where they are.
 
+// The words that wait on top of the unwind stack become the value of node. One that
+// ends the body of a function or of an arm, see last_step, leaves it at once and
+// needs no variables, as long as nothing below the words waits for its drop.
+let land_words :=
+  | (g b : bytes) (node ty words at : u32) : u32 -> (
+    let below := unwind_count g - words;
+    match true with
+      | _ when opposite (load_word g 100 = node) -> gather_words g b words at
+      | _ when further_words ty = 0              -> gather_words g b words at
+      | _ when 0 < live_entries g below 0        -> gather_words g b words at
+      | _ -> (
+        let _ := emit_on_line g 0 "(0, ";
+        let _ := emit_operand g b (unwind_operand g (below + 1));
+        let _ := leave_words g b (below + 2) 0 (words - 1);
+        let _ := emit_byte g 41;
+        let _ := store_word g 104 1;
+        let _ := pop_unwind g words;
+        0
+      )
+  )
+
+// The words that wait from entry on go to the machine, each as one more term.
+let leave_words :=
+  | (g b : bytes) (entry index count : u32) : u32 -> match index = count with
+    | true  -> 0
+    | false -> (
+      let _ := emit_keep g b index (unwind_operand g (entry + index));
+      leave_words g b entry (index + 1) count
+    )
+
 // The words that wait on top of the unwind stack become one value. Variables in a
 // row are one already.
 let gather_words :=
@@ -52,6 +82,9 @@ let emit_fresh :=
     | true  -> end_list g count
     | false -> (
       let _ := emit_comma g count i;
+      let _ := match i with
+        | 0 -> 0
+        | _ -> note_flat g 1;
       let _ := emit_variable g (fresh_variable g at);
       emit_fresh g count (i + 1) at
     )
@@ -81,10 +114,13 @@ let end_list :=
     | 1 -> 0
     | _ -> emit_byte g 41
 
-// The value that a group gives after its status.
+// The value that a group gives after its status. A chain of + takes one level of C0
+// for any number of words.
 let emit_result :=
-  | (g b : bytes) (ty operand : u32) : u32 ->
-    emit_kept g b operand (further_words ty)
+  | (g b : bytes) (ty operand : u32) : u32 -> (
+    let _ := emit_operand g b operand;
+    emit_further g b operand 0 (further_words ty)
+  )
 
 // The words of a value that a pair has no room for.
 let further_words :=
@@ -93,24 +129,21 @@ let further_words :=
     | _ when ty = type_option -> 0
     | _                       -> words_of ty - 1
 
-let emit_kept :=
-  | (g b : bytes) (operand count : u32) : u32 -> match count with
-    | 0 -> emit_operand g b operand
-    | _ -> (
-      let index := count - 1;
-      let _     := emit_text    g "keep m ";
-      let _     := emit_decimal g index;
-      let _     := emit_byte    g 32;
-      let _     := emit_operand g b (operand + count);
-      let _     := emit_byte g 32;
-      let _     := match index with
-        | 0 -> 0
-        | _ -> emit_byte g 40;
-      let _ := emit_kept g b operand index;
-      match index with
-        | 0 -> 0
-        | _ -> emit_byte g 41
+let emit_further :=
+  | (g b : bytes) (operand index count : u32) : u32 -> match index = count with
+    | true  -> 0
+    | false -> (
+      let _ := emit_keep g b index (operand + index + 1);
+      emit_further g b operand (index + 1) count
     )
+
+let emit_keep :=
+  | (g b : bytes) (index operand : u32) : u32 -> (
+    let _ := emit_text    g " + keep m ";
+    let _ := emit_decimal g index;
+    let _ := emit_byte    g 32;
+    emit_operand g b operand
+  )
 
 // The value of a step that ran a group: status and value are its variables. An
 // option is its tag, the status, and its payload, the value, so it names the status.

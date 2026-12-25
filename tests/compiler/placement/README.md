@@ -165,8 +165,8 @@ gap passes as one of these rejections.
 | nil_full | second | The tag needs no slot of the full arena, and dropping the inner `cons` prints nothing for its `nil`: `r+N r!N r-N`. |
 | nil_no_alloc | no_alloc | `nil` requests nothing, so `no_alloc` accepts it. |
 | nil_payload | payload | A constructor without a payload takes none: rejected type at the argument. |
-| eight_scopes | handlers/nested | Eight nested scopes around a leaf fit one generated function: `r+1`. |
-| nine_scopes | handlers/nested | A ninth reaches limit 6, the frame words of one function, and no program is printed. |
+| thirteen_scopes | handlers/nested | Thirteen nested scopes around a leaf fit one generated function: `r+1`. |
+| fourteen_scopes | handlers/nested | A fourteenth reaches limit 5, the depth of an expression, and no program is printed. |
 | match_arm | reserve | `box.init` of a match reserves the box, then only the selected arm builds: `r+N r+1`. |
 | match_first | direct | A numeral arm selects its value: `r+7`. |
 | match_name | direct | A final name binds the subject's value for its arm: `r+5`. |
@@ -217,8 +217,8 @@ gap passes as one of these rejections.
 | providers_sixteen | providers_fifteen | A sixteenth reaches limit 9 at its capacity, and no program is printed. |
 | nesting_four | call | Four functions typed within one another fit: `heap+1`. |
 | nesting_five | nesting_four | A fifth reaches limit 10 at its name. |
-| locals_thirteen | local_use | Thirteen local providers fit one function, two frame words each. |
-| locals_fourteen | locals_thirteen | A fourteenth reaches limit 6 at the first, whose close comes last, before limit 11 could. |
+| locals_sixteen | local_use | Sixteen local providers fit one function, two frame words each. |
+| locals_seventeen | locals_sixteen | A seventeenth reaches limit 11 at its name. |
 | mirror | match_tree | A function that takes a node's fields builds the mirrored tree and frees the node silently: `r+2 r-2 r+1 r-1`, then the new `r+N`. |
 | total | mirror | Consuming a tree into a word drops each leaf as its arm ends: `heap-1 heap-2`, then `heap+3`. |
 | mirror_failure | recursion_failure | With four slots the second new leaf fails: the leaf arm drops its old leaf, the node arm the new one, `r!1 r-1 r-2`. |
@@ -232,8 +232,8 @@ gap passes as one of these rejections.
 | logical_held | held | A local of the right operand is dropped at its end, before the match: `heap+5 heap-5 heap+6`. |
 | logical_moves | arm_moves | A right operand that moves an owned value from outside is not read yet. |
 | logical_left | logical_moves | The left operand always runs, so it may move one: `heap+1 heap-1 heap+2`. |
-| logical_wide | nine_scopes | Thirteen operands joined by `∧` fit one generated function beside a match and two leaves. |
-| logical_wider | logical_wide | A fourteenth reaches limit 6. |
+| logical_wide | fourteen_scopes | Twenty operands joined by `∧` fit one generated function beside a match and two leaves. |
+| logical_wider | logical_wide | One more reaches limit 7, the levels of a function. |
 | typed_local | scope_end | A local of a written type drops at its scope's end as any other: `s+7 r+1 s-7`. |
 | typed_moved | twice | It moves as any other too: rejected ownership at its second use. |
 
@@ -271,8 +271,7 @@ the other side. The final check belongs to the rows with an expression, since
 | Drop and final check in the program of a test | 4,096 cells or 2,047 nodes, all slots | `fail oom` |
 
 A value written out in one expression ends sooner, and at a limit: the
-generator stops at 13 cells or 6 nodes with `limit 6`, the parser at 14 of
-either with L4.
+generator at 11 nodes with `limit 7`, the parser at 14 cells or nodes with L4.
 
 `slot_drop` and `claim`, the final check, in
 [runtime_events.lyr](../../../lyren/generate/runtime_events.lyr) walk a value
@@ -425,8 +424,8 @@ Each of these changes made the replay fail when it was tried.
 - An arm that takes no field of a value never holds the value: value
   program pattern_last frees nothing, and the runtime stops it with
   `fault: a live slot has no owner`.
-- The places of a decision do not count as open groups: value program
-  pattern_deeper gives a program, and with a ninth cell C0 cannot read it.
+- The places of a decision do not count as levels: value program pattern_deeper
+  gives a program, and with one more successor C0 cannot read it.
 - The walks of a decision count no steps: the generator stops at value
   program pattern_steps with status 1 and no verdict.
 - A declaration of any kind hides a constructor of its name in a pattern:

@@ -115,15 +115,18 @@ let emit_failure_arm :=
         emit_byte g 41
       );
     let words := load_word g 36 + live;
-    match words < generate_variable_limit with
-      | true  -> 0
-      | false -> exceeded g exceeded_variables at
+    match true with
+      | _ when generate_variable_limit < words + 1 -> exceeded g exceeded_variables at
+      | _ when generate_level_limit < levels_taken g + live ->
+        exceeded g exceeded_groups at
+      | _                                                   -> 0
   )
 
 // Bind the status and the value of a step. The caller writes the call.
 let begin_step :=
   | (g : bytes) (at : u32) : (u32, u32) -> (
     let status := fresh_variable g at;
+    let _      := note_flat g 1;
     let value  := fresh_variable g at;
     let _      := emit_on_line g 0 "let (";
     let _      := emit_variable g status;
@@ -135,16 +138,15 @@ let begin_step :=
 
 let end_step :=
   | (g : bytes) (status at : u32) : u32 -> (
-    let _    := emit_byte g 59;
-    let _    := emit_on_line g 0 "match ";
-    let _    := emit_variable    g status;
-    let _    := emit_text        g " with";
-    let _    := emit_failure_arm g at;
-    let _    := emit_on_line g 2 "| _ -> (";
-    let open := load_word g 40 + 1;
-    match open < generate_group_limit with
-      | true  -> store_word g 40 open
-      | false -> exceeded g exceeded_groups at
+    let _ := emit_byte g 59;
+    let _ := emit_on_line g 0 "match ";
+    let _ := emit_variable    g status;
+    let _ := emit_text        g " with";
+    let _ := emit_failure_arm g at;
+    let _ := emit_on_line g 2 "| _ -> (";
+    match generate_level_limit < levels_taken g + 1 with
+      | true  -> exceeded g exceeded_groups at
+      | false -> store_word g 40 (load_word g 40 + 1)
   )
 
 // A step that gives its status and value on as they are binds neither,
@@ -176,8 +178,8 @@ let close_step :=
     | true  -> store_word g 104 1
 
 // What register 100 names in the body of a function or of an arm: the first
-// argument of the call or the first arm of the match that gives the body its
-// value, also in parentheses or behind the other steps of a sequence. A body
+// argument of the call, the first arm of the match or the tuple that gives the body
+// its value, also in parentheses or behind the other steps of a sequence. A body
 // that still holds something there checks the step and undoes that after it.
 let last_step :=
   | (b : bytes) (body : u32) : u32 -> (
@@ -189,6 +191,7 @@ let last_step :=
       | _ when node_kind b body = tree_match    -> child_of b (sibling_of b first)
       | _ when node_kind b body = tree_group    -> last_step b first
       | _ when node_kind b body = tree_sequence -> last_step b (last_sibling b first)
+      | _ when node_kind b body = tree_tuple    -> body
       | _                                       -> 0
   )
 

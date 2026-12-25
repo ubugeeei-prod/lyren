@@ -501,8 +501,8 @@ where a program names it, since no call of foreign code is lowered yet.
 | 3 | 256 unwind entries |
 | 4 | 800,000 steps |
 | 5 | depth 28: nested expressions and bindings |
-| 6 | 56 frame words per generated function, counting every binding |
-| 7 | 24 open groups per generated function, with the places that a decision tests |
+| 6 | 57 words of names per generated function, its inputs and wildcards included |
+| 7 | 43 levels per generated function: its bindings and open groups, with the places that a decision tests |
 | 8 | 262,144 bytes of output |
 | 9 | 15 providers |
 | 10 | 4 functions typed within one another, those of a cycle included |
@@ -514,25 +514,28 @@ where a program names it, since no call of foreign code is lowered yet.
 
 A level of depth nests at most six calls and a nested typing about eight, so
 the depth and nesting limits keep the generator clear of a silent native
-trap, see [nested calls](../.x/spec/s0/nested-calls.md). The frame-word and group limits
-keep each generated function within C0's 62 frame words and nesting.
+trap, see [nested calls](../.x/spec/s0/nested-calls.md). C0 gives the names of a
+function 62 words, of which the machine takes two, and reads expressions up to a
+depth of 48. A `let` stands inside the one before it, so each binding takes a level
+as each open group does, however many words it binds. Limits 6 and 7 keep a
+generated function within both.
 A tail call in a generated program takes no frame, but every other call takes
 one. The program of a user [asks for their room](program.md), and that of a test
 does not: `down (n - 1) + 1` from `2301` down to `0` under `main` returned,
 and one level more trapped silently with exit status 1.
 A scope holds its handler, the previous provider and a live entry that
-restores it, so eight nested scopes around a leaf fit one function and
-a ninth reaches limit 6 before any output. A local provider takes two
-frame words, its binding and the wildcard of its close, so thirteen fit
-one function and a fourteenth reaches limit 6 at the first one, whose
-close comes last. Limit 11 is a bound that limit 6 keeps out of reach.
-The arms of a match share their frame words, since only one of them runs,
-so its widest arm counts.
+restores it, and thirteen nested scopes around a leaf fit one function
+before limit 5 ends a fourteenth. A local provider takes two words and two
+levels, its binding and the wildcard of its close, so all sixteen of limit
+11 fit. The arms of a match share their words and levels, since only one of
+them runs, so its widest arm counts. A step that can fail takes two words
+and two levels, its binding and the group behind its failure arm. So 21
+calls in a row fit one function.
 A comparison or `!` takes one variable and `&&` or `||` two and a group,
-so a function that only joins names with `&&` fits thirteen of them, or
-nine comparisons. A guard takes its own word beside its comparison's: a
-match on a word fits twelve arms such as `m when m = 3`, and a thirteenth
-reaches limit 6.
+so a function that only joins names with `&&` fits twenty of them, or
+thirteen comparisons. A guard takes its own word beside its comparison's: a
+match on a word fits twenty arms such as `m when m = 3`, and one more
+reaches limit 7.
 A shift by a numeral, `~` and a low mask take two B0 instructions beside
 the read of their operand. A call of `word_and` takes 1,516 and one of
 `word_or` or `word_xor` about 1,790, where an addition takes 34, because
