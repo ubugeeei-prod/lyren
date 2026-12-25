@@ -12,6 +12,7 @@ header of its module, and a program imports it by that path.
 | [result.lyr](result.lyr) | `env.std.result` |
 | [container.lyr](container.lyr) | `env.std.container` |
 | [host.lyr](host.lyr) | `env.std.host`, see [the host](host.md) |
+| [list.lyr](list.lyr) | `env.std.list`, see [lists](list.md) |
 | [num.lyr](num.lyr) | `env.std.num` |
 | [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
 | [text.lyr](text.lyr) and [two below it](text/) | `env.std.text`, `env.std.text.ascii` and `env.std.text.utf8`, see [texts](text.md) |

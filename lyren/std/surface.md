@@ -141,7 +141,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `vector` | `realloc` of `stdlib.h`, Go `append` | Library: [fixed word vector](collections/README.md#fixed-storage) | `parameters`, `storage`, `views`. Growth also needs `destructors`, `failure`. | alloc for growth | large |
 | `deque` | Go `container/ring` | Library: [word ring](collections/README.md#fixed-storage) | `storage`, `views` | alloc for growth | medium |
 | `heap` | Go `container/heap` | None | `storage`, `dictionaries` | alloc for growth | small |
-| `list` | `insque` of `search.h`, Go `container/list` | None | `storage`, `destructors` | alloc | medium |
+| `list` | `insque` of `search.h`, Go `container/list` | Next dialect: [`build`, `fold`, `map`, `sort` and eight more](next/list.md) | `storage`, `destructors` | alloc | medium |
 | `map` | `hsearch` and `tsearch` of `search.h`, Go `maps` | Library: [sorted and hashed word maps](collections/README.md#ordered-maps-and-sets) | `parameters`, `dictionaries`, `storage`, `views` | alloc for growth | large |
 | `set` | none, Go uses maps | Library: [sorted word set](collections/README.md#ordered-maps-and-sets) | as `map` | alloc for growth | small |
 | `hash` | Go `hash`, `hash/fnv`, `hash/maphash` | Library: [a word hash](collections/README.md#ordered-maps-and-sets), [FNV-1a](checksum/README.md). Next dialect: [texts, numbers and parts](next/hash.md) | `integers`, `dictionaries`, `storage` | none | medium |
