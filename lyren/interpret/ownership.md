@@ -57,6 +57,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   reader of it, as `close h` in `match future (size h) with | pending
   -> (close h; pending.await)`: invalid 6 at that `h`, where the run
   used to go on until the awaited future read the dropped handle.
+- A top-level value that holds a resource has no owner. It is made at its first
+  use, every use lends it, and nothing drops it. The checker rejects a use that
+  would move it, which is invalid 1, and one for a `mut` input, which is
+  invalid 6.
 - A consuming use of a view, as a result or a match subject, gives a
   loan: a value that lends the view's value and drops nothing. An
   argument or a subject binds a loan as a view, so a function can return

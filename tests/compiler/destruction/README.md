@@ -102,9 +102,10 @@ once, where it runs, and new contents that fail store and drop nothing.
 The last ten check the owners of the other uses: a match owns its
 subject, whose arm's binder may move it on once no loan of it is
 pending, a declared value is shared by every use, and a future or a
-clause value owns what its body takes from the moment it is made. The
-evaluator cannot run a declared value that holds a resource, so those
-witnesses read `unsupported 1`. A future or a clause value takes the
+clause value owns what its body takes from the moment it is made. A
+declared value has no owner, so the witness of declared_move reads
+`invalid 1` where it would move, and that of declared_exclusive `invalid 6`
+at the call that would hold it alone. A future or a clause value takes the
 handle its body consumes, as the checker moves it, so the witnesses of
 future_move and closure_move read `invalid 1` at the use the checker
 rejects. In captured_move that move, inside the argument of

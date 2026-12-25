@@ -138,3 +138,102 @@ let unnamed_owner := (
     native := pass,
   ),
 )
+
+// A top-level value has no frame that drops it, so every use lends the same one: as an
+// argument, in a pipeline, by a field and in a clause value. A local with the name hides
+// it, and main drops that local alone.
+let lent_constant := (
+  id := "RUN.UNIT.143",
+  source := raw """
+    let size := (
+      width  : u32,
+      height : u32
+    )
+
+    let small := size (width := 1, height := 2)
+
+    let wide : ref size -> u32 :=
+      | s -> s.width
+
+    let main :=
+      | () -> (
+        let more := wide small + (small |> wide) + small.height;
+        let add  :=
+          | (x : u32) -> x + wide small;
+        let small := size (width := 40, height := 0);
+        add more + wide small
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "45",
+    drops := ("main",),
+    destroys := ("size",),
+  ),
+)
+
+// One top-level value is made of another, and a record of functions serves two calls.
+let constant_of_functions := (
+  id := "RUN.UNIT.144",
+  source := raw """
+    let limits := (
+      least : u32,
+      most  : u32
+    )
+
+    let low := limits (least := 0, most := 9)
+
+    let high := limits (least := low.most + 1, most := 99)
+
+    let rule :=
+      | a -> (start : () -> a, next : a -> a -> a)
+
+    let sum : rule u32 := rule (
+      start :=
+        | () -> 0,
+      next :=
+        | x y -> x + y
+    )
+
+    let twice : ref (rule a) -> a -> a :=
+      | r x -> r.next (r.start ()) x
+
+    let main :=
+      | () -> (twice sum high.least, twice sum high.most)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(10, 99)"),
+)
+
+// Two owners would drop it twice.
+let taken_constant := (
+  id := "RUN.UNIT.145",
+  source := raw """
+    let handle := new u32
+
+    let first := handle 1
+
+    let close : handle -> u32 :=
+      | _ -> 0
+
+    let main :=
+      | () -> close first
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 9, text := "first"),
+    message := "main does not own a top-level value.",
+  ),
+)
