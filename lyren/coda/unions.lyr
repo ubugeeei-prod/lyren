@@ -1,0 +1,327 @@
+// Anonymous sums `(a | b)`, copyable flat-memory arrays, and nominal types
+// with constructor clauses (`new t with | ...`).
+
+// Lower `inl e` (is_left = true, tag 0) or `inr e` (is_left = false, tag 1).
+// Representation: `(i32 tag, <a words>, <b words>)` where 0 = inl, 1 = inr.
+let lower_either_ctor :=
+  | (b e f : bytes) (ty arg : u32) (is_left : bool) (at : u32) : (u32, u32) ->
+    match true with
+      | _ when opposite (is_either e ty) -> (
+        let _ := unsupported e missing_type_form at;
+        (0, 0)
+      )
+      | _ when 0 < next_sibling b arg    -> (
+        let _ := unsupported e missing_expression at;
+        (0, 0)
+      )
+      | _ -> (
+        let (vs, vc) := lower_expr b e f arg false;
+        match true with
+          | _ when elaborate_failed e            -> (0, 0)
+          | _ when ir_blk_ended f (ir_cur_blk f) -> (0, 0)
+          | _ -> (
+            let tag := match is_left with
+              | true  -> emit_const32 e f 0 at
+              | false -> emit_const32 e f 1 at;
+            let out_s := ir_vlist_start f;
+            let _     := ir_vlist_push e f tag at;
+            match is_left with
+              | true  -> (
+                let _  := ir_vlist_push_range e f vs vc at;
+                let rc := coda_push_zero_words e f (type_second e ty) at;
+                (out_s, 1 + vc + rc)
+              )
+              | false -> (
+                let lc := coda_push_zero_words e f (type_first e ty) at;
+                let _  := ir_vlist_push_range e f vs vc at;
+                (out_s, 1 + lc + vc)
+              )
+          )
+      )
+
+// Lower a taken value that cannot share its address (see coda_hands_on).
+// A copyable fixed array allocates fresh flat memory and copies its words;
+// any other non-word copyable type is cleanly refused.
+let lower_copied_value :=
+  | (b e f : bytes) (node : u32) (tail : bool) (at : u32) : (u32, u32) -> (
+    let ty := coda_unloan e (coda_node_type b e node);
+    match coda_can_copy_array e ty with
+      | false -> (unsupported e missing_type_form at, 0)
+      | true  -> (
+        let (vs, vc) := lower_lent b e f node false;
+        match true with
+          | _ when elaborate_failed e            -> (0, 0)
+          | _ when ir_blk_ended f (ir_cur_blk f) -> (0, 0)
+          | _ when opposite (vc = 1) -> (unsupported e missing_type_form at, 0)
+          | _ -> finish_tail e f
+            (coda_copy_array e f ty (ir_vlist_at f vs) at) tail
+      )
+  )
+
+let coda_can_copy_array :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e ty = type_array with
+    | false -> false
+    | true  -> match closed_index (index_of e ty) with
+      | false -> false
+      | true  -> copyable e ty
+
+// Allocate a fresh flat-memory copy of `array elem len` starting at `src`.
+let coda_copy_array :=
+  | (e f : bytes) (ty src at : u32) : (u32, u32) -> (
+    let len    := index_of e ty;
+    let elem   := resolve e (type_first e ty);
+    let stride := heap_type_bytes  e f   elem   at;
+    let total  := heap_array_bytes e len stride at;
+    match true with
+      | _ when elaborate_failed e -> (0, 0)
+      | _ when total = 0          -> ir_vlist_one e f src at
+      | _ -> (
+        let dst := heap_alloc e f total at;
+        let _   := coda_copy_words_loop e f src dst total at;
+        ir_vlist_one e f dst at
+      )
+  )
+
+let coda_copy_words_loop :=
+  | (e f : bytes) (src dst total at : u32) : u32 -> (
+    let c_at     := load_word f ir_atype_count_off;
+    let _        := ir_push_atype e f coda_i32 at;
+    let cpy_hdr  := ir_new_block e f c_at 1 at;
+    let cpy_body := ir_new_block e f 0    0 at;
+    let cpy_done := ir_new_block e f 0    0 at;
+    let c_total  := emit_const32 e f total at;
+    let c4       := emit_const32 e f 4     at;
+    let _        := ir_end_jump f cpy_hdr
+      (ir_vlist_push e f (emit_const32 e f 0 at) at) 1;
+    let _    := ir_enter_block     f cpy_hdr;
+    let off  := ir_blk_args_vstart f cpy_hdr;
+    let more := emit_binary e f op_lt_u off c_total at;
+    let cs   := ir_case_start f;
+    let _    := ir_push_case e f 0 cpy_done 0 0 at;
+    let _    := ir_end_switch f more cs 1 cpy_body 0 0;
+    let _    := ir_enter_block f cpy_body;
+    let sp   := emit_binary e f op_add src off at;
+    let dp   := emit_binary e f op_add dst off at;
+    let w    := emit_load32 e f sp at;
+    let _    := emit_store32 e f dp w at;
+    let next := emit_binary e f op_add off c4 at;
+    let _    := ir_end_jump f cpy_hdr (ir_vlist_push e f next at) 1;
+    ir_enter_block f cpy_done
+  )
+
+// Whether declaration `index` is the canonical owner of a nominal type with
+// constructor clauses (aliases point to another declaration and emit nothing).
+let coda_is_sealed_nominal :=
+  | (e : bytes) (index : u32) : bool -> match declaration_kind e index = 1 with
+    | false -> false
+    | true  -> (
+      let ty := resolve e (declaration_type e index);
+      match type_kind e ty = type_nominal with
+        | false -> false
+        | true  -> match type_first e ty = index with
+          | false -> false
+          | true  -> 0 < constructors_of e ty
+    )
+
+// Reserve one internal mangled function name per candidate group of a sealed
+// nominal type during declaration planning.
+let coda_plan_nominal_ctors :=
+  | (b e o : bytes) (owner ty at : u32) : u32 ->
+    coda_plan_ctor_list b e o owner (constructors_of e ty) 0 at
+
+let coda_plan_ctor_list :=
+  | (b e o : bytes) (owner cand pos at : u32) : u32 -> match cand with
+    | 0 -> 0
+    | _ when elaborate_failed e  -> 0
+    | _ when opposite (pos < 32) -> exhausted e limit_steps at
+    | _ -> (
+      let mode := coda_alloc_mangled b e o;
+      let _    := out_add_ctor e o (owner * 32 + pos) mode at;
+      let _    := store_word o out_func_off (load_word o out_func_off + 1);
+      coda_plan_ctor_list b e o owner (type_second e cand) (pos + 1) at
+    )
+
+// Emit all internal candidate functions for a sealed nominal declaration.
+let coda_emit_nominal_ctors :=
+  | (b e o f : bytes) (owner seen at : u32) : u32 -> (
+    let ty := resolve e (declaration_type e owner);
+    coda_emit_ctor_list b e o f owner (constructors_of e ty) 0 seen at
+  )
+
+let coda_emit_ctor_list :=
+  | (b e o f : bytes) (owner cand pos seen at : u32) : u32 -> match cand with
+    | 0 -> seen
+    | _ when elaborate_failed e -> seen
+    | _ -> (
+      let _ := match seen with
+        | 0 -> 0
+        | _ -> out_put o 44;
+      let _ := coda_lower_nominal_cand b e o f owner cand pos at;
+      coda_emit_ctor_list b e o f owner (type_second e cand) (pos + 1)
+        (seen + 1) at
+    )
+
+let coda_lower_nominal_cand :=
+  | (b e o f : bytes) (owner cand pos at : u32) : u32 -> (
+    let _     := ir_reset f;
+    let _     := eff_reset f;
+    let arrow := resolve e (type_first e cand);
+    match type_kind e arrow = type_arrow with
+      | false -> unsupported e missing_type_form at
+      | true  -> (
+        let in_ty    := resolve e (type_first e arrow);
+        let res_ty   := coda_check_effects e arrow at;
+        let fail_err := coda_effect_fail_type e (type_effects e arrow) at;
+        let _        := match fail_err with
+          | 0 -> 0
+          | _ -> unsupported e missing_effect_set at;
+        let astart := load_word f ir_atype_count_off;
+        let acount := coda_flatten_type e f in_ty at;
+        let rstart := load_word f ir_atype_count_off;
+        let rcount := match true with
+          | _ when elaborate_failed e -> 0
+          | _ when coda_is_function_ty e res_ty ->
+            unsupported e missing_clause_set at
+          | _                                   -> coda_flatten_type e f res_ty at;
+        match true with
+          | _ when elaborate_failed e -> 0
+          | _ when 128 < acount       -> exhausted e limit_bindings at
+          | _ when 128 < rcount       -> exhausted e limit_bindings at
+          | _ -> (
+            let _      := store_word f ir_fres_start_off rstart;
+            let _      := store_word f ir_fres_count_off rcount;
+            let blk    := ir_new_block e f astart acount at;
+            let _      := ir_enter_block f blk;
+            let vstart := ir_vlist_start f;
+            let _      := ir_vlist_push_seq e f (ir_blk_args_vstart f blk) acount at;
+            let first  := coda_nominal_clauses b (declaration_value e owner);
+            let _      := coda_lower_ctor_clauses b e f first in_ty vstart at;
+            match elaborate_failed e with
+              | true  -> 0
+              | false -> ir_print_func b e o f
+                (elaborate_declaration_limit + owner * 32 + pos)
+          )
+      )
+  )
+
+let coda_nominal_clauses :=
+  | (b : bytes) (value : u32) : u32 -> (
+    let repr   := next_sibling b (first_child b value);
+    let matrix := next_sibling b repr;
+    match node_kind b matrix with
+      | 12 -> first_child b matrix
+      | 8  -> match node_kind b (first_child b matrix) = tree_clauses with
+        | true  -> first_child b (first_child b matrix)
+        | false -> 0
+      | _  -> 0
+  )
+
+let coda_lower_ctor_clauses :=
+  | (b e f : bytes) (clause in_ty vstart at : u32) : u32 -> match clause with
+    | 0 -> ir_end_trap f
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let pat  := first_child b (first_child b clause);
+      let p_ty := coda_node_type b e pat;
+      let next := next_sibling b clause;
+      match true with
+        | _ when pat = 0      -> unsupported e missing_clause_set (node_start b clause)
+        | _ when braced b pat -> unsupported e missing_generic    (node_start b pat)
+        | _ when 0 < next_sibling b pat ->
+          unsupported e missing_clause_set (node_start b pat)
+        | _ when opposite (coda_same_head e p_ty in_ty) ->
+          coda_lower_ctor_clauses b e f next in_ty vstart at
+        | _ -> coda_lower_ctor_arm b e f clause pat next in_ty vstart at
+    )
+
+let coda_lower_ctor_arm :=
+  | (b e f : bytes) (clause pat next in_ty vstart at : u32) : u32 -> (
+    let guard := coda_clause_guard b clause;
+    let body  := clause_body b clause;
+    match coda_plain_pattern b e pat with
+      | false -> unsupported e missing_pattern (node_start b pat)
+      | true  -> (
+        let _ := coda_bind_pattern b e f pat in_ty vstart at;
+        match guard with
+          | 0 -> (
+            let _ := lower_expr b e f body true;
+            0
+          )
+          | _ -> (
+            let gv       := lower_scalar b e f (first_child b guard) at;
+            let body_blk := ir_new_block e f 0 0 at;
+            let next_blk := ir_new_block e f 0 0 at;
+            let cstart   := ir_case_start f;
+            let _        := ir_push_case e f 0 next_blk 0 0 at;
+            let _        := ir_end_switch f gv cstart 1 body_blk 0 0;
+            let _        := ir_enter_block f body_blk;
+            let _        := lower_expr b e f body true;
+            let _        := ir_enter_block f next_blk;
+            coda_lower_ctor_clauses b e f next in_ty vstart at
+          )
+      )
+  )
+
+let coda_clause_guard :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let slot  := next_sibling b (first_child b clause);
+    let after := match node_kind b slot = tree_result with
+      | true  -> next_sibling b slot
+      | false -> slot;
+    match node_kind b after = tree_guard with
+      | true  -> after
+      | false -> 0
+  )
+
+// Lower a call to a nominal type with constructor clauses (`small arg`).
+let lower_nominal_ctor_call :=
+  | (b e f : bytes) (node dty ty arg : u32) (tail : bool) (at : u32) : (u32, u32) -> (
+    let head   := first_child b node;
+    let chosen := coda_node_type b e head;
+    match true with
+      | _ when arg = 0                -> (unsupported e missing_expression at, 0)
+      | _ when 0 < next_sibling b arg -> (unsupported e missing_expression at, 0)
+      | _ when opposite (type_kind e chosen = type_arrow) ->
+        (unsupported e missing_clause_set at, 0)
+      | _ -> (
+        let owner := type_first e dty;
+        let pos   := coda_find_ctor_pos e (constructors_of e dty)
+          (type_first e chosen) 0;
+        match pos = most_word with
+          | true  -> (unsupported e missing_clause_set at, 0)
+          | false -> (
+            let (as_, ac) := lower_arg b e f arg chosen;
+            match true with
+              | _ when elaborate_failed e            -> (0, 0)
+              | _ when ir_blk_ended f (ir_cur_blk f) -> (0, 0)
+              | _ -> lower_direct_call e f
+                (elaborate_declaration_limit + owner * 32 + pos) as_ ac ty 0 tail at
+          )
+      )
+  )
+
+let coda_find_ctor_pos :=
+  | (e : bytes) (cand wanted pos : u32) : u32 -> match cand with
+    | 0 -> most_word
+    | _ when coda_same_head e (type_first e (type_first e cand)) wanted -> pos
+    | _ -> coda_find_ctor_pos e (type_second e cand) wanted (pos + 1)
+
+// Same head comparison as `same_head` in `lyren/elaborate/candidates.lyr`.
+let coda_same_head :=
+  | (e : bytes) (left right : u32) : bool -> (
+    let l    := resolve e left;
+    let r    := resolve e right;
+    let kind := type_kind e l;
+    match kind with
+      | _ when opposite (kind = type_kind e r) -> false
+      | 6  -> type_first  e l = type_first  e r
+      | 43 -> type_second e l = type_second e r
+      | 41 -> type_first  e l = type_first  e r
+      | 67 -> type_first  e l = type_first  e r
+      | 27 when same_layout e l r -> coda_same_head e (type_first e l) (type_first e r)
+      | 27 -> false
+      | 11 -> false
+      | 33 -> type_effects e l = type_effects e r
+      | _ when float_type e l -> type_first   e l = type_first   e r
+      | _                     -> true
+  )

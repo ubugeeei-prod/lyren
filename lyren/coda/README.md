@@ -49,14 +49,15 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | `u33`..`u64` | `i64`, zero-extended in high bits |
 | `i33`..`i64` | `i64`, sign-extended in high bits |
 | Flat tuples and labeled products `(a, b)`, `(x := a, y := b)` | Concatenated words (multiple inputs/results) |
-| Records & `new t` (without constructor clauses) | Flattened field words in declaration order; `new t` is zero-cost; supports default initializers, field projection `r.x`, and record/`new` patterns |
+| Records & `new t` (including constructor clauses `new t with \| ...`) | Flattened field words in declaration order; `new t` without clauses is zero-cost, while `new t with \| ...` lowers each input-head candidate group to an internal Wire v1 function; supports default initializers, field projection `r.x`, and record/`new` patterns |
 | `option t` | `(i32 tag, <t words>)` (`0` = `none` with zeroed payload, `1` = `some`) |
-| `result t e`, `never` | `(i32 tag, <t words>, <e words>)` (`0` = `err`, `1` = `ok`); `never` is 0 words. `(t \| e)` is unsupported |
+| `result t e`, `never` | `(i32 tag, <t words>, <e words>)` (`0` = `err`, `1` = `ok`); `never` is 0 words |
+| Anonymous sums `(a \| b)` (`inl`, `inr`) | `(i32 tag, <a words>, <b words>)` (`0` = `inl`, `1` = `inr`); pure words, supports nested unions, pattern matching, and Program-mode printing |
 | Non-recursive copy sums (enums & tagged unions, monomorphic & parameterized) | `(i32 tag, <ctor_0 words>, <ctor_1 words>, ...)` |
 | Directly recursive sums (`sum_handle`, monomorphic & parameterized) | Single `i32` word: odd `tag * 2 + 1` for nullary constructors (zero alloc), 4-byte-aligned flat-memory address `[i32 tag, <payload words...>]` for payload constructors |
 | `cell t`, `ref t`, `mut (cell/box/recursive sum/array/slice/vector)` | `cell t` is a single `i32` flat-memory address holding flattened `t`; `cell.get`/`cell.set`/`cell.replace` lower to `load32`/`store32` (with `i64` split across two 32-bit words); `ref t` shares `t`'s representation |
 | `box t` (`box e`, `box.init e`) | Single `i32` flat-memory address holding flattened `t`; `box.init` reserves before evaluating `e` |
-| `array t n` (`[a, b]`, `stack.array t n`, `xs[i]`, `xs[i] := e`) | Single `i32` flat-memory address holding `n` contiguous flattened elements; `stack.array` allocates zero-initialized flat memory, and one that the memory cannot hold refuses with `unsupported memory@<offset>`; bounds checked via `check` |
+| `array t n` (`[a, b]`, `stack.array t n`, `xs[i]`, `xs[i] := e`) | Single `i32` flat-memory address holding `n` contiguous flattened elements; `stack.array` allocates zero-initialized flat memory, and one that the memory cannot hold refuses with `unsupported memory@<offset>`; bounds checked via `check`; taking a copyable `array t n` by value allocates fresh flat memory and copies its words |
 | `slice t`, `slice t n` (`xs[a..b]`, `mut xs[a..b]`, `slice.len`, `slice.get`, `slice.at`) | Two `i32` words `(ptr, len)`; zero-copy sub-slicing (`ptr + from * stride`, `to - from`), bounds-checked `slice.get` returning `option`, and `slice.at` |
 | `vector t`, `provider` (`arena n`, `vector.empty_in`, `push`, `pop`, `len`, `capacity`, `view`) | `vector t` is a single `i32` header address `[buf_ptr, len, cap, prov_ptr]`; `provider` is a 4-byte `[remaining_slots]` cell; `alloc_error` is 0 words; doubling growth with provider budget checks and `err (elem, oom)` on exhaustion. A constant that holds a `provider` and a push of an element type with one value but words of its own (`fin 1`, `array t 0`, a sum with one constructor) refuse with `unsupported type@<offset>` |
 | `string`, `str` (literals, raw, multiline, `"a ${x} b"` interpolation, `string.view`, `str.len`, `str.get`) | Single `i32` flat-memory pointer to `[i32 byte_len, u8 bytes...]` (4-byte aligned); works inside tuples, records, `option`, `result`, `cell`, `box`, arrays, vectors, and recursive sums |
@@ -119,13 +120,15 @@ names outside that rule and declarations from imported modules are mangled to
 15. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
 16. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
     bindings, tuples, calls and tail calls.
-17. [program_print.lyr](program_print.lyr) checks printable Program-mode types
+17. [unions.lyr](unions.lyr) lowers anonymous sums `(a | b)` (`inl`/`inr`),
+    copyable flat-memory arrays, and nominal types with constructor clauses.
+18. [program_print.lyr](program_print.lyr) checks printable Program-mode types
     and emits CFG/SSA value-printing IR for scalars, `string`/`str`, tuples,
-    labeled products, `new t`, records, record families, `option`, `result`, and
-    copy sums.
-18. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
+    labeled products, `new t` (including constructor clauses), records, record
+    families, `option`, `result`, `(a | b)`, and copy sums.
+19. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
     and Wire v1 runtime helper and `main` wrapper emission.
-19. [main.lyr](main.lyr) is the filter entry point.
+20. [main.lyr](main.lyr) is the filter entry point.
 
 [properties.lyr](properties.lyr) comes before the builder. It lists what this filter
 relies on beyond a form. A node, a builtin, a type or an effect that it does not know is
