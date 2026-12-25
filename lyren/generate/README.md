@@ -211,7 +211,7 @@ or `false`, unit as `()`,
 text between quotes, as `value "hello Lyren"` for RUN.UNIT.002, and an
 option of a word as its constructor applies, `none` or `some 3`, and
 only after a success. A value of another type has no report yet, so `V`
-leaves such an entry unsupported. Requests `G`, `H` and `A` print no
+leaves such a `result` unsupported. Requests `G`, `H` and `A` print no
 value, and the programs they give are the same as before `V` existed.
 
 The evaluator's [panic-free fallback](../.x/tests/execution/interpret/panic_free_fallback.lyr)
@@ -487,7 +487,7 @@ call, so the generator does not reject it.
 | Verdict | Detail |
 | --- | --- |
 | `rejected` | `scope`, `type`, `ownership`, `effect`, `region`, `syntax` or `coverage` |
-| `unsupported` | `tree`, `declaration`, `recursion`, `input`, `field`, `expression`, `instance`, `entry`, `name` or `handler` |
+| `unsupported` | `tree`, `declaration`, `recursion`, `input`, `field`, `expression`, `instance`, `entry`, `result`, `name` or `handler` |
 | `limit` | the number of the exceeded limit below |
 
 ## Limits and cost
