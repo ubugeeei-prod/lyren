@@ -1,0 +1,101 @@
+// Both replays on the same sessions. Each frame of the input is a session as
+// tono/main.lyr reads it. For the first question of each one, a replay or a search,
+// this program writes a line of two digits: the verdict of Tono, or 0 for a proof that
+// it found, and then 0 if the second replay confirms it, 1 if it refuses it and 2 if it
+// does not know something there. A search without a proof has the line 9.
+//
+// Six MiB give the process 30 billion instructions.
+let env.memory := 6
+
+let env.deps.audit.replay
+let env.deps.audit.replay.(answer, confirmed, judge, refused, unknown)
+let env.deps.tono.session.(run_words)
+let env.std.io.input
+
+// The arena of Tono, its input and its output.
+let pair := new (bytes, bytes, bytes)
+
+let main :=
+  | (_ : u32) -> (
+    let frames := alloc 2097152;
+    let tools  := pair (alloc 163840, alloc 65536, alloc 65536);
+    match input.fill frames with
+      | input.all length ->
+        compare_frames tools (replay.new_judge 0) frames 0 (length / 4)
+      | input.more _     -> write 256
+  )
+
+let compare_frames :=
+  | (tools : pair) (second : judge) (frames : bytes) (at stop : u32) : u32 ->
+    match at < stop with
+      | false -> 0
+      | true  -> (
+        let pair (_, session, _) := tools;
+        let count := word frames at;
+        let _     := copy frames session (at + 1) 0 count;
+        let _     := compare_question tools second 0 count;
+        let _     := write 10;
+        compare_frames tools second frames (at + 1 + count) stop
+      )
+
+let word :=
+  | (words : bytes) (at : u32) : u32 -> get4 (words, at * 4)
+
+let copy :=
+  | (from to : bytes) (at i count : u32) : u32 -> match count - i with
+    | 0 -> 0
+    | _ -> (
+      let _ := put4 (to, i * 4, word from (at + i));
+      copy from to at (i + 1) count
+    )
+
+let compare_question :=
+  | (tools : pair) (second : judge) (at count : u32) : u32 -> (
+    let pair (arena, session, output) := tools;
+    let goal := word session (at + 1);
+    match word session at with
+      | _ when at = count -> 0
+      | 11 -> (
+        let _   := run_words arena session output (at + 5);
+        let end := 5 + word output 3;
+        match word output 1 * 256 + word output 2 with
+          | 2817 -> show 0 (replay.judged second session at goal output 5 end)
+          | _    -> write 57
+      )
+      | 12 -> (
+        let end := at + 3 + word session (at + 2);
+        let _   := run_words arena session output end;
+        let own := match word output 1 with
+          | 12 -> word output 2
+          | _  -> 9;
+        show own (replay.judged second session at goal session (at + 3) end)
+      )
+      | _  -> compare_question tools second (at + width (word session at)) count
+  )
+
+let show :=
+  | (own : u32) (said : answer) : u32 -> (
+    let _ := write (48 + own);
+    match said with
+      | confirmed -> write 48
+      | refused   -> write 49
+      | unknown   -> write 50
+  )
+
+let width :=
+  | (opcode : u32) : u32 -> match opcode with
+    | 1  -> 3
+    | 2  -> 2
+    | 3  -> 3
+    | 4  -> 4
+    | 5  -> 4
+    | 6  -> 3
+    | 7  -> 3
+    | 8  -> 3
+    | 13 -> 4
+    | 14 -> 2
+    | 15 -> 3
+    | 16 -> 3
+    | 17 -> 3
+    | 18 -> 2
+    | _  -> 1

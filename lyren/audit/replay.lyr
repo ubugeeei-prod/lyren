@@ -1,0 +1,309 @@
+// The second replay of a proof by Tono. It was written from the format and the rules
+// in tono/README.md alone and shares nothing with the first one, see README.md. It
+// goes from the last node of a certificate up to what this one rests on, with the
+// hypotheses that are open there.
+let env.package.nodes
+let env.package.numbers
+let env.package.points
+let env.package.points.(at_most_linear, coefficients_are, constant_alone, demand)
+let env.package.points.(desk, integers, naturals)
+let env.package.points.(product_sum, quantity, value_of, weighted_sum)
+let env.package.terms
+let env.package.terms.(below, both, either, integer, literal, multiple, natural, sort)
+let env.package.terms.(statement, total, upto, variable)
+
+// The tables of this replay, which every session starts afresh.
+let {public} judge := new bytes
+
+// What this replay says of a certificate. Only the first answer makes it a proof.
+let {public} answer := (
+  | confirmed
+  | refused
+  | unknown // a sort, a term or a rule that this replay does not have
+)
+
+let {public} new_judge :=
+  | (_ : u32) : judge -> judge (alloc numbers.region_end)
+
+// Whether the certificate in words, from word at to stop, proves term goal of a
+// session, whose commands are the first length words of commands.
+let {public} judged :=
+  | (tables : judge) (commands : bytes) (length goal : u32)
+    (words : bytes) (at stop : u32) : answer -> (
+    let judge m := tables;
+    let _      := terms.open m;
+    let _      := numbers.open m;
+    let proved := match terms.read_session m commands length with
+      | false -> false
+      | true  -> proves (desk (m, words)) at stop (terms.term_at m goal);
+    match terms.knows_all m with
+      | false -> unknown
+      | true  -> match proved with
+        | true  -> confirmed
+        | false -> refused
+  )
+
+let proves :=
+  | (tools : desk) (at stop goal : u32) : bool -> (
+    let desk (m, words) := tools;
+    let count := nodes.read_certificate m words at stop;
+    match count with
+      | 0 -> false
+      | _ -> match nodes.claim m (count - 1) = goal with
+        | true  -> follows tools [] (count - 1)
+        | false -> false
+  )
+
+// Whether the claim of a node follows from the facts of the session and from what is
+// given at its place, the sides of the cases around it.
+let follows :=
+  | (tools : desk) (given : [u32]) (node : u32) : bool -> (
+    let desk (m, words) := tools;
+    let claim := nodes.claim m node;
+    
+    match nodes.may_visit m with
+      | false -> false
+      | true  -> match nodes.rule m node with
+        | 1  -> match lists m node 0 1 with
+          | true  -> terms.is_fact m (nodes.parameter m words node 0) claim
+          | false -> false
+        | 2  -> match weighs tools node with
+          | true  -> all_follow tools given node (nodes.premises m node)
+          | false -> false
+        | 9  -> match lists m node 0 0 with
+          | true  -> is_given given claim
+          | false -> false
+        | 11 -> match multiplies tools node with
+          | true  -> all_follow tools given node (nodes.premises m node)
+          | false -> false
+        | 12 -> match lists m node 3 0 with
+          | true  -> splits tools given node
+          | false -> false
+        | 13 -> match lists m node 0 0 with
+          | true  -> excludes tools claim
+          | false -> false
+        | _  -> 0 < terms.unknown m
+  )
+
+// Whether a node has so many premises and parameters.
+let lists :=
+  | (n : bytes) (node cited stated : u32) : bool ->
+    both (nodes.premises n node = cited) (nodes.parameters n node = stated)
+
+// Rule 2: the claim holds by at least the sum of its premises, each one as often as its
+// weight says.
+let weighs :=
+  | (tools : desk) (node : u32) : bool -> (
+    let desk (m, words) := tools;
+    let claim  := nodes.claim    m node;
+    let count  := nodes.premises m node;
+    let shaped := both (nodes.parameters m node = count)
+      (same_sort natural (compares m claim));
+    match both shaped (all_compare tools natural node count) with
+      | false -> false
+      | true  -> (
+        let degree := premise_degree tools node count (terms.degree m claim);
+        coefficients_are tools naturals (weighted_sum node) degree
+      )
+  )
+
+let same_sort :=
+  | (a b : sort) : bool -> terms.sort_code a = terms.sort_code b
+
+// The sort of the numbers that a term compares. A term that compares none has the sort
+// statement here.
+let compares :=
+  | (t : bytes) (row : u32) : sort -> match terms.shape_of t row with
+    | below (l, _) -> terms.sort_of t l
+    | upto (l, _)  -> terms.sort_of t l
+    | variable _   -> statement
+    | literal _    -> statement
+    | total _      -> statement
+    | multiple _   -> statement
+    | either _     -> statement
+
+// Whether the last count premises compare numbers of this sort.
+let all_compare :=
+  | (tools : desk) (s : sort) (node count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> (
+      let desk (m, words) := tools;
+      let cited := nodes.claim m (nodes.premise m words node (count - 1));
+      match same_sort s (compares m cited) with
+        | true  -> all_compare tools s node (count - 1)
+        | false -> false
+    )
+
+let premise_degree :=
+  | (tools : desk) (node count most : u32) : u32 -> match count with
+    | 0 -> most
+    | _ -> (
+      let desk (m, words) := tools;
+      let cited := nodes.claim m (nodes.premise m words node (count - 1));
+      let more  := terms.greater most (terms.degree m cited);
+      premise_degree tools node (count - 1) more
+    )
+
+let all_follow :=
+  | (tools : desk) (given : [u32]) (node count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> (
+      let desk (m, words) := tools;
+      match follows tools given (nodes.premise m words node (count - 1)) with
+        | true  -> all_follow tools given node (count - 1)
+        | false -> false
+    )
+
+let is_given :=
+  | (given : [u32]) (claim : u32) : bool -> match given with
+    | [] -> false
+    | [first, ..rest] -> match first = claim with
+      | true  -> true
+      | false -> is_given rest claim
+
+// Rule 11: -1 would be at least a sum of terms that are not negative if the claim
+// failed. A term is a product of a weight and two factors.
+let multiplies :=
+  | (tools : desk) (node : u32) : bool -> (
+    let desk (m, _) := tools;
+    let count := nodes.parameters m node;
+    let s     := compares m (nodes.claim m node);
+    match count % 4 with
+      | 0 -> match all_compare tools s node (nodes.premises m node) with
+        | false -> false
+        | true  -> match s with
+          | statement -> false
+          | natural   -> products_fit tools natural naturals node count
+          | integer   -> products_fit tools integer integers node count
+      | _ -> false
+  )
+
+let products_fit :=
+  | (tools : desk) (s : sort) (wanted : demand) (node count : u32) : bool ->
+    coefficients_are tools wanted (product_sum node)
+      (term_degrees tools s node count 1)
+
+// The highest degree of the last terms and of most, or 4 for a term that cannot stand.
+let term_degrees :=
+  | (tools : desk) (s : sort) (node count most : u32) : u32 -> match count with
+    | 0 -> most
+    | _ -> (
+      let desk (m, words) := tools;
+      let one    := nodes.parameter m words node (count - 2);
+      let other  := nodes.parameter m words node (count - 1);
+      let stands := both (may_multiply tools s node one)
+        (may_multiply tools s node other);
+      let known := match stands with
+        | true  -> product_degree tools node one other
+        | false -> 4;
+      term_degrees tools s node (count - 4) (terms.greater most known)
+    )
+
+// A factor is a number that is not negative if the claim fails: one, a natural, the
+// opposite of the claim or a premise of this node.
+let may_multiply :=
+  | (tools : desk) (s : sort) (node code : u32) : bool -> (
+    let desk (m, _) := tools;
+    match code with
+      | 0                -> true
+      | 17               -> true
+      | _ when 17 < code -> code - 18 < nodes.premises m node
+      | _ -> match s with
+        | natural   -> is_natural m (code - 1)
+        | integer   -> false
+        | statement -> false
+  )
+
+let is_natural :=
+  | (t : bytes) (slot : u32) : bool ->
+    terms.variable_at t slot |> terms.sort_of t |> same_sort natural
+
+// Two factors can have more than two variables by their forms alone. Then their values
+// tell what is left of them.
+let product_degree :=
+  | (tools : desk) (node one other : u32) : u32 -> (
+    let first  := factor_degree tools node one;
+    let second := factor_degree tools node other;
+    let degree := terms.joined_degree first second;
+    match degree with
+      | 4 -> (
+        let settled := settled_degree tools node one first;
+        terms.joined_degree settled (settled_degree tools node other second)
+      )
+      | _ -> degree
+  )
+
+let factor_degree :=
+  | (tools : desk) (node code : u32) : u32 -> (
+    let desk (m, _) := tools;
+    match code with
+      | 0  -> 1
+      | 17 -> terms.greater 1 (terms.degree m (factor_row tools node code))
+      | _ when 17 < code -> terms.degree m (factor_row tools node code)
+      | _                -> 2
+  )
+
+let factor_row :=
+  | (tools : desk) (node code : u32) : u32 -> (
+    let desk (m, words) := tools;
+    match code with
+      | 17 -> nodes.claim m node
+      | _  -> nodes.claim m (nodes.premise m words node (code - 18))
+  )
+
+let settled_degree :=
+  | (tools : desk) (node code degree : u32) : u32 -> match 16 < code with
+    | false -> degree
+    | true  -> (
+      let q := value_of (factor_row tools node code);
+      match true with
+        | _ when coefficients_are tools constant_alone q degree -> 1
+        | _ when coefficients_are tools at_most_linear q degree -> 2
+        | _                                                     -> degree
+    )
+
+// One premise says that one of two statements holds. The two others have the claim of
+// the node, and each of them may use one side.
+let splits :=
+  | (tools : desk) (given : [u32]) (node : u32) : bool -> (
+    let desk (m, words) := tools;
+    let claim  := nodes.claim m node;
+    let first  := nodes.premise m words node 0;
+    let second := nodes.premise m words node 1;
+    let third  := nodes.premise m words node 2;
+    let (left, right) := sides m (nodes.claim m first);
+    let agree := both (nodes.claim m second = claim) (nodes.claim m third = claim);
+    match both (0 < left) agree with
+      | false -> false
+      | true  -> match follows tools given first with
+        | false -> false
+        | true  -> match follows tools [left, ..given] second with
+          | true  -> follows tools [right, ..given] third
+          | false -> false
+  )
+
+// The two statements of which one holds, or zeros for another term.
+let sides :=
+  | (t : bytes) (row : u32) : (u32, u32) -> match terms.shape_of t row with
+    | either pair -> pair
+    | variable _  -> (0, 0)
+    | literal _   -> (0, 0)
+    | total _     -> (0, 0)
+    | multiple _  -> (0, 0)
+    | below _     -> (0, 0)
+    | upto _      -> (0, 0)
+
+// Rule 13: two comparisons do not both fail.
+let excludes :=
+  | (tools : desk) (claim : u32) : bool -> (
+    let desk (m, _) := tools;
+    let (left, right) := sides m claim;
+    let s     := compares m left;
+    let whole := coefficients_are tools;
+    match same_sort s (compares m right) with
+      | false -> false
+      | true  -> match s with
+        | statement -> false
+        | natural   -> whole naturals (value_of claim) (terms.degree m claim)
+        | integer   -> whole integers (value_of claim) (terms.degree m claim)
+  )

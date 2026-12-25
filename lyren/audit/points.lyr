@@ -1,0 +1,331 @@
+// Whether a polynomial with at most two variables in a product is never negative. This
+// replay never writes one down. It computes the value at a few points, where at most
+// two variables are not zero and their sum is at most two, and these values tell every
+// coefficient. With f(i) for the value where variable i is 1 and f(i, j) where i and j
+// are one more, so that f(i, i) has 2 at i, they are:
+//
+//   constant         f()
+//   variable i       2 * f(i) - f(i, i) / 2 - 3 * f() / 2
+//   i times itself   f(i, i) / 2 - f(i) + f() / 2
+//   i times j        f(i, j) - f(i) - f(j) + f()
+//
+// Those with a half are taken twice.
+let env.package.nodes
+let env.package.numbers
+let env.package.numbers.(added, integer, negated, nothing)
+let env.package.terms
+let env.package.terms.(
+  below, both, either, literal, multiple, shape, total, upto, variable
+)
+
+// The tables of terms.lyr, those of numbers.lyr and nodes.lyr and the words of the
+// certificate.
+let {package} desk := new (bytes, bytes)
+
+// What has a value at each point: a term, or what a node by rule 2 or rule 11 of
+// tono/README.md takes for never negative.
+let {package} quantity := (
+  | value_of     u32
+  | weighted_sum u32
+  | product_sum  u32
+)
+
+// What the coefficients have to be. A variable can be any integer, so for them only a
+// square may stand beside the constant.
+let {package} demand := (
+  | naturals
+  | integers
+  | constant_alone
+  | at_most_linear
+)
+
+let coefficient := (
+  | constant
+  | line
+  | square
+  | cross
+)
+
+// The two slots that say where a point lies. No variable has the slot nowhere.
+let nowhere := terms.variable_limit
+
+let origin  := nowhere
+
+// Whether the coefficients of a quantity are what is wanted. The degree is that of
+// terms.lyr, so 3 stands for products of two variables. Nothing is computed for a
+// higher one, which also stands for a factor that a node cannot have.
+let {package} coefficients_are :=
+  | (tools : desk) (wanted : demand) (q : quantity) (degree : u32) : bool ->
+    match 3 < degree with
+      | true  -> false
+      | false -> (
+        let desk (m, _) := tools;
+        let _    := mark_quantity tools q;
+        let _    := numbers.keep m origin (value_at tools q nowhere nowhere);
+        let rest := match holds m wanted constant (numbers.kept m origin) with
+          | false -> false
+          | true  -> match degree with
+            | 3 -> (
+              let _ := keep_units tools q 0;
+              squares_fit tools wanted q 0
+            )
+            | _ -> lines_fit tools wanted q 0;
+        match numbers.strained m with
+          | true  -> false
+          | false -> rest
+      )
+
+// Mark what the quantity is about, with the variables that are factors themselves.
+let mark_quantity :=
+  | (tools : desk) (q : quantity) : u32 -> (
+    let desk (m, _) := tools;
+    let _ := terms.new_mark m;
+    let _ := match q with
+      | value_of row      -> terms.mark m row
+      | weighted_sum node -> mark_node tools node (nodes.premises m node)
+      | product_sum node -> (
+        let _ := mark_factors tools node (nodes.parameters m node / 4);
+        mark_node tools node (nodes.premises m node)
+      );
+    terms.mark_down m (terms.rows m)
+  )
+
+let mark_node :=
+  | (tools : desk) (node count : u32) : u32 -> (
+    let desk (m, words) := tools;
+    match count with
+      | 0 -> terms.mark m (nodes.claim m node)
+      | _ -> (
+        let cited := nodes.premise m words node (count - 1);
+        let _     := terms.mark m (nodes.claim m cited);
+        mark_node tools node (count - 1)
+      )
+  )
+
+let mark_factors :=
+  | (tools : desk) (node count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let desk (m, words) := tools;
+      let _ := mark_factor m (nodes.parameter m words node (count * 4 - 2));
+      let _ := mark_factor m (nodes.parameter m words node (count * 4 - 1));
+      mark_factors tools node (count - 1)
+    )
+
+let mark_factor :=
+  | (t : bytes) (code : u32) : u32 -> match code - 1 < terms.variable_limit with
+    | true  -> terms.mark t (terms.variable_at t (code - 1))
+    | false -> 0
+
+// The value of a quantity at the point of two slots.
+let value_at :=
+  | (tools : desk) (q : quantity) (first second : u32) : integer -> (
+    let desk (m, _) := tools;
+    let _ := put4 (m, terms.point, first);
+    let _ := put4 (m, terms.point + 4, second);
+    let _ := numbers.clear m;
+    let _ := evaluate m 1 (terms.rows m);
+    quantity_value tools q
+  )
+
+// Give each marked term its value at the current point, operands first.
+let evaluate :=
+  | (m : bytes) (row last : u32) : u32 -> match last < row with
+    | true  -> 0
+    | false -> (
+      let _ := match terms.marked m row with
+        | false -> 0
+        | true  -> (
+          let integer (more, less) := new_value m row (terms.shape_of m row);
+          terms.set_value m row more less
+        );
+      evaluate m (row + 1) last
+    )
+
+// A comparison has the value by which it holds, which is negative if it fails. One of
+// two comparisons holds if both together do not fail by one each.
+let new_value :=
+  | (m : bytes) (row : u32) (form : shape) : integer -> match form with
+    | variable slot -> whole m (coordinate m slot)
+    | literal n     -> match terms.sort_of m row with
+      | terms.natural   -> whole m n
+      | terms.statement -> whole m n
+      | terms.integer   -> match n < 2147483648 with
+        | true  -> whole m n
+        | false -> negated (whole m (0 - n))
+    | total (l, r)  -> added m (value m l) (value m r)
+    | multiple (l, r) -> numbers.multiplied m (value m l) (value m r)
+    | upto (l, r)     -> added m (value m r) (negated (value m l))
+    | below (l, r)    ->
+      added m (added m (value m r) (negated (value m l))) (negated (whole m 1))
+    | either (l, r)   -> added m (added m (value m l) (value m r)) (whole m 1)
+
+let whole :=
+  | (d : bytes) (n : u32) : integer ->
+    integer (numbers.number d n, numbers.zero)
+
+let coordinate :=
+  | (t : bytes) (slot : u32) : u32 -> (
+    let first := match get4 (t, terms.point) = slot with
+      | true  -> 1
+      | false -> 0;
+    match get4 (t, terms.point + 4) = slot with
+      | true  -> first + 1
+      | false -> first
+  )
+
+let value :=
+  | (t : bytes) (row : u32) : integer -> integer (terms.value_of t row)
+
+let quantity_value :=
+  | (tools : desk) (q : quantity) : integer -> (
+    let desk (m, _) := tools;
+    match q with
+      | value_of row -> value m row
+      | weighted_sum node ->
+        less_weighted tools node (nodes.premises m node) (value m (nodes.claim m node))
+      | product_sum node  -> (
+        let least := negated (whole m 1);
+        less_products tools node (nodes.parameters m node / 4) least
+      )
+  )
+
+// Take the last count premises away, each one as often as its weight says.
+let less_weighted :=
+  | (tools : desk) (node count : u32) (rest : integer) : integer -> match count with
+    | 0 -> rest
+    | _ -> (
+      let desk (m, words) := tools;
+      let k     := count - 1;
+      let fact  := value m (nodes.claim m (nodes.premise m words node k));
+      let taken := numbers.multiplied m (whole m (nodes.parameter m words node k)) fact;
+      less_weighted tools node k (added m rest (negated taken))
+    )
+
+// Take the last count terms away. Each has a weight of two words and two factors.
+let less_products :=
+  | (tools : desk) (node count : u32) (rest : integer) : integer -> match count with
+    | 0 -> rest
+    | _ -> (
+      let desk (m, words) := tools;
+      let k          := count * 4 - 4;
+      let low        := whole m (nodes.parameter m words node k);
+      let half       := whole m 65536;
+      let high       := whole m (nodes.parameter m words node (k + 1));
+      let upper      := numbers.multiplied m (numbers.multiplied m high half) half;
+      let one        := factor_value tools node (nodes.parameter m words node (k + 2));
+      let other      := factor_value tools node (nodes.parameter m words node (k + 3));
+      let taken      := numbers.multiplied m (added m low upper) one;
+      let taken_away := negated (numbers.multiplied m taken other);
+      less_products tools node (count - 1) (added m rest taken_away)
+    )
+
+// The factors by their codes. Code 17 is the opposite of the claim.
+let factor_value :=
+  | (tools : desk) (node code : u32) : integer -> (
+    let desk (m, words) := tools;
+    match code with
+      | 0                -> whole m 1
+      | 17               -> negated (added m (value m (nodes.claim m node)) (whole m 1))
+      | _ when code < 17 -> whole m (coordinate m (code - 1))
+      | _ -> value m (nodes.claim m (nodes.premise m words node (code - 18)))
+  )
+
+let holds :=
+  | (d : bytes) (wanted : demand) (of : coefficient) (n : integer) : bool ->
+    match of with
+      | constant -> match wanted with
+        | naturals       -> numbers.not_negative d n
+        | integers       -> numbers.not_negative d n
+        | constant_alone -> true
+        | at_most_linear -> true
+      | line     -> match wanted with
+        | naturals       -> numbers.not_negative d n
+        | integers       -> numbers.is_nothing   d n
+        | constant_alone -> numbers.is_nothing   d n
+        | at_most_linear -> true
+      | square   -> match wanted with
+        | naturals       -> numbers.not_negative d n
+        | integers       -> numbers.not_negative d n
+        | constant_alone -> numbers.is_nothing   d n
+        | at_most_linear -> numbers.is_nothing   d n
+      | cross    -> match wanted with
+        | naturals       -> numbers.not_negative d n
+        | integers       -> numbers.is_nothing   d n
+        | constant_alone -> numbers.is_nothing   d n
+        | at_most_linear -> numbers.is_nothing   d n
+
+let keep_units :=
+  | (tools : desk) (q : quantity) (from : u32) : u32 -> (
+    let desk (m, _) := tools;
+    let slot := next_slot m from;
+    match slot with
+      | 16 -> 0
+      | _  -> (
+        let _ := numbers.keep m slot (value_at tools q slot nowhere);
+        keep_units tools q (slot + 1)
+      )
+  )
+
+// The next marked variable from a slot on, or nowhere.
+let next_slot :=
+  | (t : bytes) (slot : u32) : u32 -> match terms.variable_at t slot with
+    | 0 -> nowhere
+    | _ -> match terms.marked t (terms.variable_at t slot) with
+      | true  -> slot
+      | false -> next_slot t (slot + 1)
+
+let squares_fit :=
+  | (tools : desk) (wanted : demand) (q : quantity) (from : u32) : bool -> (
+    let desk (m, _) := tools;
+    let slot := next_slot m from;
+    match slot with
+      | 16 -> true
+      | _  -> (
+        let two    := value_at tools q slot slot;
+        let one    := twice m (numbers.kept m slot);
+        let none   := numbers.kept m origin;
+        let itself := added m (added m two none) (negated one);
+        let less   := added m (added m two none) (twice m none);
+        let alone  := added m (twice m one) (negated less);
+        match both (holds m wanted square itself) (holds m wanted line alone) with
+          | false -> false
+          | true  -> match crosses_fit tools wanted q slot (slot + 1) with
+            | true  -> squares_fit tools wanted q (slot + 1)
+            | false -> false
+      )
+  )
+
+let twice :=
+  | (d : bytes) (n : integer) : integer -> added d n n
+
+let crosses_fit :=
+  | (tools : desk) (wanted : demand) (q : quantity) (slot from : u32) : bool -> (
+    let desk (m, _) := tools;
+    let other := next_slot m from;
+    match other with
+      | 16 -> true
+      | _  -> (
+        let ends  := added m (value_at tools q slot other) (numbers.kept m origin);
+        let units := added m (numbers.kept m slot) (numbers.kept m other);
+        match holds m wanted cross (added m ends (negated units)) with
+          | true  -> crosses_fit tools wanted q slot (other + 1)
+          | false -> false
+      )
+  )
+
+// Without a product each variable has the difference of two values.
+let lines_fit :=
+  | (tools : desk) (wanted : demand) (q : quantity) (from : u32) : bool -> (
+    let desk (m, _) := tools;
+    let slot := next_slot m from;
+    match slot with
+      | 16 -> true
+      | _  -> (
+        let here := value_at tools q slot nowhere;
+        let more := added m here (negated (numbers.kept m origin));
+        match holds m wanted line more with
+          | true  -> lines_fit tools wanted q (slot + 1)
+          | false -> false
+      )
+  )

@@ -1,0 +1,222 @@
+// The numbers of the second replay. A natural is a place in the region: how many
+// digits it has and then these digits to the base 10,000, the lowest first. Its top
+// digit is not zero, and zero has none. A result goes behind all numbers that are
+// there, and nothing writes to a number later. So no result can change an operand.
+//
+// The three files with tables share one region. Behind the rows of nodes.lyr stand:
+//
+//   0   where the next number goes
+//   4   nonzero once a number did not fit, and then no result counts
+//   8   zero, which has no digits
+//
+// Then come the places of the numbers that outlive a point, see keep, and after them
+// the others.
+let env.package.nodes
+
+let base                 := 10000
+
+let next_register        := nodes.table_end
+
+let strain_register      := next_register + 4
+
+let {package} zero       := next_register + 8
+
+let kept_base            := next_register + 12
+
+let kept_size            := 360
+
+let scratch_base         := next_register + 12252
+
+let {package} region_end := next_register + 262144
+
+// A column of a product has one summand for each digit of the shorter operand, and 42
+// of them stay below 2^32 together with the carry.
+let widest := 42
+
+// An integer is a natural less another one, which is why nothing here subtracts.
+let {package} integer := new (u32, u32)
+
+let {package} strained :=
+  | (d : bytes) : bool -> 0 < get4 (d, strain_register)
+
+let {package} open :=
+  | (d : bytes) : u32 -> (
+    let _ := put4 (d, strain_register, 0);
+    let _ := put4 (d, zero, 0);
+    clear d
+  )
+
+// Forget all numbers but those that are kept.
+let {package} clear :=
+  | (d : bytes) : u32 -> put4 (d, next_register, scratch_base)
+
+let {package} number :=
+  | (d : bytes) (n : u32) : u32 -> match n with
+    | 0 -> zero
+    | _ -> (
+      let at := room d 3;
+      let _  := put4 (d, at + 4, n % base);
+      let _  := put4 (d, at + 8, n / base % base);
+      let _  := put4 (d, at + 12, n / base / base);
+      trimmed d at 3
+    )
+
+// Room for a number of so many digits. Without room for it the next one starts over.
+let room :=
+  | (d : bytes) (digits : u32) : u32 -> (
+    let at  := get4 (d, next_register);
+    let end := at + 4 + digits * 4;
+    match end < size d with
+      | true  -> (
+        let _ := put4 (d, next_register, end);
+        at
+      )
+      | false -> (
+        let _ := strain d;
+        let _ := clear d;
+        scratch_base
+      )
+  )
+
+let {package} strain :=
+  | (d : bytes) : u32 -> (
+    let _ := put4 (d, strain_register, 1);
+    zero
+  )
+
+// The number at a place whose first n digits are written.
+let trimmed :=
+  | (d : bytes) (at n : u32) : u32 -> match n with
+    | 0 -> zero
+    | _ -> match get4 (d, at + n * 4) with
+      | 0 -> trimmed d at (n - 1)
+      | _ -> (
+        let _ := put4 (d, at, n);
+        at
+      )
+
+let {package} nothing :=
+  | () : integer -> integer (zero, zero)
+
+let {package} negated :=
+  | (integer (more, less) : integer) : integer -> integer (less, more)
+
+let {package} added :=
+  | (d : bytes) (integer (a, b) : integer) (integer (x, y) : integer) : integer -> (
+    let more := sum d a x;
+    integer (more, sum d b y)
+  )
+
+let {package} sum :=
+  | (d : bytes) (a b : u32) : u32 -> match zero with
+    | _ when a = zero -> b
+    | _ when b = zero -> a
+    | _ -> (
+      let n := match count d a < count d b with
+        | true  -> count d b + 1
+        | false -> count d a + 1;
+      add_digits d a b (room d n) n 0 0
+    )
+
+let count :=
+  | (d : bytes) (a : u32) : u32 -> get4 (d, a)
+
+let add_digits :=
+  | (d : bytes) (a b at n i carry : u32) : u32 -> match n - i with
+    | 0 -> trimmed d at n
+    | _ -> (
+      let whole := digit d a i + digit d b i + carry;
+      let _     := put4 (d, at + 4 + i * 4, whole % base);
+      add_digits d a b at n (i + 1) (whole / base)
+    )
+
+let digit :=
+  | (d : bytes) (a i : u32) : u32 -> match i < count d a with
+    | true  -> get4 (d, a + 4 + i * 4)
+    | false -> 0
+
+let {package} multiplied :=
+  | (d : bytes) (integer (a, b) : integer) (integer (x, y) : integer) : integer -> (
+    let more := sum d (product d a x) (product d b y);
+    integer (more, sum d (product d a y) (product d b x))
+  )
+
+let {package} product :=
+  | (d : bytes) (a b : u32) : u32 -> match zero with
+    | _ when a = zero           -> zero
+    | _ when b = zero           -> zero
+    | _ when widest < count d a -> strain d
+    | _ when widest < count d b -> strain d
+    | _ -> (
+      let n := count d a + count d b;
+      write_columns d a b (room d n) n 0 0
+    )
+
+// Digit k of the product is the sum of its column, which has each digit i of a times
+// digit k - i of b.
+let write_columns :=
+  | (d : bytes) (a b at n k carry : u32) : u32 -> match n - k with
+    | 0 -> trimmed d at n
+    | _ -> (
+      let whole := column d a b k 0 carry;
+      let _     := put4 (d, at + 4 + k * 4, whole % base);
+      write_columns d a b at n (k + 1) (whole / base)
+    )
+
+let column :=
+  | (d : bytes) (a b k i total : u32) : u32 -> match k < i with
+    | true  -> total
+    | false -> match i with
+      | _ when i = count d a -> total
+      | _ -> column d a b k (i + 1) (total + digit d a i * digit d b (k - i))
+
+let {package} not_negative :=
+  | (d : bytes) (integer (more, less) : integer) : bool -> at_most d less more
+
+let {package} at_most :=
+  | (d : bytes) (a b : u32) : bool -> match count d a = count d b with
+    | true  -> digits_at_most d a b (count d a)
+    | false -> count d a < count d b
+
+let digits_at_most :=
+  | (d : bytes) (a b n : u32) : bool -> match n with
+    | 0 -> true
+    | _ -> (
+      let x := digit d a (n - 1);
+      let y := digit d b (n - 1);
+      match x = y with
+        | true  -> digits_at_most d a b (n - 1)
+        | false -> x < y
+    )
+
+let {package} is_nothing :=
+  | (d : bytes) (integer (more, less) : integer) : bool ->
+    match at_most d less more with
+      | true  -> at_most d more less
+      | false -> false
+
+// Copy an integer to one of 17 places that clear leaves alone.
+let {package} keep :=
+  | (d : bytes) (n : u32) (integer (more, less) : integer) : u32 -> (
+    let _ := copy d more (kept_base + n * 2 * kept_size);
+    copy d less (kept_base + n * 2 * kept_size + kept_size)
+  )
+
+let copy :=
+  | (d : bytes) (from to : u32) : u32 -> match kept_size < count d from * 4 + 4 with
+    | true  -> strain d
+    | false -> copy_words d from to (count d from + 1)
+
+let copy_words :=
+  | (d : bytes) (from to n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := put4 (d, to, get4 (d, from));
+      copy_words d (from + 4) (to + 4) (n - 1)
+    )
+
+let {package} kept :=
+  | (d : bytes) (n : u32) : integer -> (
+    let at := kept_base + n * 2 * kept_size;
+    integer (at, at + kept_size)
+  )

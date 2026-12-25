@@ -1,0 +1,119 @@
+// The nodes of a certificate, as the second replay reads them. A row has the rule of
+// a node, how many premises it has and at which word they start, the same for its
+// parameters, and the row of its claim in the table of terms.
+let env.package.terms
+let env.package.terms.(both)
+
+let {package} node_limit := 64
+
+let node_base            := terms.table_end
+
+let {package} table_end  := node_base + 1540
+
+// How often one certificate may be asked whether a node follows. A node that many
+// others name is asked again for each of them.
+let visit_register := node_base + 1536
+
+let visit_limit    := 4096
+
+let {package} may_visit :=
+  | (n : bytes) : bool ->
+    put4 (n, visit_register, get4 (n, visit_register) + 1) < visit_limit
+
+let {package} rule :=
+  | (n : bytes) (node : u32) : u32 -> field n node 0
+
+let field :=
+  | (n : bytes) (node k : u32) : u32 -> get4 (n, node_base + node * 24 + k * 4)
+
+let {package} premises :=
+  | (n : bytes) (node : u32) : u32 -> field n node 1
+
+let {package} parameters :=
+  | (n : bytes) (node : u32) : u32 -> field n node 3
+
+let {package} claim :=
+  | (n : bytes) (node : u32) : u32 -> field n node 5
+
+let {package} parameter :=
+  | (n words : bytes) (node k : u32) : u32 -> word words (field n node 4 + k)
+
+let word :=
+  | (words : bytes) (at : u32) : u32 -> get4 (words, at * 4)
+
+// How many nodes the certificate has that stands from word at to stop, or zero if it
+// has none that this replay can read.
+let {package} read_certificate :=
+  | (n words : bytes) (at stop : u32) : u32 -> match at + 4 < stop with
+    | false -> 0
+    | true  -> (
+      let count   := word words (at + 3);
+      let _       := put4 (n, visit_register, 0);
+      let version := both (word words at = 1) (word words (at + 1) = 1);
+      let known   := match both version (word words (at + 2) = 9) with
+        | true  -> count
+        | false -> terms.unknown n;
+      match known with
+        | _ when node_limit < known -> 0
+        | _ when read_nodes n words (at + 4) stop 0 known -> known
+        | _                                               -> 0
+    )
+
+let read_nodes :=
+  | (n words : bytes) (at stop node count : u32) : bool -> match node = count with
+    | true  -> at = stop
+    | false -> (
+      let end := read_node n words at stop node;
+      match end with
+        | 0 -> false
+        | _ -> read_nodes n words end stop (node + 1) count
+    )
+
+// The word behind a node, or zero. Each list has its length in front.
+let read_node :=
+  | (n words : bytes) (at stop node : u32) : u32 -> (
+    let first := list_end words (at + 1) stop;
+    let given := list_end words first stop;
+    let end   := list_end words given stop;
+    match end with
+      | 0 -> 0
+      | _ -> (
+        let _ := set_field n node 0 (word words at);
+        let _ := set_field n node 1 (word words (at + 1));
+        let _ := set_field n node 2 (at + 2);
+        let _ := set_field n node 3 (word words first);
+        let _ := set_field n node 4 (first + 1);
+        let (claimed, behind) :=
+          terms.read_form n words (given + 1) end terms.deepest;
+        let _ := set_field n node 5 claimed;
+        match claimed with
+          | 0 -> 0
+          | _ when behind = end -> match earlier n words node (word words (at + 1)) with
+            | true  -> end
+            | false -> 0
+          | _                   -> 0
+      )
+  )
+
+// Where the list ends whose length stands at a word, or zero if that is behind stop.
+let list_end :=
+  | (words : bytes) (at stop : u32) : u32 -> match at with
+    | 0 -> 0
+    | _ when at < stop -> match word words at < stop - at with
+      | true  -> at + 1 + word words at
+      | false -> 0
+    | _                -> 0
+
+let set_field :=
+  | (n : bytes) (node k value : u32) : u32 ->
+    put4 (n, node_base + node * 24 + k * 4, value)
+
+let earlier :=
+  | (n words : bytes) (node k : u32) : bool -> match k with
+    | 0 -> true
+    | _ when premise n words node (k - 1) < node -> earlier n words node (k - 1)
+    | _                                          -> false
+
+// The node that premise k names, which is an earlier one.
+let {package} premise :=
+  | (n words : bytes) (node k : u32) : u32 -> word words (field n node 2 + k)
