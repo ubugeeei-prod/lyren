@@ -33,7 +33,7 @@ say where that is safe. Lyren has no coercion: a value is wrapped and opened by 
 
 | Mechanism | There | Here |
 | --- | --- | --- |
-| Two abstract types count as different, and later they are one | ghc/ghc#12680 | Refused: `module_type_of_caller`, `sum_mixes_letters`. A public signature cannot name a private type: `module_private_type` |
+| Two abstract types count as different, and later they are one | ghc/ghc#12680 | Refused: `module_type_of_caller`, `sum_mixes_letters`, `claim_size_of_caller`. A public signature cannot name a private type: `module_private_type` |
 | What an arm learned about a type leaves the arm | commit 6a58aa0cb | Refused: `refined_by_callback`, `refined_by_iteration`, `refined_input_of_callback`, `refined_cell_lent`, `refined_place_assigned`, `refined_in_option` |
 | A type that a constructor hides leaves its match | Läufer 1994 | Refused: `sum_hides_letter` |
 
