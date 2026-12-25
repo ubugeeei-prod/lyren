@@ -139,6 +139,7 @@ NAME | MODULE | EDIT | REQUEST | ANSWER
 | [unused](modules/unused.json), [unused_gone](modules/unused_gone.json) | An input that only feeds itself goes. A division that may trap stays, and so does an unused call to endless recursion, the scenario `semantics_dead` |
 | [hash](modules/hash.json), [hash_joined](modules/hash_joined.json) | A loop over helper functions. After two rounds of `inline` nothing calls the helpers |
 | [series](modules/series.json), [series_loop](modules/series_loop.json) | The tail call of `series` becomes a jump, since two of its five inputs change. That of `ramp` stays, with two of four |
+| [embedded](modules/embedded.json), [embedded_calls](modules/embedded_calls.json) | Functions of several blocks in the place of calls: twice in one block, with several results, a tail call, a call and a trap. One that turns, calls itself, never returns or weighs one too much stays |
 | [handed](modules/handed.json), [handed_less](modules/handed_less.json) | Numbers that every call gives, through chains, two recursions and the memory. Inputs that swap, that change on the way or that get the other half of an `i64` stay. The lines `handed_*` each break one condition for the load |
 
 These answers were checked by hand. Three comparisons of runs look for wrong

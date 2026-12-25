@@ -385,7 +385,8 @@ The [passes on calls](#passes-on-calls) come before all of these, as
 A program of C0 needs fewer of them. The line `all` stands for `some` with these:
 
 ```text
-ranges share inputs line inline given fold ranges share inputs line uncalled dead
+ranges share inputs line inline given fold ranges share inputs line embed ranges line
+uncalled dead
 ```
 
 `./x boot` and [`lyren build`](../arch/x64/README.md#programs-of-lyren-build) use it.
@@ -417,7 +418,7 @@ all passes fit. Else it is the request for the passes that are left, with the
 module behind it, and goes into the tool once more:
 
 ```text
-some line inline given fold ranges share inputs line uncalled dead
+some line inline given fold ranges share inputs line embed ranges line uncalled dead
 {"version":1,"exports":["main"],"functions":[
 ...
 ```
@@ -462,6 +463,7 @@ These passes change how functions call each other.
 | --- | --- | --- |
 | `inline` | Writes a function in the place of each call to it, if it has one block, at most 32 instructions, no call and a `return` | [I1](../optimizations/program.md) |
 | `given` | Drops an input of a function if every call gives it the same number. The function gets a literal instead | [I3](../optimizations/program.md) |
+| `embed` | Writes a function with up to eight blocks in the place of each call to it, if it weighs at most 20. That is one for each block and for each instruction other than a literal or a charge. It may call others, but not itself, and no edge may lead back | [I1](../optimizations/program.md) |
 | `loop` | Makes a tail call of a function to itself a jump, if that pays. The function gets a new first block, since no edge may lead to that one | [C9](../optimizations/values.md) |
 | `uncalled` | Leaves out the functions that no export reaches through calls | [I7](../optimizations/program.md) |
 
@@ -470,6 +472,16 @@ needed for a function that became a leaf by it. A leaf calls nothing, so
 the calls never form a cycle and no run needs more frames than before. The
 instructions keep their order, and a division still traps where the call
 was.
+
+`embed` ends the block of the call in front of what the function's first block decides.
+What stands behind the call gets a new block, whose inputs are the results. A tail call
+in the function becomes a call. It takes the frame that the function had, so again no
+run needs more frames. The pass also takes the bodies as they were before it. All
+calls together may bring three quarters of the [work](#refusals) of the module. If those
+of one function would bring more than is left, all of its calls stay.
+
+In a program of C0 the pass does more behind `given` and the passes after it, when the
+functions are smaller. Early on it makes the code larger and the program slower.
 
 `given` counts an input that a function hands on as what its own callers give it, so a
 number goes through chains and rings of calls. An export can get any input, and its
@@ -501,9 +513,11 @@ loses at most 2 * m + 1 steps. The engine confirms these counts in
 [steps.txt](../../tests/compiler/coda/graph/steps.txt). A native target has
 other costs and will need a rule of its own.
 
-In the report `inline` and `loop` count calls. `given` counts the inputs that a function
-loses, its calls that give less and the load. `uncalled` has a line with the
-number 1 for each function that goes.
+In the report `inline`, `embed` and `loop` count calls. `given` counts the inputs that a
+function loses, its calls that give less and the load. `uncalled` has a line with the
+number 1 for each function that goes. `too large` stands for a function that would
+have more than 131,072 bytes of cells or 4,096 blocks, or for which the module has no
+room: a pass can make it three times as large at most.
 
 ## Files
 
@@ -544,7 +558,7 @@ and imports others by name. The four that end in `_main` are the programs. The
 | [interface.lyr](interface.lyr) | The inputs of all functions, and which of them go |
 | [rewrite.lyr](rewrite.lyr) | The function written again with that |
 | [fold.lyr](fold.lyr), [ranges.lyr](ranges.lyr), [dead.lyr](dead.lyr), [share.lyr](share.lyr), [inputs.lyr](inputs.lyr), [line.lyr](line.lyr) | The passes on one function |
-| [inline.lyr](inline.lyr), [given.lyr](given.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
+| [inline.lyr](inline.lyr), [embed.lyr](embed.lyr), [given.lyr](given.lyr), [loop.lyr](loop.lyr), [uncalled.lyr](uncalled.lyr) | The passes on calls |
 | [print.lyr](print.lyr) | Cells as the text of a module |
 | [passes.lyr](passes.lyr) | The words of the passes |
 

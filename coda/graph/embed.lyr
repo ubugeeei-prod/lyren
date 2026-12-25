@@ -1,0 +1,180 @@
+// Write small functions of several blocks in place of the calls to them, and those that
+// call others. inline.lyr is for leaves of one block. A function that turns or calls
+// itself stays a function, and so does one that does much more than a call.
+//
+// A tail call of such a function becomes a call. It takes the frame that the function
+// had before, so no run needs more frames.
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.words
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.stand
+
+let env.package.graph.work
+
+// The most weight of a function: one for each block and for each instruction other
+// than a literal or a charge.
+let most        := 20
+
+let most_blocks := 8
+
+// The most instructions of any kind.
+let most_code := 64
+
+// The work that the calls may still bring, in all three quarters of what the module had.
+let work_left := places.extent
+
+// Mark the functions from one place to another.
+let {public} choose :=
+  | (b : bytes) (at stop : u32) : u32 -> (
+    let _ := cells.store4 b work_left (work.of b at stop / 4 * 3);
+    mark_all b at stop
+  )
+
+// The mark of a function is the number of blocks that take the place of a call, or 0.
+// Its other number is their work.
+let mark_all :=
+  | (b : bytes) (at stop : u32) : u32 -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let list  := code.blocks b at;
+      let count := cells.load b list;
+      let f     := cells.load b at;
+      let next  := flow.survey b at;
+      let _     := match count with
+        | _ when most_blocks < count -> 0
+        | _ -> match weigh_blocks b f (list + 2) 0 count count 0 false with
+          | true  -> (
+            let _ := (next - at) / 2 + 16 * count |> names.set_values b f;
+            names.set_mark b f count
+          )
+          | false -> 0;
+      mark_all b next stop
+    )
+
+// Whether the blocks from number n on are light together with those before them, and
+// one of them returns.
+let weigh_blocks :=
+  | (b : bytes) (f at n count weight length : u32) (returns : bool) : bool ->
+    match n with
+      | _ when n = count -> returns
+      | _ -> (
+        let first := code.after_list b at;
+        let (last, more, longer) := weigh b f first weight length;
+        match more with
+          | _ when most < more        -> false
+          | _ when most_code < longer -> false
+          | _ -> (
+            let next := code.after_ending b last;
+            match way_on b f last n with
+              | nowhere -> weigh_blocks b f next (n + 1) count more longer returns
+              | out     -> weigh_blocks b f next (n + 1) count more longer true
+              | back    -> false
+          )
+      )
+
+// Return the ending of a block, the weight and the length. Too much weight ends this.
+let weigh :=
+  | (b : bytes) (f at weight length : u32) : (u32, u32, u32) -> match weight with
+    | _ when most < weight -> (at, weight, length)
+    | _ -> (
+      let next := code.after b at;
+      match code.form b at with
+        | words.formless -> (at, weight, length)
+        | words.literal  -> weigh b f next weight (length + 1)
+        | words.charging -> weigh b f next weight (length + 1)
+        | words.pair     -> weigh b f next (weight + 1) (length + 1)
+        | words.single   -> weigh b f next (weight + 1) (length + 1)
+        | words.acting   -> weigh b f next (weight + 1) (length + 1)
+        | words.calling  -> match cells.load b (at + 2) with
+          | _ when cells.load b (at + 2) = f -> (at, most + 1, length)
+          | _                                -> weigh b f next (weight + 1) (length + 1)
+    )
+
+// Where the ending of a block leads.
+let way := (
+  | nowhere
+  | out
+  | back
+)
+
+let way_on :=
+  | (b : bytes) (f at n : u32) : way -> match code.finish b at with
+    | words.return  -> out
+    | words.tail    -> match cells.load b (at + 2) with
+      | _ when cells.load b (at + 2) = f -> back
+      | _                                -> out
+    | words.trap    -> nowhere
+    | words.endless -> back
+    | words.jump    -> (
+      let (edge, left) := code.first_edge b at;
+      forward b edge left n
+    )
+    | words.switch  -> (
+      let (edge, left) := code.first_edge b at;
+      forward b edge left n
+    )
+
+// An edge to the same block or one before it can be a loop.
+let forward :=
+  | (b : bytes) (edge left n : u32) : way -> match left with
+    | 0 -> nowhere
+    | _ when n < cells.load b edge -> (
+      let (following, rest) := code.next_edge b edge left;
+      forward b following rest n
+    )
+    | _                            -> back
+
+// Return how many calls of a function go: all to light functions, or none if they
+// bring more work than is left.
+let {public} function :=
+  | (b : bytes) (reached : u32) : u32 -> (
+    let (count, load) := blocks b reached 0 0 0;
+    let rest := cells.load4 b work_left;
+    match rest with
+      | _ when rest < load -> 0
+      | _ -> (
+        let _ := cells.store4 b work_left (rest - load);
+        count
+      )
+  )
+
+let blocks :=
+  | (b : bytes) (reached k count load : u32) : (u32, u32) -> match k with
+    | _ when k = reached -> (count, load)
+    | _ -> (
+      let n    := flow.nth b reached k;
+      let from := flow.start b n |> code.after_list b;
+      let (some, more, guests) := calls b from (flow.ending b n) count load 0;
+      let _ := stand.set_guests b n guests;
+      blocks b reached (k + 1) some more
+    )
+
+let calls :=
+  | (b : bytes) (at last count load guests : u32) : (u32, u32, u32) -> match at with
+    | _ when at = last -> (count, load, guests)
+    | _ -> (
+      let next := code.after b at;
+      let f    := cells.load b (at + 2);
+      let some := match code.operation b at with
+        | 21 -> names.mark b f
+        | _  -> 0;
+      match some with
+        | 0 -> calls b next last count load guests
+        | _ -> guests + brought some
+          |> calls b next last (count + 1) (load + names.values b f)
+    )
+
+// The only block of a function becomes a part of the block with the call.
+let brought :=
+  | (count : u32) : u32 -> match count with
+    | 1 -> 0
+    | _ -> count

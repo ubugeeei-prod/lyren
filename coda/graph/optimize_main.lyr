@@ -46,7 +46,7 @@ let line_room := 400
 
 // The passes that make a program of C0 fast, see README.md.
 let usual :=
-  "some ranges share inputs line inline given fold ranges share inputs line uncalled dead "
+  "some ranges share inputs line inline given fold ranges share inputs line embed ranges line uncalled dead "
 
 // A pass reads and checks each function, so the work of the module counts
 // again for each pass, as it is by then. This much fits the budget of a
@@ -56,6 +56,15 @@ let most_work := 72000000
 // The module is in one of two spaces of this size, and each pass moves it
 // to the other.
 let room := places.code_stop - places.code
+
+// A pass can make the module this many times larger, but no function larger than what
+// the next pass would still change.
+let most_growth := 3
+
+let most_code   := 131072
+
+// Where the new module has to end.
+let limit := line + line_room
 
 // What the output is.
 let output := (
@@ -189,11 +198,12 @@ let each :=
         match left with
           | _ when left < cost -> (at, stop, word)
           | _ -> (
-            let to  := other at;
-            let _   := cells.store4 b rewrite.stop (to + room);
-            let _   := passes.prepare b it at stop;
-            let end := functions b it kind word at stop to;
-            let _   := place_names b to end;
+            let to   := other at;
+            let most := lesser room (most_growth * (stop - at));
+            let _    := cells.store4 b limit (to + most);
+            let _    := passes.prepare b it at stop;
+            let end  := functions b it kind word at stop to;
+            let _    := place_names b to end;
             match all_hold b to end with
               | true  -> each b kind (after b word) last to end (left - cost)
               | false -> (
@@ -204,6 +214,11 @@ let each :=
               )
           )
       )
+
+let lesser :=
+  | (x y : u32) : u32 -> match x with
+    | _ when x < y -> x
+    | _            -> y
 
 let other :=
   | (at : u32) : u32 -> match at with
@@ -249,6 +264,7 @@ let functions :=
       | _ -> (
         let next := check.examine b at;
         let f    := cells.load b at;
+        let _    := leave_room b (stop - next) to;
         let (how, count, end) := match f with
           | _ when passes.stays b it f -> function b it at next to
           | _                          -> (changed, 1, to);
@@ -258,6 +274,13 @@ let functions :=
           | changes      -> report b word f how count;
         functions b it kind word next stop end
       )
+
+// A function may not take the room of those behind it.
+let leave_room :=
+  | (b : bytes) (behind to : u32) : u32 -> (
+    let end := cells.load4 b limit - behind;
+    lesser end (to + most_code) |> cells.store4 b rewrite.stop
+  )
 
 let outcome := (
   | unchanged
@@ -271,14 +294,14 @@ let outcome := (
 let function :=
   | (b : bytes) (it : passes.pass) (at next to : u32) : (outcome, u32, u32) ->
     match next - at with
-      | _ when next - at < 131072 -> (
+      | _ when next - at < most_code -> (
         let _     := stand.begin b at;
         let count := passes.find b it at;
         match count with
           | 0 -> (unchanged, 0, keep b at next to)
           | _ -> attempt b at next to count
       )
-      | _                         -> (too_large, 0, keep b at next to)
+      | _                            -> (too_large, 0, keep b at next to)
 
 // The new code only stays if the verifier accepts it.
 let attempt :=
@@ -296,13 +319,8 @@ let attempt :=
       | places.overflows -> (too_large, count, keep b at next to)
   )
 
-// Other functions can have taken the room for this one.
 let keep :=
-  | (b : bytes) (at next to : u32) : u32 ->
-    match to with
-      | _ when cells.load4 b rewrite.stop < to + (next - at) ->
-        text.stop "unsupported size"
-      | _                                                    -> cells.copy b at next to
+  | (b : bytes) (at next to : u32) : u32 -> cells.copy b at next to
 
 let report :=
   | (b : bytes) (word f : u32) (how : outcome) (count : u32) : u32 -> match how with
