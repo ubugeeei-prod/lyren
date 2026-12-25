@@ -170,3 +170,71 @@ let fill :=
       let _ := put (b, i, byte);
       fill b kind next (i + 1)
     )
+
+// Verify the direct next-dialect Coda pipeline (lsp_parse -> lsp_check M ->
+// next_coda P -> optimize all -> aarch64_macos, plus Linux targets on Linux)
+// emits valid code with zero refusals.
+let check_next_coda :=
+  | (at : place) : u32 -> (
+    let place (tools := tools, coda := coda, kind := kind, ..) := at;
+    let head   := literal "let main :=\n  | () -> ((), true, false, ";
+    let ints   := literal "u32 4294967295, i32 (-2147483648), ";
+    let wide   := literal "u64 18446744073709551615, i64 (-9223372036854775808))\n";
+    let source := cat head ints wide;
+    let tree   := run_filter (under tools "lsp_parse") (append (literal "I") source);
+    let marked := run_filter (under tools "lsp_check") (append (literal "M") tree);
+    let req    := cat (literal "P") marked tree;
+    let module := run_filter (under tools "next_coda") req;
+    let w1     := literal "value ((), true, false, 4294967295, -2147483648, ";
+    let w2     := literal "18446744073709551615, -9223372036854775808)\n";
+    let want   := append w1 w2;
+    match improved coda (append (literal "all\n") module) with
+      | refused (program, why) -> fail_next_coda program why
+      | given ready -> match object_of coda ready with
+        | refused (program, why) -> fail_next_coda program why
+        | given object -> (
+          let _ := check_macho_object object;
+          match kind with
+            | linux -> check_next_coda_linux at ready want
+            | mac (_, _) -> (
+              let bin := link_object at (native_dir at) (literal "next_coda") object;
+              let got := run_filter bin 0;
+              ensure (same got want) "Wrong next_coda Mach-O output.\n"
+            )
+        )
+  )
+
+let check_next_coda_linux :=
+  | (at : place) (ready want : u32) : u32 -> (
+    let place (coda := coda, ..) := at;
+    let _ := check_next_elf (arm64_program_of       coda ready) "\x02\x00\xb7\x00";
+    let _ := check_next_elf (loongarch64_program_of coda ready) "\x02\x00\x02\x01";
+    let _ := check_next_elf (riscv64_program_of     coda ready) "\x02\x00\xf3\x00";
+    match program_of coda ready with
+      | refused (program, why) -> fail_next_coda program why
+      | given elf -> (
+        let _   := check_linux_elf elf "\x02\x00\x3e\x00";
+        let bin := keep_program (native_dir at) (literal "next_coda_x64") elf;
+        ensure (same (run_filter bin 0) want) "Wrong next_coda x64_linux output.\n"
+      )
+  )
+
+let check_next_elf :=
+  | (made : step) (arch : bytes) : u32 -> match made with
+    | refused (program, why) -> fail_next_coda program why
+    | given elf              -> check_linux_elf elf arch
+
+let check_macho_object :=
+  | (object : u32) : u32 -> (
+    let _ := ensure (32 < length object) "Short next_coda Mach-O object.\n";
+    let _ := ensure (is (slice object 0 8) "\xcf\xfa\xed\xfe\x0c\x00\x00\x01")
+      "Wrong next_coda Mach-O header.\n";
+    ensure (is (slice object 12 16) "\x01\x00\x00\x00")
+      "Expected a Mach-O object from next_coda.\n"
+  )
+
+let fail_next_coda :=
+  | (program : bytes) (why : u32) : u32 -> (
+    let _ := refusal_line "next_coda" program why;
+    fail "Coda refused next_coda program.\n"
+  )

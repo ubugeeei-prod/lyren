@@ -2,12 +2,12 @@
 //
 //     coda_tools TOOLS WORK JOBS [SDK LINKER] [FIRST LAST]
 //
-// Each one has to become an object file for arm64 and on Linux a program for both
-// x86-64 and aarch64 too, but for those that refused.txt names with the reason. That
-// file is empty as long as Coda takes all of them. Then the programs have to do what
-// others do that Coda has not made, see coda_native.lyr, and so do units drawn from
-// the seeds FIRST to LAST. A Mac needs its SDK and the linker. On Linux some tools
-// also run in Coda's interpreter, after all passes.
+// Each one has to become an object file for arm64 and on Linux a program for
+// x86-64, aarch64, riscv64 and loongarch64 too, but for those that refused.txt names
+// with the reason. That file is empty as long as Coda takes all of them. Then the
+// programs have to do what others do that Coda has not made, see coda_native.lyr,
+// and so do units drawn from the seeds FIRST to LAST. A Mac needs its SDK and the
+// linker. On Linux some tools also run in Coda's interpreter, after all passes.
 //
 // Before all this, targets.lyr compares the table of targets with the files that
 // repeat its names.
@@ -58,6 +58,7 @@ let main :=
     let _      := share_out builds;
     let _      := build_draw at;
     let _      := share_out drawings;
+    let _      := check_next_coda at;
     out (append count (literal " runs and more of the tools of Coda did the same.\n"))
   )
 
@@ -99,12 +100,18 @@ let bind_coda :=
   | (at : place) (i : u32) : u32 -> (
     let (name, path) := coda_program i;
     let place (coda := coda, ..) := at;
-    match is (literal name) (target_name x64_linux) with
+    match is_linux_target (literal name) with
       | true  -> 0
-      | false -> match is (literal name) (target_name aarch64_linux) with
-        | true  -> 0
-        | false -> bind_program at coda name (filter_text path)
+      | false -> bind_program at coda name (filter_text path)
   )
+
+let is_linux_target :=
+  | (name : u32) : bool -> match true with
+    | _ when is name (target_name x64_linux)         -> true
+    | _ when is name (target_name aarch64_linux)     -> true
+    | _ when is name (target_name riscv64_linux)     -> true
+    | _ when is name (target_name loongarch64_linux) -> true
+    | _                                              -> false
 
 let assemble_coda :=
   | (tools coda : u32) (name : bytes) (path : u32) : u32 -> (
@@ -228,21 +235,45 @@ let make_program :=
     match arm64_program_of coda module with
       | refused why -> refuse work name why
       | given arm64 -> (
-        let _ := check_arm64_elf arm64;
-        match program_of coda module with
+        let _ := check_linux_elf arm64 "\x02\x00\xb7\x00";
+        match loongarch64_program_of coda module with
           | refused why -> refuse work name why
-          | given elf   -> (
-            let _ := keep_program (native_dir at) (literal name) elf;
-            direct_program at (literal name) image
+          | given loong -> (
+            let _ := check_linux_elf loong "\x02\x00\x02\x01";
+            let _ := check_riscv work coda name module;
+            match program_of coda module with
+              | refused why -> refuse work name why
+              | given elf   -> (
+                let _ := keep_program (native_dir at) (literal name) elf;
+                direct_program at (literal name) image
+              )
           )
       )
   )
 
-let check_arm64_elf :=
-  | (elf : u32) : u32 -> (
-    let _ := ensure (64 < length elf) "Short aarch64 ELF program.\n";
-    let _ := ensure (is (slice elf 0 4) "\x7fELF") "No aarch64 ELF program.\n";
-    ensure (is (slice elf 16 20) "\x02\x00\xb7\x00") "Wrong ELF machine for aarch64.\n"
+// riscv64 jumps and calls reach 1 MiB (see coda/arch/riscv64/README.md), so the
+// two largest workspace filters may be refused with "unsupported size".
+let check_riscv :=
+  | (work coda : u32) (name : bytes) (module : u32) : u32 ->
+    match riscv64_program_of coda module with
+      | given riscv -> check_linux_elf riscv "\x02\x00\xf3\x00"
+      | refused (program, reason) -> match riscv_size_limit name reason with
+        | true  -> 0
+        | false -> refuse work name (program, reason)
+
+let riscv_size_limit :=
+  | (name : bytes) (reason : u32) : bool -> match is reason "unsupported size" with
+    | false -> false
+    | true  -> match true with
+      | _ when is (literal name) "lsp_check"     -> true
+      | _ when is (literal name) "next_generate" -> true
+      | _                                        -> false
+
+let check_linux_elf :=
+  | (elf : u32) (arch : bytes) : u32 -> (
+    let _ := ensure (64 < length elf) "Short Linux ELF program.\n";
+    let _ := ensure (is (slice elf 0 4) "\x7fELF") "No Linux ELF program.\n";
+    ensure (is (slice elf 16 20) arch) "Wrong ELF machine.\n"
   )
 
 let kept :=
