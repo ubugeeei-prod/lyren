@@ -25,6 +25,12 @@ tests nothing, as
 of another length is a type error, and so are labels against a product without
 them.
 
+The type of such an input is made of what its parts state. A part that takes a
+function with fewer effects than the signature gives it is an effect error, as
+[EFF.ROW](../.x/tests/effects/rows/places.lyr) shows, and a type after the
+pattern that says more than a part is a type error at that part. So neither
+hides what the function does. A part may state more effects.
+
 A match splits a product into its components, so `(true, _)` and `(_, true)`
 leave `(false, false)` without an arm, a coverage error.
 

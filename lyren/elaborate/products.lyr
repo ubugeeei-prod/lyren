@@ -146,7 +146,9 @@ let match_components :=
 
 // An input (p, q) binds the parts of one product, as chapter 04 says. The
 // type that its function accepts, if any is known, gives each part its own,
-// and a part that states a type has to agree. Else each part states one.
+// and a part that states a type has to agree. Else each part states one. The
+// type of the input is made of what its parts state, so one that states
+// fewer effects shows where the function meets its signature.
 let bind_product :=
   | (b e : bytes) (tuple accepted at : u32) : u32 -> (
     let element := first_child b tuple;
@@ -159,11 +161,10 @@ let bind_product :=
         | true  -> ascend e (stated_components b e element 0 0)
       | 44 when labeled -> reject_rule e rule_type (node_start b element)
       | 44 when descend e at -> (
-        let whole := bind_components b e element t;
-        let _     := ascend e 0;
+        let whole := ascend e (bind_components b e element t 0 0);
         match whole with
-          | true  -> t
-          | false -> reject_rule e rule_type at
+          | 0 -> reject_rule e rule_type at
+          | _ -> whole
       )
       | 44 -> 0
       | 8  -> unsupported e missing_binder_type at
@@ -174,15 +175,43 @@ let bind_product :=
     ty
   )
 
+// A type after such an input has to be what its parts state, effects
+// included, as after a pattern of an arm.
+let bind_annotated :=
+  | (b e : bytes) (tuple written at : u32) : u32 -> (
+    let ty     := type_of_tree b e written;
+    let stated := bind_product b e tuple ty at;
+    let _      := match stated with
+      | 0 -> 0
+      | _ -> agree_parts b e (first_child b tuple) stated (resolve e ty);
+    ty
+  )
+
+let agree_parts :=
+  | (b e : bytes) (element stated product : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ when unify e (type_first e stated) (type_first e product) -> (
+      let next := next_sibling b element;
+      agree_parts b e next (type_second e stated) (type_second e product)
+    )
+    | _ -> reject_rule e rule_type (node_start b element)
+
+// The type that the inputs from element on state against the components of
+// product, or zero where there are more or fewer of them.
 let bind_components :=
-  | (b e : bytes) (element product : u32) : bool -> match element with
-    | 0 -> product = 0
-    | _ when product = 0 -> false
+  | (b e : bytes) (element product first last : u32) : u32 -> match element with
+    | 0 when product = 0 -> first
+    | 0 -> 0
+    | _ when product = 0        -> 0
+    | _ when elaborate_failed e -> 0
     | _ -> (
+      let at       := node_start b element;
       let accepted := type_first e product;
       let domain   := bind_parameter b e element accepted;
-      let _        := meet_input e domain accepted (node_start b element);
-      bind_components b e (next_sibling b element) (type_second e product)
+      let _        := meet_input e domain accepted at;
+      let (start, on) := with_component e first last domain at;
+      let rest := type_second e product;
+      bind_components b e (next_sibling b element) rest start on
     )
 
 let stated_components :=
