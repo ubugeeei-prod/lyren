@@ -57,6 +57,12 @@ gives as their child, which `denoted_name` in
 [arena.lyr](../syntax/arena.lyr) reads for a lookup.
 [modules.lyr](modules.lyr) describes the table of what each module gives.
 
+The effects `io` and `fs.read` are read by their text, see `host_effect_of` in
+[tree.lyr](tree.lyr). So a program may import a module `fs`, or call another
+function `read`, and `/ fs.read` still names the effect. An import gives no
+effect these names either. Where the imported module `fs` has no `read`,
+`/ fs.read` is the missing feature `effects`, at `read`.
+
 These are rejected for `scope`: a name that its module does not give, at
 the name; a local name imported twice, or both imported and declared, at the
 second; an import after a declaration, one from the module itself, a second
