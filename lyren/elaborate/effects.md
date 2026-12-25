@@ -147,12 +147,22 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   - A function value that waits for the rest of its inputs or that a call gave,
     and a future that a call gave. Their types do not tell which of the loans
     that they retain a failure carries.
-  - A payload that comes in through an effect variable, as in `apply stop h` for
-    `apply : (ref handle -> u32 / e) -> ref handle -> u32 / e`.
   - A bare `fail`, which names no payload, if any `fail x` or `x?` of the unit
     may raise a loan to a caller.
   - A task of a scope inside an attempt inside that scope, since the attempt does
     not handle its failure.
+
+  An effect variable stands for no such payload. In `apply : (ref handle -> u32 / e) ->
+  ref handle -> u32 / e` the loan of the inner input ends with the call that `apply`
+  makes, and `e` belongs to the caller of `apply`. So `apply stop` is
+  `unsupported region`, wherever `h` lies, see `raises_own` in
+  [function_regions.lyr](function_regions.lyr). The same holds for the parameter of an
+  [entry](handlers.md#entries-with-parameters) and for a payload that is or holds a
+  function. A bare `fail` there is unsupported if some `fail x` or `x?` of the unit may
+  raise a loan to a caller. Nor does a type letter in a payload that the row names
+  itself take such a loan, as `x` in `owns : (ref handle -> u32 / fail x) -> handle ->
+  u32 / fail x`. A payload whose loan has a region of the signature around the call
+  passes.
 
   [Ownership](../.x/tests/effects/failure/ownership.lyr),
   [discards](../.x/tests/effects/failure/discards.lyr),

@@ -176,6 +176,7 @@ attack now, and without them the checker accepts it:
 | `synth_linear` in [duties.lyr](../../lyren/elaborate/duties.lyr), for a box | `ticket_of_box` |
 | `check_raised` in [raises.lyr](../../lyren/elaborate/raises.lyr) | `unnamed_failure_leaves_arena` |
 | `handled_scope` in [effects.lyr](../../lyren/elaborate/effects.lyr), for a task | `task_left_by_attempt` |
+| `raises_own` in [function_regions.lyr](../../lyren/elaborate/function_regions.lyr) | `letter_lends_dropped` and the others with `letter_lends` |
 
 A new refusal needs a program that meets it. Take the refusal out once. If no test
 fails, the attack is missing.
