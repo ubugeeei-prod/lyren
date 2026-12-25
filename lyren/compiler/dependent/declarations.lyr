@@ -9,7 +9,7 @@ let env.package.dependent.arena
 let env.package.dependent.arena.(first, load32, node, second, store32, third)
 let env.package.dependent.check
 let env.package.dependent.groups
-let env.package.dependent.kernel.(recheck)
+let env.package.dependent.kernel.(first_round, recheck_from)
 let env.package.dependent.modules
 let env.package.dependent.sums
 let env.package.dependent.syntax
@@ -18,11 +18,34 @@ let env.package.dependent.terms.(bucket, level, rank_of, remember, typed)
 
 let {public} check_all :=
   | (b : bytes) (n : u32) -> (
-    let _ := store32 b 20 65620;
-    let _ := elaborate b 0 n;
+    let base := first_record n;
+    let _    := store32 b 20 base;
+    let _    := store32 b (arena.base   b) base;
+    let _    := store32 b (arena.unseen b) base;
+    let _    := elaborate b 0 n;
     match arena.failed b with
       | true  -> 0
-      | false -> recheck b
+      | false -> (
+        let _ := prove b;
+        store32 b 52 0
+      )
+  )
+
+// Records stand at whole numbers of them from 65620 on, as the kernel demands.
+let first_record :=
+  | (n : u32) : u32 -> match n < 65536 with
+    | true  -> 65620
+    | false -> 65620 + (n - 65516) / 20 * 20
+
+// Let the kernel see all records that it has not seen, in this run or in the one that
+// accepted a module. The numbers of its rounds go on from one time to the next.
+let prove :=
+  | (b : bytes) : u32 -> (
+    let _ := match load32 b 52 with
+      | 0 -> store32 b 52 first_round
+      | _ -> 0;
+    let _ := recheck_from b (load32 b (arena.unseen b));
+    store32 b (arena.unseen b) (load32 b 20)
   )
 
 // Read the source from one offset up to n and check its declarations before the kernel
@@ -54,12 +77,30 @@ let check_modules :=
       | 0 when load32 b (arena.modules b) = before -> 0
       | 0 when arena.failed b -> 0
       | 0 -> (
+        let _ := match from < load32 b (arena.accepted b) with
+          | true  -> accept b (load32 b (arena.unseen b)) (load32 b 20)
+          | false -> 0;
         let _ := modules.take_names b;
         let _ := store32 b 8 after;
         check_modules b after n
       )
       | _ -> error
   )
+
+// Mark the theorems and the constructors of an accepted module, as the kernel marked them
+// in the run that accepted it. It starts with the records behind them.
+let accept :=
+  | (b : bytes) (item end : u32) : u32 -> match arena.tag_of b item with
+    | _ when item = end -> store32 b (arena.unseen b) end
+    | 50 -> (
+      let _ := put (b, item + 2, 1);
+      accept b (item + 20) end
+    )
+    | 67 -> (
+      let _ := put (b, item + 2, 1);
+      accept b (item + 20) end
+    )
+    | _  -> accept b (item + 20) end
 
 // Declaration bodies are runtime positions. The editor reuses arenas, so no
 // signature's inserted levels survive either.
@@ -68,7 +109,7 @@ let start_over :=
     let _ := put (b, 28, 0);
     let _ := put (b, 24, 0);
     let _ := store32 b 56 1;
-    store32 b 65600 0
+    store32 b (arena.levels b) 0
   )
 
 // Read the whole module before the first check, so that a declaration can use a
@@ -80,7 +121,7 @@ let read_module :=
     | _ when arena.failed b     -> gap
     | _ when arena.here b < end -> (
       let before := load32 b (arena.modules b);
-      let item   := read_declaration b;
+      let item   := read_declaration b end;
       match load32 b (arena.modules b) = before with
         | true  -> read_module b end n (missed b item end gap)
         | false -> gap
@@ -127,12 +168,12 @@ let spells_let :=
 
 // Its name is the next record, since nothing before it needs one.
 let read_declaration :=
-  | (b : bytes) : u32 -> (
+  | (b : bytes) (end : u32) : u32 -> (
     let start := arena.here b;
     let _     := expect b 20;
     let _     := modules.scope b;
     match modules.starts b with
-      | false -> read_binding b start
+      | false -> read_binding b start end
       | true  -> (
         let _ := modules.directive b;
         0
@@ -140,7 +181,7 @@ let read_declaration :=
   )
 
 let read_binding :=
-  | (b : bytes) (start : u32) : u32 -> (
+  | (b : bytes) (start end : u32) : u32 -> (
     let item      := node b 60 start 0 0 0;
     let id        := name b;
     let signature := match arena.token b with
@@ -151,9 +192,11 @@ let read_binding :=
       | _  -> 0;
     let _    := expect_body b 22;
     let shut := opaque_body b;
-    let term := syntax.initializer b;
-    let sum  := sums.of b term;
-    let _    := match shut with
+    let term := match shut with
+      | 1 when start < load32 b (arena.accepted b) -> theorem b signature end
+      | _                                          -> syntax.initializer b;
+    let sum := sums.of b term;
+    let _   := match shut with
       | 1 when 0 < sum -> arena.reject_at   b 31   term
       | _              -> arena.mark_braces b item shut;
     let _ := store32 b (item + 8)  signature;
@@ -163,6 +206,22 @@ let read_binding :=
       | false -> introduce b item id sum;
     item
   )
+
+// The statement of a theorem that the kernel has accepted, up to the next declaration at
+// end. The body is a clause whose type its inputs and its result give, and zero if a
+// signature stands in front of it.
+let theorem :=
+  | (b : bytes) (signature end : u32) : u32 -> match signature with
+    | 0 -> (
+      let _    := store32 b (arena.proofless b) end;
+      let term := syntax.initializer b;
+      let _    := store32 b (arena.proofless b) 0;
+      term
+    )
+    | _ -> (
+      let _ := syntax.start_at b end;
+      0
+    )
 
 // The word opaque in front of a body closes it (spec 12). Like new it is a word
 // only there. If no body follows, it is a name.
@@ -277,10 +336,7 @@ let settle :=
       | _  -> first b members;
     let _ := store32 b 8 (arena.at_pos b id);
     let _ := match arena.tag_of b members with
-      | 60 -> (
-        let entry := definition b 0 (first b members) (second b members);
-        declare b id (sealed b members id entry)
-      )
+      | 60 -> declare b id (checked_entry b members id)
       | _  -> (
         let _ := within_limit b members 64;
         sums.define_group b members
@@ -289,24 +345,135 @@ let settle :=
       | false -> load32 b (bucket b id)
       | true  -> (
         let _ := withdraw b (load32 b 20) start;
+        // The unit is rejected, so the kernel has nothing to say about the others.
+        let _ := store32 b (arena.brief b) 0;
         set_aside b
       );
     settled b members result
   )
 
+// A declaration on its own. The statement of a theorem stands without the proof, so the
+// kernel can see that at once and forget it.
+let checked_entry :=
+  | (b : bytes) (item id : u32) : u32 -> (
+    let signature := first b item;
+    let term      := second b item;
+    let accepted  := load32 b (arena.accepted b);
+    let bare      := match arena.tag_of b signature with
+      | 0 -> without_proof b term
+      | _ -> 0;
+    match arena.braces b item with
+      | 0 -> definition b 0 signature term
+      | _ when arena.at_pos b item < accepted ->
+        sealed b item id (statement b signature term)
+      | _ when load32 b (arena.brief b) = 0   -> whole b item id
+      | _ when arena.tag_of b signature = 4   -> whole b item id
+      | _ when signature + bare = 0 -> whole b item id
+      | _ -> proved_apart b item id (statement b signature bare)
+  )
+
+let whole :=
+  | (b : bytes) (item id : u32) : u32 ->
+    sealed b item id (definition b 0 (first b item) (second b item))
+
+// The entry of a theorem whose proof is left out.
+let statement :=
+  | (b : bytes) (signature term : u32) : u32 -> (
+    let _     := store32 b (arena.outline b) 1;
+    let entry := definition b 0 signature term;
+    let _     := store32 b (arena.outline b) 0;
+    entry
+  )
+
+// Let the kernel see the proof at the type that the statement has, then go back to the
+// place behind the statement. A new record takes the mark of the kernel along.
+let proved_apart :=
+  | (b : bytes) (item id entry : u32) : u32 -> (
+    let ty    := closed_type b item (second b entry);
+    let place := load32 b 20;
+    let proof := definition b 0 (first b item) (second b item);
+    let seal  := node b 67 0 (first b proof) ty id;
+    let _     := match arena.failed b with
+      | true  -> 0
+      | false -> prove b;
+    match arena.failed b with
+      | true  -> 0
+      | false -> (
+        let mark := arena.braces b seal;
+        let _    := store32 b 20 place;
+        let kept := node b 67 0 0 ty id;
+        let _    := arena.mark_braces b kept mark;
+        let _    := store32 b (arena.unseen b) (load32 b 20);
+        let _    := next_round b;
+        typed b kept ty
+      )
+  )
+
+// What an application kept in an earlier round can name records that are gone.
+let next_round :=
+  | (b : bytes) : u32 -> (
+    let round := load32 b 52;
+    match round with
+      | 4294705152 -> arena.reject b 39 (arena.here b)
+      | _          -> store32 b 52 (round + 262144)
+  )
+
+// The only clause of a theorem with a mark (83) in the place of the proof, or zero if the
+// text does not state what it proves.
+let without_proof :=
+  | (b : bytes) (term : u32) : u32 -> match arena.tag_of b term with
+    | 13 -> (
+      let mark := node b 83 (arena.at_pos b (second b term)) 0 0 0;
+      node b 13 (arena.at_pos b term) (first b term) mark 0
+    )
+    | 12 -> with_rest b term (without_proof b (third b term))
+    | 27 when second b term = 0 -> (
+      let clause := without_proof b (first b term);
+      match clause with
+        | 0 -> 0
+        | _ -> node b 27 (arena.at_pos b term) clause 0 0
+    )
+    | _                         -> 0
+
+let with_rest :=
+  | (b : bytes) (term rest : u32) : u32 -> match rest with
+    | 0 -> 0
+    | _ -> (
+      let place  := arena.at_pos b term;
+      let clause := node b 12 place (first b term) (second b term) rest;
+      let _      := arena.mark_braces b clause (arena.braces b term);
+      clause
+    )
+
 // A record of its own (67) stands for the name of an opaque definition, with the
 // value, the type and the name. Conversion never looks into it. A level and two
 // clauses have no single type for it (E31).
 let sealed :=
-  | (b : bytes) (item id entry : u32) : u32 -> (
-    let ty := second b entry;
-    match arena.tag_of b ty with
-      | _ when arena.braces b item = 0 -> entry
-      | _ when arena.failed b          -> 0
-      | 4  -> arena.reject_at b 31 (second b item)
-      | 29 -> arena.reject_at b 31 (second b item)
-      | _  -> typed b (node b 67 0 (first b entry) ty id) ty
-  )
+  | (b : bytes) (item id entry : u32) : u32 -> match arena.braces b item with
+    | 0 -> entry
+    | _ -> (
+      let ty := closed_type b item (second b entry);
+      typed b (node b 67 0 (first b entry) ty id) ty
+    )
+
+let closed_type :=
+  | (b : bytes) (item ty : u32) : u32 -> match arena.tag_of b ty with
+    | _ when arena.failed b -> 0
+    | 4  -> arena.reject_at b 31 (second b item)
+    | 29 -> arena.reject_at b 31 (second b item)
+    | _  -> stated b ty ty
+
+// The type of a theorem is what its statement says. An input that only the proof leaves
+// unused counts as used, so whether the proof was read makes no difference.
+let stated :=
+  | (b : bytes) (ty rest : u32) : u32 -> match arena.tag_of b rest with
+    | 11 -> (
+      let key := first b rest;
+      let _   := arena.mark_braces b key (arena.braces b key);
+      stated b ty (third b rest)
+    )
+    | 17 -> stated b ty (third b rest)
+    | _  -> ty
 
 // The kernel compares the sums of a group with each other, so a larger one
 // than this takes too long.
@@ -396,10 +563,12 @@ let {super} definition :=
     | _ -> match arena.tag_of b signature with
       | 4 -> typed b (rank_of b env term) signature
       | _ -> (
-        let open   := store32 b 65600 1;
+        let open   := store32 b (arena.levels b) 1;
         let ty     := signature_type b env signature;
-        let closed := store32 b 65600 0;
-        typed b (check.checked b env term ty 38) ty
+        let closed := store32 b (arena.levels b) 0;
+        match term with
+          | 0 -> typed b 0 ty
+          | _ -> typed b (check.checked b env term ty 38) ty
       )
 
 // A declaration's only clause takes the levels inserted for its typed
@@ -407,11 +576,11 @@ let {super} definition :=
 let clause_definition :=
   | (b : bytes) (env term : u32) : u32 -> (
     let open := match second b term with
-      | 0 -> store32 b 65600 1
+      | 0 -> store32 b (arena.levels b) 1
       | _ -> 0;
     let entry  := check.clauses b env term 0;
-    let chain  := load32 b 65600;
-    let closed := store32 b 65600 0;
+    let chain  := load32 b (arena.levels b);
+    let closed := store32 b (arena.levels b) 0;
     match chain < 2 with
       | true  -> entry
       | false -> (
@@ -438,7 +607,7 @@ let signature_type :=
       )
       | _ -> (
         let rest := first b (check.annotation b env signature);
-        level_schema b (load32 b 65600) 17 rest
+        level_schema b (load32 b (arena.levels b)) 17 rest
       )
   )
 

@@ -59,8 +59,8 @@ The arena keeps where nodes start but not where they end. A cursor in
 whitespace or on a closing parenthesis therefore reports the nearest node
 to its left. A declaration's header starts at its `let`, so a cursor on that
 word or between it and the name belongs to the declaration that it starts.
-The 16 bytes from 65604 hold the probe: the cursor, then the node, scope
-and expected type. Only the reporter sets the cursor and reads the slot.
+Four words near the end of the arena, `probed` in [arena.lyr](arena.lyr), hold the
+probe: the cursor, then the node, scope and expected type. Only the reporter sets the cursor and reads the slot.
 Elsewhere the cursor is zero, which no syntax node starts at, or bytes of a
 request already consumed, and nothing reads what the probe writes there.
 

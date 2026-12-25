@@ -46,13 +46,19 @@ let {super} print_num :=
 // a later marker. A symbol has more than one byte, so it can end past either limit.
 let {super} validate_source :=
   | (b : bytes) (i n : u32) : u32 -> match i with
-    | _ when 65535 < i -> reject b 39 65535
-    | _ when i = n     -> 0
-    | 65535            -> reject b 39 i
-    | _ when source b i - 1 < 127     -> validate_source b (i + 1) n
+    | _ when longest b < i        -> reject b 39 (longest b)
+    | _ when i = n                -> 0
+    | _ when i = longest b        -> reject b 39 i
+    | _ when source b i - 1 < 127 -> validate_source b (i + 1) n
     | _ when n < i + symbol_width b i -> reject b 30 i
     | _ when 0 < symbol_at b i        -> validate_source b (i + symbol_width b i) n
     | _                               -> reject b 30 i
+
+// A text with accepted modules in front can be longer, and its records start behind it.
+let longest :=
+  | (b : bytes) : u32 -> match load32 b (accepted b) with
+    | 0 -> 65535
+    | _ -> 1048575
 
 // Preserve the first error and clear lookahead. Failed projections
 // unwind through the null record, whose fields must stay zero.
@@ -76,9 +82,8 @@ let {super} store32 :=
 
 // One invocation arena. Word zero is the null tag. Registers hold the
 // lookahead kind, start, end, decimal value, allocation cursor and depth.
-// Source starts at 64, with a zero sentinel. The word at 65600 holds a
-// signature's inserted levels, an editor probe holds 65604 through 65619
-// and records start at 65620. All positions are byte offsets.
+// Source starts at 64, with a zero sentinel. Records start at 65620, or behind a
+// longer source at a whole number of records from there. All positions are byte offsets.
 let {super} source :=
   | (b : bytes) (i : u32) : u32 -> get (b, 64 + i)
 
@@ -169,11 +174,45 @@ let {super} node :=
 // before the buckets. The value of a declaration can stand in one block more than its
 // expressions. A record can end exactly here.
 let {super} blocks :=
-  | (b : bytes) : u32 -> size b - 7340
+  | (b : bytes) : u32 -> size b - 7376
 
 // The last module that closed, or zero. It names the one before it, see modules.lyr.
 let {super} modules :=
   | (b : bytes) : u32 -> size b - 4100
+
+// The chain of the levels that a signature inserts, or zero.
+let {super} levels :=
+  | (b : bytes) : u32 -> size b - 4104
+
+// Where the text of the modules ends that the kernel has accepted in another run, or
+// zero. Only the driver can say so, see modules.md.
+let {super} accepted :=
+  | (b : bytes) : u32 -> size b - 4108
+
+// The first record that the kernel has to see.
+let {super} unseen :=
+  | (b : bytes) : u32 -> size b - 4112
+
+// Where the reader of an accepted theorem leaves out the proof, or zero.
+let {super} proofless :=
+  | (b : bytes) : u32 -> size b - 4116
+
+// The first record of the unit.
+let {super} base :=
+  | (b : bytes) : u32 -> size b - 4120
+
+// The editor's cursor, then the term, the scope and the type that check.lyr finds there.
+let {super} probed :=
+  | (b : bytes) : u32 -> size b - 4136
+
+// Whether a statement is read without its proof (1), so that no input is used.
+let {super} outline :=
+  | (b : bytes) : u32 -> size b - 4140
+
+// Whether nobody asks for the types inside of proofs (1). Then the records of a proof make
+// room for the next one as soon as the kernel has seen them.
+let {super} brief :=
+  | (b : bytes) : u32 -> size b - 4144
 
 // The buckets of the global names are the last 4,096 bytes.
 let {public} buckets :=
@@ -181,9 +220,9 @@ let {public} buckets :=
 
 // A program chooses the room of its checker. All need four MiB of memory for this one
 // but the reporter of goals, which is also a WebAssembly module and has one MiB.
-let {public} wide : u32    := 3904100
+let {public} wide : u32    := 3904136
 
-let {super} narrow : u32   := 964100
+let {super} narrow : u32   := 964136
 
 let {super} most_blocks := 201
 
