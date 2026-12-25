@@ -24,7 +24,7 @@ let lower_array :=
       | _ when written = 0 -> infer_elements g b node first count at
       | _ when opposite (array_length g written = count) ->
         failed_pair (refuse g violated_type at)
-      | _ -> fill_array g b first (array_element g written) 0 0 count at
+      | _ -> fill_array g b first (array_element g written) count at
   )
 
 let count_nodes :=
@@ -38,7 +38,7 @@ let infer_elements :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when told = 0            -> guess_elements g b first count at
-      | _ when printable told      -> fill_array g b first told 0 0 count at
+      | _ when printable told      -> fill_array g b first told count at
       | _                          -> guess_elements g b first count at
   )
 
@@ -49,9 +49,10 @@ let guess_elements :=
       | _ when first = 0 -> not_lowered g at
       | 0 -> (
         let _ := guess_type g type_word;
-        fill_array g b first type_word 0 0 count at
+        fill_array g b first type_word count at
       )
       | _ -> (
+        let before := start_literal g;
         let (found, value) := lower g b typed;
         let (ty, operand)  := kept_value g b typed found value;
         match true with
@@ -61,7 +62,7 @@ let guess_elements :=
             let _ := match ty = type_string with
               | true  -> guess_type g ty
               | false -> 0;
-            fill_array g b first ty typed operand count at
+            fill_behind g b before first ty typed operand count at
           )
       )
   )
@@ -91,10 +92,15 @@ let leaves_open :=
         | false -> false
 
 // The elements wait on the unwind stack as dead entries until all of them ran. Then
-// the block is made and filled, so no failure can find it half full. early is the
-// element that ran already and operand its value, or zero.
+// the block is made and filled, so no failure can find it half full.
 let fill_array :=
-  | (g b : bytes) (first element early operand count at : u32) : (u32, u32) -> (
+  | (g b : bytes) (first element count at : u32) : (u32, u32) ->
+    fill_behind g b (start_literal g) first element 0 0 count at
+
+// The same where an element ran already. early is that one and operand its value, or
+// zero. The names of the literal begin with before.
+let fill_behind :=
+  | (g b before : bytes) (first element early operand count at : u32) : (u32, u32) -> (
     let words := lower_elements g b first element early operand 0;
     match generation_failed g with
       | true  -> (0, 0)
@@ -105,10 +111,89 @@ let fill_array :=
         let _     := match words with
           | 0 -> 0
           | _ -> put_words g b element block entry 0 words;
-        let _ := pop_unwind g words;
-        (array_type g element count at, block)
+        let _    := pop_unwind g words;
+        let made := match holds_owner element with
+          | true  -> block
+          | false -> end_literal g before block at;
+        (array_type g element count at, made)
       )
   )
+
+// Where a literal begins: the output, the names, those that take no level, the open
+// groups, the entries on the unwind stack and the parts of the function.
+let start_literal :=
+  | (g : bytes) : bytes -> (
+    let before := alloc 24;
+    let _      := store_word before 0  (output_size g);
+    let _      := store_word before 4  (load_word g 36);
+    let _      := store_word before 8  (load_word g generate_flat_words);
+    let _      := store_word before 12 (load_word g 40);
+    let _      := store_word before 16 (unwind_count g);
+    let _      := store_word before 20 (part_word g 8);
+    before
+  )
+
+// Give the names of the elements back, since the block has their words. The lines of a
+// literal then stand within the binding of its block:
+//
+//   let v3 := (
+//   let (v3, v4, v5) := (2, 7, 0);
+//   let v6 := block_new m 3;
+//   let _ := block_put m v6 0 v3 ...;
+//     v6
+//   );
+//
+// That copies the handle once more, so a literal of few names stays as it is. So does
+// one with an element that can fail, since the rest stands beside its failure arm.
+let few_names := 6
+
+let end_literal :=
+  | (g before : bytes) (block at : u32) : u32 -> (
+    let start   := load_word before 0;
+    let first   := load_word before 4;
+    let groups  := load_word before 12;
+    let entries := load_word before 16;
+    let parts   := load_word before 20;
+    match true with
+      | _ when generation_failed g                       -> block
+      | _ when pauses_itself g                           -> block
+      | _ when load_word g 36 < first + few_names        -> block
+      | _ when opposite (load_word g 40 = groups)        -> block
+      | _ when opposite (unwind_count g = entries)       -> block
+      | _ when opposite (part_word g 8 = parts)          -> block
+      | _ when generate_level_limit < levels_taken g + 2 -> block
+      | _ -> (
+        let stop := output_size g;
+        let _    := emit_binding g (first + 1);
+        let _    := emit_byte g 40;
+        let _    := bring_forward g start stop;
+        let _    := emit_line g 2;
+        let _    := emit_variable g block;
+        let _    := emit_on_line g 0 ");";
+        let _    := store_word g 36 first;
+        let _    := store_word g generate_flat_words (load_word before 8);
+        fresh_variable g at
+      )
+  )
+
+// The output from middle on goes before that from start on.
+let bring_forward :=
+  | (g : bytes) (start middle : u32) : u32 -> (
+    let stop  := output_size g;
+    let count := stop - middle;
+    let kept  := alloc count;
+    let _     := keep_output g kept (generate_output_base + middle) 0;
+    let _     := move_up g stop middle start;
+    copy_text g kept 0 count (generate_output_base + start)
+  )
+
+let keep_output :=
+  | (g kept : bytes) (from i : u32) : u32 -> match i < size kept with
+    | false -> 0
+    | true  -> (
+      let _ := put (kept, i, get (g, from + i));
+      keep_output g kept from (i + 1)
+    )
 
 let lower_elements :=
   | (g b : bytes) (node element early operand count : u32) : u32 -> match true with
