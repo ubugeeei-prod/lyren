@@ -42,6 +42,11 @@ let alias_read := 4294967036
 // A word that the last call kept in the machine, whose number is the literal.
 let alias_kept := 4294967035
 
+// A word of an element in a block. Its literal is how far behind alias_first the element
+// has three rows, times 256, and the word in the element. Those rows have the block,
+// what the place counts from, the place and the type.
+let alias_element := 4294967034
+
 // Whether names for so many words on so many levels would end this run.
 let comes_late :=
   | (g : bytes) (words levels : u32) : bool -> match true with
@@ -54,13 +59,9 @@ let comes_late :=
 let note_late :=
   | (g : bytes) (first count at : u32) : u32 -> (
     let _      := set_late g 16 at;
-    let held   := late_word g 4;
-    let joined := match still_late g with
-      | false -> false
-      | true  -> late_word g 0 + held = first;
     match true with
-      | _ when first = 0 -> 0
-      | _ when joined    -> set_late g 4 (held + count)
+      | _ when first = 0    -> 0
+      | _ when still_late g -> set_late g 4 (first + count - late_word g 0)
       | _ -> (
         let _ := set_late g 0 first;
         let _ := set_late g 44 (load_word g 36);
@@ -89,7 +90,7 @@ let read_late :=
     )
 
 let is_late :=
-  | (word : u32) : bool -> alias_read - word < 2
+  | (word : u32) : bool -> alias_read - word < 3
 
 // The words behind the first one of a result that owns nothing.
 let kept_late :=
@@ -120,13 +121,18 @@ let keep_late :=
       keep_late g first (index + 1) count
     )
 
-// Whether late words can still be read here: nothing was written since they were made.
+// Whether late words can still be read here: nothing was written since they were made,
+// and no arm or function ended, which takes their numbers back.
 let still_late :=
-  | (g : bytes) : bool -> match late_word g 4 with
-    | 0 -> false
-    | _ -> match late_word g 44 = load_word g 36 with
-      | true  -> late_word g 8 = output_size g
-      | false -> false
+  | (g : bytes) : bool -> (
+    let stop := late_word g 0 + late_word g 4;
+    let same := late_word g 44 = load_word g 36;
+    match true with
+      | _ when late_word g 4 = 0                   -> false
+      | _ when alias_first + aliases_used g < stop -> false
+      | _ when same                                -> late_word g 8 = output_size g
+      | _                                          -> false
+  )
 
 let in_late :=
   | (g : bytes) (operand : u32) : bool -> operand - late_word g 0 < late_word g 4
@@ -143,10 +149,12 @@ let all_late :=
     | false -> true
     | true  -> (
       let operand := unwind_operand g (entry + 1);
-      match true with
-        | _ when opposite (is_late (named_word g operand)) -> all_late g (entry + 1) last
-        | _ when in_late g operand                         -> all_late g (entry + 1) last
-        | _                                                -> false
+      let old     := match is_late (named_word g operand) with
+        | false -> false
+        | true  -> opposite (in_late g operand);
+      match old with
+        | true  -> false
+        | false -> all_late g (entry + 1) last
     )
 
 // Whether the row of count words from operand on is late. Making their cells changes
@@ -168,15 +176,69 @@ let open_late :=
 let close_late :=
   | (g : bytes) : u32 -> set_late g 12 0
 
+// An operand that may be late. emit_operand ends the run at one.
+let emit_reads :=
+  | (g b : bytes) (operand : u32) : u32 -> (
+    let (word, literal) := aliased_word g b operand;
+    match true with
+      | _ when opposite (is_late word) -> emit_named g word literal
+      | _ when late_word g 12 = 0      -> late_limit g
+      | _                              -> emit_late g b word literal
+  )
+
 let emit_late :=
-  | (g : bytes) (word literal : u32) : u32 -> match late_word g 12 with
-    | 0 -> exceeded g exceeded_variables (late_word g 16)
+  | (g b : bytes) (word literal : u32) : u32 -> (
+    let _ := match true with
+      | _ when word = alias_element -> emit_element g b literal
+      | _ when word = alias_read    -> emit_late_word g "(cell_read m v" literal
+      | _                           -> emit_late_word g "(kept m " literal;
+    emit_byte g 41
+  )
+
+let emit_late_word :=
+  | (g text : bytes) (literal : u32) : u32 -> (
+    let _ := emit_text g text;
+    emit_decimal g literal
+  )
+
+let emit_element :=
+  | (g b : bytes) (literal : u32) : u32 -> (
+    let rows           := alias_first + literal / 256;
+    let (block, start) := variable_word g rows;
+    let (place, _)     := variable_word g (rows + 1);
+    let (element, _)   := variable_word g (rows + 2);
+    let width          := words_of element;
+    let _ := emit_byte g 40;
+    emit_loaded g b element (of_block block) start place width (literal % 256)
+  )
+
+let late_limit :=
+  | (g : bytes) : u32 -> exceeded g exceeded_variables (late_word g 16)
+
+// Some words of an element that lie behind the skipped ones, read by the next call.
+let late_element :=
+  | (g : bytes) ((block, start, place) : (u32, u32, u32))
+    (element skipped words at : u32) : u32 -> (
+    let rows := make_aliases g (words + 3) at;
+    match rows with
+      | 0 -> 0
+      | _ -> (
+        let source := (rows - alias_first) * 256 + skipped;
+        let _      := set_alias g rows       block   start 0;
+        let _      := set_alias g (rows + 1) place   0     0;
+        let _      := set_alias g (rows + 2) element 0     0;
+        let _      := element_late g (rows + 3) source words;
+        let _      := note_late g (rows + 3) words at;
+        rows + 3
+      )
+  )
+
+let element_late :=
+  | (g : bytes) (number source count : u32) : u32 -> match count with
+    | 0 -> 0
     | _ -> (
-      let _ := match word = alias_read with
-        | true  -> emit_text g "(cell_read m v"
-        | false -> emit_text g "(kept m ";
-      let _ := emit_decimal g literal;
-      emit_byte g 41
+      let _ := set_alias g number alias_element source 0;
+      element_late g (number + 1) (source + 1) (count - 1)
     )
 
 // Before and after the names for the words of a value are written. cell is the first
@@ -238,6 +300,7 @@ let carry_late :=
       | _ when late_word g 40 = 0                  -> true
       | _ when opposite (in_late g number)         -> true
       | _ when load_word g record = alias_kept     -> false
+      | _ when load_word g record = alias_element  -> true
       | _                                          -> new_number g literal = 0;
     match true with
       | _ when left                            -> store_word g record operand_left
@@ -257,15 +320,40 @@ let name_late :=
       | 0 -> 0
       | _ -> (
         let _ := set_late g 40 0;
-        match named_word g first = alias_kept with
-          | false -> name_reads g first count at
-          | true  -> (
-            let names := begin_words g count at;
-            let _     := emit_landed g count 0;
-            stand_for g first names count
-          )
+        name_rows g first count at
       )
   )
+
+// Kept words that follow one another take one line, and a word of a cell takes its own.
+let name_rows :=
+  | (g : bytes) (number count at : u32) : u32 -> (
+    let kept := kept_run g number count 0;
+    match count with
+      | 0               -> 0
+      | _ when kept = 0 -> (
+        let _ := name_read g number at;
+        name_rows g (number + 1) (count - 1) at
+      )
+      | _ -> (
+        let names := begin_words g kept at;
+        let _     := emit_landed g kept 0;
+        let _     := stand_for g number names kept;
+        name_rows g (number + kept) (count - kept) at
+      )
+  )
+
+// How many of the numbers stand for the words that the last call kept, from the first
+// one on.
+let kept_run :=
+  | (g : bytes) (number count index : u32) : u32 -> match index < count with
+    | false -> index
+    | true  -> (
+      let (word, literal) := variable_word g (number + index);
+      match true with
+        | _ when opposite (word = alias_kept) -> index
+        | _ when opposite (literal = index)   -> index
+        | _ -> kept_run g number count (index + 1)
+    )
 
 let stand_for :=
   | (g : bytes) (number name count : u32) : u32 -> match count with
@@ -275,18 +363,42 @@ let stand_for :=
       stand_for g (number + 1) (name + 1) (count - 1)
     )
 
-let name_reads :=
-  | (g : bytes) (number count at : u32) : u32 -> match count with
-    | 0 -> 0
+let name_read :=
+  | (g : bytes) (number at : u32) : u32 -> (
+    let (word, cell) := variable_word g number;
+    match word = alias_read with
+      | false -> 0
+      | true  -> (
+        let name := load_word g 36 + 1;
+        let _    := read_records g cell 1 at;
+        let _    := set_region g name (region_of g number);
+        set_alias g number name 0 (region_of g number)
+      )
+  )
+
+// A field of a late value gets names for its own words only.
+let named_field :=
+  | (g b : bytes) (operand count at : u32) : u32 -> match true with
+    | _ when count = 0                          -> operand
+    | _ when opposite (row_late g operand count) -> operand
+    | _ when comes_late g count 1               -> operand
     | _ -> (
-      let (word, cell) := variable_word g number;
-      let _ := match word = alias_read with
-        | false -> 0
-        | true  -> (
-          let name := load_word g 36 + 1;
-          let _    := read_records g cell 1 at;
-          let _    := set_region g name (region_of g number);
-          set_alias g number name 0 (region_of g number)
-        );
-      name_reads g (number + 1) (count - 1) at
+      let first := begin_words g count at;
+      let _     := open_late g true;
+      let _     := emit_field g b operand first count 0;
+      let _     := close_late g;
+      first
+    )
+
+let emit_field :=
+  | (g b : bytes) (operand first count i : u32) : u32 -> match i = count with
+    | true  -> (
+      let _ := end_list g count;
+      emit_byte g 59
+    )
+    | false -> (
+      let _ := emit_comma   g count i;
+      let _ := emit_reads   g b (operand + i);
+      let _ := set_region   g (first + i) (region_of g (operand + i));
+      emit_field g b operand first count (i + 1)
     )
