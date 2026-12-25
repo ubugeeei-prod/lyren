@@ -97,3 +97,60 @@ repeat (n + 1) t = t + repeat n t
 
 A [program](../../../tests/next/text/text_laws.lyr) tries the laws on nine gaps and
 fourteen texts.
+
+## ASCII
+
+`env.std.text.ascii` tells the bytes of a text apart by their class, and works on
+texts whose case does not matter, such as the names in a header or in a host.
+
+```text
+$ cat header.lyr
+let env.std.text
+let env.std.text.ascii
+
+let main :=
+  | () -> match text.cut ":" "Content-Type: text/html; charset=utf-8" with
+    | none -> "no header"
+    | some (name, value) -> match ascii.same name "content-type" with
+      | true  -> kind (text.trim value)
+      | false -> "another header, ${ascii.lower name}"
+
+let kind : str -> string :=
+  | value -> match ascii.span in_kind value with
+    | (family, _) -> "a file of ${ascii.upper family}"
+
+let in_kind : ascii.class -> bool :=
+  | ascii.lower_letter -> true
+  | ascii.upper_letter -> true
+  | _                  -> false
+$ lyren exec --next lyren/std/next/text.lyr lyren/std/next/text/ascii.lyr header.lyr
+value "a file of TEXT"
+```
+
+| Function | Answer |
+| --- | --- |
+| `class_of byte` | `control`, `blank`, `digit`, `upper_letter`, `lower_letter`, `mark` or `beyond` |
+| `span keep` | The longest start whose bytes have a class that `keep` admits, and the rest |
+| `same a b` | Whether two texts are equal without regard to case |
+| `lower`, `upper` | The text with each of the 26 letters small, or as a capital |
+
+- The seven classes hold each of the 256 bytes once. `beyond` is a byte from 128 on,
+  which is a piece of a longer character. A `keep` that names all classes but one is
+  refused until it says what that one does.
+- `lower` and `upper` leave every other letter as it is, so é stays é. For ASCII
+  names that is what the formats ask for, and it does not depend on a language.
+- The two parts of a `span` make the text again, so a reader goes on with the rest.
+- `same` builds nothing. `lower` and `upper` build one text.
+
+```text
+class_of c for c in 0 to 127 is what Python's string module says:
+  blank = whitespace, digit = digits, mark = punctuation
+span keep t = (a, b) where t = a + b, and no byte of a has another class
+same x y if and only if lower x = lower y
+lower (upper t) = lower t
+lower (lower t) = lower t and upper (upper t) = upper t
+```
+
+The [programs](../../../tests/next/text/ascii/) print the class of each byte of ASCII
+and try these laws on sixteen texts. Python gives the lines of their
+[transcript](../../../tests/next/text/ascii/transcript.txt).
