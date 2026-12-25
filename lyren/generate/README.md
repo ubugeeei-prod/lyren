@@ -69,7 +69,7 @@ output and a verdict. These files follow in this order, one LF between files.
 | | [wide.lyr](wide.lyr) lowers what a `u64` and an `i64` need, whose values are two words. |
 | | [floats.lyr](floats.lyr) rounds the numerals of an `f32` and an `f64` with [literals.lyr](../interpret/literals.lyr) of the evaluator, which joins after it, and lowers `+`, `-`, `*`, `/`, the orders, `ieee.equal` and `bits.equal`. `bits.u64 x` and its siblings give the variables of the number another type. |
 | | [division.lyr](division.lyr) lowers `div`, `mod`, `quot` and `rem` of integers. |
-| | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of words and the same forms of `sub` and `mul`. |
+| | [overflow.lyr](overflow.lyr) lowers `checked.add`, `overflowing.add` and `saturating.add` of integers and the same forms of `sub` and `mul`. |
 | | [cells.lyr](cells.lyr) lowers `cell e`, `cell.set` and the loans of a cell, and writes the helpers they call. |
 | | [arrays.lyr](arrays.lyr) lowers `[x, y]` and `xs[i]` and writes the helper that prints an [array](arrays.md). |
 | | [slices.lyr](slices.lyr) lowers `xs[a..b]`. |
@@ -395,8 +395,8 @@ which runs `b` before `a`,
 and `a * b` of two integers of one type, which wrap at its width as
 chapter 14 asks, so `0 - 1` is 4294967295 and `i8 100 + 100` is -56,
 `checked.add a b`, `overflowing.add a b` and `saturating.add a b` of two
-`u32`s and the same forms of `sub` and `mul`, `div a b`, `mod a b`, `quot a b`
-and `rem a b` of two integers of one type, whose `b` is no numeral 0, a
+integers of one type and the same forms of `sub` and `mul`, `div a b`,
+`mod a b`, `quot a b` and `rem a b`, whose `b` is no numeral 0, a
 [layout query](../elaborate/layouts.md#layout-queries) as `mem.size_of t`,
 which is a `u64` numeral in the program, `a & b`, `(a | b)`, `a ^ b` and
 `~a` of two integers of one type, `a << 3` and, where they have no sign, `a >> 3`
@@ -627,16 +627,15 @@ the value, `==` and `!=`, since
 [chapter 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives
 this dialect no default `==`, a chain such as `a < b < c`, an order on anything
 but numbers and the other operators, `/` of integers, `float 16` and
-`float 128`, a floating number in a hole, `checked.add` and its siblings on
-another integer than a `u32`, reading a cell, for which no chapter names an
-operation yet, a function that gives a loan of a cell back, a cell in a cell or
-in a field, new contents of a cell that reach a provider which its first ones
-do not, a piped write `e |> cell.set c` to a `c` that is no name, a guard that
-calls a function with a cell of its own, a loan of a sum or a box, explicit
-region annotations, a direct initializer that names its destination, pinning,
-cancellation and what [arrays](arrays.md) and
-[results](results.md#what-is-missing) lack are missing, and so are an option of
-an array, of a sum or of another value that is owned, a `none` whose type only
+`float 128`, a floating number in a hole, reading a cell, for which no chapter
+names an operation yet, a function that gives a loan of a cell back, a cell in
+a cell or in a field, new contents of a cell that reach a provider which its
+first ones do not, a piped write `e |> cell.set c` to a `c` that is no name, a
+guard that calls a function with a cell of its own, a loan of a sum or a box,
+explicit region annotations, a direct initializer that names its destination,
+pinning, cancellation and what [arrays](arrays.md) and
+[results](results.md#what-is-missing) lack are missing, and so are an option
+of an array, of a sum or of another value that is owned, a `none` whose type only
 a later arm or argument tells, a report of a value other than a number, a bool,
 unit, text, an enumeration or an option, a result, a product or an array of these,
 the other prelude words that the checker reads, as `u128`, an integer with a

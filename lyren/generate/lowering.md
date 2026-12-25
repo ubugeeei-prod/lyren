@@ -256,7 +256,10 @@ value. Status 1 means it failed and already dropped what it held.
   `saturating.add a b` the arms `4294967295` and `v1 + v2`. A difference is
   out of range when `v1 < v2`, and saturates at 0. A product is when
   `4294967295 / v2 < v1`, asked in a match on `v2` whose arm `0` fits, so
-  nothing divides by zero. None of them can
+  nothing divides by zero. For another type a function of
+  [runtime_integers.lyr](runtime_integers.lyr) such as `wide_sum_side` gives the
+  side of the result, 0 within the type, 1 above and 2 below, and then the
+  result. A match on the side takes the arm of the family. None of them can
   fail or request a slot. The operands run and take their types as those of
   the operator do, but `b |> checked.add a` runs `b` before `a`, as
   [chapter 02](../.x/spec/02-language.md#projections-and-pipelines) asks.
