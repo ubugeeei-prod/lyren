@@ -1,16 +1,18 @@
 // Suite 70 runs the attacks of tests/soundness. The README there says what the head of
 // an attack holds. The suite looks for the files itself, so a new one needs no list.
-// It goes through all of them and then names each one that is wrong.
+// It goes through all of them and then names each one that is wrong. Then it does the
+// same for the programs of other corpora, see corpora.lyr.
 let env.memory := 4
 
 let env.deps.compiler.backends.native.host_process.(host_fork)
 let env.deps.compiler.backends.native.process.(argc, process_exit, select_output)
-let env.deps.driver.native.host.(append_bytes, arg, argv, no_args)
+let env.deps.driver.native.host.(append_bytes, arg, argv, no_args, open_file)
 let env.deps.driver.native.host.(exited, failed, signaled, spawn, wait_process)
 let env.package.compiler.native.checks.(checked, digits, expect_exit, path_arg)
 let env.package.compiler.native.checks.(require, save, show)
 let env.package.compiler.native.texts.(slice)
-let env.package.compiler.native.units.(source_part)
+let env.package.compiler.native.units.(source_part, write_part)
+let env.package.compiler.soundness.corpora
 let env.package.compiler.soundness.heads
 let env.package.compiler.soundness.judge
 let env.package.compiler.soundness.texts.(concat, ends_with, line_at, place_of)
@@ -24,10 +26,34 @@ let root         := "tests/soundness/"
 
 let main :=
   | (_ : u32) : u32 -> (
-    let _       := select_output 2;
-    let _       := require (argc 0 = 3) "usage: soundness LOWER0 DIR";
-    let dir     := append_bytes (path_arg 2) "/";
-    let _       := tools.built dir;
+    let _      := select_output 2;
+    let _      := require (argc 0 = 3) "usage: soundness LOWER0 DIR";
+    let dir    := append_bytes (path_arg 2) "/";
+    let _      := tools.built dir;
+    let held   := attacks_hold dir;
+    let differ := corpus dir;
+    let _      := require held "an attack or a twin is wrong";
+    require (differ = 0) "the evaluator and the native program differ"
+  )
+
+// Judge the attacks in a process of their own. What it has read goes away with it, so
+// the corpora have room.
+let attacks_hold :=
+  | (dir : bytes) : bool -> (
+    let pid := checked (host_fork 0) "attacks fork";
+    match pid with
+      | 0 -> (
+        let _ := process_exit (attacks dir);
+        false
+      )
+      | _ -> match wait_process pid with
+        | exited code -> code = 0
+        | signaled _  -> false
+        | failed _    -> false
+  )
+
+let attacks :=
+  | (dir : bytes) : u32 -> (
     let paths   := attack_paths dir;
     let count   := lines_of paths 0 0;
     let _       := work_from dir paths 0;
@@ -39,13 +65,37 @@ let main :=
     let bad     := how_many codes judge.wrong       0 0;
     let refused := how_many codes judge.by_rule     0 0;
     let open    := how_many codes judge.unsupported 0 0;
-    let attacks := concat [digits (refused + open), " attacks refused, "];
-    let _       := show (concat [attacks, digits open, " of them only unsupported, "]);
+    let said    := concat [digits (refused + open), " attacks refused, "];
+    let _       := show (concat [said, digits open, " of them only unsupported, "]);
     let twins   := count - refused - open - bad;
     let _       := show (concat [digits twins, " twins accepted, ", digits bad]);
     let _       := show " wrong\n";
     let _       := require (0 < refused) "no attack ran";
-    require (bad = 0) "the soundness suite found something"
+    match bad with
+      | 0 -> 0
+      | _ -> 1
+  )
+
+// Compare both runs of the programs of other corpora and give how many differ.
+let corpus :=
+  | (dir : bytes) : u32 -> (
+    let programs := ["-type", "f", "-name", "*.lyr", "-print"];
+    let words    := words_of ["/usr/bin/find"] (words_of corpora.roots
+      (words_of programs no_args));
+    let paths := sorted_paths dir words;
+    let count := lines_of paths 0 0;
+    let _     := work_from dir paths 0;
+    let codes := gathered dir (alloc count) 0;
+    let _     := show_failures dir 0;
+    let same  := how_many codes judge.native    0 0;
+    let alone := how_many codes judge.evaluated 0 0;
+    let bad   := how_many codes judge.wrong     0 0;
+    let now   := how_many codes judge.listed    0 0;
+    let _     := show (concat ["other corpora: ", digits same, " agree, "]);
+    let _ := show (concat [digits (alone + now), " have no native run, ", digits bad]);
+    let _ := show " wrong\n";
+    let _ := require (0 < same) "no program of the corpora ran";
+    bad
   )
 
 let areas : [bytes] := [
@@ -62,12 +112,17 @@ let areas : [bytes] := [
 // README and the pages about the bugs of other systems.
 let attack_paths :=
   | (dir : bytes) : bytes -> (
-    let found  := append_bytes dir "soundness-found";
-    let sorted := append_bytes dir "soundness-paths";
     let first  := ["/usr/bin/find", "tests/soundness", "-type", "f"];
     let guides := ["!", "-name", "README.md", "!", "-name", ".*"];
     let pages  := ["!", "-path", "tests/soundness/sources/*.md", "-print"];
-    let words  := words_of first (words_of guides (words_of pages no_args));
+    sorted_paths dir (words_of first (words_of guides (words_of pages no_args)))
+  )
+
+// What a search finds, in the order of the bytes.
+let sorted_paths :=
+  | (dir : bytes) (words : argv) : bytes -> (
+    let found  := append_bytes dir "soundness-found";
+    let sorted := append_bytes dir "soundness-paths";
     let _      := listed dir words "/dev/null" found;
     let _      := listed dir (words_of ["/usr/bin/sort"] no_args) found sorted;
     judge.read_text sorted
@@ -99,9 +154,10 @@ let work_from :=
       match pid with
         | 0 -> (
           let codes := alloc (lines_of paths 0 0 / workers_most + 1);
-          let why   := work_through part paths codes w 0 0 "";
-          let _     := save (append_bytes part "codes")    codes;
-          let _     := save (append_bytes part "failures") why;
+          let path  := append_bytes part "failures";
+          let fd    := checked (open_file path 577 384) path;
+          let _     := work_through part paths codes fd (alloc 65536) w 0 0;
+          let _     := save (append_bytes part "codes") codes;
           process_exit 0
         )
         | _ -> (
@@ -115,26 +171,35 @@ let part_of :=
     concat [dir, "soundness-part-", digits w, "/"]
 
 // Judge every line after skip others and then in steps of the workers. n is the number
-// of the program among those of this worker. Give what is wrong, behind said.
+// of the program among those of this worker. Write what is wrong to a file at once,
+// since the memory of a worker does not hold many sentences.
 let work_through :=
-  | (part paths codes : bytes) (skip at n : u32) (said : bytes) : bytes ->
+  | (part paths codes : bytes) (fd : u32) (buffer : bytes) (skip at n : u32) : u32 ->
     match skip with
-      | _ when at = size paths -> said
+      | _ when at = size paths -> 0
       | 0 -> (
         let path := line_at paths at;
         let next := at + size path + 1;
         let code := judged part path;
         let _    := put (codes, n, code);
-        let more := match code with
-          | _ when code = judge.wrong ->
-            concat [said, path, ": ", judge.read_text (append_bytes part "why"), "\n"]
-          | _                         -> said;
-        work_through part paths codes (workers_most - 1) next (n + 1) more
+        let _    := match code with
+          | _ when code = judge.wrong  -> told_why part path fd buffer
+          | _ when code = judge.listed -> told_why part path fd buffer
+          | _                          -> 0;
+        work_through part paths codes fd buffer (workers_most - 1) next (n + 1)
       )
       | _ -> (
         let next := place_of paths 10 at + 1;
-        work_through part paths codes (skip - 1) next n said
+        work_through part paths codes fd buffer (skip - 1) next n
       )
+
+let told_why :=
+  | (part path : bytes) (fd : u32) (buffer : bytes) : u32 -> (
+    let _ := write_part fd path 0 (size path);
+    let _ := write_part fd ": " 0 2;
+    let _ := source_part fd buffer (append_bytes part "why");
+    write_part fd "\n" 0 1
+  )
 
 // A process that ends with none of the codes has met something that no program should
 // do to a tool.
@@ -143,7 +208,7 @@ let judged :=
     let _   := save (append_bytes part "why") "a tool of the suite failed";
     let pid := checked (host_fork 0) "attack fork";
     match pid with
-      | 0 -> process_exit (judge_file part path)
+      | 0 -> process_exit (judge_path part path)
       | _ -> match wait_process pid with
         | signaled _  -> judge.wrong
         | failed _    -> judge.wrong
@@ -151,6 +216,11 @@ let judged :=
           | _ when code < judge.by_rule -> judge.wrong
           | _                           -> code
     )
+
+let judge_path :=
+  | (part path : bytes) : u32 -> match starts_with path root with
+    | true  -> judge_file part path
+    | false -> corpora.compared part path
 
 let judge_file :=
   | (part path : bytes) : u32 -> (

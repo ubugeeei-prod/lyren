@@ -106,3 +106,28 @@ not native yet: tests/soundness/...
 An attack that is only `unsupported` waits for a feature. When the feature comes, it
 has to be refused by a rule, and this is the first place to look. A twin that is not
 native yet has no program from the generator, so only the evaluator has run it.
+
+## The other corpora
+
+The suites of the [evaluator](../compiler/execution/README.md), of the
+[judgments](../compiler/judgments/README.md) and others know what each of their
+programs has to give, but ask the evaluator alone. One of them had a constructor whose
+clauses never ran natively, and nobody saw it. So the suite then goes through these
+corpora, which [corpora.lyr](../compiler/soundness/corpora.lyr) lists. If the evaluator
+ends with a value or a failure, the native program has to log the same and end alike.
+The last line counts them:
+
+```text
+other corpora: 283 agree, 118 have no native run, 0 wrong
+```
+
+If the generator does not take a new program, name it in
+[evaluated.txt](../compiler/soundness/evaluated.txt) with the reason, or the suite
+fails with `the evaluator says ...; natively: unsupported ...`. Never put a program
+there that runs and gives something else. `evaluated.txt is old, now: ...` fails
+nothing: the generator can do more or says something else, so repair the line, or
+delete it if the program runs natively now.
+
+Suite 41 and the suite of [program](../compiler/program/README.md) run their own programs
+natively. A text for which the evaluator has no room is `other` in its line, and then
+only the ends are compared.
