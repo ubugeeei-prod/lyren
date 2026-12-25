@@ -35,7 +35,7 @@ module, and then through the
 Under `lyren/compiler/dependent/`, core consists of `arena.lyr`, `syntax.lyr`,
 `terms.lyr`, `faces.lyr`, `substitution.lyr`, `arithmetic.lyr`,
 `composition.lyr`, `transport.lyr`, `kernel.lyr`,
-`kernel_paths.lyr`, `kernel_sums.lyr`, `uses.lyr`, `numbers.lyr`, `paths.lyr`,
+`kernel_paths.lyr`, `kernel_sums.lyr`, `higher.lyr`, `uses.lyr`, `numbers.lyr`, `paths.lyr`,
 `modules.lyr`, `pairs.lyr`, `sums.lyr`, `groups.lyr`, `check.lyr`, `declarations.lyr`,
 `facts.lyr` and `display.lyr` in that order. The pass adds `specialize.lyr`.
 

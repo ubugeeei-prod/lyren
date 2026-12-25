@@ -40,8 +40,8 @@ from a later one, and all share the same arena. Other packages can import the
    forms, [composition.lyr](composition.lyr), which [closes boxes](paths.md#composition),
    and [transport.lyr](transport.lyr), which [moves values](paths.md#transport) along
    lines of types.
-   Those for paths and for declared sums are in the next two files,
-   [kernel_paths.lyr](kernel_paths.lyr) and [kernel_sums.lyr](kernel_sums.lyr).
+   Those for paths are in [kernel_paths.lyr](kernel_paths.lyr), those for sums in
+   [kernel_sums.lyr](kernel_sums.lyr) and [higher.lyr](higher.lyr).
 6. [uses.lyr](uses.lyr) counts the uses of each input. [numbers.lyr](numbers.lyr)
    reads and types [sums, products and orders](numbers.md). [paths.lyr](paths.lyr)
    reads `x = y` and types [path, refl, points and elim](paths.md).

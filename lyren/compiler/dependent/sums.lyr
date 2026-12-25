@@ -2,7 +2,7 @@
 // them. The parser calls declared after the first names of a group, the
 // declaration loop calls define_group and paths.lyr calls induction.
 let env.package.dependent.arena
-let env.package.dependent.arena.(first, node, reject_at, second, tag_of, third)
+let env.package.dependent.arena.(first, load32, node, reject_at, second, tag_of, third)
 let env.package.dependent.check.(annotation, fits)
 let env.package.dependent.declarations.(declare, definition, unused)
 let env.package.dependent.kernel_sums
@@ -119,8 +119,9 @@ let large_index :=
 // let t := | (a : type u) : type u -> ( | c | d a ) declares the family t
 // (49) and one constructor (50) for each alternative. The value of the
 // clause is the new sum under one lambda for each parameter. t itself is a
-// constant, whose type the constructors of its group can mention. The group
-// has no constructor until all of them have checked.
+// constant, whose type the constructors of its group can mention. An alternative that
+// ends in a path can mention those before it too. No induction runs over the group
+// until all of them have checked.
 let {super} define_group :=
   | (b : bytes) (members : u32) : u32 -> (
     let _    := define_families b members;
@@ -129,8 +130,7 @@ let {super} define_group :=
     let _    := share_list b members list;
     let _    := declare_families b members (parameters b head);
     let _    := constructors b members list;
-    let _    := share_list b members (third b list);
-    declare_constructors b (third b list)
+    share_list b members (third b list)
   )
 
 // Each record (60) of the group gets its sum in place of the written type.
@@ -217,6 +217,8 @@ let more_constructors :=
       let ty := constructor_type b 0 former (first b former) item (parameters b former);
       let next := node b 50 (first b item) former ty 0;
       let _    := arena.store32 b (last + 16) next;
+      let _    := unused b (first b item);
+      let _    := declare b (first b item) (typed b next ty);
       more_constructors b former next (third b item)
     )
 
@@ -252,14 +254,37 @@ let stated_type :=
       | _ -> fits b term (typed b ty (second b entry)) (terms.universe b rank) 38
   )
 
+// A constructor at the left end of a path cannot tell the parameters of its sum. So that
+// end gets the implied type as well, unless that is a family with an index.
 let with_result :=
-  | (b : bytes) (term implied : u32) : u32 -> match term with
-    | 0 -> implied
-    | _ when tag_of b term = 11 -> (
+  | (b : bytes) (term implied : u32) : u32 -> match tag_of b term with
+    | 0  -> implied
+    | 11 -> (
       let _ := arena.store32 b (term + 16) (with_result b (third b term) implied);
       term
     )
-    | _                         -> term
+    | 44 when builds b (first b term) implied -> (
+      let left := node b 13 (arena.at_pos b (first b term)) implied (first b term) 0;
+      let _    := arena.store32 b (term + 8) left;
+      term
+    )
+    | _                                       -> term
+
+// Whether a written term calls a constructor of the implied type that is not a path.
+let builds :=
+  | (b : bytes) (term implied : u32) : bool -> match tag_of b term with
+    | _ when tag_of b (second b implied) = 11 -> false
+    | 10 -> builds b (first b term) implied
+    | 1  -> (
+      let found := first b (terms.lookup b (load32 b (terms.bucket b term)) 0 term);
+      match tag_of b found with
+        | 50 -> (
+          let made := kernel_sums.last_codomain b (second b found);
+          head_of b made = head_of b (first b implied)
+        )
+        | _  -> false
+    )
+    | _  -> false
 
 // The type if the kernel accepts the places of the sum t a in it. Else blame
 // an input that has t anywhere but as a component at the parameters a, an
@@ -278,8 +303,16 @@ let misplaced_at :=
     | 11 -> misplaced_at b own blamed (third b term) (third b ty)
     // The written result can be an alias of a function type.
     | _ when tag_of b ty = 11             -> reject_at b 58 term
-    | _ when head_of b ty = head_of b own -> misplaced_result b own term ty
+    | _ when tag_of b ty = 36             -> misplaced_path   b blamed term ty
+    | _ when head_of b ty = head_of b own -> misplaced_result b own    term ty
     | _                                   -> reject_at b 38 term
+
+// An alternative that ends in a path is blamed for an end that is more than inputs and
+// constructors before it (E58), or for a path in another type.
+let misplaced_path :=
+  | (b : bytes) (blamed term ty : u32) : u32 -> match blamed with
+    | _ when blamed = ty -> reject_at b 38 term
+    | _                  -> reject_at b 58 term
 
 let misplaced_result :=
   | (b : bytes) (own term ty : u32) : u32 -> (
@@ -288,16 +321,6 @@ let misplaced_result :=
       | true  -> reject_at b 58 term
       | false -> reject_at b 38 term
   )
-
-let declare_constructors :=
-  | (b : bytes) (item : u32) : u32 -> match item with
-    | 0 -> 0
-    | _ -> (
-      let id    := arena.at_pos b item;
-      let _     := unused b id;
-      let bound := declare b id (typed b item (second b item));
-      declare_constructors b (third b item)
-    )
 
 // Spec 12: induction over a sum t a with constructors c1 to cn. At a motive p
 // of type forall (i : d) -> forall (x : t a i) -> type v the prelude's elim is
@@ -318,7 +341,7 @@ let {super} induction :=
     let links := method_links b motives (second b former) 0;
     let step  := node b 51 0 motives (method_keys b links 0) 0;
     let (target, result) := over_elements b step own motives;
-    let (term, claim)    := over_methods b motives own links target result;
+    let (term, claim) := over_methods b step own links target result;
     let fact := terms.remember b head (node b 11 0 (terms.fresh b) family claim);
     typed b term claim
   )
@@ -427,12 +450,12 @@ let over_element :=
 
 // The function over the methods and its type, from the last method outwards.
 let over_methods :=
-  | (b : bytes) (motives own links term ty : u32) : (u32, u32) -> match links with
+  | (b : bytes) (rule own links term ty : u32) : (u32, u32) -> match links with
     | 0 -> (term, ty)
     | _ -> (
       let key    := first b links;
-      let domain := kernel_sums.method_at b motives own (second b links);
+      let domain := kernel_sums.method_at b rule own (second b links);
       let body   := node b 12 0 key domain term;
       let end    := node b 11 0 key domain ty;
-      over_methods b motives own (third b links) body end
+      over_methods b rule own (third b links) body end
     )

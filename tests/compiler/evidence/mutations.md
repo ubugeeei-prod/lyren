@@ -6,7 +6,7 @@ that is damaged after the checker accepted it. These are the cases of
 
 [The kernel probe](../../../lyren/compiler/dependent/tests/mutations.lyr)
 takes a single raw byte. Compile the core followed by the probe's cases and the
-probe. The module `cases` has seven variants:
+probe. The module `cases` has eight variants:
 [cases.kernel.lyr](../../../lyren/compiler/dependent/tests/cases.kernel.lyr)
 imports `pairs.lyr` and has the bytes below 122,
 [cases.sums.lyr](../../../lyren/compiler/dependent/tests/cases.sums.lyr)
@@ -20,9 +20,11 @@ numbers,
 [cases.orders.lyr](../../../lyren/compiler/dependent/tests/cases.orders.lyr) that of
 proofs of orders,
 [cases.transports.lyr](../../../lyren/compiler/dependent/tests/cases.transports.lyr)
-that of transports and
+that of transports,
 [cases.compositions.lyr](../../../lyren/compiler/dependent/tests/cases.compositions.lyr)
-that of compositions. First the source must elaborate and pass
+that of compositions and
+[cases.higher.lyr](../../../lyren/compiler/dependent/tests/cases.higher.lyr) that of
+sums with paths. First the source must elaborate and pass
 [the rechecker](../../../lyren/compiler/dependent/kernel.lyr). Then the probe
 can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
@@ -489,6 +491,28 @@ Three guards of the shared code have no case, since no evidence that checks lead
 them. A base in a family with an index has moved and is a transport, so it is no
 constructor. The constructors of a base and its side cannot differ, and neither can the
 types of two boxes with equal bases and sides.
+
+The last filter has the
+[evidence of sums with paths](../../../lyren/compiler/dependent/tests/cases.higher.lyr),
+for the [rule of chapter 12](../../../lyren/.x/spec/12-kernel.md#sums-with-paths). Below
+9 the program maps a circle with a point next to it to its points, and loop to a path
+that stays at base. The other two copy a truncation.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0–1 | The map as it is, and with the type of loop built anew | 0, K |
+| 2 | Let the path end in a box, which holds a side over the sum | 1, E38@4 and LF |
+| 3 | Let it be a path between two numbers | 1, E38@4 and LF |
+| 4 | Let it end in the constructor after it | 1, E38@4 and LF |
+| 5 | Map a box whose side is loop | 0, K |
+| 6 | Give loop, which is a path, for an element | 1, E38@66 and LF |
+| 7 | Build the method for loop anew | 0, K |
+| 8 | Let the method stay at the other point | 1, E38@66 and LF |
+| 9 | The copy as it is | 0, K |
+| 10 | Let the method lead from the second hypothesis to the first | 1, E38@78 and LF |
+
+Without a premise of the kernel one of them gives K: 2 to 4 for the declaration and 8 and
+10 for the methods. The sources PRF.HIGHER.011 to 018 ask the same of both halves.
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

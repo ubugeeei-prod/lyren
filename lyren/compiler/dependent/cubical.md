@@ -1,8 +1,9 @@
-# Plan for higher sums and univalence
+# Plan for quotients and univalence
 
 The [checker](README.md) has dimensions, [paths by points](paths.md#points-of-a-path),
-[transport](paths.md#transport) and [composition](paths.md#composition), which were the
-first steps of this plan. This page says which rules come next, in which order
+[transport](paths.md#transport), [composition](paths.md#composition) and
+[sums with paths](sums.md#sums-with-paths), which were the first steps of this plan. This
+page says which rules come next, in which order
 and what the kernel has to check.
 Each step moves its part into [chapter 12](../../.x/spec/12-kernel.md#cubical-core)
 and [paths.md](paths.md). The rules are those of
@@ -72,14 +73,13 @@ and boxes chapter 12 says which premises it asks.
 - **Shared code.** Reductions and conversion stay in `substitution.lyr`, which
   the kernel shares with the checker.
 
-The kernel has 890 lines of its own and shares 1,620 with the checker.
+The kernel has 890 lines of its own and shares 1,740 with the checker.
 [The trusted base](trusted.md) says what a fault there proves. Transport added 60 lines
-to the kernel and 145 to the shared ones, and composition 70 and 290. For the others
-it is an estimate:
+to the kernel and 145 to the shared ones, composition 70 and 290, and sums with paths
+120 to the shared ones. For the others it is an estimate:
 
 | Step | Kernel | Shared lines |
 | --- | --- | --- |
-| 3 | 80 | 60 |
 | 4 | 40 | 30 |
 | 5 | 100 | 200 |
 
@@ -98,35 +98,11 @@ changing index, is refused (E47) like an induction that stays today. Higher sums
 exist only while the checker computes, as all declared sums do. The fragment has
 no owned values, so chapter 27's rules for them are not touched.
 
-## Higher sums
+## Quotients
 
-An alternative can end in a path between two elements of its sum. Each end is
-an input or an earlier constructor. The eliminator is still `elim`, and its
-method for such an alternative is a path over the motive.
-
-```text
-let circle : type 0 := (
-  | base
-  | loop : base = base
-)
-
-elim p b l : ∀ (x : circle) -> p x
-b          : p base
-l          : path {| i -> p (loop i)} b b
-```
-
-```text
-let truncated :=
-  | (a : type u) : type u -> (
-    | point a
-    | squash {x y : truncated a} : x = y
-  )
-
-elim p f q : ∀ (x : truncated a) -> p x
-f          : ∀ (y : a) -> p (point y)
-q          : ∀ {x : truncated a} -> ∀ (r : p x) ->
-             ∀ {y : truncated a} -> ∀ (s : p y) -> path {| i -> p (squash i)} r s
-```
+[Sums with paths](sums.md#sums-with-paths) are in, for the circle, suspensions, pushouts
+and truncations to propositions. A quotient that is a set needs an alternative that ends
+in a path between two paths, and inputs that are paths in the sum:
 
 ```text
 let quotient :=
@@ -143,7 +119,6 @@ g            : ∀ {x y : a} -> ∀ (w : r x y) ->
 h            : ... -> path {| j -> path {| i -> p (flat j i)} k l} m n
 ```
 
-- `elim p b l (loop i)` is `l i` by conversion, not only up to a path.
 - In h, k and l are the hypotheses for x and y. Those for c and d are
   `m : path {| i -> p (c i)} k l` and `n : path {| i -> p (d i)} k l`. So a path
   between elements of the sum becomes a place where the sum may stand.
@@ -153,15 +128,15 @@ h            : ... -> path {| j -> path {| i -> p (flat j i)} k l} m n
 - The face of `flat j` is `(j = 0 ∧ f) ∨ (j = 1 ∧ g)`, where f is the face of c and
   g that of d. A variable has no known face. So `elim` along `flat j` stays until
   neither c nor d is one.
-- A `comp` in a higher sum is an element of its own. `elim` maps it to a
-  composition in the motive.
+- A point of a path stays when the parameters of its sum move. The rule of Coquand et
+  al. moves the inputs and closes a box with the ends, which is needed for a line of
+  pushouts.
 
 ## Steps
 
 | Step | Accepted | Rejected |
 | --- | --- | --- |
-| 3. Circle, suspension | `loop` after `loop`, a map that turns the circle | A missing `loop`, a loop with another base |
-| 4. Truncation, quotient | Maps into a type whose elements are all equal | A map that tells two related elements apart |
+| 4. Quotient | Maps into a set that take related elements to one | A map that tells two related elements apart |
 | 5. Glue | `not` as a path from `bool` to `bool` that takes `true` to `false` | A path from a map that is no equivalence |
 
 Each step has its cases, an example in the package and the rows of

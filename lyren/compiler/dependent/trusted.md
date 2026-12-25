@@ -27,9 +27,9 @@ That the records say what the source says is the word of the elaborator alone.
 ## Code that both halves use
 
 One fault here deceives both halves at once, so this is where a mistake costs most. It
-is about 1,620 of the 2,510 lines that the kernel runs, without comments and blank lines.
+is about 1,740 of the 2,630 lines that the kernel runs, without comments and blank lines.
 Normal forms of numbers and the orders of proofs have 230 of them, and
-[composition.lyr](composition.lyr) and [transport.lyr](transport.lyr) have 335.
+[composition.lyr](composition.lyr) and [transport.lyr](transport.lyr) have 345.
 For each row a copy of the checker got the fault, and accepted the statement.
 
 | Part | A fault | Both halves accept |
@@ -54,6 +54,7 @@ For each row a copy of the checker got the fault, and accepted the statement.
 | Pairs, substitution.lyr | `same_components` skips the second ones | `(p.0, p.0) = p` |
 | Projections, substitution.lyr | `project` takes the other component | `(1, 2).0 = 2` |
 | Induction, [kernel_sums.lyr](kernel_sums.lyr) | A method gets its own claim | Any claim about the elements of a sum |
+| Paths of sums, [higher.lyr](higher.lyr) | `path_goal` states the claim at the left end alone | Every point of the circle equals `base` |
 | Positivity, kernel_sums.lyr | `misplaced` skips the inputs of functions | A sum of functions on itself, so a term without a value |
 | Overloads, kernel.lyr | `distinct_heads` lets `u32` differ from `u32` | Two results for one input |
 

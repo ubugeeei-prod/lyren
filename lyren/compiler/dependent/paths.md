@@ -197,7 +197,8 @@ let join :=
 - **By the type.** Chapter 12 has [the rules](../../.x/spec/12-kernel.md#composition).
   Functions, pairs, constructors and paths are composed part by part, and numbers do not
   change.
-- **What stays.** Over an assumed type the box prints as
+- **What stays.** Over an assumed type and in a
+  [sum with paths](sums.md#sums-with-paths) the box prints as
   `(compose {| i -> f -> u, g -> v} x)`, with x as the base and the sides u and v on the
   faces f and g. No program can write that either. So `join p (| i -> y)` is not p by
   conversion, and [the kernel says so](../examples/dependent/reject/compose.lyr).
