@@ -18,8 +18,8 @@ let options := [flags.switch "dry-run", flags.setting "seed"]
 | `no_value name` | A setting at the end of the arguments |
 | `extra_value name` | A switch with a value, as `--dry-run=yes` |
 
-`choice_of name found` is `chosen text` for the last option with a name and
-`absent` if there is none. A switch has the empty text. `operands found` is
+`value_of name found` is `found text` for the last option with a name and
+`missing` if there is none. A switch has the empty text. `operands found` is
 the list of the other arguments.
 
 A setting takes the text after `=` or the whole next argument, even if that

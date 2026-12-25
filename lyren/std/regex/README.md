@@ -9,15 +9,15 @@ let env.std.io.print
 
 let env.std.regex
 
+let env.std.text.maybe
+
 let log := "2026-12-24 start\n2026-12-25 late: 7 tests\n"
 
 let print_days :=
   | (date : regex.regex) (hits : [regex.hit]) : u32 -> match hits with
     | [] -> 0
     | [hit, ..rest] ->
-      let _ := match regex.named "day" date hit log with
-        | regex.captured day -> print.line day
-        | regex.nothing      -> 0
+      let _ := regex.named "day" date hit log |> maybe.or_value "?" |> print.line
       print_days date rest
 
 let show :=
@@ -55,7 +55,7 @@ let main :=
 | `whole regex text` | The same for a match that is the whole text |
 | `all regex text` | A list of all matches that do not overlap |
 | `occurs regex text` | Whether there is a match |
-| `group number hit text`, `named name regex hit text` | `captured text` for what a group has found, or `nothing` if it took no part. Group 0 is the match. |
+| `group number hit text`, `named name regex hit text` | `maybe.found text` for what a group has found, or `maybe.missing` if it took no part. Group 0 is the match. [text.maybe](../text/README.md#texts-that-can-be-missing) has both. |
 | `replace regex pieces text` | The text with some pieces in place of each match: `plain text` or `copied number` for a group |
 | `split regex text` | The parts of the text between the matches |
 | `escape text` | The expression that matches this text alone |

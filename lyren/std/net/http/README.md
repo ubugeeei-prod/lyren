@@ -145,6 +145,7 @@ theme is dark
 | `text_of it` | `written text` for `Set-Cookie`, or `unfit flaw`. No value can add an attribute, since a semicolon in one does not fit. |
 | `parse text` | `keeps it`, or `ignores` for a text that browsers ignore |
 | `parse_sent text` | The pairs of `Cookie` in their order |
+| `value_of name pairs` | `found value` for the first cookie with a name, or `missing` |
 | `text_of_sent pairs` | `sent text`, or `unsent n` for the pair that does not fit |
 | `covers_host domain host`, `covers_path path asked` | Whether a cookie goes to a host and to a path |
 | `directory_of path` | The path of a cookie that says none |

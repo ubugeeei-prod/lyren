@@ -36,6 +36,8 @@ start. What it answers with is a new text or an index, never a view.
 | [text.lines](lines.lyr) | The line of an index and where it starts: `place_of`, `forward`. The other way: `down`, `up`, `start_of`, `end_of`. A line ends at LF, at CR LF or at a CR alone. |
 | [text.split](split.lyr) | The parts of a text: `once`, `by`, `lines`, `fields`, `trim`, `trim_start`, `trim_end` |
 | [text.list](list.lyr) | Lists of texts: `length`, `reversed` |
+| [text.maybe](maybe.lyr) | [A text that can be missing](#texts-that-can-be-missing): `found text` or `missing`, and `or_value` |
+| [text.pairs](pairs.lyr) | Names with values, as `[(bytes, bytes)]`: `value_of`, `values_of`, `reversed` |
 | [text.ascii](ascii.lyr) | The classes of `ctype.h`, such as `digit`, `name` and `space`, each a function to `bool`. `snake` and `layout` for the names of a Lyren source and what stands between its tokens. `to_lower`, `to_upper` |
 | [text.scalar](scalar.lyr) | One scalar in UTF-8: `width`, `into` for its bytes, `is_at`, `decode` for the one at an index, and `before` for the start of the one that ends there |
 | [text.utf16](utf16.lyr) | The units of UTF-16: `encode`, `decode`, `units_of` a byte, and `units` and `place_of` for an index into UTF-8 |
@@ -91,6 +93,44 @@ let assignment :=
 `split.by`, `split.lines` and `split.fields` copy every part. A program that
 only looks for the parts keeps the text whole and goes from index to index
 with `text.find`.
+
+## Texts that can be missing
+
+Every lookup of a text in the library answers `found text` or `missing`, and all of
+them share the type of [text.maybe](maybe.lyr). A program that has a text for the
+second case says so with `or_value`:
+
+```lyren
+let env.std.io.print
+
+let env.std.net.query
+
+let env.std.text.maybe
+
+let main :=
+  | (_ : u32) ->
+    let asked := query.parse "tea=green&cups=2"
+    let _     := query.value_of "cups" asked |> maybe.or_value "1" |> print.line
+    match query.value_of "milk" asked with
+      | query.found kind -> print.line kind
+      | query.missing    -> print.line "no milk"
+```
+
+```text
+2
+no milk
+```
+
+These functions answer like that:
+
+| Function | Looks for |
+| --- | --- |
+| `pairs.value_of`, `query.value_of`, `cookie.value_of` | The first pair with a name |
+| `fields.value_of`, `media.parameter` | The same, whatever the case of the name |
+| `xml.attribute` | An attribute of an element |
+| `csv.under` | The cell of a row below a name |
+| `flags.value_of` | The value of an option |
+| `regex.group`, `regex.named` | What a group has found |
 
 ## Patterns
 

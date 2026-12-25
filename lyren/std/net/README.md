@@ -117,7 +117,7 @@ a % without two hexadecimal digits behind it
 | `url.join parts` | The text |
 | `url.port_of parts` | `at_port number` for the given port, or the usual one of `http`, `https`, `ws`, `wss` and `ftp`, or `unknown` |
 | `query.parse text`, `query.encode pairs` | A list of pairs from a text, and the text for one |
-| `query.value_of name pairs` | `found value` for the first pair with the name, or `missing` |
+| `query.value_of name pairs`, `query.values_of name pairs` | `found value` for the first pair with the name, or `missing`. A list with the values of all pairs with it. |
 
 The parts are `scheme`, `server`, `path`, `query` and `fragment`. A part is
 `given text` or `absent`, and a server is `on (user := ..., host := ..., port := ...)`
