@@ -198,6 +198,12 @@ Register delayed cleanup with `let _ := with defer ...;`. Execute nested cleanup
 
 `ref a` borrows for sharing. `mut a` in a parameter requests exclusive access. `mut e` in a value creates a mutable place. Infer automatic borrowing at argument positions according to the required type. A short exclusive reborrow suspends conflicting access to the parent without consuming it. A reserved exclusive borrow can permit temporary reads that end before activation. This also applies beyond the first argument.
 
+An exclusive loan needs a mutable place: one that `mut e` made, a part of one, or
+what another exclusive loan reaches. What a plain `let`, a declaration, an owned input
+or a name of a pattern binds never changes, so no exclusive loan of it starts. Lend it
+shared, or bind `mut e` first. Without this rule a second use that
+[copies](#copying) could see a write to the first one.
+
 Apply [non-lexical borrow checking](26-destruction.md#borrow-checking) and
 [storage obligations](26-destruction.md#storage-obligations) together.
 Write permission on a place does not eliminate the need for exclusivity.
