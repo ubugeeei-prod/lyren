@@ -254,7 +254,7 @@ line such as `spent 40` if the module has spent any units.
 | `return A...` | 0 | The results as signed numbers, an `i64` as two halves |
 | `trap` | 0 | The run ended in a trap |
 | `exhausted` | 0 | The budget had fewer units left than the module wanted to spend |
-| `inconclusive fuel` | 0 | No unit of fuel was left, or the run took more transitions than 600,000 less the [work](#refusals) for the module |
+| `inconclusive fuel` | 0 | No unit of fuel was left, or the run took more [steps](#run-a-module) than this tool can do |
 | `inconclusive room` | 0 | The frames filled the 342,304 bytes for them, or the module has more than 40,000 blocks or more than 48 pages of memory |
 | `P...`, `G...`, `unsupported size` | 1 | The [refusal](#refusals) of the module. Offsets count from its start |
 | `malformed request` | 1 | The line does not have the form above |
@@ -262,13 +262,21 @@ line such as `spent 40` if the module has spent any units.
 | `wrong number of inputs` | 1 | The export takes other inputs |
 
 A frame has 16 bytes and 8 for each value of its function. A tail call
-reuses the frame, so it can repeat without end. This tool asks for four MiB, and
-so it has four times the budget of a tool with one. That allows more than a
-million cheap transitions. A division of `i64` words costs far more than others,
-and a call, a return or an edge costs more with each value that it passes. A run
-of many of these can still end with status 1 and no answer before it has taken
-600,000 transitions. A loop with five values does so after about 430,000, and a
-function that only calls itself with five inputs after about 180,000.
+reuses the frame, so it can repeat without end.
+
+This tool asks for six MiB, and so it has six times the budget of a tool with
+one. It counts what its own work costs in steps and stops with `inconclusive
+fuel` before that budget is spent. A run has 1,300,000 steps less two for each
+unit of [work](#refusals) for the module.
+
+| Transition | Steps |
+| --- | --- |
+| Most of them | 1 |
+| `and`, `or`, `xor` | 2 for `i32` and 3 for `i64` |
+| A division of `i64` words | 9 |
+| An edge or a tail call | 1, and 1 for each value that it passes |
+| A call or a return | 1, and 1 for every two values |
+| A switch | As its edge, and 1 for every five cases, or a part of five, that it passes over after the first |
 
 ## Compile a module
 
@@ -324,7 +332,7 @@ then the passes in their order. With `report` it prints what they did.
 | --- | --- | --- |
 | `fold` | Computes operations on literals. Replaces one that always gives an input or the same number, such as `x * 1` or `x - x`. A switch on a literal becomes a jump | S1, S2 |
 | `dead` | Leaves out instructions and inputs of blocks that nothing needs | S5 |
-| `share` | Uses an earlier value again if it has the same operation and operands and its block dominates this one. The order of the operands of `add` and the like does not matter | S4 |
+| `share` | Uses an earlier value again if it has the same operation and operands and its block dominates this one. The order of the operands of `add` and the like does not matter. It compares at most three unequal pairs for each value of the function, so an equal value may stay in a function where many have one hash | S4 |
 | `ranges` | Finds the least and the greatest number that a value can have, and decides operations and switches by them | S7, S12, C4, K1 |
 | `inputs` | Drops an input of a block if every edge gives it the same value or literal. An edge around a loop can also give it back to itself | C3 |
 | `line` | Makes a switch with equal edges a jump. Joins a block to the only jump that leads to it. Leaves out an empty block that only jumps on | C1 |
