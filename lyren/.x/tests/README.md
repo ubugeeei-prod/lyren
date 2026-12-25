@@ -43,7 +43,7 @@ effects still have to do, and counts them.
 | RUN.ITER | [Traversal models](models.md#traversal-models) | [Loans](operations/traversal/loans.lyr), [Polls](operations/traversal/polls.lyr), [Tiles](operations/traversal/tiles.lyr) |
 | INF.ITER | [Traversal operations](../spec/43-operations.md#one-traversal-protocol) | [Contracts](operations/traversal/contracts.lyr), [Policies](operations/traversal/policies.lyr) |
 | EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/), [awaited](effects/batch/awaited.lyr) |
-| EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lyr), [propagation](effects/failure/propagation.lyr), [identity](effects/failure/identity.lyr), [selection](effects/failure/selection.lyr), [scopes](effects/failure/scopes.lyr), [values](effects/failure/values.lyr), [boundaries](effects/failure/boundaries.lyr), [ownership](effects/failure/ownership.lyr), [discards](effects/failure/discards.lyr), [kept](effects/failure/kept.lyr), [postfix](effects/failure/postfix.lyr), [payloads](effects/failure/payloads.lyr), [payloads of callees](effects/failure/raised.lyr), [captures](effects/failure/captures.lyr), [several](effects/failure/several.lyr), [names](effects/failure/named.lyr), [results that own](effects/failure/owned.lyr) |
+| EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lyr), [propagation](effects/failure/propagation.lyr), [identity](effects/failure/identity.lyr), [selection](effects/failure/selection.lyr), [scopes](effects/failure/scopes.lyr), [values](effects/failure/values.lyr), [boundaries](effects/failure/boundaries.lyr), [ownership](effects/failure/ownership.lyr), [discards](effects/failure/discards.lyr), [kept](effects/failure/kept.lyr), [postfix](effects/failure/postfix.lyr), [payloads](effects/failure/payloads.lyr), [payloads of callees](effects/failure/raised.lyr), [captures](effects/failure/captures.lyr), [several](effects/failure/several.lyr), [names](effects/failure/named.lyr), [results that own](effects/failure/owned.lyr), [letters](effects/failure/letters.lyr) |
 | SYN.PIPE | [Stage boundaries](../spec/02-language.md#stage-boundaries-and-partial-application) | [Trees and recovery](inference/pipelines/stages.lyr) |
 | INF.PIPE | [Pipeline evaluation](../spec/02-language.md#checking-and-evaluation) | [Inputs](inference/pipelines/inputs.lyr), [Effects](inference/pipelines/effects.lyr), [Order](inference/pipelines/order.lyr) |
 | SYN.PROJ | [Projection syntax](../spec/02-language.md#projections-and-pipelines) | [Trees](syntax/inputs/projections.lyr) |
@@ -624,7 +624,7 @@ while read -r leaf <&3; do
         head -n 1 "$work/table" >> "$work/observed"
       elif printf V | cat - "$work/staged" "$work/table" |
         "$work/generate" > "$work/program"; then
-        runtime=("$g"/runtime{,_integers,_quotients,_vectors,_utf8,_events}.lyr)
+        runtime=("$g"/runtime{,_integers,_quotients,_elements,_vectors,_utf8,_events}.lyr)
         if head -n 1 "$work/program" | grep -q 'with floats'; then
           runtime+=("$g"/runtime_{floats,fused}.lyr)
         fi

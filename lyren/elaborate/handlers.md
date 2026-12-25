@@ -157,6 +157,8 @@ letter that could hide one, as in
 within an input, so a function that takes a handler and a computation cannot hide from
 its caller that the one answers the other, as in
 [handler_input_hides_request](../../tests/soundness/effects/handler_input_hides_request.lyr).
+The row `(fail u8, e)` keeps `fail u8` out of `e` in the same way, for
+[`attempt u8`](results.md#one-failure-of-several).
 
 ## Entries with parameters
 
