@@ -121,7 +121,7 @@ FAIL loops
   entries.lyr:24:7  expected 14, actual 15
 1 passed, 1 failed
 entries 16
-runner 69
+runner 67
 hot 15 of 16 fib entries.lyr:5:5
 hot 1 of 16 suite entries.lyr:10:5
 ```
@@ -135,7 +135,9 @@ entries out of the first number and the place of its name. The ten
 functions entered most often have one. A file suite names FILE as given.
 A label suite names each file from the workspace root, as in
 `lyren/std/mem/rc.lyr:279:5` for `//std/mem:spec`, since its libraries can come
-from other packages. A file suite that imports is refused here, so give its
+from other packages. A call that C0 replaces by a
+[copy of the function](../bootstrap/c0/core/calling-convention.md#copies-of-small-functions)
+is no entry. A file suite that imports is refused here, so give its
 label.
 
 These are exact counts, not times. A loop in tail position counts one

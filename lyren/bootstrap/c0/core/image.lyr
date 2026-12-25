@@ -239,11 +239,103 @@ let leave :=
     let valid   := match taken < frame_bytes with
       | true  -> 0
       | false -> fail b 16;
-    let start  := word b (word b at_function + 16);
+    let id     := word b at_function;
+    let start  := word b (id + 16);
     let opened := patch b start (0 - taken);
+    let leaf   := match word b (id + 8) with
+      | 4294967291 -> 0
+      | _          -> keep_leaf b id (start + 2);
     let closed := move_frame b taken;
     ins b 15
   )
+
+// The inputs of a function are on the stack before it stores them. If it only
+// loads them again, once each and in order, and uses no other slot, a call can be
+// a copy of the instructions behind the loads, which needs no frame. The row
+// of such a function keeps the first of them and words_unit times their number.
+let {public} leaf_limit := 16
+
+let keep_leaf :=
+  | (b : bytes) (id body : u32) : u32 -> (
+    let taken := input_words b id;
+    let first := match loads_inputs b body taken 0 with
+      | true  -> body + 4 * taken
+      | false -> body;
+    let count := pc b - first;
+    match true with
+      | _ when leaf_limit < count + word b at_calls -> 0
+      | _ when slotless b first first count ->
+        save b (id + 20) (first + count * words_unit)
+      | _                                   -> 0
+  )
+
+// Whether the n inputs from the i-th on are stored, the last one first, and
+// then loaded.
+let loads_inputs :=
+  | (b : bytes) (body n i : u32) : bool -> match true with
+    | _ when i = n -> true
+    | _ when uses_slot b (body + 2 * (n - i) - 2) i at_store_slot ->
+      match uses_slot b (body + 2 * (n + i)) i at_load_slot with
+        | true  -> loads_inputs b body n (i + 1)
+        | false -> false
+    | _                                                           -> false
+
+// Whether instruction at and the next one use slot i through the helper.
+let uses_slot :=
+  | (b : bytes) (at i routine : u32) : bool -> (
+    let next := instruction_rows + (at + 1) * 5;
+    match word b (operand_rows + at * 5) - slot_offset i with
+      | 0 when get (b, next) = 14 -> word b (next + 1) = word b routine
+      | _                         -> false
+  )
+
+// Whether the n instructions from i on use no slot and stay behind the loads.
+let slotless :=
+  | (b : bytes) (first i n : u32) : bool -> match n with
+    | 0 -> true
+    | _ -> match leaves_slots b first i with
+      | true  -> slotless b first (i + 1) (n - 1)
+      | false -> false
+
+// A function that calls itself in tail position jumps to its stores. The first
+// call that waits for its function holds zero.
+let leaves_slots :=
+  | (b : bytes) (first i : u32) : bool -> (
+    let target := word b (operand_rows + i * 5);
+    match get (b, instruction_rows + i * 5) with
+      | 12                 -> first < target + 1
+      | 14 when target = 0 -> false
+      | 14 when target = word b at_store_slot -> false
+      | 14 when target = word b at_load_slot  -> false
+      | 14 -> target < word b at_runtime_end
+      | _  -> true
+  )
+
+// A copy adds change words to the stack in the end, and never more than one for
+// each instruction before that.
+let copy_leaf :=
+  | (b : bytes) (leaf change : u32) : u32 -> (
+    let first  := leaf % words_unit;
+    let count  := leaf / words_unit;
+    let words  := words_now b;
+    let most   := keep_most b at_peak (words + count);
+    let copied := copy_code b first count (pc b - first);
+    set_words b (words + change)
+  )
+
+// A jump in the copy leads as far as the one that it is made from.
+let copy_code :=
+  | (b : bytes) (i n shift : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let op  := get (b, instruction_rows + i * 5);
+      let arg := word b (operand_rows + i * 5);
+      let to  := match op - 12 < 2 with
+        | true  -> arg + shift
+        | false -> arg;
+      let _ := emit_words b op to 0;
+      copy_code b (i + 1) (n - 1) shift
+    )
 
 // A bytes value is a base followed by its length. Consume base,len,index.
 let checked_address : bytes -> u32 :=

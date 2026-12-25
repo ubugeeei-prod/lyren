@@ -35,10 +35,10 @@ subject 137 double
 span 133 175
 body 246 258
 subject 181 unused
-span 177 219
+span 177 223
 removed
-subject 225 main
-span 221 329
+subject 229 main
+span 225 333
 body 258 279
 end
 ```
@@ -58,7 +58,7 @@ the line that holds a breakpoint, then the sidecar and the image.
 $ { printf '181\n'; cat scale.sidecar scale.b0; } | lookup
 image 1399 605493901
 subject 181 unused
-span 177 219
+span 177 223
 removed
 ```
 
@@ -136,6 +136,10 @@ refusal never picks the nearest declaration or a neighbouring range.
 
 ## Inlining
 
+C0 [copies the smallest functions](../../bootstrap/c0/core/calling-convention.md#copies-of-small-functions)
+to their calls itself. No row names these copies, and a function of which only
+copies are left answers `removed`. The pass takes what C0 leaves.
+
 The pass reads a request byte, `i` for the image or `s` for its sidecar,
 then the sidecar `origins` wrote and the image it describes. It inlines a
 function at every call when the function
@@ -157,19 +161,19 @@ own records.
 Both requests check everything and plan every site before the first
 output byte, and both write through one emitter. Request `s` runs it into
 the Adler-32 sums, so its identity is that of the image `i` writes. For
-`scale.lyr` the pass writes 1,684 bytes, and a breakpoint on `double`'s
+`scale.lyr` the pass writes 1,439 bytes, and a breakpoint on `double`'s
 one clause line answers
 
 ```text
-image 1684 1031280939
+image 1439 3316195158
 subject 137 double
 span 133 175
-inlined 280 299 225
-inlined 303 322 225
+inlined 251 262 229
+inlined 266 277 229
 removed
 ```
 
-Both copies sit in `main`, whose name is at 225, and hold the 19
+Both copies sit in `main`, whose name is at 229, and hold the 11
 records `double` had before its Return. Its own body is gone.
 
 | Refusal | When |
@@ -203,23 +207,23 @@ For [shared.lyr](../../../tests/compiler/inspection/shared.lyr), `left`
 and `right` both call `step`. With both as roots:
 
 ```text
-image 1519 2388862303
+image 1539 2547983891
 runtime 0 246 1230: left right
-range 246 257 55 step: left right
-range 257 269 60 left: left
-range 269 281 60 right: right
-union 1405
-shared 1285
+range 246 261 75 step: left right
+range 261 273 60 left: left
+range 273 285 60 right: right
+union 1425
+shared 1305
 unique left 60
 unique right 60
 ```
 
 Bytes are records times five. The union counts every retained range
-once, so `step` adds 55 bytes, not 110, and lists both roots. Shared
+once, so `step` adds 75 bytes, not 150, and lists both roots. Shared
 bytes are those of ranges with two or more roots, and each root's unique
 bytes those that only it retains. After the inlining pass each root
 holds a copy of `step`: shared bytes drop to the runtime's 1,230 and the
-union grows to 1,440. B0 images have no padding.
+union grows to 1,480. B0 images have no padding.
 
 The checks before the first output byte are the lookup's and the
 pass's layout check. A root that is no declared name is refused with
@@ -256,7 +260,8 @@ entry writes it once and then runs the function as before.
 129 128 127 128 255 0 128 255 72 128 255 127 128 10
 ```
 
-An entry is a call of the function or a branch to its first record. C0
+An entry is a call of the function or a branch to its first record. A copy that
+C0 made of a small function is no entry. C0
 compiles a self call in tail position as a jump past the first record,
 so a loop counts one entry however many steps it takes. In
 [fib.lyr](../../../tests/compiler/inspection/fib.lyr), `fib 10` enters
@@ -266,7 +271,7 @@ so a loop counts one entry however many steps it takes. In
 The instrumented image is another artifact with its own identity. Its
 sidecar moves each body behind the escape routine and the entry codes in
 front of it and grows it by its own code, so `double` becomes
-`body 287 309`. The routine belongs to the runtime line. The sidecar of
+`body 262 276`. The routine belongs to the runtime line. The sidecar of
 the uninstrumented image refuses the instrumented one with
 `rejected identity`. The pass refuses what the inlining pass refuses,
 `unexpected function layout` also when the runtime's last record could
@@ -283,7 +288,7 @@ entry code, with no other `Write` and no branch into them. Every byte of
 the run then belongs to one code. For `scale.lyr`:
 
 ```text
-image 1704 2504465579
+image 1499 3041140825
 unit entries
 entries 3
 own 2
@@ -291,10 +296,10 @@ subject 137 double
 span 133 175
 entered 2 of 3
 subject 181 unused
-span 177 219
+span 177 223
 removed
-subject 225 main
-span 221 329
+subject 229 main
+span 225 333
 entered 1 of 3
 hot 2 of 3 double
 hot 1 of 3 main
@@ -320,7 +325,7 @@ rank as hotspots. A hotspot ends with the offset of its name:
 
 ```text
 entries 16
-runner 69
+runner 67
 hot 15 of 16 fib @9668
 hot 1 of 16 suite @9778
 ```

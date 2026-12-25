@@ -81,7 +81,9 @@ boolean and nominal matches. All arms must produce the same type. After an arrow
 two arms delimit a boolean match, so grouping is optional there. The
 compiler optimizes direct self calls in tail position. A call takes a
 [frame](calling-convention.md#frames) with the slots that its function needs, at
-most 62. A byte region occupies two slots. Region bounds are checked before access.
+most 62. A small function is [copied](calling-convention.md#copies-of-small-functions)
+to its calls and takes none. A byte region occupies two slots. Region bounds are
+checked before access.
 
 A sum can have up to 128 variants. An enumeration, a sum whose variants are
 all bare names, takes one word for the tag. Any other sum takes two, the tag
@@ -228,10 +230,10 @@ that program enters, exactly and the same on every host.
 $ lyren test --profile //bootstrap:spec
 ok compiles a program that counts the ways to make change
 1 passed
-entries 10959
-runner 40
-hot 3780 of 10959 word lyren/bootstrap/c0/core/lexer.lyr:3:14
-hot 2224 of 10959 save lyren/bootstrap/c0/core/lexer.lyr:10:14
+entries 6139
+runner 39
+hot 2082 of 6139 save lyren/bootstrap/c0/core/lexer.lyr:6:14
+hot 514 of 6139 peek lyren/bootstrap/c0/core/signatures.lyr:5:5
 ...
 ```
 

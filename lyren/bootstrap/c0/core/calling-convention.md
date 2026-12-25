@@ -28,6 +28,29 @@ nothing follows the last arm of its match, also behind the parentheses
 around it. The previous frame remains readable during evaluation,
 including when swapping arguments.
 
+### Copies of small functions
+
+A call of a small function costs far more than the function does. For
+`let kind := | (b : bytes) (p : u32) : u32 -> get (b, p)` the frame, the stores and
+the loads take 334 of its 386 records. So C0 copies the function instead of the
+call if all of this holds:
+
+- The definition ends before the call.
+- The function loads all its input words first, once each and in order, and then
+  uses no slot. A function that uses no slot at all is fine, too.
+- It calls only routines of the runtime. A copy inside it is no call.
+- No jump leads to its stores, as a tail call of itself does.
+- At most 16 records follow the loads.
+
+The input words are on the operand stack already, so the copy is what follows the
+loads up to where the frame goes back. Its jumps move with it. It takes no frame
+and no return address. The function itself goes like any other if no call of it
+remains. The image of the evaluator of the next dialect is a fifth larger with
+copies, and it takes 10.0 ms instead of 14.1 for a loop of 1,100 rounds.
+
+Write the inputs in the order in which the function needs them, as in
+`i * 16 + base` and not `base + i * 16`, if it is called often.
+
 ## Layout
 
 | Value | Flattened words |
