@@ -1,0 +1,273 @@
+=== fail_basic
+// Direct fail/attempt, propagation across helpers/let/match, x? operator,
+// `let _ := with attempt;` scoped handler, `result T never`, and discarded attempts.
+let {public} risky : bool -> u32 / fail u32 :=
+  | true  -> fail 7
+  | false -> 10
+
+let {public} add_risky : bool -> u32 -> u32 / fail u32 :=
+  | stop n -> (
+    let a := risky stop;
+    a + n
+  )
+
+let {public} checked_pos : u32 -> result u32 u32 :=
+  | 0 -> err 99
+  | n -> ok (n * 2)
+
+let {public} twice_try : u32 -> u32 / fail u32 :=
+  | n -> (checked_pos n)? + 1
+
+let {public} scoped_try : bool -> result u32 u32 :=
+  | stop -> (
+    let _ := with attempt;
+    let x := risky stop;
+    x + 5
+  )
+
+let {public} main : () -> u32 :=
+  | () -> (
+    let r1 : result u32 u32 := with attempt (fail 7);
+    let v1 := match r1 with
+      | ok _  -> 0
+      | err e -> e;
+    let r2 := with attempt (u32 42);
+    let v2 := match r2 with
+      | ok n -> n;
+    let v3 := match with attempt (add_risky true 5) with
+      | ok _  -> 0
+      | err e -> e * 10;
+    let v4 := match with attempt (add_risky false 5) with
+      | ok n  -> n
+      | err _ -> 0;
+    let v5 := match with attempt (twice_try 4) with
+      | ok n  -> n
+      | err _ -> 0;
+    let v6 := match with attempt (twice_try 0) with
+      | ok _  -> 0
+      | err e -> e;
+    let v7 := match scoped_try true with
+      | ok _  -> 0
+      | err e -> e;
+    let v8 := match scoped_try false with
+      | ok n  -> n
+      | err _ -> 0;
+    with attempt (risky true);
+    let _ := with attempt (fail (u32 3));
+    v1 + v2 + v3 + v4 + v5 + v6 + v7 + v8
+  )
+
+=== fail_recursion
+// Tail recursion, mutual tail recursion, pure tail helper, and non-tail recursion
+// with catchable fail effects.
+let pure_finish : u32 -> u32 :=
+  | n -> n + 5
+
+let {public} countdown_fail : u32 -> u32 -> u32 / diverge, fail u32 :=
+  | 0 acc -> pure_finish acc
+  | 1 acc -> fail (acc + 1000)
+  | n acc -> countdown_fail (n - 2) (acc + 1)
+
+let {public} sum_fail : u32 -> u32 / diverge, fail u32 :=
+  | 0 -> 0
+  | 3 -> fail 33
+  | n -> n + sum_fail (n - 1)
+
+let {public} even_fail : u32 -> bool / diverge, fail u32 :=
+  | 0  -> true
+  | 10 -> fail 10
+  | n  -> odd_fail (n - 1)
+
+let {public} odd_fail : u32 -> bool / diverge, fail u32 :=
+  | 0 -> false
+  | n -> even_fail (n - 1)
+
+let {public} main : () -> u32 / diverge :=
+  | () -> (
+    let a := match with attempt (countdown_fail 200 0) with
+      | ok n  -> n
+      | err _ -> 0;
+    let b := match with attempt (countdown_fail 201 0) with
+      | ok _  -> 0
+      | err e -> e;
+    let c := match with attempt (sum_fail 2) with
+      | ok n  -> n
+      | err _ -> 0;
+    let d := match with attempt (sum_fail 5) with
+      | ok _  -> 0
+      | err e -> e;
+    let e := match with attempt (even_fail 6) with
+      | ok true  -> u32 1
+      | ok false -> 0
+      | err _    -> 0;
+    let f := match with attempt (even_fail 12) with
+      | ok _  -> 0
+      | err k -> k;
+    a + b + c + d + e + f
+  )
+
+=== fail_types
+// Custom failure payload types: i32, i64, unit (), record, copy sum, and string.
+let {public} err_info := (
+  code : u32,
+  line : i32,
+)
+
+let {public} parse_err := (
+  | eof
+  | bad_byte u8
+  | overflow (u32, i32)
+)
+
+let {public} fail_neg : i32 -> i32 / fail i32 :=
+  | n -> match n < 0 with
+    | true  -> fail (n - 10)
+    | false -> n + 1
+
+let {public} fail_i64 : i64 -> i64 / fail i64 :=
+  | n -> match n < 0 with
+    | true  -> fail (n * 2)
+    | false -> n + 100
+
+let {public} fail_unit : bool -> u32 / fail () :=
+  | true  -> fail ()
+  | false -> 11
+
+let {public} fail_rec : bool -> () / fail err_info :=
+  | true  -> fail (err_info (code := 40, line := -5))
+  | false -> ()
+
+let {public} fail_sum : u32 -> u32 / fail parse_err :=
+  | 0 -> fail eof
+  | 1 -> fail (bad_byte 9)
+  | 2 -> fail (overflow (20, -3))
+  | n -> n * 3
+
+let {public} fail_str : u32 -> string / fail string :=
+  | 0 -> fail "zero"
+  | n -> match n > 10 with
+    | true  -> fail "big:${n}"
+    | false -> "ok:${n}"
+
+let {public} main : () -> i32 :=
+  | () -> (
+    let a := match with attempt (fail_neg (-4)) with
+      | ok _  -> i32 0
+      | err e -> e;
+    let b := match with attempt (fail_i64 (-25)) with
+      | ok _  -> i32 0
+      | err e -> (match decide_bool (e = -50) with
+        | true  -> i32 50
+        | false -> 0);
+    let c := match with attempt (fail_unit true) with
+      | ok _   -> i32 0
+      | err () -> 7;
+    let d := match with attempt (fail_rec true) with
+      | ok ()    -> i32 0
+      | err info -> (match decide_bool (info.code = 40) with
+        | true  -> 40 + info.line
+        | false -> 0);
+    let e := match with attempt (fail_sum 2) with
+      | ok _                  -> i32 0
+      | err (overflow (x, y)) -> (match decide_bool (x = 20) with
+        | true  -> 20 + y
+        | false -> 0)
+      | err _                 -> 0;
+    let f := match with attempt (fail_str 42) with
+      | ok _  -> i32 0
+      | err s -> (match decide_bool (s = "big:42") with
+        | true  -> i32 100
+        | false -> 0);
+    let g := match with attempt (fail_str 3) with
+      | ok s  -> (match decide_bool (s = "ok:3") with
+        | true  -> i32 20
+        | false -> 0)
+      | err _ -> 0;
+    a + b + c + d + e + f + g
+  )
+
+=== fail_nested
+// Nested attempt blocks catching distinct error types, including bypass of an
+// inner attempt whose join block is unreachable.
+let {public} fail_u32 : bool -> u32 / fail u32 :=
+  | true  -> fail 7
+  | false -> 10
+
+let {public} fail_str : bool -> u32 / fail string :=
+  | true  -> fail "boom"
+  | false -> 20
+
+let {public} nested_catch : u32 -> result (result u32 u32) string :=
+  | mode -> with (attempt string) (
+    with (attempt u32) (
+      match mode with
+        | 0 -> 10
+        | 1 -> fail_u32 true
+        | _ -> fail_str true
+    )
+  )
+
+let {public} direct_bypass : () -> result (result u32 u32) string :=
+  | () -> with (attempt string) (
+    with (attempt u32) (
+      fail "escape"
+    )
+  )
+
+let {public} main : () -> u32 :=
+  | () -> (
+    let a := match nested_catch 0 with
+      | ok (ok n) -> n
+      | _         -> 0;
+    let b := match nested_catch 1 with
+      | ok (err e) -> e
+      | _          -> 0;
+    let c := match nested_catch 2 with
+      | err s -> (match decide_bool (s = "boom") with
+        | true  -> u32 100
+        | false -> 0)
+      | _ -> 0;
+    let d := match direct_bypass () with
+      | err s -> (match decide_bool (s = "escape") with
+        | true  -> u32 200
+        | false -> 0)
+      | _ -> 0;
+    a + b + c + d
+  )
+
+=== fail_state
+// Interaction of fail/attempt with state (cell mutations before fail persist)
+// and log (logs before fail run, logs after fail are skipped).
+let {public} bump_then_fail
+  : ref {r} (cell u32) -> bool -> u32 / state r, log, fail u32 :=
+  | c stop -> (
+    cell.set c (cell.get c + 10);
+    log "step1";
+    match stop with
+      | true  -> fail 5
+      | false -> (
+        cell.set c (cell.get c + 100);
+        log "step2";
+        cell.get c
+      )
+  )
+
+let {public} main : () -> u32 / state, log :=
+  | () -> (
+    let c := cell (u32 1);
+    let r1 := with attempt (bump_then_fail c true);
+    let v1 := match r1 with
+      | ok _  -> 0
+      | err e -> e;
+    let mid := cell.get c;
+    let r2 := with attempt (bump_then_fail c false);
+    let v2 := match r2 with
+      | ok n  -> n
+      | err _ -> 0;
+    with attempt (
+      fail (u32 9);
+      log "never"
+    );
+    log "done";
+    mid + v1 + v2 + cell.get c
+  )

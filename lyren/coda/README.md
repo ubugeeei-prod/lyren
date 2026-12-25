@@ -51,7 +51,7 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | Flat tuples and labeled products `(a, b)`, `(x := a, y := b)` | Concatenated words (multiple inputs/results) |
 | Records & `new t` (without constructor clauses) | Flattened field words in declaration order; `new t` is zero-cost; supports default initializers, field projection `r.x`, and record/`new` patterns |
 | `option t` | `(i32 tag, <t words>)` (`0` = `none` with zeroed payload, `1` = `some`) |
-| `result t e` | `(i32 tag, <t words>, <e words>)` (`0` = `err`, `1` = `ok`). `(t \| e)` is unsupported |
+| `result t e`, `never` | `(i32 tag, <t words>, <e words>)` (`0` = `err`, `1` = `ok`); `never` is 0 words. `(t \| e)` is unsupported |
 | Non-recursive copy sums (enums & tagged unions, monomorphic & parameterized) | `(i32 tag, <ctor_0 words>, <ctor_1 words>, ...)` |
 | Directly recursive sums (`sum_handle`, monomorphic & parameterized) | Single `i32` word: odd `tag * 2 + 1` for nullary constructors (zero alloc), 4-byte-aligned flat-memory address `[i32 tag, <payload words...>]` for payload constructors |
 | `cell t`, `ref t`, `mut (cell/box/recursive sum/array/slice/vector)` | `cell t` is a single `i32` flat-memory address holding flattened `t`; `cell.get`/`cell.set`/`cell.replace` lower to `load32`/`store32` (with `i64` split across two 32-bit words); `ref t` shares `t`'s representation |
@@ -69,10 +69,11 @@ refusal line (`unsupported <reason>@<offset>`) with no partial JSON on stdout.
 | `&&`, `\|\|` | Short-circuiting `switch` and join block |
 | `match` | Sorted Wire v1 `switch` for unguarded `bool`/`i32` literals and `option`/`result`/sum tags with plain payloads; sequential tests for guards, `i64`/`u64` literals, tuples/records, and nested patterns |
 | `log e` | Plain string literals (single-line, multiline, raw) emit direct Wire v1 `write` actions without flat memory; interpolated and dynamic `string` values call `rt_str_log`, matching `next_observe` (`print_spelled`) + `\n` |
-| Direct calls, pipelines (`\|>`), tail calls | `call` and `tail` (preserving constant stack for self and mutual recursion) |
+| Direct calls, pipelines (`\|>`), tail calls | `call` and `tail` (preserving constant stack for self and mutual recursion, including fallible functions sharing the same error type) |
+| Catchable `fail e`, `with attempt (e)`, `with (attempt E) (e)`, `let _ := with attempt;`, `x?` | Explicit Wire v1 tagged return values and edges matching `result B E` `(i32 ok_tag, <B words>, <E words>)` (`1` = `ok`, `0` = `err`) — never traps for catchable user failures |
 | Explicit integer conversions (`u8 x`, `i64 y`, ...) | `wrap`, `extend_u`, `extend_s` or identity |
 | Multi-module units | Earlier closed modules lower as mangled internal helpers in one Wire v1 module; only the final module exports `{public}` and `main` |
-| Effects | Pure, `log`, `state` (including `state r`), `diverge`, `alloc`, `fail zero_divisor`, `fail invalid_shift`, `fail bounds`, `fail oom` (any `fail` is a trap, so refused for `main` in Program mode) |
+| Effects | Pure, `log`, `state` (including `state r`), `diverge`, `alloc`, single-payload catchable `fail E` (any supported value type), and built-in trap failures `fail zero_divisor`, `fail invalid_shift`, `fail bounds`, `fail oom` (any uncaught `fail` on `main` is refused in Program mode; catching built-in trap failures with `attempt` is refused) |
 
 A sum that names itself only in a box or a vector, as `cons (u32, box list)`, is not
 lowered yet. It refuses with `limit depth@<offset>`.
@@ -112,16 +113,19 @@ names outside that rule and declarations from imported modules are mangled to
     and plain-literal `log "..."`.
 13. [adts.lyr](adts.lyr) lowers zero fillers, `option`, `result`, sums,
     records (with default initializers), projections and pattern classification.
-14. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
-15. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
+14. [effects.lyr](effects.lyr) lowers single-payload catchable `fail e`,
+    `with attempt` / `with (attempt E)` / `let _ := with attempt;`, `x?`, and
+    tagged-return calling/propagation conventions.
+15. [matches.lyr](matches.lyr) lowers patterns and `match` expressions.
+16. [expressions.lyr](expressions.lyr) lowers expressions, sequences, `let`
     bindings, tuples, calls and tail calls.
-16. [program_print.lyr](program_print.lyr) checks printable Program-mode types
+17. [program_print.lyr](program_print.lyr) checks printable Program-mode types
     and emits CFG/SSA value-printing IR for scalars, `string`/`str`, tuples,
     labeled products, `new t`, records, record families, `option`, `result`, and
     copy sums.
-17. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
+18. [program.lyr](program.lyr) implements Program mode (`P`), entry validation,
     and Wire v1 runtime helper and `main` wrapper emission.
-18. [main.lyr](main.lyr) is the filter entry point.
+19. [main.lyr](main.lyr) is the filter entry point.
 
 [properties.lyr](properties.lyr) comes before the builder. It lists what this filter
 relies on beyond a form. A node, a builtin, a type or an effect that it does not know is
