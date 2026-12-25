@@ -156,7 +156,7 @@ let lower_lent :=
   | (g b : bytes) (argument expected : u32) : (u32, u32) -> match true with
     | _ when takes_loan expected -> (
       let (field, first) := match node_kind b (unwrapped b argument) = tree_select with
-        | true  -> lent_path g b argument
+        | true  -> held_field g b argument
         | false -> (0, 0);
       match true with
         | _ when generation_failed g -> (0, 0)
@@ -283,15 +283,18 @@ let lower_element_write :=
       | 0 -> false
       | _ -> opposite (local_mutable g (owner - 1));
     let named := node_kind b (unwrapped b root) = tree_name;
+    let field := node_kind b (unwrapped b root) = tree_select;
     let plain := match true with
       | _ when index = 0              -> false
       | _ when selects_range b target -> false
       | _ when 0 < next_sibling b index       -> false
-      | _ when node_with b node tree_assignment role_update -> named
-      | _                                                   -> false;
-    let access := match plain with
-      | true  -> access_of g b root
-      | false -> unstated_place;
+      | _ when opposite (node_with b node tree_assignment role_update) -> false
+      | _ when field -> true
+      | _            -> named;
+    let access := match true with
+      | _ when opposite plain -> unstated_place
+      | _ when field          -> writable_place
+      | _                     -> access_of g b root;
     match access with
       | unstated_place -> not_lowered g at
       | shared_loan    -> failed_pair (refuse g violated_type start)
@@ -304,11 +307,18 @@ let lower_element_write :=
 
 let write_element :=
   | (g b : bytes) (node operand index at : u32) : (u32, u32) -> (
-    let (found, block) := match inner_type g b operand with
-      | 0 -> lend_local g b operand
+    let root  := outer_array b operand;
+    let field := node_kind b (unwrapped b root) = tree_select;
+    let (found, first) := match true with
+      | _ when inner_type g b operand = 0 -> lend_local g b operand
       | _ -> lend_inner g b (unwrapped b operand);
-    let (_, element, extent, start) := viewed g found block;
-    let limit := length_from extent block;
+    let (whole, element, extent, start) := viewed g found first;
+    let limit := length_from extent first;
+    let _     := match true with
+      | _ when is_array whole            -> 0
+      | _ when selects_element b operand -> 0
+      | _ when field                     -> lacking g lacking_expression at
+      | _                     -> 0;
     let place := match generation_failed g with
       | true  -> 0
       | false -> lower_proved g b (unwrapped b (first_child b node)) index limit;
@@ -320,9 +330,12 @@ let write_element :=
     match true with
       | _ when generation_failed g -> (0, 0)
       | _ when checked_type g b written ty element = 0 -> (0, 0)
-      | _ when opposite (still_lent g b (outer_array b operand)) ->
+      | _ when opposite (still_lent g b root) ->
         failed_pair (refuse g violated_ownership (node_start b operand))
       | _ -> (
+        let (_, block) := match field with
+          | true  -> lend_field g b root
+          | false -> (found, first);
         let _ := fill_element g b element block start place value at;
         (type_unit, 0)
       )

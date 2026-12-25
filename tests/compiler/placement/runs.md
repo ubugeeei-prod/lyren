@@ -13,7 +13,7 @@ The [value programs](values.md) of what the generator's guide says about
 | runs_moved | A long block that is the value of a binding takes a leaf from outside. | limit 7 at the `let` that starts the part |
 | runs_products | Two boxes in a pair that no name takes, and a record with three, live over the end of a part. | the names go first, then the pair, then `value 51` |
 | words_past | Five values of 14 words that all live to the end. | limit 6 at `row` |
-| last_reads | The last element makes five values, and each read in it can fail. | `value (1, 5000000000, 9, 5000000010, 8)`, in parts |
+| last_reads | The last element makes five values, and each read in it can fail. | `value (5000000001, 5000000009, 10, 5000000010, 8)`, in parts |
 | last_kept | A box lives over seven reads that can fail, the most that fit. | `heap+50 heap-50`, then `value 42`, without a part |
 | last_owner | One read more, so the last element goes to a part, which drops the box. | `heap+50 heap-50`, then `value 52`, in parts |
 | last_fails | The last read fails in the part. | `heap+50 heap-50`, then `fail bounds`, in parts |
