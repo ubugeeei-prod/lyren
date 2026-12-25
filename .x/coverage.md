@@ -97,6 +97,10 @@ empty cell for good. [rules.txt](../tests/compiler/document/rules.txt) holds
 evidence of every kind for an index of its own, and
 [rules.out](../tests/compiler/document/rules.out) the page for it.
 
+No case may name R158, R161 or R165. Chapter 2 supersedes these examples of the
+draft, see [Labels](../lyren/.x/runner/legacy/slices.md#labels). R056 waits for
+a [decision](../lyren/.x/runner/legacy/slices.md#effects).
+
 ## CI report driver
 
 Follow the [Linux build steps](checks.md) in a trusted checkout.
