@@ -96,43 +96,55 @@ let add_component :=
       extend_path path (n + 1) b i end
     )
 
-let resolve_parts :=
-  | (path : bytes) (n : u32) (b : bytes) (i : u32) : u32 -> (
+// Extend the directory of n bytes in path by the relative name in b from i up to
+// last, where a zero byte ends it. Return the length of the whole path. Zero means
+// a rejected name.
+let extend_directory :=
+  | (path : bytes) (n : u32) (b : bytes) (i last : u32) : u32 ->
+    match get (b, i) with
+      | 0  -> 0
+      | 47 -> 0
+      | _  -> add_components path n b i last
+
+let add_components :=
+  | (path : bytes) (n : u32) (b : bytes) (i last : u32) : u32 -> (
     let end  := component_end b i;
     let next := add_component path n b i end;
     match true with
-      | _ when next = 0 -> 0
-      | _ when end + 1 = size b -> (
-        let result := reserve next;
-        let _      := write_all (data_fd 0) path 0 next;
-        result
-      )
+      | _ when next = 0         -> 0
+      | _ when end = last       -> next
       | _ when get (b, end) = 0 -> 0
-      | _                       -> resolve_parts path next b (end + 1)
+      | _                       -> add_components path next b (end + 1) last
   )
 
 // Zero means a rejected path. Optional caches treat rejection as a miss.
 let resolve_path :=
   | (dir rel : u32) (window : bytes) : u32 -> (
     let b := buffer rel;
-    match get (b, 0) with
-      | 0  -> 0
-      | 47 -> 0
-      | _  -> (
-        let n := length dir;
+    let n := length dir;
 
-        // Only the normalized name has to fit the host string limit.
-        let capacity := chunk (n + 1 + size b, 32768);
-        let path     := match size window < capacity with
-          | true  -> alloc capacity
-          | false -> window;
-        match n < capacity with
-          | false -> 0
-          | true  -> (
-            let _ := read_all (data_fd 0) path 0 n;
-            resolve_parts path n b 0
-          )
+    // Only the normalized name has to fit the host string limit.
+    let capacity := chunk (n + 1 + size b, 32768);
+    let path     := match size window < capacity with
+      | true  -> alloc capacity
+      | false -> window;
+    match n < capacity with
+      | false -> 0
+      | true  -> (
+        let _   := read_all (data_fd 0) path 0 n;
+        let end := extend_directory path n b 0 (size b - 1);
+        match end with
+          | 0 -> 0
+          | _ -> first_bytes path end
       )
+  )
+
+// A record of the first n bytes.
+let first_bytes :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let h := reserve n;
+    let _ := write_all (data_fd 0) b 0 n;
+    h
   )
 
 let relative_path :=
@@ -146,12 +158,13 @@ let path_in_scope :=
     | present_path -> relative_path scope rel
 
 let workspace_path :=
-  | (dir rel : u32) (window : bytes) : u32 -> (
-    let path := resolve_path dir rel window;
-    match path with
-      | 0 -> fail "Expected a relative workspace path outside .x, without symlinks.\n"
-      | _ -> path
-  )
+  | (dir rel : u32) (window : bytes) : u32 ->
+    required_path (resolve_path dir rel window)
+
+let required_path :=
+  | (found : u32) : u32 -> match found with
+    | 0 -> fail "Expected a relative workspace path outside .x, without symlinks.\n"
+    | _ -> found
 
 let join :=
   | (dir rel : u32) -> workspace_path dir rel (alloc 0)
