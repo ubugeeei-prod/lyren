@@ -1,0 +1,334 @@
+// Draw the steps of a run as the strings of a lyre. A waiting string is thin, a
+// finished one is still and solid, and a failed one is broken. Progress plucks the
+// strings that run. They swing as standing waves and fall quiet, so motion always
+// means that something was finished. .x/strings.sh draws the same for ./x boot.
+
+// Add a step in front of the one at a place, with the name that the pen wrote. The
+// steps from there on move up. Beyond the last record there is no room.
+let insert :=
+  | (m : bytes) (place : u32) : u32 -> match load m steps with
+    | 128 -> store m pen sink
+    | _   -> (
+      let n    := load m steps;
+      let _    := shift_up m n place;
+      let row  := record place;
+      let _    := wipe m row record_size;
+      let _    := store m (row + state_at) waits;
+      let _    := store m (row + name_length_at) (keep m (row + name_at) name_room);
+      let _    := store m steps (n + 1);
+      tune m
+    )
+
+let shift_up :=
+  | (m : bytes) (i place : u32) : u32 -> match i = place with
+    | true  -> 0
+    | false -> (
+      let _ := move m (record (i - 1)) (record i) record_size;
+      shift_up m (i - 1) place
+    )
+
+let wipe :=
+  | (m : bytes) (at n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (m, at, 0);
+      wipe m (at + 1) (n - 1)
+    )
+
+// Give the strings their places. Call it again when the window changes.
+let tune :=
+  | (m : bytes) : u32 -> (
+    let wide  := load m window_width;
+    let names := longest_name m 0 0;
+    let most  := match wide with
+      | _ when 25 < wide -> wide - 21
+      | _                -> 4;
+    let column := least names most;
+    let cells  := above wide (column + 31) |> least 40;
+    let _      := store m name_width column;
+    let _      := store m string_width (cells + above 8 cells);
+    let _      := store m shown_length 0;
+    store m changed 1
+  )
+
+let longest_name :=
+  | (m : bytes) (i n : u32) : u32 -> match i = load m steps with
+    | true  -> n
+    | false -> (
+      let own := load m (record i + name_length_at);
+      longest_name m (i + 1) (own + above n own)
+    )
+
+let start_step :=
+  | (m : bytes) (step : u32) : u32 -> (
+    let _ := store m (record step + state_at) runs;
+    let _ := store m (record step + began_at) (load m seconds);
+    pluck m
+  )
+
+// LYREN_MOTION=reduced keeps the strings still.
+let pluck :=
+  | (m : bytes) : u32 -> (
+    let _ := store m changed 1;
+    match load m is_still with
+      | 0 -> (
+        let _ := store m swing 2200;
+        let _ := store m beat 0;
+        count_up m plucks
+      )
+      | _ -> 0
+  )
+
+// Bring a string to rest as done or broken.
+let rest_step :=
+  | (m : bytes) (step state : u32) : u32 -> (
+    let row := record step;
+    let _   := store m (row + state_at) state;
+    let _   := store m (row + took_at) (load m seconds - load m (row + began_at));
+    pluck m
+  )
+
+// What the pen wrote is the remark of a step.
+let remark_step :=
+  | (m : bytes) (step : u32) : u32 -> (
+    let row := record step;
+    store m (row + remark_length_at) (keep m (row + remark_at) remark_room)
+  )
+
+// Write the block when it changed and return to its first line. The block has a line
+// for each string and one for what is active now.
+let draw_strings :=
+  | (m : bytes) : u32 -> (
+    let level := load m swing * turn_of (load m beat) / 10000;
+    let fit   := above (load m window_height) 3;
+    let n     := say_rows m 0 level fit 0;
+    let _     := count_up m beat;
+    let _     := store m swing (load m swing * 96 / 100);
+    let _     := escape m 0 75;
+    let _     := emit m 10;
+    let _     := say_blanks m 2;
+    let _     := dim_ink m;
+    let stop  := below + load m below_length;
+    let room  := above (load m window_width) 3;
+    let _     := say_part m below (cut_after m below stop room - below);
+    let _     := plain_ink m;
+    let _     := clear_below m;
+    match is_shown m (load m pen - sink) with
+      | true  -> store m pen sink
+      | false -> (
+        let wrote := load m pen - sink;
+        let _     := move m sink shown wrote;
+        let _     := store m shown_length wrote;
+        let _     := emit m 13;
+        let _     := escape m (n + 1) 65;
+        send m 2
+      )
+  )
+
+// How far a string swings in each frame of one period, in percent.
+let turn_of :=
+  | (frame : u32) : u32 -> match frame % 5 with
+    | 0 -> 100
+    | 1 -> 81
+    | 2 -> 31
+    | 3 -> 31
+    | _ -> 81
+
+// Write the rows and return how many there are. A window that is too low for all
+// strings shows those that run.
+let say_rows :=
+  | (m : bytes) (step level fit n : u32) : u32 -> match step = load m steps with
+    | true  -> n
+    | false -> match true with
+      | _ when is_hidden m step fit n -> say_rows m (step + 1) level fit n
+      | _                             -> (
+        let _ := say_row m step level;
+        say_rows m (step + 1) level fit (n + 1)
+      )
+
+let is_hidden :=
+  | (m : bytes) (step fit n : u32) : bool -> match load m resting with
+    | 1 -> false
+    | _ when load m steps < fit + 1 -> false
+    | _ when n = fit                -> true
+    | _ -> match load m (record step + state_at) with
+      | 114 -> false
+      | _   -> true
+
+let say_row :=
+  | (m : bytes) (step level : u32) : u32 -> (
+    let _    := say_blanks m 2;
+    let _    := say_name m step;
+    let _    := say_blanks m 2;
+    let _    := say_string m step level;
+    let _    := plain_ink m;
+    let _    := say_blanks m 2;
+    let _    := say_step_time m step;
+    let _    := say_blanks m 2;
+    let used := load m name_width + load m string_width + 15;
+    let n    := load m (record step + remark_length_at);
+    let _    := match n with
+      | _ when above (load m window_width) used < n -> 0
+      | _ -> say_part m (record step + remark_at) n;
+    let _    := escape m 0 75;
+    emit m 10
+  )
+
+let say_name :=
+  | (m : bytes) (step : u32) : u32 -> (
+    let column := load m name_width;
+    let n      := load m (record step + name_length_at) |> least column;
+    let _      := say_part m (record step + name_at) n;
+    say_blanks m (column - n)
+  )
+
+let say_string :=
+  | (m : bytes) (step level : u32) : u32 -> (
+    let cells := load m string_width;
+    let state := load m (record step + state_at);
+    let _     := match state with
+      | 119 -> dim_ink m
+      | 98  -> escape m 31 109
+      | _   -> brass_ink m;
+    match state with
+      | 114 -> say_wave m (partial_of m step) level 0
+      | _ when load m ringing = 1 -> say_wave m (partial_of m step) level 0
+      | 119 -> say_line m 0 cells
+      | 98  -> (
+        let half := (cells - 8) / 2;
+        let _    := say_line m 1 half;
+        let _    := say_break m;
+        say_line m 1 (cells - 8 - half)
+      )
+      | _   -> say_line m 1 cells
+  )
+
+let brass_ink :=
+  | (m : bytes) : u32 -> match load m has_brass with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit m 27;
+      let _ := emit m 91;
+      let _ := say_number m 38;
+      let _ := emit m 59;
+      let _ := say_number m 5;
+      let _ := emit m 59;
+      let _ := say_number m 136;
+      emit m 109
+    )
+
+let say_wave :=
+  | (m : bytes) (partial level cell : u32) : u32 -> match cell with
+    | _ when cell = load m string_width -> 0
+    | _ -> (
+      let left  := dot_row m partial level (2 * cell);
+      let right := dot_row m partial level (2 * cell + 1);
+      let _     := wave_cell m left right;
+      say_wave m partial level (cell + 1)
+    )
+
+// Which of four rows a dot of a standing wave is in, from the top. The level counts
+// tenths of a dot. Bhaskara's formula gives the sine: 16p / (5 - 4p) for p = u(1 - u)
+// on each half wave.
+let dot_row :=
+  | (m : bytes) (partial level x : u32) : u32 -> (
+    let span := 2 * load m string_width - 1;
+    let u    := partial * x % span;
+    let p    := u * (span - u);
+    let sway := level * 16000 * p / (5 * span * span - 4 * p);
+    match (partial * x / span + turns_down (load m beat)) % 2 with
+      | 0 when 9500 < sway -> 3
+      | 0                  -> 2
+      | _ when sway < 3000 -> 2
+      | _ when sway < 9500 -> 1
+      | _                  -> 0
+  )
+
+// 1 for the five frames in the middle of a period, which swing down.
+let turns_down :=
+  | (frame : u32) : u32 -> match (frame + 7) % 10 < 5 with
+    | true  -> 1
+    | false -> 0
+
+// Two dots of a cell give one of 16 braille patterns, U+2800 and a bit for each dot.
+let wave_cell :=
+  | (m : bytes) (left right : u32) : u32 -> match load m has_braille with
+    | 0 -> match left + right with
+      | _ when left + right < 2 -> emit m 126
+      | _ when 4 < left + right -> emit m 126
+      | _                       -> emit m 45
+    | _ -> braille m (left_dot left + left_dot right * 8 - right_fix right)
+
+let braille :=
+  | (m : bytes) (pattern : u32) : u32 -> (
+    let _ := emit m 226;
+    let _ := emit m (160 + pattern / 64);
+    emit m (128 + pattern % 64)
+  )
+
+let left_dot :=
+  | (row : u32) : u32 -> match row with
+    | 0 -> 1
+    | 1 -> 2
+    | 2 -> 4
+    | _ -> 64
+
+// The lowest dot on the right is bit 7 and not eight times the one on the left.
+let right_fix :=
+  | (row : u32) : u32 -> match row with
+    | 3 -> 384
+    | _ -> 0
+
+// The partial of a string changes with each pluck.
+let partial_of :=
+  | (m : bytes) (step : u32) : u32 ->
+    2 + (step + load m plucks) % 4 |> least (load m string_width / 4)
+
+// A string at rest: U+2500 or U+2501, or - and = in ASCII.
+let say_line :=
+  | (m : bytes) (solid n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := match load m has_braille with
+        | 0 -> emit m (45 + solid * 16)
+        | _ -> (
+          let _ := emit m 226;
+          let _ := emit m 148;
+          emit m (128 + solid)
+        );
+      say_line m solid (n - 1)
+    )
+
+// The eight cells where a string is broken.
+let say_break :=
+  | (m : bytes) : u32 -> match load m has_braille with
+    | 0 -> (
+      let _ := emit m 61;
+      let _ := emit m 92;
+      let _ := say_blanks m 4;
+      let _ := emit m 47;
+      emit m 61
+    )
+    | _ -> (
+      let _ := braille m 36;
+      let _ := braille m 132;
+      let _ := braille m 64;
+      let _ := say_blanks m 2;
+      let _ := braille m 128;
+      let _ := braille m 96;
+      braille m 36
+    )
+
+let say_step_time :=
+  | (m : bytes) (step : u32) : u32 -> (
+    let row := record step;
+    match load m (row + state_at) with
+      | 119 -> say_blanks m 7
+      | 114 -> say_time_right m (load m seconds - load m (row + began_at))
+      | _   -> say_time_right m (load m (row + took_at))
+  )
+
+let is_shown :=
+  | (m : bytes) (n : u32) : bool -> match n - load m shown_length with
+    | 0 -> same_part m sink shown n
+    | _ -> false

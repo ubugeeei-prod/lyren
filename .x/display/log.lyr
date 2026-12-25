@@ -1,0 +1,422 @@
+// Start the work, follow its log and move the strings along.
+
+// The log is a new file, because another ./x may still write to the old one. Return 1
+// if it is there.
+let open_log :=
+  | (m : bytes) : u32 -> (
+    let _    := host_make_folder (448, ".work\x00");
+    let _    := host_remove_file ".work/x.log\x00";
+    let made := host_open (577, 384, ".work/x.log\x00");
+    let file := host_open (0, 0, ".work/x.log\x00");
+    let _    := store m log_file file;
+    let _    := store m log_output made;
+    let _    := store m status_file (host_memfd "status\x00");
+    match file < 2147483648 with
+      | true  -> flag (made < 2147483648)
+      | false -> 0
+  )
+
+// The work runs in the background, so a slow terminal never holds it up. A process of
+// its own waits for it and leaves the status in a file, where this program looks for it
+// between two frames. Only the work gets the signals that this program has blocked.
+let begin_work :=
+  | (m words : bytes) : u32 -> (
+    let output := load m log_output;
+    let pid    := host_fork 0;
+    match pid with
+      | 0 -> supervise m words output
+      | _ -> (
+        let _ := host_close output;
+        store m worker pid
+      )
+  )
+
+let supervise :=
+  | (m words : bytes) (output : u32) : u32 -> (
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> (
+        let _ := host_signal (1, 0);
+        let _ := host_dup (output, 1);
+        let _ := host_dup (output, 2);
+        let _ := host_command words;
+        process_exit 127
+      )
+      | _ -> (
+        let _ := store m sink (host_wait pid);
+        let _ := host_write (load m status_file, sink, 4, m);
+        process_exit 0
+      )
+  )
+
+let is_running :=
+  | (m : bytes) : bool -> host_seek (load m status_file, 0, 2) = 0
+
+// The status of the work, as a shell counts it.
+let end_work :=
+  | (m : bytes) : u32 -> (
+    let _      := host_wait (load m worker);
+    let _      := host_seek (load m status_file, 0, 0);
+    let _      := host_read (load m status_file, sink, 4, m);
+    let status := load m sink;
+    match status % 128 with
+      | 0 -> status / 256
+      | _ -> 128 + status % 128
+  )
+
+// Read what the work has written since the last time, at most as many parts as told.
+let read_log :=
+  | (m : bytes) (parts : u32) : u32 -> match parts with
+    | 0 -> 0
+    | _ -> (
+      let n := host_read (load m log_file, feed, feed_size, m);
+      match n with
+        | _ when n - 1 < feed_size -> (
+          let _ := take_bytes m feed (feed + n);
+          read_log m (parts - 1)
+        )
+        | _                        -> 0
+    )
+
+let take_bytes :=
+  | (m : bytes) (at end : u32) : u32 -> match end - at with
+    | 0 -> 0
+    | _ -> (
+      let n := load m line_length;
+      let _ := count_up m log_length;
+      let _ := match get (m, at) with
+        | 10 -> end_line m
+        | _  -> (
+          let _ := match n / 1024 with
+            | 0 -> put (m, line_text + n, get (m, at))
+            | _ -> 0;
+          store m line_length (n + 1)
+        );
+      take_bytes m (at + 1) end
+    )
+
+let end_line :=
+  | (m : bytes) : u32 -> (
+    let end := line_text + least (load m line_length) 1024;
+    let _   := take_line m end;
+    let _   := store m line_length 0;
+    let _   := store m changed 1;
+    store m line_start (load m log_length)
+  )
+
+let take_line :=
+  | (m : bytes) (end : u32) : u32 -> match get (m, line_text) with
+    | 32 when has_label m end 0 10 -> take_step m (line_text + 10) end
+    | 32 when has_label m end 1 10 -> take_built m end
+    | 32 when has_label m end 2 10 -> (
+      let _ := count_up m reused_count;
+      let _ := take_product m end;
+      let _ := pluck m;
+      say_progress m
+    )
+    | 111 when has_label m end 3 3 -> (
+      let _ := count_up m passed_count;
+      let _ := show_below m (line_text + 3) end;
+      let _ := pluck m;
+      say_progress m
+    )
+    | 9 when has_label m end 4 6 -> take_plan m (line_text + 6) end
+    | 9 when has_label m end 5 7 ->
+      store m expected (part_number m (line_text + 7) end 0 + 1)
+    | _ when is_sum m end        -> 0
+    | _                          -> take_note m end
+
+// Whether a line starts with a label of n bytes.
+let has_label :=
+  | (m : bytes) (end label n : u32) : bool -> match end - line_text < n with
+    | true  -> false
+    | false -> same_part m line_text (labels + label * 16) n
+
+let take_step :=
+  | (m : bytes) (at end : u32) : u32 -> (
+    let n     := least (end - at) name_room;
+    let place := step_named m 0 at n;
+    // The plan has a string for each step with work, so this is a group.
+    match load m planned with
+      | 1 when place = load m steps -> 0
+      | _ -> (
+        let _ := match load m current - 1 - place with
+          | 0 -> 0
+          | _ -> rest_current m 0;
+        let _   := begin_step m place at n;
+        let row := record (load m current - 1);
+        let _   := store m built_count 0;
+        let _   := store m reused_count 0;
+        let _   := store m passed_count 0;
+        match load m (row + state_at) with
+          | 114 -> 0
+          | _   -> start_step m (load m current - 1)
+      )
+  )
+
+// The place of the step with this name, or the number of steps.
+let step_named :=
+  | (m : bytes) (i at n : u32) : u32 -> match load m steps - i with
+    | 0 -> i
+    | _ when is_named m (record i) at n -> i
+    | _                                 -> step_named m (i + 1) at n
+
+let is_named :=
+  | (m : bytes) (row at n : u32) : bool -> match load m (row + name_length_at) - n with
+    | 0 -> same_part m (row + name_at) at n
+    | _ -> false
+
+let rest_current :=
+  | (m : bytes) (status : u32) : u32 -> match load m current with
+    | 0 -> 0
+    | _ -> (
+      let step := load m current - 1;
+      match load m (record step + state_at) with
+        | 114 when status = 0 -> rest_step m step is_done
+        | 114 -> (
+          let _ := add_failed m step;
+          let _ := say m "exit ";
+          let _ := say_number m status;
+          let _ := remark_step m step;
+          rest_step m step broken
+        )
+        | _ -> 0
+    )
+
+let add_failed :=
+  | (m : bytes) (step : u32) : u32 -> (
+    let n := load m failed_length;
+    let _ := say_part m failed n;
+    let _ := match n with
+      | 0 -> 0
+      | _ -> say m ", ";
+    let _ := say_part m (record step + name_at) (load m (record step + name_length_at));
+    store m failed_length (keep m failed (text_room * 2))
+  )
+
+// A step that nobody announced is one that the last string waits for.
+let begin_step :=
+  | (m : bytes) (place at n : u32) : u32 -> match load m steps - place with
+    | 0 -> (
+      let last := place - 1;
+      let _    := store m (record last + state_at) waits;
+      let _    := say_part m at n;
+      let _    := insert m last;
+      store m current (last + 1)
+    )
+    | _ -> store m current (place + 1)
+
+let take_built :=
+  | (m : bytes) (end : u32) : u32 -> (
+    let _ := count_up m built_count;
+    let _ := take_product m end;
+    let _ := show_below m product (product + load m product_length);
+    let _ := pluck m;
+    say_progress m
+  )
+
+// The path of a product below .work.
+let take_product :=
+  | (m : bytes) (end : u32) : u32 -> (
+    let start := behind_work m line_text end line_text;
+    let n     := least (end - start) text_room;
+    let _     := move m start product n;
+    store m product_length n
+  )
+
+let behind_work :=
+  | (m : bytes) (at end last : u32) : u32 -> match end - at < 7 with
+    | true  -> last
+    | false -> match same_part m at (labels + 96) 7 with
+      | true  -> behind_work m (at + 7) end (at + 7)
+      | false -> behind_work m (at + 1) end last
+
+// Show a text below the strings, with blanks for control characters.
+let show_below :=
+  | (m : bytes) (at end : u32) : u32 -> (
+    let n := least (end - at) text_room;
+    let _ := move m at below n;
+    let _ := store m below_length n;
+    calm m below (below + n)
+  )
+
+let calm :=
+  | (m : bytes) (at end : u32) : u32 -> match end - at with
+    | 0 -> 0
+    | _ -> (
+      let _ := match get (m, at) with
+        | 127 -> put (m, at, 32)
+        | _ when get (m, at) < 32 -> put (m, at, 32)
+        | _ -> 0;
+      calm m (at + 1) end
+    )
+
+let say_progress :=
+  | (m : bytes) : u32 -> match load m current with
+    | 0 -> 0
+    | _ -> (
+      let made := load m built_count;
+      let all  := made + load m reused_count;
+      let _    := match true with
+        | _ when 0 < load m passed_count -> (
+          let _ := say_number m (load m passed_count);
+          say m " passed"
+        )
+        | _ when 0 < load m expected -> (
+          let _ := say_number m all;
+          let _ := emit m 47;
+          say_number m (load m expected - 1)
+        )
+        | _ when 0 < made -> (
+          let _ := say_number m made;
+          say m " built"
+        )
+        | _ -> say m "cached";
+      match all + load m passed_count with
+        | 0 -> store m pen sink
+        | _ -> remark_step m (load m current - 1)
+    )
+
+// The strings of a plan take the place of the one for the command.
+let take_plan :=
+  | (m : bytes) (at end : u32) : u32 -> (
+    let _ := store m steps 0;
+    let _ := add_planned m at end;
+    let _ := store m current 0;
+    let _ := store m planned 1;
+    let _ := say m "preparing the tools";
+    let _ := store m below_length (keep m below text_room);
+    try_painter m
+  )
+
+let add_planned :=
+  | (m : bytes) (at end : u32) : u32 -> (
+    let stop := next_blank m at end;
+    let _    := say_part m at (stop - at);
+    let _    := insert m (load m steps);
+    match end - stop with
+      | 0 -> 0
+      | _ -> add_planned m (stop + 1) end
+  )
+
+let next_blank :=
+  | (m : bytes) (at end : u32) : u32 -> match end - at with
+    | 0 -> end
+    | _ when get (m, at) = 32 -> at
+    | _                       -> next_blank m (at + 1) end
+
+let part_number :=
+  | (m : bytes) (at end n : u32) : u32 -> match end - at with
+    | 0 -> n
+    | _ when is_digit (get (m, at)) ->
+      part_number m (at + 1) end (n * 10 + get (m, at) - 48)
+    | _ -> n
+
+// Whether the line only repeats the count of tests, as in 12 passed.
+let is_sum :=
+  | (m : bytes) (end : u32) : bool -> match load m passed_count with
+    | 0 -> false
+    | _ when is_digit (get (m, line_text)) -> (
+      let _    := say_number m (load m passed_count);
+      let _    := say m " passed";
+      let n    := load m pen - sink;
+      let _    := store m pen sink;
+      match end - line_text - n with
+        | 0 -> same_part m line_text sink n
+        | _ -> false
+    )
+    | _ -> false
+
+// A line for the user. The log has its text, so only its place is kept.
+let take_note :=
+  | (m : bytes) (end : u32) : u32 -> (
+    let row   := record (above (load m current) 1);
+    let kept  := load m (row + noted_at);
+    let place := row + notes_at + kept % kept_notes * 8;
+    let _     := store m place (load m line_start);
+    let _     := store m (place + 4) (load m line_length);
+    let _     := store m (row + noted_at) (kept + 1);
+    show_below m line_text end
+  )
+
+// The labels stand in the region, 16 bytes for each, so that the lines of a long run
+// take no memory.
+let write_labels :=
+  | (m : bytes) : u32 -> (
+    let _ := say_label m "     Run  ";
+    let _ := say_label m "   Built  ";
+    let _ := say_label m "  Reused  ";
+    let _ := say_label m "ok ";
+    let _ := say_label m "\tplan ";
+    let _ := say_label m "\ttotal ";
+    let _ := say_label m "/.work/";
+    keep m labels 112
+  )
+
+let say_label :=
+  | (m label : bytes) : u32 -> (
+    let from := load m pen;
+    let _    := say m label;
+    store m pen (from + 16)
+  )
+
+// Below the strings, print what the steps wrote.
+let print_notes :=
+  | (m : bytes) (step : u32) : u32 -> match load m steps - step with
+    | 0 -> 0
+    | _ -> (
+      let row  := record step;
+      let kept := load m (row + noted_at);
+      let _    := match kept with
+        | 0 -> 0
+        | _ -> (
+          let _ := emit m 10;
+          let _ := say_blanks m 2;
+          let _ := bold_ink m;
+          let _ := say_part m (row + name_at) (load m (row + name_length_at));
+          let _ := plain_ink m;
+          let _ := emit m 10;
+          let _ := say_earlier m (above kept kept_notes);
+          print_lines m (row + notes_at) (above kept kept_notes) kept
+        );
+      print_notes m (step + 1)
+    )
+
+let say_earlier :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := say_blanks m 4;
+      let _ := dim_ink m;
+      let _ := say_number m n;
+      let _ := say m " earlier lines are in .work/x.log";
+      let _ := plain_ink m;
+      emit m 10
+    )
+
+let print_lines :=
+  | (m : bytes) (notes i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
+      let place := notes + i % kept_notes * 8;
+      let _     := say_blanks m 4;
+      let _     := send m 2;
+      let _     := host_seek (load m log_file, load m place, 0);
+      let _     := print_part m (load m (place + 4));
+      let _     := emit m 10;
+      let _     := send m 2;
+      print_lines m notes (i + 1) end
+    )
+
+let print_part :=
+  | (m : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let k := host_read (load m log_file, feed, least n feed_size, m);
+      match k with
+        | _ when k - 1 < feed_size -> (
+          let _ := send_from m 2 feed (feed + k);
+          print_part m (n - k)
+        )
+        | _                        -> 0
+    )

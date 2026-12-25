@@ -54,4 +54,11 @@ if ! [ "$tasks" -nt .x/tasks.lyr ] || ! [ "$tasks" -nt .work/boot-path ]; then
     mv -f "$tasks.$$" "$tasks"
 fi
 
-exec bash .x/task-ui.sh "$tasks" "$lyren" "$@"
+# The boot has also built the display from .x/display. Without a boot there is none.
+display=
+if [ -f .work/boot-path ]; then
+    IFS= read -r display < .work/boot-path
+    display=${display%/*}/task_display
+fi
+if [ -x "$display" ]; then exec "$display" "$tasks" "$lyren" "$@"; fi
+exec "$tasks" plain "$lyren" "$@"
