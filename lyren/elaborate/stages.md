@@ -59,9 +59,9 @@ the type of an index.
 - A comptime input anywhere but in the one clause of a declared function
   without a signature is `unsupported binder`. So is a part of a product,
   which has no argument of its own.
-- An effect of `e` other than `fail`, `log` and `random`, as the `alloc` of
-  a recursive constructor, is `unsupported effects`: no chapter says which
-  ones a build admits.
+- An effect of `e` other than `fail`, `log`, `random`, `io` and `fs.read`, as
+  the `alloc` of a recursive constructor, is `unsupported effects`: no chapter
+  says which ones a build admits.
 - A `comptime` that applies to nothing, as in `g comptime x`, is
   `unsupported type`, and so is then every other use in the unit.
 
