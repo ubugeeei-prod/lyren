@@ -31,7 +31,7 @@ declaration tells its type.
 Any other value is unsupported there. One is a number that no type shows, as in
 `comptime [1, 2]`: [chapter 14](../.x/spec/14-data.md) makes it an integer of any
 size, which the generator does not have. A `float 16`, a `float 128` and a fast type,
-clause values, partial applications, `bytes` and a tuple with labels are others. A unit that
+clause values, partial applications and `bytes` are others. A unit that
 binds `bits`, `f32` or `f64` itself, also as a local, has no literal for a floating number. A value that owns a resource, a loan or a future is unsupported for
 every request, since the program may use it many times. A function value can
 still keep a view of a resource that the build dropped. Resources get their
