@@ -34,8 +34,11 @@ let literal_count    := places.own + 122880
 
 let start            := places.own + 122884
 
-// 1 if a tail call of the function to itself becomes a jump.
-let loops := places.own + 122888
+// 1 if a tail call of the function to itself becomes a jump, and 1 in the
+// next byte if any instruction was hoisted to an earlier block.
+let loops   := places.own + 122888
+
+let hoisted := places.own + 122889
 
 // The rest of this space is for rewrite.lyr.
 let {public} rest := places.own + 122892
@@ -213,7 +216,8 @@ let {public} begin :=
   | (b : bytes) (at : u32) : u32 -> (
     let _     := cells.store4 b start at;
     let _     := cells.store4 b literal_count 0;
-    let _     := put (b, loops, 0);
+    let _     := put (b, loops,   0);
+    let _     := put (b, hoisted, 0);
     let count := code.blocks b at |> cells.load b;
     blocks b 0 count 0 |> cells.store b places.value_count
   )
@@ -267,6 +271,32 @@ let {public} charge_of :=
     | 0 -> charge_stays
     | 1 -> charge_gone
     | _ -> cells.load4 b (charge_at b at) |> charge_changed
+
+// Instructions hoisted from a loop into a preheader block. These tables live
+// at places.notes while hoist runs and rewrite emits the function.
+let {public} hoist_head := places.notes
+
+let {public} hoist_tail := hoist_head + 2 * places.block_room
+
+let {public} hoist_next := hoist_tail + 2 * places.block_room
+
+let {public} hoist_dest := hoist_next + 2 * places.value_room
+
+let {public} hoist_end  := hoist_dest + 2 * places.value_room
+
+let {public} mark_hoists :=
+  | (b : bytes) : u32 -> put (b, hoisted, 1)
+
+let {public} is_hoisted :=
+  | (b : bytes) (v : u32) : bool -> match get (b, hoisted) with
+    | 0 -> false
+    | _ -> 0 < cells.load b (hoist_dest + 2 * v)
+
+// First value (plus one) hoisted into block n, or 0.
+let {public} hoist_first :=
+  | (b : bytes) (n : u32) : u32 -> match get (b, hoisted) with
+    | 0 -> 0
+    | _ -> cells.load b (hoist_head + 2 * n)
 
 // A value of block n. Its own instruction is at a cell with this index.
 let define :=
