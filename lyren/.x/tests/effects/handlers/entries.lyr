@@ -28,7 +28,7 @@ let counted := (
   execute := (
     status := pass,
     value := "(5, 4)",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -60,7 +60,7 @@ let two_types := (
   execute := (
     status := pass,
     value := "(\"x\", 4)",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -96,7 +96,7 @@ let read_anything := (
   execute := (
     status := pass,
     value := "(3, \"x\")",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -126,7 +126,7 @@ let caught_cause := (
   execute := (
     status := pass,
     value := "(err \"no\", ok 7)",
-    native := pending,
+    native := pass,
   ),
 )
 
@@ -188,5 +188,213 @@ let numeral_beyond := (
     rule := type_mismatch,
     at := (line := 8, text := "300"),
     message := "300 is no u8, which the handler keeps.",
+  ),
+)
+
+// One function leaves with a pair or a number, whatever its use gives it.
+let two_causes := (
+  id := "EFF.HANDLE.133",
+  source := raw """
+    let stop : x -> a / stop x
+
+    let caught : (() -> a / (stop x, e)) -> result a x / e :=
+      | (stop cause _) -> err cause
+      | v              -> ok v
+
+    let leave : x -> u32 -> u32 / stop x :=
+      | cause n -> match n with
+        | 0 -> stop cause
+        | _ -> leave cause (n - 1)
+
+    let main : () -> (result u32 (u8, bool), result u32 u64) :=
+      | () -> (
+        let pair   := with caught (leave (9, true) 2);
+        let number := with caught (leave 7 3);
+        (pair, number)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err (9, true), err 7)",
+    native := pass,
+  ),
+)
+
+// The handler never looks at what it gets, so it serves every type. The program may
+// declare the operation below it.
+let handler_of_any := (
+  id := "EFF.HANDLE.134",
+  source := raw """
+    let main : () -> (u32, bool) :=
+      | () -> (
+        let n := with ignored (
+          note (u32 3);
+          note 4;
+          5
+        );
+        let t := with ignored (
+          note "x";
+          true
+        );
+        (n, t)
+      )
+
+    let ignored : (() -> a / (note s, e)) -> a / e :=
+      | (note _ k) -> k ()
+      | x          -> x
+
+    let note : s -> () / note s
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(5, true)",
+    native := pass,
+  ),
+)
+
+// A type that the program declares may stand in an entry.
+let state_of_a_sum := (
+  id := "EFF.HANDLE.135",
+  source := raw """
+    let shape := (
+      | dot
+      | line u32
+    )
+
+    let get : () -> s / get s
+
+    let put : s -> () / put s
+
+    let shaped : shape -> (() -> a / (get shape, put shape, e)) -> (a, shape) / e :=
+      | s (get () k) -> k s s
+      | _ (put t k)  -> k t ()
+      | s x          -> (x, s)
+
+    let main : () -> (u32, shape) :=
+      | () -> with (shaped dot) (
+        put (line 4);
+        match get () with
+          | dot    -> 0
+          | line n -> n + 1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(5, line 4)",
+    native := pass,
+  ),
+)
+
+// So may one with a type parameter of its own.
+let cause_of_a_sum := (
+  id := "EFF.HANDLE.136",
+  source := raw """
+    let maybe :=
+      | a -> (
+        | no
+        | yes a
+      )
+
+    let stop : x -> a / stop x
+
+    let caught : (() -> a / (stop x, e)) -> result a x / e :=
+      | (stop cause _) -> err cause
+      | v              -> ok v
+
+    let main : () -> (result u32 (maybe u8), result u32 (maybe string)) :=
+      | () -> (with caught (stop (yes (u8 3))), with caught (stop (yes "t")))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(err (yes 3), err (yes \"t\"))",
+    native := pass,
+  ),
+)
+
+// Each use of read has the width that its handler keeps: 200 + 100 wraps in a u8, and
+// the other sum needs a u64.
+let widths := (
+  id := "EFF.HANDLE.137",
+  source := raw """
+    let get : () -> s / get s
+
+    let read : () -> t / get t :=
+      | () -> get ()
+
+    let small : u8 -> (() -> a / (get u8, e)) -> a / e :=
+      | n (get () k) -> k n n
+      | _ x          -> x
+
+    let large : u64 -> (() -> a / (get u64, e)) -> a / e :=
+      | n (get () k) -> k n n
+      | _ x          -> x
+
+    let main : () -> (u8, u64) :=
+      | () -> (with (small 200) (read () + 100), with (large 4294967295) (read () + 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "(44, 4294967296)",
+    native := pass,
+  ),
+)
+
+// Each text that the state had before ends once.
+let texts_replaced := (
+  id := "EFF.HANDLE.138",
+  source := raw """
+    let get : () -> s / get s
+
+    let put : s -> () / put s
+
+    let keep : string -> (() -> a / (get string, put string, e)) -> (a, string) / e :=
+      | s (get () k) -> k s s
+      | _ (put t k)  -> k t ()
+      | s x          -> (x, s)
+
+    let set : t -> () / put t :=
+      | x -> put x
+
+    let main : () -> ((), string) :=
+      | () -> with (keep "a") (
+        set "b";
+        put (get ());
+        set "c"
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    value := "((), \"c\")",
+    native := pass,
   ),
 )

@@ -545,6 +545,8 @@ let place_function :=
 // of the handler, Q those of the operation and R is its answer. Give each set its
 // type as a signature would. names are those of the operations. This comes last,
 // since a clause may hold a handler of its own, which writes over the words above.
+// The letters of an entry with parameters mean nothing in a clause, so Q is open there
+// and R has no type. The checker tells them, see lyren/generate/told.lyr.
 let type_functions :=
   | (b : bytes) (set ty names inputs : u32) : u32 -> match names with
     | 0 -> 0
@@ -556,10 +558,13 @@ let type_functions :=
         | false -> (
           let asked := first_child b (load_word b (row + 4));
           let given := function_type b ty inputs asked;
+          let known := match has_parameters b asked with
+            | true  -> takes_inputs b ty inputs (open_inputs b asked)
+            | false -> given;
           let after := next_sibling b set;
           let _     := hold b set (first_child b set);
           let _     := join_clauses b set given;
-          let _     := type_clauses b (first_child b set) given;
+          let _     := type_clauses b (first_child b set) known;
           let _     := type_waiting b (first_child b set) ty inputs;
           type_functions b after ty next inputs
         )
@@ -609,6 +614,40 @@ let copy_inputs :=
       let after := next_sibling b (first_child b arrow);
       let _     := store_word b (made + 16) (copy_inputs b after (inputs - 1));
       made
+    )
+
+// The type of a function that takes the inputs of ty and says no more of them than how
+// many parts each has, see type_open. It has no result.
+let open_inputs :=
+  | (b : bytes) (ty : u32) : u32 -> (
+    let arrow := explicit_arrow b ty;
+    match arrow with
+      | 0 -> 0
+      | _ -> (
+        let domain := copy_domain b arrow |> open_type b;
+        let after  := next_sibling b (first_child b arrow);
+        let made   := new_node b tree_infix 10 0 0;
+        let _      := store_word b (domain + 16) (open_inputs b after);
+        hold b made domain
+      )
+  )
+
+let open_type :=
+  | (b : bytes) (ty : u32) : u32 -> match written_components b ty with
+    | 0 -> (
+      let group := new_node b tree_group 40 0 0;
+      let _     := put (b, group + 3, type_open);
+      hold b group (copy_node b ty)
+    )
+    | _ -> hold b (new_node b tree_tuple 0 0 0) (open_types b (written_components b ty))
+
+let open_types :=
+  | (b : bytes) (ty : u32) : u32 -> match ty with
+    | 0 -> 0
+    | _ -> (
+      let first := open_type b ty;
+      let _     := store_word b (first + 16) (open_types b (next_sibling b ty));
+      first
     )
 
 // The type of a function that takes the first inputs of ty before result.

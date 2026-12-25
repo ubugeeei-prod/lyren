@@ -1,19 +1,20 @@
-// What request E of settle.lyr writes for a unit that is accepted: the bytes "LTR6",
+// What request E of settle.lyr writes for a unit that is accepted: the bytes "LTR7",
 // the number of default calls, then for each one its node and the name node of the
 // nominal declaration whose unit entry it runs, after them the types of numerals, the
 // products that make a value of a declared type, the conversions, the elements whose
-// index needed a proof and the indexes that the uses of a declaration gave it, all as
-// little-endian words.
+// index needed a proof and the indexes and types that the uses of a declaration gave
+// it, all as little-endian words.
 let write_answers :=
   | (b e table : bytes) (calls checks : u32) : u32 -> (
-    let _ := print_text "LTR6" 0;
+    let _ := print_text "LTR7" 0;
     let _ := write_word calls;
     let _ := write_resolutions table 0;
     let _ := write_numerals      b e 0 checks;
     let _ := write_constructions b e 0 checks;
     let _ := write_conversions   b e 0 checks;
     let _ := write_places        b e 0 checks;
-    write_indices b e 0 checks
+    let _ := write_indices       b e 0 checks;
+    write_given b e 0 checks
   )
 
 let write_resolutions :=
@@ -175,14 +176,14 @@ let write_indices :=
   | (b e : bytes) (i count : u32) : u32 -> match i with
     | _ when i = count -> write_word 0
     | _ -> (
-      let row := unsettled_row i;
-      let _   := match row_code b row with
-        | 14 -> (
-          let about := load_word b (row + 8);
+      let row   := unsettled_row i;
+      let about := load_word b (row + 8);
+      let _     := match row_code b row with
+        | 14 when opposite (gives_type e about) -> (
           let start := load_word b (row + 4);
           write_terms e start (type_second e about) (use_index e about)
         )
-        | _  -> 0;
+        | _                                     -> 0;
       write_indices b e (i + 1) count
     )
 
@@ -203,7 +204,127 @@ let write_terms :=
       )
   )
 
-// The index that a use gave a parameter, see ask_indices.
+// The index that a use gave a parameter, see ask_parameters.
 let use_index :=
   | (e : bytes) (about : u32) : u32 ->
     index_at e (type_first e about) |> settled_index e
+
+// Whether a use gave a type to a parameter of its declaration, and no index.
+let gives_type :=
+  | (e : bytes) (about : u32) : bool -> type_effects e about = 0
+
+// Whether nothing tells the index of a use.
+let open_use :=
+  | (e : bytes) (about : u32) : bool -> match true with
+    | _ when gives_type e about -> false
+    | _ when terms_of e (use_index e about) type_meta = 0 -> false
+    | _ -> load_word e checker_verdict = 0
+
+// What each use gave the type parameters that an entry names, from row i of the checks
+// on: where the name of the use starts, or the node of the name if a handler answers
+// it, the parameter's name and the type. A zero follows the last one.
+let write_given :=
+  | (b e : bytes) (i count : u32) : u32 -> match i with
+    | _ when i = count -> write_word 0
+    | _ -> (
+      let row   := unsettled_row i;
+      let about := load_word b (row + 8);
+      let _     := match row_code b row with
+        | 14 when gives_type e about -> (
+          let _ := write_word (load_word b (row + 4));
+          let _ := write_word (type_second e about);
+          write_type e (type_first e about) 64
+        )
+        | _                          -> 0;
+      write_given b e (i + 1) count
+    )
+
+// A type is three words and its parts: which kind of type it is, what tells it apart
+// from the others of the kind and the number of its parts.
+//
+//   0  any other type, which the generator does not learn
+//   1  a number, by its number_form
+//   2  a type parameter around the use, by the node of its name
+//   3  a declared type, by the node of its name, and its arguments
+//   4  bool, string, () or str, by its number in types.lyr
+//   5  option t
+//   6  result t e
+//   7  a tuple
+//
+// left bounds how much a type may write that names the same part more than once.
+let write_type :=
+  | (e : bytes) (ty left : u32) : u32 -> (
+    let t     := resolve e ty;
+    let first := type_first e t;
+    match type_kind e t with
+      | _ when left = 0 -> write_head 0 0     0
+      | 42              -> write_head 2 first 0
+      | 6               -> write_head 3 (declaration_name e first) 0
+      | 43 -> (
+        let index := type_second e t;
+        let count := match several e index with
+          | true  -> chain_length e first 0
+          | false -> 1;
+        let given := match first with
+          | 0 -> 0
+          | _ -> count;
+        let _ := write_head 3 (declaration_name e index) given;
+        match several e index with
+          | true  -> write_chain e first given (left / 2)
+          | false -> write_alone e first (left - 1)
+      )
+      | 7  -> (
+        let _ := write_head 5 0 1;
+        write_type e first (left - 1)
+      )
+      | 33 -> (
+        let _ := write_head 6 0 2;
+        let _ := write_type e first (left / 2);
+        write_type e (type_second e t) (left / 2)
+      )
+      | 44 when unlabelled e t -> (
+        let count := chain_length e t 0;
+        let _     := write_head 7 0 count;
+        write_chain e t count (left / 2)
+      )
+      | 1  -> write_head 4 1  0
+      | 3  -> write_head 4 3  0
+      | 4  -> write_head 4 4  0
+      | 18 -> write_head 4 18 0
+      | _  -> match number_form e t with
+        | 0 -> write_head 0 0 0
+        | _ -> write_head 1 (number_form e t) 0
+  )
+
+let write_head :=
+  | (kind own parts : u32) : u32 -> (
+    let _ := write_word kind;
+    let _ := write_word own;
+    write_word parts
+  )
+
+let write_alone :=
+  | (e : bytes) (ty left : u32) : u32 -> match ty with
+    | 0 -> 0
+    | _ -> write_type e ty left
+
+// The parts of a product or the arguments of a declared type, each with its share.
+let write_chain :=
+  | (e : bytes) (t count left : u32) : u32 -> match t with
+    | 0 -> 0
+    | _ -> (
+      let _ := write_type e (type_first e t) (left / count);
+      write_chain e (type_second e t) count left
+    )
+
+let chain_length :=
+  | (e : bytes) (t count : u32) : u32 -> match t with
+    | 0 -> count
+    | _ -> chain_length e (type_second e t) (count + 1)
+
+// Whether no part of a product has a name.
+let unlabelled :=
+  | (e : bytes) (t : u32) : bool -> match t with
+    | 0 -> true
+    | _ when 0 < component_label e t -> false
+    | _                              -> unlabelled e (type_second e t)
