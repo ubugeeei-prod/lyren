@@ -65,6 +65,12 @@ A label that the product lacks is a type error at the member, and no function in
 scope fills the gap, as [selections.lyr](../.x/tests/types/products/selections.lyr)
 shows.
 
+`config.port` reads the component of a `let settings := new (port : u32, retries : u32)`
+too, as [chapter 2](../.x/spec/02-language.md) does. The value of a type of its own
+never copies, so the read leaves `config` where it is, and a move takes all of it, as
+[fields.lyr](../.x/tests/types/products/fields.lyr) shows. The evaluator reads through
+the type in the same way, and the generator lowers no product with labels yet.
+
 A pattern `(p, q)` has a pattern for each component, in an arm, under a
 constructor and as an input, as the
 [cases of patterns](../.x/tests/types/products/patterns.lyr) show. As an input
@@ -113,6 +119,14 @@ A literal at an input `ref size` or `mut size` is unsupported, since chapter 7 a
 a record type and does not say whether that is what a loan input lends, while
 `f (size (w := 1, h := 2))` lends the new record. So is one at
 `layout packed size`, which the evaluator does not construct either.
+
+No chapter says whether `p.x` reads a component behind constructor clauses, which may
+keep an invariant, or through a second type of its own, as in `let t := new r` for
+such an `r` or a record `r`. So `hidden_part` in [parts.lyr](parts.lyr) makes both
+unsupported, while a label that none of them has is a type error. A loan that such a
+value holds has no known part in the type of a function's result, so a move of what it
+lends is unsupported while the value lives. A default in `new (w : u8, h : u8 := 3)` is
+unsupported in the type itself.
 
 A pattern with labels and an update of a component are unsupported. So are moving
 a component that does not copy out of `p`, a `mut` input of one, one lent from a

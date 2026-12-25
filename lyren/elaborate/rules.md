@@ -470,7 +470,8 @@ have the rules for [guards and patterns](guards.md) and for
   what ran before it keeps its effects. A pointer keeps no loan of its
   origin, unlike a `ref` result, see [kept loans](loans.md).
 - **Projections.** `p.name` gives the field `name` of the record that `p`
-  holds, or the component `name` of a [product with labels](products.md), also through a `ref` or `mut` loan of it, as
+  holds, or the component `name` of a [product with labels](products.md), alone or
+  in a type of its own, also through a `ref` or `mut` loan of it, as
   [chapter 26](../.x/spec/26-destruction.md#field-projection-functions)
   reads it: `p` is read through a shared loan and stays where it is. A
   copyable field read by value is a copy, so `s.width + s.height` reads
