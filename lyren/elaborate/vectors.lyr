@@ -91,7 +91,7 @@ let member_type :=
         let part := slice_of e (type_first e held) 0 at;
         new_type e type_arrow (new_type e type_ref held 0 0 at) part 0 at
       )
-      | no_member -> unsupported e missing_expression at
+      | no_member  -> unsupported e missing_expression at
   )
 
 let measure_type :=
@@ -146,54 +146,95 @@ let keeps_element :=
 // The first word of a question about elements, which is no type.
 let asks_elements := 4294967295
 
-// The type of a use of a generic function may name a vector of what a parameter stands
-// for, or f a, where f may be vector. Only the end of the declaration around tells
-// them, see answer_types.
+// The type of a generic function may name a vector of what a parameter stands for, or
+// f a, where f may be vector. Only the end of the declaration around a use tells them,
+// see answer_types. A vector that only the type of the use has was asked about where the
+// program made it.
 let ask_elements :=
-  | (e : bytes) (used at : u32) : u32 ->
-    match elements_known e used true free_levels free_types with
-      | 0 -> add_question e asks_elements used at
-      | _ -> 0
+  | (e : bytes) (declared used at : u32) : u32 ->
+    match names_elements e declared (number_walk e) with
+      | false -> 0
+      | true  -> add_question e asks_elements used at
+
+// Whether a type names a vector, or f a, also in what a sum or a record holds. A type
+// may have one part in many places, and the walk with this number looks into each once.
+let names_elements :=
+  | (e : bytes) (ty walk : u32) : bool -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match true with
+      | _ when kind = type_vector  -> true
+      | _ when kind = type_applied -> true
+      | _ when waits e t           -> true
+      | _ when hides_vector e t    -> true
+      | _ when opposite (holds_part kind) -> false
+      | _ when seen e t walk              -> false
+      | _ when opposite (branch e 0)      -> true
+      | _ -> (
+        let first := names_elements e (type_first e t) walk;
+        let _     := ascend e 0;
+        match true with
+          | _ when first -> true
+          | _ when opposite (holds_second kind) -> false
+          | _ when elaborate_step e 0 -> names_elements e (type_second e t) walk
+          | _                         -> true
+      )
+  )
+
+// Whether a sum has a vector in a payload or a record in a field.
+let hides_vector :=
+  | (e : bytes) (t : u32) : bool -> match type_kind e t with
+    | 16 -> opposite (free_of e t a_vector)
+    | 43 ->
+      0 = free_declared e (type_second e t) a_vector free_levels free_types
+    | _  -> false
 
 let answer_elements :=
   | (e : bytes) (used at : u32) : passage ->
-    match elements_known e used false free_levels free_types with
+    match elements_known e used free_levels free_types with
       | 0 -> (
         let _ := unsupported e missing_region at;
         may_cross
       )
       | _ -> may_cross
 
-// What is left of the budget after a type that asks nothing, or zero. With asking set,
-// a vector asks, and so does f a. Otherwise only a vector whose elements have no
-// place in it does. Elements that nothing told are none.
+// What is left of the budget after a type whose vectors all keep their elements, or
+// zero. Elements that nothing told are none. A sum with a vector in it takes no loan and
+// no vector as its argument, since the vector may be one of that.
 let elements_known :=
-  | (e : bytes) (ty : u32) (asking : bool) (depth budget : u32) : u32 -> (
-    let t       := resolve e ty;
-    let kind    := type_kind e t;
-    let left    := budget - 1;
-    let element := resolve e (type_first e t);
+  | (e : bytes) (ty depth budget : u32) : u32 -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    let left := budget - 1;
     match kind with
       | _ when budget < 2 -> 0
       | _ when depth = 0  -> 0
       | _ when t = 0      -> left
-      | 30 when asking    -> 0
-      | 48 when asking    -> 0
-      | 11 when asking    -> match type_second e t with
-        | 0 -> left
-        | _ -> 0
-      | 11 -> left
-      | 30 when type_kind e element = type_meta -> left
-      | 30 -> match free_of e element an_outsider with
-        | true  -> left
-        | false -> 0
+      | 30                -> vector_known e (resolve e (type_first e t)) left
+      | 16                -> fields_known e (type_first e t) (depth - 1) left
+      | 43 when hides_vector e t -> vector_known e (resolve e (type_first e t)) left
       | _ when opposite (holds_part kind) -> left
-      | _ when holds_second kind          -> (
-        let rest := elements_known e element asking (depth - 1) left;
-        elements_known e (type_second e t) asking depth rest
+      | _ when holds_second kind -> (
+        let rest := elements_known e (type_first e t) (depth - 1) left;
+        elements_known e (type_second e t) depth rest
       )
-      | _ -> elements_known e element asking (depth - 1) left
+      | _                        -> elements_known e (type_first e t) (depth - 1) left
   )
+
+let fields_known :=
+  | (e : bytes) (field depth budget : u32) : u32 -> match field with
+    | 0 -> budget
+    | _ -> (
+      let rest := elements_known e (field_type e field) depth budget;
+      fields_known e (next_field e field) depth rest
+    )
+
+let vector_known :=
+  | (e : bytes) (element left : u32) : u32 -> match true with
+    | _ when element = 0 -> left
+    | _ when type_kind e element = type_meta -> left
+    | _ when free_of e element an_outsider   -> left
+    | _                                      -> 0
 
 // The region of a vector is that of its provider, and push moves its element into
 // the vector, as cell.set moves one into a cell, see writes.lyr. A push that the
@@ -211,9 +252,9 @@ let place_member :=
         let _     := check_move b e (next_sibling b argument);
         marked b e ty (loosened given) at
       )
-      | pops      -> marked b e ty (loosened (load_word e region_given)) at
+      | pops   -> marked b e ty (loosened (load_word e region_given)) at
       | gives_view -> ty
-      | no_member -> ty
+      | no_member  -> ty
   )
 
 // The vector must not outlive the arena that the provider brought, which ends with

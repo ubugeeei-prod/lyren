@@ -74,7 +74,8 @@ let main :=
 - **Generic functions.** A type parameter may be such an element, so
   `add : a -> mut (vector a) -> ()` may push its `a`. Each use of a function whose type
   names a `vector a`, or an `f a` where `f` may be `vector`, asks what `a` is once the
-  declaration around it is checked. A loan or a vector is unsupported there.
+  declaration around it is checked. A loan or a vector is unsupported there. A sum or a
+  record that has a `vector a` in it asks as well.
 
 ## Proofs about a length
 
