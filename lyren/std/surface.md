@@ -187,7 +187,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | Module | Takes over | Today | Needs | Effect | Size |
 | --- | --- | --- | --- | --- | --- |
 | `time` | clocks and sleep of `time.h`, `sys/time.h`, Go `time` | Tool: [monotonic clock](../build/native_darwin.md#process-boundary) | `services`, `integers` | clock | medium |
-| `time.calendar` | dates, `strftime` and `strptime` of `time.h`, Go `time` | Library: [dates of days](time/README.md) | `integers`, `fmt` and `parse` modules | none | medium |
+| `time.calendar` | dates, `strftime` and `strptime` of `time.h`, Go `time` | Library: [dates of days](time/README.md). Next dialect: [dates, weeks, ages and spans](next/time.md) | `integers`, `fmt` and `parse` modules | none | medium |
 | `time.zone` | `tzset` of `time.h`, Go `time/tzdata` | None | `services`, `storage` | fs, or none with bundled data | medium |
 
 ### Concurrency
