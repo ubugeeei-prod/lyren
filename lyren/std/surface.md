@@ -110,7 +110,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `text.pattern` | `fnmatch.h`, Go `path.Match` | Next dialect: [`*` alone, as `text.matches`](next/text.md). Library: [patterns for texts and paths](text/README.md#patterns) | `views` | none | small |
 | `text.diff` | `internal/diff` of Go, `difflib` of Python | Library: [the shortest way from one text to another by lines](text/README.md#differences) | `views`, `text.scan` module | caller's | medium |
 | `text.table` | Go `text/tabwriter` | Library: [tables for a terminal and for Markdown](text/README.md#tables). Tool: [table alignment of the formatter](../fmt/README.md) | `storage` | caller's | small |
-| `text.template` | Go `text/template`, `text/template/parse` | None | `dictionaries`, `comptime` | caller's | large |
+| `text.template` | Go `text/template`, `text/template/parse` | Library: [holes with sorts and rows](text/README.md#templates) | `dictionaries`, `comptime` | caller's | large |
 | `text.suffix` | Go `index/suffixarray` | None | `storage`, `integers` | alloc | medium |
 | `regex` | `regex.h`, Go `regexp`, `regexp/syntax` | Library: [search, groups, replacement](regex/README.md), without Unicode classes | `views`, `storage` | alloc | large |
 | `fmt` | `printf` family of `stdio.h`, `wchar.h`, `inttypes.h`, `fmtmsg.h`, Go `fmt` | Next dialect: [bases, groups, signs and columns](next/fmt.md) of integers. Prelude: [text holes](../interpret/README.md#text) for words and texts | `dictionaries`, `closures`, `floats` for floats | caller's | large |
