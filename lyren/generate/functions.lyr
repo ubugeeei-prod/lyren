@@ -439,12 +439,14 @@ let emit_main :=
     let _ := emit_padding g b index 0;
     let _ := emit_byte g 59;
     let _ := match last with
-      | outcome_checked -> match owned result_type with
-        | true  -> emit_text g "\n    machine_finish m outcome result 1"
-        | false -> emit_text g "\n    machine_finish m outcome result 0"
+      | outcome_checked -> (
+        let _ := emit_text g "\n    machine_finish m outcome result ";
+        emit_decimal g (claimed_kind result_type)
+      )
       | value_reported  -> (
-        let _ := emit_text g "\n    let _ := machine_finish m outcome result 0;";
-        let _ := emit_text g "\n    ";
+        let _ := emit_text g "\n    let _ := machine_finish m outcome result ";
+        let _ := emit_decimal g (claimed_kind result_type);
+        let _ := emit_text g ";\n    ";
         emit_report g result_type
       )
       | program_ended   -> (
@@ -455,9 +457,18 @@ let emit_main :=
     emit_text g "\n  )\n"
   )
 
+// What the runtime of a test claims for main's value: nothing, a slot with what it
+// owns, or the block of an array.
+let claimed_kind :=
+  | (ty : u32) : u32 -> match true with
+    | _ when is_array ty -> 2
+    | _ when owned ty    -> 1
+    | _                  -> 0
+
 // After a success the program prints main's value as the reference
 // evaluator reports it: an integer in decimal, a bool as true or false, unit
-// as (), text between quotes and an option as its constructor applies.
+// as (), text between quotes, an option as its constructor applies and an array as
+// its literal.
 let emit_report :=
   | (g : bytes) (result_type : u32) : u32 -> match true with
     | _ when result_type = type_unit   -> emit_text g "report_unit m outcome"
@@ -471,17 +482,24 @@ let emit_report :=
     | _ when result_type = type_f64     -> emit_text g "report_f64 m outcome result"
     | _ when signed_integer result_type -> emit_text g "report_signed m outcome result"
     | _ when is_product result_type     -> emit_text g "report_product m outcome result"
-    | _                                 -> emit_text g "report_word m outcome result"
+    | _ when is_array result_type -> emit_text g "report_array m outcome result"
+    | _                           -> emit_text g "report_word m outcome result"
 
-// One that a test only checks may be any but a cell, which the runtime's last
-// check does not look into, or a function.
+// A program prints an array and a value that copies. One that a test only checks may
+// be any but a cell, which the runtime's last check does not look into, or a
+// function.
 let reportable :=
   | (last : ending) (ty : u32) : bool -> match last with
     | outcome_checked -> match is_cell ty with
       | true  -> false
       | false -> opposite (is_function ty)
-    | value_reported  -> printable ty
-    | program_ended   -> printable ty
+    | value_reported  -> shown_value ty
+    | program_ended   -> shown_value ty
+
+let shown_value :=
+  | (ty : u32) : bool -> match is_array ty with
+    | true  -> true
+    | false -> printable ty
 
 // The entry is a function main.
 let emit_entry :=
@@ -594,6 +612,8 @@ let generate_unit :=
     let _     := store_word g generate_shape_base 0;
     let _     := clear_registers g generate_product_base (product_word 0);
     let _     := enter_attempt g 0;
+    let _     := store_word g generate_mark_base     0;
+    let _     := store_word g generate_evidence_base 0;
     let _     := store_word g 64 restriction;
     let rooms := match last with
       | outcome_checked -> 0

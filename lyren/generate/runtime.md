@@ -41,6 +41,7 @@ builds two texts a turn, so 128 turns fit and a 129th stops with
 `fault: text space full`. A cell keeps its contents in a third table, of
 1,024 records, and its drop gives the record back. One cell more at the same
 time is a fault: `fault: cell space full`.
+[Arrays](arrays.md#runtime) have a space of their own, too.
 Dropping a node reports it, then drops its fields right to left. A
 constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every

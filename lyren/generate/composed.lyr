@@ -1,0 +1,103 @@
+// Types that are made of others: cell t, array t n and fin n.
+//
+// An array and a fin have an entry in the table of products.lyr, whose place is the
+// code above type_array_base or type_fin_base. That of an array holds the type of
+// its elements and its length, and that of fin n holds n. Neither has an owner.
+let is_array :=
+  | (ty : u32) : bool -> ty - type_array_base < type_place_limit
+
+let is_fin :=
+  | (ty : u32) : bool -> ty - type_fin_base < type_place_limit
+
+let array_element :=
+  | (g : bytes) (ty : u32) : u32 ->
+    load_word g (product_word (ty - type_array_base + 2))
+
+let array_length :=
+  | (g : bytes) (ty : u32) : u32 ->
+    load_word g (product_word (ty - type_array_base + 3))
+
+let fin_bound :=
+  | (g : bytes) (ty : u32) : u32 -> load_word g (product_word (ty - type_fin_base + 2))
+
+let array_type :=
+  | (g : bytes) (element length at : u32) : u32 ->
+    type_array_base + pair_place g 2 element length at
+
+let fin_type :=
+  | (g : bytes) (bound at : u32) : u32 -> type_fin_base + pair_place g 1 bound 0 at
+
+let pair_place :=
+  | (g : bytes) (count first second at : u32) : u32 -> (
+    let used    := load_word g generate_product_base;
+    let waiting := load_word g (generate_product_base + 4);
+    match true with
+      | _ when type_place_limit < used + 4 -> exceeded g exceeded_instances at
+      | _ when generate_product_words - waiting < used + 4 ->
+        exceeded g exceeded_instances at
+      | _ -> (
+        let _ := store_word g (product_word used) count;
+        let _ := store_word g (product_word (used + 1)) 0;
+        let _ := store_word g (product_word (used + 2)) first;
+        let _ := store_word g (product_word (used + 3)) second;
+        keep_entry g (used + 2 + count)
+      )
+  )
+
+// A value that a slot, a box or a cell may own: a sum or a box.
+let in_slot :=
+  | (ty : u32) : bool -> match true with
+    | _ when is_cell ty  -> false
+    | _ when is_array ty -> false
+    | _                  -> owned ty
+
+// array t n for a type t that copies and a decimal numeral n of a word, as the
+// checker reads it.
+let written_array :=
+  | (g b : bytes) (argument feature at : u32) : u32 -> (
+    let length := written_length g b (sibling_of b argument) feature at;
+    let unit   := match generation_failed g with
+      | true  -> true
+      | false -> unit_group b argument;
+    let element := match unit with
+      | true  -> type_unit
+      | false -> value_type g b (unwrapped b argument) feature;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when printable element   -> array_type g element length at
+      | _                          -> lacking g feature (node_start b argument)
+  )
+
+let written_fin :=
+  | (g b : bytes) (argument feature at : u32) : u32 -> (
+    let bound := written_length g b argument feature at;
+    match generation_failed g with
+      | true  -> 0
+      | false -> fin_type g bound at
+  )
+
+let written_length :=
+  | (g b : bytes) (number feature at : u32) : u32 -> match number with
+    | 0 -> lacking g feature at
+    | _ -> (
+      let start := node_start b number;
+      let (status, length) := literal_value b start (node_end b number) 0;
+      match true with
+        | _ when 0 < next_sibling b number -> lacking g feature at
+        | _ when opposite (node_kind b number = tree_number) ->
+          lacking g feature start
+        | _ when 0 < status -> lacking g feature start
+        | _                 -> length
+    )
+
+let cell_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 99 101 108 108) 0
+
+let written_cell :=
+  | (g b : bytes) (argument feature : u32) : u32 -> (
+    let inner := value_type g b argument feature;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when cell_contents inner -> cell_type inner
+      | _                          -> lacking g feature (node_start b argument)
+  )

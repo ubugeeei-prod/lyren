@@ -323,6 +323,15 @@ Each of these changes made the replay fail when it was tried.
   `value false`.
 - `wide_same` compares the low halves alone: wide_match logs `10 20 10`.
 - `keep` keeps nothing: wide_flow logs `5` first.
+- `n <= 4` bounds an index as `n < 4` does, or a signed local needs no lower
+  side: array_guard_wide and array_signed stop with `fault: index past the end
+  of an array`.
+- An index leaves the array that no local holds: array_order stops with `fault: a
+  live array has no owner`.
+- A failure arm skips the drop of an array: array_held stops with the same
+  fault.
+- A dropped block joins no list: array_turns stops with `fault: array space
+  full`.
 - `f32_key` or `f64_key` leaves negative numbers as they are: float_order logs
   ` yynn` for -1 and -2, or for minus infinity and the least number.
 - `jammed` gives its word as it is: float_arithmetic logs ` yyynyy` first.

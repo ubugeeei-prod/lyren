@@ -47,7 +47,12 @@ let machine_cell_limit := 1024
 // 14 words of a value, see keep.
 let machine_kept_base := 97664
 
-let machine_size      := 97720
+// The blocks of arrays, after the first free one of each size, see block_new.
+let machine_block_base := 97720
+
+let machine_block_room := 65536
+
+let machine_size       := 163256
 
 // The heap grants as many slots as the table has.
 let heap_capacity := 4096
@@ -80,6 +85,83 @@ let machine_full :=
 
 let machine_write :=
   | (_ : bytes) (c : u32) : u32 -> write c
+
+// A block holds the words of an array behind two of its own: its state, which is
+// odd while it is live and grows whenever the block changes hands, and how many
+// words it holds or, in a free block, the next free one of its size. A handle is the
+// place of the block and its state, so a handle that outlived its array is found
+// even when the block serves again. Word 56 of the machine is where the blocks end
+// and word 60 how many are live.
+let block_places := 16384
+
+let block_new :=
+  | (m : bytes) (count : u32) : u32 -> (
+    let power  := block_size (count + 2) 0 1;
+    let head   := machine_block_base + power * 4;
+    let block  := free_block m head power;
+    let record := block_record block;
+    let state  := (word_at m record + 1) % 524288;
+    let _      := set_word m head (word_at m (record + 4));
+    let _      := set_word m record state;
+    let _      := set_word m (record + 4) count;
+    let _      := set_word m 60 (word_at m 60 + 1);
+    block + state / 2 * block_places
+  )
+
+let block_record :=
+  | (handle : u32) : u32 -> machine_block_base + handle % block_places * 4
+
+let block_live :=
+  | (m : bytes) (handle : u32) : bool ->
+    word_at m (block_record handle) = handle / block_places * 2 + 1
+
+// The place of a word of a block. A place past its end would mean that the proof of
+// an index was wrong.
+let block_place :=
+  | (m : bytes) (handle index : u32) : u32 -> match block_live m handle with
+    | false -> machine_fault m "use of an array that is not live"
+    | true  -> match index < word_at m (block_record handle + 4) with
+      | true  -> block_record handle + 8 + index * 4
+      | false -> machine_fault m "index past the end of an array"
+
+let block_word :=
+  | (m : bytes) (handle index : u32) : u32 -> word_at m (block_place m handle index)
+
+let block_put :=
+  | (m : bytes) (handle index word : u32) : u32 ->
+    set_word m (block_place m handle index) word
+
+let block_drop :=
+  | (m : bytes) (handle : u32) : u32 -> match block_live m handle with
+    | false -> machine_fault m "drop of an array that is not live"
+    | true  -> (
+      let record := block_record handle;
+      let power  := block_size (word_at m (record + 4) + 2) 0 1;
+      let head   := machine_block_base + power * 4;
+      let _      := set_word m record (word_at m record + 1);
+      let _      := set_word m (record + 4) (word_at m head);
+      let _      := set_word m head (handle % block_places);
+      set_word m 60 (word_at m 60 - 1)
+    )
+
+// The result owns one block or none, and no other one may be live. A program that
+// failed has no result.
+let check_blocks :=
+  | (m : bytes) (outcome result held : u32) : u32 -> (
+    let owned := match held with
+      | 2 -> match outcome with
+        | 1 -> 0
+        | _ -> 1
+      | _ -> 0;
+    let found := match owned with
+      | 0 -> true
+      | _ -> block_live m result;
+    match true with
+      | _ when word_at m 60 = owned -> match found with
+        | true  -> 0
+        | false -> machine_fault m "the result is an array that is not live"
+      | _                           -> machine_fault m "a live array has no owner"
+  )
 
 // The key of a built text is its record counted from one.
 let built_key :=
@@ -363,6 +445,7 @@ let machine_finish :=
       | _ -> match held with
         | 1 -> claim m result
         | _ -> 0;
+    let _ := check_blocks m outcome result held;
     let _ := no_live_slot m 0;
     let _ := machine_text m "heap " 0;
     let _ := machine_decimal m (word_at m 8);

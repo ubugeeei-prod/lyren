@@ -1,0 +1,102 @@
+# Arrays and proven indices
+
+An array of `n` elements of a type `t` has the type `array t n`, and a number
+below `n` the type `fin n`. [Chapter 21](../.x/spec/21-resources.md) gives the
+types and [chapter 30](../.x/spec/30-execution.md#indexing) the index:
+
+```lyren
+let sum : ref (array u32 3) -> u32 -> u32 / diverge :=
+  | xs n -> match n with
+    | k when k < 3 -> xs[k] + sum xs (k + 1)
+    | _            -> 0
+
+let main :=
+  | () -> (
+    let xs := [7, 5, 12];
+    sum xs 0
+  )
+```
+
+`main` gives 24. Each `xs[k]` reads the array without a check at run time.
+
+## Types
+
+- `n` is a decimal numeral. The elements are of a type that copies and reaches
+  no provider: a number, a `fin`, `bool`, `()`, `str`, `string`, `option u32` or
+  a tuple of these. An array of another type is unsupported.
+- An array and a `fin` may be the type of an input, of a result and of a
+  binding, and `ref (array t n)` that of an input. A constructor, a box, a cell, a
+  tuple, an option and a function value hold no array yet.
+- A numeral that is checked against `fin n` is a type error from `n` on. Nothing
+  else makes a `fin` here, and no operator, match or hole reads one yet.
+- [composed.lyr](composed.lyr) reads these types. Their records lie in the table
+  of [products.lyr](products.lyr), so equal types are equal words.
+
+## Values
+
+- **Literals.** `[x, y, z]` runs its elements from left to right. They wait
+  on the unwind stack until the last one ran, and only then `block_new` makes
+  the array and `block_put` fills it, so a failure never finds half an array.
+  Where the type of the array is known, its elements have that type, and another
+  number of them is a type error. Without one, the first element that is more
+  than numerals tells the type of all.
+- **Ownership.** An array is owned as a leaf is. It moves, and its last owner
+  drops it with `block_drop`. It is no slot of a provider: making one requests
+  nothing, prints nothing and counts under neither `no_heap` nor `no_alloc`. An
+  array that main gives prints as its literal, as in `value [7, 5, 12]`.
+- **Loans.** An input `ref (array t n)` takes the same word as the array itself.
+  The rules are those of the [loan of a cell](lowering.md): the local stays
+  where it is and may not move while the later arguments run, and an array made
+  for the call is dropped after it.
+- **Elements.** `xs[i]` lends `xs`, runs `i` and copies the element. The array
+  that a call gives, as in `(make ())[0]`, is dropped after that.
+
+## What proves an index
+
+The checker finds the evidence that an index is below the length and does not
+hand it on, so [evidence.lyr](evidence.lyr) looks for it again. It takes less
+than the checker: an index that only the checker proves is unsupported
+`expression`, and no program checks one while it runs. One of these proves an
+index:
+
+- It is a numeral. One from the length on is a type error, as is a negative
+  one.
+- Its type is `fin k` with `k` up to the length.
+- It is `x & c` or `c & x` with a numeral `c` below the length.
+- It is a local that a guard compares with a numeral, in the arm of that guard:
+  `n < 3`, `n <= 2`, `n = 2` or the same with the sides turned, also as an
+  operand of `&&`. A signed local needs its lower side as well, as in
+  `0 <= n && n < 3`. No local changes, so what a guard says holds to the end of
+  its arm. Another local of the same name is another one.
+
+## Runtime
+
+A block holds the words of an array behind a header, and its room is a power of
+two words. A dropped block serves the next array of its size. The user's machine
+has 2 MiB of them and the machine of a test 64 KiB. A machine without room for a
+block ends with `array space full`.
+
+In a test the header also counts how often the block changed hands, and the
+handle that names the block carries this count. So the use or the drop of an
+array that is gone, an index past the end and an array that nobody owns at the
+end are faults, which is how the
+[placement replay](../../tests/compiler/placement/README.md) sees a wrong
+proof or a missing drop.
+
+## Limits
+
+A literal takes one of the 256 unwind entries for each word of its elements.
+Limit 15 is 96 different types of arrays and `fin`s that literals are checked
+against, and the types themselves take the first 1,408 words of the table of
+limit 14.
+
+## Not yet
+
+- An arm or an attempt that moves an array from outside, as for
+  [every owner](README.md#not-yet), and so a match on an array.
+- A tail call in a function that still holds an array waits for its result. So a
+  loop that makes an array in each turn is as deep as it has turns. One whose
+  array moves into a call that ends before the next turn is not.
+- An index in hex.
+- Arrays of arrays and of owned elements, slices, writes and `stack.array`.
+- An array that a clause or a future captures.

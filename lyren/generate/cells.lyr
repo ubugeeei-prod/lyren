@@ -10,11 +10,18 @@
 // The checker decides which signatures may hide a write.
 
 // How an owned value of the type leaves: a cell's record goes back to the
-// table, and any other value has a slot.
+// table, an array gives its block back, and any other value has a slot.
 let drop_action :=
-  | (ty : u32) : u32 -> match is_cell ty with
-    | true  -> unwind_cell
-    | false -> unwind_drop
+  | (ty : u32) : u32 -> match true with
+    | _ when is_cell ty  -> unwind_cell
+    | _ when is_array ty -> unwind_block
+    | _                  -> unwind_drop
+
+// The values that a call may be lent.
+let lendable :=
+  | (ty : u32) : bool -> match is_cell ty with
+    | true  -> true
+    | false -> is_array ty
 
 // A cell owns a word, a bool, a string, a sum or a box, but no cell.
 let lower_cell :=
@@ -38,9 +45,9 @@ let lower_cell :=
       )
   )
 
-// The local cell that an argument names, in any parentheses, as its index
+// The local cell or array that an argument names, in any parentheses, as its index
 // plus one, or zero.
-let named_cell :=
+let named_owner :=
   | (g b : bytes) (argument : u32) : u32 -> (
     let place := unwrapped b argument;
     let local := match node_kind b place = tree_name with
@@ -48,30 +55,33 @@ let named_cell :=
       | false -> 0;
     match local with
       | 0 -> 0
-      | _ -> match is_cell (local_type g (local - 1)) with
+      | _ -> match lendable (local_type g (local - 1)) with
         | true  -> local
         | false -> 0
   )
 
-// What a loan reads: a local cell stays where it is and its type is that
-// of a loan. A temporary cell has the type of a cell, since the caller of
-// this must drop it. A loan passes as it is.
-let lend_cell :=
+// What a loan reads: a local cell or array stays where it is and its type is that
+// of a loan. A temporary one has its own type, since the caller of this must drop
+// it. A loan passes as it is.
+let lend_local :=
   | (g b : bytes) (argument : u32) : (u32, u32) -> (
-    let local := named_cell g b argument;
+    let local := named_owner g b argument;
     let index := local - 1;
     let at    := node_start b argument;
+    let ty    := match local with
+      | 0 -> 0
+      | _ -> local_type g index;
     match true with
       | _ when local = 0               -> lower g b argument
-      | _ when local_entry g index = 0 -> failed_pair (refuse g violated_ownership at)
-      | _ -> (loan_type (local_type g index), local_operand g index)
+      | _ when local_entry g index = 0 -> failed_pair (moved_away g ty at)
+      | _                              -> (loan_type ty, local_operand g index)
   )
 
-// A cell that a call or a write has been lent may not move while the rest
+// What a call, a write or an index has been lent may not move while the rest
 // of the arguments runs, as in f c (close c).
 let still_lent :=
   | (g b : bytes) (argument : u32) : bool -> (
-    let local := named_cell g b argument;
+    let local := named_owner g b argument;
     match local with
       | 0 -> true
       | _ -> 0 < local_entry g (local - 1)
@@ -93,7 +103,7 @@ let write_cell :=
       | _ when contents = 0                -> failed_pair (lacking g lacking_input at)
       | _ when 0 < next_sibling b contents -> failed_pair (lacking g lacking_input at)
       | _ when 0 < first -> not_lowered g (node_start b target)
-      | _                -> lend_cell g b target;
+      | _                -> lend_local g b target;
     let made := is_cell found;
     let lent := match made with
       | true  -> loan_type found
@@ -102,8 +112,9 @@ let write_cell :=
       | true  -> push_unwind g unwind_cell cell at
       | false -> 0;
     match true with
-      | _ when generation_failed g     -> (0, 0)
-      | _ when opposite (is_loan lent) -> mistyped g b target
+      | _ when generation_failed g              -> (0, 0)
+      | _ when opposite (is_loan lent)          -> mistyped g b target
+      | _ when is_array (lent - type_loan_base) -> mistyped g b target
       | _ -> (
         let _ := replace_contents g b target contents cell (lent_contents lent) at;
         let _ := match made with
@@ -144,20 +155,21 @@ let replace_contents :=
   )
 
 // How an argument waits on the unwind stack while the later ones run: an
-// owned one as a live entry, a cell made for a loan as one that the caller
-// keeps, and a copy as a dead one. The evaluator drops such a cell with the
+// owned one as a live entry, a cell or an array made for a loan as one that the
+// caller keeps, and a copy as a dead one. The evaluator drops such a cell with the
 // callee's inputs, the last first, and the caller drops it after them. That
 // is the same order unless an owned argument stands before the cell, which
-// is unsupported if the drop of the cell can be seen.
+// is unsupported if the drop of the cell can be seen. That of an array never can.
 let waiting_action :=
   | (g : bytes) (found expected count at : u32) : u32 -> (
     let lent := match is_loan expected with
-      | true  -> is_cell found
+      | true  -> lendable found
       | false -> false;
     let top := unwind_count g;
     match true with
       | _ when opposite (owned found) -> 0
       | _ when opposite lent          -> drop_action found
+      | _ when is_array found         -> unwind_block_lent
       | _ when opposite (owned (cell_inside found)) -> unwind_lent
       | _ when owned_waiting g (top - count) top    -> lacking g lacking_expression at
       | _                                           -> unwind_lent
@@ -169,26 +181,29 @@ let owned_waiting :=
     | true  -> match unwind_action g entry with
       | 0 -> owned_waiting g floor (entry - 1)
       | 7 -> owned_waiting g floor (entry - 1)
+      | 8 -> owned_waiting g floor (entry - 1)
+      | 9 -> owned_waiting g floor (entry - 1)
       | _ -> true
 
-// Whether an entry from entry down to floor is such a cell.
-let lends_cell :=
+// Whether an entry from entry down to floor is such a cell or array.
+let lends_made :=
   | (g : bytes) (floor entry : u32) : bool -> match floor < entry with
     | false -> false
     | true  -> match unwind_action g entry with
       | 7 -> true
-      | _ -> lends_cell g floor (entry - 1)
+      | 9 -> true
+      | _ -> lends_made g floor (entry - 1)
 
-// The type that an argument has for its input: a cell lent to a loan of it
-// passes as that loan.
+// The type that an argument has for its input: a cell or an array lent to a loan of
+// it passes as that loan.
 let passed_type :=
   | (found expected : u32) : u32 -> match is_loan expected with
     | false -> found
-    | true  -> match is_cell found with
+    | true  -> match lendable found with
       | true  -> loan_type found
       | false -> found
 
-// Whether every cell that the arguments from argument on lend to the
+// Whether every local that the arguments from argument on lend to the
 // function index is still held once all of them ran. A moved one is an
 // ownership error there.
 let loans_held :=
@@ -211,7 +226,7 @@ let loans_held :=
     )
 
 // A call takes its arguments off the unwind stack, from the entry after
-// base up to top, but the caller keeps the cells that it lent. Return how
+// base up to top, but the caller keeps the cells and arrays that it lent. Return how
 // many there are, which now stand right above base.
 let keep_lent :=
   | (g : bytes) (base entry top kept : u32) : u32 -> match entry < top with
@@ -219,22 +234,29 @@ let keep_lent :=
       let _ := pop_unwind g (top - base - kept);
       kept
     )
-    | true  -> match unwind_action g (entry + 1) with
-      | 7 -> (
-        let record := unwind_record (base + kept + 1);
-        let _      := store_word g (record + 4) (unwind_operand g (entry + 1));
-        let _      := store_word g record unwind_cell;
-        keep_lent g base (entry + 1) top (kept + 1)
-      )
-      | _ -> keep_lent g base (entry + 1) top kept
+    | true  -> (
+      let drop := match unwind_action g (entry + 1) with
+        | 7 -> unwind_cell
+        | 9 -> unwind_block
+        | _ -> 0;
+      let record := unwind_record (base + kept + 1);
+      match drop with
+        | 0 -> keep_lent g base (entry + 1) top kept
+        | _ -> (
+          let _ := store_word g (record + 4) (unwind_operand g (entry + 1));
+          let _ := store_word g record drop;
+          keep_lent g base (entry + 1) top (kept + 1)
+        )
+    )
 
-// The call has returned, so the cells that it was lent go, the last first.
+// The call has returned, so what it was lent goes, the last first.
 let drop_lent :=
   | (g : bytes) (count at : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
-      let _ := emit_statement g unwind_cell (unwind_operand g (unwind_count g)) at;
-      let _ := pop_unwind g 1;
+      let last := unwind_count g;
+      let _    := emit_statement g (unwind_action g last) (unwind_operand g last) at;
+      let _    := pop_unwind g 1;
       drop_lent g (count - 1) at
     )
 

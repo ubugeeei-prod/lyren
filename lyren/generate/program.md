@@ -46,8 +46,8 @@ An arena counts every request and gets no slot back, as
 test. The heap serves as long as a slot is left and fails with `oom` then.
 
 The machine takes 15 MiB, the most that a program may ask for, and touches
-only what it uses. It holds 262,144 slots, 262,144 built texts with 8 MiB of
-bytes, 65,536 cells and 256 providers. A full table is a limit, but a heap
+only what it uses. It holds 262,144 slots, 262,144 built texts with 6 MiB of
+bytes, 2 MiB of [arrays](arrays.md), 65,536 cells and 256 providers. A full table is a limit, but a heap
 without slots is `oom`, which an `attempt` handles.
 
 Two limits of B0 stay whatever the memory. It has 255 frames, so about 230

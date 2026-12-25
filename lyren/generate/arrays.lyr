@@ -1,0 +1,270 @@
+// Arrays: the literal [x, y, z], the element xs[i] and the loan of an array that a
+// call takes for a ref input, see cells.lyr. An array is a block of the machine,
+// whose handle is its value, and the block holds the words of its elements one
+// after another. It is no slot of a provider: making one requests nothing and
+// prints nothing, and it is dropped where its owner ends, as a slot is.
+
+// A literal that is checked against array t n has n elements of the type t. Without
+// a type around it the first element that is more than numerals gives the type of
+// all, as a numeral takes its type from the others. Numerals alone are of u32 then,
+// and byte 125 notes that guess, see mismatched.
+let lower_array :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let at      := node_start b node;
+    let inner   := child_of b node;
+    let written := marked_type g b node;
+    let first   := match node_kind b inner = tree_tuple with
+      | true  -> child_of b inner
+      | false -> inner;
+    let count := count_nodes b first 0;
+    match true with
+      | _ when node_kind b inner = tree_sequence -> not_lowered g at
+      | _ when written = 0 -> guess_elements g b first count at
+      | _ when opposite (array_length g written = count) ->
+        failed_pair (refuse g violated_type at)
+      | _ -> fill_array g b first (array_element g written) 0 0 count at
+  )
+
+let count_nodes :=
+  | (b : bytes) (node count : u32) : u32 -> match node with
+    | 0 -> count
+    | _ -> count_nodes b (next_sibling b node) (count + 1)
+
+let guess_elements :=
+  | (g b : bytes) (first count at : u32) : (u32, u32) -> (
+    let typed := typed_element b first;
+    match typed with
+      | _ when first = 0 -> not_lowered g at
+      | 0 -> (
+        let _ := guess_type g type_word;
+        fill_array g b first type_word 0 0 count at
+      )
+      | _ -> (
+        let (ty, operand) := lower g b typed;
+        match true with
+          | _ when generation_failed g     -> (0, 0)
+          | _ when opposite (printable ty) -> not_lowered g (node_start b typed)
+          | _ -> (
+            let _ := match ty = type_string with
+              | true  -> guess_type g ty
+              | false -> 0;
+            fill_array g b first ty typed operand count at
+          )
+      )
+  )
+
+// The first element that is more than numerals, or zero. It runs before the
+// numerals in front of it, which do nothing that shows.
+let typed_element :=
+  | (b : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ when open_operand b element -> typed_element b (next_sibling b element)
+    | _                             -> element
+
+// The elements wait on the unwind stack as dead entries until all of them ran. Then
+// the block is made and filled, so no failure can find it half full. early is the
+// element that ran already and operand its value, or zero.
+let fill_array :=
+  | (g b : bytes) (first element early operand count at : u32) : (u32, u32) -> (
+    let words := lower_elements g b first element early operand 0;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let block := fresh_variable g at;
+        let entry := unwind_count g - words + 1;
+        let _     := note_effect g;
+        let _     := emit_binding g block;
+        let _     := emit_text    g "block_new m ";
+        let _     := emit_decimal g words;
+        let _     := emit_byte    g 59;
+        let _     := match words with
+          | 0 -> 0
+          | _ -> (
+            let _ := reserve_wildcard g at;
+            let _ := emit_on_line g 0 "let _ := ";
+            put_words g b block entry 0 words
+          );
+        let _ := pop_unwind g words;
+        (array_type g element count at, block)
+      )
+  )
+
+let lower_elements :=
+  | (g b : bytes) (node element early operand count : u32) : u32 -> match true with
+    | _ when node = 0            -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let at := node_start b node;
+      let (found, value) := match node = early with
+        | true  -> (element, operand)
+        | false -> (
+          let _ := expect g b node element;
+          lower g b node
+        );
+      let taken := match generation_failed g with
+        | true  -> 0
+        | false -> checked_type g b node found element;
+      let words := match taken with
+        | 0 -> 0
+        | _ -> push_words g taken value 0 0 at;
+      lower_elements g b (next_sibling b node) element early operand (count + words)
+    )
+
+// One statement stores all words, since every statement takes a word of the frame.
+let put_words :=
+  | (g b : bytes) (block entry index words : u32) : u32 -> match index = words with
+    | true  -> emit_byte g 59
+    | false -> (
+      let _ := match index with
+        | 0 -> 0
+        | _ -> emit_on_line g 2 "+ ";
+      let _ := emit_text     g "block_put m ";
+      let _ := emit_variable g block;
+      let _ := emit_byte     g 32;
+      let _ := emit_decimal  g index;
+      let _ := emit_byte     g 32;
+      let _ := emit_operand g b (unwind_operand g entry);
+      put_words g b block (entry + 1) (index + 1) words
+    )
+
+// xs[i] selects the array, runs i and reads the element where it is. A local lends
+// its array meanwhile. An array that no local holds, as a call's result, belongs to
+// the expression, which drops it once it has the element or when i fails.
+let lower_index :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let operand := first_child b node;
+    let index   := child_of b (next_sibling b operand);
+    let at      := node_start b node;
+    let (found, block) := lend_local g b operand;
+    let lent  := is_loan found;
+    let array := match lent with
+      | true  -> found - type_loan_base
+      | false -> found;
+    match true with
+      | _ when generation_failed g       -> (0, 0)
+      | _ when index = 0                 -> not_lowered g at
+      | _ when 0 < next_sibling b index  -> not_lowered g at
+      | _ when opposite (is_array array) -> unindexed g array (node_start b index)
+      | _ -> (
+        let element := array_element g array;
+        let _       := match lent with
+          | true  -> 0
+          | false -> push_unwind g unwind_block block at;
+        let place := lower_place g b index (array_length g array);
+        let _     := match still_lent g b operand with
+          | true  -> 0
+          | false -> refuse g violated_ownership (node_start b operand);
+        let value := read_element g b block place element at;
+        let _     := match lent with
+          | true  -> 0
+          | false -> (
+            let _ := emit_statement g unwind_block block at;
+            pop_unwind g 1
+          );
+        (element, value)
+      )
+  )
+
+// Chapter 14 rejects s[i] on a text, and a number, a bool and unit hold no elements.
+let unindexed :=
+  | (g : bytes) (ty at : u32) : (u32, u32) -> match true with
+    | _ when ty = type_option -> not_lowered g at
+    | _ when is_fin ty        -> not_lowered g at
+    | _ when printable ty     -> failed_pair (refuse g violated_type at)
+    | _                       -> not_lowered g at
+
+// The word of an index that is below the length, by its numeral, its type fin n or
+// the guards and the mask that evidence.lyr reads. A numeral that is not, is a type
+// error, and an index that nothing proves is unsupported.
+let lower_place :=
+  | (g b : bytes) (index length : u32) : u32 -> (
+    let whole := unwrapped b index;
+    let at    := node_start b index;
+    match numeral_node b whole with
+      | true  -> bounded_numeral g b whole length at
+      | false -> (
+        let (ty, operand) := lower g b index;
+        let known := match is_fin ty with
+          | true  -> opposite (length < fin_bound g ty)
+          | false -> index_proved g b whole ty length;
+        let fits := match is_fin ty with
+          | true  -> true
+          | false -> integer_type ty;
+        match true with
+          | _ when generation_failed g -> 0
+          | _ when opposite fits       -> refuse g violated_type at
+          | _ when opposite known      -> lacking g lacking_expression at
+          | _                          -> operand
+      )
+  )
+
+// A numeral below a bound is its own operand. Another one is a type error, but one
+// that is not spelled in decimal digits is unsupported.
+let bounded_numeral :=
+  | (g b : bytes) (numeral bound at : u32) : u32 -> (
+    let (status, value) := numeral_bits b numeral;
+    match true with
+      | _ when status = literal_wide -> refuse g violated_type at
+      | _ when 0 < status            -> lacking g lacking_expression at
+      | _ when numeral_below_zero b numeral -> refuse g violated_type at
+      | _ when value < bound                -> numeral
+      | _                                   -> refuse g violated_type at
+  )
+
+// Read the words of an element into variables in a row.
+let read_element :=
+  | (g b : bytes) (block place ty at : u32) : u32 -> (
+    let words := words_of ty;
+    match words with
+      | 0 -> 0
+      | _ -> (
+        let first := begin_words g words at;
+        let _     := read_words g b block place words 0;
+        first
+      )
+  )
+
+let read_words :=
+  | (g b : bytes) (block place width i : u32) : u32 -> match i = width with
+    | true  -> (
+      let _ := end_list g width;
+      emit_byte g 59
+    )
+    | false -> (
+      let scaled := match width with
+        | 1 -> 0
+        | _ -> width;
+      let _ := emit_comma g width i;
+      let _ := emit_text     g "block_word m ";
+      let _ := emit_variable g block;
+      let _ := emit_text     g " (";
+      let _ := emit_operand g b     place;
+      let _ := emit_offset  g " * " scaled;
+      let _ := emit_offset  g " + " i;
+      let _ := emit_byte g 41;
+      read_words g b block place width (i + 1)
+    )
+
+// What main gives as an array prints as its literal spells it, [7, 5, 12], each
+// element as say_value of tuples.lyr says it.
+let emit_array_report :=
+  | (g b : bytes) (ty : u32) : u32 -> (
+    let element := array_element g ty;
+    let words   := words_of element;
+    let _ := emit_text g "\nlet say_items :=\n  | (m : bytes) (array i : u32) : u32";
+    let _ := emit_text g " -> match i < ";
+    let _ := emit_decimal g (array_length g ty);
+    let _ := emit_text    g " with\n    | false -> 0\n    | true  -> (";
+    let _ := emit_text    g "\n      let _ := match i with\n        | 0 -> 0";
+    let _ := emit_text    g "\n        | _ -> say m \", \";";
+    let _ := emit_text    g "\n      let at := i * ";
+    let _ := emit_decimal g words;
+    let _ := emit_text    g ";\n      let _ := say m \"";
+    let _ := say_value g b element element_word;
+    let _ := emit_text g "\";\n      say_items m array (i + 1)\n    )\n";
+    let _ := emit_text g "\nlet report_array :=\n  | (m : bytes) (outcome result";
+    let _ := emit_text g " : u32) : u32 -> match outcome with\n    | 0 -> (";
+    let _ := emit_text g "\n      let _ := say m \"value [\";";
+    let _ := emit_text g "\n      let _ := say_items m result 0;";
+    emit_text g "\n      say m \"]\\n\"\n    )\n    | _ -> 0\n"
+  )

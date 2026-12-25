@@ -6,7 +6,8 @@
 // Each product type has one entry, in both filters, so equal types are equal
 // words: the place of the entry times 32 and how many words a value takes. A
 // record is a type of its own, so its entry names its declaration. The table
-// starts at generate_product_base:
+// starts at generate_product_base, and an array and a fin have entries there too,
+// see composed.lyr:
 //
 //   0    how many words the entries take
 //   4    how many types of parts wait at the far end, see keep_part
@@ -39,12 +40,13 @@ let product_entry :=
 let product_word :=
   | (place : u32) : u32 -> generate_product_base + 8 + place * 4
 
-// What a product may hold and a program prints: a number, a bool, unit, text, an
-// option of a word or a product of these. They copy and reach no provider, so a
-// function value may hold them too.
+// What a product or an array may hold and a program prints: a number, a fin, a bool,
+// unit, text, an option of a word or a product of these. They copy and reach no
+// provider, so a function value may hold them too.
 let printable :=
   | (ty : u32) : bool -> match true with
     | _ when number_type ty   -> true
+    | _ when is_fin ty        -> true
     | _ when ty = type_bool   -> true
     | _ when ty = type_option -> true
     | _ when is_text ty       -> true
@@ -219,15 +221,24 @@ let close_product :=
         let _     := store_word g (product_word used) count;
         let _     := store_word g (product_word (used + 1)) owner;
         let words := take_parts g (used + 2) waiting count 0;
-        let place := find_product g used 0;
-        let _     := spend_steps g (used / 8);
-        let _     := match place = used with
-          | true  -> store_word g generate_product_base end
-          | false -> 0;
+        let place := keep_entry g end;
         match 15 < words with
           | true  -> lacking g feature at
           | false -> type_product_base + place * 32 + words
       )
+  )
+
+// The place of the entry after the others, which stays up to end when no earlier one
+// is the same.
+let keep_entry :=
+  | (g : bytes) (end : u32) : u32 -> (
+    let draft := load_word g generate_product_base;
+    let place := find_product g draft 0;
+    let _     := spend_steps g (draft / 8);
+    let _     := match place = draft with
+      | true  -> store_word g generate_product_base end
+      | false -> 0;
+    place
   )
 
 // Write the types in the order of the parts. Return how many words they take.
@@ -270,14 +281,16 @@ let lent_node :=
       | _                              -> target
   )
 
-// The loan of a cell names the cell. Nothing changes a value while it is lent, so
-// the loan of one that copies is a copy, as ref point is for a record of words.
+// The loan of a cell or an array names its owner. Nothing changes a value while it
+// is lent, so the loan of one that copies is a copy, as ref point is for a record
+// of words.
 let lent_type :=
   | (g b : bytes) (lent feature at : u32) : u32 -> (
     let ty := value_type g b (unwrapped b lent) feature;
     match true with
       | _ when generation_failed g -> 0
       | _ when is_cell ty          -> loan_type ty
+      | _ when is_array ty         -> loan_type ty
       | _ when printable ty        -> ty
       | _                          -> lacking g lacking_name at
   )

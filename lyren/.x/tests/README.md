@@ -434,9 +434,9 @@ status.
   rejected compile, a failed or a trapped program, `fail oom`, another
   value, other entries or any other event before `heap` never earn a
   pass.
-- The generator reports an integer in decimal, unit as `()`, an option of a
-  word as its constructor applies and text between quotes, and refuses
-  any other value. It runs a text literal, decoded, rendered and spelled
+- The generator reports a number in decimal, unit as `()`, an option of a
+  word as its constructor applies, text between quotes, and a tuple and an array
+  of these as they are written, and refuses any other value. It runs a text literal, decoded, rendered and spelled
   as the evaluator decodes, renders and spells it, with holes of an
   integer or a text, as in
   `native heap 0 success value "hello Lyren", native pass` for
@@ -534,15 +534,18 @@ cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lyr |
 t=$(dirname "$(cat .work/boot-path)")/workspace-tools
 e=lyren/elaborate
 g=lyren/generate
-cat lyren/syntax/arena.lyr "$e/tree.lyr" "$g"/{arena,declarations,letters,report}.lyr \
+cat lyren/syntax/arena.lyr "$e/tree.lyr" \
+  "$g"/{arena,names,declarations,products,composed,letters,report}.lyr \
   lyren/syntax/{text,fragments}.lyr "$g/collect.lyr" |
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
-cat lyren/syntax/arena.lyr "$e/tree.lyr" \
-  "$g"/{arena,declarations,letters,report,emit}.lyr \
-  "$g"/{expressions,applications,handlers,functions,recursion,instances}.lyr \
-  "$g"/{closures,arrows,regions,boxes,matches,patterns}.lyr \
-  "$g"/{decisions,comparisons,bits,integers,wide,division}.lyr \
-  "$g"/{overflow,cells,queries,floats}.lyr lyren/interpret/literals.lyr \
+cat "$g/memory.lyr" lyren/syntax/arena.lyr "$e/tree.lyr" \
+  "$g"/{arena,names,declarations,products,composed,letters,report}.lyr \
+  "$g"/{emit,expressions,values,tuples,records,applications}.lyr \
+  "$g"/{handlers,functions}.lyr \
+  "$g"/{recursion,instances,closures,arrows,futures,regions,boxes}.lyr \
+  "$g"/{matches,patterns,decisions,comparisons,bits,integers,wide}.lyr \
+  "$g"/{division,overflow,cells,arrays,evidence,queries,floats}.lyr \
+  lyren/interpret/literals.lyr \
   lyren/compiler/layout/extents.lyr "$e/layouts.lyr" "$g/main.lyr" |
   "$work/trim" | "$work/c0_wide" | "$work/lower" > "$work/generate"
 d=lyren/compiler/dependent
