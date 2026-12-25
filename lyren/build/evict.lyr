@@ -93,17 +93,6 @@ let line_count :=
 // columns below. One whose name has no bytes is free, as more than half are.
 let table := new (input : bytes, cells : bytes, rows : u32)
 
-// Where the input has the name.
-let name_start : u32 := 0
-
-let name_size : u32 := 1
-
-// What the files take.
-let kib_sum : u32 := 2
-
-// The last note about it, from 1 on.
-let last_note : u32 := 3
-
 // Each of these is 1 or 0.
 let in_graph : u32 := 4
 
@@ -119,20 +108,101 @@ let table_for :=
     table (input := input, cells := alloc (rows * columns * 4), rows := rows)
   )
 
-let cell :=
-  | (table (cells := cells, ..) : table) (row column : u32) : u32 ->
-    load cells (row * columns + column)
+// A line of wc has the bytes of a file and its path. The last one has the sum
+// and no path. A name with a line end makes lines that are no paths either.
+let line := (
+  | file (start : u32, stop : u32, kib : u32) // where the name below .work is
+  | other_line
+)
 
-let set_cell :=
-  | (table (cells := cells, ..) : table) (row column word : u32) : u32 ->
-    store cells word (row * columns + column)
-
-let name_of :=
-  | (entries : table) (row : u32) : bytes -> (
+let add_files :=
+  | (entries : table) (root : bytes) (at : u32) : u32 -> (
     let table (input := input, ..) := entries;
-    let start := cell entries row name_start;
-    slice start (start + cell entries row name_size) input
+    match at with
+      | _ when at < size input -> (
+        let _ := match line_at input root at with
+          | other_line -> 0
+          | file (start := start, stop := stop, kib := kib) ->
+            slice start stop input |> add_file entries start kib;
+        scan.next_line input at |> add_files entries root
+      )
+      | _                      -> 0
   )
+
+let line_at :=
+  | (input root : bytes) (at : u32) : line -> (
+    let digits := scan.past_blanks input at;
+    let path   := scan.past_digits input digits + 1;
+    match find.is_at root input path with
+      | false -> other_line
+      | true  -> file (
+        start := path + size root,
+        stop  := scan.line_end input at,
+        kib   := (decimal_at input digits + 1023) / 1024,
+      )
+  )
+
+// Where the input has the name.
+let name_start : u32 := 0
+
+let name_size : u32 := 1
+
+// What the files take.
+let kib_sum : u32 := 2
+
+let file_kind := (
+  | product_file
+  | key_file
+)
+
+let add_file :=
+  | (entries : table) (start kib : u32) (name : bytes) : u32 -> (
+    let whole := owner name;
+    let row   := row_of entries whole;
+    let _     := set_cell entries row name_start start;
+    let _     := set_cell entries row name_size (size whole);
+    let _     := set_cell entries row kib_sum (cell entries row kib_sum + kib);
+    match kind_of name with
+      | key_file     -> set_cell entries row has_key 1
+      | product_file -> 0
+  )
+
+// Where a file lies below .work.
+let place := (
+  | top
+  | below (folder : bytes, leaf : bytes)
+  | deep  bytes
+)
+
+// The entry that a file belongs to.
+let owner :=
+  | (name : bytes) : bytes -> match place_of name with
+    | top    -> name
+    | deep _ -> stem name
+    | below (folder := folder, ..) -> match true with
+      | _ when same folder "linked" -> stem name
+      | _                           -> name
+
+let place_of :=
+  | (name : bytes) : place -> match split.once "/" name with
+    | split.whole -> top
+    | split.parted (before := folder, after := rest) -> match split.once "/" rest with
+      | split.whole -> below (folder := folder, leaf := rest)
+      | split.parted (before := package, ..) -> deep package
+
+// A key and an object stand beside a product. So does what an interrupted
+// lyren could not move there, with a number behind the name.
+let stem :=
+  | (name : bytes) : bytes -> match find.last "." name with
+    | find.missing  -> name
+    | find.found at -> (
+      let ending := drop (at + 1) name;
+      match true with
+        | _ when same ending "key" -> take at name
+        | _ when same ending "o"   -> take at name
+        | _ when scan.past_digits ending 0 = size ending -> take at name
+        | _                                              -> name
+    )
 
 // The row of a name, or the free one that it can have.
 let row_of :=
@@ -158,65 +228,13 @@ let has_name :=
       | false -> false
   )
 
-// Set a word of an entry, if it has files.
-let mark :=
-  | (entries : table) (column word : u32) (name : bytes) : u32 -> (
-    let row := row_of entries name;
-    match cell entries row name_size with
-      | 0 -> 0
-      | _ -> set_cell entries row column word
-  )
+let cell :=
+  | (table (cells := cells, ..) : table) (row column : u32) : u32 ->
+    load cells (row * columns + column)
 
-// A line of wc has the bytes of a file and its path. The last one has the sum
-// and no path. A name with a line end makes lines that are no paths either.
-let line := (
-  | file (start : u32, stop : u32, kib : u32) // where the name below .work is
-  | other_line
-)
-
-let line_at :=
-  | (input root : bytes) (at : u32) : line -> (
-    let digits := scan.past_blanks input at;
-    let path   := scan.past_digits input digits + 1;
-    match find.is_at root input path with
-      | false -> other_line
-      | true  -> file (
-        start := path + size root,
-        stop  := scan.line_end input at,
-        kib   := (decimal_at input digits + 1023) / 1024,
-      )
-  )
-
-let add_files :=
-  | (entries : table) (root : bytes) (at : u32) : u32 -> (
-    let table (input := input, ..) := entries;
-    match at with
-      | _ when at < size input -> (
-        let _ := match line_at input root at with
-          | other_line -> 0
-          | file (start := start, stop := stop, kib := kib) ->
-            slice start stop input |> add_file entries start kib;
-        scan.next_line input at |> add_files entries root
-      )
-      | _                      -> 0
-  )
-
-let add_file :=
-  | (entries : table) (start kib : u32) (name : bytes) : u32 -> (
-    let whole := owner name;
-    let row   := row_of entries whole;
-    let _     := set_cell entries row name_start start;
-    let _     := set_cell entries row name_size (size whole);
-    let _     := set_cell entries row kib_sum (cell entries row kib_sum + kib);
-    match kind_of name with
-      | key_file     -> set_cell entries row has_key 1
-      | product_file -> 0
-  )
-
-let file_kind := (
-  | product_file
-  | key_file
-)
+let set_cell :=
+  | (table (cells := cells, ..) : table) (row column word : u32) : u32 ->
+    store cells word (row * columns + column)
 
 let kind_of :=
   | (name : bytes) : file_kind -> match find.last ".key" name with
@@ -225,42 +243,8 @@ let kind_of :=
       | _ when at + 4 = size name -> key_file
       | _                         -> product_file
 
-// Where a file lies below .work.
-let place := (
-  | top
-  | below (folder : bytes, leaf : bytes)
-  | deep  bytes
-)
-
-let place_of :=
-  | (name : bytes) : place -> match split.once "/" name with
-    | split.whole -> top
-    | split.parted (before := folder, after := rest) -> match split.once "/" rest with
-      | split.whole -> below (folder := folder, leaf := rest)
-      | split.parted (before := package, ..) -> deep package
-
-// The entry that a file belongs to.
-let owner :=
-  | (name : bytes) : bytes -> match place_of name with
-    | top    -> name
-    | deep _ -> stem name
-    | below (folder := folder, ..) -> match true with
-      | _ when same folder "linked" -> stem name
-      | _                           -> name
-
-// A key and an object stand beside a product. So does what an interrupted
-// lyren could not move there, with a number behind the name.
-let stem :=
-  | (name : bytes) : bytes -> match find.last "." name with
-    | find.missing  -> name
-    | find.found at -> (
-      let ending := drop (at + 1) name;
-      match true with
-        | _ when same ending "key" -> take at name
-        | _ when same ending "o"   -> take at name
-        | _ when scan.past_digits ending 0 = size ending -> take at name
-        | _                                              -> name
-    )
+// The last note about it, from 1 on.
+let last_note : u32 := 3
 
 // The product and the plan of a build have the same last use.
 let add_notes :=
@@ -276,6 +260,15 @@ let add_notes :=
       add_notes entries rest (number + 1)
     )
 
+// Set a word of an entry, if it has files.
+let mark :=
+  | (entries : table) (column word : u32) (name : bytes) : u32 -> (
+    let row := row_of entries name;
+    match cell entries row name_size with
+      | 0 -> 0
+      | _ -> set_cell entries row column word
+  )
+
 // The product of //PACKAGE:TARGET TAB PROFILE TAB SUFFIX.
 let product_of :=
   | (made : bytes) : bytes -> (
@@ -284,6 +277,19 @@ let product_of :=
     let package := slice 2 colon label |> replace "/" "+";
     let target  := drop (colon + 1) label;
     concat [field 1 made, "/", package, "/", target, field 2 made]
+  )
+
+// A field of a row that tabs part. The first one is 0.
+let field :=
+  | (index : u32) (row : bytes) : bytes -> field_from index row 0
+
+let field_from :=
+  | (index : u32) (row : bytes) (at : u32) : bytes -> (
+    let stop := scan.until 9 row at;
+    match index with
+      | 0 -> slice at stop row
+      | _ when stop = size row -> ""
+      | _                      -> field_from (index - 1) row (stop + 1)
   )
 
 // The ending that a profile gives to its programs.
@@ -323,19 +329,6 @@ let add_graph :=
           | _                          -> add_graph entries rest outputs package
       )
 
-// A field of a row that tabs part. The first one is 0.
-let field :=
-  | (index : u32) (row : bytes) : bytes -> field_from index row 0
-
-let field_from :=
-  | (index : u32) (row : bytes) (at : u32) : bytes -> (
-    let stop := scan.until 9 row at;
-    match index with
-      | 0 -> slice at stop row
-      | _ when stop = size row -> ""
-      | _                      -> field_from (index - 1) row (stop + 1)
-  )
-
 // A native program has no ending.
 let ending_of :=
   | (backend : bytes) : bytes -> match true with
@@ -344,16 +337,6 @@ let ending_of :=
     | _ when find.is_at "wasm" backend 0  -> ".wasm"
     | _ when find.is_at "wasip" backend 0 -> ".wasm"
     | _                                   -> ""
-
-let add_programs :=
-  | (entries : table) (outputs : [output]) (package target : bytes) : u32 ->
-    match outputs with
-      | [] -> 0
-      | [output (profile := profile, ending := ending), ..rest] -> (
-        let name := concat [profile, "/", package, "/", target, ending];
-        let _    := mark entries in_graph 1 name;
-        add_programs entries rest package target
-      )
 
 // Only a B0 profile builds a library by itself.
 let add_libraries :=
@@ -368,6 +351,16 @@ let add_libraries :=
         add_libraries entries rest package target
       )
 
+let add_programs :=
+  | (entries : table) (outputs : [output]) (package target : bytes) : u32 ->
+    match outputs with
+      | [] -> 0
+      | [output (profile := profile, ending := ending), ..rest] -> (
+        let name := concat [profile, "/", package, "/", target, ending];
+        let _    := mark entries in_graph 1 name;
+        add_programs entries rest package target
+      )
+
 // The rows of a root alone, which a command for file suites has, name no
 // target. Then no product is known to be one that nothing names.
 let view := (
@@ -375,18 +368,28 @@ let view := (
   | root_rows
 )
 
-let view_of :=
-  | (graph : [bytes]) : view -> match graph with
-    | [] -> root_rows
-    | [row, ..rest] -> match true with
-      | _ when find.is_at "package\t" row 0 -> whole_graph
-      | _                                   -> view_of rest
-
 let standing := (
   | foreign // Not from lyren, so it does not count.
   | stays
   | may_go
 )
+
+// The entries that may go, and what all of them take.
+let weighed :=
+  | (entries : table) (budget : u32) (seen : view) (row : u32) (open : [u32])
+    (sum : u32) : ([u32], u32) -> (
+    let table (rows := rows, ..) := entries;
+    let next := row + 1;
+    match row with
+      | _ when row = rows -> (open, sum)
+      | _ -> (
+        let kib := cell entries row kib_sum;
+        match standing_of entries budget seen row with
+          | foreign -> weighed entries budget seen next open sum
+          | stays   -> weighed entries budget seen next open (sum + kib)
+          | may_go  -> weighed entries budget seen next [row, ..open] (sum + kib)
+      )
+  )
 
 let standing_of :=
   | (entries : table) (budget : u32) (seen : view) (row : u32) : standing -> (
@@ -411,6 +414,13 @@ let standing_of :=
         | _ -> named entries seen row
   )
 
+let name_of :=
+  | (entries : table) (row : u32) : bytes -> (
+    let table (input := input, ..) := entries;
+    let start := cell entries row name_start;
+    slice start (start + cell entries row name_size) input
+  )
+
 // A budget of 0 leaves only the products of targets, since lyren can make all
 // else again.
 let kept :=
@@ -426,22 +436,12 @@ let named :=
         | root_rows   -> stays
       | _ -> stays
 
-// The entries that may go, and what all of them take.
-let weighed :=
-  | (entries : table) (budget : u32) (seen : view) (row : u32) (open : [u32])
-    (sum : u32) : ([u32], u32) -> (
-    let table (rows := rows, ..) := entries;
-    let next := row + 1;
-    match row with
-      | _ when row = rows -> (open, sum)
-      | _ -> (
-        let kib := cell entries row kib_sum;
-        match standing_of entries budget seen row with
-          | foreign -> weighed entries budget seen next open sum
-          | stays   -> weighed entries budget seen next open (sum + kib)
-          | may_go  -> weighed entries budget seen next [row, ..open] (sum + kib)
-      )
-  )
+let view_of :=
+  | (graph : [bytes]) : view -> match graph with
+    | [] -> root_rows
+    | [row, ..rest] -> match true with
+      | _ when find.is_at "package\t" row 0 -> whole_graph
+      | _                                   -> view_of rest
 
 // Merge sort in the order in which entries go.
 let sorted :=
@@ -569,6 +569,13 @@ let print_unless_key :=
       keys
     )
 
+let print_path :=
+  | (path : bytes) : u32 -> (
+    let _ := print.text path;
+    let _ := write 0;
+    0
+  )
+
 let print_paths :=
   | (paths : [bytes]) : u32 -> match paths with
     | [] -> 0
@@ -576,10 +583,3 @@ let print_paths :=
       let _ := print_path path;
       print_paths rest
     )
-
-let print_path :=
-  | (path : bytes) : u32 -> (
-    let _ := print.text path;
-    let _ := write 0;
-    0
-  )

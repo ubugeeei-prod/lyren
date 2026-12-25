@@ -1,25 +1,26 @@
 // Input bytes occupy 1..65535. Every row is referenced by its byte offset.
 // Parallel tables hold the owning member, DFS state and ordered results.
 // A failed check prints E<code> and stops.
-let check :=
-  | (ok : bool) (code : u32) : u32 -> match ok with
-    | true  -> 0
-    | false -> (
-      let _ := write 69;
-      let _ := write (code + 48);
-      let _ := write 10;
-      write 256
-    )
 
-let store :=
-  | (b : bytes) (p n : u32) : u32 -> (
-    let lo := put (b, p, n % 256);
-    let hi := put (b, p + 1, n / 256);
-    n
+// The first line is a request. So are those after it that start with !, as no
+// row of the graph does. Of several requests each gets the plan of a run of its
+// own and a zero byte.
+let main :=
+  | (_ : u32) : u32 -> (
+    let b     := alloc 721000;
+    let _     := ingest b 1;
+    let start := graph_start b (line (b, 1));
+    let _     := index_rows b start 0;
+    let _     := read_profiles b start 1;
+    let _     := link (b, start);
+    match true with
+      | _ when matches b 1 "@plan" 0     -> plan_rows b 0 (every_target b start true)
+      | _ when matches b 1 "@packages" 0 -> render b 0 (every_target b start false)
+      | _ -> (
+        let _ := find_targets b start 1;
+        answers b start 1
+      )
   )
-
-let load :=
-  | (b : bytes) (p : u32) : u32 -> get (b, p) + get (b, p + 1) * 256
 
 let ingest :=
   | (b : bytes) (i : u32) : u32 -> (
@@ -37,175 +38,25 @@ let ingest :=
       )
   )
 
-// The end of a kind, a name or a path, which holds no space. Only the
-// arguments of a program do, and those are copied whole.
-let stop :=
+let check :=
+  | (ok : bool) (code : u32) : u32 -> match ok with
+    | true  -> 0
+    | false -> (
+      let _ := write 69;
+      let _ := write (code + 48);
+      let _ := write 10;
+      write 256
+    )
+
+let graph_start :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 32 -> check false 1
-    | _ when get (b, i) < 32 -> i
-    | _                      -> stop b (i + 1)
-
-let field :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let end      := stop b p;
-    let tab      := check (get (b, end) = 9) 1;
-    let nonempty := check (32 < get (b, end + 1)) 1;
-    end + 1
-  )
-
-let value :=
-  | (b : bytes) (p : u32) : u32 -> field b (field b p)
+    | 33 -> graph_start b (line (b, i))
+    | _  -> i
 
 let line :=
   | (b : bytes, i : u32) : u32 -> match get (b, i) = 10 with
     | true  -> i + 1
     | false -> line (b, i + 1)
-
-let identical :=
-  | (b : bytes) (i j : u32) : bool -> match true with
-    | _ when get (b, i) < 32         -> get (b, j) < 32
-    | _ when get (b, i) = get (b, j) -> identical b (i + 1) (j + 1)
-    | _                              -> false
-
-let matches :=
-  | (b : bytes) (i : u32) (s : bytes) (j : u32) : bool -> match true with
-    | _ when j = size s              -> get (b, i) < 32
-    | _ when get (b, i) = get (s, j) -> matches b (i + 1) s (j + 1)
-    | _                              -> false
-
-let kind :=
-  | (b : bytes, p : u32) : u32 -> get (b, 196608 + p)
-
-let owner :=
-  | (b : bytes, p : u32) : u32 -> load b (65536 + p * 2)
-
-let tag :=
-  | (b : bytes, p : u32) : u32 -> match true with
-    | _ when matches b p "member" 0   -> 2
-    | _ when matches b p "profile" 0  -> 3
-    | _ when matches b p "package" 0  -> 4
-    | _ when matches b p "library" 0  -> 5
-    | _ when matches b p "binary" 0   -> 6
-    | _ when matches b p "suite" 0    -> 6
-    | _ when matches b p "depends" 0  -> 7
-    | _ when matches b p "generate" 0 -> 9
-    | _                               -> check false 1
-
-// A trie rooted at 0 holds members. Each member row roots its own targets.
-// Nodes are byte offsets inside names, so their sibling and terminal row
-// slots never overlap metadata at row starts. First-child links borrow
-// the result table until the last lookup, before DFS.
-let sibling :=
-  | (b : bytes) (node x : u32) : u32 -> match node with
-    | 0 -> 0
-    | _ when get (b, node) = x -> node
-    | _                        -> sibling b (load b (458754 + node * 4)) x
-
-// Each sibling list contains at most one node per printable byte.
-let name_node :=
-  | (b : bytes) (node p : u32) (insert : bool) : u32 ->
-    match get (b, p) < 32 with
-      | true  -> node
-      | false -> (
-        let slot  := 327680 + node * 2;
-        let first := load b slot;
-        let child := sibling b first (get (b, p));
-        match child with
-          | 0 when insert -> (
-            let next  := store b (458754 + p * 4) first;
-            let added := store b slot p;
-            name_node b p (p + 1) insert
-          )
-          | 0 -> 0
-          | _ -> name_node b child (p + 1) insert
-      )
-
-let bind_name :=
-  | (b : bytes) (scope name row : u32) : u32 -> (
-    let node   := name_node b scope name true;
-    let slot   := 458756 + node * 4;
-    let unique := check (load b slot = 0) 3;
-    store b slot row
-  )
-
-let locate :=
-  | (b : bytes) (scope name : u32) : u32 -> (
-    let node  := name_node b scope name false;
-    let found := load b (458756 + node * 4);
-    let known := check (0 < found) 2;
-    found
-  )
-
-// A dot segment is malformed (E1). A .x segment opens a development scope
-// that no product path may enter (E7). Reject .X as well: it names the
-// same directory on a case-insensitive host, and a plan must not depend
-// on the file system of the host that evaluates it. A source is NAME.lyr or
-// NAME.VARIANT.lyr, so one with a third dot is malformed as well.
-let segment_code :=
-  | (b : bytes) (start n : u32) : u32 -> match get (b, start) with
-    | 46 -> match n with
-      | 1 -> 1
-      | 2 -> match get (b, start + 1) with
-        | 46  -> 1
-        | 88  -> 7
-        | 120 -> 7
-        | _   -> 0
-      | _ -> 0
-    | _ when matches b (start + n - 4) ".lyr" 0 ->
-      match dots b start (start + n) 0 < 3 with
-        | true  -> 0
-        | false -> 1
-    | _                                         -> 0
-
-let dots :=
-  | (b : bytes) (i end n : u32) : u32 -> match i = end with
-    | true  -> n
-    | false -> match get (b, i) with
-      | 46 -> dots b (i + 1) end (n + 1)
-      | _  -> dots b (i + 1) end n
-
-let path :=
-  | (b : bytes) (i start : u32) : u32 -> match get (b, i) with
-    | 92 -> check false 1
-    | 47 -> (
-      let _ := segment b start i;
-      path b (i + 1) (i + 1)
-    )
-    | _ when get (b, i) < 32 -> segment b start i
-    | _                      -> path b (i + 1) start
-
-let segment :=
-  | (b : bytes) (start end : u32) : u32 -> (
-    let _    := check (start < end) 1;
-    let code := segment_code b start (end - start);
-    check (code = 0) code
-  )
-
-// A standalone package is the one member of a root in its own directory.
-// Only a member path may be exactly ".", which names that directory.
-let member_path :=
-  | (b : bytes) (t p : u32) : u32 -> match t with
-    | 2 when matches b p "." 0 -> 0
-    | _                        -> path b p p
-
-// The rows of a workspace root start with the word workspace alone.
-let root_row :=
-  | (b : bytes) (i : u32) : bool -> match matches b i "workspace" 0 with
-    | true  -> get (b, i + 9) = 10
-    | false -> false
-
-// A nested package is named by the way to it, as std/num is in std. Return
-// the row of the outermost package, whose member row comes first.
-let outermost :=
-  | (b : bytes) (row name i : u32) : u32 -> match get (b, i) with
-    | 47 -> (
-      let _     := put (b, i, 0);
-      let outer := locate b 0 name;
-      let _     := put (b, i, 47);
-      outer
-    )
-    | _ when get (b, i) < 32 -> row
-    | _                      -> outermost b row name (i + 1)
 
 // Byte 196608 + row holds the row's tag and 65536 + 2 * row its member. A
 // member row has its outermost package there. The members nested in a
@@ -256,6 +107,96 @@ let index_rows :=
       index_rows b (delimiter + 1) active
     )
 
+// The rows of a workspace root start with the word workspace alone.
+let root_row :=
+  | (b : bytes) (i : u32) : bool -> match matches b i "workspace" 0 with
+    | true  -> get (b, i + 9) = 10
+    | false -> false
+
+let matches :=
+  | (b : bytes) (i : u32) (s : bytes) (j : u32) : bool -> match true with
+    | _ when j = size s              -> get (b, i) < 32
+    | _ when get (b, i) = get (s, j) -> matches b (i + 1) s (j + 1)
+    | _                              -> false
+
+let tag :=
+  | (b : bytes, p : u32) : u32 -> match true with
+    | _ when matches b p "member" 0   -> 2
+    | _ when matches b p "profile" 0  -> 3
+    | _ when matches b p "package" 0  -> 4
+    | _ when matches b p "library" 0  -> 5
+    | _ when matches b p "binary" 0   -> 6
+    | _ when matches b p "suite" 0    -> 6
+    | _ when matches b p "depends" 0  -> 7
+    | _ when matches b p "generate" 0 -> 9
+    | _                               -> check false 1
+
+let field :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let end      := stop b p;
+    let tab      := check (get (b, end) = 9) 1;
+    let nonempty := check (32 < get (b, end + 1)) 1;
+    end + 1
+  )
+
+// The end of a kind, a name or a path, which holds no space. Only the
+// arguments of a program do, and those are copied whole.
+let stop :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 32 -> check false 1
+    | _ when get (b, i) < 32 -> i
+    | _                      -> stop b (i + 1)
+
+let value :=
+  | (b : bytes) (p : u32) : u32 -> field b (field b p)
+
+let locate :=
+  | (b : bytes) (scope name : u32) : u32 -> (
+    let node  := name_node b scope name false;
+    let found := load b (458756 + node * 4);
+    let known := check (0 < found) 2;
+    found
+  )
+
+// Each sibling list contains at most one node per printable byte.
+let name_node :=
+  | (b : bytes) (node p : u32) (insert : bool) : u32 ->
+    match get (b, p) < 32 with
+      | true  -> node
+      | false -> (
+        let slot  := 327680 + node * 2;
+        let first := load b slot;
+        let child := sibling b first (get (b, p));
+        match child with
+          | 0 when insert -> (
+            let next  := store b (458754 + p * 4) first;
+            let added := store b slot p;
+            name_node b p (p + 1) insert
+          )
+          | 0 -> 0
+          | _ -> name_node b child (p + 1) insert
+      )
+
+let load :=
+  | (b : bytes) (p : u32) : u32 -> get (b, p) + get (b, p + 1) * 256
+
+// A trie rooted at 0 holds members. Each member row roots its own targets.
+// Nodes are byte offsets inside names, so their sibling and terminal row
+// slots never overlap metadata at row starts. First-child links borrow
+// the result table until the last lookup, before DFS.
+let sibling :=
+  | (b : bytes) (node x : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ when get (b, node) = x -> node
+    | _                        -> sibling b (load b (458754 + node * 4)) x
+
+let store :=
+  | (b : bytes) (p n : u32) : u32 -> (
+    let lo := put (b, p, n % 256);
+    let hi := put (b, p + 1, n / 256);
+    n
+  )
+
 // The rows of the profiles hang in a chain below node 0, which needs no links.
 let add_profile :=
   | (b : bytes) (i : u32) : u32 -> (
@@ -264,147 +205,78 @@ let add_profile :=
     store b 720990 i
   )
 
-// Cut //member:target at the colon so both halves end like names.
-let split :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let x     := get (b, i);
-    let valid := check (32 < x) 1;
-    match x = 58 with
-      | true  -> put (b, i, 0)
-      | false -> split b (i + 1)
+// A standalone package is the one member of a root in its own directory.
+// Only a member path may be exactly ".", which names that directory.
+let member_path :=
+  | (b : bytes) (t p : u32) : u32 -> match t with
+    | 2 when matches b p "." 0 -> 0
+    | _                        -> path b p p
+
+let path :=
+  | (b : bytes) (i start : u32) : u32 -> match get (b, i) with
+    | 92 -> check false 1
+    | 47 -> (
+      let _ := segment b start i;
+      path b (i + 1) (i + 1)
+    )
+    | _ when get (b, i) < 32 -> segment b start i
+    | _                      -> path b (i + 1) start
+
+let segment :=
+  | (b : bytes) (start end : u32) : u32 -> (
+    let _    := check (start < end) 1;
+    let code := segment_code b start (end - start);
+    check (code = 0) code
   )
 
-let resolve :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let slash  := check (get (b, p) = 47) 1;
-    let prefix := check (get (b, p + 1) = 47) 1;
-    let colon  := split b (p + 2);
-    let member := locate b 0 (p + 2);
-    locate b member (stop b (p + 2) + 1)
+// A dot segment is malformed (E1). A .x segment opens a development scope
+// that no product path may enter (E7). Reject .X as well: it names the
+// same directory on a case-insensitive host, and a plan must not depend
+// on the file system of the host that evaluates it. A source is NAME.lyr or
+// NAME.VARIANT.lyr, so one with a third dot is malformed as well.
+let segment_code :=
+  | (b : bytes) (start n : u32) : u32 -> match get (b, start) with
+    | 46 -> match n with
+      | 1 -> 1
+      | 2 -> match get (b, start + 1) with
+        | 46  -> 1
+        | 88  -> 7
+        | 120 -> 7
+        | _   -> 0
+      | _ -> 0
+    | _ when matches b (start + n - 4) ".lyr" 0 ->
+      match dots b start (start + n) 0 < 3 with
+        | true  -> 0
+        | false -> 1
+    | _                                         -> 0
+
+let dots :=
+  | (b : bytes) (i end n : u32) : u32 -> match i = end with
+    | true  -> n
+    | false -> match get (b, i) with
+      | 46 -> dots b (i + 1) end (n + 1)
+      | _  -> dots b (i + 1) end n
+
+let bind_name :=
+  | (b : bytes) (scope name row : u32) : u32 -> (
+    let node   := name_node b scope name true;
+    let slot   := 458756 + node * 4;
+    let unique := check (load b slot = 0) 3;
+    store b slot row
   )
 
-// Four bytes per row. Targets store their first and last depends row. Each of
-// those stores its successor and the row of its library. Append in input order,
-// including forward references.
-let fields :=
-  | (b : bytes, i : u32) : u32 -> load b (458754 + i * 4)
-
-let link_field :=
-  | (b : bytes) (node i dest : u32) : u32 -> (
-    let tail     := 458756 + node * 4;
-    let last     := load b tail;
-    let previous := match last with
-      | 0 -> node
-      | _ -> last;
-    let next := store b (458754 + previous * 4) i;
-    let end  := store b tail i;
-    store b (458756 + i * 4) dest
-  )
-
-let link :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) = 0 with
-    | true  -> 0
-    | false -> (
-      let edge := match kind (b, i) with
-        | 7 -> (
-          let source := locate b (owner (b, i)) (field b i);
-          link_field b source i (resolve b (value b i))
-        )
-        | _ -> 0;
-      link (b, line (b, i))
+// A nested package is named by the way to it, as std/num is in std. Return
+// the row of the outermost package, whose member row comes first.
+let outermost :=
+  | (b : bytes) (row name i : u32) : u32 -> match get (b, i) with
+    | 47 -> (
+      let _     := put (b, i, 0);
+      let outer := locate b 0 name;
+      let _     := put (b, i, 47);
+      outer
     )
-
-// Check edge kinds only after the cycle search. A cycle through a binary
-// is then reported as a cycle (E4) rather than as a non-library edge (E5).
-// Every depends row is checked, reachable or not, as before.
-let library_edges :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0 -> 0
-    | _ -> (
-      let valid := match kind (b, i) with
-        | 7 -> check (kind (b, load b (458756 + i * 4)) = 5) 5
-        | _ -> 0;
-      library_edges b (line (b, i))
-    )
-
-let dependencies :=
-  | (b : bytes) (i node n : u32) : u32 -> match i with
-    | 0 -> n
-    | _ -> (
-      let count := visit b (load b (458756 + i * 4)) n;
-      dependencies b (fields (b, i)) node count
-    )
-
-// Byte 262144 + node is 1 while its dependencies are visited and 2 once
-// it holds its place in the result table at 327680. The last metadata row
-// is not needed any more, so its slot keeps that place, counted from 1.
-let visit :=
-  | (b : bytes) (node n : u32) : u32 -> (
-    let slot  := 262144 + node;
-    let state := get (b, slot);
-    match state = 2 with
-      | true  -> n
-      | false -> (
-        let acyclic  := check (state = 0) 4;
-        let visiting := put (b, slot, 1);
-        let count    := dependencies b (fields (b, node)) node n;
-        let done     := put (b, slot, 2);
-        let _        := store b (327680 + count * 2) node;
-        store b (458756 + node * 4) (count + 1)
-      )
-  )
-
-let output :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) < 32 with
-    | true  -> 0
-    | false -> (let _ := write (get (b, i)); output b (i + 1))
-
-// One line per unit: its member's directory, a slash and its file.
-let render :=
-  | (b : bytes) (i n : u32) : u32 -> match i = n with
-    | true  -> 0
-    | false -> (
-      let node := load b (327680 + i * 2);
-      let _    := output b (value b (owner (b, node)));
-      let _    := write 47;
-      let _    := output b (value b node);
-      let _    := match get (b, 720981) with
-        | 1 -> metadata b node
-        | _ -> 0;
-      let _ := write 10;
-      render b (i + 1) n
-    )
-
-// The place of the mode in the row of the profile with a name.
-let select_profile :=
-  | (b : bytes) (i name found : u32) : u32 -> match i with
-    | 0 -> (
-      let _ := check (0 < found) 6;
-      found
-    )
-    | _ when identical b (field b i) name -> (
-      let _    := check (found = 0) 3;
-      let mode := value b i;
-      let _    := mode_at b mode;
-      select_profile b (fields (b, i)) name mode
-    )
-    | _                                   -> select_profile b (fields (b, i)) name found
-
-// linux_x64 selects E (an ELF) without a linker and D with one.
-let mode_at :=
-  | (b : bytes) (mode : u32) : u32 -> match true with
-    | _ when matches b mode "b0" 0           -> 66
-    | _ when matches b mode "native" 0       -> 78
-    | _ when matches b mode "darwin_arm64" 0 -> 77
-    | _ when matches b mode "wasm1" 0        -> 87
-    | _ when matches b mode "wasip1" 0       -> 49
-    | _ when matches b mode "wasip2" 0       -> 50
-    | _ when matches b mode "wasip3" 0       -> 51
-    | _ when matches b mode "llvm_ir" 0      -> 73
-    | _ when matches b mode "linux_x64" 0 -> match get (b, stop b mode) with
-      | 9 -> 68
-      | _ -> 69
-    | _                                   -> check false 6
+    | _ when get (b, i) < 32 -> row
+    | _                      -> outermost b row name (i + 1)
 
 // A request keeps the place of its mode where a row keeps a link, or 0 if it
 // names no profile.
@@ -423,25 +295,98 @@ let read_profiles :=
       read_profiles b start (line (b, i))
     )
 
-// Package verification must cover disconnected targets and cycles too.
-// Only a whole plan lists generators. A lock hashes sources, and a
-// generator's output does not exist until it runs.
-let visit_all :=
-  | (b : bytes) (i n : u32) (generators : bool) : u32 -> match get (b, i) with
-    | 0 -> n
-    | _ -> (
-      let count := match kind (b, i) with
-        | 9 when generators          -> visit b i n
-        | _ when kind (b, i) - 5 < 2 -> visit b i n
-        | _                          -> n;
-      visit_all b (line (b, i)) count generators
+// The place of the mode in the row of the profile with a name.
+let select_profile :=
+  | (b : bytes) (i name found : u32) : u32 -> match i with
+    | 0 -> (
+      let _ := check (0 < found) 6;
+      found
+    )
+    | _ when identical b (field b i) name -> (
+      let _    := check (found = 0) 3;
+      let mode := value b i;
+      let _    := mode_at b mode;
+      select_profile b (fields (b, i)) name mode
+    )
+    | _                                   -> select_profile b (fields (b, i)) name found
+
+let identical :=
+  | (b : bytes) (i j : u32) : bool -> match true with
+    | _ when get (b, i) < 32         -> get (b, j) < 32
+    | _ when get (b, i) = get (b, j) -> identical b (i + 1) (j + 1)
+    | _                              -> false
+
+// linux_x64 selects E (an ELF) without a linker and D with one.
+let mode_at :=
+  | (b : bytes) (mode : u32) : u32 -> match true with
+    | _ when matches b mode "b0" 0           -> 66
+    | _ when matches b mode "native" 0       -> 78
+    | _ when matches b mode "darwin_arm64" 0 -> 77
+    | _ when matches b mode "wasm1" 0        -> 87
+    | _ when matches b mode "wasip1" 0       -> 49
+    | _ when matches b mode "wasip2" 0       -> 50
+    | _ when matches b mode "wasip3" 0       -> 51
+    | _ when matches b mode "llvm_ir" 0      -> 73
+    | _ when matches b mode "linux_x64" 0 -> match get (b, stop b mode) with
+      | 9 -> 68
+      | _ -> 69
+    | _                                   -> check false 6
+
+// Four bytes per row. Targets store their first and last depends row. Each of
+// those stores its successor and the row of its library. Append in input order,
+// including forward references.
+let fields :=
+  | (b : bytes, i : u32) : u32 -> load b (458754 + i * 4)
+
+let link :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) = 0 with
+    | true  -> 0
+    | false -> (
+      let edge := match kind (b, i) with
+        | 7 -> (
+          let source := locate b (owner (b, i)) (field b i);
+          link_field b source i (resolve b (value b i))
+        )
+        | _ -> 0;
+      link (b, line (b, i))
     )
 
-// Copy the rest of a row up to its LF, tabs included.
-let rest :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
-    | 10 -> 0
-    | _  -> (let _ := write (get (b, i)); rest (b, i + 1))
+let kind :=
+  | (b : bytes, p : u32) : u32 -> get (b, 196608 + p)
+
+let owner :=
+  | (b : bytes, p : u32) : u32 -> load b (65536 + p * 2)
+
+let link_field :=
+  | (b : bytes) (node i dest : u32) : u32 -> (
+    let tail     := 458756 + node * 4;
+    let last     := load b tail;
+    let previous := match last with
+      | 0 -> node
+      | _ -> last;
+    let next := store b (458754 + previous * 4) i;
+    let end  := store b tail i;
+    store b (458756 + i * 4) dest
+  )
+
+let resolve :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let slash  := check (get (b, p) = 47) 1;
+    let prefix := check (get (b, p + 1) = 47) 1;
+    let colon  := split b (p + 2);
+    let member := locate b 0 (p + 2);
+    locate b member (stop b (p + 2) + 1)
+  )
+
+// Cut //member:target at the colon so both halves end like names.
+let split :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let x     := get (b, i);
+    let valid := check (32 < x) 1;
+    match x = 58 with
+      | true  -> put (b, i, 0)
+      | false -> split b (i + 1)
+  )
 
 // One row per target, dependencies first: kind, label and the path in its
 // package, then a generator's tool, version and arguments. Nothing in a
@@ -465,30 +410,16 @@ let plan_rows :=
       plan_rows b (i + 1) n
     )
 
-// The first line is a request. So are those after it that start with !, as no
-// row of the graph does. Of several requests each gets the plan of a run of its
-// own and a zero byte.
-let main :=
-  | (_ : u32) : u32 -> (
-    let b     := alloc 721000;
-    let _     := ingest b 1;
-    let start := graph_start b (line (b, 1));
-    let _     := index_rows b start 0;
-    let _     := read_profiles b start 1;
-    let _     := link (b, start);
-    match true with
-      | _ when matches b 1 "@plan" 0     -> plan_rows b 0 (every_target b start true)
-      | _ when matches b 1 "@packages" 0 -> render b 0 (every_target b start false)
-      | _ -> (
-        let _ := find_targets b start 1;
-        answers b start 1
-      )
-  )
+let output :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) < 32 with
+    | true  -> 0
+    | false -> (let _ := write (get (b, i)); output b (i + 1))
 
-let graph_start :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 33 -> graph_start b (line (b, i))
-    | _  -> i
+// Copy the rest of a row up to its LF, tabs included.
+let rest :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 10 -> 0
+    | _  -> (let _ := write (get (b, i)); rest (b, i + 1))
 
 let every_target :=
   | (b : bytes) (start : u32) (generators : bool) : u32 -> (
@@ -498,6 +429,136 @@ let every_target :=
     let _     := library_edges b start;
     count
   )
+
+// Package verification must cover disconnected targets and cycles too.
+// Only a whole plan lists generators. A lock hashes sources, and a
+// generator's output does not exist until it runs.
+let visit_all :=
+  | (b : bytes) (i n : u32) (generators : bool) : u32 -> match get (b, i) with
+    | 0 -> n
+    | _ -> (
+      let count := match kind (b, i) with
+        | 9 when generators          -> visit b i n
+        | _ when kind (b, i) - 5 < 2 -> visit b i n
+        | _                          -> n;
+      visit_all b (line (b, i)) count generators
+    )
+
+// Byte 262144 + node is 1 while its dependencies are visited and 2 once
+// it holds its place in the result table at 327680. The last metadata row
+// is not needed any more, so its slot keeps that place, counted from 1.
+let visit :=
+  | (b : bytes) (node n : u32) : u32 -> (
+    let slot  := 262144 + node;
+    let state := get (b, slot);
+    match state = 2 with
+      | true  -> n
+      | false -> (
+        let acyclic  := check (state = 0) 4;
+        let visiting := put (b, slot, 1);
+        let count    := dependencies b (fields (b, node)) node n;
+        let done     := put (b, slot, 2);
+        let _        := store b (327680 + count * 2) node;
+        store b (458756 + node * 4) (count + 1)
+      )
+  )
+
+// Check edge kinds only after the cycle search. A cycle through a binary
+// is then reported as a cycle (E4) rather than as a non-library edge (E5).
+// Every depends row is checked, reachable or not, as before.
+let library_edges :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let valid := match kind (b, i) with
+        | 7 -> check (kind (b, load b (458756 + i * 4)) = 5) 5
+        | _ -> 0;
+      library_edges b (line (b, i))
+    )
+
+// One line per unit: its member's directory, a slash and its file.
+let render :=
+  | (b : bytes) (i n : u32) : u32 -> match i = n with
+    | true  -> 0
+    | false -> (
+      let node := load b (327680 + i * 2);
+      let _    := output b (value b (owner (b, node)));
+      let _    := write 47;
+      let _    := output b (value b node);
+      let _    := match get (b, 720981) with
+        | 1 -> metadata b node
+        | _ -> 0;
+      let _ := write 10;
+      render b (i + 1) n
+    )
+
+// End each unit with its path below the outermost package, which gives its
+// module its name. Nested packages share that package's scopes, so {super}
+// reaches the one around them. The linker checks scopes even on a single
+// source without dependencies.
+let metadata :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let member := owner (b, node);
+    let _      := write 9;
+    let _      := decimal (place b node);
+    let _      := write 9;
+    let _      := decimal (package_place b node);
+    let _      := edges b (fields (b, node));
+    let _      := write 9;
+    let _      := write 37;
+    let _      := nested_path b (field b member);
+    output b (value b node)
+  )
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> decimal (n / 10);
+    write (48 + n % 10)
+  )
+
+// The place of a visited unit in the plan, from 1 on. A key covers the plan,
+// so a row must not depend on the rows of targets outside of it.
+let place :=
+  | (b : bytes) (node : u32) : u32 -> load b (458756 + node * 4)
+
+// A package takes the place of its first unit. No target starts at a member
+// row, so its slot is free.
+let package_place :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let member := owner (b, owner (b, node));
+    let first  := place b member;
+    match first with
+      | 0 -> store b (458756 + member * 4) (place b node)
+      | _ -> first
+  )
+
+// Print @ and the place of the library for each dependency.
+let edges :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 9;
+      let _ := write 64;
+      let _ := decimal (place b (load b (458756 + i * 4)));
+      edges b (fields (b, i))
+    )
+
+// The outermost package, a colon and the directory of the nested one below
+// it. So std/num is std:num/ here and std is std: alone.
+let nested_path :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 47 -> (
+      let _ := write 58;
+      let _ := output b (i + 1);
+      write 47
+    )
+    | _ when get (b, i) < 32 -> write 58
+    | _ -> (
+      let _ := write (get (b, i));
+      nested_path b (i + 1)
+    )
 
 // Plans take the place of the names. So every target is found before the first
 // plan, and a request keeps it where a row keeps its member. Building a
@@ -539,25 +600,6 @@ let answers :=
       answers b start (line (b, i))
     )
 
-// The next plan starts without the states and places of this one.
-let forget :=
-  | (b : bytes) (i n : u32) : u32 -> match n - i with
-    | 0 -> 0
-    | _ -> (
-      let node := load b (327680 + i * 2);
-      let _    := put (b, 262144 + node, 0);
-      let _    := store b (458756 + owner (b, owner (b, node)) * 4) 0;
-      forget b (i + 1) n
-    )
-
-// Rich native plans retain both the host selector and the suite marker.
-let suite_selector :=
-  | (mode : u32) (rich : bool) : u32 -> match mode with
-    | 66           -> write 84
-    | 78 when rich -> (let _ := write 78; write 84)
-    | 78           -> write 84
-    | _            -> check false 6
-
 // Extended build requests start with !. The old bare-label protocol
 // still returns just paths.
 let emit_mode :=
@@ -587,76 +629,35 @@ let emit_mode :=
       )
   )
 
-let decimal :=
-  | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> decimal (n / 10);
-    write (48 + n % 10)
-  )
-
-// Print @ and the place of the library for each dependency.
-let edges :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ -> (
-      let _ := write 9;
-      let _ := write 64;
-      let _ := decimal (place b (load b (458756 + i * 4)));
-      edges b (fields (b, i))
-    )
-
-// The place of a visited unit in the plan, from 1 on. A key covers the plan,
-// so a row must not depend on the rows of targets outside of it.
-let place :=
-  | (b : bytes) (node : u32) : u32 -> load b (458756 + node * 4)
-
-// A package takes the place of its first unit. No target starts at a member
-// row, so its slot is free.
-let package_place :=
-  | (b : bytes) (node : u32) : u32 -> (
-    let member := owner (b, owner (b, node));
-    let first  := place b member;
-    match first with
-      | 0 -> store b (458756 + member * 4) (place b node)
-      | _ -> first
-  )
-
-// The outermost package, a colon and the directory of the nested one below
-// it. So std/num is std:num/ here and std is std: alone.
-let nested_path :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 47 -> (
-      let _ := write 58;
-      let _ := output b (i + 1);
-      write 47
-    )
-    | _ when get (b, i) < 32 -> write 58
-    | _ -> (
-      let _ := write (get (b, i));
-      nested_path b (i + 1)
-    )
-
-// End each unit with its path below the outermost package, which gives its
-// module its name. Nested packages share that package's scopes, so {super}
-// reaches the one around them. The linker checks scopes even on a single
-// source without dependencies.
-let metadata :=
-  | (b : bytes) (node : u32) : u32 -> (
-    let member := owner (b, node);
-    let _      := write 9;
-    let _      := decimal (place b node);
-    let _      := write 9;
-    let _      := decimal (package_place b node);
-    let _      := edges b (fields (b, node));
-    let _      := write 9;
-    let _      := write 37;
-    let _      := nested_path b (field b member);
-    output b (value b node)
-  )
+// Rich native plans retain both the host selector and the suite marker.
+let suite_selector :=
+  | (mode : u32) (rich : bool) : u32 -> match mode with
+    | 66           -> write 84
+    | 78 when rich -> (let _ := write 78; write 84)
+    | 78           -> write 84
+    | _            -> check false 6
 
 let api_marker :=
   | (b : bytes) : u32 -> (
     let _ := put (b, 720981, 1);
     write 0
   )
+
+// The next plan starts without the states and places of this one.
+let forget :=
+  | (b : bytes) (i n : u32) : u32 -> match n - i with
+    | 0 -> 0
+    | _ -> (
+      let node := load b (327680 + i * 2);
+      let _    := put (b, 262144 + node, 0);
+      let _    := store b (458756 + owner (b, owner (b, node)) * 4) 0;
+      forget b (i + 1) n
+    )
+
+let dependencies :=
+  | (b : bytes) (i node n : u32) : u32 -> match i with
+    | 0 -> n
+    | _ -> (
+      let count := visit b (load b (458756 + i * 4)) n;
+      dependencies b (fields (b, i)) node count
+    )

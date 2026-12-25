@@ -19,16 +19,16 @@ let commit :=
     settle dir graph book
   )
 
+// A test of a label always builds under dev.
+let label_request :=
+  | (target : u32) : u32 -> plan_request target (literal "dev")
+
 // The line that asks the planner (plan.lyr) for a target under a profile.
 let plan_request :=
   | (target profile : u32) : u32 -> (
     let rich := append (literal "!") target;
     cat rich (literal "\t") (name profile)
   )
-
-// A test of a label always builds under dev.
-let label_request :=
-  | (target : u32) : u32 -> plan_request target (literal "dev")
 
 // What a plan is for.
 let plan_use := (
@@ -51,61 +51,6 @@ let target_plan :=
       | to_test  -> tested_plan plan
   )
 
-// The first byte of a plan selects the backend:
-//
-//   T 84  test suite, a B0 image      E 69  Linux x86-64 ELF
-//   B 66  binary, a B0 image          M 77  Darwin arm64 Mach-O
-//   L 76  library                     W 87  core Wasm
-//   D 68  the profile's own linker    I 73  LLVM IR
-//   1 to 3 (49 to 51)  WASI preview 1 to 3, the last two as components
-//
-// N 78 asks for the host's native format. The host file selects E or M.
-let native_plan :=
-  | (plan : u32) : u32 -> append (native_selector 0) (slice plan 1 (length plan))
-
-// Resolve N before task execution or cache lookup. M requires the local
-// Apple toolchain. Explicit Linux ELF output remains cross-compilable.
-let built_plan :=
-  | (plan : u32) : u32 -> match record_byte plan 0 with
-    | 78 -> native_plan plan
-    | 77 -> darwin_plan plan
-    | _  -> plan
-
-// The bootstrap workspace explicitly selects B0 (B binaries, T suites).
-let tested_plan :=
-  | (plan : u32) : u32 -> match record_byte plan 0 with
-    | 66 -> plan
-    | 84 -> plan
-    | 78 -> native_plan plan
-    | _  -> fail (
-      "Label tests require a binary or suite with a native or B0 dev profile."
-    )
-
-// Plans are cached like the rows of a module, under the planner and the graph and
-// with one slot for each request. A new plan is staged beside those rows and
-// published only when the command succeeds.
-let plan_key :=
-  | (planning (graph := graph, ..) : planning) : (u32, u32) ->
-    hash_field graph (hash_start (tool "plan"))
-
-let plan_slot :=
-  | (request : u32) : u32 ->
-    append (literal ".work/.config/plan.") (cache_key request 0 0)
-
-let stored_plan :=
-  | (planning (dir := dir, reusable := reusable, ..) : planning) (key : (u32, u32))
-    (request : u32) : u32 -> match reusable with
-      | false -> 0
-      | true  ->
-        kept_rows key (relative_path dir (plan_slot request)) request 0 (alloc 0)
-
-let keep_plan :=
-  | (planning (pending := pending, ..) : planning) (key : (u32, u32))
-    (request plan : u32) : u32 -> (
-    let _ := stage pending (plan_slot request) (stamped key request 0 plan);
-    plan
-  )
-
 let plan_alone :=
   | (planned : planning) (request : u32) : u32 -> (
     let key  := plan_key planned;
@@ -118,6 +63,61 @@ let plan_alone :=
       )
       | _ -> kept
   )
+
+// Plans are cached like the rows of a module, under the planner and the graph and
+// with one slot for each request. A new plan is staged beside those rows and
+// published only when the command succeeds.
+let plan_key :=
+  | (planning (graph := graph, ..) : planning) : (u32, u32) ->
+    hash_field graph (hash_start (tool "plan"))
+
+let stored_plan :=
+  | (planning (dir := dir, reusable := reusable, ..) : planning) (key : (u32, u32))
+    (request : u32) : u32 -> match reusable with
+      | false -> 0
+      | true  ->
+        kept_rows key (relative_path dir (plan_slot request)) request 0 (alloc 0)
+
+let plan_slot :=
+  | (request : u32) : u32 ->
+    append (literal ".work/.config/plan.") (cache_key request 0 0)
+
+let keep_plan :=
+  | (planning (pending := pending, ..) : planning) (key : (u32, u32))
+    (request plan : u32) : u32 -> (
+    let _ := stage pending (plan_slot request) (stamped key request 0 plan);
+    plan
+  )
+
+// Resolve N before task execution or cache lookup. M requires the local
+// Apple toolchain. Explicit Linux ELF output remains cross-compilable.
+let built_plan :=
+  | (plan : u32) : u32 -> match record_byte plan 0 with
+    | 78 -> native_plan plan
+    | 77 -> darwin_plan plan
+    | _  -> plan
+
+// The first byte of a plan selects the backend:
+//
+//   T 84  test suite, a B0 image      E 69  Linux x86-64 ELF
+//   B 66  binary, a B0 image          M 77  Darwin arm64 Mach-O
+//   L 76  library                     W 87  core Wasm
+//   D 68  the profile's own linker    I 73  LLVM IR
+//   1 to 3 (49 to 51)  WASI preview 1 to 3, the last two as components
+//
+// N 78 asks for the host's native format. The host file selects E or M.
+let native_plan :=
+  | (plan : u32) : u32 -> append (native_selector 0) (slice plan 1 (length plan))
+
+// The bootstrap workspace explicitly selects B0 (B binaries, T suites).
+let tested_plan :=
+  | (plan : u32) : u32 -> match record_byte plan 0 with
+    | 66 -> plan
+    | 84 -> plan
+    | 78 -> native_plan plan
+    | _  -> fail (
+      "Label tests require a binary or suite with a native or B0 dev profile."
+    )
 
 // The plans of many requests, a word each. A request that is 0 keeps 0. Those
 // that no slot has share a run of the planner. If it fails, they keep 0 too, and
