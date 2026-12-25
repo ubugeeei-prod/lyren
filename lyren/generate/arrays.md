@@ -168,8 +168,16 @@ elements into the block that the array already has, see
 - **Drops.** The block of `e` goes after the copy. The old elements of `mem.replace` get a
   block of their own before it.
 - **Fields.** `p.xs := e;` puts the new block into the record of the field and drops the
-  old one, as for any owner in a [place](owners.md#places).
-- **Cost.** Each of the first three is a pass over the elements, as any copy of an array is.
+  old one, as for any owner in a [place](owners.md#places). `mem.replace p.xs e` and
+  `mem.swap p.xs q.xs` change the records too, and no element moves. A `mut` input gets
+  the block that the record names at the call.
+- **Elements of a field.** `p.xs[i] := e;` checks `i` first, since the type has the
+  length, and runs `e`. Then it reads the record, as `e` may have given the field or all
+  of `p` another block. `p.g[i][j] := e;` does the same with the place of the inner array.
+- **Rows.** `mem.replace g[i] e` makes a block of the old row and copies `e` over it, and
+  `mem.swap` does so with both.
+- **Cost.** The first three and an exchange of a row are passes over the elements, as any
+  copy of an array is.
 - **Results.** `main` may give arrays in a tuple or a record, which
   [shown_arrays.lyr](shown_arrays.lyr) prints. In a test the program tells the
   machine how many blocks such a value has.
@@ -423,6 +431,9 @@ limit 14.
 - An index in hex.
 - An array in an option, a result or a sum that `main` gives.
 - Arrays of owned elements.
+- An exchange of a row in a field, as `mem.replace p.g[i] e`, and an array in a record
+  that is an element, as `cs[i].xs`.
+- An array field of a `mut` input for another one, in a unit that writes no field.
 - A whole inner array for a `mut` input, and a call that borrows one and gives back what
   may lead into it, as a slice, see [inner arrays](#inner-arrays).
 - `stack.array` of anything but integers, a move of one, and one that no `let` binds.
