@@ -38,17 +38,16 @@ let scenario :=
     let edit   := needed "edit" doc row;
     let _      := build (round (doc, base, old, old,  pairs, events, 0));
     let made   := build (round (doc, base, old, edit, pairs, events, stages));
-    let _      := match json.is_true doc (needed "publish" doc row) with
-      | true  -> ensure (0 < made)
-      | false -> ensure (made = 0);
-    let names := needed "stages" doc base;
-    let ran   := replay events 32;
-    let _     := all_are 1 ran doc names (needed "must" doc row);
-    let _     := all_are 0 ran doc names (needed "skip" doc row);
-    let _     := replay events 0;
-    let _     := replay events 1;
-    let _     := replay events 4;
-    let _     := replay events 16;
+    let public := json.text_of doc (needed "publish" doc row);
+    let _      := ensure (cmp.same public (label made));
+    let names  := needed "stages" doc base;
+    let ran    := replay events 32;
+    let _      := all_are 1 ran doc names (needed "must" doc row);
+    let _      := all_are 0 ran doc names (needed "skip" doc row);
+    let _      := replay events 0;
+    let _      := replay events 1;
+    let _      := replay events 4;
+    let _      := replay events 16;
     write 10
   )
 
@@ -74,11 +73,23 @@ let doc_of :=
 // The last name of the list, publish, is no stage.
 let stages : u32 := 16
 
+// What becomes of the image of a build. An invalid proof withholds it.
+let product := (
+  | published
+  | withheld
+)
+
+// How a scenario spells the product under the name publish.
+let label :=
+  | (made : product) : bytes -> match made with
+    | published -> "true"
+    | withheld  -> "false"
+
 // The build asks each stage for a result. Every option and every result has a
 // handle, a value of the text or the number of a pair of handles. Two equal
-// ones mean that nothing changed. The answer is the image, or 0 without one.
+// ones mean that nothing changed.
 let build :=
-  | (this : round) : u32 -> (
+  | (this : round) : product -> (
     let dep      := stage "resolve" this (option "dep" this);
     let _        := stage "doc"     this (option "doc" this);
     let _        := query "dep_parse" this (option "dep_edition" this) 1;
@@ -88,9 +99,13 @@ let build :=
     let expanded := option "config" this |> pair this tree |> stage "expand" this;
     let _        := stage "dead" this (option "dead" this);
     let _        := options ["proof", "theorem", "kernel"] this |> stage "proof" this;
-    match json.is "invalid" (doc_of this) (option "proof" this) with
-      | true  -> 0
-      | false -> image this dep expanded
+    let proof    := option "proof" this;
+    match proof with
+      | _ when json.is "invalid" (doc_of this) proof -> withheld
+      | _ -> (
+        let _ := image this dep expanded;
+        published
+      )
   )
 
 let image :=
@@ -107,9 +122,9 @@ let image :=
       |> stage "layout" this;
     let mode     := option "profile" this;
     let machine  := options ["backend", "cpu", "profile"] this |> pair this layout;
-    let selected := match json.is "dev" (doc_of this) mode with
-      | true  -> 0
-      | false -> inlined this mode body layout;
+    let selected := match mode with
+      | _ when json.is "dev" (doc_of this) mode -> 0
+      | _                                       -> inlined this mode body layout;
     let object := pair this machine body |> stage "emit" this;
     let client := joined this [machine, api, constant, selected]
       |> stage "client" this;
@@ -124,16 +139,15 @@ let inlined :=
   | (this : round) (mode body layout : u32) : u32 -> (
     let inline := option "inline" this;
     let _      := joined this [mode, body, inline, layout] |> stage "plan" this;
-    match json.is_true (doc_of this) inline with
-      | true  -> body
-      | false -> match json.is "full" (doc_of this) mode with
-        | true  -> body
-        | false -> 0
+    match mode with
+      | _ when json.is_true (doc_of this) inline -> body
+      | _ when json.is "full" (doc_of this) mode -> body
+      | _                                        -> 0
   )
 
 // Two bodies that mean the same have the handle of the option identity.
 let normalized :=
-  | (this : round) (body : u32) : u32 -> match true with
+  | (this : round) (body : u32) : u32 -> match body with
     | _ when json.is "add 0" (doc_of this) body    -> option "identity" this
     | _ when json.is "identity" (doc_of this) body -> option "identity" this
     | _                                            -> body
@@ -146,9 +160,9 @@ let option :=
       | json.missing     -> needed name doc base;
     match json.member name doc edit with
       | json.missing     -> before
-      | json.found value -> match json.is_same doc before value with
-        | true  -> before
-        | false -> value
+      | json.found value -> match value with
+        | _ when json.is_same doc before value -> before
+        | _                                    -> value
   )
 
 let options :=
