@@ -43,10 +43,35 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
 - **Regions.** What a pattern takes out of the value reaches all that any word of the
   value does. So a value may not leave the scope of an arena that serves a part of it.
 
+## Places
+
+`let slot : option (box u32) := mut none;` makes a [place](places.lyr): each word has a
+record in the table of the cells. `mut (option (box u32))` as an input is the numbers of
+these records. This holds in a unit that writes a local or names `mem`.
+
+```lyren
+let take : mut (option (box u32)) -> option (box u32) / state :=
+  | slot -> mem.replace slot none
+```
+
+- `mem.replace` reads the records and writes the new words, and `mem.swap` reads both
+  places before it writes. Nothing drops, and nothing can fail between the two.
+- What lies in the place goes with it. The unwind stack has one entry for both, whose
+  helper `clear_u4 m v1 v2` reads the records, drops what they name at that time and gives
+  them back. So the owner that stands there last goes, on a failure too.
+- A use that lends reads the words and has a loan of them. One that moves the local
+  reads them, gives the records back and takes the value.
+- A function value that lends or replaces such a local around it holds the records. One
+  whose body moves the local takes the value when it is made.
+
+A product with owners in a place keeps its owners, see [owners.md](owners.md#loans). So
+an option in a field of it cannot be replaced or lent as a `mut`.
+
 ## Not yet
 
-- A `mut` loan of such a value in a unit that writes a local, and a function that gives a
-  loan of it back.
+- `mem.replace` and `mem.swap` of a box, a sum, a cell, an array or a vector itself, and
+  of an element or a field that owns something: unsupported `expression`.
+- A function that gives a loan of such a value back.
 - `x?` where `err` carries an owner, and an owner that `fail` raises: unsupported
   `expression`.
 - A handler that leaves with an owner: unsupported `handler`.

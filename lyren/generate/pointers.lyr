@@ -66,11 +66,15 @@ let refer_place :=
       | false -> not_lowered g (node_start b argument)
   )
 
-// A mut t borrows the place that its argument names.
+// A mut t borrows the place that its argument names. An owner in a field stays there, so
+// nobody may write its place.
 let lend_place :=
   | (g b : bytes) (argument : u32) : (u32, u32) -> (
     let (ty, operand) := named_place g b argument;
-    match is_storage ty with
+    let whole := match keeps_holder ty with
+      | true  -> node_kind b (unwrapped b argument) = tree_name
+      | false -> is_storage ty;
+    match whole with
       | true  -> (ty, operand)
       | false -> not_lowered g (node_start b argument)
   )
@@ -214,6 +218,55 @@ let new_records :=
       new_records g b (operand + 1) (count - 1) at
     )
 
+// The end of a place with an owner drops what its records name then, and gives them back.
+let emit_place_end :=
+  | (g : bytes) (ty record : u32) : u32 -> match keeps_holder ty with
+    | false -> emit_place_drop g record (words_of ty)
+    | true  -> (
+      let _ := call_helper g helper_clear (dropped_form (owned_in ty));
+      let _ := emit_text g " m";
+      emit_whole g record (words_of ty)
+    )
+
+// The helper for that takes the records in their order.
+let emit_clearer :=
+  | (g : bytes) (form : u32) : u32 -> (
+    let ty    := dropped_type g form;
+    let count := words_of ty;
+    let _     := emit_text g "m : bytes) (";
+    let _     := emit_letters g " " 118 count 0;
+    let _     := emit_text g " : u32) : u32 -> (";
+    let _     := emit_contents  g count 0;
+    let _     := emit_part_drop g ty    count;
+    let _     := emit_text g "\n    ";
+    let _     := emit_place_drop g 0 count;
+    emit_text g "\n  )\n"
+  )
+
+let emit_contents :=
+  | (g : bytes) (count i : u32) : u32 -> match i = count with
+    | true  -> 0
+    | false -> (
+      let _ := emit_text g "\n    let ";
+      let _ := emit_variable g (count + i);
+      let _ := emit_text     g " := cell_read m ";
+      let _ := emit_variable g i;
+      let _ := emit_byte     g 59;
+      emit_contents g count (i + 1)
+    )
+
+// The records alone go back when what they hold moves away. The caller has it as
+// variables.
+let take_place :=
+  | (g : bytes) (ty record at : u32) : (u32, u32) -> (
+    let (_, first) := read_place g ty record at;
+    let _ := reserve_wildcard g at;
+    let _ := emit_on_line g 0 "let _ := ";
+    let _ := emit_place_drop g record (words_of ty);
+    let _ := emit_byte g 59;
+    (owned_in ty, first)
+  )
+
 // The end of a place gives its records back.
 let emit_place_drop :=
   | (g : bytes) (record count : u32) : u32 -> (
@@ -266,9 +319,10 @@ let may_write :=
     )
 
 // Whether the words of a local may have records: all of them are words alone, or it is a
-// product, whose owners stay as they are.
+// product, whose owners stay as they are, or an option or a result with owners.
 let keeps_place :=
   | (g : bytes) (ty : u32) : bool -> match true with
+    | _ when is_holder ty             -> true
     | _ when opposite (is_product ty) -> holds_words g ty
     | _ when holds_owner ty           -> true
     | _                               -> holds_words g ty
