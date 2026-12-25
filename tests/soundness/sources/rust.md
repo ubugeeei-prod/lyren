@@ -5,12 +5,19 @@ what each means here. Read on 25 December 2026:
 
 - `rust-lang/rust`, the 776 issues with the label `I-unsound`, 181 of them open: all
   titles, and the beginning of the text of 629. The other 147 are faults of LLVM and of
-  single targets. A bare number belongs to that repository.
+  single targets. Of the open ones also the beginning of the first comments. A bare
+  number belongs to that repository.
 - The [advisories for crates](https://rustsec.org), the 518 that are marked unsound or
   stand under memory corruption, memory exposure or thread safety: their titles and first
-  sentences.
+  sentences. Those for Rust itself, 26 in two lists, by title.
+- [unsafe-code-guidelines](https://github.com/rust-lang/unsafe-code-guidelines), the 479
+  issues, by title.
+- The code of the [compiler](https://github.com/rust-lang/rust/tree/main/compiler) for
+  conflicts of loans, reborrows and variance, and what its comments say about patterns,
+  drops, regions and Polonius. Of its tests for loans, drops and regions many names.
 
-The comments on the issues and the code of the borrow checker are still to come.
+Not read: the discussions behind the first comments, the tests themselves, the rules for
+traits and coherence, and the code of the crates.
 
 The names are files of [ownership](../ownership), [types](../types),
 [numbers](../numbers), [effects](../effects), [code](../code) and
@@ -47,7 +54,6 @@ once it comes.
 | A reference to a packed field is not aligned | #27060, #82523, #99838, #115396 | Lending such a field is unsupported, and reading copies it: `packed_field_lent`, `packed_field_given` |
 | A loan lives in a static of the thread | #17954, #45704, #49682, #165290 | Absent. Such a loan must not outlive its thread, nor cross a suspension |
 | Two ways to borrow part of a pattern, by `ref pin` and explicit projections | #157011, #157615, #157634 | Absent. Pinning would need its own rule for each projection |
-
 | A call keeps a loan in what another argument lends | `add_reborrow_constraint` and the variance of `&mut` in [the borrow checker](https://github.com/rust-lang/rust/tree/main/compiler/rustc_borrowck) | The type shows it for a loan. For a function it does not, and that was a hole: `function_stored_in_lent_cell`, `_by_writer`, `_by_option`, `_by_runner`, `_later`, `_by_future`, `loan_stored_by_writer`. No cell gives a function or a loan back, under no name of its type: `function_read_by_parameter`, `_by_constructor`, `function_kept_from_attempt`, `failure_kept_from_attempt` |
 | Which accesses meet which loans | `check_access_for_conflict` and `place_components_conflict` | 504 programs with each loan of a record against each use, 396 with futures and tasks, 449 with ranges of an array. No loan was missed. A slice of a slice keeps the loan of the first one, which refuses more than it has to |
 
@@ -56,16 +62,19 @@ once it comes.
 | Mechanism | There | Here |
 | --- | --- | --- |
 | A part is moved twice | #41126, #44834, #66502 | Refused: `part_moved_twice` |
+| A pattern on a loan takes the owner out | #54597 | Refused through `ref`, unsupported through `mut`, over seven kinds of values: `pattern_moves_out_of_loan`, `_of_nested_loan` |
 | A constant is moved out or lent exclusively | #38520, #49955 | Refused: `constant_moved`, `constant_lent`. Before [ownership.lyr](../../../lyren/elaborate/ownership.lyr) asked `use_declared`, a divisor could change: `declared_divisor_lent` |
 | A failure after a move drops a value twice or never | #42903, #47949 | Each failure drops what is still owned: `moved_before_failure` |
 | An owner moves on some paths only, and a flag decides at the end whether to drop it | `elaborate_drop` in [the passes over MIR](https://github.com/rust-lang/rust/tree/main/compiler/rustc_mir_transform) | 3231 random programs that move handles through pairs, options, records and single arms, with failures: each was dropped once, with the right value in both engines. 169 that use a moved one were refused |
+| A product with owners is taken apart, passed on or half built when it fails | `elaborate_drop`, #30380 | 2100 random programs with tuples and records of boxes. 807 ran in native code: the right value, each box released once, and in the order of the evaluator |
 | A place gives its owner back for a new one, and the new one does not come | RUSTSEC-2021-0005 and the group of double drops | `replace_fails_in_argument`, `replace_around_request`, `replace_in_doubled_body`. 1113 random programs with cells of boxes ran in native code, and each box was released once |
 | A failure carries a loan out | #47470 | Unsupported: `failure_carries_loan` |
 | A handler gives a loan of its body, or runs twice | #46557, #105084, #152463 | `handled_body_gives_loan`, `handler_runs_twice`, `continuation_twice` |
 | A future outlives what it borrows | #47516, #144155 | Refused: `future_outlives_owner`, and `future_ends_first` is accepted |
 | A destructor sees what it borrows destroyed | #26656, #52786, #90838, #148854 | Absent: no program writes a destructor yet. A type with one may only hold loans that live longer than its value |
 | A destructor fails, and a half-built or half-moved value is dropped again | #30380, #83618, #159334, #159368, #159370, #164902 | Absent for the same reason. A library that calls it must stand in a whole state first |
-| A drop runs asynchronously | #161026, #164614, #164704, #164706, #164721, #164843, #164901 | Absent. What is dropped then crosses suspensions like any other owner |
+| A future or a task is dropped before or in the middle of its run | #161026, #164614, #164843, #164901 | What it owns is dropped once, also when it fails or something beside it does: `future_never_run`, `future_run_twice`, `failure_beside_task`, `failure_in_task` |
+| A drop runs asynchronously | #164704, #164706, #164721 | Absent. What is dropped then crosses suspensions like any other owner |
 | Untagged unions escape the checks of moves and drops | #45157, #52786 | Absent |
 
 ## Patterns and evidence
@@ -76,8 +85,8 @@ once it comes.
 | What a test said is used after a write | #27282, #65909, #73609 | A write ends what was known. The proof is asked again, and is unsupported: `divisor_lent`, `divisor_changed_by_closure`, `_in_future`, `_in_attempt`, `index_changed_by_loan`, `evidence_after_write`, `refined_place_as_number` |
 | Matching without a name for the value skips the check | #45045, #51415, #58299 | A pattern without a name reads its subject: `guard_reads_subject` |
 | A place that was never written is mentioned | #164705, #164738 | A local has a value from its `let` on. There is no way to declare one without |
-
 | A match misses a value, or takes the wrong arm once it is compiled | #36728, #49973, #78496, #89485, #124150 | 6400 random matches over sums, options, products and numbers, with guards, against a model that counts out all values: each match with a gap was refused, all others took the right arm in the evaluator, and in native code where it runs them |
+| A numeral at the limit of its type is taken for another, or a gap there is missed | `rustc_pattern_analysis` | Seven types of integers, each at both limits: one beyond is a type error, a missing arm is refused. Texts, floats and ranges are unsupported in patterns |
 | An empty type makes code unreachable that runs | #47563, #59972, #117288, #165323 | A constructor that holds `never` may be left out. One that holds an empty array of it may not: `empty_array_of_never` |
 
 ## Tasks
@@ -113,7 +122,26 @@ once it comes.
 | --- | --- | --- |
 | A value is built in the place that it is computed from | #111005, #120613, #141313, #162997 | The value is complete before it is written, also if it fails halfway: `element_from_itself`, `element_written_in_value`, `element_half_written` |
 | Two floats are taken for one because they are equal | #128243 | `zero_keeps_its_sign` |
+| The stack runs over into other memory | #18072, #43241, #126747 | A function that nests asks for room first and ends with `the call stack is full`. 1,900 calls ran, and 2,500 ended that way |
 | Equal loads are joined across a write, or a dead local is used | #78192, #119366, #130853, #143491, #155884 | A matter of the passes of Coda, which have their own checks |
+
+## Raw memory
+
+What unsafe code may rely on, by the questions of the unsafe-code-guidelines. The next
+dialect has `ptr.from_ref`, `ptr.from_mut`, `ptr.read` and `ptr.write`, and no way to
+move a pointer. So for most of them the right column names the rule that has to hold.
+
+| Question | There | Here |
+| --- | --- | --- |
+| May an integer become a pointer, and which one | 507, 547, 630 | Only with an origin that the program names, see [chapter 23](../../../lyren/.x/spec/23-provenance.md) |
+| What an address one past the end and an access of no bytes may do | 490, 503, 529 | Chapter 23: the one marks an end, the other still needs a live origin |
+| May a pointer to a part reach the whole | 622 | Chapter 23: a loan of a part is never widened |
+| What a volatile access allows | 582, 610, 615 | Chapter 23: neither permission nor atomicity |
+| Are padding and values that were never written kept or read | 518, 555, 599 | [Chapter 24](../../../lyren/.x/spec/24-layout.md) never reads them as a tag. No chapter says whether a copy keeps it |
+| Which bytes are a value of a type | 510, 513, 516, 633 | Chapter 24 gives each type a domain, and chapter 23 asks for a value of it at each read |
+| Do atomic and ordinary accesses of other sizes race | 548, 585 | [Chapter 22](../../../lyren/.x/spec/22-memory.md) takes the rules of C++20. It does not speak of two sizes at one address |
+| May the source and the target of a copy overlap | 549 | No chapter says so, and no copy of a range exists. It has to say it |
+| Does a tail call end the loans of its caller | 491, 523 | Here a call that gets a loan of a local keeps the frame: `tail_call_keeps_array`, `tail_call_keeps_temporary` |
 
 ## Variance
 
@@ -138,6 +166,10 @@ once it comes.
 | A text stops being UTF-8 | #78498, #81138, #156491, RUSTSEC-2021-0019 | 1942 sequences at the limits of the format and 288 pairs of offsets agree with another decoder, in both engines |
 | A sum of lengths wraps before it is tested. 47 advisories | #48006, #72624, #122760, RUSTSEC-2021-0003, RUSTSEC-2026-0007 | An access of a wrong index stops the program. So a wrap gives a wrong answer and no access outside |
 | The length that an iterator promises is wrong | #48006, #82282, #135103, #167048, RUSTSEC-2021-0048 | No function trusts a promised length |
+| A name or an argument is taken for a part of a command | CVE-2024-24576, CVE-2024-43402 | A program starts with `execve`, so no shell reads the words, and a NUL inside one is an error. `host.tool` gave a name to `env` that could be an option, which is mended |
+| A tree is removed along a link that another program puts there | CVE-2022-21658 | Open: [3007](https://github.com/ubugeeei-prod/lyren/issues/3007) |
+| The size of a repeated text wraps | CVE-2018-1000810 | `text.repeat` adds one text after the other and computes no size |
+| Text that reorders itself hides what the source does | CVE-2021-42574 | Accepted in comments and texts, refused in names: [2991](https://github.com/ubugeeei-prod/lyren/issues/2991) |
 | A safe function trusts an address that it was given. 14 advisories | RUSTSEC-2021-0152 | `ptr.read` has the effect `unsafe`, and only `with unsafe` ends it |
 
 ## What Lyren has no form of
