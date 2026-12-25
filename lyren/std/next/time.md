@@ -2,6 +2,59 @@
 
 [Library modules of the next dialect](README.md)
 
+## Instants
+
+`env.std.time` has a type for each of three questions: how long something takes, when
+it happens, and what a clock on the wall shows then. An instant and a `local` time
+are both a date and a time of day, and only the instant is the same everywhere. So
+the checker refuses to add two instants, or to take a time on a wall for an instant.
+
+```text
+$ cat done.lyr
+let env.std.time
+
+let done : str -> string :=
+  | started -> match (time.read started, 90 |> time.of time.minutes) with
+    | (ok t, some long) -> ended (t |> time.later long)
+    | _                 -> "no time"
+
+let ended : option time.instant -> string :=
+  | found -> match found with
+    | some t -> time.show t
+    | none   -> "never"
+
+let main :=
+  | () -> done "2026-12-25T23:15:00+09:00"
+$ lyren exec --next lyren/std/next/time/calendar.lyr lyren/std/next/time.lyr done.lyr
+value "2026-12-25T15:45:00Z"
+```
+
+| Function | Answer |
+| --- | --- |
+| `of unit n` | A `duration` of `n` `nanoseconds`, `microseconds`, `milliseconds`, `seconds`, `minutes` or `hours` |
+| `whole unit d` | How many whole units a duration has |
+| `longer by d`, `shorter by d`, `times n d` | Another duration |
+| `later by t`, `earlier by t` | An `instant` that is a duration away |
+| `between a b` | The duration from the instant `a` to the instant `b` |
+| `clock hour minute second` | The duration since midnight, or `none` for a time that no clock shows |
+| `at passed date` | The `local` time at which so much of a date has passed |
+| `date_of l`, `since_midnight l` | Its two parts |
+| `local_at ahead t` | What a clock shows at an instant that is so much ahead of UTC |
+| `instant_at ahead l` | The instant at which that clock shows this |
+| `show t` | The text of an instant by RFC 3339, in UTC |
+| `read text` | The instant in such a text with any offset, or `malformed`, `no_such_time` or `unfit` |
+
+- **Range.** Each type counts nanoseconds in an `i64`, as Go does. So an instant lies
+  between `1677-09-21T00:12:43.145224192Z` and `2262-04-11T23:47:16.854775807Z`, and
+  a duration is at most 292 years long. A step past an end gives `none`, and a text
+  with an instant outside is `unfit`.
+- **Days.** `unit` has no day. A day in a time zone can have 23 or 25 hours, so a step of
+  days belongs to `calendar.add_days`.
+- **Leap seconds.** An instant counts 86,400 seconds for each day, as POSIX does. The text
+  of a leap second is `no_such_time`.
+- **Comparing.** The field `nanoseconds` holds the count, so `a.nanoseconds <
+  b.nanoseconds` tells which of two comes first.
+
 ## The calendar
 
 `env.std.time.calendar` counts days. A `date` is the number of days since
@@ -61,7 +114,17 @@ value ("2026-02-28", "no date")
 
 ## Evidence
 
-Python's `datetime` gave the expected lines, and for a year that it does not know the
+Java's `java.time` gave the expected lines for instants and durations.
+[texts.lyr](../../../tests/next/instants/texts.lyr) reads and shows instants,
+[lengths.lyr](../../../tests/next/instants/lengths.lyr) counts units and
+[clocks.lyr](../../../tests/next/instants/clocks.lyr) asks what clocks show.
+[unfit.lyr](../../../tests/next/instants/unfit.lyr) and
+[malformed.lyr](../../../tests/next/instants/malformed.lyr) have the texts that are no
+instant by the grammar of RFC 3339, which is stricter than Java. Their
+[transcript](../../../tests/next/instants/transcript.txt) ends with the error for a
+program that adds two instants.
+
+For the calendar Python's `datetime` gave the expected lines, and for a year that it does not know the
 same place in another cycle of 400 years.
 [days.lyr](../../../tests/next/time/days.lyr) asks about leap days, weeks that belong
 to another year and both ends of the type, [steps.lyr](../../../tests/next/time/steps.lyr)
@@ -75,6 +138,8 @@ Then it shows the error for a number in the place of a date.
 
 ## Limits
 
+- **Clocks of the machine and time zones.** No module asks the system for the time yet,
+  and nothing knows the offset of a city.
 - **Every day of a span.** There is no `fold` over the days, since a native program
   cannot take a function together with a type parameter yet.
 - **Names of days and months.** They belong to a language and come with one.

@@ -1,0 +1,261 @@
+// env.std.time: how long something takes, when it happens and what a clock on the wall
+// shows then. These are three types, so no program adds two instants or takes the time
+// on a wall for an instant.
+//
+// Each of them counts nanoseconds in an i64, so every value has a meaning, and instants
+// reach from 1677 to 2262. A step past an end gives none. The clocks of the machine, the
+// names of time zones and leap seconds are not in here, and a day is a matter of
+// env.std.time.calendar, since not every day has 24 hours. Only show allocates.
+let env.std.time.calendar
+
+// How long something takes. Below 0 it goes back in time.
+let {public} duration := (nanoseconds : i64,)
+
+// A point in time, the same for the whole world, counted from 1970 in UTC.
+let {public} instant := (nanoseconds : i64,)
+
+// A date and a time of day as a calendar and a clock on the wall show them. It is no
+// point in time before somebody says how far that clock is ahead of UTC.
+let {public} local := (nanoseconds : i64,)
+
+let {public} unit  := (
+  | nanoseconds
+  | microseconds
+  | milliseconds
+  | seconds
+  | minutes
+  | hours
+)
+
+// So many of a unit, or none if that passes the type, as 3 million hours do.
+let {public} of : unit -> i64 -> option duration :=
+  | each count -> lasting (checked.mul count (length each))
+
+let length : unit -> i64 :=
+  | each -> match each with
+    | nanoseconds  -> 1
+    | microseconds -> 1000
+    | milliseconds -> 1000000
+    | seconds      -> 1000000000
+    | minutes      -> 60000000000
+    | hours        -> 3600000000000
+
+let lasting : option i64 -> option duration :=
+  | count -> match count with
+    | some n -> some (duration (nanoseconds := n,))
+    | none   -> none
+
+// How many whole units a duration has. What is left over counts for nothing, so 90
+// minutes and 90 minutes back in time are 1 hour and -1 hour.
+let {public} whole : unit -> ref duration -> i64 :=
+  | each d -> match each with
+    | nanoseconds  -> d.nanoseconds
+    | microseconds -> quot d.nanoseconds 1000
+    | milliseconds -> quot d.nanoseconds 1000000
+    | seconds      -> quot d.nanoseconds 1000000000
+    | minutes      -> quot d.nanoseconds 60000000000
+    | hours        -> quot d.nanoseconds 3600000000000
+
+let {public} longer : ref duration -> ref duration -> option duration :=
+  | by d -> lasting (checked.add d.nanoseconds by.nanoseconds)
+
+let {public} shorter : ref duration -> ref duration -> option duration :=
+  | by d -> lasting (checked.sub d.nanoseconds by.nanoseconds)
+
+let {public} times : i64 -> ref duration -> option duration :=
+  | count d -> lasting (checked.mul d.nanoseconds count)
+
+let {public} later : ref duration -> ref instant -> option instant :=
+  | by t -> happening (checked.add t.nanoseconds by.nanoseconds)
+
+let {public} earlier : ref duration -> ref instant -> option instant :=
+  | by t -> happening (checked.sub t.nanoseconds by.nanoseconds)
+
+let happening : option i64 -> option instant :=
+  | count -> match count with
+    | some n -> some (instant (nanoseconds := n,))
+    | none   -> none
+
+// How long it takes from the first instant to the second, below 0 if that comes before.
+let {public} between : ref instant -> ref instant -> option duration :=
+  | first second -> lasting (checked.sub second.nanoseconds first.nanoseconds)
+
+// The time of day as what has passed since midnight, or none for an hour from 24 on or a
+// minute or a second from 60 on.
+let {public} clock : u32 -> u32 -> u32 -> option duration :=
+  | hour minute second -> match (hour < 24) ∧ (minute < 60) ∧ (second < 60) with
+    | true  -> of seconds (i64 (hour * 3600 + minute * 60 + second))
+    | false -> none
+
+// A date with what has passed on it since midnight. None if that is below 0 or has 24
+// hours, or if the date lies outside of the years 1677 to 2262.
+let {public} at : ref duration -> ref calendar.date -> option local :=
+  | passed d -> match passed.nanoseconds with
+    | n when (0 ≤ n) ∧ (n < 86400000000000) -> shown_on (counted d.day 86400000000000 n)
+    | _                                     -> none
+
+let shown_on : option i64 -> option local :=
+  | count -> match count with
+    | some n -> some (local (nanoseconds := n,))
+    | none   -> none
+
+// So many of a size and a rest smaller than it. Below 0 the last size and the rest go
+// together, so no step passes the type if the sum does not.
+let counted : i64 -> i64 -> i64 -> option i64 :=
+  | count size rest -> match count < 0 with
+    | true  -> added (checked.mul (count + 1) size) (rest - size)
+    | false -> added (checked.mul count size) rest
+
+let added : option i64 -> i64 -> option i64 :=
+  | sum more -> match sum with
+    | some n -> checked.add n more
+    | none   -> none
+
+let {public} date_of : ref local -> calendar.date :=
+  | l -> calendar.date (day := div l.nanoseconds 86400000000000,)
+
+let {public} since_midnight : ref local -> duration :=
+  | l -> duration (nanoseconds := mod l.nanoseconds 86400000000000,)
+
+// What a clock shows at an instant that is so much ahead of UTC, as 9 hours in Tokyo and
+// -5 hours in New York in winter.
+let {public} local_at : ref duration -> ref instant -> option local :=
+  | ahead t -> shown_on (checked.add t.nanoseconds ahead.nanoseconds)
+
+// The instant at which such a clock shows this.
+let {public} instant_at : ref duration -> ref local -> option instant :=
+  | ahead l -> happening (checked.sub l.nanoseconds ahead.nanoseconds)
+
+// The text of an instant as RFC 3339 writes it in UTC, such as 2026-12-25T06:02:48Z. A
+// part of a second takes three, six or nine digits.
+let {public} show : ref instant -> string :=
+  | t -> (
+    let l := local (nanoseconds := t.nanoseconds,);
+    "${calendar.show (date_of l)}T${clock_text (since_midnight l)}Z"
+  )
+
+let clock_text : ref duration -> string :=
+  | d -> (
+    let second := u32 (mod (div d.nanoseconds 1000000000) 86400);
+    let minute := div second 60;
+    let part   := part_text (u32 (mod d.nanoseconds 1000000000));
+    "${two (div minute 60)}:${two (mod minute 60)}:${two (mod second 60)}${part}"
+  )
+
+let two : u32 -> string :=
+  | n -> match n < 10 with
+    | true  -> "0${n}"
+    | false -> "${n}"
+
+let part_text : u32 -> string :=
+  | n -> match n with
+    | 0 -> ""
+    | m when mod m 1000000 = 0 -> ".${three (div m 1000000)}"
+    | m when mod m 1000    = 0 ->
+      ".${three (div m 1000000)}${three (mod (div m 1000) 1000)}"
+    | m ->
+      ".${three (div m 1000000)}${three (mod (div m 1000) 1000)}${three (mod m 1000)}"
+
+let three : u32 -> string :=
+  | n -> match n with
+    | m when m < 10  -> "00${m}"
+    | m when m < 100 -> "0${m}"
+    | m              -> "${m}"
+
+// Why a text is no instant: it has another form, it names a day or a time that does not
+// exist, or the type cannot hold it.
+let {public} problem := (
+  | malformed
+  | no_such_time
+  | unfit
+)
+
+// The instant in a text as RFC 3339 writes it, with Z or with the hours and minutes that
+// its clock is ahead of UTC. A second 60 is no_such_time, since no instant is a leap
+// second. More than nine digits of a second are unfit, as is a year out of reach.
+let {public} read : str -> result instant problem :=
+  | s -> match str.slice 0 10 s with
+    | ok text -> on_day (calendar.read text) s
+    | err _   -> err malformed
+
+let on_day : result calendar.date calendar.problem -> str -> result instant problem :=
+  | found s -> match found with
+    | ok d -> after_date d.day s
+    | err calendar.no_such_day -> err no_such_time
+    | err calendar.malformed   -> err malformed
+
+// The T stands at the place 10, and 84, 116 and 58 are a T, a t and a colon.
+let after_date : i64 -> str -> result instant problem :=
+  | day s -> match (str.get 10 s, clock_in s) with
+    | (some 84,  ok passed) -> after_clock (day * 86400 + whole seconds passed) s
+    | (some 116, ok passed) -> after_clock (day * 86400 + whole seconds passed) s
+    | (_, err cause)        -> err cause
+    | _                     -> err malformed
+
+let clock_in : str -> result duration problem :=
+  | s -> match (two_at 11 s, str.get 13 s, two_at 14 s, str.get 16 s, two_at 17 s) with
+    | (some hour, some 58, some minute, some 58, some second) ->
+      timely (clock hour minute second)
+    | _                                                       -> err malformed
+
+let timely : option duration -> result duration problem :=
+  | found -> match found with
+    | some d -> ok d
+    | none   -> err no_such_time
+
+// The number of two digits, where 48 is a 0 and 57 a 9.
+let two_at : u32 -> str -> option u32 :=
+  | at s -> match (digit_at at s, digit_at (at + 1) s) with
+    | (some tens, some ones) -> some (tens * 10 + ones)
+    | _                      -> none
+
+let digit_at : u32 -> str -> option u32 :=
+  | at s -> match str.get at s with
+    | some c when (48 ≤ c) ∧ (c ≤ 57) -> some (u32 c - 48)
+    | _                               -> none
+
+// 46 is a point, and digits have to follow it.
+let after_clock : i64 -> str -> result instant problem :=
+  | passed s -> match str.get 19 s with
+    | some 46 -> after_part passed (part_in 9 20 0 s) s
+    | _       -> after_part passed (19, 0) s
+
+// The place behind the digits and the billionths of a second that they stand for.
+let part_in : u32 -> u32 -> u32 -> str -> (u32, u32) :=
+  | 0 at sum _    -> (at, sum)
+  | left at sum s -> match digit_at at s with
+    | some n -> part_in (left - 1) (at + 1) (sum * 10 + n) s
+    | none   -> part_in (left - 1) at (sum * 10) s
+
+let after_part : i64 -> (u32, u32) -> str -> result instant problem :=
+  | passed (at, part) s -> match (at, ahead_in at s) with
+    | (20, _)        -> err malformed
+    | (_, ok ahead)  -> held (counted (passed - ahead * 60) 1000000000 (i64 part))
+    | (_, err cause) -> err cause
+
+let held : option i64 -> result instant problem :=
+  | count -> match count with
+    | some n -> ok (instant (nanoseconds := n,))
+    | none   -> err unfit
+
+// How many minutes the clock is ahead of UTC. 90 and 122 are a Z and a z, 43 a plus and
+// 45 a minus. A digit here is the tenth one of a part of a second.
+let ahead_in : u32 -> str -> result i64 problem :=
+  | at s -> match (str.get at s, str.len s - at) with
+    | (some 90,  1) -> ok 0
+    | (some 122, 1) -> ok 0
+    | (some 43,  6) -> shifted 1 at s
+    | (some 45,  6) -> shifted (-1) at s
+    | (some c, _) when (48 ≤ c) ∧ (c ≤ 57) -> err unfit
+    | _                                    -> err malformed
+
+let shifted : i64 -> u32 -> str -> result i64 problem :=
+  | sign at s -> match (two_at (at + 1) s, str.get (at + 3) s, two_at (at + 4) s) with
+    | (some hour, some 58, some minute) -> (
+      match (hour < 24) ∧ (minute < 60) with
+        | true  -> ok (sign * i64 (hour * 60 + minute))
+        | false -> err no_such_time
+    )
+    | _                                 -> err malformed
+
+let env.module := env.std.time
