@@ -5,10 +5,13 @@
 // results. types.lyr holds the type of a sum and variants.lyr reads the
 // patterns. See declarations.md, Sums.
 
+// A record has no place for a value of its own type, so one that is recursive is
+// not read.
 let raise_shape :=
-  | (e : bytes) (index shape : u32) : u32 -> match sum_shape e index < shape with
-    | false -> 0
-    | true  -> (
+  | (e : bytes) (index shape at : u32) : u32 -> match true with
+    | _ when family_record e index         -> unsupported e missing_recursion at
+    | _ when shape - 1 < sum_shape e index -> 0
+    | _ -> (
       let first := sum_record e index / 4 * 4;
       store_word e (declaration_type e index + 12) (first + shape)
     )
@@ -122,14 +125,14 @@ let innermost_sum :=
 // A payload that names its own sum makes it recursive. One that names a
 // sum whose check goes on further out closes a mutual group.
 let meet_sum :=
-  | (e : bytes) (index : u32) : u32 -> (
+  | (e : bytes) (index at : u32) : u32 -> (
     let enclosing := load_word e 96;
     match true with
-      | _ when innermost_sum e = index + 1 -> raise_shape e index sum_handle
+      | _ when innermost_sum e = index + 1 -> raise_shape e index sum_handle at
       | _ when enclosing = 0               -> 0
       | _ -> (
-        let _ := raise_shape e index sum_open;
-        raise_shape e (enclosing - 1) sum_open
+        let _ := raise_shape e index sum_open at;
+        raise_shape e (enclosing - 1) sum_open at
       )
   )
 
@@ -144,9 +147,9 @@ let applied_sum :=
     let _     := match true with
       | _ when elaborate_failed e -> 0
       | _ when opposite known     -> unsupported e missing_recursion at
-      | _ when state = 1          -> meet_sum e index
+      | _ when state = 1          -> meet_sum e index at
       | _ when load_word e 96 = 0 -> 0
-      | _ when sum_shape e index = sum_open -> meet_sum e index
+      | _ when sum_shape e index = sum_open -> meet_sum e index at
       | _                                   -> 0;
     match elaborate_failed e with
       | true  -> 0
@@ -187,9 +190,9 @@ let declared_application :=
   | (b e : bytes) (node declared : u32) : u32 -> (
     let argument := next_sibling b (first_child b node);
     let at       := node_start b node;
-    match declared_sum b (declaration_value e (declared - 1)) with
-      | 0 -> alias_applied b e node (declared - 1)
-      | _ -> applied_sum b e (declared - 1) argument at
+    match declares_family b (declaration_value e (declared - 1)) with
+      | false -> alias_applied b e node (declared - 1)
+      | true  -> applied_sum b e (declared - 1) argument at
   )
 
 // Whether a type names the sum index behind another type's indirection: a
@@ -235,7 +238,7 @@ let payload_of_tree :=
       | _ when elaborate_failed e            -> 0
       | _ when holds_loan e ty               -> unsupported e missing_type_form at
       | _ when holds_kind e ty type_cell     -> unsupported e missing_type_form at
-      | _ when names_behind e ty index false -> raise_shape e index sum_open
+      | _ when names_behind e ty index false -> raise_shape e index sum_open at
       | _                                    -> 0;
     ty
   )
@@ -301,6 +304,57 @@ let sum_type :=
     let _           := store_word e 100 level;
     let _           := type_constructors b e index (constructor - 1) first;
     ty
+  )
+
+// The declaration index of a record with type parameters. As for a sum, its type
+// stands before its fields are read, and a field reads the parameters.
+let family_type :=
+  | (b e : bytes) (index value : u32) : u32 -> (
+    let own   := sum_parameters b e (only_clause b value);
+    let at    := node_start b value;
+    let ty    := new_type e type_sum own index sum_fields at;
+    let _     := set_declaration e index 1 kind_sum ty;
+    let saved := load_word e 96;
+    let level := load_word e 100;
+    let _     := store_word e 96 (index + 1);
+    let _     := store_word e 100 (load_word e 48);
+    let _     := store_word e 80 0;
+    let mark  := binding_count e;
+    let first := record_fields b e (family_elements b value) mark 0 0;
+    let _     := fields_kept b e mark;
+    let _     := pop_bindings e mark;
+    let _     := closed_fields b e first;
+    let _     := store_word e 96  saved;
+    let _     := store_word e 100 level;
+    let _     := match ty with
+      | 0 -> 0
+      | _ -> store_word e (ty + 12) (first * 4 + sum_fields);
+    ty
+  )
+
+// A field that holds a loan or a cell is not read, as in the payload of a sum.
+let closed_fields :=
+  | (b e : bytes) (field : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let ty := field_type e field;
+      let at := node_start b (field_element e field);
+      match true with
+        | _ when holds_loan e ty           -> unsupported e missing_type_form at
+        | _ when holds_kind e ty type_cell -> unsupported e missing_type_form at
+        | _                                -> closed_fields b e (next_field e field)
+    )
+
+// The name of a record with type parameters makes a value from its fields. Each
+// use gives them unknowns of its own.
+let family_constructor :=
+  | (e : bytes) (index at : u32) : u32 -> (
+    let own    := type_first e (declaration_type e index);
+    let given  := filled e own 0 at;
+    let made   := new_type e type_sum given index 0 at;
+    let record := new_type e type_record (fields_of e made) 0 0 at;
+    new_type e type_arrow record made 0 at
   )
 
 // Checking a sum checks its constructors. Until then a constructor holds its

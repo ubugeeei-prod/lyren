@@ -42,7 +42,9 @@ files. The second starts with the first six of them.
    code is its place in the table.
 3. [print.lyr](print.lyr) writes text, decimals and words. The evaluator
    and the guard replay share it.
-4. [types.lyr](types.lyr) and [families.lyr](families.lyr) build and read type records.
+4. [types.lyr](types.lyr) builds and reads type records.
+   [families.lyr](families.lyr) reads the types with parameters, and
+   [record_families.lyr](record_families.lyr) the records among them.
 5. [nodes.lyr](nodes.lyr) reads numerals, patterns and records in a tree,
    which needs no type.
 6. [masks.lyr](masks.lyr) holds effect sets and what the other files read and
@@ -287,6 +289,7 @@ used that way.
 | `let env.std.option.(some, map)`, `let env.std.option` | Import names of a closed module, or the module itself for `option.map`. |
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
+| `let order := \| a -> (compare : a -> a -> u32, name : string)` | A record with a type parameter. It may have several, and a call may read a function from a field, as `o.compare x y`. |
 | `let wire_header := layout packed header` | The explicit packed layout of the record `header`: a different type with no implicit conversion. |
 | `let c_header := layout c header`, `let line := layout (align 64) header` | The record laid out as in C, and aligned to a power of two: see [explicit layouts](layouts.md#explicit-layouts). |
 
@@ -478,21 +481,22 @@ a scope, a task in any value but a product, the regions of providers, the
 sequence form `let _ := with h;` of any handler but `unsafe`, randomness, usage
 annotations, linear values, destructors, products with labels that no record
 declares, positional and spread record arguments, projections that move a field
-or lend it exclusively, the leading-dot projection function `.name`, sums of
-several parameters, labeled or `lazy` payloads, copying a sum, selections inside
-an import list, a selected name in a pattern that is no constructor, scopes
-beyond one module and on local bindings, abstract types with default evidence, a
-constructor set used as a value, candidates that split after their first input,
-clauses by pattern without a signature or as an argument, numeral patterns of a
-`fin`, a floating type or a loan, an index that a build computes and joining
-effects inside a group's result are missing, although the parser reads several
-of them. Outside a comparison and a hole a numeral whose type nothing fixes is a
-`u32`, where full Lyren keeps an exact integer, and all uses of a local share
-its type, where full Lyren may generalize it, see [open numerals](rules.md). Nor
-do arms join their types: after an arm of a pure function one that logs is
-rejected where full Lyren would give the match the type that may log. The loans
-that values keep are followed inside one clause. Each is a loan of a whole name,
-or of some of its elements, and not of a field in it, and a call's result keeps
+or lend it exclusively, the leading-dot projection function `.name`, labeled or
+`lazy` payloads, copying a sum, a record with parameters that holds one of its
+own type, a loan or a cell by its declaration, selections inside an import list,
+a selected name in a pattern that is no constructor, scopes beyond one module
+and on local bindings, abstract types with default evidence, a constructor set
+used as a value, candidates that split after their first input, clauses by
+pattern without a signature or as an argument, numeral patterns of a `fin`, a
+floating type or a loan, an index that a build computes and joining effects
+inside a group's result are missing, although the parser reads several of them.
+Outside a comparison and a hole a numeral whose type nothing fixes is a `u32`,
+where full Lyren keeps an exact integer, and all uses of a local share its type,
+where full Lyren may generalize it, see [open numerals](rules.md). Nor do arms
+join their types: after an arm of a pure function one that logs is rejected
+where full Lyren would give the match the type that may log. The loans that
+values keep are followed inside one clause. Each is a loan of a whole name, or
+of some of its elements, and not of a field in it, and a call's result keeps
 loans by its type alone, see [kept loans](loans.md), which lists the uses that
 are unsupported. A clause value that owns a future and never runs still ends
 that future's loan unchecked. The checker never runs a program. The [reference
