@@ -1,0 +1,87 @@
+// Blocks through the CLI filter: a program in both spellings, then layouts that are
+// errors. The helpers come from binders.lyr. Request A chooses the grammar, D forces
+// dependent checking.
+let verify_blocks :=
+  | (dir : bytes) : u32 -> (
+    let pid := checked (host_fork 0) "blocks fork";
+    match pid with
+      | 0 -> (
+        let cli := append_bytes dir "evidence-cli";
+        let _   := both_spellings dir cli;
+        let _   := layout_cases dir cli 0;
+        process_exit 0
+      )
+      | _ -> expect_exit pid 0 "blocks"
+  )
+
+// The types differ in their offsets only, and the S0 of the program is one text.
+let both_spellings :=
+  | (dir cli : bytes) : u32 -> (
+    let drawn  := read_text "tests/dependent/blocks.lyr";
+    let signed := read_text "tests/dependent/blocks_equiv.lyr";
+    let _      := require_row "A" (same_text (accepted dir cli "A" drawn)  "D");
+    let _      := require_row "A" (same_text (accepted dir cli "A" signed) "D");
+    let types  := accepted dir cli "T" drawn;
+    let same   := same_types types (accepted dir cli "T" signed) 0 0;
+    let _      := require_row "T" same;
+    let body   := accepted dir cli "\n" drawn;
+    require_row "S0" (same_text body (accepted dir cli "\n" signed))
+  )
+
+let accepted :=
+  | (dir cli request source : bytes) : bytes -> (
+    let _ := require_row request (cli_status dir cli request source = 0);
+    read_text (append_bytes dir "stdout")
+  )
+
+let same_types :=
+  | (a b : bytes) (i j : u32) : bool -> (
+    let x := key_end a i (size a) "\t";
+    let y := key_end b j (size b) "\t";
+    match x with
+      | 0 -> y = 0
+      | _ -> (
+        let p := row_end a x;
+        let q := row_end b y;
+        match same_text (slice a x p) (slice b y q) with
+          | true  -> same_types a b p q
+          | false -> false
+      )
+  )
+
+let layout_cases :=
+  | (dir cli : bytes) (i : u32) : u32 -> (
+    let (source, code, place) := layout_case i;
+    match size source with
+      | 0 -> 0
+      | _ -> (
+        let status := cli_status dir cli "D" source;
+        let _      := match size code with
+          | 0 -> require_row source (status = 0)
+          | _ -> (
+            let _      := rejected_as dir source status code;
+            let offset := decimal_at (read_text (append_bytes dir "stdout")) 4 0;
+            require_row source (matches_at source offset place 0)
+          );
+        layout_cases dir cli (i + 1)
+      )
+  )
+
+// A block holds one step here, so a second one is misplaced at its first token (0),
+// like an operator at the column of the block (1) and a line at the column of no
+// block (2). A binding is no expression (3), and a semicolon no sign (4). A value
+// behind := (5) and a body (6) cannot be missing. Column 0 opens no block (7).
+let layout_case : u32 -> (bytes, bytes, bytes) :=
+  | 0 -> (in_body "    f\n    x\n",     "E65@", "x\n")
+  | 1 -> (in_body "    x\n    = f x\n", "E65@", "= f")
+  | 2 -> (in_body "      f\n    x\n",   "E65@", "x\n")
+  | 3 -> (in_body "    let y := f x\n    y\n", "E31@", "let y")
+  | 4 -> (in_body "    f x;\n    x\n", "E30@", ";")
+  | 5 -> ("let limit : u32 :=\nlet other := 1", "E31@", "let other")
+  | 6 -> (in_body "let other := 1", "E31@", "let other")
+  | 7 -> ("let\nid\n:=\n|\n(x\n:\nu32)\n->\nx\n", "", "")
+  | _ -> ("", "", "")
+
+let in_body :=
+  | (body : bytes) : bytes ->
+    append_bytes "let use :=\n  | (a : type 0) (f : a -> a) (x : a) : a ->\n" body

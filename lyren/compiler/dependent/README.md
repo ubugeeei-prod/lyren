@@ -25,7 +25,8 @@ from a later one, and all share the same arena. Other packages can import the
 [join.sh](../../../.x/join.sh).
 
 1. [arena.lyr](arena.lyr) holds the registers, the first error and the records.
-2. [syntax.lyr](syntax.lyr) contains the lexer, parser and natural numbers.
+2. [syntax.lyr](syntax.lyr) contains the lexer, parser and natural numbers. It
+   imports [steps.lyr](../steps.lyr) for the columns of blocks.
 3. [terms.lyr](terms.lyr) resolves names, records types, compares levels
    and reads implicit inputs off an argument's type. The next file,
    [faces.lyr](faces.lyr), computes with [dimension terms](faces.md#terms-and-faces).
@@ -196,12 +197,28 @@ editors start a new line too. The word `forall` reads as `∀` and `→` as
 `->`. `!`, `&&` and `||` read as `¬`, `∧` and `∨`, which are operations on
 [dimensions](paths.md#points-of-a-path) here, and a clause in braces is the line of
 types behind `path`. No rule of this stage needs `∃`, `≤` or `≥` yet (E30).
-Keywords and a lone `_` are reserved. Newlines have no grammatical role.
+Keywords and a lone `_` are reserved.
 `x |> f a` is `f a x`. Application and pipes associate left, arrows right.
 Parenthesize an arrow in a clause result, as in `: (a -> a) -> f`.
 Parentheses also group one argument, so `id 1 (type 0) bool` supplies three.
 Use `(u + 1)` for a successor and `max u v` for a maximum, as in
 `type (max u (v + 1))`. A `: level` alias also accepts a bare `u + 1`.
+
+A body behind the arrow of a clause and a value behind `:=` can stand in a
+[block](../../.x/spec/s0/blocks.md), by the same rules as in S0:
+
+```text
+let compose :=
+  | (a b c : type 0) (g : b -> c) (f : a -> b) (x : a) : c ->
+    g
+      (f x)
+```
+
+This fragment has no sequences, so a block holds one expression. Its later lines
+stand further right than the first one, or start with a bar, `|>` or a closing
+sign. Any other line at the column of the block or further left is misplaced
+(E65). The arrow of a type opens no block, and outside of blocks a line break
+means nothing.
 
 ## Checking rules
 
@@ -550,6 +567,7 @@ this check and the [trusted base](trusted.md) for the code that it rests on.
 | 48 | Usage annotation names no earlier usage parameter, or annotates a level |
 | 49 | Body does not use an input as its written usage requires |
 | 58 | An alternative mentions its sum outside a strictly positive place, as in the input of a function, or at another parameter |
+| 65 | A line in a block at the column of its first token, or at the column of no block |
 
 The [native CLI tests](../../build/tests/diagnostics.lyr) check the four
 [examples](../../../tests/dependent/) and reject 17 invalid terms in
@@ -562,9 +580,9 @@ The [level replay](../../../tests/compiler/levels/README.md) checks each
 can state: the scenarios of chapter 11 and the cases next to them.
 
 The maximum source size is 65,535 bytes. The 964,096-byte arena holds up to
-44,719 records after the header, the source buffer, the word of a signature's
-inserted levels and the 16-byte [goal probe](goals.md), followed by
-1,024 buckets for global names. Hash collisions compare the full spelling.
+44,685 records after the header, the source buffer, the word of a signature's
+inserted levels and the 16-byte [goal probe](goals.md), followed by the open
+blocks and 1,024 buckets for global names. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
 Conversion retains the full values. Parsing, checking and conversion share
 a depth guard of 40 nested operations. A `u32` literal must fit 32 bits.
