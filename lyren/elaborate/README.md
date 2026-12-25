@@ -45,6 +45,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
 4. [types.lyr](types.lyr) builds and reads type records.
    [families.lyr](families.lyr) reads the types with parameters, and
    [record_families.lyr](record_families.lyr) the records among them.
+   [lengths.lyr](lengths.lyr) reads the index of an array or a `fin`: a number,
+   or an input `n` of a declaration.
 5. [nodes.lyr](nodes.lyr) reads numerals, patterns and records in a tree,
    which needs no type.
 6. [masks.lyr](masks.lyr) holds effect sets and what the other files read and
@@ -130,7 +132,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     and [raises.lyr](raises.lyr), in this order, reject a box or a vector that
     outlives its [arena](regions.md). The last one also checks `.await`.
 46. [constants.lyr](constants.lyr) checks `comptime e`, and
-    [indices.lyr](indices.lyr) computes the index of a type.
+    [indices.lyr](indices.lyr) computes the index of a type, binds
+    `{n : nat}` and finds it from the arguments.
 47. [host.lyr](host.lyr) holds the types of the [operations of the host](host.md).
 48. [main.lyr](main.lyr) is the filter. It checks the `default` calls and
     writes the checked image.
@@ -156,7 +159,9 @@ files of the filter are in one module with it. After masks.lyr come these.
 9. [extents.lyr](../compiler/layout/extents.lyr) does the arithmetic of
    layouts, and [layouts.lyr](layouts.lyr) walks the types that a source
    writes with it. The evaluator and the generator join both files too.
-10. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
+10. [answers.lyr](answers.lyr) writes what request `E` gives the evaluator and
+    the generator.
+11. [settle.lyr](settle.lyr) is the filter. It loads both images and makes
     the checks in the order in which the checker left them.
 
 A rule belongs in the settling filter when it only reads types that the
@@ -190,7 +195,7 @@ parameter that no binder in it makes, two effects without an order or
 anything else without a faithful spelling, see [spelling.lyr](spelling.lyr),
 leaves `accepted` alone, so a line never shows part of a type. Its request `E`
 writes, for a unit that `C` accepts, what the reference evaluator reads after the
-tree image and the generator after its table: `LTR4`, the number of `default`
+tree image and the generator after its table: `LTR5`, the number of `default`
 calls, then each call's node and the name node of the nominal declaration whose
 unit entry it runs, then the node and the type of each numeral that was checked
 against a type or got one from its uses or by default, and a zero, then the
@@ -198,9 +203,12 @@ argument of each conversion of an integer and the type that it has there, and a
 zero, all as little-endian words. Every value of that type that reaches the
 argument fits the type that the conversion names. The type is its width, with
 65,536 more for a sign and 262,144 more for a floating one. A numeral of a `fin`
-or of a fast type has no row. Last come the elements `xs[i]` with an index that is no
-numeral, and a zero. Each index is below the length. Any other unit makes `E` write
-nothing and trap.
+or of a fast type has no row. Then come the elements `xs[i]` with an index that is no
+numeral, and a zero. Each index is below the length. Last comes what each use of a
+declaration gave its inputs `{n : nat}`, four words each, and a zero: where the name of
+the use starts, the name node of `n`, and either a zero and the number or the name node
+of an input of the declaration around the use and a zero. Any other unit makes `E`
+write nothing and trap.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/log.lyr | parse > log.image

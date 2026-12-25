@@ -29,3 +29,27 @@ width of a constant: `size + size` is 400 where `size` is the `u8` 200.
   operator. So are a local, a call as in `fin (f 2)`, division and a hex numeral.
 
 [TYP.INDEX](../.x/tests/types/indices/closed.lyr) shows each case.
+
+## Lengths that a call finds
+
+`{n : nat}` before the inputs makes `n` an index that no call writes:
+
+```lyren
+let at : {n : nat} -> ref (array u32 n) -> fin n -> u32 :=
+  | xs i -> xs[i]
+```
+
+- The arguments of a call tell `n`, from the left on. `at more 3` for an array of
+  three elements is `rejected type` at `3`, and so is an array of another length where
+  an earlier argument has told `n`.
+- In the body `n` equals only itself. An index `i : fin n` is below the length of
+  `xs`. A numeral or an index of another type is `unsupported expression`, as no
+  proof reads such a length yet.
+- `at {n := 4}` gives the number itself. A number that nothing tells is
+  `unsupported generic` at the name of the function.
+- `{n @ 0 : nat}` says the same and lets no value of `n` reach the body, see
+  [usages](usages.md). `{n @ 1 : nat}` is `unsupported binder`.
+
+An index of this kind is a bare name so far. A sum or a product with one, as
+`array u8 (n + 1)`, the length of a `slice` or of `stack.array`, and `n` as a value are
+unsupported. [Its cases](../.x/tests/types/indices/inputs.lyr) show what runs.

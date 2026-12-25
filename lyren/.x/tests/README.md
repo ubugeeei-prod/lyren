@@ -356,7 +356,10 @@ fails shows its exit status, never a verdict.
   universe where braces take a type of level zero is `type` at it, so
   `level_mismatch` is type, as INF.KIND.008 observes, and an argument whose
   type disagrees with what braces gave a constructor is `type` within it, so
-  `constructor_argument` is type, as INF.KIND.024 observes. An argument that
+  `constructor_argument` is type, as INF.KIND.024 observes. An array of another
+  length than an earlier argument has and a numeral from the bound of its `fin` on
+  are `type` at it, so `endpoint_mismatch` and `out_of_range` are type, as
+  RUN.PROG.210 and 212 observe. An argument that
   proposes another constructor than an earlier one, or none at all, is `type`
   at it, so `constructor_conflict` and `missing_constructor` are type, as
   INF.KIND.021 and 017 observe, and a name in braces that the function does

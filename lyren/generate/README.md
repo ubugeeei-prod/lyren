@@ -99,8 +99,8 @@ constructors' fields, as they lie in the generator's arena. A recovered tree or 
 empty table, so the generator reports it. The generator reads a request byte,
 the image and the table, and prints the program. What request `E` of the
 [settling filter](../elaborate/settle.lyr) wrote for the same unit may follow
-the table. It names the types that the checker found for numerals and the
-conversions of integers whose numbers fit. Without it a numeral that no written
+the table. It names the types that the checker found for numerals, the conversions
+of integers whose numbers fit and the lengths that calls found. Without it a numeral that no written
 type meets is a `u32` and only a conversion of a number to its own type runs.
 Either filter prints one verdict line instead and traps, so no partial table or
 program escapes, and a verdict of the collect filter is the generator's: the
@@ -383,9 +383,9 @@ one with another effect, one of several clauses without a pattern and one of
 anything but a function are unsupported. When such a signature names a type
 parameter, only a use of its function is, as of
 `uncurry : (a -> b -> c) -> (a, b) -> c`. So a unit may join a library for the
-functions whose types are read here. A function whose type parameters braces
-name, as `item` in `{item : type} -> item -> item`, waits for a use too, since
-no instance is made of one yet.
+functions whose types are read here. One with `{n : nat}` has an instance for
+[each length](arrays.md#lengths-that-a-call-finds), and one with a longer name of a
+type, as `item` in `{item : type} -> item -> item`, has none yet, so its use waits.
 
 Every constructor of a sum has no payload, one field or a parenthesized pair of
 them, as in `( | nil | cons (a, list a) )`. A sum that names itself, or that holds

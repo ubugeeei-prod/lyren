@@ -154,6 +154,18 @@ bound of a range:
   `0 <= n && n < 3`. No local changes, so what a guard says holds to the end of
   its arm. Another local of the same name is another one.
 
+## Lengths that a call finds
+
+A function with `{n : nat}` has one instance for each length that it meets, as one
+with a type parameter has for each type. The row of the instance names `n` with the
+type `fin n`, since a row holds types. [indices.lyr](indices.lyr) reads a length `n`
+from there.
+
+The checker finds the number of each use, see [indices.md](../elaborate/indices.md),
+and request `E` hands it over: a number, or the input of the function around the use,
+whose own instance has it. This filter looks for none itself, so without the table such
+a call is unsupported `instance`. No instance takes a word for `n`.
+
 ## Runtime
 
 A block holds the words of an array behind a header, and its room is a power of

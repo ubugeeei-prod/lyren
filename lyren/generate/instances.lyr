@@ -184,9 +184,10 @@ let chosen_call :=
 let names_parameter :=
   | (g b : bytes) (place : u32) : bool -> (
     let node     := without_loan g b place;
-    let argument := match node_kind b node = tree_apply with
-      | true  -> next_sibling b (first_child b node)
-      | false -> node;
+    let argument := match true with
+      | _ when opposite (node_kind b node = tree_apply)       -> node
+      | _ when prelude_code b (first_child b node) = word_fin -> 0
+      | _ -> next_sibling b (first_child b node);
     match true with
       | _ when argument = 0 -> false
       | _ when free_letter g b (unwrapped b argument) -> true
@@ -471,3 +472,83 @@ let emit_module :=
       let _ := emit_decimal g module;
       emit_byte g 95
     )
+
+// Read the indexes that uses gave, after the elements with a proof: where the name of
+// the use starts, the name of the parameter and the name of an input around the use, or
+// a zero and then the number.
+let use_row :=
+  | (i : u32) : u32 -> generate_use_base + 4 + i * 16
+
+let load_uses :=
+  | (g b : bytes) (count : u32) : bool -> (
+    let at := read_image_word 0;
+    let _  := store_word g generate_use_base count;
+    match true with
+      | _ when at = 0 -> read 0 = 4294967295
+      | _ when count = generate_use_limit -> 0 < exceeded g exceeded_instances at
+      | _ -> (
+        let row  := use_row count;
+        let name := store_word g (row + 4) (read_image_word 0);
+        let _    := store_word g row at;
+        let _    := store_word g (row + 8)  (read_image_word 0);
+        let _    := store_word g (row + 12) (read_image_word 0);
+        match image_place b name with
+          | true  -> load_uses g b (count + 1)
+          | false -> false
+      )
+  )
+
+// Give the row of a call of a declared function what the checker found for this use of
+// its name, head, and what braces from argument on write, as {a := u8}. The checker's
+// number for n also stands in {n := 4}. Return the first argument behind them. row is
+// zero for a function without parameters and no row for a value.
+let behind_given :=
+  | (g b : bytes) (row head argument : u32) : u32 -> (
+    let from := node_start b head;
+    let _    := match row - 1 < generate_instance_limit with
+      | true  -> fill_indices g b (row_record row) from 0 from
+      | false -> 0;
+    match generate_instance_limit < row with
+      | true  -> argument
+      | false -> give_types g b row argument
+  )
+
+let give_types :=
+  | (g b : bytes) (row argument : u32) : u32 -> match argument with
+    | 0 -> 0
+    | _ when opposite (node_with b argument tree_group 123) -> argument
+    | _ -> (
+      let label := child_of b (first_child b argument);
+      let known := match row with
+        | 0 -> type_unit
+        | _ -> bound_type g b (row_record row) label 0;
+      let ty := match known with
+        | 0 -> value_type g b (sibling_of b label) lacking_instance
+        | _ -> known;
+      let _ := match true with
+        | _ when 0 < known           -> true
+        | _ when generation_failed g -> false
+        | _ -> fill_row g (row_record row) label ty (node_start b label) 0;
+      give_types g b row (next_sibling b argument)
+    )
+
+// The indexes of the use of a function whose name starts at from.
+let fill_indices :=
+  | (g b : bytes) (record from i at : u32) : u32 -> (
+    let row   := use_row i;
+    let given := match i < load_word g generate_use_base with
+      | true  -> load_word g row = from
+      | false -> false;
+    let number := match true with
+      | _ when opposite given            -> 0
+      | _ when load_word g (row + 8) = 0 -> load_word g (row + 12)
+      | _ -> input_number g b (load_word g (row + 8)) lacking_instance;
+    let _ := match given with
+      | true  -> fill_row g record (load_word g (row + 4)) (fin_type g number at) at 0
+      | false -> true;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when i < load_word g generate_use_base ->
+        fill_indices g b record from (i + 1) at
+      | _                                        -> 0
+  )

@@ -8,13 +8,9 @@
 // accepted, or the verdict with its detail and source offset. T prints the
 // same line and, after accepted, the type of the declaration target, see
 // spelling.lyr. E writes, for a unit that is accepted, what the reference
-// evaluator reads after the same tree image and the generator after its table:
-// the bytes "LTR4", the number of default calls, then for each one its node and
-// the name node of the nominal declaration whose unit entry it runs, after them
-// the types of numerals, see write_numerals, the conversions, see
-// write_conversions, and the elements whose index needed a proof, see write_places,
-// all as little-endian words. Any other unit writes nothing and traps, and so does
-// an image that main.lyr did not write.
+// evaluator reads after the same tree image and the generator after its table,
+// see answers.lyr. Any other unit writes nothing and traps, and so does an image
+// that main.lyr did not write.
 //
 //   0   the bytes "LTC1", or "LTM1" where the marks of marks.lyr come last
 //   4   the checker's verdict, its detail and its source offset
@@ -410,6 +406,10 @@ let settle_check :=
     | fills_atomic argument -> settle_atomic b e argument about
     | converts_number _     -> 0
     | types_numeral _       -> 0
+    | settles_index start -> match type_kind e (use_index e about) with
+      | _ when 0 < load_word e checker_verdict -> 0
+      | 11 -> unsupported e missing_generic start
+      | _  -> 0
 
 // The check of a row, as unsettled_words split it.
 let unsettled_at :=
@@ -429,6 +429,7 @@ let unsettled_at :=
       | 11 -> escapes_octets start
       | 12 -> converts_number start
       | 13 -> types_numeral start
+      | 14 -> settles_index start
       | _  -> reads_numeral (write 256)
   )
 
@@ -486,108 +487,6 @@ let settle_tree :=
         settle_checks b e 0 count
       )
 
-let write_resolutions :=
-  | (table : bytes) (i : u32) : u32 -> match size table - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (get (table, i));
-      write_resolutions table (i + 1)
-    )
-
-// The type of each numeral that was checked against one, from check i on, and
-// then of each that got one from its uses, see write_solved.
-let write_numerals :=
-  | (b e : bytes) (i count : u32) : u32 -> match count - i with
-    | 0 -> write_solved e elaborate_type_base
-    | _ -> (
-      let row := unsettled_base + i * 12;
-      let _   := match load_word b row with
-        | 13 -> write_typed e (load_word b (row + 4)) (load_word b (row + 8))
-        | _  -> 0;
-      write_numerals b e (i + 1) count
-    )
-
-// The type that the checker solved for each numeral that no type was expected
-// of, see numerals.lyr, from the record t on, and a zero after the last one.
-let write_solved :=
-  | (e : bytes) (t : u32) : u32 -> match t < load_word e 12 with
-    | false -> write_word 0
-    | true  -> (
-      let _ := match type_kind e t with
-        | 50 -> write_typed e (type_effects e t) t
-        | _  -> 0;
-      write_solved e (t + 16)
-    )
-
-// A row: the node of a numeral and the number_form of its type. A numeral of a
-// type without a form has none.
-let write_typed :=
-  | (e : bytes) (node ty : u32) : u32 -> (
-    let form := number_form e (resolve e ty);
-    match form with
-      | 0 -> 0
-      | _ -> (
-        let _ := write_word node;
-        write_word form
-      )
-  )
-
-// The integer_form of an integer type and floating_form more than the bits of a
-// floating one that the evaluator runs, or zero for any other type. A fast type
-// has no form, so its numeral waits for a written type.
-let number_form :=
-  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
-    | _ when fast_number e t -> 0
-    | 37 -> floating_form + 16
-    | 38 -> floating_form + 32
-    | 39 -> floating_form + 64
-    | _  -> integer_form e t
-
-let fast_number :=
-  | (e : bytes) (t : u32) : bool -> match float_type e t with
-    | true  -> type_first e t = floating_fast
-    | false -> false
-
-let floating_form := 262144
-
-// Each conversion of an integer from row i of the checks on: its argument, the
-// integer_form of the type that the argument has, and a zero after the last one.
-// The checker has proved that every value of the argument fits the type that the
-// conversion names, or it had not accepted the unit.
-let write_conversions :=
-  | (b e : bytes) (i count : u32) : u32 -> match i with
-    | _ when i = count -> write_word 0
-    | _ -> (
-      let row := unsettled_base + i * 12;
-      let _   := match load_word b row with
-        | 12 -> (
-          let _ := write_word (load_word b (row + 4));
-          resolve e (load_word b (row + 8)) |> integer_form e |> write_word
-        )
-        | _  -> 0;
-      write_conversions b e (i + 1) count
-    )
-
-// The elements xs[i] from row i of the checks on whose index is no numeral, and a
-// zero after the last one. Each index is below the length, by its type or since the
-// prover showed it, or this filter had not accepted the unit.
-let write_places :=
-  | (b : bytes) (i count : u32) : u32 -> match i with
-    | _ when i = count -> write_word 0
-    | _ -> (
-      let row   := unsettled_base + i * 12;
-      let node  := load_word b (row + 4);
-      let asked := match load_word b row with
-        | 9 -> node_kind b node = tree_index
-        | _ -> false;
-      let _ := match asked with
-        | false -> 0
-        | true  -> match numeral_node b (unwrapped b (place_index b node)) with
-          | true  -> 0
-          | false -> write_word node;
-      write_places b (i + 1) count
-    )
-
 // The arenas of the tree and of this filter take almost a MiB, and the prover another
 // half. The rest buys the instructions of its searches, see goals.lyr.
 let env.memory := 8
@@ -627,13 +526,6 @@ let main :=
       | 84 -> match verdict e with
         | 0 -> print_target b e
         | _ -> print_verdict e
-      | 69 when verdict e = 0 -> (
-        let _ := print_text "LTR4" 0;
-        let _ := write_word calls;
-        let _ := write_resolutions table 0;
-        let _ := write_numerals    b e 0 checks;
-        let _ := write_conversions b e 0 checks;
-        write_places b 0 checks
-      )
+      | 69 when verdict e = 0 -> write_answers b e table calls checks
       | _                     -> write 256
   )
