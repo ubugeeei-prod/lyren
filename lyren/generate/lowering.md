@@ -401,6 +401,14 @@ value. Status 1 means it failed and already dropped what it held.
   are unsupported `expression`. So is a task whose result owns storage. A `fork`
   outside of a scope is unsupported `handler`, and a task in the value of its scope
   is rejected for `region`.
+- **Joins.** `join (f, g)` and `race (f, g)` write nothing either: a record names the
+  children, whose words stay where they are. The await of a join calls each child in
+  its order, or awaits one that is a task or another join, and puts the results in a
+  row as a tuple. That of a race calls the first child alone, since none waits for an
+  event, and its type is the one that every child gives. Where the generator reads
+  another type for one of them, as for `race (future 1, future (u8 2))`, the race is
+  unsupported `expression`. So is a race with a join behind its first child, a result
+  that owns storage, and a join that an arm, an `attempt` or a function gives.
 - **Recursion.** A call of a function whose typing is still running, its
   own or that of a function it calls, needs the callee's result type
   written, in its clause or its signature. Without one the call is

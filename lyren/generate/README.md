@@ -346,8 +346,9 @@ runs its `e`, as in `let later := future (log "body"; k + 1); later.await`. See
 
 `with scope (e)` runs `e`, and `fork f` in `e` gives the scope the future `f` to
 run, as in `with scope (let a := fork (future (f 1)); a.await)`. The awaits of tasks
-and the end of their scope run them, one after the other. See
-[tasks](lowering.md) for which ones are unsupported.
+and the end of their scope run them, one after the other. `join (f, g)` and
+`race (f, g)` make one future of several futures and tasks. See
+[tasks and joins](lowering.md) for which ones are unsupported.
 
 A signature is an arrow from each input's type, `()` for a unit input, to the
 result, as `string -> string` for `| (t : string) -> body`. An input that is a
@@ -614,9 +615,9 @@ type of a local provider, as in `let p : provider := arena 3;`, inputs of
 handler type, a value of `layout t`, several clauses without a pattern, what
 [function values](lowering.md) lack, a tuple or a record with a part that is
 owned, a provider or a function, one of more than 15 words and one in a box, a
-field whose type only its initializer tells, `join`, `race`, `fork` and the
-handler `scope`, which make and run futures beside others, a constructor or a
-prelude word as a function, other instantiations of a sum's type parameter, an
+field whose type only its initializer tells, what [tasks and
+joins](lowering.md) lack, a constructor or a prelude word as a function, other
+instantiations of a sum's type parameter, an
 instance chosen by the type around a call, as `greet (same "Lyren")` for a
 `str` input, a type parameter that stands for a loan, `cell a` before an
 argument gives `a` its type, guarded arms of a sum, `decide`, an equality of
@@ -637,8 +638,8 @@ cancellation and what [arrays](arrays.md) and
 [results](results.md#what-is-missing) lack are missing, and so are an option of
 an array, of a sum or of another value that is owned, a `none` whose type only
 a later arm or argument tells, a report of a value other than a number, a bool,
-unit, text or an option, a result, a product or an array of these, the other
-prelude words that the checker reads, as `u128`, an integer with a
+unit, text, an enumeration or an option, a result, a product or an array of these,
+the other prelude words that the checker reads, as `u128`, an integer with a
 point or an exponent, a box
 of anything but a `u32`, a sum or a box, a match or a sequence checked against
 `str`, a hole of another type than an integer or a text, as a bool, and freeing

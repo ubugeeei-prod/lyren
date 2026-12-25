@@ -373,19 +373,6 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | closure_later | Generic functions that wait for the argument after them, also in a call that lacks its last one. | `log late`, then `value 3` |
 | closure_same | A recursive function gives its function through a generic one. | `value 4` |
 | closure_effects | Signatures whose effect parameter stands for what a callback does. | `log 3`, `log 4`, `log 7`, `log 8`, then `value 59` |
-| future_applied | Futures that hold a function value, one of which gives it. | `value 35` |
-| future_widths | A future that holds a `u8`, both words of a `u64`, a text and an option. | `log made`, `log k=44`, then `value 5000000001` |
-| future_provider | The box of a future comes from the provider around the await, here the heap. | `r+2 heap+1 heap-1 r-2`, then `value 3` |
-| future_failure | A failed request inside a future drops the caller's box. | `r+5 heap+6 r!7 heap-6 r-5`, then `value 7` |
-| future_tail | 100,000 awaits that end their bodies. | `value 100000` |
-| future_module | A declaration named `future`. | `value 4` |
-| future_wide | A function returns a future that holds two words. | `value 3` |
-| future_float | Futures that hold an `f64` and an `f32`, whose zero keeps its sign. | logs `kept`, then `value 0x1.999999999999ap-4` |
-| future_spread | A function returns one that holds nine words. | `log 140`, then `value 5000000000` |
-| future_choice | A match whose arms give two futures. | unsupported expression at the second |
-| future_owner | A future that names an owned tree. | unsupported input at `t` |
-| future_join | `join` of two futures. | unsupported name at `join` |
-| future_open | A numeral whose type only the await tells. | unsupported expression at `(future 255).await` |
 | tuple_tail | 100,000 calls that pass a tuple on. | `value 200001` |
 | tuple_long | A tuple of 16 words. | unsupported expression at `1` |
 | tuple_owner | A part that is a slot. | unsupported expression at `held 1` |
@@ -464,13 +451,6 @@ run prints, then what the [checker](../../../lyren/elaborate/) and the
 | open_owned | A list for such an input, which the function might borrow. | unsupported instance at the argument |
 | open_guessed | A numeral for one whose body asks for a `u8`. | unsupported expression at `u8` |
 | open_held | A binding of such a clause. | unsupported instance at `add` |
-| task_order | Tasks that an await runs, and one that the end of the scope does. | `log start`, `log forked`, `log a`, `log b`, `log body`, `log c`, then `value 34` |
-| task_held | Tasks that hold a number and a text, one with a scope of its own, and an inner scope that awaits a task of the outer one. | `value (71, ("k", 5))` |
-| task_failed | A task that fails, so the next one never starts. | `log body`, `log a`, `log b`, then `value err 7` |
-| task_arm | An await in an arm. | unsupported expression at `a.await` |
-| task_owned | A task that gives a list. | unsupported expression at `future` |
-| task_outlives | A task as the value of its scope. | rejected region at `with` |
-| task_alone | A fork without a scope. | unsupported handler at `fork` |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover and option_twice for coverage and unknown_call for scope at
@@ -620,11 +600,6 @@ and logs for the others that pass. It also gives values for closure_owner,
 choice, constructor, prelude, unread, provider, inner, swapped, instance and
 guessed, whose verdicts are the generator's own.
 
-The checker accepts every future program but future_failure, whose handler it
-leaves unsupported. The evaluator gives the same values and logs. It gives 6, 1
-and 7 for future_choice, owner and join, reaches limit 7 at future_tail and
-leaves future_open unsupported.
-
 It accepts tuple_tail, tuple_long and tuple_owner. The evaluator reaches limit 7
 at the first and gives the 16 numbers of the second and 3 for the third. It
 accepts the four of records too. The evaluator reaches limit 7 at record_tail,
@@ -654,11 +629,10 @@ unsupported.
 
 It accepts the programs of options, marks and fields, nominal_opened,
 clauses_guarded, words_held, tuple_ends, enum_main, enum_arms, enum_held,
-open_told, task_order, task_held and task_failed, whose runs give the same values
-and logs, and also option_guessed, option_array, option_wider, marks_past,
-words_many, unit_doubled, task_arm and task_owned, whose verdicts are the generator's
-own. It rejects enum_cover, enum_other and task_outlives at the same offsets and
-leaves enum_array, task_alone and the other four open programs unsupported.
+and open_told, whose runs give the same values and logs, and also option_guessed,
+option_array, option_wider, marks_past, words_many and unit_doubled, whose verdicts
+are the generator's own. It rejects enum_cover and enum_other at the same offsets and
+leaves enum_array and the other four open programs unsupported.
 
-The programs of [results and failures](results.md) and of [slices](slices.md) stand
-on pages of their own.
+The programs of [results and failures](results.md), of [slices](slices.md) and of
+[futures and tasks](futures.md) stand on pages of their own.
