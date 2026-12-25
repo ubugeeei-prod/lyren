@@ -4,12 +4,17 @@
 // So a move out of such a loan ends the run, and the unit is lowered again from the
 // tables as they were loaded, with a clause that takes the owner.
 //
+// A run that ends since a function has too many names or levels is done again too, once,
+// with functions that go on in parts early, see fills_function. So a program that fits
+// without them keeps its code. One whose tasks may leave tries first without that.
+//
 // What the runs found lies at generate_taken_base, and no run clears it:
 //
 //   0    how many owners clauses take
 //   4    the function, as its index plus one, and the name whose move ended the run,
 //        or zero
-//   12   the clause and the name of each, the first node in the clause that names it
+//   12   the clause and the name of each, the first node in the clause that names it.
+//        A row without a clause says that the parts begin early
 let taken_record :=
   | (row : u32) : u32 -> generate_taken_base + 12 + row * 8
 
@@ -72,21 +77,37 @@ let note_taken :=
     let function := load_word g (generate_taken_base + 4);
     let name     := load_word g (generate_taken_base + 8);
     let count    := load_word g generate_taken_base;
-    let clause   := match function with
+    let crowded  := match true with
+      | _ when opposite (generation_verdict g = generation_limit) -> false
+      | _ when asks_workers g -> false
+      | _ when parts_early g  -> false
+      | _ when load_word g 4 = exceeded_variables -> true
+      | _                     -> load_word g 4 = exceeded_groups;
+    let clause := match function with
       | 0 -> 0
       | _ -> held_code g b (function - 1);
     let _ := clear_registers g (generate_taken_base + 4) (generate_taken_base + 12);
     match true with
       | _ when opposite (generation_failed g) -> false
-      | _ when clause = 0 -> false
-      | _ when count = generate_taken_limit -> false
-      | _ when takes_name g clause name     -> false
-      | _ -> (
-        let _ := store_word g (taken_record count) clause;
-        let _ := store_word g (taken_record count + 4) name;
-        0 < store_word g generate_taken_base (count + 1) + 1
-      )
+      | _ when count = generate_taken_limit   -> false
+      | _ when crowded                        -> add_taken g 0 1
+      | _ when clause = 0                     -> false
+      | _ when takes_name g clause name       -> false
+      | _                                     -> add_taken g clause name
   )
+
+let add_taken :=
+  | (g : bytes) (clause name : u32) : bool -> (
+    let count := load_word g generate_taken_base;
+    let _     := store_word g (taken_record count) clause;
+    let _     := store_word g (taken_record count + 4) name;
+    let _     := store_word g generate_taken_base (count + 1);
+    true
+  )
+
+// Whether an earlier run had a function with too many names or levels.
+let parts_early :=
+  | (g : bytes) : bool -> takes_name g 0 1
 
 let copy_between :=
   | (from to : bytes) (i stop : u32) : u32 -> match true with
