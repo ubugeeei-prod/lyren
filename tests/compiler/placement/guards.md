@@ -12,6 +12,10 @@ the list of all value programs.
 | guard_texts | Sixty texts in the patterns of one match. | `value (1, 17, 60, 0)` |
 | guard_order | Guards after arms that match: numerals of one and two words, a match in a guard, and 100,000 turns. | `value ((1, 2, 3, 3, 4, 4, 5, 6), (1, 2, 3, 4, 6, 7), 7)` |
 | guard_loops | Guards and a decision that call functions which call themselves. | `value ((2, 1), (1, 4, 7, 9, 8), (true, false))` |
+| guard_groups | Guards that call functions which call each other, from outside and from within. | `value ((10, 11, 12, 11), (true, false, true, false), (3, 5))` |
+| guard_group_logs | A guard reaches a log through such functions. | unsupported expression at the guard |
+| guard_own_logs | A guard calls the function that it stands in, which logs. | unsupported expression at the guard |
 
-The checker accepts all of them. The evaluator gives the same values, but for guard_order
-it reaches its limit on events in the 100,000 turns.
+The checker rejects the last two for `effect` and accepts the others. The evaluator
+gives the same values, but for guard_order it reaches its limit on events in the 100,000
+turns.

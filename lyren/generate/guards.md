@@ -34,5 +34,7 @@ lacks one. A text in a pattern, as in `name "lyr"`, is a guard here too.
   itself, and so may the operand of `decide_bool`. It may not log, request memory, make
   or write a cell, build a text, divide by anything but a numeral or call a function that
   does. Those are unsupported `expression`, as is a guard that moves an owned value,
-  inside `attempt` too. Of functions that call each other, some count as such a function,
-  since the effects of one that is still being lowered are not known.
+  inside `attempt` too. The effects of functions that call each other settle over the
+  passes that also find their [requests](lowering.md): a function counts as pure until a
+  pass finds an effect in it or in one that it calls, and nothing is written before a
+  pass finds nothing new.
