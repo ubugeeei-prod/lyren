@@ -1,0 +1,221 @@
+// What each owner in a result reaches.
+//
+// The result of a call, of a match or of a part of a function may hold several owners,
+// and each may come from another provider. One mask for all of them, see regions.lyr,
+// cannot tell which one may leave the scope of a local provider. So there is a mask for
+// each word of such a result too. For a function they wait in a row for its calls:
+//
+//   its index plus one, the number of masks, the masks
+//
+// These registers stand before the rows:
+//
+//   0    how often a row changed, so that the passes over a function that calls itself
+//        end once no row does
+//   4    how many words the rows take
+//   8    the variable of the last step that gives its result on as it is, or zero.
+//        Such a result has no variables for its further words
+//   12   how many masks the last result has here, or zero
+//   16   those masks
+//   176  where the masks of the match that is being lowered start among those of the
+//        matches around it, and 180 how many there are, each the union over its arms
+//   184  the masks of the matches
+let generate_spread_base  := 29212
+
+let spread_result_words   := 40
+
+let spread_match_words    := 512
+
+let generate_spread_limit := 2048
+
+let spread_word :=
+  | (g : bytes) (register : u32) : u32 -> load_word g (generate_spread_base + register)
+
+let set_spread :=
+  | (g : bytes) (register value : u32) : u32 ->
+    store_word g (generate_spread_base + register) value
+
+// The registers of a mask of the last result, of one of the matches and of a word of
+// the rows.
+let last_mask :=
+  | (i : u32) : u32 -> 16 + i * 4
+
+let match_mask :=
+  | (i : u32) : u32 -> 184 + i * 4
+
+let row_place :=
+  | (word : u32) : u32 -> match_mask (spread_match_words + word)
+
+// How many masks a result of type ty needs, or zero where one mask says all.
+let masks_of :=
+  | (g : bytes) (ty : u32) : u32 -> match true with
+    | _ when generation_failed g               -> 0
+    | _ when opposite (holds_owner ty)         -> 0
+    | _ when places_of g ty < 2                -> 0
+    | _ when spread_result_words < words_of ty -> 0
+    | _                                        -> words_of ty
+
+// Take the masks of a value that ends a body, whose text is still open.
+let note_places :=
+  | (g : bytes) (ty operand : u32) : u32 -> (
+    let count := masks_of g ty;
+    let known := match spread_word g 8 = 0 with
+      | true  -> false
+      | false -> spread_word g 8 = operand;
+    let _ := match true with
+      | _ when count = 0 -> 0
+      | _ when known     -> match spread_word g 12 = count with
+        | true  -> 0
+        | false -> fill_masks g (doubted_region (region_of g operand)) 0 count
+      | _ when load_word g 36 < operand + count - 1 ->
+        fill_masks g (doubted_region (region_of g operand)) 0 count
+      | _                                           -> copy_masks g operand 0 count;
+    let _ := set_spread g 8 0;
+    set_spread g 12 count
+  )
+
+let fill_masks :=
+  | (g : bytes) (region i count : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := set_spread g (last_mask i) region;
+      fill_masks g region (i + 1) count
+    )
+
+let copy_masks :=
+  | (g : bytes) (operand i count : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := set_spread g (last_mask i) (region_of g (operand + i));
+      copy_masks g operand (i + 1) count
+    )
+
+// The last result is in the variables from operand on, or stays where it is.
+let reach_places :=
+  | (g : bytes) (operand : u32) (direct : bool) : u32 -> match direct with
+    | true  -> set_spread g 8 operand
+    | false -> reach_each g operand 0 (spread_word g 12)
+
+let reach_each :=
+  | (g : bytes) (operand i count : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := set_region g (operand + i) (spread_word g (last_mask i));
+      reach_each g operand (i + 1) count
+    )
+
+// Note what the result of a function reaches, all of it and each word.
+let declare_result :=
+  | (g : bytes) (index ty operand : u32) : u32 -> (
+    let _     := declare_regions g index (value_region g ty operand);
+    let _     := note_places g ty operand;
+    let count := spread_word g 12;
+    let used  := spread_word g 4;
+    let found := find_masks g index 0;
+    let grown := match true with
+      | _ when count = 0 -> 0
+      | _ when 0 < found -> grow_masks g (row_place found) (last_mask 0) count 0
+      | _ when generate_spread_limit < used + count + 2 -> 0
+      | _ -> (
+        let _ := set_spread g (row_place used) (index + 1);
+        let _ := set_spread g (row_place (used + 1)) count;
+        let _ := set_spread g 4 (used + 2 + count);
+        let _ := clear_masks g (row_place (used + 2)) count;
+        grow_masks g (row_place (used + 2)) (last_mask 0) count 0
+      );
+    set_spread g 0 (spread_word g 0 + grown)
+  )
+
+// Where the masks of a function start in the rows, or zero.
+let find_masks :=
+  | (g : bytes) (index row : u32) : u32 -> match row < spread_word g 4 with
+    | false -> 0
+    | true  -> match spread_word g (row_place row) = index + 1 with
+      | true  -> row + 2
+      | false -> find_masks g index (row + 2 + spread_word g (row_place (row + 1)))
+
+let clear_masks :=
+  | (g : bytes) (place count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := set_spread g place 0;
+      clear_masks g (place + 4) (count - 1)
+    )
+
+// Join the masks from from on into those from place on, and count the ones that grew.
+let grow_masks :=
+  | (g : bytes) (place from count grown : u32) : u32 -> match count with
+    | 0 -> grown
+    | _ -> (
+      let old  := spread_word g place;
+      let mask := union_of old (spread_word g from);
+      let _    := set_spread g place mask;
+      let more := match mask = old with
+        | true  -> 0
+        | false -> 1;
+      grow_masks g (place + 4) (from + 4) (count - 1) (grown + more)
+    )
+
+// What the result of a call reaches, whose first argument has the unwind entry entry.
+// The masks of its words wait in the registers until it has landed.
+let result_regions :=
+  | (g : bytes) (index entry count : u32) : u32 -> (
+    let first := find_masks g index 0;
+    let words := match first with
+      | 0 -> 0
+      | _ -> spread_word g (row_place (first - 1));
+    let _ := set_spread g 8  0;
+    let _ := set_spread g 12 words;
+    let _ := replace_masks g index (row_place first) entry count 0 words;
+    call_regions g index (declared_field g index 3) entry count 0
+  )
+
+let replace_masks :=
+  | (g : bytes) (index place entry count i words : u32) : u32 -> match i < words with
+    | false -> 0
+    | true  -> (
+      let mask := spread_word g (place + i * 4);
+      let _    := set_spread g (last_mask i) (call_regions g index mask entry count 0);
+      replace_masks g index place entry count (i + 1) words
+    )
+
+// Begin the masks of a match behind those of the matches around it. The result is what
+// close_places takes.
+let open_places :=
+  | (g : bytes) : u32 -> (
+    let start := spread_word g 176;
+    let count := spread_word g 180;
+    let _     := set_spread g 176 (start + count);
+    let _     := set_spread g 180 0;
+    start + count * 65536
+  )
+
+// An arm gave a value.
+let join_places :=
+  | (g : bytes) (ty operand : u32) : u32 -> (
+    let _     := note_places g ty operand;
+    let start := spread_word g 176;
+    let words := match start + spread_word g 12 < spread_match_words + 1 with
+      | true  -> spread_word g 12
+      | false -> 0;
+    let _ := match spread_word g 180 with
+      | 0 -> clear_masks g (match_mask start) words
+      | _ -> 0;
+    let _ := match words with
+      | 0 -> 0
+      | _ -> set_spread g 180 words;
+    grow_masks g (match_mask start) (last_mask 0) words 0
+  )
+
+// The match has landed.
+let close_places :=
+  | (g : bytes) (around operand : u32) (direct : bool) : u32 -> (
+    let place := match_mask (spread_word g 176);
+    let count := spread_word g 180;
+    let _     := set_spread g 176 (around % 65536);
+    let _     := set_spread g 180 (around / 65536);
+    let _     := set_spread g 8  0;
+    let _     := set_spread g 12 count;
+    let _     := clear_masks g (last_mask 0) count;
+    let _     := grow_masks g (last_mask 0) place count 0;
+    reach_places g operand direct
+  )

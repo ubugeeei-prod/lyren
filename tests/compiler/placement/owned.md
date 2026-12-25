@@ -196,3 +196,21 @@ gives the same values and the same failure, and 2 for exchanged_field.
 | handed_exchange | `mem.replace` and `mem.swap` of inputs. | Nothing drops before the end, then `value (1, 2, 6)` |
 
 The checker and the evaluator give the same values and the same failure.
+
+## Boxes of two arenas in one result
+
+Each function gives a box of the arena `r` and one of `s`. The first one leaves `s`, which
+closes before `r`.
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| call_swapped | The call gets the arenas in the other order, and the second box leaves. | `s+1 r+2 s-1 r-2`, then `value 2` |
+| call_arms | Two arms give the boxes in the same order. | `r+5 s+6 s-6 r-5`, then `value 5` |
+| call_turns | A function that calls itself gives them. | `r+1 s+2 s-2 r-1`, then `value 1` |
+| call_part | They come out of a part of a function. | the same |
+| call_crossed | One arm gives them in the other order. | rejected region at the arena `s` |
+| call_changing | Each turn gives the arenas in the other order. | rejected region at the arena `s` |
+
+The checker accepts call_swapped and leaves the others unsupported, `region` at `s`. The
+evaluator gives the same values. It gives 1 for call_crossed and call_changing too, whose
+runs take the path that keeps the box in `r`.
