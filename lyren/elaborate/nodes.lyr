@@ -66,6 +66,52 @@ let plain_word :=
     | true  -> decimal_spelling b (node_start b number) (node_end b number)
     | false -> false
 
+// Whether a number is spelled with decimal or 0x hex digits and fits a word,
+// so word_value reads its value.
+let word_numeral :=
+  | (b : bytes) (number : u32) : bool -> match number_size b number < 33 with
+    | false -> false
+    | true  -> (
+      let start := node_start b number;
+      let end   := node_end   b number;
+      match decimal_spelling b start end with
+        | true  -> true
+        | false -> hex_spelling b start end
+    )
+
+// The value of a decimal or 0x hex number that fits a word.
+let word_value :=
+  | (b : bytes) (number : u32) : u32 -> (
+    let start := node_start b number;
+    let end   := node_end   b number;
+    match hex_spelling b start end with
+      | true  -> hex_digits_value b (start + 2) end 0
+      | false -> digits_value b start end 0
+  )
+
+// Whether the bytes from start to end spell a hex integer: 0x and hex digits.
+let hex_spelling :=
+  | (b : bytes) (start end : u32) : bool -> match source_byte b start with
+    | 48 when start + 2 < end -> match source_byte b (start + 1) with
+      | 120 -> hex_digit_run b (start + 2) end
+      | _   -> false
+    | _                       -> false
+
+// Whether the bytes up to end are hex digits.
+let hex_digit_run :=
+  | (b : bytes) (i end : u32) : bool -> match i < end with
+    | false -> true
+    | true  -> match hex_value (source_byte b i) < 16 with
+      | true  -> hex_digit_run b (i + 1) end
+      | false -> false
+
+// The value of the hex digits from i on, which fit a word.
+let hex_digits_value :=
+  | (b : bytes) (i end value : u32) : u32 -> match i < end with
+    | false -> value
+    | true  ->
+      hex_digits_value b (i + 1) end (value * 16 + hex_value (source_byte b i))
+
 // The bits of n up to its highest one, added to count.
 let bits_of :=
   | (n count : u32) : u32 -> match n with
@@ -96,8 +142,8 @@ let spelled_width :=
     | _ -> spelled_width b (i + 1) end (value * 10 + (source_byte b i - 48))
 
 // Whether fin n, whose bound is given, holds a numeral. A tree image keeps
-// the bits of a number but not its value, so a hex, separated or
-// exponent spelling that fits a word is unsupported unless it is zero.
+// the bits of a number but not its value, so an exponent spelling that fits
+// a word is unsupported unless it is zero.
 let fin_fits :=
   | (b e : bytes) (node bound : u32) : bool -> (
     let negative := node_kind b node = tree_prefix;
@@ -106,9 +152,9 @@ let fin_fits :=
       | false -> node;
     let bits := number_size b number;
     match true with
-      | _ when bits = 0            -> 0 < bound
-      | _ when negative            -> false
-      | _ when plain_word b number -> digits_of b number < bound
+      | _ when bits = 0              -> 0 < bound
+      | _ when negative              -> false
+      | _ when word_numeral b number -> word_value b number < bound
       | _ when bits < 33    ->
         0 < unsupported e missing_expression (node_start b number)
       | _ when bits = 65534 ->
