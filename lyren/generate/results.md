@@ -60,12 +60,15 @@ let main :=
   a word. The machine notes which one a step raised, and `err` keeps none. `box`
   and the constructors of a sum that holds itself ask for storage in the type of the
   program, so an attempt around them has `oom` for `e`.
+- The checker proves the divisors of a function whose signature or row does not name
+  `fail zero_divisor`, so an attempt around a call of it has no such failure. A row with
+  a letter, as `u32 / e`, passes on what the divisions in it and in its calls do.
 - Any other sum in a slot asks for one that the type does not tell of. If the
   provider of the caller or the heap refuses it inside an attempt whose `e` is not
   `oom`, what is around the attempt fails as well. Around an arena of the function
   itself such an attempt is unsupported `handler`, and so are failures of two
   types in one attempt that is kept.
-- A division counts as a failure here even where the program has excluded a divisor of
+- Any other division counts as a failure, even where the program excluded a divisor of
   zero. Beside a failure with a value it is left out, since the checker keeps no
   attempt that can fail in both ways.
 
@@ -73,4 +76,6 @@ let main :=
 
 Results that own a part, a kept attempt whose body gives an owned value or a loan,
 a bare `fail` in a row, an initializer of a field that raises, and a kept attempt
-around a call of the function that it is in where no row tells the type.
+around a call of the function that it is in where no row tells the type. A kept attempt
+right around a division counts its divisor as one that may be zero, also where the
+checker proved it, and so does a call of a function without a signature.
