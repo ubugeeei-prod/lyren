@@ -1,0 +1,459 @@
+// How far ownership, dependent types and effects are. The input is the page
+// lyren/.x/tests/finish.md, whose tables name the cases of each tick, and the
+// text of every shard behind it. The output has a line for each tick, such as
+//
+//   own.3 4 of 9 pass: 2 accepted, 1 refused, 1 run, 0 native
+//
+// and one for each system. A tick is closed when all its cases pass and none
+// of the four counts is zero. A name on the page that no case has stops the
+// program before it prints any of them.
+let env.memory := 8
+
+let env.std.cmp.(same)
+let env.std.encoding.little
+let env.std.io.input
+let env.std.io.print
+let env.std.num.digits
+let env.std.text.copy
+let env.std.text.find
+let env.std.text.list
+let env.std.text.scan
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let t     := new_table 0;
+    let empty := page (names := [], places := 0, spans := []);
+    let page (names := names, spans := spans, ..) :=
+      read_lines t empty [] elsewhere;
+    match wrong_names t names spans 0 with
+      | 0 -> (
+        let first := system (name := "", ticks := 0, closed := 0);
+        put_ticks t (list.reversed names) 0 first
+      )
+      | _ -> write 256
+  )
+
+// The last line that came in, the counts of each tick, whether a case has the
+// first and the last number of each span, and what the current case said.
+let table := new (line : bytes, counts : bytes, marks : bytes, said : bytes)
+
+let new_table :=
+  | (_ : u32) : table -> table (
+    line   := alloc 8192,
+    counts := copy.filled 0 (tick_size * 256),
+    marks  := copy.filled 0 (2 * 4096),
+    said   := copy.filled 0 notes,
+  )
+
+// The cases of a family that a name on the page stands for.
+let extent := (
+  | whole_family
+  | numbers (first : u32, last : u32)
+)
+
+// A name on the page, as MEM.PROJ or as MEM.BORROW.252-257, with the tick that
+// it stands behind and the place of its two marks.
+let span := new (
+  tick   : u32,
+  place  : u32,
+  name   : bytes,
+  family : bytes,
+  cases  : extent,
+)
+
+// The names of the ticks with the last one in front, how many spans they have,
+// and these spans.
+let page := new (names : [bytes], places : u32, spans : [span])
+
+// The field of a case that a line belongs to.
+let field := (
+  | checks
+  | runs
+  | elsewhere
+)
+
+// Read every line. ticks holds the ticks that name the current case.
+let read_lines :=
+  | (t : table) (seen : page) (ticks : [u32]) (open : field) : page -> (
+    let table (line := line, ..) := t;
+    match next_kind line with
+      | no_line    -> (
+        let _ := settle t ticks;
+        seen
+      )
+      | tick_row n -> read_lines t (with_tick seen (copy.take n line)) ticks open
+      | case_start n -> (
+        let _ := settle t ticks;
+        read_lines t seen (ticks_of t seen (copy.take n line)) elsewhere
+      )
+      | field_start (n, next) -> (
+        let _ := hear t n next;
+        read_lines t seen ticks next
+      )
+      | inner_line n -> (
+        let _ := hear t n open;
+        read_lines t seen ticks open
+      )
+  )
+
+// What a line is, with its size. A case writes its id and its phases two columns
+// from the margin, where no line of a source stands.
+let kind := (
+  | no_line
+  | tick_row    u32
+  | case_start  u32
+  | field_start (u32, field)
+  | inner_line  u32
+)
+
+let next_kind :=
+  | (line : bytes) : kind -> match input.next_line line with
+    | input.line n -> kind_of line n
+    | input.rest n -> match n with
+      | 0 -> no_line
+      | _ -> kind_of line n
+    | input.long _ -> (
+      let _ := skip_line 0;
+      kind_of line (size line)
+    )
+
+// What does not fit into the region of a line is left out.
+let skip_line :=
+  | (_ : u32) : u32 -> match read 0 with
+    | 10         -> 0
+    | 4294967295 -> 0
+    | _          -> skip_line 0
+
+let kind_of :=
+  | (line : bytes) (n : u32) : kind -> match n with
+    | _ when n < 3 -> inner_line n
+    | _ -> match get (line, 0) with
+      | 124 when get (line, 2) - 97 < 26        -> tick_row n
+      | 32 when get (line, 2) = 32              -> inner_line n
+      | 32 when find.is_at "id := \""    line 2 -> case_start n
+      | 32 when find.is_at "check := "   line 2 -> field_start (n, checks)
+      | 32 when find.is_at "execute := " line 2 -> field_start (n, runs)
+      | _                                       -> field_start (n, elsewhere)
+
+// The page with the tick of this row, such as
+//
+//   | own.3 | What has to work | `MEM.FACT`, `RUN.PROG.035-037` |
+let with_tick :=
+  | (seen : page) (row : bytes) : page -> (
+    let page (names := names, places := places, spans := spans) := seen;
+    let name  := copy.slice 2 (scan.until 32 row 2) row;
+    let named := page (names := [name, ..names], places := places, spans := spans);
+    with_spans named row (scan.back_until 124 row (size row - 1))
+  )
+
+// Every name between two backticks from here on belongs to the last tick.
+let with_spans :=
+  | (seen : page) (row : bytes) (at : u32) : page -> (
+    let start := scan.until 96 row at + 1;
+    match start with
+      | _ when start < size row -> (
+        let page (names := names, places := places, spans := spans) := seen;
+        let stop  := scan.until 96 row start;
+        let name  := copy.slice start stop row;
+        let added := span_of (list.length names - 1) places name;
+        let next  := page (
+          names  := names,
+          places := places + 1,
+          spans  := [added, ..spans],
+        );
+        with_spans next row (stop + 1)
+      )
+      | _                       -> seen
+  )
+
+let span_of :=
+  | (tick place : u32) (name : bytes) : span -> (
+    let stop := family_end name 0;
+    span (
+      tick   := tick,
+      place  := place,
+      name   := name,
+      family := copy.take stop name,
+      cases  := extent_of name stop,
+    )
+  )
+
+// The index of the second dot of a name.
+let family_end :=
+  | (name : bytes) (at : u32) : u32 ->
+    scan.until 46 name (scan.until 46 name at + 1)
+
+// A family alone stands for all its cases. A dot begins one number, or the first
+// and the last one with a dash between them.
+let extent_of :=
+  | (name : bytes) (dot : u32) : extent -> (
+    let first := digits.decimal_at name (dot + 1);
+    let dash  := scan.until 45 name dot;
+    match true with
+      | _ when dot = size name  -> whole_family
+      | _ when dash = size name -> numbers (first := first, last := first)
+      | _ ->
+        numbers (first := first, last := digits.decimal_at name (dash + 1))
+  )
+
+// The ticks that name the case of this line.
+let ticks_of :=
+  | (t : table) (seen : page) (line : bytes) : [u32] -> (
+    let page (spans := spans, ..) := seen;
+    let start  := size "  id := \"";
+    let stop   := family_end line start;
+    let number := digits.decimal_at line (stop + 1);
+    naming t spans (copy.slice start stop line) number []
+  )
+
+let naming :=
+  | (t : table) (spans : [span]) (family : bytes) (number : u32) (ticks : [u32])
+    : [u32] -> match spans with
+    | [] -> ticks
+    | [named, ..rest] -> (
+      let span (tick := tick, family := other, ..) := named;
+      match true with
+        | _ when same family other -> match reached t named number with
+          | outside -> naming t rest family number ticks
+          | inside  -> naming t rest family number (joined tick ticks)
+        | _                        -> naming t rest family number ticks
+    )
+
+let position := (
+  | outside
+  | inside
+)
+
+// Whether a span has a number of its family. Mark each end that it is.
+let reached :=
+  | (t : table) (named : span) (number : u32) : position -> (
+    let table (marks := marks, ..) := t;
+    let span (place := place, cases := cases, ..) := named;
+    match cases with
+      | whole_family -> (
+        let _ := put (marks, 2 * place, 1);
+        let _ := put (marks, 2 * place + 1, 1);
+        inside
+      )
+      | numbers (first := first, last := last) -> match true with
+        | _ when number < first -> outside
+        | _ when last < number  -> outside
+        | _ -> (
+          let _ := mark_equal marks (2 * place) number first;
+          let _ := mark_equal marks (2 * place + 1) number last;
+          inside
+        )
+  )
+
+let mark_equal :=
+  | (marks : bytes) (at number end : u32) : u32 -> match number with
+    | _ when number = end -> put (marks, at, 1)
+    | _                   -> 0
+
+// Two spans of a tick can have the same case, which counts once.
+let joined :=
+  | (tick : u32) (ticks : [u32]) : [u32] -> match ticks with
+    | [] -> [tick]
+    | [last, .._] -> match tick with
+      | _ when tick = last -> ticks
+      | _                  -> [tick, ..ticks]
+
+// What a case says of its claims, as an index into the notes about it.
+let check_waits  := 0
+
+let accepts      := 1
+
+let refuses      := 2
+
+let run_waits    := 3
+
+let run_passes   := 4
+
+let native_waits := 5
+
+let native_runs  := 6
+
+let notes        := 7
+
+// Note what the last line says of a check or of a run.
+let hear :=
+  | (t : table) (n : u32) (open : field) : u32 -> (
+    let table (line := line, said := said, ..) := t;
+    match open with
+      | elsewhere -> 0
+      | checks    -> hear_check said (copy.take n line)
+      | runs      -> hear_run   said (copy.take n line)
+  )
+
+let hear_check :=
+  | (said text : bytes) : u32 -> (
+    let _ := note said check_waits text "status := pending";
+    let _ := note said accepts     text "verdict := accept";
+    note said refuses text "verdict := reject"
+  )
+
+let hear_run :=
+  | (said text : bytes) : u32 -> (
+    let _ := note said run_waits    text "status := pending";
+    let _ := note said run_passes   text "status := pass";
+    let _ := note said native_waits text "native := pending";
+    note said native_runs text "native := pass"
+  )
+
+let note :=
+  | (said : bytes) (index : u32) (text words : bytes) : u32 ->
+    match find.first words text with
+      | find.missing -> 0
+      | find.found _ -> put (said, index, 1)
+
+// Add the notes of a case to its ticks and clear them for the next one.
+let settle :=
+  | (t : table) (ticks : [u32]) : u32 -> (
+    let table (counts := counts, said := said, ..) := t;
+    let _ := add_case counts said ticks;
+    copy.fill said 0 notes 0
+  )
+
+// Six words for a tick: its cases, those that pass, and the accepted checks,
+// refused checks, runs and native runs that pass.
+let tick_size := 24
+
+let add_case :=
+  | (counts said : bytes) (ticks : [u32]) : u32 -> match ticks with
+    | [] -> 0
+    | [tick, ..rest] -> (
+      let at      := tick_size * tick;
+      let checked := 1 - get (said, check_waits);
+      let ready   := (1 - get (said, run_waits)) * (1 - get (said, native_waits));
+      let _       := add counts at 1;
+      let _       := add counts (at + 4) (checked * ready);
+      let _       := add counts (at + 8)  (checked * get (said, accepts));
+      let _       := add counts (at + 12) (checked * get (said, refuses));
+      let _       := add counts (at + 16) (get (said, run_passes));
+      let _       := add counts (at + 20) (get (said, native_runs));
+      add_case counts said rest
+    )
+
+let add :=
+  | (counts : bytes) (at number : u32) : u32 ->
+    little.store counts (little.load counts at + number) at
+
+// How many names on the page no case has. A span needs a case at both ends.
+let wrong_names :=
+  | (t : table) (names : [bytes]) (spans : [span]) (wrong : u32) : u32 ->
+    match spans with
+      | [] -> wrong
+      | [named, ..rest] -> (
+        let table (marks := marks, ..) := t;
+        let span (tick := tick, place := place, name := name, ..) := named;
+        match get (marks, 2 * place) + get (marks, 2 * place + 1) with
+          | 2 -> wrong_names t names rest wrong
+          | _ -> (
+            let _ := print.text (nth names (list.length names - 1 - tick));
+            let _ := print.text " names ";
+            let _ := print.text name;
+            let _ := print.line ", which no case has";
+            wrong_names t names rest (wrong + 1)
+          )
+      )
+
+let nth :=
+  | (names : [bytes]) (index : u32) : bytes -> match names with
+    | [] -> ""
+    | [name, ..rest] -> match index with
+      | 0 -> name
+      | _ -> nth rest (index - 1)
+
+// Ticks in a row whose names start alike: how many there are and how many of
+// them are closed.
+let system := new (name : bytes, ticks : u32, closed : u32)
+
+// Print the line of every tick, and behind the last one of a system its own.
+let put_ticks :=
+  | (t : table) (names : [bytes]) (tick : u32) (current : system) : u32 ->
+    match names with
+      | [] -> put_system current
+      | [name, ..rest] -> (
+        let table (counts := counts, ..) := t;
+        let start := copy.take (scan.until 46 name 0) name;
+        let system (ticks := ticks, closed := closed, ..) := system_of current start;
+        let done := put_tick counts name (tick_size * tick);
+        let next := system (
+          name   := start,
+          ticks  := ticks + 1,
+          closed := closed + done,
+        );
+        put_ticks t rest (tick + 1) next
+      )
+
+// The system that a tick belongs to. One with another name ends the current one.
+let system_of :=
+  | (current : system) (start : bytes) : system -> (
+    let system (name := name, ..) := current;
+    match same name start with
+      | true  -> current
+      | false -> (
+        let _ := put_system current;
+        system (name := start, ticks := 0, closed := 0)
+      )
+  )
+
+let put_system :=
+  | (current : system) : u32 -> (
+    let system (name := name, ticks := ticks, closed := closed) := current;
+    match ticks with
+      | 0 -> 0
+      | _ -> (
+        let _ := print.text    name;
+        let _ := print.text    ": ";
+        let _ := print.decimal closed;
+        let _ := print.text    " of ";
+        let _ := print.decimal ticks;
+        print.line " ticks closed"
+      )
+  )
+
+// Print the line of a tick. Give 1 if it is closed.
+let put_tick :=
+  | (counts name : bytes) (at : u32) : u32 -> (
+    let cases  := little.load counts at;
+    let passed := little.load counts (at + 4);
+    let _      := print.text name;
+    match cases with
+      | 0 -> print.line " has no case"
+      | _ -> (
+        let _     := write 32;
+        let _     := print.decimal passed;
+        let _     := print.text    " of ";
+        let _     := print.decimal cases;
+        let _     := print.text    " pass:";
+        let sides := put_sides counts (at + 8) 0 0;
+        match cases - passed + 4 - sides with
+          | 0 -> 1
+          | _ -> 0
+      )
+  )
+
+// Print the four counts behind the cases. Give how many of them are not zero.
+let put_sides :=
+  | (counts : bytes) (at side sides : u32) : u32 -> match side with
+    | 4 -> (
+      let _ := write 10;
+      sides
+    )
+    | _ -> (
+      let count := little.load counts at;
+      let _     := write 32;
+      let _     := print.decimal count;
+      let _     := print.text (side_name side);
+      let shown := match count with
+        | 0 -> 0
+        | _ -> 1;
+      put_sides counts (at + 4) (side + 1) (sides + shown)
+    )
+
+let side_name : u32 -> bytes :=
+  | 0 -> " accepted,"
+  | 1 -> " refused,"
+  | 2 -> " run,"
+  | _ -> " native"
