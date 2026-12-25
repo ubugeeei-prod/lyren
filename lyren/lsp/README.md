@@ -233,7 +233,7 @@ URI over 4,096 bytes have none.
 | Code | Error |
 | --- | --- |
 | N1 to N13 | Missing clause header, arrow, body, operand, closing delimiter, `with`, arms, name, `:=`, value, quantity, comma or semicolon. A `=` in place of `:=` is N9 at the `=`. The body of a [handler scope](../syntax/README.md#grammar) is the one in parentheses after its handler |
-| N14 | A token that cannot continue the expression, as the second `:=` in `let x := 1 := 2` |
+| N14 | A token that cannot continue the expression, as the second `:=` in `let x := 1 := 2`. An update alone in an arm, as in `\| 0 -> x := 1`, is N14 at its `:=`, since only `(x := 1;)` is a sequence |
 | N15 | An invalid token: an unsupported character, or a string that the [lexer](../syntax/README.md) cannot finish, which spans from its quote or `raw` prefix. Such a string is unterminated, a run of three quotes without a line break, a multiline string with a line indented less than its closing quotes, or one without a closing line, which runs to the end of the input. A printable ASCII character names itself, as in `Unsupported character $`, and any other its code point, as in `Unsupported character U+00A0` for a no-break space. A character that reorders the text around it is invalid in a comment, a string and a name, and the message gives the escape, as `U+202E reorders the text around it. Write \u{202E} in a string` |
 | N16 | A missing handler after `with`, as in `with 3 (x)` |
 | N17 | A line in a [block](../.x/spec/03-syntax.md#layout-of-sequences) that starts at the column of no step, or behind a tab, at its first token. A bar, a `\|>` or a body further left than what it continues names the column to use |
