@@ -133,6 +133,8 @@ start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr) and the first six of t
     [record_literals.lyr](record_literals.lyr) constructs one from
     `(x := 1, y := 2)` where its type is [expected](products.md#expected-records),
     and [demands.lyr](demands.lyr) lends a field where a loan is needed.
+    [foreign.lyr](foreign.lyr) types a function whose body is
+    [foreign](bindings.md#foreign-functions).
 37. [sums.lyr](sums.lyr) checks declared sums and their constructors.
 38. [variants.lyr](variants.lyr) checks the patterns on a sum.
 39. [results.lyr](results.lyr) checks the type `result t e`, its constructors

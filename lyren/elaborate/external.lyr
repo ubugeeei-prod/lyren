@@ -338,24 +338,43 @@ let binding_direction :=
       | _                                                   -> 0
   )
 
-// The direction of an earlier declaration that binds the same symbol for the
-// same target, or zero. The symbols come first, since most differ and a label
-// is spelled each time it is compared.
-let bound_direction :=
-  | (b : bytes) (value direction : u32) : u32 -> (
-    let first  := next_sibling b (record_elements b value);
-    let symbol := next_sibling b first;
-    let own    := next_sibling b direction;
-    let target := next_sibling b own;
+// Which way a binding goes. A function with the body foreign comes in, as the
+// subject of an import does.
+let binds_nothing := 0
+
+let binds_out     := 1
+
+let binds_in      := 2
+
+// How an earlier declaration binds the same symbol for the same target. The symbols
+// come first, since most differ and a label is spelled each time it is compared.
+let bound_way :=
+  | (b e : bytes) (value own : u32) : u32 -> (
+    let argument  := foreign_argument b value;
+    let direction := next_sibling b (record_elements b value);
+    let symbol    := match argument with
+      | 0 when record_elements b value = 0 -> 0
+      | 0 when direction = 0               -> 0
+      | 0                                  -> next_sibling b direction
+      | _                                  -> record_elements b argument;
+    let target := next_sibling b symbol;
     match true with
-      | _ when record_elements b value = 0 -> 0
-      | _ when first = 0  -> 0
-      | _ when symbol = 0 -> 0
-      | _ when opposite (same_value b symbol own)          -> 0
-      | _ when binding_direction b value = 0               -> 0
-      | _ when same_value b (next_sibling b symbol) target -> first
-      | _                                                  -> 0
+      | _ when symbol = 0 -> binds_nothing
+      | _ when target = 0 -> binds_nothing
+      | _ when opposite (same_value b symbol own)                  -> binds_nothing
+      | _ when opposite (same_value b target (next_sibling b own)) -> binds_nothing
+      | _ when 0 < argument -> match foreign_body b e value with
+        | true  -> binds_in
+        | false -> binds_nothing
+      | _ when binding_direction b value = 0 -> binds_nothing
+      | _                                    -> way_of b direction
   )
+
+let way_of :=
+  | (b : bytes) (direction : u32) : u32 ->
+    match denotes b (bound_value b direction) "import" with
+      | true  -> binds_in
+      | false -> binds_out
 
 let same_value :=
   | (b : bytes) (left right : u32) : bool ->
@@ -365,17 +384,17 @@ let same_value :=
 // second one is rejected at its symbol, whatever its subject. An import and
 // an export of one symbol have to agree instead.
 let check_unique :=
-  | (b e : bytes) (index direction bits i : u32) : u32 -> match i < index with
+  | (b e : bytes) (index way symbol bits i : u32) : u32 -> match i < index with
     | false -> 0
     | true  -> (
-      let earlier := bound_direction b (declaration_value e i) direction;
-      let at      := node_start b (bound_value b (next_sibling b direction));
+      let earlier := bound_way b e (declaration_value e i) symbol;
+      let at      := node_start b (bound_value b symbol);
       let _       := match true with
-        | _ when earlier = 0 -> 0
-        | _ when same_value b earlier direction -> reject_rule e rule_type at
-        | _                                     -> check_agreement e i index at bits;
+        | _ when earlier = binds_nothing -> 0
+        | _ when earlier = way           -> reject_rule e rule_type at
+        | _                              -> check_agreement e i index at bits;
       match elaborate_step e 0 with
-        | true  -> check_unique b e index direction bits (i + 1)
+        | true  -> check_unique b e index way symbol bits (i + 1)
         | false -> 0
     )
 
@@ -396,36 +415,102 @@ let documented_rest :=
       | _                                 -> false
   )
 
-// Check the fields in source order. The named targets are the native
-// profile and the board, and each has its one convention.
-let check_binding :=
-  | (b e : bytes) (index field direction : u32) : u32 -> (
-    let symbol     := next_sibling b direction;
+// Check the symbol and what follows it, in source order. The named targets are the
+// native profile and the board, and each has its one convention.
+let check_symbol_fields :=
+  | (b e : bytes) (index way symbol : u32) : u32 -> (
     let target     := next_sibling b symbol;
     let convention := next_sibling b target;
     let kept       := bound_value b (next_sibling b convention);
     let selected   := bound_value b target;
-    let board      := denotes b selected "thumbv7m-none-eabi";
-    let subject    := bound_value b (field_element e field);
-    let _          := check_subject b e subject (field_type e field) board;
-    let _          := one_of b e (bound_value b direction) "export" "import";
     let _          := check_symbol b e (bound_value b symbol);
     let _          := one_of b e selected "x86_64-linux-none" "thumbv7m-none-eabi";
-    let (called, bits) := match board with
+    let (called, bits) := match names_board b symbol with
       | true  -> ("aapcs32-base", 32)
       | false -> ("sysv64", 64);
     let _ := one_of b e (bound_value b convention) called called;
     let _ := one_of b e kept "infallible" "infallible";
-    check_unique b e index direction bits 0
+    check_unique b e index way symbol bits 0
+  )
+
+let names_board :=
+  | (b : bytes) (symbol : u32) : bool ->
+    denotes b (bound_value b (next_sibling b symbol)) "thumbv7m-none-eabi"
+
+let check_binding :=
+  | (b e : bytes) (index field direction : u32) : u32 -> (
+    let symbol  := next_sibling b direction;
+    let subject := bound_value b (field_element e field);
+    let _ := check_subject b e subject (field_type e field) (names_board b symbol);
+    let _ := one_of b e (bound_value b direction) "export" "import";
+    check_symbol_fields b e index (way_of b direction) symbol
+  )
+
+// Whether a value of this type has a raw pointer in it, whose validity depends on the
+// call.
+let holds_pointer :=
+  | (e : bytes) (ty : u32) : bool -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 34 -> true
+      | 35 -> true
+      | _ when 0 < span_element e t -> holds_pointer e (span_element e t)
+      | _                           -> field_points e (c_record e t)
+  )
+
+let field_points :=
+  | (e : bytes) (field : u32) : bool -> match field with
+    | 0 -> false
+    | _ when opposite (elaborate_step e 0)      -> false
+    | _ when holds_pointer e (field_type e field) -> true
+    | _ -> field_points e (next_field e field)
+
+// The author of a foreign function vouches for what holds at every call. So one that
+// takes a raw pointer has to name unsafe, and its caller takes the obligation.
+let check_obligation :=
+  | (e : bytes) (arrow at : u32) (points : bool) : u32 -> (
+    let result := resolve e (type_second e arrow);
+    let given  := match points with
+      | true  -> true
+      | false -> holds_pointer e (type_first e arrow);
+    match true with
+      | _ when elaborate_failed e              -> 0
+      | _ when type_kind e result = type_arrow -> check_obligation e result at given
+      | _ when opposite given                  -> 0
+      | _ when row_has (type_effects e arrow) effect_unsafe -> 0
+      | _ -> reject_rule e rule_effect at
+  )
+
+// The metadata of foreign is that of a binding without its first two fields.
+let check_foreign :=
+  | (b e : bytes) (index value ty : u32) : u32 -> (
+    let argument := foreign_argument b value;
+    let symbol   := record_elements b argument;
+    let arrow    := resolve e ty;
+    let at       := node_start b (declaration_signature b (declaration_name e index));
+    let known    := match true with
+      | _ when symbol = 0                    -> false
+      | _ when 0 < next_sibling b argument   -> false
+      | _ when labels b symbol "symbol"      -> documented_rest b symbol
+      | _                                    -> false;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite known -> unsupported e missing_type_form (node_start b value)
+      | _ -> (
+        let _ := check_c_signature e arrow 0 at (names_board b symbol);
+        let _ := check_obligation e arrow at false;
+        check_symbol_fields b e index binds_in symbol
+      )
   )
 
 let check_external :=
-  | (b e : bytes) (index value field : u32) : u32 -> (
+  | (b e : bytes) (index value about : u32) : u32 -> (
     let direction := binding_direction b value;
     match true with
-      | _ when direction = 0      -> 0
-      | _ when elaborate_failed e -> 0
+      | _ when foreign_body b e value -> check_foreign b e index value about
+      | _ when direction = 0          -> 0
+      | _ when elaborate_failed e     -> 0
       | _ when documented_rest b (next_sibling b direction) ->
-        check_binding b e index field direction
+        check_binding b e index about direction
       | _ -> unsupported e missing_type_form (node_start b value)
   )

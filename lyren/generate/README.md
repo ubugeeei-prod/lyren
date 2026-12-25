@@ -520,8 +520,9 @@ A type parameter that no argument gives a type, as `a` in
 is an argument that does not fit what earlier ones gave, as `true` in
 `unwrap none true`: the checker may know the type from what surrounds the
 call, so the generator does not reject it. A function that an
-[import](../elaborate/bindings.md#calls) binds is unsupported `expression`
-where a program names it, since no call of foreign code is lowered yet.
+[import](../elaborate/bindings.md#calls) binds, or whose body is `foreign`, is
+unsupported `expression` where a program names it, since no call of foreign code
+is lowered yet.
 
 | Verdict | Detail |
 | --- | --- |
