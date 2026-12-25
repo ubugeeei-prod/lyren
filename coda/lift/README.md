@@ -104,7 +104,7 @@ to them:
 | `malformed image` | The header is wrong, a record is cut off or unknown, or a branch leaves the image |
 | `unsupported import N` | The program calls import N, which no module can do. This is the first line |
 | `unsupported record N` | C0 does not write record N there, or the lifter does not follow it, such as the 129th word of a function on the stack. For N = 0 the first 246 records are not the ones that it knows |
-| `unsupported size` | More than 458,752 records, which C0 never writes, or 4,000 functions, or a function with more than 4,000 joins, 4,095 blocks, 16,000 segments or 60,000 values |
+| `unsupported size` | More than 458,752 records, which C0 never writes, or 4,000 functions, or a function with more than 4,000 joins, 4,095 blocks, 16,000 segments or 60,000 values. Also a table of more than 42 imports |
 
 Each of these is the last line, and the tool ends with status 1. A part of the
 module can stand before it.

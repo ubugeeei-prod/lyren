@@ -172,7 +172,10 @@ The program does the same, has about a third of the bytes and is
 A program that calls more of the system than to write and to end, such as one that reads a
 file or its arguments, has no module. The [lifter](../../coda/lift/README.md#processes)
 says so with `unsupported import N`, and `link` makes that program. A large unit can also
-be too much for a pass, with `unsupported size`, and takes the same way. The report of the
+be too much for a pass, with `unsupported size`, and takes the same way. So does a program
+with [other workers](turns.md#tasks-on-other-workers), whose table of imports is longer
+than the lifter reads. If one of the filters has an error, `link` makes the program too,
+and the build [says so](../build/next.md#native-programs). The report of the
 build does not tell the two apart, since `through Coda` stands for a unit that needs
 neither S0 nor B0. The size does. On a Mac all of them go to `link`, whose lowerer has
 none of these two actions yet.

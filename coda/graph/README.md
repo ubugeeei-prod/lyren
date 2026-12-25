@@ -5,7 +5,8 @@ over several cases, calls with several results, tail calls, words of 32 and 64
 bits, and a memory of bytes. The
 [execution rules](../.x/spec/semantics.md#execution) say what a module does.
 This page says which modules are valid and how each other one is refused. No
-tool reads another version.
+tool reads another version. An addition such as `send` and `stop` keeps version 1: each
+valid module does the same, and an older tool refuses a new one with `P8`.
 
 ```json
 {"version":1,"exports":["sum"],"functions":[

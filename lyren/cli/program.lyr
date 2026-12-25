@@ -355,7 +355,7 @@ let lifted_program :=
     | 69 -> (
       let module := match ask "lift" "" [bound] with
         | finished module -> module
-        | stopped verdict -> last_words verdict |> coda_refusal "lift";
+        | stopped verdict -> last_words verdict |> passed_over "lift";
       match module with
         | 0 -> 0
         | _ -> lowered_coda "x64_linux" module
@@ -402,7 +402,7 @@ let lowered_coda :=
     let ready := improved_coda module;
     match ready with
       | 0 -> 0
-      | _ -> coda_ask target "" [ready] |> all_code target ready
+      | _ -> pass_ask target [ready] |> all_code target ready
   )
 
 // A module can be too much for one run of the lowerer. Then the answer is a list of
@@ -411,8 +411,13 @@ let all_code :=
   | (target : bytes) (module answer : u32) : u32 -> match answer with
     | 0 -> 0
     | _ when starts answer "[" ->
-      coda_ask target "" [module, answer] |> all_code target module
+      pass_ask target [module, answer] |> all_code target module
     | _                        -> answer
+
+let pass_ask :=
+  | (target : bytes) (texts : [u32]) : u32 -> match ask target "" texts with
+    | finished output -> output
+    | stopped verdict -> passed_over target verdict
 
 let coda_ask :=
   | (unit request : bytes) (texts : [u32]) : u32 ->
@@ -428,17 +433,38 @@ let coda_answer :=
 // would hide it, and units that the filter does not refuse may be wrong for the same
 // reason, so the build ends here.
 let coda_refusal :=
-  | (unit : bytes) (verdict : u32) : u32 -> match verdict with
-    | _ when starts verdict "unsupported " -> 0
-    | _ when starts verdict "limit "       -> 0
-    | _ -> (
-      let line := match length verdict with
-        | 0 -> literal "no verdict"
-        | _ -> slice verdict 0 (line_end (buffer verdict) 0);
-      let lead := cat (literal "The direct compiler failed in ") (literal unit)
-        (literal ": ");
-      fatal 0 0 (append lead line)
+  | (unit : bytes) (verdict : u32) : u32 -> match is_refusal verdict with
+    | true  -> 0
+    | false ->
+      append (literal "The direct compiler failed in ") (verdict_line unit verdict)
+        |> fatal 0 0
+
+// The lifter, the passes and the lowerers read a module or an image that a filter wrote.
+// If one of them has an error, the program still has another way, which needs none of
+// them, so the user gets it. A line on stderr says so, and the tests take it for a
+// failure.
+let passed_over :=
+  | (unit : bytes) (verdict : u32) : u32 -> match is_refusal verdict with
+    | true  -> 0
+    | false -> (
+      let lead := literal "Coda failed in ";
+      let rest := literal ", so this program is built without it.\n";
+      let _    := log (cat lead (verdict_line unit verdict) rest);
+      0
     )
+
+let is_refusal :=
+  | (verdict : u32) : bool -> match starts verdict "unsupported " with
+    | true  -> true
+    | false -> starts verdict "limit "
+
+let verdict_line :=
+  | (unit : bytes) (verdict : u32) : u32 -> (
+    let line := match length verdict with
+      | 0 -> literal "no verdict"
+      | _ -> slice verdict 0 (line_end (buffer verdict) 0);
+    cat (literal unit) (literal ": ") line
+  )
 
 let improved_coda :=
   | (module : u32) : u32 -> all_coda "all\n" module
@@ -446,7 +472,7 @@ let improved_coda :=
 let all_coda :=
   | (request : bytes) (module : u32) : u32 ->
     match ask "optimize" request [module] with
-    | stopped verdict -> coda_refusal "optimize" verdict
+    | stopped verdict -> passed_over "optimize" verdict
     | finished answer -> match answer with
       | _ when starts answer "{" -> answer
       | _                        -> all_coda "" answer
