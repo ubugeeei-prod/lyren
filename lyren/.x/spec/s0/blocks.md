@@ -99,7 +99,7 @@ the signs as C0 does. The next dialect has a reader of its own, in
 | [Clause report](../../../compiler/clauses/README.md) | Tokens of C0 |
 | [Choice of the grammar](../../../compiler/dependent/README.md) of a unit, and the dependent checker | Shared reader |
 | `lyren fmt` | Shared reader. Keeps the form of the source, and writes blocks with [`--blocks`](../../../fmt/blocks.md) |
-| `lyren fmt --next`, `lyren check --next`, `lyren run --next` and the editor for the next dialect | Lexer of lyren/syntax |
+| `lyren fmt`, `lyren check`, `lyren exec` and the editor for the full dialect | Lexer of lyren/syntax |
 | [`lyren lint`](../../../lint/README.md) | Shared reader |
 | Rules for [width](../../../../.x/lint/code_width.lyr), [length](../../../../.x/lint/lines.lyr) and [order](../../../../.x/lint/order.lyr) | Need no steps. A declaration starts at the margin |
 | [`lyren docs`](../../../docs/docs.lyr) | Needs no steps. Only a line at the margin ends a declaration |

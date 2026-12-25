@@ -39,13 +39,13 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Aligned layout limit | Two declarations and a comment whose layout takes 65,535 bytes aligned, then 65,536, and the two with 8,191 and then 8,192 lines | The aligned layout, then the layout without alignment, each the same again |
 | Marks of the alignment | The two declarations with a zero byte in a comment, then with a byte 254 and a byte 255 in a broken declaration | The layout without alignment, the same again |
 | Crowded line | `let x := f` and 5,459 groups `(a)` on one line, two tokens below the limit | A layout within the filter's fuel and the width pass's step budget that formats to itself |
-| Dialect | [sample.in](sample.in) without `--next`, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
-| Arguments | `--next` after the file, no file, an extra argument, `--next` with `--blocks` | `lyren: Expected lyren fmt [--next\|--blocks] [--write\|--check] FILE.` |
-| Missing file | A path that does not exist, with and without `--next`, then an empty file | `lyren: Missing source file PATH`, then nothing |
-| S0 | The first seven [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
-| S0 bodies | [bodies.in](bodies.in), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
+| Dialect | [sample.in](sample.in) in a workspace that names no dialect, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
+| Arguments | `--dialect` after the file, no file, an extra argument, `--dialect` with `--blocks` | `lyren: Expected lyren fmt [--dialect full\|s0\|--blocks] [--write\|--check] FILE.` |
+| Missing file | A path that does not exist, in both dialects, then an empty file | `lyren: Missing source file PATH`, then nothing |
+| S0 | The first seven [S0 layout fixtures](../tooling/layout/) | Their `.out` files |
+| S0 bodies | [bodies.in](bodies.in), its layout and a CRLF copy, in S0 | [bodies.out](bodies.out), the same again, and CRLF |
 | S0 blocks | [sequences.in](sequences.in), its layout and a CRLF copy, with `--blocks`, then the layout without it | [sequences.out](sequences.out), the same again, and CRLF. C0 gives one image for both files |
-| S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, without `--next` | A layout within fuel that formats to itself |
+| S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, in S0 | A layout within fuel that formats to itself |
 
 A limit or a refused argument exits with status 1, prints nothing on
 stdout and one line on stderr, and the next run succeeds.
@@ -245,7 +245,7 @@ one that puts them through the layout, the checker and the respaced
 variants. A layout that joins `map .name` into `map.name`, or `m [2]`
 into `m[2]`, fails the checker with `tree changed`.
 
-The S0 bodies fixture goes through `lyren fmt` without `--next`. Each
+The S0 bodies fixture goes through `lyren fmt` as S0. Each
 declaration starts its first clause on its `let` line, as the curry
 tests do, and continues on later lines: a sibling clause, a group body, a
 body on the next line, a match whose arms follow, a group body before a
@@ -274,7 +274,7 @@ default and recursion cases, the accepted and rejected typed clauses of
 [tests/compiler/clauses](../clauses/), as
 [04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks, and
 every example of [tests/cases](../../cases/), whichever dialect each one
-keeps. [corpus.lyr](corpus.lyr) lists them. A second `lyren fmt --next` over
+keeps. [corpus.lyr](corpus.lyr) lists them. A second `lyren fmt` over
 each result must print it unchanged. [check.lyr](check.lyr), built after the
 syntax library, then judges the first result without the layout pass:
 

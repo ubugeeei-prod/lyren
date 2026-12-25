@@ -181,7 +181,7 @@ again](lyren/bootstrap/c0/core/README.md#rebuild-the-compiler), byte for byte.
 | `./x boot` in a fresh checkout, the whole toolchain from source | 12 s |
 | `lyren build` of all 63 programs of this workspace | 1.7 s |
 | The same after a change in one file, or in none | 0.1 s |
-| `lyren check --next` of the example above | 0.03 s |
+| `lyren check` of the example above | 0.03 s |
 
 Measured on 25 December 2026 on an Apple M5 Pro that had other work to do.
 
@@ -210,8 +210,8 @@ Build the toolchain, then run the example and compile it:
 ```sh
 ./x boot
 lyren=$(cat .work/boot-path)
-"$lyren" exec --next lyren/compiler/examples/next/frames.lyr
-"$lyren" build --next lyren/compiler/examples/next/frames.lyr
+"$lyren" exec lyren/compiler/examples/next/frames.lyr
+"$lyren" build lyren/compiler/examples/next/frames.lyr
 .work/next/frames
 ```
 
@@ -226,9 +226,9 @@ do if a boot fails.
 | `./x boot` | Build the toolchain again after a pull |
 | `./x check` | Run lint and tests side by side |
 | `./x build` | Build every program of the workspace |
-| `lyren check --next FILE` | Check a file without running it |
-| `lyren exec --next FILE` | Check a file and run it in the evaluator |
-| `lyren build --next FILE` | Compile a file to a native program |
+| `lyren check FILE` | Check a file without running it |
+| `lyren exec FILE` | Check a file and run it in the evaluator |
+| `lyren build FILE` | Compile a file to a native program |
 | `lyren fmt --write FILE` | Format a file in place |
 | `lyren new NAME` | Start a [project](lyren/build/README.md#native-binaries-in-new-projects) |
 | `lyren editor setup` | Connect [your editor](lyren/editors/README.md) |
@@ -239,9 +239,9 @@ The language arrives in three parts, which are still separate:
 
 | Part | Try it with | Today |
 | --- | --- | --- |
-| The [language of the design](lyren/build/next.md), as above | `--next` | Checks, runs and compiles small programs. It says `Not checked yet` about the rest. |
+| The [language of the design](lyren/build/next.md), as above | `dialect := full` in a [package](lyren/build/next.md#dialects) | Checks, runs and compiles small programs. It says `Not checked yet` about the rest. |
 | [Dependent types and proofs](lyren/compiler/dependent/README.md) | `check --dependent` | Checks proofs, also with cubical paths. It is not joined with the part above yet. |
-| [S0](lyren/.x/spec/s0/README.md), a small subset | no flag | The compiler and its tools are written in it and rebuild themselves. |
+| [S0](lyren/.x/spec/s0/README.md), a small subset | `dialect := s0` | The compiler and its tools are written in it and rebuild themselves. |
 
 [Coverage](.x/coverage.md) counts the rules that have tests, and
 [Start here](.github/START_HERE.md) lists what is missing.

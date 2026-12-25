@@ -6,7 +6,7 @@ the types of these terms again, from the records alone. This page lists the code
 has to be right before the answer means anything. Nothing here is proved. What a claim
 of soundness needs is in [chapter 12](../../.x/spec/12-kernel.md#soundness-obligations),
 and proofs that a solver finds rest on more, see
-[Tono and the kernel](../../../tono/kernel.md). `lyren check --next` has no kernel for
+[Tono and the kernel](../../../tono/kernel.md). `lyren check` has no kernel for
 those. It lets [two replays](../../audit/README.md) decide.
 
 ## What an accepted unit means

@@ -92,6 +92,10 @@ row such as `variants	arch` for each of them behind its first row. Each is a
 path of names. The host stops with C6 if one is listed twice, and with C5 if
 one lies in another one.
 
+A package that names its [dialect](../../build/next.md#dialects) has the row
+`dialect	full` or `dialect	s0` in front of these. A workspace has that row behind
+the one of its cache. No plan depends on it.
+
 No row names what a library offers. The
 [sources](../../build/packages.md#public-names-of-a-library) say it.
 

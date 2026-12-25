@@ -457,7 +457,7 @@ outcome.
 
 ## Reports for lyren
 
-`lyren exec --next` runs a unit with request `P`, so the observer prints
+`lyren exec` runs a unit with request `P`, so the observer prints
 what the program gave: each log entry on a line of its own and, after a
 completed run, `value` and main's value. After a NUL, which no such line
 holds, come rows for the user: why the run stopped, if it did, and that

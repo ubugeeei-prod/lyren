@@ -1,6 +1,6 @@
 # Quality of compile errors
 
-Agents score what `lyren check --next` says about 18 programs with one mistake each.
+Agents score what `lyren check` says about 18 programs with one mistake each.
 The scores say which messages to improve first. They are only worth something if the
 [rubric](rubric.md) is, so each round also measures the rubric, and the report says what
 to change in it. [history.md](history.md) records what each round changed and why.
@@ -179,6 +179,6 @@ a score. New cases need repairers, since they have no repairs yet.
 - The programs have at most 16 lines. In a small program the place alone gives much
   away, so the repairs show less of what a message is worth than those of a large
   program would.
-- Only `check --next` is covered. S0 and the dependent checker have messages of their own.
+- Only the full dialect is covered. S0 and the dependent checker have messages of their own.
 - No CI job runs a round, because it needs a model. CI builds the tools with `./x build`
   and runs their suite with `./x check`.

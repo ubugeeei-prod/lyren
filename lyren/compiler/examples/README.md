@@ -15,14 +15,14 @@ The compiler and its tools are written in [S0](../../.x/spec/s0/README.md).
 
 ## Next dialect
 
-`lyren exec --next FILE` checks a file of the [next dialect](../../build/next.md)
+`lyren exec FILE` checks a file of the [next dialect](../../build/next.md)
 and runs it in the [reference evaluator](../../interpret/README.md). The last line
 is the value of `main`. Each file of the same name in [reject](next/reject/) makes
-one mistake, and `lyren check --next` says where.
+one mistake, and `lyren check` says where.
 
 ```sh
-lyren exec --next lyren/compiler/examples/next/tasks.lyr
-lyren check --next lyren/compiler/examples/next/reject/tasks.lyr
+lyren exec lyren/compiler/examples/next/tasks.lyr
+lyren check lyren/compiler/examples/next/reject/tasks.lyr
 ```
 
 | Example | What it shows | Rejected twin |
@@ -38,7 +38,7 @@ lyren check --next lyren/compiler/examples/next/reject/tasks.lyr
 | [tables](next/tables.lyr) | A table that the compiler computes | |
 | [arenas](next/arenas.lyr) | Storage from a named arena | [A box that would outlive its arena](next/reject/arenas.lyr) |
 
-`lyren build --next FILE` makes a native program of each of them. The
+`lyren build FILE` makes a native program of each of them. The
 [transcript](next/transcript.txt) holds each command with its exact output. [Everyday
 programs](../../.x/tests/evaluation/programs/) show what the dialect still lacks.
 

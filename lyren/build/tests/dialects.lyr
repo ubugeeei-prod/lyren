@@ -1,0 +1,109 @@
+// The dialect of a file, joined after copies.lyr. A workspace has a package with S0
+// inside of a package in the full dialect, a directory that no plan has, and files
+// beside no configuration.
+let main :=
+  | (_ : u32) -> (
+    let _      := initialize_driver 0;
+    let driver := under (arg 1) "lyren";
+    let dir    := copy_fixture (arg 2) "dialects" "dialects";
+    let _      := place_cases driver dir;
+    let _      := option_cases driver dir;
+    let _      := layout_cases driver dir;
+    let _      := root_cases driver dir;
+    let _      := broken_cases driver dir;
+    let _      := outside_cases driver (arg 2);
+    out (literal "Dialect checks passed.\n")
+  )
+
+// lyren shows the value of main in the full dialect. In S0 only the bytes count that
+// main writes, and the same text gives none.
+let place_cases :=
+  | (driver dir : u32) : u32 -> (
+    let _ := prints driver dir "\texec\tplain/small.lyr"      "S";
+    let _ := prints driver dir "\texec\tapp/value.lyr"        "value 7\n";
+    let _ := prints driver dir "\texec\tapp/deep/value.lyr"   "value 8\n";
+    let _ := prints driver dir "\texec\tapp/old/small.lyr"    "O";
+    let _ := prints driver dir "\texec\tapp/.x/value.lyr"     "value 9\n";
+    let _ := prints driver dir "\texec\tapp/.x/old/small.lyr" "X";
+    let _ := prints driver dir "\texec\tloose/value.lyr"      "value 10\n";
+
+    // The path may lead there from elsewhere, and the rows are kept by now.
+    let _ := prints driver (under dir "plain") "\texec\t../app/value.lyr" "value 7\n";
+    let _ := prints driver (under dir "app") "\texec\t./old/../old/small.lyr" "O";
+    prints driver dir "\tcheck\tapp/.config.lyr" ""
+  )
+
+let option_cases :=
+  | (driver dir : u32) : u32 -> (
+    let _ := prints driver dir "\texec\t--dialect\ts0\tplain/small.lyr"   "S";
+    let _ := prints driver dir "\texec\t--dialect\tfull\tplain/value.lyr" "value 65\n";
+    let _ := prints driver dir "\texec\t--dialect\ts0\tapp/value.lyr"     "";
+    let many := "\texec\tplain/small.lyr\tplain/small.lyr";
+    let _    := refuses driver dir many "S0 takes one FILE and finds its imports.";
+    let _    := refuses driver dir "\tbuild\tplain/small.lyr" "build //package:target.";
+    let _ := refuses driver dir "\texec\t--native\tplain/small.lyr" "neither --native";
+    refuses driver dir "\tcheck\t--dialect\tnext\tapp/value.lyr" "--dialect full or"
+  )
+
+// The full dialect reads || as a sign, and S0 as two bars.
+let layout_cases :=
+  | (driver dir : u32) : u32 -> (
+    let shown := literal "app/loose.lyr\nplain/loose.lyr\napp/old/loose.lyr\n";
+    let _ := ensure (same (laid_out driver dir "--check" 1) shown) "Not all three.\n";
+    let _ := ensure (same (laid_out driver dir "--write" 0) shown) "Not written.\n";
+    let again := laid_out driver dir "--write" 0;
+    let _     := ensure (length again = 0) "Written twice.\n";
+    let full  := file (under dir "app/loose.lyr");
+    let one   := file (under dir "plain/loose.lyr");
+    let old   := file (under dir "app/old/loose.lyr");
+    let _     := ensure (same one old) "Two layouts.\n";
+    let _ := ensure (is one "let f:=\n  | x y ->x\n  |\n  | y\n") "Not that of S0.\n";
+    ensure (is full "let f :=\n  | x y -> x \xe2\x88\xa8 y\n") "Not the full layout.\n"
+  )
+
+// The files that lyren fmt names, of which the configuration has its layout already.
+let laid_out :=
+  | (driver dir : u32) (mode : bytes) (expected : u32) : u32 -> (
+    let start := cat driver (literal "\tfmt\t") (literal mode);
+    let loose := literal "\tapp/loose.lyr\tplain/loose.lyr\tapp/old/loose.lyr";
+    let args  := cat start loose (literal "\tapp/.config.lyr");
+    let (printed, _) := answered args dir "" expected;
+    printed
+  )
+
+// The root of the workspace speaks for what is left. The word alone says nothing.
+let root_cases :=
+  | (driver dir : u32) : u32 -> (
+    let root := "\nlet {public}";
+    let _    := edit dir ".config.lyr" root "\n// The dialect is s0.\nlet {public}";
+    let _    := prints driver dir "\texec\tplain/small.lyr" "S";
+    let _ := edit dir ".config.lyr" "(member, workspace)" "(full, member, workspace)";
+    let _ := edit dir ".config.lyr" "\n)\n" "\n  dialect := full,\n)\n";
+    let _ := prints driver dir "\texec\tplain/value.lyr"   "value 65\n";
+    let _ := prints driver dir "\texec\tapp/old/small.lyr" "O";
+    let _ := prints driver dir "\tplan" "binary\t//app/old:small\tsmall.lyr\n";
+    prints driver dir "\tcheck\t.config.lyr" ""
+  )
+
+// A configuration that says nothing sensible is an error at its place, and nothing
+// falls back to another dialect.
+let broken_cases :=
+  | (driver dir : u32) : u32 -> (
+    let _ := edit dir "app/.config.lyr" "dialect  := full" "dialect  := fool";
+    let _ := refuses driver dir "\tcheck\tapp/value.lyr" "app/.config.lyr:5:";
+    let _ := prints driver dir "\tcheck\t--dialect\tfull\tapp/value.lyr" "";
+    edit dir "app/.config.lyr" "dialect  := fool" "dialect  := full"
+  )
+
+let outside_cases :=
+  | (driver work : u32) : u32 -> (
+    let dir := under work "no workspace";
+    let _   := system_call "/bin/mkdir\t" dir;
+    let _   := save (under dir "value.lyr") (literal "let main :=\n  | () -> 11\n");
+    let _   := prints driver dir "\texec\tvalue.lyr" "value 11\n";
+    let own := append
+      (literal "let env.std.build.(package, s0)\n\n")
+      (literal "let {public} p := package (dialect := s0,)\n");
+    let _ := save (under dir ".config.lyr") own;
+    prints driver dir "\texec\tvalue.lyr" ""
+  )

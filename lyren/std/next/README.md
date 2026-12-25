@@ -74,7 +74,7 @@ let shown : option user -> string :=
 
 let main :=
   | () -> shown (some (user (age := 30, name := "Ada")))
-$ lyren exec --next lyren/std/next/option.lyr name.lyr
+$ lyren exec lyren/std/next/option.lyr name.lyr
 value "Ada"
 ```
 
@@ -98,7 +98,7 @@ let add : u32 -> option u32 -> u32 :=
 
 let main :=
   | () -> some 3 |> add 4
-$ lyren exec --next lyren/std/next/option.lyr add.lyr
+$ lyren exec lyren/std/next/option.lyr add.lyr
 value 7
 ```
 
@@ -143,7 +143,7 @@ let price : order -> u32 :=
 
 let minus : u32 -> u32 -> u32 :=
   | x y -> x - y
-$ lyren exec --next lyren/std/next/function.lyr tea.lyr
+$ lyren exec lyren/std/next/function.lyr tea.lyr
 tea for 10
 value 7
 ```
@@ -248,7 +248,7 @@ let affordable : u32 -> result u32 string :=
   | n -> match n with
     | _ when n < 10 -> ok n
     | _             -> err "too much"
-$ lyren exec --next lyren/std/next/option.lyr lyren/std/next/result.lyr shop.lyr
+$ lyren exec lyren/std/next/option.lyr lyren/std/next/result.lyr shop.lyr
 value err "too much"
 ```
 
@@ -324,7 +324,7 @@ let main :=
       admitted ("Ada", 30),
       admitted ("Bob", 9)
     ) |> container.both (result.from_option "too young")
-$ lyren exec --next lyren/std/next/{function,option,result,container}.lyr admit.lyr
+$ lyren exec lyren/std/next/{function,option,result,container}.lyr admit.lyr
 value (ok ("Ada", 30), err "too young")
 ```
 
@@ -364,7 +364,7 @@ let main :=
     log "${10 |> u64.clamp 12 53} teeth, root ${u64.root 2000000}";
     (ratio 48 18, u64.lcm 48 18, 10 |> u64.power 20)
   )
-$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/u32.lyr lyren/std/next/num/u64.lyr gear.lyr
+$ lyren exec lyren/std/next/num.lyr lyren/std/next/num/u32.lyr lyren/std/next/num/u64.lyr gear.lyr
 12 teeth, root 1414
 value ((8, 3), ok 144, err too_large)
 ```
@@ -450,7 +450,7 @@ let score : ref player -> u32 :=
 
 let name : ref player -> str :=
   | p -> string.view p.name
-$ lyren exec --next lyren/std/next/cmp.lyr winner.lyr
+$ lyren exec lyren/std/next/cmp.lyr winner.lyr
 value "Ada"
 ```
 
@@ -507,7 +507,7 @@ let env.std.num.u32
 
 let main :=
   | () -> u32.rotate_left 1 2147483648 + u32.count_ones 7
-$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/u32.lyr turn.lyr
+$ lyren exec lyren/std/next/num.lyr lyren/std/next/num/u32.lyr turn.lyr
 value 4
 ```
 
@@ -546,7 +546,7 @@ let main :=
     u64.reverse_bits rook |> u64.leading_zeros,
     rook |> u64.rotate_left 1 |> u64.count_ones
   )
-$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/u32.lyr lyren/std/next/num/u64.lyr rook.lyr
+$ lyren exec lyren/std/next/num.lyr lyren/std/next/num/u32.lyr lyren/std/next/num/u64.lyr rook.lyr
 value (14, 1, 1, 14)
 ```
 
@@ -574,7 +574,7 @@ let main :=
     2.5 |> f64.to_i64,
     sum |> f64.to_f32
   )
-$ lyren exec --next lyren/std/next/num.lyr lyren/std/next/num/f64.lyr sum.lyr
+$ lyren exec lyren/std/next/num.lyr lyren/std/next/num/f64.lyr sum.lyr
 value (some (0x1.4p+0, 3), true, none, 0x1.333334p-2)
 ```
 
@@ -619,7 +619,7 @@ as native programs, and the first two in the reference evaluator.
   that write its constructors without an import have one, as
   [chapter 17](../../.x/spec/17-library.md#discovery-and-scope) asks. About 200
   of them write `some`.
-- **Finding the file.** `--next` does not look for the file of an import, so
+- **Finding the file.** No command looks for the file of an import yet, so
   the command line names it.
 - **Functions without a type.** As an argument, the operator `(_ - _)` and the
   projection `.age` are unsupported. So is `(| x -> x + 1)` in a call such as
@@ -649,7 +649,7 @@ as native programs, and the first two in the reference evaluator.
   the causes of two steps needs a
   [semigroup](../functional.md#structures) of them, and the checker does not
   read such a record.
-- **Native code.** `lyren build --next` runs `env.std.function`, all but `curry`,
+- **Native code.** `lyren build` runs `env.std.function`, all but `curry`,
   `uncurry` and `tap`, and `env.std.option`, all but `filter` and `flatten`. An
   option holds a `u32` alone there, a loan is one of a cell, and a function
   takes no pair and no result. A call of any other function is unsupported, and

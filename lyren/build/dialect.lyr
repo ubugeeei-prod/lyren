@@ -1,0 +1,140 @@
+// Which dialect a source has. Its text does not say so. The next configuration around
+// the file that names a dialect decides, up to the root of the workspace:
+//
+//   let {public} demos := package (dialect := full,)
+//
+// Where none does, a workspace has S0 sources. A file outside of every workspace is in
+// the full dialect. --dialect on the command line goes before all of that and then no
+// configuration is read.
+let source_dialect := (
+  | in_full
+  | in_s0
+)
+
+let dialect_choice := (
+  | by_place
+  | by_name source_dialect
+)
+
+// The choice at a position of the command line and the position behind it.
+let dialect_option :=
+  | (i : u32) : (dialect_choice, u32) -> match matches (option i) "--dialect" with
+    | false -> (by_place, i)
+    | true  -> (
+      let named := named_dialect (option (i + 1));
+      (by_name named, i + 2)
+    )
+
+let named_dialect :=
+  | (word : u32) : source_dialect -> match word with
+    | _ when matches word "full" -> in_full
+    | _ -> (
+      let known := matches word "s0";
+      let _     := ensure known "Expected --dialect full or --dialect s0.";
+      in_s0
+    )
+
+let dialect_of :=
+  | (choice : dialect_choice) (path : u32) : source_dialect ->
+    match dialect_in choice path with
+      | by_name known -> known
+      | by_place      -> dialect_there path
+
+// What is known without a look at the configurations. One of them is always S0.
+let dialect_in :=
+  | (choice : dialect_choice) (path : u32) : dialect_choice -> match choice with
+    | by_name _ -> choice
+    | by_place  -> match is (basename path) ".config.lyr" with
+      | true  -> by_name in_s0
+      | false -> by_place
+
+let dialect_there :=
+  | (named : u32) : source_dialect -> (
+    let path := whole_path named;
+    let (dir, _, rows, entry) := find_root (parent_dir path) true;
+    match dir with
+      | 0 -> in_full
+      | _ -> (
+        let _     := keep_rows dir (root_slot 0) entry;
+        let below := slice path (length dir + 1) (length path);
+        dialect_around dir rows (parent_dir below)
+      )
+  )
+
+// Look in the folder and in those around it. The rows of a workspace are known. A
+// package without one is its own root, and its rows are not here.
+let dialect_around :=
+  | (dir rows folder : u32) : source_dialect -> (
+    let own := match length folder with
+      | 0 when column_is (buffer rows) 0 "workspace" -> rows
+      | _                                            -> folder_rows dir folder;
+    match dialect_row (buffer own) 0 with
+      | by_name named -> named
+      | by_place -> match length folder with
+        | 0 -> in_s0
+        | _ -> dialect_around dir rows (parent_dir folder)
+  )
+
+let dialect_row :=
+  | (rows : bytes) (i : u32) : dialect_choice -> match get (rows, i) with
+    | 0 -> by_place
+    | _ when column_is rows i "dialect" -> (
+      let named := stop rows i + 1;
+      match column_is rows named "s0" with
+        | true  -> by_name in_s0
+        | false -> by_name in_full
+    )
+    | _                                 -> dialect_row rows (line_end rows i + 1)
+
+// What the configuration in a folder publishes, or nothing if it cannot name a
+// dialect without the word. No package has a slot with this name, since none has an =
+// in its own. Its rows would have another label.
+let folder_rows :=
+  | (dir folder : u32) : u32 -> (
+    let place := match length folder with
+      | 0 -> literal ""
+      | _ -> append folder (literal "/");
+    let path   := config_of dir (beside_config place);
+    let source := match path with
+      | 0 -> 0
+      | _ -> optional path;
+    match source with
+      | 0 -> 0
+      | _ when mentions (buffer source) "dialect" 0 -> (
+        let leaf   := flat (append (literal "=") folder);
+        let slot   := append (literal ".work/.config/") leaf;
+        let shared := rows_input 0;
+        let kept   := kept_rows shared (relative_path dir slot) path source (alloc 0);
+        match kept with
+          | 0 -> (
+            let rows := evaluated path source (module_request (literal "package"));
+            let _    := keep_rows dir slot (stamped shared path source rows);
+            rows
+          )
+          | _ -> kept
+      )
+      | _                                           -> 0
+  )
+
+// No path of a product leads into a development directory, but a file in there can
+// have a configuration beside it.
+let config_of :=
+  | (dir place : u32) : u32 -> (
+    let scope := scope_place (buffer place) 0 0;
+    match scope with
+      | 0 -> relative_path dir place
+      | _ -> (
+        let end   := scope + 1;
+        let above := cat dir (literal "/") (slice place 0 end);
+        path_in_scope above (slice place (end + 1) (length place))
+      )
+  )
+
+// The slot is a path in the directory.
+let keep_rows :=
+  | (dir slot entry : u32) : u32 -> (
+    let pending := alloc 12;
+    let _       := store_word pending 0 0;
+    let _       := stage pending slot entry;
+    publish dir pending (load_word pending 0)
+  )

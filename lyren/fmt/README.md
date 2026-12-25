@@ -1,20 +1,20 @@
 # Formatters
 
-`lyren fmt FILE` lays out S0 source and `lyren fmt --next FILE` lays out
-next-dialect source. Both print to stdout and leave the file alone. The
-dialect never comes from the contents of the file: S0 stays the default,
-and only `--next` before the file selects the next dialect.
+`lyren fmt FILE` lays out a source, prints it to stdout and leaves the file alone.
+There is one formatter for S0 and one for the full dialect. The dialect never comes
+from the contents of the file: the [package of the file](../build/next.md#dialects)
+names it, or `--dialect full` or `--dialect s0` before the file.
 `lyren fmt --blocks FILE` lays out S0 source and writes its sequences in
-[blocks](blocks.md). A `--next` after the file, no file or another argument fails with
-`Expected lyren fmt [--next|--blocks] [--write|--check] FILE.` rather than laying
-out S0. A FILE that does not exist fails before any filter runs, with status 1,
-nothing on stdout and its path on stderr. An empty file formats to nothing.
+[blocks](blocks.md). An option after the file, no file or another argument fails with
+`Expected lyren fmt [--dialect full|s0|--blocks] [--write|--check] FILE.` A FILE that
+does not exist fails before any filter runs, with status 1, nothing on stdout and its
+path on stderr. An empty file formats to nothing.
 
 ```text
-$ lyren fmt --next sample.lyr
+$ lyren fmt sample.lyr
 let combine :=
   | x y -> (x | y)
-$ lyren fmt --next missing.lyr
+$ lyren fmt missing.lyr
 lyren: Missing source file missing.lyr
 ```
 
@@ -23,7 +23,7 @@ it](../.x/spec/03-syntax.md#tokens-and-source-spans), not even where the source 
 one. It refuses the source with the error of `lyren check` and leaves the file alone:
 
 ```text
-$ lyren fmt --next --write a.lyr
+$ lyren fmt --write a.lyr
 a.lyr:1:13  error[N15] U+202E reorders the text around it. Write \u{202E} in a string
   | let a:=1 // ?
   |             ^
@@ -34,15 +34,15 @@ a.lyr:1:13  error[N15] U+202E reorders the text around it. Write \u{202E} in a s
 A directory or a file without read permission gives
 `lyren: Cannot read source file` and its path.
 
-`--write` and `--check` stand behind `--next` or `--blocks` and take any number
-of files. Both print the path of each file that is laid out otherwise, one on a line.
+`--write` and `--check` stand behind `--dialect` or `--blocks` and take any number
+of files, also of both dialects. Both print the path of each file that is laid out otherwise, one on a line.
 `--write` then lays it out in place and exits 0. `--check` changes nothing and
 exits 1 if it printed a path, so a script can ask before a commit:
 
 ```text
-$ lyren fmt --next --check sample.lyr other.lyr
+$ lyren fmt --check sample.lyr other.lyr
 sample.lyr
-$ lyren fmt --next --write sample.lyr other.lyr
+$ lyren fmt --write sample.lyr other.lyr
 sample.lyr
 ```
 
@@ -242,7 +242,7 @@ as in `cell 10 "b"`, follow the rules for [words](#columns).
 One [pass](passes.md#one-pass-for-both-dialects) over the text of the layout adds
 the spaces in both dialects. Text that lays out to 256 KiB or more, or to 8,192
 lines or more, is written without this step. So is a layout of the next dialect
-that alignment would take past the 65,535 bytes that `lyren fmt --next` reads, and
+that alignment would take past the 65,535 bytes that `lyren fmt` reads, and
 one with a zero byte in a comment or a byte 254 or 255 in a declaration that did
 not parse.
 
@@ -329,14 +329,14 @@ multiline strings, records, groups of locals and wide lines stay as
 written. A file whose only declaration is broken comes back unchanged, and
 so does a recovered expression, which has no declaration to bound the
 uncertain region. An S0 declaration written with `=` does not parse as
-the next dialect and stays as written. S0 revision 7 code that also parses
-as the next dialect is laid out by its rules, since `--next` asks for
+the full dialect and stays as written. S0 revision 7 code that also parses
+as the full dialect is laid out by its rules if `--dialect full` asks for
 them. A [limit](../syntax/README.md#limits-and-cost) stops
 the filter before it writes any layout. `lyren` then prints one line and
 exits with status 1:
 
 ```text
-$ lyren fmt --next deep.lyr
+$ lyren fmt deep.lyr
 lyren: Next-dialect depth limit at byte 16
 ```
 
@@ -354,7 +354,7 @@ that fits only without it comes without it.
 ### Imports in a group
 
 An import after another stays on the line below it unless a line parts them,
-so related imports form a group, as `lyren fmt` keeps them without `--next`.
+so related imports form a group, as `lyren fmt` keeps them in S0.
 Everywhere else a declaration has one blank line before it: an import after
 a blank line, a comment or any other declaration, and whatever follows the
 imports. So in [imports.in](../../tests/compiler/fmt/imports.in)
@@ -406,7 +406,7 @@ let env.demo.tools.(
   any width.
 
 Every other selection of names, such as `player.(position, health)`, takes the
-same form. `lyren fmt` without `--next` fills a list only if one of its lines
+same form. The formatter of S0 fills a list only if one of its lines
 passes 88 columns, and S0 has no list in a list.
 
 ### Clause inputs
@@ -581,7 +581,7 @@ let ill_typed_branch : infer (choose (bit true, number 2, bit false)) = no_resul
 let combined := combine first_value second_value third_value fourth_value fifth_value sixth_value sum
 ```
 
-among other declarations, and `lyren fmt --next` prints them as
+among other declarations, and `lyren fmt` prints them as
 
 ```text
 let hangs :=
@@ -640,7 +640,7 @@ type, as in `port : u32`, or a field with a value or a default, as in
 `retries : u32 := 3`, either the whole value or the one argument of
 `new`. [records.in](../../tests/compiler/fmt/records.in) holds
 `let settings := new (port : u32, retries : u32 := 3,)`, which
-`lyren fmt --next` prints as
+`lyren fmt` prints as
 
 ```text
 let settings := new (

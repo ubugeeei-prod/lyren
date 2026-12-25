@@ -15,7 +15,7 @@ and these filters. Each row goes through the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens) and the
 native file filter lowerer. All paths in this table are relative to `lyren/`. A file
 `*.files` is a list, which names the sources in their order.
-`fmt_next` is the [formatter of lyren fmt --next](../../fmt/next.lyr).
+`fmt_next` is the [formatter of lyren fmt](../../fmt/next.lyr).
 `lsp_check` and `lsp_settle` are the [next-dialect checker](../../elaborate/)
 in the order of its README.
 
@@ -28,9 +28,9 @@ in the order of its README.
 | `lsp_hover` | `lsp/hover.files` |
 | `lsp_check` | `elaborate/check.files` |
 | `lsp_settle` | `elaborate/settle.files` |
-| `next_groups` | `elaborate/groups.files`, for `lyren check --next` alone |
-| `next_run`, `next_observe` | `interpret/run.files` and `interpret/observe.files`, the two filters of the [reference evaluator](../../interpret/), for `lyren exec --next` alone |
-| `next_collect`, `next_generate` | `generate/collect.files` and `generate/generate.files`, the two filters of the [generator](../../generate/), for `lyren build --next` alone |
+| `next_groups` | `elaborate/groups.files`, for `lyren check` alone |
+| `next_run`, `next_observe` | `interpret/run.files` and `interpret/observe.files`, the two filters of the [reference evaluator](../../interpret/), for `lyren exec` alone |
+| `next_collect`, `next_generate` | `generate/collect.files` and `generate/generate.files`, the two filters of the [generator](../../generate/), for `lyren build` alone |
 | `next_module` | `modules/module.files`, the [writer](../../modules/) of S0 modules, for the build of a tool that has a module of the next dialect |
 | `fmt_next` | `fmt/next.files` with the modules of `std` that these import. What stands behind `--` is one module, the [syntax sources](../../syntax/) except `syntax/observe.lyr` among them |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lyr` |

@@ -37,7 +37,7 @@ let one := new u32
 | `attack` | The mechanism in one line |
 | `source` | The bugs of other systems that it comes from, or `own` |
 | `expect` | What has to become of the program, see below |
-| `with` | For a program that imports modules: their files, from the root of the repository, in the order in which `lyren exec --next` takes them. There can be several such lines |
+| `with` | For a program that imports modules: their files, from the root of the repository, in the order in which `lyren exec` takes them. There can be several such lines |
 
 Other comments can stand between and behind them.
 
@@ -71,9 +71,9 @@ suite of its package instead.
 One attack, with the message that a user sees:
 
 ```text
-$ lyren check --next tests/soundness/ownership/moved_twice.lyr
-$ lyren exec --next tests/soundness/ownership/moved_once.lyr
-$ lyren exec --next --native tests/soundness/ownership/moved_once.lyr
+$ lyren check tests/soundness/ownership/moved_twice.lyr
+$ lyren exec tests/soundness/ownership/moved_once.lyr
+$ lyren exec --native tests/soundness/ownership/moved_once.lyr
 $ lyren check --dependent tests/soundness/kernel/universe_in_itself.lyr
 ```
 
