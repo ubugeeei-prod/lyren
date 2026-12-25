@@ -1,0 +1,241 @@
+// The operations of the host in a test. A test asks nobody: it reads a recorded run
+// from its standard input, see lyren/interpret/record.lyr, which it joins together
+// with runtime_events.lyr. A request that differs from the next one of the record is
+// a fault. program_host.lyr has the same functions for the program of a user.
+
+// Words 36 to 39 of the machine are the state of the reader.
+let record_place := 36
+
+// The record ends where the run does.
+let host_end :=
+  | (m : bytes) : u32 -> match record_ends m with
+    | true  -> 0
+    | false -> machine_fault m "the run ended before its record"
+
+let unanswered :=
+  | (m operation : bytes) : u32 -> (
+    let _ := machine_text m "fault: no answer for " 0;
+    let _ := machine_text m operation 0;
+    let _ := write 10;
+    write 256
+  )
+
+// The name of an operation and the number that comes first behind it.
+let ask_with :=
+  | (m operation : bytes) (n : u32) : u32 -> (
+    let _ := expect m operation;
+    let _ := expect m " ";
+    match recorded_number m = n with
+      | true  -> 0
+      | false -> mismatch m
+  )
+
+let ask_number :=
+  | (m operation : bytes) (n : u32) : u32 -> (
+    let _ := ask_with m operation n;
+    begin_answer m operation
+  )
+
+let ask_unit :=
+  | (m operation : bytes) : u32 -> (
+    let _ := expect m operation;
+    let _ := expect m " ()";
+    begin_answer m operation
+  )
+
+let begin_answer :=
+  | (m operation : bytes) : u32 -> (
+    let _ := expect m " = ";
+    match record_differs m with
+      | true  -> unanswered m operation
+      | false -> 0
+  )
+
+let end_answer :=
+  | (m operation : bytes) : u32 -> (
+    let _ := end_request m;
+    match record_differs m with
+      | true  -> unanswered m operation
+      | false -> 0
+  )
+
+let expect_text :=
+  | (m : bytes) (key : u32) : u32 -> (
+    let record := text_record m key;
+    let first  := word_at m record;
+    let _      := expect m " \"";
+    expect_octets m spells_text m first (first + word_at m (record + 4))
+  )
+
+let expect_bytes :=
+  | (m : bytes) (key : u32) : u32 -> (
+    let record := text_record m key;
+    let first  := word_at m record;
+    let _      := expect m " (bytes \"";
+    let _ := expect_octets m spells_octets m first (first + word_at m (record + 4));
+    expect m ")"
+  )
+
+// The literal behind its opening quote as a built text.
+let read_literal :=
+  | (m : bytes) (kind : spelling) : u32 -> (
+    let _ := text_open m;
+    let _ := read_octets m kind;
+    text_close m
+  )
+
+let read_octets :=
+  | (m : bytes) (kind : spelling) : u32 -> (
+    let next := recorded_octet m kind;
+    let used := word_at m 28;
+    match next with
+      | 256 -> 0
+      | _ when used = machine_built_capacity -> machine_full m "text space"
+      | _ -> (
+        let _ := put (m, machine_built_bytes + used, next);
+        let _ := set_word m 28 (used + 1);
+        read_octets m kind
+      )
+  )
+
+let read_bytes :=
+  | (m : bytes) : u32 -> (
+    let _   := expect m "(bytes \"";
+    let key := read_literal m spells_octets;
+    let _   := expect m ")";
+    key
+  )
+
+// What a result holds: none, a number or bytes.
+let holding := (
+  | holds_nothing
+  | holds_number
+  | holds_bytes
+)
+
+// The answer to an operation that gives a result, as its tag and its payload.
+let read_result :=
+  | (m operation : bytes) (held : holding) : (u32, u32) -> (
+    let (tag, payload) := match upcoming m with
+      | 111 -> (
+        let _     := expect m "ok ";
+        let inner := match held with
+          | holds_nothing -> expect m "()"
+          | holds_number  -> recorded_number m
+          | holds_bytes   -> read_bytes m;
+        (0, inner)
+      )
+      | _   -> (
+        let _ := expect m "err ";
+        (1, recorded_number m)
+      );
+    let _ := end_answer m operation;
+    (tag, payload)
+  )
+
+let host_argument :=
+  | (m : bytes) (index : u32) : (u32, u32) -> (
+    let _ := ask_number m "argument" index;
+    let (tag, payload) := match upcoming m with
+      | 110 -> (expect m "none", 0)
+      | _   -> (
+        let _ := expect m "some \"";
+        (2, read_literal m spells_text)
+      );
+    let _ := end_answer m "argument";
+    (tag, payload)
+  )
+
+let host_input :=
+  | (m : bytes) : (u32, u32, u32) -> (
+    let _ := ask_unit m "take_input";
+    match upcoming m with
+      | 111 -> (
+        let _ := expect m "ok ";
+        let (tag, payload) := read_piece m;
+        let _ := end_answer m "take_input";
+        (0, tag, payload)
+      )
+      | _   -> (
+        let (tag, cause) := read_result m "take_input" holds_number;
+        (tag, cause, 0)
+      )
+  )
+
+let read_piece :=
+  | (m : bytes) : (u32, u32) -> match upcoming m with
+    | 110 -> (expect m "none", 0)
+    | _   -> (
+      let _   := expect m "(some ";
+      let key := read_bytes m;
+      let _   := expect m ")";
+      (2, key)
+    )
+
+let host_file :=
+  | (m : bytes) (path : u32) : (u32, u32) -> (
+    let _ := expect m "take_file";
+    let _ := expect_text m path;
+    let _ := begin_answer m "take_file";
+    read_result m "take_file" holds_bytes
+  )
+
+let host_give_bytes :=
+  | (m : bytes) (stream data : u32) : (u32, u32) -> (
+    let _ := ask_with m "give_bytes" stream;
+    let _ := expect_bytes m data;
+    let _ := begin_answer m "give_bytes";
+    read_result m "give_bytes" holds_nothing
+  )
+
+let host_give_text :=
+  | (m : bytes) (stream text : u32) : (u32, u32) -> (
+    let _ := ask_with m "give_text" stream;
+    let _ := expect_text m text;
+    let _ := begin_answer m "give_text";
+    read_result m "give_text" holds_nothing
+  )
+
+let host_put_file :=
+  | (m : bytes) (path data : u32) : (u32, u32) -> (
+    let _ := expect m "put_file";
+    let _ := expect_text  m path;
+    let _ := expect_bytes m data;
+    let _ := begin_answer m "put_file";
+    read_result m "put_file" holds_nothing
+  )
+
+let host_put_text :=
+  | (m : bytes) (path text : u32) : (u32, u32) -> (
+    let _ := expect m "put_text";
+    let _ := expect_text m path;
+    let _ := expect_text m text;
+    let _ := begin_answer m "put_text";
+    read_result m "put_text" holds_nothing
+  )
+
+let host_run :=
+  | (m : bytes) (count text : u32) : (u32, u32) -> (
+    let _ := ask_with m "run_program" count;
+    let _ := expect_text m text;
+    let _ := begin_answer m "run_program";
+    read_result m "run_program" holds_number
+  )
+
+let host_time :=
+  | (m : bytes) : (u32, u32) -> (
+    let _      := ask_unit m "take_time";
+    let _      := expect m "(";
+    let first  := recorded_number m;
+    let _      := expect m ", ";
+    let second := recorded_number m;
+    let _      := expect m ")";
+    let _      := end_answer m "take_time";
+    (first, second)
+  )
+
+let host_random :=
+  | (m : bytes) (count : u32) : (u32, u32) -> (
+    let _ := ask_number m "take_random" count;
+    read_result m "take_random" holds_bytes
+  )

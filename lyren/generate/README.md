@@ -114,8 +114,9 @@ the program of a test. Join [runtime.lyr](runtime.lyr),
 [runtime_integers.lyr](runtime_integers.lyr),
 [runtime_events.lyr](runtime_events.lyr) and the program with one LF
 between them and compile the result with C0. If the first line of the program
-ends in `with floats`, also join [runtime_floats.lyr](runtime_floats.lyr)
-after runtime_integers.lyr. `P` has no restriction either
+says `with floats`, also join [runtime_floats.lyr](runtime_floats.lyr)
+after runtime_integers.lyr, and if it ends in `with host` the files of a
+[recorded run](../interpret/record.md#who-reads-it) before the program. `P` has no restriction either
 and writes the program of a user, which joins
 [another runtime](program.md). A malformed image, table or answer of `E` is an
 unsupported tree, and a table's links are not checked, as an image's are

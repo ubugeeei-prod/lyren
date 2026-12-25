@@ -168,15 +168,13 @@ let conformance_run :=
     )
 
 // The B0 image of a generated program, lowered by the tools' filter and
-// run on no input: what it printed on one line, or its exit status when
-// it failed.
+// run with the recorded run as its input: what it printed on one line, or its exit
+// status when it failed.
 let conformance_executed :=
-  | (tools image : u32) : u32 -> (
+  | (tools image record : u32) : u32 -> (
     let native := under tools "case-native";
     let _      := save_mode native (run_filter (under tools "filter") image) 448;
-    let code   := capture_in native 0 0;
-    let _      := stream 2;
-    let output := stream 1;
+    let (code, output) := conformance_output native record;
     match code with
       | 0 -> one_line code output
       | _ -> exit_line code
@@ -219,20 +217,36 @@ let floats_runtime :=
       | false -> literal ""
   )
 
+// The runtime of a unit that asks the host, if the first line ends in with host. It
+// reads the recorded run. A copy of the whole program for each unit would fill the
+// arena, so this one copies the start alone.
+let host_runtime :=
+  | (generated : u32) : u32 -> (
+    let start := slice generated 0 70;
+    let end   := line_end (buffer start) 0;
+    match is (slice start (end - 10) end) " with host" with
+      | true  -> (
+        let reader := file (literal "lyren/interpret/record.lyr");
+        append reader (file (literal "lyren/generate/test_host.lyr"))
+      )
+      | false -> literal ""
+  )
+
 // The program that the generator wrote, joined with its runtime and
 // compiled by C0, then run. A program that C0 rejects shows the verdict,
 // so the generated code of one unit fails only a claim of its own and
 // never the runner.
 let conformance_compiled :=
-  | (tools generated : u32) : u32 -> (
+  | (tools generated record : u32) : u32 -> (
     let shared   := file (literal "lyren/generate/runtime.lyr");
     let integers := file (literal "lyren/generate/runtime_integers.lyr");
     let events   := file (literal "lyren/generate/runtime_events.lyr");
     let numbers  := append integers (floats_runtime generated);
-    let source   := c0_source tools (cat shared numbers (append events generated));
+    let asking   := append events   (host_runtime   generated);
+    let source   := c0_source tools (cat shared numbers (append asking generated));
     let (built, image) := conformance_output (under tools "c0") source;
     match built with
-      | 0 -> conformance_executed tools image
+      | 0 -> conformance_executed tools image record
       | _ -> compile_line built image
   )
 
@@ -240,11 +254,11 @@ let conformance_compiled :=
 // of its declarations and what the checker solved, compiled and run, or its
 // verdict.
 let conformance_generated :=
-  | (tools generate image table answer : u32) : u32 -> (
+  | (tools generate image table answer record : u32) : u32 -> (
     let input := append (literal "V") (cat image table answer);
     let (code, generated) := conformance_output generate input;
     match code with
-      | 0 -> conformance_compiled tools generated
+      | 0 -> conformance_compiled tools generated record
       | _ -> one_line code generated
   )
 
@@ -254,14 +268,14 @@ let conformance_generated :=
 // the unit, as in rejected scope@25. Nothing runs a unit that the checker
 // refused, whose line reads unchecked.
 let conformance_native :=
-  | (tools generate image answer checked : u32) : u32 ->
+  | (tools generate image answer checked record : u32) : u32 ->
     match typing_of checked with
       | ill_typed  -> literal "unchecked\n"
       | well_typed -> (
         let collect := under tools "case-collect";
         let (code, table) := conformance_output collect image;
         match code with
-          | 0 -> conformance_generated tools generate image table answer
+          | 0 -> conformance_generated tools generate image table answer record
           | _ -> one_line code table
       )
 
@@ -303,29 +317,53 @@ let conformance_verdict :=
 // What the group filter, the checker, the evaluator and the native run
 // print for each check case of a shard from case, four lines a case,
 // appended to seen. Request S gives the source, which the parse filter
-// turns into the image that all of them read.
+// turns into the image that all of them read. After a zero octet it
+// gives the recorded run of a unit that asks the host, which the two runs read.
 let conformance_checks :=
   | (tools cases : u32) (stages : (u32, u32, u32, u32, u32)) (shard case seen : u32)
     : u32 -> (
     let number := cat (literal "S") (digits case) (lf 0);
-    let source := conformance_cases cases number shard;
-    match length source with
+    let given  := conformance_cases cases number shard;
+    match length given with
       | 0 -> seen
       | _ -> (
         let (parse, groups, check, evaluate, generate) := stages;
+        let (source, record) := parted given;
         let image   := run_filter parse (append (literal "I") source);
         let grouped := conformance_line groups (append (literal "G") image);
         let known   := run_filter check (append (literal "C") image);
         let checked := conformance_verdict tools known image;
         let answer  := conformance_answer tools known image checked;
         let solved  := append image answer;
-        let ran     := conformance_run tools evaluate solved checked;
-        let staged  := conformance_staged evaluate image    solved grouped checked;
-        let native  := conformance_native tools    generate staged answer  checked;
+        let ran     := conformance_run tools evaluate (recorded solved record) checked;
+        let staged  := conformance_staged evaluate image solved grouped checked;
+        let native  := conformance_native tools generate staged answer checked record;
         let lines   := cat (cat seen grouped checked) ran native;
         conformance_checks tools cases stages shard (case + 1) lines
       )
   )
+
+// What request S gives: the source and the recorded run behind its zero octet, which
+// a unit that asks nobody lacks.
+let parted :=
+  | (given : u32) : (u32, u32) -> (
+    let end := zero_from (buffer given) 0;
+    let n   := length given;
+    match end < n with
+      | true  -> (slice given 0 end, slice given (end + 1) n)
+      | false -> (given, literal "")
+  )
+
+let zero_from :=
+  | (text : bytes) (i : u32) : u32 -> match get (text, i) with
+    | 0 -> i
+    | _ -> zero_from text (i + 1)
+
+// The run filter takes the record after its solved image, behind the letter H.
+let recorded :=
+  | (solved record : u32) : u32 -> match length record with
+    | 0 -> solved
+    | _ -> cat solved (literal "H") record
 
 // Pair every case of a shard from case that the dependent checker observes
 // with its reply to request X, which checks in the dependent grammar, one

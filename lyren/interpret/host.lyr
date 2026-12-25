@@ -1,0 +1,229 @@
+// Run the operations of the host, see lyren/elaborate/host.md. The evaluator asks
+// nobody: the record that follows the image has each request of the run with its
+// answer. A request that differs from the next one of the record has no answer, so
+// the run ends at the operation as unsupported.
+
+// The request as the record spells it: the name of the operation, a letter for each
+// input and the letters of the answer.
+//
+//   n   a number
+//   s   a text
+//   b   bytes
+//   u   ()
+//   p   two numbers, as (1, 2)
+//   o   none or some, before the letter of its payload
+//   r   ok, before the letters of its payload, or err with a number
+let recorded_form :=
+  | (asked : host_operation) : (bytes, bytes, bytes) -> match asked with
+    | op_argument    -> ("argument", "n", "os")
+    | op_take_input  -> ("take_input", "u", "rob")
+    | op_take_file   -> ("take_file", "s", "rb")
+    | op_give_bytes  -> ("give_bytes", "nb", "ru")
+    | op_give_text   -> ("give_text",  "ns", "ru")
+    | op_put_file    -> ("put_file",   "sb", "ru")
+    | op_put_text    -> ("put_text",   "ss", "ru")
+    | op_run_program -> ("run_program", "ns", "rn")
+    | op_take_time   -> ("take_time", "u", "p")
+    | op_take_random -> ("take_random", "n", "rb")
+    | op_none        -> ("", "", "")
+
+let calls_operation :=
+  | (b : bytes) (head : u32) : bool -> word_code b head - 200 < 32
+
+let ask_host :=
+  | (b v : bytes) (head argument at : u32) : u32 -> (
+    let (name, inputs, answer) := recorded_form (asked_operation (word_code b head));
+    let _     := expect v name;
+    let _     := expect_inputs b v inputs 0 argument;
+    let _     := expect v " = ";
+    let given := recorded_answer b v answer 0 head;
+    let _     := end_request v;
+    match true with
+      | _ when run_halted v     -> 0
+      | _ when record_differs v -> lacking v lacking_host at
+      | _                       -> given
+  )
+
+// Compare the inputs with those of the record, from left to right.
+let expect_inputs :=
+  | (b v letters : bytes) (i argument : u32) : u32 -> match argument with
+    | _ when i = size letters -> 0
+    | 0 -> mismatch v
+    | _ -> (
+      let at    := node_start b argument;
+      let given := evaluate b v argument take_consume;
+      let value := match run_halted v with
+        | true  -> 0
+        | false -> read_loan v given at;
+      let _ := expect v " ";
+      let _ := expect_input b v (get (letters, i)) value at;
+      expect_inputs b v letters (i + 1) (next_sibling b argument)
+    )
+
+let expect_input :=
+  | (b v : bytes) (letter value at : u32) : u32 -> match letter with
+    | _ when run_halted v -> 0
+    | 110 -> match recorded_number v = value_first v value with
+      | true  -> 0
+      | false -> mismatch v
+    | 115 -> (
+      let (start, length) := read_text b v value at;
+      let first := byte_place start;
+      let _     := expect v "\"";
+      expect_octets v spells_text v first (first + length)
+    )
+    | 98  -> (
+      let (start, length) := read_octets b v value at;
+      let first := byte_place start;
+      let _     := expect v "(bytes \"";
+      let _     := expect_octets v spells_octets v first (first + length);
+      expect v ")"
+    )
+    | _   -> expect v "()"
+
+// The octets of a byte literal go to the bytes of texts, as those of a text do when
+// the program reads it.
+let read_octets :=
+  | (b v : bytes) (value at : u32) : (u32, u32) -> match value_third v value with
+    | 0 -> (
+      let node  := value_first v value;
+      let start := text_used v;
+      let end   := node_end b node;
+      let _     := match take_room v (end - node_start b node) at with
+        | false -> 0
+        | true  -> write_octets b v (node_start b node) end at;
+      let length := text_used v - start;
+      let _      := store_word v value (value_bytes + start * 256);
+      let _      := store_word v (value + 12) (length + 1);
+      (start, length)
+    )
+    | _ -> known_span v value
+
+// The decoder keeps where it writes in two registers, as for write_fragment.
+let write_octets :=
+  | (b v : bytes) (start end at : u32) : u32 -> (
+    let first   := load_word v 0;
+    let second  := load_word v 4;
+    let _       := take_steps v ((end - start) / 16);
+    let _       := store_word v 0 (byte_place (text_used v));
+    let _       := store_word v 4 0;
+    let decoded := match source_byte b start with
+      | 114 -> (
+        let quote := contents_after_prefix b (start + 3);
+        contents_placed b v quote end contents_raw
+      )
+      | _   -> contents_placed b v start end contents_bytes;
+    let last := load_word v 0;
+    let _    := store_word v 0 first;
+    let _    := store_word v 4 second;
+    let _    := store_word v run_text_base (last - byte_place 0);
+    match decoded with
+      | true  -> 0
+      | false -> lacking v lacking_expression at
+  )
+
+// The value that the record gives, by the letters of the answer from i on. head is
+// the name of the operation, where a text of the answer comes from.
+let recorded_answer :=
+  | (b v letters : bytes) (i head : u32) : u32 -> (
+    let at   := node_start b head;
+    let next := upcoming v;
+    match get (letters, i) with
+      | _ when run_halted v     -> 0
+      | _ when record_differs v -> 0
+      | 114 when next = 111     -> (
+        let _     := expect v "ok ";
+        let inner := recorded_payload b v letters (i + 1) head;
+        settled_result v word_ok inner at
+      )
+      | 114 -> (
+        let _     := expect v "err ";
+        let cause := number_of v (recorded_number v) word_u32 at;
+        settled_result v word_err cause at
+      )
+      | 111 when next = 110 -> (
+        let _ := expect v "none";
+        shared_value shared_none
+      )
+      | 111 -> (
+        let _     := expect v "some ";
+        let inner := recorded_payload b v letters (i + 1) head;
+        plain_value v value_some inner at
+      )
+      | 110 -> number_of v (recorded_number v) word_u32 at
+      | 112 -> recorded_pair v at
+      | 115 -> (
+        let _ := expect v "\"";
+        recorded_text b v spells_text head
+      )
+      | 98  -> (
+        let _ := expect v "bytes \"";
+        recorded_text b v spells_octets head
+      )
+      | _   -> (
+        let _ := expect v "()";
+        shared_value shared_unit
+      )
+  )
+
+// A payload that is an application stands in parentheses.
+let recorded_payload :=
+  | (b v letters : bytes) (i head : u32) : u32 -> (
+    let applied := match get (letters, i) with
+      | 98  -> true
+      | 111 -> upcoming v = 40
+      | _   -> false;
+    match applied with
+      | false -> recorded_answer b v letters i head
+      | true  -> (
+        let _     := expect v "(";
+        let inner := recorded_answer b v letters i head;
+        let _     := expect v ")";
+        inner
+      )
+  )
+
+let settled_result :=
+  | (v : bytes) (word payload at : u32) : u32 -> match true with
+    | _ when run_halted v     -> 0
+    | _ when record_differs v -> 0
+    | _                       -> made_result v word payload at
+
+let recorded_pair :=
+  | (v : bytes) (at : u32) : u32 -> (
+    let _      := expect v "(";
+    let first  := number_of v (recorded_number v) word_u32 at;
+    let _      := expect v ", ";
+    let second := number_of v (recorded_number v) word_u32 at;
+    let _      := expect v ")";
+    let last   := new_value v value_product second 0 0 at;
+    new_value v value_product first last 0 at
+  )
+
+let recorded_text :=
+  | (b v : bytes) (kind : spelling) (head : u32) : u32 -> (
+    let at     := node_start b head;
+    let start  := text_used v;
+    let length := keep_octets v kind at 0;
+    let form   := match kind with
+      | spells_text   -> value_string
+      | spells_octets -> value_bytes;
+    new_value v (form + start * 256) head 0 (length + 1) at
+  )
+
+let keep_octets :=
+  | (v : bytes) (kind : spelling) (at count : u32) : u32 -> (
+    let next := recorded_octet v kind;
+    match true with
+      | _ when next = 256 -> count
+      | _ when opposite (take_room v 1 at) -> count
+      | _ -> (
+        let used := text_used v;
+        let _    := put (v, byte_place used, next);
+        let _    := store_word v run_text_base (used + 1);
+        let _    := match next % 16 with
+          | 0 -> take_steps v 1
+          | _ -> 0;
+        keep_octets v kind at (count + 1)
+      )
+  )
