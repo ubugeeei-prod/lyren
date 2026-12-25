@@ -450,24 +450,29 @@ let print_payload :=
 // 2^64 in decimal, as 16777216, and any other in hex, as 0x1.8p+0 for 1.5.
 // A subnormal one starts with 0x0 and has the least normal exponent. Zero
 // keeps its sign, and what no numeral names prints as inf, -inf or nan. The
-// narrower formats read as one of 64 bits whose low bits are zero, and the
-// fraction then as 64 bits, high and low.
+// formats read as one of 128 bits, and the fraction as four words then.
 let print_float :=
   | (v : bytes) (value : u32) : u32 -> (
     let (exponents, kept) := float_shape (value_second v value);
-    let (word, rest) := match kept with
-      | 53 -> (value_third v value, value_first v value)
-      | 24 -> (value_first v value, 0)
-      | _  -> (value_first v value * 65536, 0);
+    let (word, rest, third, fourth) := match kept with
+      | 113 -> (
+        number_word v value 3,
+        number_word v value 2,
+        number_word v value 1,
+        number_word v value 0
+      )
+      | 53  -> (value_third v value, value_first v value, 0, 0)
+      | 24  -> (value_first v value, 0, 0, 0)
+      | _   -> (value_first v value * 65536, 0, 0, 0);
     let step  := two_to (31 - exponents);
     let last  := two_to exponents - 1;
     let field := word / step % (last + 1);
     let high  := word % step * (last + 1) * 2 + rest / step;
-    let low   := rest * (last + 1) * 2;
-    let blank := match high with
-      | 0 -> low = 0
-      | _ -> false;
-    let nan := match field = last with
+    let low   := rest * (last + 1) * 2 + third / step;
+    let lower := third * (last + 1) * 2 + fourth / step;
+    let parts := (high, low, lower, fourth * (last + 1) * 2);
+    let blank := no_fraction parts;
+    let nan   := match field = last with
       | true  -> opposite blank
       | false -> false;
     let _ := match true with
@@ -476,15 +481,16 @@ let print_float :=
       | _                        -> write 45;
     match field with
       | 0 when blank -> write 48
-      | 0            -> print_scaled 48 high low 1 (last / 2)
+      | 0            -> print_scaled 48 parts 1 (last / 2)
       | _ when nan   -> print_text "nan" 0
-      | _ when 0 < last - field -> print_normal high low field (last / 2)
+      | _ when 0 < last - field -> print_normal parts field (last / 2)
       | _                       -> print_text "inf" 0
   )
 
 // A normal number, 1 and the fraction times two to the field less one.
 let print_normal :=
-  | (high low field one : u32) : u32 -> (
+  | (parts : (u32, u32, u32, u32)) (field one : u32) : u32 -> (
+    let (high, low, third, fourth) := parts;
     let upper := 2147483648 + high / 2;
     let lower := high % 2 * 2147483648 + low / 2;
     let down  := 63 - (field - one);
@@ -498,20 +504,20 @@ let print_normal :=
         | 0 -> (0, upper / scale, upper % scale)
         | _ -> (0, 0, 1);
     match true with
-      | _ when 63 < down -> print_scaled 49 high low field one
-      | _ when 0 < left  -> print_scaled 49 high low field one
-      | _                -> print_wide whole units
+      | _ when 63 < down -> print_scaled 49 parts field one
+      | _ when no_fraction (left, low % 2, third, fourth) -> print_wide whole units
+      | _ -> print_scaled 49 parts field one
   )
 
 let print_scaled :=
-  | (lead high low field one : u32) : u32 -> (
+  | (lead : u32) (parts : (u32, u32, u32, u32)) (field one : u32) : u32 -> (
     let _ := print_text "0x" 0;
     let _ := write lead;
-    let _ := match high with
-      | 0 when low = 0 -> 0
-      | _ -> (
+    let _ := match no_fraction parts with
+      | true  -> 0
+      | false -> (
         let _ := write 46;
-        print_fraction high low
+        print_fraction parts
       );
     let _ := write 112;
     match field < one with
@@ -525,14 +531,30 @@ let print_scaled :=
       )
   )
 
+let no_fraction :=
+  | (parts : (u32, u32, u32, u32)) : bool -> (
+    let (first, second, third, fourth) := parts;
+    match true with
+      | _ when 0 < first  -> false
+      | _ when 0 < second -> false
+      | _ when 0 < third  -> false
+      | _                 -> fourth = 0
+  )
+
 // The hex digits of a fraction from its highest one, without the zeros
 // that end it.
 let print_fraction :=
-  | (high low : u32) : u32 -> match high with
-    | 0 when low = 0 -> 0
-    | _ -> (
-      let _ := print_hex (high / 268435456);
-      print_fraction (high * 16 + low / 268435456) (low * 16)
+  | (parts : (u32, u32, u32, u32)) : u32 -> match no_fraction parts with
+    | true  -> 0
+    | false -> (
+      let (first, second, third, fourth) := parts;
+      let _ := print_hex (first / 268435456);
+      print_fraction (
+        first  * 16 + second / 268435456,
+        second * 16 + third  / 268435456,
+        third  * 16 + fourth / 268435456,
+        fourth * 16
+      )
     )
 
 let two_to :=

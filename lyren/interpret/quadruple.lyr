@@ -1,0 +1,340 @@
+// Run binary128, whose numbers take four words. A finite magnitude is a
+// whole significand times a power of two, and the exponent counts as the
+// format's field does, whose least value is 1. The exact result of an
+// operation is a number of wide.lyr, which rounds once, to nearest with ties
+// to even. reals.lyr runs whatever meets a NaN or an infinity.
+
+// What the fields of two factors count twice: the bias of the format and the
+// 112 bits of a significand below its first one.
+let quad_bias := 16495
+
+let quad_word :=
+  | (word : u32) : bool -> (
+    let (_, kept) := float_shape word;
+    kept = 113
+  )
+
+// Whether the operator takes two finite numbers of the format, and a product
+// or a quotient none that is zero.
+let quad_finite :=
+  | (operator word left right : u32) : bool -> match quad_word word with
+    | false -> false
+    | true  -> match operator with
+      | 42 -> left * right = 1
+      | 47 -> left * right = 1
+      | _  -> left / 2 + right / 2 = 0
+
+// The sign of a number and its magnitude in two words: the high one, and
+// whether anything lies below it.
+let quad_parts :=
+  | (v : bytes) (value : u32) : (bool, u32, u32) -> (
+    let top  := number_word v value 3;
+    let rest := jammed (number_word v value 0) (number_word v value 1);
+    (2147483647 < top, top % 2147483648, jammed rest (number_word v value 2))
+  )
+
+// The order of two magnitudes, as compared_words gives it.
+let quad_order :=
+  | (v : bytes) (first second : u32) : u32 -> (
+    let high  := number_word v first  3 % 2147483648;
+    let upper := number_word v second 3 % 2147483648;
+    let next  := number_word v first  2;
+    let lower := number_word v second 2;
+    let order := compared_words high next upper lower;
+    match order with
+      | 1 -> compared_words (number_word v first 1) (number_word v first 0)
+        (number_word v second 1) (number_word v second 0)
+      | _ -> order
+  )
+
+// The whole number of four words, the highest first.
+let quad_number :=
+  | (v : bytes) (words : (u32, u32, u32, u32)) (word at : u32) : u32 -> (
+    let (top, upper, lower, last) := words;
+    let place := wide_room v 4 0 at;
+    match place with
+      | 0 -> 0
+      | _ -> (
+        let _ := store_word v place last;
+        let _ := store_word v (place + 4)  lower;
+        let _ := store_word v (place + 8)  upper;
+        let _ := store_word v (place + 12) top;
+        wide_value v place 4 false word at
+      )
+  )
+
+// The number of the format whose bits these words hold.
+let quad_value :=
+  | (v : bytes) (word : u32) (words : (u32, u32, u32, u32)) (at : u32) : u32 -> (
+    let value := quad_number v words word at;
+    let _     := match value with
+      | 0 -> 0
+      | _ -> put (v, value, value_float);
+    value
+  )
+
+// The significand and the exponent of a finite magnitude.
+let quad_opened :=
+  | (v : bytes) (value at : u32) : (u32, u32) -> (
+    let top   := number_word v value 3 % 2147483648;
+    let field := top / 65536;
+    let (one, least) := match field with
+      | 0 -> (0, 1)
+      | _ -> (65536, field);
+    let words := (
+      top % 65536 + one,
+      number_word v value 2,
+      number_word v value 1,
+      number_word v value 0
+    );
+    (quad_number v words 0 at, least)
+  )
+
+// The bits of a whole number above zero.
+let quad_bits :=
+  | (v : bytes) (whole : u32) : u32 -> (
+    let count := number_count v whole;
+    let high  := number_word v whole (count - 1);
+    let low   := number_word v whole (count - 2);
+    let (_, _, last) := raised_bits high low (count * 32 - 1);
+    last + 1
+  )
+
+// What the operator gives for two finite numbers. The records from free on are
+// left for its work. It takes as many steps as it needs of the fuel of the
+// filter, of which 1,600 quotients would leave none.
+let quad_result :=
+  | (v : bytes) (operator word first second at : u32) : u32 -> (
+    let free := load_word v 12;
+    let _    := match operator with
+      | 47 -> take_steps v 32
+      | _  -> take_steps v 16;
+    let less  := 2147483647 < number_word v first  3;
+    let last  := 2147483647 < number_word v second 3;
+    let other := opposite (same_sign less last);
+    match operator with
+      | 42 -> quad_product  v word first second other free at
+      | 47 -> quad_quotient v word first second other free at
+      | 45 -> quad_sum v word (less, first) (opposite last, second) free at
+      | _  -> quad_sum v word (less, first) (last, second) free at
+  )
+
+let quad_product :=
+  | (v : bytes) (word first second : u32) (negative : bool) (free at : u32) : u32 -> (
+    let (x, left)  := quad_opened v first  at;
+    let (y, right) := quad_opened v second at;
+    let whole := wide_times v x y 0 at;
+    quad_rounded v word whole (float_offset + left + right - quad_bias) negative free at
+  )
+
+// The sum of two numbers, each its sign and itself. The greater one moves up
+// until its lowest bit stands where that of the other does. Past 116 bits the
+// other only tells that something is there, more than two bits below the last
+// one that the format keeps.
+let quad_sum :=
+  | (v : bytes) (word : u32) (first second : (bool, u32)) (free at : u32) : u32 -> (
+    let (negative, large) := first;
+    let (minus,    small) := second;
+    let order := quad_order v large small;
+    let same  := same_sign negative minus;
+    match order with
+      | 0 -> quad_sum v word second first free at
+      | 1 when opposite same -> signed_float v word 0 0 false at
+      | _ -> (
+        let (x, left)  := quad_opened v large at;
+        let (y, right) := quad_opened v small at;
+        let (moved, added) := match 116 < left - right with
+          | true  -> (116, quad_trace v y at)
+          | false -> (left - right, y);
+        let lifted := wide_shift v x moved true 0 at;
+        let sign   := match same with
+          | true  -> 43
+          | false -> 45;
+        let whole := wide_joined v sign lifted added 0 at;
+        quad_rounded v word whole (float_offset + left - moved) negative free at
+      )
+  )
+
+// One for a significand that is not zero.
+let quad_trace :=
+  | (v : bytes) (whole at : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> match quad_blank v whole with
+      | true  -> whole
+      | false -> new_value v value_u32 1 0 0 at
+
+let quad_blank :=
+  | (v : bytes) (whole : u32) : bool -> match number_apart v whole with
+    | 0 -> jammed (value_first v whole) (value_third v whole) = 0
+    | _ -> false
+
+// Both significands move up to 113 bits. Then 116 bits of the quotient leave
+// at least two past those that the format keeps, and one more tells whether a
+// remainder was left.
+let quad_quotient :=
+  | (v : bytes) (word first second : u32) (negative : bool) (free at : u32) : u32 -> (
+    let (x, left)  := quad_opened v first  at;
+    let (y, right) := quad_opened v second at;
+    match run_halted v with
+      | true  -> 0
+      | false -> (
+        let above   := 113 - quad_bits v x;
+        let below   := 113 - quad_bits v y;
+        let lifted  := wide_shift v x above true 0 at;
+        let divisor := wide_shift v y below true 0 at;
+        let whole   := match run_halted v with
+          | true  -> 0
+          | false -> (
+            let last  := quad_words v divisor;
+            let found := quad_divide (quad_words v lifted) last (0, 0, 0, 0) 117;
+            quad_number v found 0 at
+          );
+        let exponent := left - above + quad_bias - (right - below) - 116;
+        quad_rounded v word whole (float_offset + exponent) negative free at
+      )
+  )
+
+// The four lowest words of a whole number, the highest first.
+let quad_words :=
+  | (v : bytes) (whole : u32) : (u32, u32, u32, u32) -> (
+    let top   := number_word v whole 3;
+    let upper := number_word v whole 2;
+    (top, upper, number_word v whole 1, number_word v whole 0)
+  )
+
+// Append so many bits of a quotient to those found, given what is left of the
+// dividend. The last one is set when anything is.
+let quad_divide :=
+  | (rest divisor found : (u32, u32, u32, u32))
+    (bits : u32) : (u32, u32, u32, u32) -> (
+    let (top, high, low, last) := rest;
+    let (x, y, z, w)           := divisor;
+    let (lower, a) := lowered_by last w 0;
+    let (third, b) := lowered_by low  z a;
+    let (upper, c) := lowered_by high y b;
+    let (first, d) := lowered_by top  x c;
+    let some_left := 0 < jammed (jammed top high) (jammed low last);
+    match bits with
+      | 1 -> twice_words found (truth_bit some_left)
+      | _ when d = 1 ->
+        quad_divide (twice_words rest 0) divisor (twice_words found 0) (bits - 1)
+      | _ -> (
+        let less := twice_words (first, upper, third, lower) 0;
+        quad_divide less divisor (twice_words found 1) (bits - 1)
+      )
+  )
+
+// The difference of two words and what an earlier one borrowed, modulo two to
+// the 32, and what it borrows itself.
+let lowered_by :=
+  | (x y borrow : u32) : (u32, u32) -> match true with
+    | _ when x < y -> (x - y - borrow, 1)
+    | _ when x = y -> (0 - borrow, borrow)
+    | _            -> (x - y - borrow, 0)
+
+let truth_bit :=
+  | (truth : bool) : u32 -> match truth with
+    | true  -> 1
+    | false -> 0
+
+// Twice a number of four words, plus a bit.
+let twice_words :=
+  | (words : (u32, u32, u32, u32)) (bit : u32) : (u32, u32, u32, u32) -> (
+    let (top, high, low, last) := words;
+    (
+      top  * 2 + high / 2147483648,
+      high * 2 + low  / 2147483648,
+      low  * 2 + last / 2147483648,
+      last * 2 + bit
+    )
+  )
+
+// The number of the format nearest to a whole number times two to the
+// exponent, which counts from float_offset as in floats.lyr. Two bits below
+// the last one kept say where the rest lies: 2 is a tie and 3 above it. A
+// carry out of the significand moves the exponent up. The records from free
+// on held only the work and are free again.
+let quad_rounded :=
+  | (v : bytes) (word whole exponent : u32) (negative : bool) (free at : u32) : u32 ->
+    match run_halted v with
+      | true  -> 0
+      | false -> match quad_blank v whole with
+        | true  -> signed_float v word 0 0 negative at
+        | false -> (
+          let least := float_offset + 1;
+          let above := exponent + quad_bits v whole - 113;
+          let field := match above < least with
+            | true  -> least
+            | false -> above;
+          let (near, lost) := quad_lowered v whole (exponent + 2) field at;
+          match run_halted v with
+            | true  -> 0
+            | false -> quad_rest v word near lost (field - least) negative free at
+        )
+
+// A whole number moved from one exponent to another, and whether bits were
+// lost.
+let quad_lowered :=
+  | (v : bytes) (whole from to at : u32) : (u32, u32) -> match from < to with
+    | false -> (wide_shift v whole (from - to) true 0 at, 0)
+    | true  -> (
+      let near := wide_shift v whole (to - from) false 0 at;
+      let back := wide_shift v near  (to - from) true  0 at;
+      match run_halted v with
+        | true  -> (0, 0)
+        | false -> (near, number_order v back whole)
+    )
+
+let quad_rest :=
+  | (v : bytes) (word near lost field : u32) (negative : bool)
+    (free at : u32) : u32 -> (
+    let low := number_word v near 0;
+    let up  := match jammed (low % 4) lost with
+      | 3 -> 1
+      | 2 -> low / 4 % 2
+      | _ -> 0;
+    let next := number_word v near 1;
+    let high := number_word v near 2;
+    let top  := number_word v near 3;
+    let (first,  c) := carried_sum (low / 4 + next % 4 * 1073741824) up;
+    let (second, d) := carried_sum (next / 4 + high % 4 * 1073741824) c;
+    let (third,  e) := carried_sum (high / 4 + top  % 4 * 1073741824) d;
+    let sign := match negative with
+      | true  -> 2147483648
+      | false -> 0;
+    let _ := store_word v 12 free;
+    match 32765 < field with
+      | true  -> infinite_float v word negative at
+      | false -> (
+        let last := top / 4 + e + field * 65536 + sign;
+        quad_value v word (last, third, second, first) at
+      )
+  )
+
+// Round a numeral, which has no format yet. An integer is whole. A literal
+// holds the highest 128 bits of its value, the lower half of them in the
+// record behind its own, see literals.lyr.
+let quad_settled :=
+  | (v : bytes) (value word at : u32) : u32 -> (
+    let free     := load_word v 12;
+    let negative := 0 < get (v, value + 1);
+    let one      := float_offset + quad_bias;
+    let (whole, exponent) := match value_kind v value with
+      | 25 -> (
+        let below  := value + 16;
+        let stored := get (v, value + 2) + get (v, value + 3) * 256;
+        let words  := (
+          value_third v value,
+          value_first v value,
+          value_third v below,
+          value_first v below
+        );
+        (quad_number v words 0 at, one + stored - literal_offset - 127)
+      )
+      | _ when number_negative v value -> (
+        let zero := new_value v value_u32 0 0 0 at;
+        (wide_joined v 45 zero value 0 at, one)
+      )
+      | _                              -> (value, one);
+    quad_rounded v word whole exponent negative free at
+  )

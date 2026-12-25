@@ -56,32 +56,34 @@ these files in this order.
 14. [bits.lyr](bits.lyr) runs the bit operations and the shifts.
 15. [division.lyr](division.lyr) runs `div`, `mod`, `quot` and `rem`.
 16. [wide.lyr](wide.lyr) runs numbers of more than 64 bits.
-17. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
-18. [slices.lyr](slices.lyr) makes the slices `xs[a..b]`.
-19. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
+17. [quadruple.lyr](quadruple.lyr) rounds to `float 128` and runs its
+    operators, with whole numbers of any size.
+18. [arrays.lyr](arrays.lyr) makes arrays and reads their elements.
+19. [slices.lyr](slices.lyr) makes the slices `xs[a..b]`.
+20. [locals.lyr](locals.lyr) runs sequences, binds their locals and drops
     them when they end. An application runs there too, since the input of a
     pipeline waits for it as a hidden local.
-20. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
+21. [sums.lyr](sums.lyr) constructs values of declared sums and gives a
     payload the widths that its declaration writes.
-21. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
+22. [results.lyr](results.lyr) makes the values `ok v` and `err x` and reads
     the types that `result t e` writes.
-22. [products.lyr](products.lyr) makes products, names the inputs of a clause,
+23. [products.lyr](products.lyr) makes products, names the inputs of a clause,
     binds the parts of products and records in patterns and takes them out of
     what a match or a call consumes.
-23. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
-24. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
+24. [letters.lyr](letters.lyr) finds the loans that a type letter stands for.
+25. [futures.lyr](futures.lyr) awaits futures and runs the children of `join`
     and `race`.
-25. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
+26. [tasks.lyr](tasks.lyr) runs `with scope (e)` and the tasks that `fork`
     gives it.
-26. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
+27. [stages.lyr](stages.lyr) evaluates the `comptime` expressions before
     `main` and writes their values into a tree, see
     [values at build time](stages.md).
-27. [extents.lyr](../compiler/layout/extents.lyr) and
+28. [extents.lyr](../compiler/layout/extents.lyr) and
     [layouts.lyr](../elaborate/layouts.lyr) compute the layout of a written
     type, and [queries.lyr](queries.lyr) answers `mem.size_of`,
     `mem.align_of` and `mem.offset_of` with them.
-28. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
-29. [main.lyr](main.lyr) is the run filter.
+29. [run.lyr](run.lyr) calls `main` and checks that nothing leaked.
+30. [main.lyr](main.lyr) is the run filter.
 
 For the observer, join [text.lyr](../syntax/text.lyr) and
 [fragments.lyr](../syntax/fragments.lyr) of lyren/syntax, which decode a
@@ -618,7 +620,7 @@ other than `attempt`, `alloc`, `scope` and `unsafe`, destructors with effects,
 constructor clauses and top-level values that hold
 resources are missing, and so is the checker's choice between heads that one
 value class does not tell apart, as `u8` and `u32` inputs, for a numeral that
-no written type reached. So are `float 128`, a comparison chain, an integer
+no written type reached. So are a comparison chain, an integer
 written with a point or an exponent, a choice between heads by any other
 integer type, and the loan that a clause value bound in the caller's frame
 keeps while a later call takes the same place exclusively, which needs the

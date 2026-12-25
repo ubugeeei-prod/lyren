@@ -3,10 +3,11 @@
 //
 // A literal is a numeral that is no integer in digits alone, one with a point
 // or an exponent, in a unit that names a floating type. It keeps the highest
-// 64 bits of the numeral's exact value, with the rest jammed into the lowest,
+// 128 bits of the numeral's exact value, with the rest jammed into the lowest,
 // so rounding it to a format rounds the value once. Its record holds its sign,
 // then the exponent of its highest bit plus literal_offset in two bytes, its
-// low word, no scalar and its high word, which is zero for a zero.
+// second word, no scalar and its highest word, which is zero for a zero. The
+// record behind it is a number of the two lower words.
 
 // The type former of a format, as in float 32, and the scalars of the
 // formats: f32 and f64 are prelude words after it, and no word names
@@ -64,8 +65,9 @@ let float_one :=
   )
 
 let float_value :=
-  | (v : bytes) (word high low at : u32) : u32 ->
-    new_value v value_float low word high at
+  | (v : bytes) (word high low at : u32) : u32 -> match quad_word word with
+    | true  -> quad_value v word (high, 0, 0, low) at
+    | false -> new_value v value_float low word high at
 
 // A number of this sign whose magnitude in the format has these words.
 let signed_float :=
@@ -127,6 +129,28 @@ let sized_number :=
   )
 
 let settled_float :=
+  | (v : bytes) (value word at : u32) : u32 -> match quad_word word with
+    | true  -> (
+      let made := quad_settled v value word at;
+      replaced v value made made
+    )
+    | false -> settled_narrow v value word at
+
+// Put a number that was just made into the record of another one. The value
+// records from free on are free again.
+let replaced :=
+  | (v : bytes) (value made free : u32) : u32 -> match made with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word v value (load_word v made);
+      let _ := store_word v (value + 4)  (value_first  v made);
+      let _ := store_word v (value + 8)  (value_second v made);
+      let _ := store_word v (value + 12) (value_third  v made);
+      let _ := store_word v 12 free;
+      value
+    )
+
+let settled_narrow :=
   | (v : bytes) (value word at : u32) : u32 -> (
     let one  := float_one word;
     let free := load_word v 12;
@@ -135,20 +159,13 @@ let settled_float :=
       | 2 -> numeral_bits v value one
       | _ -> (
         let stored := get (v, value + 2) + get (v, value + 3) * 256;
-        (value_third v value, value_first v value, one + stored - literal_offset)
+        let below  := jammed (value_first v (value + 16)) (value_third v (value + 16));
+        let low    := jammed (value_first v value) below;
+        (value_third v value, low, one + stored - literal_offset)
       );
     let negative := 0 < get (v, value + 1);
     let made     := rounded_float v word high low exponent negative at;
-    match made with
-      | 0 -> 0
-      | _ -> (
-        let _ := store_word v value value_float;
-        let _ := store_word v (value + 4) (value_first v made);
-        let _ := store_word v (value + 8) word;
-        let _ := store_word v (value + 12) (value_third v made);
-        let _ := store_word v 12 free;
-        value
-      )
+    replaced v value made free
   )
 
 // The magnitude of an integer numeral, whose words hold a negative one in
@@ -241,7 +258,9 @@ let literal_value :=
 
 // An exponent past 20,000 either way rounds as 20,000 does.
 let new_literal :=
-  | (b v : bytes) (node high low exponent : u32) : u32 -> (
+  | (b v : bytes) (node : u32) (words : (u32, u32, u32, u32))
+    (exponent : u32) : u32 -> (
+    let (high, second, third, last) := words;
     let kept := match true with
       | _ when exponent < one_exponent - 20000 -> one_exponent - 20000
       | _ when one_exponent + 20000 < exponent -> one_exponent + 20000
@@ -250,7 +269,10 @@ let new_literal :=
       | true  -> 256
       | false -> 0;
     let marks := (kept - one_exponent + literal_offset) * 65536 + sign;
-    new_value v (value_literal + marks) low 0 high (node_start b node)
+    let at    := node_start b node;
+    let value := new_value v (value_literal + marks) second 0 high at;
+    let _     := new_value v value_u32 last 0 third at;
+    value
   )
 
 // Whether the unit names a floating type, see run.lyr. Only then may a
