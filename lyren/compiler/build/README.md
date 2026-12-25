@@ -8,7 +8,7 @@ The workspace driver evaluates member modules this way, as described in
 
 | File | Role |
 | --- | --- |
-| [root.lyr](root.lyr) | C0 mode: select the root by type and print its entry |
+| [root.lyr](root.lyr) | C0 mode: select the root by type and print the program that evaluates it |
 | [host.lyr](host.lyr) | Comptime host: read the request, publish package rows |
 | [workspace.lyr](workspace.lyr) | Comptime host: publish a workspace's rows |
 
@@ -25,31 +25,25 @@ end from the nine [C0 core sources](../../bootstrap/c0/core/) followed by
 The front end checks the whole unit with C0 and runs nothing in it.
 
 ```
-configure < unit.lyr > entry.lyr
+configure < unit.lyr > evaluate.b0
 ```
 
-On success it prints the headers that close the module and import from
-it, and one declaration. Append them to the unit with LF,
-compile the result with C0 and run it with the pinned request on stdin.
-The request line holds the package name, the evaluating host and the
-product target, separated by tabs.
+On success it prints a [B0 image](../../bootstrap/b0/). Lower it and run it with
+the pinned request on stdin. The request line holds the package name, the
+evaluating host and the product target, separated by tabs. The program does
+what this entry would do behind the unit:
 
 ```lyren
-let env.module := env.configuration
-
-let env.configuration.(project)
-
-let env.deps.compiler.build.host.(pinned_request, publish)
-
 let main :=
   | (_ : u32) -> (
-    let pinned_root_request := pinned_request 0;
-    publish pinned_root_request project
+    let pinned := pinned_request 0;
+    publish pinned project
   )
 ```
 
 For a root that is a function of `arch` the last line is
-`publish pinned_root_request (project (requested_arch pinned_root_request))`.
+`publish pinned (project (requested_arch pinned))`. The image holds only what
+the entry reaches.
 
 The program writes one record per line. For the
 [package example](../../../tests/compiler/build/modules/literal.lyr)
@@ -95,6 +89,34 @@ depends	facade	//shared:constant
 
 No row names what a library offers. The
 [sources](../../build/packages.md#public-names-of-a-library) say it.
+
+## Shared values
+
+C0 calls a value of a unit again at each use. A target that ten others depend on
+would then be built ten times, each time with everything below it, so a graph
+of targets would become a tree. The program of a module builds each value of the
+unit at its first use, and later uses find its words. A graph costs its nodes and
+not its paths. The [layers](../../../tests/compiler/build/modules/layers.lyr) of the
+configuration suite are 21 targets, and a tree of them has a million nodes.
+
+For that, the front end changes the code that C0 made for a value. Its first two
+instructions become a call and a return. The function called there looks into a
+cell, which holds the words of the value and a byte that is 1 once they are
+there. If the cell is empty, it calls the rest of the old function and fills the
+cell. The cells are the first memory that the program allocates. The values of
+defaults and those that keep the first inputs of a call are still built at each
+use.
+
+Nothing in a module can tell that two uses share a value, unless it puts bytes
+into a buffer. If the root reaches a `put`, every use builds the value again, as
+in any other unit.
+
+The host compares a dependency with the target that the package lists under its
+name. Two uses of one value are one record in memory, so it compares their places
+first, and a task that another waits for in the same way. S0 cannot
+see a place, so `one_target` and `one_list` of the host answer false for any two
+values, and the front end writes other bodies for them into the program.
+Without those the rows are the same and only take longer.
 
 ## Pinned tools
 
@@ -153,7 +175,7 @@ Evaluation must not observe or change anything outside its request.
 After the check, the front end marks every instruction that the root can
 reach with C0's own reachability pass. A call in an arm that a run would
 not take still counts. A reachable `read` or `write` instruction stops
-the module with C14 before any program is built. This covers helpers at
+the module with C14 before any program is printed. This covers helpers at
 any depth and the trapping bodies of host imports, which plain C0 never
 binds. The host itself reads the request before the root runs and writes
 rows only after it returns. Publication checks every name and path first,
@@ -241,7 +263,7 @@ The rows are cached in `.work/.config/root.key` and published only when
 the command succeeds.
 
 Operation 48 of the [tool helper](../../build/native/tools/) joins the
-prelude and the module, runs the front end and C0, and returns the
+prelude and the module, runs the front end and returns the
 program. A rejection comes back located in the module: the helper
 subtracts the prelude's length from the offset, and a location inside
 the prelude, such as a host function that writes, becomes offset 0. The
@@ -251,17 +273,17 @@ returns a workspace is an error. After a rejection nothing runs and nothing is
 published. `lyren check .config.lyr` runs only the check.
 
 The rows are cached in `.work/.config/MEMBER` under a key over the module
-source, the front end, C0, the prelude and the host. A warm build reads
-them back without evaluating. Any edit evaluates and plans again.
+source, the front end, the prelude, the host and what runs the program. A warm
+build reads them back without evaluating. Any edit evaluates and plans again.
 
 ## Limits
 
-- Modules use the C0 dialect. C0 evaluates a top-level value again at each
-  use, so a target that many others share is built once per use.
+- Modules use the C0 dialect. A function builds its result at each call, so
+  give a target that many others share a name at the top level.
 - A function cannot be passed as an argument in C0. A map over targets is
   written for the one function it applies.
-- The front end reserves `main` and the entry's local name. A module may
-  reuse any other name of the library or the host that it does not import.
+- A module may reuse any name of the library or the host that it does not
+  import, and `main` too.
 - Discovery evaluates every ordinary module between the working
   directory and the root, and only the root's rows are cached. A command
   issued inside a member directory with an ordinary module evaluates that

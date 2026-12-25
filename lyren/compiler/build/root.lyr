@@ -1,32 +1,24 @@
-// Select the {public} build root of a configuration unit by its checked
-// type and print the entry that evaluates it. The unit joins env.std.build,
-// the comptime host and one module in that order. Nothing in the unit runs.
-
-// What a root describes. The host has one function that publishes each.
-let described := (
-  | nothing
-  | a_package
-  | a_workspace
-)
-
-// A root is a value, or a function of the arch that runs the product.
-// C0 gives a computed value the input kind 4294967291.
-let root_form := (
-  | no_root
-  | value_root described
-  | arch_root  described
-)
+// Select the {public} build root of a configuration unit by its checked type
+// and print the program that evaluates it, a B0 image. The unit joins
+// env.std.build, the comptime host and one module in that order. Nothing in
+// the unit runs here.
 
 let main :=
   | (_ : u32) -> (
-    let b            := alloc arena_size;
-    let instructions := analyze b false;
+    let b := alloc arena_size;
+    let _ := analyze b false;
     let (count, root, second) := roots_from b token_rows 0 (0, 0, 0);
     match count with
       | 0 -> refuse 12 second
       | 1 -> (
-        let _ := stream_free b instructions root;
-        evaluation_entry b root
+        let values := match effects b root with
+          | computes      -> built_once
+          | fills_buffers -> built_again
+          | streams at -> (
+            let _ := refuse 14 at;
+            built_again
+          );
+        print_program b root values
       )
       | _ -> refuse 13 second
   )
@@ -66,12 +58,30 @@ let candidate :=
 
 // Only an exported root qualifies. Its name and every other declaration
 // are immaterial, and a package competes with a workspace like with
-// another package.
+// another package. The names that root_of compares take memory that nothing
+// frees, so look at the scope first.
 let build_root :=
-  | (b : bytes) (p : u32) : bool -> match root_of b (word b p) with
-    | no_root      -> false
-    | value_root _ -> public_header b (word b (p - 4))
-    | arch_root _  -> public_header b (word b (p - 4))
+  | (b : bytes) (p : u32) : bool -> match public_header b (word b (p - 4)) with
+    | false -> false
+    | true  -> match root_of b (word b p) with
+      | no_root      -> false
+      | value_root _ -> true
+      | arch_root _  -> true
+
+// A root is a value, or a function of the arch that runs the product.
+// C0 gives a computed value the input kind 4294967291.
+let root_form := (
+  | no_root
+  | value_root described
+  | arch_root  described
+)
+
+// What a root describes. The host has one function that publishes each.
+let described := (
+  | nothing
+  | a_package
+  | a_workspace
+)
 
 let root_of :=
   | (b : bytes) (id : u32) : root_form -> match known_symbol id with
@@ -94,16 +104,18 @@ let described_by :=
     | _ when prelude_type b t "workspace" -> a_workspace
     | _                                   -> nothing
 
-// Whether a type is the one of that name in env.std.build. The closed
-// modules of the unit are the prelude's, and what one of them declares
-// stands before the last of them ends. So a type of the module's own never
-// passes for one of env.std.build, whatever its name.
+let root_input :=
+  | (b : bytes) (input : u32) (result : described) : root_form -> match input with
+    | 4294967291 -> value_root result
+    | _ when prelude_type b input "arch" -> arch_root result
+    | _                                  -> no_root
+
+// Whether a type is the one of that name in env.std.build, so a type of the
+// module's own never passes for one, whatever its name.
 let prelude_type :=
   | (b : bytes) (t : u32) (text : bytes) : bool -> match type_symbol t with
     | 0 -> false
-    | _ when spelled_as b (type_symbol t) text ->
-      word b (type_symbol t) < word b at_module
-    | _                                        -> false
+    | _ -> in_prelude b (type_symbol t) text
 
 // The symbol that declares a type, or zero. A representation wrapper adds
 // bit 30 to it and a sum adds bit 31.
@@ -112,6 +124,13 @@ let type_symbol :=
     | _ when wrapped t -> known_symbol (t - 1073741824)
     | _ when nominal t -> known_symbol (t - 2147483648)
     | _                -> 0
+
+// The closed modules of the unit are the prelude's, and what one of them
+// declares stands before the last of them ends.
+let in_prelude :=
+  | (b : bytes) (id : u32) (text : bytes) : bool -> match spelled_as b id text with
+    | true  -> word b id < word b at_module
+    | false -> false
 
 // The row of a declared name starts with the offset and length that the name
 // has in its declaration, since the unit has closed modules.
@@ -128,12 +147,6 @@ let spelled_from :=
       | true  -> spelled_from b at text (i + 1)
       | false -> false
 
-let root_input :=
-  | (b : bytes) (input : u32) (result : described) : root_form -> match input with
-    | 4294967291 -> value_root result
-    | _ when prelude_type b input "arch" -> arch_root result
-    | _                                  -> no_root
-
 // C12 reports a module without an exported root at the end of the unit. C13
 // points at the second root. C14 points at a function that the root reaches
 // and that reads or writes a stream.
@@ -147,37 +160,42 @@ let refuse :=
     write 256
   )
 
-// Shaking reuses part of the token area, so find the root first.
-let stream_free :=
-  | (b : bytes) (instructions root : u32) : u32 -> (
+// What the root can do beside computing: read or write a stream in the function
+// at that offset, or put a byte into a buffer.
+let effect := (
+  | computes
+  | fills_buffers
+  | streams u32
+)
+
+// Mark what the root reaches, also in arms that a run would not take. Shaking
+// reuses part of the token area, so find the root first.
+let effects :=
+  | (b : bytes) (root : u32) : effect -> (
     let base   := word b at_runtime_end;
     let starts := alloc 4;
     let _      := save starts 0 (word b (root + 16));
-    let _      := shake_clear b instructions;
+    let _      := shake_clear b (pc b);
     let queued := shake_roots b starts 1 base 0;
     let _      := shake_visit b base queued;
-    let i      := first_stream b base instructions;
-    match i = instructions with
-      | true  -> 0
-      | false -> refuse 14 (word b (owning_function b symbol_rows i 0))
+    live_effects b base computes
   )
 
 // After analysis, instruction i holds an opcode byte at instruction_rows + 5i. Read
-// is 18 and write is 19. C0's reachability pass marks a live instruction
-// at live_rows + i, including calls in arms that a run would not take.
-let first_stream :=
-  | (b : bytes) (i end : u32) : u32 -> match true with
-    | _ when i = end       -> end
-    | _ when stream_op b i -> i
-    | _                    -> first_stream b (i + 1) end
+// is 18 and write is 19. Only put stores a byte that it has just loaded. C0's
+// reachability pass marks a live instruction at live_rows + i.
+let live_effects :=
+  | (b : bytes) (i : u32) (found : effect) : effect -> match true with
+    | _ when i = pc b -> found
+    | _ when get (b, live_rows + i) = 0 -> live_effects b (i + 1) found
+    | _ -> match opcode b i with
+      | 18 -> streams (word b (owning_function b symbol_rows i 0))
+      | 19 -> streams (word b (owning_function b symbol_rows i 0))
+      | 17 when opcode b (i - 1) = 16 -> live_effects b (i + 1) fills_buffers
+      | _                             -> live_effects b (i + 1) found
 
-let stream_op :=
-  | (b : bytes) (i : u32) : bool -> match get (b, live_rows + i) with
-    | 0 -> false
-    | _ -> (
-      let opcode := get (b, instruction_rows + i * 5);
-      opcode - 18 < 2
-    )
+let opcode :=
+  | (b : bytes) (i : u32) : u32 -> get (b, instruction_rows + i * 5)
 
 // Every instruction from the runtime boundary on belongs to a function.
 // Functions are symbols whose input is a type, and the owner is the one
@@ -200,50 +218,199 @@ let closer :=
       | _                                 -> best
   )
 
-// The entry closes the module as env.configuration and imports the root
-// like any other module would. It reads the request, evaluates the root and
-// publishes the package or the workspace. It reserves only main and the
-// names that it imports or binds, and only as names of the root.
-let evaluation_entry :=
-  | (b : bytes) (id : u32) : u32 -> (
-    let start := word b id;
-    let end   := start + word b (id + 4);
-    let _     := print_text "let env.module := env.configuration\n\n";
-    let _     := print_text "let env.configuration.(";
-    let _     := flush (b, start, end);
-    let _     := print_text ")\n\nlet env.deps.compiler.build.";
-    match root_of b id with
-      | no_root -> 0
-      | value_root result -> (
-        let _ := publisher result;
-        let _ := flush (b, start, end);
-        print_text "\n  )\n"
-      )
-      | arch_root result  -> (
-        let _ := publisher result;
-        let _ := print_text "(";
-        let _ := flush (b, start, end);
-        print_text " (requested_arch pinned_root_request))\n  )\n"
-      )
+// C0 calls a value of the unit again at each use, so a graph of targets would
+// become a tree. A program that builds it once finds its words at every later
+// use. Only a root that puts bytes into a buffer could tell.
+let value_use := (
+  | built_once
+  | built_again
+)
+
+// The image starts as C0 made it for the whole unit. Give it an entry, and then
+// drop what that does not reach.
+let print_program :=
+  | (b : bytes) (root : u32) (values : value_use) : u32 -> (
+    let (comparer, publisher) := host_functions b root;
+    let _   := write_comparer b (host_start b comparer);
+    let end := match values with
+      | built_again -> arena_start
+      | built_once  -> share_values b (alloc 504) symbol_rows arena_start;
+    let start := program_entry b root (end - arena_start) (host_start b publisher);
+    let _     := patch b (word b at_runtime_end - 3) start;
+    let roots := alloc 4;
+    let _     := save roots 0 start;
+    let count := shake b (pc b) roots 1;
+    flush (b, image_magic, instruction_rows + count * 5)
   )
 
-let print_text :=
-  | (text : bytes) : u32 -> flush (text, 0, size text)
+// What a program allocates first starts here.
+let arena_start := 65536
 
-// Import what publishes the result and call it with the request.
-let publisher :=
-  | (result : described) : u32 -> (
-    let _ := match result with
-      | nothing     -> 0
-      | a_package   -> print_text "host.(pinned_request, publish, requested_arch)\n"
-      | a_workspace -> (
-        let _ := print_text "host.(pinned_request, requested_arch)\n\n";
-        print_text "let env.deps.compiler.build.workspace.(publish_workspace)\n"
-      );
-    let _ := print_text "\nlet main :=\n  | (_ : u32) -> (\n";
-    let _ := print_text "    let pinned_root_request := pinned_request 0;\n";
-    match result with
-      | nothing     -> 0
-      | a_package   -> print_text "    publish pinned_root_request "
-      | a_workspace -> print_text "    publish_workspace pinned_root_request "
+// The function that says whether two values are one and the one that publishes
+// the root.
+let host_functions :=
+  | (b : bytes) (root : u32) : (bytes, bytes) ->
+    match described_by b (word b (root + 12)) with
+      | nothing     -> ("", "")
+      | a_package   -> ("one_target", "publish")
+      | a_workspace -> ("one_list", "publish_workspace")
+
+// The first instruction of a function of the prelude.
+let host_start :=
+  | (b text : bytes) : u32 -> word b (host_function b text symbol_rows + 16)
+
+// A name can also have a row that declares nothing, with 0 for its kind.
+let host_function :=
+  | (b text : bytes) (id : u32) : u32 -> match true with
+    | _ when id = symbol_end      -> reject 19 0
+    | _ when word b (id + 8) = 0  -> host_function b text (id + 24)
+    | _ when in_prelude b id text -> id
+    | _                           -> host_function b text (id + 24)
+
+// A target and a list are a tag and the place of a record. S0 cannot see the
+// place, so the host answers false for any two. Swap and Drop leave the second
+// place, Eq compares it with the first one, and Swap and Drop leave the result.
+let write_comparer :=
+  | (b : bytes) (start : u32) : u32 -> (
+    let _ := replace b start 4 0;
+    let _ := replace b (start + 1) 2  0;
+    let _ := replace b (start + 2) 10 0;
+    let _ := replace b (start + 3) 4  0;
+    let _ := replace b (start + 4) 2  0;
+    replace b (start + 5) 15 0
+  )
+
+let replace :=
+  | (b : bytes) (i code value : u32) : u32 -> (
+    let _ := put (b, instruction_rows + i * 5, code);
+    patch b i value
+  )
+
+// Give each value from the symbol id on a cell: its words, then a byte that is
+// 1 once they are there. Return the end of the cells.
+let share_values :=
+  | (b routines : bytes) (id cell : u32) : u32 -> match id = symbol_end with
+    | true  -> cell
+    | false -> match value_width b id with
+      | 0 -> share_values b routines (id + 24) cell
+      | _ -> (
+        let words := value_width b id;
+        let _     := share_value b routines (word b (id + 16)) cell words;
+        share_values b routines (id + 24) (cell + words * 4 + 1)
+      )
+
+// The number of words of a value of the unit, zero for any other name. The
+// prefix of a call is a value whose type stood in the tokens, so each use still
+// builds that.
+let value_width :=
+  | (b : bytes) (id : u32) : u32 -> match word b (id + 8) with
+    | 4294967291 when partial (word b (id + 12)) -> 0
+    | 4294967291 -> width (b, word b (id + 12))
+    | _          -> 0
+
+// All calls of the value go to start. There they now meet a call and Return in
+// place of two instructions, which move in front of a call of the rest.
+let share_value :=
+  | (b routines : bytes) (start cell words : u32) : u32 -> (
+    let (find, keep) := routines_for b routines words;
+    let shared := pc b;
+    let _      := lit b cell;
+    let _      := emit b 14 find;
+    let found  := ins b 13;
+    let _      := emit b (opcode b start) (argument b start);
+    let _      := emit b (opcode b (start + 1)) (argument b (start + 1));
+    let _      := emit b 14 (start + 2);
+    let _      := lit b cell;
+    let _      := emit b 14 keep;
+    let _      := patch b found (pc b);
+    let _      := ins b 15;
+    let _      := replace b start 14 shared;
+    replace b (start + 1) 15 0
+  )
+
+let argument :=
+  | (b : bytes) (i : u32) : u32 -> word b (operand_rows + i * 5)
+
+// Values of one width share the two routines that read and fill a cell.
+let routines_for :=
+  | (b routines : bytes) (words : u32) : (u32, u32) -> (
+    let at := (words - 1) * 8;
+    let _  := match word routines at with
+      | 0 -> (
+        let _ := save routines at (finding b words);
+        save routines (at + 4) (keeping b words)
+      )
+      | _ -> 0;
+    (word routines at, word routines (at + 4))
+  )
+
+// Replace the place of a cell by its words and 0, or by 1 if it is empty.
+let finding :=
+  | (b : bytes) (words : u32) : u32 -> (
+    let start := pc b;
+    let _     := ins b 3;
+    let _     := lit b (words * 4);
+    let _     := ins b 5;
+    let _     := ins b 16;
+    let empty := ins b 13;
+    let _     := store_slot b 62;
+    let _     := unpack_words b 0 words;
+    let _     := lit b 0;
+    let found := ins b 12;
+    let _     := patch b empty (pc b);
+    let _     := ins b 2;
+    let _     := lit b 1;
+    let _     := patch b found (pc b);
+    let _     := ins b 15;
+    start
+  )
+
+// Fill the cell on the stack with the words below it, and leave them there.
+let keeping :=
+  | (b : bytes) (words : u32) : u32 -> (
+    let start := pc b;
+    let _     := store_slot b 62;
+    let _     := pack_words b words;
+    let _     := lit b (words * 4);
+    let _     := ins b 5;
+    let _     := lit b 1;
+    let _     := ins b 17;
+    let _     := unpack_words b 0 words;
+    let _     := ins b 15;
+    start
+  )
+
+// The entry runs as main (0). It allocates the cells first, so they lie at
+// arena_start. Then it reads the request, evaluates the root and publishes the
+// result.
+let program_entry :=
+  | (b : bytes) (root cells publisher : u32) : u32 -> (
+    let start := pc b;
+    let _     := frame b 5;
+    let _     := lit b cells;
+    let _     := emit b 14 (word b at_allocate);
+    let _     := ins b 2;
+    let _     := ins b 2;
+    let _     := emit b 14 (host_start b "pinned_request");
+    let _     := match root_of b root with
+      | no_root      -> 0
+      | value_root _ -> 0
+      | arch_root _  -> requested b
+    ;
+    let _ := emit b 14 (word b (root + 16));
+    let _ := emit b 14 publisher;
+    let _ := frame b 6;
+    let _ := ins b 15;
+    start
+  )
+
+// The request stays below the arch that it asks for.
+let requested :=
+  | (b : bytes) : u32 -> (
+    let id    := host_function b "requested_arch" symbol_rows;
+    let words := width (b, word b (id + 8));
+    let _     := store_range b 0 words;
+    let _     := load_range b 0 words;
+    let _     := load_range b 0 words;
+    emit b 14 (word b (id + 16))
   )
