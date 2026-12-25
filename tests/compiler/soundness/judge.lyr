@@ -1,7 +1,7 @@
 // Run one program through the filters and compare what they say with its head. Every
 // program has a process and a directory of its own, so the first thing that is wrong
 // ends the process with a sentence in the file why.
-let env.deps.compiler.backends.native.host_process.(host_close)
+let env.deps.compiler.backends.native.host_process.(host_close, host_read)
 let env.deps.compiler.backends.native.process.(process_exit)
 let env.deps.driver.native.host.(append_bytes, open_file, read_file)
 let env.deps.driver.native.host.(arg, exited, failed, no_args, process_result)
@@ -231,7 +231,7 @@ let {super} evaluate :=
   | (part : bytes) : bytes -> (
     let settle := "../soundness-settle";
     let _      := finished_by part settle "solved" "E" "check parse";
-    let _      := run_whole part "evaluate" "D" "parse solved";
+    let _      := must part "evaluate" "D" "parse solved";
     line_at (must part "observe" "" "evaluate") 0
   )
 
@@ -334,20 +334,6 @@ let must :=
   | (part name request inputs : bytes) : bytes ->
     finished_by part (append_bytes "../soundness-" name) name request inputs
 
-// Run a filter whose output may be longer than read_text takes, as that of a run with
-// many events. The next filter reads it.
-let run_whole :=
-  | (part name request inputs : bytes) : u32 -> (
-    let exe  := append_bytes "../soundness-" name;
-    let code := match started_tool part exe name request inputs with
-      | exited n   -> n
-      | signaled _ -> 1
-      | failed _   -> 1;
-    match code with
-      | 0 -> 0
-      | _ -> stop part [exe, " ended early"]
-  )
-
 let first_line :=
   | (part name request inputs : bytes) : bytes ->
     line_at (must part name request inputs) 0
@@ -367,7 +353,7 @@ let tool :=
   | (part exe output request inputs : bytes) : filter_end ->
     match started_tool part exe output request inputs with
       | exited n   -> (
-        let text := read_text (append_bytes part output);
+        let text := read_start (append_bytes part output);
         match n with
           | 0 -> finished text
           | _ when size text = 0 -> gave_up (append_bytes "status " (digits n))
@@ -375,6 +361,26 @@ let tool :=
       )
       | signaled n -> gave_up (append_bytes "signal " (digits n))
       | failed n   -> gave_up (append_bytes "errno "  (digits n))
+
+// What a tool wrote, or its start if it is longer than that, as the image of a large
+// unit and a run with many events. A verdict and a title stand in the first line, and
+// the next tool reads the file.
+let read_start :=
+  | (path : bytes) : bytes -> (
+    let buffer := alloc 131072;
+    let fd     := checked (open_file path 0 0) path;
+    let n      := fill fd buffer 0 path;
+    let _      := checked (host_close fd) path;
+    slice buffer 0 n
+  )
+
+let fill :=
+  | (fd : u32) (buffer : bytes) (at : u32) (path : bytes) : u32 -> (
+    let n := checked (host_read (fd, at, size buffer - at, buffer)) path;
+    match n with
+      | 0 -> at
+      | _ -> fill fd buffer (at + n) path
+  )
 
 let started_tool :=
   | (part exe output request inputs : bytes) : process_result -> (
