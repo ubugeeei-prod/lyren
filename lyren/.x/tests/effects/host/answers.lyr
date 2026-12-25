@@ -1,0 +1,222 @@
+// EFF.HOST - chapters 28 and 30: the host answers the operations of a run one after
+// another. The evaluator and the compiled test read the same recorded run.
+
+// cat copies what it gets, piece by piece, and stops at the end.
+let input_to_end := (
+  id := "EFF.HOST.025",
+  source := raw """
+    let take_input : () -> result (option bytes) u32 / io
+
+    let give_bytes : u32 -> bytes -> result () u32 / io
+
+    let copy : u32 -> u32 / io, diverge :=
+      | count -> match take_input () with
+        | ok none -> count
+        | err e   -> e
+        | ok (some piece) -> match give_bytes 1 piece with
+          | ok _  -> copy (count + 1)
+          | err e -> e
+
+    let main : () -> u32 / io, diverge :=
+      | () -> copy 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      take_input () = ok (some (bytes "one\n"))
+      give_bytes 1 (bytes "one\n") = ok ()
+      take_input () = ok (some (bytes "\"\\$\0\xff"))
+      give_bytes 1 (bytes "\"\\$\0\xff") = ok ()
+      take_input () = ok none
+      """,
+    value := "2",
+    native := pass,
+  ),
+)
+
+// Nobody reads the output any more, as behind head.
+let lost_output := (
+  id := "EFF.HOST.026",
+  source := raw """
+    let take_input : () -> result (option bytes) u32 / io
+
+    let give_bytes : u32 -> bytes -> result () u32 / io
+
+    let main : () -> result () u32 / io :=
+      | () -> match take_input () with
+        | ok (some piece) -> give_bytes 1 piece
+        | ok none         -> ok ()
+        | err e           -> err e
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      take_input () = ok (some (bytes "x"))
+      give_bytes 1 (bytes "x") = err 32
+      """,
+    value := "err 32",
+    native := pass,
+  ),
+)
+
+// A program goes on after an error, with a path that is not ASCII.
+let missing_file := (
+  id := "EFF.HOST.027",
+  source := raw """
+    let take_file : string -> result bytes u32 / fs.read
+
+    let argument : u32 -> option string / io
+
+    let first : u32 -> result bytes u32 / io, fs.read, diverge :=
+      | i -> match argument i with
+        | none      -> err 0
+        | some path -> match take_file path with
+          | ok data -> ok data
+          | err _   -> first (i + 1)
+
+    let main : () -> result bytes u32 / fs.read, io, diverge :=
+      | () -> first 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      argument 0 = some "ü.txt"
+      take_file "ü.txt" = err 2
+      argument 1 = some "b.txt"
+      take_file "b.txt" = ok (bytes "")
+      """,
+    value := "ok (bytes \"\")",
+    native := pass,
+  ),
+)
+
+// The request holds the texts that the program built.
+let built_request := (
+  id := "EFF.HOST.028",
+  source := raw """
+    let argument : u32 -> option string / io
+
+    let put_text : string -> string -> result () u32 / fs.write
+
+    let main : () -> result () u32 / io, fs.write :=
+      | () -> match argument 0 with
+        | none      -> err 1
+        | some name -> put_text "${name}.new" "a\tb\r\n${u32 7}"
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      argument 0 = some "notes"
+      put_text "notes.new" "a\tb\r\n7" = ok ()
+      """,
+    value := "ok ()",
+    native := pass,
+  ),
+)
+
+// The disk is full.
+let put_bytes := (
+  id := "EFF.HOST.029",
+  source := raw """
+    let take_file : string -> result bytes u32 / fs.read
+
+    let put_file : string -> bytes -> result () u32 / fs.write
+
+    let main : () -> result () u32 / fs.read, fs.write :=
+      | () -> match take_file "a" with
+        | ok data -> put_file "b" data
+        | err e   -> err e
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      take_file "a" = ok (bytes "\x7f\x80")
+      put_file "b" (bytes "\x7f\x80") = err 28
+      """,
+    value := "err 28",
+    native := pass,
+  ),
+)
+
+// The operands run from left to right.
+let program_status := (
+  id := "EFF.HOST.030",
+  source := raw """
+    let run_program : u32 -> string -> result u32 u32 / process
+
+    let main : () -> (result u32 u32, result u32 u32) / process :=
+      | () -> (run_program 2 "/bin/ls\u{0}-l\u{0}", run_program 1 "/none\u{0}")
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      run_program 2 "/bin/ls\0-l\0" = ok 129
+      run_program 1 "/none\0" = err 2
+      """,
+    value := "(ok 129, err 2)",
+    native := pass,
+  ),
+)
+
+// An entry of log is no request.
+let asked_between_logs := (
+  id := "EFF.HOST.031",
+  source := raw """
+    let take_time : () -> (u32, u32) / clock
+
+    let seconds : () -> u32 / clock :=
+      | () -> match take_time () with
+        | (whole, _) -> whole
+
+    let main : () -> u32 / clock, log :=
+      | () -> (
+        let before := seconds ();
+        let _      := log "between";
+        seconds () - before
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (
+    status := pass,
+    host := raw """
+      take_time () = (4294967290, 1)
+      take_time () = (4294967295, 0)
+      """,
+    value := "5",
+    native := pass,
+  ),
+)

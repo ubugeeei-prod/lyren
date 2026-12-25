@@ -79,7 +79,7 @@ effects still have to do, and counts them.
 | RUN.STORE | [Construction in place](../spec/25-placement.md), [storage obligations](../spec/26-destruction.md#storage-obligations) | [Boxes](evaluation/units/storage.lyr), [scopes and arenas](evaluation/units/arenas.lyr), [vectors](evaluation/units/vectors.lyr), [their parts](evaluation/units/vector_parts.lyr) |
 | RUN.PROG | [Whole programs](../spec/02-language.md) of the first day | [Numbers](evaluation/programs/numbers.lyr), [functions](evaluation/programs/functions.lyr), [data](evaluation/programs/data.lyr), [loans](evaluation/programs/loans.lyr), [effects](evaluation/programs/effects.lyr). From 101 on, what the [ticks](finish.md) still ask for: [reads](evaluation/programs/reads.lyr), [parts](evaluation/programs/parts.lyr), [places](evaluation/programs/places.lyr), [endings](evaluation/programs/endings.lyr), [lengths](evaluation/programs/lengths.lyr), [proofs](evaluation/programs/proofs.lyr) and [requests](evaluation/programs/requests.lyr). A pending phase of one is a good next task. |
 | RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lyr), [greetings](evaluation/units/greetings.lyr), [options](evaluation/units/options.lyr), [failures](evaluation/units/failures.lyr), [rules](evaluation/units/rules.lyr), [functions](evaluation/units/functions.lyr), [futures](evaluation/units/futures.lyr), [texts](evaluation/units/texts.lyr), [maps](evaluation/units/maps.lyr), [records](evaluation/units/records.lyr), [owners](evaluation/units/owners.lyr), [products](evaluation/units/products.lyr), [tuples](evaluation/units/tuples.lyr), [scopes](evaluation/units/scopes.lyr), [slices](evaluation/units/slices.lyr), [tasks](evaluation/units/tasks.lyr) |
-| EFF.HOST | [Operations](../spec/28-computation.md#operations), [required operation contracts](../spec/19-services.md#required-operation-contracts) | [Operations](effects/host/operations.lyr) |
+| EFF.HOST | [Operations](../spec/28-computation.md#operations), [required operation contracts](../spec/19-services.md#required-operation-contracts) | [Operations](effects/host/operations.lyr), [answers](effects/host/answers.lyr) |
 | EFF.ROW | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [effects](../spec/28-computation.md#effects), [Which names can be omitted?](../spec/10-elaboration.md#which-names-can-be-omitted) | [Written rows](effects/rows/written.lyr), [several entries](effects/rows/several.lyr), [names of rows](effects/rows/named.lyr), [host effects](effects/rows/host.lyr), [solved variables](effects/rows/solved.lyr), [parameters](effects/rows/parameters.lyr), [signatures](effects/rows/signatures.lyr), [places](effects/rows/places.lyr) |
 | RUN.PTR | [Addresses and access authority](../spec/23-provenance.md), [raw access model](../spec/18-interfaces.md#raw-access-model) | [Pointers](evaluation/units/pointers.lyr) |
 | EFF.STATE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | [Regions](effects/state/regions.lyr) |
@@ -239,7 +239,9 @@ let output := (
   run that records events gives them in order as `trace := ("g",)`
   instead of a value, as INF.USE.021 does, then its drops, see below, and
   `native := pass` or `pending` claims the same of compiled code, as
-  RUN.UNIT.001 and 012 do. Preview checks the original type, then the
+  RUN.UNIT.001 and 012 do. A unit that asks the host has its
+  [recorded run](../../interpret/record.md) before the value, as `host := raw """`,
+  as EFF.HOST.001 does. Preview checks the original type, then the
   specified edits in order against clean sessions. Check surviving
   candidates after evidence disappears.
 - `at := (line, text)` counts lines from 1 in the decoded source and
@@ -456,7 +458,8 @@ The [generator](../../generate/README.md) writes an S0 program for the
 same image, the table of its declarations, which the generator's
 collect filter writes, and what request `E` solved, with request `V`,
 again only once the checker accepts the unit. C0 compiles it after the
-generator's runtime, the native lowerer links it, and it runs on no input.
+generator's runtime, the native lowerer links it, and it runs on
+the recorded run of the case, or on no input.
 Its lines, joined by spaces, are the fourth line, as in
 `native heap 0 success value 3, native pass` for RUN.UNIT.001. A unit
 that the collect filter or the generator refuses shows its verdict, as
@@ -591,8 +594,11 @@ while read -r leaf <&3; do
   "$work/replay" < "$work/requests"
   printf O > "$work/observed"
   for ((k = 0; ; k++)); do
-    printf 'S%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/source"
-    test -s "$work/source" || break
+    printf 'S%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/given"
+    test -s "$work/given" || break
+    # A zero octet stands between the source and the recorded run of a case.
+    head -z -n 1 "$work/given" | tr -d '\0' > "$work/source"
+    tail -z -n +2 "$work/given" > "$work/record"
     printf I | cat - "$work/source" | "$t/lsp_parse" > "$work/image"
     printf G | cat - "$work/image" | "$t/next_groups" >> "$work/observed"
     printf C | cat - "$work/image" | "$t/lsp_check" > "$work/checked"
@@ -602,7 +608,11 @@ while read -r leaf <&3; do
     cat "$work/verdict" >> "$work/observed"
     if printf 'accepted\n' | cmp -s - "$work/verdict"; then
       printf E | cat - "$work/checked" "$work/image" | "$t/lsp_settle" > "$work/solved"
-      printf L | cat - "$work/image" "$work/solved" |
+      : > "$work/answers"
+      if test -s "$work/record"; then
+        printf H | cat - "$work/record" > "$work/answers"
+      fi
+      printf L | cat - "$work/image" "$work/solved" "$work/answers" |
         "$t/next_run" | "$t/next_observe" |
         paste -s -d ' ' - >> "$work/observed"
       printf K | cat - "$work/image" "$work/solved" | "$t/next_run" > "$work/staged"
@@ -611,12 +621,15 @@ while read -r leaf <&3; do
       elif printf V | cat - "$work/staged" "$work/table" |
         "$work/generate" > "$work/program"; then
         runtime=("$g"/runtime{,_integers,_events}.lyr)
-        if head -n 1 "$work/program" | grep -q 'with floats$'; then
+        if head -n 1 "$work/program" | grep -q 'with floats'; then
           runtime+=("$g/runtime_floats.lyr")
+        fi
+        if head -n 1 "$work/program" | grep -q 'with host$'; then
+          runtime+=(lyren/interpret/record.lyr "$g/test_host.lyr")
         fi
         cat "${runtime[@]}" "$work/program" | "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"
-        "$work/native" | paste -s -d ' ' - >> "$work/observed"
+        "$work/native" < "$work/record" | paste -s -d ' ' - >> "$work/observed"
       else
         head -n 1 "$work/program" >> "$work/observed"
       fi

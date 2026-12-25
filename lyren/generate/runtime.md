@@ -14,7 +14,10 @@ test and shows what happened to each slot. This page describes it, and
 out the tables of the machine, grants and drops the slots and defines
 `machine_write`, `machine_log`, `machine_fault` for a broken rule and
 `machine_full` for a full table, which the shared files and the helpers of
-[cells.lyr](cells.lyr) call. So a change of the shared part needs both.
+[cells.lyr](cells.lyr) call. So a change of the shared part needs both. A test whose
+first line ends in `with host` also joins [test_host.lyr](test_host.lyr), which
+answers the operations of the host from a
+[recorded run](../interpret/record.md#who-reads-it).
 
 A machine holds the providers, the slots they granted and the provider
 that serves the next request. The heap is provider zero. A request on a

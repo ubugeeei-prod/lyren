@@ -48,8 +48,9 @@ long it took, so its `main` says `clock, diverge, fs.write, io, process`.
 without saying so, which is an effect error.
 
 `lyren exec --next --native lyren/std/next/host.lyr tests/next/host/cat.lyr -- notes.txt`
-builds it and runs it at once. The evaluator has no answers of a host yet, so
-`lyren exec --next` stops at the first operation. What a program reads stays in its
+builds it and runs it at once. The evaluator asks no host, so `lyren exec --next`
+stops at the first operation unless `--host` names a
+[recorded run](../../interpret/record.md) with the answers. What a program reads stays in its
 memory until it ends, [6 MiB in all](../../generate/program.md#operations-of-the-host).
 
 The functions rest on the [operations of the host](../../elaborate/host.md), which

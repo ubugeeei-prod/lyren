@@ -85,7 +85,7 @@ the whole have a track of their own. No tool needs them.
 | eff.4 | `oom`, `zero_divisor`, `bounds`, `invalid_shift` and `out_of_range` are names | `EFF.FAIL.224-229`, `RUN.PROG.304-307`, `RUN.PROG.310` |
 | eff.5 | A function that builds a tree says `/ alloc, fail oom` | `RUN.PROG.308-309`, `EFF.FAIL.250-257` |
 | eff.6 | Host operations have rows: arguments, streams, files, processes, clock, random numbers and the exit status | `EFF.HOST.001-009`, `EFF.HOST.013-024` |
-| eff.7 | The evaluator runs them on recorded answers | none |
+| eff.7 | The evaluator runs them on recorded answers | `EFF.HOST.001`, `EFF.HOST.003`, `EFF.HOST.016`, `EFF.HOST.025-031` |
 | eff.8 | A program declares an operation and handles it: reader, state, writer, exceptions | `EFF.HANDLE`, `EFF.HOST.010` |
 | eff.9 | `let _ := with h;` handles the rest of a sequence | `EFF.HANDLE.021`, `RUN.PROG.311-312` |
 | eff.10 | `defer` and a destructor have effects and run on each way out | `RUN.PROG.313-315` |

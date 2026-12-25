@@ -23,7 +23,8 @@ unit in turn, and the first finding ends the command. A broken source
 shows each of its syntax errors. `lyren exec --next` then runs `main` in the
 [reference evaluator](../interpret/) without compiling it. Each entry of
 `log` takes a line, spelled as in a literal, and the last line is main's
-value. The program reads no input.
+value. The program reads no input, but `lyren exec --next --host RECORD FILE...`
+answers what it asks of the host from a [recorded run](../interpret/record.md).
 
 Several files make one unit, joined in the order of the command. Each is a
 [module](../elaborate/modules.md), and any other file imports from it by

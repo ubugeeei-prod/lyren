@@ -1,0 +1,151 @@
+// Read a recorded run: what a program asked of the host and what the host answered,
+// one request a line and in the order of the run, as in
+//
+//   take_file "a.txt" = ok (bytes "one\n")
+//
+// A value is spelled as the observer prints it. The evaluator and the runtime of a
+// test read the record from their standard input while the program runs, and both
+// join this file. record_place is where the machine of each has three bytes for it:
+//
+//   0   the byte that comes next
+//   1   0 while nobody asked for that byte, 1 while it waits and 2 at the end
+//   2   1 once the record said something else than what was expected
+let upcoming :=
+  | (s : bytes) : u32 -> match get (s, record_place + 1) with
+    | 0 -> (
+      let next := read 0;
+      let _    := match next with
+        | 4294967295 -> put (s, record_place + 1, 2)
+        | _ -> (
+          let _ := put (s, record_place, next);
+          put (s, record_place + 1, 1)
+        );
+      upcoming s
+    )
+    | 1 -> get (s, record_place)
+    | _ -> 256
+
+// Go past the next byte and give it, or 256 at the end.
+let take_next :=
+  | (s : bytes) : u32 -> (
+    let next := upcoming s;
+    let _    := match next with
+      | 256 -> 0
+      | _   -> put (s, record_place + 1, 0);
+    next
+  )
+
+// The record says something else. Nothing follows then, so every reader stops.
+let mismatch :=
+  | (s : bytes) : u32 -> (
+    let _ := put (s, record_place + 2, 1);
+    let _ := put (s, record_place + 1, 2);
+    256
+  )
+
+let record_differs :=
+  | (s : bytes) : bool -> get (s, record_place + 2) = 1
+
+let expect :=
+  | (s words : bytes) : u32 -> expect_from s words 0
+
+let expect_from :=
+  | (s words : bytes) (i : u32) : u32 -> match i with
+    | _ when i = size words               -> 0
+    | _ when take_next s = get (words, i) -> expect_from s words (i + 1)
+    | _                                   -> mismatch s
+
+// A decimal number that fits a word.
+let recorded_number :=
+  | (s : bytes) : u32 -> match upcoming s - 48 < 10 with
+    | true  -> number_from s 0
+    | false -> (
+      let _ := mismatch s;
+      0
+    )
+
+let number_from :=
+  | (s : bytes) (n : u32) : u32 -> (
+    let digit := upcoming s - 48;
+    match true with
+      | _ when 9 < digit -> n
+      | _ when (4294967295 - digit) / 10 < n -> (
+        let _ := mismatch s;
+        0
+      )
+      | _ -> (
+        let _ := take_next s;
+        number_from s (n * 10 + digit)
+      )
+  )
+
+// What a literal may hold: only one of bytes has the escape \xHH.
+let spelling := (
+  | spells_text
+  | spells_octets
+)
+
+// The next octet of a literal behind its opening quote, or 256 at its end.
+let recorded_octet :=
+  | (s : bytes) (kind : spelling) : u32 -> (
+    let next := take_next s;
+    match next with
+      | 34  -> 256
+      | 92  -> escaped_octet s kind (take_next s)
+      | 10  -> mismatch s
+      | 256 -> mismatch s
+      | _   -> next
+  )
+
+let escaped_octet :=
+  | (s : bytes) (kind : spelling) (escape : u32) : u32 -> match escape with
+    | 110 -> 10
+    | 114 -> 13
+    | 116 -> 9
+    | 48  -> 0
+    | 34  -> 34
+    | 36  -> 36
+    | 92  -> 92
+    | 120 -> match kind with
+      | spells_text   -> mismatch s
+      | spells_octets -> (
+        let high := hex_digit (take_next s);
+        let low  := hex_digit (take_next s);
+        match true with
+          | _ when 15 < high -> mismatch s
+          | _ when 15 < low  -> mismatch s
+          | _                -> high * 16 + low
+      )
+    | _   -> mismatch s
+
+let hex_digit :=
+  | (c : u32) : u32 -> match true with
+    | _ when c - 48 < 10 -> c - 48
+    | _ when c - 97 < 6  -> c - 87
+    | _                  -> 16
+
+// Go past a literal that spells the octets of b from i to stop.
+let expect_octets :=
+  | (s : bytes) (kind : spelling) (b : bytes) (i stop : u32) : u32 -> (
+    let next   := recorded_octet s kind;
+    let wanted := match i < stop with
+      | true  -> get (b, i)
+      | false -> 256;
+    match next with
+      | _ when wanted < next -> mismatch s
+      | _ when next < wanted -> mismatch s
+      | 256 -> 0
+      | _   -> expect_octets s kind b (i + 1) stop
+  )
+
+// A request ends its line, and the last one may go without a line break.
+let end_request :=
+  | (s : bytes) : u32 -> match upcoming s with
+    | 256 -> 0
+    | _   -> expect s "\n"
+
+// Whether the record ends where the run does.
+let record_ends :=
+  | (s : bytes) : bool -> match record_differs s with
+    | true  -> false
+    | false -> upcoming s = 256

@@ -45,8 +45,9 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 ## Where they run
 
 A [native program](../generate/program.md) asks the system. The
-[evaluator](../interpret/) has no answers yet, so it stops at the operation with
-`unsupported`, and so does the generated program of a test.
+[evaluator](../interpret/) and the generated program of a test read the answers from
+a [recorded run](../interpret/record.md), so they give the same result on every
+machine. Without one they stop at the first operation.
 
 | | In a native program |
 | --- | --- |
@@ -76,7 +77,10 @@ function then: a program names it, passes it and calls it with a part of its inp
 
 In a native program such a call is one of a function of
 [program_host.lyr](../generate/program_host.lyr), as `host_file`, see
-`operation_function` in [host.lyr](../generate/host.lyr) of the generator.
+`operation_function` in [host.lyr](../generate/host.lyr) of the generator. That of a
+test joins the functions of the same names in
+[test_host.lyr](../generate/test_host.lyr), and the evaluator has `ask_host` in
+[host.lyr](../interpret/host.lyr).
 
 An effect word has one bit for all requests of a row, `effect_asks`, and names which
 ones they are, as it names the regions that a row writes to. So `io` and `clock` are
@@ -84,6 +88,7 @@ two names of one bit, and `/ clock, e` leaves `io` for the letter. See
 [masks.lyr](masks.lyr) and [rows.lyr](rows.lyr).
 
 To add an operation, give it a name in `install_operations`, a code in
-`asked_operation` of [host_words.lyr](host_words.lyr), a type in `operation_type` and
-a function of the runtime in `operation_function`. A new effect is a word of
+`asked_operation` of [host_words.lyr](host_words.lyr), a type in `operation_type`, a
+function of both runtimes in `operation_function` and its spelling in
+`recorded_form` of the evaluator. A new effect is a word of
 `host_effect_of` in [tree.lyr](tree.lyr) and a name in `request_of`.
