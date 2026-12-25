@@ -20,32 +20,57 @@ let counts_number :=
     | true  -> true
     | false -> float_type e (resolve e ty)
 
-// The later operand against the type of the earlier one. A name may lend its number.
+// The later operand against the type of the earlier one. A name, a part of a place and
+// the result of a call may lend their number.
 let later_operand :=
-  | (b e : bytes) (node ty : u32) : u32 -> match lends_number b e node with
+  | (b e : bytes) (node ty : u32) : u32 -> match may_lend b e node with
     | false -> checked_as b e node ty
     | true  -> match unify e ty (lent_operand b e node use_consume) with
       | true  -> ty
       | false -> reject_rule e rule_type (node_start b node)
 
-let lends_number :=
-  | (b e : bytes) (node : u32) : bool -> match lent_number b e node with
-    | 0 -> false
-    | _ -> true
+// What a part has tells its type, so the earlier operand adds nothing. A call is
+// checked against the type of that operand, unless the callee states that it gives a
+// loan of a number.
+let may_lend :=
+  | (b e : bytes) (node : u32) : bool -> match node_kind b node with
+    | 7 -> 0 < loan_of_number e (stated_result b e node)
+    | _ when projects b node -> opposite (selects_range b node)
+    | _                      -> 0 < lent_number b e node
+
+// The result that a callee of a name declares for all arguments of the call, or zero.
+let stated_result :=
+  | (b e : bytes) (call : u32) : u32 -> (
+    let head     := first_child    b call;
+    let argument := first_argument b head;
+    let local    := named_local b e head;
+    let declared := match local with
+      | 0 when node_kind b head = tree_name -> find_declaration b e head
+      | _                                   -> 0;
+    match true with
+      | _ when 0 < local    -> left_result b e (binding_type e (local - 1)) argument
+      | _ when 0 < declared ->
+        left_result b e (declaration_type e (declared - 1)) argument
+      | _                   -> 0
+  )
 
 // The kind of the loan that a name holds of a number, or zero.
 let lent_number :=
   | (b e : bytes) (node : u32) : u32 -> match named_local b e node with
     | 0 -> 0
-    | _ -> (
-      let ty   := resolve e (binding_type e (named_local b e node - 1));
-      let kind := type_kind e ty;
-      match kind - type_ref < 2 with
-        | false -> 0
-        | true  -> match counts_number e (type_first e ty) with
-          | true  -> kind
-          | false -> 0
-    )
+    | _ -> loan_of_number e (binding_type e (named_local b e node - 1))
+
+// The kind of a loan of a number, or zero for any other type.
+let loan_of_number :=
+  | (e : bytes) (given : u32) : u32 -> (
+    let ty   := resolve e given;
+    let kind := type_kind e ty;
+    match true with
+      | _ when given = 0           -> 0
+      | _ when 1 < kind - type_ref -> 0
+      | _ when counts_number e (type_first e ty) -> kind
+      | _                                        -> 0
+  )
 
 // The type of the operand of an operator. An exclusive loan in a name would move, and
 // the operator only reads its number, so it takes a shared reborrow that ends with it.
