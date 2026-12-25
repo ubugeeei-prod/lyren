@@ -12,11 +12,11 @@ let env.package.graph.code
 
 let env.package.graph.flow
 
-let env.package.graph.work
-
 let env.package.machine.operands
 
 let env.package.machine.tables
+
+let env.package.machine.allowance
 
 // The list of a block has entries with a value and the number of the next
 // entry, or 0 at the end.
@@ -29,8 +29,15 @@ let {public} value :=
 let {public} next :=
   | (b : bytes) (entry : u32) : u32 -> cells.load b (tables.lists + 4 * entry + 2)
 
+let {public} outcome := (
+  | known
+  | too_many
+)
+
+// Find the lists of all blocks that are reached. If that takes more steps than the run
+// can pay for, nothing is known.
 let {public} function :=
-  | (b : bytes) (at reached : u32) : u32 -> (
+  | (b : bytes) (at reached : u32) : outcome -> (
     let count := code.blocks b at |> cells.load b;
     let _     := cells.clear b (tables.block 0) (tables.block count);
     let total := cells.load b places.value_count;
@@ -38,22 +45,14 @@ let {public} function :=
     let _     := cells.store b tables.use_count  1;
     let _     := cells.store b tables.list_count 1;
     let _     := look b reached 0 1;
-    let left  := cells.load4 b tables.steps |> values b 0 total;
-    cells.store4 b tables.steps left
-  )
-
-// Each step goes from an entry to one block that leads to the block of the
-// entry. With what the lists cost the parts of the lowerer that follow, it takes
-// fewer than 3,000 instructions, and the budget of a tool has more than 60,000 for
-// each unit of work, see work.lyr. So eight steps count as one unit. A tool says how
-// much work it can do, and what the module leaves of that is there for steps. Else a
-// tool could spend its budget and end without an answer.
-let steps_in_unit := 8
-
-let {public} begin :=
-  | (b : bytes) (most : u32) : u32 -> (
-    let sum := work.within b most;
-    cells.store4 b tables.steps (steps_in_unit * (most - sum))
+    let steps := allowance.steps b;
+    let left  := values b 0 total steps;
+    match left with
+      | 0 -> too_many
+      | _ -> (
+        let _ := steps - left |> allowance.pay_steps b;
+        known
+      )
   )
 
 // Note the uses of values from above and the ways into each block.
@@ -139,10 +138,12 @@ let add_use :=
   )
 
 // One value after the other, so a mark on a block says whether its list
-// already has the value. Return the number of steps that are left.
+// already has the value. Return the number of steps that are left, or 0 as soon as
+// there are none.
 let values :=
   | (b : bytes) (v stop left : u32) : u32 -> match v with
     | _ when v = stop -> left
+    | _ when left = 0 -> 0
     | _ -> (
       let first := cells.load b tables.list_count;
       let _     := cells.load b (tables.newest + 2 * v) |> start b v;
@@ -161,6 +162,7 @@ let start :=
 let climb :=
   | (b : bytes) (v entry left : u32) : u32 -> match entry with
     | _ when entry = cells.load b tables.list_count -> left
+    | _ when left = 0 -> 0
     | _ -> (
       let n := cells.load b (tables.origins + 2 * entry);
       up b v (first_way b n) left |> climb b v (entry + 1)
@@ -168,11 +170,9 @@ let climb :=
 
 let up :=
   | (b : bytes) (v way left : u32) : u32 -> match way with
-    | 0 -> left
+    | 0               -> left
+    | _ when left = 0 -> 0
     | _ -> (
-      let _ := match left with
-        | 0 -> text.stop "unsupported size"
-        | _ -> 0;
       let _ := cells.load b (tables.ways + 4 * way) |> need b v;
       up b v (cells.load b (tables.ways + 4 * way + 2)) (left - 1)
     )

@@ -27,6 +27,9 @@ Each runs these modules:
 - Modules of [grow.lyr](../graph/README.md#generated-modules), 40 of the kind
   `values` and 40 of the kind `crowded`, which has many values in slots.
 
+Every module also goes through the lowerer [in turns](../machine/README.md#programs), which
+has to give the same program.
+
 [programs.txt](programs.txt) states what the interpreter does not say: the exit
 status and the line on stderr. Its lines end a budget exactly or one unit too
 early, fill the stack, and use all pages. Those with the module
@@ -41,7 +44,9 @@ writes a word and reads its bytes, and divides the smallest numbers by -1. The m
 once](../../../../coda/arch/x64/README.md#streaks) until the units end between two of them, and
 goes over the ends of both buffers. A module `limit EDIT` comes from
 [limits.lyr](../graph/limits.lyr). It is large in one way, and a lowerer has to come to its end
-within its own budget. Another program writes to a pipe that nobody reads.
+within its own budget. The largest one, `tests_many`, takes several runs and shows whether
+the [prices](../../../../coda/machine/README.md#prices) are still high enough. Another
+program writes to a pipe that nobody reads.
 
 ```text
 NAME | MODULE | REQUEST | END

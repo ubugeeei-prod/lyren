@@ -89,7 +89,7 @@ have no spot, since they are literals that no instruction needs in a register.
 | Lines as above | 0 | The witness accepted every function |
 | `P...`, `G...` | 1 | The [refusal](../graph/README.md#refusals) of the module |
 | `W...` | 1 | The witness refused the spots of a function |
-| `unsupported size` | 1 | The [work](../graph/README.md#refusals) for the module is more than 60,000. Eight blocks through which a value lives take one unit. One function can have 12,288 entries in its lists |
+| `unsupported size` | 1 | The module [costs](#several-runs) more than 33,000,000, or a function has more than 12,288 entries in its lists |
 | `unsupported number of slots` | 1 | More than 222 values of a function need a slot at once |
 
 Lines of earlier functions can stand before a refusal.
@@ -118,6 +118,55 @@ of each.
 [order.lyr](order.lyr) makes a list of these steps. It does them on names
 before it writes them, and refuses a list that does not bring the right name to
 each target (W5).
+
+## Several runs
+
+A native tool ends without an answer once it has
+[spent its units](../graph/README.md#refusals). So a lowerer pays for its work before it
+does it, with the prices of [prices.lyr](prices.lyr) in thousands of units. It pays for the
+module that it reads, and then for one function after the other. If the next one costs more
+than is left, it [stops in front of it](turns.lyr).
+
+The answer of a lowerer for programs is then not the program but a *rest*, which starts with
+`[`. Run it again with the same module and this answer right behind it, until the answer is
+the program. That has the same bytes however many runs it took.
+
+```text
+[TURN,PLACE,CODE,TABLE,MODULE]BYTES
+```
+
+| Part | Meaning |
+| --- | --- |
+| `TURN` | The most that one run may spend on functions |
+| `PLACE` | How many cells the lowered functions have |
+| `CODE` | How many bytes of code there are |
+| `TABLE` | How many bytes the [debts](../arch/x64/README.md#units) of x86-64 take |
+| `MODULE` | A number for the module |
+| `BYTES` | The code and what the lowerer knows, see [rest.lyr](rest.lyr) |
+
+The first run can have `[TURN]` behind its module. A run always lowers one function, so
+`[1]` asks for one function in each run. Without a request a run goes as far as it can.
+
+A rest for another module, or one with a wrong length or place, is an `unsupported rest`.
+The bytes are taken as they are. Whoever changes them can change the program, so keep a rest
+as you would keep the program.
+
+A tool with a single run, such as the one for the spots, answers `unsupported size` instead.
+So does every lowerer if one function alone costs more than a run has.
+
+### Prices
+
+A price is what one instruction, one block, one edge or one value on its way costs at most.
+The prices come from a measurement in December 2026. Lowerers that print what they have
+spent took 47 kinds of modules with much of one thing, 12 kinds of graphs with up to 4,000
+blocks, 300 drawn modules and the tools of this repository, for all seven targets. The
+prices are the smallest ones that no module exceeds, and about 3 % more. For the tools they
+are 1.3 times what reading and lowering take, and 1.8 times what x86-64 takes to choose.
+
+A run has 75,000 million units and pays with 72,000 million. If a change makes a lowerer
+slower than its prices, it can end with `Out of fuel` again. The row `tests_many` of the
+[programs for Linux](../../tests/compiler/coda/linux/programs.txt) is close to that: a run
+of it spends up to 89 % of the units on x86-64.
 
 ## Registers only
 
@@ -192,7 +241,10 @@ of the program. The last two also import its
 | [compute.lyr](compute.lyr) | Operations, conversions and comparisons |
 | [widths.lyr](widths.lyr) | How many bytes an access takes |
 | [actions.lyr](actions.lyr) | Memory, streams, checks and charges of a program |
-| [lower.lyr](lower.lyr) | The functions: their blocks, calls and edges |
+| [lower.lyr](lower.lyr) | One function: its blocks, calls and edges |
+| [turns.lyr](turns.lyr) | The functions of a module, as many as a run can pay for |
+| [prices.lyr](prices.lyr), [allowance.lyr](allowance.lyr) | What the work costs, and what a run still has |
+| [rest.lyr](rest.lyr) | What one run hands to the next one |
 | [frame.lyr](frame.lyr) | The part of the stack that a function uses |
 | [streams.lyr](streams.lyr) | The buffers for input and output |
 | [main.lyr](main.lyr) | The function that a program starts |

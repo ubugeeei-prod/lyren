@@ -38,6 +38,10 @@ others follow [by import](../../lyren/build/packages.md#modules).
 | [exports_main.lyr](exports_main.lyr) | `//coda/targets:exports` | Writes [functions for C](../arch/aarch64/README.md#object-file) on aarch64 |
 | [spots_main.lyr](spots_main.lyr) | `//coda/targets:spots` | [Prints](../machine/README.md#print-the-spots) where the values of a function live |
 
+A program that is too much work for one run takes
+[several](../machine/README.md#several-runs): an answer that starts with `[` goes behind the
+module in the next run. The build tool, the boot and `lyr build --next` do so.
+
 The one for whole programs asks for 15 MiB and the others for 7, since the instructions
 of a native tool [grow with its memory](../../lyren/.x/spec/s0/README.md). The files
 that end in `.files` list the units for tools that join the files without the build tool.

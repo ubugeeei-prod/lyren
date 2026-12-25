@@ -121,7 +121,8 @@ printf 'hello, world' | "$P/reverse"
 
 The answers of the tool are those of `//coda/targets:exports`, with two differences.
 `unsupported exports` means that `main` is not the only export or has an input
-or a result. The work for a module can be up to 1,150,000.
+or a result. A module that is too much for one run gives a
+[rest](../../machine/README.md#several-runs) for the next one.
 
 A program ends with a [status and a line](../../system/README.md#how-a-program-ends).
 

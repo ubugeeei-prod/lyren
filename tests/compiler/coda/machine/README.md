@@ -228,6 +228,11 @@ line for the user is no answer.
 - The [programs of the lifter](../lift/README.md) go from C0 over the lifter and
   the passes to the model.
 
+[turns.lyr](../turns.lyr) lowers each module once more with one function in
+[each run](../../../../coda/machine/README.md#several-runs). The last answer has to be
+the object file that a single run writes. [rests.txt](rests.txt) states what the lowerer
+says to a changed rest.
+
 ```text
 NAME | MODULE | REQUEST | ANSWER
 NAME | OLD => NEW | MODULE | REQUEST | ANSWER
