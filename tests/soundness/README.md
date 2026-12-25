@@ -132,8 +132,9 @@ nothing: the generator can do more or says something else, so repair the line, o
 delete it if the program runs natively now.
 
 Suite 41 and the suite of [program](../compiler/program/README.md) run their own programs
-natively. A text for which the evaluator has no room is `other` in its line, and then
-only the ends are compared.
+natively. A text for which the evaluator has no room is `other` in its line. If a log is
+`other`, only the ends are compared. In a value, any one piece may stand for it and the
+rest has to be the same.
 
 ## Faults of the prover
 
