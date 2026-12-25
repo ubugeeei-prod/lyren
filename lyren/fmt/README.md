@@ -5,9 +5,9 @@ next-dialect source. Both print to stdout and leave the file alone. The
 dialect never comes from the contents of the file: S0 stays the default,
 and only `--next` before the file selects the next dialect. A `--next`
 after the file, no file or another argument fails with
-`Expected lyren fmt [--next] FILE.` rather than laying out S0. A FILE that
-does not exist fails before any filter runs, with status 1, nothing on
-stdout and its path on stderr. An empty file formats to nothing.
+`Expected lyren fmt [--next] [--write|--check] FILE.` rather than laying out
+S0. A FILE that does not exist fails before any filter runs, with status 1,
+nothing on stdout and its path on stderr. An empty file formats to nothing.
 
 ```text
 $ lyren fmt --next sample.lyr
@@ -19,6 +19,21 @@ lyren: Missing source file missing.lyr
 
 A directory or a file without read permission gives
 `lyren: Cannot read source file` and its path.
+
+`--write` and `--check` stand behind `--next` and take any number of files.
+Both print the path of each file that is laid out otherwise, one on a line.
+`--write` then lays it out in place and exits 0. `--check` changes nothing and
+exits 1 if it printed a path, so a script can ask before a commit:
+
+```text
+$ lyren fmt --next --check sample.lyr other.lyr
+sample.lyr
+$ lyren fmt --next --write sample.lyr other.lyr
+sample.lyr
+```
+
+The files come one after another. The first one that cannot be read or that a
+filter gives up on ends the command with status 1. The files before it are done.
 
 Each command runs a filter installed beside `lyren`. The
 [workspace builder](../../.x/workspace.lyr) lists `fmt` with the shared
