@@ -18,6 +18,7 @@ header of its module, and a program imports it by that path.
 | [tree.lyr](tree.lyr) | `env.std.tree`, see [trees in order](tree.md) |
 | [num.lyr](num.lyr) | `env.std.num` |
 | [num/u8.lyr](num/u8.lyr) and its neighbors | `env.std.num.u8` to `u64` and `env.std.num.i8` to `i64` |
+| [num/arithmetic.lyr](num/arithmetic.lyr) | `env.std.num.arithmetic`, see [steps that fail](#steps-that-fail) |
 | [text.lyr](text.lyr) and [three below it](text/) | `env.std.text`, and in it `ascii`, `place` and `utf8`, see [texts](text.md) |
 | [parse.lyr](parse.lyr) | `env.std.parse`, see [numbers from texts](parse.md) |
 | [fmt.lyr](fmt.lyr) | `env.std.fmt`, see [numbers as texts](fmt.md) |
@@ -386,12 +387,32 @@ value ((8, 3), ok 144, err too_large)
 - `overflow` of [num.lyr](num.lyr) is `too_large` or `too_small`. All eight modules
   share it, so steps on two types join with `result.and_then` or `?`.
 - Sums, differences and products are in the prelude, as `checked.add`.
-  `result.from_option too_large` gives such a sum the same cause.
+  `result.from_option too_large` gives such a sum the same cause, and
+  [`arithmetic.within`](#steps-that-fail) fails with it.
 
 The [programs](../../../tests/next/num/) call each function on the ends of its type.
 Their [transcript](../../../tests/next/num/transcript.txt) has the runs in the
 evaluator and as native programs, with the lines that Python's integers give. Two
 more try the laws on all pairs of a `u8` and of an `i8`.
+
+### Steps that fail
+
+A longer calculation has many steps that may leave the type, and a match after each of
+them hides what it computes. `env.std.num.arithmetic` has `plus`, `less` and `times` for
+a `u32` that fail with an `overflow` instead:
+
+```lyren
+let bitmap : u32 -> u32 -> u32 / fail overflow :=
+  | width height -> width |> times height |> times 4 |> plus 54
+```
+
+The row says once what may go wrong. `with attempt (bitmap 640 480)` is
+`ok 1228854`, and `with attempt (bitmap 40000 30000)` is `err too_large`. Without the row
+the checker rejects `bitmap`. `x |> less y` is `x - y`.
+
+`within side` does this for a step of any type: `checked.add x y |> within too_large`
+is the number, or it fails with `too_large`. The
+[programs](../../../tests/next/arithmetic/) try the ends of a `u32`.
 
 ## Orders
 
