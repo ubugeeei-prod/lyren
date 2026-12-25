@@ -4,7 +4,7 @@
 [next dialect](../syntax/), and `lyren exec --next FILE...` runs one that the
 checks accept. `lyren build --next FILE...` makes a
 [native program](#native-programs) of it. S0 stays the default, and nothing
-infers the dialect.
+infers the dialect. A finding on a file that S0 accepts says so.
 
 ```text
 $ lyren exec --next hello.lyr
