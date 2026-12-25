@@ -412,10 +412,19 @@ let main :=
 - **Clause values** write no type for such an input, since no name stands for
   it. `| x -> x` takes its argument. An input of a type such as `ref a`, which
   lends, needs a declared function that says so.
+- **Constructors.** In the type of an argument `a` stands for every type, so
+  `g a` against any type tells the whole of `g`: with
+  `use : ({a : type} -> a -> g a) -> g u32` the call `use (| x -> (x, 7))` has the
+  result `(u32, u32)`. This is a scoped pattern of
+  [chapter 42](../.x/spec/42-inference.md#recovering-omitted-constructors). So a
+  `result` maps by its value as well, where its last argument is the cause. A
+  constructor that would name another such type is a type error. A part of the
+  type that nothing has told yet waits for the arguments and the result. Where
+  it still is open, the last argument is `a`, as for any other constructor, and
+  if that does not fit, the use is unsupported `generic`.
 - **Handed on.** An input that is the argument itself keeps its binders. So with
   a `t` of type `{a : type} -> f a -> g a` the call `use t` tells the
-  constructors that `use` leaves open: `?f a` and `f a` agree for every `a`, and
-  `f` alone does that. The same holds for a parameter such as
+  constructors that `use` leaves open. The same holds for a parameter such as
   `{f : type -> type}` in the type of the input.
 - **No loan for a parameter.** The stages after this one learn from the written
   type of an input whether it lends, and a clause value writes none here. So a

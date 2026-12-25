@@ -39,3 +39,4 @@ What it accepts and rejects is in
 | [rank_shared](cases/rank_shared.lyr) | kind_named | The later stages read a name in a type without its scope, so a second `a` is unsupported. |
 | [rank_hidden](cases/rank_hidden.lyr) | rank_open | The input `use` hides the function `use`, so nothing tells the type of `f`: unsupported. |
 | [rank_open](cases/rank_open.lyr) | rank_hidden | `choose` states a type that names its own `b`, which this use would have to find out: unsupported. |
+| [rank_guessed](cases/rank_guessed.lyr) | rank_open | `some none` proposes a `g` before `some x` tells its part, and that `g` does not fit: unsupported, since another one does. |
