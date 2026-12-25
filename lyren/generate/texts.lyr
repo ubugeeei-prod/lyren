@@ -1,4 +1,5 @@
-// The operations on texts of chapters 14 and 43. A text stays one word, the key of
+// Text literals, what they render in their holes, and the operations on texts of
+// chapters 14 and 43. A text stays one word, the key of
 // its record in the machine, and a part of it is a record over the same bytes, so no
 // operation copies a byte. What each one does is in runtime.lyr, which never stops a
 // program over an offset.
@@ -129,6 +130,134 @@ let emit_offsets :=
       let _ := emit_operand g b (unwind_operand g entry);
       emit_offsets g b (entry + 1) (count - 1)
     )
+
+// A text literal that the collect filter decoded is a text value of type
+// string, whose operand is its node, as emit_operand writes it. A literal
+// with holes makes a new string each time it runs.
+let text_value :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> match true with
+    | _ when 0 < first_child b node -> lower_holes g b node
+    | _ when text_record g node = 0 -> not_lowered g (node_start b node)
+    | _                             -> (type_string, node)
+
+// bytes "..." is a value as a text is. bytes of anything else is unsupported.
+let octets_value :=
+  | (g b : bytes) (node at : u32) : (u32, u32) -> match node_kind b node with
+    | 3 when 0 < text_record g node -> (type_bytes, node)
+    | _                             -> not_lowered g at
+
+// A literal with holes renders each hole's value between its fragments, as
+// chapter 14 asks. The values come first, left to right, and each waits on the
+// unwind stack as two dead entries, its type and its operand. Then text_open starts
+// the string, a step for each fragment and each value adds to it in source order and
+// text_close ends it, so nothing else builds in between. A literal that starts with
+// a text in a hole starts with text_extend, which copies nothing if that text is the
+// newest one, so a loop that adds to the end of a text does not copy it each time. A
+// hole of another type, and a fragment without text, are unsupported.
+let lower_holes :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let first := first_child b node;
+    let at    := node_start b node;
+    let _     := note_effect g;
+    let count := hole_values g b first 0;
+    let entry := unwind_count g - count + 1;
+    let grows := match node_start b first = at + 1 with
+      | true  -> is_text (unwind_operand g entry)
+      | false -> false;
+    let _ := match generation_failed g with
+      | true  -> 0
+      | false -> match grows with
+        | true  -> (
+          let _ := emit_put g "text_extend m " at;
+          let _ := emit_operand g b (unwind_operand g (entry + 1));
+          let _ := emit_byte g 59;
+          put_fragments g b node (next_sibling b first) (entry + 2)
+        )
+        | false -> (
+          let _ := emit_put g "text_open m;" at;
+          put_fragments g b node first entry
+        );
+    let _ := pop_unwind g count;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let value := fresh_variable g at;
+        let _     := emit_binding g value;
+        let _     := emit_text    g "text_close m;";
+        (type_string, value)
+      )
+  )
+
+// The type and the value of each hole from hole on, on the unwind stack. Return how
+// many entries there are.
+let hole_values :=
+  | (g b : bytes) (hole count : u32) : u32 -> match true with
+    | _ when hole = 0            -> count
+    | _ when generation_failed g -> count
+    | _ -> (
+      let expression := first_child b hole;
+      let at         := node_start b expression;
+      let exact      := computed_numerals b expression;
+      let (ty, operand) := lower g b expression;
+      let _ := match true with
+        | _ when generation_failed g -> 0
+        | _ when is_text ty          -> 0
+        | _ when exact               -> lacking g lacking_expression at
+        | _ when integer_type ty     -> 0
+        | _                          -> lacking g lacking_expression at;
+      let _ := push_unwind g 0 ty at;
+      let _ := push_unwind g 0 operand at;
+      hole_values g b (next_sibling b hole) (count + 2)
+    )
+
+// The fragment before a hole, then the hole's value, whose type is the entry of the
+// unwind stack, and so on, then the last fragment. A fragment is under its hole's
+// node, the last one under the literal's, and an empty one puts nothing.
+let put_fragments :=
+  | (g b : bytes) (node hole entry : u32) : u32 -> (
+    let key := match hole with
+      | 0 -> node
+      | _ -> hole;
+    let record := text_record g key;
+    let at     := node_start b node;
+    let _      := match true with
+      | _ when record = 0 -> lacking g lacking_expression at
+      | _ when load_word g (record + 8) = 0 -> 0
+      | _ -> (
+        let _ := emit_put g "text_put m " at;
+        let _ := emit_decimal g key;
+        emit_byte g 59
+      );
+    match hole with
+      | 0 -> 0
+      | _ -> (
+        let ty      := unwind_operand g entry;
+        let operand := unwind_operand g (entry + 1);
+        let _       := emit_put g (hole_step ty) (node_start b hole);
+        let _       := match wide_type ty with
+          | true  -> emit_halves  g b operand
+          | false -> emit_operand g b operand;
+        let _ := emit_byte g 59;
+        put_fragments g b node (next_sibling b hole) (entry + 2)
+      )
+  )
+
+// What adds the value of a hole to the text being built: a text as it is, and an
+// integer in decimal, a signed one with its minus.
+let hole_step :=
+  | (ty : u32) : bytes -> match true with
+    | _ when is_text ty        -> "text_put m "
+    | _ when ty = type_u64     -> "put_wide m"
+    | _ when ty = type_i64     -> "put_wide_signed m"
+    | _ when signed_integer ty -> "put_signed m "
+    | _                        -> "put_decimal m "
+
+let emit_put :=
+  | (g step : bytes) (at : u32) : u32 -> (
+    let _ := reserve_wildcard g at;
+    let _ := emit_on_line g 0 "let _ := ";
+    emit_text g step
+  )
 
 // Whether both operands of an order or an equality are texts of one type. A literal
 // is a str beside a str, on either side.
