@@ -71,12 +71,11 @@ let take : mut (option (box u32)) -> option (box u32) / state :=
   whose body moves the local takes the value when it is made.
 
 An option in a field of a [product in a place](owners.md#places) is replaced and lent in
-the same way.
+the same way. So is one in an element of a [vector](vectors.md), as `mem.replace
+xs[i].o none`.
 
 ## Not yet
 
-- `mem.replace` and `mem.swap` of an element that owns something: unsupported
-  `expression`.
 - `x?` where `err` carries an owner, and an owner that `fail` raises: unsupported
   `expression`.
 - A handler that leaves with an owner: unsupported `handler`.

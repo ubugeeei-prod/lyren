@@ -445,7 +445,7 @@ by a numeral below the width,
 `false`, `a && b`, `a || b` and `!a` of bools, `decide_bool (a = b)` of two
 integers of one type or two bools, `cell e`, `cell.set c e`, `cell.replace c e`,
 `mem.replace x e` and `mem.swap x y` of words, also where a call gives the place, of
-arrays and of options and results with owners,
+arrays, of options and results with owners and of elements of a vector with owners,
 `cell.get c` of one word, `box e`, `box.init e`, the handler `alloc p` for
 any provider expression `p`, the handler `attempt`, a scope `with h (e)`
 for any handler expression `h`, `alloc.in p e`, a parenthesized
