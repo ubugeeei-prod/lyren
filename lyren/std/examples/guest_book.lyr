@@ -1,0 +1,119 @@
+// The guest book of a tea house: read a request of HTTP, look into its form and its
+// cookie, and answer with a page. Nothing that a guest writes becomes HTML.
+let env.std.cmp
+
+let env.std.encoding.html
+
+let env.std.encoding.mime.fields
+let env.std.encoding.mime.media
+
+let env.std.io.print
+
+let env.std.net.http
+let env.std.net.http.cookie
+let env.std.net.query
+let env.std.net.url
+
+let env.std.text.ascii
+let env.std.text.copy
+let env.std.text.maybe
+let env.std.text.split
+let env.std.text.template
+
+let got := copy.concat [
+  "POST /guests?lang=en HTTP/1.1\r\n",
+  "Host: tea.example\r\n",
+  "Cookie: name=Mio; theme=dark\r\n",
+  "Content-Type: application/x-www-form-urlencoded; charset=utf-8\r\n",
+  "Content-Length: 27\r\n",
+  "\r\n",
+  "words=I+%3C3+tea&stars=5%21",
+]
+
+let page := "<p>{name} says: {words}</p>\n"
+
+let main :=
+  | (_ : u32) -> match http.read_request got 0 with
+    | http.bad_request (flaw := why, ..) -> http.explain why |> print.line
+    | http.asks (it := it, ..) ->
+      let http.request (method := method, ..) := it
+      match respond it |> http.write_response method with
+        | http.written       answer -> show answer
+        | http.unfit         why    -> http.explain why |> print.line
+        | http.unfit_field   _      -> print.line "field"
+        | http.unfit_trailer _      -> print.line "trailer"
+
+let respond :=
+  | (it : http.request) : http.response ->
+    let http.request (target := target, ..) := it
+    match url.parse target with
+      | url.wrong (flaw := why, ..) -> url.explain why |> plain 400 []
+      | url.parsed place ->
+        let url.parts (path := path, ..) := place
+        match cmp.same path "/guests" with
+          | true  -> sign it
+          | false -> plain 404 [] "Nothing is here.\n"
+
+let plain :=
+  | (status : u32) (own : [(bytes, bytes)]) (body : bytes) : http.response ->
+    http.response (
+      version  := http.http_1_1,
+      status   := status,
+      reason   := http.reason_of status,
+      fields   := own,
+      body     := body,
+      trailers := [],
+    )
+
+let sign :=
+  | (it : http.request) : http.response ->
+    let http.request (fields := own, body := body, ..) := it
+    match is_form own with
+      | false -> plain 415 [] "Send a form.\n"
+      | true  ->
+        let guest := field "cookie" own |> cookie.parse_sent |> entry "name"
+        query.parse body |> page_for guest
+
+let is_form :=
+  | (own : [(bytes, bytes)]) : bool ->
+    match field "content-type" own |> media.parse with
+      | media.wrong  _  -> false
+      | media.parsed it ->
+        let media.media (name := name, ..) := it
+        ascii.same name "application/x-www-form-urlencoded"
+
+let field :=
+  | (name : bytes) (from : [(bytes, bytes)]) : bytes ->
+    fields.value_of name from |> maybe.or_value ""
+
+let entry :=
+  | (name : bytes) (from : [(bytes, bytes)]) : bytes ->
+    query.value_of name from |> maybe.or_value ""
+
+let page_for :=
+  | (guest : bytes) (form : [(bytes, bytes)]) : http.response ->
+    let values := [
+      ("name", html.encode guest |> template.words),
+      ("words", entry "words" form |> html.encode |> template.words),
+    ]
+    match template.parse page with
+      | template.wrong (flaw := why, ..) -> template.explain why |> plain 500 []
+      | template.parsed it -> match template.fill values it with
+        | template.no_value _    -> plain 500 [] "no value"
+        | template.filled   text -> plain 200 [
+          ("Content-Type", "text/html; charset=utf-8"),
+          ("Set-Cookie", seen_cookie 0),
+        ] text
+
+let seen_cookie :=
+  | (_ : u32) : bytes -> match cookie.text_of (cookie.cookie (
+    name  := "seen",
+    value := "1",
+    life  := cookie.seconds 3600,
+  )) with
+    | cookie.written text -> text
+    | cookie.unfit   _    -> ""
+
+// The lines of a message end in \r\n. A terminal needs only the \n.
+let show :=
+  | (message : bytes) : u32 -> split.lines message |> copy.join "\n" |> print.line

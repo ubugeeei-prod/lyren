@@ -1,0 +1,79 @@
+// List what a mail brings along: the name, the type and the size of each part. The
+// texts come in quoted-printable and Base64, and the sizes are those of the contents.
+let env.std.encoding.mime.fields
+let env.std.encoding.mime.media
+let env.std.encoding.mime.multipart
+
+let env.std.io.print
+
+let env.std.num.digits
+
+let env.std.text.copy
+let env.std.text.table
+
+let letter := copy.concat [
+  "From: mio@tea.example\r\n",
+  "Subject: the menu\r\n",
+  "Content-Type: multipart/mixed;\r\n",
+  " boundary=\"b 1\"\r\n",
+  "\r\n",
+  "--b 1\r\n",
+  "Content-Type: text/plain; charset=utf-8\r\n",
+  "Content-Transfer-Encoding: quoted-printable\r\n",
+  "\r\n",
+  "Caf=C3=A9 is =\r\nopen.\r\n",
+  "--b 1\r\n",
+  "Content-Type: text/csv\r\n",
+  "Content-Transfer-Encoding: base64\r\n",
+  "Content-Disposition: attachment; filename=\"menu.csv\"\r\n",
+  "\r\n",
+  "dGVhLDMK\r\n",
+  "--b 1--\r\n",
+]
+
+let main :=
+  | (_ : u32) -> match fields.parse fields.joined letter 0 with
+    | fields.wrong (flaw := why, ..) -> fields.explain why |> print.line
+    | fields.parsed (fields := own, after := after) ->
+      let boundary := parameter "content-type" "boundary" own
+      match copy.drop after letter |> multipart.parse boundary with
+        | multipart.wrong (flaw := why, ..) -> multipart.explain why |> print.line
+        | multipart.parsed parts ->
+          let sides := [table.left, table.left, table.right]
+          let head  := ["name", "type", "bytes"]
+          table.aligned "  " sides [head, ..rows parts] |> print.text
+
+// A parameter of a field, or nothing.
+let parameter :=
+  | (field name : bytes) (own : [(bytes, bytes)]) : bytes ->
+    match fields.value_of field own with
+      | fields.missing    -> ""
+      | fields.found text -> match media.parse text with
+        | media.wrong  _  -> ""
+        | media.parsed it -> match media.parameter name it with
+          | fields.missing     -> ""
+          | fields.found value -> value
+
+let rows :=
+  | (parts : [multipart.part]) : [[bytes]] -> match parts with
+    | []              -> []
+    | [first, ..rest] -> [row first, ..rows rest]
+
+let row :=
+  | (it : multipart.part) : [bytes] ->
+    let multipart.part (fields := own, ..) := it
+    let length := match multipart.content it with
+      | multipart.holds data -> size data |> digits.decimal
+      | multipart.damaged    -> "damaged"
+      | multipart.unknown _  -> "?"
+    [parameter "content-disposition" "filename" own, kind own, length]
+
+let kind :=
+  | (own : [(bytes, bytes)]) : bytes ->
+    match fields.value_of "content-type" own with
+      | fields.missing    -> "text/plain"
+      | fields.found text -> match media.parse text with
+        | media.wrong  _  -> "?"
+        | media.parsed it ->
+          let media.media (name := name, ..) := it
+          name

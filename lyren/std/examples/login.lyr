@@ -1,0 +1,86 @@
+// What a browser does after a login: the answer sets two cookies and sends it to
+// another page. Print the request for that page, with the cookie that belongs there.
+let env.std.encoding.mime.fields
+
+let env.std.io.print
+
+let env.std.net.http
+let env.std.net.http.cookie
+let env.std.net.url
+
+let env.std.text.copy
+let env.std.text.maybe
+let env.std.text.split
+
+let answer := copy.concat [
+  "HTTP/1.1 303 See Other\r\n",
+  "Location: ../home?from=login#top\r\n",
+  "Set-Cookie: sid=31d4; Path=/; HttpOnly\r\n",
+  "Set-Cookie: admin=0; Path=/admin\r\n",
+  "Content-Length: 0\r\n",
+  "\r\n",
+]
+
+let form := "https://tea.example:8443/account/login"
+
+let main :=
+  | (_ : u32) -> match url.parse form with
+    | url.wrong (flaw := why, ..) -> url.explain why |> print.line
+    | url.parsed page -> match http.read_response "POST" answer 0 with
+      | http.bad_response (flaw := why, ..) -> http.explain why |> print.line
+      | http.answers (it := it, ..) ->
+        let http.response (fields := own, ..) := it
+        follow page own
+
+let follow :=
+  | (page : url.parts) (own : [(bytes, bytes)]) : u32 ->
+    match fields.value_of "location" own with
+      | fields.missing    -> print.line "It stays here."
+      | fields.found text -> match url.parse text with
+        | url.wrong (flaw := why, ..) -> url.explain why |> print.line
+        | url.parsed link             -> ask (url.resolve page link) own
+
+let ask :=
+  | (place : url.parts) (own : [(bytes, bytes)]) : u32 ->
+    let url.parts (path := path, ..) := place
+    let kept := fields.values_of "set-cookie" own |> pairs path
+    let sent := match cookie.text_of_sent kept with
+      | cookie.sent   text -> text
+      | cookie.unsent _    -> ""
+    let request := http.request (
+      method  := "GET",
+      target  := url.target_of place,
+      version := http.http_1_1,
+      fields  := [
+        ("Host", url.host_of place |> maybe.or_value ""), ("Cookie", sent),
+      ],
+      body     := "",
+      trailers := [],
+    )
+    match http.write_request request with
+      | http.written       text -> show text
+      | http.unfit         why  -> http.explain why |> print.line
+      | http.unfit_field   _    -> print.line "a field"
+      | http.unfit_trailer _    -> print.line "a trailer"
+
+let pairs :=
+  | (path : bytes) (texts : [bytes]) : [(bytes, bytes)] -> match texts with
+    | [] -> []
+    | [text, ..rest] -> match cookie.parse text with
+      | cookie.ignores  -> pairs path rest
+      | cookie.keeps it -> match cookie.covers_path (path_of it) path with
+        | false -> pairs path rest
+        | true  ->
+          let cookie.cookie (name := name, value := value, ..) := it
+          [(name, value), ..pairs path rest]
+
+let path_of :=
+  | (it : cookie.cookie) : bytes ->
+    let cookie.cookie (paths := paths, ..) := it
+    match paths with
+      | cookie.path text      -> text
+      | cookie.this_directory -> cookie.directory_of "/account/login"
+
+// The lines of a message end in \r\n. A terminal needs only the \n.
+let show :=
+  | (message : bytes) : u32 -> split.lines message |> copy.join "\n" |> print.line

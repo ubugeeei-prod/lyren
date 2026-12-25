@@ -1,0 +1,67 @@
+// Which files of a project does git take? The rules are those of a .gitignore, and the
+// last one that fits a file decides.
+let env.std.io.print
+
+let env.std.text.copy
+let env.std.text.find
+let env.std.text.pattern
+let env.std.text.split
+
+let text    := "# what a build makes\n*.o\nout/**\n!keep.o\nlogs/**\n"
+
+let files   := ["main.c", "main.o", "keep.o", "out/a.txt", "logs/x/y.log", "src/util.o"]
+
+let verdict := (
+  | taken
+  | left_out
+)
+
+let rule := (
+  | comment
+  | wants (glob : pattern.glob, then : verdict)
+)
+
+let main :=
+  | (_ : u32) -> show (split.lines text |> read_rules) files
+
+let show :=
+  | (rules : [rule]) (names : [bytes]) : u32 -> match names with
+    | [] -> 0
+    | [name, ..rest] ->
+      let _ := match judge rules name taken with
+        | taken    -> print.line name
+        | left_out -> 0
+      show rules rest
+
+let judge :=
+  | (rules : [rule]) (file : bytes) (so_far : verdict) : verdict -> match rules with
+    | [] -> so_far
+    | [first, ..rest] -> match first with
+      | comment -> judge rest file so_far
+      | wants (glob := glob, then := then) -> match pattern.matches glob file with
+        | true  -> judge rest file then
+        | false -> judge rest file so_far
+
+let read_rules :=
+  | (lines : [bytes]) : [rule] -> match lines with
+    | []             -> []
+    | [line, ..rest] -> [rule_of line, ..read_rules rest]
+
+let rule_of :=
+  | (line : bytes) : rule -> match size line with
+    | 0 -> comment
+    | _ when find.is_at "#" line 0 -> comment
+    | _ when find.is_at "!" line 0 -> copy.drop 1 line |> glob_of taken
+    | _                            -> glob_of left_out line
+
+// A rule without a / holds in every directory.
+let glob_of :=
+  | (then : verdict) (words : bytes) : rule ->
+    let anywhere := match split.once "/" words with
+      | split.parted _ -> words
+      | split.whole    -> copy.append "**/" words
+    match pattern.for_path anywhere with
+      | pattern.parsed glob -> wants (glob := glob, then := then)
+      | pattern.wrong (flaw := why, ..) ->
+        let _ := pattern.explain why |> print.line
+        comment
