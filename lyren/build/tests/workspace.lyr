@@ -195,6 +195,36 @@ let checkout_check :=
     ensure (same next seed) "Rebuilt compiler failed to reproduce itself.\n"
   )
 
+// A boot that stops names its step. It also shows what a compiler says, which
+// writes that to stdout, and leaves nothing behind.
+let boot_messages :=
+  | (work : u32) : u32 -> (
+    let dir   := under work "broken-boot";
+    let _     := system_call "mkdir\t" dir;
+    let _     := system_call "cp\t-R\t.config.lyr\t.x\tlyren\t" dir;
+    let entry := under dir "lyren/compiler/backends/native/process_entry.lyr";
+    let _     := save entry (append (file entry) (literal "let broken := unknown\n"));
+    let err   := failed_boot dir;
+    let _     := expect_text err "The unit bind does not compile: E";
+    let _ := expect_text err "\nlet broken := unknown\nThe boot stopped with status 1";
+    let _ := expect_text err "in the step \"Compiling bind and link\".\n";
+    let _ := system_call "rm\t" entry;
+    let gone := failed_boot dir;
+    let _    := expect_text gone "process_entry.lyr";
+    expect_text gone "in the step \"Joining the first units\".\n"
+  )
+
+let failed_boot :=
+  | (dir : u32) : u32 -> (
+    let status := capture_in (literal "bash\t.x/boot.sh") 0 dir;
+    let err    := stream 2;
+    let _      := ensure (0 < status) "A broken boot passed.\n";
+    let _      := ensure (length (stream 1) = 0) "A broken boot named an install.\n";
+    let left   := system_call "ls\t-A\t" (under dir ".work");
+    let _      := ensure (length left = 0) "A broken boot left files.\n";
+    err
+  )
+
 // Keep each additional test driver in its own native program. Only the
 // builder and process imports are shared with the workspace fixtures.
 let suite_program :=
@@ -322,6 +352,7 @@ let main :=
     let (tools, driver) := build_tools work traced;
     let _ := checkout_check driver tools;
     let _ := assert_cli driver 0 "test\t//editor:overloads" 0 "\n";
+    let _ := boot_messages work;
 
     let _   := program_suites work tools;
     let _   := profile_suite driver;

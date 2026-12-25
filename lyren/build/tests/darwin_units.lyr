@@ -1,72 +1,84 @@
 // Compile on Linux what a boot on Apple silicon binds, because no Mac runs in
-// CI. The texts come from the list of the boot, .x/darwin_units.lyr. C0 finds a
-// name that a unit misses or declares twice, and a line that asks for memory
-// behind another one.
+// CI. The texts come from the lists of the boot: .x/boot.sh joins the first tools
+// and .x/darwin_units.lyr has the others. C0 finds a name that a unit misses or
+// declares twice, and a line that asks for memory behind another one.
 let main :=
   | (_ : u32) -> (
     let _      := initialize_driver 0;
-    let c0     := under (arg 1) "c0_wide";
+    let tools  := arg 1;
+    let work   := under (arg 2) "darwin-units";
+    let _      := system_call "/bin/mkdir\t" work;
+    let c0     := under tools "c0_wide";
     let asking := compile_units c0 0 0;
     let _      := ensure (0 < asking) "No unit of a Mac asks for memory.\n";
-    let _      := expect_unit c0 "lyren-tools" (tools_text (arg 2));
-    let _      := expect_unit c0 "the pack" (unit_text (pack_paths 0));
+    let _      := compile_unit (literal "lyren-tools") c0 (tools_text work);
+    let first  := compile_first tools work;
+    let _      := compile_unit (literal "shim") c0 (loader_text work);
     let _      := refuse_late c0;
-    out (cat (digits darwin_unit_count) (literal " units of a Mac compile.\n") 0)
+    let count  := digits (darwin_unit_count + first + 2);
+    out (append count (literal " units of a Mac compile.\n"))
   )
 
-// Return n and how many units from i on ask for more than one MiB.
+// Return n and how many units from i on ask for more than one MiB. The fourth
+// byte of an image is the memory of its program in MiB.
 let compile_units :=
   | (c0 i n : u32) : u32 -> match i = darwin_unit_count with
     | true  -> n
     | false -> (
       let (name, _, text) := darwin_unit i;
-      let memory := expect_unit c0 name text;
-      let more   := match memory with
+      let image := compile_unit (literal name) c0 text;
+      let more  := match get (buffer (slice image 3 4), 0) with
         | 1 -> n
         | _ -> n + 1;
       compile_units c0 (i + 1) more
     )
 
-// The fourth byte of an image is the memory of its program in MiB.
-let expect_unit :=
-  | (c0 : u32) (name : bytes) (text : u32) : u32 -> (
-    let (status, answer) := compiled c0 text;
-    match status with
-      | 0 -> get (buffer (slice answer 3 4), 0)
-      | _ -> (
-        let _ := log (cat (literal name) (literal ": ") answer);
-        fail "A unit of a Mac does not compile.\n"
-      )
-  )
-
-let compiled :=
-  | (c0 text : u32) : (u32, u32) -> (
-    let fd     := io_result (host_memfd "unit\x00");
-    let _      := emit_data fd text;
-    let _      := position_fd fd 0;
-    let status := capture_fd c0 fd 0;
-    (status, stream 1)
-  )
-
 // The tools hold the digest of a checker that a boot has built. Any digest
 // serves here.
 let tools_text :=
-  | (work : u32) : u32 -> (
-    let dir  := under work "darwin-units";
-    let _    := system_call "/bin/mkdir\t" dir;
+  | (dir : u32) : u32 -> (
     let _    := save (under dir "check") 0;
     let half := literal "00000000000000000000000000000000";
     let _    := save (under dir "check.id") (append half half);
     tool_source dir "darwin.lyr\t"
   )
 
-// The program that a boot builds first, as .x/boot.sh joins it.
-let pack_paths :=
-  | (_ : u32) : u32 -> (
-    let host  := append (literal "lyren/cli/memory.lyr\t") (process_sources 0);
-    let steps := literal ".x/native_host.lyr\t.x/build_steps.lyr\t.x/workspace.lyr\t";
-    let lists := literal ".x/darwin_sources.lyr\t.x/darwin_units.lyr\t";
-    cat host steps (append lists (literal ".x/darwin_pack.lyr"))
+// Let the boot join the tools that it builds before the packer, and the painter
+// of its display. Return how many there are.
+let compile_first :=
+  | (tools work : u32) : u32 -> (
+    let _     := system_call "bash\t.x/boot.sh\t--mac-units\t" work;
+    let find  := cat (literal "find\t") work (literal "\t-name\t*.lyr");
+    let count := compile_files tools work (must_run find 0 0) 0 0;
+    let _     := ensure (0 < count) "The boot has joined no units.\n";
+    count
+  )
+
+let compile_files :=
+  | (tools work paths i n : u32) : u32 -> match i = length paths with
+    | true  -> n
+    | false -> (
+      let end  := line_end (buffer paths) i;
+      let more := compile_file tools work (slice paths i end);
+      compile_files tools work paths (end + 1) (n + more)
+    )
+
+// A Mac compiles the plain pair with the plain C0. The emitter has no main. It
+// starts the linkers and the shim.
+let compile_file :=
+  | (tools work path : u32) : u32 -> (
+    let plain := under work "plain_";
+    let start := slice path 0 (chunk (length path, length plain));
+    match true with
+      | _ when same path (under work "arm64.lyr") -> 0
+      | _ when same start plain -> compiles path (under tools "c0")
+      | _                       -> compiles path (under tools "c0_wide")
+  )
+
+let compiles :=
+  | (path c0 : u32) : u32 -> (
+    let _ := compile_unit path c0 (file path);
+    1
   )
 
 // The driver asks for memory. With a line in front of its text, C0 must refuse
@@ -74,7 +86,8 @@ let pack_paths :=
 let refuse_late :=
   | (c0 : u32) : u32 -> (
     let (_, _, text) := darwin_unit 3;
-    let (status, reason) := compiled c0 (append (literal "let first := 1\n") text);
-    let _ := ensure (status = 1) "C0 took a late line that asks for memory.\n";
-    ensure (is reason "E10@23\n") "C0 found another error in the wrong unit.\n"
+    let status := filter_status c0 (append (literal "let first := 1\n") text);
+    let _      := ensure (status = 1) "C0 took a late line that asks for memory.\n";
+    let reason := is (stream 1) "E10@23\n";
+    ensure reason "C0 found another error in the wrong unit.\n"
   )

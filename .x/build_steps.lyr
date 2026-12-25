@@ -3,14 +3,14 @@
 
 let assemble :=
   | (dir : u32) (id : bytes) (paths : u32) : u32 -> (
-    let image := compile_sources dir paths;
+    let image := compile_sources dir id paths;
     install_image dir id image (under dir "filter")
   )
 
 let compile_sources :=
-  | (dir paths : u32) : u32 -> (
+  | (dir : u32) (id : bytes) (paths : u32) : u32 -> (
     let source := unit_text paths;
-    run_filter (under dir "c0") (c0_source dir source)
+    compile_unit (literal id) (under dir "c0") (c0_source dir source)
   )
 
 // The text of a unit whose paths stand in this order.
@@ -41,15 +41,63 @@ let checked_output :=
       )
   )
 
+// Run a compiler on a unit. It answers a wrong one with a code and an offset,
+// such as E19@512, so name the unit and show the line.
+let compile_unit :=
+  | (name compiler unit : u32) : u32 -> match filter_status compiler unit with
+    | 0 -> checked_output compiler 0
+    | _ -> (
+      let _      := log (stream 2);
+      let answer := stream 1;
+      let what   := cat (literal "The unit ") name (literal " does not compile: ");
+      let _      := log (append what answer);
+      let _      := log (append (refused_line unit answer) (lf 0));
+      fail "Native workspace command failed.\n"
+    )
+
 // Keep intermediate sources and images out of the installed directory.
 // capture_fd closes the parent copy as soon as the child has its input.
-let run_filter :=
+let filter_status :=
   | (exe input : u32) : u32 -> (
     let fd := io_result (host_memfd "input\x00");
     let _  := emit_data fd input;
     let _  := position_fd fd 0;
-    checked_output exe (capture_fd exe fd 0)
+    capture_fd exe fd 0
   )
+
+// The line of the unit at the offset of an answer, or the last one for its end. A
+// compiler that ran out of fuel has given none.
+let refused_line :=
+  | (unit answer : u32) : u32 -> match length answer with
+    | 0 -> 0
+    | _ -> (
+      let reply := buffer (slice answer 0 (chunk (length answer, 24)));
+      let at    := chunk (answer_offset reply 0, length unit - 1);
+      let from  := at - chunk (at, 400);
+      let text  := buffer (slice unit from (chunk (from + 800, length unit)));
+      let start := line_start text (at - from);
+      slice unit (from + start) (from + line_end text start)
+    )
+
+let answer_offset :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> 0
+    | 64 -> offset_digits b (i + 1) 0
+    | _  -> answer_offset b (i + 1)
+
+let offset_digits :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let digit := get (b, i) - 48;
+    match digit with
+      | _ when digit < 10 -> offset_digits b (i + 1) (n * 10 + digit)
+      | _                 -> n
+  )
+
+let line_start :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when get (b, i - 1) = 10 -> i
+    | _                          -> line_start b (i - 1)
 
 let under :=
   | (dir : u32) (leaf : bytes) : u32 -> join dir (literal leaf)
@@ -60,6 +108,9 @@ let c0_source :=
   | (dir source : u32) : u32 -> match source with
     | _ when 122879 < length source -> run_filter (under dir "trim") source
     | _                             -> source
+
+let run_filter :=
+  | (exe input : u32) : u32 -> checked_output exe (filter_status exe input)
 
 // Cache identity covers the actual executable, including lowering changes.
 // Hash stdin so the installation path never enters a cache key.
@@ -75,16 +126,16 @@ let install_image :=
 
 let assemble_wide :=
   | (dir : u32) (id : bytes) (paths : u32) -> (
-    let image := compile_filter dir paths;
+    let image := compile_filter dir id paths;
     install_image dir id image (under dir "filter")
   )
 
 // A filter that checks much and emits little would run out of C0's tokens
 // first, so the packaged c0_wide compiles every filter but trim and lower.
 let compile_filter :=
-  | (dir paths : u32) : u32 -> (
+  | (dir : u32) (id : bytes) (paths : u32) : u32 -> (
     let source := run_filter (under dir "trim") (unit_text paths);
-    run_filter (under dir "c0_wide") source
+    compile_unit (literal id) (under dir "c0_wide") source
   )
 
 let stage_process :=
@@ -98,7 +149,7 @@ let stage_unit :=
 let link_process :=
   | (work dir : u32) (id : bytes) (source : u32) : u32 -> (
     let table := under work "unit.lrp";
-    let _     := save table (bind_unit work dir source);
+    let _     := save table (bind_unit work dir id source);
     let exe   := must_run (under work "link") table 0;
     let path  := under dir id;
     let _     := save_mode path exe 448;
@@ -106,16 +157,9 @@ let link_process :=
   )
 
 let bind_unit :=
-  | (work dir source : u32) : u32 -> (
-    let unit := under work "unit.lyr";
-    let _    := save unit source;
-    let _    := match source with
-      | _ when 122879 < length source -> (
-        let input := run_generator work dir (trim_source 0) unit;
-        save unit input
-      )
-      | _                             -> 0;
-    let table := must_run (under work "bind") unit 0;
+  | (work dir : u32) (id : bytes) (source : u32) : u32 -> (
+    let unit  := c0_source dir source;
+    let table := compile_unit (literal id) (under work "bind") unit;
     let tag   := slice table 0 4;
     let _     := ensure (is tag "LRP4") "Expected a current LRP4 binder.\n";
     table
@@ -124,7 +168,7 @@ let bind_unit :=
 // Build-time generators share a scratch executable outside the package.
 let run_generator :=
   | (work dir paths input : u32) : u32 -> (
-    let image := compile_sources dir paths;
+    let image := compile_sources dir "generator" paths;
     let lower := under dir "filter";
     let _     := install_image work "generator" image lower;
     must_run (under work "generator") input 0
