@@ -274,8 +274,8 @@ file and process permissions and no timeout. Bind only trusted sources.
   `host_dup` uses `dup2`. `host_wait` returns raw wait status. Open, slice
   transfers, dup and wait retry EINTR. Close never retries.
 - `host_exec` uses the exact path, passes an empty environment and restores
-  the stack on failure. `host_command` inherits the initial environment
-  and traps on failure. Use it only in the forked report child.
+  the stack on failure. `host_command` does the same with the initial
+  environment.
 - `host_monotonic` returns low seconds and nanoseconds from CLOCK_MONOTONIC.
   `host_memfd` validates the label, then uses an unlinked `tmpfile` and
   F_DUPFD_CLOEXEC. It needs temporary storage and two free descriptors

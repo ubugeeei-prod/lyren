@@ -81,7 +81,7 @@ These arguments must end the program with status 1 and both streams empty.
 | --- | --- | --- |
 | host | `offset`, `count` | Wrapped offset or excessive transfer |
 | host | `empty`, `nul`, `large` | Invalid packed vector or path |
-| report | `overflow`, `command`, `name` | Seek limit, failed exec, missing NUL |
+| report | `overflow`, `name` | Seek limit, missing NUL |
 
 ## Malformed images and runtime guards
 
