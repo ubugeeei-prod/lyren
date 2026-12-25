@@ -68,6 +68,27 @@ in places of one arrow are such a choice.
 | A main that gives one | unsupported `result` |
 | A letter that stands for a function which its own function puts in a place, as `wrap inc` with `wrap : a -> option a` | unsupported `input` |
 
+A function that holds another place stays unsupported on purpose. A place is a row of
+one size, so `g` in
+
+```lyren
+let f := some (| (n : u32) -> n + 1);
+let g := some (
+  | (n : u32) -> match f with
+    | some h -> h n * 2
+    | none   -> 0
+)
+```
+
+would be a row that contains another of its own size, and a loop could nest them without
+end. Two ways are open:
+
+- The inner row lies in storage behind a word. Chapter 28 forbids to take storage without
+  a word of the program: "Never infer cloning, heap promotion or reference counting". So
+  the program would have to name the storage and its lifetime.
+- Each arrow has a size of its own. Then a function may hold a place of another arrow, as
+  long as no arrow reaches itself. This needs no storage, but `f` and `g` above stay out.
+
 The checker refuses the first form in a place with a written arrow, where the function
 may be called again, and accepts it where none is written and one call follows, as in
 `match some (| (n : u32) -> n + eat b) with | some f -> f 1 | none -> 0`. An option, a

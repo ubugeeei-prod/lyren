@@ -27,8 +27,8 @@ let main :=
   [function](stored.md) or an option, a tuple or a record of these. An array of another
   type is unsupported.
 - An array and a `fin` may be the type of an input, of a result and of a
-  binding, and `ref (array t n)` that of an input. A constructor, a box, a cell, a
-  tuple, an option and a function value hold no array yet.
+  binding, and `ref (array t n)` that of an input. A constructor, a [box](holders.md), a
+  tuple and an option may hold an array, but a cell and a function value do not yet.
 - A numeral that is checked against `fin n` is a type error from `n` on. Nothing
   else makes a `fin` here, and no operator, match or hole reads one yet.
 - `mut (array t n)` and `mut (slice t n)` are the exclusive loans, see
@@ -190,8 +190,35 @@ takes one or two bytes of its block, also in a slice, a table, `stack.array` and
   slice each turn takes 1,480 steps of the fuel for a `u8`, 2,690 for a `u16` and 2,490
   for a `u32`.
 - **Not yet.** A tuple, a record, an option and a sum take a word for each part and tag,
-  a `fin` of 65,537 to 16,777,216 codes a whole word and a `fin 1` a byte, more than
-  `mem.size_of` says.
+  a `fin` of 65,537 to 16,777,216 codes a whole word and a `fin 1` a byte.
+  The [chapter](../.x/spec/24-layout.md) wants [less](#bytes-of-an-element).
+
+### Bytes of an element
+
+The bytes that an array and a vector took at 26414f566, and those that chapter 24 gives.
+`mem.size_of` agrees with the chapter where it has an answer: for numbers, `fin`, `bool`
+and options of these.
+
+| Element | Chapter 24 | Here |
+| --- | ---: | ---: |
+| `bool`, `u8`, `u16`, `u32`, `f32`, `u64`, `fin 200`, `fin 60000` | 1, 1, 2, 4, 4, 8, 1, 2 | the same |
+| `fin 1` | 0 | 1 in an array, 0 in a vector |
+| `fin 70000` | 3 | 4 |
+| `option bool`, `option (fin 254)`, `option u8`, `option (fin 256)`, `option (fin 70000)`, `option i16`, `option u32` | 1, 1, 2, 2, 3, 4, 8 | 8 |
+| `option (option bool)`, `option (option (fin 254))`, `option (option u32)` | 1, 1, 8 | 12 |
+| `option u64` | 16 | 12 |
+| A sum of three names, and an option of it | 1, 1 | 4, 8 |
+| `(u8, u8)`, `(u8, u32)` | 2, 8 | 8 |
+| `(u32, u64)` | 16 | 12 |
+| A record of four `bool`, and one of `u8`, `u64` and `u8` | 4, 16 | 16 |
+| `option (u8, u8)` | 3 | 12 |
+| `result u8 u8`, `result u32 u8` | 2, 8 | 8 |
+| `dot`, `circle u32` or `square (u16, u16)` | 8 | 12 |
+
+A constant table of four `option (fin 254)` took 32 bytes at 645eef556. A field of a sum
+and a box that need a block hold the same words there. `option u64` and `(u32, u64)`
+would grow from 12 to 16 bytes, since the chapter aligns the `u64`. A program sees none of
+this but in the memory that it needs.
 
 ## Constant tables
 
