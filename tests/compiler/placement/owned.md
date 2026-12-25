@@ -20,14 +20,16 @@ evaluator say of them.
 | owned_region | The option outlives the arena of its box. | rejected region at the arena |
 | owned_field | A sum that holds itself has a field of such a type. | `heap-N heap-3`, then `value 1` |
 | owned_lent | Two calls borrow such an option. | `heap+5 heap-5`, then `value 2` |
+| owned_lent_boxes | Patterns open boxes in a borrowed option, tuple and result, also below guards. | Each of the eight slots once, then `value ((1, 2, 0, 1), 25, (3, 4), 7, 8)` |
+| owned_lent_taken | A list would move out of the box in a borrowed option. | rejected type at `taken` |
 | owned_guard | An arm for such an option has a guard, which looks at the pair and moves nothing. | `heap-5` once, then `value 3` |
 | owned_shown | main gives such an option. | unsupported result at `main` |
 | owned_raised | `x?` where `err` carries a box. | unsupported expression |
 | owned_captured | A function value takes such an option, and drops it when it ends. | `heap+4 heap-4`, then `value 3` |
 | owned_state | A handler has an option and a result as inputs when its computation fails. | `heap-3 heap-2 heap-1`, then `value err 7` |
 
-The checker accepts all but two. It leaves owned_region unsupported `region` and
-owned_raised unsupported `effects`. Where a program passes the evaluator gives the same
+The checker accepts all but three. It leaves owned_region unsupported `region` and
+owned_raised unsupported `effects`, and rejects owned_lent_taken too. Where a program passes the evaluator gives the same
 value, except that it runs neither owned_captured nor owned_state. It runs
 owned_raised and owned_shown too: `err (box 7)` and `some (box 5)`.
 

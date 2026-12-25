@@ -27,6 +27,8 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
 - **Loans.** `ref (option (box u32))` is a copy of the words, as the loan of a
   [product](owners.md) is, and a match on it lends what the value holds. `keep` in
   `| (some b) _ -> b` may give that loan of the box back.
+  A pattern looks through that loan, so `some (box n)` reads the box where it is, and a
+  name for an owner in the box is a loan again. The same holds for `(a, box n)`.
 - **Vectors.** `vector.pop xs` of an element that owns something gives `some` with the
   element, which the vector has forgotten. `vector.push x xs` gives `err (x, oom)` with
   the element where the provider refuses.
