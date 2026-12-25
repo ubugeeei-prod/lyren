@@ -109,12 +109,12 @@ for it. The file is written last, so a refused module leaves no part of one.
 ## Programs
 
 [program_main.lyr](../../machine/program_main.lyr) makes a program of a module that has one
-export, `main` without inputs and results. Its target is `//coda:program`. Build
+export, `main` without inputs and results. Its target is `//coda:aarch64_macos`. Build
 it like the tool above, then turn an [example](../../examples/reverse.json) into a
 program that writes its input backwards.
 
 ```sh
-"$P/program" < coda/examples/reverse.json > "$P/reverse.o"
+"$P/aarch64_macos" < coda/examples/reverse.json > "$P/reverse.o"
 cc "$P/reverse.o" -o "$P/reverse"
 printf 'hello, world' | "$P/reverse"
 ```
@@ -161,7 +161,7 @@ before the boot of a Mac made any tool with Coda.
 C0 made images of five tools. The [lifter](../../lift/README.md) read them, the
 [passes](../../graph/README.md#optimize-a-module) `ranges share inputs line inline
 ranges share inputs line uncalled dead` changed the modules, and
-`//coda:program` lowered them. These programs keep all units, the room and every
+`//coda:aarch64_macos` lowered them. These programs keep all units, the room and every
 check that `ranges` cannot decide. The other programs come from the same images
 over the [lowerer of today](../../../lyren/compiler/backends/native/darwin_arm64.md).
 The table has millions of instructions and cycles, from 15 runs.
@@ -181,7 +181,7 @@ formatter 178.
 
 The object files have a fifth of the size: 98,074 bytes instead of 479,648 for
 C0. The way to them takes longer. For C0 the lifter needs 0.11 s, the passes
-0.66 s and `//coda:program` 0.19 s, where the lowerer of today needs 0.03 s.
+0.66 s and `//coda:aarch64_macos` 0.19 s, where the lowerer of today needs 0.03 s.
 
 Both kinds were compared on more inputs. The output, the status and the line for
 the user agreed each time.

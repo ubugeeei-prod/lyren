@@ -158,6 +158,28 @@ requirements on functions through inlining, cloning and LTO. Reject
 unsupported reachable operations before code emission. Repeat the audit
 on imported objects and final code.
 
+### Names of targets
+
+A target of machine code is a processor and a system. They are two choices, and the
+name has both, the processor first, as in `aarch64_macos` and `x64_linux`.
+
+1. The processor decides about instructions, registers, the order of bytes and the
+   [features](#features-of-the-processor) that each program may use. The system decides
+   how a program starts and ends, how it asks for something, and the format of its file.
+   What one has to know about the other is in one module for the pair.
+2. [One table](../../build/targets.lyr) has the names. The build tool, its errors and
+   the tools that write machine code take them from there. A profile names a target by
+   the constructor of the same name in `env.std.build`, so an unknown target is a scope
+   error, as any other name. `native` stands for the target of the machine that builds.
+3. A target is *supported* when the toolchain has built itself there and that build
+   gives the same bytes again. Until then its state is *programs only*, and no profile
+   can name it. The [page of the targets](../../../coda/targets/README.md) has the states.
+4. The choice is made during the build. A program holds nothing of other targets and does
+   not ask at run time which one it has.
+
+The key in a binding, such as `x86_64-linux-none`, also names an environment of C and is
+not one of these names.
+
 ### Features of the processor
 
 A function that needs an instruction which not every processor of the target has asks
@@ -181,7 +203,7 @@ let sum : ref (slice f32) -> f32 :=
    `sum_avx2` without a test. The value takes no room and may be passed on and kept,
    and it opens no other feature than those that `f` includes.
 3. A profile states what its target guarantees, as in
-   `linux_x64 (features := [avx2])`, and vouches for it. There both functions give
+   `x64_linux (features := [avx2])`, and vouches for it. There both functions give
    `some`, and no test is left at run time. On a target that permits no detection
    `cpu.find` answers what the target guarantees.
 4. The answer of `cpu.find` is the same for a whole run, so it is no effect. It is no

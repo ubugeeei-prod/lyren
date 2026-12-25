@@ -6,12 +6,12 @@ This directory lowers a [module](../../graph/README.md) with a `main`. With the 
 [Each boot](#the-tools-of-a-boot) makes the filters of `lyren` this way.
 
 ```sh
-for tool in lift optimize program_x64; do
+for tool in lift optimize x64_linux; do
   lyren build "//coda:$tool" --profile release
 done
 P=.work/release/coda
 "$P/lift" < tool.b0 > tool.json
-{ echo all; cat tool.json; } | "$P/optimize" | "$P/program_x64" > tool
+{ echo all; cat tool.json; } | "$P/optimize" | "$P/x64_linux" > tool
 chmod +x tool
 ```
 
@@ -52,7 +52,7 @@ narrow it down to an input.
 
 ## Programs of lyren build
 
-A profile with `optimize := true` and the backend `native` or `linux_x64 ()` makes
+A profile with `optimize := true` and the backend `native` or `x64_linux ()` makes
 its binaries this way. The profile `release` of this repository is one.
 
 ```sh

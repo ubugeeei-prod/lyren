@@ -49,7 +49,7 @@ behavior a line there:
 
 A new file needs a target in the [configuration](../../../coda/.config.lyr).
 The suites join files by their imports and never read it, so build one program
-with the driver, `"$lyren" build //coda:program --profile dev`.
+with the driver, `"$lyren" build //coda:aarch64_macos --profile dev`.
 
 CI also sends each filter of the compiler through Coda with
 [coda_tools.lyr](../../../lyren/build/tests/coda_tools.lyr). After a change of the

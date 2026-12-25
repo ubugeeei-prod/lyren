@@ -1,7 +1,8 @@
 # Processors
 
 What Coda knows about one processor is in a directory here. The
-[system](../system/README.md) that a program runs on is a choice of its own.
+[system](../system/README.md) that a program runs on is a choice of its own. Both
+together are a [target](../targets/README.md).
 
 | Directory | Processor | Systems | What it writes |
 | --- | --- | --- | --- |
@@ -81,8 +82,8 @@ differ from it, the lowerer writes a test or another instruction.
    and checks the choice of registers.
 3. Add the modules of the second table. For Linux the module `linux` has the numbers
    and steps that [start.lyr](../system/linux/start.lyr) puts together.
-4. Add a list to [targets](../targets/) with one file of the processor and one of the
-   system in front of [program_main.lyr](../machine/program_main.lyr). A build finds the
-   others by import. Add the targets to the [configuration](../.config.lyr).
+4. [Add the target](../targets/README.md#add-a-target). Its list has one file of the
+   processor and one of the system in front of
+   [program_main.lyr](../machine/program_main.lyr).
 5. Run the modules of the other suites and compare them with the interpreter, as
    [suite 69](../../tests/compiler/coda/x64/README.md) does.

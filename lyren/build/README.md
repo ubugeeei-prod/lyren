@@ -405,8 +405,8 @@ let dev := profile (name := "dev", backend := native)
 | Generated profile | Binary output under `.work/PROFILE/app/` |
 | --- | --- |
 | `dev`, `release` | `main` for the build host, selected on each invocation |
-| `darwin_arm64` | `main` as arm64 Mach-O on Darwin arm64 |
-| `linux_x64` | Standalone Linux x86-64 ELF `main`, including cross-builds |
+| `aarch64_macos` | `main` as arm64 Mach-O on Darwin arm64 |
+| `x64_linux` | Standalone Linux x86-64 ELF `main`, including cross-builds |
 | `b0` | `main.b0` for native lowering |
 | `wasm1`, `wasip1`, `wasip2`, `wasip3` | `main.wasm` with the selected profile |
 
@@ -476,14 +476,14 @@ rebuild.
 
 ## A linker of a profile
 
-A profile whose backend is `linux_x64 ()` uses the built-in standalone ELF
+A profile whose backend is `x64_linux ()` uses the built-in standalone ELF
 emitter. The `linker` field replaces the native lowering and the final
 link with a program of the project:
 
 ```lyren
 let link   := ["lyren", "exec", "native driver.lyr"]
 
-let custom := profile (name := "custom", backend := linux_x64 (linker := link))
+let custom := profile (name := "custom", backend := x64_linux (linker := link))
 
 let {public} demo := workspace (
   members  := [member (name := "app", path := "app")],
