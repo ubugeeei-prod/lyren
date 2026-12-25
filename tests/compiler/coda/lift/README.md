@@ -21,6 +21,9 @@ numbers_zero | numbers | 1000000 < 5 0 > 5,5,0,0,0,1, | trap
 
 No line states how many units a program spends, because that changes with C0.
 
+[joined.lyr](programs/joined.lyr) has two sums that become an `and`. The suite counts
+them, since a program does the same without.
+
 A line of [tools.txt](tools.txt) names a tool of this repository and the file
 that it reads. The tool runs in the interpreter of Coda for that.
 
@@ -32,6 +35,12 @@ jump_behind | turns | record 289 12 268 | unsupported record 289
 ```
 
 `record` has the place, the operation and the operand of a record, `byte` the
-offset and the value of a byte, and `size` cuts the image. If C0 gives
-[turns.lyr](programs/turns.lyr) or [arms.lyr](programs/arms.lyr) other records,
-the places here have to follow.
+offset and the value of a byte, and `size` cuts the image.
+
+A line of [changed.txt](changed.txt) has such changes, too, but the image still
+runs. The parts behind them are the input, the output and the end. A branch enters
+the sum of [entered.lyr](programs/entered.lyr) there, so it must not become an `and`.
+
+If C0 gives [turns.lyr](programs/turns.lyr), [arms.lyr](programs/arms.lyr) or
+[entered.lyr](programs/entered.lyr) other records, the places in these two tables
+have to follow.

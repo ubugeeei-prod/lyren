@@ -16,7 +16,8 @@
 // graph suites. The lines of tools.txt are `NAME | TOOL | FILE`, where a tool
 // of this repository reads the file.
 //
-// The lines of refused.txt have the parts `NAME | PROGRAM | EDITS | ANSWER`.
+// The lines of changed.txt are `NAME | PROGRAM | EDITS | INPUT | OUTPUT | END`. The
+// lines of refused.txt have the parts `NAME | PROGRAM | EDITS | ANSWER`.
 // An edit is `record PLACE CODE OPERAND`, `byte PLACE VALUE` or `size BYTES`
 // for the image, with ", " before the next one. The answer is the last line
 // of the lifter.
@@ -28,7 +29,9 @@ let main :=
     let _     := in_child dir "tools" built;
     let runs  := every_line dir (lift_file "runs.txt") lifted;
     let _     := report runs " programs did the same as modules\n";
-    let tools := every_line dir (lift_file "tools.txt") carried;
+    let _     := in_child dir "joined" counted;
+    let _     := every_line dir (lift_file "changed.txt") changed_run;
+    let tools := every_line dir (lift_file "tools.txt")   carried;
     let _     := report tools " runs of tools did the same as modules\n";
     let edits := every_line dir (lift_file "refused.txt") refused;
     report edits " changed images were refused\n"
@@ -40,14 +43,18 @@ let task := (
   | lifted
   | carried
   | refused
+  | counted
+  | changed_run
 )
 
 let answer_line :=
   | (dir line : bytes) (use : task) : u32 -> match use with
-    | built   -> build_tools dir
-    | lifted  -> lift_line dir line
-    | carried -> carry_line dir line
-    | refused -> refuse_line dir line
+    | built       -> build_tools dir
+    | lifted      -> lift_line dir line
+    | carried     -> carry_line dir line
+    | refused     -> refuse_line dir line
+    | counted     -> count_joined dir line
+    | changed_run -> change_line dir line
 
 let build_tools :=
   | (dir : bytes) : u32 -> (
@@ -70,6 +77,22 @@ let lift_line :=
     compare dir input length most image
   )
 
+// The changed image still runs, and its module does the same.
+let change_line :=
+  | (dir line : bytes) : u32 -> (
+    let _      := program (part line 1) |> make_image dir;
+    let image  := with_edits (image_path dir |> load) (part line 2) 0;
+    let _      := save (image_path dir) image;
+    let _      := make_module dir;
+    let length := size image;
+    let input  := append_bytes dir "input";
+    let _      := part line 3 |> save input;
+    let most   := 1000000;
+    let ended  := image_outcome dir input length most;
+    let _      := must_end ended (part line 4) (part line 5);
+    compare dir input length most ended
+  )
+
 let carry_line :=
   | (dir line : bytes) : u32 -> (
     let length := part line 1 |> prepare dir;
@@ -83,11 +106,36 @@ let carry_line :=
 let prepare :=
   | (dir path : bytes) : u32 -> (
     let length := make_image dir path;
+    let _      := make_module dir;
+    length
+  )
+
+let make_module :=
+  | (dir : bytes) : u32 -> (
     let module := append_bytes dir "module.json";
     let _      := run dir (append_bytes dir "lift") (image_path dir) module 0;
     let _      := observe_file dir (append_bytes dir "check") module 0 (alloc 0);
     let _      := through_passes dir module;
-    length
+    0
+  )
+
+// Two sums of the program are those that become an instruction, if C0 makes the records
+// for them that the lifter knows.
+let count_joined :=
+  | (dir name : bytes) : u32 -> (
+    let _     := program name |> prepare dir;
+    let count := append_bytes dir "module.json" |> load |> joins_from 0 0;
+    count = 2 |> demand "it joins bits " (digits count)
+  )
+
+let joins_from :=
+  | (n i : u32) (module : bytes) : u32 -> (
+    let at := find module 91 i;
+    match size module - at with
+      | 0 -> n
+      | _ -> match slice module at (at + 6) |> same "[\"and\"" with
+        | true  -> joins_from (n + 1) (at + 1) module
+        | false -> joins_from n (at + 1) module
   )
 
 let image_outcome :=

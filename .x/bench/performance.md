@@ -262,3 +262,22 @@ The Lyren ELF was 21,059 bytes. The packed CLI occupied 1,413,056 bytes
 and the separate static bootstrap seed 4,048 bytes. The four-profile
 workspace used 180 KiB of allocated disk. Compiler build RSS was 6,296
 KiB on a miss and 5,556 KiB on a hit.
+
+## Operators on bits · 2026-12-25
+
+The machine of the boots on Linux above. S0 has no operator on bits, so a program adds sixteen
+digits for `x & y`. Since these changes the [lowerer for
+Linux](../../lyren/compiler/backends/native/README.md#compact-linux-programs) and the
+[lifter of Coda](../../coda/lift/README.md) make one instruction of them. Times are the
+shortest of 15 runs or more, and the revisions took turns.
+
+| Program | Before (ms) | After (ms) | Instructions before | After |
+| --- | ---: | ---: | ---: | ---: |
+| 2,000,000 rounds with one `^`, from `lyr build` through the generator | 78.3 | 10.0 | 930.0 M | 134.0 M |
+| The same rounds without it | 8.5 | 8.5 | 120.0 M | 120.0 M |
+| FNV-1a of 480,000 bytes and CRC-32 of 60,000 with the [library of S0](../../lyren/std/checksum/), development profile | 11.5 | 4.7 | 215.6 M | 76.3 M |
+| The same through Coda | 5.2 | 2.2 | 70.3 M | 24.2 M |
+
+Tono asks the library for sets of slots. Its three measured questions take 1, 2 and 5
+percent fewer instructions than before. In the evaluator of `lyr exec` the same sum
+made no difference that a clock could see, so its loop stays.
