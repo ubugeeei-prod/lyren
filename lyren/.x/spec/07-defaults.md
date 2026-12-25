@@ -14,8 +14,8 @@ let retry_count := new u8 with
   | (n : u8) -> n
 
 let retries := retry_count ()
-let custom := retry_count 5
-let saved := u8 3
+let custom  := retry_count 5
+let saved   := u8 3
 ```
 
 In the next dialect, write `new representation with` followed by one or

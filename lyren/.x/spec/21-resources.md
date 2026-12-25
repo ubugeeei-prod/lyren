@@ -52,7 +52,7 @@ with fresh binders and the standard resolved operations. Local names cannot redi
 
 ```lyren
 match input with
-  | ok value -> value
+  | ok value  -> value
   | err cause -> fail cause
 ```
 

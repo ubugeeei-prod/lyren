@@ -273,7 +273,7 @@ let select :=
   | (xs : ref (array u8 4)) (flag : bool) -> (
     let i := mut (nat 2);
     let _ := match flag with
-      | true -> (i := 0; ())
+      | true  -> (i := 0; ())
       | false -> (i := 3; ());
     let now : nat := i;
     xs[now]

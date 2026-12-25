@@ -32,8 +32,8 @@ slots and a provider that permits repeated use, the following constructs
 two leaves in `r` with the previous provider restored between calls.
 
 ```lyren
-let local := alloc r
-let first := with local (leaf 1)
+let local  := alloc r
+let first  := with local (leaf 1)
 let second := with local (leaf 2)
 ```
 

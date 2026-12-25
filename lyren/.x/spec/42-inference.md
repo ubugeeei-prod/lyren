@@ -58,8 +58,8 @@ let pick :=
   | (x : u8)  : bool -> true
   | (x : u32) : u32  -> x
 
-let small := apply pick (u8 7)
-let wide := (apply pick) (u32 7)
+let small   := apply pick (u8 7)
+let wide    := (apply pick) (u32 7)
 let delayed := apply (| n -> pick n) (u32 7)
 ```
 
@@ -95,7 +95,7 @@ is required.
 
 ```lyren
 let ambiguous : bool := apply pick 7
-let fixed := apply pick (u8 7)
+let fixed   := apply pick (u8 7)
 let pending := apply pick
 let ready : u32 -> u32 := apply pick
 ```
@@ -120,8 +120,8 @@ let probe : {f : type 0 -> type 0} -> f u8 -> f bool -> (f u8, f bool) :=
   | x y -> (x, y)
 
 let inferred := probe (some (u8 7))
-let written := probe {f := option} (some (u8 7))
-let fixed := probe {f := (| _ -> option u8)} (some (u8 7))
+let written  := probe {f := option} (some (u8 7))
+let fixed    := probe {f := (| _ -> option u8)} (some (u8 7))
 ```
 
 Both `option` and the constant function send `u8` to `option u8`.

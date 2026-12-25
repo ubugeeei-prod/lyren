@@ -69,13 +69,13 @@ let env.std.encoding.json
 // The line of a position in a request, or 0.
 let line_of :=
   | (request : bytes) : u32 -> match json.parse request with
-    | json.wrong _    -> 0
+    | json.wrong  _   -> 0
     | json.parsed doc -> match json.find "/params/line" doc json.root with
       | json.missing    -> 0
       | json.found line -> match json.integer_of doc line with
-        | json.natural word -> word
-        | json.negative _   -> 0
-        | json.other        -> 0
+        | json.natural  word -> word
+        | json.negative _    -> 0
+        | json.other         -> 0
 ```
 
 | Function | Answer |

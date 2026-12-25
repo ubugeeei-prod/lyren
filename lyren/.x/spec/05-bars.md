@@ -53,7 +53,7 @@ let select :=
         | some b -> (a | b)
         | none   -> a
     )
-    | none -> 0
+    | none   -> 0
 ```
 
 ## Editor contract

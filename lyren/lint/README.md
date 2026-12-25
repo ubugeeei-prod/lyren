@@ -206,11 +206,11 @@ arguments, give the group a type or extract a helper with a clear purpose.
 ```lyren
 let choose :=
   | (
-    enabled : bool,
-    when_enabled : u32,
+    enabled       : bool,
+    when_enabled  : u32,
     when_disabled : u32
   ) : u32 -> match enabled with
-    | true -> when_enabled
+    | true  -> when_enabled
     | false -> when_disabled
 ```
 
