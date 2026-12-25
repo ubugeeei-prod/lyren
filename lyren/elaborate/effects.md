@@ -68,6 +68,11 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   never generalizes what can be written. So such a use is unsupported until the
   local states its type, as `let held : cell (u32 -> u32 / log) := cell (make 1)`
   does.
+- **Alternatives.** The first arm of a match and the first element of an array give the
+  type of the others, unless one is written. So `[loud, calm]` holds functions that may
+  log, and `[calm, loud]` is a type error at `loud`. Chapter 28 joins the effects of all
+  alternatives of a computation. No rule says that two function types join, so none
+  do. [Issue #3165](https://github.com/ubugeeei-prod/lyren/issues/3165) asks for one.
 - **Handlers.** `with h (e)` evaluates the handler `h` once, then checks
   `e` as a computation of its own, as
   [handler values](../.x/spec/28-computation.md#handler-values) asks.
