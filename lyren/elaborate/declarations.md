@@ -430,7 +430,8 @@ let main :=
   `both (| x -> x) (some 3, some true)`, and the input of a pipeline comes
   first there too. Where a local stands on both sides the order stays, since
   one of them may move it. The type of that argument only proposes `f`. If the
-  rest of the call does not fit it, the call is unsupported `generic`.
+  rest of the call does not fit it, the call is unsupported `generic`. The type
+  expected of the call comes after all arguments.
 - **Handed on.** An input that is the argument itself keeps its binders. So with
   a `t` of type `{a : type} -> f a -> g a` the call `use t` tells the
   constructors that `use` leaves open. The same holds for a parameter such as
