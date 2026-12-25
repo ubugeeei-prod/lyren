@@ -255,7 +255,8 @@ let open_use :=
 // it, the parameter's name and the type. An array literal has a row, too, where its
 // elements may each tell a part of their type alone: told_alone, its node and the type
 // of an element. So has a let, see ask_value: told_alone, the name that it binds and
-// the type of its value. A zero follows the last one.
+// the type of its value. So has a comptime e, see tell_stage, with its own node and
+// type. A zero follows the last one.
 let write_given :=
   | (b e : bytes) (i count : u32) : u32 -> match i with
     | _ when i = count -> write_word 0
@@ -264,9 +265,13 @@ let write_given :=
       let about := load_word b (row + 8);
       let _     := match row_code b row with
         | 14 when gives_type e about -> (
-          let _ := write_word (load_word b (row + 4));
+          let start := load_word b (row + 4);
+          let left  := match start = told_alone with
+            | true  -> 256
+            | false -> 64;
+          let _ := write_word start;
           let _ := write_word (type_second e about);
-          write_type e (type_first e about) 64
+          write_type e (type_first e about) left
         )
         | 9 -> (
           let literal := load_word b (row + 4);
@@ -311,10 +316,14 @@ let write_captures :=
 //   4  bool, string, () or str, by its number in types.lyr
 //   5  option t
 //   6  result t e, or (a | b) by a one
-//   7  a tuple
+//   7  a tuple without labels
 //   8  one of the failures of the language, by its number in masks.lyr
 //   9  a part that nothing settled, so any type fits it
 //   10 box t
+//   11 a tuple with labels, which are the first half of its parts
+//   12 a label, by a name node that spells it
+//   13 an array of a known length, by its length, and the type of its elements
+//   14 fin n for a known n, by it
 //
 // left bounds how much a type may write that names the same part more than once.
 let write_type :=
@@ -347,11 +356,23 @@ let write_type :=
         let _ := write_type e first (left / 2);
         write_type e (type_second e t) (left / 2)
       )
-      | 44 when unlabelled e t -> (
+      | 44 when labels_untold e t -> write_head 0 0 0
+      | 44 -> (
         let count := chain_length e t 0;
-        let _     := write_head 7 0 count;
+        let _     := match component_label e t with
+          | 0 -> write_head 7 0 count
+          | _ -> (
+            let _ := write_head 11 0 (count * 2);
+            write_labels e t
+          );
         write_chain e t count (left / 2)
       )
+      | 46 when closed_index (index_of e t) -> (
+        let _ := write_head 13 (index_of e t) 1;
+        write_type e first (left - 1)
+      )
+      | 36 when closed_index (settled_index e first) ->
+        write_head 14 (settled_index e first) 0
       | 1  -> write_head 4 1     0
       | 3  -> write_head 4 3     0
       | 4  -> write_head 4 4     0
@@ -394,9 +415,16 @@ let chain_length :=
     | 0 -> count
     | _ -> chain_length e (type_second e t) (count + 1)
 
-// Whether no part of a product has a name.
-let unlabelled :=
-  | (e : bytes) (t : u32) : bool -> match t with
-    | 0 -> true
-    | _ when 0 < component_label e t -> false
-    | _                              -> unlabelled e (type_second e t)
+// The reader takes at most 64 parts, so a tuple with more than 32 labels has no row.
+let labels_untold :=
+  | (e : bytes) (t : u32) : bool -> match component_label e t with
+    | 0 -> false
+    | _ -> 32 < chain_length e t 0
+
+let write_labels :=
+  | (e : bytes) (t : u32) : u32 -> match t with
+    | 0 -> 0
+    | _ -> (
+      let _ := write_head 12 (component_label e t) 0;
+      write_labels e (type_second e t)
+    )

@@ -46,8 +46,8 @@ let main :=
   Where the type of the array is known, its elements have that type, and another
   number of them is a type error. Without one, the checker tells the type of elements
   that have parts, as in `[err true, ok (u64 1)]`, where each element leaves a part
-  open. [told.lyr](told.lyr) reads it. Where a part is a function, a loan, an array or a
-  type of the storage, as a box, the first element that leaves nothing open tells the type
+  open. [told.lyr](told.lyr) reads it. Where a part is a function, a loan or a type
+  of the storage, as a box, the first element that leaves nothing open tells the type
   of all, as it does for elements without parts.
 - **Copying.** An array copies if its elements do
   ([chapter 21](../.x/spec/21-resources.md#copying)), and no write to one copy shows in
