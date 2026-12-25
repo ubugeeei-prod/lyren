@@ -65,12 +65,13 @@ A product may be the payload of a constructor of a
 
 ## Not yet
 
-No chapter says how a product matches through a loan, nor whether a component
-that has to be a loan borrows a place by itself, as an argument does, so both
-are unsupported. So are `=` on products, a component by its position, as `p.0`,
-where a pattern takes the product apart, and labels in an input without a
-signature, as in `| ((x := n, y := m) : point) -> n`: a match takes a record
-apart, which such a clause is not.
+No chapter says whether a component that has to be a loan borrows a place by
+itself, as an argument does, so that is unsupported. So are a record matched
+through a loan, an input `(p, q)` that is a loan of a product, `=` on products,
+a component by its position, as `p.0`, where a pattern takes the product apart,
+and labels in an input without a signature, as in
+`| ((x := n, y := m) : point) -> n`: a match takes a record apart, which such a
+clause is not.
 
 A product with labels is made, passed and given back, but not taken apart: a
 component by its label, as `p.x`, a pattern with labels and an update of one are

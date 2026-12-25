@@ -239,25 +239,29 @@ let plain_fields :=
 
 // A pattern (p, q) takes a product apart and a pattern (x := p, y := q) a
 // record, see check_fields. Labels and positions never stand for each other,
-// so each is a type error at what the other matches. No chapter says how a
-// product matches through a loan, and a subject still unknown tells no parts.
-// No pattern takes a product with labels apart yet.
+// so each is a type error at what the other matches. A record through a loan is
+// unsupported yet, and a subject still unknown tells no parts. No pattern takes
+// a product with labels apart yet.
 let tuple_pattern :=
   | (b e : bytes) (tuple subject at : u32) : u32 -> (
     let element := first_child b tuple;
     let labeled := node_kind b element = tree_assignment;
     let s       := resolve e subject;
-    let kind    := type_kind e s;
+    let held    := match type_kind e s with
+      | 8 -> shown_type e s
+      | _ -> s;
+    let kind := type_kind e held;
     match kind with
       | _ when elaborate_failed e -> 0
-      | 44 when one_labeled e s labeled ->
+      | 44 when one_labeled e held labeled ->
         reject_rule e rule_type (node_start b element)
-      | 44 when labeled      -> unsupported e missing_pattern at
-      | 44 when descend e at -> ascend e (component_patterns b e element s at)
+      | 44 when labeled -> unsupported e missing_pattern at
+      | 44 when descend e at ->
+        ascend e (component_patterns b e element s held at)
       | 44             -> 0
       | _ when labeled -> check_fields b e tuple subject at
-      | _ when 0 < fields_of e s   -> check_fields b e tuple subject at
-      | _ when kind - type_ref < 2 -> unsupported e missing_pattern at
+      | _ when 0 < fields_of e s            -> check_fields b e tuple subject at
+      | _ when type_kind e s - type_ref < 2 -> unsupported e missing_pattern at
       | 11 -> unsupported e missing_pattern at
       | _  -> reject_rule e rule_type at
   )
@@ -269,20 +273,29 @@ let one_labeled :=
     | false -> 0 < component_label e product
 
 let component_patterns :=
-  | (b e : bytes) (element product at : u32) : u32 -> (
+  | (b e : bytes) (element subject product at : u32) : u32 -> (
     let mark := binding_count e;
-    let _    := match match_components b e element product product 1 with
+    let _    := match match_components b e element subject product 1 with
       | true  -> 0
       | false -> reject_rule e rule_type at;
     bound_once b e mark (binding_count e)
   )
 
 // Whether the patterns from element on are as many as the components of a
-// product from the one numbered n on.
+// product from the one numbered n on. A part behind a loan may hold each loan of
+// the whole.
 let match_components :=
   | (b e : bytes) (element whole product n : u32) : bool -> match element with
     | 0 -> product = 0
     | _ when product = 0 -> false
+    | _ when type_kind e whole = type_ref -> (
+      let part := shown_part e whole (type_first e product) (node_start b element);
+      let _    := match part with
+        | 0 -> 0
+        | _ -> check_pattern b e element part;
+      match_components b e (next_sibling b element) whole (type_second e product)
+        (n + 1)
+    )
     | _ -> (
       let part := type_first e product;
       let (first, stop) := enter_part e whole (part_digit n) part;

@@ -273,7 +273,8 @@ the [values](../.x/tests/ownership/borrows/values.lyr) that keep a loan, the
 [parts](../.x/tests/ownership/borrows/parts.lyr) of values, what the
 [elements](../.x/tests/ownership/borrows/elements.lyr) of arrays hold, what
 functions and futures [give](../.x/tests/ownership/borrows/given.lyr) and what
-their bodies [hold](../.x/tests/ownership/borrows/held.lyr) at once, who may use a
+their bodies [hold](../.x/tests/ownership/borrows/held.lyr) at once, what a
+[pattern](../.x/tests/ownership/borrows/shown.lyr) lends, who may use a
 function that [changes](../.x/tests/ownership/borrows/alone.lyr) something, the
 loans of [tasks](../.x/tests/ownership/borrows/tasks.lyr), also those that
 nobody [awaits](../.x/tests/ownership/borrows/drops.lyr), the parts that a call

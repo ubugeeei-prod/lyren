@@ -432,8 +432,9 @@ written result, so `let b : bool := 3;` is rejected for type at `3` and
 `let a := arena 3;` opens a [local provider](lowering.md) for the rest. A match takes an
 integer subject and arms, guarded or not: numerals of its type that no
 earlier arm without a guard names, then a final `_` or name, which binds
-the value for its arm, as in `match k with | 0 -> leaf 7 | n -> leaf n`. A text, a
-loan and a function take names alone. A match on a local of a declared sum reads it through a shared loan, as in
+the value for its arm, as in `match k with | 0 -> leaf 7 | n -> leaf n`. A text and a
+function take names alone, and so does a loan of anything but a declared sum. A match on
+a local of a declared sum or on a loan of one reads it through a shared loan, as in
 `match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
 names a constructor of the sum with a pattern for each field, or is a
 final `_` or name. The pattern of a field is what its type takes, to any
@@ -638,8 +639,7 @@ type around a call, as `greet (same "Lyren")` for a `str` input, a type paramete
 stands for a loan, `cell a` before an argument gives `a` its type, guarded arms of a
 sum that owns a slot, `decide`, an equality of anything but integers and bools or as a
 value, an arm that moves an owned value from outside the match where another arm keeps
-it for what follows, reading a handle field through a loan without consuming the
-value, a division of 128 bits, `>>` of a signed integer, `==` and `!=`, since [chapter
+it for what follows, a division of 128 bits, `>>` of a signed integer, `==` and `!=`, since [chapter
 10](../.x/spec/10-elaboration.md#binding-update-and-equality) gives this dialect no
 default `==`, a chain such as `a < b < c`, an order on anything but numbers and the
 other operators, `/` of integers, `float 16` and `float 128`, a floating number in a

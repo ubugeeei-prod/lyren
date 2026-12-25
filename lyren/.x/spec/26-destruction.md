@@ -161,7 +161,8 @@ let sum : ref list -> u32 :=
    below it is a [strict subterm](08-recursion.md#inductive-computation),
    and sum ends.
 
-The cases stand with [everyday programs](../tests/evaluation/programs/loans.lyr).
+The cases stand with [everyday programs](../tests/evaluation/programs/loans.lyr) and
+[what a pattern lends](../tests/ownership/borrows/shown.lyr).
 
 ### Numbers behind a loan
 

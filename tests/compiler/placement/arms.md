@@ -16,6 +16,13 @@ goes, so the lines of a run show the order.
 | given_inner | A match gives its arm the value, but that arm ends before the function does. | unsupported expression at `b` |
 | given_newer | Both arms move a tree that is older than one that stays. A failure in an arm would drop them in the wrong order. | unsupported expression at `a` |
 
+Two more look at a value through a loan, and their arms take nothing:
+
+| Program | Shows | Observed |
+| --- | --- | --- |
+| shown_boxes | A function names the boxes of a list twice before the list is taken apart. | No box goes before `heap-5 heap-4` at the end, then `value 4` |
+| shown_temporary | A pattern looks two levels into a tree that is made for the call. | The tree goes after the call, `heap-4` to `heap-1`, then `value 14` |
+
 The rows given_early, given_late and given_none of the
 [adjacent cases](README.md#adjacent-cases) let a request fail before the move, after it
 and in an arm without one.
