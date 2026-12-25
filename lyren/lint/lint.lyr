@@ -4,85 +4,52 @@ let env.std.io.print
 let env.std.text.ascii
 let env.std.text.scan
 
-let field :=
-  | (prefix value : u32) -> (
-    let mark := write prefix;
-    print.decimal value
+// A run reads one source, or many behind a zero byte and a record separator.
+// Each of the many comes as its path, NUL, its text and NUL, as the files for a
+// rule of a repository do. It gets its findings and NUL. Any other text that
+// starts with a zero byte is empty.
+let main :=
+  | (_ : u32) : u32 -> (
+    let b     := alloc 196610;
+    let first := read 0;
+    match first with
+      | 0 -> match read 0 with
+        | 30 -> sources b (read 0)
+        | _  -> 0
+      | _ -> source b first 0
   )
 
-let warn :=
-  | (id line col : u32) -> (
-    let code   := field 76 id;
-    let row    := field 64 line;
-    let offset := field 58 col;
-    write 10
-  )
+let sources :=
+  | (b : bytes) (path : u32) : u32 -> match path with
+    | 4294967295 -> 0
+    | 0 -> (
+      let _ := source b (read 0) 0;
+      let _ := write 0;
+      sources b (read 0)
+    )
+    | _ -> sources b (read 0)
 
-// The two keywords that the rules follow. Every other name, such as leh
-// or matct, is no keyword.
-let keyword := (
-  | let_keyword
-  | match_keyword
-  | no_keyword
-)
+// A source over 65535 bytes gets L5 alone. File length is a repository rule, so
+// the linter only skips the rest.
+let source :=
+  | (b : bytes) (x i : u32) : u32 -> match x with
+    | 0          -> ended b i
+    | 4294967295 -> ended b i
+    | _ when i = 65535 -> (
+      let _ := skip (read 0);
+      warn 5 1 1
+    )
+    | _ -> (
+      let _ := put (b, i, x);
+      source b (read 0) (i + 1)
+    )
 
-// The letters of let, of matc and of env. as little.load packs them. A
-// literal to compare with would take space in the arena at every name.
-let let_word  := 7628140
-
-let matc_word := 1668571501
-
-let env_word  := 779513445
-
-let keyword_at :=
-  | (b : bytes) (i end : u32) : keyword -> match end - i with
-    | 3 when little.load b i % 16777216 = let_word -> let_keyword
-    | 5 when little.load b i = matc_word -> match get (b, i + 4) with
-      | 104 -> match_keyword
-      | _   -> no_keyword
-    | _                                  -> no_keyword
-
-// The end of a line, or of the text at its zero sentinel.
-let line_stop := scan.until_any 0 10 13
-
-// The end of a literal, after its closing quote. A line ending ends it too,
-// even behind a backslash.
-let quoted :=
-  | (b : bytes) (i quote : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 10 -> i
-    | 13 -> i
-    | 92 -> match get (b, i + 1) with
-      | 0  -> i + 1
-      | 10 -> i + 1
-      | 13 -> i + 1
-      | _  -> quoted b (i + 2) quote
-    | _ when get (b, i) = quote -> i + 1
-    | _                         -> quoted b (i + 1) quote
-
-let next_code :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 0  -> i
-    | 47 -> match get (b, i + 1) with
-      | 47 -> next_code b (line_stop b i)
-      | _  -> i
-    | _ when get (b, i) < 33 -> next_code b (i + 1)
-    | _                      -> i
-
-// What stands in parentheses. A let opens a block, whose lets start new
-// expressions.
-let group := (
-  | block
-  | expression
-)
-
-let group_at :=
-  | (b : bytes) (p : u32) : group -> (
-    let i := next_code b p;
-    match keyword_at b i (scan.past_name b i) with
-      | let_keyword   -> block
-      | match_keyword -> expression
-      | no_keyword    -> expression
+// The rules look up to six bytes past the end. A longer source before this one
+// has left its own there.
+let ended :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let _ := little.store b 0 (little.store b 0 i);
+    lint b
   )
 
 // Only an exact first-line directive opts in. No new host protocol.
@@ -91,6 +58,27 @@ let width_mode := (
   | checking
   | reported
 )
+
+let margin   := new (u32, u32, u32, width_mode)
+
+let nesting  := new (u32, u32, u32)
+
+let location := new (u32, u32)
+
+// Two declarations need a blank line between them, but imports may form a
+// group.
+let distance := (
+  | apart
+  | adjacent
+)
+
+let lint :=
+  | (b : bytes) : u32 -> (
+    let mode  := directive b "// lint: width=88" 0;
+    let left  := scan.past_blanks b 0;
+    let first := margin (1, 0, left, mode);
+    walk (b, left, first, nesting (0, 0, 0), apart, 0)
+  )
 
 let directive :=
   | (b marker : bytes) (i : u32) : width_mode -> match true with
@@ -102,169 +90,16 @@ let directive :=
     | _ when get (b, i) = get (marker, i) -> directive b marker (i + 1)
     | _                                   -> disabled
 
-let next_width :=
-  | (mode : width_mode) -> match mode with
-    | disabled -> disabled
-    | checking -> checking
-    | reported -> checking
-
-// Only code contributes a warning. A name may straddle the limit.
-// For a token after whitespace or a literal, point at the token itself.
-let width :=
-  | (x : u32, line : u32, col : u32) -> match x with
-    | 34             -> checking
-    | 39             -> checking
-    | _ when 127 < x -> checking
-    | _ -> (
-      let at := match col with
-        | _ when col < 89 -> 89
-        | _               -> col;
-      let finding := warn 6 line at;
-      reported
-    )
-
-let margin   := new (u32, u32, u32, width_mode)
-
-let nesting  := new (u32, u32, u32)
-
-let location := new (u32, u32)
-
-// Restore the enclosing expression depth at the matching close.
-let open_group :=
-  | (b : bytes) (i raw depth : u32) (loc : location) -> (
-    let location (line, col) := loc;
-    let saved := put (b, 65536 + raw, depth % 256);
-    match group_at b (i + 1) with
-      | block -> 0
-      | expression -> (
-        let warning := match depth with
-          | 3 -> warn 1 line col
-          | _ -> 0;
-        depth + 1
-      )
-  )
-
-let pop_matches :=
-  | (b : bytes) (active indent : u32) : u32 -> match active with
-    | 0 -> 0
-    | _ when get (b, 131072 + active) < indent -> active
-    | _                                        -> pop_matches b (active - 1) indent
-
-let enter_match :=
-  | (b : bytes) (active indent : u32) (loc : location) -> (
-    let location (line, col) := loc;
-    let level := match indent with
-      | _ when indent < 255 -> indent
-      | _                   -> 255;
-    let saved      := put (b, 131073 + active, level);
-    let diagnostic := match active with
-      | 3 -> warn 2 line col
-      | _ -> 0;
-    active + 1
-  )
-
-let line_start :=
-  | (b : bytes) (i x : u32) -> match x with
-    | 13 when get (b, i + 1) = 10 -> i + 2
-    | _                           -> i + 1
-
-let check_bar :=
-  | (b : bytes) (i first prev : u32) (loc : location) -> (
-    let location (line, col) := loc;
-    match prev with
-      | 124              -> 0
-      | 61               -> 0
-      | _ when i = first -> 0
-      | _ when get (b, i + 1) = 124 -> 0
-      | _ when get (b, i + 1) = 62  -> 0
-      | _                           -> warn 3 line col
-  )
-
-// A run of three or more quotes before a line break opens a multiline
-// string, as lyren/syntax/lexer.lyr reads it. Give the run's width, or 0.
-let text_run :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let run := scan.past 34 b i;
-    match get (b, run) with
-      | _ when run - i < 3 -> 0
-      | 10                 -> run - i
-      | 13                 -> run - i
-      | _                  -> 0
-  )
-
-// The lines of a multiline string from s are text, never code. Find the
-// line of indentation and exactly the opening run that closes it, and give
-// its number, its start, its run and the offset after the run. Without one
-// the text runs to the end of the source.
-let text_end :=
-  | (b : bytes) (s delimiter line : u32) : (u32, u32, u32, u32) -> (
-    let indent := scan.past_blanks b s;
-    let run    := scan.past 34 b indent;
-    let stop   := line_stop b s;
-    match true with
-      | _ when run - indent = delimiter -> (line, s, indent, run)
-      | _ when get (b, stop) = 0        -> (line, s, stop,   stop)
-      | _ -> text_end b (line_start b stop (get (b, stop))) delimiter (line + 1)
-  )
-
-// Whether the line from i imports, as let env.std.build.(tool) does. A
-// scope can stand before the path. A binding of a path, let env.NAME :=
-// VALUE, has its colon after it.
-let starts_import :=
-  | (b : bytes) (i : u32) : bool -> (
-    let path := past_scope b (i + 4);
-    match little.load b path - env_word with
-      | 0 -> ends_import (get (b, path_end b (path + 4)))
-      | _ -> false
-  )
-
-let past_scope :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 123 -> 2 + scan.until_any 0 10 125 b i
-    | _   -> i
-
-let ends_import :=
-  | (40 : u32) : bool -> true
-  | (x  : u32) : bool -> x - 10 < 4
-
-let path_end :=
-  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
-    | 46 -> path_end b (i + 1)
-    | _ when ascii.name (get (b, i)) -> path_end b (i + 1)
-    | _                              -> i
-
-// The start of the declaration that ends before i. Its later lines are
-// indented or start with a closing parenthesis.
-let declaration_start :=
-  | (b : bytes) (i : u32) : u32 -> (
-    let start := scan.back_until 10 b (i - 1);
-    match start with
-      | 0 -> 0
-      | _ -> match get (b, start) with
-        | 32 -> declaration_start b start
-        | 41 -> declaration_start b start
-        | _  -> start
-  )
-
-// Two declarations need a blank line between them, but imports may form a
-// group.
-let distance := (
-  | apart
-  | adjacent
+// The two keywords that the rules follow. Every other name, such as leh
+// or matct, is no keyword.
+let keyword := (
+  | let_keyword
+  | match_keyword
+  | no_keyword
 )
 
-let grouped :=
-  | (b : bytes) (i : u32) : bool -> match i with
-    | _ when starts_import b i -> starts_import b (declaration_start b i)
-    | _                        -> false
-
-// A declaration on the line after another.
-let close_declaration :=
-  | (b : bytes) (i line col : u32) (above : distance) : u32 -> match above with
-    | apart    -> 0
-    | adjacent -> match i with
-      | _ when grouped b i -> 0
-      | _                  -> warn 4 line col
+// The end of a line, or of the text at its zero sentinel.
+let line_stop := scan.until_any 0 10 13
 
 // Enter at the next token or line ending. Skip indentation only once.
 let walk :=
@@ -349,61 +184,226 @@ let walk :=
       )
   )
 
-let lint :=
-  | (b : bytes) -> (
-    let mode  := directive b "// lint: width=88" 0;
-    let left  := scan.past_blanks b 0;
-    let first := margin (1, 0, left, mode);
-    walk (b, left, first, nesting (0, 0, 0), apart, 0)
-  )
+let line_start :=
+  | (b : bytes) (i x : u32) : u32 -> match x with
+    | 13 when get (b, i + 1) = 10 -> i + 2
+    | _                           -> i + 1
 
-// A run reads one source, or many behind a zero byte and a record separator.
-// Each of the many comes as its path, NUL, its text and NUL, as the files for a
-// rule of a repository do. It gets its findings and NUL. Any other text that
-// starts with a zero byte is empty.
-let main :=
-  | (_ : u32) : u32 -> (
-    let b     := alloc 196610;
-    let first := read 0;
-    match first with
-      | 0 -> match read 0 with
-        | 30 -> sources b (read 0)
-        | _  -> 0
-      | _ -> source b first 0
-  )
+let next_width :=
+  | (mode : width_mode) : width_mode -> match mode with
+    | disabled -> disabled
+    | checking -> checking
+    | reported -> checking
 
-let sources :=
-  | (b : bytes) (path : u32) : u32 -> match path with
-    | 4294967295 -> 0
-    | 0 -> (
-      let _ := source b (read 0) 0;
-      let _ := write 0;
-      sources b (read 0)
-    )
-    | _ -> sources b (read 0)
-
-// A source over 65535 bytes gets L5 alone. File length is a repository rule, so
-// the linter only skips the rest.
-let source :=
-  | (b : bytes) (x i : u32) : u32 -> match x with
-    | 0          -> ended b i
-    | 4294967295 -> ended b i
-    | _ when i = 65535 -> (
-      let _ := skip (read 0);
-      warn 5 1 1
-    )
-    | _ -> (
-      let _ := put (b, i, x);
-      source b (read 0) (i + 1)
-    )
-
-// The rules look up to six bytes past the end. A longer source before this one
-// has left its own there.
-let ended :=
+// A run of three or more quotes before a line break opens a multiline
+// string, as lyren/syntax/lexer.lyr reads it. Give the run's width, or 0.
+let text_run :=
   | (b : bytes) (i : u32) : u32 -> (
-    let _ := little.store b 0 (little.store b 0 i);
-    lint b
+    let run := scan.past 34 b i;
+    match get (b, run) with
+      | _ when run - i < 3 -> 0
+      | 10                 -> run - i
+      | 13                 -> run - i
+      | _                  -> 0
   )
+
+// The lines of a multiline string from s are text, never code. Find the
+// line of indentation and exactly the opening run that closes it, and give
+// its number, its start, its run and the offset after the run. Without one
+// the text runs to the end of the source.
+let text_end :=
+  | (b : bytes) (s delimiter line : u32) : (u32, u32, u32, u32) -> (
+    let indent := scan.past_blanks b s;
+    let run    := scan.past 34 b indent;
+    let stop   := line_stop b s;
+    match true with
+      | _ when run - indent = delimiter -> (line, s, indent, run)
+      | _ when get (b, stop) = 0        -> (line, s, stop,   stop)
+      | _ -> text_end b (line_start b stop (get (b, stop))) delimiter (line + 1)
+  )
+
+let pop_matches :=
+  | (b : bytes) (active indent : u32) : u32 -> match active with
+    | 0 -> 0
+    | _ when get (b, 131072 + active) < indent -> active
+    | _                                        -> pop_matches b (active - 1) indent
+
+// The end of a literal, after its closing quote. A line ending ends it too,
+// even behind a backslash.
+let quoted :=
+  | (b : bytes) (i quote : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 10 -> i
+    | 13 -> i
+    | 92 -> match get (b, i + 1) with
+      | 0  -> i + 1
+      | 10 -> i + 1
+      | 13 -> i + 1
+      | _  -> quoted b (i + 2) quote
+    | _ when get (b, i) = quote -> i + 1
+    | _                         -> quoted b (i + 1) quote
+
+// The letters of let, of matc and of env. as little.load packs them. A
+// literal to compare with would take space in the arena at every name.
+let let_word  := 7628140
+
+let matc_word := 1668571501
+
+let env_word  := 779513445
+
+let keyword_at :=
+  | (b : bytes) (i end : u32) : keyword -> match end - i with
+    | 3 when little.load b i % 16777216 = let_word -> let_keyword
+    | 5 when little.load b i = matc_word -> match get (b, i + 4) with
+      | 104 -> match_keyword
+      | _   -> no_keyword
+    | _                                  -> no_keyword
+
+// A declaration on the line after another.
+let close_declaration :=
+  | (b : bytes) (i line col : u32) (above : distance) : u32 -> match above with
+    | apart    -> 0
+    | adjacent -> match i with
+      | _ when grouped b i -> 0
+      | _                  -> warn 4 line col
+
+let grouped :=
+  | (b : bytes) (i : u32) : bool -> match i with
+    | _ when starts_import b i -> starts_import b (declaration_start b i)
+    | _                        -> false
+
+// Whether the line from i imports, as let env.std.build.(tool) does. A
+// scope can stand before the path. A binding of a path, let env.NAME :=
+// VALUE, has its colon after it.
+let starts_import :=
+  | (b : bytes) (i : u32) : bool -> (
+    let path := past_scope b (i + 4);
+    match little.load b path - env_word with
+      | 0 -> ends_import (get (b, path_end b (path + 4)))
+      | _ -> false
+  )
+
+let past_scope :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 123 -> 2 + scan.until_any 0 10 125 b i
+    | _   -> i
+
+let ends_import :=
+  | (40 : u32) : bool -> true
+  | (x  : u32) : bool -> x - 10 < 4
+
+let path_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 46 -> path_end b (i + 1)
+    | _ when ascii.name (get (b, i)) -> path_end b (i + 1)
+    | _                              -> i
+
+// The start of the declaration that ends before i. Its later lines are
+// indented or start with a closing parenthesis.
+let declaration_start :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let start := scan.back_until 10 b (i - 1);
+    match start with
+      | 0 -> 0
+      | _ -> match get (b, start) with
+        | 32 -> declaration_start b start
+        | 41 -> declaration_start b start
+        | _  -> start
+  )
+
+let warn :=
+  | (id line col : u32) : u32 -> (
+    let code   := field 76 id;
+    let row    := field 64 line;
+    let offset := field 58 col;
+    write 10
+  )
+
+let field :=
+  | (prefix value : u32) : u32 -> (
+    let mark := write prefix;
+    print.decimal value
+  )
+
+let enter_match :=
+  | (b : bytes) (active indent : u32) (loc : location) : u32 -> (
+    let location (line, col) := loc;
+    let level := match indent with
+      | _ when indent < 255 -> indent
+      | _                   -> 255;
+    let saved      := put (b, 131073 + active, level);
+    let diagnostic := match active with
+      | 3 -> warn 2 line col
+      | _ -> 0;
+    active + 1
+  )
+
+let check_bar :=
+  | (b : bytes) (i first prev : u32) (loc : location) : u32 -> (
+    let location (line, col) := loc;
+    match prev with
+      | 124              -> 0
+      | 61               -> 0
+      | _ when i = first -> 0
+      | _ when get (b, i + 1) = 124 -> 0
+      | _ when get (b, i + 1) = 62  -> 0
+      | _                           -> warn 3 line col
+  )
+
+// What stands in parentheses. A let opens a block, whose lets start new
+// expressions.
+let group := (
+  | block
+  | expression
+)
+
+// Restore the enclosing expression depth at the matching close.
+let open_group :=
+  | (b : bytes) (i raw depth : u32) (loc : location) : u32 -> (
+    let location (line, col) := loc;
+    let saved := put (b, 65536 + raw, depth % 256);
+    match group_at b (i + 1) with
+      | block -> 0
+      | expression -> (
+        let warning := match depth with
+          | 3 -> warn 1 line col
+          | _ -> 0;
+        depth + 1
+      )
+  )
+
+let group_at :=
+  | (b : bytes) (p : u32) : group -> (
+    let i := next_code b p;
+    match keyword_at b i (scan.past_name b i) with
+      | let_keyword   -> block
+      | match_keyword -> expression
+      | no_keyword    -> expression
+  )
+
+let next_code :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 47 -> match get (b, i + 1) with
+      | 47 -> next_code b (line_stop b i)
+      | _  -> i
+    | _ when get (b, i) < 33 -> next_code b (i + 1)
+    | _                      -> i
+
+// Only code contributes a warning. A name may straddle the limit.
+// For a token after whitespace or a literal, point at the token itself.
+let width :=
+  | (x : u32, line : u32, col : u32) : width_mode -> match x with
+    | 34             -> checking
+    | 39             -> checking
+    | _ when 127 < x -> checking
+    | _ -> (
+      let at := match col with
+        | _ when col < 89 -> 89
+        | _               -> col;
+      let finding := warn 6 line at;
+      reported
+    )
 
 let skip :=
   | (x : u32) : u32 -> match x with

@@ -7,20 +7,24 @@ let env.std.text.copy
 let env.std.text.find
 let env.std.text.scan
 
-// Report the one-based source line, then trap so that no partial suite
-// is mistaken for a translation.
-let invalid :=
-  | (line : u32) : u32 -> (
-    let _ := print.text    "\nT1@";
-    let _ := print.decimal line;
-    let _ := write 10;
-    write 256
-  )
+let line_stop  := scan.until_either 0 10
 
-let require :=
-  | (ok : bool) (line : u32) : u32 -> match ok with
-    | true  -> 0
-    | false -> invalid line
+let field_stop := scan.until_any 0 9 10
+
+// Read the mark, then hide it from every later scan.
+let main :=
+  | (_ : u32) -> (
+    let b      := alloc 1000016;
+    let _      := ingest b 0 1;
+    let mark   := mark_at b 0;
+    let place  := field_stop b (mark + 1);
+    let base   := line_field (b, place);
+    let module := line_start b 0 (line_field (b, field_stop b (place + 1)));
+    let _      := put (b, mark, 0);
+    let _      := header b 0;
+    let _      := suite (b, 0, 1, base, module);
+    entry (b, mark)
+  )
 
 // Read the whole suite with the sources of its libraries. They still hold
 // their comments, which lyren drops from a unit above the 655359 bytes of C0,
@@ -43,7 +47,20 @@ let ingest :=
       )
   )
 
-let line_stop := scan.until_either 0 10
+let require :=
+  | (ok : bool) (line : u32) : u32 -> match ok with
+    | true  -> 0
+    | false -> invalid line
+
+// Report the one-based source line, then trap so that no partial suite
+// is mistaken for a translation.
+let invalid :=
+  | (line : u32) : u32 -> (
+    let _ := print.text    "\nT1@";
+    let _ := print.decimal line;
+    let _ := write 10;
+    write 256
+  )
 
 // lyren marks the suite's own file on a final line that starts with byte 1:
 // the path to report, then behind tabs the input line on which that file
@@ -61,8 +78,6 @@ let mark_at :=
         | _ -> mark_at b (end + 1)
     )
 
-let field_stop := scan.until_any 0 9 10
-
 // The number behind the tab at i, or 1 when no tab is there.
 let line_field :=
   | (b : bytes, i : u32) : u32 -> match get (b, i) with
@@ -73,29 +88,6 @@ let line_start :=
   | (b : bytes) (i line : u32) : u32 -> match line with
     | 1 -> i
     | _ -> line_start b (line_stop b i + 1) (line - 1)
-
-let escaped :=
-  | (x : u32) : u32 -> (
-    let _ := print.text "\\x";
-    let _ := digits.symbol (x / 16) |> write;
-    digits.symbol (x % 16) |> write
-  )
-
-// Copy the path into a string literal. Printable ASCII other than the
-// quote and the backslash stays as it is. Any other byte becomes a \x
-// escape, so no path can end the literal and continue as code.
-let path_literal :=
-  | (b : bytes) (i end : u32) : u32 -> match end - i with
-    | 0 -> 0
-    | _ -> (
-      let x := get (b, i);
-      let _ := match x with
-        | 34                 -> escaped x
-        | 92                 -> escaped x
-        | _ when x - 32 < 95 -> write x
-        | _                  -> escaped x;
-      path_literal b (i + 1) end
-    )
 
 // The header that asks for memory has to open the unit, in front of the
 // runtime. So print it first, on a line that the driver looks for, and leave
@@ -120,44 +112,58 @@ let header :=
       | _                                         -> 0
   )
 
-let code_end :=
-  | (b : bytes) (i end : u32) : u32 -> match true with
-    | _ when i = end     -> end
-    | _ when comment b i -> i
-    | _                  -> code_end b (i + 1) end
-
-let comment :=
-  | (b : bytes) (i : u32) : bool -> match get (b, i) with
-    | 47 -> get (b, i + 1) = 47
-    | _  -> false
-
-// main starts the run with the path of the suite's file, which is empty
-// without a mark.
-let entry :=
-  | (b : bytes, mark : u32) : u32 -> (
-    let path := mark + 1;
-    let _    := print.text "\nlet main :=\n  | (_ : u32) : u32 ->\n";
-    let _    := print.text "    suite_steps (suite_start \"";
-    let _    := path_literal b path (field_stop b path);
-    print.text "\", 0)\n"
-  )
-
-// What the generated code uses of the runtime, which is a module. Imports
-// come first, so this one goes to the start of the suite's module. It ends
-// at its first blank line, from which lyren test --profile counts the lines.
-let import_runtime :=
-  | (_ : u32) : u32 -> (
-    let _ := print.text "let env.deps.test.test_runtime.(\n";
-    let _ := print.text "  suite_case, suite_close, suite_expect, suite_live, ";
-    print.text "suite_start,\n  suite_total,\n)\n\n"
-  )
-
 let skip :=
   | (b : bytes) (i : u32) : u32 -> match get (b, i) with
     | 32 -> skip b (i + 1)
     | 9  -> skip b (i + 1)
     | 13 -> skip b (i + 1)
     | _  -> i
+
+let comment :=
+  | (b : bytes) (i : u32) : bool -> match get (b, i) with
+    | 47 -> get (b, i + 1) = 47
+    | _  -> false
+
+let code_end :=
+  | (b : bytes) (i end : u32) : u32 -> match true with
+    | _ when i = end     -> end
+    | _ when comment b i -> i
+    | _                  -> code_end b (i + 1) end
+
+// What the suite has opened so far. Only a case with an assertion may end.
+let progress := (
+  | no_case
+  | bare_case
+  | checked_case
+)
+
+let suite :=
+  | (b : bytes, pos : u32, line : u32, base : u32, module : u32) : u32 -> (
+    let p   := skip b pos;
+    let raw := line_stop b p;
+    let end := trim b p raw;
+    let _   := require (0 < get (b, p)) line;
+    match p with
+      | _ when find.is_slice "env.test (" b p end -> (
+        // A mark that is right names a module which starts before its suite.
+        let _        := require (module < pos + 1) line;
+        let start    := skip b (raw + 1);
+        let last     := line_stop b start;
+        let limit    := trim b start last;
+        let imported := find.is_slice "let env.test.(expect, to_be);" b start limit;
+        let _        := require imported (line + 1);
+
+        // The helpers before env.test, then the generated step table.
+        let _ := print.part b 0 module;
+        let _ := import_runtime 0;
+        let _ := print.part b module pos;
+        let _ := print.text "\nlet suite_step :=\n";
+        let _ := print.text "  | (suite_run : bytes, suite_index : u32) : bool -> ";
+        let _ := print.text "match suite_index with\n";
+        body b (last + 1) (line + 2) no_case 0 base
+      )
+      | _ -> suite (b, raw + 1, line + 1, base, module)
+  )
 
 let trim :=
   | (b : bytes) (p end : u32) : u32 -> match end - p with
@@ -168,119 +174,14 @@ let trim :=
       | 13 -> trim b p (end - 1)
       | _  -> end
 
-let title_end :=
-  | (b : bytes) (i line : u32) : u32 -> match get (b, i) with
-    | 34 -> i + 1
-    | 92 -> invalid line
-    | _ when get (b, i) < 32 -> invalid line
-    | _                      -> title_end b (i + 1) line
-
-// Copy the case title with its quotes, which makes it a string literal.
-let title :=
-  | (b : bytes) (name line : u32) : u32 ->
-    print.part b name (title_end b (name + 1) line)
-
-// A quoted literal hides its bytes from the search for a token.
-let region := (
-  | code
-  | quoted
-)
-
-// Find the infix token outside quoted literals and nested expressions.
-let separator :=
-  | (b : bytes) (i end line depth : u32) (at : region) : u32 -> (
-    let _ := require (i < end) line;
-    match at with
-      | quoted -> match get (b, i) with
-        | 34 -> separator b (i + 1) end line depth code
-        | 92 -> separator b (i + 2) end line depth quoted
-        | _  -> separator b (i + 1) end line depth quoted
-      | code   -> match get (b, i) with
-        | 34               -> separator b (i + 1) end line depth quoted
-        | 40               -> separator b (i + 1) end line (depth + 1) code
-        | 41               -> separator b (i + 1) end line (depth - 1) code
-        | _ when 0 < depth -> separator b (i + 1) end line depth code
-        | 32 when find.is_at " to_be " b i -> i
-        | _                                -> separator b (i + 1) end line depth code
-  )
-
-// Every step of the suite is one arm of the generated table suite_step:
-// its index, then the runtime call that opens a case, checks one
-// expectation or closes the case. An expectation's arm adds a guard.
-let arm :=
-  | (index : u32) : u32 -> (
-    let _ := print.text    "    | ";
-    let _ := print.decimal index;
-    print.text " -> "
-  )
-
-// | expect LEFT to_be RIGHT becomes a step that evaluates
-// suite_expect suite_run LINE COLUMN (LEFT) (RIGHT) while its case
-// is not filtered out. LINE counts from base, the input line on which the
-// suite's file starts, and COLUMN is that of expect.
-let assertion :=
-  | (b : bytes) (pos p end line index base : u32) : u32 -> (
-    let _     := require (get (b, p) = 124) line;
-    let _     := require (base - 1 < line) line;
-    let start := skip b (p + 1);
-    let _     := require (find.is_at "expect " b start) line;
-    let left  := skip b (start + 7);
-    let to_be := separator b left end line 0 code;
-    let right := skip b (to_be + 7);
-    let _     := require (right < end) line;
-    let _     := print.text    "    | ";
-    let _     := print.decimal index;
-    let _     := print.text    " when suite_live suite_run -> suite_expect suite_run ";
-    let _     := print.decimal (line + 1 - base);
-    let _     := print.text " ";
-    let _     := print.decimal (start - pos + 1);
-    let _     := print.text " (";
-    let _     := print.part b left to_be;
-    let _     := print.text ") (";
-    let _     := print.part b right end;
-    print.text ")\n"
-  )
-
-// A case opens with its title, which the runtime keeps for the report.
-let open_case :=
-  | (b : bytes) (name line index : u32) : u32 -> (
-    let _ := arm index;
-    let _ := print.text "suite_case suite_run ";
-    let _ := title b name line;
-    print.text "\n"
-  )
-
-// What the suite has opened so far. Only a case with an assertion may end.
-let progress := (
-  | no_case
-  | bare_case
-  | checked_case
-)
-
-// Close the open case and return the next step index.
-let finish_case :=
-  | (line : u32) (open : progress) (index : u32) : u32 -> match open with
-    | no_case   -> invalid line
-    | bare_case -> invalid line
-    | checked_case -> (
-      let _ := arm index;
-      let _ := print.text "suite_close suite_run\n";
-      index + 1
-    )
-
-// The last arm passes over a filtered case's expectations and ends the
-// table after its steps. The loop runs the table from index 0 until a
-// step returns false. It calls itself in tail position, so a suite of
-// any length runs in constant call depth.
-let finish_suite :=
-  | (steps : u32) : u32 -> (
-    let _ := print.text    "    | _ -> suite_index < ";
-    let _ := print.decimal steps;
-    let _ := print.text    "\n\nlet suite_steps :=\n";
-    let _ := print.text    "  | (suite_run : bytes, suite_index : u32) : u32 ->\n";
-    let _ := print.text    "    match suite_step (suite_run, suite_index) with\n";
-    let _ := print.text "      | true  -> suite_steps (suite_run, suite_index + 1)\n";
-    print.text "      | false -> suite_total suite_run\n"
+// What the generated code uses of the runtime, which is a module. Imports
+// come first, so this one goes to the start of the suite's module. It ends
+// at its first blank line, from which lyren test --profile counts the lines.
+let import_runtime :=
+  | (_ : u32) : u32 -> (
+    let _ := print.text "let env.deps.test.test_runtime.(\n";
+    let _ := print.text "  suite_case, suite_close, suite_expect, suite_live, ";
+    print.text "suite_start,\n  suite_total,\n)\n\n"
   )
 
 // index is the next step and base the first line of the suite's file.
@@ -325,6 +226,27 @@ let body :=
       )
   )
 
+// Close the open case and return the next step index.
+let finish_case :=
+  | (line : u32) (open : progress) (index : u32) : u32 -> match open with
+    | no_case   -> invalid line
+    | bare_case -> invalid line
+    | checked_case -> (
+      let _ := arm index;
+      let _ := print.text "suite_close suite_run\n";
+      index + 1
+    )
+
+// Every step of the suite is one arm of the generated table suite_step:
+// its index, then the runtime call that opens a case, checks one
+// expectation or closes the case. An expectation's arm adds a guard.
+let arm :=
+  | (index : u32) : u32 -> (
+    let _ := print.text    "    | ";
+    let _ := print.decimal index;
+    print.text " -> "
+  )
+
 // Only blank lines and whole-line comments may follow the suite.
 let trailing :=
   | (b : bytes) (pos line : u32) : u32 -> (
@@ -336,45 +258,123 @@ let trailing :=
       | _                          -> invalid line
   )
 
-let suite :=
-  | (b : bytes, pos : u32, line : u32, base : u32, module : u32) : u32 -> (
-    let p   := skip b pos;
-    let raw := line_stop b p;
-    let end := trim b p raw;
-    let _   := require (0 < get (b, p)) line;
-    match p with
-      | _ when find.is_slice "env.test (" b p end -> (
-        // A mark that is right names a module which starts before its suite.
-        let _        := require (module < pos + 1) line;
-        let start    := skip b (raw + 1);
-        let last     := line_stop b start;
-        let limit    := trim b start last;
-        let imported := find.is_slice "let env.test.(expect, to_be);" b start limit;
-        let _        := require imported (line + 1);
-
-        // The helpers before env.test, then the generated step table.
-        let _ := print.part b 0 module;
-        let _ := import_runtime 0;
-        let _ := print.part b module pos;
-        let _ := print.text "\nlet suite_step :=\n";
-        let _ := print.text "  | (suite_run : bytes, suite_index : u32) : bool -> ";
-        let _ := print.text "match suite_index with\n";
-        body b (last + 1) (line + 2) no_case 0 base
-      )
-      | _ -> suite (b, raw + 1, line + 1, base, module)
+// The last arm passes over a filtered case's expectations and ends the
+// table after its steps. The loop runs the table from index 0 until a
+// step returns false. It calls itself in tail position, so a suite of
+// any length runs in constant call depth.
+let finish_suite :=
+  | (steps : u32) : u32 -> (
+    let _ := print.text    "    | _ -> suite_index < ";
+    let _ := print.decimal steps;
+    let _ := print.text    "\n\nlet suite_steps :=\n";
+    let _ := print.text    "  | (suite_run : bytes, suite_index : u32) : u32 ->\n";
+    let _ := print.text    "    match suite_step (suite_run, suite_index) with\n";
+    let _ := print.text "      | true  -> suite_steps (suite_run, suite_index + 1)\n";
+    print.text "      | false -> suite_total suite_run\n"
   )
 
-// Read the mark, then hide it from every later scan.
-let main :=
-  | (_ : u32) -> (
-    let b      := alloc 1000016;
-    let _      := ingest b 0 1;
-    let mark   := mark_at b 0;
-    let place  := field_stop b (mark + 1);
-    let base   := line_field (b, place);
-    let module := line_start b 0 (line_field (b, field_stop b (place + 1)));
-    let _      := put (b, mark, 0);
-    let _      := header b 0;
-    let _      := suite (b, 0, 1, base, module);
-    entry (b, mark)
+let title_end :=
+  | (b : bytes) (i line : u32) : u32 -> match get (b, i) with
+    | 34 -> i + 1
+    | 92 -> invalid line
+    | _ when get (b, i) < 32 -> invalid line
+    | _                      -> title_end b (i + 1) line
+
+// A case opens with its title, which the runtime keeps for the report.
+let open_case :=
+  | (b : bytes) (name line index : u32) : u32 -> (
+    let _ := arm index;
+    let _ := print.text "suite_case suite_run ";
+    let _ := title b name line;
+    print.text "\n"
+  )
+
+// Copy the case title with its quotes, which makes it a string literal.
+let title :=
+  | (b : bytes) (name line : u32) : u32 ->
+    print.part b name (title_end b (name + 1) line)
+
+// A quoted literal hides its bytes from the search for a token.
+let region := (
+  | code
+  | quoted
+)
+
+// | expect LEFT to_be RIGHT becomes a step that evaluates
+// suite_expect suite_run LINE COLUMN (LEFT) (RIGHT) while its case
+// is not filtered out. LINE counts from base, the input line on which the
+// suite's file starts, and COLUMN is that of expect.
+let assertion :=
+  | (b : bytes) (pos p end line index base : u32) : u32 -> (
+    let _     := require (get (b, p) = 124) line;
+    let _     := require (base - 1 < line) line;
+    let start := skip b (p + 1);
+    let _     := require (find.is_at "expect " b start) line;
+    let left  := skip b (start + 7);
+    let to_be := separator b left end line 0 code;
+    let right := skip b (to_be + 7);
+    let _     := require (right < end) line;
+    let _     := print.text    "    | ";
+    let _     := print.decimal index;
+    let _     := print.text    " when suite_live suite_run -> suite_expect suite_run ";
+    let _     := print.decimal (line + 1 - base);
+    let _     := print.text " ";
+    let _     := print.decimal (start - pos + 1);
+    let _     := print.text " (";
+    let _     := print.part b left to_be;
+    let _     := print.text ") (";
+    let _     := print.part b right end;
+    print.text ")\n"
+  )
+
+// Find the infix token outside quoted literals and nested expressions.
+let separator :=
+  | (b : bytes) (i end line depth : u32) (at : region) : u32 -> (
+    let _ := require (i < end) line;
+    match at with
+      | quoted -> match get (b, i) with
+        | 34 -> separator b (i + 1) end line depth code
+        | 92 -> separator b (i + 2) end line depth quoted
+        | _  -> separator b (i + 1) end line depth quoted
+      | code   -> match get (b, i) with
+        | 34               -> separator b (i + 1) end line depth quoted
+        | 40               -> separator b (i + 1) end line (depth + 1) code
+        | 41               -> separator b (i + 1) end line (depth - 1) code
+        | _ when 0 < depth -> separator b (i + 1) end line depth code
+        | 32 when find.is_at " to_be " b i -> i
+        | _                                -> separator b (i + 1) end line depth code
+  )
+
+// main starts the run with the path of the suite's file, which is empty
+// without a mark.
+let entry :=
+  | (b : bytes, mark : u32) : u32 -> (
+    let path := mark + 1;
+    let _    := print.text "\nlet main :=\n  | (_ : u32) : u32 ->\n";
+    let _    := print.text "    suite_steps (suite_start \"";
+    let _    := path_literal b path (field_stop b path);
+    print.text "\", 0)\n"
+  )
+
+// Copy the path into a string literal. Printable ASCII other than the
+// quote and the backslash stays as it is. Any other byte becomes a \x
+// escape, so no path can end the literal and continue as code.
+let path_literal :=
+  | (b : bytes) (i end : u32) : u32 -> match end - i with
+    | 0 -> 0
+    | _ -> (
+      let x := get (b, i);
+      let _ := match x with
+        | 34                 -> escaped x
+        | 92                 -> escaped x
+        | _ when x - 32 < 95 -> write x
+        | _                  -> escaped x;
+      path_literal b (i + 1) end
+    )
+
+let escaped :=
+  | (x : u32) : u32 -> (
+    let _ := print.text "\\x";
+    let _ := digits.symbol (x / 16) |> write;
+    digits.symbol (x % 16) |> write
   )
