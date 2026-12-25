@@ -28,7 +28,10 @@ An expression without a value stops the build and `main` does not run:
 [chapter 30](../.x/spec/30-execution.md) say that an unhandled failure
 at comptime gives no value. The line names the phase, as in
 `comptime failed "zero"@174` or `comptime limit 6@252`. What the failure
-owns is dropped then, as what a failure of `main` owns is.
+owns is dropped then, as what a failure of `main` owns is. If it holds a
+number that [no type has rounded](floats.md#literals), the build ends as a
+run does, `comptime unsupported 1`. A value may hold one, which takes its
+type where the program uses it.
 
 All of a unit's values together may take 20,000 of the 40,000 steps. No
 chapter gives a number. This one leaves `main` as many again and keeps the
