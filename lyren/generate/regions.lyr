@@ -117,42 +117,113 @@ let spread_region :=
       spread_region g ty (index + 1) (word + words_of part) region
     )
 
-// Each owner of an input reaches what the caller gave with it.
-let admit_regions :=
-  | (g : bytes) (number count : u32) : u32 -> match count with
+let generate_reach_words := 64
+
+// Each owner of an input reaches what the caller gave with it, so it takes one of the
+// bits for inputs. The owners of an option, a result or a sum lie at other words in each
+// case, so all words of such a value have one bit together. A word that copies and
+// reaches nothing takes none, and so there may be more words than bits. The byte of a
+// word is the number of its bit counted from one, or zero.
+let input_mark :=
+  | (g : bytes) (index word : u32) : u32 -> match word < generate_reach_words with
+    | false -> 0
+    | true  ->
+      get (g, generate_reach_base + index * generate_reach_words + word)
+
+// The region that a summary names for the word of an input, or zero.
+let input_region :=
+  | (g : bytes) (index word : u32) : u32 -> match input_mark g index word with
+    | 0 -> 0
+    | _ -> region_bit (15 + input_mark g index word)
+
+// The marks of the function that is being lowered start at this byte.
+let marks_base :=
+  | (g : bytes) : u32 ->
+    generate_reach_base + (load_word g 92 - 1) * generate_reach_words
+
+let clear_marks :=
+  | (g : bytes) : u32 -> (
+    let base := marks_base g;
+    clear_registers g base (base + generate_reach_words)
+  )
+
+let last_mark :=
+  | (g : bytes) (word : u32) : u32 -> match word with
+    | 0 -> 0
+    | _ -> match get (g, marks_base g + word - 1) with
+      | 0 -> last_mark g (word - 1)
+      | _ -> get (g, marks_base g + word - 1)
+
+// Give the next bit to the input's words from variable number on.
+let admit_region :=
+  | (g : bytes) (number count at : u32) : u32 -> (
+    let mark := last_mark g (number - 1) + 1;
+    match true with
+      | _ when generation_failed g       -> 0
+      | _ when input_region_limit < mark -> lacking g lacking_input at
+      | _ when generate_reach_words < number + count ->
+        exceeded g exceeded_variables at
+      | _ -> admit_marks g number count mark
+  )
+
+let admit_marks :=
+  | (g : bytes) (number count mark : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
-      let _ := set_region g number (region_bit (15 + number));
-      admit_regions g (number + 1) (count - 1)
+      let _ := put (g, marks_base g + number - 1, mark);
+      let _ := set_region g number (region_bit (15 + mark));
+      admit_marks g (number + 1) (count - 1) mark
     )
 
-// The region of an input's word k. One behind those with a bit has the shared one.
-let input_region :=
-  | (k : u32) : u32 -> match k < input_region_limit with
-    | true  -> region_bit (16 + k)
-    | false -> region_shared
+// The bits of an input from variable number on.
+let admit_type :=
+  | (g : bytes) (ty number at : u32) : u32 -> match true with
+    | _ when places_owner ty    -> admit_region  g number (words_of ty) at
+    | _ when holds_owner ty     -> admit_regions g ty number at
+    | _ when owned ty           -> admit_region  g number 1 at
+    | _ when ty = type_provider -> admit_region  g number 1 at
+    | _                         -> 0
 
-// Whether a summary names the word k of the inputs. The words behind those with a bit
-// belong to values that copy and reach nothing.
+// The owners of a tuple, a record or a function value, part by part.
+let admit_regions :=
+  | (g : bytes) (ty number at : u32) : u32 -> match is_holder ty with
+    | true  -> admit_region g number (words_of ty) at
+    | false -> admit_parts g ty 0 number at
+
+let admit_parts :=
+  | (g : bytes) (ty index number at : u32) : u32 -> match index = part_count g ty with
+    | true  -> 0
+    | false -> (
+      let part := part_type g ty index;
+      let _    := match true with
+        | _ when words_of part = 0 -> 0
+        | _ when printable part    -> 0
+        | _ when holds_owner part  -> admit_regions g part number at
+        | _                        -> admit_region g number (words_of part) at;
+      admit_parts g ty (index + 1) (number + words_of part) at
+    )
+
+// Whether the result of a function may reach what this word of its inputs does.
 let reaches_input :=
-  | (summary k : u32) : bool -> match k < input_region_limit with
-    | true  -> mask_has summary (region_bit (16 + k))
-    | false -> false
+  | (g : bytes) (index word : u32) : bool -> match input_region g index word with
+    | 0 -> false
+    | _ -> mask_has (declared_field g index 3) (input_region g index word)
 
 // The regions of a call's result: the callee's summary names its inputs
 // and its caller's provider, which the arguments and the selected
-// provider replace. entry is the unwind entry of the first argument.
+// provider replace. index is the callee and entry the unwind entry of the first argument.
 let call_regions :=
-  | (g : bytes) (summary entry count k : u32) : u32 -> match k < count with
+  | (g : bytes) (index entry count k : u32) : u32 -> match k < count with
     | false -> (
-      let shared := summary / region_shared * region_shared;
+      let summary := declared_field g index 3;
+      let shared  := summary / region_shared * region_shared;
       match mask_has summary region_ambient with
         | true  -> union_of shared (load_word g 84)
         | false -> shared
     )
     | true  -> (
-      let rest := call_regions g summary entry count (k + 1);
-      match reaches_input summary k with
+      let rest := call_regions g index entry count (k + 1);
+      match reaches_input g index k with
         | true  -> union_of rest (region_of g (unwind_operand g (entry + k)))
         | false -> rest
     )

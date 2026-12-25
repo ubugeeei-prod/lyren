@@ -400,6 +400,8 @@ let dispatch :=
         let _ := emit_parameters g 0 (place_size g + inputs);
         emit_text g " : (u32, u32) -> match v1 with\n"
       );
+    let _       := clear_marks g;
+    let _       := admit_place g ty 0 (place_size g + 1);
     let regions := dispatch_arms g b index inputs 0 0;
     let _       := match generation_quiet g with
       | true  -> 0
@@ -413,6 +415,16 @@ let place_words :=
   | (g : bytes) (ty index : u32) : u32 -> match index + 1 = part_count g ty with
     | true  -> 0
     | false -> words_of (part_type g ty index) + place_words g ty (index + 1)
+
+// What a place holds copies, so only its inputs, from variable number on, own something.
+let admit_place :=
+  | (g : bytes) (ty index number : u32) : u32 -> match index + 1 = part_count g ty with
+    | true  -> 0
+    | false -> (
+      let part := part_type g ty index;
+      let _    := admit_type g part number 0;
+      admit_place g ty (index + 1) (number + words_of part)
+    )
 
 let dispatch_arms :=
   | (g b : bytes) (index inputs number regions : u32) : u32 -> (
@@ -441,8 +453,7 @@ let dispatch_arms :=
             let _ := emit_padding g b code (held + inputs);
             emit_byte g 10
           );
-        let summary := declared_field g code 3;
-        let reached := arm_regions summary held (held + inputs) 0 (place_size g);
+        let reached := arm_regions g index code held (held + inputs) 0;
         dispatch_arms g b index inputs (number + 1) (union_of regions reached)
       )
   )
@@ -459,19 +470,17 @@ let emit_passed :=
 // The regions of an arm's result as the dispatcher's inputs name them: its argument k
 // lies behind the number, and behind all the words that a place holds.
 let arm_regions :=
-  | (summary held count k room : u32) : u32 -> match k < count with
+  | (g : bytes) (index code held count k : u32) : u32 -> match k < count with
     | false -> (
-      let shared := summary / region_shared * region_shared;
+      let summary := declared_field g code 3;
+      let shared  := summary / region_shared * region_shared;
       match mask_has summary region_ambient with
         | true  -> shared + region_ambient
         | false -> shared
     )
     | true  -> (
-      let rest := arm_regions summary held count (k + 1) room;
-      let word := match k < held with
-        | true  -> k + 1
-        | false -> k - held + room;
-      match reaches_input summary k with
-        | true  -> union_of rest (input_region word)
+      let rest := arm_regions g index code held count (k + 1);
+      match reaches_input g code k with
         | false -> rest
+        | true  -> union_of rest (input_region g index (k - held + place_size g))
     )
