@@ -8,18 +8,19 @@ when its last copy is gone.
 
 | What the helper does | Copies | Files | Usual names | Module |
 | --- | --- | --- | --- | --- |
-| Find the end of a word, a line or a run of bytes | 156 | 90 | `word_end`, `line_end`, `name_stop`, `skip` | `text.scan` |
+| Find the end of a word, a line or a run of bytes | 155 | 89 | `word_end`, `line_end`, `name_stop`, `skip` | `text.scan` |
 | Load or store a word as bytes | 112 | 72 | `word`, `half`, `load`, `store`, `save` | `encoding.little`, `encoding.big` |
 | Copy a text or a part of it, join two texts | 115 | 86 | `copy`, `copy_into`, `copy_text`, `copy_name` | `text.copy` |
-| Write a text or a part of it to the output | 93 | 85 | `emit`, `send`, `write_bytes`, `emit_text` | `io.print` |
+| Write a text or a part of it to the output | 92 | 84 | `emit`, `send`, `write_bytes`, `emit_text` | `io.print` |
 | Compare two texts, or a text with the start of another | 86 | 72 | `same`, `starts`, `same_bytes`, `matches_at` | `cmp`, `text.find` |
-| Read a decimal number | 71 | 68 | `number`, `digits`, `decimal_at` | `num.digits` |
-| Read the input into a region | 55 | 54 | `ingest`, `read_input`, `collect` | `io.input` |
+| Read a decimal number | 70 | 67 | `number`, `digits`, `decimal_at` | `num.digits` |
+| Read the input into a region | 54 | 53 | `ingest`, `read_input`, `collect` | `io.input` |
 | Fill a region with one byte | 52 | 49 | `fill`, `spaces`, `clear_range` | `text.copy` |
-| Tell letters, digits and names apart | 49 | 39 | `name_byte`, `letter`, `lowercase` | `text.ascii` |
-| Write a decimal number to the output | 53 | 51 | `decimal`, `emit_decimal`, `print_num` | `io.print` |
+| Tell letters, digits and names apart | 48 | 38 | `name_byte`, `letter`, `lowercase` | `text.ascii` |
+| Write a decimal number to the output | 52 | 50 | `decimal`, `emit_decimal`, `print_num` | `io.print` |
 | Spell a decimal number in a region | 22 | 22 | `decimal`, `put_decimal`, `digits` | `num.digits` |
 | Spell or read a hexadecimal digit | 20 | 20 | `hex_digit`, `hex`, `print_hex` | `num.digits` |
+| Find the line and the column of an index, or where a line starts | 13 | 13 | `coordinate`, `position`, `line_start`, `advance` | `text.lines` |
 | Take the larger or the smaller of two words | 12 | 11 | `larger`, `smaller`, `min` | `cmp` |
 | Double a word, or halve it, some number of times | 12 | 10 | `two_to`, `editor_bit`, `bits_of` | `num.bits` |
 
@@ -32,8 +33,9 @@ The [formatter](../fmt/), the [linter](../lint/), the
 [documentation tool](../docs/), the [suite expander](../test/suite.lyr), the
 [line documents](../document/), the router of the
 [language server](../lsp/README.md#bootstrap-interface), the
+[locator of the playground](../playground/locate.lyr), the
 [solver](../../tono/) and the [reference models](../../tests/README.md#coverage)
-use the modules, and about 90 of their helpers are gone. Those that stay do more
+use the modules, and about 100 of their helpers are gone. Those that stay do more
 than the library function, or stop a scan at a place that only the tool knows.
 
 A few helpers have one definition that many programs join, and become

@@ -106,6 +106,7 @@ evaluator where it says *eval* and the code generator where it says *gen*.
 | `text.utf16` | `uchar.h`, Go `unicode/utf16` | Library: [units](text/README.md#modules). Tool: [editor positions](../document/README.md) | `integers`, `storage` | none | small |
 | `text.unicode` | `wctype.h`, Go `unicode`, plus the clusters and NFC of [chapter 14](../.x/spec/14-data.md#text-operations) | Library: [categories and classes](text/unicode/README.md) | `views`, `storage` | alloc for NFC | large |
 | `text.scan` | `strtok` of `string.h`, `getdelim` of `stdio.h`, Go `text/scanner`, `bufio.Scanner` | Library: [ends of runs](text/README.md#modules). Tool: [next-dialect lexer](../syntax/README.md) | `views`, `closures` | caller's | medium |
+| `text.lines` | `Position` of Go `text/scanner` and `go/token` | Library: [lines and the places in them](text/README.md#modules). Tool: [table of line starts](../document/README.md) | `views` | none | small |
 | `text.pattern` | `fnmatch.h`, Go `path.Match` | None | `views` | none | small |
 | `text.table` | Go `text/tabwriter` | Tool: [table alignment of the formatter](../fmt/README.md) | `storage` | caller's | small |
 | `text.template` | Go `text/template`, `text/template/parse` | None | `dictionaries`, `comptime` | caller's | large |
@@ -389,7 +390,7 @@ features in bold have landed. `base` is in progress.
 | 5 | `bytes`, `text`, `text.utf8`, `text.ascii`, `text.builder` | nothing new | The byte length and the slices of the example in [chapter 14](../.x/spec/14-data.md#text-operations) |
 | 6 | `iter`, `cmp`, `default`, `hash`, all of `error`, then `fold`, `focus`, `algebra`, `path` | **`dictionaries`**, then **`effects`** for `focus` and **`proofs`** for the laws | A pipeline as in [chapter 43](../.x/spec/43-operations.md#one-traversal-protocol) collects eight names |
 | 7 | `slice.sort`, `deque`, `heap`, `list`, `map`, `set`, `intern`, `rc` | nothing new | The S0 cases of each container pass for two item types |
-| 8 | `num`, `num.bits`, `num.decimal`, `parse`, `fmt` for integers and texts, `text.scan`, `parser`, `random` | nothing new | A program reads numbers from a text and prints their sum |
+| 8 | `num`, `num.bits`, `num.decimal`, `parse`, `fmt` for integers and texts, `text.scan`, `text.lines`, `parser`, `random` | nothing new | A program reads numbers from a text and prints their sum |
 | 9 | `io`, `testing`, `testing.sample`, `text.layout`, `checksum`, `encoding`, `encoding.binary`, `encoding.hex`, `encoding.base64`, `encoding.pem`, `encoding.csv`, `encoding.html`, `encoding.json` for untyped values, `net.address`, `net.url`, `text.pattern`, `text.table`, `text.utf16`, `flags` | nothing new | The library tests itself with `testing` |
 | 10 | `process`, `fs`, `fs.path`, `fs.glob`, `fs.lock`, `time`, `time.calendar`, `time.zone`, `random.entropy`, `uuid`, `log`, `terminal`, `os`, `os.user`, `process.usage`, `testing.fake` for files and streams | **`services`** | A file copy that reports every failure, and the same program refused for a target without files |
 | 11 | `regex`, `text.unicode`, `text.suffix`, `encoding.xml`, `encoding.asn1`, `encoding.charset`, `net.line`, `encoding.mime`, `compress`, `archive`, `image`, `debug.object`, `doc`, `build` | nothing new | A ZIP file made by another tool is read, and the other way round |

@@ -6,182 +6,110 @@
 // and offset that lyren --ai reports, then a UTF-16 range for the editor
 // selection. Any other reply traps, so the page reports a failure instead
 // of a made-up location.
-let env.std.doc.buffer.(copy_range)
-let env.std.text.utf8.(utf8_advance)
+let env.std.cmp.(smaller)
+let env.std.io.input
+let env.std.io.print
+let env.std.num.digits
+let env.std.text.ascii
+let env.std.text.copy
+let env.std.text.find
+let env.std.text.lines
+let env.std.text.scan
+let env.std.text.utf16
+let env.std.text.utf8.(utf8_advance, utf8_valid_prefix)
+
+let main :=
+  | (_ : u32) -> (
+    let region := alloc input_limit;
+    match input.fill region with
+      | input.more _    -> write 256
+      | input.all  stop -> copy.take stop region |> place_reply
+  )
+
+// The page refuses a longer program, and a reply is a short line.
+let input_limit := 82000
 
 // C0 replies Ecode@offset and the lint Lrule@line:column. A line and a
 // column count from one.
-let main :=
-  | (_ : u32) -> match read 0 with
-    | 69 -> (
-      let code   := decimal_field 64 (digit_value (read 0)) 1;
-      let offset := decimal_field 10 (digit_value (read 0)) 1;
-      let text   := program_text 0;
-      report 69 code text offset
-    )
-    | 76 -> (
-      let rule   := decimal_field 64 (digit_value (read 0)) 1;
-      let line   := decimal_field 58 (digit_value (read 0)) 1;
-      let column := decimal_field 10 (digit_value (read 0)) 1;
-      let text   := program_text 0;
-      let _      := match column with
-        | 0 -> write 256
-        | _ -> 0;
-      report 76 rule text (lint_point text line column)
-    )
-    | _  -> write 256
-
-// The first digit is already consumed. Six digits exceed every code and
-// offset that C0 reports, so a longer field is malformed.
-let decimal_field :=
-  | (stop value count : u32) : u32 -> (
-    let x := read 0;
-    let d := x - 48;
-    match true with
-      | _ when x = stop  -> value
-      | _ when count = 6 -> write 256
-      | _ when d < 10    -> decimal_field stop (value * 10 + d) (count + 1)
-      | _                -> write 256
+let place_reply :=
+  | (given : bytes) : u32 -> (
+    let program := copy.drop (scan.next_line given 0) given;
+    match get (given, 0) with
+      | 69 -> (
+        let (code, next) := field "@" given 1;
+        let (offset, _)  := field "\n" given next;
+        report 69 code program offset
+      )
+      | 76 -> (
+        let (rule, next)  := field "@" given 1;
+        let (line, colon) := field ":" given next;
+        let (column, _)   := field "\n" given colon;
+        report 76 rule program (lint_point program line column)
+      )
+      | _  -> write 256
   )
 
-let digit_value :=
-  | (x : u32) : u32 -> match x with
-    | _ when x - 48 < 10 -> x - 48
-    | _                  -> write 256
+// The numeral at an index, and the index after the byte that must follow it.
+let field :=
+  | (ending text : bytes) (at : u32) : (u32, u32) ->
+    match digits.read_decimal text at with
+      | digits.no_digit  _ -> (write 256, 0)
+      | digits.too_large _ -> (write 256, 0)
+      | digits.spells (word := word, stop := stop) ->
+        match find.after ending text stop with
+          | find.missing    -> (write 256, 0)
+          | find.found next -> (word, next)
 
-// The page refuses a longer program, so no later byte is needed.
-let program_limit := 81920
-
-let program_text :=
-  | (_ : u32) : bytes -> (
-    let buffer := alloc program_limit;
-    copy_range buffer 0 (program_bytes buffer 0)
-  )
-
-let program_bytes :=
-  | (buffer : bytes) (count : u32) : u32 -> match size buffer - count with
-    | 0 -> count
-    | _ -> (
-      let x := read 0;
-      match x with
-        | 4294967295 -> count
-        | _ -> (
-          let _ := put (buffer, count, x);
-          program_bytes buffer (count + 1)
-        )
-    )
-
-// Locate the whole reply before writing its first byte. The kind is the
-// code letter, E for C0 and L for the source lint.
-let report :=
-  | (kind code : u32) (text : bytes) (at : u32) : u32 -> (
-    let (line, line_start, units) := position text at 0 1 0 0;
-    let width := selected_units text at;
-    let _     := emit_text "{\"code\":\"" 0;
-    let _     := write kind;
-    let _     := emit_field "" code;
-    let _     := emit_field "\",\"line\":" line;
-    let _     := emit_field ",\"column\":" (at - line_start + 1);
-    let _     := emit_field ",\"offset\":" at;
-    let _     := emit_field ",\"start\":"  units;
-    let _     := emit_field ",\"end\":" (units + width);
-    emit_text "}\n" 0
-  )
-
-// Columns count bytes from one, as in lyren check. The point must start a
-// scalar, so the walk meets it exactly.
-let position :=
-  | (text : bytes) (at i line line_start units : u32) : (u32, u32, u32) ->
-    match true with
-      | _ when i = at -> (line, line_start, units)
-      | _ when at < i -> (write 256, 0, 0)
-      | _ -> (
-        let after := utf8_advance text i;
-        let width := utf16_width (after - i);
-        match line_break_width text i at with
-          | 0 -> position text at after line line_start (units + width)
-          | 1 -> position text at after (line + 1) after (units + 1)
-          | _ -> position text at (i + 2) (line + 1) (i + 2) (units + 2)
+// The lint names a line and a byte column. Like the lyren check renderer, a
+// column past the end of the program stops at the end.
+let lint_point :=
+  | (text : bytes) (line column : u32) : u32 -> match column with
+    | 0 -> write 256
+    | _ -> match lines.down text lines.top (line - 1) with
+      | lines.missing     -> write 256
+      | lines.found place -> (
+        let lines.place (start := start, ..) := place;
+        start + smaller (column - 1) (size text - start)
       )
 
-// The step is the byte length of one UTF-8 scalar. A scalar above U+FFFF
-// takes two UTF-16 units. Malformed text has no step and traps.
-let utf16_width :=
-  | (step : u32) : u32 -> match step with
-    | 0 -> write 256
-    | 4 -> 2
-    | _ -> 1
+// Locate the whole reply before writing its first byte. The kind is the
+// code letter, E for C0 and L for the source lint. Columns count bytes from
+// one, as in lyren check.
+let report :=
+  | (kind code : u32) (text : bytes) (at : u32) : u32 -> (
+    let _     := require_text text at;
+    let last  := selection_end text at;
+    let units := utf16.units text 0 at;
+    let lines.place (line := line, start := start, ..) := lines.place_of text at;
+    let _ := print.text "{\"code\":\"";
+    let _ := write kind;
+    let _ := put_field "" code;
+    let _ := put_field "\",\"line\":" (line + 1);
+    let _ := put_field ",\"column\":" (at - start + 1);
+    let _ := put_field ",\"offset\":" at;
+    let _ := put_field ",\"start\":"  units;
+    let _ := put_field ",\"end\":" (units + utf16.units text at last);
+    print.text "}\n"
+  )
 
-// As in lyren check, a line ends at LF, CR LF or a lone CR. A CR right
-// before the point counts alone, even when LF follows it.
-let line_break_width :=
-  | (text : bytes) (i at : u32) : u32 -> match get (text, i) with
-    | 10                 -> 1
-    | 13 when i + 1 = at -> 1
-    | 13 when get (text, i + 1) = 10 -> 2
-    | 13 -> 1
-    | _  -> 0
+// The program must be UTF-8 up to the point.
+let require_text :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when utf8_valid_prefix text < at -> write 256
+    | _                                  -> 0
 
 // Select the name or numeral that starts at the point, or else the one
-// character there. A rejection at the end of the program selects nothing.
-let selected_units :=
-  | (text : bytes) (at : u32) : u32 -> match true with
-    | _ when at = size text             -> 0
-    | _ when name_byte (get (text, at)) -> name_end text at (size text) - at
-    | _                                 -> utf16_width (utf8_advance text at - at)
+// character there. A rejection at the end of the program selects nothing. A
+// point that starts no character is not a place.
+let selection_end :=
+  | (text : bytes) (at : u32) : u32 -> match at with
+    | _ when at = size text               -> at
+    | _ when ascii.snake (get (text, at)) -> scan.past_snake text at
+    | _ when at < utf8_advance text at    -> utf8_advance text at
+    | _                                   -> write 256
 
-let name_byte :=
-  | (x : u32) : bool -> match true with
-    | _ when x - 97 < 26 -> true
-    | _ when x - 48 < 10 -> true
-    | _                  -> x = 95
-
-let name_end :=
-  | (text : bytes) (i end : u32) : u32 -> match true with
-    | _ when i = end -> i
-    | _ when name_byte (get (text, i)) -> name_end text (i + 1) end
-    | _                                -> i
-
-let emit_text :=
-  | (text : bytes) (i : u32) : u32 -> match size text - i with
-    | 0 -> 0
-    | _ -> (
-      let _ := write (get (text, i));
-      emit_text text (i + 1)
-    )
-
-let emit_field :=
-  | (key : bytes) (n : u32) : u32 -> (
-    let _ := emit_text key 0;
-    decimal n
+let put_field :=
+  | (key : bytes) (value : u32) : u32 -> (
+    let _ := print.text key;
+    print.decimal value
   )
-
-let decimal :=
-  | (n : u32) : u32 -> (
-    let _ := match n / 10 with
-      | 0 -> 0
-      | _ -> decimal (n / 10);
-    write (48 + n % 10)
-  )
-
-let lint_point :=
-  | (text : bytes) (line column : u32) : u32 -> (
-    let point := line_offset text 0 1 line + column - 1;
-    match point with
-      | _ when size text < point -> size text
-      | _                        -> point
-  )
-
-// The lint names a line and a byte column. Find the line with the same
-// breaks as lyren check. Like the lyren check renderer, a column past the end
-// of the program stops at the end.
-let line_offset :=
-  | (text : bytes) (i line target : u32) : u32 -> match true with
-    | _ when line = target -> i
-    | _ when i = size text -> write 256
-    | _ -> (
-      let width := line_break_width text i (size text);
-      match width with
-        | 0 -> line_offset text (i + 1) line target
-        | _ -> line_offset text (i + width) (line + 1) target
-    )
