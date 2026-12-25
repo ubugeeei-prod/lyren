@@ -241,7 +241,8 @@ fails ends it with status 1. After a failure only steps before it in the plan
 still start, so N does not change which failure is reported. lyren waits for
 those after it that already run, but they are not in the report.
 The fmt command prints formatted text to standard output: S0 by default,
-the next dialect with [--next](../fmt/README.md). With `--write` it lays files
+the next dialect with [--next](../fmt/README.md). `--blocks` writes the
+sequences of S0 in [blocks](../fmt/blocks.md). With `--write` it lays files
 out in place, and `--check` fails if one would change.
 
 The driver launches native tools from its own directory. Rebuild the

@@ -3,10 +3,11 @@
 `lyren fmt FILE` lays out S0 source and `lyren fmt --next FILE` lays out
 next-dialect source. Both print to stdout and leave the file alone. The
 dialect never comes from the contents of the file: S0 stays the default,
-and only `--next` before the file selects the next dialect. A `--next`
-after the file, no file or another argument fails with
-`Expected lyren fmt [--next] [--write|--check] FILE.` rather than laying out
-S0. A FILE that does not exist fails before any filter runs, with status 1,
+and only `--next` before the file selects the next dialect.
+`lyren fmt --blocks FILE` lays out S0 source and writes its sequences in
+[blocks](blocks.md). A `--next` after the file, no file or another argument fails with
+`Expected lyren fmt [--next|--blocks] [--write|--check] FILE.` rather than laying
+out S0. A FILE that does not exist fails before any filter runs, with status 1,
 nothing on stdout and its path on stderr. An empty file formats to nothing.
 
 ```text
@@ -20,8 +21,8 @@ lyren: Missing source file missing.lyr
 A directory or a file without read permission gives
 `lyren: Cannot read source file` and its path.
 
-`--write` and `--check` stand behind `--next` and take any number of files.
-Both print the path of each file that is laid out otherwise, one on a line.
+`--write` and `--check` stand behind `--next` or `--blocks` and take any number
+of files. Both print the path of each file that is laid out otherwise, one on a line.
 `--write` then lays it out in place and exits 0. `--check` changes nothing and
 exits 1 if it printed a path, so a script can ask before a commit:
 
@@ -71,11 +72,12 @@ clause, as [bodies.in](../../tests/compiler/fmt/bodies.in) shows. A
 leading comment block stays with its declaration. Each inline match arm
 starts on a fresh line. The steps of a [block](../.x/spec/s0/blocks.md) keep
 their columns, so a `let` among them is no declaration, as
-[9.out](../../tests/compiler/tooling/layout/9.out) shows. The pass writes no
-blocks itself. Before it writes, [steps.lyr](../compiler/README.md#steps-of-a-block)
-reads the steps of every block at the old and at the new columns, as C0 does. If
-the layout would change one, the file stays as it is, like
-[10.out](../../tests/compiler/tooling/layout/10.out).
+[9.out](../../tests/compiler/tooling/layout/9.out) shows. A comment on a line of
+its own, as far right as the steps above it, stays with them too. Only
+[--blocks](blocks.md) turns a sequence into a block. Before the pass writes,
+[steps.lyr](../compiler/README.md#steps-of-a-block) reads the steps of every block at
+the old and at the new columns, as C0 does. If the layout would change one, the file
+stays as it is, like [10.out](../../tests/compiler/tooling/layout/10.out).
 Operators of related lines [line up](#alignment). Local bindings keep
 their layout otherwise. The pass preserves LF and CRLF inputs and skips
 unterminated quotes, unbalanced parentheses, input that is not UTF-8 and

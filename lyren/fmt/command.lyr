@@ -1,27 +1,34 @@
 // S0 stays the default dialect. Only --next right behind fmt selects the next
-// one, and a further argument fails instead of being ignored.
+// one, and a further argument fails instead of being ignored. The S0 formatter
+// reads from a byte in front of the source whether to write blocks. UTF-8 holds
+// neither of the two.
 let fmt_command :=
-  | (path : u32) : u32 -> match matches path "--next" with
-    | false -> format_command "fmt" 2
-    | true  -> format_command "fmt_next" 3
+  | (path : u32) : u32 -> match path with
+    | _ when matches path "--next"   -> format_command "fmt_next" ""     3
+    | _ when matches path "--blocks" -> format_command "fmt"      "\xff" 3
+    | _                              -> format_command "fmt"      "\xfe" 2
 
-let format_usage := "Expected lyren fmt [--next] [--write|--check] FILE."
+let format_usage := "Expected lyren fmt [--next|--blocks] [--write|--check] FILE."
 
 // One file goes to stdout as it would be laid out. Behind --write and --check
 // stands any number of files.
 let format_command :=
-  | (formatter : bytes) (at : u32) : u32 -> (
+  | (formatter form : bytes) (at : u32) : u32 -> (
     let first := option at;
     let files := at + 1;
     match first with
       | 0 -> ensure false format_usage
-      | _ when matches first "--write" -> format_files formatter rewrites files
-      | _ when matches first "--check" -> format_files formatter compares files
+      | _ when matches first "--write" -> format_files formatter form rewrites files
+      | _ when matches first "--check" -> format_files formatter form compares files
       | _ -> (
         let _ := ensure (option files = 0) format_usage;
-        out (invoke_image (tool formatter) (source_file first) first 0)
+        out (format_source (tool formatter) form first (source_file first))
       )
   )
+
+let format_source :=
+  | (image : u32) (form : bytes) (path source : u32) : u32 ->
+    invoke_image image (append (literal form) source) path 0
 
 // What happens to a file with another layout: it gets the new one, or the
 // command fails in the end. Both print its path on a line of stdout.
@@ -31,12 +38,12 @@ let format_mode := (
 )
 
 let format_files :=
-  | (formatter : bytes) (mode : format_mode) (first : u32) : u32 -> (
+  | (formatter form : bytes) (mode : format_mode) (first : u32) : u32 -> (
     let _     := ensure (0 < option first) format_usage;
     let past  := past_files first;
     let moved := match past - first with
-      | 1 -> format_one (tool formatter) mode first
-      | _ -> format_lanes (tool formatter) mode first past;
+      | 1 -> format_one (tool formatter) form mode first
+      | _ -> format_lanes (tool formatter) form mode first past;
     match mode with
       | rewrites -> 0
       | compares -> match moved with
@@ -51,9 +58,9 @@ let past_files :=
 
 // A single file needs no lane.
 let format_one :=
-  | (image : u32) (mode : format_mode) (i : u32) : u32 -> (
+  | (image : u32) (form : bytes) (mode : format_mode) (i : u32) : u32 -> (
     let fd   := io_result (host_memfd "rows\x00");
-    let _    := lay_out_group image fd i (i + 1);
+    let _    := lay_out_group image form fd i (i + 1);
     let rows := read_fd fd;
     settle_rows mode rows (length rows) 0 0
   )
@@ -62,11 +69,11 @@ let format_one :=
 // written before all lanes have ended. So no lane reads a file while it changes,
 // also if the file has two names here.
 let format_lanes :=
-  | (image : u32) (mode : format_mode) (first past : u32) : u32 -> (
+  | (image : u32) (form : bytes) (mode : format_mode) (first past : u32) : u32 -> (
     let count := (past - first + group_files - 1) / group_files;
     let (firsts, ends)   := format_groups first past count;
     let lanes := lanes_for from_machine count;
-    let (results, shown) := run_lanes (layouts image) firsts ends count lanes;
+    let (results, shown) := run_lanes (layouts (image, form)) firsts ends count lanes;
     let moved := settle_groups mode results shown 0 0;
     match shown with
       | _ when shown = count -> moved
@@ -97,12 +104,12 @@ let set_groups :=
 // A lane writes a row for each of its files with another layout: the argument
 // that names the file, as a word, and the layout as a record.
 let lay_out_group :=
-  | (image fd i end : u32) : u32 -> match end - i with
+  | (image : u32) (form : bytes) (fd i end : u32) : u32 -> match end - i with
     | 0 -> 0
     | _ -> (
       let path   := option i;
       let source := source_file path;
-      let laid   := invoke_image image source path 0;
+      let laid   := format_source image form path source;
       let _      := match same source laid with
         | true  -> 0
         | false -> (
@@ -112,7 +119,7 @@ let lay_out_group :=
           let _     := write_all fd words 0 8;
           emit_data fd laid
         );
-      lay_out_group image fd (i + 1) end
+      lay_out_group image form fd (i + 1) end
     )
 
 // Take the rows of the groups from i on, and count them.

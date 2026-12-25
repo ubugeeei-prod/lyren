@@ -5,12 +5,14 @@
 // for a line that moves two spaces in, then four registers.
 let env.deps.compiler.steps
 let env.package.align
+let env.package.blocks
 let env.package.gaps.(
   arm_code, arm_line, blank_line, clause_line, gap, gap_code, gap_of, line_end,
   margin_line, newline_between, next_code, no_space, one_space, source_gap,
 )
 let env.package.imports
-let env.package.lines
+let env.package.tokens
+let env.package.tokens.(starts_let, starts_with)
 let env.std.cmp.(larger)
 let env.std.encoding.little
 let env.std.io.print
@@ -29,11 +31,9 @@ let line_state  := 196622
 
 let block_state := 196623
 
-// The letters of env. and of with, as little.load packs them. A literal to
-// compare with would take space in the arena at every token.
-let env_word  := 779513445
-
-let with_word := 1752459639
+// The letters of env. as little.load packs them. A literal to compare with
+// would take space in the arena at every token.
+let env_word := 779513445
 
 // Only `:= (|` opens a sum. The parentheses in `:= | (x : u32)` bind a pattern.
 let starts_sum :=
@@ -60,11 +60,6 @@ let scope_end :=
     | _ when snake (get (b, i))  -> scope_end b (i + 1)
     | _ when layout (get (b, i)) -> scope_end b (i + 1)
     | _                          -> i
-
-let starts_let :=
-  | (b : bytes) (i : u32) : bool -> match lines.spells_let b i with
-    | true  -> layout (get (b, i + 3))
-    | false -> false
 
 // Where the name or the path of the let at i starts. A scope in braces can
 // stand before it.
@@ -120,12 +115,17 @@ let declares :=
 // The line of a step that starts further left than the arms above it ends their
 // match, as a semicolon does in a group.
 let end_match :=
-  | (b edits : bytes) (end i : u32) : u32 -> match true with
-    | _ when little.load edits block_state = 0 -> 0
-    | _ when opens_arm b i -> 0
-    | _ when get (edits, 65540) < margin_of b i + arm_code + 1 -> 0
-    | _ when newline_between b end i -> put (edits, 65540, 0)
-    | _                              -> 0
+  | (b edits : bytes) (end i : u32) : u32 -> (
+    let arms := get (edits, 65540);
+    match arms with
+      | 0 -> 0
+      | _ when little.load edits block_state = 0 -> 0
+      | _ when opens_arm b i -> 0
+      | _ when newline_between b end i -> match margin_of b i + arm_code < arms with
+        | true  -> put (edits, 65540, 0)
+        | false -> 0
+      | _                              -> 0
+  )
 
 // Whether a blank line, or one that holds only a comment, comes between end
 // and next.
@@ -167,13 +167,6 @@ let quoted_end :=
       | _ when printed x -> quoted_end b (i + 1)
       | _                -> 0
   )
-
-let starts_with :=
-  | (b : bytes) (i : u32) : bool -> match little.load b i = with_word with
-    | false -> false
-    | true  -> match snake (get (b, i + 4)) with
-      | true  -> false
-      | false -> true
 
 // Whether the gap at i starts a clause line, as the first clause of a
 // declaration and each constructor of a sum do.
@@ -274,6 +267,16 @@ let leader := (
   | comments_from u32
 )
 
+// What a comment at i leads. One on the line of the code above it leads nothing,
+// and neither does one that stands as far right as the steps of a block above it.
+let leads :=
+  | (b edits : bytes) (end i : u32) : leader -> match newline_between b end i with
+    | false -> after_code
+    | true  -> match little.load edits block_state with
+      | 0 -> comments_from i
+      | _ when margin_of b i < little.load edits block_state -> comments_from i
+      | _                                                    -> after_code
+
 // A declaration has a blank line before it, unless it is an import that
 // joined the one above.
 let declaration_gap :=
@@ -309,9 +312,7 @@ let mark :=
         let block := match leading with
           | file_start                -> file_start
           | comments_from block_start -> comments_from block_start
-          | after_code -> match newline_between b end i with
-            | true  -> comments_from i
-            | false -> after_code;
+          | after_code                -> leads b edits end i;
         mark (b, edits, line_end b i, depth, sum, block)
       )
       | _ when separate -> (
@@ -505,10 +506,7 @@ let keeps_steps :=
         let drawn := steps.advance source b i state;
         let same  := steps.signs laid b i place state = drawn;
         let _     := steps.regroup laid x;
-        let next  := match x with
-          | 34             -> quoted_end b (i + 1)
-          | _ when snake x -> scan.past_snake b i
-          | _              -> steps.past_sign b i;
+        let next  := tokens.past b i;
         match same with
           | false -> false
           | true  -> match steps.full source with
@@ -528,32 +526,46 @@ let unchanged :=
 // of a quote or a bar can be a part of some character. And leave a text alone
 // when the layout would make other steps of its lines.
 let laid_out :=
-  | (b edits : bytes) (ok : bool) : bool -> match true with
-    | _ when utf8_valid_prefix b < size b -> false
-    | _ when ok -> match mark (b, edits, 0, 0, false, file_start) with
+  | (b edits : bytes) (source laid : steps.reading) (ok : bool) : bool ->
+    match true with
+      | _ when utf8_valid_prefix b < size b -> false
+      | _ when ok -> match mark (b, edits, 0, 0, false, file_start) with
+        | true  -> (
+          let kept := keeps_steps b edits source laid 0 steps.expects_any;
+          let _    := put (edits, line_state, 0);
+          kept
+        )
+        | false -> false
+      | _         -> false
+
+// How to write a sequence that takes more than one line: as the source has it, or
+// as a block.
+let spelling := (
+  | as_written
+  | in_blocks
+)
+
+// Write the layout of a source of n bytes, or the source if it has none.
+let finish :=
+  | (b edits : bytes) (n : u32) (ok crlf : bool) (form : spelling) : u32 -> (
+    let source := steps.fresh blocks.depth;
+    let laid   := steps.fresh blocks.depth;
+    match laid_out b edits source laid ok with
+      | false -> print.part b 0 n
       | true  -> (
-        let source := steps.fresh 1000;
-        let laid   := steps.fresh 1000;
-        let kept   := keeps_steps b edits source laid 0 steps.expects_any;
-        let _      := put (edits, line_state, 0);
-        kept
+        let text := align.buffer 0;
+        let _    := render text b edits 0 crlf;
+        let _    := match form with
+          | as_written -> 0
+          | in_blocks  -> blocks.rewrite text b edits source laid crlf;
+        align.flush text align.unlimited
       )
-      | false -> false
-    | _         -> false
+  )
 
 let ingest :=
-  | (b edits : bytes) (i : u32) (ok crlf : bool) : u32 -> (
-    let x := read 0;
+  | (b edits : bytes) (i x : u32) (ok crlf : bool) (form : spelling) : u32 ->
     match x = 4294967295 with
-      | true  -> (
-        match laid_out b edits ok with
-          | true  -> (
-            let text := align.buffer 0;
-            let _    := render text b edits 0 crlf;
-            align.flush text align.unlimited
-          )
-          | false -> print.part b 0 i
-      )
+      | true  -> finish b edits i ok crlf form
       | false -> match i = 65535 with
         | true  -> (let prefix := print.part b 0 i; unchanged x)
         | false -> (
@@ -568,9 +580,19 @@ let ingest :=
           let has_cr := match x = 13 with
             | true  -> true
             | false -> crlf;
-          ingest b edits (i + 1) safe has_cr
+          ingest b edits (i + 1) (read 0) safe has_cr form
         )
-  )
 
+// A source stands alone, or behind a byte with which lyren fmt says how to write
+// its sequences. UTF-8 holds neither of the two.
 let main :=
-  | (_ : u32) -> ingest (alloc 65540) (alloc (block_state + 4)) 0 true false
+  | (_ : u32) -> (
+    let b     := alloc 65540;
+    let edits := alloc (block_state + 4);
+    let x     := read 0;
+    let (y, form) := match x with
+      | 254 -> (read 0, as_written)
+      | 255 -> (read 0, in_blocks)
+      | _   -> (x, as_written);
+    ingest b edits 0 y true false form
+  )

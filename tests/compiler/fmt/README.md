@@ -40,10 +40,11 @@ laid out and may pass 88 columns, so it is no `.lyr` source of the tree.
 | Marks of the alignment | The two declarations with a zero byte in a comment, then with a byte 254 and a byte 255 in a broken declaration | The layout without alignment, the same again |
 | Crowded line | `let x := f` and 5,459 groups `(a)` on one line, two tokens below the limit | A layout within the filter's fuel and the width pass's step budget that formats to itself |
 | Dialect | [sample.in](sample.in) without `--next`, and `lyren help fmt` | [sample.s0](sample.s0), the layout by the rules of S0, and the usage |
-| Arguments | `--next` after the file, no file, an extra argument | `lyren: Expected lyren fmt [--next] [--write\|--check] FILE.` |
+| Arguments | `--next` after the file, no file, an extra argument, `--next` with `--blocks` | `lyren: Expected lyren fmt [--next\|--blocks] [--write\|--check] FILE.` |
 | Missing file | A path that does not exist, with and without `--next`, then an empty file | `lyren: Missing source file PATH`, then nothing |
 | S0 | The first seven [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
 | S0 bodies | [bodies.in](bodies.in), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
+| S0 blocks | [sequences.in](sequences.in), its layout and a CRLF copy, with `--blocks`, then the layout without it | [sequences.out](sequences.out), the same again, and CRLF. C0 gives one image for both files |
 | S0 comment run | 20,000 comment lines before a declaration, after one whose first clause leaves its line, without `--next` | A layout within fuel that formats to itself |
 
 A limit or a refused argument exits with status 1, prints nothing on
@@ -254,6 +255,14 @@ with the clause, the sibling clauses and that comment keep their places,
 and the inline arms land one level past their match. The S0 formatter
 before this left those lines where they were, so the arms of a match on
 the let line read like sibling clauses and a body closed at the margin.
+
+The sequences fixture goes through `lyren fmt --blocks`. It is a whole program, so
+that C0 can compare the two spellings. Its functions hold a group in each place that
+[blocks.md](../../../lyren/fmt/blocks.md) names: those that become blocks, and those
+that keep their parentheses because an argument, a tuple, an operator, a later arm, a
+lone match or a lone numeral needs them. `noted` has a comment at each side of the
+signs that go, and `main` starts with steps that share a line or stand at other
+columns.
 
 ## Representative sources
 
