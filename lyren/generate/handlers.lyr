@@ -44,18 +44,61 @@ let lower_handler :=
     | false -> (
       let (ty, value) := lower g b node;
       match true with
-        | _ when generation_failed g -> (0, 0)
-        | _ when ty = type_alloc     -> (ty, value)
-        | _ when ty = type_attempt   -> (ty, value)
-        | _                          -> mistyped g b node
+        | _ when generation_failed g  -> (0, 0)
+        | _ when ty = type_alloc      -> (ty, value)
+        | _ when ty = type_attempt    -> (ty, value)
+        | _ when function_or_arrow ty -> (ty, value)
+        | _                           -> mistyped g b node
     )
 
 // with h (body). The parser keeps the handler and the parenthesized body
-// as the two children of the scope.
+// as the two children of the scope. For a function h they are the head and the argument
+// of a call, see lyren/elaborate/bodies.lyr.
 let lower_scope :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> match handler_sense g b node with
+    | calls_named -> lower_application g b node
+    | calls_value -> protected_scope g b node
+    | installs    -> protected_scope g b node
+
+// What the handler of a scope is: a function that a name denotes, a value whose type
+// tells once it is there, or nothing that takes the body as its argument. The parse
+// filter leaves the body of attempt, unsafe and scope as it is.
+let sense_of_handler := (
+  | calls_named
+  | calls_value
+  | installs
+)
+
+let handler_sense :=
+  | (g b : bytes) (node : u32) : sense_of_handler -> (
+    let handler := first_child b node;
+    let place   := unwrapped b handler;
+    let named   := node_kind b place = tree_name;
+    let found   := match named with
+      | true  -> find_local g b place
+      | false -> 0;
+    let ty := match found with
+      | 0 -> 0
+      | _ -> local_type g (found - 1);
+    match true with
+      | _ when opposite (node_kind b (next_sibling b handler) = tree_clauses) ->
+        installs
+      | _ when opposite named         -> calls_value
+      | _ when ty = type_alloc        -> installs
+      | _ when ty = type_attempt      -> installs
+      | _ when unknown_name g b place -> installs
+      | _ when 0 < found              -> calls_named
+      | _ -> match declared_kind g (find_declared g b place - 1) with
+        | 3 -> calls_named
+        | 6 -> calls_named
+        | _ -> calls_value
+  )
+
+let protected_scope :=
   | (g b : bytes) (node : u32) : (u32, u32) -> (
     let handler := first_child b node;
-    let body    := next_sibling b handler;
+    let body    := scope_body_of b node;
+    let whole   := load_word g 100;
     let at      := node_start b node;
     let named   := named_handler g b handler;
     let (ty, value) := match named with
@@ -63,15 +106,23 @@ let lower_scope :=
       | trusts       -> (0, 0)
       | opens_arena  -> (0, 0)
       | made_handler -> lower_handler g b handler;
+    let _ := store_word g 100 whole;
     let _ := match true with
-      | _ when ty = type_attempt -> 0
+      | _ when ty = type_attempt    -> 0
+      | _ when function_or_arrow ty -> 0
       | _ when opposite (discarded_node g = node) -> 0
       | _                                         -> discard_next g body;
     match named with
-      | runs_tasks   -> tasks_within g b body false at
-      | trusts       -> lower g b body
-      | opens_arena  -> open_unnamed g b (unnamed_arena g b handler) body at
-      | made_handler -> protect g b ty value node body false at
+      | runs_tasks  -> tasks_within g b body false at
+      | trusts      -> lower g b body
+      | opens_arena -> open_unnamed g b (unnamed_arena g b handler) body at
+      | made_handler -> match true with
+        | _ when is_arrow ty    -> failed_pair (lacking g lacking_recursion at)
+        | _ when is_function ty -> (
+          let argument := next_sibling b handler;
+          call_function g b ty value (shape_code g ty) argument 0 node
+        )
+        | _                     -> protect g b ty value node body false at
   )
 
 // scope waits for tasks, and unsafe takes the obligations of its body, which runs as

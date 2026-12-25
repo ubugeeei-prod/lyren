@@ -1,0 +1,208 @@
+// Operations that the program declares, chapter 28. operations.lyr has given each one a
+// clause that calls word_request, or word_lost for one that never comes back, with the
+// name of the operation below the word. A row names an operation by an entry of its own,
+// see first_operation in masks.lyr, and a call of the operation adds that entry. A
+// handler takes entries away, see scoped.lyr.
+//
+// The word that requests the operation of a declaration, or zero for any other one.
+let request_word :=
+  | (b e : bytes) (index : u32) : u32 -> (
+    let value  := declaration_value e index;
+    let clause := match node_kind b value with
+      | 12 -> first_child b value
+      | _  -> 0;
+    let call := match clause with
+      | 0 -> 0
+      | _ -> last_sibling b (first_child b clause);
+    match call with
+      | 0 -> 0
+      | _ when opposite (node_kind b call = tree_apply) -> 0
+      | _ -> match word_code b (first_child b call) with
+        | 240 -> word_request
+        | 241 -> word_lost
+        | _   -> 0
+  )
+
+// The entry of the operation that a name stands for, or zero.
+let operation_entry :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let found := match node_kind b node = tree_name with
+      | false -> 0
+      | true  -> match parameter_letter b node with
+        | true  -> 0
+        | false -> find_declaration b e node;
+    match found with
+      | 0 -> 0
+      | _ -> match request_word b e (found - 1) with
+        | 240 -> first_operation + found
+        | 241 -> first_lost + found
+        | _   -> 0
+  )
+
+// The type of word_request below a declaration is the one that this writes. Its row
+// holds the entry of the operation and nothing else. What crosses to a handler and
+// back is plain data so far.
+let requested_type :=
+  | (b e : bytes) (word : u32) : u32 -> (
+    let name  := first_child b word;
+    let index := find_declaration b e name - 1;
+    let entry := name_effects (operation_entry b e name);
+    let ty    := declaration_type e index;
+    let _     := check_request e ty entry (node_start b (declaration_name e index));
+    ty
+  )
+
+let check_request :=
+  | (e : bytes) (ty entry at : u32) : u32 -> (
+    let t     := resolve e ty;
+    let next  := resolve e (type_second e t);
+    let word  := type_effects e t;
+    let plain := plain_parts e (type_first e t);
+    match type_kind e t with
+      | _ when elaborate_failed e -> 0
+      | 10 when opposite plain    -> unsupported e missing_effect_set at
+      | 10 when type_kind e next = type_arrow -> match word with
+        | 0 -> check_request e next entry at
+        | _ -> reject_rule e rule_effect at
+      | 10 when row_has word effect_async     -> unsupported e missing_effect_set at
+      | 10 when opposite (word = entry) -> reject_rule e rule_effect at
+      | 10 when plain_parts e next      -> 0
+      | _                               -> unsupported e missing_effect_set at
+  )
+
+// What the parse filter found wrong with a declaration or a clause, see word_unkept.
+let refuse_clause :=
+  | (e : bytes) (code at : u32) : u32 -> match code with
+    | 243 -> reject_rule e rule_effect    at
+    | 244 -> reject_rule e rule_ownership at
+    | 245 -> reject_rule e rule_coverage  at
+    | 246 -> reject_rule e rule_type      at
+    | _   -> unsupported e missing_expression at
+
+// A letter beside an entry in the row of an input holds no such entry, rule 8 of
+// handlers by clauses. For
+//
+//   let give : u32 -> (() -> a / (ask, e)) -> a / e
+//
+// the function answers every ask of its input, also one that e would hide. So e must
+// not stand for a row with ask, and neither for a letter that may hold it. The word
+// tells whether the type being read is an input of a function: the input of an input is
+// a result again. Then come the pairs of a letter, as its binder made it, and an entry.
+let side_word    := 152948
+
+let beside_count := 152952
+
+let beside_rows  := 152956
+
+let beside_limit := 128
+
+let gives_side   := 0
+
+let takes_side   := 1
+
+// What the word was, for leave_input.
+let turn_side :=
+  | (e : bytes) (side : u32) : u32 -> (
+    let around := load_word e side_word;
+    let _      := store_word e side_word side;
+    around
+  )
+
+let enter_input :=
+  | (e : bytes) : u32 -> turn_side e (1 - load_word e side_word)
+
+let leave_input :=
+  | (e : bytes) (around : u32) : u32 -> store_word e side_word around
+
+// Keep the pairs of a row that is being read, and return it.
+let stand_beside :=
+  | (e : bytes) (word : u32) : u32 -> match load_word e side_word with
+    | 0 -> word
+    | _ when opposite (holds_entry e word)  -> word
+    | _ when opposite (holds_letter e word) -> word
+    | _ -> (
+      let _ := pair_letters e (names_of word) (names_of word);
+      word
+    )
+
+let pair_letters :=
+  | (e : bytes) (names all : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> (
+      let name := first_name e names;
+      let _    := match is_row name with
+        | true  -> pair_entries e (binder_of e name) all
+        | false -> 0;
+      pair_letters e (later_names e names) all
+    )
+
+let pair_entries :=
+  | (e : bytes) (letter names : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> (
+      let name  := first_name e names;
+      let count := load_word e beside_count;
+      let _     := match true with
+        | _ when opposite (is_operation name) -> 0
+        | _ when stands_apart e letter name 0 -> 0
+        | _ when count = beside_limit -> unsupported e missing_effect_set nowhere
+        | _ -> (
+          let _ := store_word e (beside_rows + count * 8) letter;
+          let _ := store_word e (beside_rows + count * 8 + 4) name;
+          store_word e beside_count (count + 1)
+        );
+      pair_entries e letter (later_names e names)
+    )
+
+// The variable that the binder of a letter made, see used_effects.
+let binder_of :=
+  | (e : bytes) (letter : u32) : u32 -> type_first e (letter * 16)
+
+// Whether the entry never lies in what the letter of this binder stands for.
+let stands_apart :=
+  | (e : bytes) (letter entry i : u32) : bool -> match i < load_word e beside_count with
+    | false -> false
+    | true  -> (
+      let row := beside_rows + i * 8;
+      match true with
+        | _ when opposite (load_word e row = letter) ->
+          stands_apart e letter entry (i + 1)
+        | _ when opposite (load_word e (row + 4) = entry) ->
+          stands_apart e letter entry (i + 1)
+        | _                                               -> true
+    )
+
+// A call has found the effects of word for a letter of its callee, or a region for one.
+let keep_apart :=
+  | (e : bytes) (letter word : u32) : u32 -> match load_word e beside_count with
+    | 0 -> 0
+    | _ when opposite (is_row letter)     -> 0
+    | _ when word = letter_effects letter -> 0
+    | _ -> hold_apart e (binder_of e letter) (names_of word) 0
+
+let hold_apart :=
+  | (e : bytes) (letter names i : u32) : u32 -> match i < load_word e beside_count with
+    | false -> 0
+    | true  -> (
+      let row := beside_rows + i * 8;
+      let _   := match load_word e row = letter with
+        | true  -> lies_apart e names (load_word e (row + 4))
+        | false -> 0;
+      hold_apart e letter names (i + 1)
+    )
+
+// A letter of a function around this call that is open yet may turn out to hold the
+// entry, so that is no error.
+let lies_apart :=
+  | (e : bytes) (names entry : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> (
+      let name := first_name e names;
+      let _    := match true with
+        | _ when name = entry           -> reject_rule e rule_effect nowhere
+        | _ when opposite (is_row name) -> 0
+        | _ when stands_apart e (binder_of e name) entry 0 -> 0
+        | _ when solvable e name -> unsupported e missing_effect_set nowhere
+        | _                      -> reject_rule e rule_effect nowhere;
+      lies_apart e (later_names e names) entry
+    )

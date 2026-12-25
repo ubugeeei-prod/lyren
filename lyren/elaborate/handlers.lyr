@@ -1,0 +1,537 @@
+// Handlers by clauses, chapter 28. The clauses of
+//
+//   let keep : u32 -> (() -> a / (get, put, e)) -> (a, u32) / e :=
+//     | s (get () k) -> k s s
+//     | _ (put t k)  -> k t ()
+//     | s x          -> (x, s)
+//
+// take a computation apart by its next request. The parse filter makes them one
+// clause, so every reader knows a single form, the call of a word that no source can
+// spell:
+//
+//   | s c -> match ANSWERS (c ()) s (| s () -> (s, s)) (| _ t -> (t, ())) with
+//     | (s, x) -> (x, s)
+//
+// ANSWERS runs c () and answers its requests. After the call come the inputs of the
+// handler and a function for each operation that comes back. This function takes the
+// inputs and those of the request. It gives the inputs for the rest and the answer,
+// which is what the last call of k says, see rests.lyr. The names of the operations
+// hang below the word, where no reader of an expression looks.
+//
+// An operation that never comes back has no such function. If a handler answers one,
+// ANSWERS gives a result. ok holds what it gave before, and err the inputs of the
+// handler with those of the request, so the clause becomes one more arm of the match:
+//
+//   | err (s, cause) -> ...
+//
+// With several of them the error is a result again, whose ok is the first one.
+//
+// A set without a signature stays as it is, and so does one whose clauses differ in
+// their columns. The checker then finds a pattern that it does not support.
+
+// What the walk over a set writes down: the number of operations that it answers and
+// of those among them that never come back, the inputs before the computation, where
+// the next arm of the match is linked, and what is wrong with the set and where. Each
+// operation has a row: its own one, see operations.lyr, where the next clause of its
+// function is linked, and its number among those that never come back.
+let answer_words := 176512
+
+let answer_rows  := 176536
+
+let answer_limit := 64
+
+let answered :=
+  | (b : bytes) : u32 -> load_word b answer_words
+
+let lost_answers :=
+  | (b : bytes) : u32 -> load_word b (answer_words + 4)
+
+let handler_inputs :=
+  | (b : bytes) : u32 -> load_word b (answer_words + 8)
+
+let answer_row :=
+  | (i : u32) : u32 -> answer_rows + i * 12
+
+// The first thing that is wrong with a set stands for all of it.
+let spoil :=
+  | (b : bytes) (word at : u32) : u32 -> match load_word b (answer_words + 16) with
+    | 0 -> (
+      let _ := store_word b (answer_words + 16) word;
+      store_word b (answer_words + 20) at
+    )
+    | _ -> 0
+
+// Make a set of clauses under the type ty one clause if it takes a computation apart.
+let answer_clauses :=
+  | (b : bytes) (set ty : u32) : u32 -> (
+    let first := first_child   b set;
+    let asks  := first_request b first;
+    match asks with
+      | 0 -> 0
+      | _ -> (
+        let count := node_count b (first_child b (first_child b asks)) 0;
+        let nodes := 64 + (node_count b first 0) * (count + 24);
+        match true with
+          | _ when opposite (one_table b first ty count) -> 0
+          | _ when domain_count b ty 0 < count           -> 0
+          | _ when tight b nodes -> 0
+          | _ when opposite (list_answers b first (count - 1)) -> 0
+          | _ -> make_answers b set ty asks (count - 1)
+      )
+  )
+
+// Whether the node table may lack room for so many more.
+let tight :=
+  | (b : bytes) (nodes : u32) : bool -> (
+    let last := syntax_node_base + syntax_node_limit * 20;
+    last - load_word b 20 < nodes * 20
+  )
+
+// The first clause whose last column is a request, or zero.
+let first_request :=
+  | (b : bytes) (clause : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ when 0 < requested b clause -> clause
+    | _                             -> first_request b (next_sibling b clause)
+
+// The row of the operation that the last column of a clause requests, or zero.
+let requested :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let call := request_of b clause;
+    match call with
+      | 0 -> 0
+      | _ -> operation_row b (first_child b call)
+  )
+
+// The last column of a clause, or zero.
+let last_column :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let first := first_child b (first_child b clause);
+    match first with
+      | 0 -> 0
+      | _ -> last_sibling b first
+  )
+
+// The call in the last column of a clause, as ask () k in | n (ask () k) ->, or zero.
+let request_of :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let atom := last_column b clause;
+    let call := match atom with
+      | 0 -> 0
+      | _ -> input_place b atom;
+    match true with
+      | _ when call = atom -> 0
+      | _ when node_kind b call = tree_apply -> call
+      | _                                    -> 0
+  )
+
+// Whether each clause has as many columns, whatever its last one says.
+let one_table :=
+  | (b : bytes) (clause ty count : u32) : bool -> match clause with
+    | 0 -> true
+    | _ -> (
+      let columns := match requested b clause with
+        | 0 -> input_count b clause ty
+        | _ -> node_count b (first_child b (first_child b clause)) 0;
+      match columns = count with
+        | true  -> one_table b (next_sibling b clause) ty count
+        | false -> false
+    )
+
+// Enter the operations of a set in the order of the source. false says that there are
+// too many.
+let list_answers :=
+  | (b : bytes) (first inputs : u32) : bool -> (
+    let _ := store_word b answer_words 0;
+    let _ := store_word b (answer_words + 4)  0;
+    let _ := store_word b (answer_words + 8)  inputs;
+    let _ := store_word b (answer_words + 16) 0;
+    enter_answers b first
+  )
+
+let enter_answers :=
+  | (b : bytes) (clause : u32) : bool -> match clause with
+    | 0 -> true
+    | _ -> (
+      let row  := requested b clause;
+      let next := next_sibling b clause;
+      match true with
+        | _ when row = 0                 -> enter_answers b next
+        | _ when 0 < find_answer b row 0 -> enter_answers b next
+        | _ when answered b = answer_limit -> false
+        | _ -> (
+          let _ := enter_answer b row;
+          enter_answers b next
+        )
+    )
+
+let enter_answer :=
+  | (b : bytes) (row : u32) : u32 -> (
+    let own  := answer_row (answered b);
+    let lost := lost_answers b;
+    let _    := store_word b own row;
+    let _    := store_word b (own + 8) lost;
+    let _    := match never_returns b row with
+      | true  -> store_word b (answer_words + 4) (lost + 1)
+      | false -> 0;
+    store_word b answer_words (answered b + 1)
+  )
+
+// The number of the operation with this row, counted from one, or zero.
+let find_answer :=
+  | (b : bytes) (row i : u32) : u32 -> match i < answered b with
+    | false -> 0
+    | true  -> match load_word b (answer_row i) = row with
+      | true  -> i + 1
+      | false -> find_answer b row (i + 1)
+
+let make_answers :=
+  | (b : bytes) (set ty asks inputs : u32) : u32 -> (
+    let first    := first_child b set;
+    let bar      := node_start b set;
+    let end      := node_end   b set;
+    let body     := node_start b (last_sibling b (first_child b asks));
+    let clause   := new_node b tree_clause   0 bar end;
+    let patterns := new_node b tree_patterns 0 bar bar;
+    let chosen   := new_node b tree_match match_of_clauses bar end;
+    let subject  := new_node b tree_group   40 bar bar;
+    let arms     := new_node b tree_clauses 0  bar end;
+    let asking   := new_node b tree_apply   0  bar bar;
+    let runs     := new_node b tree_apply   0  bar bar;
+    let word     := new_word b word_answers bar;
+    let atom     := first_child b (first_child b asks);
+    let last     := name_columns b atom body (patterns + 12) runs runs;
+    let _        := store_word b (word + 16) runs;
+    let sets     := open_functions b 0 (last + 16) (word + 12);
+    let _        := store_word b (answer_words + 12) (arms + 12);
+    let _        := place_clauses b first;
+    let _        := match first_child b arms with
+      | 0 -> spoil b word_uncovered bar
+      | _ -> 0;
+    let _ := hold b asking  word;
+    let _ := hold b subject asking;
+    let _ := store_word b (subject + 16) arms;
+    let _ := hold b chosen subject;
+    let _ := match load_word b (answer_words + 16) with
+      | 0 -> 0
+      | _ -> spoiled b chosen;
+    let _ := store_word b (patterns + 16) chosen;
+    let _ := hold b clause patterns;
+    let _ := hold b set    clause;
+    match node_kind b chosen = tree_match with
+      | true  -> type_functions b sets ty (first_child b word) inputs
+      | false -> 0
+  )
+
+// A word for what is wrong with a set takes the place of its match.
+let spoiled :=
+  | (b : bytes) (chosen : u32) : u32 -> (
+    let at := load_word b (answer_words + 20);
+    let _  := put (b, chosen, tree_name);
+    let _  := put (b, chosen + 1, 0);
+    let _  := put (b, chosen + 3, load_word b (answer_words + 16));
+    let _  := store_word b (chosen + 4) at;
+    let _  := store_word b (chosen + 8) at;
+    store_word b (chosen + 12) 0
+  )
+
+// A word that no source spells, since its span is empty.
+let new_word :=
+  | (b : bytes) (code at : u32) : u32 -> (
+    let made := new_node b tree_name 0 at at;
+    let _    := put (b, made + 3, code);
+    made
+  )
+
+// Make child and what follows it the children of a node.
+let hold :=
+  | (b : bytes) (node child : u32) : u32 -> (
+    let _ := store_word b (node + 12) child;
+    let _ := put (b, node + 2, tallest b child 0 + 1);
+    node
+  )
+
+// Give the new clause a name for each column, whose span no name has, see arms.lyr:
+// the source from the pattern to the first body. runs becomes the call of the last
+// one, and the others are arguments after it. slot leads to the next input and last is
+// the argument before the next one. Return the last argument.
+let name_columns :=
+  | (b : bytes) (atom body slot runs last : u32) : u32 -> (
+    let start := node_start b atom;
+    let input := new_node b tree_name 1 start body;
+    let named := new_node b tree_name 1 start body;
+    let _     := store_word b slot input;
+    match next_sibling b atom with
+      | 0 -> (
+        let unit := new_node b tree_group 40 start start;
+        let _    := store_word b (named + 16) unit;
+        let _    := hold b runs named;
+        last
+      )
+      | _ -> (
+        let _ := store_word b (last + 16) named;
+        name_columns b (next_sibling b atom) body (input + 16) runs named
+      )
+  )
+
+// A set of clauses for each operation that comes back, linked at slot as the next
+// argument, and the name of each operation below the word. Return the first set, or
+// zero.
+let open_functions :=
+  | (b : bytes) (i slot names : u32) : u32 -> match i < answered b with
+    | false -> 0
+    | true  -> (
+      let own  := answer_row i;
+      let row  := load_word b own;
+      let name := copy_node b (load_word b row);
+      let _    := store_word b names name;
+      match never_returns b row with
+        | true  -> open_functions b (i + 1) slot (name + 16)
+        | false -> (
+          let set := new_node b tree_clauses 0 0 0;
+          let _   := store_word b slot set;
+          let _   := store_word b (own + 4) (set + 12);
+          let _   := open_functions b (i + 1) (set + 16) (name + 16);
+          set
+        )
+    )
+
+// Move each clause to the function of its operation or to the arms of the match.
+let place_clauses :=
+  | (b : bytes) (clause : u32) : u32 -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let next := next_sibling b clause;
+      let row  := requested b clause;
+      let _    := store_word b (clause + 16) 0;
+      let _    := match row with
+        | 0 -> place_final b clause
+        | _ -> place_request b clause row;
+      place_clauses b next
+    )
+
+let link_arm :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let _ := store_word b (load_word b (answer_words + 12)) clause;
+    store_word b (answer_words + 12) (clause + 16)
+  )
+
+// The clause of a final value matches the inputs with the value, or ok of them.
+let place_final :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let patterns := first_child b clause;
+    let first    := first_child b patterns;
+    let _        := match handler_inputs b + lost_answers b with
+      | 0 -> 0
+      | _ -> (
+        let kind := match handler_inputs b with
+          | 0 -> tree_apply
+          | _ -> tree_tuple;
+        let whole   := joined b kind first;
+        let pattern := match lost_answers b with
+          | 0 -> whole
+          | _ -> outcome b word_ok whole;
+        hold b patterns pattern
+      );
+    link_arm b clause
+  )
+
+// One pattern for several, a node of the kind in parentheses: a product, or a
+// constructor with its payload.
+let joined :=
+  | (b : bytes) (kind first : u32) : u32 -> match next_sibling b first with
+    | 0 -> first
+    | _ -> grouped b kind first
+
+let grouped :=
+  | (b : bytes) (kind first : u32) : u32 -> (
+    let start := node_start b first;
+    let end   := node_end b (last_sibling b first);
+    let inner := new_node b kind 0 start end;
+    let group := new_node b tree_group 40 start end;
+    let _     := hold b inner first;
+    hold b group inner
+  )
+
+// The codes of ok and err, see words.lyr.
+let word_ok  := 69
+
+let word_err := 70
+
+let outcome :=
+  | (b : bytes) (code payload : u32) : u32 -> (
+    let word := new_word b code (node_start b payload);
+    let _    := store_word b (word    + 16) payload;
+    let _    := store_word b (payload + 16) 0;
+    grouped b tree_apply word
+  )
+
+let outcomes :=
+  | (b : bytes) (code pattern count : u32) : u32 -> match count with
+    | 0 -> pattern
+    | _ -> outcomes b code (outcome b code pattern) (count - 1)
+
+// A request has a pattern for each input of its operation and one for the rest.
+let place_request :=
+  | (b : bytes) (clause row : u32) : u32 -> (
+    let at    := node_start b (last_column b clause);
+    let call  := request_of b clause;
+    let given := node_count b (next_sibling b (first_child b call)) 0;
+    let own   := answer_row (find_answer b row 0 - 1);
+    let asked := first_child b (load_word b (row + 4));
+    match given = domain_count b asked 0 + 1 with
+      | false -> spoil b word_misshaped at
+      | true  -> (
+        let rest := spread_request b clause call;
+        match never_returns b row with
+          | true  -> place_lost b clause own rest
+          | false -> place_function b clause own rest at
+      )
+  )
+
+// Leave the clause of a request the inputs of the handler and those of the request.
+// Return the name of the rest.
+let spread_request :=
+  | (b : bytes) (clause call : u32) : u32 -> (
+    let patterns := first_child b clause;
+    let atom     := last_column b clause;
+    let head     := first_child b patterns;
+    let first    := next_sibling b (first_child b call);
+    let rest     := last_sibling b first;
+    let _        := store_word b (sibling_before b first rest + 16) 0;
+    let _        := match head = atom with
+      | true  -> hold b patterns first
+      | false -> (
+        let _ := store_word b (sibling_before b head atom + 16) first;
+        hold b patterns head
+      );
+    rest
+  )
+
+// The sibling before a later one.
+let sibling_before :=
+  | (b : bytes) (node later : u32) : u32 -> match next_sibling b node = later with
+    | true  -> node
+    | false -> sibling_before b (next_sibling b node) later
+
+// An operation that never comes back has no rest to name.
+let place_lost :=
+  | (b : bytes) (clause own rest : u32) : u32 -> (
+    let patterns := first_child b clause;
+    let number   := load_word b (own + 8);
+    let whole    := joined b tree_tuple (first_child b patterns);
+    let inner    := match number + 1 = lost_answers b with
+      | true  -> whole
+      | false -> outcome b word_ok whole;
+    let _ := hold b patterns (outcomes b word_err inner (number + 1));
+    let _ := match lone_hole b rest with
+      | true  -> 0
+      | false -> spoil b word_unkept (node_start b rest);
+    link_arm b clause
+  )
+
+// An operation that comes back needs the rest on every path. The type that a clause
+// writes for its result is that of the handler, which its function does not give.
+let place_function :=
+  | (b : bytes) (clause own rest at : u32) : u32 -> (
+    let slot := next_sibling b (first_child b clause);
+    let _    := match true with
+      | _ when lone_hole b rest -> spoil b word_unkept at
+      | _ when node_kind b slot = tree_result ->
+        spoil b word_unfollowed (node_start b slot)
+      | _ -> settle_rest b clause rest (handler_inputs b);
+    let link := load_word b (own + 4);
+    let set  := link - 12;
+    let _    := store_word b link clause;
+    let _    := match node_end b set with
+      | 0 -> (
+        let _ := store_word b (set + 4) (node_start b clause);
+        store_word b (set + 8) (node_end b clause)
+      )
+      | _ -> 0;
+    store_word b (own + 4) (clause + 16)
+  )
+
+// The function of an operation has the type S -> Q -> (S, R), where S are the inputs
+// of the handler, Q those of the operation and R is its answer. Give each set its
+// type as a signature would. names are those of the operations. This comes last,
+// since a clause may hold a handler of its own, which writes over the words above.
+let type_functions :=
+  | (b : bytes) (set ty names inputs : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> (
+      let row  := operation_row b names;
+      let next := next_sibling b names;
+      match never_returns b row with
+        | true  -> type_functions b set ty next inputs
+        | false -> (
+          let asked := first_child b (load_word b (row + 4));
+          let given := function_type b ty inputs asked;
+          let after := next_sibling b set;
+          let _     := hold b set (first_child b set);
+          let _     := join_clauses b set given;
+          let _     := type_clauses b (first_child b set) given;
+          type_functions b after ty next inputs
+        )
+    )
+
+let function_type :=
+  | (b : bytes) (ty inputs asked : u32) : u32 -> (
+    let answer := copy_node b (answer_type b asked);
+    let states := copy_inputs b ty inputs;
+    let result := match states with
+      | 0 -> answer
+      | _ -> (
+        let _ := store_word b (last_sibling b states + 16) answer;
+        grouped b tree_tuple states
+      );
+    let within := takes_inputs b asked (domain_count b asked 0) result;
+    takes_inputs b ty inputs within
+  )
+
+// The type of an answer, without the row behind it.
+let answer_type :=
+  | (b : bytes) (ty : u32) : u32 -> (
+    let arrow := explicit_arrow b ty;
+    match arrow with
+      | 0 -> match node_kind b ty with
+        | 6 when node_detail b ty = 47 -> first_child b ty
+        | _                            -> ty
+      | _ -> answer_type b (next_sibling b (first_child b arrow))
+  )
+
+// A copy of the type of an input, without its name.
+let copy_domain :=
+  | (b : bytes) (arrow : u32) : u32 -> (
+    let domain := first_child b arrow;
+    match node_kind b (input_place b domain) with
+      | 11 -> copy_node b (input_type b domain)
+      | _  -> copy_node b domain
+  )
+
+// The types of the first inputs of a function type, or zero for none.
+let copy_inputs :=
+  | (b : bytes) (ty inputs : u32) : u32 -> match inputs with
+    | 0 -> 0
+    | _ -> (
+      let arrow := explicit_arrow b ty;
+      let made  := copy_domain b arrow;
+      let after := next_sibling b (first_child b arrow);
+      let _     := store_word b (made + 16) (copy_inputs b after (inputs - 1));
+      made
+    )
+
+// The type of a function that takes the first inputs of ty before result.
+let takes_inputs :=
+  | (b : bytes) (ty inputs result : u32) : u32 -> match inputs with
+    | 0 -> result
+    | _ -> (
+      let arrow  := explicit_arrow b ty;
+      let domain := copy_domain b arrow;
+      let after  := next_sibling b (first_child b arrow);
+      let within := takes_inputs b after (inputs - 1) result;
+      let start  := node_start b domain;
+      let made   := new_node b tree_infix 10 start (node_end b domain);
+      let _      := store_word b (domain + 16) within;
+      hold b made domain
+    )

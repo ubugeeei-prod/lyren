@@ -1,0 +1,199 @@
+// Handlers of the operations of a program, chapter 28. with h (body) applies h to the
+// body, and handlers.lyr has made one call of word_answers of the clauses of h.
+//
+// Whether a scope applies its handler. The parse filter leaves a body as it is under a
+// handler of the prelude, and any other one is a clause, see bodies.lyr. A name may
+// still denote a provider, which is no function.
+let handles_as_function :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let handler := first_child b node;
+    let place   := unwrapped b handler;
+    let body    := next_sibling b handler;
+    let local   := find_local b e place;
+    let found   := find_declaration b e place;
+    match true with
+      | _ when opposite (node_kind b body = tree_clauses) -> false
+      | _ when opposite (node_kind b place = tree_name)   -> true
+      | _ when 0 < local -> gives_function e (binding_type e (local - 1))
+      | _ when found = 0 -> false
+      | _ -> match check_declaration b e (found - 1) with
+        | 0 -> false
+        | _ -> match declaration_kind e (found - 1) with
+          | 2 -> true
+          | 5 -> true
+          | _ -> gives_function e (declaration_type e (found - 1))
+    )
+
+let gives_function :=
+  | (e : bytes) (ty : u32) : bool -> type_kind e (resolve e ty) = type_arrow
+
+// The call of the handler h with the body as its argument, see synth_apply. Another
+// value than a function is a provider if anything.
+let synth_handler :=
+  | (b e : bytes) (node how expected : u32) : u32 -> (
+    let around := open_call e;
+    let duty   := lay_aside e;
+    let duties := open_duties e;
+    let head   := first_child b node;
+    let body   := next_sibling b head;
+    let at     := node_start b node;
+    let base   := load_word e 64;
+    let top    := load_word e 60;
+    let rows   := loan_count e;
+    let _      := mark_head b e head;
+    let callee := hold_head b e head body;
+    let _      := use_value e rows callee (node_start b head);
+    let _      := store_word e 64 top;
+    let result := match type_kind e (resolve e callee) with
+      | _ when elaborate_failed e -> 0
+      | 10 -> (
+        let _ := match expected with
+          | 0 -> false
+          | _ -> meet_result b e callee body expected 64;
+        apply_call b e head callee body 0
+      )
+      | 11 -> unsupported e missing_expression at
+      | 12 -> unsupported e missing_expression at
+      | 32 -> storage_within b e (resolve e callee) (scope_body_of b node) how at
+      | _  -> reject_rule e rule_type (node_start b head);
+    let _ := place_verdict e at;
+    let _ := end_call b e head body rows callee result;
+    let _ := hand_over b e node 0 callee result duty false;
+    let _ := close_duties e duties result at;
+    let _ := settle_rows e result top at;
+    let _ := place_verdict e at;
+    let _ := store_word e 64 base;
+    leave_call b e head result around
+  )
+
+// ANSWERS (c ()) s f g runs c () and answers its requests: f and g take the inputs s of
+// the handler with those of the request and give the inputs for the rest and the
+// answer. All of it gives the inputs that are left with the value of c (). What c ()
+// requests beside the operations below the word stays for the computation around, and
+// what f and g request comes to it.
+let synth_answers :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let word   := first_child b node;
+    let run    := next_sibling b word;
+    let marker := arena_mark e;
+    let saved  := body_effects e;
+    let base   := loan_count e;
+    let _      := restore_effects e marker;
+    let ty     := synth b e run use_consume;
+    let latent := body_effects e - marker;
+    let _      := restore_effects e saved;
+    let at     := node_start b node;
+    let (first, last, set) := held_inputs b e (next_sibling b run) 0 0;
+    let left := answered_row b e (first_child b word) set first latent;
+    let _    := add_effect_word e left;
+    let _    := end_value e base held_by_value (0 < set);
+    match first with
+      | _ when elaborate_failed e -> 0
+      | 0 -> ty
+      | _ -> (
+        let _ := with_component e first last ty 0 at;
+        first
+      )
+  )
+
+// The types of the inputs that a handler keeps, as the components of a product, and the
+// first function after them. A request may store what it got in the place of an input,
+// so an input that holds a loan or a function is not supported.
+let held_inputs :=
+  | (b e : bytes) (input first last : u32) : (u32, u32, u32) ->
+    match input with
+      | 0 -> (first, last, 0)
+      | _ when node_kind b input = tree_clauses -> (first, last, input)
+      | _ -> (
+        let at := node_start b input;
+        let ty := synth b e input use_consume;
+        let _  := match true with
+          | _ when elaborate_failed e -> 0
+          | _ when loan_free e ty     -> 0
+          | _                         -> unsupported e missing_expression at;
+        let (start, on) := with_component e first last ty 0 at;
+        held_inputs b e (next_sibling b input) start on
+      )
+
+// Check the function of each operation from name on and return what the row of c ()
+// keeps, with what the functions request. An operation that the row does not name could
+// only be one that a letter hides, see requests.lyr.
+let answered_row :=
+  | (b e : bytes) (name set held latent : u32) : u32 -> match name with
+    | 0 -> latent
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let entry := operation_entry b e name;
+      let index := find_declaration b e name - 1;
+      let at    := node_start b set;
+      let _     := match true with
+        | _ when is_lost entry -> unsupported e missing_effect_set at
+        | _ when has_name e (names_of latent) entry -> 0
+        | _                                         -> reject_rule e rule_effect at;
+      let asked := check_declaration b e index;
+      let own   := answering b e set held asked;
+      let rest  := entry_answered e latent entry;
+      let left := answered_row b e (next_sibling b name) (next_sibling b set) held rest;
+      merge_words e left own
+    )
+
+// The effects of the function that answers an operation of type asked. It runs once for
+// each request, and the operation has promised to come back, so it neither consumes what
+// it captures nor fails.
+let answering :=
+  | (b e : bytes) (set held asked : u32) : u32 -> (
+    let at     := node_start b set;
+    let wanted := answered_type e held held (resolve e asked) at;
+    let found  := closure_against b e set wanted |> mark_type e set |> resolve e;
+    let body   := node_start b (last_sibling b (first_child b (first_child b set)));
+    let runs   := runs_of e found;
+    let word   := match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (same_shape e wanted found) ->
+        unsupported e missing_expression at
+      | _                                           -> last_effects e found;
+    match true with
+      | _ when elaborate_failed e       -> 0
+      | _ when runs = runs_once         -> reject_rule e rule_ownership at
+      | _ when 0 < runs                 -> unsupported e missing_expression at
+      | _ when row_has word effect_fail -> reject_rule e rule_effect body
+      | _ when tells e (names_of word) 0 -> unsupported e missing_effect_set body
+      | _                                -> word
+  )
+
+let last_effects :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let next := resolve e (type_second e ty);
+    match type_kind e next = type_arrow with
+      | true  -> last_effects e next
+      | false -> type_effects e ty
+  )
+
+// The type S -> Q -> (S, R) of that function, for what the handler holds and for an
+// operation of type Q -> R. input walks over S and then asked over Q.
+let answered_type :=
+  | (e : bytes) (input held asked at : u32) : u32 -> match type_kind e asked with
+    | _ when opposite (descend_by e 2 at) -> 0
+    | _ when 0 < input -> (
+      let within := answered_type e (type_second e input) held asked at;
+      ascend_by e 2 (new_type e type_arrow (type_first e input) within 0 at)
+    )
+    | 10 -> (
+      let within := answered_type e 0 held (resolve e (type_second e asked)) at;
+      ascend_by e 2 (new_type e type_arrow (type_first e asked) within 0 at)
+    )
+    | _  -> ascend_by e 2 (product_with e held 0 0 asked at)
+
+// The product of the types in held and one more, or that one alone.
+let product_with :=
+  | (e : bytes) (held first last ty at : u32) : u32 -> match held with
+    | 0 -> match first with
+      | 0 -> ty
+      | _ -> (
+        let _ := with_component e first last ty 0 at;
+        first
+      )
+    | _ -> (
+      let (start, on) := with_component e first last (type_first e held) 0 at;
+      product_with e (type_second e held) start on ty at
+    )

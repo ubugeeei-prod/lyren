@@ -34,8 +34,8 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 - `run_program` gets its words in one text, the path first, each with a NUL behind
   it, and the number of the words. If the text holds another number of them, a word
   has a NUL inside, and the answer is `err 22`.
-- Any other name without a value is `unsupported effects`. An operation of the unit
-  needs a handler, and no form of a handler is checked yet.
+- Any other function without a value is an [operation of the unit](handlers.md),
+  whose row names it and which needs a handler.
 
 `main` may request all of them, since the host stands behind it, as
 [chapter 30](../.x/spec/30-execution.md#program-entry) says. `check_entry` of
