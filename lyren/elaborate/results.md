@@ -62,9 +62,9 @@ the type that `ok` carries and requests `fail e`, or nothing when `e` is
 removes one layer. A value that is no result, as an option, is a type
 error at it, and a loan is unsupported `pattern`, as in that match. The value
 keeps the loans of `x`, and an error that keeps a loan of what the failure
-drops is an ownership error, as in `fail x`. An `e` that is not `never` but
-holds one, as `option never`, is unsupported `effects`, since whether it has
-a value is left to coverage.
+drops is an ownership error, as in `fail x`. An `e` that is inhabited despite
+holding `never`, such as `option never`, keeps `fail e`; one whose reachability
+is undecided here stays unsupported `effects`.
 [Chapter 02](../.x/spec/02-language.md#stage-boundaries-and-partial-application)
 says which operand a mark in a pipeline takes.
 [EFF.FAIL](../.x/tests/effects/failure/postfix.lyr) shows each rule.

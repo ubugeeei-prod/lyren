@@ -37,9 +37,14 @@ let unify_arrows :=
       let agree := arrows_agree e left right;
       let met   := load_word e elaborate_functions;
       let _     := store_word e elaborate_functions 0;
+      let raised := match agree with
+        | true  -> raises_own e left right
+        | false -> 0;
       match true with
         | _ when opposite agree            -> false
-        | _ when raises_own e left right   ->
+        | _ when raised = 2                ->
+          0 < reject_because e reason_lent 0 rule_ownership nowhere
+        | _ when raised = 1                ->
           0 < unsupported e missing_region nowhere
         | _ when met = regions_meet        -> keeps_regions e left right
         | _                                -> true
@@ -280,62 +285,99 @@ let region_left :=
 // failure in e names that region: owns drops its handle, and whoever called it would
 // get the loan. A region that the signature names stands around both. Without a
 // comparison of effects there is no letter to fill.
+// Return 2 when a concrete unregioned loan input would escape into a concrete
+// unbound loan in a failure or request, 1 for an opaque function/future case,
+// and 0 otherwise.
 let raises_own :=
-  | (e : bytes) (wanted given : u32) : bool ->
+  | (e : bytes) (wanted given : u32) : u32 ->
     match load_word e 72 % any_region with
-      | 1 -> false
-      | _ -> raises_lent e wanted given false
+      | 1 -> 0
+      | _ -> raises_lent e wanted given 0
 
-// lent tells whether an arrow around this part takes such a loan.
+// lent is 2 when an arrow around this part takes a concrete unregioned loan,
+// 1 when an input may hold a loan opaquely, and 0 otherwise.
 let raises_lent :=
-  | (e : bytes) (wanted given : u32) (lent : bool) : bool -> (
+  | (e : bytes) (wanted given lent : u32) : u32 -> (
     let left  := resolve e wanted;
     let right := resolve e given;
     let kind  := type_kind e left;
     match true with
-      | _ when left = right                        -> false
-      | _ when opposite (holds_part kind)          -> false
-      | _ when opposite (kind = type_kind e right) -> false
-      | _ when opposite (branch e 0)               -> false
-      | _ -> ascended e (parts_raise e left right lent)
+      | _ when left = right                        -> 0
+      | _ when opposite (holds_part kind)          -> 0
+      | _ when opposite (kind = type_kind e right) -> 0
+      | _ when opposite (branch e 0)               -> 0
+      | _ -> ascend e (parts_raise e left right lent)
   )
 
 let parts_raise :=
-  | (e : bytes) (left right : u32) (lent : bool) : bool -> (
+  | (e : bytes) (left right lent : u32) : u32 -> (
     let kind := type_kind e left;
     let own  := match kind = type_arrow with
       | false -> lent
-      | true  -> match lent with
-        | true  -> true
-        | false -> opposite (lives_outside e (type_first e left) false);
+      | true  -> newer lent (input_local_loan e (type_first e left));
     let first := match kind = type_arrow with
-      | true  -> raises_lent e (type_first e right) (type_first e left) false
+      | true  -> raises_lent e (type_first e right) (type_first e left) 0
       | false -> raises_lent e (type_first e left) (type_first e right) lent;
-    match true with
-      | _ when first                       -> true
-      | _ when row_raises e left right own -> true
-      | _ when holds_second kind ->
-        raises_lent e (type_second e left) (type_second e right) own
-      | _                                  -> false
+    let here  := row_raises e left right own;
+    let rest  := match holds_second kind with
+      | true  -> raises_lent e (type_second e left) (type_second e right) own
+      | false -> 0;
+    newer (newer first here) rest
   )
 
+let input_local_loan :=
+  | (e : bytes) (ty : u32) : u32 -> match lives_outside e ty false with
+    | true  -> 0
+    | false -> match concrete_local_loan e ty false with
+      | true  -> 2
+      | false -> 1
+
+let concrete_local_loan :=
+  | (e : bytes) (ty : u32) (bound : bool) : bool -> (
+    let t      := resolve e ty;
+    let kind   := type_kind e t;
+    let region := named_region (loan_region e t);
+    match true with
+      | _ when loan_free e t -> false
+      | _ when kind = type_ref   -> concrete_loan_end e t region bound
+      | _ when kind = type_mut   -> concrete_loan_end e t region bound
+      | _ when kind = type_slice -> concrete_loan_end e t region bound
+      | _ when kind = type_arrow -> false
+      | _ when kind = type_future -> false
+      | _ when opposite (holds_part kind) -> false
+      | _ when opposite (branch e 0)      -> false
+      | _ when ascended e (concrete_local_loan e (type_first e t) bound) -> true
+      | _ when holds_second kind -> concrete_local_loan e (type_second e t) bound
+      | _                        -> false
+  )
+
+let concrete_loan_end :=
+  | (e : bytes) (t region : u32) (bound : bool) : bool -> match true with
+    | _ when region = 0 -> true
+    | _ when bound      -> opposite (region_bound e region)
+    | _                 -> concrete_local_loan e (type_first e t) bound
+
 let row_raises :=
-  | (e : bytes) (left right : u32) (own : bool) : bool -> (
+  | (e : bytes) (left right own : u32) : u32 -> (
     let wanted := latent_effects e left;
     let given  := call_effects e (latent_effects e right);
     let open   := 0 < next_open e (names_of wanted);
     let _      := match true with
       | _ when opposite open                          -> 0
-      | _ when opposite own                           -> 0
+      | _ when own = 0                                -> 0
       | _ when unnamed e wanted effect_fail           -> 0
       | _ when opposite (unnamed e given effect_fail) -> 0
       | _                                             -> await_unnamed e;
-    match true with
-      | _ when opposite own                     -> false
-      | _ when names_of given = 0               -> false
-      | _ when parts_filled e (names_of wanted) -> true
-      | _ when opposite open                    -> false
-      | _ -> names_raise e (names_of wanted) (names_of given)
+    let found := match true with
+      | _ when own = 0                  -> 0
+      | _ when names_of given = 0       -> 0
+      | _ -> newer (parts_filled e (names_of wanted)) (match open with
+        | true  -> names_raise e (names_of wanted) (names_of given)
+        | false -> 0);
+    match found with
+      | 2 when own = 2 -> 2
+      | 0              -> 0
+      | _              -> 1
   )
 
 // The same for the types of the payloads and the parameters that the row names itself:
@@ -343,42 +385,54 @@ let row_raises :=
 //
 //   let owns : (ref handle -> u32 / fail x) -> handle -> u32 / fail x
 let parts_filled :=
-  | (e : bytes) (names : u32) : bool -> match names with
-    | 0 -> false
-    | _ -> match letter_filled e (type_of_name e (first_name e names)) with
-      | true  -> true
-      | false -> parts_filled e (later_names e names)
+  | (e : bytes) (names : u32) : u32 -> match names with
+    | 0 -> 0
+    | _ -> newer
+      (letter_filled e (type_of_name e (first_name e names)))
+      (parts_filled e (later_names e names))
 
 // A solved letter keeps its own record, so the walk does not resolve what it meets. The
 // parts of a declared type are not looked at, and there any loan counts.
 let letter_filled :=
-  | (e : bytes) (t : u32) : bool -> (
+  | (e : bytes) (t : u32) : u32 -> (
     let kind := type_kind e t;
     match true with
-      | _ when t = 0                      -> false
-      | _ when kind = type_meta           -> opposite (lives_outside e t true)
-      | _ when kind = type_parameter      -> false
-      | _ when opposite (holds_part kind) -> opposite (loan_free e t)
-      | _ when opposite (branch e 0)      -> true
-      | _ when ascended e (letter_filled e (type_first e t)) -> true
-      | _ when holds_second kind -> letter_filled e (type_second e t)
-      | _                        -> false
+      | _ when t = 0                      -> 0
+      | _ when kind = type_meta           -> payload_local_loan e t
+      | _ when kind = type_parameter      -> 0
+      | _ when opposite (holds_part kind) -> match loan_free e t with
+        | true  -> 0
+        | false -> 1
+      | _ when opposite (branch e 0)      -> 1
+      | _ -> (
+        let first := ascend e (letter_filled e (type_first e t));
+        let rest  := match holds_second kind with
+          | true  -> letter_filled e (type_second e t)
+          | false -> 0;
+        newer first rest
+      )
   )
+
+let payload_local_loan :=
+  | (e : bytes) (ty : u32) : u32 -> match lives_outside e ty true with
+    | true  -> 0
+    | false -> match concrete_local_loan e ty true with
+      | true  -> 2
+      | false -> 1
 
 // Whether a failure or a request among the names, but for those that the row wants
 // itself, may carry a loan of a region that is not around the call.
 let names_raise :=
-  | (e : bytes) (wanted names : u32) : bool -> match names with
-    | 0 -> false
+  | (e : bytes) (wanted names : u32) : u32 -> match names with
+    | 0 -> 0
     | _ -> (
       let name := first_name e names;
       let ty   := type_of_name e name;
-      match true with
-        | _ when ty = 0                 -> names_raise e wanted (later_names e names)
-        | _ when has_name e wanted name -> names_raise e wanted (later_names e names)
-        | _ when lives_outside e ty true ->
-          names_raise e wanted (later_names e names)
-        | _ -> true
+      let here := match true with
+        | _ when ty = 0                 -> 0
+        | _ when has_name e wanted name -> 0
+        | _                             -> payload_local_loan e ty;
+      newer here (names_raise e wanted (later_names e names))
     )
 
 // Whether each loan in a value of this type has a region with a name, which a signature

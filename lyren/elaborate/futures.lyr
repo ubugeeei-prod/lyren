@@ -16,6 +16,33 @@ let making_word :=
       | _                         -> 0
   )
 
+// Whether an expression is a direct call future e, whose body runs in the
+// enclosing scope when passed to fork.
+let direct_future :=
+  | (b e : bytes) (node : u32) : bool -> (
+    let inner := unwrapped b node;
+    match node_kind b inner = tree_apply with
+      | false -> false
+      | true  -> making_word b e (first_child b inner) = word_future
+  )
+
+let synth_forked :=
+  | (b e : bytes) (word argument : u32) : (u32, bool) -> (
+    let lifted := match true with
+      | _ when opposite (word = word_fork) -> false
+      | _ when opposite (current_scope e - 1 < load_word e region_scope) -> false
+      | _ -> direct_future b e argument;
+    match lifted with
+      | false -> (resolve e (synth b e argument use_consume), false)
+      | true  -> (
+        let saved := attempt_floor e;
+        let _     := store_word e 92 (load_word e elaborate_scope_floor);
+        let given := resolve e (synth b e argument use_consume);
+        let _     := store_word e 92 saved;
+        (given, true)
+      )
+  )
+
 // Making a future runs none of what it retains. The input of join and race runs
 // once, before they take its futures. The future of join holds the loans of each
 // one where its result goes, and that of race may hold those of any.
@@ -24,11 +51,14 @@ let make_future :=
     | _ when word = word_future -> retain b e argument
     | _ -> (
       let base  := loan_count e;
-      let given := resolve e (synth b e argument use_consume);
+      let (given, lifted) := synth_forked b e word argument;
       let _     := use_value e base given (node_start b argument);
       let made  := match word = word_fork with
         | true  -> (
-          let _ := raise_forked e base (type_effects e given) (node_start b argument);
+          let _ := match lifted with
+            | true  -> 0
+            | false ->
+              raise_forked e base (type_effects e given) (node_start b argument);
           fork_task b e head argument given
         )
         | false -> scope_of b e word head argument given;

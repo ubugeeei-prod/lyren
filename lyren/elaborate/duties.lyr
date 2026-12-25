@@ -40,7 +40,7 @@ let refuses_duty :=
     let t      := resolve e ty;
     let result := has_note e unknown hands_on;
     match type_kind e t with
-      | 58 -> opposite result
+      | _ when has_duty e t -> opposite result
       | 11 when opposite result -> (
         let _ := drop_note e t hands_on;
         false
@@ -83,9 +83,19 @@ let synth_linear :=
 
 // A value of this type ends here without a consuming action.
 let leave_duty :=
-  | (e : bytes) (ty at : u32) : u32 -> match is_linear e ty with
+  | (e : bytes) (ty at : u32) : u32 -> match has_duty e ty with
     | true  -> reject_because e reason_unused 0 rule_ownership at
     | false -> 0
+
+// A wildcard binding drops its value: at the binding itself for a discarded
+// attempt, and at the value for any other binding.
+let drop_binding :=
+  | (b e : bytes) (binding name value ty base : u32) : u32 -> (
+    let place := match ignored_use b e name value = use_discard with
+      | true  -> node_start b binding
+      | false -> node_start b value;
+    drop_value e ty base place
+  )
 
 // Whether an input asks for a loan of what a value with a duty is a value of. No
 // chapter says whether ref t takes one of a linear t.
@@ -108,22 +118,22 @@ let entry_type :=
       | _  -> 0;
     let entry := text_is b name 4 (packed 109 97 105 110) 0;
     match true with
-      | _ when opposite entry     -> ty
-      | _ when is_linear e result ->
+      | _ when opposite entry    -> ty
+      | _ when has_duty e result ->
         unsupported e missing_expression (node_start b name)
-      | _                         -> ty
+      | _                        -> ty
   )
 
 // No chapter says how a pattern reads a value with a duty.
 let match_duty :=
-  | (e : bytes) (ty at : u32) : u32 -> match is_linear e ty with
+  | (e : bytes) (ty at : u32) : u32 -> match has_duty e ty with
     | true  -> unsupported e missing_pattern at
     | false -> 0
 
 // A clause value or a future may run once, more often or never.
 let captures_duty :=
   | (e : bytes) (index : u32) : bool -> match index < capture_floor e with
-    | true  -> is_linear e (binding_type e index)
+    | true  -> has_duty e (binding_type e index)
     | false -> false
 
 // Whether a clause value or a future may not take what this name of the scope has.
@@ -137,7 +147,7 @@ let keeps_duty :=
   | (e : bytes) (index : u32) : bool ->
     match name_state e index % state_perhaps = state_moved with
       | true  -> false
-      | false -> is_linear e (binding_type e index)
+      | false -> has_duty e (binding_type e index)
 
 let duty_from :=
   | (e : bytes) (index : u32) : bool -> match index < binding_count e with
@@ -160,7 +170,7 @@ let take_owned :=
   | (b e : bytes) (domain argument : u32) : bool -> (
     let fits := check_against b e argument domain use_consume;
     let _    := place_unnamed e (node_start b argument);
-    let _    := match is_linear e domain with
+    let _    := match has_duty e domain with
       | true  -> store_word e duties_pending (load_word e duties_pending + 1)
       | false -> 0;
     fits

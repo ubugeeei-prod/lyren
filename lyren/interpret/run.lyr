@@ -358,22 +358,64 @@ let settle_raised :=
       run_fail v outcome_unsupported lacking_expression (raised_offset v)
     | _                                   -> 0
 
+// The expression of a top-level value target when the unit declares no main.
+let target_body :=
+  | (b v : bytes) (entry : u32) : u32 -> (
+    let value := run_declaration_value v (entry - 1);
+    match true with
+      | _ when run_declaration_shared v (entry - 1) = foreign_declaration -> 0
+      | _ when declares_nominal b v (entry - 1)       -> 0
+      | _ when node_kind b value = tree_clauses       -> 0
+      | _ when node_kind b value = tree_alternative   -> 0
+      | _                                             -> value
+  )
+
+let entry_result_type :=
+  | (b v : bytes) (entry clause : u32) : u32 -> match clause with
+    | 0 -> (
+      let signature := next_sibling b (run_declaration_name v (entry - 1));
+      match node_kind b signature = tree_signature with
+        | true  -> first_child b signature
+        | false -> 0
+    )
+    | _ -> main_result b v entry clause
+
+let settle_entry :=
+  | (b v : bytes) (entry clause body result : u32) : u32 -> (
+    let given := written_as b v (entry_result_type b v entry clause) result;
+    let _     := settle_raised v;
+    match true with
+      | _ when run_failed v -> result
+      | _ when holds_unsettled v given ->
+        lacking v lacking_expression (node_start b body)
+      | _                              -> given
+  )
+
 let run_unit :=
   | (b v : bytes) : u32 -> (
-    let entry  := find_main b v 0;
-    let clause := match entry with
+    let found  := find_main b v 0;
+    let clause := match found with
       | 0 -> 0
-      | _ -> entry_clause b v entry;
-    match clause with
-      | 0 -> lacking v lacking_entry (entry_place b v entry)
+      | _ -> entry_clause b v found;
+    let target := match found with
+      | 0 -> find_target b v 0
+      | _ -> 0;
+    let entry := match found with
+      | 0 -> target
+      | _ -> found;
+    let body := match true with
+      | _ when 0 < clause -> clause_body b clause
+      | _ when 0 < target -> target_body b v target
+      | _                 -> 0;
+    match body with
+      | 0 -> lacking v lacking_entry (entry_place b v found)
       | _ -> (
-        let body   := clause_body b clause;
         let result := enter_frame b v (entry - 1) 0 0 body 0 0;
         let _      := match value_kind v result = value_loan with
           | true  -> lacking v lacking_loan (node_start b body)
           | false -> 0;
         let _ := match floating_unit v with
-          | true  -> settle_result b v entry clause result
+          | true  -> settle_entry b v entry clause body result
           | false -> 0;
         let _ := still_stored v result (node_start b body);
         let _ := still_stored v (raised v) (raised_offset v);
