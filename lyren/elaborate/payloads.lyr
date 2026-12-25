@@ -1,0 +1,235 @@
+// The loans that a failure carries out of a call. The payload of a callee that
+// fails goes past this computation up to the handler, and the frames on the way
+// drop what they own, as for fail x. The declared type of the callee tells which
+// loans the payload has room for, as for a result. A payload that only the type
+// of this use tells may have each loan that fits.
+//
+// A function value that a call gave, or that waits for the rest of its inputs,
+// may raise each loan that it retains. What a clause value raises is known from
+// its body, see raise_loans.
+//
+// An effect fail that names no payload may raise any value. A loan is in it only
+// if some failure of the unit carries one to a caller, which is known at the end.
+
+// What an arrow or a future may raise that has room for a loan.
+let raised_type := (
+  | raises_none
+  | raises_some
+  | raises_type u32
+)
+
+let raised_by :=
+  | (e : bytes) (word : u32) : raised_type -> match payload_of word with
+    | 0 -> match mask_has (effect_bits word) effect_fail with
+      | true  -> raises_some
+      | false -> raises_none
+    | _ -> match loan_free e (payload_of word) with
+      | true  -> raises_none
+      | false -> raises_type (payload_of word)
+
+// Whether a call of this function may raise a loan.
+let raises_loans :=
+  | (e : bytes) (callee : u32) : bool -> (
+    let f := resolve e callee;
+    match type_kind e f = type_arrow with
+      | false -> false
+      | true  -> match raised_by e (call_effects e (type_effects e f)) with
+        | raises_none   -> raises_loans e (type_second e f)
+        | raises_some   -> true
+        | raises_type _ -> true
+  )
+
+// The loans of the call start at row base. The arrows of the callee take the
+// written arguments one by one, and each may raise what came in up to there.
+let check_raising :=
+  | (b e : bytes) (head argument base callee : u32) : u32 -> match true with
+    | _ when opposite (raises_loans e callee)              -> 0
+    | _ when prelude_head b e (unwrapped b head) word_fail -> 0
+    | _ -> (
+      let (named, given) := declared_function b e head (find_local b e head);
+      raise_arrows b e (head, base) (callee, named, given) callee argument 1
+    )
+
+let raise_arrows :=
+  | (b e : bytes) (call : (u32, u32)) (types : (u32, u32, u32))
+    (callee argument n : u32) : u32 -> (
+    let f := resolve e callee;
+    match true with
+      | _ when argument = 0       -> 0
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (type_kind e f = type_arrow) -> 0
+      | _ -> (
+        let _ := raise_arrow b e call types (type_effects e f) n;
+        raise_arrows b e call types (type_second e f) (next_sibling b argument) (n + 1)
+      )
+  )
+
+let raise_arrow :=
+  | (b e : bytes) (call : (u32, u32)) (types : (u32, u32, u32)) (word n : u32)
+    : u32 -> (
+    let (callee, named, given) := types;
+    let arrow   := after_inputs e named (given + n - 1);
+    let written := match type_kind e arrow = type_arrow with
+      | true  -> payload_of (type_effects e arrow)
+      | false -> 0;
+    let solved := match payload_of word with
+      | 0 -> loan_doubtful
+      | _ -> 0;
+    let raised := raised_by e (call_effects e word);
+    match raised with
+      | raises_none -> 0
+      | raises_some -> raise_given b e call n (0, 0, 0, 0) raised 0
+      | raises_type payload -> match written with
+        | 0 -> raise_given b e call n (callee, 0,     callee, payload) raised solved
+        | _ -> raise_given b e call n (named,  given, callee, written) raised 0
+  )
+
+// Copies of the loans that came in with the first n arguments go into the rooms
+// of the payload, if one is named, and end again with this check.
+let raise_given :=
+  | (b e : bytes) (call : (u32, u32)) (n : u32) (types : (u32, u32, u32, u32))
+    (raised : raised_type) (perhaps : u32) : u32 -> (
+    let (head, base) := call;
+    let (whole, before, callee, payload) := types;
+    let start := loan_count e;
+    let _     := copy_given e base start n;
+    let stop  := loan_count e;
+    let _     := open_rooms e whole before callee payload 0 1;
+    let last  := loan_count e;
+    let from  := match payload with
+      | 0 -> start
+      | _ -> (
+        let declared := after_inputs e whole before;
+        let _        := pass_loans e start stop last declared 0 0 false;
+        last
+      );
+    let _ := match keeps_raised b e head with
+      | true  -> 0
+      | false -> copy_retained e base start 0;
+    let _ := mark_loans e from perhaps;
+    raise_rows e raised from start (node_start b head)
+  )
+
+// The rows from i on are what goes into the payload. The table ends at row start
+// again.
+let raise_rows :=
+  | (e : bytes) (raised : raised_type) (i start at : u32) : u32 -> (
+    let _ := match raised with
+      | raises_none   -> 0
+      | raises_some   -> note_loans e i at
+      | raises_type _ -> raise_value e i at all_loans;
+    store_word e 52 start
+  )
+
+let copy_given :=
+  | (e : bytes) (i stop n : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let flags  := loan_flags e i;
+      let number := flags % loan_part / loan_argument;
+      let _      := match true with
+        | _ when 0 < loan_holder e i -> 0
+        | _ when number = 0          -> 0
+        | _ when n < number          -> 0
+        | _                          -> add_loan e (loan_place e i) held_by_value flags;
+      copy_given e (i + 1) stop n
+    )
+
+// What a function or a future itself retains, if the flags of the loan have the
+// wanted one.
+let copy_retained :=
+  | (e : bytes) (i stop wanted : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let flags := loan_flags e i;
+      let _     := match true with
+        | _ when 0 < loan_holder e i -> 0
+        | _ when 0 < flags % loan_part / loan_argument   -> 0
+        | _ when opposite (mask_has flags loan_retained) -> 0
+        | _ when flags % loan_owing < wanted             -> 0
+        | _ -> add_loan e (loan_place e i) held_by_value loan_doubtful;
+      copy_retained e (i + 1) stop wanted
+    )
+
+let mark_loans :=
+  | (e : bytes) (i flag : u32) : u32 -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let _ := store_word e (loan_row i + 4) (unite (loan_flags e i) flag 1);
+      mark_loans e (i + 1) flag
+    )
+
+// Whether the head is a clause value, or a name of one, whose body told what it
+// raises.
+let keeps_raised :=
+  | (b e : bytes) (head : u32) : bool -> (
+    let node  := unwrapped b head;
+    let found := find_local b e node;
+    match found with
+      | 0 -> node_kind b node = tree_clauses
+      | _ -> (
+        let (named, given) := declared_function b e node found;
+        named * 64 + given = clause_value
+      )
+  )
+
+// An await raises what the future does. The body of future e told what it raises,
+// and a future that a call gave may raise each loan that it retains.
+let raise_awaited :=
+  | (e : bytes) (base word at : u32) : u32 ->
+    raise_retained e (raised_by e word) base loan_doubtful at
+
+// A failure that leaves a task ends its scope, and no attempt inside the scope
+// handles it. So what the body of future e raises is asked again there.
+let raise_forked :=
+  | (e : bytes) (base word at : u32) : u32 -> (
+    let raised := raised_by e word;
+    match current_scope e - 1 < load_word e region_scope with
+      | false -> raise_retained e raised base loan_doubtful at
+      | true  -> (
+        let floor := attempt_floor e;
+        let _     := store_word e 92 0;
+        let _     := raise_retained e raised base 0 at;
+        store_word e 92 floor
+      )
+  )
+
+let raise_retained :=
+  | (e : bytes) (raised : raised_type) (base wanted at : u32) : u32 -> (
+    let start := loan_count e;
+    let _     := match raised with
+      | raises_none   -> 0
+      | raises_some   -> copy_retained e base start wanted
+      | raises_type _ -> copy_retained e base start wanted;
+    raise_rows e raised start start at
+  )
+
+// Note the first call that may raise a loan of a place that the failure drops, in
+// a payload that no type names.
+let note_loans :=
+  | (e : bytes) (i at : u32) : u32 -> (
+    let (sure, perhaps) := newest_owners e i 0 0 all_loans;
+    match true with
+      | _ when newer sure perhaps < attempt_floor e + 1 -> 0
+      | _ when 0 < load_word e elaborate_unnamed        -> 0
+      | _ when flow_ended e -> 0
+      | _                   -> store_word e elaborate_unnamed (at + 1)
+  )
+
+// fail x or x? raises a payload of this type, which a caller may get. The loan of
+// a loan input has no row, so the type tells whether there may be one.
+let count_loans :=
+  | (e : bytes) (payload : u32) : u32 -> match loan_free e payload with
+    | true  -> 0
+    | false -> match load_word e region_tried with
+      | 0 -> store_word e elaborate_raised (load_word e elaborate_raised + 1)
+      | _ -> 0
+
+let check_unnamed :=
+  | (e : bytes) : u32 -> (
+    let noted := load_word e elaborate_unnamed;
+    match true with
+      | _ when noted = 0 -> 0
+      | _ when load_word e elaborate_raised = 0 -> 0
+      | _ -> unsupported e missing_region (noted - 1)
+  )

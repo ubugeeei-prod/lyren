@@ -64,7 +64,7 @@ files. The second starts with the first six of them.
 16. [parts.lyr](parts.lyr) tells which part of a value holds a loan.
 17. [passing.lyr](passing.lyr) moves the loans of the arguments into the parts
     of a call's result. [stores.lyr](stores.lyr) tells which of them the call
-    may store.
+    may store, and [payloads.lyr](payloads.lyr) which its failure may carry.
 18. [ownership.lyr](ownership.lyr) decides how a use treats a place, walks the
     arguments of a call, whose places it lends to the call, and orders those
     of a pipeline.
@@ -148,7 +148,7 @@ Trim each unit with
 [bind_input.lyr](../build/native/bind_input.lyr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens),
 which reads 655,359 bytes and 163,838 tokens. Trimmed, the checker takes
-394,600 bytes and 100,000 tokens, the settling filter 114,600 bytes
+400,700 bytes and 101,600 tokens, the settling filter 114,700 bytes
 and 30,600 tokens, and the parse filter 118,700 bytes and 32,400 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -547,7 +547,7 @@ at most eight constants, and one further away is `unsupported expression`. A
 walk through 118 of them trapped without a verdict, and since each step
 searches a name, many divisions by a long chain ran out of native fuel.
 
-The arena takes 137,488 bytes beside the syntax arena, and that of the
+The arena takes 143,648 bytes beside the syntax arena, and that of the
 settling filter 218,240. On Apple silicon a 54,776-byte unit of 400
 functions, each matching an option with a guarded arm, took 0.48 s of user
 time to read, parse and check in one process. Parsing alone took 0.30 s.

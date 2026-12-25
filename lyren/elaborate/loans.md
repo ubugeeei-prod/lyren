@@ -1,6 +1,6 @@
 # Kept loans
 
-Seven files implement the part of
+Eight files implement the part of
 [borrow checking](../.x/spec/26-destruction.md#borrow-checking) that
 follows a loan past the call that took it. [loans.lyr](loans.lyr) keeps the
 table of loans, [uses.lyr](uses.lyr) tells which of them a use of a place
@@ -8,8 +8,9 @@ ends, [loan_types.lyr](loan_types.lyr) reads from the type of a callee which
 its result holds, [parts.lyr](parts.lyr) tells which part of a value a loan
 belongs to, [passing.lyr](passing.lyr) moves the loans of the arguments into
 the parts of a result, [stores.lyr](stores.lyr) tells which of them a call may
-put into a cell, and [flow.lyr](flow.lyr) joins the states of names where paths
-meet. [rules.md](rules.md) states the loans of one call.
+put into a cell and [payloads.lyr](payloads.lyr) which its failure may carry, and
+[flow.lyr](flow.lyr) joins the states of names where paths meet.
+[rules.md](rules.md) states the loans of one call.
 
 ## What keeps a loan
 
@@ -210,6 +211,8 @@ These uses are `unsupported region`, and never accepted.
   it has ended, as in `size (view (handle 1))`.
 - A call that may [store](#what-a-call-stores) a loan of a place of this
   computation in a cell of it, or one that no type tells about.
+- Some calls whose failure may [carry a loan](rules.md) of
+  what it drops, where no type tells which.
 - Which part of the payload of a declared sum a loan belongs to, and which
   part of a value from the fifth level or the 31st part on.
 - Which part of a value of type `f a` a loan belongs to, once `f` stands for

@@ -624,16 +624,31 @@ have the rules for [guards and patterns](guards.md) and for
   `fail (same_count (size r))` or `fail (same_count 1)` does, is an ownership
   error, since the failure drops that temporary. A local that keeps such a
   loan keeps the temporary in place, so a scope opened after it may handle the
-  failure. A top-level value and a text literal are no temporaries. Only the
-  loan of a loan input passes unchecked, as in
-  `let stop := | (h : ref handle) : u32 -> fail h`, since a caller holds its
-  place. A caller that drops the place while the failure passes, as
-  `| (h : handle) : u32 -> stop h` does, is accepted, although chapter 21
-  asks to reject it. No program can read such a payload yet, since the result
-  of an attempt scope is kept only if it has no room for a loan.
+  failure. A top-level value and a text literal are no temporaries. The loan of
+  a loan input passes, as in `let stop := | (h : ref handle) : u32 -> fail h`,
+  since a caller holds its place.
+
+- **Payloads of callees.** That caller is asked in turn. A call may raise what
+  came in with its arguments, as far as a
+  [result](loans.md#what-keeps-a-loan) of the type of the payload would hold it.
+  So `| (h : handle) : u32 -> stop h` is an ownership error at the call, and
+  `first g (same h)` is accepted for `first : ref {r} handle -> ref handle ->
+  u32 / fail (ref {r} handle)`. These are `unsupported region` where the loan
+  is of a place that the failure drops.
+  - A function value that waits for the rest of its inputs or that a call gave,
+    and a future that a call gave. Their types do not tell which of the loans
+    that they retain a failure carries.
+  - A payload that comes in through an effect variable, as in `apply stop h` for
+    `apply : (ref handle -> u32 / e) -> ref handle -> u32 / e`.
+  - A bare `fail`, which names no payload, if any `fail x` or `x?` of the unit
+    may raise a loan to a caller.
+  - A task of a scope inside an attempt inside that scope, since the attempt does
+    not handle its failure.
+
   [Ownership](../.x/tests/effects/failure/ownership.lyr),
   [discards](../.x/tests/effects/failure/discards.lyr),
   [payloads](../.x/tests/effects/failure/payloads.lyr),
-  [captures](../.x/tests/effects/failure/captures.lyr) and
+  [captures](../.x/tests/effects/failure/captures.lyr),
+  [callees](../.x/tests/effects/failure/raised.lyr) and
   [boundaries](../.x/tests/effects/failure/boundaries.lyr) of EFF.FAIL hold
   these cases.
