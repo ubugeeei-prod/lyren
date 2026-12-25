@@ -44,6 +44,10 @@ let first_or : u32 -> option (box u32) -> box u32 / alloc, fail oom :=
   with the handler, as the owners in a tuple do.
 - **Regions.** What a pattern takes out of the value reaches all that any word of the
   value does. So a value may not leave the scope of an arena that serves a part of it.
+  An array and a cell are storage of the computation, so they reach only what they hold.
+  What an arm takes out of a slot may come from elsewhere than the slot, and nothing
+  keeps that apart. If it would leave the scope of an arena that the slot reaches, it is
+  unsupported and not rejected.
 
 ## Places
 
