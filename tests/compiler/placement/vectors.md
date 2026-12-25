@@ -17,6 +17,9 @@ say of them. The expected events and values come from the rules of
 | vector_picked | `attempt bounds` and `attempt zero_divisor` around a call that may fail with either. | `value (ok (err bounds), err zero_divisor, err bounds, ok (err zero_divisor))` |
 | vector_loop | 2,000 pushes in a loop. | `value 2001000` |
 | vector_cells | Two vectors of 600 cells, each written 600 times. | `r-[1024]`, `value 1200` |
+| vector_popped | A pop of records of four words and of an element that is `none` itself. A push takes the free slot again. | `value (some (entry (key 4294967299, name "c")), 1, some none, none)` |
+| vector_dropped | 2,200 cells and a box that a discarded pop drops at once, and pops of an empty vector. | `heap-2`, `log popped`, `heap-1`, `value 10` |
+| vector_kept | A local for the box that a pop gives. | unsupported expression at `vector.pop` |
 | vector_given | A match reads the push of an owned element. | unsupported expression at `vector.push` |
 | vector_guessed | A generic function pushes into a `vector a`. | unsupported expression at `xs` |
 | vector_field | A record with a vector. | unsupported field at `rows` |

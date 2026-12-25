@@ -36,6 +36,9 @@ let main :=
   with the cause and raises nothing. The type of `xs` decides the type of `e`,
   so 250 is an octet above, and the first element decides it for a vector
   without a written type.
+- **Shrinking.** `vector.pop xs` lends `xs` exclusively and gives the last element as
+  an `option t`, or `none`. The element belongs to the caller then, and may come from
+  any arena that the vector's elements may.
 - **Reading.** `vector.len xs` and `vector.capacity xs` are `u32`, which stands
   for the index type of the target. `xs[i]` gives an element by value where its
   type copies and lends it anywhere else. A loan of an element, or of a part of
@@ -45,7 +48,7 @@ let main :=
   exclusively before the index runs, so `i` and `e` may read `xs` and not change
   it. A push, `xs[i]` and a write take the vector of a name or of a loan, and
   that in a field of a record is unsupported.
-- **Effects.** A push and a write change storage. Where a caller lent the vector
+- **Effects.** A push, a pop and a write change storage. Where a caller lent the vector
   they have the effect `state`, as `cell.set` has, since the caller observes the
   change by [chapter 21](../.x/spec/21-resources.md#effects-and-handlers). A
   function of type `mut (vector u8) -> () / alloc` therefore cannot push. The
@@ -66,7 +69,7 @@ let main :=
 
 ## Not yet
 
-`reserve`, `try_push`, `pop`, `fixed`, `view`, `spare`, `write`, `put`,
+`reserve`, `try_push`, `fixed`, `view`, `spare`, `write`, `put`,
 `finish`, `collect_in`, `empty` with the default provider, a member with fewer
 arguments or as a value and an import from `env.std.vector` are unsupported. No
 chapter lists the alternatives of `alloc_error` or says whether it copies, so
